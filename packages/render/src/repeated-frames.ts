@@ -66,7 +66,6 @@ const DRAWS = /^draw(Arrays|Elements|RangeElements)/;
 const TEXTURE0 = 0x84c0;
 const BLEND = 0x0be2;
 const SCISSOR_TEST = 0x0c11;
-const FRAMEBUFFER = 0x8d40;
 const READ_FRAMEBUFFER = 0x8ca8;
 const DRAW_FRAMEBUFFER = 0x8ca9;
 const DRAW_FRAMEBUFFER_BINDING = 0x8ca6;

@@ -13,7 +13,7 @@ import type { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { AtlasCascadedShadowGenerator, shadowTileSize, type CascadeArea } from "./shadow-atlas";
+import { AtlasCascadedShadowGenerator, AtlasShadowGenerator, shadowTileSize, type CascadeArea } from "./shadow-atlas";
 import { isShadowDistanceCulled } from "./shadow-caster-list";
 import { castsIntoCascade } from "./shadow-caster-size";
 import {
@@ -27,7 +27,10 @@ import { activeMeshLatticeBinding, type LatticeBinding } from "./lattice-deforme
 import { isAutoLodMaster, peekAutoLodLevel } from "./model-lod";
 import { geometryBufferLayout, journalFollows, openRenderChangeReader, RenderChange, verifiesRenderChangeJournal, type RenderChangeReader } from "./render-change-journal";
 import { shadowMapChanges, type ShadowChangeRegion } from "./shadow-change-journal";
-import { casterWithinShadowRange, deformsWithinBounds, hasDeformingShadowBounds, spotShadowCone, type ShadowCone } from "./shadow-mesh-policy";
+import { ShadowTileChanges } from "./shadow-tile-changes";
+import {
+  casterWithinShadowRange, deformsWithinBounds, hasDeformingShadowBounds, posesWithinBounds, spotShadowCone, type ShadowCone,
+} from "./shadow-mesh-policy";
 
 /** Reused scalar/object snapshot; unchanged frames allocate no signature arrays. */
 class Snapshot {
@@ -81,9 +84,6 @@ const MAX_CHANGE_LOG = 1 << 14;
 
 /** Every cascade's bit: a cascaded map has at most four. */
 const ALL_CASCADES = 0xf;
-
-/** Texels a cascade's redrawn part keeps around the casters it is redrawn for (`ShadowMapRefresh.addCascadeAreas`). */
-const AREA_MARGIN_TEXELS = 2;
 
 /** How the caster walks went, counted since the refresh was made (`ShadowMapRefresh.journalDiagnostics`). */
 export interface ShadowJournalDiagnostics {
@@ -256,7 +256,7 @@ type LocalMember = { revision: number; level: number | undefined; scan: number }
 type LocalRange = { cursor: number; members: Map<Caster, LocalMember>; live: Set<Caster>; valid: boolean };
 
 /** A caster as a map last saw it: what it drew and where (`ShadowMapRefresh.note`), plus cached cascade reach mask. */
-type SeenCaster = { revision: number; level: number | undefined; stamp: number; bounded: boolean; reach: number; readonly box: Float64Array };
+type SeenCaster = { revision: number; level: number | undefined; stamp: number; bounded: boolean; exact: boolean; reach: number; readonly box: Float64Array };
 
 /**
  * Whether a world sphere may touch the light-space rectangle of one cascade (its transform matrix, with the world
@@ -322,12 +322,6 @@ function sameBox(a: Float64Array, b: Float64Array): boolean {
 /** Seen-caster entries kept for reuse (`ShadowMapRefresh.releaseSeen`); more are left to the collector. */
 const MAX_SPARE_SEEN = 4096;
 
-function addSeen(entry: SeenCaster, region: ShadowChangeRegion): void {
-  const box = entry.box;
-  if (entry.bounded) region.addBox(box[0]!, box[1]!, box[2]!, box[3]!, box[4]!, box[5]!);
-  else region.addAll();
-}
-
 /**
  * Per-map invalidation for shadow maps with static opaque content. A local map
  * tracks only casters within its light's range: elsewhere a caster cannot
@@ -383,12 +377,16 @@ export class ShadowMapRefresh {
    */
   private cascadeChanges = ALL_CASCADES;
   /**
-   * Per cascade of `cascadeChanges`, the part of its tile that can have changed, null for all of it: the shadows of
-   * casters that change on their own without leaving their bounds (`cutsShadowInPlace`), when nothing else did.
+   * The cascades (a bit each) in which nothing changed but casters that change on their own without leaving their
+   * bounds (`cutsShadowInPlace`): a redraw of one keeps to them.
    */
-  private readonly cascadeAreas: (CascadeArea | null)[] = [];
-  /** `cascadeAreas`' own records, one per cascade, written over in place. */
-  private readonly areaRecords: CascadeArea[] = [];
+  private cascadesInPlace = 0;
+  /** What changed before the casters of the cascaded refresh running (its view, light or settings), so everywhere. */
+  private cascadesEverywhere = true;
+  /** Which part of each tile of the map being refreshed its changed casters cover. */
+  private readonly tileChanges = new ShadowTileChanges();
+  /** Per tile to redraw of that map, the part to redraw, null for all of it. */
+  private readonly tileAreas: (CascadeArea | null)[] = [];
   /** Per cascaded map, each cascade's casters as it last read them (`trackCascades`). */
   private readonly cascadeCasters = new WeakMap<RenderTargetTexture, Snapshot[]>();
   /** Scratch for a full walk after a journal walk: each automatic-LOD caster's level as the journal walk found it. */
@@ -474,7 +472,7 @@ export class ShadowMapRefresh {
   };
   private readonly sweepEntry = (entry: SeenCaster, mesh: AbstractMesh, seen: Map<AbstractMesh, SeenCaster>): void => {
     if (entry.stamp === this.stamp) return;
-    addSeen(entry, this.sweepRegion!);
+    this.addSeen(entry, this.sweepRegion!);
     seen.delete(mesh);
     this.releaseSeen(entry);
   };
@@ -1250,6 +1248,10 @@ export class ShadowMapRefresh {
     const changes = shadowMapChanges(map);
     changes.described = true;
     const region = changes.region;
+    // A change no pass has drawn yet is still in the region.
+    const pending = region.all || region.count > 0;
+    const tiles = this.tileChanges;
+    tiles.begin();
     const seen = this.seenCasters(map);
     this.stamp++;
     let continuous: boolean =
@@ -1261,7 +1263,7 @@ export class ShadowMapRefresh {
     this.cascadeQuiet = false;
     // Every cascade, unless `trackCascades` finds which changed.
     this.cascadeChanges = ALL_CASCADES;
-    this.cascadeAreas.length = 0;
+    this.cascadesEverywhere = true;
     if (continuous) {
       region.addAll();
     } else if (cascadedSun) {
@@ -1275,6 +1277,9 @@ export class ShadowMapRefresh {
       // Its casters are kept, and updated from the walk's changes (`applyLocal`): the snapshot holds the light alone.
       state.end();
       const lightChanged = state.changed;
+      if (generator instanceof AtlasShadowGenerator)
+        for (let face = 0; face < generator.tiles.length; face++) tiles.addTile(generator.drawnViews[face]!.m, generator.tiles[face]!.size);
+      if (lightChanged) tiles.addWhole();
       if (this.applyLocal(map, lightChanged, position, range, this.shadowCone(light, direction), seen, region)) state.changed = true;
       continuous = this.liveUnsafe;
     }
@@ -1297,12 +1302,60 @@ export class ShadowMapRefresh {
     // An atlas sun map redraws only the cascades this refresh found changed (`trackCascades`); the others keep their
     // tiles. Any other reset of its counter redraws every cascade.
     if (cascadedSun instanceof AtlasCascadedShadowGenerator) {
-      cascadedSun.refreshCascades(continuous || state.changed ? this.cascadeChanges : 0, this.refreshMap, this.cascadeAreas);
+      const cascades = continuous || state.changed ? this.changedCascades(cascadedSun) : 0;
+      if (!cascades) this.keepMap(region, pending);
+      cascadedSun.refreshCascades(cascades, this.refreshMap, this.tileAreas);
+    } else if (localMap && generator instanceof AtlasShadowGenerator) {
+      const faces = continuous || state.changed ? this.changedFaces(generator) : 0;
+      if (!faces) this.keepMap(region, pending);
+      generator.refreshFaces(faces, this.refreshMap, this.tileAreas);
     } else this.refreshMap();
     this.refreshTarget = this.refreshState = null;
     // No completion observer: readiness probes also emit onAfterUnbind without
     // drawing. Babylon consumes the refresh only at its real target-render gate,
     // and retries automatically when a caster's shader is not ready.
+  }
+
+  /** Nothing in the map being refreshed changed: what it holds is what a redraw would draw. `pending` changes stay due. */
+  private keepMap(region: ShadowChangeRegion, pending: boolean): void {
+    this.refreshState!.changed = false;
+    if (!pending) region.clear();
+  }
+
+  /**
+   * The faces of a point light's map, or a spot light's one, its changed casters reach (a bit each), with the part of
+   * each in `tileAreas`; every face whole where the light changed or a caster can draw past its bounds.
+   */
+  private changedFaces(generator: AtlasShadowGenerator): number {
+    const tiles = this.tileChanges, areas = this.tileAreas;
+    let faces = 0;
+    for (let face = 0; face < generator.tiles.length; face++) {
+      const changed = tiles.changed(face);
+      if (changed) faces |= 1 << face;
+      areas[face] = changed ? tiles.part(face) : null;
+    }
+    return faces;
+  }
+
+  /**
+   * The cascades of `cascadeChanges` its changed casters reach, with the part of each to redraw in `tileAreas`. A redraw
+   * keeps to the part its casters cover where the tile's page is loaded either way: it holds another map's tile, or one
+   * of this map's that this refresh leaves. A page whose every tile is redrawn is cleared whole instead, and so are its
+   * tiles. A cascade where casters only change in place (`cascadesInPlace`) keeps to them always.
+   */
+  private changedCascades(generator: AtlasCascadedShadowGenerator): number {
+    const tiles = this.tileChanges, areas = this.tileAreas;
+    areas.length = 0;
+    if (this.cascadesEverywhere) return ALL_CASCADES;
+    const count = generator.numCascades;
+    let cascades = this.cascadeChanges;
+    for (let cascade = 0; cascade < count; cascade++) if (!tiles.changed(cascade)) cascades &= ~(1 << cascade);
+    const whole = cascades & ~this.cascadesInPlace;
+    for (let cascade = 0; cascade < count; cascade++) {
+      const bit = 1 << cascade;
+      areas[cascade] = cascades & bit && (this.cascadesInPlace & bit || generator.loadsPage(cascade, whole)) ? tiles.part(cascade) : null;
+    }
+    return cascades;
   }
 
   /**
@@ -1390,6 +1443,11 @@ export class ShadowMapRefresh {
     if (skipped !== undefined) {
       this.cascadeSkipped.delete(map);
       quiet = !state.changed && this.changeCursor() === skipped;
+      // What the map saw is gone, so where a caster that left since stood is not known.
+      if (!quiet) {
+        region.addAll();
+        this.tileChanges.addWhole();
+      }
     }
     this.cascadeQuiet = quiet;
     // What changed before the casters (the camera, a setting, the light, the fit) redraws every cascade.
@@ -1401,11 +1459,7 @@ export class ShadowMapRefresh {
     // The cascades reached by a caster that changes on its own, and those where one can change anywhere in them.
     let live = 0;
     let liveAnywhere = matrices.length ? 0 : all;
-    for (let cascade = 0; cascade < count; cascade++) {
-      const area = (this.areaRecords[cascade] ??= { minX: 0, minY: 0, maxX: 0, maxY: 0 });
-      area.minX = area.minY = Infinity;
-      area.maxX = area.maxY = -Infinity;
-    }
+    for (let cascade = 0; cascade < matrices.length; cascade++) this.tileChanges.addTile(matrices[cascade]!, sizes[cascade]!);
     let continuous = false;
     const eye = camera?.globalPosition;
     const orthographic = camera?.mode === Camera.ORTHOGRAPHIC_CAMERA;
@@ -1461,8 +1515,7 @@ export class ShadowMapRefresh {
       if (record.unsafe) {
         continuous = true;
         live |= reach;
-        if (record.bounded && matrices.length && cutsShadowInPlace(mesh.material ?? mesh.getScene().defaultMaterial, mesh)) this.addCascadeAreas(mesh, reach);
-        else liveAnywhere |= reach;
+        if (!record.bounded || !cutsShadowInPlace(mesh.material ?? mesh.getScene().defaultMaterial, mesh)) liveAnywhere |= reach;
       }
       state.value(mesh);
       state.value(record.revision);
@@ -1476,33 +1529,18 @@ export class ShadowMapRefresh {
       }
     }
     let changes = live;
+    let inPlace = all & ~liveAnywhere;
     for (let cascade = 0; cascade < count; cascade++) {
       const snapshot = cascades[cascade]!;
       snapshot.end();
-      if (snapshot.changed) changes |= 1 << cascade;
-      this.cascadeAreas[cascade] = everywhere || snapshot.changed || liveAnywhere & (1 << cascade) ? null : this.areaRecords[cascade]!;
+      if (!snapshot.changed) continue;
+      changes |= 1 << cascade;
+      inPlace &= ~(1 << cascade);
     }
+    this.cascadesInPlace = inPlace;
     this.cascadeChanges = everywhere ? ALL_CASCADES : changes;
+    this.cascadesEverywhere = everywhere;
     return continuous;
-  }
-
-  /**
-   * Widens the part to redraw of each cascade in `reach` (a bit each) by what `mesh` can draw into it: its bounding
-   * sphere in the cascade's rectangle, which the shadow bias, along the light's own ray, does not move it out of.
-   */
-  private addCascadeAreas(mesh: AbstractMesh, reach: number): void {
-    const { centerWorld: center, radiusWorld: radius } = mesh.getBoundingInfo().boundingSphere;
-    for (let cascade = 0; cascade < this.cascadeMatrices.length; cascade++) {
-      if (!(reach & (1 << cascade))) continue;
-      const m = this.cascadeMatrices[cascade]!, area = this.areaRecords[cascade]!;
-      const margin = 2 * AREA_MARGIN_TEXELS / this.cascadeSizes[cascade]!;
-      const x = center.x * m[0]! + center.y * m[4]! + center.z * m[8]! + m[12]!, width = radius * this.cascadeScales[2 * cascade]! + margin;
-      const y = center.x * m[1]! + center.y * m[5]! + center.z * m[9]! + m[13]!, height = radius * this.cascadeScales[2 * cascade + 1]! + margin;
-      area.minX = Math.min(area.minX, x - width);
-      area.maxX = Math.max(area.maxX, x + width);
-      area.minY = Math.min(area.minY, y - height);
-      area.maxY = Math.max(area.maxY, y + height);
-    }
   }
 
   /** A cascaded map's per-cascade caster snapshots (`trackCascades`), made afresh when its cascade count changes. */
@@ -1549,7 +1587,10 @@ export class ShadowMapRefresh {
       if (incremental) this.noteStageMiss("localCasters", misses);
       if (!incremental || misses) {
         // Read every caster: a heal also redraws everywhere, where a stale answer may have left a change out.
-        if (misses) region.addAll();
+        if (misses) {
+          region.addAll();
+          this.tileChanges.addWhole();
+        }
         if (this.scanLocal(kept, position, range, cone, seen, region) || misses) changed = true;
         this.stats.localScans++;
       }
@@ -1582,7 +1623,7 @@ export class ShadowMapRefresh {
       // Where it was: unless the mesh came back as another caster, which owns its entry now.
       const entry = seen.get(mesh);
       if (entry && (current || !this.casters.has(mesh))) {
-        addSeen(entry, region);
+        this.addSeen(entry, region);
         seen.delete(mesh);
         this.releaseSeen(entry);
       }
@@ -1665,7 +1706,7 @@ export class ShadowMapRefresh {
       }
       if (record.visit === visit) continue;
       const entry = seen.get(mesh);
-      const bounded = this.casterBox(mesh, record, box);
+      const bounded = this.casterBox(mesh, record, box, this.posesInBounds(mesh, record));
       if (!entry || entry.bounded !== bounded || (bounded && !sameBox(box, entry.box))) misses++;
     }
     return misses + Math.abs(members - kept.members.size);
@@ -1691,10 +1732,10 @@ export class ShadowMapRefresh {
    * Where `mesh` draws into a map, into `box`; false when that cannot be bounded. A deforming caster can leave its
    * bind-pose bounds, so it gets twice its bounding radius (as `casterWithinShadowRange`).
    */
-  private casterBox(mesh: AbstractMesh, record: Caster, box: Float64Array): boolean {
+  private casterBox(mesh: AbstractMesh, record: Caster, box: Float64Array, posed: boolean): boolean {
     if (!record.bounded) return false;
     const info = mesh.getBoundingInfo();
-    if (hasDeformingShadowBounds(mesh)) {
+    if (!posed && hasDeformingShadowBounds(mesh)) {
       const center = info.boundingSphere.centerWorld, radius = 2 * info.boundingSphere.radiusWorld;
       box[0] = center.x - radius; box[1] = center.y - radius; box[2] = center.z - radius;
       box[3] = center.x + radius; box[4] = center.y + radius; box[5] = center.z + radius;
@@ -1704,6 +1745,23 @@ export class ShadowMapRefresh {
       box[3] = max.x; box[4] = max.y; box[5] = max.z;
     }
     return true;
+  }
+
+  /** Whether only its skeleton poses `mesh`, whose bounds follow it, so that they hold what it draws. */
+  private posesInBounds(mesh: AbstractMesh, record: Caster): boolean {
+    return record.bounded && posesWithinBounds(mesh);
+  }
+
+  /**
+   * Whether `mesh` draws nothing outside the box `casterBox` gave: a caster the refresh vouches for (`record.safe`), one
+   * only its skeleton poses, or one cut in place, whose Material moves no vertex. A redraw may then keep to the box.
+   */
+  private drawsInsideBox(mesh: AbstractMesh, record: Caster, posed: boolean): boolean {
+    if (record.safe) return !hasDeformingShadowBounds(mesh) || deformsWithinBounds(mesh);
+    const material = mesh.material ?? mesh.getScene().defaultMaterial;
+    if (!posed) return cutsShadowInPlace(material, mesh);
+    const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
+    return canCacheShadowMaterialFor(material, source.hasVertexAlpha);
   }
 
   /**
@@ -1720,21 +1778,39 @@ export class ShadowMapRefresh {
       return;
     }
     const box = this.box;
-    const bounded = this.casterBox(mesh, record, box);
+    const posed = this.posesInBounds(mesh, record);
+    const bounded = this.casterBox(mesh, record, box, posed);
+    const exact = bounded && this.drawsInsideBox(mesh, record, posed);
     // Without a region, what the map saw is only noted (a quiet frame after skipped ones, `trackCascades`).
     if (region && (!entry || record.unsafe || entry.revision !== record.revision || entry.level !== level)) {
-      if (entry) addSeen(entry, region);
-      if (bounded) region.addBox(box[0]!, box[1]!, box[2]!, box[3]!, box[4]!, box[5]!);
-      else region.addAll();
+      if (entry) this.addSeen(entry, region);
+      this.addChange(region, box, bounded, exact, reach);
     }
     // Every field is written below, so an entry another map or caster dropped serves as a new one.
-    if (!entry) seen.set(mesh, (entry = this.spareSeen.pop() ?? { revision: 0, level: undefined, stamp: 0, bounded: false, reach: -1, box: new Float64Array(6) }));
+    if (!entry) seen.set(mesh, (entry = this.spareSeen.pop() ?? { revision: 0, level: undefined, stamp: 0, bounded: false, exact: false, reach: -1, box: new Float64Array(6) }));
     entry.revision = record.revision;
     entry.level = level;
     entry.stamp = this.stamp;
     entry.bounded = bounded;
+    entry.exact = exact;
     entry.reach = reach;
     entry.box.set(box);
+  }
+
+  /** The map changed where `entry`'s caster was when it last saw it. */
+  private addSeen(entry: SeenCaster, region: ShadowChangeRegion): void {
+    this.addChange(region, entry.box, entry.bounded, entry.exact, entry.reach);
+  }
+
+  /**
+   * The map changed where a caster stands: in `box` (everywhere unless `bounded`), and in the tiles of `reach` (a bit
+   * each) only there if the caster is `exact` about it.
+   */
+  private addChange(region: ShadowChangeRegion, box: Float64Array, bounded: boolean, exact: boolean, reach: number): void {
+    if (bounded) region.addBox(box[0]!, box[1]!, box[2]!, box[3]!, box[4]!, box[5]!);
+    else region.addAll();
+    if (exact) this.tileChanges.addBox(box, reach);
+    else this.tileChanges.addWhole(reach);
   }
 
   /** Casters the map no longer draws (removed, out of range or reach) changed it where they were. */

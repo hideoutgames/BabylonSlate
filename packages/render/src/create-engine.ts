@@ -2992,7 +2992,7 @@ function initializeEngine(
     // Loads, first presentations, captures, recordings, read-backs and GPU probes need the frame on the GPU.
     repeatedFrames?.begin(frameStart, !loadingFrame && !worldLoading && !pendingPresentations.size && !frameScope && !profileReceipt &&
       !presentedImageRequests.length && !existingGpuProbe(engine)?.active && !webGlCallsTimed(engine) && !webGlDrawsStubbed(engine));
-    let repeated = false;
+    let repeated: boolean;
     try {
       let presentingLayers = NO_PRESENTING_LAYERS;
       if (pendingPresentations.size) {

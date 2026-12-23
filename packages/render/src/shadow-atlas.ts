@@ -541,6 +541,111 @@ function areaTexels(area: CascadeArea, tile: ShadowAtlasTile): { x: number; y: n
   return { x: tile.x + x, y: tile.y + y, width: Math.max(0, last(area.maxX) - x), height: Math.max(0, last(area.maxY) - y) };
 }
 
+/** Every tile's bit of a light's map: a sun's cascades (at most four) or a point light's six faces. */
+const ALL_TILES = 0x3f;
+
+/**
+ * Which tiles of a light's map must be drawn at its next render, and which part of each: every tile whole, until a
+ * refresh that knows what changed says otherwise (`refresh`). A drawn pass clears its tile's mark; any other reset of
+ * the map's refresh counter (a pass that skipped a caster not ready, a debug switch, a new refresh rate) marks them all.
+ */
+class TileRedraws {
+  /** Per tile, whether it has been cleared and drawn since the map was made. */
+  readonly drawn: boolean[] = [];
+  private readonly map: AtlasTileTarget;
+  private stale = ALL_TILES;
+  /** Per stale tile, the part of it that is stale; null for all of it. */
+  private readonly areas: (CascadeArea | null)[];
+  /** `areas`' own records, one per tile: a refresh's are written over by the next map's before this one draws. */
+  private readonly records: CascadeArea[];
+  /** A refresh with its own mask is resetting the map's refresh counter. */
+  private selective = false;
+  /** The Engine frame of the last `refresh`. */
+  private frame = -1;
+  /** The pass that began keeping its tile, until its caster list asks (`takesKept`); -1 for none. */
+  private kept = -1;
+  private passArea: CascadeArea | null = null;
+
+  constructor(map: AtlasTileTarget) {
+    this.map = map;
+    this.areas = map.tiles.map(() => null);
+    this.records = map.tiles.map(() => ({ minX: 0, minY: 0, maxX: 0, maxY: 0 }));
+    // Every reset passes through the map's object renderer: the map's own, a new refresh rate, and a mesh found not
+    // ready in a pass.
+    const renderer = (map as unknown as { _objectRenderer: { resetRefreshCounter(): void } })._objectRenderer;
+    const reset = renderer.resetRefreshCounter.bind(renderer);
+    renderer.resetRefreshCounter = () => {
+      if (!this.selective) {
+        this.stale = ALL_TILES;
+        this.areas.fill(null);
+      }
+      reset();
+    };
+  }
+
+  private frameId(): number {
+    return this.map.getScene()!.getEngine().frameId;
+  }
+
+  /**
+   * Marks the tiles of `mask` (a bit each) to be drawn at the map's next render, and runs `refresh` (which sets the
+   * map's refresh rate or resets its counter) without marking the others. `areas` gives a tile of the mask the only part
+   * of it that can have changed (null: anywhere).
+   */
+  refresh(mask: number, refresh: () => void, areas?: readonly (CascadeArea | null)[]): void {
+    for (let tile = 0; tile < this.areas.length; tile++) {
+      const bit = 1 << tile;
+      // One already stale waits for a draw that has not come: what made it so may lie outside this refresh's area.
+      if (!(mask & bit)) continue;
+      const area = this.stale & bit ? null : areas?.[tile];
+      this.areas[tile] = area ? Object.assign(this.records[tile]!, area) : null;
+    }
+    this.stale |= mask;
+    this.frame = this.frameId();
+    this.selective = true;
+    try {
+      refresh();
+    } finally {
+      this.selective = false;
+    }
+  }
+
+  /** Whether a render leaves `tile` as it is: drawn before, and nothing in it changed since, as a refresh in this Engine frame found. */
+  keeps(tile: number): boolean {
+    return this.drawn[tile] === true && (this.stale & (1 << tile)) === 0 && this.frame === this.frameId();
+  }
+
+  /** The part of `tile` a render draws, null for all of it: a tile drawn before holds what a redraw would draw everywhere else. */
+  area(tile: number): CascadeArea | null {
+    return this.drawn[tile] === true && this.frame === this.frameId() ? this.areas[tile] ?? null : null;
+  }
+
+  /** `tile`'s pass began: `kept` leaves it as it is, and one that draws draws `area`. */
+  began(tile: number, kept: boolean, area: CascadeArea | null): void {
+    this.kept = kept ? tile : -1;
+    this.passArea = area;
+  }
+
+  drew(tile: number): void {
+    this.drawn[tile] = true;
+    this.stale &= ~(1 << tile);
+  }
+
+  /** Whether the pass that just began is `tile`'s and keeps it: its caster list, which asks once, is then empty. */
+  takesKept(tile: number): boolean {
+    const kept = this.kept === tile;
+    this.kept = -1;
+    return kept;
+  }
+
+  /** The part of its tile the pass that just began draws, which its caster list keeps to. Asked once per pass. */
+  takeArea(): CascadeArea | null {
+    const area = this.passArea;
+    this.passArea = null;
+    return area;
+  }
+}
+
 /** Whether a render leaves a pass out: no, kept (its tile holds what a redraw would draw), or left for a later render. */
 type PassDeferral = false | "kept" | "later";
 
@@ -674,7 +779,25 @@ function drawIntoTiles(
   });
 }
 
-type Placement = { atlas: Atlas; tiles: ShadowAtlasTile[] };
+type Placement = { atlas: Atlas; tiles: ShadowAtlasTile[]; own: ReadonlySet<ShadowAtlasTile> };
+
+/**
+ * `mask` with every tile of a page that holds only `placement`'s tiles once one of them is in it, whose `areas` are then
+ * all of it: such a page is cleared whole as it is drawn, so a tile-based GPU loads none of it.
+ */
+function wholeOwnPages(placement: Placement, mask: number, areas: (CascadeArea | null)[]): number {
+  if (!mask) return 0;
+  const { tiles, atlas } = placement;
+  let whole = mask;
+  for (let page = 0; page < atlas.tiles.pages; page++) {
+    let held = 0;
+    for (let index = 0; index < tiles.length; index++) if (tiles[index]!.layer === page) held |= 1 << index;
+    if (!(held & mask) || !atlas.tiles.holdsOnly(page, placement.own)) continue;
+    whole |= held;
+    for (let index = 0; index < tiles.length; index++) if (held & (1 << index)) areas[index] = null;
+  }
+  return whole;
+}
 let placing: Placement | null = null;
 /** The atlas maps are placed in instead of the Scene's while `placeInPrivateAtlas` builds them. */
 let privateAtlas: Atlas | null = null;
@@ -744,7 +867,7 @@ function place(scene: Scene, sizes: readonly number[], edge: number): Placement 
     }
     tiles.push(tile);
   }
-  return { atlas, tiles };
+  return { atlas, tiles, own: new Set(tiles) };
 }
 
 /** Builds a generator into `placement`'s tiles, giving them back if its construction fails. */
@@ -777,6 +900,8 @@ export class AtlasShadowGenerator extends ShadowGenerator implements AtlasShadow
    */
   filterReferenceSize = 0;
   private drawn = false;
+  /** Which faces the next render draws, and where. Set as Babylon's constructor initialises the map. */
+  declare private redraws: TileRedraws;
   private readonly range = new Vector2(0, 1);
 
   get tiles(): readonly ShadowAtlasTile[] {
@@ -891,11 +1016,47 @@ export class AtlasShadowGenerator extends ShadowGenerator implements AtlasShadow
   protected override _initializeShadowMap(): void {
     super._initializeShadowMap();
     // Babylon's observer has set the pass's face (`_currentFaceIndex`) by now, so the view is that face's.
+    const redraws = this.redraws = new TileRedraws(this._shadowMap as AtlasTileTarget);
     drawIntoTiles(this._shadowMap as AtlasTileTarget, this, this.placement.atlas, (face) => {
       this.views[face]!.copyFrom(this.getTransformMatrix());
       this.recordRange();
       this.drawn = true;
+    }, {
+      defers: (face) => (this.keepsFace(face) ? "kept" : false),
+      area: (face) => this.redrawArea(face),
+      began: (face, deferral) => redraws.began(face, deferral === "kept", deferral === false ? this.redrawArea(face) : null),
+      drawn: (face) => redraws.drew(face),
     });
+  }
+
+  /**
+   * Marks the faces of `mask` (a bit each) to be drawn at the map's next render and runs `refresh`, which asks for one,
+   * without marking the others: `ShadowMapRefresh` knows where its casters changed. `areas` gives a face the only part of
+   * its tile that can have changed (null: anywhere). A page that holds this map's tiles alone is drawn whole or not at
+   * all: its first pass then clears it, where a part of it would have to be loaded (`drawIntoTiles`).
+   */
+  refreshFaces(mask: number, refresh: () => void, areas: (CascadeArea | null)[]): void {
+    this.redraws.refresh(wholeOwnPages(this.placement, mask, areas), refresh, areas);
+  }
+
+  /** Whether a render leaves `face`'s tile as it is, holding the depth a redraw would draw (`refreshFaces`). */
+  keepsFace(face: number): boolean {
+    return this.redraws.keeps(face);
+  }
+
+  /** The part of `face`'s tile a render draws, null for all of it (`refreshFaces`). */
+  redrawArea(face: number): CascadeArea | null {
+    return this.redraws.area(face);
+  }
+
+  /** Whether the pass that just began keeps its tile, and so lists no caster (`TileRedraws.takesKept`). */
+  takesKeptPass(face: number): boolean {
+    return this.redraws.takesKept(face);
+  }
+
+  /** The part of its tile the pass that just began draws (`TileRedraws.takeArea`). */
+  takePassArea(): CascadeArea | null {
+    return this.redraws.takeArea();
   }
 
   // The atlas keeps its own bilinear compare filtering: a filter's sampling mode would change every tile's.
@@ -918,8 +1079,6 @@ export function createAtlasShadowGenerator(light: SpotLight | PointLight, size: 
 
 /** The first cascade `shadowdebug farcascades off` draws on alternate frames: the first two hold the near shadows. */
 const FIRST_DEFERRED_CASCADE = 2;
-/** Every cascade's bit (`AtlasCascadedShadowGenerator.staleCascades`): Babylon's cascaded maps hold at most four. */
-const ALL_CASCADES = 0xf;
 
 /**
  * The sun's cascaded shadow generator drawing each cascade into its own tile of the Scene's atlas, built with its
@@ -932,23 +1091,8 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
   private readonly lengths: number[] = [];
   private readonly depth = new Vector4(0, 0, 0, 0);
   declare private corrections: Vector3[];
-  /**
-   * Per cascade, whether its tile has been cleared and drawn since the map was made (`defersCascade`). Set as the map
-   * is initialised, which Babylon's constructor does before this class's own fields would be.
-   */
-  declare private cascadeDrawn: boolean[];
-  /**
-   * Per cascade (a bit each), whether its tile must be drawn at the map's next render: every cascade, until a refresh
-   * that knows which changed says otherwise (`refreshCascades`). A drawn pass clears its bit; any other reset of the
-   * map's refresh counter (a pass that skipped a caster not ready, a debug switch, a new refresh rate) sets them all.
-   */
-  declare private staleCascades: number;
-  /** Per stale cascade, the part of its tile that is stale (`refreshCascades`); null for all of it. */
-  declare private staleAreas: (CascadeArea | null)[];
-  /** `staleAreas`' own records, one per cascade: a refresh's are written over by the next map's before this one draws. */
-  declare private areaRecords: CascadeArea[];
-  /** A refresh with its own cascade mask is resetting the map's refresh counter (`refreshCascades`). */
-  declare private selectiveRefresh: boolean;
+  /** Which cascades the next render draws, and where. Set as Babylon's constructor initialises the map. */
+  declare private redraws: TileRedraws;
   /** The share of the shadow distance's far end over which the shadow fades out (`ShadowSettings.fadeFraction`). */
   fadeFraction = 0;
   /** Automatic bias (`ShadowSettings.autoBias`): receivers compare against their own plane (receiver-plane PCF). */
@@ -1043,7 +1187,7 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
     const csm = this as unknown as {
       _viewSpaceFrustumsZ: number[]; _frustumLengths: number[]; _cascadeMinExtents: Vector3[]; _cascadeMaxExtents: Vector3[];
     };
-    const cascadeDrawn: boolean[] = this.cascadeDrawn = [];
+    const redraws = this.redraws = new TileRedraws(this._shadowMap as AtlasTileTarget);
     drawIntoTiles(this._shadowMap as AtlasTileTarget, this, this.placement.atlas, (cascade) => {
       this.views[cascade]!.copyFrom(this.getCascadeTransformMatrix(cascade)!);
       // The splits the cascades are drawn for, computed as the map binds.
@@ -1066,35 +1210,14 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
     }, {
       defers: (cascade) => this.cascadeDeferral(cascade),
       area: (cascade) => this.redrawArea(cascade),
-      began: (cascade, deferral) => {
-        this.keptPass = deferral === "kept" ? cascade : -1;
-        this.passArea = deferral === false ? this.redrawArea(cascade) : null;
-      },
-      drawn: (cascade) => {
-        cascadeDrawn[cascade] = true;
-        this.staleCascades &= ~(1 << cascade);
-      },
+      began: (cascade, deferral) => redraws.began(cascade, deferral === "kept", deferral === false ? this.redrawArea(cascade) : null),
+      drawn: (cascade) => redraws.drew(cascade),
     });
     // The rasteriser's depth clamp (`SM_DEPTHCLAMP 3`) holds for the cascade passes only.
     const map = this._shadowMap!;
     const engine = this._scene.getEngine();
     map.onBeforeRenderObservable.add(() => cascadeDepthClamp(engine, this.clampsInRasteriser()));
     map.onAfterRenderObservable.add(() => cascadeDepthClamp(engine, false));
-    this.staleCascades = ALL_CASCADES;
-    this.staleAreas = this.placement.tiles.map(() => null);
-    this.areaRecords = this.placement.tiles.map(() => ({ minX: 0, minY: 0, maxX: 0, maxY: 0 }));
-    this.selectiveRefresh = false;
-    // Every reset passes through the map's object renderer: the map's own, a new refresh rate, and a mesh found not
-    // ready in a pass.
-    const renderer = (this._shadowMap as unknown as { _objectRenderer: { resetRefreshCounter(): void } })._objectRenderer;
-    const reset = renderer.resetRefreshCounter.bind(renderer);
-    renderer.resetRefreshCounter = () => {
-      if (!this.selectiveRefresh) {
-        this.staleCascades = ALL_CASCADES;
-        this.staleAreas.fill(null);
-      }
-      reset();
-    };
   }
 
   /**
@@ -1105,21 +1228,18 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
    * clears and draws no more (`redrawArea`).
    */
   refreshCascades(mask: number, refresh: () => void, areas?: readonly (CascadeArea | null)[]): void {
-    for (let cascade = 0; cascade < this.staleAreas.length; cascade++) {
-      const bit = 1 << cascade;
-      // One already stale waits for a draw that has not come: what made it so may lie outside this refresh's area.
-      if (!(mask & bit)) continue;
-      const area = this.staleCascades & bit ? null : areas?.[cascade];
-      this.staleAreas[cascade] = area ? Object.assign(this.areaRecords[cascade]!, area) : null;
-    }
-    this.staleCascades |= mask;
-    this.refreshFrame = this._scene.getEngine().frameId;
-    this.selectiveRefresh = true;
-    try {
-      refresh();
-    } finally {
-      this.selectiveRefresh = false;
-    }
+    this.redraws.refresh(mask, refresh, areas);
+  }
+
+  /**
+   * Whether a render that draws the cascades of `mask` (a bit each) whole loads the page of `cascade`'s tile rather than
+   * clears it: the page also holds another map's tile, or one of this map's that the render leaves as it is.
+   */
+  loadsPage(cascade: number, mask: number): boolean {
+    const { tiles, atlas } = this.placement;
+    const page = tiles[cascade]!.layer;
+    for (let index = 0; index < tiles.length; index++) if (tiles[index]!.layer === page && !(mask & (1 << index))) return true;
+    return !atlas.tiles.holdsOnly(page, this.placement.own);
   }
 
   /**
@@ -1128,8 +1248,7 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
    * other reset marks every cascade). A render with no refresh in its frame draws every cascade.
    */
   keepsCascade(cascade: number): boolean {
-    return this.cascadeDrawn[cascade] === true && (this.staleCascades & (1 << cascade)) === 0 &&
-      this.refreshFrame === this._scene.getEngine().frameId;
+    return this.redraws.keeps(cascade);
   }
 
   /**
@@ -1137,7 +1256,7 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
    * refresh in this Engine frame found (`refreshCascades`), holds what a redraw would draw everywhere else.
    */
   redrawArea(cascade: number): CascadeArea | null {
-    return this.cascadeDrawn[cascade] === true && this.refreshFrame === this._scene.getEngine().frameId ? this.staleAreas[cascade] ?? null : null;
+    return this.redraws.area(cascade);
   }
 
   /**
@@ -1145,15 +1264,8 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
    * pass, as `takesKeptPass`.
    */
   takePassArea(): CascadeArea | null {
-    const area = this.passArea;
-    this.passArea = null;
-    return area;
+    return this.redraws.takeArea();
   }
-
-  private passArea: CascadeArea | null = null;
-
-  /** The Engine frame of the last `refreshCascades`. */
-  private refreshFrame = -1;
 
   /**
    * Debug (`shadowdebug farcascades off`): whether `cascade` is left out of a render in this Engine frame. The
@@ -1162,7 +1274,7 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
    * render that left one out asks for another (`drawIntoTiles`), so a map that draws on change is whole a frame later.
    */
   defersCascade(cascade: number): boolean {
-    return cascade >= FIRST_DEFERRED_CASCADE && this.cascadeDrawn[cascade] === true &&
+    return cascade >= FIRST_DEFERRED_CASCADE && this.redraws.drawn[cascade] === true &&
       (this._scene.getEngine().frameId & 1) === 1 && shadowDebugOff(this._scene, "farcascades");
   }
 
@@ -1172,13 +1284,8 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
    * start.
    */
   takesKeptPass(cascade: number): boolean {
-    const kept = this.keptPass === cascade;
-    this.keptPass = -1;
-    return kept;
+    return this.redraws.takesKept(cascade);
   }
-
-  /** The pass that began keeping its tile, until its caster list asks (`takesKeptPass`); -1 for none. */
-  private keptPass = -1;
 
   /** How a render treats `cascade`'s pass: left for later (`defersCascade`), kept (`keepsCascade`), or drawn. */
   private cascadeDeferral(cascade: number): PassDeferral {
