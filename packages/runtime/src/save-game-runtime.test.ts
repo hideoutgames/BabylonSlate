@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, createDefaultSceneLayer, type SaveGameDefinition, type SaveGameStorage, type SerializedComponent } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, type DataAssetCatalogEntry, type SaveGameDefinition, type SaveGameStorage, type SerializedComponent } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import type { CompiledScript } from "./script-host";
@@ -792,6 +792,51 @@ describe("runtime Save Game", () => {
         for (const id of ["unsaved", "unplaced"]) expect(speed(id).linear.z).toBeCloseTo(4);
       } finally { runtime.stop(); }
     });
+  });
+
+  it("keeps a Map in a Structure field through Set Save, a save and a load", async () => {
+    const storage = new MemoryStorage();
+    const inventory: SaveGameDefinition = { id: "progress", schemaVersion: 1, fields: [
+      { id: "f-bag", name: "Bag", type: "struct", structId: "bag", defaultValue: { Counts: [{ key: "rope", value: 1 }], Pouches: [] } },
+    ] };
+    const field = (id: string, name: string, extra: Record<string, unknown>) => ({ id, name, typeId: "int", ...extra });
+    const dataAssets: DataAssetCatalogEntry[] = [
+      { guid: "bag", name: "Bag", type: "Structure", payload: { fields: [
+        field("s-counts", "Counts", { container: "map", keyTypeId: "string" }),
+        field("s-pouches", "Pouches", { typeId: "struct", typeClassId: "pouch", container: "array" }),
+      ] } },
+      { guid: "pouch", name: "Pouch", type: "Structure", payload: { fields: [field("p-slots", "Slots", { container: "map", keyTypeId: "int" })] } },
+    ];
+    const keeper: CompiledScript = { assetGuid: "keeper-asset", classId: "Keeper", parentClassId: "Actor", anchors: [],
+      entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "write", event: "Write", isAsync: false }],
+      source: `export function read(ctx) { ctx.self.setVariable("bag", ctx.getSaveField("f-bag", "struct", "single")); }
+        export function write(ctx) { ctx.setSaveField("f-bag", { Counts: new Map([["apple", 2]]), Pouches: [{ Slots: new Map([[3, 4]]) }] }, "struct", "single"); }` };
+    const start = async () => {
+      const commands: CommandMessage[] = [];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [createActor("keeper", "Keeper", { classId: "Keeper" })] },
+        playSceneGuid: "level", dataAssets, onCommand: (command) => commands.push(command) });
+      const service = runtime.configureSaveGame({ projectId: "project", definition: inventory, storage });
+      await runtime.loadScripts([keeper]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      const run = (event: string) => { const actor = runtime.getWorld().findActor("keeper")!; runtime.invokeScriptEvent("Keeper", event, actor); return actor.getVariable("bag"); };
+      return { runtime, service, run, errors: () => commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []) };
+    };
+    const written = { Counts: new Map([["apple", 2]]), Pouches: [{ Slots: new Map([[3, 4]]) }] };
+    const first = await start();
+    try {
+      expect(first.run("Read")).toEqual({ Counts: new Map([["rope", 1]]), Pouches: [] });
+      first.run("Write");
+      expect(first.errors()).toEqual([]);
+      expect(first.run("Read")).toEqual(written);
+      expect(await first.service.saveGame()).toMatchObject({ ok: true });
+    } finally { first.runtime.stop(); }
+    const next = await start();
+    try {
+      expect(await next.service.loadGame()).toMatchObject({ ok: true });
+      expect(next.run("Read")).toEqual(written);
+      expect(next.errors()).toEqual([]);
+    } finally { next.runtime.stop(); }
   });
 
   describe("Set Save Field", () => {

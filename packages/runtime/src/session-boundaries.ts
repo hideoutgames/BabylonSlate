@@ -1,6 +1,6 @@
 import type { SessionBoundaryRequest, SessionBoundaryResult, SessionPauseReason } from "@haptic/bridge";
-import { typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
-import { SaveGameError, SaveGameService, type SaveGameField, type SaveGameServiceOptions, type SaveGameValue, type SerializedScene } from "@haptic/core";
+import { saveFieldSlot, typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
+import { SaveGameError, SaveGameService, type SaveGameServiceOptions, type SaveGameValue, type SerializedScene } from "@haptic/core";
 import {
   Actor,
   type ActorComponent,
@@ -345,12 +345,4 @@ export class SessionBoundaries {
       }
     }
   }
-}
-
-/** A Save Game field's value type as a typed slot (`typedValuesToSaved`). */
-function saveFieldSlot(field: SaveGameField) {
-  return {
-    typeId: field.type, typeClassId: field.enumId ?? field.structId, container: field.container,
-    keyTypeId: field.keyType, keyTypeClassId: field.keyEnumId ?? field.keyStructId,
-  };
 }

@@ -10,6 +10,7 @@
  * the game's own (`game`, keyed by name) for the defaults of added fields. Values are walked as `mapTypedValuesInSlot`
  * walks them, plus a saved actor variable's encoded Map (`{ $saveReference: "map", entries }`).
  */
+import type { SaveGameField } from "@haptic/core";
 import {
   DOCUMENT_FROM_RUNTIME_FIELD_KEYS,
   enumMemberById,
@@ -24,6 +25,14 @@ import {
   type TypedValueSlot,
   type TypeSchemas,
 } from "@haptic/scripting";
+
+/** A Save Game field's value type as a typed slot. */
+export function saveFieldSlot(field: SaveGameField): TypedValueSlot {
+  return {
+    typeId: field.type, typeClassId: field.enumId ?? field.structId, container: field.container,
+    keyTypeId: field.keyType, keyTypeClassId: field.keyEnumId ?? field.keyStructId,
+  };
+}
 
 /** The schemas saves translate with: ids (`enums`, `structs`) and the game's names (`game`). */
 export type SavedValueSchemas = Pick<TypeSchemas, "enums" | "structs"> & { game?: TypeSchemas };
@@ -95,4 +104,41 @@ export function typedValuesFromSaved(slot: TypedValueSlot, value: unknown, schem
     },
   });
   return { value: next, missing, droppedFields, misfitFields };
+}
+
+type StructSchemas = TypeSchemas["structs"];
+
+/** Whether a Structure has a Map field at any depth. */
+function structureHoldsMap(guid: string | undefined, structs: StructSchemas, visited = new Set<string>()): boolean {
+  if (!guid || visited.has(guid)) return false;
+  visited.add(guid);
+  return (structs[guid]?.fields ?? []).some((field) => field.container === "map" ||
+    (field.typeId === "struct" && structureHoldsMap(field.typeClassId, structs, visited)));
+}
+
+function structureForGame(typeId: string | undefined, guid: string | undefined, value: unknown, structs: StructSchemas): unknown {
+  if (typeId !== "struct" || !isRecord(value) || !structureHoldsMap(guid, structs)) return value;
+  const next = { ...value };
+  for (const field of structs[guid!]!.fields) {
+    if (!Object.hasOwn(value, field.name)) continue;
+    const inner = structureMapsForGame(field, value[field.name], structs);
+    next[field.name] = field.container === "map" && Array.isArray(inner)
+      ? new Map(inner.map((entry: { key: unknown; value: unknown }) => [entry.key, entry.value])) : inner;
+  }
+  return next;
+}
+
+/**
+ * A Save Data value of `slot` with every Map field of the Structures in it, at any depth, as the Map graphs and Code
+ * read; Save Data holds those as `{ key, value }` entries. The slot's own container keeps its stored form. `structs` are
+ * the game's Structures (`SavedValueSchemas.game`).
+ */
+export function structureMapsForGame(slot: TypedValueSlot, value: unknown, structs: StructSchemas): unknown {
+  if (slot.container !== "array" && slot.container !== "map") return structureForGame(slot.typeId, slot.typeClassId, value, structs);
+  if (!Array.isArray(value)) return value;
+  if (slot.container === "array") return value.map((entry) => structureForGame(slot.typeId, slot.typeClassId, entry, structs));
+  return value.map((entry) => isRecord(entry) ? {
+    ...entry, key: structureForGame(slot.keyTypeId, slot.keyTypeClassId, entry.key, structs),
+    value: structureForGame(slot.typeId, slot.typeClassId, entry.value, structs),
+  } : entry);
 }

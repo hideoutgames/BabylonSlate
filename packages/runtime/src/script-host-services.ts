@@ -50,6 +50,7 @@ import type { InputBindingControls } from "@haptic/input";
 import type { EditorDataApi, MoveToResult } from "@haptic/scripting";
 import type { RuntimeAssetCatalog } from "./asset-catalog";
 import type { RuntimeDataApi } from "./data-catalog";
+import type { SavedValueSchemas } from "./save-game-typed-values";
 import type { LogSeverity } from "./log-ring";
 import type { TweenRequest } from "./tween-runtime";
 import type { RegisteredPostProcess } from "./scene-post-process";
@@ -139,6 +140,8 @@ export type LayerComponentProjection = {
 export interface ScriptHostServices {
   saveGame?: SaveGameService;
   registerSaveActor?(actor: EngineObject, persistentId?: string): void;
+  /** The project's Structures as the game keys them, which name the Map fields in a Save Data Structure. */
+  savedValueSchemas?(): SavedValueSchemas;
   getSaveActorId?(actor: Actor): string;
   resolveSaveActor?(id: string): Actor | undefined;
   /** Read-only session data, shared by runtime and editor utility graphs. */
