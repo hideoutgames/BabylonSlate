@@ -193,7 +193,7 @@ Errors stop **Play** and packaging and mark the asset **Compile Error**; warning
 | `this.print(value, duration?)` | Shows the value on screen for `duration` seconds (2 by default), as **Print** does. |
 | `this.destroy()` | Destroys the actor (for a component, its actor). |
 
-`this.ctx` belongs to the call Haptic is making: use it inside methods Haptic calls, not from a timer or a promise you keep for later. An `async` method keeps it after each `await`:
+`this.ctx` belongs to the call Haptic is making: use it inside methods Haptic calls, not from a timer or a promise you keep for later. An `async` method that is [awaited or returned](#await-or-return-async-methods) keeps it after each `await`:
 
 ```ts
 override async beginPlay() {
@@ -268,7 +268,7 @@ Here `clickSound` is a field of the class holding an Audio asset (`clickSound: A
 - **Development Only** functions, such as `Engine.Debug.printString` and the Draw Debug functions, do nothing in a packaged game that leaves Development Only nodes out, as those nodes do in graphs.
 - Using `Engine` or `Math` as a value, such as `const all = Engine`, puts every engine function into the class's compiled code, and is reported as a warning.
 
-Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls, in functions those methods call, including after an `await`, and in functions you pass to an engine function to run later ([Timers](#timers)), not from a JavaScript `setTimeout` or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing a name in a Code tab suggests `Engine`, and typing `Engine.` lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
+Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls, in functions those methods call, including after an `await` when the call is [awaited or returned](#await-or-return-async-methods), and in functions you pass to an engine function to run later ([Timers](#timers)), not from a JavaScript `setTimeout` or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing a name in a Code tab suggests `Engine`, and typing `Engine.` lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
 
 ### Using assets in code
 
@@ -524,6 +524,32 @@ async openSlowly(seconds: number): Promise<number> {
 - A child that overrides an `async` method with one that is not `async` still works: the graph goes on at once. One that makes an inherited method `async` is waited for too.
 - Engine methods such as `beginPlay` or `tick` can be `async` as well, but Haptic does not wait for them: it starts each one and goes on, so `tick` runs every frame even while an earlier one still waits. A BT Task's `activate` and `tick` are the exception: the task finishes when the method does.
 - Code calling another object's method calls it on the object ([Other objects](#other-objects)); an `async` one returns a Promise to `await`.
+
+#### Await or return async methods
+
+When your code starts an `async` method, `await` it or `return` it, all the way up to the method or handler Haptic calls. Haptic keeps the engine available to a call until the Promise it returned finishes. A method that is started and left alone runs up to its first wait; after that, `this.ctx`, the engine functions and other objects' members throw an error in it.
+
+```ts
+opened = new EventDispatcher<[]>();
+
+override async beginPlay() {
+  // A handler that returns the Promise.
+  this.opened.bind(() => this.announce("opened"));
+  // An async method that awaits it.
+  await this.announce("started");
+}
+
+async announce(what: string) {
+  await Engine.Timers.delay(0.5);
+  this.log(what, this.getActorLocation().y);
+}
+```
+
+- To start one from a method that is not `async`, such as `tick`, return it (`return this.attack();`), or make the method `async` and await it. Haptic does not wait for `tick` either way, so the next frame's `tick` still runs.
+- To start several at once, await them together: `await Promise.all([this.fade(), this.attack()])`.
+- **Compiler Results** warns when a function that is not `async` starts one of the class's `async` methods, or an `async` function of the same source, without `await` or `return`. It does not see another object's method, nor a call in an `async` function that finishes before the method it started, so check those yourself.
+- `void this.attack()` says you mean to leave it alone and gives no warning, but the engine is lost after its first wait all the same.
+- A tween is an engine function, not a method of yours: started on `this` without `await`, it runs to its end.
 
 Graphs see the members of an open Code asset as you type them, as they do an open graph Class's: their types, the interfaces it implements and the events its parent's engine base gives it are read as they will be when you save. A closed Code asset's members are the ones it was last saved with.
 

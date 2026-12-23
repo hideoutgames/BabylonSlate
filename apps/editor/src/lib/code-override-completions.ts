@@ -18,7 +18,7 @@ import { codeApiMembersOf } from "./code-api-members";
 import { codeAncestorStub, codeBaseTicks, codeMemberSignature, codeMemberStub, type CodeStubMember } from "./code-members";
 
 /** A Code ancestor's public method, as its saved header lists it (`CodeHeaderMeta.codeMethods`). */
-export type CodeAncestorMethod = Pick<CodeMethod, "name" | "params" | "returnAnnotation" | "sealed">;
+export type CodeAncestorMethod = Pick<CodeMethod, "name" | "params" | "returnAnnotation" | "sealed"> & { isAsync?: true };
 
 /** A Code ancestor's public field, as its saved header lists it (`CodeHeaderMeta.codeFields`). */
 export type CodeAncestorField = Pick<CodeField, "name" | "annotation">;
