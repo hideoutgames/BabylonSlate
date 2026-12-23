@@ -4,8 +4,15 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { Scene } from "@babylonjs/core/scene";
 import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { createDefaultScene } from "@haptic/core";
 import { buildFloatDdsCubeFixture } from "@haptic/test-kit/environment-fixtures";
+import { createEngine } from "./editor-engine";
+import { readEnvironmentBaseRadiance } from "./environment-base-radiance";
+import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
+import { managedRenderReservations } from "./managed-render-resources";
+import { mockCubeTextureIO } from "./texture-test-fixtures";
+import { probeVariantSwaps } from "./variant-swaps";
 import { ResourceCache, type ResourceLease } from "./resource-cache";
 import { applySceneEnvironment } from "./scene-illumination";
 import { createSkyboxMesh } from "./skybox";
@@ -13,7 +20,12 @@ import { isEnvironmentLightingReady } from "./environment-lighting";
 import { retainFilteredEnvironment, type FilteredEnvironment } from "./environment-prefilter";
 
 // The GGX pass needs a GPU; the controller's use of its result is what this covers.
-vi.mock("./environment-prefilter", () => ({ retainFilteredEnvironment: vi.fn() }));
+vi.mock("./environment-prefilter", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./environment-prefilter")>(),
+  retainFilteredEnvironment: vi.fn(),
+}));
+// Nor can a headless engine read pixels back: each test answers the irradiance reads.
+vi.mock("./environment-base-radiance", () => ({ readEnvironmentBaseRadiance: vi.fn() }));
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -88,4 +100,161 @@ it("lights from the unfiltered sky when filtering fails", async () => {
   expect(isEnvironmentLightingReady(scene)).toBe(true);
   expect(error).toHaveBeenCalledOnce();
   expect(filter.held()).toBe(0);
+});
+
+class FakeCanvas {
+  width = 640;
+  height = 480;
+  clientWidth = 640;
+  clientHeight = 480;
+  addEventListener() {}
+  removeEventListener() {}
+}
+
+interface IrradianceRead { answer(): void; fail(): void }
+
+/** The editor's view of the default scene under a clear Atmosphere, with the irradiance reads the test answers. */
+async function atmosphereView() {
+  const { retainFilteredEnvironment: retainReal } = await vi.importActual<typeof import("./environment-prefilter")>("./environment-prefilter");
+  vi.mocked(retainFilteredEnvironment).mockImplementation(retainReal);
+  const reads: IrradianceRead[] = [];
+  vi.mocked(readEnvironmentBaseRadiance).mockReset().mockImplementation(() => new Promise((resolve, reject) => {
+    reads.push({
+      answer: () => resolve({ size: 4, linear: true, faces: Array.from({ length: 6 }, () => new Float32Array(64).fill(0.5)) }),
+      fail: () => reject(new Error("controlled readback failure")),
+    });
+  }));
+  const engine = adaptNullEngineFrameGraph(new NullEngine());
+  mockCubeTextureIO(engine);
+  engine.customAnimationFrameRequester = { requestAnimationFrame: () => 0 };
+  engine._features.allowTexturePrefiltering = true;
+  engine.updateTextureWrappingMode = () => {};
+  engine.generateMipMapsForCubemap = () => {};
+  // The installed NullEngine builds a cube target's texture but never attaches it.
+  const createCube = engine.createRenderTargetCubeTexture.bind(engine);
+  engine.createRenderTargetCubeTexture = (...args) => {
+    const target = createCube(...args);
+    target.setTexture(engine.getLoadedTexturesCache().at(-1)!);
+    target.texture!.isReady = true;
+    return target;
+  };
+  Object.assign(engine.getCaps(), {
+    maxTextureSize: 4096, maxDrawBuffers: 4, drawBuffersExtension: true, depthTextureExtension: true,
+    textureFloatRender: true, textureHalfFloatRender: true, textureLOD: true,
+  });
+  const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+  disposers.push(() => { handle.dispose(); engine.dispose(); });
+  const document = createDefaultScene();
+  for (const actor of document.actors) for (const component of actor.components ?? [])
+    if (component.classId === "SkyboxComponent") component.properties = { ...component.properties, clouds: 0 };
+  handle.loadScene(document);
+  let now = 10_000, drawn = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  handle.scene.onAfterRenderObservable.add(() => { drawn++; });
+  /** One display frame; whether it drew. */
+  const frame = async () => {
+    now += 1000 / 60;
+    for (let turn = 0; turn < 4; turn++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const before = drawn;
+    handle.scheduler.invalidate("manual");
+    engine.beginFrame();
+    engine._renderFrame();
+    engine.endFrame();
+    return drawn > before;
+  };
+  const answerAll = () => { for (const read of reads.splice(0)) read.answer(); };
+  const sun = handle.scene.lights.find((light): light is DirectionalLight => light instanceof DirectionalLight)!;
+  let elevation = 45;
+  const turnSun = (degrees: number) => {
+    elevation += degrees;
+    const angle = elevation * Math.PI / 180;
+    sun.direction.set(0, -Math.sin(angle), Math.cos(angle));
+  };
+  /** Frames until the view draws steadily, answering every read. */
+  const settle = async () => {
+    for (let count = 0, streak = 0; streak < 30; count++) {
+      if (count === 600) throw new Error("The view never drew steadily.");
+      answerAll();
+      streak = await frame() ? streak + 1 : 0;
+    }
+  };
+  const environmentBytes = () => managedRenderReservations(engine).categoryBytes.environment;
+  return { scene: handle.scene, reads, frame, answerAll, turnSun, settle, environmentBytes };
+}
+
+it("lights the first frame only once its irradiance is there", async () => {
+  const { reads, frame, answerAll } = await atmosphereView();
+  let drew = false;
+  for (let count = 0; count < 60; count++) drew = await frame() || drew;
+  expect(reads).toHaveLength(1);
+  expect(drew).toBe(false);
+  answerAll();
+  for (let count = 0; count < 60 && !drew; count++) drew = await frame();
+  expect(drew).toBe(true);
+});
+
+it("draws every frame under a moving sun, with a cube and its irradiance swapped together", async () => {
+  const { scene, frame, answerAll, turnSun, settle } = await atmosphereView();
+  await settle();
+  // The first change that makes the view ask its Materials again holds one frame for an editor helper's, whatever it is.
+  turnSun(5);
+  await settle();
+  vi.mocked(readEnvironmentBaseRadiance).mockClear();
+  const lit = new Set<unknown>();
+  let held = 0, unlit = 0;
+  scene.onAfterRenderObservable.add(() => {
+    lit.add(scene.environmentTexture?.getInternalTexture());
+    if (!scene.environmentTexture?.sphericalPolynomial) unlit++;
+  });
+  for (let count = 0; count < 180; count++) {
+    turnSun(5 / 60);
+    answerAll();
+    if (!await frame()) held++;
+  }
+  expect(held).toBe(0);
+  expect(unlit).toBe(0);
+  // Three seconds at one renewal per 200 ms.
+  expect(vi.mocked(readEnvironmentBaseRadiance).mock.calls.length).toBeGreaterThan(10);
+  expect(lit.size).toBeGreaterThan(10);
+});
+
+it("asks a strict probe to wait for the sky's new light while steady frames go on", async () => {
+  const { scene, reads, frame, answerAll, turnSun, settle } = await atmosphereView();
+  await settle();
+  const before = scene.environmentTexture;
+  turnSun(20);
+  for (let count = 0; count < 20 && !reads.length; count++) expect(await frame()).toBe(true);
+  expect(reads).toHaveLength(1);
+  expect(scene.environmentTexture).toBe(before);
+  expect(isEnvironmentLightingReady(scene)).toBe(false);
+  expect(probeVariantSwaps(true, () => isEnvironmentLightingReady(scene))).toBe(true);
+  answerAll();
+  await vi.waitFor(() => expect(scene.environmentTexture).not.toBe(before));
+  expect(isEnvironmentLightingReady(scene)).toBe(true);
+});
+
+it("renews the light again after a read that failed or never answers, and keeps no cube of either", async () => {
+  const { scene, reads, frame, turnSun, settle, environmentBytes } = await atmosphereView();
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  await settle();
+  const bytes = environmentBytes();
+  const nextRead = async () => {
+    for (let count = 0; count < 600 && !reads.length; count++) expect(await frame()).toBe(true);
+    expect(reads).toHaveLength(1);
+    return reads.shift()!;
+  };
+  const before = scene.environmentTexture;
+  turnSun(5);
+  (await nextRead()).fail();
+  expect(await frame()).toBe(true);
+  expect(scene.environmentTexture).toBe(before);
+  expect(logged).toHaveBeenCalledOnce();
+
+  turnSun(5);
+  await nextRead();
+  // Never answered: the sun stands still from here, yet its light arrives through another cube.
+  await nextRead().then((read) => read.answer());
+  await vi.waitFor(() => expect(scene.environmentTexture).not.toBe(before));
+  await settle();
+  expect(environmentBytes()).toBe(bytes);
 });

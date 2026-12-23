@@ -323,6 +323,11 @@ export class AtmosphereSky {
     return { cube: next.cube, pending: false };
   }
 
+  /** Draws the light again at the next `environment()`: the last cube's never arrived. */
+  renewLight(): void {
+    this.cubeSun.r = NaN;
+  }
+
   private captureReady(): boolean {
     const engine = this.scene.getEngine();
     if (!this.capture && !this.captureFailed) {
