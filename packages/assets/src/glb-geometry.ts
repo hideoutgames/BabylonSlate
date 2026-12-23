@@ -486,13 +486,14 @@ function appendPrimitive(
 }
 
 /**
- * Calls `visit` with every primitive of the default scene (every node when it has none) and its node's world matrix,
- * as the cook reads them: a node reached twice (through a cycle, or from two parents) once, a node scaled to nothing on
- * every axis skipped with its children, and a hierarchy deeper than {@link GLTF_MAX_NODE_DEPTH} an import limit.
+ * Calls `visit` with every primitive of the default scene (every node when it has none), its node's world matrix and
+ * the node, as the cook reads them: a node reached twice (through a cycle, or from two parents) once, a node scaled to
+ * nothing on every axis skipped with its children, and a hierarchy deeper than {@link GLTF_MAX_NODE_DEPTH} an import
+ * limit.
  */
 function forEachScenePrimitive(
   json: Record<string, unknown>,
-  visit: (primitive: Record<string, unknown>, world: Mat4) => void,
+  visit: (primitive: Record<string, unknown>, world: Mat4, node: Record<string, unknown>) => void,
 ): void {
   const nodes = Array.isArray(json.nodes) ? json.nodes : [];
   const meshes = Array.isArray(json.meshes) ? json.meshes : [];
@@ -506,7 +507,7 @@ function forEachScenePrimitive(
     const world = multiplyMat(parent, nodeMatrix(node));
     if (typeof node.mesh === "number") {
       const primitives = asRecord(meshes[node.mesh]).primitives;
-      for (const primitive of Array.isArray(primitives) ? primitives : []) visit(asRecord(primitive), world);
+      for (const primitive of Array.isArray(primitives) ? primitives : []) visit(asRecord(primitive), world, node);
     }
     const children = Array.isArray(node.children) ? node.children : [];
     for (const child of children) {
@@ -654,6 +655,63 @@ function collectSceneTriangles(
   const indices: number[] = [];
   forEachScenePrimitive(json, (primitive, world) => appendPrimitive(json, bin, primitive, world, scale, positions, indices));
   return positions.length === 0 ? null : { positions, indices };
+}
+
+/** What a collision node's mesh is: solids without a dent, one for each connected piece, or a surface of any form. */
+export type GltfCollisionKind = "convex" | "mesh";
+
+/** A collision node, with its rest-pose triangles where {@link readGltfTriangles} has a model's. */
+export interface GltfCollisionNode {
+  name: string;
+  kind: GltfCollisionKind;
+  /** They face out of their solids, under a mirrored node too. */
+  triangles: GltfTriangles;
+}
+
+/**
+ * The kind of a collision node: one whose `extras.collision`, "convex" or "mesh", says its mesh is there to bump into
+ * and is no part of the picture, as Tile3D marks its collisions. Null for any other node.
+ */
+export function gltfCollisionKind(node: Record<string, unknown>): GltfCollisionKind | null {
+  const kind = asRecord(node.extras).collision;
+  return typeof node.mesh === "number" && (kind === "convex" || kind === "mesh") ? kind : null;
+}
+
+/** Whether a node's matrix mirrors its mesh, which turns every triangle inside out. */
+function isMirrored(m: Mat4): boolean {
+  return m[0]! * (m[5]! * m[10]! - m[6]! * m[9]!) - m[4]! * (m[1]! * m[10]! - m[2]! * m[9]!) +
+    m[8]! * (m[1]! * m[6]! - m[2]! * m[5]!) < 0;
+}
+
+/**
+ * The default scene's collision nodes that hold triangles. None when the geometry of any cannot be read: a part of a
+ * model's collisions would collide wrongly.
+ */
+export function readGltfCollisionNodes(
+  json: Record<string, unknown>,
+  bin: Uint8Array,
+  importScale: number,
+): GltfCollisionNode[] {
+  const scale = importScaleOf(importScale);
+  const found = new Map<Record<string, unknown>, GltfCollisionNode>();
+  try {
+    forEachScenePrimitive(json, (primitive, world, node) => {
+      const kind = gltfCollisionKind(node);
+      if (!kind) return;
+      const name = typeof node.name === "string" ? node.name.trim() : "";
+      const entry = found.get(node) ?? { name: name || "Collision", kind, triangles: { positions: [], indices: [] } };
+      found.set(node, entry);
+      const { positions, indices } = entry.triangles;
+      const first = indices.length;
+      appendPrimitive(json, bin, primitive, world, scale, positions, indices);
+      if (!isMirrored(world)) return;
+      for (let i = first; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2]!, indices[i + 1]!];
+    });
+  } catch (error) {
+    if (error instanceof GltfGeometryUnreadableError) return [];
+    throw error;
+  }
+  return [...found.values()].filter((node) => node.triangles.indices.length > 0);
 }
 
 /** An axis-aligned box: the smallest and largest x, y and z. */

@@ -1,8 +1,15 @@
-import { UNITS_PER_METRE, type CollisionTriangleMesh } from "@haptic/core";
+import { packCollisionTriangleMesh, UNITS_PER_METRE, type CollisionTriangleMesh } from "@haptic/core";
 import { newAssetGuid } from "./guid";
 import { convexHull3d, type HullVec3 } from "./convex-hull";
-import { readGltfPositionBounds, readGltfTriangles, type GltfBounds, type GltfTriangles } from "./glb-geometry";
+import {
+  readGltfPositionBounds,
+  readGltfTriangles,
+  type GltfBounds,
+  type GltfCollisionNode,
+  type GltfTriangles,
+} from "./glb-geometry";
 import { normalizeModelImportScale } from "./model-payload";
+import { followsHull, separateSolids, sturdyTriangles, weldTriangles } from "./triangle-solids";
 
 export type ModelSimpleColliderKind =
   | "box"
@@ -10,7 +17,8 @@ export type ModelSimpleColliderKind =
   | "capsule"
   | "cylinder"
   | "cone"
-  | "generated";
+  | "generated"
+  | "mesh";
 
 export type ModelSimpleCollider = {
   id: string;
@@ -23,7 +31,10 @@ export type ModelSimpleCollider = {
   radius?: number;
   halfHeight?: number;
   height?: number;
+  /** The corners of a `generated` hull or a `mesh`. */
   points?: HullVec3[];
+  /** A `mesh`'s triangles, three `points` each. Only an import makes one, from a collision node with dents. */
+  indices?: number[];
 };
 
 export const IDENTITY_SIMPLE_COLLIDER_TRANSFORM = {
@@ -40,6 +51,7 @@ export const SIMPLE_COLLIDER_KIND_LABELS: Record<ModelSimpleColliderKind, string
     cylinder: "Cylinder",
     cone: "Cone",
     generated: "Generated Collision",
+    mesh: "Triangle Mesh",
   };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -90,6 +102,19 @@ function parsePoints(value: unknown): HullVec3[] {
   });
 }
 
+/** Whole triangles of `count` points; one that names a point there is not is left out. */
+function parseTriangles(value: unknown, count: number): number[] {
+  const indices: unknown[] = Array.isArray(value) ? value : [];
+  const isPoint = (index: unknown): index is number =>
+    typeof index === "number" && Number.isInteger(index) && index >= 0 && index < count;
+  const triangles: number[] = [];
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+    if (isPoint(a) && isPoint(b) && isPoint(c)) triangles.push(a, b, c);
+  }
+  return triangles;
+}
+
 function parseKind(value: unknown): ModelSimpleColliderKind {
   if (
     value === "box" ||
@@ -97,7 +122,8 @@ function parseKind(value: unknown): ModelSimpleColliderKind {
     value === "capsule" ||
     value === "cylinder" ||
     value === "cone" ||
-    value === "generated"
+    value === "generated" ||
+    value === "mesh"
   ) {
     return value;
   }
@@ -161,6 +187,8 @@ export function createDefaultSimpleCollider(
       return { ...base, kind, radius: 0.5 * m, height: m };
     case "generated":
       return { ...base, kind, points: [] };
+    case "mesh":
+      return { ...base, kind, points: [], indices: [] };
     case "box":
     default:
       return { ...base, kind: "box", halfExtents: { x: 0.5 * m, y: 0.5 * m, z: 0.5 * m } };
@@ -208,6 +236,10 @@ function normalizeModelSimpleCollider(value: unknown): ModelSimpleCollider {
       };
     case "generated":
       return { ...base, kind, points: parsePoints(record.points) };
+    case "mesh": {
+      const points = parsePoints(record.points);
+      return { ...base, kind, points, indices: parseTriangles(record.indices, points.length) };
+    }
     case "box":
     default: {
       const extents = asRecord(record.halfExtents);
@@ -313,6 +345,42 @@ export function cookGeneratedCollisionFromTriangles(
   return generateSimpleCollisionFromPoints(points, { id: options?.id, name });
 }
 
+/**
+ * The most corners a hull somebody shaped keeps, against {@link GENERATED_COLLISION_MAX_POINTS} for one made around a
+ * whole model: Havok holds a hull of up to 64 corners exactly and rounds a finer one off by less than thinning it out
+ * would.
+ */
+const AUTHORED_HULL_MAX_POINTS = 256;
+
+/**
+ * The simple colliders of a model's collision nodes, named after them. A "convex" node makes a hull for each of its
+ * separate solids, a "mesh" node one collider of its triangles. A solid of a "convex" node that is flat or has a dent
+ * after all keeps its triangles too, so nothing ever collides where there is no shape. Each collider stands at the
+ * middle of its shape, and with it the Model editor's gizmo.
+ */
+export function cookCollisionNodes(nodes: readonly GltfCollisionNode[]): ModelSimpleCollider[] {
+  const colliders: ModelSimpleCollider[] = [];
+  for (const node of nodes) {
+    const surface = weldTriangles(node.triangles);
+    for (const piece of node.kind === "convex" ? separateSolids(surface) : [surface]) {
+      const hull = node.kind === "convex" ? convexHull3d(piece.points, AUTHORED_HULL_MAX_POINTS) : [];
+      const mesh = hull.length >= 4 && followsHull(piece, hull) ? null : sturdyTriangles(piece);
+      const points = mesh?.points ?? hull;
+      if (points.length === 0) continue;
+      const [x, y, z] = boundsBoxFromPoints(points).center;
+      colliders.push({
+        ...createDefaultSimpleCollider(mesh ? "mesh" : "generated", {
+          name: uniqueSimpleColliderName(colliders, node.name),
+        }),
+        position: [x, y, z],
+        points: points.map((point) => ({ x: point.x - x, y: point.y - y, z: point.z - z })),
+        ...(mesh ? { indices: mesh.indices } : {}),
+      });
+    }
+  }
+  return colliders;
+}
+
 function coneConvexPoints(
   radius: number,
   height: number,
@@ -364,6 +432,8 @@ export function simpleColliderToPhysicsShape(
       };
     case "generated":
       return { kind: "convex", points: collider.points ?? [] };
+    case "mesh":
+      return { kind: "mesh", ...packCollisionTriangleMesh(collider.points ?? [], collider.indices ?? []) };
     case "box":
     default:
       return {

@@ -7,8 +7,8 @@ import { newAssetGuid } from "../guid";
 import { sniffSourceImageSize } from "../image-size";
 import { shouldCompressTexture } from "../texture-compression";
 import { MATERIAL_PAYLOAD_VERSION } from "../migration";
-import { cookGeneratedCollisionFromTriangles } from "../simple-collision";
-import { normalizeModelPayload, DEFAULT_MODEL_IMPORT_SCALE } from "../model-payload";
+import { cookCollisionNodes, cookGeneratedCollisionFromTriangles, type ModelSimpleCollider } from "../simple-collision";
+import { normalizeModelImportScale, normalizeModelPayload } from "../model-payload";
 import { normalizeSkeletonPayload } from "../skeleton-payload";
 import { findMatchingSkeleton } from "../skeleton-match";
 import { nextCopyName } from "../unique-names";
@@ -16,6 +16,7 @@ import type { ImportOptions, ImportResult } from "./types";
 import { baseName, extensionOf } from "./util";
 import { importedGltfMaterial } from "./gltf-material";
 import { assertImageSizeWithinLimits } from "./image";
+import { takeGltfCollisionNodes } from "./glb-collision-nodes";
 import {
   ingestGltfForImport,
   parseGlbForBrowse,
@@ -67,24 +68,28 @@ export async function importModel(
   const ingested = ingestGltfForImport(options.fileName, bytes, options.sidecars);
   const mime =
     ingested.mime || MIME_BY_EXTENSION[extension] || "application/octet-stream";
+  const importScale = normalizeModelImportScale(options.modelImportScale);
+  // The colliders and the occluder read the geometry synchronously and decode meshopt data, so the import waits for the
+  // decoder first.
+  await gltfGeometryDecodersReady();
+  // From here on the file has no collision nodes: no slot, bone, occluder or drawn mesh comes from one.
+  const { bytes: model, nodes: collisionNodes } = takeGltfCollisionNodes(ingested.bytes, importScale);
 
   const browse =
     mime === "model/gltf+json"
-      ? parseGltfJsonForBrowse(new TextDecoder().decode(ingested.bytes))
-      : parseGlbForBrowse(ingested.bytes);
+      ? parseGltfJsonForBrowse(new TextDecoder().decode(model))
+      : parseGlbForBrowse(model);
 
   if (!browse) {
     throw new Error(UNSUPPORTED_MODEL_FORMAT);
   }
-  // The collider and occluder read the geometry synchronously and decode meshopt data, so the import waits for the
-  // decoder first.
-  await gltfGeometryDecodersReady();
   return importFromBrowse(
     name,
     mime,
-    ingested.bytes,
+    model,
     browse,
-    options.modelImportScale,
+    importScale,
+    cookCollisionNodes(collisionNodes),
     options.skeletons,
   );
 }
@@ -100,7 +105,9 @@ function importFromBrowse(
   mime: string,
   bytes: Uint8Array,
   browse: GlbBrowseParse,
-  modelImportScale?: number,
+  importScale: number,
+  /** The colliders of the file's collision nodes, which take the place of a generated one. */
+  authoredColliders: ModelSimpleCollider[],
   skeletons: ImportOptions["skeletons"] = [],
 ): ImportResult[] {
   const results: ImportResult[] = [];
@@ -263,26 +270,23 @@ function importFromBrowse(
       ? browse.materials.map((material) => material.name)
       : materialGuids.map(() => "Material");
 
-  const importScale =
-    typeof modelImportScale === "number" &&
-    Number.isFinite(modelImportScale) &&
-    modelImportScale > 0
-      ? modelImportScale
-      : DEFAULT_MODEL_IMPORT_SCALE;
   // Rest-pose geometry is read once for the collider and the occluder. A
   // skinned model's vertices leave their rest pose, so it gets neither, and a
   // model whose clips move its meshes gets no occluder, which stays at rest.
   // Geometry the read cannot decode (Draco, malformed) gets a placeholder box
   // the size of the Model's declared bounds, and no occluder: an occluder must
-  // lie inside the surface, which bounds do not.
+  // lie inside the surface, which bounds do not. Colliders somebody made for
+  // the model take the generated one's place, on a rigged model too.
   const read = skeletonGuid == null ? readGltfTriangles(bytes, importScale) : null;
   const triangles = read?.triangles ?? null;
   const simpleColliders =
-    read
-      ? [cookGeneratedCollisionFromTriangles(triangles, {
-          placeholderBounds: read.problem ? readGltfPositionBounds(bytes, importScale) : null,
-        })]
-      : [];
+    authoredColliders.length > 0
+      ? authoredColliders
+      : read
+        ? [cookGeneratedCollisionFromTriangles(triangles, {
+            placeholderBounds: read.problem ? readGltfPositionBounds(bytes, importScale) : null,
+          })]
+        : [];
   const occluder = triangles && !browse.animatesMeshes ? bakeOccluderFromMesh(packGltfTriangles(triangles)) : null;
 
   results.unshift({
