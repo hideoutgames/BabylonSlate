@@ -15,7 +15,8 @@ import { mockCubeTextureIO } from "./texture-test-fixtures";
 import { probeVariantSwaps } from "./variant-swaps";
 import { ResourceCache, type ResourceLease } from "./resource-cache";
 import { applySceneEnvironment } from "./scene-illumination";
-import { createSkyboxMesh } from "./skybox";
+import { createSkyboxMesh, isSkyboxMesh } from "./skybox";
+import { atmosphereSkyOf } from "./atmosphere-sky";
 import { isEnvironmentLightingReady } from "./environment-lighting";
 import { retainFilteredEnvironment, type FilteredEnvironment } from "./environment-prefilter";
 
@@ -179,7 +180,7 @@ async function atmosphereView() {
     }
   };
   const environmentBytes = () => managedRenderReservations(engine).categoryBytes.environment;
-  return { scene: handle.scene, reads, frame, answerAll, turnSun, settle, environmentBytes };
+  return { engine, scene: handle.scene, reads, frame, answerAll, turnSun, settle, environmentBytes };
 }
 
 it("lights the first frame only once its irradiance is there", async () => {
@@ -231,6 +232,20 @@ it("asks a strict probe to wait for the sky's new light while steady frames go o
   answerAll();
   await vi.waitFor(() => expect(scene.environmentTexture).not.toBe(before));
   expect(isEnvironmentLightingReady(scene)).toBe(true);
+});
+
+it("draws the light again with the sky's own table when that arrives after its sun stopped", async () => {
+  const { engine, scene, frame, answerAll, turnSun, settle } = await atmosphereView();
+  await settle();
+  const sky = atmosphereSkyOf(scene.meshes.find(isSkyboxMesh))!;
+  // The sun height of the table each lighting cube is drawn with.
+  const drawnWith: number[] = [];
+  engine.generateMipMapsForCubemap = () => { drawnWith.push(sky.shownSine); };
+  const before = sky.shownSine;
+  turnSun(1.5);
+  for (let count = 0; count < 60; count++) { answerAll(); await frame(); }
+  expect(drawnWith[0]).toBe(before);
+  expect(drawnWith.at(-1)).toBeCloseTo(Math.sin(46.5 * Math.PI / 180), 5);
 });
 
 it("renews the light again after a read that failed or never answers, and keeps no cube of either", async () => {

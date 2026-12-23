@@ -324,6 +324,8 @@ class EnvironmentLighting {
     if (this.disposed || this.scene.isDisposed) return;
     const settings = sceneRenderingSettings(this.scene).environmentLighting;
     if (!settings.enabled && !this.samples.size) return;
+    // Before the frame's meshes, which draw under the sunlight and fog it sets.
+    atmosphereSkyOf(this.visibleSky())?.follow();
     const sky = this.skyCube();
     if (sky !== this.skySource) this.sync();
     else if (this.view && this.applySkyRotation(settings.rotationYDegrees)) this.rebindFrozenMaterials();
@@ -404,7 +406,8 @@ class EnvironmentLighting {
     this.install(renewal);
     this.skySource = renewal.sky;
     this.litBy = renewal.atmosphere;
-    this.sync();
+    this.applySkyRotation(sceneRenderingSettings(this.scene).environmentLighting.rotationYDegrees);
+    this.invalidateMaterials();
   }
 
   private releaseRenewal(): void {
@@ -422,7 +425,6 @@ class EnvironmentLighting {
       if (this.renews(atmosphere)) {
         // One renewal at a time, or reads slower than the sun's cubes would never finish one.
         if (!isDisposedGpuTexture(filter.sky) && performance.now() - filter.since < RENEWAL_LIMIT_MS) {
-          atmosphere.follow();
           this.skyPending = false;
           return filter.sky;
         }
