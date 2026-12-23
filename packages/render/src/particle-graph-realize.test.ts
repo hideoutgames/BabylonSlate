@@ -597,7 +597,7 @@ describe("realizeParticleGraph", () => {
     });
   });
 
-  it("hands Spawn Emitter's sink the firing particle's world position, velocity and the simulated time", () => {
+  it("hands Spawn Emitter's sink the firing particle's world position, velocity and the simulated seconds", () => {
     const fires: Array<{ position: number[]; velocity: number[]; now: number }> = [];
     const sink = { fire: (position: { asArray(): number[] }, velocity: { asArray(): number[] }, now: number) =>
       fires.push({ position: position.asArray(), velocity: velocity.asArray(), now }) };
@@ -630,6 +630,39 @@ describe("realizeParticleGraph", () => {
     run(graph(true), "local");
     expect(fires.length).toBeGreaterThan(5);
     for (const fire of fires) expect(fire.position[0]).toBeGreaterThan(300);
+  });
+
+  it("counts the simulated seconds a Spawn Emitter tells its sink through Pre Warm, slower time, gaps, pause and the drain", () => {
+    let now = Number.NaN;
+    const doc = withSpine([node("spawn", "trigger.spawn", { emitterGuid: "spark" })], [node("one", "const.float", { value: [1] })],
+      [edge("one", "out", "spawn", "condition")]);
+    const { scene, emitter } = host();
+    const { system } = built(realizeParticleGraph(planOf(doc, { prewarm: 1 }), { scene, name: "graph", emitter, space: "world",
+      spawn: () => ({ fire: (_position, _velocity, seconds) => { now = seconds; } }) }));
+    system.start(0);
+    expect(now).toBeCloseTo(1, 6);
+    // From here each step is 1/60 s at full speed.
+    system.preWarmStepOffset = 1 / 60 / system.updateSpeed;
+    step(system, 6);
+    expect(now).toBeCloseTo(1.1, 6);
+    system.updateSpeed /= 2;
+    step(system, 12);
+    expect(now).toBeCloseTo(1.2, 6);
+    system.updateSpeed *= 2;
+    system.paused = true;
+    step(system, 60);
+    system.paused = false;
+    // Two seconds without a birth: the last 1.5 s particle dies, and nothing is there to fire.
+    system.manualEmitCount = 0;
+    step(system, 120);
+    expect(system.particles).toEqual([]);
+    expect(now).toBeLessThan(2.8);
+    system.manualEmitCount = 1;
+    step(system, 6);
+    expect(now).toBeCloseTo(3.3, 6);
+    system.stop();
+    step(system, 30);
+    expect(now).toBeCloseTo(3.8, 6);
   });
 
   it("emits fractional and computed Emit Rates", () => {

@@ -10,7 +10,7 @@ import type { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 
 /**
  * Where a Spawn Emitter's requests go: the world position and velocity of the particle that
- * fired, and the firing system's simulated seconds. The owner applies Limit and Min Interval;
+ * fired, and the seconds the firing system has simulated, its drain included. The owner applies Limit and Min Interval;
  * the vectors are reused, so it copies what it keeps.
  */
 export interface ParticleSpawnSink {
@@ -18,14 +18,14 @@ export interface ParticleSpawnSink {
 }
 
 type QueueItem = { process: (particle: Particle) => void; previousItem: QueueItem | null; nextItem: QueueItem | null };
-/** Babylon 9.40 internals: the update queue and the system's simulated clock. */
-type SpawnSystem = { _updateQueueStart: QueueItem | null; _actualFrame: number; isLocal: boolean };
+/** Babylon 9.40 internals: the update queue, and each simulated step (never one of a paused system) with its seconds. */
+type SpawnSystem = { _updateQueueStart: QueueItem | null; _update(newParticles: number): void; _scaledUpdateSpeed: number; isLocal: boolean };
 
 /**
  * Spawn Emitter: an update-queue step, as Babylon's `ParticleTriggerBlock`, that fires while
  * Condition is not 0. Babylon's block clones a system with no Material binding or readiness
  * texture and spaces calls in wall-clock milliseconds; this one hands the particle's world
- * position and velocity, with the system's simulated time, to a `ParticleSpawnSink` instead.
+ * position and velocity, with the seconds simulated so far, to a `ParticleSpawnSink` instead.
  */
 export class HapticSpawnBlock extends NodeParticleBlock {
   sink: ParticleSpawnSink | null = null;
@@ -60,6 +60,13 @@ export class HapticSpawnBlock extends NodeParticleBlock {
     const position = new Vector3();
     const velocity = new Vector3();
     if (sink) {
+      // Babylon's own clock (`_actualFrame`) stands still once the system stops, while its last particles still fire.
+      let now = 0;
+      const update = system._update;
+      system._update = function updateOnClock(newParticles) {
+        now += system._scaledUpdateSpeed;
+        update.call(this, newParticles);
+      };
       const item: QueueItem = {
         process: (particle) => {
           state.particleContext = particle;
@@ -72,7 +79,7 @@ export class HapticSpawnBlock extends NodeParticleBlock {
             position.copyFrom(particle.position);
             velocity.copyFrom(particle.direction);
           }
-          sink.fire(position, velocity, system._actualFrame);
+          sink.fire(position, velocity, now);
         },
         previousItem: null,
         nextItem: null,

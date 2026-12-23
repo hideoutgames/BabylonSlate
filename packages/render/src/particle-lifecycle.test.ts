@@ -1227,4 +1227,16 @@ describe("Spawn Emitter", () => {
       expect(f.held()).toBe(0);
     }
   });
+
+  it("spaces spawns by Min Interval on the clock of the particles still alive once the emitter has stopped", async () => {
+    // Particles die 1/30 s apart, all of them after the emitter stopped: 0.05 s lets every second one spawn.
+    const every = launch();
+    await every.run(120);
+    const spaced = launch({ minInterval: 0.05 });
+    await spaced.run(120);
+    expect(spaced.sparks.size).toBe(Math.ceil(every.sparks.size / 2));
+    const once = launch({ minInterval: 60 });
+    await once.run(120);
+    expect(once.sparks.size).toBe(1);
+  });
 });
