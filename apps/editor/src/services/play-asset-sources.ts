@@ -762,11 +762,11 @@ async function acquirePlayAssetSourcesAttempt(
       const compileRoot = compileInputs.find(([guid]) => SCRIPT_ASSET_TYPES.has(host.registry.getByGuid(guid)!.header.type))?.[0] ??
         embeddedScripts[0]?.[0] ?? roots[0] ?? required.values().next().value;
       if (!compileRoot) return { bundles: [], diagnostics: [] };
-      // What the compile reads: the closure's compile inputs and embedded scripts, and the project-wide catalog
+      // What the compile reads: the closure's compile inputs and embedded scripts, the default Save Game, and the project-wide catalog
       // (which carries the working documents among its assets). Scene edits outside scripts keep the entry.
       const context = `${playCompileCatalogKey(host)}:${JSON.stringify([
         project.settings.tags, project.settings.infiniteLoopDetection, project.settings.loopCount,
-        host.traceExecution === true, extensionNodesFingerprint()])}`;
+        host.traceExecution === true, extensionNodesFingerprint(), defaultSaveGameKey(host)])}`;
       const reuse = reusableScripts(scriptsFrom, host, required, catalogRevisions, context);
       let value: CompiledScripts;
       if (reuse) {
@@ -1217,6 +1217,14 @@ function playCompileCatalog(host: PlayAssetSourceHost): unknown[] {
     const revision = override?.cacheKey ?? asset.locator?.revision ?? JSON.stringify(asset.header.payload ?? null);
     return [[guid, asset.path, type, name, asset.header.parentClass ?? null, revision]];
   });
+}
+
+/** The default Save Game that Get and Set Save nodes compile against, at its current revision or working document. */
+function defaultSaveGameKey(host: PlayAssetSourceHost): string[] | null {
+  const guid = host.project.settings.saveGame.definitionGuid;
+  const asset = guid ? host.registry.getByGuid(guid) : undefined;
+  if (!guid || asset?.header.type !== "SaveGame") return null;
+  return [guid, host.documentOverrides?.get(guid)?.cacheKey ?? asset.locator?.revision ?? JSON.stringify(asset.header.payload ?? null)];
 }
 
 /** Drop cache-owned containers without mutating authored payload objects. */

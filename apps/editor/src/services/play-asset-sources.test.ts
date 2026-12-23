@@ -592,6 +592,41 @@ describe("Play source ownership", () => {
     fixture.loading.dispose();
   });
 
+  it("compiles again when the project's default Save Game changes, and not for another Save Game", async () => {
+    const fixture = await sceneSaveDuringCompilationFixture();
+    const writeSaveGame = async (guid: string, field: string) => {
+      const path = `assets/${guid}.hasset`;
+      await fixture.storage.writeBinary(path, await encodeHasset({ header: {
+        guid, name: guid, type: "SaveGame", version: currentFormat("SaveGame"), engineVersion: "0.0.0", mode: "thin",
+        payload: { id: guid, schemaVersion: 1, fields: [{ id: "field", name: field, type: "int", default: 0 }] },
+        dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1,
+      }, chunks: [] }));
+      await fixture.registry.reindexPath(path);
+    };
+    await writeSaveGame("main-save", "Coins");
+    await writeSaveGame("other-save", "Coins");
+    const play = async (definitionGuid: string, open: OpenDocument[] = []) => {
+      const project = createEmptyProject("Saves");
+      project.settings.saveGame.definitionGuid = definitionGuid;
+      const prepared = await acquirePlayAssetSources(
+        { ...fixture.host, project, documentOverrides: playDocumentOverrides(fixture.registry, open) },
+        ["scene"], { consumer: "Play Scene", signal: new AbortController().signal });
+      prepared.release();
+      return fixture.host.compile.mock.calls.length;
+    };
+    expect(await play("main-save")).toBe(1);
+    await writeSaveGame("other-save", "Gems");
+    expect(await play("main-save")).toBe(1);
+    await writeSaveGame("main-save", "Gems");
+    expect(await play("main-save")).toBe(2);
+    const ref = createDocumentRef("save-game", "assets/main-save.hasset");
+    const unsaved: OpenDocument = { id: documentId(ref), ref, dirty: true, layout: null,
+      content: { id: "main-save", schemaVersion: 1, fields: [] } };
+    expect(await play("main-save", [unsaved])).toBe(3);
+    expect(await play("other-save", [unsaved])).toBe(4);
+    fixture.loading.dispose();
+  });
+
   it("checks the closure's documents at every acquisition, outside the compile's cache, and stops on a content error", async () => {
     const fixture = await sceneSaveDuringCompilationFixture();
     const options = { consumer: "Play Scene", signal: new AbortController().signal };
