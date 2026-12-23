@@ -143,6 +143,8 @@ export type SurfaceBlend = {
   self: number;
   /** World units the rest grid extends past the footprint toward finite neighbours, or past a per-pixel seam (half the distance), else 0. */
   reach: number;
+  /** A river's: what its grid's rows were widened by, per centreline sample (local units); null for no widening. */
+  widening: number[] | null;
   /**
    * Identity of everything this surface's blend data depends on (rebuilt only when it changes): the distance, the grid
    * extension, this surface's stamp and revision, then each neighbour's uid, stamp and revision.
