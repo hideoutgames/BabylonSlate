@@ -1,4 +1,4 @@
-import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { Buffer, type VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Constants } from "@babylonjs/core/Engines/constants";
@@ -102,6 +102,10 @@ type DecalBatch = {
   items: PreparedDecal[];
 };
 
+/** Where each instance attribute starts in a decal's row, and the row's length, in floats. */
+const ROW = Object.fromEntries(DECAL_INSTANCE_ATTRIBUTES.map((name, index) => [name, index * 4])) as Record<(typeof DECAL_INSTANCE_ATTRIBUTES)[number], number>;
+const ROW_FLOATS = DECAL_INSTANCE_ATTRIBUTES.length * 4;
+
 /**
  * The box one Material's decals draw: a unit cube outside `scene.meshes` (picking, culling, shadows and readiness
  * ignore it), thin-instanced with the decals' rows. One per Material, so each keeps its own submesh Effect and the
@@ -111,11 +115,15 @@ type DecalDrawSlot = {
   material: NodeMaterial;
   cube: Mesh;
   capacity: number;
-  /** The instance rows' GPU buffers, one per attribute, beside the cube's own vertex buffers. */
-  buffers: Partial<Record<(typeof DECAL_INSTANCE_ATTRIBUTES)[number], VertexBuffer>>;
-  /** The cube's vertex buffers and the instance rows', as one binding. */
+  /** The instance rows' GPU buffer: each decal's attributes side by side (`ROW`), so a draw writes them in one upload. */
+  buffer: Buffer | null;
+  /** The cube's vertex buffers and the instance rows' attributes, as one binding. */
   binding: Record<string, VertexBuffer> | null;
-  rows: Record<(typeof DECAL_INSTANCE_ATTRIBUTES)[number], Float32Array>;
+  /** The rows of the draw being prepared, and their bits. */
+  rows: Float32Array;
+  bits: Uint32Array;
+  /** The bits `buffer` holds. */
+  held: Uint32Array;
   /** The Effect whose compile already asks for a redraw. */
   awaited: Effect | null;
 };
@@ -306,11 +314,11 @@ export class SceneDecalHost {
   constructor(scene: Scene) {
     this.scene = scene;
     scene.onDisposeObservable.addOnce(() => this.dispose());
-    // The instance rows' buffers belong to no geometry: each slot makes its own again with its next draw. The lost
+    // The instance rows' buffer belongs to no geometry: each slot makes its own again with its next draw. The lost
     // context's are not deleted, which the restored one refuses.
     onContextRestored(scene, () => {
       for (const slot of this.slots.values()) {
-        slot.buffers = {};
+        slot.buffer = null;
         slot.capacity = 0;
       }
     });
@@ -695,8 +703,8 @@ export class SceneDecalHost {
       // A decal receives the shadows the surface under it receives (the light block's receiver term).
       cube.receiveShadows = true;
       slot = {
-        material, cube, capacity: 0, awaited: null, buffers: {}, binding: null,
-        rows: Object.fromEntries(DECAL_INSTANCE_ATTRIBUTES.map((name) => [name, new Float32Array(0)])) as DecalDrawSlot["rows"],
+        material, cube, capacity: 0, awaited: null, buffer: null, binding: null,
+        rows: new Float32Array(0), bits: new Uint32Array(0), held: new Uint32Array(0),
       };
       this.slots.set(material, slot);
     }
@@ -704,14 +712,16 @@ export class SceneDecalHost {
       let capacity = Math.max(16, slot.capacity);
       while (capacity < count) capacity *= 2;
       slot.capacity = capacity;
-      const engine = this.scene.getEngine();
-      for (const name of DECAL_INSTANCE_ATTRIBUTES) {
-        slot.rows[name] = new Float32Array(capacity * 4);
-        slot.buffers[name]?.dispose();
-        // Instanced (divisor 1) and updatable: the pass writes each draw's rows in place.
-        slot.buffers[name] = new VertexBuffer(engine, slot.rows[name], name, true, false, 4, true);
-      }
-      slot.binding = { ...slot.cube.geometry?.getVertexBuffers() ?? {}, ...slot.buffers as Record<string, VertexBuffer> };
+      slot.rows = new Float32Array(capacity * ROW_FLOATS);
+      slot.bits = new Uint32Array(slot.rows.buffer);
+      slot.held = new Uint32Array(slot.rows.length);
+      slot.buffer?.dispose();
+      // Instanced (divisor 1) and updatable: the pass writes a draw's rows in place.
+      const buffer = slot.buffer = new Buffer(this.scene.getEngine(), slot.rows, true, ROW_FLOATS, false, true);
+      slot.binding = {
+        ...slot.cube.geometry?.getVertexBuffers() ?? {},
+        ...Object.fromEntries(DECAL_INSTANCE_ATTRIBUTES.map((name) => [name, buffer.createVertexBuffer(name, ROW[name], 4)])),
+      };
     }
     return slot;
   }
@@ -722,7 +732,7 @@ export class SceneDecalHost {
     if (!slot) return;
     this.slots.delete(material);
     this.firstDraws.delete(material);
-    for (const buffer of Object.values(slot.buffers)) buffer?.dispose();
+    slot.buffer?.dispose();
     slot.cube.dispose();
   }
 
@@ -779,50 +789,49 @@ export class SceneDecalHost {
     return slots.length - waiting.length;
   }
 
-  /** Fills `slot`'s instance rows for `items` (or one degenerate row when there are none) and returns the count. */
+  /**
+   * Has `slot`'s buffer hold the instance rows of `items` (or one degenerate row when there are none) and returns the
+   * count. Decals seldom move, so the rows are uploaded only where they differ from what the buffer holds.
+   */
   private writeRows(slot: DecalDrawSlot, items: readonly PreparedDecal[], relative: boolean, eye: Vector3): number {
     const count = Math.max(1, items.length);
-    const rows = slot.rows;
-    if (!items.length) {
-      // A first draw: a zero world collapses every vertex to one point, so it rasterizes nothing.
-      for (const name of DECAL_INSTANCE_ATTRIBUTES) rows[name].fill(0, 0, 4);
-    }
+    const { rows, bits, held } = slot;
+    // A first draw: a zero world collapses every vertex to one point, so it rasterizes nothing.
+    if (!items.length) rows.fill(0, 0, ROW_FLOATS);
     for (let i = 0; i < items.length; i++) {
       const item = items[i]!;
-      const inv = item.inverseWorld.m;
-      const o4 = i * 4;
+      const at = i * ROW_FLOATS;
+      const inv = item.inverseWorld.m, world = item.world.m;
       for (let c = 0; c < 4; c++) {
-        rows.decalInv0[o4 + c] = inv[c]!;
-        rows.decalInv1[o4 + c] = inv[4 + c]!;
-        rows.decalInv2[o4 + c] = inv[8 + c]!;
-      }
-      const world = item.world.m;
-      for (let c = 0; c < 4; c++) {
-        rows.decalWorld0[o4 + c] = world[c]!;
-        rows.decalWorld1[o4 + c] = world[4 + c]!;
-        rows.decalWorld2[o4 + c] = world[8 + c]!;
-        rows.decalWorld3[o4 + c] = world[12 + c]!;
+        rows[at + ROW.decalInv0 + c] = inv[c]!;
+        rows[at + ROW.decalInv1 + c] = inv[4 + c]!;
+        rows[at + ROW.decalInv2 + c] = inv[8 + c]!;
+        // The inverse of the relative world: an eye-relative point is first moved back by the eye (in 64 bits).
+        rows[at + ROW.decalInv3 + c] = relative ? eye.x * inv[c]! + eye.y * inv[4 + c]! + eye.z * inv[8 + c]! + inv[12 + c]! : inv[12 + c]!;
+        rows[at + ROW.decalWorld0 + c] = world[c]!;
+        rows[at + ROW.decalWorld1 + c] = world[4 + c]!;
+        rows[at + ROW.decalWorld2 + c] = world[8 + c]!;
+        rows[at + ROW.decalWorld3 + c] = world[12 + c]!;
       }
       if (relative) {
         // The world row's translation less the floating origin's eye (the engine's rule for an instance row).
-        rows.decalWorld3[o4] = world[12]! - eye.x;
-        rows.decalWorld3[o4 + 1] = world[13]! - eye.y;
-        rows.decalWorld3[o4 + 2] = world[14]! - eye.z;
-        // The inverse of the relative world: an eye-relative point is first moved back by the eye (in 64 bits).
-        for (let c = 0; c < 4; c++) rows.decalInv3[o4 + c] = eye.x * inv[c]! + eye.y * inv[4 + c]! + eye.z * inv[8 + c]! + inv[12 + c]!;
-      } else {
-        for (let c = 0; c < 4; c++) rows.decalInv3[o4 + c] = inv[12 + c]!;
+        rows[at + ROW.decalWorld3] = world[12]! - eye.x;
+        rows[at + ROW.decalWorld3 + 1] = world[13]! - eye.y;
+        rows[at + ROW.decalWorld3 + 2] = world[14]! - eye.z;
       }
-      rows.decalTintOpacity[o4] = item.properties.tint[0];
-      rows.decalTintOpacity[o4 + 1] = item.properties.tint[1];
-      rows.decalTintOpacity[o4 + 2] = item.properties.tint[2];
-      rows.decalTintOpacity[o4 + 3] = item.properties.opacity * item.opacityMultiplier;
-      rows.decalParams[o4] = 0;
-      rows.decalParams[o4 + 1] = Math.cos((item.properties.fadeAngle * Math.PI) / 180);
-      rows.decalParams[o4 + 2] = 0;
-      rows.decalParams[o4 + 3] = 0;
+      const tint = at + ROW.decalTintOpacity;
+      rows[tint] = item.properties.tint[0];
+      rows[tint + 1] = item.properties.tint[1];
+      rows[tint + 2] = item.properties.tint[2];
+      rows[tint + 3] = item.properties.opacity * item.opacityMultiplier;
+      rows[at + ROW.decalParams + 1] = Math.cos((item.properties.fadeAngle * Math.PI) / 180);
     }
-    for (const name of DECAL_INSTANCE_ATTRIBUTES) slot.buffers[name]!.updateDirectly(rows[name].subarray(0, count * 4), 0);
+    const used = count * ROW_FLOATS;
+    let same = true;
+    for (let index = 0; same && index < used; index++) same = bits[index] === held[index];
+    if (same) return count;
+    slot.buffer!.updateDirectly(rows, 0, count);
+    held.set(used === bits.length ? bits : bits.subarray(0, used));
     return count;
   }
 
