@@ -218,7 +218,8 @@ it("draws every frame under a moving sun, with a cube and its irradiance swapped
   // Three seconds at one renewal per 200 ms.
   expect(vi.mocked(readEnvironmentBaseRadiance).mock.calls.length).toBeGreaterThan(10);
   expect(lit.size).toBeGreaterThan(10);
-});
+  // Every frame of a moving sun is drawn: three seconds under coverage on a quiet machine, so the default five is too tight.
+}, 30_000);
 
 it("asks a strict probe to wait for the sky's new light while steady frames go on", async () => {
   const { scene, reads, frame, answerAll, turnSun, settle } = await atmosphereView();
@@ -273,7 +274,8 @@ it("renews the light again after a read that failed or never answers, and keeps 
   await vi.waitFor(() => expect(scene.environmentTexture).not.toBe(before));
   await settle();
   expect(environmentBytes()).toBe(bytes);
-});
+  // Three renewals drawn frame by frame: three and a half seconds under coverage on a quiet machine, so the default five is too tight.
+}, 30_000);
 
 it("keeps nothing of a renewal whose Scene is disposed before its read answers", async () => {
   const logged = vi.spyOn(console, "error").mockImplementation(() => {});
