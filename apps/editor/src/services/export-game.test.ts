@@ -644,7 +644,7 @@ describe("collectAndExportGame", () => {
     expect(Object.keys(paths(first.value)).sort()).toEqual(["boot-only", "scene-a", "scene-start", "scene-z", "shared"]);
     expect(new Set(Object.values(paths(first.value))).size).toBe(5);
     for (const entry of first.value.manifest.assets) {
-      expect(entry.path).toMatch(/^assets\/data-\d+\.bin$/);
+      expect(entry.path).toMatch(/^assets\/data-\d+-[0-9a-f]{12}\.bin$/);
       expect(new TextDecoder().decode(first.value.files.get(entry.path!))).toBe(entry.guid);
     }
     for (const sceneGuid of ["scene-a", "scene-z"]) {
@@ -725,7 +725,7 @@ describe("collectAndExportGame", () => {
     expect(result.value.manifest.startupSceneGuid).toBe("scene-1");
     expect(result.value.manifest.bundleDebugger).toBe(false);
     const startupAsset = result.value.manifest.assets.find(entry => entry.guid === "scene-1")!;
-    expect(startupAsset.path).toMatch(/^assets\/data-\d+\.bin$/);
+    expect(startupAsset.path).toMatch(/^assets\/data-\d+-[0-9a-f]{12}\.bin$/);
     // The Scene ships without its outliner folders and viewport settings; everything else is as authored.
     const expected = JSON.parse(JSON.stringify(scene)) as { folders?: unknown; settings: Record<string, unknown>; actors: Array<Record<string, unknown>> };
     delete expected.folders;

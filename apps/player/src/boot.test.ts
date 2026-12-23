@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createDefaultWaterDefinition, createDefaultScene, createDefaultRenderTargetCaptureProperties, DEFAULT_RENDER_PROJECT_SETTINGS,
+import { createActor, createText2DComponent, createDefaultWaterDefinition, createDefaultScene, createDefaultRenderTargetCaptureProperties, DEFAULT_RENDER_PROJECT_SETTINGS,
   SaveGameService, createSaveStorageClient, type SaveGameConfiguration, type SaveGameStorage, type Text2DFontMetricsTable, type Text2DLayoutFonts,
   normalizeRenderSettings,
 } from "@haptic/core";
@@ -675,6 +675,26 @@ describe("player startup and Stop ownership", () => {
     worker.command({ channel: "command", payload: { type: "sceneSourceRequested", requestId: 1, assetGuid: "world", consumer: "transition" } });
     await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "sceneSourceResponse", requestId: 1, scene: game.scenes.get("world") } }));
     expect(handle.acquireSceneSources).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the Default Font for text without a Font when later sources, such as Input Actions, do not hold it", async () => {
+    const { canvas, handle } = await fixture();
+    const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+    const text = createText2DComponent("label-text");
+    const scene = { ...createDefaultScene(), actors: [createActor("label", "Label", { components: [text] })] };
+    const packed = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "world", scripts: [], defaultFontGuid: "face",
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), assets: [
+        { guid: "world", type: "Scene", sceneGuid: "world", name: "World", requiredDependencies: [], bytes: encode(scene) },
+        { guid: "face", type: "Font", sceneGuid: "world", name: "Pixel Face", pixelSize: 8, requiredDependencies: [], bytes: new Uint8Array([1, 2, 3]) },
+        { guid: "jump", type: "InputAction", sceneGuid: "world", name: "Jump", requiredDependencies: [], bytes: encode({ valueType: "digital", bindings: [] }) },
+      ] });
+    if (!packed.ok) throw new Error(packed.error);
+    sessions.push(startPlayer({ game: await loadGameFromFiles(packed.value.files), canvas }));
+    await vi.waitFor(() => expect(handle.acquireSceneSources).toHaveBeenCalledOnce());
+    // The newest owner's default stack is the one the renderer installs (`SceneSourceRegistry`).
+    const [sources] = handle.acquireSceneSources.mock.calls[0] as unknown as [{ assets: { fontCssStack: string; fontPixelSize: number }; fonts: unknown[] }];
+    expect(sources.fonts).toEqual([]);
+    expect(sources.assets).toMatchObject({ fontCssStack: '"Pixel Face", sans-serif', fontPixelSize: 8 });
   });
 
   it("does not rebuild or repost the source union when an acquire leaves the loaded sources unchanged", async () => {
