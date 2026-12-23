@@ -13,7 +13,6 @@ import {
 } from "@haptic/editor-kit";
 import {
   quaternionToEulerDegrees,
-  humanizePropertyLabel,
   isEditorGraphClass,
   parseDeformerProperties,
   type EngineComponentClassId,
@@ -296,12 +295,9 @@ export function subclassClassEntries(
     if (options?.creatableOnly && !isCreatableObjectChain(ancestry)) return;
     seen.add(id);
     // Components go by the name Add Component and the Inspector give them; every engine class is found by its words too.
-    if (ENGINE_COMPONENTS.has(id)) {
-      entries.push({ id, name: componentTypeLabel(id), classId: id, group, ancestry });
-      return;
-    }
-    const words = group === "Engine" ? humanizePropertyLabel(id) : name;
-    entries.push({ id, name, ...(words === name ? {} : { keywords: words }), group, ancestry });
+    const label = group === "Engine" ? componentTypeLabel(id) : name;
+    entries.push(ENGINE_COMPONENTS.has(id) ? { id, name: label, classId: id, group, ancestry }
+      : { id, name, ...(label === name ? {} : { keywords: label }), group, ancestry });
   };
   // Order: the base, the engine bases and components, the project's Classes, then the default actor classes (one per
   // Place Actors kind: about sixty), so a picker's first rows still show the project's own Classes. Every class stays
