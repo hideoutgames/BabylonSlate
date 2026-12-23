@@ -347,6 +347,19 @@ describe("SourceControlSyncService", () => {
     expect(locks.releaseOwn.mock.calls).toEqual(calls);
   });
 
+  it("shows the locks a push could not release, after a push that went through", async () => {
+    const { service, input, storage, locks } = await setup();
+    await service.configure(input("integrated"));
+    await storage.writeText("assets/Rock.texture.hasset", "R2");
+    await service.refreshStatus();
+    locks.releaseOwn.mockRejectedValueOnce(new Error("You still hold the locks on assets/Rock.texture.hasset: Bad Gateway."));
+    await service.commit({ rowIds: new Set(["assets/Rock.texture.hasset"]), message: "Rock", push: true });
+    expect(service.getSnapshot()).toMatchObject({
+      ahead: 0,
+      problem: { title: "Could Not Release Locks", message: "You still hold the locks on assets/Rock.texture.hasset: Bad Gateway." },
+    });
+  });
+
   it("returns conflicts without changing anything, then applies the choices", async () => {
     const { service, input, storage, remote } = await setup();
     await service.configure(input("integrated"));
