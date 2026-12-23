@@ -64,6 +64,8 @@ type RapierApi = {
     lengthUnit: number;
     timestep: number;
     step(eventQueue?: RapierEventQueue, hooks?: PhysicsHooks): void;
+    /** Ends every step; replaced, see the constructor. */
+    mapNewSoftBodies(): void;
     propagateModifiedBodyPositionsToColliders(): void;
     free(): void;
     createRigidBody(desc: unknown): RapierRigidBody;
@@ -246,6 +248,8 @@ type RapierCollider = {
 type BodyRecord = {
   desc: RigidBodyDesc;
   body: RapierRigidBody;
+  /** Its own colliders by id, in the order they were added, so nothing walks the World's colliders to find them. */
+  colliders: Map<string, ColliderRecord>;
   wasSleeping: boolean;
   movedLastStep: boolean;
 };
@@ -310,6 +314,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private readonly refreshingTriggerKeys = new Set<string>();
   /** Per-actor contact reporting flag (`setContactReporting`); absent defaults to true. */
   private readonly reportingByActor = new Map<string, boolean>();
+  /** How many bodies each actor has, so its last one can drop its reporting. */
+  private readonly bodyCountByActor = new Map<string, number>();
   /** Live colliders requiring JS narrowphase hooks (layers using bits 16..31 or non-zero `overlapMask`). */
   private customHookColliders = 0;
   private disposed = false;
@@ -323,6 +329,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     // Rapier fills each vector in place, so none may be shared.
     const point = () => ({ x: 0, y: 0 });
     this.characterQueries = new RapierCharacterQueries(this.world, RAPIER, new RAPIER.ShapeContact(0, point(), point(), point(), point()));
+    // Rapier 0.21 ends every step with a walk over all bodies, colliders and joints, to wrap those its soft bodies
+    // made and to drop those they lost. Haptic makes no soft body, and the calls below wrap and drop their own.
+    this.world.mapNewSoftBodies = () => {};
     // Rapier's tolerances assume metres; every Haptic world measures in centimetres (a Scene Layer's in design pixels).
     this.world.lengthUnit = UNITS_PER_METRE;
     // Rapier 0.21 panics, and the world is lost, when a body leaves between a zero-length step (`flushSceneQueries`)
@@ -366,6 +375,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     this.constraints.clear();
     this.colliders.clear();
     this.bodies.clear();
+    this.bodyCountByActor.clear();
     this.dynamicBodies.clear();
     this.colliderIdByHandle.clear();
     this.blockingPairs.clear();
@@ -415,10 +425,12 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const record: BodyRecord = {
       desc: { ...desc },
       body,
+      colliders: new Map(),
       wasSleeping: false,
       movedLastStep: desc.motionType !== "static",
     };
     this.bodies.set(desc.id, record);
+    this.bodyCountByActor.set(desc.actorId, (this.bodyCountByActor.get(desc.actorId) ?? 0) + 1);
     if (desc.motionType === "dynamic") this.dynamicBodies.add(record);
     this.bodyIdByHandle.set(body.handle, desc.id);
     this.queriesDirty = true;
@@ -432,9 +444,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       if (constraint.desc.bodyAId === bodyId || constraint.desc.bodyBId === bodyId) this.destroyConstraint(id);
     }
     const hadCustomHooks = this.customHookColliders > 0;
-    for (const [id, collider] of [...this.colliders]) {
-      if (collider.desc.bodyId === bodyId) this.removeCollider(id, false);
-    }
+    for (const id of [...record.colliders.keys()]) this.removeCollider(id, false);
     if (hadCustomHooks && this.customHookColliders === 0) this.syncColliderHooks();
     for (const [id, character] of [...this.characters]) {
       if (character.desc.bodyId === bodyId) this.destroyCharacterController(id);
@@ -699,8 +709,12 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
 
   /** Drops an actor's reporting once it has no body, as Havok does with the body: spawned actors never reuse their ids. */
   private forgetReporting(actorId: string): void {
-    if (!this.reportingByActor.has(actorId)) return;
-    for (const body of this.bodies.values()) if (body.desc.actorId === actorId) return;
+    const left = (this.bodyCountByActor.get(actorId) ?? 1) - 1;
+    if (left > 0) {
+      this.bodyCountByActor.set(actorId, left);
+      return;
+    }
+    this.bodyCountByActor.delete(actorId);
     this.reportingByActor.delete(actorId);
   }
 
@@ -799,6 +813,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     }
     for (const record of provisional) {
       this.colliders.set(record.desc.id, record);
+      body.colliders.set(record.desc.id, record);
       this.colliderIdByHandle.set(record.collider.handle, record.desc.id);
       if (this.needsCustomHooks(record.desc)) this.customHookColliders++;
     }
@@ -820,8 +835,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const mass = Math.max(record.desc.mass, 1e-6);
     const own: RapierCollider[] = [];
     const hosted: RapierCollider[] = [];
-    for (const { desc, collider } of this.colliders.values()) {
-      if (desc.bodyId !== record.desc.id || desc.isTrigger) continue;
+    for (const { desc, collider } of record.colliders.values()) {
+      if (desc.isTrigger) continue;
       ((desc.actorId ?? record.desc.actorId) === record.desc.actorId ? own : hosted).push(collider);
     }
     const areaOf = (colliders: RapierCollider[]) => colliders.reduce((sum, collider) => sum + collider.volume(), 0);
@@ -858,6 +873,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     this.colliderIdByHandle.delete(record.collider.handle);
     this.world.removeCollider(record.collider, true);
     this.colliders.delete(colliderId);
+    this.bodies.get(record.desc.bodyId)?.colliders.delete(colliderId);
     this.queriesDirty = true;
   }
 
@@ -1098,9 +1114,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     if (!bodyRecord) return null;
     // The controller's own shape, never a child shape that the body hosts.
     let collider: ColliderRecord | undefined;
-    for (const c of this.colliders.values()) {
-      if (c.desc.bodyId === bodyRecord.desc.id && !c.desc.isTrigger &&
-        (c.desc.actorId ?? bodyRecord.desc.actorId) === bodyRecord.desc.actorId) {
+    for (const c of bodyRecord.colliders.values()) {
+      if (!c.desc.isTrigger && (c.desc.actorId ?? bodyRecord.desc.actorId) === bodyRecord.desc.actorId) {
         collider = c;
         break;
       }
