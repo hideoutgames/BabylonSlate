@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { DownloadIcon, TriangleAlertIcon } from "lucide-react";
-import { defaultExportPreset, overallQualityLabel, resolveRenderingQuality } from "@haptic/core";
+import { defaultExportPreset, overallQualityLabel, pixelatedUpscaling, resolveRenderingQuality } from "@haptic/core";
 import { resolvedAppIdentity } from "@haptic/core";
 import { desktopGameNames, macGameNames } from "@haptic/exporter/native-desktop";
 import { androidGameFileName, type AndroidPackageFormat } from "@haptic/exporter/native-android";
@@ -107,7 +107,11 @@ export function PackagingDialog({
   const projectName = projectDocument?.metadata.name ?? "";
   const { macSigning, scalability } = useAppSettings().settings;
   // What the game starts with on every device.
-  const quality = overallQualityLabel(resolveRenderingQuality(scalability));
+  const starting = resolveRenderingQuality(scalability);
+  const quality = overallQualityLabel(starting);
+  // Upscaling Pixelated draws in full whatever the scale. Below 100% never rounds up to it.
+  const resolutionPercent = pixelatedUpscaling(settings?.render) || starting.resolution.scale >= 1 ? 100
+    : Math.min(99, Math.round(starting.resolution.scale * 100));
   const appIdentity = settings ? resolvedAppIdentity(settings.appIdentity, projectName) : null;
   const placeholderAppId = !settings?.appIdentity.appId;
   const startupGuid = settings?.startupSceneGuid ?? null;
@@ -342,6 +346,15 @@ export function PackagingDialog({
                     <dd className="font-medium">{folderCount(settings?.alwaysPackageFolders.length ?? 0)}</dd>
                   </div>
                 </dl>
+                {resolutionPercent < 100 ? (
+                  <Alert data-testid="packaging-resolution-scale">
+                    <TriangleAlertIcon className="text-(--warning)" />
+                    <AlertTitle>Resolution Scale Is {resolutionPercent}%</AlertTitle>
+                    <AlertDescription>
+                      The game draws its world at {resolutionPercent}% of the screen's width and height, so it looks softer than menus and text. Change it in Engine Settings &gt; Scalability.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
                 {target.id === "android" && androidProblems.length > 0 ? (
                   <Alert data-testid="packaging-android-problems">
                     <AlertTitle>Set Up Android Build Tools</AlertTitle>
