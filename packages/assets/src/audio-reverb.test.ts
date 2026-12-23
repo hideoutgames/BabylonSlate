@@ -99,6 +99,7 @@ describe("audio reverb chunk", () => {
       sizeY: 1,
       sizeZ: 1,
       bits,
+      faces: new Uint8Array(12),
     };
     const packed = encodeAudioReverbChunk({
       dryFallback: false,
@@ -231,6 +232,51 @@ describe("audio reverb bake", () => {
       Math.min(...decodeAudioReverbChunk(bakeAudioReverb(shell(width, height, length)))!.probes.map((probe) => probe.openness));
     expect(openness(2350, 1550, 2350)).toBeLessThan(0.7);
     expect(openness(2400, 1600, 2400)).toBeLessThan(0.7);
+  });
+
+  describe("muffling between two points", () => {
+    /** A 30 m floor with its top at y = 0, with walls 6 m tall and `thickness` thick across x at the given places. */
+    async function level(walls: number[], thickness = 15) {
+      const slab = (id: string, position: [number, number, number], size: [number, number, number]) =>
+        boxActor(id, position, { scale: [size[0] / 150, size[1] / 150, size[2] / 150] });
+      const actors = [slab("floor", [0, -7.5, 0], [3000, 15, 3000]), slab("far", [-1200, 300, 0], [15, 600, 3000]),
+        ...walls.map((x, index) => slab(`wall ${index}`, [x, 300, 0], [thickness, 600, 3000]))];
+      const occupancy = decodeAudioReverbChunk(bakeAudioReverb(await collectStaticAudioGeometry({ actors })))!.occupancy!;
+      return (from: [number, number, number], to: [number, number, number]) =>
+        occlusionFactor({ x: from[0], y: from[1], z: from[2] }, { x: to[0], y: to[1], z: to[2] }, occupancy);
+    }
+
+    it("is none along a floor, however near it the points are", async () => {
+      const factor = await level([]);
+      for (const y of [10, 50, 100, 170, 450]) expect(factor([-350, y, 30], [450, y, 30])).toBe(0);
+      expect(factor([-350, 50, 30], [450, 170, 700])).toBe(0);
+    });
+
+    it("counts each wall once, wherever it lies in its cells, from either side", async () => {
+      // One position per 20 cm over more than a cell, so a wall also straddles or touches a cell's border.
+      for (let x = 0; x <= 220; x += 20) {
+        const factor = await level([x]);
+        expect([x, factor([-350, 50, 30], [450, 120, 30])]).toEqual([x, 0.5]);
+        expect([x, factor([450, 450, 700], [-350, 60, -500])]).toEqual([x, 0.5]);
+        // Beside the wall, along it.
+        expect([x, factor([x - 40, 100, -700], [x - 40, 100, 700])]).toEqual([x, 0]);
+      }
+      const factor = await level([0, 500]);
+      expect(factor([-350, 50, 30], [850, 50, 30])).toBe(1);
+    });
+
+    it("is none along a floor laid from tiles, whose edges meet in the cells", async () => {
+      const tiles = [-600, -300, 0, 300, 600].map((x, index) => boxActor(`tile ${index}`, [x, -7.5, 0], { scale: [2, 0.1, 2] }));
+      const far = boxActor("far", [-1200, 300, 0], { scale: [0.1, 4, 20] });
+      const occupancy = decodeAudioReverbChunk(bakeAudioReverb(await collectStaticAudioGeometry({ actors: [...tiles, far] })))!.occupancy!;
+      expect(occlusionFactor({ x: -700, y: 60, z: 30 }, { x: 700, y: 60, z: 30 }, occupancy)).toBe(0);
+    });
+
+    it("counts a floor between two storeys and the walls of a level from outside it", async () => {
+      const factor = await level([]);
+      expect(factor([100, -400, 0], [200, 250, 0])).toBe(0.5);
+      expect(factor([-1600, 100, 0], [-800, 100, 0])).toBe(0.5);
+    });
   });
 
   it("ignores dynamic rigid bodies when hashing geometry", async () => {
