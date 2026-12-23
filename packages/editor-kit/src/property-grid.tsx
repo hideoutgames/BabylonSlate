@@ -305,6 +305,8 @@ export type PropertyRow =
       bitCount?: number;
       labels?: readonly string[];
       onChange: (value: number) => void;
+      /** A multi-selection's edit: sets and clears only these bits on each item. */
+      onBitsChange?: (set: number, clear: number) => void;
     })
   | (PropertyRowBase & {
       /** Ignore / Overlap / Block per collision layer; full width. */
@@ -1089,7 +1091,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           bitCount={row.bitCount}
           labels={row.labels}
           disabled={row.disabled}
-          onChange={row.onChange}
+          onChange={row.onBitsChange ? (next) => row.onBitsChange!(next & ~row.value, row.value & ~next) : row.onChange}
           data-testid={`property-${row.id}`}
         />
       );
@@ -1250,6 +1252,7 @@ function readOnlyPropertyRow(row: PropertyRow): PropertyRow {
   if ("onCommit" in next) next.onCommit = undefined;
   if ("onAxisChange" in next) next.onAxisChange = undefined;
   if ("onLayersChange" in next) next.onLayersChange = undefined;
+  if ("onBitsChange" in next) next.onBitsChange = undefined;
   if ("onItemValuesChange" in next) next.onItemValuesChange = undefined;
   if ("onPick" in next) next.onPick = () => {};
   return next;

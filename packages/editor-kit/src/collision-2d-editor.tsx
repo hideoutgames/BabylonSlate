@@ -83,6 +83,7 @@ type Drag =
 /** The one press that owns the overlay until it ends. */
 type DragSession = {
   pointerId: number;
+  pointerType: string;
   index: number;
   drag: Drag;
   /** Where the press landed, on screen and in the host: the shape follows the pointer's movement from there. */
@@ -90,9 +91,8 @@ type DragSession = {
   clientY: number;
   origin: Collision2DPoint;
   moved: boolean;
-  /** Every shape as the press found it, put back if the platform cancels the press after it edited. */
-  shapes: Collision2D;
-  edited: boolean;
+  /** The shape as the press leaves it, once it edits; the end of the press writes it, a cancelled one drops it. */
+  next: Collision2DShape | null;
 };
 
 function readout(shape: Collision2DShape, pixels: Collision2DPixels | null | undefined): string {
@@ -112,11 +112,9 @@ export interface Collision2DOverlayProps {
   shapes: Collision2D;
   selected: number | null;
   onSelect?: (index: number | null) => void;
-  /** Absent shows the shapes read-only. A drag's edits share one `mergeKey`, so a drag is one undo step. */
-  onChange?: (next: Collision2D, mergeKey?: string) => void;
+  /** Absent shows the shapes read-only. A drag writes once, as it ends, so it is one undo step and a cancelled one none. */
+  onChange?: (next: Collision2D) => void;
   pixels?: Collision2DPixels | null;
-  /** Prefix of the merge key every drag edit passes. */
-  mergeKey?: string;
   "data-testid"?: string;
 }
 
@@ -132,14 +130,14 @@ export function Collision2DOverlay({
   onSelect,
   onChange,
   pixels,
-  mergeKey = "collision2d",
   "data-testid": testId = "collision-2d-overlay",
 }: Collision2DOverlayProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const drag = useRef<DragSession | null>(null);
-  const [live, setLive] = useState<Collision2D | null>(null);
+  /** The dragged shape as drawn until the drag ends. */
+  const [live, setLive] = useState<{ index: number; shape: Collision2DShape } | null>(null);
   const [hostSize, setHostSize] = useState<{ width: number; height: number } | null>(null);
-  const shown = live ?? shapes;
+  const shown = live ? shapes.map((shape, index) => (index === live.index ? live.shape : shape)) : shapes;
   const active = validCollision2DSelection(shown, selected);
   const editable = !!onChange;
 
@@ -163,11 +161,8 @@ export function Collision2DOverlay({
   };
 
   const apply = (next: Collision2DShape, index: number) => {
-    const list = shapes.slice();
-    list[index] = next;
-    setLive(list);
-    if (drag.current) drag.current.edited = true;
-    onChange?.(list, `${mergeKey}:shape`);
+    if (drag.current) drag.current.next = next;
+    setLive({ index, shape: next });
   };
 
   const update = (clientX: number, clientY: number) => {
@@ -197,9 +192,12 @@ export function Collision2DOverlay({
     }
   };
 
-  /** Whether `event` starts a drag: the main button or a first finger, not a second one beside a drag under way. */
+  /**
+   * Whether `event` starts a drag: the main button or a first finger, never beside a drag under way. A new primary
+   * pointer of the same type means that drag's pointer is gone, though its end was never heard.
+   */
   const begin = (index: number, next: Drag, event: PointerEvent): boolean => {
-    if (event.button !== 0 || (drag.current && !event.isPrimary)) return false;
+    if (event.button !== 0 || (drag.current && !(event.isPrimary && event.pointerType === drag.current.pointerType))) return false;
     const origin = pointerAt(event.clientX, event.clientY);
     if (!origin) return false;
     onSelect?.(index);
@@ -207,8 +205,11 @@ export function Collision2DOverlay({
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { pointerId: event.pointerId, index, drag: next, clientX: event.clientX, clientY: event.clientY, origin, moved: false, shapes, edited: false };
-    setLive(shapes);
+    drag.current = {
+      pointerId: event.pointerId, pointerType: event.pointerType, index, drag: next,
+      clientX: event.clientX, clientY: event.clientY, origin, moved: false, next: null,
+    };
+    setLive({ index, shape: next.start });
     return true;
   };
 
@@ -231,6 +232,8 @@ export function Collision2DOverlay({
     if (session.moved) update(event.clientX, event.clientY);
     drag.current = null;
     setLive(null);
+    const { index, next } = session;
+    if (next && index < shapes.length) onChange?.(shapes.map((shape, at) => (at === index ? next : shape)));
   };
 
   const cancel = (event: PointerEvent) => {
@@ -238,7 +241,6 @@ export function Collision2DOverlay({
     if (!session) return;
     drag.current = null;
     setLive(null);
-    if (session.edited) onChange?.(session.shapes, `${mergeKey}:shape`);
   };
 
   const removePoint = (index: number, point: number) => {

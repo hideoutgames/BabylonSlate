@@ -183,14 +183,12 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
       return {
         ...(base as Row<"flags">),
         value: common,
-        onChange: (next: number) => {
-          const set = next & ~common;
-          const clear = common & ~next;
-          each((_, index) => {
-            const row = typed[index]!;
-            row.onChange((row.value | set) & ~clear);
-          });
-        },
+        // A whole value: Paste and Reset.
+        onChange: (value: number) => each((_, index) => typed[index]!.onChange(value)),
+        onBitsChange: (set: number, clear: number) => each((_, index) => {
+          const row = typed[index]!;
+          row.onChange((row.value | set) & ~clear);
+        }),
       };
     }
     case "collision-responses": {

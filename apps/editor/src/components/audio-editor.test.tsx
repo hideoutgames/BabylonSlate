@@ -212,6 +212,16 @@ describe("Audio editor docks", () => {
     expect(screen.getByTestId("audio-preview-play")).toBeTruthy();
   });
 
+  it("decodes a clip again at its next play when its waveform could not be decoded", async () => {
+    const decodeAudioData = stubAudioDecoder();
+    decodeAudioData.mockRejectedValueOnce(new Error("no audio device"));
+    render(<AudioPreview path="assets/Jump.hasset" payload={{ clips: [{ chunkId: "source", name: "Jump", weight: 1 }] }} />);
+    await waitFor(() => expect(decodeAudioData).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId("audio-preview-play"));
+    await waitFor(() => expect(screen.getByTestId("audio-preview-duration").textContent).toBe("1.00 s"));
+  });
+
   it("decodes a clip's waveform once, however often it plays", async () => {
     const decodeAudioData = stubAudioDecoder();
     const clips = [{ chunkId: "source", name: "Jump", weight: 1 }];

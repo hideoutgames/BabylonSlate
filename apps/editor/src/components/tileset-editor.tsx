@@ -561,12 +561,12 @@ export function TilesetEditor({
         >
           <TileSwatch tileset={tileset} tileId={selected?.id ?? 1} imageUrl={preview.url} className="absolute inset-0 size-full rounded-none" testId="tileset-collision-swatch" />
           <Collision2DOverlay
+            key={selected?.id}
             shapes={selected?.collision ?? []}
             selected={selectedShape}
             onSelect={selectShape}
             pixels={{ width: tileset.tileWidth, height: tileset.tileHeight }}
-            mergeKey={`tileset:tiles:${selectedIds.join(",")}:collision`}
-            onChange={(collision, mergeKey) => patchTileCollision(collision, mergeKey)}
+            onChange={(collision) => patchTileCollision(collision)}
             data-testid="tileset-collision"
           />
         </div>

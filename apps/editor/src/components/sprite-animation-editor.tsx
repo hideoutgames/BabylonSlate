@@ -194,7 +194,7 @@ export function SpriteAnimationPreview({
   active = true,
 }: {
   payload: Record<string, unknown>;
-  /** A collision drag passes one merge key so the whole drag is one undo step. */
+  /** A drag over the sheet's cells passes one merge key, so it is one undo step. */
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
   /** Names the shared shape selection (per frame) with the Inspector's shape list. */
   selectionKey?: string;
@@ -411,21 +411,22 @@ export function SpriteAnimationPreview({
                 </div>
               </div>
               <Collision2DOverlay
+                // A drag belongs to the frame it started on: playback moving on ends it.
+                key={selectedFrameIndex}
                 shapes={collision}
                 selected={selectedShape}
                 onSelect={selectShape}
                 pixels={pixels}
-                mergeKey={spriteFrameMergeKey(selectedFrameIndex, "collision")}
                 data-testid="sprite-animation-collision"
                 onChange={
                   onChange && !fromSprite
-                    ? (next, mergeKey) => {
+                    ? (next) => {
                         const frames = animation.frames.map((entry, index) =>
                           index === selectedFrameIndex
                             ? { ...entry, collision: next }
                             : entry,
                         );
-                        onChange({ ...animation, frames }, mergeKey);
+                        onChange({ ...animation, frames });
                       }
                     : undefined
                 }

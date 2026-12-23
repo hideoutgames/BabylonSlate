@@ -48,6 +48,19 @@ describe("PropertyGrid", () => {
     expect(onChange.map((change) => change.mock.lastCall)).toEqual([[{ mask: 0, overlapMask: 0b111 }], [{ mask: 0, overlapMask: 0b111 }]]);
   });
 
+  it("toggles one bit on every item of a multi-selection, and Reset clears the bits they do not share", async () => {
+    const onChange = [vi.fn(), vi.fn()];
+    // One item locks X, the other Y: no bit is shared.
+    const rows = mergePropertyRows([0b01, 0b10].map((value, index): PropertyRow[] => [{
+      kind: "flags", id: "lock", label: "Lock Position", labels: ["X", "Y", "Z"], bitCount: 3, value, defaultValue: 0, onChange: onChange[index]!,
+    }]), { batch: (apply) => apply() });
+    render(<PropertyGrid rows={rows} />);
+    fireEvent.click(screen.getByTestId("property-lock-bit-2"));
+    expect(onChange.map((change) => change.mock.lastCall)).toEqual([[0b101], [0b110]]);
+    fireEvent.click(screen.getByRole("button", { name: /Reset Lock Position/ }));
+    expect(onChange.map((change) => change.mock.lastCall)).toEqual([[0], [0]]);
+  });
+
   it("restores a text edit on Escape and does not commit the cancelled draft", () => {
     const onCommit = vi.fn();
     function Editor() {

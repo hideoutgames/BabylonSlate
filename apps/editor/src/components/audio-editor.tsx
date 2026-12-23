@@ -152,6 +152,8 @@ export function AudioPreview({
     if (!waveform) {
       waveform = decodeAudioWaveformPeaks(bytes);
       waveformsRef.current.set(bytes, waveform);
+      // One that could not be decoded (null) is tried again the next time.
+      void waveform.then((peaks) => { if (!peaks) waveformsRef.current.delete(bytes); });
     }
     return waveform;
   }, []);

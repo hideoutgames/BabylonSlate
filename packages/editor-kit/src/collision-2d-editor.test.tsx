@@ -58,10 +58,8 @@ describe("Collision2DOverlay", () => {
     expect(changes).toEqual([]);
     // East edge from 75 to 93 px: 0.93 of the host snaps to 19 of 20 pixels.
     drag(screen.getByTestId("overlay-handle-e"), [75, 50], [93, 50]);
-    expect(changes.at(-1)).toEqual({
-      next: [{ kind: "box", x: 0.25, y: 0.25, width: 0.7, height: 0.5, blocks: "physicsAndLight" }],
-      mergeKey: "collision2d:shape",
-    });
+    // One write, so one undo step.
+    expect(changes).toEqual([{ next: [{ kind: "box", x: 0.25, y: 0.25, width: 0.7, height: 0.5, blocks: "physicsAndLight" }] }]);
   });
 
   it("moves, adds and removes polygon points, and drags a circle's radius", () => {
@@ -118,7 +116,7 @@ describe("Collision2DOverlay", () => {
     expect([moved.x, moved.y].map((value) => Number(value.toFixed(4)))).toEqual([0.5, 0.9]);
   });
 
-  it("puts the shapes back when the platform cancels a drag, an added point included", () => {
+  it("draws a drag as it moves, writes it once as the press ends, and writes nothing when the platform cancels it", () => {
     const changes: Array<{ next: Collision2D; mergeKey?: string }> = [];
     const initial: Collision2D = [{ kind: "box", x: 0.25, y: 0.25, width: 0.5, height: 0.5, blocks: "physicsAndLight" },
       { kind: "chain", points: [{ x: 0.1, y: 0.5 }, { x: 0.9, y: 0.5 }], loop: false, blocks: "physics" }];
@@ -128,16 +126,47 @@ describe("Collision2DOverlay", () => {
     const box = screen.getByTestId("overlay-shape-0");
     act(() => dispatchPointerEvent(box, "pointerdown", { clientX: 50, clientY: 50 }));
     act(() => dispatchPointerEvent(box, "pointermove", { clientX: 60, clientY: 50 }));
-    expect(changes.at(-1)!.next).not.toEqual(initial);
+    expect(Number(box.getAttribute("x"))).toBeCloseTo(0.35);
     act(() => dispatchPointerEvent(box, "pointercancel", { clientX: 0, clientY: 0 }));
-    // One undo step with the drag's own edits.
-    expect(changes.at(-1)).toEqual({ next: initial, mergeKey: "collision2d:shape" });
+    expect(box.getAttribute("x")).toBe("0.25");
 
     fireEvent.click(screen.getByTestId("list-row-1"));
-    act(() => dispatchPointerEvent(screen.getByTestId("overlay-add-point-0"), "pointerdown", { clientX: 50, clientY: 50 }));
-    expect(changes.at(-1)!.next[1]).toMatchObject({ points: [{ x: 0.1 }, { x: 0.5 }, { x: 0.9 }] });
+    const add = () => screen.getByTestId("overlay-add-point-0");
+    act(() => dispatchPointerEvent(add(), "pointerdown", { clientX: 50, clientY: 50 }));
+    expect(screen.getByTestId("overlay-point-2")).toBeTruthy();
     act(() => dispatchPointerEvent(screen.getByTestId("overlay"), "pointercancel", {}));
-    expect(changes.at(-1)!.next).toEqual(initial);
+    expect(screen.queryByTestId("overlay-point-2")).toBeNull();
+    expect(changes).toEqual([]);
+
+    // A press on Add Point that never moves still adds it.
+    act(() => dispatchPointerEvent(add(), "pointerdown", { clientX: 50, clientY: 50 }));
+    act(() => dispatchPointerEvent(screen.getByTestId("overlay"), "pointerup", { clientX: 50, clientY: 50 }));
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.next[1]).toMatchObject({ points: [{ x: 0.1 }, { x: 0.5 }, { x: 0.9 }] });
+  });
+
+  it("keeps a pen's drag when a finger lands, and starts over for a new finger after one whose end was never heard", () => {
+    const changes: Array<{ next: Collision2D; mergeKey?: string }> = [];
+    render(<Harness changes={changes} initial={[{ kind: "box", x: 0.25, y: 0.25, width: 0.5, height: 0.5, blocks: "physics" }]} />);
+    sizeHost();
+    const box = screen.getByTestId("overlay-shape-0");
+    const send = (type: "pointerdown" | "pointermove" | "pointerup", pointerType: string, pointerId: number, x: number) =>
+      act(() => dispatchPointerEvent(box, type, { pointerType, pointerId, isPrimary: true, clientX: x, clientY: 50 }));
+    send("pointerdown", "pen", 1, 50);
+    send("pointermove", "pen", 1, 60);
+    // Each pointer type has a primary of its own.
+    send("pointerdown", "touch", 2, 40);
+    send("pointermove", "touch", 2, 10);
+    send("pointerup", "touch", 2, 10);
+    expect(changes).toEqual([]);
+    send("pointerup", "pen", 1, 65);
+    expect((changes.at(-1)!.next[0] as { x: number }).x).toBeCloseTo(0.4);
+
+    send("pointerdown", "touch", 3, 50);
+    send("pointerdown", "touch", 4, 50);
+    send("pointermove", "touch", 4, 40);
+    send("pointerup", "touch", 4, 40);
+    expect((changes.at(-1)!.next[0] as { x: number }).x).toBeCloseTo(0.3);
   });
 
   it("draws shapes by Blocks and takes no edits read-only", () => {
