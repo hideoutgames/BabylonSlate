@@ -1,5 +1,4 @@
 import { Fragment } from "react";
-import type { ExternalChangeClassification } from "@haptic/assets";
 import { SelectableText } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -12,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
+import type { ExternalChangePrompt } from "../context/document-context-types";
 
 /**
  * Changed files as a contained-scrolling list. A path wraps at its folder separators (and anywhere inside a name
@@ -52,7 +52,7 @@ export function ExternalChangeDialogs({
   onKeepEdits,
   onDismiss,
 }: {
-  prompt: ExternalChangeClassification | null;
+  prompt: ExternalChangePrompt | null;
   onReloadProject: () => void;
   onReloadDocs: (paths: string[]) => void;
   onKeepEdits: () => void;
@@ -72,6 +72,7 @@ export function ExternalChangeDialogs({
               Unsaved Project Settings are lost.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {prompt.error ? <p role="alert" className="text-sm text-destructive wrap-anywhere">{prompt.error}</p> : null}
           <AlertDialogFooter>
             <AlertDialogCancel
               className="min-h-[var(--touch-control)]"

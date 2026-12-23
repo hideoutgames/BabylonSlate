@@ -1361,6 +1361,31 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().externalChangePrompt).toBeNull();
   });
 
+  it("says why Reload Project could not read project.json, keeps the project as it was, and reloads it once the file is repaired", async () => {
+    const { actions, stats, statsId, hp, rescan } = await openSceneAndStats();
+    await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const good = await storage.readText(PROJECT_FILE);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await storage.writeText(PROJECT_FILE, good.slice(0, 40));
+    await rescan();
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project" });
+    const before = documents().projectDocument;
+
+    await act(() => actions.confirmExternalChangeReloadProject());
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project", error: expect.stringMatching(/^The project could not be read: .*JSON/) });
+    expect(documents().projectDocument).toBe(before);
+    expect(actions.getOpenDocuments().find((doc) => doc.id === statsId)).toMatchObject({ content: hp(10), dirty: true });
+    expect(documents().assetRegistry!.getByPath(stats.path)).toBeDefined();
+
+    await storage.writeText(PROJECT_FILE, good);
+    await act(() => actions.confirmExternalChangeReloadProject());
+    expect(documents().projectDocument).not.toBe(before);
+    expect(documents().externalChangePrompt).toBeNull();
+    expect(await act(() => actions.saveAll())).toBe("saved");
+  });
+
   it("keeps documents with unsaved edits on Reload Project, and asks about the one whose file changed", async () => {
     const { actions, statsId, hp, outside, sceneOutside, rescan } = await openSceneAndStats();
     await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));

@@ -25,7 +25,7 @@ import type { DocumentService, OpenDocument } from "../services/document-service
 import type { ProjectService } from "../services/project-service";
 import type { ProjectWriteLease } from "../services/project-write-admission";
 import type { SourceControlService } from "../services/source-control-service";
-import type { AuthoringHold, DocumentActions, PulledReloadFailure, ReloadFailedFile } from "./document-context-types";
+import type { AuthoringHold, DocumentActions, ExternalChangePrompt, PulledReloadFailure, ReloadFailedFile } from "./document-context-types";
 
 /** A time no file has: the previous time of a file a pull wrote, so it always classifies as changed. */
 const PULLED_MTIME = -1;
@@ -161,7 +161,7 @@ export function useExternalChanges({
   projectWritesSettledRef,
 }: ExternalChangeDeps) {
   const [externalChangePrompt, setExternalChangePrompt] =
-    useState<ExternalChangeClassification | null>(null);
+    useState<ExternalChangePrompt | null>(null);
   const mtimeSnapshotRef = useRef<{
     assets: Record<string, number | null>;
     projectJson: number | null;
@@ -402,12 +402,19 @@ export function useExternalChanges({
   /**
    * Reload Project: `project.json` and every open document without unsaved edits are read again. A document with
    * unsaved edits is never replaced here: it keeps them, and one whose file changed is asked about next, as is one
-   * that could not be read (the snapshot moves on, so no later rescan reports either).
+   * that could not be read (the snapshot moves on, so no later rescan reports either). A project that cannot be read
+   * (a broken `project.json`) changes nothing: the prompt stays and says why.
    */
   const confirmExternalChangeReloadProject = useCallback(async () => {
     const authoring = documentService.getAuthoringLock();
     if (authoring.readOnly) return;
-    const { document } = await projectService.loadCurrentProject();
+    let document: ProjectDocument;
+    try {
+      ({ document } = await projectService.loadCurrentProject());
+    } catch (error) {
+      setExternalChangePrompt((current) => current && { ...current, error: `The project could not be read: ${errorText(error)}` });
+      return;
+    }
     if (documentService.getAuthoringLock() !== authoring) return;
     projectSaveState.current.reset(document);
     setProjectDocument(document);

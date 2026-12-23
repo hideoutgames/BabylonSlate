@@ -148,6 +148,12 @@ export interface SaveFailed {
   purpose: SaveFailedPurpose;
 }
 
+/** What changed outside the editor and is still to be answered. */
+export interface ExternalChangePrompt extends ExternalChangeClassification {
+  /** Why the last Reload Project read nothing: the prompt stays, so it can be tried again. */
+  error?: string;
+}
+
 /**
  * Everything `DocumentProvider` publishes, by field: `DocumentActions` picks
  * its callbacks and each state slice below its fields. Open documents are
@@ -580,7 +586,7 @@ export interface DocumentContextValue {
    * read-only and saves refused until released or retried.
    */
   applyPulledChanges: (paths: readonly string[], hold: AuthoringHold) => Promise<PulledReloadFailure | null>;
-  externalChangePrompt: ExternalChangeClassification | null;
+  externalChangePrompt: ExternalChangePrompt | null;
   confirmExternalChangeReloadProject: () => Promise<void>;
   confirmExternalChangeReloadDocs: (paths: string[]) => Promise<void>;
   dismissExternalChange: () => void;
