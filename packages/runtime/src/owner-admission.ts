@@ -229,7 +229,10 @@ export class OwnerAdmission {
     this.pending.delete(owner);
     try {
       if (this.host.saveBoundaryActive()) return;
-      if (this.created.has(owner)) this.guard(destroy);
+      if (!this.created.has(owner)) return;
+      this.guard(destroy);
+      // The owner still counts as valid in its hook, so it may have asked for more.
+      this.host.releaseAssets(owner.guid);
     } finally {
       this.host.releaseScriptState(owner);
     }

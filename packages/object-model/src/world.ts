@@ -689,9 +689,10 @@ export class World {
         this.commitDestroy(actor);
       }
     }
-    layer.destroyed = true;
     this.destroyCount++;
+    // As an actor's: flagged once its hook returned, so cleanup reads the layer as valid.
     layer.callOnDestroyed();
+    layer.destroyed = true;
   }
 
   createScene(options: {
@@ -772,8 +773,9 @@ export class World {
     if (!scene) return;
     if (this.currentScene === scene) this.currentScene = null;
     if (scene.destroyed) return;
-    scene.destroyed = true;
+    // No longer current, so a scene change its hook asks for never ends it twice; flagged once the hook returned.
     scene.callOnDestroyed();
+    scene.destroyed = true;
   }
 
   /** The live actor with this guid, including one queued for destruction. */

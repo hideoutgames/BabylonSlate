@@ -1292,8 +1292,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     for (const actor of this.world.getActors()) {
       for (const component of [...actor.components]) {
         if (!component.destroyed) {
-          component.destroyed = true;
           component.callOnDestroyed();
+          component.destroyed = true;
           this.textAppear.remove(component);
         }
       }
