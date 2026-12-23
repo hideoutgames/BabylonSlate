@@ -1666,6 +1666,28 @@ describe("ViewportPanel engine", () => {
       refresh();
       await waitFor(() => expect(handle.registerFonts).toHaveBeenLastCalledWith([expect.objectContaining({ guid: "next-font" })]));
     });
+
+    it.each([
+      ["a Render Target chosen for a capture", "RenderTarget", "RenderTargetCaptureComponent", "renderTargetGuid", "renderTargets"],
+      ["a Water asset chosen for an ocean", "Water", "WaterOceanComponent", "assetGuid", "waters"],
+    ] as const)("loads %s", async (_label, type, classId, key, installed) => {
+      useAssets([asset(type, "chosen", {})]);
+      const chosen = (required?: ReadonlySet<string>) => new Map(required?.has("chosen") ? [["chosen", {}]] : []);
+      const waters = documents.collectPlayWaterContent as unknown as ReturnType<typeof vi.fn>;
+      const targets = documents.collectPlayRenderTargets as unknown as ReturnType<typeof vi.fn>;
+      waters.mockImplementation(async (required: ReadonlySet<string>) => chosen(type === "Water" ? required : undefined));
+      targets.mockImplementation(async (required: ReadonlySet<string>) => ({ renderTargets: chosen(type === "RenderTarget" ? required : undefined), renderTargetTextures: new Map() }));
+      onTestFinished(() => {
+        waters.mockReset().mockResolvedValue(new Map());
+        targets.mockReset().mockResolvedValue({ renderTargets: new Map(), renderTargetTextures: new Map() });
+      });
+      open([{ id: "component", classId, properties: { [key]: null } }]);
+      const refresh = await renderReady();
+      open([{ id: "component", classId, properties: { [key]: "chosen" } }]);
+      refresh();
+      await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
+      expect([...handle.setMeshAssets.mock.calls.at(-1)![0][installed].keys()]).toEqual(["chosen"]);
+    });
   });
 
   describe("with a value still being typed in the Inspector", () => {

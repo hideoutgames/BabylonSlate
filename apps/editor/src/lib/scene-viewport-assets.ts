@@ -3,7 +3,7 @@ import { areaEmissionTextureGuids, type SerializedScene } from "@haptic/core";
 import {
   environmentTextureGuidsFromScenes, materialGuidsFromScenes, modelAssetGuidsFromScene,
   overlayTextureGuidsFromScene, playFontGuidsFromScenes, postProcessTextureGuidsFromScenes, materialInstanceTextureGuidsFromScenes,
-  skyboxFaceGuidsFromScene, spriteAssetGuidsFromScene, tilemapAssetGuidsFromScene,
+  renderTargetAndWaterGuidsFromScene, skyboxFaceGuidsFromScene, spriteAssetGuidsFromScene, tilemapAssetGuidsFromScene,
 } from "./play-content";
 import { assetHeaderDependencyMetadata } from "./content-browser-helpers";
 import { textureContentSignature, textureEncodingSignature } from "./texture-upload-signature";
@@ -41,6 +41,7 @@ export function sceneViewportRootGuids(scene: SerializedScene | null, defaultFon
     ...playFontGuidsFromScenes([scene], defaultFontGuid), ...environmentTextureGuidsFromScenes([scene]),
     ...postProcessTextureGuidsFromScenes([scene]), ...materialInstanceTextureGuidsFromScenes([scene]), ...skyboxFaceGuidsFromScene(scene),
     ...overlayTextureGuidsFromScene(scene), ...areaEmissionTextureGuids(scene),
+    ...renderTargetAndWaterGuidsFromScene(scene),
   ]);
 }
 
