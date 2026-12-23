@@ -14,6 +14,9 @@ export type FixtureNode = {
   rotation?: number[];
   scale?: number[];
   extensions?: Record<string, unknown>;
+  extras?: Record<string, unknown>;
+  /** A clip of one second moves the node by this much. */
+  swing?: number[];
 };
 
 /** A box's 8 corners and 12 triangles, `half` metres from `center`. */
@@ -54,6 +57,42 @@ export function turnedMesh(mesh: FixtureMesh, turn: (x: number, y: number, z: nu
   return { positions, indices: mesh.indices };
 }
 
+/** Meshes in one, every triangle with vertices of its own, as Tile3D and flat shading write them. */
+export function joinedMesh(...meshes: readonly FixtureMesh[]): FixtureMesh {
+  const positions = meshes.flatMap((mesh) => mesh.indices.flatMap((index) => mesh.positions.slice(index * 3, index * 3 + 3)));
+  return { positions, indices: Array.from({ length: positions.length / 3 }, (_, i) => i) };
+}
+
+/**
+ * A tower whose arm a clip swings, with collision as Tile3D writes it, in metres. "Walls Collision", `convex`: the tower,
+ * a low wall that touches it and a wall apart. "Arch Collision", `mesh`: two posts and a lintel around an opening 1 m
+ * wide and 2 m high. "Arm Collision", `convex`, is a child of the arm. Without `collision`, the same file has none.
+ */
+export function towerGlb({ collision = true } = {}): Uint8Array {
+  const block = (x: number, y: number, z: number, toX: number, toY: number, toZ: number) =>
+    boxMesh([(toX - x) / 2, (toY - y) / 2, (toZ - z) / 2], [(x + toX) / 2, (y + toY) / 2, (z + toZ) / 2]);
+  const nodes: FixtureNode[] = [
+    { name: "Tower", mesh: joinedMesh(block(-1, 0, -1, 1, 4, 1)), material: 0, children: [1] },
+    { name: "Arm", mesh: joinedMesh(block(0, 0, -0.5, 2, 0.5, 0.5)), material: 0, translation: [1, 3, 0], swing: [0, 1, 0] },
+  ];
+  if (collision) {
+    nodes[0]!.children!.push(2, 3);
+    nodes[1]!.children = [4];
+    nodes.push(
+      {
+        name: "Walls Collision", extras: { collision: "convex" }, material: 1,
+        mesh: joinedMesh(block(-1, 0, -1, 1, 4, 1), block(-1, 0, 1, 0, 1, 3), block(-4, 0, -1, -3, 2, 1)),
+      },
+      {
+        name: "Arch Collision", extras: { collision: "mesh" }, material: 1,
+        mesh: joinedMesh(block(4, 0, 0, 5, 2, 1), block(6, 0, 0, 7, 2, 1), block(4, 2, 0, 7, 3, 1)),
+      },
+      { name: "Arm Collision", extras: { collision: "convex" }, material: 1, mesh: joinedMesh(block(0, 0, -0.5, 2, 1, 0.5)) },
+    );
+  }
+  return sceneGlb(nodes, { materials: [{ name: "Sheet" }, ...(collision ? [{ name: "Collision Green", alphaMode: "BLEND" }] : [])] });
+}
+
 /** A GLB of `nodes`, one glTF mesh each; `extra` adds or replaces top-level JSON properties. */
 export function sceneGlb(nodes: readonly FixtureNode[], extra: Record<string, unknown> = {}): Uint8Array {
   const chunks: Uint8Array[] = [];
@@ -67,7 +106,7 @@ export function sceneGlb(nodes: readonly FixtureNode[], extra: Record<string, un
     length += data.byteLength;
     return bufferViews.length - 1;
   };
-  const jsonNodes = nodes.map(({ mesh, meshName, material, ...node }) => {
+  const jsonNodes = nodes.map(({ mesh, meshName, material, swing: _swing, ...node }) => {
     if (!mesh) return node;
     const axis = (i: number) => mesh.positions.filter((_, at) => at % 3 === i);
     accessors.push({
@@ -79,6 +118,17 @@ export function sceneGlb(nodes: readonly FixtureNode[], extra: Record<string, un
       primitives: [{ attributes: { POSITION: accessors.length - 2 }, indices: accessors.length - 1, ...(material === undefined ? {} : { material }) }],
     });
     return { ...node, mesh: meshes.length - 1 };
+  });
+  const samplers: unknown[] = [];
+  const channels: unknown[] = [];
+  nodes.forEach(({ swing, translation = [0, 0, 0] }, node) => {
+    if (!swing) return;
+    accessors.push(
+      { bufferView: view(Float32Array.of(0, 1)), componentType: 5126, count: 2, type: "SCALAR", min: [0], max: [1] },
+      { bufferView: view(Float32Array.from([...translation, ...translation.map((from, i) => from + swing[i]!)])), componentType: 5126, count: 2, type: "VEC3" },
+    );
+    channels.push({ sampler: samplers.length, target: { node, path: "translation" } });
+    samplers.push({ input: accessors.length - 2, output: accessors.length - 1 });
   });
   const bin = new Uint8Array(length);
   let at = 0;
@@ -93,6 +143,7 @@ export function sceneGlb(nodes: readonly FixtureNode[], extra: Record<string, un
     nodes: jsonNodes,
     scenes: [{ nodes: nodes.map((_, i) => i).filter((i) => !children.has(i)) }],
     scene: 0,
+    ...(channels.length > 0 ? { animations: [{ name: "Swing", samplers, channels }] } : {}),
     ...extra,
   }, bin);
 }

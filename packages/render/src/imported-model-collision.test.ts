@@ -4,7 +4,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { importModel, normalizeModelPayload, type ModelPayload, type ModelSimpleCollider } from "@haptic/assets";
-import { boxMesh, sceneGlb, type FixtureNode } from "@haptic/assets/test-support/collision-glb";
+import { boxMesh, sceneGlb, towerGlb, type FixtureNode } from "@haptic/assets/test-support/collision-glb";
 import { createMeshComponent } from "@haptic/core";
 import { convertObjToGlb } from "./convert-obj-to-glb";
 import { convertFbxToGlb } from "./fbx-conversion";
@@ -58,10 +58,13 @@ function colliderVertices(collider: ModelSimpleCollider): Vector3[] {
 describe("a Model whose file carries collision meshes", () => {
   const turned: Partial<FixtureNode> = { translation: [1, 2, 3], rotation: [0.2, 0.4, 0.1, Math.sqrt(1 - 0.21)], scale: [1, 2, 0.5] };
 
-  it.each(["UBX_Rock", "UCX_Rock", "Rock-colonly"])("loads without %s, whose collision outline lies on the mesh drawn with the same transform", async (name) => {
+  it.each([
+    { name: "UBX_Rock" }, { name: "UCX_Rock" }, { name: "Rock-colonly" },
+    { name: "Convex Rock", extras: { collision: "convex" } }, { name: "Mesh Rock", extras: { collision: "mesh" } },
+  ])("loads without $name, whose collision outline lies on the mesh drawn with the same transform", async ({ name, extras }) => {
     const { payload, source } = await imported(sceneGlb([
       { name: "Rock", mesh: boxMesh([1, 0.5, 0.25]), ...turned },
-      { name, mesh: boxMesh([1, 0.5, 0.25]), ...turned },
+      { name, extras, mesh: boxMesh([1, 0.5, 0.25]), ...turned },
     ]));
     const { container, drawn } = await drawnMeshes(source);
     expect(drawn.map((mesh) => mesh.name)).toEqual(["Rock"]);
@@ -83,6 +86,50 @@ describe("a Model whose file carries collision meshes", () => {
       expect(Math.abs(outline.min[axis] - Math.min(...rock.map((vertex) => vertex[axis])))).toBeLessThan(10);
       expect(Math.abs(outline.max[axis] - Math.max(...rock.map((vertex) => vertex[axis])))).toBeLessThan(10);
     }
+  });
+
+  it("draws a file of Tile3D's as the same file without collision", async () => {
+    const [marked, plain] = await Promise.all([true, false].map(async (collision) => {
+      const { source } = await imported(towerGlb({ collision }));
+      const { container, drawn } = await drawnMeshes(source);
+      return {
+        nodes: [...container.meshes, ...container.transformNodes].map((node) => node.name).sort(),
+        materials: container.materials.map((material) => material.name),
+        vertices: drawn.map((mesh) => drawnVertices(mesh).map(String)),
+      };
+    }));
+    // The tower and its arm: two boxes of 12 triangles.
+    expect(plain!.vertices.map((vertices) => vertices.length)).toEqual([36, 36]);
+    expect(marked).toEqual(plain);
+  });
+
+  it("outlines a triangle shape where it bends, so an opening shows, and complex collision by its hull", async () => {
+    const { payload, source } = await imported(towerGlb());
+    /** The middles of the dashes a Mesh shows; each dash is a box of 24 vertices. */
+    const dashes = (mode: "simple" | "complex"): Vector3[] => {
+      const owner = new Mesh("owner", handle().scene);
+      const component = createMeshComponent("mesh", "box", mode);
+      component.properties.assetGuid = "tower";
+      attachMeshCollisionDashes(owner, component, { modelPayloads: new Map([["tower", payload]]), modelBytes: new Map([["tower", source]]) } as Parameters<typeof attachMeshCollisionDashes>[2]);
+      return owner.getChildMeshes().flatMap((mesh) => {
+        const vertices = mesh.getTotalVertices() > 0 ? drawnVertices(mesh) : [];
+        return Array.from({ length: vertices.length / 24 }, (_, dash) =>
+          vertices.slice(dash * 24, dash * 24 + 24).reduce((sum, vertex) => sum.addInPlace(vertex), Vector3.Zero()).scaleInPlace(1 / 24 / 100));
+      });
+    };
+    // The arch stands from x -700 to -400, and its opening from -600 to -500 is 200 high.
+    const arch = dashes("simple").filter(({ x }) => x < -390);
+    for (const side of [0, 100]) {
+      expect(arch.some(({ x, y, z }) => x > -599 && x < -501 && Math.abs(y - 200) < 1 && Math.abs(z - side) < 1)).toBe(true);
+    }
+    // No line crosses a flat side: each lies on two of the planes its blocks end at.
+    const planes = [[-700, -600, -500, -400], [0, 200, 300], [0, 100]];
+    const crossing = arch.filter((dash) => dash.asArray().filter((value, axis) => planes[axis]!.some((plane) => Math.abs(value - plane) < 1)).length < 2);
+    expect(crossing).toEqual([]);
+    // Complex collision is of the tower and its arm, which end at x -300.
+    const complex = dashes("complex");
+    expect(complex.length).toBeGreaterThan(0);
+    expect(complex.every(({ x }) => x > -310)).toBe(true);
   });
 
   it("loads a file that requires the glTF physics extensions", async () => {

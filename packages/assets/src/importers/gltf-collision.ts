@@ -1,11 +1,12 @@
 /**
  * The collision a glTF or GLB file carries, taken out of it at import: meshes named as collision (`UBX_`, `USP_`,
- * `UCP_`, `UCX_`, `-col`, `-colonly`, `-convcol`, `-convcolonly`, `_collision`) and the shapes of
- * `KHR_physics_rigid_bodies` with `KHR_implicit_shapes`. It becomes the Model's Simple Collision, and the stored GLB no
- * longer holds what only collides, so nothing that draws, measures or counts the Model meets it.
+ * `UCP_`, `UCX_`, `-col`, `-colonly`, `-convcol`, `-convcolonly`, `_collision`) or marked as it (a node's
+ * `extras.collision`), and the shapes of `KHR_physics_rigid_bodies` with `KHR_implicit_shapes`. It becomes the Model's
+ * Simple Collision, and the stored GLB no longer holds what only collides, so nothing that draws, measures or counts the
+ * Model meets it.
  */
 import { PRIMITIVE_MESH_DIMENSIONS } from "@haptic/core";
-import type { HullVec3 } from "../convex-hull";
+import { convexHull3d, type HullVec3 } from "../convex-hull";
 import {
   forEachSceneNode,
   GltfGeometryUnreadableError,
@@ -21,6 +22,7 @@ import {
   type ModelSimpleCollider,
 } from "../simple-collision";
 import { decomposeMatrix } from "../skeleton-match";
+import { separateSolids } from "../triangle-solids";
 import { encodeGlbJsonBin, remapMaterialTextureRefs, splitGlbJsonBin, textureSourceHolders } from "./glb-parse";
 
 type Json = Record<string, unknown>;
@@ -29,10 +31,13 @@ type Vec3 = [number, number, number];
 type Frame = [Vec3, Vec3, Vec3];
 type Fit = Partial<ModelSimpleCollider> & Pick<ModelSimpleCollider, "kind">;
 
-/** What a mesh named as collision becomes, and whether it is also drawn. */
-interface NamedCollision {
-  shape: "box" | "sphere" | "capsule" | "convex" | "mesh";
+/** What a mesh named or marked as collision becomes, and whether it is also drawn. */
+interface MeshCollision {
+  /** `parts` is a hull for each separate part of the mesh. */
+  shape: "box" | "sphere" | "capsule" | "convex" | "parts" | "mesh";
   drawn: boolean;
+  /** From a mark, which counts also when the file draws nothing else; such a name may be chance. */
+  marked?: true;
 }
 
 const RIGID_BODIES = "KHR_physics_rigid_bodies";
@@ -40,7 +45,7 @@ const IMPLICIT_SHAPES = "KHR_implicit_shapes";
 const PHYSICS_EXTENSIONS: readonly unknown[] = [RIGID_BODIES, IMPLICIT_SHAPES];
 
 /** Unreal's prefixes, before the drawn mesh's name. */
-const PREFIX_SHAPES: Readonly<Record<string, NamedCollision["shape"]>> = {
+const PREFIX_SHAPES: Readonly<Record<string, MeshCollision["shape"]>> = {
   ubx: "box",
   usp: "sphere",
   ucp: "capsule",
@@ -48,7 +53,7 @@ const PREFIX_SHAPES: Readonly<Record<string, NamedCollision["shape"]>> = {
 };
 
 /** Godot's suffixes (`-col` and `-convcol` keep the mesh drawn), and `_collision`, which names no shape. */
-const SUFFIXES: Readonly<Record<string, NamedCollision>> = {
+const SUFFIXES: Readonly<Record<string, MeshCollision>> = {
   "-col": { shape: "mesh", drawn: true },
   "-colonly": { shape: "mesh", drawn: false },
   "-convcol": { shape: "convex", drawn: true },
@@ -57,7 +62,7 @@ const SUFFIXES: Readonly<Record<string, NamedCollision>> = {
 };
 
 /** The collision `name` asks for. The number a tool ends a second one with (`-col.001`, `_collision_02`) is ignored. */
-export function namedCollision(name: string): NamedCollision | null {
+export function namedCollision(name: string): MeshCollision | null {
   const prefix = /^(ubx|usp|ucp|ucx)_/i.exec(name);
   if (prefix) return { shape: PREFIX_SHAPES[prefix[1]!.toLowerCase()]!, drawn: false };
   const suffix = /(?:-col|-colonly|-convcol|-convcolonly|_collision)(?=[\s._\d]*$)/i.exec(name);
@@ -76,10 +81,23 @@ function nameOf(entry: Json): string {
   return typeof entry.name === "string" ? entry.name.trim() : "";
 }
 
-/** A node's own name decides, then its mesh's: tools write the object's name to one and its data's to the other. */
-function nodeCollision(node: Json, meshes: readonly Json[]): NamedCollision | null {
+/**
+ * The mark Tile3D writes to a node's `extras.collision`: `convex` when each separate part of the mesh is a convex shape,
+ * `mesh` when one has a dent. Blender keeps it as a custom property.
+ */
+function markedCollision(node: Json): MeshCollision | null {
+  const mark = asRecord(node.extras).collision;
+  if (mark !== "convex" && mark !== "mesh") return null;
+  return { shape: mark === "convex" ? "parts" : "mesh", drawn: false, marked: true };
+}
+
+/**
+ * A node's mark decides, then its own name, then its mesh's: tools write the object's name to one and its data's to the
+ * other.
+ */
+function nodeCollision(node: Json, meshes: readonly Json[]): MeshCollision | null {
   if (typeof node.mesh !== "number") return null;
-  return namedCollision(nameOf(node)) ?? namedCollision(nameOf(asRecord(meshes[node.mesh])));
+  return markedCollision(node) ?? namedCollision(nameOf(node)) ?? namedCollision(nameOf(asRecord(meshes[node.mesh])));
 }
 
 function colliderGeometry(node: Json): Json | null {
@@ -90,7 +108,7 @@ function colliderGeometry(node: Json): Json | null {
 /**
  * A GLB's collision as Simple Collision shapes in the Model's space (node transforms and Import Scale baked, X mirrored
  * as the loader does), and the GLB without it. A GLB that carries none comes back as it is. When every mesh is named as
- * collision, the file has nothing else to draw, so the names mean nothing and its meshes stay.
+ * collision, the file has nothing else to draw, so the names mean nothing and its meshes stay; marked ones still go.
  */
 export function takeGltfCollision(
   bytes: Uint8Array,
@@ -107,33 +125,37 @@ export function takeGltfCollision(
     [json.extensionsUsed, json.extensionsRequired].some((list) => Array.isArray(list) && list.includes(name)));
   if (!physics && !nodes.some((node) => nodeCollision(node, meshes))) return none;
 
-  const found: Array<{ node: Json; index: number; world: Mat4; named: NamedCollision | null; geometry: Json | null }> = [];
+  const found: Array<{ node: Json; index: number; world: Mat4; collision: MeshCollision | null; geometry: Json | null }> = [];
   let draws = false;
   forEachSceneNode(json, (node, world, index) => {
-    const named = nodeCollision(node, meshes);
-    if (typeof node.mesh === "number" && (!named || named.drawn)) draws = true;
+    const collision = nodeCollision(node, meshes);
+    if (typeof node.mesh === "number" && (!collision || collision.drawn)) draws = true;
     const geometry = colliderGeometry(node);
-    if (named || geometry) found.push({ node, index, world, named, geometry });
+    if (collision || geometry) found.push({ node, index, world, collision, geometry });
   });
 
   const colliders: ModelSimpleCollider[] = [];
   const shapes = asList(asRecord(asRecord(json.extensions)[IMPLICIT_SHAPES]).shapes);
   const hidden: number[] = [];
-  for (const { node, index, world, named: byName, geometry } of found) {
-    const named = draws ? byName : null;
-    if (named && !named.drawn) hidden.push(index);
-    let fit: Fit | null = null;
+  for (const { node, index, world, collision: asked, geometry } of found) {
+    const collision = draws || asked?.marked ? asked : null;
+    if (collision && !collision.drawn) hidden.push(index);
+    const fits: Fit[] = [];
     if (typeof geometry?.shape === "number") {
-      fit = implicitShape(asRecord(shapes[geometry.shape]), world, importScale);
+      const fit = implicitShape(asRecord(shapes[geometry.shape]), world, importScale);
+      if (fit) fits.push(fit);
     } else if (typeof geometry?.mesh === "number") {
-      fit = meshShape(json, bin, geometry.mesh, world, importScale, geometry.convexHull === true ? "convex" : "mesh");
-    } else if (named) {
-      fit = meshShape(json, bin, node.mesh as number, world, importScale, named.shape);
+      fits.push(...meshShapes(json, bin, geometry.mesh, world, importScale, geometry.convexHull === true ? "convex" : "mesh"));
+    } else if (collision) {
+      fits.push(...meshShapes(json, bin, node.mesh as number, world, importScale, collision.shape));
     }
-    if (!fit) continue;
     const name = nameOf(node) || nameOf(asRecord(meshes[node.mesh as number]));
-    const base = createDefaultSimpleCollider(fit.kind);
-    colliders.push({ ...base, ...fit, id: base.id, name: uniqueSimpleColliderName(colliders, name || base.name) });
+    for (const [part, fit] of fits.entries()) {
+      const base = createDefaultSimpleCollider(fit.kind);
+      // Tools number their nodes too ("Collision 2"), so a number alone would not tell the parts of one apart.
+      const own = (name || base.name) + (fits.length > 1 ? ` Part ${part + 1}` : "");
+      colliders.push({ ...base, ...fit, id: base.id, name: uniqueSimpleColliderName(colliders, own) });
+    }
   }
   if (!physics && hidden.length === 0) return { bytes, colliders };
   removeCollisionMeshes(json, hidden);
@@ -141,15 +163,15 @@ export function takeGltfCollision(
   return { bytes: encodeGlbJsonBin(json, bin), colliders };
 }
 
-/** The shape of a mesh used as collision; the box of its declared bounds when its data cannot be read (Draco). */
-function meshShape(
+/** The shapes of a mesh used as collision; the box of its declared bounds when its data cannot be read (Draco). */
+function meshShapes(
   json: Json,
   bin: Uint8Array,
   meshIndex: number,
   world: Mat4,
   importScale: number,
-  shape: NamedCollision["shape"],
-): Fit | null {
+  shape: MeshCollision["shape"],
+): Fit[] {
   const node = nodeFrame(world);
   let triangles: GltfTriangles;
   try {
@@ -157,15 +179,16 @@ function meshShape(
   } catch (error) {
     if (!(error instanceof GltfGeometryUnreadableError)) throw error;
     const corners = toPoints(readGltfMeshBoundsCorners(json, meshIndex, world, importScale));
-    return corners.length > 0 ? fitBox(corners, [WORLD_FRAME, node]) : null;
+    return corners.length > 0 ? [fitBox(corners, [WORLD_FRAME, node])] : [];
   }
   const points = toPoints(triangles.positions);
-  if (points.length === 0) return null;
+  if (points.length === 0) return [];
   switch (shape) {
-    case "box": return fitBox(points, [WORLD_FRAME, node, ...faceFrame(points, triangles.indices)]);
-    case "sphere": return fitSphere(points, node);
-    case "capsule": return fitCapsule(points, [...WORLD_FRAME, ...node, principalAxis(points)]);
-    case "convex": return hull(points);
+    case "box": return [fitBox(points, [WORLD_FRAME, node, ...faceFrame(points, triangles.indices)])];
+    case "sphere": return [fitSphere(points, node)];
+    case "capsule": return [fitCapsule(points, [...WORLD_FRAME, ...node, principalAxis(points)])];
+    case "convex": return [hull(points)];
+    case "parts": return partHulls(facingOut(triangles, world));
     case "mesh": return triangleMesh(triangles);
   }
 }
@@ -174,14 +197,38 @@ function hull(points: readonly Vec3[]): Fit {
   return generateSimpleCollisionFromPoints(points.map(([x, y, z]): HullVec3 => ({ x, y, z })));
 }
 
+/** The triangles facing outwards, which a node that mirrors its mesh turns inside out. */
+function facingOut({ positions, indices }: GltfTriangles, world: Mat4): GltfTriangles {
+  const [x, y, z] = [0, 4, 8].map((i) => Array.from(world.slice(i, i + 3)) as Vec3) as Frame;
+  if (dot(cross(x, y), z) >= 0) return { positions, indices };
+  return { positions, indices: indices.map((_, i) => indices[i + [0, 1, -1][i % 3]!]!) };
+}
+
+/** A hull around a whole mesh is thinned out to 64 points; a part modelled as collision keeps up to this many. */
+const PART_MAX_POINTS = 256;
+
+/**
+ * A hull for each separate part of a mesh. Parts may touch, and one hull around them would fill what is between them. A
+ * flat part keeps its triangles, but a strip without a width is only what a tool left along the thin side of a solid.
+ */
+function partHulls(triangles: GltfTriangles): Fit[] {
+  return separateSolids(triangles).flatMap(({ points, indices }): Fit[] => {
+    const corners = convexHull3d(points, PART_MAX_POINTS);
+    if (corners.length >= 4) return [{ kind: "generated", points: corners }];
+    const flat = points.map(({ x, y, z }): Vec3 => [x, y, z]);
+    if (fitCapsule(flat, [principalAxis(flat)]).radius! < MIN_EXTENT) return [];
+    return triangleMesh({ positions: flat.flat(), indices });
+  });
+}
+
 /** The triangles with equal vertices joined and those without area left out, which physics refuses. */
-function triangleMesh({ positions, indices }: GltfTriangles): Fit | null {
+function triangleMesh({ positions, indices }: GltfTriangles): Fit[] {
   const kept: number[] = [];
   const corners: number[] = [];
   const known = new Map<string, number>();
-  const vertex = (index: number): number => {
-    // Seven digits are what the physics' single floats hold.
-    const at = [0, 1, 2].map((axis) => Number(positions[index * 3 + axis]!.toPrecision(7)));
+  // Seven digits are what the physics' single floats hold.
+  const rounded = (index: number) => [0, 1, 2].map((axis) => Number(positions[index * 3 + axis]!.toPrecision(7))) as Vec3;
+  const vertex = (at: Vec3): number => {
     const key = at.join();
     let joined = known.get(key);
     if (joined === undefined) {
@@ -195,12 +242,14 @@ function triangleMesh({ positions, indices }: GltfTriangles): Fit | null {
   for (let i = 0; i + 2 < indices.length; i += 3) {
     const triangle = [indices[i]!, indices[i + 1]!, indices[i + 2]!];
     if (triangle.some((index) => index >= vertexCount)) continue;
-    const [a, b, c] = triangle.map((index) => positions.slice(index * 3, index * 3 + 3) as Vec3) as Frame;
+    // Rounded first, which can flatten a thin one.
+    const places = triangle.map(rounded) as Frame;
+    const [a, b, c] = places;
     const u = subtract(b, a), v = subtract(c, a);
     if (length(cross(u, v)) <= 1e-6 * length(u) * length(v)) continue;
-    corners.push(...triangle.map(vertex));
+    corners.push(...places.map(vertex));
   }
-  return corners.length > 0 ? { kind: "mesh", positions: kept, indices: corners } : null;
+  return corners.length > 0 ? [{ kind: "mesh", positions: kept, indices: corners }] : [];
 }
 
 /** A `KHR_implicit_shapes` shape under its node, or null for one that has no equal (an endless plane). */
