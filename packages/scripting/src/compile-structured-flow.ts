@@ -206,7 +206,7 @@ export function emitStructuredFlow(
         // Like `| 0` without the int32 wrap: Int pins carry safe integers.
         // A non-finite bound (Int division by zero) is 0, not an endless loop.
         // A module helper, so running the loop builds no function.
-        ctx.hoist("const __loopBound = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };");
+        ctx.hoist("var __loopBound = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };");
       }
       const firstBound = firstIsLiteral ? firstExpr : `${bound}(${firstExpr})`;
       const lastBound = lastIsLiteral ? lastExpr : `${bound}(${lastExpr})`;
@@ -326,7 +326,7 @@ export function emitStructuredFlow(
       } else {
         const snap = `__snap_${jsIdent(node.id)}`;
         // The loop walks a copy, so its body may change the Map. A Map is copied once, not twice.
-        ctx.hoist("const __mapEntries = (m) => m instanceof Map ? [...m] : [...new Map(m ?? [])];");
+        ctx.hoist("var __mapEntries = (m) => m instanceof Map ? [...m] : [...new Map(m ?? [])];");
         const snapshot = emitBody(
           s,
           `    const ${snap} = __mapEntries(${mapExpr});`,

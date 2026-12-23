@@ -296,7 +296,7 @@ describe("structured flow compile + runtime", () => {
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
     // The snapshot helper is a module constant, and the loop builds no function of its own.
-    expect(compiled.source).toContain("const __mapEntries = ");
+    expect(compiled.source).toContain("var __mapEntries = ");
     expect(compiled.source).toContain("= __mapEntries(");
 
     const mod = loadModule(compiled.source);
