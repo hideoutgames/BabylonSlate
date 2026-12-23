@@ -5,6 +5,7 @@ import {
   listValidationRules,
 } from "./type-context";
 import type { ScriptBodyTransform } from "@haptic/core";
+import type { ClassMemberSymbol } from "./type-context";
 import { validateGraphs } from "./validate";
 import {
   type GraphEdge,
@@ -1111,6 +1112,30 @@ describe("validateGraphs", () => {
     expect(
       diags.filter((d) => d.code === "member.local_name_conflict"),
     ).toHaveLength(2);
+  });
+
+  it("reports a broken variable or local in the Class that declares it, never in the project's other Classes", () => {
+    const variable = (classId: string, id: string, name: string, extra: Partial<ClassMemberSymbol> = {}): ClassMemberSymbol =>
+      ({ id, name, kind: "variable", classId, ...extra });
+    const members = [
+      variable("Hero", "ally", "Ally", { typeId: "object", typeClassId: "DeletedClass" }),
+      variable("Hero", "speed", "Speed", { typeId: "float" }),
+      variable("Hero", "local-1", "Temp", { functionId: "fn-hero" }),
+      variable("Hero", "local-2", "Temp", { functionId: "fn-hero" }),
+      variable("Door", "local-3", "Speed", { functionId: "fn-door" }),
+    ];
+    const codes = (classId: string, parentOfDoor: string) =>
+      validateGraphs([{ id: "main", kind: "event", nodes: [], edges: [] }], {
+        assetGuid: classId,
+        classId,
+        members,
+        knownClassIds: new Set(["Hero", "Door", "Actor"]),
+        hierarchy: { isSubclassOf: (child, parent) => child === parent || (child === "Door" && parent === parentOfDoor) },
+      }).map((d) => d.code);
+    expect(codes("Hero", "Actor")).toEqual(["member.local_name_conflict", "member.unknown_class"]);
+    expect(codes("Door", "Actor")).toEqual([]);
+    // Door's local has the name of a variable it inherits once Hero is its parent.
+    expect(codes("Door", "Hero")).toEqual(["member.local_name_conflict"]);
   });
 
   it("errors when two locals of one function compile to the same identifier", () => {
