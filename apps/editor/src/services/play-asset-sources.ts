@@ -179,9 +179,9 @@ export interface PlayAssetSourceHost {
     Promise<{ bundles: ScriptBundleEntry[]; diagnostics: readonly Diagnostic[] }>;
   /**
    * The content checks of the closure's documents as Play hands them to the game (`contentDiagnostics`: Timeline
-   * Clips and tracks, placed actors' values, stored Enum and Structure values), with Play's translation context. Run at
-   * every acquisition, outside the compile's cache, which a Scene edit outside its script keeps; its errors stop Play as
-   * compile errors do. Omitted, nothing is checked.
+   * Clips and tracks, placed actors' values, stored Enum and Structure values) and its Behaviour Trees' checks, with
+   * Play's translation context. Run at every acquisition, outside the compile's cache, which a tree edit and a Scene
+   * edit outside its script keep; its errors stop Play as compile errors do. Omitted, nothing is checked.
    */
   checkContent?: (documents: readonly PlayContentDocument[], values: RuntimeValueContext) => Promise<readonly Diagnostic[]>;
   /**

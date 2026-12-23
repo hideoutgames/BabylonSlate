@@ -1,31 +1,42 @@
-/** Remap only typed scene object references; asset GUIDs and prefab sources stay unchanged. */
+type SceneReference = { actorId: string; componentId?: unknown };
+
+/** Replaces each typed scene object reference in `value` with what `map` returns for it, copying only what changes. */
+function mapSceneReferences(value: unknown, map: (reference: SceneReference) => unknown, depth = 0): unknown {
+  if (depth > 128) throw new Error("Scene property nesting exceeds the supported limit.");
+  if (!value || typeof value !== "object") return value;
+  if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return value;
+  const row = value as Record<string, unknown>;
+  if (row.$sceneValue === "reference" && typeof row.actorId === "string") return map(row as SceneReference);
+  let changed: unknown[] | Record<string, unknown> | undefined;
+  for (const key of Object.keys(value)) {
+    const before = row[key], after = mapSceneReferences(before, map, depth + 1);
+    if (before !== after) {
+      changed ??= Array.isArray(value) ? [...value] : { ...row };
+      Object.defineProperty(changed, key, { value: after, enumerable: true, configurable: true, writable: true });
+    }
+  }
+  return changed ?? value;
+}
+
+/**
+ * Remap only typed scene object references; asset GUIDs and prefab sources stay unchanged, as does a reference to a
+ * component its actor no longer has.
+ */
 export function remapScenePropertyReferences(
   value: unknown,
   actorIds: ReadonlyMap<string, string>,
   componentIds: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): unknown {
-  const remap = (entry: unknown, depth: number): unknown => {
-    if (depth > 128) throw new Error("Scene property nesting exceeds the supported limit.");
-    if (!entry || typeof entry !== "object") return entry;
-    if (!Array.isArray(entry) && Object.getPrototypeOf(entry) !== Object.prototype && Object.getPrototypeOf(entry) !== null) return entry;
-    const row = entry as Record<string, unknown>;
-    if (row.$sceneValue === "reference" && typeof row.actorId === "string") {
-      const actorId = actorIds.get(row.actorId);
-      if (!actorId) return entry;
-      if (row.componentId === undefined) return { ...row, actorId };
-      const componentId = typeof row.componentId === "string" ? componentIds.get(row.actorId)?.get(row.componentId) : undefined;
-      if (!componentId) throw new Error(`Duplicated scene reference has no component: ${String(row.componentId)}`);
-      return { ...row, actorId, componentId };
-    }
-    let changed: unknown[] | Record<string, unknown> | undefined;
-    for (const key of Object.keys(entry)) {
-      const before = row[key], after = remap(before, depth + 1);
-      if (before !== after) {
-        changed ??= Array.isArray(entry) ? [...entry] : { ...row };
-        Object.defineProperty(changed, key, { value: after, enumerable: true, configurable: true, writable: true });
-      }
-    }
-    return changed ?? entry;
-  };
-  return remap(value, 0);
+  return mapSceneReferences(value, (reference) => {
+    const actorId = actorIds.get(reference.actorId);
+    if (!actorId) return reference;
+    if (reference.componentId === undefined) return { ...reference, actorId };
+    const componentId = typeof reference.componentId === "string" ? componentIds.get(reference.actorId)?.get(reference.componentId) : undefined;
+    return componentId ? { ...reference, actorId, componentId } : reference;
+  });
+}
+
+/** Empties the typed scene object references to `actorIds`, which leave the Scene: Play refuses a missing target. */
+export function clearScenePropertyReferences(value: unknown, actorIds: ReadonlySet<string>): unknown {
+  return mapSceneReferences(value, (reference) => actorIds.has(reference.actorId) ? null : reference);
 }

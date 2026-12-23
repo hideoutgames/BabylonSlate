@@ -16,7 +16,7 @@ Select an actor, then choose **Add Component > Rendering > Light**. You can also
 | --- | --- |
 | Enabled | Turns the light on or off. Default on. |
 | Color | The light color. Default white. |
-| Intensity | Brightness, 0 to 16. Default 1. |
+| Intensity | Brightness. Default 1. The slider goes from 0 to 16, the limit for Directional. For Point and Spot, type or drag the number up to 100000. |
 | Light Kind | **Point**, **Spot** or **Directional**. Default Point. |
 | Cast Shadows | Casts shadows. Default off. |
 | Shadow Priority | Which lights keep their shadows when the shadow budget is full. Default 0. |

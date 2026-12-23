@@ -64,9 +64,13 @@ interface Placed { slotId: number; x: number; y: number; z?: number; sx?: number
 
 export type WorldSpriteBatchingFrame = { pixels: number[]; draws: number; batches: number; batched: number };
 
-/** Draws the world once, with batching on or off; its still frame and its frame after the sprites move. */
-export async function runWorldSpriteBatchingProof(batching: boolean): Promise<{
+/**
+ * Draws the world once, with batching on or off; its still frame and its frame after the sprites move. With `restore`,
+ * the graphics context is then lost and restored (`WEBGL_lose_context`) and the same world is drawn again.
+ */
+export async function runWorldSpriteBatchingProof(batching: boolean, restore = false): Promise<{
   width: number; height: number; still: WorldSpriteBatchingFrame; moved: WorldSpriteBatchingFrame; renderer: string;
+  restored: WorldSpriteBatchingFrame | null;
 }> {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
@@ -218,8 +222,24 @@ export async function runWorldSpriteBatchingProof(batching: boolean): Promise<{
     place(2, 15);
     crossfade(0.6);
     const moved = await read();
+    let restored: WorldSpriteBatchingFrame | null = null;
+    if (restore) {
+      // The context goes and comes back with the world as it stands: nothing moves, so nothing is written again.
+      const extension = engine._gl.getExtension("WEBGL_lose_context");
+      if (!extension) throw new Error("This browser cannot lose a context on request");
+      const lost = new Promise<void>((resolve) => engine.onContextLostObservable.addOnce(() => resolve()));
+      const back = new Promise<void>((resolve) => engine.onContextRestoredObservable.addOnce(() => resolve()));
+      extension.loseContext();
+      await lost;
+      // The browser allows a restore only once the loss has been dispatched.
+      await tick();
+      extension.restoreContext();
+      await back;
+      await Promise.all([...binding.meshes.values()].map((root) => ownedVisualTexturePreparation(root)));
+      restored = await read();
+    }
     view.dispose();
-    return { width: WIDTH, height: HEIGHT, still, moved, renderer: engine.getGlInfo().renderer };
+    return { width: WIDTH, height: HEIGHT, still, moved, restored, renderer: engine.getGlInfo().renderer };
   } finally {
     disposeSnapshotBinding(binding);
     resourceCache.dispose();
