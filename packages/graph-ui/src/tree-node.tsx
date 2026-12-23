@@ -324,7 +324,7 @@ function AttachmentRow({
       <button
         type="button"
         className={cn(
-          "nodrag nopan flex min-h-7 w-full items-center gap-2 px-2.5 text-left text-xs pointer-coarse:min-h-11",
+          "nodrag nopan flex min-h-7 w-full items-center gap-2 px-2.5 text-left text-xs pointer-coarse:min-h-[var(--touch-control)]",
           "hover:bg-accent/50",
           selected && "bg-accent hover:bg-accent",
         )}

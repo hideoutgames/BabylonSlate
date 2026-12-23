@@ -27,7 +27,7 @@ describe("createDefaultLayoutForKind", () => {
     ).toBe(600);
   });
 
-  it("gives the Integrated Source Control tab's stacked windows, Actors and Diff a quarter, a quarter and half of the width", async () => {
+  it("gives the Integrated Source Control tab's stacked windows, Items and Diff a quarter, a quarter and half of the width", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     const api = createDockview(host, {

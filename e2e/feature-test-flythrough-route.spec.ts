@@ -433,7 +433,6 @@ test("FeatureTest fly-through route", async ({ page }, testInfo) => {
     settings.viewportIdleHalfRate = false;
     if (process.env.HAPTIC_PERF_VIEWPORT_CAP) settings.viewportFrameCap = number("HAPTIC_PERF_VIEWPORT_CAP", 60, 10);
     if (process.env.HAPTIC_PERF_SCALING) settings.hardwareScalingLevel = number("HAPTIC_PERF_SCALING", 1, 0.25);
-    if (PLAY_SCENES.length) settings.debuggerDefaults.overlayConsole = true;
     // This device's Overall Quality (Engine Settings > Scalability), which the editor and Play draw with.
     if (QUALITY) settings.scalability = applyScalabilityPatch(settings.scalability, qualityPresetPatch(QUALITY));
   });

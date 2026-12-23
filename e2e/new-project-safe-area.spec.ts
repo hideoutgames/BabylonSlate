@@ -179,7 +179,7 @@ test.describe("New Project above the iOS keyboard", () => {
         await page.getByTestId("create-project-hosting-remote").tap();
         await page.getByTestId("create-project-remote-sign-in-github").tap();
         await page.getByTestId("source-control-link-accept").tap();
-        await expect(page.getByTestId("create-project-remote-host")).toContainText("GitHub · test-user", { timeout: 30_000 });
+        await expect(page.getByTestId("create-project-remote-host")).toContainText("GitHub (test-user)", { timeout: 30_000 });
 
         const field = page.getByTestId(fieldTestId);
         await field.scrollIntoViewIfNeeded();

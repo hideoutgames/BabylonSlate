@@ -56,8 +56,8 @@ describe("debugInstanceNames", () => {
 
   it("tells repeated names apart by the start of the id and leaves the rest alone", () => {
     const names = debugInstanceNames([actor("aaaaaaaa-1111", "Door"), actor("bbbbbbbb-2222", "Door"), actor("c", "Lamp")]);
-    expect(names.get("aaaaaaaa-1111")).toBe("Door · aaaaaaaa");
-    expect(names.get("bbbbbbbb-2222")).toBe("Door · bbbbbbbb");
+    expect(names.get("aaaaaaaa-1111")).toBe("Door (aaaaaaaa)");
+    expect(names.get("bbbbbbbb-2222")).toBe("Door (bbbbbbbb)");
     expect(names.get("c")).toBe("Lamp");
   });
 

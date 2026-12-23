@@ -148,8 +148,8 @@ export type PlayerBootOptions = {
   onStopped?: (viewReleased?: Promise<void>) => void;
   onRenderOutputChanged?: (settings: RenderSettings) => void;
   onStats?: (stats: PlayerHudStats) => void;
-  /** Whether the host shows Stats; memory, object counts and render timings are read only then. */
-  statsVisible?: () => boolean;
+  /** Whether the host's Stats show more than the frame rate; memory, object counts and render timings are read only then. */
+  statsDetailed?: () => boolean;
   /** Set by a standalone game's page alone: a hosted Preview Build and the editor never load anything again. */
   startupRestart?: StartupRestart;
   onDiagnostic?: (diagnostics: readonly PlayerDiagnostic[]) => void;
@@ -712,12 +712,12 @@ function initializePlayer(
 
   const bridgeRate = createMessageRateMeter(() => performance.now());
   const emitHudStats = (next: PlayerHudStats) => {
-    const statsVisible = manifest.bundleDebugger && options.statsVisible?.() === true;
+    const statsDetailed = manifest.bundleDebugger && options.statsDetailed?.() === true;
     const lights = manifest.bundleDebugger && handle.lightsDebugEnabled();
     const occlusion = manifest.bundleDebugger ? handle.occlusionOverlay() : null;
     // Rendering diagnostics scan the Scene, and each read keeps frame-phase timing on.
-    const rendering = statsVisible || lights || occlusion ? handle.renderDiagnostics() : undefined;
-    const counts = statsVisible ? handle.liveObjectCounts() : undefined;
+    const rendering = statsDetailed || lights || occlusion ? handle.renderDiagnostics() : undefined;
+    const counts = statsDetailed ? handle.liveObjectCounts() : undefined;
     hudStats = {
       ...next,
       draws: handle.drawCalls(),
@@ -726,10 +726,10 @@ function initializePlayer(
       occlusionOverlay: occlusion && {
         buffer: occlusion.buffer,
         text: rendering?.occlusion
-          ? `occlusion culled ${rendering.occlusion.culled}/${rendering.occlusion.tested} · ${rendering.occlusion.occluders} occluders${rendering.occlusion.idle ? " · idle" : ""}`
+          ? `occlusion culled ${rendering.occlusion.culled}/${rendering.occlusion.tested}, ${rendering.occlusion.occluders} occluders${rendering.occlusion.idle ? ", idle" : ""}`
           : "occlusion culling off",
       },
-      ...(statsVisible ? {
+      ...(statsDetailed ? {
         memoryBytes: handle.resourceCache.accountedBytes(),
         meshCount: counts?.meshes,
         textureCount: counts?.textures,

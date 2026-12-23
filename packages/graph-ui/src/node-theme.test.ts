@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { basicParticleStageRole } from "@haptic/ui/lib/data-types";
 import {
   headerContrastColor,
   nodeKind,
@@ -124,22 +123,14 @@ describe("nodeVisualRole", () => {
     expect(nodeVisualRole({ category: "physics" })).toBe("function");
   });
 
-  it("colours Particle Graph headers like the matching Basic Particle Emitter stage", () => {
+  it("colours Particle Graph headers by their stage", () => {
     const graphHeader = (nodeType: string, title: string, category: string, particleRole: string) =>
       nodeVisualRole({ nodeType, title, category, particleRole });
     // Generic rules would call every one of these a function node.
-    expect(graphHeader("particle.output", "Emitter Output", "Emitter", "output")).toBe(
-      basicParticleStageRole("emitter"),
-    );
-    expect(graphHeader("create.particle", "Create Particle", "Emitter", "create")).toBe(
-      basicParticleStageRole("initialize"),
-    );
-    expect(graphHeader("shape.sphere", "Sphere Shape", "Shape", "shape")).toBe(
-      basicParticleStageRole("shape"),
-    );
-    expect(graphHeader("update.color", "Update Color", "Update", "update")).toBe(
-      basicParticleStageRole("overLife"),
-    );
+    expect(graphHeader("particle.output", "Emitter Output", "Emitter", "output")).toBe("event");
+    expect(graphHeader("create.particle", "Create Particle", "Emitter", "create")).toBe("function");
+    expect(graphHeader("shape.sphere", "Sphere Shape", "Shape", "shape")).toBe("latent");
+    expect(graphHeader("update.color", "Update Color", "Update", "update")).toBe("pure");
   });
 
   it("colours Behaviour Tree and state machine Add Node rows like their canvas nodes", () => {

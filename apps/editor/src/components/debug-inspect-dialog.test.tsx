@@ -148,16 +148,15 @@ describe("DebugInspectDialog", () => {
     tapRow("hero");
     expect(screen.queryByTestId("debug-inspect-empty")).toBeNull();
     expect(screen.getByTestId("debug-inspect-details")).toBeTruthy();
-    expect((screen.getByTestId("property-name") as HTMLInputElement).value).toBe(
-      "Hero",
-    );
+    // Its name heads the values.
+    expect(screen.getByRole("heading", { name: "Hero" })).toBeTruthy();
     expect((screen.getByTestId("property-class") as HTMLInputElement).value).toBe(
       "Actor",
     );
     expect((screen.getByTestId("property-guid") as HTMLInputElement).value).toBe(
       "hero",
     );
-    expect((screen.getByTestId("property-name") as HTMLInputElement).disabled).toBe(
+    expect((screen.getByTestId("property-class") as HTMLInputElement).disabled).toBe(
       true,
     );
     expect(screen.getByText("GUID")).toBeTruthy();
@@ -194,9 +193,9 @@ describe("DebugInspectDialog", () => {
     expect(
       (screen.getByTestId("property-position-z") as HTMLInputElement).value,
     ).toBe("3");
-    expect(
-      (screen.getByTestId("property-rotation-w") as HTMLInputElement).value,
-    ).toBe("1");
+    // The live quaternion reads as three angles.
+    expect(["x", "y", "z"].map((axis) => (screen.getByTestId(`property-rotation-${axis}`) as HTMLInputElement).value)).toEqual(["0°", "0°", "0°"]);
+    expect(screen.queryByTestId("property-rotation-w")).toBeNull();
   });
 
   it("keeps the selection across snapshot updates and clears when the guid is gone", () => {

@@ -15,6 +15,7 @@ import {
   TraceTimelinePanel,
 } from "./trace-editor";
 import { TracePlaybackProvider } from "../context/trace-playback-context";
+import { traceRetentionSummary } from "../lib/trace-view";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 
 const traceDocument = vi.hoisted(() => ({
@@ -124,26 +125,16 @@ const payload: TracePayload = {
 describe("Trace document panels", () => {
   afterEach(cleanup);
 
-  it("summarizes incomplete and complete retention", () => {
+  it("says what a trace lost to its memory budget, and how it ended in its details", async () => {
     const { rerenderTrace } = renderTrace({
       ...payload,
-      frames: [],
-      retention: {
-        byteBudget: 1024 * 1024,
-        droppedFrames: 1,
-        complete: false,
-        stopReason: "oversized-frame",
-      },
+      retention: { byteBudget: 1024 * 1024, droppedFrames: 1, complete: false, stopReason: "oversized-frame" },
     });
-    const summary = screen.getByTestId("trace-retention-summary");
-    expect(summary.textContent).toContain("Incomplete");
-    expect(summary.textContent).toContain("1 MiB Serialized Data Budget");
-    expect(summary.textContent).toContain("1 Dropped Frame");
-    expect(summary.textContent).toContain("Frame Exceeded Budget");
+    expect(screen.getByTestId("trace-loss").textContent).toBe("First 1 tick not kept");
     rerenderTrace(payload);
-    expect(summary.textContent).toBe(
-      "Complete · 65536 B Serialized Data Budget · 0 Dropped Frames · Stopped by Request",
-    );
+    expect(screen.queryByTestId("trace-loss")).toBeNull();
+    expect(traceRetentionSummary(payload)).toBe("Seed 7. Up to 64.0 KB, stopped by you.");
+    expect(screen.getByTestId("trace-about").textContent).toBe("About This Trace");
   });
 
   it("expands and collapses the selected actor with the keyboard", () => {
@@ -166,27 +157,20 @@ describe("Trace document panels", () => {
     ).toBe(false);
   });
 
-  it("shows the recorded tick and rejects fractional frame selection", () => {
+  it("shows a tick's costs against its budget and goes to a tick by its number", () => {
     renderTrace(payload);
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain(
-      "Tick 502",
-    );
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain(
-      "14.00 ms",
-    );
-    fireEvent.change(screen.getByTestId("trace-playback-frame"), {
-      target: { value: "0.5" },
-    });
+    const tick = () => (screen.getByTestId("trace-playback-frame") as HTMLInputElement).value;
+    const costs = () => screen.getByTestId("trace-frame-summary").textContent;
+    // It opens at the last tick recorded: 14 ms fits a 60 Hz frame but not the 120 Hz one it was recorded at.
+    expect(tick()).toBe("502");
+    expect(costs()).toBe("Script12.00Physics2.0014.00 of 7.33 ms");
+    expect(screen.getByTestId("trace-playback-time").textContent).toBe("0.03 / 0.03 s");
+    fireEvent.click(screen.getByRole("button", { name: "Previous Tick" }));
+    expect(tick()).toBe("501");
+    expect(costs()).toBe("Script1.00Physics0.501.50 of 7.33 ms");
+    fireEvent.change(screen.getByTestId("trace-playback-frame"), { target: { value: "502" } });
     fireEvent.blur(screen.getByTestId("trace-playback-frame"));
-    expect(
-      (screen.getByTestId("trace-playback-frame") as HTMLInputElement).value,
-    ).toBe("1");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Previous Frame" }),
-    );
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain(
-      "Tick 501",
-    );
+    expect(tick()).toBe("502");
   });
 
   it("searches nested values and preserves selection across reordered actors", () => {
@@ -195,7 +179,8 @@ describe("Trace document panels", () => {
       target: { value: "health" },
     });
     const tree = screen.getByRole("tree", { name: "Snapshot" });
-    expect(tree.textContent).toContain("PlayerCharacter");
+    // Actors go by their names, as in the Play Inspector.
+    expect(within(tree).getAllByRole("treeitem").map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^added/), expect.stringMatching(/^player/)]));
     const health = within(tree)
       .getAllByRole("treeitem")
       .find(
@@ -209,30 +194,31 @@ describe("Trace document panels", () => {
     expect(screen.getByTestId("trace-value-detail").textContent).toContain(
       "75",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Previous Frame" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous Tick" }));
     expect(screen.getByTestId("trace-value-detail").textContent).toContain(
       "100",
     );
     fireEvent.change(screen.getByRole("textbox", { name: "Search Snapshot" }), {
       target: { value: "samples" },
     });
-    expect(tree.textContent).toContain("6 Items");
+    expect(tree.textContent).toContain("Samples6");
     expect(tree.textContent).toContain("[5]");
   });
 
-  it("compares actor identities and exposes additions, removals and changed values", () => {
+  it("lists what a tick changed under the object it belongs to, with its values, and one change in full", () => {
     renderTrace(payload);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Changes" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     const changes = screen.getByTestId("trace-snapshot-changes");
-    expect(changes.textContent).toContain("Added");
-    expect(changes.textContent).toContain("Removed");
-    expect(changes.textContent).toContain("Health");
-    expect(changes.textContent).toContain("100");
-    expect(changes.textContent).toContain("75");
-    fireEvent.click(screen.getByRole("button", { name: "Previous Frame" }));
-    expect(screen.getByText("No Previous Recorded Frame")).toBeTruthy();
+    expect(within(changes).getByTitle("player › Variables").textContent).toBe("player › Variables");
+    const health = within(changes).getByTitle("Changed: player › Variables › Health");
+    expect(health.textContent).toBe("ChangedHealth100 → 75");
+    expect(within(changes).getByTitle("Actors")).toBeTruthy();
+    expect(within(changes).getByTitle("Added: added").textContent).toBe("Addedadded");
+    expect(within(changes).getByTitle("Removed: removed").textContent).toBe("Removedremoved");
+    fireEvent.click(health);
+    expect(screen.getByTestId("trace-change-detail").textContent).toContain("Before: 100\nAfter: 75");
+    fireEvent.click(screen.getByRole("button", { name: "Previous Tick" }));
+    expect(screen.getByText("First Recorded Tick")).toBeTruthy();
   });
 
   it("filters changes by kind, path and the recorded before and after values", () => {
@@ -273,30 +259,29 @@ describe("Trace document panels", () => {
     ).toContain("chase");
   });
 
-  it("retains legacy text and reports empty recordings", () => {
+  it("shows a snapshot it cannot read as its text, and says when nothing was recorded", () => {
     const { rerenderTrace } = renderTrace({
       ...payload,
       frames: [{ ...payload.frames[0]!, snapshotText: "tick=501" }],
     });
-    expect(screen.getByText("Snapshot Could Not Be Parsed")).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Raw Snapshot" }),
-    );
+    expect(screen.getByText(/This tick's snapshot could not be read/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Raw" }));
     expect(screen.getByTestId("trace-snapshot-raw").textContent).toBe(
       "tick=501",
     );
     rerenderTrace({ ...payload, frames: [] });
-    expect(screen.getAllByText("No Recorded Frames").length).toBeGreaterThan(0);
-    expect(
-      screen
-        .getByRole("button", { name: "Next Frame" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    expect(screen.getAllByText("No Recorded Ticks").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Next Tick" })).toBeNull();
   });
 
   it("filters log metadata, reveals full messages and navigates to their frame", () => {
     renderTrace(payload);
-    expect(screen.getByTestId("trace-log-scope").textContent).toContain("30");
+    expect(screen.getByRole("button", { name: "All3" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Errors 1" }));
+    expect(screen.getAllByTestId("trace-playback-log-line").map((line) => line.textContent)).toEqual(["502combatsecond error"]);
+    fireEvent.click(screen.getByRole("button", { name: "Warnings 1" }));
+    expect(screen.getAllByTestId("trace-playback-log-line").map((line) => line.textContent)).toEqual(["501combatfirst warning"]);
+    fireEvent.click(screen.getByRole("button", { name: "All3" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Search Log" }), {
       target: { value: "warn" },
     });
@@ -307,12 +292,10 @@ describe("Trace document panels", () => {
     expect(screen.getByTestId("trace-log-detail").textContent).toContain(
       "combat",
     );
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain(
-      "Tick 501",
-    );
+    expect((screen.getByTestId("trace-playback-frame") as HTMLInputElement).value).toBe("501");
   });
 
-  it("jumps between over-budget ticks and zooms around the selected frame", () => {
+  it("jumps between slow ticks and zooms around the chosen one", () => {
     const frames = Array.from({ length: 500 }, (_, i) => ({
       ...payload.frames[0]!,
       tickIndex: 1000 + i,
@@ -321,29 +304,21 @@ describe("Trace document panels", () => {
       prints: [],
     }));
     renderTrace({ ...payload, frames });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Previous Over Budget" }),
-    );
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain(
-      "Tick 1250",
-    );
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain(
-      "50.50 ms",
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Previous Slow Tick" }));
+    expect((screen.getByTestId("trace-playback-frame") as HTMLInputElement).value).toBe("1250");
+    expect(screen.getByTestId("trace-frame-summary").textContent).toContain("50.50 of 7.33 ms");
+    const range = () => screen.getByTestId("trace-playback-graph").dataset.range;
+    expect(range()).toBe("0-499");
     fireEvent.click(screen.getByRole("button", { name: "Zoom In" }));
-    expect(screen.getByTestId("trace-visible-range").textContent).not.toContain(
-      "0–499",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Show All Frames" }));
-    expect(screen.getByTestId("trace-visible-range").textContent).toContain(
-      "0–499",
-    );
+    expect(range()).toBe("125-374");
+    fireEvent.click(screen.getByRole("button", { name: "Show All Ticks" }));
+    expect(range()).toBe("0-499");
   });
 });
 
 describe("Trace timeline chart", () => {
   // 300 px over frames 0 and 1 (the axis runs from -0.5 to 1.5): frame 0 sits at x = 75, frame 1 at x = 225.
-  // The Ticks track is the top 112 px; the markers row lies below it.
+  // Without a laid out window the Ticks track is the top 56 px; the markers row lies below it.
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 130));
@@ -360,17 +335,13 @@ describe("Trace timeline chart", () => {
       dispatchPointerEvent(chart, "pointerdown", { clientX: 75, clientY: 20 });
       dispatchPointerEvent(chart, "pointerup", { clientX: 75, clientY: 20 });
     });
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain("Tick 501");
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain("Within Budget · 7.33 ms");
+    const tick = () => (screen.getByTestId("trace-playback-frame") as HTMLInputElement).value;
+    expect(tick()).toBe("501");
     fireEvent.keyDown(chart, { key: "ArrowRight" });
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain("Tick 502");
-    // 14 ms fits a 60 Hz frame but not the 120 Hz frame it was recorded at.
-    expect(screen.getByTestId("trace-frame-summary").textContent).toContain("Over Budget · 7.33 ms");
+    expect(tick()).toBe("502");
     act(() => dispatchPointerEvent(chart, "pointermove", { pointerType: "mouse", clientX: 225, clientY: 20 }));
-    expect(screen.getByRole("tooltip").textContent).toBe(
-      "Ticks · Frame 1 · Tick 502Script 12 msPhysics 2 msTotal 14 msOver Budget",
-    );
-    act(() => dispatchPointerEvent(chart, "pointermove", { pointerType: "mouse", clientX: 225, clientY: 120 }));
-    expect(screen.getByRole("tooltip").textContent).toBe("1 Log · 1 InputFrame 1 · Tick 502");
+    expect(screen.getByRole("tooltip").textContent).toBe("Ticks, Tick 502, 0.03 sScript 12 msPhysics 2 msTotal 14 msOver Budget");
+    act(() => dispatchPointerEvent(chart, "pointermove", { pointerType: "mouse", clientX: 225, clientY: 60 }));
+    expect(screen.getByRole("tooltip").textContent).toBe("1 Log, 1 InputTick 502, 0.03 s");
   });
 });

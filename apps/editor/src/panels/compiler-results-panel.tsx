@@ -43,6 +43,7 @@ import { useEndFocusOnDeselect } from "../lib/use-end-focus-on-deselect";
 import { claimFocusRouting, graphOwningNode } from "../lib/function-graph-focus";
 import { serializedGraphFromDocument } from "../lib/logic-graph-document";
 import { hidesResults, mayRevealOnChoice, revealResultWindow } from "../lib/reveal-result-window";
+import { useResultsDrawer } from "../shell/results-drawer";
 import {
   MODEL_DOCUMENT_KINDS,
   modelSimpleColliderCounter,
@@ -200,6 +201,8 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   const workspace = useOptionalDocumentWorkspace();
   const sceneEditing = useOptionalSceneEditing();
   const documentId = workspace?.documentId;
+  // The list is the active document's; behind another tab this window has none of its own to show.
+  useResultsDrawer(props, diagnostics.length === 0 || (documentId !== undefined && documentId !== activeDocumentId));
   const doc = useOpenDocument(documentId);
   const documentMode = useDocumentSceneMode(documentId);
   // In Script mode the graph publishes its own diagnostics into this list.

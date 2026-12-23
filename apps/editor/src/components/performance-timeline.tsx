@@ -7,17 +7,15 @@ import {
   type TickTimingPhase,
 } from "@haptic/debugger";
 import {
-  humanizePropertyLabel,
+  LabelHint,
   NumberField,
   TimelineChart,
-  ToolbarStrip,
-  useTouchUi,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
   type TimelineDomain,
   type TimelineSegment,
   type TimelineSelection,
   type TimelineTrack,
+  useListRowHeight,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
@@ -25,8 +23,10 @@ import { Separator } from "@haptic/ui/components/separator";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { cn } from "@haptic/ui/lib/utils";
 import { ChevronsLeftIcon, ChevronsRightIcon, XIcon } from "lucide-react";
+import type { Fact } from "../lib/recorded-facts";
 import { Facts } from "./diagnostic-facts";
 import { TraceEmptyState } from "./trace-inspection-controls";
+import { readingOrder, recordedColumn } from "../lib/performance-columns";
 import { accountedMemoryMiB, formatRecorded, frameBudget, linkedRow, profileMarkers, streamColumn, summarizeRange, tickBudget, tickTimes } from "../lib/performance-timeline-model";
 
 type Population = "frames" | "ticks" | "gpu" | "memory";
@@ -84,11 +84,9 @@ const isPopulation = (value: unknown): value is Population => typeof value === "
 
 const formatTime = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
 /** Sample number column, then one column per recorded value. */
-const sampleColumns = (count: number) => `4rem repeat(${count}, minmax(5.5rem, 1fr))`;
-const sampleCell = (value: number) => Number.isFinite(value)
-  ? Number.isInteger(value) ? value : value.toFixed(3)
-  : <span className="font-sans text-xs text-muted-foreground">Unavailable</span>;
-const TD = "px-2 text-right font-mono text-[11px] tabular-nums";
+const sampleColumns = (count: number) => `4rem repeat(${count}, minmax(7.5rem, 1fr))`;
+const sampleText = (column: string, value: number | undefined) => value === undefined || !Number.isFinite(value) ? "–" : recordedColumn(column).format(value);
+const TD = "px-2 text-right tabular-nums";
 
 function rowAt(stream: PerformanceStream, index: number): number[] {
   let offset = index * stream.columns.length;
@@ -98,9 +96,14 @@ function rowAt(stream: PerformanceStream, index: number): number[] {
   }
   return [];
 }
-const rowFacts = (stream: PerformanceStream, row: number) => {
+const rowFacts = (stream: PerformanceStream, row: number): Fact[] => {
   const values = rowAt(stream, row);
-  return Object.fromEntries(stream.columns.map((column, offset) => [column, Number.isFinite(values[offset]) ? values[offset] : null]));
+  return readingOrder(stream.columns).map((offset) => {
+    const column = stream.columns[offset]!;
+    const { label, unit } = recordedColumn(column);
+    const text = sampleText(column, values[offset]);
+    return { label, value: unit && text !== "–" ? `${text} ${unit}` : text };
+  });
 };
 
 const segment = (stream: PerformanceStream, label: string, column: string, color: string): ProfilerSegment =>
@@ -119,10 +122,15 @@ function tickSegments(stream: PerformanceStream, metric: Metric): ProfilerSegmen
  * Selecting a sample shows it with the frame or tick it belongs to; dragging selects a range and
  * summarizes it. The table lists one population's samples.
  */
-export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }) {
-  const touch = useTouchUi();
+export function PerformanceTimeline({ profile, initialFrame = 0, roomy = false }: {
+  profile: PerformanceProfile;
+  /** The frame it opens at, as picked in the Summary. */
+  initialFrame?: number;
+  /** It has a tall window: taller tracks. */
+  roomy?: boolean;
+}) {
   const [population, setPopulation] = useState<Population>("frames");
-  const [selected, setSelected] = useState(0);
+  const [selected, setSelected] = useState(initialFrame);
   const [metric, setMetric] = useState<Metric>("frameTime");
   const [range, setRange] = useState<TimelineDomain | null>(null);
   const budget = frameBudget(profile);
@@ -183,9 +191,10 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
   const nextOver = overBudget.find((row) => row > index);
   const metricColumns = new Set(tableTrack?.segments.flatMap((part) => part.columns));
   const columns = sampleColumns(stream.columns.length);
+  const order = useMemo(() => readingOrder(stream.columns), [stream]);
   // Wide enough for every column, so the rows scroll sideways together with the header.
-  const tableWidth = `calc(4rem + ${stream.columns.length} * 5.5rem)`;
-  const rowHeight = touch ? WINDOWED_LIST_TOUCH_ROW_HEIGHT : 28;
+  const tableWidth = `calc(4rem + ${stream.columns.length} * 7.5rem)`;
+  const rowHeight = useListRowHeight();
   const overRows = new Set(overBudget);
   const select = (next: Population, row: number) => {
     setPopulation(next);
@@ -197,32 +206,32 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
   const recorded = profile.frames.count + profile.ticks.count + profile.gpu.count;
 
   return <div className="flex h-full min-h-0 flex-col">
-    <ToolbarStrip className="gap-2 py-0.5">
+    <div className="flex flex-wrap items-center gap-2 px-2 py-1">
       <ToggleGroup value={[population]} onValueChange={(next) => {
         if (isPopulation(next[0])) select(next[0], 0);
-      }} size="sm" variant="outline">
-        <ToggleGroupItem value="frames">Completed Frames</ToggleGroupItem><ToggleGroupItem value="ticks">Runtime Ticks</ToggleGroupItem>
-        {profile.gpu.count ? <ToggleGroupItem value="gpu">GPU Queries</ToggleGroupItem> : null}
-        {profile.memory.count ? <ToggleGroupItem value="memory">Memory Samples</ToggleGroupItem> : null}
+      }} size="sm" variant="outline" spacing={0} aria-label="Samples Shown">
+        <ToggleGroupItem value="frames">Frames</ToggleGroupItem><ToggleGroupItem value="ticks">Ticks</ToggleGroupItem>
+        {profile.gpu.count ? <ToggleGroupItem value="gpu">GPU</ToggleGroupItem> : null}
+        {profile.memory.count ? <ToggleGroupItem value="memory">Memory</ToggleGroupItem> : null}
       </ToggleGroup>
       <Select value={metric} items={METRICS} onValueChange={(value) => { if (value) setMetric(value as Metric); }}>
         <SelectTrigger size="sm" aria-label="Metric" className="w-36" data-testid="performance-timeline-metric"><SelectValue /></SelectTrigger>
         <SelectContent>{METRICS.map((entry) => <SelectItem key={entry.value} value={entry.value}>{entry.label}</SelectItem>)}</SelectContent>
       </Select>
-      {stream.count ? <div className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+      {stream.count ? <div className="ml-auto flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
         {tableTrack?.threshold !== undefined ? <>
           <span className={cn("tabular-nums", overBudget.length && "text-destructive")}>{overBudget.length} Over Budget</span>
-          <Button variant="ghost" size="icon-sm" aria-label="Previous Over Budget" title="Previous Over Budget" className="pointer-coarse:size-11"
+          <Button variant="ghost" size="icon-sm" aria-label="Previous Over Budget" title="Previous Over Budget" className="pointer-coarse:size-[var(--touch-control)]"
             disabled={previousOver === undefined} onClick={() => { if (previousOver !== undefined) setSelected(previousOver); }}><ChevronsLeftIcon /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Next Over Budget" title="Next Over Budget" className="pointer-coarse:size-11"
+          <Button variant="ghost" size="icon-sm" aria-label="Next Over Budget" title="Next Over Budget" className="pointer-coarse:size-[var(--touch-control)]"
             disabled={nextOver === undefined} onClick={() => { if (nextOver !== undefined) setSelected(nextOver); }}><ChevronsRightIcon /></Button>
-          <Separator orientation="vertical" className="mx-1 h-4 self-center" />
+          <Separator orientation="vertical" className="mx-1 h-4 data-vertical:self-center" />
         </> : null}
         <label htmlFor="diagnostic-sample-index">Sample</label>
-        <div className="w-20"><NumberField id="diagnostic-sample-index" min={0} max={stream.count - 1} step={1} value={index} onChange={setSelected} /></div>
-        <span className="tabular-nums">/ {stream.count - 1}</span>
+        <div className="w-20 @max-md/play-panel:w-14"><NumberField id="diagnostic-sample-index" min={0} max={stream.count - 1} step={1} value={index} onChange={setSelected} /></div>
+        <span className="tabular-nums">of {stream.count - 1}</span>
       </div> : null}
-    </ToolbarStrip>
+    </div>
     {recorded ? <>
       <TimelineChart
         tracks={tracks}
@@ -233,49 +242,61 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
         onSelect={({ track, index: row }) => { if (isPopulation(track)) select(track, row); }}
         onRangeChange={setRange}
         formatTime={formatTime}
+        trackHeight={roomy ? 72 : 44}
+        className="border-t bg-transparent"
         aria-label={`Performance timeline: ${profile.frames.count} frames, ${profile.ticks.count} ticks${profile.gpu.count ? `, ${profile.gpu.count} GPU queries` : ""}${profile.memory.count ? `, ${profile.memory.count} memory samples` : ""}`}
       />
       <TimelineLegend tracks={tracks} budget={budget} tickLimit={tickLimit} metric={metric}
         longTasksUnreported={!profile.identity.enabledDiagnostics.includes("long-tasks")} />
       {range ? <RangeSummary profile={profile} tracks={tracks} times={times} range={range} onClear={() => setRange(null)} /> : null}
     </> : null}
-    {stream.count ? <div className="flex min-h-64 flex-1 flex-col lg:flex-row">
+    {stream.count ? <div className="flex min-h-64 flex-1 flex-col @4xl/play-panel:flex-row">
       {/* Narrow layouts put the sample's details under the table instead of beside it. */}
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         <div role="table" aria-label="Samples" aria-rowcount={stream.count + 1} className="text-xs" style={{ minWidth: tableWidth }}>
-          <div role="row" className="sticky top-0 z-10 grid h-7 border-b bg-panel-header" style={{ gridTemplateColumns: columns }}>
-            <div role="columnheader" className="flex items-center px-2 font-medium text-muted-foreground">Sample</div>
-            {stream.columns.map((column) => <div role="columnheader" key={column} title={humanizePropertyLabel(column)}
-              className={cn("flex min-w-0 items-center justify-end px-2 font-medium whitespace-nowrap text-muted-foreground", metricColumns.has(column) && "text-foreground")}>
-              <span className="truncate">{humanizePropertyLabel(column)}</span>
-            </div>)}
+          <div role="row" className="sticky top-0 z-10 grid h-7 border-b bg-sidebar" style={{ gridTemplateColumns: columns }}>
+            <div role="columnheader" className="flex items-center px-3 font-medium text-muted-foreground">Sample</div>
+            {order.map((offset) => {
+              const column = stream.columns[offset]!;
+              const { label, unit } = recordedColumn(column);
+              return <div role="columnheader" key={column} title={label}
+                className={cn("flex min-w-0 items-baseline justify-end gap-1 self-center px-2 font-medium whitespace-nowrap text-muted-foreground", metricColumns.has(column) && "text-foreground")}>
+                <span className="truncate">{label}</span>{unit ? <>{" "}<span className="font-normal opacity-70">{unit}</span></> : null}
+              </div>;
+            })}
           </div>
           <WindowedList itemCount={stream.count} rowHeight={rowHeight} activeIndex={index}>
             {(row) => <div role="row" aria-rowindex={row + 2} aria-selected={row === index} style={{ gridTemplateColumns: columns }}
               className={cn("grid h-full items-center hover:bg-accent/50", row % 2 === 1 && "bg-list-stripe", row === index && "bg-accent hover:bg-accent")}>
               <div role="cell" className="h-full">
-                <Button variant="ghost" size="xs" className="h-full w-full justify-start rounded-none font-mono text-[11px] tabular-nums" onClick={() => setSelected(row)}>{row}</Button>
+                <Button variant="ghost" size="xs" className="h-full w-full justify-start rounded-none px-3 font-normal tabular-nums" onClick={() => setSelected(row)}>{row}</Button>
               </div>
-              {rowAt(stream, row).map((value, column) => <div role="cell" key={column}
-                className={cn(TD, metricColumns.has(stream.columns[column]!) && overRows.has(row) && "text-destructive")}>
-                {sampleCell(value)}
-              </div>)}
+              <SampleCells stream={stream} row={row} order={order} overBudget={overRows.has(row) ? metricColumns : null} />
             </div>}
           </WindowedList>
         </div>
       </div>
-      <div className="max-h-48 shrink-0 overflow-auto border-t lg:max-h-none lg:w-72 lg:border-t-0 lg:border-l">
-        <Facts title={`Sample ${index}`} aside={POPULATION_LABEL[population]} data={rowFacts(stream, index)} />
+      <div className="max-h-48 shrink-0 overflow-auto border-t @4xl/play-panel:max-h-none @4xl/play-panel:w-72 @4xl/play-panel:border-t-0 @4xl/play-panel:border-l">
+        <Facts title={`Sample ${index}`} aside={POPULATION_LABEL[population]} facts={rowFacts(stream, index)} />
         {population === "frames" ? linked === null
           ? <p className="px-2 py-1.5 text-xs text-muted-foreground">The tick this frame presents was not recorded.</p>
-          : <Facts title={`Tick ${linked}`} aside="Presented by This Frame" data={rowFacts(profile.ticks, linked)} />
+          : <Facts title={`Tick ${linked}`} aside="Presented by This Frame" facts={rowFacts(profile.ticks, linked)} />
           : population === "ticks" ? linked === null
             ? <p className="px-2 py-1.5 text-xs text-muted-foreground">No recorded frame presented this tick.</p>
-            : <Facts title={`Frame ${linked}`} aside="First to Present It" data={rowFacts(profile.frames, linked)} />
+            : <Facts title={`Frame ${linked}`} aside="First to Present It" facts={rowFacts(profile.frames, linked)} />
             : null}
       </div>
     </div> : <TraceEmptyState title="No Samples" description="This population had no completed samples during the recording." />}
   </div>;
+}
+
+/** A sample's values, with the columns that put it over the budget in red. */
+function SampleCells({ stream, row, order, overBudget }: { stream: PerformanceStream; row: number; order: readonly number[]; overBudget: ReadonlySet<string> | null }) {
+  const values = rowAt(stream, row);
+  return order.map((offset) => {
+    const column = stream.columns[offset]!;
+    return <div role="cell" key={column} className={cn(TD, overBudget?.has(column) && "text-destructive")}>{sampleText(column, values[offset])}</div>;
+  });
 }
 
 function TimelineLegend({ tracks, budget, tickLimit, metric, longTasksUnreported }: {
@@ -286,16 +307,15 @@ function TimelineLegend({ tracks, budget, tickLimit, metric, longTasksUnreported
   longTasksUnreported: boolean;
 }) {
   const ticks = tracks.find((track) => track.id === "ticks")!;
-  return <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-2 py-1 text-[11px] text-muted-foreground">
-    <span className="font-medium text-foreground">{ticks.segments.length > 1 ? "Tick Phases" : METRICS.find((entry) => entry.value === metric)?.label}</span>
-    {ticks.segments.length > 1 ? ticks.segments.map((segment) => <span key={segment.label} className="flex items-center gap-1">
-      <span className={cn("size-2", COLOR_CLASS[segment.color])} />{segment.label}
-    </span>) : null}
-    <span className="flex items-center gap-1"><span className="size-2 bg-trace-selected" />Selected</span>
-    <span className="flex items-center gap-1"><span className="w-3 border-t border-dashed border-destructive" />Budget {budget.toFixed(2)} ms per frame · {tickLimit.toFixed(2)} ms script and physics per tick</span>
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-3 py-1 text-[11px] text-muted-foreground" data-testid="performance-timeline-legend">
+    {ticks.segments.length > 1 ? ticks.segments.map((segment) => <span key={segment.label} className="flex items-center gap-1 whitespace-nowrap">
+      <span className={cn("size-2 rounded-[2px]", COLOR_CLASS[segment.color])} />{segment.label}
+    </span>) : <span>{METRICS.find((entry) => entry.value === metric)?.label}</span>}
+    <span className="flex items-center gap-1 whitespace-nowrap"><span className="w-3 border-t border-dashed border-destructive" aria-hidden="true" />
+      <LabelHint hint={`A frame may take ${budget.toFixed(2)} ms, the interval the game was paced at. A tick's script and physics may take 1 ms less, ${tickLimit.toFixed(2)} ms. Ticks stand at the frames that show them.`}><span>Budget</span></LabelHint>
+    </span>
     <span className="ml-auto">
-      Ticks are placed on the frames&apos; clock through the frames that present them.
-      {longTasksUnreported ? " This browser does not report long tasks." : ""} Drag across the chart to summarize a range.
+      {longTasksUnreported ? "This browser does not report long tasks. " : ""}Drag across the chart to measure a range.
     </span>
   </div>;
 }
@@ -307,15 +327,15 @@ function RangeSummary({ profile, tracks, times, range, onClear }: {
   range: TimelineDomain;
   onClear: () => void;
 }) {
-  return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-2 py-1 text-xs" role="status" aria-label="Range Summary" data-testid="performance-range-summary">
+  return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-1 text-xs tabular-nums" role="status" aria-label="Range Summary" data-testid="performance-range-summary">
     <span className="font-medium">{formatTime(range[0])} – {formatTime(range[1])}</span>
     {tracks.map((track) => {
       const summary = summarizeRange(profile[track.id], times[track.id], range, track.segments.flatMap((part) => part.columns), track.threshold);
       const unit = track.unit ? ` ${track.unit}` : "";
       const shown = (value: number | null) => formatRecorded(value == null ? value : value / (track.scale ?? 1));
       return <span key={track.id} className="text-muted-foreground">
-        <span className="text-foreground">{track.label}</span> {summary.count} · Median {shown(summary.median)}{unit} · p95 {shown(summary.p95)}{unit} · Max {shown(summary.maximum)}{unit}
-        {summary.overBudgetCount ? <span className="text-destructive"> · {summary.overBudgetCount} Over Budget</span> : null}
+        <span className="text-foreground">{track.label}</span> {summary.count}: median {shown(summary.median)}{unit}, p95 {shown(summary.p95)}{unit}, slowest {shown(summary.maximum)}{unit}
+        {summary.overBudgetCount ? <span className="text-destructive">, {summary.overBudgetCount} over budget</span> : null}
       </span>;
     })}
     <Button size="sm" variant="ghost" className="ml-auto" onClick={onClear}><XIcon data-icon="inline-start" />Clear Range</Button>

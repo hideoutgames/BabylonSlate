@@ -69,7 +69,7 @@ test.describe("P16 audio", () => {
     await expect(
       page.getByTestId("document-workspace-audio-mixer"),
     ).toBeVisible();
-    await expect(page.getByTestId("audio-mixer-details-panel")).toBeVisible();
+    await expect(page.getByTestId("audio-mixer-panel")).toBeVisible();
     await expect(page.getByTestId("audio-mixer-empty-channels")).toBeVisible();
     const channelGuid = await guidForPath(page, "assets/SFX.channel.hasset");
     expect(channelGuid.length).toBeGreaterThan(0);

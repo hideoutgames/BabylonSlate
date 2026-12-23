@@ -161,7 +161,7 @@ function ColorPaletteNotice({ notice, onDismiss }: { notice: PaletteNotice; onDi
       >
         <AlertDescription>{notice.text}</AlertDescription>
         <AlertAction>
-          <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-11" data-testid="color-palette-notice-dismiss" onClick={onDismiss}>
+          <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-[var(--touch-control)]" data-testid="color-palette-notice-dismiss" onClick={onDismiss}>
             Dismiss
           </Button>
         </AlertAction>

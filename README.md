@@ -12,9 +12,9 @@
 
 <p align="center">
   <a href="https://hideoutgames.github.io/BabylonSlate/docs/">Documentation</a>
-  &nbsp;·&nbsp;
+  &nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://haptic.no">haptic.no</a>
-  &nbsp;·&nbsp;
+  &nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://hideoutgames.github.io/BabylonSlate/">Web preview</a>
 </p>
 

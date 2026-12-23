@@ -32,9 +32,9 @@ describe("panel header controls", () => {
     const { search, action } = renderHeader();
     expect(search.className).toContain("h-7");
     expect(search.className).not.toMatch(/\bh-(8|11)\b|pointer-coarse:h-/);
-    // icon-sm: 28px square; no pointer-coarse growth to the 44px touch target.
+    // icon-sm: 28px square; no pointer-coarse growth to the touch layout's control size.
     expect(action.className).toContain("size-7");
-    expect(action.className).not.toContain("touch-target");
+    expect(action.className).not.toMatch(/touch-(target|control)/);
     // 2px past each side (half the 4px gap) and 4px past top and bottom (the header padding).
     expect(action.className).toContain("pointer-coarse:after:-inset-x-0.5");
     expect(action.className).toContain("pointer-coarse:after:-inset-y-1");
@@ -44,6 +44,6 @@ describe("panel header controls", () => {
     layout.phoneTouch = true;
     const { search, action } = renderHeader();
     expect(search.className).toContain("h-11");
-    expect(action.className).toContain("pointer-coarse:size-[var(--touch-target,44px)]");
+    expect(action.className).toContain("pointer-coarse:size-[var(--touch-control)]");
   });
 });

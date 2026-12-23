@@ -204,8 +204,8 @@ export function CodeBodyEditor({ value, onChange, bodyLine, bodyColumn, language
           ".cm-tooltip": { backgroundColor: "var(--popover)", color: "var(--popover-foreground)", border: "1px solid var(--border)" },
           ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--accent)", color: "var(--accent-foreground)" },
           // The touch layout's suggestions are finger targets, like its key bar.
-          ":where(.touch-ui) & .cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox]": { maxHeight: "calc(var(--touch-target) * 6)" },
-          ":where(.touch-ui) & .cm-tooltip-autocomplete > ul > li": { minHeight: "var(--touch-target)", display: "flex", alignItems: "center" },
+          ":where(.touch-ui) & .cm-tooltip.cm-tooltip-autocomplete > ul[role=listbox]": { maxHeight: "calc(var(--touch-control) * 6)" },
+          ":where(.touch-ui) & .cm-tooltip-autocomplete > ul > li": { minHeight: "var(--touch-control)", display: "flex", alignItems: "center" },
           ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--accent)" },
           [`.${SEMANTIC_CLASS.keyword}`]: { color: "var(--code-keyword)" },
           [`.${SEMANTIC_CLASS.type}`]: { color: "var(--code-type)" },

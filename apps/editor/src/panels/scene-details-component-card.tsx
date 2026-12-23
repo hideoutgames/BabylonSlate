@@ -53,7 +53,7 @@ function ComponentCardName({ title, onRename }: { title: string; onRename: () =>
   return (
     <span
       className="truncate"
-      title={`${title} · Double-click to rename`}
+      title={`${title} (double-click to rename)`}
       data-component-name=""
       onDoubleClick={(event) => {
         event.stopPropagation();
@@ -183,13 +183,13 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
   });
   return (
     <div
-      className="mx-2 overflow-hidden rounded-lg border border-border/60 bg-sidebar"
+      className="overflow-hidden border-t border-border pt-1"
       data-testid={`component-card-${component.id}`}
     >
       {headerMenu.overlay}
       <div
         ref={header}
-        className="flex items-center justify-between gap-2 border-b border-border/60 bg-panel-header px-2 py-1"
+        className="flex items-center justify-between gap-1 px-1.5 py-0.5"
       >
         {renaming ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -223,7 +223,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
           <Button
             variant="ghost"
             size="sm"
-            className="min-w-0 flex-1 justify-start px-0"
+            className="min-w-0 flex-1 justify-start gap-1.5 px-1 text-sm font-semibold aria-expanded:bg-transparent aria-expanded:hover:bg-accent"
             aria-label={title}
             aria-expanded={expanded}
             aria-controls={`component-details-${actorId}-${component.id}`}
@@ -240,7 +240,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             }}
           >
             <ChevronDownIcon
-              className={expanded ? undefined : "-rotate-90"}
+              className={expanded ? "text-muted-foreground" : "-rotate-90 text-muted-foreground"}
             />
             <TypeVisualIcon
               visual={resolveTypeVisual({
@@ -255,9 +255,10 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             <ComponentCardName title={title} onRename={startRename} />
           </Button>
         )}
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center text-muted-foreground">
           {multiSelection ? null : (
             <IconActionButton
+              variant="ghost"
               label={`Move ${title} Up`}
               disabled={index === 0}
               onClick={() =>
@@ -274,6 +275,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             </IconActionButton>
           )}
           <IconActionButton
+            variant="ghost"
             label={`Remove ${title}`}
             onClick={removeComponent}
             data-testid={`component-remove-${component.id}`}
@@ -283,11 +285,11 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
         </div>
       </div>
       {shapeEditable ? (
-        <div className="flex px-2 py-1">
+        <div className="flex px-2.5 py-1">
           <Button
             variant="outline"
             size="sm"
-            className="pointer-coarse:min-h-11"
+            className="pointer-coarse:min-h-[var(--touch-control)]"
             aria-label={`Edit ${title} in Viewport`}
             aria-pressed={shapeEditing}
             disabled={actorLocked || multiSelection}

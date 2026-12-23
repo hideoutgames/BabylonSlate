@@ -165,7 +165,7 @@ describe("TilesetAutotiles", () => {
     // Blob shows Main and Inner Corners; More Corners starts collapsed. The first piece is selected.
     expect(screen.getAllByTestId(/^tileset-autotiles-slot-\d+$/)).toHaveLength(20);
     expect(pressed(slot(E | S | SE))).toBe(true);
-    expect(text("tileset-autotiles-group-more-corners-count")).toBe("0 of 27 · Optional");
+    expect(text("tileset-autotiles-group-more-corners-count")).toBe("0 of 27 (Optional)");
 
     // A second one takes the next free name; a rename to a name in use takes the next free number.
     fireEvent.click(byId("tileset-autotiles-new"));
@@ -190,7 +190,7 @@ describe("TilesetAutotiles", () => {
     fireEvent.click(row("ground-water"));
     expect(current(row("ground-water"))).toBe(true);
     expect(current(row("ground"))).toBe(false);
-    expect(text("tileset-autotiles-pieces-title")).toBe("Ground · Next to Water");
+    expect(text("tileset-autotiles-pieces-title")).toBe("Ground next to Water");
     // A border set has no Layout of its own.
     expect(queryId("tileset-autotiles-layout-blob")).toBeNull();
     expect(slot(E | S).dataset.tileId).toBe("17");
@@ -213,7 +213,7 @@ describe("TilesetAutotiles", () => {
     expect(last().terrains![0]).toEqual({ ...GROUND_SIDES, borders: ["water"] });
     expect(current(row("ground-water"))).toBe(true);
     // An empty set paints the ordinary pieces, and says so.
-    expect(text("tileset-autotiles-selected-tile")).toBe("No tile · painting uses Tile 1 instead");
+    expect(text("tileset-autotiles-selected-tile")).toBe("No tile, so painting uses Tile 1");
 
     // Empty: removed at once.
     fireEvent.click(byId("tileset-autotiles-remove-border-ground-water"));
@@ -373,9 +373,9 @@ describe("TilesetAutotiles", () => {
       // The outline follows a hovering mouse, and keeps to the sheet.
       act(() => dispatchPointerEvent(surface, "pointermove", { pointerType: "mouse", clientX: 8, clientY: 8 }));
       expect(byId("tileset-autotiles-block-outline").dataset.anchor).toBe("1");
-      expect(text("tileset-autotiles-block-outline")).toBe("Main · 16 pieces");
+      expect(text("tileset-autotiles-block-outline")).toBe("Main, 16 pieces");
       act(() => dispatchPointerEvent(surface, "pointermove", { pointerType: "mouse", clientX: 168, clientY: 8 }));
-      expect(text("tileset-autotiles-block-outline")).toBe("Main · 8 pieces");
+      expect(text("tileset-autotiles-block-outline")).toBe("Main, 8 pieces");
       tapSheet(1, "mouse");
       expect(onChange).toHaveBeenCalledTimes(1);
       expect(mergeKey()).toBe("tileset:autotile:ground:block:default:main:1");
@@ -389,7 +389,7 @@ describe("TilesetAutotiles", () => {
       expect(onChange).toHaveBeenCalledTimes(2);
       expect(mergeKey()).toBe("tileset:autotile:ground:block:default:more-corners:5");
       expect(text("tileset-autotiles-group-inner-corners-count")).toBe("4 of 4");
-      expect(text("tileset-autotiles-group-more-corners-count")).toBe("27 of 27 · Optional");
+      expect(text("tileset-autotiles-group-more-corners-count")).toBe("27 of 27 (Optional)");
       expect(byId("tileset-autotiles-status-ground").dataset.ready).toBe("true");
     });
 
@@ -464,7 +464,7 @@ describe("TilesetAutotiles", () => {
       expect(text("tileset-autotiles-preview-status")).toBe("1 cell uses a nearby piece");
       // The empty single is selected first: painting draws the closest piece, the bottom end (tile 4).
       expect(text("tileset-autotiles-selected-name")).toBe("Single");
-      expect(text("tileset-autotiles-selected-tile")).toBe("No tile · painting uses Tile 4 instead");
+      expect(text("tileset-autotiles-selected-tile")).toBe("No tile, so painting uses Tile 4");
       expect(tileAt(9, 1)).toBe("4");
       cleanup();
 

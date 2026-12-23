@@ -1,13 +1,13 @@
 import {
   EyeIcon,
   EyeOffIcon,
-  FolderIcon,
   LockIcon,
   UnlockIcon,
 } from "lucide-react";
 import { useState } from "react";
 import {
   PanelFrame,
+  TreeFolderIcon,
   TreeView,
   TypeVisualIcon,
   resolveTypeVisual,
@@ -65,7 +65,6 @@ const createGalleryTreeNodes = (): TreeViewNode[] => [
     depth: 1,
     hasChildren: true,
     expanded: true,
-    icon: <FolderIcon />,
   },
   {
     id: "ground",
@@ -97,7 +96,6 @@ const createGalleryTreeNodes = (): TreeViewNode[] => [
     depth: 2,
     hasChildren: true,
     expanded: true,
-    icon: <FolderIcon />,
   },
   {
     id: "crate",
@@ -105,7 +103,7 @@ const createGalleryTreeNodes = (): TreeViewNode[] => [
     depth: 3,
     hasChildren: false,
     expanded: false,
-    // A status tint, as Source Control's Actors window marks a changed item.
+    // A status tint, as Source Control's Items window marks a changed item.
     tone: "warning",
     icon: (
       <TypeVisualIcon
@@ -131,7 +129,6 @@ const createGalleryTreeNodes = (): TreeViewNode[] => [
     depth: 1,
     hasChildren: true,
     expanded: true,
-    icon: <FolderIcon />,
   },
   {
     id: "sun",
@@ -178,6 +175,7 @@ export function GalleryTreeExample({ touch = false }: { touch?: boolean }) {
     nodes.push({
       ...node,
       id: `${prefix}${node.id}`,
+      icon: node.icon ?? <TreeFolderIcon open={expanded} />,
       expanded,
       muted,
       trailing:
@@ -215,7 +213,7 @@ export function GalleryTreeExample({ touch = false }: { touch?: boolean }) {
   return (
     <div className="h-[25rem] min-w-0 overflow-hidden rounded-lg border border-border">
       <PanelFrame
-        title={touch ? "Tree View · Touch" : "Tree View · Compact"}
+        title={touch ? "Tree View (Touch)" : "Tree View (Compact)"}
         data-testid={touch ? "gallery-tree-view-touch" : "gallery-tree-view"}
       >
         <TreeView

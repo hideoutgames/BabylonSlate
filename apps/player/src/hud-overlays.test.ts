@@ -10,13 +10,13 @@ describe("mountPlayerDebuggerOverlays", () => {
     // jsdom has no 2D context; the overlay draws nothing then, and its caption still shows.
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     let overlay: ReturnType<NonNullable<Parameters<typeof mountPlayerDebuggerOverlays>[1]["occlusionOverlay"]>> = {
-      buffer: { width: 2, height: 1, depth: new Float32Array([4, Infinity]) }, text: "occlusion culled 3/9 · 1 occluders",
+      buffer: { width: 2, height: 1, depth: new Float32Array([4, Infinity]) }, text: "occlusion culled 3/9, 1 occluders",
     };
     const parent = document.createElement("div");
     const stop = mountPlayerDebuggerOverlays(parent, { bundleDebugger: true, occlusionOverlay: () => overlay });
     const element = () => parent.querySelector<HTMLElement>("[data-testid=occlusion-debug-overlay]");
     frame!(0);
-    expect(element()?.textContent).toBe("occlusion culled 3/9 · 1 occluders");
+    expect(element()?.textContent).toBe("occlusion culled 3/9, 1 occluders");
     expect(element()?.querySelector("canvas")?.style.display).toBe("block");
     overlay = { buffer: null, text: "occlusion culling off" };
     frame!(0);

@@ -1,12 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { createActor, createDefaultScene } from "../packages/core/src/index.ts";
 import { openMainScene, openTestProject } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool } from "./play";
 import { setPreviewScene } from "./preview-parity";
 
 test("D780: Inspector switches cameras and destroys only the live actor while paused", async ({ page }) => {
   await openTestProject(page);
-  await showOverlayButtons(page, ["inspector"]);
   await openMainScene(page);
   const scene = createDefaultScene();
   scene.actors = ["camera-a", "camera-b"].map((id, index) => createActor(id, "Camera", {
@@ -19,7 +18,7 @@ test("D780: Inspector switches cameras and destroys only the live actor while pa
   await expect(page.getByTestId("tree-row-actor:camera-b")).toContainText("Camera (camera-b)");
   await clickPlayAndWaitForOverlay(page);
   await page.getByTestId("play-overlay-pause").click();
-  await page.getByTestId("play-inspector-toggle").click();
+  await openPlayTool(page, "inspector");
   const dialog = page.getByTestId("debug-inspect");
   await dialog.getByTestId("tree-row-camera-b").click();
   await dialog.getByRole("button", { name: "Use Camera", exact: true }).click();
@@ -31,7 +30,7 @@ test("D780: Inspector switches cameras and destroys only the live actor while pa
   await page.getByTestId("play-overlay-close").click();
   await expect(page.getByTestId("tree-row-actor:camera-b")).toContainText("Camera (camera-b)");
   await clickPlayAndWaitForOverlay(page);
-  await page.getByTestId("play-inspector-toggle").click();
+  await openPlayTool(page, "inspector");
   await expect(dialog.getByTestId("tree-row-camera-b")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByTestId("play-overlay-close").click();

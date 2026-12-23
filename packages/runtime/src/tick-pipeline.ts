@@ -374,6 +374,7 @@ export class TickPipeline {
       return { success: false, output: "snapshot already recording" };
     }
     this._lastTrace = null;
+    this.host.emit({ type: "traceStarted" });
     return undefined;
   }
 

@@ -86,8 +86,8 @@ describe("input asset graph authoring", () => {
       ],
     }).filter((node) => node.nodeType === "input.actionEvent" || node.nodeType === "input.axisEvent");
     expect(rows.map((node) => [node.title, node.nodeTitle ?? node.title])).toEqual([
-      ["Event Jump · assets/Player", "Event Jump"],
-      ["Event Jump · assets/Vehicle", "Event Jump"],
+      ["Event Jump (assets/Player)", "Event Jump"],
+      ["Event Jump (assets/Vehicle)", "Event Jump"],
       ["Event Move", "Event Move"],
     ]);
     expect(searchPaletteNodes(rows, "jump vehicle").map((node) => node.id)).toEqual(["input.actionEvent:vehicle-jump"]);

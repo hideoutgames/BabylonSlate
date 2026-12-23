@@ -1,641 +1,571 @@
-import { useMemo, useState } from "react";
-import { ArrowUpDownIcon, FolderIcon } from "lucide-react";
 import {
-  CatalogCard,
-  CatalogCardGrid,
-  CatalogDialog,
-  CatalogResultRow,
-  CatalogSection,
+  Fragment,
+  memo,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
+import { PinIcon, XIcon } from "lucide-react";
+import {
+  AssetThumbnail,
+  CatalogSectionHeading,
+  POPUP_PICKER_ATTRIBUTE,
+  SearchInput,
   TypeVisualIcon,
-  resolveTypeVisual,
-  useCatalogFilter,
-  type CatalogCategory,
-  type CatalogCategoryGroup,
+  popupMenuFrame,
+  stopPlainKeyPropagation,
+  useCloseOnDocumentationOpened,
+  usePopupOutsideDismiss,
+  useSearchFocusOnOpen,
+  useTouchUi,
   type ThumbnailVersions,
-  PhosphorFunnelSimpleIcon,
+  type TypeVisual,
 } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
-import { Separator } from "@haptic/ui/components/separator";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@haptic/ui/components/dropdown-menu";
+import { GraphDropHint, type GraphDropHintState } from "@haptic/graph-ui";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@haptic/ui/components/dialog";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
+import { Kbd } from "@haptic/ui/components/kbd";
+import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
+import { cn } from "@haptic/ui/lib/utils";
 import { useEditorSessionState } from "../context/editor-session-state-context";
+import { arrowTarget, isArrowKey, type ArrowKey } from "../lib/arrow-target";
 import {
-  featuredPlaceActors,
-  visualForPlaceActor,
   placeActorsForHost,
   uiElementForPlaceItem,
+  visualForPlaceActor,
   type PlaceActorItem,
-  type PlaceActorsAssetSort as AssetSort,
+  type PlaceActorsPage,
   type PlaceActorsView,
 } from "../lib/place-actors";
 import {
-  RECENTLY_USED_LABEL,
-  UI_GROUPS,
-  uiGroupElements,
-  uiPaletteSections,
-  uiSearchRank,
-  type UIGroupId,
-} from "../lib/ui-palette";
+  placeActorColumns,
+  placeAssetDetail,
+  placeAssetFolders,
+  placeAssetTypes,
+  searchPlaceActors,
+} from "../lib/place-actors-catalog";
 import { useRecentlyUsedIds } from "../lib/ui-palette-recents";
-import { CatalogNoMatches } from "./catalog-no-matches";
+import { useDragOutGestures } from "../lib/use-drag-out-gestures";
 import { useThumbnailUrls, type LoadThumbnail } from "../lib/use-thumbnail-urls";
+import { usePhoneLayout } from "../shell/use-platform-layout";
+import { CatalogNoMatches } from "./catalog-no-matches";
+import { IconActionButton } from "./icon-action-button";
 
-const ALL = "all";
-const FEATURED = "featured";
-const ENGINE = "Engine";
-const MODELS = "Models";
-const PROJECT = "Project";
-const ALL_FOLDERS = "";
-/** A Scene Layer's default page: every 2D element, by group. */
-const UI_ALL = "ui-all";
-/** A Scene Layer's page of the engine actors that are not 2D elements. */
-const NON_UI = "non-ui";
-const uiCategoryId = (group: UIGroupId) => `ui-${group}`;
-
-const INITIAL_VIEW: PlaceActorsView = {
-  search: "",
-  category: FEATURED,
-  typeFilters: [],
-  projectFolder: ALL_FOLDERS,
-  modelFolder: ALL_FOLDERS,
-  projectSort: "name",
-  modelSort: "name",
-  scrollTop: 0,
-};
-
-const SORT_OPTIONS: ReadonlyArray<{ id: AssetSort; label: string }> = [
-  { id: "name", label: "Name" },
-  { id: "type", label: "Type" },
-  { id: "folder", label: "Folder" },
-];
-
-const initialView = (overlay: boolean): PlaceActorsView =>
-  overlay ? { ...INITIAL_VIEW, category: UI_ALL } : INITIAL_VIEW;
-
-function assetGuid(item: PlaceActorItem): string | null {
-  return item.kind.type === "asset" ? item.kind.guid : null;
+/** Tall enough for every built-in entry of the host with a full Recently Used, so only a phone scrolls them. */
+function popupSize(overlay: boolean, touch: boolean, phone: boolean): { width: number; height: number } {
+  if (phone) return { width: 800, height: 640 };
+  return { width: 800, height: (overlay ? 510 : 480) + (touch ? 50 : 0) };
 }
 
-function assetType(item: PlaceActorItem): string {
-  return item.kind.type === "asset" ? (item.kind.assetType ?? "") : "";
+const PAGE_LABELS: Record<PlaceActorsPage, string> = { elements: "Elements", actors: "Actors", project: "Project" };
+const ALL_TYPES = "all";
+/** How far an entry must be dragged to leave the popup; a shorter wobble places nothing. */
+const DRAG_OUT_PX = 32;
+
+/** An entry as listed: `key` tells a Recently Used one from the same entry in its group. */
+interface Entry {
+  key: string;
+  item: PlaceActorItem;
 }
 
-/** `ParticleSystem` → `Particle System`, matching Content Browser type names. */
-function typeLabel(type: string): string {
-  return type.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
-}
-
-/** Containing folder of an asset path (`assets/props/Tree.model.hasset` → `assets/props`). */
-function assetFolder(item: PlaceActorItem): string {
-  const path = item.kind.type === "asset" ? item.kind.path : undefined;
-  if (!path) return "";
-  const slash = path.lastIndexOf("/");
-  return slash < 0 ? "" : path.slice(0, slash);
-}
-
-function sortAssets(items: readonly PlaceActorItem[], sort: AssetSort): PlaceActorItem[] {
-  const byName = (a: PlaceActorItem, b: PlaceActorItem) =>
-    a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true });
-  const key = sort === "type" ? assetType : sort === "folder" ? assetFolder : null;
-  return [...items].sort((a, b) => (key ? key(a).localeCompare(key(b)) : 0) || byName(a, b));
-}
-
-/** Filter and Sort for Models and Project, in the search row; inactive while a search lists results. */
-function AssetControls({
-  scope,
-  items,
-  typeFilters,
-  onTypeFiltersChange,
-  folder,
-  onFolderChange,
-  sort,
-  onSortChange,
-  disabled,
-}: {
-  scope: string;
-  items: readonly PlaceActorItem[];
-  typeFilters?: string[];
-  onTypeFiltersChange?: (types: string[]) => void;
-  folder: string;
-  onFolderChange: (folder: string) => void;
-  sort: AssetSort;
-  onSortChange: (sort: AssetSort) => void;
-  disabled: boolean;
-}) {
-  const types = useMemo(
-    () => [...new Set(items.map(assetType))].filter(Boolean).sort((a, b) => a.localeCompare(b)),
-    [items],
-  );
-  const folders = useMemo(
-    () => [...new Set(items.map(assetFolder))].sort((a, b) => a.localeCompare(b)),
-    [items],
-  );
-  const prefix = `place-actors-${scope}`;
-  const filterTypes = typeFilters && onTypeFiltersChange && types.length > 1;
-  const filterFolders = folders.length > 1;
-  const activeFilters = (typeFilters?.length ?? 0) + (folder === ALL_FOLDERS ? 0 : 1);
-  const sortOptions = typeFilters ? SORT_OPTIONS : SORT_OPTIONS.filter((option) => option.id !== "type");
-
-  return (
-    <div className="flex shrink-0 items-center gap-2" data-testid={`${prefix}-toolbar`}>
-      {filterTypes || filterFolders ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            disabled={disabled}
-            render={
-              <Button
-                type="button"
-                variant={activeFilters > 0 ? "secondary" : "outline"}
-                size="sm"
-                data-testid={`${prefix}-filter`}
-                aria-label={activeFilters > 0 ? `Filter (${activeFilters})` : "Filter"}
-              />
-            }
-          >
-            <PhosphorFunnelSimpleIcon data-icon="inline-start" />
-            {`Filter${activeFilters > 0 ? ` (${activeFilters})` : ""}`}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            className="min-w-44"
-            data-popup-picker=""
-            data-testid={`${prefix}-filter-menu`}
-          >
-            {filterTypes ? (
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Asset Types</DropdownMenuLabel>
-                {types.map((type) => (
-                  <DropdownMenuCheckboxItem
-                    key={type}
-                    checked={typeFilters.includes(type)}
-                    data-testid={`${prefix}-filter-${type}`}
-                    onCheckedChange={(checked) =>
-                      onTypeFiltersChange(
-                        checked === true
-                          ? [...typeFilters.filter((entry) => entry !== type), type]
-                          : typeFilters.filter((entry) => entry !== type),
-                      )
-                    }
-                  >
-                    <TypeVisualIcon visual={resolveTypeVisual({ assetType: type })} className="size-4" />
-                    {typeLabel(type)}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuGroup>
-            ) : null}
-            {filterTypes && filterFolders ? <DropdownMenuSeparator /> : null}
-            {filterFolders ? (
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Folder</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={folder} onValueChange={(value) => onFolderChange(value as string)}>
-                  <DropdownMenuRadioItem value={ALL_FOLDERS}>All Folders</DropdownMenuRadioItem>
-                  {folders.filter(Boolean).map((entry) => (
-                    <DropdownMenuRadioItem key={entry} value={entry} data-testid={`${prefix}-folder-${entry}`}>
-                      <FolderIcon className="size-4 text-muted-foreground" />
-                      {entry}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuGroup>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          disabled={disabled}
-          render={<Button type="button" variant="outline" size="sm" data-testid={`${prefix}-sort`} aria-label="Sort" />}
-        >
-          <ArrowUpDownIcon data-icon="inline-start" />
-          Sort
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-44" data-popup-picker="">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Sort By</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={sort} onValueChange={(value) => onSortChange(value as AssetSort)}>
-              {sortOptions.map((option) => (
-                <DropdownMenuRadioItem key={option.id} value={option.id} data-testid={`${prefix}-sort-${option.id}`}>
-                  {option.label}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
-}
-
-function FilteredEmpty({ onClear }: { onClear: () => void }) {
-  return (
-    <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
-      No assets match these filters.
-      <Button type="button" variant="outline" size="sm" onClick={onClear}>
-        Clear Filters
-      </Button>
-    </div>
-  );
-}
-
-/** Search text of a place item: its title, category, asset type and folder. */
-const itemSearchText = (item: PlaceActorItem) =>
-  `${item.title} ${item.category} ${assetType(item)} ${assetFolder(item)}`;
-
-/**
- * A Scene Layer's search: 2D elements by how well they match (title, then group, description and keywords), then
- * Project and Models, then the other engine actors, each in catalog order.
- */
-function searchLayerItems(
-  ui: readonly PlaceActorItem[],
-  content: readonly PlaceActorItem[],
-  nonUi: readonly PlaceActorItem[],
-  search: string,
-): PlaceActorItem[] {
-  const needle = search.trim().toLowerCase();
-  const rankedUi = ui
-    .flatMap((item, order) => {
-      const element = uiElementForPlaceItem(item);
-      const rank = uiSearchRank(needle, { title: item.title, ...element }, [item.category]);
-      return rank === null ? [] : [{ item, rank, order }];
-    })
-    .sort((a, b) => a.rank - b.rank || a.order - b.order)
-    .map(({ item }) => item);
-  const matches = (item: PlaceActorItem) => itemSearchText(item).toLowerCase().includes(needle);
-  return [...rankedUi, ...content.filter(matches), ...nonUi.filter(matches)];
-}
-
-export function PlaceActorsDialog({
-  open,
-  onOpenChange,
-  onSelect,
-  projectItems,
-  overlay = false,
-  title = "Place Actors",
-  anchor,
-  loadThumbnail,
-  thumbnailVersions,
-}: {
+export interface PlaceActorsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSelect: (item: PlaceActorItem) => void;
+  /** Places an entry at the view's center, or in `target`. The host closes the dialog unless `keepOpen`. */
+  onPlace: (item: PlaceActorItem, options: { keepOpen: boolean }) => void;
+  /** Places an entry where it was dragged to. The host closes the dialog unless `keepOpen`. */
+  onDrop: (item: PlaceActorItem, clientX: number, clientY: number, options: { keepOpen: boolean }) => void;
+  /** Whether an entry can be dropped at a point: the viewport. */
+  canDropAt: (clientX: number, clientY: number) => boolean;
   projectItems: PlaceActorItem[];
   overlay?: boolean;
-  /** Names where a pick goes, e.g. `Place in Menu Box`. */
-  title?: string;
+  /** The selected container a Scene Layer's entries go into, until the user turns it off. */
+  target?: { name: string; visual: TypeVisual; onClear: () => void } | null;
   /** Viewport point the popup opens from; centered without one. */
   anchor?: { x: number; y: number } | null;
   loadThumbnail?: LoadThumbnail;
   thumbnailVersions?: ThumbnailVersions;
-}) {
-  // Search, category, filters, sort and scroll reopen as the user left them
-  // for the rest of the project session (memory only), however the popup
-  // closed, and separately for Scene Layers. `view.scrollTop` is the offset
-  // restored on open; scrolling writes the store only, never re-renders.
-  const session = useEditorSessionState();
-  const [view, setView] = useState(
-    () => session.loadPlaceActorsView(overlay) ?? initialView(overlay),
-  );
-  const [wasOpen, setWasOpen] = useState(open);
+}
+
+/**
+ * Place Actors: a popup listing every built-in actor of a Scene, or every 2D element and actor of a Scene Layer, at
+ * once in columns, with the project's assets on their own page. A press places an entry at the view's center; dragging
+ * one out hides the popup and places it where it is dropped.
+ */
+export function PlaceActorsDialog({ open, onOpenChange, anchor, ...panel }: PlaceActorsDialogProps) {
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
+  // Each open starts a new panel, even while the last one still leaves.
+  const [opens, setOpens] = useState(0);
+  const [wasOpen, setWasOpen] = useState(false);
   if (wasOpen !== open) {
     setWasOpen(open);
-    if (open) setView(session.loadPlaceActorsView(overlay) ?? initialView(overlay));
+    if (open) setOpens(opens + 1);
   }
-  const change = (patch: Partial<Omit<PlaceActorsView, "scrollTop">>) => {
+  const touch = useTouchUi();
+  const phone = usePhoneLayout();
+  usePopupOutsideDismiss(open, () => onOpenChange(false));
+  const closedForDocumentation = useCloseOnDocumentationOpened(open, () => onOpenChange(false));
+  const focusesSearch = useSearchFocusOnOpen();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        data-testid="place-actors-catalog"
+        {...{ [POPUP_PICKER_ATTRIBUTE]: "" }}
+        showCloseButton={false}
+        overlayClassName="bg-transparent data-closed:animate-none"
+        initialFocus={(interaction) => (focusesSearch(interaction) ? searchRef.current : listRef.current)}
+        finalFocus={!closedForDocumentation}
+        className={cn(
+          "max-w-none translate-x-0 translate-y-0 rounded-lg sm:max-w-none data-closed:animate-none",
+          dragging && "pointer-events-none opacity-0",
+        )}
+        bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
+        style={popupMenuFrame(anchor, popupSize(panel.overlay === true, touch, phone))}
+      >
+        <PlaceActorsPanel
+          key={opens}
+          {...panel}
+          searchRef={searchRef}
+          listRef={listRef}
+          touch={touch}
+          onDraggingChange={setDragging}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PlaceActorsPanel({
+  onPlace,
+  onDrop,
+  canDropAt,
+  projectItems,
+  overlay = false,
+  target = null,
+  loadThumbnail,
+  thumbnailVersions,
+  searchRef,
+  listRef,
+  touch,
+  onDraggingChange,
+}: Omit<PlaceActorsDialogProps, "open" | "onOpenChange" | "anchor"> & {
+  searchRef: RefObject<HTMLInputElement | null>;
+  listRef: RefObject<HTMLDivElement | null>;
+  touch: boolean;
+  /** The popup steps aside while an entry is dragged, so the viewport under it is free. */
+  onDraggingChange: (dragging: boolean) => void;
+}) {
+  // The page, type and Keep Open stay for the project session (memory only), apart for Scene Layers.
+  const session = useEditorSessionState();
+  const [view, setView] = useState<PlaceActorsView>(() =>
+    session.loadPlaceActorsView(overlay) ?? { page: overlay ? "elements" : "actors", projectType: null, keepOpen: false });
+  const change = (patch: Partial<PlaceActorsView>) => {
     const next = { ...view, ...patch };
     setView(next);
-    session.savePlaceActorsView(overlay, {
-      ...next,
-      scrollTop: session.loadPlaceActorsView(overlay)?.scrollTop ?? next.scrollTop,
-    });
+    session.savePlaceActorsView(overlay, next);
   };
-  const { search, typeFilters, projectFolder, modelFolder, projectSort, modelSort } = view;
-  const recentIds = useRecentlyUsedIds("place");
+  const [search, setSearch] = useState("");
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<PlaceActorItem | null>(null);
+  const [dropHint, setDropHint] = useState<GraphDropHintState | null>(null);
+  const listId = useId();
+  const searching = search.trim() !== "";
 
-  const items = useMemo(
-    () => [...placeActorsForHost({ overlay }), ...projectItems],
-    [overlay, projectItems],
-  );
-  const featured = useMemo(() => featuredPlaceActors(items), [items]);
-  const models = useMemo(() => items.filter((item) => item.category === MODELS), [items]);
-  const project = useMemo(() => items.filter((item) => item.category === PROJECT), [items]);
+  const savedRecentIds = useRecentlyUsedIds(overlay ? "layerPlace" : "scenePlace");
+  // As they were when the popup opened, so placing with Keep Open on never moves the rows under the pointer.
+  const [recentIds] = useState(savedRecentIds);
+  const builtIn = useMemo(() => placeActorsForHost({ overlay }), [overlay]);
+  const items = useMemo(() => [...builtIn, ...projectItems], [builtIn, projectItems]);
+  const pages: PlaceActorsPage[] = overlay ? ["elements", "actors", "project"] : ["actors", "project"];
+  const firstPage = pages[0]!;
+  const types = useMemo(() => placeAssetTypes(projectItems), [projectItems]);
+  // A remembered type can disappear with its last asset.
+  const projectType = types.some((entry) => entry.type === view.projectType) ? view.projectType : null;
 
-  // A Scene Layer's palette: its 2D elements by group, its other engine actors, and what Recently Used still finds.
-  const layer = useMemo(() => {
-    if (!overlay) return null;
-    const ui = items.filter((item) => uiElementForPlaceItem(item));
-    const byKey = new Map(ui.map((item) => [uiElementForPlaceItem(item)!.key, item]));
-    const nonUi = items.filter(
-      (item) => !uiElementForPlaceItem(item) && item.category !== MODELS && item.category !== PROJECT,
-    );
-    const groupItems = (id: UIGroupId) =>
-      uiGroupElements(id, "place").flatMap((element) => byKey.get(element.key) ?? []);
-    const sections = uiPaletteSections("place").map(({ group, elements }) => ({
-      group,
-      items: elements.flatMap((element) => byKey.get(element.key) ?? []),
-    }));
+  const columns = useMemo(() => {
+    if (searching || view.page === "project") return [];
     const byId = new Map(items.map((item) => [item.id, item]));
-    const recent = recentIds.flatMap((id) => byId.get(id) ?? []);
-    return { ui, nonUi, groupItems, sections, recent };
-  }, [items, overlay, recentIds]);
-
-  const bySearch = useCatalogFilter(items, search, itemSearchText);
-  const layerSearch = useMemo(
-    () =>
-      layer && search.trim()
-        ? searchLayerItems(layer.ui, [...project, ...models], layer.nonUi, search)
-        : [],
-    [layer, models, project, search],
+    const recent = view.page === firstPage ? recentIds.flatMap((id) => byId.get(id) ?? []) : [];
+    const listed = overlay && view.page === "actors" ? builtIn.filter((item) => !uiElementForPlaceItem(item)) : builtIn;
+    return placeActorColumns(view.page, listed, recent);
+  }, [builtIn, firstPage, items, overlay, recentIds, searching, view.page]);
+  const folders = useMemo(
+    () => (searching || view.page !== "project" ? [] : placeAssetFolders(projectItems, projectType)),
+    [projectItems, projectType, searching, view.page],
   );
-  const searchResults = layer ? layerSearch : bySearch;
-  const searching = search.trim().length > 0;
-
-  const { categories, groups } = useMemo(() => {
-    if (layer) {
-      const shown = new Set((searching ? layerSearch : items).map((item) => item.id));
-      const count = (list: readonly PlaceActorItem[]) => list.filter((item) => shown.has(item.id)).length;
-      const content = [
-        ...(project.length ? [{ id: PROJECT, label: PROJECT, count: count(project) }] : []),
-        ...(models.length ? [{ id: MODELS, label: MODELS, count: count(models) }] : []),
-      ];
-      const list: CatalogCategory[] = [
-        { id: UI_ALL, label: "All UI", count: count(layer.ui) },
-        ...UI_GROUPS.map((group) => ({
-          id: uiCategoryId(group.id),
-          label: group.label,
-          count: count(layer.groupItems(group.id)),
-        })),
-        ...content,
-        { id: NON_UI, label: "Non-UI", count: count(layer.nonUi) },
-      ];
-      const grouped: CatalogCategoryGroup[] = [
-        { label: "UI", ids: [UI_ALL, ...UI_GROUPS.map((group) => uiCategoryId(group.id))] },
-        ...(content.length ? [{ label: "Content", ids: content.map((entry) => entry.id) }] : []),
-        { label: "Other", ids: [NON_UI] },
-      ];
-      return { categories: list, groups: grouped };
-    }
-    const counted = searching ? bySearch : items;
-    const counts = new Map<string, number>();
-    for (const item of items) counts.set(item.category, 0);
-    for (const item of counted) counts.set(item.category, counts.get(item.category)! + 1);
-    const content = [MODELS, PROJECT].filter((id) => counts.has(id));
-    const engine = [...counts.keys()].filter((id) => !content.includes(id));
-    const list: CatalogCategory[] = [
-      ...content.map((id) => ({ id, label: id, count: counts.get(id) })),
-      { id: ALL, label: "All", count: counted.length },
-      { id: FEATURED, label: "Featured" },
-      ...engine.map((id) => ({ id, label: id, count: counts.get(id) })),
-    ];
-    const grouped: CatalogCategoryGroup[] = [
-      ...(content.length ? [{ label: "Content", ids: content }] : []),
-      { label: ENGINE, ids: [ALL, FEATURED, ...engine] },
-    ];
-    return { categories: list, groups: grouped };
-  }, [bySearch, items, layer, layerSearch, models, project, searching]);
-  // All: engine entries in sidebar category order, then Project and Models by name.
-  const allSections = useMemo(() => {
-    const engine = [...new Set(items.map((item) => item.category))].filter(
-      (category) => category !== MODELS && category !== PROJECT,
-    );
-    return [
-      {
-        label: ENGINE,
-        items: engine.flatMap((category) => items.filter((item) => item.category === category)),
-      },
-      { label: PROJECT, items: sortAssets(project, "name") },
-      { label: MODELS, items: sortAssets(models, "name") },
-    ].filter((section) => section.items.length > 0);
-  }, [items, models, project]);
-  // A remembered category can disappear with its last asset.
-  const activeCategory = categories.some((category) => category.id === view.category)
-    ? view.category
-    : layer ? UI_ALL : FEATURED;
-
-  const visibleModels = useMemo(
-    () =>
-      sortAssets(
-        models.filter((item) => modelFolder === ALL_FOLDERS || assetFolder(item) === modelFolder),
-        modelSort,
-      ),
-    [modelFolder, modelSort, models],
-  );
-  const visibleProject = useMemo(
-    () =>
-      sortAssets(
-        project.filter(
-          (item) =>
-            (typeFilters.length === 0 || typeFilters.includes(assetType(item))) &&
-            (projectFolder === ALL_FOLDERS || assetFolder(item) === projectFolder),
-        ),
-        projectSort,
-      ),
-    [project, projectFolder, projectSort, typeFilters],
-  );
-
+  const results = useMemo(() => searchPlaceActors(items, search), [items, search]);
+  const entries = useMemo<Entry[]>(() => {
+    if (searching) return results.map((item) => ({ key: item.id, item }));
+    return [...columns.flat(), ...folders].flatMap((group) => group.items.map((item) => ({ key: entryKey(group.id, item), item })));
+  }, [columns, folders, results, searching]);
+  // While searching, the best match is ready for Enter.
+  const active = entries.find((entry) => entry.key === activeKey) ?? (searching ? entries[0] : undefined);
   const thumbnails = useThumbnailUrls(
-    useMemo(() => models.flatMap((item) => assetGuid(item) ?? []), [models]),
+    useMemo(() => folders.flatMap((folder) => folder.items.flatMap((item) => (item.kind.type === "asset" ? [item.kind.guid] : []))), [folders]),
     loadThumbnail,
     thumbnailVersions,
-    open && !searching && activeCategory === MODELS,
+    folders.length > 0,
   );
 
-  const row = (item: PlaceActorItem, index: number, description?: string) => (
-    <CatalogResultRow
-      key={item.id}
-      size="compact"
-      data-testid={`place-actors-item-${item.id}`}
-      title={item.title}
-      description={description}
-      leading={<TypeVisualIcon visual={visualForPlaceActor(item)} />}
-      striped={index % 2 === 1}
-      onSelect={() => onSelect(item)}
-    />
-  );
-  const card = (item: PlaceActorItem, subtitle?: string, imageUrl?: string, testId = `place-actors-item-${item.id}`) => (
-    <CatalogCard
-      key={item.id}
-      data-testid={testId}
-      title={item.title}
-      subtitle={subtitle}
-      visual={visualForPlaceActor(item)}
-      imageUrl={imageUrl}
-      onSelect={() => onSelect(item)}
-    />
-  );
-  const assetLine = (item: PlaceActorItem) =>
-    [typeLabel(assetType(item)), assetFolder(item)].filter(Boolean).join(" · ");
-  const uiGroup = layer
-    ? UI_GROUPS.find((group) => uiCategoryId(group.id) === activeCategory)
-    : undefined;
+  const optionId = (key: string) => `${listId}-${key}`;
+  const place = (item: PlaceActorItem) => onPlace(item, { keepOpen: view.keepOpen });
+  const byKey = useMemo(() => new Map(entries.map((entry) => [entry.key, entry.item])), [entries]);
+  const pressRef = useRef({ x: 0, y: 0, out: false });
+  const gestures = useDragOutGestures(listRef, {
+    dragEnabled: true,
+    dragsAnyWay: () => listRef.current !== null && listRef.current.scrollHeight <= listRef.current.clientHeight,
+    onDragMove: (key, clientX, clientY) => {
+      const press = pressRef.current;
+      press.out ||= Math.hypot(clientX - press.x, clientY - press.y) >= DRAG_OUT_PX;
+      if (!press.out) return;
+      onDraggingChange(true);
+      setDropHint({ clientX, clientY, allowed: canDropAt(clientX, clientY), label: byKey.get(key)?.title });
+    },
+    onDrop: (key, clientX, clientY) => {
+      const item = byKey.get(key);
+      if (item && pressRef.current.out && canDropAt(clientX, clientY)) onDrop(item, clientX, clientY, { keepOpen: view.keepOpen });
+    },
+    onDragEnd: () => {
+      setDropHint(null);
+      onDraggingChange(false);
+    },
+  });
 
-  let body;
+  const move = (key: ArrowKey) => {
+    const boxes = entries.map((entry) => document.getElementById(optionId(entry.key))?.getBoundingClientRect() ?? new DOMRect());
+    const next = entries[arrowTarget(boxes, active ? entries.indexOf(active) : -1, key)];
+    if (!next) return;
+    setActiveKey(next.key);
+    document.getElementById(optionId(next.key))?.scrollIntoView?.({ block: "nearest" });
+  };
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Escape closes the popup; Ctrl/Cmd chords such as Save All go on.
+    if (event.key === "Escape" || event.nativeEvent.isComposing) return;
+    stopPlainKeyPropagation(event);
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const inSearch = event.target === searchRef.current;
+    const inList = listRef.current?.contains(event.target as Node) ?? false;
+    if (!inSearch && !inList) return;
+    // Left and Right move the caret while there is text to move it in.
+    if (isArrowKey(event.key) && !(search && (event.key === "ArrowLeft" || event.key === "ArrowRight"))) {
+      event.preventDefault();
+      move(event.key);
+    } else if (event.key === "Enter" && active) {
+      event.preventDefault();
+      place(active.item);
+    } else if (inList && event.key.length === 1 && event.key !== " ") {
+      // A hardware keyboard on a touch screen: typing goes to the search.
+      searchRef.current?.focus();
+    }
+  };
+
+  const optionProps = (key: string, item: PlaceActorItem) => ({
+    id: optionId(key),
+    active: active?.key === key,
+    onPlace: () => place(item),
+    onPointerDown: (event: ReactPointerEvent) => {
+      pressRef.current = { x: event.clientX, y: event.clientY, out: false };
+      gestures.pointerDown(key, event);
+    },
+    onPointerEnter: (event: ReactPointerEvent) => {
+      if (event.pointerType === "mouse") setHovered(item);
+    },
+  });
+  const described = hovered ?? active?.item;
+  const placed = touch ? "Tap" : "Click";
+  const hint = target
+    ? `${placed} to place in ${target.name}, or drag onto the layer.`
+    : `${placed} to place at the center of the view, or drag into the viewport.`;
+
+  let list;
   if (searching) {
-    body =
-      searchResults.length === 0 ? (
-        <CatalogNoMatches search={search} />
-      ) : (
-        <div role="group" aria-label="Search Results" className="flex flex-col">
-          {searchResults.map((item, index) =>
-            row(item, index, item.kind.type === "asset" ? assetLine(item) : item.category),
-          )}
-        </div>
-      );
-  } else if (layer && activeCategory === UI_ALL) {
-    body = (
-      <div role="group" aria-label="All UI" className="flex flex-col gap-3">
-        {layer.recent.length > 0 ? (
-          <CatalogSection label={RECENTLY_USED_LABEL} data-testid="place-actors-recent">
-            <CatalogCardGrid label={RECENTLY_USED_LABEL} size="compact">
-              {layer.recent.map((item) =>
-                card(item, undefined, undefined, `place-actors-recent-${item.id}`),
-              )}
-            </CatalogCardGrid>
-          </CatalogSection>
-        ) : null}
-        {layer.sections.map(({ group, items: groupItems }) => (
-          <CatalogSection key={group.id} label={group.label} data-testid={`place-actors-section-${group.id}`}>
-            <CatalogCardGrid label={group.label} size="compact">
-              {groupItems.map((item) => card(item))}
-            </CatalogCardGrid>
-          </CatalogSection>
+    list = results.length === 0 ? (
+      <CatalogNoMatches search={search} />
+    ) : (
+      <div role="group" aria-label="Search Results" className="flex flex-col">
+        {results.map((item) => (
+          <PlaceRow
+            key={item.id}
+            {...optionProps(item.id, item)}
+            item={item}
+            data-testid={`place-actors-item-${item.id}`}
+            description={item.description}
+            detail={item.kind.type === "asset" ? placeAssetDetail(item) : item.category}
+          />
         ))}
       </div>
     );
-  } else if (layer && uiGroup) {
-    body = (
-      <CatalogCardGrid label={uiGroup.label} size="compact">
-        {layer.groupItems(uiGroup.id).map((item) => card(item))}
-      </CatalogCardGrid>
-    );
-  } else if (layer && activeCategory === NON_UI) {
-    const engineCategories = [...new Set(layer.nonUi.map((item) => item.category))];
-    body = (
-      <div role="group" aria-label="Non-UI" className="flex flex-col gap-2">
-        {engineCategories.map((category) => (
-          <CatalogSection key={category} label={category} data-testid={`place-actors-non-ui-${category}`}>
-            <div className="flex flex-col">
-              {layer.nonUi
-                .filter((item) => item.category === category)
-                .map((item, index) => row(item, index))}
-            </div>
-          </CatalogSection>
-        ))}
+  } else if (view.page === "project") {
+    list = projectItems.length === 0 ? (
+      <Empty className="py-12">
+        <EmptyHeader>
+          <EmptyTitle>Nothing to Place Yet</EmptyTitle>
+          <EmptyDescription>
+            {overlay
+              ? "Scene Layer Actor Classes, Prefabs, Models and other assets you can place appear here."
+              : "Actor Classes, Prefabs, Models and other assets you can place appear here."}
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    ) : (
+      <div className="flex flex-col gap-3">
+        {folders.map((folder) => {
+          const name = folder.label.lastIndexOf("/") + 1;
+          return (
+            <section key={folder.id} role="group" aria-label={folder.label} data-testid={`place-actors-folder-${folder.id}`}>
+              <CatalogSectionHeading className="px-2">
+                {folder.label.slice(0, name)}
+                <span className="text-foreground">{folder.label.slice(name)}</span>
+              </CatalogSectionHeading>
+              <div className="grid grid-cols-2 gap-x-2 @3xl:grid-cols-4">
+                {folder.items.map((item) => (
+                  <PlaceRow
+                    key={item.id}
+                    {...optionProps(entryKey(folder.id, item), item)}
+                    item={item}
+                    tile
+                    thumbnailUrl={item.kind.type === "asset" ? thumbnails[item.kind.guid] : undefined}
+                    data-testid={`place-actors-item-${item.id}`}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })}
       </div>
     );
-  } else if (activeCategory === ALL) {
-    body = (
-      <div role="group" aria-label="All" className="flex flex-col gap-2">
-        {allSections.map((section, sectionIndex) => (
-          <div
-            key={section.label}
-            role="group"
-            aria-label={section.label}
-            className="flex flex-col"
-            data-testid={`place-actors-all-${section.label}`}
-          >
-            {sectionIndex > 0 ? <Separator className="mb-2" /> : null}
-            <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
-              {section.label}
-            </p>
-            {section.items.map((item, index) =>
-              row(item, index, item.kind.type === "asset" ? assetLine(item) : item.category),
-            )}
+  } else {
+    list = (
+      // Four columns, each at least as wide as its longest title, or two flowing ones where those do not fit.
+      <div className="columns-2 gap-x-2 @3xl:grid @3xl:grid-cols-[repeat(4,minmax(max-content,1fr))]">
+        {columns.map((column) => (
+          <div key={column[0]!.id} className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-3">
+            {column.map((group) => (
+              <section key={group.id} className="mb-3 break-inside-avoid @3xl:mb-0" role="group" aria-label={group.label} data-testid={`place-actors-section-${group.id}`}>
+                <CatalogSectionHeading className="px-2">{group.label}</CatalogSectionHeading>
+                {group.items.map((item) => {
+                  const key = entryKey(group.id, item);
+                  return (
+                    <PlaceRow
+                      key={key}
+                      {...optionProps(key, item)}
+                      item={item}
+                      data-testid={`place-actors-${group.id === "recent" ? "recent" : "item"}-${item.id}`}
+                    />
+                  );
+                })}
+              </section>
+            ))}
           </div>
         ))}
       </div>
     );
-  } else if (activeCategory === FEATURED) {
-    body = (
-      <CatalogCardGrid label="Featured" size="compact">
-        {featured.map((item) => card(item))}
-      </CatalogCardGrid>
-    );
-  } else if (activeCategory === MODELS) {
-    body = (
-      <CatalogCardGrid label={MODELS} size="compact">
-        {visibleModels.map((item) =>
-          card(item, assetFolder(item) || undefined, thumbnails[assetGuid(item) ?? ""]),
-        )}
-      </CatalogCardGrid>
-    );
-  } else if (activeCategory === PROJECT) {
-    body =
-      visibleProject.length === 0 ? (
-        <FilteredEmpty
-          onClear={() => change({ typeFilters: [], projectFolder: ALL_FOLDERS })}
-        />
-      ) : (
-        <div role="group" aria-label={PROJECT} className="flex flex-col">
-          {visibleProject.map((item, index) => row(item, index, assetLine(item)))}
-        </div>
-      );
-  } else {
-    body = (
-      <div role="group" aria-label={activeCategory} className="flex flex-col">
-        {items
-          .filter((item) => item.category === activeCategory)
-          .map((item, index) => row(item, index))}
-      </div>
-    );
   }
 
-  // Filter and Sort share the fixed search row, so they never scroll away.
-  const controls =
-    activeCategory === MODELS ? (
-      <AssetControls
-        scope="models"
-        items={models}
-        folder={modelFolder}
-        onFolderChange={(folder) => change({ modelFolder: folder })}
-        sort={modelSort}
-        onSortChange={(sort) => change({ modelSort: sort })}
-        disabled={searching}
-      />
-    ) : activeCategory === PROJECT ? (
-      <AssetControls
-        scope="project"
-        items={project}
-        typeFilters={typeFilters}
-        onTypeFiltersChange={(types) => change({ typeFilters: types })}
-        folder={projectFolder}
-        onFolderChange={(folder) => change({ projectFolder: folder })}
-        sort={projectSort}
-        onSortChange={(sort) => change({ projectSort: sort })}
-        disabled={searching}
-      />
-    ) : null;
-
   return (
-    <CatalogDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      presentation="popup"
-      anchor={anchor}
-      title={title}
-      categories={categories}
-      groups={groups}
-      activeCategoryId={activeCategory}
-      onCategoryChange={(id) => change({ category: id, search: "" })}
-      search={search}
-      onSearchChange={(value) => change({ search: value })}
-      searchPlaceholder={overlay ? "Search 2D Elements" : "Search actors and assets"}
-      searchAccessory={controls}
-      initialScrollTop={view.scrollTop}
-      onBodyScroll={(scrollTop) =>
-        session.savePlaceActorsView(overlay, { ...view, scrollTop })
-      }
-      data-testid="place-actors-catalog"
-    >
-      {body}
-    </CatalogDialog>
+    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+      <DialogHeader className="min-h-0 shrink-0 flex-row items-center justify-start gap-1.5 px-3 pt-2 pb-2">
+        <DialogTitle className="flex min-w-0 items-center gap-1.5 text-sm">
+          {target ? (
+            <>
+              <span className="shrink-0">Place in</span>{" "}
+              <span className="flex min-w-0 items-center gap-1.5 rounded-md bg-secondary px-1.5 py-1 leading-none">
+                <TypeVisualIcon visual={target.visual} className="size-3.5" />
+                <span className="truncate">{target.name}</span>
+              </span>
+            </>
+          ) : "Place Actors"}
+        </DialogTitle>
+        {target ? (
+          <IconActionButton label="Place on the Layer Instead" variant="ghost" size="icon-xs" className="text-muted-foreground"
+            onClick={target.onClear} data-testid="place-actors-clear-target">
+            <XIcon />
+          </IconActionButton>
+        ) : null}
+        <ToggleGroup
+          aria-label="Page"
+          variant="outline"
+          size="sm"
+          spacing={0}
+          className="ml-auto shrink-0"
+          value={searching ? [] : [view.page]}
+          onValueChange={(value) => {
+            // Pressing the page a search started from goes back to it.
+            const page = (value[0] as PlaceActorsPage | undefined) ?? view.page;
+            setSearch("");
+            setActiveKey(null);
+            setHovered(null);
+            change({ page });
+            if (listRef.current) listRef.current.scrollTop = 0;
+          }}
+        >
+          {pages.map((page) => (
+            <ToggleGroupItem key={page} value={page} className="px-3" data-testid={`place-actors-page-${page}`}>
+              {PAGE_LABELS[page]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <IconActionButton
+          label="Keep Open"
+          variant={view.keepOpen ? "secondary" : "ghost"}
+          aria-pressed={view.keepOpen}
+          className={cn("shrink-0", !view.keepOpen && "text-muted-foreground")}
+          onClick={() => change({ keepOpen: !view.keepOpen })}
+          data-testid="place-actors-keep-open"
+        >
+          <PinIcon className={view.keepOpen ? "fill-current" : undefined} />
+        </IconActionButton>
+      </DialogHeader>
+      <div className="shrink-0 px-3 pb-2">
+        <SearchInput
+          ref={searchRef}
+          role="combobox"
+          aria-label="Search"
+          aria-expanded
+          aria-controls={listId}
+          aria-activedescendant={active ? optionId(active.key) : undefined}
+          value={search}
+          onChange={(value) => {
+            setSearch(value);
+            setActiveKey(null);
+            setHovered(null);
+          }}
+          placeholder={overlay ? "Search elements, actors and assets" : "Search actors and assets"}
+          className="h-7"
+          data-testid="place-actors-catalog-search"
+        />
+      </div>
+      {!searching && view.page === "project" && types.length > 1 ? (
+        <ToggleGroup
+          aria-label="Asset Type"
+          size="sm"
+          spacing={1}
+          // One scrolling line on a phone, else every type in view.
+          className="w-full shrink-0 px-3 pb-2 max-md:overflow-x-auto md:flex-wrap"
+          value={[projectType ?? ALL_TYPES]}
+          onValueChange={(value) => change({ projectType: value[0] && value[0] !== ALL_TYPES ? String(value[0]) : null })}
+          data-testid="place-actors-types"
+        >
+          {[{ type: ALL_TYPES, label: "All", count: projectItems.length }, ...types].map((entry) => (
+            <ToggleGroupItem key={entry.type} value={entry.type} className="gap-1.5 text-xs aria-pressed:bg-secondary" data-testid={`place-actors-type-${entry.type}`}>
+              {entry.label}
+              <span className="text-muted-foreground tabular-nums">{entry.count}</span>
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      ) : null}
+      <div
+        ref={listRef}
+        id={listId}
+        role="listbox"
+        aria-label={target ? `Place in ${target.name}` : "Place Actors"}
+        tabIndex={-1}
+        className="@container min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain px-1.5 pb-2 outline-none"
+        onScroll={gestures.cancelPending}
+        onPointerLeave={() => setHovered(null)}
+        data-testid="place-actors-catalog-body"
+      >
+        {list}
+      </div>
+      <div className="flex h-7 shrink-0 items-center justify-between gap-3 border-t px-3 text-xs text-muted-foreground">
+        <span className="min-w-0 truncate" data-testid="place-actors-description">
+          {described ? described.description ?? placeAssetDetail(described) : hint}
+        </span>
+        {touch ? null : (
+          <span className="flex shrink-0 items-center gap-1.5">
+            <Kbd>Enter</Kbd>
+            Place
+            <Kbd>Esc</Kbd>
+            Close
+          </span>
+        )}
+      </div>
+      {dropHint ? createPortal(<GraphDropHint hint={dropHint} testId="place-actors-drop-hint" />, document.body) : null}
+    </div>
   );
 }
+
+const entryKey = (groupId: string, item: PlaceActorItem) => `${groupId}:${item.id}`;
+
+/** A 2D element's title steps back from the "2D" every one of them starts with; a phone's narrow columns wrap it. */
+function PlaceTitle({ item }: { item: PlaceActorItem }) {
+  const prefix = uiElementForPlaceItem(item) && item.title.startsWith("2D ") ? "2D " : "";
+  return (
+    <span className="min-w-0 truncate max-md:line-clamp-2 max-md:leading-4 max-md:whitespace-normal">
+      {prefix ? <span className="text-muted-foreground">{prefix}</span> : null}
+      {item.title.slice(prefix.length)}
+    </span>
+  );
+}
+
+/**
+ * One entry: its icon and title, and in search results what it is for and where it is listed. `tile`, for the
+ * project's assets, has room for a thumbnail and a long name.
+ */
+const PlaceRow = memo(function PlaceRow({
+  id,
+  item,
+  active,
+  description,
+  detail,
+  tile = false,
+  thumbnailUrl,
+  onPlace,
+  onPointerDown,
+  onPointerEnter,
+  "data-testid": testId,
+}: {
+  id: string;
+  item: PlaceActorItem;
+  active: boolean;
+  description?: string;
+  detail?: string;
+  tile?: boolean;
+  thumbnailUrl?: string;
+  onPlace: () => void;
+  onPointerDown: (event: ReactPointerEvent) => void;
+  onPointerEnter: (event: ReactPointerEvent) => void;
+  "data-testid": string;
+}) {
+  const visual = visualForPlaceActor(item);
+  return (
+    <div
+      id={id}
+      role="option"
+      aria-selected={active}
+      className={cn(
+        "flex min-w-0 cursor-pointer touch-pan-y items-center gap-2 rounded-md px-2 text-[13px] select-none",
+        "hover:bg-accent/60 active:bg-accent aria-selected:bg-accent",
+        tile ? "h-11" : "h-7 pointer-coarse:h-[var(--touch-control)]",
+      )}
+      title={item.title}
+      onClick={onPlace}
+      onPointerDown={onPointerDown}
+      onPointerEnter={onPointerEnter}
+      data-testid={testId}
+    >
+      {!tile ? <TypeVisualIcon visual={visual} className="size-4 shrink-0" />
+        : thumbnailUrl ? <AssetThumbnail url={thumbnailUrl} type={item.kind.type === "asset" ? item.kind.assetType : undefined} className="size-9 rounded-md" />
+        : <span className="grid size-9 shrink-0 place-items-center rounded-md bg-secondary"><TypeVisualIcon visual={visual} className="size-4.5" /></span>}
+      {tile ? (
+        <span className="line-clamp-2 min-w-0 leading-4 wrap-anywhere">
+          {/* A long asset name wraps between its words: `FT_AIGrounded` / `Decorator`. */}
+          {item.title.split(/(?<=[_.-])|(?<=[a-z0-9])(?=[A-Z])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}
+        </span>
+      ) : detail === undefined ? <PlaceTitle item={item} /> : (
+        <>
+          <span className="flex w-52 min-w-0 shrink @max-md:flex-1"><PlaceTitle item={item} /></span>{" "}
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground @max-md:hidden">{description}</span>{" "}
+          <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">{detail}</span>
+        </>
+      )}
+    </div>
+  );
+});

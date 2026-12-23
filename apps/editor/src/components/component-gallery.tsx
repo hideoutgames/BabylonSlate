@@ -647,8 +647,8 @@ export function ComponentGallery() {
 
           <Separator />
           <p className="text-xs text-muted-foreground">
-            Touch-target minimum: <code>var(--touch-target)</code> (
-            <span data-testid="gallery-touch-target-token">44px</span>)
+            Touch press area: <code>var(--touch-target)</code> (
+            <span data-testid="gallery-touch-target-token">44px</span>), shown at <code>var(--touch-control)</code>
           </p>
         </div>
       </ScrollArea>

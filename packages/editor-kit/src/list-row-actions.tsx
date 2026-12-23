@@ -39,7 +39,7 @@ export function ListRowActions({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className={cn("size-7", touchAdaptive && "pointer-coarse:size-11")}
+        className={cn("size-7", touchAdaptive && "pointer-coarse:size-[var(--touch-control)]")}
         aria-label={`Move ${label} up`}
         data-testid={`${testIdPrefix}-${id}-move-up`}
         disabled={index === 0}
@@ -51,7 +51,7 @@ export function ListRowActions({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className={cn("size-7", touchAdaptive && "pointer-coarse:size-11")}
+        className={cn("size-7", touchAdaptive && "pointer-coarse:size-[var(--touch-control)]")}
         aria-label={`Move ${label} down`}
         data-testid={`${testIdPrefix}-${id}-move-down`}
         disabled={index === count - 1}
@@ -63,7 +63,7 @@ export function ListRowActions({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className={cn("size-7", touchAdaptive && "pointer-coarse:size-11")}
+        className={cn("size-7", touchAdaptive && "pointer-coarse:size-[var(--touch-control)]")}
         aria-label={`Remove ${label}`}
         data-testid={`${testIdPrefix}-${id}-remove`}
         onClick={onRemove}

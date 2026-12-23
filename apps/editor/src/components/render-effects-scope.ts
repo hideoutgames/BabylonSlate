@@ -15,6 +15,8 @@ export interface EffectsScope {
   value: RenderEffectsSettings;
   /** Applies the changes as one edit. */
   set(...changes: EffectsChange[]): void;
+  /** In Project Settings: what each row's Reset restores. */
+  defaults?: RenderEffectsSettings;
   /** In a Scene: the project value each row follows, and its override state. */
   scene?: {
     project: RenderEffectsSettings;
@@ -52,10 +54,12 @@ function withoutEffect(overrides: RenderEffectsOverrides, [key, leaf]: EffectsPa
 export function projectEffectsScope(
   project: RenderEffectsSettings,
   onChange: (value: RenderEffectsSettings) => void,
+  defaults: RenderEffectsSettings,
 ): EffectsScope {
   return {
     idPrefix: "project-effects",
     value: project,
+    defaults,
     set: (...changes) => onChange(changes.reduce((next, [path, value]) => withEffect(next, path, value), project)),
   };
 }

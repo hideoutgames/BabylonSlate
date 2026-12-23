@@ -8,7 +8,7 @@ A box or cylinder that blocks navigation or makes it more costly. It is not a ph
 
 ## Add it
 
-Choose **Place Actors > Navigation > NavMesh Blocker**. It is not in the **Add Component** menu. The Inspector lists it as Nav Mesh Blocker Component.
+Choose **Place Actors > Gameplay > NavMesh Blocker**. It is not in the **Add Component** menu. The Inspector lists it as Nav Mesh Blocker Component.
 
 ## Settings
 

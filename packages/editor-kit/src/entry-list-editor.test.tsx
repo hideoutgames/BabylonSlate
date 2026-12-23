@@ -62,6 +62,16 @@ describe("EntryListEditor", () => {
       true,
     );
   });
+  it("heads a table with its columns only once it has rows", () => {
+    const table = (items: number[]) => (
+      <EntryListEditor items={items} onChange={() => {}} onCreate={() => 0} columnHeadings={<div>Value</div>} renderItem={({ item }) => <span>{item}</span>} />
+    );
+    const { rerender } = render(table([]));
+    expect(screen.queryByText("Value")).toBeNull();
+    rerender(table([7]));
+    expect(screen.getByText("Value").compareDocumentPosition(screen.getByText("7"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("adds, removes, and reorders typed rows", () => {
     const onChange = vi.fn();
     const { rerender } = render(

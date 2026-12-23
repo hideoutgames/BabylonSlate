@@ -9,7 +9,7 @@ import { createDefaultMigrationRegistry } from "../packages/assets/src/migration
 import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 import { GAIN_GUID, STEPS_GRAPH } from "./scene-layer-post-process-graph";
 import { placedInstanceRows } from "./class-instance";
@@ -157,7 +157,6 @@ test("Scene Layer post-processing draws every layer into one target its passes g
   }, { dependencies: [BACK_LAYER_GUID, FRONT_LAYER_GUID] }));
 
   await openMinimalTestProject(page, files);
-  await showOverlayButtons(page, ["console"]);
   await openMainScene(page);
   await clickPlayAndWaitForOverlay(page);
   const canvas = page.getByTestId("play-canvas");
@@ -172,7 +171,7 @@ test("Scene Layer post-processing draws every layer into one target its passes g
   expect(isGreen(await sample(page, "direct", OVERLAP, MIDDLE))).toBe(true);
 
   // The world alone (`scenelayers off`), for the pixels outside every layer.
-  await page.getByTestId("play-console-open").click();
+  await openPlayTool(page, "console");
   const command = async (line: string) => {
     await page.getByTestId("debug-console-input").fill(line);
     await page.getByTestId("debug-console-submit").click();

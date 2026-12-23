@@ -202,6 +202,7 @@ import {
 import { attachGraphDragClickRelease } from "./graph-drag-click";
 import { attachGraphPanDrag } from "./graph-pan-drag";
 import { startConnectAutoPan, type ConnectAutoPanHandle } from "./graph-connect-auto-pan";
+import { panForSmallerView } from "./graph-selection-view";
 import { GraphViewportPortal } from "./graph-viewport-portal";
 import { attachGraphTouchPinch } from "./graph-touch-pinch";
 import {
@@ -1414,6 +1415,31 @@ function SelectedEdgeSync({ selectedEdgeId }: { selectedEdgeId?: string }) {
         : current,
     );
   }, [edgeExists, getEdge, selectedEdgeId, setEdges, setNodes]);
+
+  return null;
+}
+
+/** Pans what is selected back into view when the graph gets smaller, as when Compiler Results opens under it. */
+function SelectionInViewSync() {
+  const { setViewport } = useReactFlow();
+  const storeApi = useStoreApi();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const shown = useRef({ width: 0, height: 0 });
+
+  useLayoutEffect(() => {
+    // Hidden behind another tab: it compares with the size it last showed at.
+    if (width <= 0 || height <= 0) return;
+    const before = shown.current;
+    shown.current = { width, height };
+    if (width >= before.width && height >= before.height) return;
+    const { nodeLookup, transform: [x, y, zoom] } = storeApi.getState();
+    const boxes = [...nodeLookup.values()]
+      .filter((node) => node.selected && node.measured.width && node.measured.height)
+      .map((node) => ({ ...node.internals.positionAbsolute, width: node.measured.width!, height: node.measured.height! }));
+    const pan = panForSmallerView(boxes, { x, y, zoom }, before, { width, height });
+    if (pan.x !== 0 || pan.y !== 0) void setViewport({ x: x - pan.x, y: y - pan.y, zoom });
+  }, [height, setViewport, storeApi, width]);
 
   return null;
 }
@@ -5714,12 +5740,13 @@ function GraphEditorCanvas({
             variant={BackgroundVariant.Dots}
             gap={20}
             size={1}
-            color="var(--border)"
+            color="var(--input)"
             bgColor="var(--graph-canvas)"
           />
           <ConnectionRadiusSync />
           <SelectedNodeSync selectedNodeId={selectedNodeId} />
           <SelectedEdgeSync selectedEdgeId={selectedEdgeId} />
+          <SelectionInViewSync />
           <FocusedNodeSync
             focusedNodeId={focusedNodeId}
             focusRequest={focusRequest}

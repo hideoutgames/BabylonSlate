@@ -5,11 +5,8 @@ import {
   FileIcon,
   FlaskConicalIcon,
   Grid2x2Icon,
-  LayersIcon,
   LayoutTemplateIcon,
-  PackageIcon,
   PlusIcon,
-  SparklesIcon,
 } from "lucide-react";
 import { SearchInput } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -93,16 +90,9 @@ export function homepageTemplates(templates: HomepageTemplate[], options: { debu
   ].filter((template) => options.debugMode || !DEBUG_STARTERS.has(template.id));
 }
 
-const TEMPLATE_CATEGORIES = [
-  { id: "all", label: "All Templates", icon: LayersIcon },
-  { id: "starters", label: "Starters", icon: SparklesIcon },
-  { id: "installed", label: "Installed", icon: PackageIcon },
-] as const;
-type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number]["id"];
-
-function inCategory(id: string, category: TemplateCategory) {
-  if (category === "all") return true;
-  return id.startsWith("template:") === (category === "installed");
+/** Templates the user added, as opposed to the starters Haptic brings. */
+function isInstalled(id: string) {
+  return id.startsWith("template:");
 }
 
 export function HomepageTemplateBrowser({
@@ -122,23 +112,18 @@ export function HomepageTemplateBrowser({
 }) {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("frequent");
-  const [category, setCategory] = useState<TemplateCategory>("all");
   const [usage] = useState(readUsage);
   const debugMode = useDebugMode();
   const all = useMemo(() => homepageTemplates(templates, { debugMode }), [templates, debugMode]);
   const choices = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
-    const filtered = all.filter(
-      (template) =>
-        inCategory(template.id, category) &&
-        template.name.toLocaleLowerCase().includes(query),
-    );
+    const filtered = all.filter((template) => template.name.toLocaleLowerCase().includes(query));
     return filtered.sort((a, b) =>
       sort === "name"
         ? a.name.localeCompare(b.name)
         : (Number(usage[b.id]) || 0) - (Number(usage[a.id]) || 0),
     );
-  }, [all, category, search, sort, usage]);
+  }, [all, search, sort, usage]);
   const searchField = (
     <SearchInput
       value={search}
@@ -178,96 +163,66 @@ export function HomepageTemplateBrowser({
       </DropdownMenuContent>
     </DropdownMenu>
   );
-  const importButton = onImport && (
-    <Button
-      variant="outline"
-      size="sm"
-      className="homepage-template-import"
-      aria-label="Add Template"
-      disabled={disabled}
-      onClick={onImport}
-    >
-      <PlusIcon data-icon="inline-start" />
-      <span className="homepage-optional-label">Add Template</span>
-    </Button>
-  );
-  const gallery = (
-    <HomepageGallery
-      label="Templates"
-      items={choices.map((choice) => ({
-        id: choice.id,
-        content: (
-          <TemplatePickCard
-            title={choice.name}
-            description={choice.description}
-            icon={choice.icon}
-            imageUrl={choice.imageUrl}
-            selected={choice.id === selected}
-            disabled={disabled}
-            testId={
-              composing
-                ? `create-project-${choice.id}`
-                : `homepage-start-${choice.id}`
-            }
-            onSelect={() => onSelect(choice.id)}
-          />
-        ),
-      }))}
-      empty={
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>No Templates Found</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-      }
-    />
+  const card = (choice: (typeof choices)[number]) => ({
+    id: choice.id,
+    content: (
+      <TemplatePickCard
+        title={choice.name}
+        description={choice.description}
+        icon={choice.icon}
+        imageUrl={choice.imageUrl}
+        selected={choice.id === selected}
+        disabled={disabled}
+        testId={
+          composing
+            ? `create-project-${choice.id}`
+            : `homepage-start-${choice.id}`
+        }
+        onSelect={() => onSelect(choice.id)}
+      />
+    ),
+  });
+  const empty = (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle>No Templates Found</EmptyTitle>
+      </EmptyHeader>
+    </Empty>
   );
 
   if (composing) {
-    const heading =
-      TEMPLATE_CATEGORIES.find((entry) => entry.id === category)?.label ??
-      "All Templates";
+    const addTemplate = onImport && !search.trim()
+      ? [{
+          id: "add-template",
+          content: (
+            <TemplatePickCard
+              action
+              title="Add Template"
+              description="From a Project ZIP"
+              icon={PlusIcon}
+              disabled={disabled}
+              testId="create-project-add-template"
+              onSelect={onImport}
+            />
+          ),
+        }]
+      : [];
     return (
-      <div className="homepage-template-browser" data-composing="true">
-        <aside className="homepage-template-sidebar">
+      <section className="homepage-composer-templates" data-testid="create-project-templates">
+        <div className="homepage-composer-templates-header">
+          <h3>Templates</h3>
           {searchField}
-          <div
-            className="homepage-template-categories"
-            role="group"
-            aria-label="Template Category"
-          >
-            {TEMPLATE_CATEGORIES.map((entry) => (
-              <Button
-                key={entry.id}
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="homepage-template-category"
-                aria-pressed={category === entry.id}
-                onClick={() => setCategory(entry.id)}
-              >
-                <entry.icon data-icon="inline-start" />
-                <span>{entry.label}</span>
-                <span className="homepage-template-category-count">
-                  {all.filter((template) => inCategory(template.id, entry.id))
-                    .length}
-                </span>
-              </Button>
-            ))}
-          </div>
-          {importButton}
-        </aside>
-        <section className="homepage-template-results">
-          <div className="homepage-template-results-header">
-            <h3>{heading}</h3>
-            <span className="homepage-template-category-count">
-              {choices.length}
-            </span>
-            {sortMenu}
-          </div>
-          {gallery}
-        </section>
-      </div>
+          {sortMenu}
+        </div>
+        <HomepageGallery
+          label="Templates"
+          sections={[
+            { label: "Starters", items: choices.filter((choice) => !isInstalled(choice.id)).map(card) },
+            { label: "Installed", items: [...choices.filter((choice) => isInstalled(choice.id)).map(card), ...addTemplate] },
+          ]}
+          empty={empty}
+        />
+      </section>
     );
   }
 
@@ -276,9 +231,21 @@ export function HomepageTemplateBrowser({
       <div className="homepage-template-toolbar">
         {searchField}
         {sortMenu}
-        {importButton}
+        {onImport && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="homepage-template-import"
+            aria-label="Add Template"
+            disabled={disabled}
+            onClick={onImport}
+          >
+            <PlusIcon data-icon="inline-start" />
+            <span className="homepage-optional-label">Add Template</span>
+          </Button>
+        )}
       </div>
-      {gallery}
+      <HomepageGallery label="Templates" items={choices.map(card)} empty={empty} />
     </div>
   );
 }

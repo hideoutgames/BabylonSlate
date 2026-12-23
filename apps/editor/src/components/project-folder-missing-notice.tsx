@@ -33,7 +33,7 @@ export function ProjectFolderMissingNotice() {
             type="button"
             variant="outline"
             size="sm"
-            className="pointer-coarse:min-h-11"
+            className="pointer-coarse:min-h-[var(--touch-control)]"
             disabled={state.busy}
             data-testid="project-folder-missing-choose"
             onClick={() => void presence.chooseFolder()}
@@ -45,7 +45,7 @@ export function ProjectFolderMissingNotice() {
           type="button"
           variant="outline"
           size="sm"
-          className="pointer-coarse:min-h-11"
+          className="pointer-coarse:min-h-[var(--touch-control)]"
           disabled={state.busy}
           data-testid="project-folder-missing-retry"
           onClick={() => void presence.tryAgain()}

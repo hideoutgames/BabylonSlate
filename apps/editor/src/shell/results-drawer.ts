@@ -1,0 +1,179 @@
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { IDockviewPanelProps } from "dockview-react";
+import { DOCK_WINDOW_MINIMUM_HEIGHT } from "./dock-grid-placement";
+import { usePhoneLayout } from "./use-platform-layout";
+
+/** The height a drawer opens to before it has one of its own: a results window's `initialHeight` in the catalog. */
+const DRAWER_HEIGHT = 160;
+/** How long results must stand before they open the drawer, so an error that comes and goes in one edit does not. */
+export const DRAWER_OPEN_DELAY_MS = 300;
+
+/** The parts of a DockView group a drawer uses. */
+export interface DrawerGroup {
+  element: HTMLElement;
+  api: {
+    height: number;
+    location: { type: string };
+    setConstraints: (value: { minimumHeight: number; maximumHeight: number }) => void;
+    setSize: (size: { height: number }) => void;
+  };
+}
+
+/** The parts of the dock a drawer uses. */
+export interface DrawerDock {
+  groups: readonly unknown[];
+  hasMaximizedGroup: () => boolean;
+  adjacentGroupInDirection: (group: never, direction: "up" | "down") => unknown;
+}
+
+interface Drawer {
+  collapsed: boolean;
+  openHeight: number;
+  /** Collapsed by hand while it had results: new ones leave it closed. */
+  dismissed: boolean;
+  hasResults: boolean;
+}
+
+/** The groups that hold a results window, by group; a collapsed one is only as tall as its tabs. */
+const drawers = new WeakMap<object, Drawer>();
+const listeners = new Set<() => void>();
+const notify = () => {
+  for (const listener of listeners) listener();
+};
+
+/** Calls `listener` when any group's drawer opens, collapses, comes or goes. */
+export function subscribeDrawers(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Whether the group's drawer is collapsed; undefined for a group without a results window. */
+export function drawerCollapsed(group: object): boolean | undefined {
+  return drawers.get(group)?.collapsed;
+}
+
+/** Its tabs' height where the group can shrink to it: docked, with another window above or below to take the room. */
+function tabsHeight(dock: DrawerDock, group: DrawerGroup): number {
+  if (group.api.location.type !== "grid" || dock.hasMaximizedGroup()) return 0;
+  const beside = (["up", "down"] as const).some((side) => dock.adjacentGroupInDirection(group as never, side));
+  return beside ? (group.element.querySelector(".dv-tabs-and-actions-container")?.clientHeight ?? 0) : 0;
+}
+
+/** Shrinks a group with a results window to its tabs, or gives it its height back. */
+function setDrawerCollapsed(dock: DrawerDock, group: DrawerGroup, collapsed: boolean): void {
+  const drawer = drawers.get(group);
+  if (!drawer || drawer.collapsed === collapsed || !dock.groups.includes(group)) return;
+  if (collapsed) {
+    const height = tabsHeight(dock, group);
+    if (height === 0) return;
+    // A layout saved with the drawer collapsed comes back at the window minimum, which is no height anyone chose.
+    if (group.api.height > DOCK_WINDOW_MINIMUM_HEIGHT) drawer.openHeight = group.api.height;
+    const shrink = (to: number) => {
+      group.api.setConstraints({ minimumHeight: to, maximumHeight: to });
+      group.api.setSize({ height: to });
+    };
+    shrink(height);
+    // The dock takes its share of the gap between groups out of this one; the tabs need it back.
+    const missing = height - group.element.clientHeight;
+    if (missing > 0) shrink(height + missing);
+  } else {
+    group.api.setConstraints({ minimumHeight: DOCK_WINDOW_MINIMUM_HEIGHT, maximumHeight: Number.MAX_SAFE_INTEGER });
+    group.api.setSize({ height: drawer.openHeight });
+  }
+  drawer.collapsed = collapsed;
+  notify();
+}
+
+/** Opens the group's drawer when it is closed; its tabs call it, as a press on the front one changes no window. */
+export function openDrawer(dock: DrawerDock, group: DrawerGroup): void {
+  const drawer = drawers.get(group);
+  if (drawer) drawer.dismissed = false;
+  setDrawerCollapsed(dock, group, false);
+}
+
+/** The button's press: opens the drawer, or collapses it for good while it has results. */
+export function toggleDrawer(dock: DrawerDock, group: DrawerGroup): void {
+  const drawer = drawers.get(group);
+  if (!drawer) return;
+  if (drawer.collapsed) {
+    openDrawer(dock, group);
+    return;
+  }
+  drawer.dismissed = drawer.hasResults;
+  setDrawerCollapsed(dock, group, true);
+}
+
+/**
+ * Keeps a results window (Compiler Results) down to its tabs while it opens with nothing to report. Its first result
+ * opens it, as does choosing any of its group's tabs; after that it stays as it is left, and the button beside the
+ * tabs (`ResultsDrawerToggle`) opens and collapses it. On a phone, which shows one window at a time, it does nothing.
+ */
+export function useResultsDrawer(
+  props: Partial<Pick<IDockviewPanelProps, "api" | "containerApi">> | undefined,
+  empty: boolean,
+): void {
+  const api = props?.api, containerApi = props?.containerApi;
+  const phone = usePhoneLayout();
+  const emptyRef = useRef(empty);
+  emptyRef.current = empty;
+
+  useLayoutEffect(() => {
+    // Outside a dock (a gallery, a test) there is nothing to shrink.
+    if (phone || !api?.group?.api || !containerApi) return;
+    const dock = containerApi as unknown as DrawerDock;
+    let group = api.group as unknown as DrawerGroup;
+    let subscription: { dispose: () => void } | undefined;
+    /** A relaid dock (a window opened, Focus) moves the panel to a new group, where the drawer is as it was. */
+    const join = (carried?: Drawer) => {
+      group = api.group as unknown as DrawerGroup;
+      drawers.set(group, {
+        collapsed: false,
+        openHeight: carried?.openHeight ?? DRAWER_HEIGHT,
+        dismissed: carried?.dismissed ?? false,
+        hasResults: !emptyRef.current,
+      });
+      if (carried ? carried.collapsed : emptyRef.current && api.isVisible) setDrawerCollapsed(dock, group, true);
+      subscription = api.group.api.onDidActivePanelChange(() => openDrawer(dock, group));
+      notify();
+    };
+    const leave = () => {
+      subscription?.dispose();
+      const drawer = drawers.get(group);
+      const carried = drawer && { ...drawer };
+      setDrawerCollapsed(dock, group, false);
+      drawers.delete(group);
+      notify();
+      return carried;
+    };
+    join();
+    const subscriptions = [
+      api.onDidGroupChange(() => join(leave())),
+      api.onDidActiveChange((event) => {
+        if (event.isActive) openDrawer(dock, group);
+      }),
+      // Moved to a place of its own, such as a column, it needs its height back.
+      containerApi.onDidLayoutChange(() => {
+        if (drawers.get(group)?.collapsed && tabsHeight(dock, group) === 0) setDrawerCollapsed(dock, group, false);
+      }),
+    ];
+    return () => {
+      for (const entry of subscriptions) entry.dispose();
+      leave();
+    };
+  }, [api, containerApi, phone]);
+
+  useEffect(() => {
+    if (!api || !containerApi) return;
+    const dock = containerApi as unknown as DrawerDock;
+    const group = () => api.group as unknown as DrawerGroup;
+    const drawer = api.group && drawers.get(group());
+    if (drawer) drawer.hasResults = !empty;
+    if (empty) return;
+    const timer = setTimeout(() => {
+      if (!drawers.get(group())?.dismissed) setDrawerCollapsed(dock, group(), false);
+    }, DRAWER_OPEN_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [api, containerApi, empty]);
+}

@@ -10,7 +10,10 @@ export { TimelineAssetClipsPanel, TimelineAssetEventsPanel } from "../../compone
 export { TimelineClipInspectorPanel, TimelineClipProxiesPanel, TimelineClipTimelinePanel } from "../../components/timeline-clip-asset-editor";
 export { TimelineClipPreviewPanel } from "../../panels/timeline-clip-preview-panel";
 export { AudioClipsPanel, AudioDetailsPanel, AudioPreviewPanel } from "../../components/audio-editor";
-export { AudioChannelDetailsPanel, AudioMixerDetailsPanel, SoundAttenuationDetailsPanel } from "../../components/audio-asset-editor";
+export { AudioChannelDetailsPanel, SoundAttenuationDetailsPanel } from "../../components/audio-asset-editor";
+export { AudioChannelRoutingPanel } from "../../components/audio-channel-routing";
+export { AudioMixerPanel } from "../../components/audio-mixer-board";
+export { SoundAttenuationFalloffPanel } from "../../components/sound-attenuation-falloff";
 export { TraceLogPanel, TraceSnapshotPanel, TraceTimelinePanel } from "../../components/trace-editor";
 export { ExtensionAssetDetailsPanel } from "../../components/extension-asset-editor";
 export { ExtensionGraphCanvasPanel, ExtensionGraphCompilerResultsPanel, ExtensionGraphDetailsPanel } from "../../panels/extension-graph-panels";

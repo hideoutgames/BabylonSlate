@@ -15,7 +15,7 @@ import { DiffContents, DiffPanel } from "./diff-panel";
 import { HistoryPanelContents } from "./history-panel";
 import { HISTORY_PAGE } from "../services/source-control-history";
 
-// The Source Control tab's Changes, Actors and Diff windows and the toolbar's version pickers,
+// The Source Control tab's Changes, Items and Diff windows and the toolbar's version pickers,
 // together over the real sync and diff services on FakeSync, with real Scene files.
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
@@ -230,13 +230,17 @@ function renderTab() {
 }
 
 describe("Source Control diff windows", () => {
-  it("opens a Changes row's diff: actors marked with counts, and the chosen actor's properties side by side or inline", async () => {
+  it("says once that nothing changed, in Diff", async () => {
+    state.sync = (await integratedSync()).service;
+    renderTab();
+    expect(screen.getByTestId("diff-panel-placeholder").textContent).toContain("No Changes to Compare");
+    expect(screen.getByTestId("diff-actors-panel").textContent).toBe("");
+    expect(screen.queryByTestId("diff-pickers")).toBeNull();
+  });
+
+  it("opens on the first change: actors marked with counts, and the chosen actor's properties side by side or inline", async () => {
     await forest();
     renderTab();
-    expect(screen.getByTestId("diff-panel-placeholder").textContent).toContain("Choose a change");
-    expect(screen.queryByTestId("diff-pickers")).toBeNull();
-
-    fireEvent.click(await screen.findByTestId(`changes-open-${PATH}`));
     expect(screen.getByTestId(`changes-row-${PATH}`).dataset.selected).toBe("true");
     const tree = await screen.findByTestId("diff-actors-tree");
     expect(screen.getByTestId("diff-counts").textContent).toBe("1 Added1 Removed1 Changed");
@@ -259,9 +263,15 @@ describe("Source Control diff windows", () => {
     const intensity = screen.getByTestId("diff-row-properties.intensity");
     expect(intensity.dataset.changed).toBe("true");
     expect(intensity.textContent).toBe("Intensity23.2");
-    expect(screen.getByTestId("diff-properties").textContent).toContain("Base (main · ");
+    expect(screen.getByTestId("diff-properties").textContent).toContain("Base (main (");
     expect(screen.getByTestId("diff-properties").textContent).toContain("Working Copy");
     expect(screen.getByTestId("diff-row-properties.mobility").dataset.changed).toBeUndefined();
+    // Groups that did not change start closed; their heading opens them.
+    const transform = screen.getByTestId("diff-group-toggle-transform");
+    expect(transform.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("diff-row-transform.position")).toBeNull();
+    fireEvent.click(transform);
+    expect(screen.getByTestId("diff-row-transform.position").dataset.changed).toBeUndefined();
 
     fireEvent.click(screen.getByTestId("diff-changed-only"));
     await waitFor(() => expect(screen.queryByTestId("diff-row-properties.mobility")).toBeNull());
@@ -283,7 +293,7 @@ describe("Source Control diff windows", () => {
     renderTab();
     fireEvent.click(await screen.findByTestId(`changes-open-${PATH}`));
     await screen.findByTestId("diff-actors-tree");
-    expect(screen.getByTestId("diff-base").textContent).toContain(`main · ${service.getSnapshot().head!.slice(0, 7)}`);
+    expect(screen.getByTestId("diff-base").textContent).toContain(`main (${service.getSnapshot().head!.slice(0, 7)})`);
     expect(screen.getByTestId("diff-compare").textContent).toContain("Working Copy");
     expect((screen.getByTestId("diff-revert") as HTMLButtonElement).disabled).toBe(false);
 
@@ -328,7 +338,7 @@ describe("Source Control diff windows", () => {
     const values = within(canvas).getByTestId("diff-pin-changes");
     expect(within(values).getByText("600").tagName).toBe("DEL");
     expect(within(values).getByText("750").tagName).toBe("SPAN");
-    // The Actors window lists the graph and its changed nodes.
+    // The Items window lists the graph and its changed nodes.
     expect(within(screen.getByTestId("diff-actors-tree")).getByText("Play Sound 2D").dataset.tone).toBe("success");
 
     fireEvent.click(screen.getByTestId("diff-graph-base"));
@@ -388,8 +398,8 @@ describe("Source Control diff windows", () => {
     expect(screen.getByTestId("diff-item-name").textContent).toBe("Water");
     expect(screen.queryByTestId("diff-graph")).toBeNull();
     expect(screen.getByTestId("diff-row-chunk:document").dataset.changed).toBe("true");
-    // The header's name and the document's.
-    expect(screen.getAllByTestId("diff-row-name").map((row) => row.dataset.changed)).toEqual([undefined, undefined]);
+    // The header's name; the document's own fields did not change, so their group starts closed.
+    expect(screen.getAllByTestId("diff-row-name").map((row) => row.dataset.changed)).toEqual([undefined]);
   });
 
   it("mounts a graph canvas only while the Diff window is on screen", async () => {
@@ -404,7 +414,7 @@ describe("Source Control diff windows", () => {
         <DiffPanel {...({ api: diffWindow } as unknown as IDockviewPanelProps)} />
       </SourceControlActionsProvider>,
     );
-    // Loaded for the Actors window; the hidden Diff window draws no canvas.
+    // Loaded for the Items window; the hidden Diff window draws no canvas.
     act(() => diffService!.open({ path: material.path, name: material.name, type: material.type }));
     const graph = await screen.findByTestId("diff-graph", {}, { timeout: 4_000 });
     expect(within(screen.getByTestId("diff-actors-tree")).getByText("Float").dataset.tone).toBe("success");
@@ -453,7 +463,7 @@ describe("Source Control diff windows", () => {
     // Back on screen: the save is found and loaded once.
     act(() => actors.show(true));
     await waitFor(() => expect(loads()).toBe(2));
-    await waitFor(() => expect(screen.getByTestId("diff-counts").textContent).toBe("0 Added1 Removed1 Changed"));
+    await waitFor(() => expect(screen.getByTestId("diff-counts").textContent).toBe("1 Removed1 Changed"));
   });
 
   it("counts the windows as hidden while another document's tab is in front of the Source Control tab", async () => {
@@ -565,7 +575,8 @@ describe("Source Control diff windows", () => {
         <SourceControlDiffPickers />
       </SourceControlActionsProvider>,
     );
-    act(() => actions!.openDiff({ path: ROCK, name: "Rock", type: "Texture" }));
+    // Against the remote branch, which a commit does not move: the diff stays open across it.
+    act(() => actions!.openDiff({ path: ROCK, name: "Rock", type: "Texture", base: { kind: "remote" } }));
     fireEvent.click(await screen.findByTestId("diff-base"));
     expect(await screen.findByTestId(`diff-base-${first}`)).toBeTruthy();
 
@@ -651,7 +662,9 @@ describe("Source Control diff windows", () => {
     renderTab();
     // Seeded as text, not an asset.
     act(() => diffService!.open({ path: "assets/Rock.texture.hasset", name: "Rock", type: "Texture" }));
-    await waitFor(() => expect(screen.getByTestId("diff-actors-panel-placeholder").textContent).toContain("Could Not Compare Rock"));
+    await waitFor(() => expect(screen.getByTestId("diff-panel-placeholder").textContent).toContain("Could Not Compare Rock"));
     expect(screen.getByTestId("diff-panel-placeholder").textContent).toContain(".hasset");
+    // Its list stays empty, so the reason is said once.
+    expect(screen.getByTestId("diff-actors-panel").textContent).toBe("");
   });
 });

@@ -8,7 +8,7 @@ An invisible solid box that stops physics bodies, shaped by the actor's transfor
 
 ## Add it
 
-Choose **Place Actors > Physics > Blocking Volume**. It is not in the **Add Component** menu.
+Choose **Place Actors > Gameplay > Blocking Volume**. It is not in the **Add Component** menu.
 
 ## Settings
 

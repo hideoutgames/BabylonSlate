@@ -6,7 +6,7 @@ export function FeatureTestCheckStatus({ message, action }: { message: string; a
   return (
     <div className="fixed left-3 top-[max(0.5rem,env(safe-area-inset-top))] z-[70] flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-md border border-border bg-popover p-1 shadow-md"
       role="status" aria-label="Feature Test Check" data-testid="feature-test-check-status">
-      <SelectableText className="px-1 text-xs">Feature Test Check · {message}</SelectableText>
+      <SelectableText className="px-1 text-xs">Feature Test Check: {message}</SelectableText>
       {action}
     </div>
   );

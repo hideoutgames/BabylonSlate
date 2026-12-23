@@ -15,7 +15,7 @@ import {
   treeDropPlacement,
   type TreeViewNode,
 } from "./tree-view";
-import { treeGuideSegments } from "./tree-guides";
+import { treeGuideSegments, treePath } from "./tree-guides";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
 import { CONTEXT_MENU_LONG_PRESS_MS, DRAG_ARM_MS } from "./gesture-timing";
 
@@ -84,6 +84,21 @@ describe("tree guide endpoints", () => {
         { depth: 1 },
       ]),
     ).toEqual([[], ["end"], [], ["end"]]);
+  });
+});
+
+describe("treePath", () => {
+  const nodes = [0, 1, 2, 2, 1, 2, 0, 1].map((depth) => ({ depth }));
+
+  it("runs from each parent past the earlier siblings, their children included, and turns in at the way to the row", () => {
+    expect(treePath(nodes, 5)).toEqual([{ start: 1, end: 4 }, { start: 5, end: 5 }]);
+    expect(treePath(nodes, 3)).toEqual([{ start: 1, end: 1 }, { start: 2, end: 3 }]);
+    expect(treePath(nodes, 7)).toEqual([{ start: 7, end: 7 }]);
+  });
+
+  it("has nothing to draw for a root row or a row that is not listed", () => {
+    expect(treePath(nodes, 6)).toEqual([]);
+    expect(treePath(nodes, -1)).toEqual([]);
   });
 });
 

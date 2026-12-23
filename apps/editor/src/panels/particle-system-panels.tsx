@@ -332,7 +332,7 @@ export function ParticleSystemEditor({
                     id={id}
                     variant="outline"
                     size="sm"
-                    className="w-full min-w-0 justify-start pointer-coarse:min-h-11"
+                    className="w-full min-w-0 justify-start pointer-coarse:min-h-[var(--touch-control)]"
                     onClick={() => setPick(index)}
                     data-testid={id}
                   >

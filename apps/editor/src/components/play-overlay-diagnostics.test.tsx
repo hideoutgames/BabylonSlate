@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Engine } from "@babylonjs/core";
 import { audioStats, type RenderDiagnostics } from "@haptic/render";
+import { playTools } from "../lib/play-tools";
 import { startPlaySession, type PlaySession } from "../services/play-session";
 import { PLAY_PROBE_KEY, playProbes } from "../services/runtime-probes";
 import { PlayOverlay } from "./play-overlay";
@@ -12,7 +13,7 @@ vi.mock("../context/play-context", () => ({
   usePlay: () => {
     // The overlay root is the only caller in its tree, so this counts its renders.
     overlayRenders.count += 1;
-    return { overlayStats: true };
+    return {};
   },
 }));
 const { overlayRenders } = vi.hoisted(() => ({ overlayRenders: { count: 0 } }));
@@ -53,6 +54,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  playTools.reset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
@@ -112,7 +114,7 @@ const stepFrames = () => act(() => {
   for (const callback of pending) callback(performance.now());
 });
 
-it("reads rendering diagnostics only for the Stats HUD, while keeping the other poll outputs live", async () => {
+it("reads rendering diagnostics only for Stats opened to its card, while keeping the other poll outputs live", async () => {
   const { state, renderDiagnostics, callbacks } = await openPlay();
   state.guids = ["actor-a", "actor-b"];
   state.ys = [1, 2];
@@ -125,6 +127,19 @@ it("reads rendering diagnostics only for the Stats HUD, while keeping the other 
   expect(overlay.dataset.assignedMaterials).toBe("mat-1,mat-2");
   expect(screen.getByTestId("play-actor-guids").dataset.guids).toBe("actor-a,actor-b");
   expect(screen.getByTestId("play-actor-y").dataset.ys).toBe("1,2");
+
+  // The plain frame rate measures nothing else.
+  fireEvent.click(screen.getByTestId("play-stats-toggle"));
+  await poll();
+  expect(renderDiagnostics).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Show Timings" }));
+  await poll();
+  expect(renderDiagnostics).toHaveBeenCalled();
+  expect(screen.getByTestId("stats-hud-numbers").textContent).toContain("Render1.25 ms");
+  fireEvent.click(screen.getByRole("button", { name: "Show FPS Only" }));
+  renderDiagnostics.mockClear();
+  await poll();
+  expect(renderDiagnostics).not.toHaveBeenCalled();
 
   act(() => callbacks.onStatHighlight?.("draws", true));
   await poll();
@@ -178,14 +193,17 @@ it("leaves the e2e data attributes out and skips their reads outside a test buil
   for (const read of Object.values(testHooks)) expect(read).not.toHaveBeenCalled();
 });
 
-it("updates the Stats HUD state only while it is visible, yet keeps the FeatureTest FPS probe current", async () => {
+it("keeps the FeatureTest probe current while Stats is hidden, without drawing it", async () => {
   const onRender = vi.fn();
   const { callbacks } = await openPlay(onRender, false);
   const stats = (fps: number) => ({ fps, scriptMs: 1, physicsMs: 2, publishMs: 3, frameId: 1 });
+  const renders = overlayRenders.count;
   onRender.mockClear();
   act(() => callbacks.onStats?.(stats(58)));
-  expect(onRender).not.toHaveBeenCalled();
   expect(playProbes.get(PLAY_PROBE_KEY)?.runtimeFps()).toBe(58);
+  expect(screen.getByTestId("play-fps").dataset.fps).toBe("0");
+  expect(overlayRenders.count).toBe(renders);
+  expect(onRender).not.toHaveBeenCalled();
 
   act(() => callbacks.onStatHighlight?.("draws", true));
   act(() => callbacks.onStats?.(stats(61)));

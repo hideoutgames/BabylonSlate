@@ -1,10 +1,13 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useRef,
   type CSSProperties,
   type ReactNode,
 } from "react";
+
+type GalleryItem = { id: string; content: ReactNode };
 
 /** Only the first rows stagger in; later cards appear as they scroll into view. */
 const STAGGERED_ITEMS = 12;
@@ -14,16 +17,20 @@ const STAGGERED_ITEMS = 12;
  * `data-scrolling` lets cards ignore the contact that stops momentum.
  */
 export function HomepageGallery({
-  items,
+  items = [],
+  sections,
   empty,
   label,
   layout = "large",
 }: {
-  items: Array<{ id: string; content: ReactNode }>;
+  items?: GalleryItem[];
+  /** Instead of `items`: groups of them, each under its heading. */
+  sections?: Array<{ label: string; items: GalleryItem[] }>;
   empty?: ReactNode;
   label: string;
   layout?: "large" | "small" | "list";
 }) {
+  const groups = (sections ?? [{ label: null, items }]).filter((group) => group.items.length > 0);
   const scroller = useRef<HTMLDivElement>(null);
   const touchCount = useRef(0);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -62,7 +69,7 @@ export function HomepageGallery({
         className="homepage-gallery-scroll"
         role="region"
         aria-label={label}
-        tabIndex={items.length ? 0 : -1}
+        tabIndex={groups.length ? 0 : -1}
         onScroll={(event) => {
           event.currentTarget.dataset.scrolling = "true";
           scheduleSettle();
@@ -85,25 +92,28 @@ export function HomepageGallery({
           if (scroller.current?.dataset.scrolling === "true") scheduleSettle();
         }}
       >
-        {items.length ? (
-          <div className="homepage-gallery-grid">
-            {items.map((item, index) => (
-              <div
-                className="homepage-gallery-item"
-                key={item.id}
-                style={
-                  {
-                    "--item-index": Math.min(index, STAGGERED_ITEMS),
-                  } as CSSProperties
-                }
-              >
-                {item.content}
-              </div>
-            ))}
-          </div>
-        ) : (
-          empty
-        )}
+        {groups.length
+          ? groups.map((group) => (
+              <Fragment key={group.label ?? "items"}>
+                {group.label ? <h4 className="homepage-gallery-heading">{group.label}</h4> : null}
+                <div className="homepage-gallery-grid">
+                  {group.items.map((item, index) => (
+                    <div
+                      className="homepage-gallery-item"
+                      key={item.id}
+                      style={
+                        {
+                          "--item-index": Math.min(index, STAGGERED_ITEMS),
+                        } as CSSProperties
+                      }
+                    >
+                      {item.content}
+                    </div>
+                  ))}
+                </div>
+              </Fragment>
+            ))
+          : empty}
       </div>
     </div>
   );

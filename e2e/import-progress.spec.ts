@@ -95,10 +95,10 @@ test("an HDR import shows the Importing dialog, Cancel leaves no asset behind, a
   await expect(dialog).toHaveCount(0);
   await openAssetFromBrowser(page, "assets/Sky.hasset");
   // 512 asked for, but faces stay at a quarter of the 1024-wide panorama.
-  await expect(page.getByText("Cube · 256 × 256")).toBeVisible();
+  await expect(page.getByText("Cube, 256 × 256")).toBeVisible();
   await page.getByTestId("property-faceSize").click();
   await page.getByRole("option", { name: "128 × 128" }).click();
-  await expect(page.getByText("Cube · 128 × 128")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("Cube, 128 × 128")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("property-faceSize")).toHaveText(/128 × 128/);
   expect(errors).toEqual([]);
 });

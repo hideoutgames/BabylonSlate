@@ -166,9 +166,10 @@ export function DiagnosticResultRow({
               {copyNotice}
             </span>
           ) : code || location ? (
-            <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] leading-3.5 text-muted-foreground">
+            <span className="flex min-w-0 items-center gap-3 font-mono text-[10px] leading-3.5 text-muted-foreground">
               {code ? <span className="shrink-0">{code}</span> : null}
-              {code && location ? <span aria-hidden="true">·</span> : null}
+              {/* Read and copied with a space between them. */}
+              {code && location ? " " : null}
               {location ? <span className="truncate">{location}</span> : null}
             </span>
           ) : null}

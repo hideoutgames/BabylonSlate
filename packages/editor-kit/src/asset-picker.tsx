@@ -93,7 +93,7 @@ export function AssetPicker({
       id: asset.guid,
       label: asset.name,
       // The provider also knows extension types' titles.
-      description: [api ? api.typeLabel(asset.type) : assetTypeLabel(asset.type), asset.path].filter(Boolean).join(" · "),
+      description: [api ? api.typeLabel(asset.type) : assetTypeLabel(asset.type), asset.path].filter(Boolean).join(", "),
       group: asset.path,
       leading: <AssetRowGlyph guid={asset.guid} type={asset.type} />,
     }));

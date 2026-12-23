@@ -8,7 +8,6 @@ import {
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
-  Field,
   FieldDescription,
   FieldGroup,
   FieldLabel,
@@ -16,6 +15,8 @@ import {
 import { Slider } from "@haptic/ui/components/slider";
 import { Switch } from "@haptic/ui/components/switch";
 import type { DocumentActions, RegistryState } from "../context/document-context-types";
+import { projectSettingDefaults, settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 
 const OCCLUSION_HINT = "Wall muffling for channels with Muffle Through Walls enabled.";
@@ -34,15 +35,21 @@ export function ProjectAudioSettings({
   assetRegistry,
   setMixerPickerOpen,
 }: ProjectAudioSettingsProps) {
+  const audio = projectDocument.settings.audio;
+  const defaults = projectSettingDefaults().audio;
+  const update = (patch: Partial<typeof audio>) => updateProjectSettings({ audio: { ...audio, ...patch } });
   return (
     <FieldGroup>
       <SettingsSection id="mixer" title="Mixer">
-        <Field className="settings-field">
+        <SettingsField
+          name="Audio Mixer"
+          reset={settingReset(audio.audioMixerGuid, defaults.audioMixerGuid, (audioMixerGuid) => update({ audioMixerGuid }))}
+        >
           <LabelHint hint="None bypasses channel and master volume controls.">
             <FieldLabel>Audio Mixer</FieldLabel>
           </LabelHint>
           <AssetPickerControl
-            value={projectDocument.settings.audio.audioMixerGuid}
+            value={audio.audioMixerGuid}
           >
             <Button
               type="button"
@@ -55,7 +62,7 @@ export function ProjectAudioSettings({
               {selectedPickerIdentity(
                 assetRowIdentity(
                   (() => {
-                    const guid = projectDocument.settings.audio.audioMixerGuid;
+                    const guid = audio.audioMixerGuid;
                     const asset = guid ? assetRegistry?.getByGuid(guid) : undefined;
                     return asset
                       ? {
@@ -68,10 +75,14 @@ export function ProjectAudioSettings({
               )}
             </Button>
           </AssetPickerControl>
-        </Field>
+        </SettingsField>
       </SettingsSection>
       <SettingsSection id="occlusion" title="Occlusion">
-          <Field orientation="horizontal" className="settings-field">
+          <SettingsField
+            name="Occlusion"
+            orientation="horizontal"
+            reset={settingReset(audio.occlusionEnabled, defaults.occlusionEnabled, (occlusionEnabled) => update({ occlusionEnabled }))}
+          >
           <LabelHint hint={OCCLUSION_HINT}>
             <FieldLabel htmlFor="settings-audio-occlusion">
               Occlusion
@@ -80,21 +91,16 @@ export function ProjectAudioSettings({
           <Switch
             id="settings-audio-occlusion"
             aria-describedby="settings-audio-occlusion-description"
-            checked={projectDocument.settings.audio.occlusionEnabled}
+            checked={audio.occlusionEnabled}
             onCheckedChange={(checked) =>
-              updateProjectSettings({
-                audio: {
-                  ...projectDocument.settings.audio,
-                  occlusionEnabled: checked === true,
-                },
-              })
+              update({ occlusionEnabled: checked === true })
             }
             data-testid="settings-audio-occlusion"
           />
           <FieldDescription id="settings-audio-occlusion-description" className="sr-only">
             {OCCLUSION_HINT}
           </FieldDescription>
-        </Field>
+        </SettingsField>
       </SettingsSection>
       <SettingsSection id="reverb" title="Reverb">
         {(
@@ -119,7 +125,7 @@ export function ProjectAudioSettings({
             ],
           ] as const
         ).map(([id, label, key, hint]) => (
-          <Field key={id} className="settings-field">
+          <SettingsField key={id} name={label} reset={settingReset(audio[key], defaults[key], (scale) => update({ [key]: scale }))}>
             {hint ? (
               <LabelHint hint={hint}>
                 <FieldLabel id={`${id}-label`} htmlFor={id}>{label}</FieldLabel>
@@ -134,16 +140,11 @@ export function ProjectAudioSettings({
                 min={0}
                 max={2}
                 step={0.05}
-                value={projectDocument.settings.audio[key]}
+                value={audio[key]}
                 onValueChange={(next) => {
                   const scale = Array.isArray(next) ? next[0] : next;
                   if (typeof scale !== "number") return;
-                  updateProjectSettings({
-                    audio: {
-                      ...projectDocument.settings.audio,
-                      [key]: scale,
-                    },
-                  });
+                  update({ [key]: scale });
                 }}
                 data-testid={`${id}-slider`}
               />
@@ -154,20 +155,15 @@ export function ProjectAudioSettings({
                   max={2}
                   step={0.05}
                     className="min-h-[var(--chrome-row,28px)]"
-                  value={projectDocument.settings.audio[key]}
+                  value={audio[key]}
                   onChange={(scale) =>
-                    updateProjectSettings({
-                      audio: {
-                        ...projectDocument.settings.audio,
-                        [key]: scale,
-                      },
-                    })
+                    update({ [key]: scale })
                   }
                   data-testid={id}
                 />
               </div>
             </div>
-          </Field>
+          </SettingsField>
         ))}
       </SettingsSection>
     </FieldGroup>

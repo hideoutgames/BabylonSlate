@@ -123,7 +123,7 @@ export default function ProjectSourceControlHostFields({
   return (
     <>
       {apiCredentials.length > 0 && !fixed ? (
-        <Field className="settings-field" data-invalid={urlMissing || undefined}>
+        <Field className="settings-field settings-field-wide" data-invalid={urlMissing || undefined}>
           <FieldLabel htmlFor="settings-source-control-repository">Repository</FieldLabel>
           <Button
             id="settings-source-control-repository"
@@ -146,7 +146,7 @@ export default function ProjectSourceControlHostFields({
         renderUrlField()
       )}
       {branchCredential && branches ? (
-        <Field className="settings-field">
+        <Field className="settings-field settings-field-wide">
           <FieldLabel htmlFor="settings-source-control-branch">Branch</FieldLabel>
           <Select value={settings.branch} onValueChange={(value) => { if (value) onChange({ branch: String(value) }); }}>
             <SelectTrigger id="settings-source-control-branch" className="min-h-[var(--chrome-row,28px)] w-full" data-testid="settings-source-control-branch">

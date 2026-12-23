@@ -298,30 +298,49 @@ export function useDocumentTabs({
     [documentService, finishOpenDocument, setPendingExclusiveScene],
   );
 
+  /** Each finished trace's document, so the one a session ends with is not saved a second time. */
+  const savedTraces = useRef(new WeakMap<TracePayload, Promise<DocumentRef | null>>());
+  const saveRecordedTrace = useCallback(
+    (payload: TracePayload, options: { keep?: number } = {}) => {
+      const saved = savedTraces.current.get(payload);
+      if (saved) return saved;
+      const save = async () => {
+        const guid = projectService.guid;
+        if (!guid) return null;
+        const derived = await ensureDerived();
+        projectService.setDerivedStorage(derived);
+        const spilled = await spillRecordedTraceDocument({
+          derivedStorage: derived,
+          projectGuid: guid,
+          payload,
+          fileName: recordedTraceFileName(Date.now(), payload),
+          documentGuid: newAssetGuid(),
+        });
+        if (options.keep !== undefined) {
+          const open = new Set(
+            [...documentService.getState().openDocuments.values()]
+              .flatMap((document) => (document.ref.kind === "trace" ? [document.ref.path] : [])),
+          );
+          open.add(spilled.path);
+          await pruneTraceDocuments(derived, guid, options.keep, open);
+        }
+        return spilled.ref;
+      };
+      const pending = save();
+      savedTraces.current.set(payload, pending);
+      // One that could not be saved is tried again when the game stops.
+      pending.catch(() => savedTraces.current.delete(payload));
+      return pending;
+    },
+    [documentService, ensureDerived, projectService],
+  );
+
   const openRecordedTrace = useCallback(
     async (payload: TracePayload, options: { keep?: number } = {}) => {
-      const guid = projectService.guid;
-      if (!guid) return;
-      const derived = await ensureDerived();
-      projectService.setDerivedStorage(derived);
-      const fileName = recordedTraceFileName(Date.now());
-      const spilled = await spillRecordedTraceDocument({
-        derivedStorage: derived,
-        projectGuid: guid,
-        payload,
-        fileName,
-        documentGuid: newAssetGuid(),
-      });
-      await finishOpenDocument(spilled.ref);
-      if (options.keep === undefined) return;
-      const open = new Set(
-        [...documentService.getState().openDocuments.values()]
-          .flatMap((document) => (document.ref.kind === "trace" ? [document.ref.path] : [])),
-      );
-      open.add(spilled.path);
-      await pruneTraceDocuments(derived, guid, options.keep, open);
+      const ref = await saveRecordedTrace(payload, options);
+      if (ref) await finishOpenDocument(ref);
     },
-    [documentService, ensureDerived, finishOpenDocument, projectService],
+    [finishOpenDocument, saveRecordedTrace],
   );
 
   const listRecentTraces = useCallback(async () => {
@@ -432,6 +451,7 @@ export function useDocumentTabs({
       DocumentActions,
       | "openDocument"
       | "ensureAssetDocument"
+      | "saveRecordedTrace"
       | "openRecordedTrace"
       | "listRecentTraces"
       | "openTraceDocument"
@@ -446,6 +466,7 @@ export function useDocumentTabs({
     > => ({
       openDocument,
       ensureAssetDocument,
+      saveRecordedTrace,
       openRecordedTrace,
       listRecentTraces,
       openTraceDocument,
@@ -461,6 +482,7 @@ export function useDocumentTabs({
     [
       openDocument,
       ensureAssetDocument,
+      saveRecordedTrace,
       openRecordedTrace,
       listRecentTraces,
       openTraceDocument,

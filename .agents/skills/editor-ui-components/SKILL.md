@@ -25,4 +25,5 @@ Read [components.md](../../reference/components.md) in full, including its Rules
 - Tokens and density: [theming.md](../../reference/architecture/theming.md)
 - Touch and gestures: [architecture.md](../../reference/architecture.md#gesture-rules)
 - Title Case labels: [display-names.md](../../rules/display-names.md)
+- No dots between texts: [text-separators.md](../../rules/text-separators.md)
 - Asset document docks: [dockview-editor-tabs.md](../../rules/dockview-editor-tabs.md)

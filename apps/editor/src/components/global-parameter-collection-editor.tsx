@@ -17,8 +17,12 @@ import { useDocumentActions, useOpenDocument } from "../context/document-context
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { newParticleParameterId, particleParameterValueRow } from "../lib/particle-parameter-rows";
 
+/** One row's cells, and their headings: side by side with room, else Name and Type above a full-width Default. */
+const PARAMETER_COLUMNS =
+  "grid min-w-0 grid-cols-2 items-start gap-x-2 *:last:col-span-2 @xl:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1.6fr)] @xl:*:last:col-span-1";
+
 /**
- * A Global Parameter Collection's parameters: add, rename, retype, reorder and delete them and
+ * A Global Parameter Collection's parameters as a table: add, rename, retype, reorder and delete them and
  * edit their defaults. Script nodes find a parameter by its exact name, so an empty, too long or
  * taken name is refused with its reason under the field; retyping resizes the
  * default, and a new Color starts opaque. Every Material, Particle Graph and Class graph that reads a parameter follows it.
@@ -92,12 +96,23 @@ export function GlobalParameterListEditor({
       })}
       addLabel="Add Parameter"
       countNoun={{ one: "parameter", other: "parameters" }}
+      touchAdaptive
+      // Each field keeps its own name for assistive tech, so the headings are only for the eye.
+      columnHeadings={(
+        <div aria-hidden="true" className="hidden pt-1 text-xs text-muted-foreground @xl:block">
+          <div className={PARAMETER_COLUMNS}>
+            <span>Name</span>
+            <span>Type</span>
+            <span>Default</span>
+          </div>
+        </div>
+      )}
       renderItem={({ item }) => (
-        <PropertyGrid
-          density="compact"
-          rows={rows(item, (value, mergeKey) =>
-            onChange(parameters.map((entry) => (entry.id === value.id ? value : entry)), mergeKey))}
-        />
+        <div className={PARAMETER_COLUMNS}>
+          {rows(item, (value, mergeKey) =>
+            onChange(parameters.map((entry) => (entry.id === value.id ? value : entry)), mergeKey),
+          ).map((row) => <PropertyGrid key={row.id} density="compact" hideLabels rows={[row]} />)}
+        </div>
       )}
       data-testid="global-parameter-list"
     />
@@ -113,7 +128,7 @@ export function GlobalParameterCollectionPanel(_props: IDockviewPanelProps) {
   const collection = normalizeGlobalParameterCollection(doc?.content);
   return (
     <PanelFrame data-testid="global-parameter-collection-panel">
-      <div className="flex flex-col pb-2">
+      <div className="@container px-2 pb-2">
         <GlobalParameterListEditor
           parameters={collection.parameters}
           onChange={(parameters, mergeKey) => {

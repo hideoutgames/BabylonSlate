@@ -162,7 +162,7 @@ const COMPASS_FOR_FACE = Object.fromEntries(
   Object.entries(SKYBOX_CREATOR_COMPASS_TO_BABYLON).map(([compass, key]) => [key, compass]),
 ) as Record<SkyboxFaceKey, SkyboxCreatorCompassFace>;
 
-const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 
 type IndexedAsset = {
   header: { guid: string; name: string; type: string };

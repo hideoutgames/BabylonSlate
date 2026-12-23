@@ -34,6 +34,8 @@ import {
 import type { SourceControlSyncService } from "../services/source-control-sync";
 import { addressSignInNotice } from "../lib/source-control-labels";
 import { AdoptGitFolderDialog } from "./source-control-adopt-dialog";
+import { projectSettingDefaults, settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 import { SettingsTextInput } from "./settings-text-input";
 import type {
@@ -90,6 +92,7 @@ export function ProjectSourceControlSettings({
   setDisableSourceControlOpen,
 }: ProjectSourceControlSettingsProps) {
   const settings = projectDocument.settings.sourceControl;
+  const defaults = projectSettingDefaults().sourceControl;
   const [folder, setFolder] = useState<SourceControlFolder>(() => ({
     platform: getHostPlatform(),
     testMode: isTestModeEnabled(),
@@ -201,7 +204,7 @@ export function ProjectSourceControlSettings({
   };
 
   const urlField = () => (
-    <Field className="settings-field" data-invalid={sourceControlUrlMissing || undefined}>
+    <Field className="settings-field settings-field-wide" data-invalid={sourceControlUrlMissing || undefined}>
       <FieldLabel htmlFor="settings-source-control-url">Repository</FieldLabel>
       <Input
         id="settings-source-control-url"
@@ -234,7 +237,7 @@ export function ProjectSourceControlSettings({
     </Field>
   );
   const branchField = () => (
-    <Field className="settings-field">
+    <Field className="settings-field settings-field-wide">
       <FieldLabel htmlFor="settings-source-control-branch">{fixed ? "Default Branch" : "Branch"}</FieldLabel>
       <SettingsTextInput
         id="settings-source-control-branch"
@@ -346,7 +349,11 @@ export function ProjectSourceControlSettings({
         )}
       </SettingsSection>
       <SettingsSection id="locking" title="Locking">
-        <Field orientation="horizontal" className="settings-field">
+        <SettingsField
+          name="Lock on Edit"
+          orientation="horizontal"
+          reset={settingReset(settings.lockOnEdit, defaults.lockOnEdit, (lockOnEdit) => change({ lockOnEdit }))}
+        >
           <FieldLabel id="settings-source-control-lock-on-edit-label">Lock on Edit</FieldLabel>
           <ToggleGroup
             id="settings-source-control-lock-on-edit"
@@ -368,9 +375,13 @@ export function ProjectSourceControlSettings({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-        </Field>
+        </SettingsField>
         {settings.mode === "integrated" ? (
-          <Field orientation="horizontal" className="settings-field">
+          <SettingsField
+            name="Release Locks After Push"
+            orientation="horizontal"
+            reset={settingReset(settings.releaseLocksAfterPush, defaults.releaseLocksAfterPush, (releaseLocksAfterPush) => change({ releaseLocksAfterPush }))}
+          >
             <FieldLabel htmlFor="settings-source-control-release-after-push">
               Release Locks After Push
             </FieldLabel>
@@ -380,7 +391,7 @@ export function ProjectSourceControlSettings({
               onCheckedChange={(checked) => change({ releaseLocksAfterPush: checked === true })}
               data-testid="settings-source-control-release-after-push"
             />
-          </Field>
+          </SettingsField>
         ) : null}
       </SettingsSection>
       <AdoptGitFolderDialog

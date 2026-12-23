@@ -16,6 +16,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import type { useKeybindings } from "../context/keybind-context";
 import type { ContentBrowserSortMode, ContentBrowserTreeRow, ContentBrowserTypeChip } from "../lib/content-browser-helpers";
+import { ASSETS_ROOT_LABEL } from "../lib/content-browser-tree";
 import { ContentBrowserFilterSortMenus } from "./content-browser-filter-sort-menus";
 import { ContentBrowserNewAssetMenu } from "./content-browser-new-asset-dialog";
 import {
@@ -63,7 +64,7 @@ interface ContentBrowserToolbarProps {
 }
 
 /**
- * The toolbar row: the phone Folders sheet, Import, New Asset, search, Filter
+ * The toolbar row: the phone Folders sheet, New Asset, Import, search, Filter
  * and Sort, the desktop selection actions, Select / Cancel and the hidden
  * import file input.
  */
@@ -111,12 +112,7 @@ export function ContentBrowserToolbar({
     />
   );
   return (
-    <div
-      className={cn(
-        "flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel-header px-2 py-1.5",
-        phone && "px-2",
-      )}
-    >
+    <div className="content-browser-toolbar flex shrink-0 flex-wrap items-center">
       {phone ? (
         <Sheet open={foldersOpen && !hidden} onOpenChange={setFoldersOpen}>
           <SheetTrigger
@@ -134,7 +130,7 @@ export function ContentBrowserToolbar({
             <span className="truncate">
               {browserRows.find((row) => row.id === selectedFolderPath)?.label ??
                 selectedFolderPath.split("/").at(-1) ??
-                "Content"}
+                ASSETS_ROOT_LABEL}
             </span>
           </SheetTrigger>
           <SheetContent
@@ -152,6 +148,27 @@ export function ContentBrowserToolbar({
           </SheetContent>
         </Sheet>
       ) : null}
+      <Tooltip>
+        <ContentBrowserNewAssetMenu {...newAssetMenu}>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                size={touchSizing ? "touch" : "sm"}
+                data-testid="content-browser-new-asset"
+                aria-keyshortcuts={ariaKeyShortcuts(keybinds.get("browser.newAsset")?.[0] ?? "")}
+                disabled={busy || !selectedRootWritable}
+              >
+                <PlusIcon data-icon="inline-start" />
+                New Asset
+              </Button>
+            }
+          />
+        </ContentBrowserNewAssetMenu>
+        <TooltipContent>
+          New Asset <ShortcutKeys chord={keybinds.get("browser.newAsset")?.[0]} decorative />
+        </TooltipContent>
+      </Tooltip>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -174,32 +191,12 @@ export function ContentBrowserToolbar({
           Import <ShortcutKeys chord={keybinds.get("browser.import")?.[0]} decorative />
         </TooltipContent>
       </Tooltip>
-      <Tooltip>
-        <ContentBrowserNewAssetMenu {...newAssetMenu}>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                size={touchSizing ? "touch" : "sm"}
-                data-testid="content-browser-new-asset"
-                aria-keyshortcuts={ariaKeyShortcuts(keybinds.get("browser.newAsset")?.[0] ?? "")}
-                disabled={busy || !selectedRootWritable}
-              >
-                <PlusIcon data-icon="inline-start" />
-                New Asset
-              </Button>
-            }
-          />
-        </ContentBrowserNewAssetMenu>
-        <TooltipContent>
-          New Asset <ShortcutKeys chord={keybinds.get("browser.newAsset")?.[0]} decorative />
-        </TooltipContent>
-      </Tooltip>
       {phone ? selectModeButton : null}
       <div
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-2",
-          phone && "basis-full",
+          "flex flex-1 items-center gap-2",
+          // Short of room, the actions after it wrap to a second line rather than cover the search.
+          phone ? "min-w-0 basis-full" : "min-w-64",
         )}
       >
         <SearchInput
@@ -211,7 +208,8 @@ export function ContentBrowserToolbar({
           aria-keyshortcuts={ariaKeyShortcuts(keybinds.get("edit.find")?.[0] ?? "")}
           className={cn(
             "min-h-[var(--chrome-row,28px)]",
-            phone ? "min-w-0" : "min-w-40",
+            "min-w-0",
+            !phone && "h-7",
             touchSizing && "h-11",
           )}
           data-testid="content-browser-search"

@@ -143,7 +143,7 @@ export function WindowsMenu() {
       }
     >
       <AppWindowIcon data-icon="inline-start" />
-      Windows
+      <span className="chrome-wide-label">Windows</span>
       <ChevronDownIcon data-icon="inline-end" />
     </NestedMenu>
   );

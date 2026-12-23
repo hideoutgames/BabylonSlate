@@ -335,10 +335,10 @@ export function PrefabComponentDetails({
         (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate), { layer })}
         data-testid="prefab-component-transform-grid"
       />}
-      <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
+      <div className="overflow-hidden border-t border-border pt-1">
         <div
           ref={documentation.header}
-          className="flex items-center gap-2 border-b border-border/60 bg-panel-header px-2 py-1"
+          className="flex min-h-[var(--chrome-row,28px)] items-center gap-2 px-2.5"
           data-testid={`inspector-prefab-component-header-${component.id}`}
           {...headerMenu.bind}
         >
@@ -349,7 +349,7 @@ export function PrefabComponentDetails({
             })}
             data-testid={`inspector-prefab-type-icon-${component.id}`}
           />
-          <span className="min-w-0 truncate text-sm font-medium">
+          <span className="min-w-0 truncate text-sm font-semibold">
             {prefabComponentLabel(component, (guid) => assetLabel(guid))}
           </span>
         </div>
@@ -525,9 +525,9 @@ export function PrefabComponentsDetails({
       {transformRows.length > 0 ? (
         <PropertyGrid title="Transform" rows={transformRows} data-testid="prefab-component-transform-grid" />
       ) : null}
-      <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
-        <div className="flex items-center gap-2 border-b border-border/60 bg-panel-header px-2 py-1">
-          <span className="truncate text-sm font-medium">{`${selected.length} Components`}</span>
+      <div className="overflow-hidden border-t border-border pt-1">
+        <div className="flex min-h-[var(--chrome-row,28px)] items-center gap-2 px-2.5">
+          <span className="truncate text-sm font-semibold">{`${selected.length} Components`}</span>
         </div>
         {layoutRows.length > 0 ? <PropertyGrid title="Layout" rows={layoutRows} data-testid="inspector-prefab-multi-layout" /> : null}
         {rows.length > 0 ? (

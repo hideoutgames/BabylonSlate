@@ -12,7 +12,7 @@ In the **Content Browser**, choose **New Asset > Rendering > Render Target**. Th
 
 ## Editor
 
-Double-tap the asset to open it. The window has an **Inspector** only.
+Double-tap the asset to open it. **Preview** shows the image's proportions with its size and what it records; **Inspector** holds the settings below.
 
 ## Settings
 

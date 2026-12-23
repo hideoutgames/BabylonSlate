@@ -1,5 +1,6 @@
 import { IPAD_TEST_TAG } from "./ipad-tag";
-import { openAssetFromBrowser, openMainScene, openTestProject } from "./open-test-project";
+import { openMinimalTestProject } from "./minimal-project";
+import { createContentBrowserAsset, openAssetFromBrowser, openMainScene, openTestProject } from "./open-test-project";
 import { waitForPlayOverlay } from "./play";
 import { expect, test } from "./profile-context";
 import { saveAllIfEnabled } from "./save-all";
@@ -72,6 +73,57 @@ test.describe("Compiler Results", () => {
     }
     await expect(graph).toBeVisible();
     await expect(branch).toBeVisible();
+  });
+
+  test("a node whose first error opens the window stays in view", async ({ page }) => {
+    await openMinimalTestProject(page);
+    await createContentBrowserAsset(page, "Material", "Sampled");
+    await openAssetFromBrowser(page, "assets/Sampled.material.hasset");
+    const graph = page.getByTestId("material-graph-editor");
+    const toggle = page.getByTestId("document-workspace-material").getByTestId("results-drawer-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // It lands below the Material Output, where the window opens for its unwired Texture.
+    await graph.getByTestId("graph-add-node").click();
+    await page.getByTestId("node-palette-search").fill("Texture Sample");
+    await page.getByTestId("node-palette-item-texture.sample").click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const node = graph.locator('.react-flow__node[data-id^="texture.sample-"]');
+    await expect
+      .poll(async () => {
+        const [box, view] = await Promise.all([node.boundingBox(), graph.boundingBox()]);
+        return box !== null && view !== null && box.y >= view.y && box.y + box.height <= view.y + view.height;
+      })
+      .toBe(true);
+  });
+
+  test("the window keeps to its tabs while there is nothing to report; its arrow, its tab and a first result open it", async ({ page }) => {
+    await openTestProject(page);
+    await setMannequinGraph(page, MISMATCHED_BRANCH);
+    await openMainScene(page);
+    const drawer = (workspace: string) => {
+      const group = page.getByTestId(workspace).locator(".dv-groupview", { has: page.getByTestId("results-drawer-toggle") });
+      const toggle = group.getByTestId("results-drawer-toggle");
+      return { toggle, group, height: async () => (await group.boundingBox())?.height ?? 0 };
+    };
+    const scene = drawer("document-workspace-scene");
+    await expect(scene.toggle).toHaveAttribute("aria-expanded", "false");
+    const tabs = await scene.group.locator(".dv-tabs-and-actions-container").boundingBox();
+    expect(Math.abs(await scene.height() - tabs!.height)).toBeLessThan(1);
+
+    await scene.toggle.click();
+    await expect.poll(scene.height).toBeGreaterThan(120);
+    await expect(scene.group.getByText("No Issues")).toBeVisible();
+    await scene.toggle.click();
+    await expect.poll(scene.height).toBeLessThan(40);
+    await scene.group.locator(".dv-tab", { hasText: "Compiler Results" }).click();
+    await expect.poll(scene.height).toBeGreaterThan(120);
+
+    // The Class's broken wire is a result as soon as it opens.
+    await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
+    const graph = drawer("document-workspace-graph");
+    await expect(graph.toggle).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
+    await expect(graph.group.getByTestId("compiler-result-row").first()).toBeVisible();
+    await expect.poll(graph.height).toBeGreaterThan(120);
   });
 
   test("Open on a result Play reported for a Class opens that Class, and the Scene keeps its results", async ({ page }) => {

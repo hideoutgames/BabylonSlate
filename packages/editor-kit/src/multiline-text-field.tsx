@@ -77,7 +77,7 @@ export function MultilineTextField({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="size-6 min-w-6 px-0 text-muted-foreground pointer-coarse:size-[var(--touch-target)]"
+                  className="size-6 min-w-6 px-0 text-muted-foreground pointer-coarse:size-[var(--touch-control)]"
                   aria-label={openLabel}
                   // Leaving for the tab commits first, so the tab opens on the text just typed.
                   onClick={() => {

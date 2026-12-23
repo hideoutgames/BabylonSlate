@@ -42,6 +42,7 @@ import { copiesFromElsewhere, unavailableNodesNotice } from "../lib/graph-paste-
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { useMaterialPinMenu } from "../lib/material-pin-menu";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
+import { useResultsDrawer } from "../shell/results-drawer";
 import { useDockPanelShown } from "../lib/use-dock-panel-shown";
 import { primaryDockPanel } from "../shell/window-catalog";
 import { isMaterialSamplerTextureAsset } from "../lib/content-browser-helpers";
@@ -826,13 +827,13 @@ export function MaterialPreviewSurface({
         >
           <EyeIcon className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 truncate">
-            Previewing Node: <span className="font-semibold">{previewedNode.output ? `${previewedNode.title} · ${previewedNode.output}` : previewedNode.title}</span>
+            Previewing Node: <span className="font-semibold">{previewedNode.output ? `${previewedNode.title}: ${previewedNode.output}` : previewedNode.title}</span>
           </span>
           <Button
             type="button"
             variant="ghost"
             size="xs"
-            className="ml-auto shrink-0 text-(--warning) hover:bg-(--warning)/20 hover:text-(--warning) pointer-coarse:h-[var(--touch-target,44px)]"
+            className="ml-auto shrink-0 text-(--warning) hover:bg-(--warning)/20 hover:text-(--warning) pointer-coarse:h-[var(--touch-control)]"
             onClick={onStopPreviewingNode}
             data-testid="material-preview-node-stop"
           >
@@ -1078,7 +1079,7 @@ function MaterialCostSummary() {
       data-testid="material-cost"
       data-cost-class={costClass}
     >
-      {cost.operations} operations · {cost.textureSamples} texture samples ·{" "}
+      {cost.operations} operations, {cost.textureSamples} texture samples,{" "}
       {costClass === "cheap" ? "renders automatically" : "press Render"}
     </p>
   );
@@ -1356,7 +1357,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
             <Button
               type="button"
               variant="outline"
-              className="min-h-[var(--touch-target,44px)] h-auto w-full justify-start"
+              className="min-h-[var(--touch-control)] h-auto w-full justify-start"
               onClick={() => setPickOpen(true)}
               data-testid="material-node-texture"
             >
@@ -1442,7 +1443,7 @@ function MaterialFunctionPicker<T extends MaterialGraphDocument>({
         <Button
           type="button"
           variant="outline"
-          className="min-h-[var(--touch-target,44px)] h-auto w-full justify-start"
+          className="min-h-[var(--touch-control)] h-auto w-full justify-start"
           onClick={() => setOpen(true)}
           data-testid="material-node-function"
         >
@@ -1666,6 +1667,7 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
   }, [doc?.content, editing.functions, editing.instance, isFunction, isInstance, textureExists, globalParameters]);
 
   const rows = [...diagnostics, ...editing.compileDiagnostics];
+  useResultsDrawer(props, rows.length === 0);
   const graphNodes = useMemo(() => {
     if (isInstance) return [];
     const payload = (doc?.content ?? {}) as Record<string, unknown>;

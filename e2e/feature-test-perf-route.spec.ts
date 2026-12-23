@@ -964,7 +964,6 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
   if (VERIFY_SNAPSHOTS) await startWithSnapshotVerification(page);
   if (MEMORY) await installGlMemoryLedger(page, 250);
   await seedEngineSettings(page, (settings) => {
-    settings.debuggerDefaults.overlayConsole = true;
     // The route measures the editor viewport while it sits idle; full rate keeps runs comparable.
     settings.viewportIdleHalfRate = IDLE_HALF_RATE;
     if (process.env.HAPTIC_PERF_VIEWPORT_CAP) settings.viewportFrameCap = number("HAPTIC_PERF_VIEWPORT_CAP", 60, 10);

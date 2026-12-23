@@ -8,7 +8,7 @@ import {
 import { mainClassComponents, placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool, waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
 
 type TestHost = typeof globalThis & {
@@ -30,7 +30,6 @@ const TICK_GRAPH = {
 test("the Profiler's Scripts view lists what each Class ran and opens an entry's graph at its node", async ({ page }) => {
   test.setTimeout(180_000);
   await openMinimalTestProject(page);
-  await showOverlayButtons(page, ["profiler"]);
   await openMainScene(page);
   expect(await page.evaluate((graph) => (globalThis as TestHost).__hapticTest.setMainGraphContent(graph), TICK_GRAPH)).toBe(true);
   const scene = createDefaultScene();
@@ -43,8 +42,8 @@ test("the Profiler's Scripts view lists what each Class ran and opens an entry's
   await clickPlayAndWaitForOverlay(page);
   await waitForPlayLoaded(page);
 
-  await page.getByTestId("play-profiler-open").click();
-  const dialog = page.getByRole("dialog", { name: "Profiler and Frame Debugger" });
+  await openPlayTool(page, "profiler");
+  const dialog = page.getByRole("dialog", { name: "Profiler" });
   const results = dialog.getByTestId("session-diagnostic-results");
   await dialog.getByRole("button", { name: "Record Performance" }).first().click();
   // Until it holds ticks to list, however slowly a software GPU lets them come.
@@ -52,7 +51,7 @@ test("the Profiler's Scripts view lists what each Class ran and opens an entry's
   const first = await tick();
   await expect.poll(tick, { timeout: 30_000 }).toBeGreaterThan(first + 10);
   await dialog.getByRole("button", { name: "Stop Recording" }).click();
-  await expect(results).toContainText(/\d+ completed frame samples · \d+ runtime tick samples/, { timeout: 30_000 });
+  await expect(dialog.getByTestId("profiler-result")).toContainText(/\d+ frames, \d+ ticks/, { timeout: 30_000 });
 
   await dialog.getByRole("button", { name: "Scripts" }).click();
   const tickRow = results.getByTestId("profile-script-entry").filter({ hasText: "Event Tick" });

@@ -1,9 +1,8 @@
 import { useId, useState } from "react";
-import { RotateCcwIcon } from "lucide-react";
-import { Button } from "@haptic/ui/components/button";
 import { Field, FieldDescription, FieldLabel } from "@haptic/ui/components/field";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { EntryListEditor } from "./entry-list-editor";
+import { ResetButton } from "./reset-button";
 
 export type ArrayPropertyOption<T> = {
   /** Stable identity used by the picker; values may be strings, numbers, or objects. */
@@ -87,11 +86,9 @@ export function ArrayProperty<T>({
     <Field data-testid={testId} data-disabled={disabled || undefined} aria-labelledby={`${id}-label`} className="gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <FieldLabel id={`${id}-label`} className="min-w-0 flex-1">{label}</FieldLabel>
-        {defaultValue !== undefined ? <Button
-          type="button" variant="ghost" size="icon-sm" aria-label={`Reset ${label}`}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-          disabled={disabled || atDefault} onClick={() => change([...defaultValue])}
-        ><RotateCcwIcon /></Button> : null}
+        {defaultValue !== undefined ? <ResetButton
+          name={label} disabled={disabled || atDefault} onClick={() => change([...defaultValue])}
+        /> : null}
       </div>
       <fieldset disabled={disabled} className="min-w-0">
         <legend className="sr-only">{label}</legend>
@@ -120,7 +117,7 @@ export function ArrayProperty<T>({
                 }
               }}
             >
-              <SelectTrigger size="sm" className="w-full pointer-coarse:min-h-11" aria-label={`${label} ${itemLabel} ${index + 1}`}>
+              <SelectTrigger size="sm" className="w-full pointer-coarse:min-h-[var(--touch-control)]" aria-label={`${label} ${itemLabel} ${index + 1}`}>
                 <SelectValue placeholder="Select Item" />
               </SelectTrigger>
               <SelectContent><SelectGroup>

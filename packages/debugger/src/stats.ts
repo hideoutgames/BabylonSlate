@@ -1,4 +1,4 @@
-import { TICK_TIMING_PHASES, type TickTimingPhase } from "./performance-recorder";
+import { TICK_TIMING_PHASE_LABELS, TICK_TIMING_PHASES, type TickTimingPhase } from "./performance-recorder";
 
 /** What a game frame leaves of its frame interval for the browser, compositor and host (engine plan). */
 export const FRAME_BUDGET_HEADROOM_MS = 1;
@@ -32,14 +32,14 @@ export function shouldEmitStatsCommand(nowMs: number, lastEmitMs: number | null)
   return nowMs - lastEmitMs >= STATS_COMMAND_INTERVAL_MS;
 }
 
-/** Optional Stats rows enabled with `stat <group>`; FPS and tick timings always show. */
+/** Optional Stats sections enabled with `stat <group>`; the frame rate and frame time always show. */
 export const STAT_GROUPS = ["unit", "memory", "draws", "threads"] as const;
 export type StatGroup = (typeof STAT_GROUPS)[number];
 
 export const STAT_GROUP_LABELS: Readonly<Record<StatGroup, string>> = {
-  unit: "Unit",
+  unit: "Timing (ms)",
   memory: "Memory",
-  draws: "Render",
+  draws: "Rendering",
   threads: "Threads",
 };
 
@@ -140,6 +140,8 @@ export type StatsHudMetric = {
   /** The number behind `text`, for hooks that read it. */
   raw?: number;
   warn?: boolean;
+  /** Metrics stand two to a line; `row` takes a line of its own, and `text` the line under its label as well. */
+  span?: "row" | "text";
 };
 
 export type StatsHudRow = {
@@ -149,35 +151,24 @@ export type StatsHudRow = {
 };
 
 export type StatsHudModel = {
+  /** The frame rate against the rate the game is paced at. */
+  pace: "on-time" | "slow" | "late";
   /** What a frame's script and physics may spend (`gameFrameBudgetMs` of `frameIntervalMs`). */
   budgetMs: number;
   overBudget: boolean;
-  /** Always shown after FPS: frame time and tick timings. */
+  /** The frame time, which always stands beside the frame rate, then the opened card's six numbers that say where it goes. */
   frame: readonly StatsHudMetric[];
-  /** `stat <group>` rows in display order. */
+  /** `stat <group>` sections in display order. */
   rows: readonly StatsHudRow[];
 };
 
-function formatStatBytes(bytes: number): string {
+export function formatStatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const ms = (value: number) => `${value.toFixed(2)} ms`;
-
-/** `stat unit` labels per timed tick phase. */
-const PHASE_LABELS: Readonly<Record<TickTimingPhase, string>> = {
-  gameInstance: "Game",
-  sceneSubsystems: "Subsystems",
-  actors: "Actors",
-  components: "Components",
-  objects: "Objects",
-  physics: "Physics",
-  postPhysics: "Post-Physics",
-  sceneSystems: "Systems",
-  garbageCollection: "GC",
-};
 
 function present(metrics: readonly (StatsHudMetric | null)[]): StatsHudMetric[] {
   return metrics.filter((metric): metric is StatsHudMetric => metric !== null);
@@ -187,124 +178,192 @@ function bytesMetric(id: string, label: string, bytes: number | undefined, warn?
   return bytes == null ? null : { id, label, text: formatStatBytes(bytes), raw: bytes, ...(warn ? { warn } : {}) };
 }
 
+/** A host's lower-case word as Stats writes it: `unsupported` → `Unsupported`. */
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** The passes that drew in the last frame, with their draw calls; null when none drew or the host has no split. */
 function drawPassesMetric(passes: StatsHudRendering["drawPasses"]): StatsHudMetric | null {
   const drawn = Object.entries(passes ?? {}).filter(([, draws]) => draws > 0);
-  return drawn.length ? { id: "draw-passes", label: "passes", text: drawn.map(([pass, draws]) => `${pass} ${draws}`).join(" · ") } : null;
+  return drawn.length ? { id: "draw-passes", label: "Passes", text: drawn.map(([pass, draws]) => `${sentence(pass)} ${draws}`).join(", "), span: "text" } : null;
 }
+
+/** The main thread's time to draw a frame: the mean of the last ones where the host has it. */
+const renderCpuMs = (rendering: StatsHudRendering) => rendering.cpuMeanMs ?? rendering.cpuMs;
+
+/** What the last frame cost and drew, as the host's renderer reports it. */
+function renderingMetrics(rendering: StatsHudRendering): (StatsHudMetric | null)[] {
+  return [
+    { id: "cpu", label: "CPU", text: ms(renderCpuMs(rendering)), raw: renderCpuMs(rendering) },
+    { id: "gpu", label: "GPU", text: rendering.gpuMs === null ? sentence(rendering.gpuStatus) : ms(rendering.gpuMs), ...(rendering.gpuMs === null ? {} : { raw: rendering.gpuMs }) },
+    { id: "shadows", label: "Shadows", text: String(rendering.shadowDrawCalls), raw: rendering.shadowDrawCalls },
+    { id: "resolution", label: "Resolution", text: `${rendering.width} × ${rendering.height}`, span: "row" },
+    drawPassesMetric(rendering.drawPasses),
+    rendering.readbackMs === null ? null : { id: "readback", label: "Readback", text: ms(rendering.readbackMs), raw: rendering.readbackMs },
+    rendering.autoLod.meshes ? { id: "lod", label: "Reduced LOD", text: `${rendering.autoLod.reduced} of ${rendering.autoLod.meshes}` } : null,
+    rendering.frameBackpressure ? {
+      id: "frames-in-flight",
+      label: "Frames in Flight",
+      text: `${rendering.frameBackpressure.inFlight} of ${rendering.frameBackpressure.mode}, ${rendering.frameBackpressure.skipped} skipped`,
+      raw: rendering.frameBackpressure.skipped,
+      span: "row",
+    } : null,
+    rendering.occlusion ? {
+      id: "occlusion",
+      label: "Occlusion Culled",
+      // Idle: backing off, as its last runs culled nothing; the counts are the last run's.
+      text: `${rendering.occlusion.culled}/${rendering.occlusion.tested}, ${rendering.occlusion.triangles} tris, ${ms(rendering.occlusion.ms)}${
+        rendering.occlusion.idle ? `, idle (runs 1 in ${(rendering.occlusion.backOff ?? 0) + 1})` : ""}`,
+      raw: rendering.occlusion.culled,
+      span: "text",
+    } : null,
+    rendering.firstDraws ? {
+      id: "first-draws",
+      label: "First Draws",
+      text: `${rendering.firstDraws.draws} (${rendering.firstDraws.loadCompiled} load), worst ${rendering.firstDraws.worstFrameMs.toFixed(0)} ms${
+        rendering.firstDraws.loadPrograms === undefined ? "" : `, ${rendering.firstDraws.loadPrograms} programs at load`}`,
+      raw: rendering.firstDraws.draws,
+      span: "text",
+      warn: rendering.firstDraws.stalls > 0,
+    } : null,
+    rendering.programs ? {
+      id: "programs",
+      label: "Programs",
+      text: `${rendering.programs.programs}, materials ${rendering.programs.materials.builds} on ${rendering.programs.materials.programs}`,
+      raw: rendering.programs.programs,
+      span: "text",
+    } : null,
+    rendering.qualityLimits.length ? { id: "quality-limits", label: "Reduced Quality", text: rendering.qualityLimits.join(", "), warn: true, span: "text" } : null,
+  ];
+}
+
+/** Shorter phase names, where the full one does not fit half a line. */
+const SHORT_PHASE_LABELS: Partial<Record<TickTimingPhase, string>> = { gameInstance: "Game", sceneSubsystems: "Subsystems", sceneSystems: "Systems", garbageCollection: "GC" };
 
 function groupMetrics(group: StatGroup, input: StatsHudInput, budgetMs: number, overBudget: boolean): StatsHudMetric[] {
   switch (group) {
     case "unit":
       return present([
-        { id: "frame-budget", label: "Frame", text: `${(input.scriptMs + input.physicsMs).toFixed(2)} / ${budgetMs.toFixed(2)} ms`,
-          raw: budgetMs, warn: overBudget },
+        { id: overBudget ? "over-budget" : "budget", label: overBudget ? "Over Budget" : "Budget",
+          text: `${(input.scriptMs + input.physicsMs).toFixed(2)} of ${budgetMs.toFixed(2)}`, raw: budgetMs, warn: overBudget, span: "row" },
         input.framesPerSecond == null ? null
           : { id: "frames-per-second", label: "Frames", text: `${Math.round(input.framesPerSecond)}/s`, raw: input.framesPerSecond },
         input.physicsStepsPerSecond == null ? null
           : { id: "steps-per-second", label: "Steps", text: `${Math.round(input.physicsStepsPerSecond)}/s`, raw: input.physicsStepsPerSecond },
-        input.physicsStepMs == null ? null : { id: "step-ms", label: "Step", text: ms(input.physicsStepMs), raw: input.physicsStepMs },
+        input.physicsStepMs == null ? null : { id: "step-ms", label: "Step Time", text: input.physicsStepMs.toFixed(2), raw: input.physicsStepMs },
+        // Physics already stands among the leading numbers, beside the script time these phases add up to.
         ...(input.phaseMs?.length === TICK_TIMING_PHASES.length
-          ? TICK_TIMING_PHASES.map((phase, index) => {
+          ? TICK_TIMING_PHASES.flatMap((phase, index) => {
             const value = input.phaseMs![index]!;
-            return { id: `phase-${phase}`, label: PHASE_LABELS[phase], text: ms(value), raw: value };
+            return phase === "physics" ? [] : [{ id: `phase-${phase}`, label: SHORT_PHASE_LABELS[phase] ?? TICK_TIMING_PHASE_LABELS[phase], text: value.toFixed(2), raw: value }];
           })
           : []),
-        input.publishMs == null ? null : { id: "publish-ms", label: "Publish", text: ms(input.publishMs), raw: input.publishMs },
+        input.publishMs == null ? null : { id: "publish-ms", label: "Snapshot", text: input.publishMs.toFixed(2), raw: input.publishMs },
       ]);
     case "memory":
       return present([
-        bytesMetric("memory", "mem", input.memoryBytes),
-        bytesMetric("js-heap", "js", input.jsHeapBytes),
-        bytesMetric("app-footprint", "app", input.appFootprintBytes),
-        bytesMetric("app-headroom", "headroom", input.appAvailableBytes),
-        bytesMetric("system-memory", "free", input.systemAvailableBytes),
-        bytesMetric("renderer-process", "renderer", input.rendererProcessBytes),
-        bytesMetric("gpu-process", "gpu proc", input.gpuProcessBytes),
-        bytesMetric("geo", "geo", input.geometryBytes, input.geometryHigh),
+        bytesMetric("memory", "Textures", input.memoryBytes),
+        bytesMetric("js-heap", "JS Heap", input.jsHeapBytes),
+        bytesMetric("app-footprint", "App", input.appFootprintBytes),
+        bytesMetric("app-headroom", "Headroom", input.appAvailableBytes),
+        bytesMetric("system-memory", "Free", input.systemAvailableBytes),
+        bytesMetric("renderer-process", "Renderer", input.rendererProcessBytes),
+        bytesMetric("gpu-process", "GPU Process", input.gpuProcessBytes),
+        bytesMetric("geo", "Geometry", input.geometryBytes, input.geometryHigh),
         input.collectableObjects == null ? null
-          : { id: "objects", label: "objects", text: String(input.collectableObjects), raw: input.collectableObjects },
+          : { id: "objects", label: "Objects", text: String(input.collectableObjects), raw: input.collectableObjects },
         input.garbageCollectionMs == null ? null
-          : { id: "gc", label: "gc", text: ms(input.garbageCollectionMs), raw: input.garbageCollectionMs },
+          : { id: "gc", label: "GC", text: ms(input.garbageCollectionMs), raw: input.garbageCollectionMs },
       ]);
-    case "draws": {
-      const rendering = input.rendering;
+    case "draws":
       return present([
-        input.draws == null ? null : { id: "draws", label: "draws", text: String(input.draws), raw: input.draws, warn: input.drawsHigh === true },
-        input.meshCount == null ? null : { id: "meshes", label: "meshes", text: String(input.meshCount), raw: input.meshCount },
-        input.textureCount == null ? null : { id: "textures", label: "tex", text: String(input.textureCount), raw: input.textureCount },
-        ...(rendering ? [
-          ((cpu) => ({ id: "cpu", label: "cpu", text: ms(cpu), raw: cpu }))(rendering.cpuMeanMs ?? rendering.cpuMs),
-          { id: "gpu", label: "gpu", text: rendering.gpuMs === null ? rendering.gpuStatus : ms(rendering.gpuMs), ...(rendering.gpuMs === null ? {} : { raw: rendering.gpuMs }) },
-          { id: "resolution", text: `${rendering.width}×${rendering.height}` },
-          { id: "shadows", label: "shadows", text: `${rendering.shadowDrawCalls} draws`, raw: rendering.shadowDrawCalls },
-          drawPassesMetric(rendering.drawPasses),
-          rendering.readbackMs === null ? null : { id: "readback", label: "readback", text: ms(rendering.readbackMs), raw: rendering.readbackMs },
-          rendering.autoLod.meshes ? { id: "lod", label: "lod", text: `${rendering.autoLod.reduced}/${rendering.autoLod.meshes}` } : null,
-          rendering.frameBackpressure ? {
-            id: "frames-in-flight",
-            label: "frames in flight",
-            text: `${rendering.frameBackpressure.inFlight}/${rendering.frameBackpressure.mode} · ${rendering.frameBackpressure.skipped} skipped`,
-            raw: rendering.frameBackpressure.skipped,
-          } : null,
-          rendering.occlusion ? {
-            id: "occlusion",
-            label: "occlusion culled",
-            // Idle: backing off, as its last runs culled nothing; the counts are the last run's.
-            text: `${rendering.occlusion.culled}/${rendering.occlusion.tested} · ${rendering.occlusion.triangles} tris · ${ms(rendering.occlusion.ms)}${
-              rendering.occlusion.idle ? ` · idle, runs 1 in ${(rendering.occlusion.backOff ?? 0) + 1}` : ""}`,
-            raw: rendering.occlusion.culled,
-          } : null,
-          rendering.firstDraws ? {
-            id: "first-draws",
-            label: "first draws",
-            text: `${rendering.firstDraws.draws} (${rendering.firstDraws.loadCompiled} load) · worst ${rendering.firstDraws.worstFrameMs.toFixed(0)} ms${
-              rendering.firstDraws.loadPrograms === undefined ? "" : ` · ${rendering.firstDraws.loadPrograms} programs at load`}`,
-            raw: rendering.firstDraws.draws,
-            warn: rendering.firstDraws.stalls > 0,
-          } : null,
-          rendering.programs ? {
-            id: "programs",
-            label: "programs",
-            text: `${rendering.programs.programs} · Materials ${rendering.programs.materials.builds} on ${rendering.programs.materials.programs}`,
-            raw: rendering.programs.programs,
-          } : null,
-          rendering.qualityLimits.length ? { id: "quality-limits", text: rendering.qualityLimits.join(", "), warn: true } : null,
-        ] : []),
-        input.drawsHigh ? { id: "draw-warn", text: "draws high", warn: true } : null,
-        input.geometryHigh ? { id: "geo-warn", text: "geo high", warn: true } : null,
+        input.draws == null ? null : { id: "draws", label: "Draw Calls", text: String(input.draws), raw: input.draws, warn: input.drawsHigh === true },
+        input.meshCount == null ? null : { id: "meshes", label: "Meshes", text: String(input.meshCount), raw: input.meshCount },
+        input.textureCount == null ? null : { id: "textures", label: "Textures", text: String(input.textureCount), raw: input.textureCount },
+        ...(input.rendering ? renderingMetrics(input.rendering) : []),
       ]);
-    }
     case "threads":
       return present([
-        input.bridgeMessagesPerSec == null ? null : { id: "bridge", label: "bridge", text: `${input.bridgeMessagesPerSec}/s`, raw: input.bridgeMessagesPerSec },
+        input.bridgeMessagesPerSec == null ? null : { id: "bridge", label: "Messages", text: `${input.bridgeMessagesPerSec}/s`, raw: input.bridgeMessagesPerSec },
         input.liveActors == null ? null : {
           id: "actors",
-          label: "actors",
-          text: input.snapshotCapacity == null ? String(input.liveActors) : `${input.liveActors}/${input.snapshotCapacity}`,
+          label: "Actors",
+          text: input.snapshotCapacity == null ? String(input.liveActors) : `${input.liveActors} / ${input.snapshotCapacity}`,
           raw: input.liveActors,
         },
-        input.ticks == null ? null : { id: "ticks", label: "ticks", text: String(input.ticks), raw: input.ticks },
+        input.ticks == null ? null : { id: "ticks", label: "Ticks", text: String(input.ticks), raw: input.ticks },
       ]);
   }
 }
 
-/** Stats as every host shows it: FPS, the frame row, then one row per enabled `stat` group. */
+/** Under nine tenths of the rate the game is paced at a frame rate is slow, and under six tenths late. */
+function framePace(fps: number, frameIntervalMs: number | undefined): StatsHudModel["pace"] {
+  const target = 1000 / (frameIntervalMs && frameIntervalMs > 0 ? frameIntervalMs : UNMEASURED_FRAME_INTERVAL_MS);
+  if (fps <= 0 || fps >= target * 0.9) return "on-time";
+  return fps >= target * 0.6 ? "slow" : "late";
+}
+
+/** Stats as every host shows it: the frame rate, the numbers that say where a frame goes, then one section per enabled `stat` group. */
 export function statsHudModel(input: StatsHudInput, groups: readonly StatGroup[]): StatsHudModel {
   const budgetMs = gameFrameBudgetMs(input.frameIntervalMs);
   const overBudget = isFrameOverBudget(input.scriptMs, input.physicsMs, budgetMs);
+  const { rendering } = input;
+  /** What the game's textures and geometry take. */
+  const assets = input.memoryBytes == null && input.geometryBytes == null ? null : (input.memoryBytes ?? 0) + (input.geometryBytes ?? 0);
   return {
+    pace: framePace(input.fps, input.frameIntervalMs),
     budgetMs,
     overBudget,
     frame: present([
-      { id: "frame-ms", text: input.fps > 0 ? `${(1000 / input.fps).toFixed(1)} ms` : "— ms" },
+      { id: "frame-ms", text: input.fps > 0 ? `${(1000 / input.fps).toFixed(1)} ms` : "– ms" },
       { id: "script-ms", label: "Script", text: ms(input.scriptMs), raw: input.scriptMs, warn: overBudget },
       { id: "physics-ms", label: "Physics", text: ms(input.physicsMs), raw: input.physicsMs, warn: overBudget },
-      overBudget ? { id: "over-budget", text: `Over ${budgetMs.toFixed(2)} ms Budget`, raw: budgetMs, warn: true } : null,
+      { id: "render-ms", label: "Render", text: rendering ? ms(renderCpuMs(rendering)) : "–" },
+      { id: "gpu-ms", label: "GPU", text: rendering?.gpuMs == null ? "–" : ms(rendering.gpuMs) },
+      { id: "key-draws", label: "Draws", text: input.draws == null ? "–" : String(input.draws), warn: input.drawsHigh === true },
+      { id: "key-memory", label: "Memory", text: assets === null ? "–" : formatStatBytes(assets), warn: input.geometryHigh === true },
     ]),
     rows: STAT_GROUPS.filter((group) => groups.includes(group))
       .map((group) => ({ group, metrics: groupMetrics(group, input, budgetMs, overBudget) })),
   };
+}
+
+/** One sample of the budget graph. */
+export type StatsGraphSample = { scriptMs: number; physicsMs: number };
+
+/** The budget graph's size in its own units: a bar per sample, its budget line below the top so an overrun shows. */
+export const STATS_GRAPH = { samples: 52, step: 4, bar: 3, height: 24, budgetY: 6 } as const;
+export const STATS_GRAPH_WIDTH = STATS_GRAPH.samples * STATS_GRAPH.step - (STATS_GRAPH.step - STATS_GRAPH.bar);
+/** How often a visible Stats adds a sample to its graph. */
+export const STATS_GRAPH_INTERVAL_MS = STATS_COMMAND_INTERVAL_MS;
+
+/** The graph's samples with `next` added, the oldest dropped once it is full. */
+export function withGraphSample(samples: readonly StatsGraphSample[], next: StatsGraphSample): StatsGraphSample[] {
+  return [...samples.slice(-(STATS_GRAPH.samples - 1)), next];
+}
+
+/**
+ * The budget graph as SVG paths, newest sample at the right: each tick's script with its physics on top, or one bar
+ * in `over` when they took more than the budget.
+ */
+export function statsGraphPaths(samples: readonly StatsGraphSample[], budgetMs: number): { script: string; physics: string; over: string } {
+  const paths = { script: "", physics: "", over: "" };
+  const { step, bar, height, budgetY } = STATS_GRAPH;
+  const scale = (height - budgetY) / budgetMs;
+  samples.forEach((sample, index) => {
+    const x = (STATS_GRAPH.samples - samples.length + index) * step;
+    const top = (value: number) => Number(Math.max(0, height - Math.max(0, value) * scale).toFixed(2));
+    const total = sample.scriptMs + sample.physicsMs;
+    const rect = (from: number, to: number) => (from > to ? `M${x} ${from}V${to}h${bar}V${from}z` : "");
+    // A tick that took next to nothing still leaves a mark.
+    const reach = Math.min(top(total), height - 1);
+    if (total > budgetMs) paths.over += rect(height, reach);
+    else {
+      const split = Math.max(reach, Math.min(top(sample.scriptMs), height));
+      paths.script += rect(height, split);
+      paths.physics += rect(split, reach);
+    }
+  });
+  return paths;
 }
 
 /** Shortest window the bridge message rate is measured over. */

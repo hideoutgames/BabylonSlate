@@ -683,7 +683,7 @@ describe("AnimGraphEditor", () => {
     fireEvent.click(screen.getByTestId("anim-graph-transition-idle-to-run-toggle"));
     expect(screen.queryByTestId("property-idle-to-run-blendSeconds")).toBeNull();
     expect(screen.queryByTestId("anim-graph-open-rule-idle-to-run")).toBeNull();
-    expect(screen.getByTestId("anim-graph-transition-idle-to-run-summary").textContent).toBe("0.25 s · One Way");
+    expect(screen.getByTestId("anim-graph-transition-idle-to-run-summary").textContent).toBe("0.25 s, One Way");
     fireEvent.click(screen.getByTestId("anim-graph-transition-idle-to-run-toggle"));
     expect(screen.getByTestId("property-idle-to-run-blendSeconds")).toBeTruthy();
   });
@@ -1049,7 +1049,7 @@ describe("AnimGraphEditor while a Simulation debugs the graph", () => {
       animated.push(this);
       return { cancel() {}, play() {} } as unknown as Animation;
     };
-    window.matchMedia = (() => ({ matches: false })) as unknown as typeof window.matchMedia;
+    window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));
     vi.stubGlobal("cancelAnimationFrame", () => {});
   });

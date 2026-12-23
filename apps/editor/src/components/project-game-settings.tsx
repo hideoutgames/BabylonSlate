@@ -20,6 +20,8 @@ import { Switch } from "@haptic/ui/components/switch";
 import type { DocumentActions, RegistryState } from "../context/document-context-types";
 import { gameInstanceClassEntries } from "../lib/component-property-rows";
 import { classIdFromClassAsset } from "../lib/content-browser-helpers";
+import { projectKindDefaults, projectSettingDefaults, settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 
 // Label tooltips that also stay their control's screen-reader description.
@@ -44,6 +46,7 @@ export function ProjectGameSettings({
   setGameInstancePickerOpen,
 }: ProjectGameSettingsProps) {
   const twoD = projectDocument.settings.twoD;
+  const defaults = projectSettingDefaults();
   return (
     <FieldGroup>
       <SettingsSection id="startup" title="Startup">
@@ -79,7 +82,10 @@ export function ProjectGameSettings({
             </Button>
           </AssetPickerControl>
         </Field>
-        <Field className="settings-field">
+        <SettingsField
+          name="Game Instance"
+          reset={settingReset(projectDocument.settings.gameInstanceClass, defaults.gameInstanceClass, (gameInstanceClass) => updateProjectSettings({ gameInstanceClass }))}
+        >
           <LabelHint hint="GameInstance subclass created for Play, Preview and exported games.">
             <FieldLabel>Game Instance</FieldLabel>
           </LabelHint>
@@ -117,10 +123,13 @@ export function ProjectGameSettings({
             )}
           </Button>
           </AssetPickerControl>
-        </Field>
+        </SettingsField>
       </SettingsSection>
       <SettingsSection id="twoD" title="2D">
-          <Field className="settings-field">
+          <SettingsField
+            name="Pixels per Unit"
+            reset={settingReset(twoD.pixelsPerUnit, defaults.twoD.pixelsPerUnit, (pixelsPerUnit) => updateProjectSettings({ twoD: { ...twoD, pixelsPerUnit } }))}
+          >
             <LabelHint hint={PIXELS_PER_UNIT_HINT}>
               <FieldLabel htmlFor="pixels-per-unit">
                 Pixels per Unit
@@ -146,8 +155,12 @@ export function ProjectGameSettings({
           <FieldDescription id="pixels-per-unit-description" className="sr-only">
             {PIXELS_PER_UNIT_HINT}
           </FieldDescription>
-        </Field>
-          <Field orientation="horizontal" className="settings-field">
+        </SettingsField>
+          <SettingsField
+            name="Pixel-Perfect Mode"
+            orientation="horizontal"
+            reset={settingReset(twoD.pixelPerfect, projectKindDefaults(projectDocument.settings).pixelPerfect, (pixelPerfect) => updateProjectSettings({ twoD: { ...twoD, pixelPerfect } }))}
+          >
           <LabelHint hint={PIXEL_PERFECT_HINT}>
             <FieldLabel htmlFor="settings-pixel-perfect">
               Pixel-Perfect Mode
@@ -167,8 +180,14 @@ export function ProjectGameSettings({
           <FieldDescription id="settings-pixel-perfect-description" className="sr-only">
             {PIXEL_PERFECT_HINT}
           </FieldDescription>
-        </Field>
-          <Field orientation="horizontal" className="settings-field settings-field-dependent" data-disabled={!twoD.pixelPerfect}>
+        </SettingsField>
+          <SettingsField
+            name="Nearest Texture Filtering"
+            orientation="horizontal"
+            dependent
+            disabled={!twoD.pixelPerfect}
+            reset={settingReset(twoD.nearestTextures, defaults.twoD.nearestTextures, (nearestTextures) => updateProjectSettings({ twoD: { ...twoD, nearestTextures } }))}
+          >
           <LabelHint hint={NEAREST_TEXTURES_HINT}>
             <FieldLabel htmlFor="settings-nearest-textures">
               Nearest Texture Filtering
@@ -192,7 +211,7 @@ export function ProjectGameSettings({
           {twoD.pixelPerfect ? null : (
             <FieldDescription id="settings-nearest-textures-status">Needs Pixel-Perfect Mode.</FieldDescription>
           )}
-        </Field>
+        </SettingsField>
       </SettingsSection>
       <SettingsSection id="sortingLayers" title="Sorting Layers">
         <Field className="settings-row">

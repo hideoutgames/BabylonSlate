@@ -21,7 +21,7 @@ const host = vi.hoisted(() => {
     },
     validation: { setDiagnostics: () => {}, setFocusDiagnostic: () => {} },
     settings: {
-      settings: { debuggerDefaults: { overlayStats: false } },
+      settings: { debuggerDefaults: {} },
       updateDebuggerDefaults: async () => {},
     },
     providerRenders: 0,

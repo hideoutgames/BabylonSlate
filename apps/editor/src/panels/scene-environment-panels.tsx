@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { createActor, LANDSCAPE_DEFAULT_SIZE, DEFAULT_FOLIAGE_CULL_DISTANCE, DEFAULT_FOLIAGE_FADE_RANGE, DEFAULT_FOLIAGE_SHADOW_DISTANCE, MAX_FOLIAGE_DISTANCE, MAX_FOLIAGE_FADE_RANGE, applyFoliageModelEdit, foliageInstanceCount, identitySerializedTransform, normalizeSerializedLandscapeProperties, parseFoliageProperties, parseLandscapeProperties, resizeLandscape, serializeLandscapeProperties, type SerializedScene, type FoliageGroup, type SerializedComponent } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
-import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStrip, TreeView, TypeVisualIcon, resolveTypeVisual, useTouchUi } from "@haptic/editor-kit";
+import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStrip, TreeView, TypeVisualIcon, resolveTypeVisual } from "@haptic/editor-kit";
+import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
@@ -71,7 +72,7 @@ export function LandscapeOutlinerPanel(_props: IDockviewPanelProps) { void _prop
 export function FoliageOutlinerPanel(_props: IDockviewPanelProps) { void _props; return <EnvironmentOutliner classId="FoliageComponent" />; }
 
 function EnvironmentOutliner({ classId }: { classId: string }) {
-  const touchRows = useTouchUi();
+  const touchRows = usePhoneTouchSizing();
   const { scene, commit } = useEnvironmentScene();
   const { selectedActorIds, selectActor, frameActor } = useSceneEditing();
   const { landscapeSelection, setLandscapeSelection } = useSceneTools();
@@ -100,7 +101,7 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
       <ToolbarStrip data-testid={landscape ? "landscape-outliner-toolbar" : "foliage-outliner-toolbar"}>
         {landscape
           ? <Button size="sm" variant="ghost" disabled={!scene} onClick={createLandscape}><PlusIcon data-icon="inline-start" />Create Landscape</Button>
-          : <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground" data-testid="foliage-outliner-count">{plural(entries.length, "Stroke")}{entries.length ? ` · ${plural(entries.reduce((sum, entry) => sum + foliageInstances(entry.component), 0), "Instance")}` : ""}</span>}
+          : <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground" data-testid="foliage-outliner-count">{plural(entries.length, "Stroke")}{entries.length ? `, ${plural(entries.reduce((sum, entry) => sum + foliageInstances(entry.component), 0), "Instance")}` : ""}</span>}
         {landscape && <span className="flex-1" />}
         <IconActionButton label="Frame" variant="ghost" disabled={!selection} onClick={() => { if (selection) frameActor(selection.actor.id); }}><ScanIcon /></IconActionButton>
         <IconActionButton label="Delete Component" variant="ghost" disabled={!selection || selection.actor.locked} onClick={deleteSelection}><Trash2Icon /></IconActionButton>
@@ -110,7 +111,7 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
           rowHeight={touchRows ? 44 : undefined}
           nodes={entries.map(({ actor, component, id }) => ({
             id, depth: 0, hasChildren: false, expanded: false, muted: actor.locked || !actor.visible, icon: <Icon />,
-            label: `${actor.name}${actor.components.filter((c) => c.classId === classId).length > 1 ? ` · ${component.id}` : ""}`,
+            label: `${actor.name}${actor.components.filter((c) => c.classId === classId).length > 1 ? ` (${component.id})` : ""}`,
             preview: <span className="text-xs text-muted-foreground tabular-nums">{summary(component)}</span>,
           }))}
           selectedId={selection?.id}

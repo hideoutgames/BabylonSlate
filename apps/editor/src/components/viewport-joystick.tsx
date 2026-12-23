@@ -147,7 +147,7 @@ export function ViewportJoystick({
     <div
       ref={baseRef}
       className={cn(
-        "relative size-24 touch-none rounded-full border border-border bg-card/80 shadow-md",
+        "viewport-joystick relative size-24 touch-none rounded-full",
       )}
       data-testid="viewport-joystick"
       onPointerDown={onPointerDown}
@@ -156,7 +156,7 @@ export function ViewportJoystick({
       onPointerCancel={onPointerUp}
     >
       <div
-        className="pointer-events-none absolute size-11 rounded-full border border-border bg-primary/80"
+        className="viewport-joystick-knob pointer-events-none absolute size-10 rounded-full"
         style={{
           left: "50%",
           top: "50%",

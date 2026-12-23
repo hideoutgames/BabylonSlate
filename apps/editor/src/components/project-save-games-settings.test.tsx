@@ -72,7 +72,7 @@ describe("Preview Saves manager", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Inspect default" }));
     const row = screen.getByRole("group", { name: "Save default" });
     await waitFor(() => expect(within(row).getByText("42")).toBeTruthy());
-    expect(within(row).getByText(/Schema 1 · Generation 1/)).toBeTruthy();
+    expect(within(row).getByText(/schema 1, generation 1/)).toBeTruthy();
     expect(within(screen.getByRole("group", { name: "Save later" })).queryByText("42")).toBeNull();
   });
 

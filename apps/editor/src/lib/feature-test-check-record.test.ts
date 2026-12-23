@@ -50,12 +50,12 @@ describe("the unfinished Feature Test Check", () => {
     const lines = formatFeatureTestCheckReport(restored, {
       appVersion: "1.2.3", userAgent: "iPad", platform: "iPad", touchPoints: 5, devicePixelRatio: 2, screen: "1180x820", viewport: "1180x820", cores: 6, memoryGb: null,
     }).split("\n");
-    expect(lines[1]).toBe("Result: 0/1 scenes passed · DID NOT FINISH · took 41.0 s");
+    expect(lines[1]).toBe("Result: 0/1 scenes passed; DID NOT FINISH; took 41.0 s");
     expect(lines[2]).toBe("Did not finish: the app stopped (a crash or reload) while main: benchmarking high; its page left no trail to say why.");
     expect(lines.slice(-3)).toEqual([
       "Resources before it stopped (last 2 samples, oldest first):",
-      "  30.0 s   300 shaders · Play drawn 900, held 0 · 120 textures (400 MB) · app 1500 MB · device free 900 MB · main: benchmarking medium",
-      "  40.0 s   300 shaders (40 compiling) · Play drawn 900, held 120, CONTEXT LOST 1x · 120 textures (900 MB) · app 1500 MB · device free 300 MB · main: benchmarking high",
+      "  30.0 s   300 shaders; Play drawn 900, held 0; 120 textures (400 MB); app 1500 MB; device free 900 MB; main: benchmarking medium",
+      "  40.0 s   300 shaders (40 compiling); Play drawn 900, held 120, CONTEXT LOST 1x; 120 textures (900 MB); app 1500 MB; device free 300 MB; main: benchmarking high",
     ]);
     clearUnfinishedCheck();
     expect(loadSavedCheck()).toBeNull();
@@ -294,7 +294,7 @@ describe("the unfinished Feature Test Check", () => {
     const { text, report: restored } = shown();
     const lines = text.split("\n");
     expect(lines[0]).toBe("Written by another build of the editor (index-0ld8u1ld.js): this build may misread it.");
-    expect(lines[2]).toBe("Result: 0/1 scenes passed · DID NOT FINISH · took 41.0 s");
+    expect(lines[2]).toBe("Result: 0/1 scenes passed; DID NOT FINISH; took 41.0 s");
     expect(lines[3]).toBe("Did not finish: the app stopped (a crash or reload) while main: benchmarking high; its page left no trail to say why.");
     expect(restored?.unfinished?.step).toBe("main: benchmarking high");
     // Shown again on the next open: nothing deleted it.

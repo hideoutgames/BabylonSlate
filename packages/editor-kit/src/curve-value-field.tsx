@@ -80,7 +80,7 @@ export function CurveValueField({
       {/* Raw toggle: a Button primitive would grow to 44px rows in the phone PropertyGrid. */}
       <button
         type="button"
-        className="flex min-h-[var(--chrome-row,28px)] w-full min-w-0 touch-pan-y items-center gap-2 rounded-md border border-input bg-control px-2 outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+        className="flex min-h-[var(--chrome-row,28px)] w-full min-w-0 touch-pan-y items-center gap-2 rounded-md border border-input bg-control px-2 outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-[var(--touch-control)]"
         aria-expanded={expanded}
         aria-controls={editorId}
         aria-label={`${ariaLabel}, ${countLabel}`}
@@ -94,7 +94,7 @@ export function CurveValueField({
       {expanded ? (
         <div id={editorId} className="flex min-w-0 flex-col gap-1">
           {kind === "color" ? (
-            <Button type="button" variant="ghost" size="xs" className="self-end pointer-coarse:min-h-11" aria-pressed={channelsView}
+            <Button type="button" variant="ghost" size="xs" className="self-end pointer-coarse:min-h-[var(--touch-control)]" aria-pressed={channelsView}
               onClick={() => setChannelsView((open) => !open)} data-testid={`${testId}-channels`}>
               Channels
             </Button>

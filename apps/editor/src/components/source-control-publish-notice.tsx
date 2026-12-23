@@ -24,7 +24,7 @@ export function SourceControlPublishNotice() {
           type="button"
           variant="ghost"
           size="sm"
-          className="pointer-coarse:min-h-11"
+          className="pointer-coarse:min-h-[var(--touch-control)]"
           data-testid="source-control-publish-notice-dismiss"
           onClick={dismissPublishNotice}
         >

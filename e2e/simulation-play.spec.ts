@@ -4,7 +4,7 @@ import type { EngineSceneDiagnostics } from "../apps/editor/src/testing/viewport
 import { MAIN_SCENE_FILE, type SerializedScene } from "../packages/core/src/index";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene, openTestProject } from "./open-test-project";
-import { dropEditorWorldDuringPlay, showOverlayButtons, waitForPlayLoaded } from "./play";
+import { dropEditorWorldDuringPlay, openPlayTool, waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
 import { previewPhysicsScene, previewPlacementScene } from "./preview-scene-fixture";
 import { readSaveAllDiagnostics } from "./save-all";
@@ -269,7 +269,6 @@ test("Only the Game / Edit toggle switches Simulation input; viewport clicks and
   test.setTimeout(180_000);
   await openMinimalTestProject(page);
   await openMainScene(page);
-  await showOverlayButtons(page, ["console"]);
   await startSimulation(page);
   const input = page.getByTestId("simulation-input-mode");
   const canvas = page.getByTestId("play-canvas");
@@ -290,7 +289,7 @@ test("Only the Game / Edit toggle switches Simulation input; viewport clicks and
     else await expect(page.getByTestId("play-fps")).toBeHidden();
   };
   const runInConsole = async (line: string) => {
-    await page.getByTestId("play-console-open").click();
+    await openPlayTool(page, "console");
     const consoleInput = page.getByTestId("debug-console-input");
     await expect(consoleInput).toBeFocused();
     await consoleInput.pressSequentially("wiref");
@@ -339,7 +338,6 @@ test("Tab from the game switches a Simulation to Edit; Escape stops it, after cl
   await openMinimalTestProject(page);
   await openMainScene(page);
   const authored = await content(page);
-  await showOverlayButtons(page, ["console"]);
   const input = page.getByTestId("simulation-input-mode");
   const canvas = page.getByTestId("play-canvas");
   const expectStopped = async () => {
@@ -362,7 +360,7 @@ test("Tab from the game switches a Simulation to Edit; Escape stops it, after cl
   expect((await state(page)).lifecycle).toBe("running");
 
   // Escape in the console closes it and the Simulation goes on; the next Escape stops it.
-  await page.getByTestId("play-console-open").click();
+  await openPlayTool(page, "console");
   await expect(page.getByTestId("debug-console-input")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("debug-console")).toHaveCount(0);

@@ -14,7 +14,7 @@ In the **Content Browser**, choose **New Asset > Input > Input Axis**.
 
 Double-tap the asset to open it. The window has **Bindings** and an **Inspector**.
 
-- Set **Value** to **1D · Number** or **2D · X And Y**.
+- Set **Value** to **1D Number** or **2D X and Y**.
 - **Add Control** adds a **Keyboard**, **Mouse Button**, **Gamepad Button**, **Gamepad Axis** or **Touch** control. Touch controls are the axes a [2D Joystick](../components/2d-joystick.md) drives: **Joystick X**, **Joystick Y**, **D-Pad X** and **D-Pad Y**, the [gestures](../input/index.md#gestures), such as **Pinch** and **Two-Finger Drag X**, and the device's [tilt](../input/index.md#motion): **Tilt X** and **Tilt Y**. **Add Preset** adds a set of controls in one step and keeps the **Value**: a 1D axis offers **A / D**, **Left / Right Arrows** and **Left Stick X**; a 2D axis offers **WASD**, **Arrow Keys**, **Left Stick** and **Right Stick**.
 - Select a control to edit it in the **Inspector**. Its duplicate button adds a copy with the same settings right after it, and its trash button removes it. The values of all active controls add up; a 1D axis is clamped to -1 to 1 and a 2D axis to a length of 1, so <kbd>W</kbd> and <kbd>D</kbd> together give X 0.71 and Y 0.71 ([How controls combine](../input/index.md#how-controls-combine)).
 
@@ -23,7 +23,7 @@ Double-tap the asset to open it. The window has **Bindings** and an **Inspector*
 | Setting | Description |
 | --- | --- |
 | Shift Required, Control Required, Alt Required, Command / Windows Required | Keyboard controls only. The control counts only while that modifier is held. A control on the same key without it stands aside while it is held ([How controls combine](../input/index.md#how-controls-combine)). |
-| Direction | 2D axes. Whether the control drives **X · Horizontal** or **Y · Vertical**. |
+| Direction | 2D axes. Whether the control drives **X (Horizontal)** or **Y (Vertical)**. |
 | Value When Held | Keyboard, Mouse Button and Gamepad Button controls. The value while held, such as -1 for left and 1 for right. |
 | Scale | Gamepad Axis and Touch controls. Multiplies the stick value. |
 | Dead Zone | Gamepad Axis and Touch controls. Movements below this are ignored. On a 2D axis, a stick bound with both its axes uses it on how far the stick is pushed in any direction. |

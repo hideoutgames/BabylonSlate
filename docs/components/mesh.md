@@ -8,7 +8,7 @@ Draws a built-in shape or a Model, with a Material, shadows and optional collisi
 
 ## Add it
 
-Select an actor, then choose **Add Component > Rendering > Mesh**. You can also place a ready-made actor from **Place Actors > Shapes** (Box, Sphere, Cylinder, Plane or Ground), or place a Model from **Place Actors > Models**.
+Select an actor, then choose **Add Component > Rendering > Mesh**. You can also place a ready-made actor from **Place Actors > Shapes** (Box, Sphere, Cylinder, Plane or Ground), or place a Model from **Place Actors > Project**.
 
 ## Settings
 

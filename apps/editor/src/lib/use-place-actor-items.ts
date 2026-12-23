@@ -47,8 +47,8 @@ function pendingClassAsset(
  * each actor against that surface through its own position, in the same
  * undo entry. With `containerId` (a Scene Layer's selected container,
  * `selectedPlaceContainer`) the actors go into that container instead
- * (`placeIntoContainer`), ignoring `positions` and `surfaceNormal`. In a
- * Scene Layer every placement joins Place Actors' Recently Used.
+ * (`placeIntoContainer`), ignoring `positions` and `surfaceNormal`. Every
+ * placement joins the host's Recently Used in Place Actors.
  */
 export function usePlaceActorItems(options: {
   documentId: string;
@@ -67,16 +67,14 @@ export function usePlaceActorItems(options: {
   const { assetRegistry } = useRegistryState();
   const { setSelectedActorIds, viewportDropApi } = useSceneEditing();
   const waitingRef = useRef(false);
-  const recordRecentlyUsed = useRecordRecentlyUsed("place");
+  const recordRecentlyUsed = useRecordRecentlyUsed(overlay ? "layerPlace" : "scenePlace");
 
   return useCallback(
     (items, positions, onPlaced, surfaceNormal, options) => {
       if (!scene || waitingRef.current || items.length === 0) return;
-      if (overlay) {
-        const engineIds = new Set(placeActorsForHost({ overlay: true }).map((item) => item.id));
-        recordRecentlyUsed(items.map((item) => item.id), (id) =>
-          engineIds.has(id) || (id.startsWith("asset-") && Boolean(assetRegistry?.getByGuid?.(id.slice("asset-".length)))));
-      }
+      const engineIds = new Set(placeActorsForHost({ overlay }).map((item) => item.id));
+      recordRecentlyUsed(items.map((item) => item.id), (id) =>
+        engineIds.has(id) || (id.startsWith("asset-") && Boolean(assetRegistry?.getByGuid?.(id.slice("asset-".length)))));
       const assets = assetRegistry?.list() ?? [];
       // `loaded` is null when no Class waited for its graph.
       const commit = (base: SerializedScene, loaded: ReadonlyMap<string, SerializedGraph> | null) => {

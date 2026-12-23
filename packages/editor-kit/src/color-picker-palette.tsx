@@ -143,13 +143,13 @@ export function ColorPickerPaletteSection({
         <span id={labelId} className="text-xs font-medium">Palette</span>
         {active ? (
           <Select value={active.id} onValueChange={(id) => { if (typeof id === "string") setActivePaletteId(id); }}>
-            <SelectTrigger size="sm" aria-labelledby={labelId} className="min-w-0 flex-1 pointer-coarse:min-h-11" data-testid={`${prefix}-select`}>
+            <SelectTrigger size="sm" aria-labelledby={labelId} className="min-w-0 flex-1 pointer-coarse:min-h-[var(--touch-control)]" data-testid={`${prefix}-select`}>
               <SelectValue>{() => active.name}</SelectValue>
             </SelectTrigger>
             <SelectContent {...{ [POPUP_PICKER_ATTRIBUTE]: "" }} data-testid={`${prefix}-options`}>
               <SelectGroup>
                 {palettes.map((palette) => (
-                  <SelectItem key={palette.id} value={palette.id} className="pointer-coarse:min-h-11">{palette.name}</SelectItem>
+                  <SelectItem key={palette.id} value={palette.id} className="pointer-coarse:min-h-[var(--touch-control)]">{palette.name}</SelectItem>
                 ))}
               </SelectGroup>
             </SelectContent>
@@ -165,7 +165,7 @@ export function ColorPickerPaletteSection({
                 <TooltipTrigger
                   render={
                     <Button type="button" variant="ghost" size="icon-sm" aria-label="Palette Actions"
-                      className="pointer-coarse:size-11" data-testid={`${prefix}-actions`} />
+                      className="pointer-coarse:size-[var(--touch-control)]" data-testid={`${prefix}-actions`} />
                   }
                 />
               }
@@ -214,7 +214,7 @@ export function ColorPickerPaletteSection({
                       data-swatch-id={swatch.id}
                       data-testid={`${prefix}-swatch-${index}`}
                       className={cn(
-                        "size-[18px] rounded-sm p-0 pointer-coarse:size-11 pointer-coarse:p-1.5",
+                        "size-[18px] rounded-sm p-0 pointer-coarse:size-[var(--touch-control)] pointer-coarse:p-1.5",
                         selected && "ring-2 ring-ring",
                       )}
                       onClick={() => onPick(withAlpha ? [...swatch.color] : [swatch.color[0], swatch.color[1], swatch.color[2], color[3]])}
@@ -231,7 +231,7 @@ export function ColorPickerPaletteSection({
         </div>
       )}
       {actions ? (
-        <Button type="button" variant="outline" size="sm" className="w-fit pointer-coarse:min-h-11" data-testid={`${prefix}-add`} onClick={addColor}>
+        <Button type="button" variant="outline" size="sm" className="w-fit pointer-coarse:min-h-[var(--touch-control)]" data-testid={`${prefix}-add`} onClick={addColor}>
           <PlusIcon data-icon="inline-start" />
           Add Color
         </Button>

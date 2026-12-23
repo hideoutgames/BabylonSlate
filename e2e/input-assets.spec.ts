@@ -87,9 +87,10 @@ test(
       const button = await workspace
         .getByRole("button", { name: "Add Preset" })
         .boundingBox();
-      expect(button!.height).toBeGreaterThanOrEqual(44);
-      expect(removeBounds!.height).toBeGreaterThanOrEqual(44);
-      expect(removeBounds!.width).toBeGreaterThanOrEqual(44);
+      // A tablet's controls stay near the desktop's size.
+      expect(button!.height).toBeGreaterThanOrEqual(32);
+      expect(removeBounds!.height).toBeGreaterThanOrEqual(32);
+      expect(removeBounds!.width).toBeGreaterThanOrEqual(32);
     }
     await page
       .locator(

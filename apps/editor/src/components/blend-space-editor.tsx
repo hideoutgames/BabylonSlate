@@ -295,7 +295,7 @@ export function BlendSpaceGridPanel(_props: IDockviewPanelProps) {
                   <line x1={PAD.left} x2={PAD.left + plotWidth} y1={PAD.top + plotHeight / 2} y2={PAD.top + plotHeight / 2} stroke="var(--border)" strokeWidth={1} />
                 )}
             <text x={PAD.left + plotWidth / 2} y={PAD.top + plotHeight + 32} textAnchor="middle" fontSize={11} fill="var(--foreground)">
-              {`X · ${xAxis.name}${xAxis.wrap ? " (wraps)" : ""}`}
+              {`X: ${xAxis.name}${xAxis.wrap ? " (wraps)" : ""}`}
             </text>
             {yAxis ? (
               <text
@@ -306,7 +306,7 @@ export function BlendSpaceGridPanel(_props: IDockviewPanelProps) {
                 fill="var(--foreground)"
                 transform={`rotate(-90 12 ${PAD.top + plotHeight / 2})`}
               >
-                {`Y · ${yAxis.name}${yAxis.wrap ? " (wraps)" : ""}`}
+                {`Y: ${yAxis.name}${yAxis.wrap ? " (wraps)" : ""}`}
               </text>
             ) : null}
             {/* The triangulation the weights come from. */}
@@ -393,7 +393,7 @@ export function BlendSpaceGridPanel(_props: IDockviewPanelProps) {
           data-testid="blend-space-weights"
         >
           <span className="text-muted-foreground">
-            {yAxis ? `X ${formatAxisValue(point.x)} · Y ${formatAxisValue(point.y)}` : `X ${formatAxisValue(point.x)}`}
+            {yAxis ? `X ${formatAxisValue(point.x)}, Y ${formatAxisValue(point.y)}` : `X ${formatAxisValue(point.x)}`}
           </span>
           {heaviest.map((entry) => (
             <span key={entry.name} className="flex justify-between gap-3">

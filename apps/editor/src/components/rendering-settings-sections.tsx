@@ -15,7 +15,7 @@ import {
   type SceneSettings,
 } from "@haptic/core";
 import { LabelHint, NumberField } from "@haptic/editor-kit";
-import { Field, FieldGroup, FieldLabel } from "@haptic/ui/components/field";
+import { FieldGroup, FieldLabel } from "@haptic/ui/components/field";
 import type { DocumentActions, RegistryState } from "../context/document-context-types";
 import { CelShadingFields, CEL_SHADING_SEARCH_TEXT } from "./cel-shading-fields";
 import { EnvironmentLightingFields, ENVIRONMENT_LIGHTING_SEARCH_TEXT } from "./environment-lighting-fields";
@@ -25,6 +25,8 @@ import { projectEffectsScope, sceneEffectsScope } from "./render-effects-scope";
 import { SceneLayerPostProcessSettings } from "./scene-layer-post-process-settings";
 import { ShadowSettingsFields, SHADOW_SETTINGS_SEARCH_TEXT } from "./shadow-settings-fields";
 import { AntiAliasingMethodField, LargeWorldRenderingField, OcclusionCullingField, PlayFrameCapField, ProjectLutControl, RenderModeField, ResolutionFields } from "./rendering-project-fields";
+import { projectKindDefaults, projectSettingDefaults, settingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 
 /** What a section edits in Project Settings → Rendering. */
 export interface RenderingProjectContext {
@@ -133,6 +135,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
         scope={projectEffectsScope(
           normalizeRenderEffectsSettings(context.render.effects),
           (effects) => context.setRender({ ...context.render, effects: normalizeRenderEffectsSettings(effects) }),
+          projectKindDefaults(context.projectDocument.settings).effects,
         )}
         lutControl={(control) => <ProjectLutControl context={context} control={control} />}
       />
@@ -180,7 +183,10 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     id: "water",
     title: "Water",
     project: ({ render, setRender }) => (
-      <Field className="settings-field">
+      <SettingsField
+        name="Water Blend Distance"
+        reset={settingReset(normalizeWaterBlendDistance(render.water?.blendDistance), normalizeWaterBlendDistance(undefined), (blendDistance) => setRender({ ...render, water: { ...render.water, blendDistance } }))}
+      >
         <LabelHint hint="Distance within which water bodies merge into one surface, in rendering and water queries. 0 turns it off.">
           <FieldLabel htmlFor="setting-water-blend-distance">Water Blend Distance</FieldLabel>
         </LabelHint>
@@ -195,7 +201,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
             setRender({ ...render, water: { ...render.water, blendDistance: normalizeWaterBlendDistance(blendDistance) } })}
           data-testid="setting-water-blend-distance"
         />
-      </Field>
+      </SettingsField>
     ),
   },
   {
@@ -206,6 +212,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
         <PlayFrameCapField projectDocument={projectDocument} updateProjectSettings={updateProjectSettings} />
         <PlayPreviewSettingsFields
           settings={projectDocument.settings.playPreview}
+          defaults={projectSettingDefaults().playPreview}
           onChange={(playPreview) => updateProjectSettings({ playPreview })}
         />
       </FieldGroup>

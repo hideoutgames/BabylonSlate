@@ -10,7 +10,7 @@ const recording = (durationMs = 1000, retainedBytes = 1024, stopReason: Performa
 const capture = (renderFrameId = 1) => ({ version: 1, frame: { renderFrameId } }) as unknown as RenderFrameReport;
 function ports(overrides: Partial<DiagnosticSessionPorts> = {}): DiagnosticSessionPorts {
   return { mode: "play", startProfile: vi.fn(async () => {}), stopProfile: vi.fn(async () => null),
-    captureFrame: vi.fn(async () => { throw new Error("Unavailable"); }), stopSession: vi.fn(), ...overrides };
+    captureFrame: vi.fn(async () => { throw new Error("Unavailable"); }), startTrace: vi.fn(async () => {}), stopTrace: vi.fn(async () => {}), ...overrides };
 }
 it("opens old results without collecting and enforces Simulation capability in dispatch", async () => {
   const store = new DiagnosticResultsStore();
@@ -68,7 +68,7 @@ it("keeps the newest recordings within the count and byte limits, and shows any 
   for (const profile of profiles) lease.publishProfile(profile);
   const history = store.getSnapshot().profiles;
   expect(history.map((entry) => entry.value)).toEqual(profiles.slice(1).reverse());
-  expect(history[0]).toMatchObject({ name: "Recording 6 · 10:04:31", label: "Recording 6 · 10:04:31 · 6.00 s · 60 Frames" });
+  expect(history[0]).toMatchObject({ name: "Recording 6 at 10:04:31", label: "Recording 6 at 10:04:31, 6.0 s, 60 frames" });
   store.show(history[2]!.id);
   expect(store.getSnapshot().profile).toBe(profiles[3]);
   // A recording that fills the byte limit leaves only itself.
@@ -96,7 +96,7 @@ it("keeps a recording once when Stop also returns the one it published, and adds
   await store.stopProfile();
   expect(store.getSnapshot().profiles).toHaveLength(1);
   store.importResult({ kind: "profile", profile: recording(2500) }, "baseline.babprofile.json");
-  expect(store.getSnapshot().profiles[0]?.label).toBe("baseline.babprofile.json · 2.50 s · 60 Frames");
+  expect(store.getSnapshot().profiles[0]?.label).toBe("baseline.babprofile.json, 2.5 s, 60 frames");
   expect(store.getSnapshot().profiles).toHaveLength(2);
 });
 
@@ -115,4 +115,27 @@ it.each([
   lease.publishProfile(recording(10_000, 1024, stopReason));
   expect(store.getSnapshot()).toMatchObject({ active: null, busy: false, open: opens, view: opens ? "summary" : "timeline" });
   expect(store.getSnapshot().profiles).toHaveLength(1);
+});
+it("follows a trace from its start to its end, and records nothing else meanwhile", async () => {
+  const store = new DiagnosticResultsStore();
+  const session = ports();
+  const lease = store.bindSession(session);
+  await store.startTrace();
+  expect(session.startTrace).toHaveBeenCalledOnce();
+  // It runs once the game says so, whether the Profiler or the console started it.
+  expect(store.getSnapshot().tracing).toBeNull();
+  lease.publishTraceStarted();
+  expect(store.getSnapshot().tracing).toEqual({ startedAt: expect.any(Number) });
+  await store.startProfile(options);
+  expect(session.startProfile).not.toHaveBeenCalled();
+  expect(store.getSnapshot().error).toBe("Stop the current recording first.");
+  await store.stopTrace();
+  lease.publishTraceEnded();
+  expect(store.getSnapshot().tracing).toBeNull();
+  await store.stopTrace();
+  expect(session.stopTrace).toHaveBeenCalledOnce();
+  // A game that stops while tracing leaves none running.
+  lease.publishTraceStarted();
+  lease.release();
+  expect(store.getSnapshot()).toMatchObject({ tracing: null, mode: null });
 });

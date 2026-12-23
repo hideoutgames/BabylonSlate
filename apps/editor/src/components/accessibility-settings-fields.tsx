@@ -21,7 +21,7 @@ import {
   TOUCH_TARGET_SCALE_STEP,
   type EngineSettings,
 } from "@haptic/vfs";
-import { Field, FieldLabel } from "@haptic/ui/components/field";
+import { FieldLabel } from "@haptic/ui/components/field";
 import { Slider } from "@haptic/ui/components/slider";
 import { Switch } from "@haptic/ui/components/switch";
 import {
@@ -32,6 +32,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@haptic/ui/components/select";
+import { engineSettingReset, type SettingReset } from "../lib/setting-reset";
+import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 
 const REDUCE_MOTION_ITEMS: Array<{ value: EngineSettings["reduceMotion"]; label: string }> = [
@@ -61,6 +63,7 @@ function SteppedSliderField({
   value,
   format,
   applyOnRelease = false,
+  reset,
   onChange,
 }: {
   id: string;
@@ -72,13 +75,14 @@ function SteppedSliderField({
   value: number;
   format: (value: number) => string;
   applyOnRelease?: boolean;
+  reset: SettingReset;
   onChange: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? value;
   const fieldLabel = <FieldLabel id={`${id}-label`} htmlFor={id}>{label}</FieldLabel>;
   return (
-    <Field className="settings-field">
+    <SettingsField name={label} reset={reset}>
       {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
       <div className="flex min-w-0 items-center gap-3">
         <Slider
@@ -106,7 +110,7 @@ function SteppedSliderField({
           {format(shown)}
         </span>
       </div>
-    </Field>
+    </SettingsField>
   );
 }
 
@@ -116,6 +120,7 @@ function SwitchField({
   hint,
   checked,
   dependent = false,
+  reset,
   onChange,
 }: {
   id: string;
@@ -123,14 +128,15 @@ function SwitchField({
   hint?: string;
   checked: boolean;
   dependent?: boolean;
+  reset: SettingReset;
   onChange: (checked: boolean) => void;
 }): ReactNode {
   const fieldLabel = <FieldLabel htmlFor={id}>{label}</FieldLabel>;
   return (
-    <Field orientation="horizontal" className={dependent ? "settings-field settings-field-dependent" : "settings-field"}>
+    <SettingsField name={label} orientation="horizontal" dependent={dependent} reset={reset}>
       {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
       <Switch id={id} data-testid={id} checked={checked} onCheckedChange={(next) => onChange(next === true)} />
-    </Field>
+    </SettingsField>
   );
 }
 
@@ -145,6 +151,7 @@ export function AccessibilitySettingsFields({
   settings: EngineSettings;
   onChange: (patch: Partial<EngineSettings>) => void | Promise<void>;
 }) {
+  const reset = engineSettingReset(settings, onChange);
   return (
     <>
       <SettingsSection id="display" title="Display">
@@ -157,9 +164,10 @@ export function AccessibilitySettingsFields({
           value={settings.textSizePercent}
           format={(value) => `${value}%`}
           applyOnRelease
+          reset={reset("textSizePercent")}
           onChange={(textSizePercent) => void onChange({ textSizePercent })}
         />
-        <Field className="settings-field">
+        <SettingsField name="Reduce Motion" reset={reset("reduceMotion")}>
           <LabelHint hint="System follows the device's reduced motion setting.">
             <FieldLabel htmlFor="setting-reduce-motion">Reduce Motion</FieldLabel>
           </LabelHint>
@@ -184,7 +192,7 @@ export function AccessibilitySettingsFields({
               </SelectGroup>
             </SelectContent>
           </Select>
-        </Field>
+        </SettingsField>
       </SettingsSection>
 
       <SettingsSection id="touchInput" title="Touch and Input">
@@ -197,6 +205,7 @@ export function AccessibilitySettingsFields({
           step={TOUCH_TARGET_SCALE_STEP}
           value={settings.touchTargetScale}
           format={times}
+          reset={reset("touchTargetScale")}
           onChange={(touchTargetScale) => void onChange({ touchTargetScale })}
         />
         <SteppedSliderField
@@ -208,6 +217,7 @@ export function AccessibilitySettingsFields({
           step={HOLD_TIME_MS_STEP}
           value={settings.holdTimeMs}
           format={milliseconds}
+          reset={reset("holdTimeMs")}
           onChange={(holdTimeMs) => void onChange({ holdTimeMs })}
         />
         <SteppedSliderField
@@ -219,6 +229,7 @@ export function AccessibilitySettingsFields({
           step={DOUBLE_TAP_TIME_MS_STEP}
           value={settings.doubleTapTimeMs}
           format={milliseconds}
+          reset={reset("doubleTapTimeMs")}
           onChange={(doubleTapTimeMs) => void onChange({ doubleTapTimeMs })}
         />
         <SteppedSliderField
@@ -230,6 +241,7 @@ export function AccessibilitySettingsFields({
           step={1}
           value={settings.numberSnapStrength}
           format={(value) => SCRUB_SNAP_STRENGTH_LABELS[value] ?? String(value)}
+          reset={reset("numberSnapStrength")}
           onChange={(numberSnapStrength) => void onChange({ numberSnapStrength })}
         />
         <SwitchField
@@ -237,6 +249,7 @@ export function AccessibilitySettingsFields({
           label="Viewport Zoom Buttons"
           hint="Adds Zoom In and Zoom Out buttons to viewports and asset previews, for zooming without a pinch."
           checked={settings.viewportZoomButtons}
+          reset={reset("viewportZoomButtons")}
           onChange={(viewportZoomButtons) => void onChange({ viewportZoomButtons })}
         />
         <SwitchField
@@ -244,6 +257,7 @@ export function AccessibilitySettingsFields({
           label="Auto-Correct"
           hint="When off, the on-screen keyboard does not correct, capitalise or suggest spellings in the editor's text fields."
           checked={settings.textAutoCorrect}
+          reset={reset("textAutoCorrect")}
           onChange={(textAutoCorrect) => void onChange({ textAutoCorrect })}
         />
       </SettingsSection>
@@ -254,6 +268,7 @@ export function AccessibilitySettingsFields({
           label="Tap to Connect Pins"
           hint="Tap a pin, then a pin on the other side, to connect them. Dragging between pins always works."
           checked={settings.graphTapToConnect}
+          reset={reset("graphTapToConnect")}
           onChange={(graphTapToConnect) => void onChange({ graphTapToConnect })}
         />
         <SteppedSliderField
@@ -265,6 +280,7 @@ export function AccessibilitySettingsFields({
           step={GRAPH_PIN_SCALE_STEP}
           value={settings.graphPinScale}
           format={times}
+          reset={reset("graphPinScale")}
           onChange={(graphPinScale) => void onChange({ graphPinScale })}
         />
         <SwitchField
@@ -272,6 +288,7 @@ export function AccessibilitySettingsFields({
           label="Pin Type Letters"
           hint="Shows the type inside each data pin, such as B for Bool, so types do not rely on colour."
           checked={settings.graphPinTypeLetters}
+          reset={reset("graphPinTypeLetters")}
           onChange={(graphPinTypeLetters) => void onChange({ graphPinTypeLetters })}
         />
       </SettingsSection>
@@ -282,9 +299,10 @@ export function AccessibilitySettingsFields({
           label="Snapped Nodes"
           hint="A node moves freely while you drag it and snaps to the grid when you let go."
           checked={settings.graphSnapNodes}
+          reset={reset("graphSnapNodes")}
           onChange={(graphSnapNodes) => void onChange({ graphSnapNodes })}
         />
-        <Field className="settings-field settings-field-dependent">
+        <SettingsField name="Snap Grid Size (Pixels)" dependent disabled={!settings.graphSnapNodes} reset={reset("graphSnapGridSize")}>
           <FieldLabel htmlFor="setting-snap-grid-size">Snap Grid Size (Pixels)</FieldLabel>
           <NumberField
             id="setting-snap-grid-size"
@@ -297,7 +315,7 @@ export function AccessibilitySettingsFields({
             value={settings.graphSnapGridSize}
             onChange={(graphSnapGridSize) => void onChange({ graphSnapGridSize })}
           />
-        </Field>
+        </SettingsField>
       </SettingsSection>
 
       <SettingsSection id="graphConnections" title="Graph Connections">
@@ -306,9 +324,15 @@ export function AccessibilitySettingsFields({
           label="Node Connection Assistant"
           hint="Dragging a node near another previews wires to their matching pins, even ones already wired, and connects them on release."
           checked={settings.graphAssistantEnabled}
+          reset={reset("graphAssistantEnabled")}
           onChange={(graphAssistantEnabled) => void onChange({ graphAssistantEnabled })}
         />
-        <Field className="settings-field settings-field-dependent">
+        <SettingsField
+          name="Connection Distance (Pixels)"
+          dependent
+          disabled={!settings.graphAssistantEnabled}
+          reset={reset("graphAssistantDistance")}
+        >
           <FieldLabel htmlFor="setting-graph-distance">Connection Distance (Pixels)</FieldLabel>
           <NumberField
             id="setting-graph-distance"
@@ -319,12 +343,13 @@ export function AccessibilitySettingsFields({
             value={settings.graphAssistantDistance}
             onChange={(graphAssistantDistance) => void onChange({ graphAssistantDistance })}
           />
-        </Field>
+        </SettingsField>
         <SwitchField
           id="setting-graph-shake"
           label="Shake Nodes to Disconnect"
           hint="Shaking a node back and forth while dragging it breaks all its wires."
           checked={settings.graphShakeEnabled}
+          reset={reset("graphShakeEnabled")}
           onChange={(graphShakeEnabled) => void onChange({ graphShakeEnabled })}
         />
       </SettingsSection>

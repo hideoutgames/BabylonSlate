@@ -9,6 +9,7 @@ import {
   readTraceDocument,
   TRACE_ASSET_TYPE,
   TRACE_FILE_EXTENSION,
+  traceFileName,
   tracePath,
   tracesDir,
   writeTraceDocument,
@@ -88,24 +89,39 @@ describe("trace documents", () => {
     await storage.openDocumentsProject("traces-root");
     expect(await listTraceDocuments(storage, "project")).toEqual([]);
     const document = { name: "session", guid: "trace", payload: { seed: 1, frames: [] } };
-    for (const name of ["session-1000", "session-3000", "session-2000"]) await writeTraceDocument(storage, "project", name, document);
+    for (const recordedAt of [1000, 3000, 2000]) {
+      await writeTraceDocument(storage, "project", traceFileName({ recordedAt, durationMs: recordedAt / 2 + 0.4, ticks: recordedAt / 100 }), document);
+    }
     await storage.writeText(`${tracesDir("project")}/notes.txt`, "not a trace");
     const traces = await listTraceDocuments(storage, "project");
-    expect(traces.map(({ fileName, recordedAt }) => [fileName, recordedAt])).toEqual([
-      ["session-3000.htrace", 3000], ["session-2000.htrace", 2000], ["session-1000.htrace", 1000],
+    // What a list shows comes from the name, so no trace is read for it.
+    expect(traces.map(({ fileName, recordedAt, durationMs, ticks }) => ({ fileName, recordedAt, durationMs, ticks }))).toEqual([
+      { fileName: "trace-3000-1500-30.htrace", recordedAt: 3000, durationMs: 1500, ticks: 30 },
+      { fileName: "trace-2000-1000-20.htrace", recordedAt: 2000, durationMs: 1000, ticks: 20 },
+      { fileName: "trace-1000-500-10.htrace", recordedAt: 1000, durationMs: 500, ticks: 10 },
     ]);
-    expect(traces[0]!.path).toBe(tracePath("project", "session-3000"));
+    expect(traces[0]!.path).toBe(tracePath("project", "trace-3000-1500-30"));
     expect((await readTraceDocument(storage, traces[0]!.path))?.guid).toBe("trace");
+  });
+
+  it("lists a trace with another name by the file's own time, without a length", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("traces-root");
+    await writeTraceDocument(storage, "project", "boss-fight", { name: "boss-fight", guid: "trace", payload: { seed: 1, frames: [] } });
+    const [trace] = await listTraceDocuments(storage, "project");
+    expect(trace).toMatchObject({ fileName: "boss-fight.htrace", durationMs: null, ticks: null });
+    expect(trace!.recordedAt).toBeGreaterThan(0);
   });
 
   it("keeps the newest traces and any in use, deleting the rest", async () => {
     const storage = new MemoryStorageAdapter("documents");
     await storage.openDocumentsProject("traces-root");
     const document = { name: "session", guid: "trace", payload: { seed: 1, frames: [] } };
-    for (const time of [1000, 2000, 3000, 4000, 5000]) await writeTraceDocument(storage, "project", `session-${time}`, document);
-    const open = tracePath("project", "session-1000");
+    const name = (recordedAt: number) => traceFileName({ recordedAt, durationMs: 500, ticks: 30 });
+    for (const time of [1000, 2000, 3000, 4000, 5000]) await writeTraceDocument(storage, "project", name(time), document);
+    const open = tracePath("project", name(1000));
     const removed = await pruneTraceDocuments(storage, "project", 2, new Set([open]));
-    expect(removed).toEqual([tracePath("project", "session-3000"), tracePath("project", "session-2000")]);
+    expect(removed).toEqual([tracePath("project", name(3000)), tracePath("project", name(2000))]);
     expect((await listTraceDocuments(storage, "project")).map((entry) => entry.recordedAt)).toEqual([5000, 4000, 1000]);
   });
 });

@@ -4,7 +4,7 @@
   width: 100%;
   align-items: center;
   gap: 8px;
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
   padding-inline: 8px;
   font-size: 0.8125rem;
   color: var(--popover-foreground);
@@ -13,12 +13,8 @@
   -webkit-user-select: none;
 }
 
-.catalog-menu-row[data-stripe="true"] {
-  background: oklch(0 0 0 / 0.14);
-}
-
 .catalog-menu-panel .catalog-menu-category {
-  background: color-mix(in oklch, var(--popover-foreground) 8%, var(--popover));
+  background: color-mix(in srgb, var(--popover-foreground) 4%, var(--popover));
   font-weight: 600;
 }
 

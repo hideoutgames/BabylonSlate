@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "@haptic/ui/lib/utils";
 import {
   TIMELINE_BUCKET_PX,
@@ -29,6 +29,8 @@ export type TimelineChartProps = {
   formatTime?: (ms: number) => string;
   /** Height of each track in CSS pixels; 56 by default. */
   trackHeight?: number;
+  /** No label column: the scale and the budget are written into the plot. For a chart whose heading names its track. */
+  plain?: boolean;
   "aria-label": string;
   className?: string;
 };
@@ -37,8 +39,22 @@ const TRACK_PX = 56;
 const MARKER_PX = 18;
 /** Pixels a press must move before it selects a range instead of a sample. */
 const DRAG_PX = 4;
-/** Buckets either side a tap may reach for the nearest bar: about 44pt across for a finger. */
-const TOUCH_REACH = Math.ceil(22 / TIMELINE_BUCKET_PX);
+/** Pixels either side a mouse or a finger may reach for the nearest bar: about 44pt across for a finger. */
+const MOUSE_REACH_PX = 6;
+const TOUCH_REACH_PX = 22;
+/** The widest bar's bucket: a chart of few samples stays easy to read and to tap. */
+const MAX_BUCKET_PX = 12;
+
+/** A bar's bucket for `tracks`: half the room each sample of the densest one has, within bounds. */
+function bucketWidth(tracks: readonly TimelineTrack[], domain: TimelineDomain, width: number): number {
+  let densest = 1;
+  for (const track of tracks) {
+    let shown = 0;
+    for (let index = 0; index < track.times.length; index++) if (track.times[index]! >= domain[0] && track.times[index]! <= domain[1]) shown++;
+    densest = Math.max(densest, shown);
+  }
+  return Math.min(MAX_BUCKET_PX, Math.max(TIMELINE_BUCKET_PX, Math.floor(width / densest / 2)));
+}
 const defaultTime = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
 const withUnit = (text: string | number, unit: string) => `${text}${unit ? ` ${unit}` : ""}`;
 const formatValue = (value: number, unit: string) => withUnit(Number.isInteger(value) ? value : value.toFixed(3), unit);
@@ -47,7 +63,7 @@ type Hover = { left: number; top: number; lines: string[] };
 
 /**
  * Tracks of timed samples on one shared time axis, each on its own value scale: stacked bars (each
- * bar the slowest sample of its few pixels), a dashed budget line, a markers row, the selected
+ * bar the slowest sample of its few pixels, wider where there are few), a dashed budget line, a markers row, the selected
  * sample and a dragged time range. The canvas draws rectangles only; every label is text, so it
  * stays crisp and readable. A mouse hover names the sample; a tap or click selects it, and the
  * arrow keys step through its track. Colours come from CSS custom properties read on every draw,
@@ -63,6 +79,7 @@ export function TimelineChart({
   onRangeChange,
   formatTime = defaultTime,
   trackHeight = TRACK_PX,
+  plain = false,
   "aria-label": ariaLabel,
   className,
 }: TimelineChartProps) {
@@ -74,7 +91,8 @@ export function TimelineChart({
   const [themeRevision, setThemeRevision] = useState(0);
   const press = useRef<{ pointerId: number; x: number; time: number; dragging: boolean } | null>(null);
   const height = tracks.length * trackHeight + (markers ? MARKER_PX : 0);
-  const buckets = Math.max(1, Math.floor(width / TIMELINE_BUCKET_PX));
+  const bucketPx = useMemo(() => bucketWidth(tracks, domain, width), [tracks, domain, width]);
+  const buckets = Math.max(1, Math.floor(width / bucketPx));
   const span = domain[1] - domain[0];
 
   const layout = useMemo(() => tracks.map((track) => {
@@ -118,7 +136,7 @@ export function TimelineChart({
     const color = (property: string) => style.getPropertyValue(property).trim() || "#888";
     const px = (value: number) => Math.round(value * ratio);
     const x = (time: number) => span > 0 ? (time - domain[0]) / span * width : 0;
-    const bar = (TIMELINE_BUCKET_PX - 1);
+    const bar = bucketPx - 1;
     context.clearRect(0, 0, canvas.width, canvas.height);
     const shade = (from: number, to: number, alpha: number) => {
       context.fillStyle = color("--trace-selected");
@@ -152,23 +170,23 @@ export function TimelineChart({
       for (let bucket = 0; bucket < peaks.length; bucket++) {
         const index = peaks[bucket]!;
         if (index < 0) continue;
-        stack(index, bucket * TIMELINE_BUCKET_PX);
+        stack(index, bucket * bucketPx);
         if (track.threshold !== undefined && totals[index]! > track.threshold) {
           context.fillStyle = color("--destructive");
-          context.fillRect(px(bucket * TIMELINE_BUCKET_PX), px(y(totals[index]!)), px(bar), Math.max(px(1), px(y(track.threshold) - y(totals[index]!))));
+          context.fillRect(px(bucket * bucketPx), px(y(totals[index]!)), px(bar), Math.max(px(1), px(y(track.threshold) - y(totals[index]!))));
         }
       }
       if (selected?.track === track.id && selected.index >= 0 && selected.index < track.times.length) {
         const bucket = timelineBucket(track.times[selected.index]!, domain, buckets);
         if (bucket >= 0) {
           context.fillStyle = color("--trace-selected");
-          context.globalAlpha = 0.25;
-          context.fillRect(px(bucket * TIMELINE_BUCKET_PX - 1), px(top), px(TIMELINE_BUCKET_PX + 1), px(trackHeight - 1));
+          context.globalAlpha = 0.18;
+          context.fillRect(px(bucket * bucketPx - 1), px(top), px(bucketPx + 1), px(trackHeight - 1));
           context.globalAlpha = 1;
-          stack(selected.index, bucket * TIMELINE_BUCKET_PX, color("--trace-selected"));
+          stack(selected.index, bucket * bucketPx, color("--trace-selected"));
         }
       }
-      if (track.threshold !== undefined) {
+      if (track.threshold !== undefined && track.threshold <= scale) {
         context.fillStyle = color("--destructive");
         const line = px(y(track.threshold));
         for (let dash = 0; dash < width; dash += 6) context.fillRect(px(dash), line, px(3), px(1));
@@ -185,7 +203,7 @@ export function TimelineChart({
       }
     }
     // themeRevision: the colours were read again for the new theme.
-  }, [layout, markers, domain, buckets, width, height, span, selected, range, drag, tracks.length, trackHeight, themeRevision]);
+  }, [layout, markers, domain, bucketPx, buckets, width, height, span, selected, range, drag, tracks.length, trackHeight, themeRevision]);
 
   const locate = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -200,10 +218,10 @@ export function TimelineChart({
       row: Math.floor(offsetY / trackHeight),
     };
   };
-  const sampleAt = (point: ReturnType<typeof locate>, reach?: number) => {
+  const sampleAt = (point: ReturnType<typeof locate>, reachPx = MOUSE_REACH_PX) => {
     const entry = layout[point.row];
     if (!entry) return null;
-    const index = timelineHit(entry.peaks, point.bucket, reach);
+    const index = timelineHit(entry.peaks, point.bucket, Math.ceil(reachPx / bucketPx));
     return index < 0 ? null : { entry, index };
   };
 
@@ -243,7 +261,7 @@ export function TimelineChart({
       onRangeChange?.([Math.min(held.time, time), Math.max(held.time, time)]);
       return;
     }
-    const hit = sampleAt(locate(event), event.pointerType === "mouse" ? undefined : TOUCH_REACH);
+    const hit = sampleAt(locate(event), event.pointerType === "mouse" ? MOUSE_REACH_PX : TOUCH_REACH_PX);
     if (hit) onSelect?.({ track: hit.entry.track.id, index: hit.index });
   };
   const cancel = () => {
@@ -266,15 +284,15 @@ export function TimelineChart({
   return (
     <div className={cn("flex flex-col border-b bg-background text-[10px] text-muted-foreground", className)} data-testid="timeline-chart">
       <div className="flex">
-        <div className="w-24 shrink-0 border-r" aria-hidden="true">
+        {plain ? null : <div className="w-24 shrink-0 border-r" aria-hidden="true">
           {layout.map(({ track, scale }) => (
             <div key={track.id} className="relative flex flex-col justify-between border-b px-1.5 py-1" style={{ height: trackHeight }}>
               <span className="truncate text-[11px] font-medium text-foreground">{track.label}</span>
-              <span className="font-mono tabular-nums">{withUnit(Number((scale / 1.1).toFixed(1)), track.unit)}</span>
+              <span className="tabular-nums">{withUnit(Number((scale / 1.1).toFixed(1)), track.unit)}</span>
             </div>
           ))}
           {markers ? <div className="flex items-center px-1.5 text-[11px] font-medium text-foreground" style={{ height: MARKER_PX }}>Markers</div> : null}
-        </div>
+        </div>}
         <div
           ref={plotRef}
           role="group"
@@ -292,6 +310,19 @@ export function TimelineChart({
           onKeyDown={onKeyDown}
         >
           <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 size-full" aria-hidden="true" />
+          {plain ? layout.map(({ track, scale }, row) => {
+            const label = "pointer-events-none absolute rounded-sm bg-sidebar/80 px-1 leading-3.5 tabular-nums";
+            return <Fragment key={track.id}>
+              <span aria-hidden="true" className={cn(label, "left-0.5")} style={{ top: row * trackHeight + 2 }}>{withUnit(Number((scale / 1.1).toFixed(1)), track.unit)}</span>
+              {/* A budget far above every bar is out of view, and so is its name. */}
+              {track.threshold === undefined || track.threshold > scale ? null : (
+                <span aria-hidden="true" className={cn(label, "right-0.5 -translate-y-full")}
+                  style={{ top: (row + 1) * trackHeight - 2 - track.threshold / scale * (trackHeight - 8) }}>
+                  Budget {withUnit(track.threshold.toFixed(1), track.unit)}
+                </span>
+              )}
+            </Fragment>;
+          }) : null}
           {hover ? (
             <div
               role="tooltip"
@@ -299,12 +330,12 @@ export function TimelineChart({
               className="pointer-events-none absolute z-10 max-w-64 rounded-md border bg-popover px-2 py-1 text-xs whitespace-nowrap text-popover-foreground shadow-md"
               style={{ left: Math.min(hover.left + 12, Math.max(0, width - 200)), top: Math.max(0, hover.top - 8) }}
             >
-              {hover.lines.map((line, index) => <div key={index} className={index === 0 ? "font-medium" : "font-mono tabular-nums"}>{line}</div>)}
+              {hover.lines.map((line, index) => <div key={index} className={index === 0 ? "font-medium" : "tabular-nums"}>{line}</div>)}
             </div>
           ) : null}
         </div>
       </div>
-      <div className="flex justify-between py-0.5 pr-1 pl-25 font-mono tabular-nums" aria-hidden="true">
+      <div className={cn("flex justify-between py-0.5 pr-1 tabular-nums", plain ? "pl-1" : "pl-25")} aria-hidden="true">
         <span>{formatTime(domain[0])}</span>
         {range ? <span className="text-foreground">{formatTime(range[0])} – {formatTime(range[1])}</span> : null}
         <span>{formatTime(domain[1])}</span>
@@ -315,7 +346,7 @@ export function TimelineChart({
 
 /** A sample's tip: its track and time, each stacked part, the total and whether it is over budget. */
 function sampleLines(track: TimelineTrack, index: number, total: number, formatTime: (ms: number) => string): string[] {
-  const lines = [`${track.label} · ${formatTime(track.times[index]!)}`];
+  const lines = [`${track.label}, ${formatTime(track.times[index]!)}`];
   for (const segment of track.segments) {
     const value = segment.values[index]!;
     if (Number.isFinite(value)) lines.push(`${segment.label} ${formatValue(value, track.unit)}`);

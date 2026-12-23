@@ -1,12 +1,14 @@
 import type { ProjectStorage, DocumentRef } from "@haptic/core";
 import { createDocumentRef, markSessionTrail } from "@haptic/core";
-import { writeTraceDocument } from "@haptic/assets";
+import { traceFileName, writeTraceDocument } from "@haptic/assets";
 import type { TracePayload } from "@haptic/debugger";
 import type { PlaySessionResult } from "../services/play-session";
 import { markPlayStopPhase } from "../services/play-boot-timings";
 
-export function recordedTraceFileName(nowMs: number): string {
-  return `session-${nowMs}`;
+/** A finished trace's file name: when it ended, how long it runs and its ticks. */
+export function recordedTraceFileName(nowMs: number, payload: Pick<TracePayload, "frames">): string {
+  const seconds = payload.frames.reduce((sum, frame) => sum + frame.deltaSeconds, 0);
+  return traceFileName({ recordedAt: nowMs, durationMs: seconds * 1000, ticks: payload.frames.length });
 }
 
 export async function spillRecordedTraceDocument(options: {

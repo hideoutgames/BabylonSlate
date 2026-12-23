@@ -11,7 +11,7 @@ import { Separator } from "@haptic/ui/components/separator";
 import { cn } from "@haptic/ui/lib/utils";
 import { popupMenuFrame } from "./catalog-menu";
 import { isCoarsePointerEnvironment } from "./prevent-document-overscroll";
-import { TOUCH_ROW_HEIGHT, useTouchUi } from "./touch-ui";
+import { useListRowHeight } from "./touch-ui";
 import { SearchInput } from "./search-input";
 import { TreeView, type TreeViewNode } from "./tree-view";
 import { MIXED_VALUES_LABEL } from "./numeric-expression";
@@ -74,7 +74,7 @@ export function TagPicker(props: TagPickerProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const createId = useId();
   const coarse = isCoarsePointerEnvironment();
-  const touch = useTouchUi();
+  const rowHeight = useListRowHeight();
   // A create resolves later; it applies to the value and handler current then.
   const latest = useRef(props);
   useLayoutEffect(() => {
@@ -241,7 +241,7 @@ export function TagPicker(props: TagPickerProps) {
     {open ? <Dialog open onOpenChange={setOpen}>
       <DialogContent showCloseButton={false} overlayClassName="catalog-menu-overlay bg-transparent" finalFocus={triggerRef}
         initialFocus={(interaction) => coarse && interaction !== "keyboard" ? bodyRef.current : searchRef.current}
-        className="catalog-menu catalog-menu-popup max-w-none translate-x-0 translate-y-0 rounded-lg sm:max-w-none"
+        className="catalog-menu catalog-menu-popup max-w-none translate-x-0 translate-y-0 rounded-[10px] sm:max-w-none"
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
         style={popupMenuFrame(anchor, { width: 400, height: 470 })} data-popup-picker="" data-testid={`${testId}-dialog`}>
         <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-3 pb-2">
@@ -278,7 +278,7 @@ export function TagPicker(props: TagPickerProps) {
               const next = new Set(previous); const tag = Number(id);
               if (next.has(tag)) next.delete(tag); else next.add(tag);
               return next;
-            })} rowHeight={touch ? TOUCH_ROW_HEIGHT : 28} emptyLabel={query ? "No Matching Tags" : "Create Your First Tag"}
+            })} rowHeight={rowHeight} emptyLabel={query ? "No Matching Tags" : "Create Your First Tag"}
             aria-label="Tags" data-testid={`${testId}-tree`} />
         </div>
         <Separator />

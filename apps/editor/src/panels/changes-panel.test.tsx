@@ -109,11 +109,13 @@ describe("Changes window", () => {
     expect(screen.getByTestId("changes-count").textContent).toBe("2");
     expect(screen.getByTestId("changes-row-assets/Forest.scene.hasset").textContent).toContain("M");
     const commit = screen.getByTestId("changes-commit");
-    expect(commit.textContent).toBe("Commit 2 Assets");
+    expect(commit.textContent).toBe("Commit 2");
+    expect(commit.getAttribute("aria-label")).toBe("Commit 2 Assets");
     // No message, no commit.
     expect(commit.hasAttribute("disabled")).toBe(true);
     fireEvent.click(within(screen.getByTestId("changes-row-assets/Rock.texture.hasset")).getByRole("checkbox", { name: "Include Rock" }));
-    expect(commit.textContent).toBe("Commit 1 Asset");
+    expect(commit.textContent).toBe("Commit 1");
+    expect(commit.getAttribute("aria-label")).toBe("Commit 1 Asset");
     fireEvent.change(screen.getByTestId("changes-commit-message"), { target: { value: "Greener forest" } });
     await act(async () => {
       fireEvent.click(commit);

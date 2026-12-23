@@ -229,7 +229,7 @@ export class ProjectSearchIndex {
       id: `asset:${header.guid}`,
       kind: "asset",
       label: header.name,
-      description: `${typeLabel} · ${path}`,
+      description: `${typeLabel}, ${path}`,
       keywords: [
         header.type,
         path,
@@ -296,7 +296,7 @@ export class ProjectSearchIndex {
         id: `actor:${asset.header.guid}:${actorId}`,
         kind: "actor",
         label: name,
-        description: `${classId || "Actor"} · ${asset.path}`,
+        description: `${classId || "Actor"}, ${asset.path}`,
         keywords: [actorId, classId, asset.path, asset.header.name],
         target: {
           kind: "scene-actor",
@@ -320,7 +320,7 @@ export class ProjectSearchIndex {
           id: `component:${asset.header.guid}:${actorId}:${componentId}`,
           kind: "component",
           label: componentClass || componentId,
-          description: `${name} · ${asset.path}`,
+          description: `${name}, ${asset.path}`,
           keywords: [componentId, actorId, name, ...propertyStrings],
           target: {
             kind: "scene-component",
@@ -367,7 +367,7 @@ export class ProjectSearchIndex {
         id: `graph-node:${asset.header.guid}:${nodeId}`,
         kind: "graph-node",
         label: title || nodeId,
-        description: `${typeId} · ${asset.path}`,
+        description: `${typeId}, ${asset.path}`,
         keywords: [nodeId, typeId, asset.path, ...propertyStrings],
         target: {
           kind: "graph-node",
@@ -386,7 +386,7 @@ export class ProjectSearchIndex {
         id: `variable:${asset.header.guid}:${nodeId}:${variableName}`,
         kind: "variable",
         label: variableName,
-        description: `${title} · ${asset.path}`,
+        description: `${title}, ${asset.path}`,
         keywords: [typeId, nodeId, asset.path],
         target: {
           kind: "variable",

@@ -225,11 +225,11 @@ export function builtinCommands(): RegisteredCommand[] {
         return ok("quit");
       },
     },
-    flagCommand("showfps", (host, enabled) => host.setShowFps?.(enabled), "Show or hide Stats (FPS, frame time and tick timings)"),
-    statCommand("stat unit", "unit", "Add the tick breakdown and history graph to Stats"),
-    statCommand("stat memory", "memory", "Add heap, app and geometry memory to Stats"),
-    statCommand("stat draws", "draws", "Add draw calls, meshes, textures and render timings to Stats"),
-    statCommand("stat threads", "threads", "Add Worker bridge traffic, actors and ticks to Stats"),
+    flagCommand("showfps", (host, enabled) => host.setShowFps?.(enabled), "Show or hide Stats: the frame rate and frame time"),
+    statCommand("stat unit", "unit", "Show Timing in Stats: each part of a tick, frames and physics steps"),
+    statCommand("stat memory", "memory", "Show Memory in Stats: textures, geometry, heap and app"),
+    statCommand("stat draws", "draws", "Show Rendering in Stats: draw calls, meshes and render times"),
+    statCommand("stat threads", "threads", "Show Threads in Stats: Worker messages, actors and ticks"),
     flagCommand("showcollision", (host, enabled) =>
       host.setShowCollision?.(enabled),
     ),

@@ -73,27 +73,27 @@ test("the stepping control walks a paused Simulation's visits both ways, and For
   // Back from the live run: the newest visit (Do N), then the one before it (Event Tick), with the counter the
   // previous tick left.
   await page.getByTestId("graph-step-back").click();
-  await expect(position(page)).toHaveText(/^Tick \d+ · Step 2 of 2$/);
+  await expect(position(page)).toHaveText(/^Tick \d+, Step 2 of 2$/);
   const tick = await tickOf(page);
   await expect(focusedNode(page)).toHaveAttribute("data-node-id", "count");
   await expect(counterWatch(page)).toHaveText(String(counter));
   await expect(page.getByTestId("graph-step-past")).toHaveCount(0);
   await page.getByTestId("graph-step-back").click();
-  await expect(position(page)).toHaveText(`Tick ${tick} · Step 1 of 2`);
+  await expect(position(page)).toHaveText(`Tick ${tick}, Step 1 of 2`);
   await expect(focusedNode(page)).toHaveAttribute("data-node-id", "tick");
   await expect(page.getByTestId("graph-step-past")).toBeVisible();
   await expect(counterWatch(page)).toHaveText(String(counter - 1));
 
   // Forward to the newest visit, then on into a new tick, which runs one tick and stops at its first visit.
   await page.getByTestId("graph-step-forward").click();
-  await expect(position(page)).toHaveText(`Tick ${tick} · Step 2 of 2`);
+  await expect(position(page)).toHaveText(`Tick ${tick}, Step 2 of 2`);
   await expect(counterWatch(page)).toHaveText(String(counter));
   await page.getByTestId("graph-step-forward").click();
-  await expect(position(page)).toHaveText(`Tick ${tick + 1} · Step 1 of 2`, { timeout: 15_000 });
+  await expect(position(page)).toHaveText(`Tick ${tick + 1}, Step 1 of 2`, { timeout: 15_000 });
   await expect(focusedNode(page)).toHaveAttribute("data-node-id", "tick");
   await expect(counterWatch(page)).toHaveText(String(counter));
   await page.getByTestId("graph-step-forward").click();
-  await expect(position(page)).toHaveText(`Tick ${tick + 1} · Step 2 of 2`);
+  await expect(position(page)).toHaveText(`Tick ${tick + 1}, Step 2 of 2`);
   await expect(counterWatch(page)).toHaveText(String(counter + 1));
 
   // Resuming leaves the review.

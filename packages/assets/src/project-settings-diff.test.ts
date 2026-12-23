@@ -53,7 +53,7 @@ const LOOKUP: ProjectDiffLookup = {
 };
 
 function diff(base: Uint8Array | null, compare: Uint8Array | null, lookup: ProjectDiffLookup = LOOKUP): AssetDiff {
-  return diffProjectVersions({ bytes: base, label: "main · 1a2b3c4" }, { bytes: compare, label: "Working Copy" }, lookup);
+  return diffProjectVersions({ bytes: base, label: "main (1a2b3c4)" }, { bytes: compare, label: "Working Copy" }, lookup);
 }
 
 function groupsOf(result: AssetDiff) {
@@ -179,20 +179,20 @@ describe("diffProjectVersions", () => {
     expect(changes(diff(physics(["Default", "Enemy"], 0b11, 0), physics(["Default", "Enemies"], 0b01, 0b10, "Player")))).toEqual([
       ["physics", "Collision Layer 2", "Enemy", "Enemies"],
       // The renamed layer is named in every mask that holds it.
-      ["physics", "Default · Blocks", "Default, Enemy", "Default, Enemies"],
-      ["physics", "Player · Name", "Pawn", "Player"],
-      ["physics", "Player · Layer", "Enemy", "Enemies"],
-      ["physics", "Player · Blocks", "Default, Enemy", "Default"],
-      ["physics", "Player · Overlaps", "None", "Enemies"],
+      ["physics", "Default › Blocks", "Default, Enemy", "Default, Enemies"],
+      ["physics", "Player › Name", "Pawn", "Player"],
+      ["physics", "Player › Layer", "Enemy", "Enemies"],
+      ["physics", "Player › Blocks", "Default, Enemy", "Default"],
+      ["physics", "Player › Overlaps", "None", "Enemies"],
     ]);
     // A preset only one version has, and a new layer.
     expect(changes(diff(physics(["Default"], 1, 0), manifest({ settings: { physics: { collisionLayers: ["Default", "Water"] } } })))).toEqual([
       ["physics", "Collision Layer 2", null, "Water"],
-      ["physics", "Default · Blocks", "Default", "Default, Water"],
-      ["physics", "Pawn · Name", "Pawn", null],
-      ["physics", "Pawn · Layer", "Layer 2", null],
-      ["physics", "Pawn · Blocks", "Default", null],
-      ["physics", "Pawn · Overlaps", "None", null],
+      ["physics", "Default › Blocks", "Default", "Default, Water"],
+      ["physics", "Pawn › Name", "Pawn", null],
+      ["physics", "Pawn › Layer", "Layer 2", null],
+      ["physics", "Pawn › Blocks", "Default", null],
+      ["physics", "Pawn › Overlaps", "None", null],
     ]);
   });
 
@@ -209,11 +209,11 @@ describe("diffProjectVersions", () => {
       } }),
     );
     expect(changes(result)).toEqual([
-      ["export", "Web · Bundle Debugger", "Off", "On"],
-      ["export", "Web · Water Tools", "No Override", "Off"],
+      ["export", "Web › Bundle Debugger", "Off", "On"],
+      ["export", "Web › Water Tools", "No Override", "Off"],
       ["tags", "Pickup", null, "ID 3"],
       ["tags", "Enemy.Boss", "ID 2", null],
-      ["rendering", "Glow · Enabled", "On", "Off"],
+      ["rendering", "Glow › Enabled", "On", "Off"],
       ["rendering", "Post-Process Pass Order", "Blur, Glow", "Glow, Blur"],
     ]);
   });
@@ -232,18 +232,18 @@ describe("diffProjectVersions", () => {
       ] } }),
     );
     expect(changes(result)).toEqual([
-      ["colorPalettes", "Hot · Name", "Warm", "Hot"],
-      ["colorPalettes", "Hot · Crimson · Name", "Red", "Crimson"],
-      ["colorPalettes", "Hot · Crimson", "#FF0000", "#CC000080"],
-      ["colorPalettes", "Hot · Color Order", "Red, Blue", "Blue, Crimson"],
-      ["colorPalettes", "New · Name", null, "New"],
-      ["colorPalettes", "New · Green · Name", null, "Green"],
-      ["colorPalettes", "New · Green", null, "#00FF00"],
-      ["colorPalettes", "Old · Name", "Old", null],
+      ["colorPalettes", "Hot › Name", "Warm", "Hot"],
+      ["colorPalettes", "Hot › Crimson › Name", "Red", "Crimson"],
+      ["colorPalettes", "Hot › Crimson", "#FF0000", "#CC000080"],
+      ["colorPalettes", "Hot › Color Order", "Red, Blue", "Blue, Crimson"],
+      ["colorPalettes", "New › Name", null, "New"],
+      ["colorPalettes", "New › Green › Name", null, "Green"],
+      ["colorPalettes", "New › Green", null, "#00FF00"],
+      ["colorPalettes", "Old › Name", "Old", null],
     ]);
     const group = groupsOf(result).find((entry) => entry.id === "colorPalettes")!;
     expect(group.title).toBe("Color Palettes");
-    expect(group.rows.find((row) => row.label === "Hot · Crimson")).toMatchObject({ baseColor: "#FF0000", compareColor: "#CC0000" });
+    expect(group.rows.find((row) => row.label === "Hot › Crimson")).toMatchObject({ baseColor: "#FF0000", compareColor: "#CC0000" });
   });
 
   it("shows plugin and extension enablement and extension settings by name, absent values at their defaults", () => {
@@ -305,7 +305,7 @@ describe("diffProjectVersions", () => {
   });
 
   it("names the version that cannot be read, and why", () => {
-    expect(() => diff(manifest({ version: 99 }), manifest())).toThrow(/^The Project Settings in main · 1a2b3c4 cannot be read: .*newer engine version/);
+    expect(() => diff(manifest({ version: 99 }), manifest())).toThrow(/^The Project Settings in main \(1a2b3c4\) cannot be read: .*newer engine version/);
     expect(() => diff(manifest(), new TextEncoder().encode("{ not json"))).toThrow(/^The Project Settings in Working Copy cannot be read: /);
     expect(() => diff(manifest(), new TextEncoder().encode(JSON.stringify({ guid: "g", settings: {} })))).toThrow(
       "The Project Settings in Working Copy cannot be read: Invalid project manifest: project.json is missing metadata, settings, scenes or graphs.",

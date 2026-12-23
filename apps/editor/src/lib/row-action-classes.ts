@@ -1,6 +1,6 @@
 /**
- * A tree row control that a fine pointer reveals on row hover or focus; touch
- * and keyboard users always see it.
+ * A tree row control that takes room only where it is wanted: on a selected row, on the one under a mouse or holding
+ * the focus, and while its own menu is open. Elsewhere the row's name has the room. `data-active="true"` keeps a
+ * control that shows a set flag (hidden, locked) on every row (`.quiet-row-action` in `editor-chrome.css`).
  */
-export const QUIET_ROW_ACTION =
-  "[@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:[[role=treeitem]:hover_&]:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:[[role=treeitem]:focus-within_&]:opacity-100";
+export const QUIET_ROW_ACTION = "quiet-row-action";

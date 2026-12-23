@@ -216,7 +216,7 @@ export function MarginField({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="text-muted-foreground pointer-coarse:size-[var(--touch-target)]"
+                className="text-muted-foreground pointer-coarse:size-[var(--touch-control)]"
                 aria-label={`${name} Sides`}
                 aria-expanded={expanded}
                 aria-controls={sidesId}

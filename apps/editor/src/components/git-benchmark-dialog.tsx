@@ -93,15 +93,15 @@ function StatusGate({ result }: { result: EditorGitBenchmarkResult }) {
 function TimingSummary({ result }: { result: EditorGitBenchmarkResult }) {
   const rows: Array<[string, string]> = [
     ["Files", String(result.files)],
-    ["Clone", `${formatMs(result.clone.ms)} · ${transfer(result.clone)}`],
+    ["Clone", `${formatMs(result.clone.ms)}, ${transfer(result.clone)}`],
     ["Status", formatMs(result.status.ms)],
     ["Commit", formatMs(result.commit.ms)],
-    ["Push", `${formatMs(result.push.ms)} · ${transfer(result.push)}`],
+    ["Push", `${formatMs(result.push.ms)}, ${transfer(result.push)}`],
     ["LFS Transfer", result.transfer === "native" ? "Native, between file and network" : "Whole body, through JavaScript"],
-    ["Create LFS Objects", `${formatMs(result.createObjects.ms)} · ${plural(result.createObjects.objects, "object", "objects")}, ${formatMiB(result.createObjects.bytes)}`],
+    ["Create LFS Objects", `${formatMs(result.createObjects.ms)}, ${plural(result.createObjects.objects, "object", "objects")}, ${formatMiB(result.createObjects.bytes)}`],
     ["LFS Commit", formatMs(result.lfsCommit.ms)],
-    ["LFS Upload", `${formatMs(result.lfsUpload.ms)} · ${plural(result.lfsUpload.objects, "object", "objects")}, ${formatMiB(result.lfsUpload.bytes)}`],
-    ["LFS Download", `${formatMs(result.lfsDownload.ms)} · ${plural(result.lfsDownload.objects, "object", "objects")}, ${formatMiB(result.lfsDownload.bytes)}`],
+    ["LFS Upload", `${formatMs(result.lfsUpload.ms)}, ${plural(result.lfsUpload.objects, "object", "objects")}, ${formatMiB(result.lfsUpload.bytes)}`],
+    ["LFS Download", `${formatMs(result.lfsDownload.ms)}, ${plural(result.lfsDownload.objects, "object", "objects")}, ${formatMiB(result.lfsDownload.bytes)}`],
   ];
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs" data-testid="git-benchmark-summary">
@@ -128,7 +128,7 @@ function MemorySummary({ result }: { result: EditorGitBenchmarkResult }) {
       peak.appAvailableBytes !== undefined ? `${formatMiB(peak.appAvailableBytes)} left` : null,
       peak.jsHeapBytes !== undefined ? `${formatMiB(peak.jsHeapBytes)} JS heap` : null,
     ].filter((part): part is string => part !== null);
-    return parts.length > 0 ? [[GIT_BENCHMARK_STAGE_LABELS[stage], parts.join(" · ")] as const] : [];
+    return parts.length > 0 ? [[GIT_BENCHMARK_STAGE_LABELS[stage], parts.join(", ")] as const] : [];
   });
   if (rows.length === 0) return null;
   return (
@@ -216,7 +216,7 @@ export function GitBenchmarkDialog({ open, onOpenChange }: GitBenchmarkDialogPro
             <DialogTitle>Git Benchmark</DialogTitle>
             <DialogDescription>
               {run.kind === "running"
-                ? `${run.repositoryUrl} · ${run.branch}`
+                ? `${run.repositoryUrl} (${run.branch})`
                 : "Times a shallow clone, a status of the unchanged tree, a commit, a push and Git LFS uploads and downloads on this device."}
             </DialogDescription>
           </DialogHeader>

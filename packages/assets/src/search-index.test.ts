@@ -218,7 +218,7 @@ describe("ProjectSearchIndex", () => {
 
     for (const [position, [type, label]] of labels.entries()) {
       const hit = index.query(`Item${position}`).find((entry) => entry.label === `Item${position}`);
-      expect(hit?.description, type).toBe(`${label} · assets/item${position}.hasset`);
+      expect(hit?.description, type).toBe(`${label}, assets/item${position}.hasset`);
     }
     expect(index.query("material instance").map((entry) => entry.label)).toContain("Item9");
   });

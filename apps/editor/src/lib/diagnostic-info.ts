@@ -43,7 +43,7 @@ export function clipText(text: string, max = 240): string {
 export function formatDiagnosticEnvironment(environment: DiagnosticEnvironment): string[] {
   return [
     `App: ${environment.appVersion || "dev"}${environment.buildLabel ? ` (${environment.buildLabel})` : ""}`,
-    `Device: ${environment.platform} · touch ${environment.touchPoints} · DPR ${environment.devicePixelRatio} · screen ${environment.screen} · viewport ${environment.viewport} · cores ${environment.cores ?? "?"} · memory ${environment.memoryGb === null ? "?" : `${environment.memoryGb} GB`}`,
+    `Device: ${environment.platform}, touch ${environment.touchPoints}, DPR ${environment.devicePixelRatio}, screen ${environment.screen}, viewport ${environment.viewport}, cores ${environment.cores ?? "?"}, memory ${environment.memoryGb === null ? "?" : `${environment.memoryGb} GB`}`,
     `Browser: ${clipText(environment.userAgent, 300)}`,
   ];
 }

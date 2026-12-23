@@ -52,6 +52,6 @@ export function inputAssetLabels(entries: readonly { label: string; path?: strin
     if (byLabel.get(entry.label)! < 2 || !entry.path) return entry.label;
     const folder = assetFolder(entry.path);
     const location = folder && folders.get(`${entry.label}\n${folder}`)! < 2 ? folder : entry.path;
-    return `${entry.label} · ${location}`;
+    return `${entry.label} (${location})`;
   });
 }

@@ -1,22 +1,16 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@haptic/ui/components/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@haptic/ui/components/dialog";
-import { popupMenuFrame } from "./catalog-menu";
 import { useCloseOnDocumentationOpened } from "./documentation";
 import { stopPlainKeyPropagation } from "./field-keys";
 import { SearchInput } from "./search-input";
-import {
-  POPUP_PICKER_ATTRIBUTE,
-  usePopupOutsideDismiss,
-} from "./use-popup-outside-dismiss";
-import { useSearchFocusOnOpen } from "./use-search-focus-on-open";
-import { Separator } from "@haptic/ui/components/separator";
 import {
   Select,
   SelectContent,
@@ -52,29 +46,19 @@ export interface CatalogDialogProps {
   search: string;
   onSearchChange: (value: string) => void;
   searchPlaceholder?: string;
-  /** Controls after the search field in its fixed row (a category's Filter and Sort); the field fills the rest. */
-  searchAccessory?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-  /** `medium` suits pick lists and leaves the editor visible; `large` suits settings. */
-  size?: "large" | "medium";
   /**
-   * `dialog` (default) is a centered modal sized by `size`. `popup` is a
-   * compact context popup (680x500, clamped to the safe viewport) placed at
-   * `anchor`, centered without one: no backdrop dimming or Close button, a
-   * smaller header, and it closes instantly on Escape or any outside press.
+   * `medium` suits pick lists and leaves the editor visible; `large` suits
+   * settings: full screen, the title, search and categories on the frame beside
+   * one sheet that holds the open category, its heading and **Done**.
    */
-  presentation?: "dialog" | "popup";
-  /** Viewport point a `popup` opens from. */
-  anchor?: { x: number; y: number } | null;
-  /** Body scroll offset applied each time the body mounts (every open). */
-  initialScrollTop?: number;
-  onBodyScroll?: (scrollTop: number) => void;
+  size?: "large" | "medium";
+  /** `large` only: the sheet's heading row, before Done; the open category's name by default. */
+  heading?: ReactNode;
   "data-testid"?: string;
   className?: string;
 }
-
-const POPUP_SIZE = { width: 680, height: 500 };
 
 function categorySections(
   categories: CatalogCategory[],
@@ -116,14 +100,10 @@ export function CatalogDialog({
   search,
   onSearchChange,
   searchPlaceholder = "Search",
-  searchAccessory,
   children,
   footer,
+  heading,
   size = "large",
-  presentation = "dialog",
-  anchor,
-  initialScrollTop,
-  onBodyScroll,
   "data-testid": testId,
   className,
 }: CatalogDialogProps) {
@@ -131,40 +111,178 @@ export function CatalogDialog({
     () => categorySections(categories, groups),
     [categories, groups],
   );
-  const popup = presentation === "popup";
-  const focusesSearch = useSearchFocusOnOpen();
+  const sheet = size === "large";
   const searchRef = useRef<HTMLInputElement>(null);
-  const bodyRef = useRef<HTMLDivElement | null>(null);
-  // The body mounts on every open; restore the host's offset as it attaches.
-  const attachBody = useCallback(
-    (node: HTMLDivElement | null) => {
-      bodyRef.current = node;
-      if (node && initialScrollTop) node.scrollTop = initialScrollTop;
-    },
-    [initialScrollTop],
-  );
+  const bodyRef = useRef<HTMLDivElement>(null);
   const pickCategory = (id: string) => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
     onCategoryChange(id);
   };
-  usePopupOutsideDismiss(open && popup, () => onOpenChange(false));
   // Opening documentation, such as from a settings heading, closes the dialog and leaves focus with the page.
   const closedForDocumentation = useCloseOnDocumentationOpened(open, () => onOpenChange(false));
-  const frame = popup ? popupMenuFrame(anchor, POPUP_SIZE) : null;
-  const pickerProps = { [POPUP_PICKER_ATTRIBUTE]: "" };
+
+  const header = (
+    <DialogHeader
+      className={cn(
+        "shrink-0",
+        sheet ? "min-h-11 px-2.5 pt-1" : "min-h-14 px-4 py-3 pr-14",
+      )}
+    >
+      <DialogTitle>{title}</DialogTitle>
+      {description ? (
+        <DialogDescription>{description}</DialogDescription>
+      ) : null}
+    </DialogHeader>
+  );
+  const categoryPicker = (
+    <div
+      className={cn(
+        "catalog-category-picker shrink-0 pb-2",
+        sheet ? "px-2.5" : "px-4",
+      )}
+    >
+      <Select
+        items={categories.map((category) => ({
+          value: category.id,
+          label: category.label,
+        }))}
+        value={activeCategoryId}
+        onValueChange={(id) => {
+          if (id !== null) pickCategory(id);
+        }}
+      >
+        <SelectTrigger
+          aria-label="Category"
+          className="min-h-[var(--touch-control)] w-full"
+          data-testid={testId ? `${testId}-category-picker` : undefined}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent align="start">
+          {sections.map((section, index) => (
+            <SelectGroup key={section.label ?? `ungrouped-${index}`}>
+              {section.label ? (
+                <SelectLabel>{section.label}</SelectLabel>
+              ) : null}
+              {section.items.map((category) => (
+                <SelectItem key={category.id} value={category.id}>
+                  <span className="min-w-0 flex-1 truncate">
+                    {category.label}
+                  </span>
+                  {typeof category.count === "number" ? (
+                    <span className="text-muted-foreground">
+                      {category.count}
+                    </span>
+                  ) : null}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+  const searchRow = (
+    <div
+      className={cn(
+        "flex shrink-0 items-center gap-2",
+        sheet ? "px-2.5 pb-2" : "px-4 pb-3",
+      )}
+      onKeyDown={(event) => {
+        // Keep Escape free so the CatalogDialog can dismiss; block other
+        // keystrokes from leaking into the graph behind the modal. Ctrl/Cmd
+        // chords go on, so Save All's keeps the browser's Save Page closed.
+        if (event.key === "Escape") return;
+        stopPlainKeyPropagation(event);
+      }}
+      onKeyUp={(event) => {
+        if (event.key === "Escape") return;
+        event.stopPropagation();
+      }}
+    >
+      <SearchInput
+        ref={searchRef}
+        aria-label={searchPlaceholder}
+        value={search}
+        onChange={onSearchChange}
+        placeholder={searchPlaceholder}
+        className="min-h-[var(--chrome-row,28px)]"
+        data-testid={testId ? `${testId}-search` : undefined}
+      />
+    </div>
+  );
+  const categoryNav = (
+    <nav
+      aria-label="Categories"
+      className={cn(
+        "catalog-sidebar flex flex-col overflow-y-auto overscroll-y-contain",
+        sheet ? "min-h-0 flex-1 gap-3 px-2.5" : "w-44 shrink-0 gap-2 px-2 pb-2",
+      )}
+      data-testid={testId ? `${testId}-categories` : undefined}
+    >
+      {sections.map((section, index) => (
+        <div
+          key={section.label ?? `ungrouped-${index}`}
+          className={cn("flex flex-col", !sheet && "gap-0.5")}
+        >
+          {section.label ? (
+            <p className={cn("px-2.5 pb-1 text-[11px] font-medium text-muted-foreground", index > 0 && !sheet ? "pt-2.5" : "pt-1")}>
+              {section.label}
+            </p>
+          ) : null}
+          {section.items.map((category) => {
+            const active = activeCategoryId === category.id;
+            return (
+              <Button
+                key={category.id}
+                type="button"
+                size="sm"
+                variant={active ? "secondary" : "ghost"}
+                className={cn(
+                  "justify-start rounded-md px-2.5",
+                  // The settings list reads like the editor's trees: plain 13px rows, one after the other.
+                  sheet ? "text-[13px] font-normal" : "text-xs",
+                  !active && "text-foreground/80",
+                  category.count === 0 && !active && "text-muted-foreground/60",
+                )}
+                onClick={() => pickCategory(category.id)}
+                aria-current={active ? "true" : undefined}
+                data-testid={
+                  testId ? `${testId}-category-${category.id}` : undefined
+                }
+              >
+                <span className="min-w-0 flex-1 truncate text-left">{category.label}</span>
+                {typeof category.count === "number" ? (
+                  <span className="text-xs text-muted-foreground">
+                    {category.count}
+                  </span>
+                ) : null}
+              </Button>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+  const body = (
+    <div
+      ref={bodyRef}
+      tabIndex={-1}
+      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain outline-none"
+      style={{ overflowY: "auto" }}
+      data-testid={testId ? `${testId}-body` : undefined}
+    >
+      <div className={sheet ? "catalog-dialog-content" : "p-4 pt-1"}>{children}</div>
+    </div>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid={testId}
-        data-presentation={presentation}
-        {...(popup ? pickerProps : {})}
-        showCloseButton={!popup}
-        overlayClassName={
-          popup ? "bg-transparent data-closed:animate-none" : undefined
-        }
+        showCloseButton={!sheet}
         initialFocus={(interaction) => {
-          if (popup ? !focusesSearch(interaction) : interaction !== "keyboard") return bodyRef.current;
+          if (interaction !== "keyboard") return bodyRef.current;
           // Typing replaces a search the host kept from the last time.
           searchRef.current?.select();
           return searchRef.current;
@@ -172,170 +290,47 @@ export function CatalogDialog({
         finalFocus={!closedForDocumentation}
         className={cn(
           "catalog-dialog max-w-none sm:max-w-none",
-          popup
-            ? "translate-x-0 translate-y-0 rounded-lg data-closed:animate-none"
-            : "editor-dialog-large",
-          !popup && size === "medium" && "catalog-dialog-medium",
+          "editor-dialog-large",
+          sheet ? "catalog-dialog-sheet" : "catalog-dialog-medium",
           className,
         )}
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
-        style={frame ?? undefined}
       >
-        <DialogHeader
-          className={cn(
-            "shrink-0",
-            popup ? "min-h-0 px-3 pt-2 pb-1.5" : "min-h-14 border-b px-4 py-3 pr-14",
-          )}
-        >
-          <DialogTitle className={popup ? "text-sm" : undefined}>{title}</DialogTitle>
-          {description ? (
-            <DialogDescription>{description}</DialogDescription>
-          ) : null}
-        </DialogHeader>
-        <div
-          className={cn(
-            "catalog-category-picker shrink-0 border-b py-2",
-            popup ? "px-3" : "px-4",
-          )}
-        >
-          <Select
-            items={categories.map((category) => ({
-              value: category.id,
-              label: category.label,
-            }))}
-            value={activeCategoryId}
-            onValueChange={(id) => {
-              if (id !== null) pickCategory(id);
-            }}
-          >
-            <SelectTrigger
-              aria-label="Category"
-              className="min-h-[var(--touch-target,44px)] w-full"
-              data-testid={testId ? `${testId}-category-picker` : undefined}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start" {...pickerProps}>
-              {sections.map((section, index) => (
-                <SelectGroup key={section.label ?? `ungrouped-${index}`}>
-                  {section.label ? (
-                    <SelectLabel>{section.label}</SelectLabel>
-                  ) : null}
-                  {section.items.map((category) => (
-                    <SelectItem key={category.id} value={category.id}>
-                      <span className="min-w-0 flex-1 truncate">
-                        {category.label}
-                      </span>
-                      {typeof category.count === "number" ? (
-                        <span className="text-muted-foreground">
-                          {category.count}
-                        </span>
-                      ) : null}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-2 border-b",
-            popup ? "px-3 pb-2" : "px-4 py-2",
-          )}
-          onKeyDown={(event) => {
-            // Keep Escape free so the CatalogDialog can dismiss; block other
-            // keystrokes from leaking into the graph behind the modal. Ctrl/Cmd
-            // chords go on, so Save All's keeps the browser's Save Page closed.
-            if (event.key === "Escape") return;
-            stopPlainKeyPropagation(event);
-          }}
-          onKeyUp={(event) => {
-            if (event.key === "Escape") return;
-            event.stopPropagation();
-          }}
-        >
-          <SearchInput
-            ref={searchRef}
-            aria-label={searchPlaceholder}
-            value={search}
-            onChange={onSearchChange}
-            placeholder={searchPlaceholder}
-            className={cn("min-h-[var(--chrome-row,28px)]", popup && "h-7")}
-            data-testid={testId ? `${testId}-search` : undefined}
-          />
-          {searchAccessory}
-        </div>
-        <div className="flex min-h-0 flex-1">
-          <nav
-            aria-label="Categories"
-            className={cn(
-              "catalog-sidebar flex shrink-0 flex-col overflow-y-auto overscroll-y-contain border-r bg-sidebar",
-              popup ? "w-36 gap-1 p-1.5" : "w-44 gap-2 p-2",
-            )}
-            data-testid={testId ? `${testId}-categories` : undefined}
-          >
-            {sections.map((section, index) => (
-              <div
-                key={section.label ?? `ungrouped-${index}`}
-                className="flex flex-col gap-1"
-              >
-                {section.label ? (
-                  <>
-                    {index > 0 ? <Separator className="my-1" /> : null}
-                    <p className="px-2 pt-1 text-xs font-medium text-muted-foreground">
-                      {section.label}
-                    </p>
-                  </>
-                ) : null}
-                {section.items.map((category) => {
-                  const active = activeCategoryId === category.id;
-                  return (
-                    <Button
-                      key={category.id}
-                      type="button"
-                      size="sm"
-                      variant={active ? "secondary" : "ghost"}
-                      className={cn(
-                        "justify-between rounded-md",
-                        category.count === 0 && !active && "text-muted-foreground/60",
-                      )}
-                      onClick={() => pickCategory(category.id)}
-                      aria-current={active ? "true" : undefined}
-                      data-testid={
-                        testId ? `${testId}-category-${category.id}` : undefined
-                      }
-                    >
-                      <span className="truncate">{category.label}</span>
-                      {typeof category.count === "number" ? (
-                        <span className="text-xs text-muted-foreground">
-                          {category.count}
-                        </span>
-                      ) : null}
-                    </Button>
-                  );
-                })}
+        {sheet ? (
+          <div className="catalog-dialog-frame flex min-h-0 flex-1">
+            <div className="catalog-dialog-side flex shrink-0 flex-col">
+              {header}
+              {categoryPicker}
+              {searchRow}
+              {categoryNav}
+            </div>
+            <div className="catalog-dialog-page flex min-h-0 min-w-0 flex-1 flex-col">
+              <div className="catalog-dialog-heading flex shrink-0 items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  {heading ?? (
+                    <h3 className="truncate text-lg font-semibold tracking-tight">
+                      {categories.find((category) => category.id === activeCategoryId)?.label}
+                    </h3>
+                  )}
+                </div>
+                <DialogClose render={<Button size="sm" className="catalog-dialog-done" />}>Done</DialogClose>
               </div>
-            ))}
-          </nav>
-          <div
-            ref={attachBody}
-            tabIndex={-1}
-            className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain outline-none"
-            style={{ overflowY: "auto" }}
-            onScroll={
-              onBodyScroll
-                ? (event) => onBodyScroll(event.currentTarget.scrollTop)
-                : undefined
-            }
-            data-testid={testId ? `${testId}-body` : undefined}
-          >
-            <div className={popup ? "p-3" : "p-4"}>{children}</div>
+              {body}
+              {footer ? <div className="catalog-dialog-footer shrink-0 border-t">{footer}</div> : null}
+            </div>
           </div>
-        </div>
-        {footer ? (
-          <div className="shrink-0 border-t bg-muted/40 px-4 py-3">{footer}</div>
-        ) : null}
+        ) : (
+          <>
+            {header}
+            {categoryPicker}
+            {searchRow}
+            <div className="flex min-h-0 flex-1">
+              {categoryNav}
+              {body}
+            </div>
+            {footer ? <div className="shrink-0 border-t px-4 py-3">{footer}</div> : null}
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

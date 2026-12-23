@@ -29,8 +29,8 @@ function valueLabel(value: RuntimeInspectorValue): string {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     if (value.$runtime === "unavailable") return String(value.reason ?? "Unavailable");
     if (value.$runtime === "undefined") return "Not Set";
-    if (value.$runtime === "reference") return `Reference · ${String(value.classId ?? "Object")}`;
-    if (value.$runtime === "array" || value.$runtime === "map") return `${value.$runtime === "array" ? "Array" : "Map"} · ${value.length} Items`;
+    if (value.$runtime === "reference") return `Reference to ${String(value.classId ?? "Object")}`;
+    if (value.$runtime === "array" || value.$runtime === "map") return `${value.$runtime === "array" ? "Array" : "Map"} of ${value.length} Items`;
   }
   return typeof value === "string" ? value : JSON.stringify(value);
 }
@@ -178,7 +178,7 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
     <PropertyGrid rows={[row]} />
     <p role="status" className="px-2 text-xs text-muted-foreground">{field.status ?? capabilityLabel}</p>
     {canExpand ? <Button size="sm" variant="ghost" onClick={() => { if (expandedValue) setExpandedValue(null); else void expand(); }}>{expandedValue ? "Close Value" : "Inspect Value"}</Button> : null}
-    {expandedValue ? <div className="px-2"><pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(expandedValue, null, 2)}</pre><p className="text-xs text-muted-foreground">Last requested value · does not poll while expanded.</p>{nextOffset !== undefined ? <Button size="sm" variant="outline" onClick={() => void expand(nextOffset)}>Next Value Page</Button> : null}</div> : null}
+    {expandedValue ? <div className="px-2"><pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(expandedValue, null, 2)}</pre><p className="text-xs text-muted-foreground">Last requested value; it does not poll while expanded.</p>{nextOffset !== undefined ? <Button size="sm" variant="outline" onClick={() => void expand(nextOffset)}>Next Value Page</Button> : null}</div> : null}
     {valueError ? <p role="status" className="px-2 text-xs text-destructive">{valueError}</p> : null}
     {assetType ? <AssetPicker open={picker} onOpenChange={setPicker} assets={materialSlotPickerAssets(slotDomain, assets, domainOf)}
       allowedTypes={assetType === "Material" ? MATERIAL_ASSET_TYPES : TEXTURE_ASSET_TYPES} createTypes={[]} title={`Pick ${assetTypeLabel(assetType)}`}
@@ -220,7 +220,7 @@ export function SimulationInspector({ store, panel, scrollView }: {
   );
   return <PanelFrame data-testid="simulation-inspector" scrollMemory={scrollView?.(`runtime:${identity ?? ""}`)}>
     <div className="p-2"><SearchInput value={search} onChange={setSearch} placeholder="Search Runtime Properties" /></div>
-    <p className="px-2 pb-2 text-xs text-muted-foreground">{selectedRow ? `${selectedRow.name || selectedRow.classId} · Tick ${state.tickIndex}` : state.selected ? "Selected Runtime Object" : "Select a runtime object in the Outliner or viewport."}</p>
+    <p className="px-2 pb-2 text-xs text-muted-foreground">{selectedRow ? `${selectedRow.name || selectedRow.classId}, tick ${state.tickIndex}` : state.selected ? "Selected Runtime Object" : "Select a runtime object in the Outliner or viewport."}</p>
     {state.selectionError ? <p role="status" className="p-2 text-xs text-destructive">{state.selectionError}</p> : null}
     {selection ? <EditorReadOnlyContext.Provider value={false}><div key={identity} className="space-y-2 pb-2">
       {!search ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.simulationInspector}>

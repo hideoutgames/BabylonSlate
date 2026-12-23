@@ -4,7 +4,7 @@ A [Camera](../components/camera.md) component is a view the player can see in Pl
 
 ## Add a camera
 
-- Open **Place Actors > Camera > Camera**, or add a **Camera** component with **Add Component > Camera**.
+- Open **Place Actors > Basic > Camera**, or add a **Camera** component with **Add Component > Camera**.
 - A camera looks along its actor's forward (+Z) axis. Move and rotate the actor to frame the shot.
 - Select a camera to see its view frustum and a small preview of its view in the corner of the viewport.
 

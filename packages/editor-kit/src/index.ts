@@ -14,14 +14,13 @@ export {
   popupMenuFrame,
 } from "./catalog-menu";
 export { POPUP_PICKER_ATTRIBUTE, usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
+export { useSearchFocusOnOpen } from "./use-search-focus-on-open";
 export {
   CatalogCard,
   CatalogCardGrid,
-  CatalogSection,
   CatalogSectionHeading,
   type CatalogCardProps,
 } from "./catalog-card";
-export { CatalogResultRow, type CatalogResultRowProps } from "./catalog-result-row";
 export { SearchInput, type SearchInputProps } from "./search-input";
 export { PanelFrame } from "./panel-frame";
 export {
@@ -125,7 +124,8 @@ export {
   type KeyframeTimelineRow,
   type KeyframeTimelineView,
 } from "./keyframe-timeline-model";
-export { TOUCH_ROW_HEIGHT, isTouchUi, setTouchUi, useTouchUi } from "./touch-ui";
+export { ResetButton } from "./reset-button";
+export { PHONE_LAYOUT_QUERY, TOUCH_ROW_HEIGHT, isTouchUi, setTouchTargetScale, setTouchUi, useListRowHeight, useTouchUi } from "./touch-ui";
 export {
   CONTEXT_MENU_LONG_PRESS_MS,
   DOUBLE_TAP_MS,
@@ -257,6 +257,7 @@ export {
   type CurveEditorConstraints,
   type CurveEditorKind,
   type CurveEditorValue,
+  rulerTicks as valueRulerTicks,
 } from "./curve-editor-model";
 export { RangeField, type RangeFieldProps } from "./range-field";
 export {
@@ -307,6 +308,7 @@ export {
   type TreeViewNode,
   type TreeViewProps,
 } from "./tree-view";
+export { TreeFolderIcon } from "./tree-folder-icon";
 export {
   WINDOWED_SLICE_OVERSCAN,
   windowedSlice,

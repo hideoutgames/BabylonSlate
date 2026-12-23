@@ -75,6 +75,7 @@ import {
 import { claimContextMenuEvent, useContextMenu, type ContextMenuItem } from "./use-context-menu";
 import { canCopyPropertyRow, canPastePropertyRow, copyPropertyRow, pastePropertyRow } from "./property-clipboard";
 import { LabelHint } from "./label-hint";
+import { ResetButton } from "./reset-button";
 import { MIXED_VALUES_LABEL } from "./numeric-expression";
 import "./styles/property-grid.css";
 
@@ -638,7 +639,7 @@ function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }
   }
   return <SelectAllInput
     id={`property-${row.id}`}
-    className="min-h-[var(--chrome-row,28px)] px-2"
+    className="h-[var(--chrome-row,28px)] px-2 md:text-xs"
     value={draft ?? (row.mixed ? "" : row.value)}
     placeholder={row.mixed ? MIXED_VALUES_LABEL : undefined}
     disabled={row.disabled}
@@ -850,7 +851,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       return (
         <FieldLabel
           htmlFor={`property-${row.id}`}
-          className="flex min-h-[var(--chrome-row,28px)] w-full items-center gap-2 rounded-md border border-input bg-control px-2 py-1"
+          className="flex min-h-[var(--property-control-height,var(--chrome-row,28px))] w-full items-center gap-2 has-data-checked:bg-transparent dark:has-data-checked:bg-transparent"
         >
           <Checkbox
             id={`property-${row.id}`}
@@ -869,7 +870,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       );
     case "info":
       return (
-        <span id={`property-${row.id}`} className="flex min-h-[var(--chrome-row,28px)] min-w-0 items-center px-2 text-sm text-muted-foreground tabular-nums" data-testid={`property-${row.id}`}>
+        <span id={`property-${row.id}`} className="flex min-h-[var(--property-control-height,var(--chrome-row,28px))] min-w-0 items-center px-2 text-sm text-muted-foreground tabular-nums" data-testid={`property-${row.id}`}>
           <SelectableText className="min-w-0 truncate">{row.value}</SelectableText>
         </span>
       );
@@ -884,7 +885,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
         >
           <SelectTrigger
             id={`property-${row.id}`}
-            className="min-h-[var(--chrome-row,28px)] w-full"
+            size="sm"
+            className="min-h-[var(--property-control-height,var(--chrome-row,28px))] w-full px-2 text-xs"
             disabled={row.disabled}
             data-testid={`property-${row.id}`}
           >
@@ -1012,7 +1014,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
             }}
             data-testid={`property-${row.id}-slider`}
           />
-          <div className="w-20 shrink-0">
+          <div className="w-16 shrink-0">
             <NumericDragField
               id={`property-${row.id}`}
               value={row.value}
@@ -1060,7 +1062,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           <Button
             id={`property-${row.id}`}
             variant="outline"
-            className="min-h-[var(--chrome-row,28px)] h-auto w-full justify-start"
+            size="sm"
+            className="h-auto min-h-[var(--property-control-height,var(--chrome-row,28px))] w-full justify-start px-2 text-xs font-normal"
             disabled={row.disabled}
             onClick={row.onPick}
             data-testid={`property-${row.id}`}
@@ -1184,17 +1187,13 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
 function rowResetButton(row: PropertyRow, name: string) {
   if (!hasDefault(row) || row.disabled || (row.kind === "text" && row.readOnly) || (row.kind === "custom" && !row.onChange)) return null;
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      className="text-muted-foreground"
+    <ResetButton
+      name={name}
+      data-row-reset=""
       disabled={isAtDefault(row)}
-      aria-label={`Reset ${name}`}
       onClick={() => resetRow(row)}
       data-testid={`property-${row.id}-reset`}
-    >
-      <span aria-hidden="true">↺</span>
-    </Button>
+    />
   );
 }
 
@@ -1310,7 +1309,7 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
   };
 }
 
-/** PropertyGrid section band, for Details sections that mix property rows with lists or summaries. */
+/** PropertyGrid section heading, for Details sections that mix property rows with lists or summaries. */
 export function PropertySectionTitle({
   children,
   aside,
@@ -1319,7 +1318,7 @@ export function PropertySectionTitle({
   aside?: ReactNode;
 }) {
   return (
-    <h3 className="flex min-w-0 items-center gap-2 bg-panel-header px-2 py-1.5 text-xs font-semibold text-foreground">
+    <h3 className="flex min-w-0 items-center gap-2 px-2 pt-3 pb-1.5 text-sm font-semibold text-foreground">
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {aside}
     </h3>
@@ -1403,7 +1402,7 @@ export function PropertyGrid({
               className={
                 compact
                   ? "gap-0.5 px-0 py-0"
-                  : "gap-0.5 border-b border-border/30 px-2 py-1"
+                  : "gap-0.5 px-2 py-[3px]"
               }
             >
               {orientation === "horizontal" ? (

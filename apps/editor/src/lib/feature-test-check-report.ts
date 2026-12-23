@@ -56,7 +56,7 @@ const LONG_FRAME_LABELS: Record<LongFrameCause, string> = {
 
 /**
  * A window's long frames a second, of about three display intervals and of four or more, each split by what ran in
- * them: `3x 0.4/s (none of ours 0.3, render 0.1) · 4+x 5.2/s (none of ours 4.8, timer 250 0.4)`.
+ * them: `3x 0.4/s (none of ours 0.3, render 0.1); 4+x 5.2/s (none of ours 4.8, timer 250 0.4)`.
  */
 export function longFramesText(longFrames: LongFrameAttribution): string {
   const seconds = longFrames.ms / 1000;
@@ -66,7 +66,7 @@ export function longFramesText(longFrames: LongFrameAttribution): string {
     const total = causes.reduce((sum, cause) => sum + counts[cause]!, 0);
     return total ? `${rate(total)}/s (${causes.map((cause) => `${LONG_FRAME_LABELS[cause]} ${rate(counts[cause]!)}`).join(", ")})` : "0/s";
   };
-  return `3x ${part(longFrames.three)} · 4+x ${part(longFrames.four)}`;
+  return `3x ${part(longFrames.three)}; 4+x ${part(longFrames.four)}`;
 }
 
 /** The legend of a long frames line. */
@@ -100,8 +100,8 @@ type Programs = NonNullable<FeatureTestBenchmarkSample["programs"]>;
 function programsText(programs: Programs): string {
   const passes = firstDrawPasses(programs.passes);
   const materials = programs.materials;
-  return `${programs.programs} on the Engine · ${programs.neverDrawn} never drawn · ${programs.shaders} shaders, at most ${programs.mostVariants} programs of one${passes ? ` · by first pass: ${passes}` : ""}` +
-    ` · Material builds ${materials.builds} on ${materials.programs} programs (${materials.adopted} adopted one, ${materials.sameShaderRebuilds} rebuilt unchanged)`;
+  return `${programs.programs} on the Engine; ${programs.neverDrawn} never drawn; ${programs.shaders} shaders, at most ${programs.mostVariants} programs of one${passes ? `; by first pass: ${passes}` : ""}` +
+    `; Material builds ${materials.builds} on ${materials.programs} programs (${materials.adopted} adopted one, ${materials.sameShaderRebuilds} rebuilt unchanged)`;
 }
 
 /**
@@ -114,7 +114,7 @@ function cpuWithoutDrawsText(counters: PlayCounters | null | undefined): string 
   if (without === undefined || cpu === undefined || cpu <= 0) return null;
   const draws = counters?.draws?.median ?? 0;
   const perDraw = draws > 0
-    ? ` · per draw call ${Math.round(without / draws * 1000)} µs without and ${Math.round(Math.max(0, cpu - without) / draws * 1000)} µs for the draw`
+    ? `; per draw call ${Math.round(without / draws * 1000)} µs without and ${Math.round(Math.max(0, cpu - without) / draws * 1000)} µs for the draw`
     : "";
   return `${without.toFixed(1)} ms of ${cpu.toFixed(1)} ms a frame (${Math.round(without / cpu * 100)}%); draws, clears and uniform uploads take the rest${perDraw}`;
 }
@@ -135,7 +135,7 @@ const WEBGL_GROUP_LABELS: Record<WebGlCallGroup, string> = {
 
 /**
  * Where a frame's main-thread time went inside WebGL: `9.8 ms a frame in WebGL of 31.4 ms cpu (3 windows, 40 frames
- * each) · fenceSync 2.10 (1) · ...`, each group's ms (calls) per frame; groups with no call left out.
+ * each); fenceSync 2.10 (1); ...`, each group's ms (calls) per frame; groups with no call left out.
  */
 export function webGlCallsText(sample: WebGlCallSample): string {
   const groups = (Object.keys(WEBGL_GROUP_LABELS) as WebGlCallGroup[]).flatMap((group) => {
@@ -144,7 +144,7 @@ export function webGlCallsText(sample: WebGlCallSample): string {
     return [`${WEBGL_GROUP_LABELS[group]} ${entry.ms.toFixed(2)} (${entry.calls >= 10 ? Math.round(entry.calls) : entry.calls.toFixed(1)})`];
   });
   const cpu = sample.cpuMs !== null ? ` of ${sample.cpuMs.toFixed(1)} ms cpu` : "";
-  return `${sample.totalMs.toFixed(1)} ms a frame in WebGL${cpu} (${sample.windows} windows, ${Math.round(sample.frames)} frames each) · ${groups.join(" · ")}`;
+  return `${sample.totalMs.toFixed(1)} ms a frame in WebGL${cpu} (${sample.windows} windows, ${Math.round(sample.frames)} frames each); ${groups.join("; ")}`;
 }
 
 /** The legend of a WebGL calls line. */
@@ -174,7 +174,7 @@ function layerBatchesText(stats: LayerBatches): string {
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : noun.endsWith("h") ? "es" : "s"}`;
   const alone = (Object.keys(ALONE_LABELS) as OverlayAloneReason[]).map((reason) => [stats.alone[reason], ALONE_LABELS[reason]] as const)
     .filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).map(([n, label]) => `${n} ${label}`).join(", ");
-  return `${count(stats.visuals, "visual")} in ${count(stats.draws, "draw")} · ${stats.batched} in ${count(stats.batches, "batch")}${alone ? ` · alone: ${alone}` : ""}`;
+  return `${count(stats.visuals, "visual")} in ${count(stats.draws, "draw")}; ${stats.batched} in ${count(stats.batches, "batch")}${alone ? `; alone: ${alone}` : ""}`;
 }
 
 type LayerFrame = NonNullable<RenderDiagnostics["layerFrame"]>;
@@ -187,9 +187,9 @@ function layerFrameText(stats: LayerFrame): string {
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : noun.endsWith("h") ? "es" : "s"}`;
   const before = stats.beforeWorld;
   return `${count(stats.scenes, "scene")} in ${stats.ms.toFixed(2)} ms (${stats.batchMs.toFixed(2)} in batched passes, ` +
-    `${Math.max(0, stats.ms - stats.batchMs).toFixed(2)} per-Scene work) · ${count(stats.clears, "clear")} (${stats.depthClears} of depth) · ` +
-    `${count(stats.targetSwitches, "target switch")} · ${count(stats.uploads, "upload")} · ` +
-    `before the world: ${before.ms.toFixed(2)} ms, ${count(before.uploads, "upload")}, ${count(before.targetSwitches, "target switch")} · ` +
+    `${Math.max(0, stats.ms - stats.batchMs).toFixed(2)} per-Scene work); ${count(stats.clears, "clear")} (${stats.depthClears} of depth); ` +
+    `${count(stats.targetSwitches, "target switch")}; ${count(stats.uploads, "upload")}; ` +
+    `before the world: ${before.ms.toFixed(2)} ms, ${count(before.uploads, "upload")}, ${count(before.targetSwitches, "target switch")}; ` +
     `backbuffer: ${count(stats.backbuffer.depthClears, "depth-stencil clear")}, ${stats.backbuffer.elided} left out as already cleared`;
 }
 
@@ -200,8 +200,8 @@ type RetainedShadows = NonNullable<RenderDiagnostics["shadowRetained"]>;
  * layers that uploaded rows inside the shadow stage.
  */
 function retainedShadowsText(stats: RetainedShadows): string {
-  const each = stats.calls ? ` · ${(stats.drawn / stats.calls).toFixed(1)} caster draws a draw` : "";
-  const late = stats.lateUploads ? ` · ${stats.lateUploads} late row uploads` : "";
+  const each = stats.calls ? `; ${(stats.drawn / stats.calls).toFixed(1)} caster draws a draw` : "";
+  const late = stats.lateUploads ? `; ${stats.lateUploads} late row uploads` : "";
   return `${stats.casters} drawn from the shared buffer in ${stats.parts} part${stats.parts === 1 ? "" : "s"}${each}${late}`;
 }
 
@@ -216,7 +216,7 @@ function programSplitsText(programs: Programs): string | null {
   const shown = programs.splitBy.slice(0, PROGRAM_SPLITS_SHOWN)
     .map((split) => `${split.define}${split.with.length ? ` (+${split.with.length})` : ""} ${split.shaders}`);
   const more = programs.splitBy.length - shown.length;
-  return `${shown.join(" · ")}${more > 0 ? ` · ${more} more` : ""}`;
+  return `${shown.join("; ")}${more > 0 ? `; ${more} more` : ""}`;
 }
 
 /** The draws-per-pass table of a sweep's samples, in the frame's pass order; `Draws per pass: unreported` without any. */
@@ -267,8 +267,8 @@ function longFrame(frame: LongFrame): string {
 function firstDrawLines(first: FirstDraws, when: string): string[] {
   const passes = firstDrawPasses(first.passes);
   return [
-    `  First draws ${when}: ${first.draws} (${first.loadCompiled} compiled by the load, of ${first.loadPrograms} it compiled) in ${first.frames} frame${first.frames === 1 ? "" : "s"} · ${first.stalls} over 100 ms · worst ${first.worstFrameMs.toFixed(0)} ms · most ${first.mostInFrame} in a frame${passes ? ` · by pass: ${passes}` : ""}`,
-    `  Long frames ${when}: ${first.longFrames} over 100 ms${first.longest.length ? ` · longest ${first.longest.slice(0, MAX_LONG_FRAMES).map(longFrame).join(", ")}` : ""}`,
+    `  First draws ${when}: ${first.draws} (${first.loadCompiled} compiled by the load, of ${first.loadPrograms} it compiled) in ${first.frames} frame${first.frames === 1 ? "" : "s"}; ${first.stalls} over 100 ms; worst ${first.worstFrameMs.toFixed(0)} ms; most ${first.mostInFrame} in a frame${passes ? `; by pass: ${passes}` : ""}`,
+    `  Long frames ${when}: ${first.longFrames} over 100 ms${first.longest.length ? `; longest ${first.longest.slice(0, MAX_LONG_FRAMES).map(longFrame).join(", ")}` : ""}`,
   ];
 }
 
@@ -282,15 +282,15 @@ const MAX_NAMED_BLOCKERS = 3;
 function readinessText(sampled: NonNullable<FeatureTestCheckSceneResult["play"]["work"]>): string {
   const { strictReadinessChecks: probes, readinessProbeMs: ms } = sampled.work;
   if (!probes) return `none in ${sampled.drawn} drawn frames`;
-  const perFrame = sampled.drawn > 0 ? ` · ${(ms / sampled.drawn).toFixed(1)} ms per drawn frame` : "";
+  const perFrame = sampled.drawn > 0 ? `; ${(ms / sampled.drawn).toFixed(1)} ms per drawn frame` : "";
   const causes = readinessCauses(sampled.work);
   const { scopedReadinessProbes: scoped, scopedReadinessMismatches: mismatches } = sampled.work;
   const narrowed = scoped ? ` (${scoped} asked only the changed meshes)` : "";
-  const disagreed = mismatches ? ` · ${mismatches} of those DISAGREED with a probe of every mesh` : "";
+  const disagreed = mismatches ? `; ${mismatches} of those DISAGREED with a probe of every mesh` : "";
   // What the last probe that failed while sampled found unready: a view that holds its picture names what it waits for.
   const blockers = sampled.work.readinessBlockers;
-  const waited = blockers.length ? ` · the last failed one waited for ${blockers.slice(0, MAX_NAMED_BLOCKERS).join("; ")}` : "";
-  return `${probes} in ${sampled.drawn} drawn frames${narrowed} · ${(ms / probes).toFixed(1)} ms each${perFrame}${causes ? ` · causes: ${causes}` : ""}${disagreed}${waited}`;
+  const waited = blockers.length ? `; the last failed one waited for ${blockers.slice(0, MAX_NAMED_BLOCKERS).join("; ")}` : "";
+  return `${probes} in ${sampled.drawn} drawn frames${narrowed}; ${(ms / probes).toFixed(1)} ms each${perFrame}${causes ? `; causes: ${causes}` : ""}${disagreed}${waited}`;
 }
 
 /** Plain words for each reason a readiness probe ran (`RenderDiagnostics.rendererWork.readinessProbeReasons`). */
@@ -373,10 +373,10 @@ function presentationText(presentation: PlayPresentation): string {
   const frames = presentation.frames;
   const reasons = frames ? heldReasonsText(frames.heldReasons) : "";
   const counts = frames
-    ? `drawn ${frames.drawn} · held ${frames.held}${reasons ? ` (${reasons})` : ""} · skipped ${frames.skipped} (frames in flight)`
+    ? `drawn ${frames.drawn}; held ${frames.held}${reasons ? ` (${reasons})` : ""}; skipped ${frames.skipped} (frames in flight)`
     : "no frame counts";
   const images = presentation.imageBlack.map((share) => share === null ? "no frame" : `${Math.round(share * 100)}%`).join(", ");
-  return `${counts} · context losses ${presentation.contextLosses} · image near-black ${images || "not sampled"}`;
+  return `${counts}; context losses ${presentation.contextLosses}; image near-black ${images || "not sampled"}`;
 }
 
 function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheckReport): string[] {
@@ -385,12 +385,12 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
   for (const problem of scene.problems) lines.push(`  ! ${problem}`);
   const editor = scene.editor;
   lines.push(editor.status === "ready"
-    ? `  Editor: ready in ${s(editor.ms)} · ${frames(editor.frames)}`
+    ? `  Editor: ready in ${s(editor.ms)}; ${frames(editor.frames)}`
     : `  Editor: ${editor.status} after ${s(editor.ms)}${editor.phase ? ` at ${editor.phase}` : ""}`);
   if (editor.error) lines.push("  Editor error:", ...editor.error.map((line) => `    ${line}`));
   const play = scene.play;
   if (play.status === "loaded") {
-    lines.push(`  Play: loaded in ${s(play.ms)} · ${frames(play.frames)}${play.frames ? ` · intervals 1/2/3/4+: ${intervalsText(play.frames)} (of animation frames, each rounded to whole 60 Hz display intervals)` : ""}${play.runtimeFps !== null ? ` · render loop ${play.runtimeFps.toFixed(0)} fps (last second)` : ""}${typeof play.ticksPerSecond === "number" ? ` · game ${play.ticksPerSecond.toFixed(0)} ticks/s` : ""}`);
+    lines.push(`  Play: loaded in ${s(play.ms)}; ${frames(play.frames)}${play.frames ? `; intervals 1/2/3/4+: ${intervalsText(play.frames)} (of animation frames, each rounded to whole 60 Hz display intervals)` : ""}${play.runtimeFps !== null ? `; render loop ${play.runtimeFps.toFixed(0)} fps (last second)` : ""}${typeof play.ticksPerSecond === "number" ? `; game ${play.ticksPerSecond.toFixed(0)} ticks/s` : ""}`);
     if (play.longFrames) lines.push(`  Long frames: ${longFramesText(play.longFrames)}`, `  (${LONG_FRAMES_LEGEND})`);
     const snap = play.snapshot;
     if (snap) {
@@ -398,7 +398,7 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
       const counters = play.counters;
       const cpu = counters?.cpuMs ? `${rangeText(counters.cpuMs, 1)} ms` : r ? `${r.cpuMs.toFixed(1)} ms` : null;
       const gpu = counters?.gpuMs ? `${rangeText(counters.gpuMs, 1)} ms` : r ? r.gpuMs === null ? r.gpuStatus : `${r.gpuMs.toFixed(1)} ms` : null;
-      lines.push(`  Render: draws ${counters?.draws ? rangeText(counters.draws, 0) : snap.drawCalls} · meshes ${snap.meshes} · textures ${snap.textures} · memory ${Math.round(snap.accountedBytes / 1048576)} MB${r ? ` · cpu ${cpu} · gpu ${gpu} · ${r.width}x${r.height} @${r.scalingLevel.toFixed(2)}` : ""}`);
+      lines.push(`  Render: draws ${counters?.draws ? rangeText(counters.draws, 0) : snap.drawCalls}; meshes ${snap.meshes}; textures ${snap.textures}; memory ${Math.round(snap.accountedBytes / 1048576)} MB${r ? `; cpu ${cpu}; gpu ${gpu}; ${r.width}x${r.height} @${r.scalingLevel.toFixed(2)}` : ""}`);
       if (r?.qualityLimits.length) lines.push(`  Quality limits: ${clip(r.qualityLimits.join("; "))}`);
       const passes = firstDrawPasses(counters?.drawPasses ?? r?.drawPasses);
       if (passes) lines.push(`  Draws per pass: ${passes}`);
@@ -429,7 +429,7 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
     lines.push(`  Play: ${play.status} after ${s(play.ms)}${play.phase ? ` at ${play.phase}` : ""}`);
   }
   for (const command of play.commands) {
-    lines.push(`  > ${command.line}: ${command.success ? "ok" : "FAILED"} in ${s(command.ms)}${command.output ? ` · ${clip(command.output, 160)}` : ""}`);
+    lines.push(`  > ${command.line}: ${command.success ? "ok" : "FAILED"} in ${s(command.ms)}${command.output ? `; ${clip(command.output, 160)}` : ""}`);
   }
   if (play.benchmark.length && mode === "breakdown") {
     const method = reportMethod(report);
@@ -448,7 +448,7 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
       ...verdicts.nonAdditive.map((text) => `  NON-ADDITIVE: ${text}; the changes do not add up, so do not sum them`),
       ...(verdicts.saturated ? [`  SATURATED: ${verdicts.saturated}; the GPU is saturated, so a change is not that feature's own cost`] : []),
       ...(verdicts.overCap ? [`  OVER CAP: ${verdicts.overCap}; the GPU may change speed there, so changes are not costs`] : []),
-      `  Legend: gpu busy = median (p95) GPU time per frame from fences, unaffected by display pacing · change = gpu busy against the baselines of the same camera around the step (a baseline's: against that camera's first; ${method === "add-one" ? "a step's is the feature's cost" : "a step's is what the feature saves"}), or mean frame time where gpu busy is missing (marked *) · vsync 1/2/3/4+ = % of frames lasting 1, 2, 3, 4+ display intervals · bound = gpu (frames over 1.5x the CPU cost), vsync (at the cap) or cpu · notes = settings the step changed and occlusion culled/tested · occluder tris · culling ms; UNEXPECTED, NOT RESTORED, COMPILING (shaders first drawn or compiling while sampled), RESTORE LINKED (a later baseline whose restore gained programs) and OVER mark a sample not to trust`,
+      `  Legend: gpu busy = median (p95) GPU time per frame from fences, unaffected by display pacing; change = gpu busy against the baselines of the same camera around the step (a baseline's: against that camera's first; ${method === "add-one" ? "a step's is the feature's cost" : "a step's is what the feature saves"}), or mean frame time where gpu busy is missing (marked *); vsync 1/2/3/4+ = % of frames lasting 1, 2, 3, 4+ display intervals; bound = gpu (frames over 1.5x the CPU cost), vsync (at the cap) or cpu; notes = settings the step changed and occlusion culled/tested; occluder tris; culling ms; UNEXPECTED, NOT RESTORED, COMPILING (shaders first drawn or compiling while sampled), RESTORE LINKED (a later baseline whose restore gained programs) and OVER mark a sample not to trust`,
       `  Timing: ${timed?.gpuBusy ? `gpu busy read as each Engine frame starts, every ${timed.gpuBusy.pollMs.toFixed(1)} ms (completion read at frame granularity: a frame whose GPU work ends before the next frame starts reads at least the time to that start)` : "no gpu busy (no fences)"}`,
       `    ${pad("Step", 22)}${pad("fps", 5)}${pad("mean", 8)}${pad("p95", 7)}${pad("vsync 1/2/3/4+", 16)}${pad("gpu busy", 14)}${pad("change", 18)}${pad("cpu", 8)}${pad("bound", 6)}${pad("draws", 14)}notes`);
     for (const sample of play.benchmark) {
@@ -462,7 +462,7 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
       const viewFirst = play.benchmark.find((entry) => isBreakdownBaseline(entry) && entry.view === sample.view) ?? first;
       const notes = [
         sample.warmup ? "warm-up" : "", breakdownNotes(scene.name, method, play.benchmark, sample, viewFirst), occlusionText(sample),
-      ].filter(Boolean).join(" · ");
+      ].filter(Boolean).join("; ");
       lines.push(`    ${pad(sample.label, 22)}${pad(sample.frames ? sample.frames.fps.toFixed(0) : "-", 5)}${pad(mean !== null ? `${mean.toFixed(1)}ms` : "-", 8)}${pad(sample.frames ? `${sample.frames.p95Ms.toFixed(0)}ms` : "-", 7)}${pad(vsync, 16)}${pad(busy, 14)}${pad(change, 18)}${pad(ms(sample.cpuMs), 8)}${pad(frameBound(sample.frames, sample.cpuMs) ?? "-", 6)}${pad(sample.skipped ? "-" : sample.draws ? rangeText(sample.draws, 0) : String(sample.drawCalls), 14)}${notes}`.trimEnd());
     }
   } else if (play.benchmark.length && mode === "profile") {
@@ -472,16 +472,16 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
     for (const sample of play.benchmark) {
       lines.push(`    ${pad(sample.label, 18)}${pad(sample.frames ? sample.frames.fps.toFixed(0) : "-", 6)}${pad(sample.frames ? `${sample.frames.p95Ms.toFixed(0)}ms` : "-", 8)}${pad(msText(sample.cpu), 20)}${pad(msText(sample.gpu), 20)}${pad(sample.draws ? rangeText(sample.draws, 0) : String(sample.drawCalls), 14)}${sample.resolution ?? "-"}`);
     }
-    lines.push(`  Highest tier at 60 fps: ${bestProfile([play.benchmark], SMOOTH) ?? "none"} · at 30 fps: ${bestProfile([play.benchmark], PLAYABLE) ?? "none"}`);
+    lines.push(`  Highest tier at 60 fps: ${bestProfile([play.benchmark], SMOOTH) ?? "none"}; at 30 fps: ${bestProfile([play.benchmark], PLAYABLE) ?? "none"}`);
     // What each tier draws, and what it compiled: a tier that draws as much as another scales pixels only.
     lines.push(...drawPassTable(play.benchmark, "Profile", 18), ...cpuPassTable(play.benchmark, "Profile", 18));
     const programs = play.benchmark.filter((sample) => sample.programs);
-    if (programs.length) lines.push(`  Programs after each profile: ${programs.map((sample) => `${sample.label} ${sample.programs!.programs} (${sample.programs!.neverDrawn} never drawn)`).join(" · ")}`);
+    if (programs.length) lines.push(`  Programs after each profile: ${programs.map((sample) => `${sample.label} ${sample.programs!.programs} (${sample.programs!.neverDrawn} never drawn)`).join("; ")}`);
   }
   const session = scene.session;
   if (session) {
     const textures = session.textures;
-    lines.push(`  Session: ${session.runtimeMode ?? "unknown"} runtime · ${session.diagnostics.length} report entr${session.diagnostics.length === 1 ? "y" : "ies"}${session.droppedDiagnostics ? ` (+${session.droppedDiagnostics} dropped)` : ""}${textures ? ` · textures ${textures.before}→${textures.after ?? "?"}${textures.leak ? " LEAK" : ""}` : ""}`);
+    lines.push(`  Session: ${session.runtimeMode ?? "unknown"} runtime; ${session.diagnostics.length} report entr${session.diagnostics.length === 1 ? "y" : "ies"}${session.droppedDiagnostics ? ` (+${session.droppedDiagnostics} dropped)` : ""}${textures ? `; textures ${textures.before}→${textures.after ?? "?"}${textures.leak ? " LEAK" : ""}` : ""}`);
     for (const entry of session.diagnostics.slice(0, MAX_LOG_LINES)) {
       lines.push(`    [${entry.severity}] ${entry.code} x${entry.count}: ${clip(entry.message)}${entry.assetGuid ? ` @${entry.assetGuid}` : ""}${entry.nodeId ? `/${entry.nodeId}` : ""}`);
     }
@@ -512,7 +512,7 @@ function resourceLine(sample: FeatureTestCheckResources): string {
     ...(sample.changeJournal ? [`change journal ${sample.changeJournal.entries} (lag ${sample.changeJournal.maxLag})`] : []),
     ...(sample.recordChars != null ? [`record ${Math.round(sample.recordChars / 1024)} KB`] : []),
   ];
-  return `  ${pad(s(sample.atMs), 9)}${memory.join(" · ")} · ${clip(sample.step, 80)}`;
+  return `  ${pad(s(sample.atMs), 9)}${memory.join("; ")}; ${clip(sample.step, 80)}`;
 }
 
 function pad(text: string, width: number): string {
@@ -593,7 +593,7 @@ function breakdownNotes(
     const value = sample.gpuBusy?.medianMs ?? null;
     if (value !== null && value > ADD_ONE_CAP_MS) notes.push(`OVER ${ADD_ONE_CAP_MS} ms: the GPU may have changed speed`);
   }
-  return notes.join(" · ");
+  return notes.join("; ");
 }
 
 /** A change against baselines as `-1.2ms -5%`, or `-`. */
@@ -605,8 +605,8 @@ function deltaText(delta: BaselineDelta | null): string {
 /** Occlusion culling while sampled, as `stat draws` shows it. */
 function occlusionText(sample: FeatureTestBenchmarkSample): string {
   return sample.occlusion
-    ? `occlusion culled ${sample.occlusion.culled}/${sample.occlusion.tested} · ${sample.occlusion.triangles} tris · ${sample.occlusion.ms.toFixed(2)} ms${
-      sample.occlusion.idle ? ` · idle ${Math.round(sample.occlusion.idle * 100)}%` : ""}`
+    ? `occlusion culled ${sample.occlusion.culled}/${sample.occlusion.tested}; ${sample.occlusion.triangles} tris; ${sample.occlusion.ms.toFixed(2)} ms${
+      sample.occlusion.idle ? `; idle ${Math.round(sample.occlusion.idle * 100)}%` : ""}`
     : "";
 }
 
@@ -625,7 +625,7 @@ function workText(sample: FeatureTestBenchmarkSample): string {
     work.shadowAdmissions ? `${perFrame(work.shadowAdmissions)} shadow admissions (${perFrame(work.shadowAdmissionMs)} ms)` : "",
   ].filter(Boolean);
   const builds = work.graphBuilds ? `${work.graphBuilds} graph ${work.graphBuilds === 1 ? "build" : "builds"}` : "";
-  return [parts.length ? `work/frame: ${parts.join(", ")}` : "", builds].filter(Boolean).join(" · ");
+  return [parts.length ? `work/frame: ${parts.join(", ")}` : "", builds].filter(Boolean).join("; ");
 }
 
 /** A Profile row's native memory counters as it ended (`memory`): the device's free memory and the app's headroom. */
@@ -635,18 +635,18 @@ function memoryText(sample: FeatureTestBenchmarkSample): string {
   return [
     memory.deviceAvailableBytes !== null ? `device free ${mb(memory.deviceAvailableBytes)}` : "",
     memory.appAvailableBytes !== null ? `app headroom ${mb(memory.appAvailableBytes)}` : "",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join("; ");
 }
 
 /** Reasons a Profile row prints for its held frames. */
 const PROFILE_ROW_HELD_REASONS = 2;
 
-/** The shadow atlas and its maps as a row ended: `atlas 4096 · maps 2048x3, 1024x6` (map size x tiles). */
+/** The shadow atlas and its maps as a row ended: `atlas 4096; maps 2048x3, 1024x6` (map size x tiles). */
 function shadowAtlasText(sample: FeatureTestBenchmarkSample): string {
   const atlas = sample.shadowAtlas;
   if (!atlas) return "";
   if (!atlas.edge) return "no shadow atlas";
-  return `atlas ${atlas.edge}${atlas.maps.length ? ` · maps ${atlas.maps.map((map) => `${map.mapSize}x${map.passes}`).join(", ")}` : ""}`;
+  return `atlas ${atlas.edge}${atlas.maps.length ? `; maps ${atlas.maps.map((map) => `${map.mapSize}x${map.passes}`).join(", ")}` : ""}`;
 }
 
 /**
@@ -674,7 +674,7 @@ function profileNotes(samples: readonly FeatureTestBenchmarkSample[], sample: Fe
     beyond !== null ? `${beyond >= 0 ? "+" : ""}${beyond.toFixed(1)}ms beyond ${step!.includes}` : "",
     shadows ? shadowAtlasText(sample) : "",
     occlusionText(sample), workText(sample), memoryText(sample), reasons ? `held: ${reasons}` : "",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join("; ");
 }
 
 function percent(share: number): string {
@@ -696,7 +696,7 @@ function holdRateText(rate: NonNullable<FeatureTestCheckSceneResult["play"]["pro
 /** The instance pool line: groups, pooled members and retained empty groups. */
 function instancePoolText(pool: NonNullable<FeatureTestCheckSceneResult["play"]["profile"]>["instancePool"]): string {
   if (!pool) return "unreported";
-  return `${pool.groups} groups · ${pool.pooled} pooled · ${pool.retained} retained empty`;
+  return `${pool.groups} groups; ${pool.pooled} pooled; ${pool.retained} retained empty`;
 }
 
 /** The resolution a Profile held for every row (`profileResolutionPin`). */
@@ -728,8 +728,8 @@ function driftLines(samples: readonly FeatureTestBenchmarkSample[]): string[] {
   const change = (from: number | null, to: number | null) =>
     from === null || to === null || from === 0 ? "-" : `${to - from >= 0 ? "+" : ""}${(to - from).toFixed(1)}ms ${to - from >= 0 ? "+" : ""}${(((to - from) / from) * 100).toFixed(0)}%`;
   return [
-    `  Drift (${PROFILE_CONTROL_VIEW} view, revisited unchanged; at m:ss into the sweep, gpu busy / cpu ms (cpu normalised to the run's fastest synthetic CPU load)): ${visits.map((visit) => `${visit.label} ${clock(visit.atMs)} ${value(visit.gpuMs)}/${value(visit.cpuMs)} (${value(visit.cpuNormalisedMs)})`).join(" · ")}`,
-    `  Drift first to last visit: gpu busy ${change(firstGpu, lastGpu)} · cpu ${change(firstCpu, lastCpu)} · cpu normalised ${change(firstNormalised, lastNormalised)} (what remains once the CPU's own speed is taken out is ours); discount a step's change by the drift around it`,
+    `  Drift (${PROFILE_CONTROL_VIEW} view, revisited unchanged; at m:ss into the sweep, gpu busy / cpu ms (cpu normalised to the run's fastest synthetic CPU load)): ${visits.map((visit) => `${visit.label} ${clock(visit.atMs)} ${value(visit.gpuMs)}/${value(visit.cpuMs)} (${value(visit.cpuNormalisedMs)})`).join("; ")}`,
+    `  Drift first to last visit: gpu busy ${change(firstGpu, lastGpu)}; cpu ${change(firstCpu, lastCpu)}; cpu normalised ${change(firstNormalised, lastNormalised)} (what remains once the CPU's own speed is taken out is ours); discount a step's change by the drift around it`,
     synthetic
       ? `  CPU synthetic load first to last: ${synthetic.percent >= 0 ? "+" : ""}${synthetic.percent.toFixed(0)}% (${synthetic.firstMs.toFixed(1)} > ${synthetic.lastMs.toFixed(1)} ms, fastest repeat of the fixed load after each row's window)`
       : "  CPU synthetic load first to last: unmeasured",
@@ -785,7 +785,7 @@ function gpuProbeLines(samples: readonly FeatureTestBenchmarkSample[]): string[]
   const rows = samples.filter((sample) => sample.gpuProbe);
   if (!rows.length) return ["  GPU probes: none (the Engine reports none)"];
   const lines = [
-    "  GPU probes. Serial (after each row's window, rendering held until the GPU finished, then frames one at a time, median of the warm ones, ms): frame = first fence submitted to last done · cold = the first frame after the drain · sub = CPU submission (the frame cannot read below it) · f-sub = frame less sub · burst = then frames submitted unpaced, frames in flight unlimited: the median time between consecutive frames' GPU completions, max(GPU frame, CPU submission) unrounded to display intervals but floored by the animation frame rate · other, shadows, captures (with mirrors and probes), main (objects, water, outlines), effects (geometry and post), tail (from the output's upscale or copy on: Scene Layers, the held image) = each stage's completion less the later of its submission and the stage before, <= where it was done before the frame's first poll (an upper bound) · synth = the fixed synthetic load, warm (cold). Window (medians per frame): structure = hash of the ordered passes without draw counts, its share of the frames / distinct structures · passes, clears, blits, draws = GL calls · cleared, covered = texels cleared and texels of every pass's viewports · maps = shadow maps redrawn/kept/redrawing every frame · sh texels = shadow texels redrawn (tiles) · atlas = edge and generation (how many atlases the Scene has made) · rAF = animation frames per second, rendered or not",
+    "  GPU probes. Serial (after each row's window, rendering held until the GPU finished, then frames one at a time, median of the warm ones, ms): frame = first fence submitted to last done; cold = the first frame after the drain; sub = CPU submission (the frame cannot read below it); f-sub = frame less sub; burst = then frames submitted unpaced, frames in flight unlimited: the median time between consecutive frames' GPU completions, max(GPU frame, CPU submission) unrounded to display intervals but floored by the animation frame rate; other, shadows, captures (with mirrors and probes), main (objects, water, outlines), effects (geometry and post), tail (from the output's upscale or copy on: Scene Layers, the held image) = each stage's completion less the later of its submission and the stage before, <= where it was done before the frame's first poll (an upper bound); synth = the fixed synthetic load, warm (cold). Window (medians per frame): structure = hash of the ordered passes without draw counts, its share of the frames / distinct structures; passes, clears, blits, draws = GL calls; cleared, covered = texels cleared and texels of every pass's viewports; maps = shadow maps redrawn/kept/redrawing every frame; sh texels = shadow texels redrawn (tiles); atlas = edge and generation (how many atlases the Scene has made); rAF = animation frames per second, rendered or not",
     `    ${pad("Step", 28)}${pad("frame", 7)}${pad("cold", 7)}${pad("sub", 6)}${pad("f-sub", 7)}${pad("burst", 7)}${PROBE_STAGES.map((stage) => pad(stage, 9)).join("")}${pad("synth", 12)}${pad("structure", 20)}${pad("passes", 7)}${pad("clears", 7)}${pad("blits", 6)}${pad("draws", 6)}${pad("cleared", 8)}${pad("covered", 8)}${pad("maps", 9)}${pad("sh texels", 12)}${pad("atlas", 11)}${pad("rAF", 5)}notes`,
   ];
   const one = (value: number | null | undefined) => value === null || value === undefined ? "-" : value.toFixed(1);
@@ -798,14 +798,14 @@ function gpuProbeLines(samples: readonly FeatureTestBenchmarkSample[]): string[]
       serial?.failed ? `serial stopped: ${serial.failed} (${serial.frames} frames)` : "",
       serial?.splits ? `${serial.splits} fences split a pass` : "",
       strangers.length ? `serial frames drew ${strangers.join(", ")}` : "",
-    ].filter(Boolean).join(" · ");
+    ].filter(Boolean).join("; ");
     lines.push(`    ${pad(sample.label, 28)}${pad(one(serial?.frameMs), 7)}${pad(one(serial?.coldMs), 7)}${pad(one(serial?.cpuMs), 6)}${pad(serial && serial.frameMs !== null && serial.cpuMs !== null ? one(serial.frameMs - serial.cpuMs) : "-", 7)}${pad(one(probe.burst?.periodMs), 7)}${PROBE_STAGES.map((stage) => pad(stageText(probe, stage), 9)).join("")}${pad(serial && serial.syntheticMs !== null ? `${serial.syntheticMs.toFixed(1)} (${one(serial.syntheticColdMs)})` : "-", 12)}${pad(signature ? `${signature.modal} ${Math.round(signature.modalShare * 100)}%/${signature.distinct}` : "-", 20)}${pad(signature ? String(signature.passes) : "-", 7)}${pad(signature ? String(signature.clears) : "-", 7)}${pad(signature ? String(signature.blits) : "-", 6)}${pad(signature ? String(signature.draws) : "-", 6)}${pad(signature ? texelsText(signature.texelsCleared) : "-", 8)}${pad(signature ? texelsText(signature.texelsCovered) : "-", 8)}${pad(shadows ? `${shadows.redrawn}/${shadows.cached}/${shadows.continuous}` : "-", 9)}${pad(shadows ? `${texelsText(shadows.texels)} (${shadows.tiles})` : "-", 12)}${pad(shadows ? `${shadows.atlasEdge} ${generation}` : "-", 11)}${pad(probe.raf ? probe.raf.perSecond.toFixed(0) : "-", 5)}${notes}`.trimEnd());
   }
   return lines;
 }
 
 /**
- * Each serial-probed row's CPU submission per stage: `other 1.1 · shadows 6.4 · ...`, so the stage whose calls the
+ * Each serial-probed row's CPU submission per stage: `other 1.1; shadows 6.4; ...`, so the stage whose calls the
  * context makes the page wait for shows.
  */
 function serialSubmissionLines(samples: readonly FeatureTestBenchmarkSample[]): string[] {
@@ -816,7 +816,7 @@ function serialSubmissionLines(samples: readonly FeatureTestBenchmarkSample[]): 
     ...rows.map((sample) => `    ${pad(sample.label, 28)}${PROBE_STAGES.flatMap((stage) => {
       const entry = stageOf(sample.gpuProbe, stage);
       return entry ? [`${stage} ${entry.subMs.toFixed(1)}`] : [];
-    }).join(" · ")}`),
+    }).join("; ")}`),
   ];
 }
 
@@ -843,7 +843,7 @@ function passTimerLines(samples: readonly FeatureTestBenchmarkSample[]): string[
   if (rows.every((sample) => !sample.gpuProbe!.timers!.available)) return ["  GPU pass timers: absent (the context has no timer queries, EXT_disjoint_timer_query_webgl2)"];
   const one = (value: number | null | undefined) => value === null || value === undefined ? "-" : value.toFixed(1);
   const lines = [
-    `  GPU pass timers (timer queries after each row's window, each frame given a GPU head start outlasting its CPU submission so a pass holds GPU work alone; median ms per frame): frame = every pass · stages as the serial probe's · head = the head start's GPU ms / frames dropped as it ended too soon · passes = each frame graph task or owner pass over ${TIMER_PASS_MS} ms, largest first`,
+    `  GPU pass timers (timer queries after each row's window, each frame given a GPU head start outlasting its CPU submission so a pass holds GPU work alone; median ms per frame): frame = every pass; stages as the serial probe's; head = the head start's GPU ms / frames dropped as it ended too soon; passes = each frame graph task or owner pass over ${TIMER_PASS_MS} ms, largest first`,
     `    ${pad("Step", 28)}${pad("frame", 7)}${PROBE_STAGES.map((stage) => pad(stage, 9)).join("")}${pad("head", 10)}passes`,
   ];
   for (const sample of rows) {
@@ -897,7 +897,7 @@ function profileLines(scene: FeatureTestCheckSceneResult): string[] {
   const timed = samples.find((sample) => sample.gpuBusy);
   const lines = [
     `  Profile at the session's quality tier and frame cap (${scene.play.profile?.frameCap ?? "?"} fps), about 14 minutes on a desktop: a short warm-up at the control view, then at fixed camera views every step twice between baselines, A B A B A, the camera held between them; each step and baseline sampled 3 s with gpubusy and the passive GPU probes once no shader is first drawn or compiling for 1 s, then probed with serialised frames, a burst, the pass timers and the synthetic CPU load before it is restored (GPU probes, below):`,
-    `  Settings: ${first?.settings ? Object.entries(first.settings).map(([field, value]) => `${field} ${value}`).join(" · ") : "unknown"}`,
+    `  Settings: ${first?.settings ? Object.entries(first.settings).map(([field, value]) => `${field} ${value}`).join("; ") : "unknown"}`,
     `  Frames in flight: ${framesInFlightText(samples)}`,
     `  Resolution held: ${heldResolutionText(profile?.resolution ?? null)}`,
     drift
@@ -909,7 +909,7 @@ function profileLines(scene: FeatureTestCheckSceneResult): string[] {
     profile?.endChanges
       ? profile.endChanges.length ? `  NOT RESTORED at the end: ${profile.endChanges.join(", ")}` : "  Restored: every setting as before the first step"
       : "  Restored: not checked",
-    "  Legend: step labels start with their view (light: few draws; heavy: many draws, no Mirror on screen, the control view; mirror: Mirrors and capture monitors on screen) · mean, p95 = frame time (it lands on whole display intervals: read gpu busy) · intervals 1/2/3/4+ = % of the window's animation frames (rAF callbacks, held and skipped renders included) lasting 1, 2, 3, 4 or more display intervals, each rounded to the nearest whole interval of 16.7 ms (60 Hz): an even 40 fps reads about 50/50/0/0, 60 fps broken by long frames mostly 1 with a 3 or 4+ tail · cpu = median CPU frame cost · cpu synth = the fixed synthetic CPU load run on the main thread after the row's window, fastest/median of its repeats in ms: the CPU's own speed then (CPU SLOW in notes = more than " + `${Math.round(PROFILE_CPU_SLOW_SHARE * 100)}` + "% slower than the run's fastest) · gpu busy = median (p95) GPU time per frame from fences (with a frame already queued it equals the frame period, in whole display intervals: a step's change in it is then not a cost) · serial = the serial probe's whole-frame GPU time, each frame rendered alone after the GPU finished the last · bound = gpu (frames over 1.5x the CPU cost), vsync (at 60 Hz) or cpu · draws = median (range) per frame · held = share of the view's attempts it held while sampled (notes: the top reasons) · change = gpu busy against the baselines of its view around the step (a baseline's: against its view's first), or mean frame time where gpu busy is missing (marked *) · cpu change = the same in CPU cost · work/frame = the world renderer's strict readiness checks, outline checks and shadow admissions (their ms) per drawn frame, and its graph builds while sampled · device free, app headroom = the device's free and inactive memory and what the app process may still allocate, as the sample ended · world / backbuffer = the world's render size @ its scaling level, and the backbuffer's size (Scene Layers and the output's upscale draw there) · atlas, maps = the shadow atlas edge and each map's size x tiles · overlaps = its saving is part of another step's; UNEXPECTED, NOT RESTORED, COMPILING and UNSETTLED (its two baselines differ by more than its change) mark a row not to trust",
+    "  Legend: step labels start with their view (light: few draws; heavy: many draws, no Mirror on screen, the control view; mirror: Mirrors and capture monitors on screen); mean, p95 = frame time (it lands on whole display intervals: read gpu busy); intervals 1/2/3/4+ = % of the window's animation frames (rAF callbacks, held and skipped renders included) lasting 1, 2, 3, 4 or more display intervals, each rounded to the nearest whole interval of 16.7 ms (60 Hz): an even 40 fps reads about 50/50/0/0, 60 fps broken by long frames mostly 1 with a 3 or 4+ tail; cpu = median CPU frame cost; cpu synth = the fixed synthetic CPU load run on the main thread after the row's window, fastest/median of its repeats in ms: the CPU's own speed then (CPU SLOW in notes = more than " + `${Math.round(PROFILE_CPU_SLOW_SHARE * 100)}` + "% slower than the run's fastest); gpu busy = median (p95) GPU time per frame from fences (with a frame already queued it equals the frame period, in whole display intervals: a step's change in it is then not a cost); serial = the serial probe's whole-frame GPU time, each frame rendered alone after the GPU finished the last; bound = gpu (frames over 1.5x the CPU cost), vsync (at 60 Hz) or cpu; draws = median (range) per frame; held = share of the view's attempts it held while sampled (notes: the top reasons); change = gpu busy against the baselines of its view around the step (a baseline's: against its view's first), or mean frame time where gpu busy is missing (marked *); cpu change = the same in CPU cost; work/frame = the world renderer's strict readiness checks, outline checks and shadow admissions (their ms) per drawn frame, and its graph builds while sampled; device free, app headroom = the device's free and inactive memory and what the app process may still allocate, as the sample ended; world / backbuffer = the world's render size @ its scaling level, and the backbuffer's size (Scene Layers and the output's upscale draw there); atlas, maps = the shadow atlas edge and each map's size x tiles; overlaps = its saving is part of another step's; UNEXPECTED, NOT RESTORED, COMPILING and UNSETTLED (its two baselines differ by more than its change) mark a row not to trust",
     `  Timing: ${timed?.gpuBusy ? `gpu busy read as each Engine frame starts, every ${timed.gpuBusy.pollMs.toFixed(1)} ms (completion read at frame granularity: a frame whose GPU work ends before the next frame starts reads at least the time to that start)` : "no gpu busy (no fences)"}`,
     `    ${pad("Step", 28)}${pad("fps", 5)}${pad("mean", 8)}${pad("p95", 7)}${pad("intervals 1/2/3/4+", 19)}${pad("cpu", 8)}${pad("cpu synth", 11)}${pad("gpu busy", 14)}${pad("serial", 8)}${pad("bound", 6)}${pad("draws", 14)}${pad("held", 6)}${pad("state", 6)}${pad("change", 16)}${pad("cpu change", 16)}${pad("world / backbuffer", 26)}notes`,
   ];
@@ -928,7 +928,7 @@ function profileLines(scene: FeatureTestCheckSceneResult): string[] {
   for (const group of ranking) {
     lines.push(`    ${group.view ?? "scene camera"}:`);
     group.steps.forEach((entry, index) => lines.push(
-      `      ${index + 1}. ${entry.state ? `[${entry.state}] ` : ""}${entry.cpuSlow ? "[CPU SLOW] " : ""}${entry.label}: ${deltaText(entry.change)}${entry.basis === "frame" ? "*" : entry.basis === "serial" ? " s" : entry.basis === "burst" ? " b" : ""} (${abaText(entry)}${entry.repeats > 1 ? `, mean of ${entry.repeats}` : ""})${entry.normalised ? ` · norm ${deltaText(entry.normalised.change)}` : ""}${entry.speedMatched ? "" : " · OTHER SPEED"} · cpu ${deltaText(entry.cpu)}${entry.overlaps ? " · overlaps" : ""}${entry.adds ? " · ADDS WORK: + is its cost" : ""}${entry.unsettled ? " · UNSETTLED" : ""}${entry.after === null ? " · one baseline" : ""}`,
+      `      ${index + 1}. ${entry.state ? `[${entry.state}] ` : ""}${entry.cpuSlow ? "[CPU SLOW] " : ""}${entry.label}: ${deltaText(entry.change)}${entry.basis === "frame" ? "*" : entry.basis === "serial" ? " s" : entry.basis === "burst" ? " b" : ""} (${abaText(entry)}${entry.repeats > 1 ? `, mean of ${entry.repeats}` : ""})${entry.normalised ? `; norm ${deltaText(entry.normalised.change)}` : ""}${entry.speedMatched ? "" : "; OTHER SPEED"}; cpu ${deltaText(entry.cpu)}${entry.overlaps ? "; overlaps" : ""}${entry.adds ? "; ADDS WORK: + is its cost" : ""}${entry.unsettled ? "; UNSETTLED" : ""}${entry.after === null ? "; one baseline" : ""}`,
     ));
   }
   if (!ranking.length) lines.push("    none measured");
@@ -1018,7 +1018,7 @@ function preserveComparison(scenes: readonly FeatureTestCheckSceneResult[]): str
     const sign = diff >= 0 ? "+" : "";
     return `${key} ${on.toFixed(1)} vs ${off.toFixed(1)} ms (off ${sign}${diff.toFixed(1)} ms, ${sign}${((diff / on) * 100).toFixed(0)}%)`;
   });
-  return `preserveDrawingBuffer on vs off, median baseline gpu busy: ${entries.length ? entries.join(" · ") : "no gpu busy (no fences)"}`;
+  return `preserveDrawingBuffer on vs off, median baseline gpu busy: ${entries.length ? entries.join("; ") : "no gpu busy (no fences)"}`;
 }
 
 /** A Breakdown's header lines: its tier and the A/B's passes, the on/off comparison, and how the A/B ended. */
@@ -1027,11 +1027,11 @@ function breakdownHeader(report: FeatureTestCheckReport, breakdown: FeatureTestB
   if (!breakdown.ab) {
     const stored = breakdown.passes[0]?.preserveDrawingBuffer;
     return [
-      `Breakdown: ${breakdown.method} · base ${breakdown.tier} · preserveDrawingBuffer ${stored === undefined ? "unknown" : stored ? "on" : "off"} (stored setting; no A/B)`,
+      `Breakdown: ${breakdown.method}; base ${breakdown.tier}; preserveDrawingBuffer ${stored === undefined ? "unknown" : stored ? "on" : "off"} (stored setting; no A/B)`,
       ...breakdown.notes,
     ];
   }
-  const lines = [`Breakdown: ${breakdown.method} · base ${breakdown.tier} · preserveDrawingBuffer A/B: ${passes || "no pass"} (stored setting; each pass's live value below)`];
+  const lines = [`Breakdown: ${breakdown.method}; base ${breakdown.tier}; preserveDrawingBuffer A/B: ${passes || "no pass"} (stored setting; each pass's live value below)`];
   const comparison = preserveComparison(report.scenes);
   if (comparison) lines.push(comparison);
   else if (breakdown.passes.length > 1) {
@@ -1051,24 +1051,24 @@ export function formatFeatureTestCheckReport(report: FeatureTestCheckReport, env
   const breakdown = report.mode === "breakdown" ? report.breakdown : undefined;
   const verdicts = report.mode === "breakdown" ? report.scenes.map((scene) => breakdownVerdicts(scene, reportMethod(report))) : [];
   const flags = [
-    ...(report.scenes.some((scene) => scene.play.profile?.endChanges?.length) ? [" · NOT RESTORED"] : []),
-    ...(verdicts.some((entry) => entry.nonAdditive.length) ? [" · NON-ADDITIVE"] : []),
-    ...(verdicts.some((entry) => entry.saturated) ? [" · SATURATED"] : []),
-    ...(verdicts.some((entry) => entry.overCap) ? [" · OVER CAP"] : []),
+    ...(report.scenes.some((scene) => scene.play.profile?.endChanges?.length) ? ["; NOT RESTORED"] : []),
+    ...(verdicts.some((entry) => entry.nonAdditive.length) ? ["; NON-ADDITIVE"] : []),
+    ...(verdicts.some((entry) => entry.saturated) ? ["; SATURATED"] : []),
+    ...(verdicts.some((entry) => entry.overCap) ? ["; OVER CAP"] : []),
   ].join("");
   const lines = [
-    `Haptic Feature Test Check (${MODE_LABELS[report.mode]}) · ${new Date(report.startedAt).toISOString()}`,
-    `Result: ${passed}/${report.scenes.length} scenes passed${report.cancelled ? " · CANCELLED" : ""}${report.unfinished ? " · DID NOT FINISH" : ""}${flags} · took ${s(report.durationMs)}`,
+    `Haptic Feature Test Check (${MODE_LABELS[report.mode]}); ${new Date(report.startedAt).toISOString()}`,
+    `Result: ${passed}/${report.scenes.length} scenes passed${report.cancelled ? "; CANCELLED" : ""}${report.unfinished ? "; DID NOT FINISH" : ""}${flags}; took ${s(report.durationMs)}`,
     ...(report.unfinished ? [unfinishedLine(report)] : []),
     ...(breakdown?.warmMinutes !== null && breakdown?.warmMinutes !== undefined
       ? [`WARM DEVICE: previous run ended ${breakdown.warmMinutes} min ago`] : []),
     ...formatDiagnosticEnvironment(environment),
-    `GPU: ${adapter ? `${adapter.vendor ?? "?"} · ${adapter.renderer ?? "?"}` : "unknown (no viewport or Play engine reported one)"}`,
+    `GPU: ${adapter ? `${adapter.vendor ?? "?"}; ${adapter.renderer ?? "?"}` : "unknown (no viewport or Play engine reported one)"}`,
   ];
   const sweeps = report.scenes.map((scene) => scene.play.benchmark).filter((sweep) => sweep.length);
   if (report.mode === "benchmark") {
     lines.push(sweeps.length
-      ? `Benchmark: highest tier every benchmarked scene holds at 60 fps: ${bestProfile(sweeps, SMOOTH) ?? "none"} · at 30 fps: ${bestProfile(sweeps, PLAYABLE) ?? "none"} (${sweeps.length}/${report.scenes.length} scenes benchmarked)`
+      ? `Benchmark: highest tier every benchmarked scene holds at 60 fps: ${bestProfile(sweeps, SMOOTH) ?? "none"}; at 30 fps: ${bestProfile(sweeps, PLAYABLE) ?? "none"} (${sweeps.length}/${report.scenes.length} scenes benchmarked)`
       : "Benchmark: no scene reached Play");
   }
   if (breakdown) lines.push(...breakdownHeader(report, breakdown));
@@ -1080,7 +1080,7 @@ export function formatFeatureTestCheckReport(report: FeatureTestCheckReport, env
       pass = scene.pass;
       const live = livePreserve(report.scenes.filter((entry) => entry.pass === pass));
       const stored = breakdown!.passes[pass - 1]?.preserveDrawingBuffer;
-      lines.push(`Pass ${pass} of ${passes} · preserveDrawingBuffer ${live !== undefined ? `${preserveText(live)} (live)` : stored !== undefined ? `${stored ? "on" : "off"} (stored)` : "unknown"}`, "");
+      lines.push(`Pass ${pass} of ${passes}; preserveDrawingBuffer ${live !== undefined ? `${preserveText(live)} (live)` : stored !== undefined ? `${stored ? "on" : "off"} (stored)` : "unknown"}`, "");
     }
     lines.push(...sceneLines(scene, report), "");
   }

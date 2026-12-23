@@ -228,12 +228,12 @@ export function GradientEditor({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        <Button type="button" variant="outline" size="xs" className="pointer-coarse:min-h-11" disabled={!canAdd}
+        <Button type="button" variant="outline" size="xs" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!canAdd}
           onClick={() => { if (insertion) insertStop(insertion.time); }} data-testid={`${testId}-add`}>
           <PlusIcon data-icon="inline-start" aria-hidden="true" />
           Add Stop
         </Button>
-        <Button type="button" variant="outline" size="xs" className="pointer-coarse:min-h-11" disabled={!canRemove}
+        <Button type="button" variant="outline" size="xs" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!canRemove}
           onClick={() => removeStop(selectedIndex)} data-testid={`${testId}-remove`}>
           <Trash2Icon data-icon="inline-start" aria-hidden="true" />
           Remove Stop
@@ -243,7 +243,7 @@ export function GradientEditor({
         <>
           <div className="flex min-w-0 items-center gap-1">
             <span aria-hidden="true" className="shrink-0 text-xs text-muted-foreground">Location</span>
-            <div className="w-24 pointer-coarse:w-32">
+            <div className="w-24">
               <NumericDragField
                 aria-label={`${ariaLabel} Stop ${selectedIndex + 1} Location`}
                 value={selectedKey.time}

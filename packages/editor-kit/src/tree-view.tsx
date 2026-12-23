@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -11,7 +12,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { treeGuideSegments } from "./tree-guides";
+import { treeGuideSegments, treePath } from "./tree-guides";
 import { InlineRenameInput } from "./inline-rename";
 import { cn } from "@haptic/ui/lib/utils";
 import { CONTEXT_MENU_MOVE_TOLERANCE_PX } from "./use-context-menu";
@@ -26,6 +27,8 @@ import {
 
 /** Row height matches `--chrome-row` (28px). */
 export const TREE_ROW_HEIGHT = 28;
+/** How far a line turns in toward a row, short of its disclosure and icon. */
+const TREE_BRANCH_WIDTH = 8;
 /** Horizontal swipe distance that adds a row to the selection (touch target). */
 export const TREE_SWIPE_ADD_PX = 44;
 /** Top/bottom band that inserts as a sibling instead of nesting into the row. */
@@ -346,6 +349,13 @@ export function TreeView({
     setScrollTop(element.scrollTop);
   }, [activeIndex, activeNode, rowHeight, viewportHeight, measuredViewportHeight]);
   const guides = useMemo(() => treeGuideSegments(nodes), [nodes]);
+  const disclosureSize = rowHeight >= 44 ? 44 : 20;
+  // With nothing to open, a disclosure column would only push every label right.
+  const flat = useMemo(() => !nodes.some((node) => node.hasChildren || node.depth > 0), [nodes]);
+  const path = useMemo(() => {
+    const id = selectedId ?? selectedIds?.at(-1);
+    return id == null ? [] : treePath(nodes, nodes.findIndex((node) => node.id === id));
+  }, [nodes, selectedId, selectedIds]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (
@@ -866,7 +876,8 @@ export function TreeView({
                 data-drop-before={dropBefore ? "true" : undefined}
                 data-drop-after={dropAfter ? "true" : undefined}
                 className={cn(
-                  "group/tree-row absolute right-1 left-1 flex items-center gap-1 rounded-sm pr-1 text-[13px] transition-colors motion-reduce:transition-none",
+                  // The clear border keeps neighbouring fills a hair apart; the whole row still takes the press.
+                  "group/tree-row absolute right-1.5 left-1.5 flex items-center gap-1 rounded-lg border-y border-transparent bg-clip-padding pr-1 text-[13px] transition-colors motion-reduce:transition-none",
                   selected
                     ? "bg-accent text-accent-foreground"
                     : "group-data-[pointer=mouse]/tree:hover:bg-accent/50 group-data-[pointer=pen]/tree:hover:bg-accent/50",
@@ -894,29 +905,36 @@ export function TreeView({
                   onContextMenu(node.id, event.clientX, event.clientY);
                 }}
               >
-                {guides[index]!.map((segment, level) =>
-                  segment ? (
-                    <span
-                      key={level}
-                      aria-hidden
-                      className="pointer-events-none absolute top-0 w-px bg-border/70"
-                      style={{
-                        left: level * 16 + (rowHeight >= 44 ? 30 : 18),
-                        height: segment === "end" ? "50%" : "100%",
-                      }}
-                    />
-                  ) : null,
-                )}
-                {!node.hasChildren && node.depth > 0 ? (
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute top-1/2 h-px bg-border/70"
-                    style={{
-                      left: (node.depth - 1) * 16 + (rowHeight >= 44 ? 30 : 18),
-                      width: 8,
-                    }}
-                  />
-                ) : null}
+                {/* Each open level's line hangs from its disclosure and turns in to every child; the way to the selected row stands out. */}
+                {guides[index]!.map((segment, level) => {
+                  if (!segment) return null;
+                  const left = level * 16 + 8 + disclosureSize / 2, way = path[level];
+                  const passes = way !== undefined && index >= way.start && index < way.end, turns = way?.end === index;
+                  const child = level === node.depth - 1;
+                  return (
+                    <Fragment key={level}>
+                      {child ? (
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "pointer-events-none absolute -top-px border-b border-l",
+                            segment === "end" && "rounded-bl-[2px]",
+                            passes || turns ? "border-l-foreground/45" : "border-l-foreground/20",
+                            turns ? "border-b-foreground/45" : "border-b-foreground/20",
+                          )}
+                          style={{ left, width: TREE_BRANCH_WIDTH, height: "calc(50% + 1.5px)" }}
+                        />
+                      ) : null}
+                      {segment === "full" ? (
+                        <span
+                          aria-hidden
+                          className={cn("pointer-events-none absolute -bottom-px w-px", passes ? "bg-foreground/45" : "bg-foreground/20")}
+                          style={{ left, top: child ? "calc(50% + 0.5px)" : -1 }}
+                        />
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
                 {dropBefore ? (
                   <span
                     aria-hidden
@@ -939,8 +957,9 @@ export function TreeView({
                     tabIndex={-1}
                     aria-label={`${node.expanded ? "Collapse" : "Expand"} ${node.label}`}
                     className={cn(
-                      "relative flex shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none",
-                      rowHeight >= 44 ? "size-11" : "size-5",
+                      "relative -mr-0.5 flex shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none",
+                      // On a tablet the press reaches past the small button, over the row's height.
+                      rowHeight >= 44 ? "size-11" : "size-5 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-1",
                     )}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
@@ -959,17 +978,17 @@ export function TreeView({
                       )}
                     />
                   </button>
-                ) : (
+                ) : flat ? null : (
                   <span
                     className={cn(
-                      "shrink-0",
+                      "-mr-0.5 shrink-0",
                       rowHeight >= 44 ? "size-11" : "size-5",
                     )}
                     aria-hidden
                   />
                 )}
                 {node.icon ? (
-                  <span className="relative flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-4">
+                  <span className="relative mr-1 flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-4">
                     {node.icon}
                   </span>
                 ) : null}
@@ -994,11 +1013,11 @@ export function TreeView({
                   <span
                     id={`${rowId(node.id)}-label`}
                     data-tree-label={node.renamable ? "" : undefined}
-                    title={node.renamable ? `${node.label} · Double-click to rename` : undefined}
+                    title={node.renamable ? `${node.label} (double-click to rename)` : undefined}
                     className={cn(
                       "relative min-w-0 truncate",
                       node.renamable ? "shrink" : "flex-1",
-                      selected ? "font-medium" : "font-normal",
+                      selected ? "font-medium" : "font-normal text-foreground/85 group-hover/tree-row:text-foreground",
                       node.muted ? "text-muted-foreground" : "",
                       node.tone ? TREE_TONE_CLASS[node.tone] : "",
                     )}

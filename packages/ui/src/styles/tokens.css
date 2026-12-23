@@ -33,6 +33,9 @@
     --color-tick-post-physics: var(--tick-post-physics);
     --color-tick-scene-systems: var(--tick-scene-systems);
     --color-tick-garbage-collection: var(--tick-garbage-collection);
+    /* Compact type: `text-sm` is 13px, between the 12px of controls and the 14px of dialog titles. */
+    --text-sm: 0.8125rem;
+    --text-sm--line-height: calc(1.125 / 0.8125);
     --font-heading: var(--font-sans);
     --font-sans: 'Onest Variable', ui-sans-serif, system-ui, sans-serif;
     --color-brand-red: var(--brand-red);
@@ -153,6 +156,7 @@
     --graph-state-selected: oklch(0.64 0.14 80);
     --graph-state-entry: oklch(0.45 0.12 155);
     --surface-shadow: 0 2px 6px rgb(0 0 0 / 8%);
+    --popup-shadow: 0 16px 40px -12px rgb(0 0 0 / 22%), 0 2px 8px rgb(0 0 0 / 8%);
     --list-stripe: oklch(0 0 0 / 0.025);
     --trace-selected: oklch(0.65 0.20 45);
     --trace-script: oklch(0.49 0.17 260);
@@ -177,10 +181,15 @@
     --axis-x: var(--destructive);
     --axis-y: var(--success);
     --axis-z: oklch(0.50 0.14 250);
-    --chrome-tab-active: var(--card);
+    /* Selected on the frame (document tab, launcher and settings categories): mixed so it shows on every theme. */
+    --chrome-tab-active: color-mix(in srgb, var(--foreground) 13%, var(--background));
+    --panel-radius: 10px;
     --chrome-tab-accent: var(--brand-red);
     --chrome-row: 28px;
+    /* Press area in the touch layout, and how tall its controls show: near the desktop's on a tablet, the whole
+     * press area on a phone (`globals.css`). */
     --touch-target: 44px;
+    --touch-control: calc(var(--touch-target) * 8 / 11);
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -267,42 +276,42 @@
     --brand-amber: oklch(0.81 0.17 76);
     /* Editor selection orange (#ff8000), shared with the viewport selection outline. */
     --selection: #ff8000;
-    --brand-fringe: -1.5px 0 1px -0.5px var(--brand-amber), 1.5px 0 1px -0.5px var(--brand-amber), -3px 0 1.5px -1px var(--brand-red), 3px 0 1.5px -1px var(--brand-red);
 }
 
 .dark {
     /* Native scrollbars, select popups, date inputs and autofill are drawn dark. */
     color-scheme: dark;
-    --background: oklch(0.155 0.004 75);
-    --foreground: oklch(0.97 0.002 85);
-    --card: oklch(0.215 0.004 75);
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.961 0 0);
+    --card: oklch(0.222 0 0);
     --card-foreground: var(--foreground);
-    --popover: oklch(0.225 0.005 75);
+    --popover: oklch(0.226 0 0);
     --popover-foreground: var(--foreground);
-    --primary: oklch(0.97 0.002 85);
-    --primary-foreground: oklch(0.15 0.004 75);
-    --secondary: oklch(0.30 0.005 75);
+    --primary: oklch(0.961 0 0);
+    --primary-foreground: oklch(0.182 0 0);
+    --secondary: oklch(0.297 0 0);
     --secondary-foreground: var(--foreground);
-    --muted: oklch(0.205 0.004 75);
-    --muted-foreground: oklch(0.71 0.006 80);
-    --accent: oklch(0.275 0.006 70);
+    --muted: oklch(0.218 0 0);
+    --muted-foreground: oklch(0.693 0 0);
+    --accent: oklch(0.285 0 0);
     --accent-foreground: var(--foreground);
     --destructive: oklch(0.704 0.191 22.216);
-    --destructive-foreground: oklch(0.215 0.006 260);
-    --border: oklch(0.285 0.004 75);
-    --input: oklch(0.35 0.004 75);
-    --ring: oklch(0.81 0.17 76);
-    --control: oklch(0.14 0.004 75);
-    --panel-header: oklch(0.175 0.004 75);
+    --destructive-foreground: oklch(0.199 0.01 18.01);
+    --border: oklch(0.26 0 0);
+    --input: oklch(0.301 0 0);
+    --ring: oklch(0.732 0.186 52.98);
+    --control: oklch(0.244 0 0);
+    --panel-header: oklch(0.191 0 0);
     --platform-web: oklch(0.625 0.191 35.71);
     --platform-windows: oklch(0.6512 0.1366 245.633);
     --platform-android: oklch(0.793 0.180 154.00);
     --platform-discord: oklch(0.5774 0.2091 273.850);
-    --graph-canvas: oklch(0.145 0.004 75);
-    --graph-node: oklch(0.22 0.004 75);
-    --graph-state-selected: oklch(0.83 0.14 80);
+    --graph-canvas: oklch(0.164 0 0);
+    --graph-node: oklch(0.226 0 0);
+    --graph-state-selected: oklch(0.732 0.186 52.98);
     --graph-state-entry: oklch(0.74 0.12 155);
     --surface-shadow: 0 2px 6px rgb(0 0 0 / 18%);
+    --popup-shadow: 0 16px 40px -12px rgb(0 0 0 / 70%), 0 2px 8px rgb(0 0 0 / 30%);
     /* A light lift: a dark tint does not show on the near-black panels. */
     --list-stripe: oklch(1 0 0 / 0.03);
     --trace-selected: oklch(0.76 0.18 55);
@@ -317,7 +326,7 @@
     --tick-post-physics: oklch(0.529 0.180 142.5);
     --tick-scene-systems: oklch(0.670 0.145 286.8);
     --tick-garbage-collection: oklch(0.680 0.040 250.0);
-    --sidebar: oklch(0.185 0.004 75);
+    --sidebar: oklch(0.191 0 0);
     --sidebar-border: var(--border);
     --shadow-color: oklch(0 0 0);
     --success: oklch(0.62 0.14 155);
@@ -326,10 +335,15 @@
     --axis-x: var(--destructive);
     --axis-y: var(--success);
     --axis-z: oklch(0.62 0.14 250);
-    --chrome-tab-active: var(--card);
+    /* Selected on the frame (document tab, launcher and settings categories): mixed so it shows on every theme. */
+    --chrome-tab-active: color-mix(in srgb, var(--foreground) 13%, var(--background));
+    --panel-radius: 10px;
     --chrome-tab-accent: var(--brand-red);
     --chrome-row: 28px;
+    /* Press area in the touch layout, and how tall its controls show: near the desktop's on a tablet, the whole
+     * press area on a phone (`globals.css`). */
     --touch-target: 44px;
+    --touch-control: calc(var(--touch-target) * 8 / 11);
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -339,24 +353,24 @@
     --graph-edge-exec: 5px;
     --graph-edge-data: 4px;
     --pin-exec: oklch(0.95 0 0);
-    --pin-bool: oklch(0.68 0.22 25);
-    --pin-int: oklch(0.78 0.12 200);
-    --pin-float: oklch(0.80 0.18 135);
-    --pin-string: oklch(0.72 0.22 330);
-    --pin-vector: oklch(0.85 0.16 90);
-    --pin-rotator: oklch(0.70 0.18 295);
-    --pin-quat: oklch(0.74 0.14 310);
-    --pin-transform: oklch(0.75 0.16 50);
-    --pin-color: oklch(0.80 0.10 20);
+    --pin-bool: oklch(0.672 0.172 24.88);
+    --pin-int: oklch(0.78 0.096 200.48);
+    --pin-float: oklch(0.799 0.144 135.03);
+    --pin-string: oklch(0.72 0.176 329.72);
+    --pin-vector: oklch(0.85 0.128 90.21);
+    --pin-rotator: oklch(0.698 0.142 295.15);
+    --pin-quat: oklch(0.739 0.112 310.72);
+    --pin-transform: oklch(0.751 0.128 50.59);
+    --pin-color: oklch(0.801 0.079 20.91);
     --pin-palette-color: oklch(0.70 0.15 355);
-    --pin-object: oklch(0.68 0.16 250);
-    --pin-class: oklch(0.68 0.16 275);
-    --pin-struct: oklch(0.68 0.16 275);
-    --pin-enum: oklch(0.68 0.16 170);
-    --pin-tag: oklch(0.60 0.20 265);
+    --pin-object: oklch(0.678 0.129 250.57);
+    --pin-class: oklch(0.681 0.127 274.94);
+    --pin-struct: oklch(0.681 0.127 274.94);
+    --pin-enum: oklch(0.691 0.113 167.1);
+    --pin-tag: oklch(0.6 0.16 265.28);
     --pin-wildcard: oklch(0.72 0.02 250);
-    --pin-delegate: oklch(0.65 0.20 20);
-    --pin-particle: oklch(0.90 0.14 170);
+    --pin-delegate: oklch(0.649 0.159 20.26);
+    --pin-particle: oklch(0.9016 0.1125 169.89);
     --pin-pose: oklch(0.96 0.02 95);
     --pin-frame: oklch(0.92 0.04 300);
     /* Code editor syntax colours: JetBrains Rider's Rider Dark scheme (`code-highlighting.ts`). */
@@ -370,43 +384,43 @@
     --code-property: #66c3cc;
     --code-text: #bdbdbd;
     --code-bracket-match: #3b514d;
-    --node-event: oklch(0.48 0.16 25);
-    --node-call-parent: oklch(0.42 0.09 55);
-    --node-function: oklch(0.42 0.15 266);
-    --node-pure: oklch(0.42 0.12 155);
-    --node-flow: oklch(0.40 0.02 250);
-    --node-variable: oklch(0.45 0.10 210);
-    --node-debug: oklch(0.40 0.04 80);
-    --node-bt-root: oklch(0.42 0.10 25);
-    --node-bt-composite: oklch(0.40 0.06 250);
-    --node-bt-task: oklch(0.42 0.12 220);
-    --node-bt-decorator: oklch(0.48 0.12 80);
-    --node-bt-service: oklch(0.45 0.10 175);
+    --node-event: oklch(0.422 0.115 24.74);
+    --node-call-parent: oklch(0.371 0.065 55.87);
+    --node-function: oklch(0.37 0.108 265.79);
+    --node-pure: oklch(0.375 0.081 152.13);
+    --node-flow: oklch(0.353 0.013 248.2);
+    --node-variable: oklch(0.405 0.059 215.2);
+    --node-debug: oklch(0.351 0.028 77.68);
+    --node-bt-root: oklch(0.369 0.072 24.78);
+    --node-bt-composite: oklch(0.353 0.043 250.36);
+    --node-bt-task: oklch(0.387 0.064 231.18);
+    --node-bt-decorator: oklch(0.425 0.074 74.77);
+    --node-bt-service: oklch(0.404 0.064 172.23);
     --node-anim-pose: oklch(0.52 0.12 95);
     --node-anim-control: oklch(0.55 0.15 62);
-    --node-latent: oklch(0.55 0.14 80);
+    --node-latent: oklch(0.486 0.085 73.35);
     --node-dev-only-tape: oklch(0.84 0.16 90);
     --node-dev-only-stripe: oklch(0.16 0 0);
     --node-disabled-tape: oklch(0.78 0 0);
     --node-disabled-stripe: oklch(0.16 0 0);
     --node-editor-only-tape: oklch(0.78 0.12 210);
     --node-editor-only-stripe: oklch(0.16 0 0);
-    --node-title-foreground: oklch(0.98 0.01 250);
-    --asset-scene: oklch(0.85 0.16 88);
-    --asset-graph: oklch(0.68 0.16 195);
-    --asset-render-target: oklch(0.74 0.17 28);
-    --asset-sprite: oklch(0.70 0.23 328);
-    --asset-material: oklch(0.64 0.15 145);
-    --asset-material-instance: oklch(0.76 0.16 145);
-    --asset-visual-effects: oklch(0.86 0.11 205);
-    --asset-model: oklch(0.76 0.17 50);
-    --asset-audio: oklch(0.68 0.16 120);
-    --asset-font: oklch(0.74 0.04 250);
-    --asset-animation: oklch(0.72 0.16 250);
-    --asset-class: oklch(0.68 0.16 275);
-    --asset-script-type: oklch(0.68 0.16 170);
-    --asset-component: oklch(0.795 0.042 277.2);
-    --asset-folder: oklch(0.74 0.16 70);
+    --node-title-foreground: oklch(0.967 0 0);
+    --asset-scene: oklch(0.849 0.118 87.69);
+    --asset-graph: oklch(0.701 0.089 196.26);
+    --asset-render-target: oklch(0.733 0.121 28.46);
+    --asset-sprite: oklch(0.699 0.171 327.95);
+    --asset-material: oklch(0.64 0.111 145.16);
+    --asset-material-instance: oklch(0.76 0.118 145.28);
+    --asset-visual-effects: oklch(0.86 0.082 204.54);
+    --asset-model: oklch(0.752 0.122 50.97);
+    --asset-audio: oklch(0.678 0.117 119.66);
+    --asset-font: oklch(0.738 0.03 251.53);
+    --asset-animation: oklch(0.717 0.115 248.64);
+    --asset-class: oklch(0.681 0.118 274.66);
+    --asset-script-type: oklch(0.693 0.106 166.78);
+    --asset-component: oklch(0.796 0.031 277.48);
+    --asset-folder: oklch(0.741 0.119 69.71);
     --play: oklch(0.49 0.11 155);
     --play-foreground: oklch(0.99 0.002 85);
     --stop: oklch(0.52 0.17 25);
@@ -414,6 +428,5 @@
     --brand-red: oklch(0.655 0.233 36);
     --brand-amber: oklch(0.81 0.17 76);
     /* Editor selection orange (#ff8000), shared with the viewport selection outline. */
-    --selection: #ff8000;
-    --brand-fringe: -1.5px 0 1px -0.5px var(--brand-amber), 1.5px 0 1px -0.5px var(--brand-amber), -3px 0 1.5px -1px var(--brand-red), 3px 0 1.5px -1px var(--brand-red);
+    --selection: oklch(0.732 0.186 52.98);
 }

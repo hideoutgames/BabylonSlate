@@ -376,6 +376,10 @@ export type PlaySessionOptions = {
   ) => void;
   onDebugRoster?: (roster: Extract<CommandMessage, { type: "debugRoster" }>) => void;
   onExecutionTrace?: (trace: Extract<CommandMessage, { type: "executionTrace" }>) => void;
+  /** A trace recording started, whoever asked for it. */
+  onTraceStarted?: () => void;
+  /** A trace recording ended while the session runs; one still recording at Stop arrives with `lastTrace`. */
+  onTrace?: (trace: TracePayload) => void;
   onDebugVariables?: (report: Extract<CommandMessage, { type: "debugVariables" }>) => void;
   onBtState?: (state: Extract<CommandMessage, { type: "btState" }>) => void;
 };

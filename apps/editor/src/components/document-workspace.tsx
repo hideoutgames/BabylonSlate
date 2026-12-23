@@ -379,7 +379,7 @@ export function DocumentWorkspace() {
                 className={active ? "flex min-h-0 flex-1 flex-col" : "hidden"}
                 data-testid="document-workspace-source-control"
               >
-                {/* Its windows tell when another tab is in front (the Actors and Diff windows stop following saves). */}
+                {/* Its windows tell when another tab is in front (the Items and Diff windows stop following saves). */}
                 <DocumentWorkspaceProvider documentId={id}>
                   <RegisteredDockviewShell
                     key={doc.sourceControlIntegrated ? "integrated" : "manual"}

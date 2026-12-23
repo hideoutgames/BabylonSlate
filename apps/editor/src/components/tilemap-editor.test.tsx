@@ -583,7 +583,7 @@ describe("TilemapPaint", () => {
     fireEvent.click(await screen.findByTestId("tilemap-palette-terrain-ts-ground-ledge"));
     const canvas = screen.getByTestId("tilemap-paint-canvas");
     expect(canvas.getAttribute("data-terrain")).toBe("ledge");
-    expect(screen.getByTestId("tilemap-selected-label").textContent).toBe("Ground · Ledge");
+    expect(screen.getByTestId("tilemap-selected-label").textContent).toBe("Ground: Ledge");
     const pointer = (type: "pointerdown" | "pointermove" | "pointerup", x: number) =>
       dispatchPointerEvent(canvas, type, { pointerId: 1, clientX: x * 32 + 16, clientY: 208 });
     const row = () => [1, 2, 3, 4].map((x) => getTile(normalizeTilemapPayload(onChange.mock.lastCall![0]), "layer-1", x, 1));
@@ -1216,7 +1216,7 @@ describe("Tilemap Tileset loading", () => {
     );
     const view = render(panels(false));
     await waitFor(() =>
-      expect(screen.getByTestId("tilemap-selected-label").textContent).toBe("Ground · Tile 1"),
+      expect(screen.getByTestId("tilemap-selected-label").textContent).toBe("Ground: Tile 1"),
     );
     view.rerender(panels(true));
     // The new panel draws the document's loaded Tilesets at once.

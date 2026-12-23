@@ -53,15 +53,7 @@ export interface PlayContextValue {
   setPreviewBuild: (value: boolean) => void;
   playFromScene: boolean;
   setPlayFromScene: (value: boolean) => void;
-  overlayStats: boolean;
-  overlayConsole: boolean;
-  overlayInspector: boolean;
-  overlayProfiler: boolean;
   pauseOnPlay: boolean;
-  setOverlayStats: (value: boolean) => void;
-  setOverlayConsole: (value: boolean) => void;
-  setOverlayInspector: (value: boolean) => void;
-  setOverlayProfiler: (value: boolean) => void;
   setPauseOnPlay: (value: boolean) => void;
   launchPlay: (options?: PlayOptions & { scripts?: ScriptBundleEntry[] }) => void;
   registerSharedEngine: (engine: AbstractEngine | null) => void;

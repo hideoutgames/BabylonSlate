@@ -56,7 +56,7 @@ export function bytesLabel(bytes: number): string {
 export function transferLabel(snapshot: Pick<SyncSnapshot, "operation" | "ahead" | "behind">, transferred: number): string | null {
   const operation = snapshot.operation;
   if (!operation) return null;
-  const bytes = transferred > 0 ? ` · ${bytesLabel(transferred)}` : "";
+  const bytes = transferred > 0 ? `, ${bytesLabel(transferred)}` : "";
   if (operation.kind === "push") return `Pushing ${commitsLabel(snapshot.ahead)}${bytes}`;
   if (operation.kind === "pull") return `Pulling ${commitsLabel(snapshot.behind)}${bytes}`;
   if (operation.kind === "publish") return `Publishing${bytes}`;

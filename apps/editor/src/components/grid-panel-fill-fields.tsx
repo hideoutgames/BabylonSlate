@@ -1,7 +1,7 @@
 import { NamedListEditor, NumberField } from "@haptic/editor-kit";
 import { parseOverlayGridPanelProperties } from "@haptic/core";
 
-const ROW_CONTROL = "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-target,44px)]";
+const ROW_CONTROL = "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-control)]";
 
 /**
  * A 2D Grid Panel's Column Fill and Row Fill: one weight per column or row, in order (0 sizes the track to its content,

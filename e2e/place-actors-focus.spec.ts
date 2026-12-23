@@ -53,7 +53,7 @@ test("placing an actor never takes the focus back to Add Actor, where the next E
   await expect(dialog).toHaveCount(0);
 });
 
-test("Place Actors opened with the mouse takes typing at once, in place of the search it kept", async ({ page }) => {
+test("Place Actors opened with the mouse takes typing at once, each time from an empty search", async ({ page }) => {
   test.setTimeout(120_000);
   await openLayer(page);
   const search = page.getByTestId("place-actors-catalog-search");

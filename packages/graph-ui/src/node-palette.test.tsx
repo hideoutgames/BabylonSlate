@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isAssignable, type PinType } from "@haptic/scripting";
-import { basicParticleStageRole } from "@haptic/ui/lib/data-types";
 import { DocumentationContext, type DocumentationHost, type DocumentationTarget } from "@haptic/editor-kit";
 import { NodePalette } from "./node-palette";
 import { nodeRoleClass } from "./node-theme";
@@ -354,8 +353,8 @@ describe("NodePalette", () => {
     const mark = (id: string) =>
       getByTestId(`node-palette-item-${id}`).querySelector('[class*="bg-node-"]')?.className ?? "";
     // Without the stage both would fall back to the function colour.
-    expect(mark("update.color")).toContain(nodeRoleClass(basicParticleStageRole("overLife")));
-    expect(mark("shape.sphere")).toContain(nodeRoleClass(basicParticleStageRole("shape")));
+    expect(mark("update.color")).toContain(nodeRoleClass("pure"));
+    expect(mark("shape.sphere")).toContain(nodeRoleClass("latent"));
   });
 
   it("opens at the anchor and stays inside the viewport near its edge", () => {

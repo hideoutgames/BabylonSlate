@@ -1,0 +1,59 @@
+import { newProjectDefaultFontGuid } from "@haptic/assets";
+import { createEmptyProject, normalizeRenderEffectsSettings, type ProjectSettings, type RenderEffectsSettings } from "@haptic/core";
+import { defaultEngineSettings, type EngineSettings } from "@haptic/vfs";
+import { jsonEqual } from "./component-overrides";
+
+/** A setting's Reset: whether its value differs from the default, and how to restore it. */
+export interface SettingReset {
+  changed: boolean;
+  restore: () => void;
+}
+
+export function settingReset<T>(value: T, defaultValue: T, restore: (value: T) => void): SettingReset {
+  // A copy, so editing the restored value never edits the shared default.
+  return { changed: !jsonEqual(value, defaultValue), restore: () => restore(structuredClone(defaultValue)) };
+}
+
+let engineDefaults: EngineSettings | undefined;
+
+/** What Reset restores in Engine Settings: what a new installation has. */
+export function engineSettingDefaults(): EngineSettings {
+  return (engineDefaults ??= defaultEngineSettings());
+}
+
+/** Resets for Engine Settings rows, each by the setting it edits. */
+export function engineSettingReset(settings: EngineSettings, onChange: (patch: Partial<EngineSettings>) => void | Promise<void>) {
+  const defaults = engineSettingDefaults();
+  return <K extends keyof EngineSettings>(key: K): SettingReset =>
+    settingReset(settings[key], defaults[key], (value) => void onChange({ [key]: value } as Partial<EngineSettings>));
+}
+
+let projectDefaults: ProjectSettings | undefined;
+
+/** What Reset restores in Project Settings: what a new project starts with. */
+export function projectSettingDefaults(): ProjectSettings {
+  if (!projectDefaults) {
+    const { settings } = createEmptyProject("");
+    projectDefaults = { ...settings, fonts: { ...settings.fonts, defaultFontGuid: newProjectDefaultFontGuid(false) } };
+  }
+  return projectDefaults;
+}
+
+let project2dDefaults: ProjectSettings | undefined;
+
+/**
+ * The defaults that depend on the kind of project: a new 2D project starts in Display Space without effects and with
+ * Pixel-Perfect Mode on, any other in Scene Linear with Bloom and Ambient Occlusion and with it off. A project does not
+ * say which it was, so most of those four settings decide: changing one offers a Reset of that one only, and an
+ * untouched project of either kind offers none.
+ */
+export function projectKindDefaults({ render, twoD }: Pick<ProjectSettings, "render" | "twoD">): {
+  effects: RenderEffectsSettings;
+  pixelPerfect: boolean;
+} {
+  const { colorPipeline, bloom, ambientOcclusion } = normalizeRenderEffectsSettings(render.effects);
+  const signs = [twoD.pixelPerfect, colorPipeline.mode === "displaySpace", !bloom.enabled, !ambientOcclusion.enabled].filter(Boolean).length;
+  const is2d = signs > 2 || (signs === 2 && twoD.pixelPerfect);
+  const start = is2d ? (project2dDefaults ??= createEmptyProject("", { kind: "2d" }).settings) : projectSettingDefaults();
+  return { effects: normalizeRenderEffectsSettings(start.render.effects), pixelPerfect: start.twoD.pixelPerfect };
+}

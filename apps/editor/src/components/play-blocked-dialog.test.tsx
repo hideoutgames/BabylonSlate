@@ -21,7 +21,7 @@ describe("PlayBlockedDialog", () => {
     // Only errors stop Play, so only they are listed.
     const rows = within(dialog).getAllByTestId("play-blocked-row");
     // Without names to resolve, the row reads the message, then the code and the raw asset id.
-    expect(rows.map((row) => row.textContent)).toEqual([`Error${diagnostics[0]!.message}play.missing_asset·a`]);
+    expect(rows.map((row) => row.textContent)).toEqual([`Error${diagnostics[0]!.message}play.missing_asset a`]);
     fireEvent.click(rows[0]!);
     expect(onNavigate).toHaveBeenCalledWith(diagnostics[0]);
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeTruthy();
@@ -34,7 +34,7 @@ describe("PlayBlockedDialog", () => {
     render(<PlayBlockedDialog open diagnostics={[error("ref.missing_pin", "A wire names a missing pin."), blocking]}
       title="Compile Errors" description="Fix errors before Play." onOpenChange={() => {}} onNavigate={() => {}} onPlayAnyway={() => {}} />);
     const dialog = screen.getByRole("alertdialog", { name: "Compile Errors" });
-    expect(within(dialog).getAllByTestId("play-blocked-row").map((row) => row.textContent)).toEqual([`Error${blocking.message}node.unknown_type·a`]);
+    expect(within(dialog).getAllByTestId("play-blocked-row").map((row) => row.textContent)).toEqual([`Error${blocking.message}node.unknown_type a`]);
   });
 
   it("names each row's Class and node, so rows from several Classes can be told apart, and goes to the row on a click", async () => {
@@ -59,8 +59,8 @@ describe("PlayBlockedDialog", () => {
       }} />);
     const dialog = screen.getByRole("alertdialog", { name: "Compile Errors" });
     await waitFor(() => expect(within(dialog).getAllByTestId("play-blocked-row").map((row) => row.textContent)).toEqual([
-      'ErrorFunction "Jump" is not declared.function.unknown·Hero › Print String',
-      'ErrorFunction "Jump" is not declared.function.unknown·My Game Instance › Event Begin Play',
+      'ErrorFunction "Jump" is not declared.function.unknown Hero › Print String',
+      'ErrorFunction "Jump" is not declared.function.unknown My Game Instance › Event Begin Play',
     ]));
     fireEvent.click(within(dialog).getAllByTestId("play-blocked-row")[1]!);
     expect(onNavigate).toHaveBeenCalledWith(rows[1]);

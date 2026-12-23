@@ -9,7 +9,7 @@ import {
   type WindowedSliceInput,
 } from "./windowed-slice";
 
-/** Matches `--touch-target` for catalog and Compiler Results rows. */
+/** Two-line catalog and Compiler Results rows, on every device. */
 export const WINDOWED_LIST_TOUCH_ROW_HEIGHT = 44;
 
 /** 16rem — Tailwind `h-64`. Content-sized dialogs cannot grow `h-0 flex-1`. */

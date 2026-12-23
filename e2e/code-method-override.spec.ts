@@ -92,7 +92,7 @@ test.describe("Overriding a Code method in a graph Class", () => {
     await expect(menu).toBeVisible();
     const knock = menu.getByTestId("search-item-function:Knocker:Knock");
     await expect(knock).toBeVisible();
-    await expect(menu).toContainText("Parent · Knocker");
+    await expect(menu).toContainText("Parent: Knocker");
     await expect(menu.getByTestId("search-item-function:Knocker:Title")).toHaveCount(0);
     await shot(page, "override-picker", testInfo);
     await knock.click();

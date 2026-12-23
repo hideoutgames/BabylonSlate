@@ -2,7 +2,8 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { documentId, labelFromPath, normalizeTimelineAsset } from "@haptic/core";
 import { TIMELINE_CLIP_BUILT_IN_DISPATCHERS } from "@haptic/object-model";
-import { PanelFrame, PropertyGrid, TreeView, TypeVisualIcon, pinPickerLabel, resolveTypeVisual, useTouchUi, type PropertyRow, type TreeViewNode, TablerMovieIcon } from "@haptic/editor-kit";
+import { PanelFrame, PropertyGrid, TreeView, TypeVisualIcon, pinPickerLabel, resolveTypeVisual, type PropertyRow, type TreeViewNode, TablerMovieIcon } from "@haptic/editor-kit";
+import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
 import { FieldDescription } from "@haptic/ui/components/field";
@@ -60,7 +61,7 @@ export function TimelineAssetClipsPanel(_props: IDockviewPanelProps) {
   void _props;
   const { id, asset, clips, commitDescription } = useTimelineAsset();
   const { openDocument, setActiveDocument, setSceneMode, getOpenDocuments } = useDocumentActions();
-  const touch = useTouchUi();
+  const touch = usePhoneTouchSizing();
   const selected = useSelectedClip(id) ?? (clips[0] ? clipKey(clips[0]) : undefined);
   const open = async (entry: ProjectTimelineClip) => {
     const target = documentId({ kind: entry.documentKind, path: entry.documentPath });

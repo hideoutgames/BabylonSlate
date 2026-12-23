@@ -64,8 +64,8 @@ function TooltipContent({
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            // The editor's popover surface, like its menus: bordered, square-ish, no arrow, a short fade.
-            "z-50 inline-flex w-fit max-w-xs items-center gap-2.5 rounded-[4px] border border-border bg-popover px-2 py-1 text-xs leading-snug text-popover-foreground shadow-md has-data-[slot=kbd]:pr-1 data-open:animate-in data-open:fade-in-0 data-open:duration-75 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-75",
+            // The editor's popover surface, like its menus: bordered, no arrow, a short fade.
+            "z-50 inline-flex w-fit max-w-xs items-center gap-2.5 rounded-md border border-input bg-popover px-2 py-1 text-xs leading-snug text-popover-foreground shadow-(--popup-shadow) has-data-[slot=kbd]:pr-1 data-open:animate-in data-open:fade-in-0 data-open:duration-75 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-75",
             className
           )}
           {...props}

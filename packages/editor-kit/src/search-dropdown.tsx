@@ -152,7 +152,7 @@ export function SearchDropdown({
             onClick={(event) => event.stopPropagation()}
           >
             <SearchInput
-              className="h-7 pointer-coarse:h-[var(--touch-target,44px)]"
+              className="h-7 pointer-coarse:h-[var(--touch-control)]"
               aria-label={placeholder}
               placeholder={placeholder}
               value={query}
@@ -182,7 +182,7 @@ export function SearchDropdown({
                 {section.items.map((item) => (
                   <DropdownMenuItem
                     key={item.id}
-                    className="min-h-7 pointer-coarse:min-h-[var(--touch-target,44px)]"
+                    className="min-h-7 pointer-coarse:min-h-[var(--touch-control)]"
                     onClick={() => {
                       onSelect(item.id);
                       onOpenChange?.(false);

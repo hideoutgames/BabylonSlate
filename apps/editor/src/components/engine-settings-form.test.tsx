@@ -32,6 +32,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("EngineSettingsForm Reset", () => {
+  it("restores Compact Mode to the platform's choice and a Focus list to its windows", () => {
+    const onChange = vi.fn();
+    const defaults = defaultEngineSettings();
+    const view = render(<EngineSettingsForm settings={{ ...defaults, compactMode: false }} onChange={onChange} categoryId="interface" />);
+    fireEvent.click(view.getByRole("button", { name: "Reset Compact Mode" }));
+    expect(onChange).toHaveBeenLastCalledWith({ compactMode: undefined });
+    const focusKeepPanels = { ...defaults.focusKeepPanels, scene: [] };
+    view.rerender(<EngineSettingsForm settings={{ ...defaults, focusKeepPanels }} onChange={onChange} categoryId="focus" />);
+    fireEvent.click(view.getByRole("button", { name: "Reset Scene — Design" }));
+    expect(onChange).toHaveBeenLastCalledWith({ focusKeepPanels: { ...focusKeepPanels, scene: defaults.focusKeepPanels.scene } });
+  });
+
+  it("offers nothing to reset on a new installation", () => {
+    for (const categoryId of ["interface", "accessibility", "undo", "debugger", "viewport", "scalability", "assets", "thumbnails", "graph", "focus"] as const) {
+      const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={() => {}} categoryId={categoryId} />);
+      expect(view.queryAllByRole("button", { name: /^Reset / }), categoryId).toHaveLength(0);
+      cleanup();
+    }
+  });
+});
+
 describe("EngineSettingsForm build identity", () => {
   it("lets desktop users turn automatic updates off and back on", () => {
     vi.stubGlobal("haptic", { userData: {} });

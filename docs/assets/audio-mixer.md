@@ -12,10 +12,11 @@ In the **Content Browser**, choose **New Asset > Audio > Audio Mixer**. Then cho
 
 ## Editor
 
-Double-tap the asset to open it. The window has an **Inspector** only.
+Double-tap the asset to open it. The **Mixer** window has a strip for **Global Volume** and one for each channel, side by side, each with a fader and its number.
 
-- Set **Global Volume**.
-- Tap **Add Channel** and pick an [Audio Channel](audio-channel.md). Set that channel's **Volume**.
+- Drag a fader, or type the number under it, to set a volume.
+- Tap **Add Channel** and pick an [Audio Channel](audio-channel.md) to add its strip.
+- The bin on a strip removes the channel from the mixer.
 - A channel can be listed once. A duplicate entry is reported as invalid.
 
 ## Settings
@@ -23,8 +24,8 @@ Double-tap the asset to open it. The window has an **Inspector** only.
 | Setting | Description |
 | --- | --- |
 | Global Volume | Level from 0 to 1 applied to every sound. Default 1. |
-| Channel 1, Channel 2... | The channels listed on the mixer. Pick another asset to replace one, or choose None to remove it. |
-| Volume | The level for that channel, from 0 to 1. |
+| Channel | At the top of each channel's strip. Pick another asset to replace it, or choose None to remove it. |
+| Channel volume | The level for that channel, from 0 to 1. Default 1. |
 
 With no channels listed, **Global Volume** still applies.
 

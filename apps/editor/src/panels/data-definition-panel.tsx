@@ -54,7 +54,7 @@ function SelectedFieldDetails() {
   const typeSummary = [
     typeAsset?.name ?? (pickerType === "struct" ? "Data Definition" : pinPickerLabel(pickerType)),
     container === "single" ? null : container === "map" ? `Map From ${pinPickerLabel(selected.keyTypeId ?? "string")}` : "Array",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(", ");
   const constraints: PropertyRow[] = [];
   if (selected.typeId === "class") {
     const classId = selected.typeClassId?.trim() || "Object";

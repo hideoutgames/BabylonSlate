@@ -25,7 +25,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { SearchInput, TypeVisualIcon, stopPlainKeyPropagation } from "@haptic/editor-kit";
+import { SearchInput, TypeVisualIcon, stopPlainKeyPropagation, useTouchUi } from "@haptic/editor-kit";
 import { Separator } from "@haptic/ui/components/separator";
 import { useProjectSearch } from "../context/project-search-context";
 import {
@@ -53,6 +53,7 @@ export function GlobalSearchDialog({
   const inputRef = useRef<HTMLInputElement>(null);
   const activeResultRef = useRef<HTMLButtonElement>(null);
   const pending = searchStatus === "pending";
+  const touchUi = useTouchUi();
 
   useEffect(() => {
     if (open) {
@@ -95,17 +96,17 @@ export function GlobalSearchDialog({
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
         data-testid="global-search-dialog"
       >
-        <DialogHeader className="shrink-0 border-b px-4 py-3 pr-12">
+        <DialogHeader className="shrink-0 px-4 pt-3 pb-1 pr-12">
           <DialogTitle>Search Project</DialogTitle>
           <DialogDescription>
             Find assets, actors, graph nodes, classes, and variables.
           </DialogDescription>
         </DialogHeader>
-        <div className="shrink-0 border-b px-4 py-3">
+        <div className="shrink-0 border-b px-4 pt-1 pb-3">
           <SearchInput
             ref={inputRef}
             autoFocus
-            className="min-h-[var(--touch-target,44px)]"
+            className="min-h-[var(--touch-control)]"
             aria-label="Search Project"
             role="combobox"
             aria-autocomplete="list"
@@ -172,7 +173,7 @@ export function GlobalSearchDialog({
                 </EmptyMedia>
                 <EmptyTitle>Indexing Project</EmptyTitle>
                 <EmptyDescription>
-                  Building the search snapshot.
+                  Results appear in a moment.
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -232,7 +233,7 @@ export function GlobalSearchDialog({
                       aria-selected={entry.id === activeEntry?.id}
                       tabIndex={-1}
                       variant="ghost"
-                      className="global-search-result min-h-[var(--touch-target,44px)] w-full justify-between gap-2 text-left"
+                      className="global-search-result min-h-[var(--touch-control)] w-full justify-between gap-2 text-left"
                       onClick={() => {
                         void openSearchResult(entry);
                         onOpenChange(false);
@@ -262,21 +263,23 @@ export function GlobalSearchDialog({
           <span aria-live="polite">
             {pending ? "Indexing…" : `${hasQuery ? entries.length : 0} Results`}
           </span>
-          <span className="flex items-center gap-3">
-            <span className="flex items-center gap-1">
-              <Kbd>↑</Kbd>
-              <Kbd>↓</Kbd>
-              Navigate
+          {touchUi ? null : (
+            <span className="flex items-center gap-3">
+              <span className="flex items-center gap-1">
+                <Kbd>↑</Kbd>
+                <Kbd>↓</Kbd>
+                Navigate
+              </span>
+              <span className="flex items-center gap-1">
+                <Kbd>Enter</Kbd>
+                Open
+              </span>
+              <span className="flex items-center gap-1">
+                <Kbd>Esc</Kbd>
+                Close
+              </span>
             </span>
-            <span className="flex items-center gap-1">
-              <Kbd>Enter</Kbd>
-              Open
-            </span>
-            <span className="flex items-center gap-1">
-              <Kbd>Esc</Kbd>
-              Close
-            </span>
-          </span>
+          )}
         </div>
       </DialogContent>
     </Dialog>

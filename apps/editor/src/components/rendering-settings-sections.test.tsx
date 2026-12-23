@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import {
   createDefaultSceneSettings,
+  createEmptyProject,
   DEFAULT_RENDER_EFFECTS,
   defaultScalabilitySettings,
   normalizeRenderProjectSettings,
@@ -45,7 +46,7 @@ const deviceShadows = normalizeShadowSettings({ enabled: true, localLightMode: "
 const renderSettings = resolveRenderSettings(projectRender, { ...defaultScalabilitySettings(), shadows: deviceShadows });
 
 const projectContext: RenderingProjectContext = {
-  projectDocument: { settings: { render: projectRender } } as ProjectDocument,
+  projectDocument: { settings: { ...createEmptyProject("Test").settings, render: projectRender } } as ProjectDocument,
   render: projectRender,
   setRender: () => {},
   updateProjectSettings: () => {},
@@ -99,11 +100,11 @@ it("shows this device's Shadows and the project's shadow defaults behind a Scene
   const shadows = RENDERING_SETTINGS_SECTIONS.find((section) => section.id === "shadows")!;
   render(<>{shadows.scene!.render({ ...sceneContext, settings: { ...createDefaultSceneSettings(), shadowOverrides: { cascades: 2, normalBias: 0.5 } } })}</>);
   expect(screen.getByText("Device Setting: 321.")).toBeTruthy();
-  expect(screen.getByText(`Scene Override · Device: ${deviceShadows.cascades}.`)).toBeTruthy();
+  expect(screen.getByText(`Scene Override. Device: ${deviceShadows.cascades}.`)).toBeTruthy();
   expect(screen.getAllByText("Reset to Device")).toHaveLength(1);
   // The project's fields inherit the project's defaults, not the device's.
   expect(screen.getByText("Project Setting: Contact Hardening (PCSS).")).toBeTruthy();
-  expect(screen.getByText("Scene Override · Project: 0.02.")).toBeTruthy();
+  expect(screen.getByText("Scene Override. Project: 0.02.")).toBeTruthy();
   expect(screen.getAllByText("Reset to Project")).toHaveLength(1);
 });
 

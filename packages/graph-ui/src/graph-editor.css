@@ -2,8 +2,8 @@
   /* Separate the working canvas from nodes without changing hit geometry. */
   background: var(--graph-canvas);
   --xy-background-color: var(--graph-canvas);
-  --xy-background-pattern-color: var(--border);
-  --xy-background-pattern-dots-color: var(--border);
+  --xy-background-pattern-color: var(--input);
+  --xy-background-pattern-dots-color: var(--input);
   --xy-edge-stroke-width: var(--graph-wire-data);
   --xy-edge-stroke-selected: var(--primary);
   --xy-connectionline-stroke-width: var(--graph-wire-exec);
@@ -219,7 +219,7 @@
   max-width: 280px;
   min-height: 88px;
   padding: 14px 28px;
-  border-radius: var(--radius-lg);
+  border-radius: 12px;
   background: var(--graph-node);
   border: 1px solid var(--input);
   color: var(--foreground);
@@ -602,7 +602,7 @@
 }
 
 :where(.touch-ui) .node-palette-context {
-  min-height: var(--touch-target, 44px);
+  min-height: var(--touch-control);
 }
 
 .graph-card-node[data-selected="true"] {
@@ -807,7 +807,7 @@
 }
 
 .graph-gesture-boxes [data-selected] {
-  stroke: var(--primary);
+  stroke: var(--selection);
   stroke-width: 2px;
   vector-effect: non-scaling-stroke;
 }

@@ -1,6 +1,6 @@
 import { WEBKIT_SMOKE_TAG } from "./ipad-tag";
 import { createContentBrowserAsset, openMainScene, openTestProject, waitForSceneViewportReady } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, dropEditorWorldDuringPlay, showOverlayButtons, waitForPlayOverlay, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, dropEditorWorldDuringPlay, openPlayTool, waitForPlayLoaded, waitForPlayOverlay } from "./play";
 import { previewPhysicsScene } from "./preview-scene-fixture";
 import { expectSpheresRollDownhill, setPreviewScene } from "./preview-parity";
 import { expect, test } from "./profile-context";
@@ -36,12 +36,18 @@ test.describe("P4 Play overlay and session report", () => {
     // Play tools are icon buttons named by their aria-label.
     await expect(page.getByTestId("play-overlay-pause")).toHaveAttribute("aria-label", "Pause");
     await expect(page.getByTestId("play-overlay-close")).toHaveAttribute("aria-label", "Stop");
-    // Debug-menu defaults show only Stats beside Pause and Stop.
+    // Stats and one button for the debug tools stand between Pause and Stop.
     await expect(page.getByTestId("play-stats-toggle")).toHaveAttribute("aria-label", "Stats");
-    await expect(page.getByTestId("play-console-open")).toHaveCount(0);
-    await expect(page.getByTestId("play-inspector-toggle")).toHaveCount(0);
-    await expect(page.getByTestId("play-profiler-open")).toHaveCount(0);
+    await expect(page.getByTestId("play-tools-open")).toHaveAttribute("aria-label", "Debug Tools");
+    await expect(page.getByRole("toolbar", { name: "Play Controls" }).getByRole("button")).toHaveCount(4);
     await expect(page.getByTestId("stats-hud")).toBeHidden();
+    // Stats is the plain frame rate until its arrow opens the timings; the game keeps the keyboard.
+    await page.getByTestId("play-stats-toggle").click();
+    await expect(page.getByTestId("play-fps")).toBeVisible();
+    await expect(page.getByTestId("stats-hud-numbers")).toHaveCount(0);
+    await page.getByRole("button", { name: "Show Timings" }).click();
+    await expect(page.getByTestId("stats-hud-numbers")).toBeVisible();
+    await expect(page.getByTestId("play-canvas")).toBeFocused();
 
     await page.getByTestId("play-overlay-close").click();
     await expect(page.getByTestId("preview-session-report")).toBeVisible();
@@ -64,7 +70,6 @@ test.describe("P4 Play overlay and session report", () => {
     test.setTimeout(180_000);
     await openTestProject(page);
     await openMainScene(page);
-    await showOverlayButtons(page, ["console"]);
     const tick = () => page.evaluate(() => (globalThis as unknown as { __hapticPlayTest: { tickIndex(): number } }).__hapticPlayTest.tickIndex());
     const startPlay = async () => {
       await clickPlayAndWaitForOverlay(page);
@@ -82,7 +87,7 @@ test.describe("P4 Play overlay and session report", () => {
 
     // In the console, Escape closes it and Play continues; the next Escape stops.
     await startPlay();
-    await page.getByTestId("play-console-open").click();
+    await openPlayTool(page, "console");
     await expect(page.getByTestId("debug-console-input")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("debug-console")).toHaveCount(0);

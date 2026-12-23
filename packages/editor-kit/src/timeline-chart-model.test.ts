@@ -35,14 +35,16 @@ describe("timeline chart geometry", () => {
     const totals = Float64Array.from([2, 6]);
     expect(timelineScale(totals, Int32Array.from([0, 1]), 8)).toBeCloseTo(8.8);
     expect(timelineScale(totals, Int32Array.from([0, 1]))).toBeCloseTo(6.6);
+    // Every bar far below the budget: they fill the axis instead of lying flat under its line.
+    expect(timelineScale(totals, Int32Array.from([0, 1]), 60)).toBeCloseTo(6.6);
     expect(timelineScale(new Float64Array(0), new Int32Array(0))).toBe(1);
   });
 
   it("hits the bar under the pointer, else the nearest within reach", () => {
     const peaks = Int32Array.from([-1, 4, -1, -1, -1, -1, 9]);
-    expect(timelineHit(peaks, 1)).toBe(4);
-    expect(timelineHit(peaks, 3)).toBe(4);
-    expect(timelineHit(peaks, 5)).toBe(9);
+    expect(timelineHit(peaks, 1, 2)).toBe(4);
+    expect(timelineHit(peaks, 3, 2)).toBe(4);
+    expect(timelineHit(peaks, 5, 2)).toBe(9);
     expect(timelineHit(peaks, 4, 1)).toBe(-1);
   });
 

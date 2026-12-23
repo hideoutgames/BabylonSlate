@@ -67,7 +67,7 @@ export function CurveField({
       <button
         type="button"
         id={id}
-        className="flex min-h-[var(--chrome-row,28px)] w-full min-w-0 touch-pan-y items-center gap-2 rounded-md border border-input bg-control px-2 outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+        className="flex min-h-[var(--chrome-row,28px)] w-full min-w-0 touch-pan-y items-center gap-2 rounded-md border border-input bg-control px-2 outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-[var(--touch-control)]"
         aria-expanded={expanded}
         aria-controls={editorId}
         aria-label={`${ariaLabel} Curve, ${keys.length} ${keys.length === 1 ? "Key" : "Keys"}`}

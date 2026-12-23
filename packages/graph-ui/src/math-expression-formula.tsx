@@ -46,7 +46,7 @@ export function MathExpressionFormulaField({ value, onDone }: {
       rows={Math.max(1, value.split("\n").length)}
       className={cn(
         "nodrag nopan nowheel min-h-8 resize-none rounded-sm px-2 py-1 font-mono text-sm leading-snug md:text-sm",
-        "pointer-coarse:min-h-11",
+        "pointer-coarse:min-h-[var(--touch-control)]",
       )}
       onPointerDown={stop}
       onClick={stop}

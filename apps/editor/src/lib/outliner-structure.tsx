@@ -1,7 +1,6 @@
 import { overlayActorVisibility, overlayVisibilityDrawn } from "@haptic/core";
 import type { SerializedActor, SerializedComponent, SerializedOutlinerFolder, SerializedScene } from "@haptic/core";
-import { engineParentOf, type TreeViewNode } from "@haptic/editor-kit";
-import { FolderIcon } from "lucide-react";
+import { engineParentOf, TreeFolderIcon, type TreeViewNode } from "@haptic/editor-kit";
 import { OutlinerActorIcon } from "./outliner-actor-icon";
 import { actorRowId, folderRowId } from "./outliner-drop";
 import { componentAssetGuid } from "../panels/add-component-catalog";
@@ -60,8 +59,8 @@ export function flattenOutliner(
       parentOf={parentOf}
     />
   );
-  const folderIcon = (folder: SerializedOutlinerFolder) => (
-    <FolderIcon data-testid={`outliner-folder-icon-${folder.id}`} />
+  const folderIcon = (folder: SerializedOutlinerFolder, open: boolean) => (
+    <TreeFolderIcon open={open} data-testid={`outliner-folder-icon-${folder.id}`} />
   );
 
   const labels = sceneActorLabels(scene, options.names ?? NO_ASSET_NAMES);
@@ -127,7 +126,7 @@ export function flattenOutliner(
         depth: 0,
         hasChildren: false,
         expanded: false,
-        icon: folderIcon(folder),
+        icon: folderIcon(folder, false),
       });
     }
     for (const actor of scene.actors) {
@@ -199,7 +198,7 @@ export function flattenOutliner(
         depth,
         hasChildren,
         expanded,
-        icon: folderIcon(folder),
+        icon: folderIcon(folder, hasChildren && expanded),
       });
       if (!expanded) continue;
       walkFolders(folder.id, depth + 1);

@@ -175,6 +175,8 @@ export function RenderEffectsFields({ scope, hideTitle = false, pixelated = fals
     if (spec.shownWhen && readEffect(value, spec.shownWhen) !== true) return null;
     const current = readEffect(value, spec.path);
     const control = spec.control;
+    const write = (next: unknown) =>
+      scope.set([spec.path, next], ...(control.kind === "select" ? control.also?.(String(next), value) ?? [] : []));
     const display = (shown: unknown) =>
       control.kind === "select" ? control.options[String(shown)] ?? String(shown)
         : control.kind === "color" ? colorToHex(shown as [number, number, number])
@@ -183,22 +185,21 @@ export function RenderEffectsFields({ scope, hideTitle = false, pixelated = fals
     return (
       <EffectRow key={spec.suffix} scope={scope} path={spec.path} suffix={spec.suffix} label={spec.label} hint={spec.hint}
         toggle={control.kind === "toggle"} dependent={spec.dependent} disabled={spec.sceneLinear && !sceneLinear} display={display}
-        note={spec.smooths && pixelated ? "Upscaling is Pixelated: FSR Upscaling stays off." : undefined}>
+        note={spec.smooths && pixelated ? "Upscaling is Pixelated: FSR Upscaling stays off." : undefined} write={write}>
         {(field) => {
           switch (control.kind) {
             case "toggle":
               return <Switch id={field.id} aria-describedby={field.describedBy} data-testid={field.id} checked={current === true}
-                disabled={field.disabled} onCheckedChange={(checked) => scope.set([spec.path, checked === true])} />;
+                disabled={field.disabled} onCheckedChange={(checked) => write(checked === true)} />;
             case "number":
               return <NumberField id={field.id} aria-describedby={field.describedBy} data-testid={field.id} value={Number(current)}
                 min={control.limits[0]} max={control.limits[1]} step={control.step} disabled={field.disabled}
-                onChange={(next) => scope.set([spec.path, next])} />;
+                onChange={write} />;
             case "select":
               return (
                 <Select value={String(current)} disabled={field.disabled}
                   onValueChange={(next) => {
-                    if (next === null || !(next in control.options)) return;
-                    scope.set([spec.path, next], ...(control.also?.(next, value) ?? []));
+                    if (next !== null && next in control.options) write(next);
                   }}>
                   <SelectTrigger id={field.id} aria-describedby={field.describedBy} data-testid={field.id}>
                     <SelectValue>{control.options[String(current)]}</SelectValue>
@@ -210,7 +211,7 @@ export function RenderEffectsFields({ scope, hideTitle = false, pixelated = fals
               );
             case "color":
               return <ColorField id={field.id} data-testid={field.id} value={current as [number, number, number]} disabled={field.disabled}
-                onChange={(color) => scope.set([spec.path, color])} />;
+                onChange={write} />;
             case "lut":
               return lutControl?.(field) ?? null;
           }

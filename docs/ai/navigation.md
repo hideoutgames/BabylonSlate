@@ -4,7 +4,7 @@ A navigation mesh (NavMesh) marks where AI characters can walk, so they can find
 
 ## Bake a NavMesh
 
-1. Choose **Place Actors > Navigation > NavMesh** to add a NavMesh actor to the scene.
+1. Choose **Place Actors > Gameplay > NavMesh** to add a NavMesh actor to the scene.
 2. Select it and check its **Plane** in the **Inspector**: **Ground (X/Z)** for characters that walk over the ground of a 3D scene, **2D (X/Y)** for a 2D game seen from the front.
 3. Tap **Bake NavMesh**. A dialog shows progress; you can cancel while it generates.
 4. Turn on **Show Navmesh** in the viewport's **View** menu (<kbd>Shift</kbd>+<kbd>N</kbd>) to see the walkable area in green. If it cannot be drawn, the **Output Log** says why.
@@ -59,7 +59,7 @@ Agents steer around each other and face the direction they move. A scene holds u
 
 ## Block or slow areas
 
-Choose **Place Actors > Navigation > NavMesh Blocker** and scale the actor to size the volume.
+Choose **Place Actors > Gameplay > NavMesh Blocker** and scale the actor to size the volume.
 
 | Setting | Description |
 | --- | --- |

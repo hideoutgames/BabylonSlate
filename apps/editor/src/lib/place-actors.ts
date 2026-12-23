@@ -77,152 +77,96 @@ export type PlaceActorKind =
       path?: string;
       assetType?: string;
       classId?: string;
+      /** A Class asset's bases, most specific first, for the icon the Content Browser shows. */
+      ancestry?: string[];
       components?: SerializedComponent[];
     };
 
 export type PlaceActorItem = {
   id: string;
   title: string;
+  /** The group it is listed under, such as `Lights`; `Models` or `Project` for an asset. */
   category: string;
   kind: PlaceActorKind;
+  /** What it is for, in one line; assets have none. */
+  description?: string;
+  /** Hidden search terms. */
+  keywords?: readonly string[];
 };
 
-export type PlaceActorsAssetSort = "name" | "type" | "folder";
+/** Place Actors' pages: a Scene Layer's 2D elements, the engine's actors, and the project's assets. */
+export type PlaceActorsPage = "elements" | "actors" | "project";
 
 /** What Place Actors shows when it reopens within a project session. */
 export interface PlaceActorsView {
-  search: string;
-  category: string;
-  /** Project asset types; empty shows every type. */
-  typeFilters: string[];
-  /** Containing folders; `""` shows every folder. */
-  projectFolder: string;
-  modelFolder: string;
-  projectSort: PlaceActorsAssetSort;
-  modelSort: PlaceActorsAssetSort;
-  /** Body scroll offset in CSS pixels. */
-  scrollTop: number;
+  page: PlaceActorsPage;
+  /** The asset type the Project page shows; null shows every type. */
+  projectType: string | null;
+  /** Placing leaves it open. */
+  keepOpen: boolean;
 }
 
-const SHAPES = ["box", "sphere", "cylinder", "plane", "ground"] as const;
-const LIGHTS = ["point", "directional", "spot"] as const;
+const engineItem = (
+  id: string,
+  title: string,
+  category: string,
+  kind: PlaceActorKind,
+  description: string,
+  keywords: readonly string[] = [],
+): PlaceActorItem => ({ id, title, category, kind, description, keywords });
 
+const shape = (meshKind: string, title: string, description: string, keywords?: readonly string[]) =>
+  engineItem(`shape-${meshKind}`, title, "Shapes", { type: "shape", meshKind }, description, keywords);
+const light = (lightKind: string, title: string, description: string, keywords?: readonly string[]) =>
+  engineItem(`light-${lightKind}`, title, "Lights", { type: "light", lightKind }, description, keywords);
+const water = (id: string, title: string, classId: string, description: string, keywords?: readonly string[]) =>
+  engineItem(`water-${id}`, title, "Water", { type: "water", classId }, description, keywords);
+
+/** The engine's actors in display order: by group (`SCENE_PLACE_COLUMNS`), then by their place in it. */
 export const ENGINE_PLACE_ACTORS: PlaceActorItem[] = [
-  { id: "sprite", title: "Sprite", category: "Rendering", kind: { type: "sprite" } },
-  { id: "mirror", title: "Mirror", category: "Rendering", kind: { type: "mirror" } },
-  { id: "cable", title: "Cable", category: "Environment", kind: { type: "cable" } },
-  { id: "render-target-capture", title: "Render Target Capture", category: "Camera", kind: { type: "render-target-capture" } },
-  ...(["Ocean", "Lake", "River", "Puddle"] as const).map((kind) => ({ id: "water-" + kind.toLowerCase(), title: "Water " + kind, category: "Water", kind: { type: "water" as const, classId: "Water" + kind + "Component" } })),
-  { id: "water-global", title: "Global Water Volume", category: "Water", kind: { type: "water", classId: "GlobalWaterVolumeComponent" } },
-  { id: "water-removal", title: "Water Removal Volume", category: "Water", kind: { type: "water", classId: "WaterRemovalVolumeComponent" } },
-  ...SHAPES.map((meshKind) => ({
-    id: `shape-${meshKind}`,
-    title: `${meshKind[0]!.toUpperCase()}${meshKind.slice(1)}`,
-    category: "Shapes",
-    kind: { type: "shape" as const, meshKind },
-  })),
-  ...LIGHTS.map((lightKind) => ({
-    id: `light-${lightKind}`,
-    title: `${lightKind[0]!.toUpperCase()}${lightKind.slice(1)} Light`,
-    category: "Lights",
-    kind: { type: "light" as const, lightKind },
-  })),
-  {
-    id: "light-hemispheric-fill",
-    title: "Hemispheric Fill",
-    category: "Lights",
-    kind: { type: "hemispheric-fill" as const },
-  },
-  ...(["point", "global"] as const).map((lightKind) => ({
-    id: `light-2d-${lightKind}`,
-    title: `2D ${lightKind === "point" ? "Point" : "Global"} Light`,
-    category: "Lights",
-    kind: { type: "light-2d" as const, lightKind },
-  })),
-  {
-    id: "camera",
-    title: "Camera",
-    category: "Camera",
-    kind: { type: "camera" },
-  },
-  {
-    id: "skybox",
-    title: "Skybox",
-    category: "Environment",
-    kind: { type: "skybox" },
-  },
-  {
-    id: "fog-volume",
-    title: "Fog Volume",
-    category: "Environment",
-    kind: { type: "fog-volume" },
-  },
-  {
-    id: "decal",
-    title: "Decal",
-    category: "Environment",
-    kind: { type: "decal" },
-  },
-  {
-    id: "reflection-probe",
-    title: "Reflection Probe",
-    category: "Environment",
-    kind: { type: "reflection-probe" },
-  },
-  {
-    id: "text3d",
-    title: "3D Text",
-    category: "Environment",
-    kind: { type: "text3d" },
-  },
-  {
-    id: "scene-streaming",
-    title: "Scene Streaming",
-    category: "Environment",
-    kind: { type: "scene-streaming" },
-  },
-  {
-    id: "empty",
-    title: "Empty Actor",
-    category: "Empty",
-    kind: { type: "empty" },
-  },
-  {
-    id: "navmesh",
-    title: "NavMesh",
-    category: "Navigation",
-    kind: { type: "navmesh" },
-  },
-  {
-    id: "navmesh-blocker",
-    title: "NavMesh Blocker",
-    category: "Navigation",
-    kind: { type: "navmesh-blocker" },
-  },
-  {
-    id: "blocking-volume",
-    title: "Blocking Volume",
-    category: "Physics",
-    kind: { type: "blocking-volume" },
-  },
-  {
-    id: "audio",
-    title: "Audio",
-    category: "Audio",
-    kind: { type: "audio" },
-  },
-  {
-    id: "particle",
-    title: "Particle",
-    category: "Particles",
-    kind: { type: "particle" },
-  },
-  {
-    id: "tilemap",
-    title: "Tilemap",
-    category: "Rendering",
-    kind: { type: "tilemap" },
-  },
+  engineItem("empty", "Empty Actor", "Basic", { type: "empty" }, "An actor without components, ready for your own", ["blank", "null", "group"]),
+  engineItem("camera", "Camera", "Basic", { type: "camera" }, "The view the player sees in Play", ["view"]),
+  engineItem("audio", "Audio", "Basic", { type: "audio" }, "Plays an Audio asset", ["sound", "music", "speaker"]),
+  engineItem("particle", "Particle", "Basic", { type: "particle" }, "Plays a Particle System", ["effect", "vfx", "emitter", "smoke", "fire"]),
+  engineItem("text3d", "3D Text", "Basic", { type: "text3d" }, "Flat, unlit text drawn in the world", ["label", "sign"]),
+  shape("box", "Box", "A box, for walls, crates and blocking out", ["cube"]),
+  shape("sphere", "Sphere", "A sphere", ["ball"]),
+  shape("cylinder", "Cylinder", "A cylinder, such as a pillar", ["pillar", "column", "tube"]),
+  shape("plane", "Plane", "A flat, upright square", ["quad", "card"]),
+  shape("ground", "Ground", "A flat floor at height 0", ["floor", "terrain"]),
+  light("point", "Point Light", "Shines in every direction from one point", ["bulb", "lamp", "omni"]),
+  light("directional", "Directional Light", "Parallel light over the whole scene, like the sun", ["sun"]),
+  light("spot", "Spot Light", "Shines in a cone", ["flashlight", "torch", "lamp"]),
+  engineItem("light-hemispheric-fill", "Hemispheric Fill", "Lights", { type: "hemispheric-fill" }, "Soft light from above and below, without shadows", ["ambient", "sky light"]),
+  engineItem("skybox", "Skybox", "Environment", { type: "skybox" }, "A cubemap sky that surrounds the scene", ["sky", "background"]),
+  engineItem("fog-volume", "Fog Volume", "Environment", { type: "fog-volume" }, "A local box or sphere of fog with soft edges", ["mist", "haze"]),
+  engineItem("decal", "Decal", "Environment", { type: "decal" }, "Projects a Decal Material onto the surfaces inside its box", ["sticker", "splatter"]),
+  engineItem("reflection-probe", "Reflection Probe", "Environment", { type: "reflection-probe" }, "Lets surfaces inside its box reflect their real surroundings", ["cubemap"]),
+  engineItem("mirror", "Mirror", "Environment", { type: "mirror" }, "A flat surface that reflects the scene", ["reflection"]),
+  engineItem("render-target-capture", "Render Target Capture", "Environment", { type: "render-target-capture" }, "Renders the scene into a Render Target, for monitors and minimaps", ["scene capture", "camera", "security"]),
+  engineItem("cable", "Cable", "Environment", { type: "cable" }, "A rope or wire that hangs between two points", ["rope", "wire", "chain"]),
+  engineItem("sprite", "Sprite", "2D", { type: "sprite" }, "Draws a 2D image from a Sprite asset", ["image", "picture"]),
+  engineItem("tilemap", "Tilemap", "2D", { type: "tilemap" }, "Draws a grid of tiles from a Tilemap asset", ["tiles", "level"]),
+  engineItem("light-2d-point", "2D Point Light", "2D", { type: "light-2d", lightKind: "point" }, "Lights Sprites and Tilemaps around a point"),
+  engineItem("light-2d-global", "2D Global Light", "2D", { type: "light-2d", lightKind: "global" }, "Lights every Sprite and Tilemap evenly", ["ambient"]),
+  water("ocean", "Water Ocean", "WaterOceanComponent", "A large rectangle of water with broad waves", ["sea"]),
+  water("lake", "Water Lake", "WaterLakeComponent", "A bounded oval of water with gentle waves", ["pond"]),
+  water("river", "Water River", "WaterRiverComponent", "Water that follows a path, with a current along it", ["stream"]),
+  water("puddle", "Water Puddle", "WaterPuddleComponent", "A shallow oval of water with small ripples"),
+  water("global", "Global Water Volume", "GlobalWaterVolumeComponent", "Water that reaches the horizon and follows the camera", ["sea", "infinite"]),
+  water("removal", "Water Removal Volume", "WaterRemovalVolumeComponent", "Removes the water inside its shape, such as a boat hull", ["boat"]),
+  engineItem("blocking-volume", "Blocking Volume", "Gameplay", { type: "blocking-volume" }, "An invisible box that stops physics bodies", ["wall", "collision"]),
+  engineItem("navmesh", "NavMesh", "Gameplay", { type: "navmesh" }, "Bakes the walkable surface Nav Agents find paths on", ["navigation", "pathfinding"]),
+  engineItem("navmesh-blocker", "NavMesh Blocker", "Gameplay", { type: "navmesh-blocker" }, "Blocks navigation, or makes it more costly", ["navigation", "obstacle"]),
+  engineItem("scene-streaming", "Scene Streaming", "Gameplay", { type: "scene-streaming" }, "Loads another Scene into the running game at this point", ["level", "load"]),
+];
+
+/** The groups of `ENGINE_PLACE_ACTORS`, as the columns Place Actors shows them in. */
+export const SCENE_PLACE_COLUMNS: ReadonlyArray<readonly string[]> = [
+  ["Basic"],
+  ["Shapes", "Lights"],
+  ["Environment", "2D"],
+  ["Water", "Gameplay"],
 ];
 
 /** `2DVerticalBoxComponent` → `2d-vertical-box`. */
@@ -233,11 +177,17 @@ function overlayPlaceId(classId: string): string {
 }
 
 /** A Scene Layer's built-in 2D elements, in taxonomy order, each in its home group. */
-const OVERLAY_PLACE_ACTORS: PlaceActorItem[] = UI_ELEMENTS.map((entry) =>
-  entry.key === SCENE_LAYER_SWITCHER_KEY
-    ? { id: "scene-layer-switcher", title: entry.title, category: uiGroupLabel(entry.group), kind: { type: "scene-layer-switcher" as const } }
-    : { id: overlayPlaceId(entry.key), title: entry.title, category: uiGroupLabel(entry.group), kind: { type: "overlay-2d" as const, classId: entry.key } },
-);
+const OVERLAY_PLACE_ACTORS: PlaceActorItem[] = UI_ELEMENTS.map((entry) => {
+  const switcher = entry.key === SCENE_LAYER_SWITCHER_KEY;
+  return engineItem(
+    switcher ? "scene-layer-switcher" : overlayPlaceId(entry.key),
+    entry.title,
+    uiGroupLabel(entry.group),
+    switcher ? { type: "scene-layer-switcher" } : { type: "overlay-2d", classId: entry.key },
+    entry.description,
+    entry.keywords,
+  );
+});
 
 /** The 2D element a place item makes, or undefined for any other item. */
 export function uiElementForPlaceItem(item: PlaceActorItem): UIElement | undefined {
@@ -282,33 +232,6 @@ function engineItemsForLayers(): PlaceActorItem[] {
 export function placeActorsForHost(options: { overlay: boolean }): PlaceActorItem[] {
   if (!options.overlay) return ENGINE_PLACE_ACTORS;
   return [...OVERLAY_PLACE_ACTORS, ...engineItemsForLayers()];
-}
-
-/** Place Actors' default page in a Scene, in display order; ids absent from the host are skipped. */
-const FEATURED_PLACE_ACTOR_IDS: readonly string[] = [
-  "empty",
-  "shape-box",
-  "shape-sphere",
-  "shape-plane",
-  "light-point",
-  "light-directional",
-  "camera",
-  "skybox",
-  "fog-volume",
-  "decal",
-  "reflection-probe",
-  "water-lake",
-  "audio",
-  "particle",
-];
-
-/** A Scene's Featured cards. */
-export function featuredPlaceActors(items: readonly PlaceActorItem[]): PlaceActorItem[] {
-  const byId = new Map(items.map((item) => [item.id, item]));
-  return FEATURED_PLACE_ACTOR_IDS.flatMap((id) => {
-    const item = byId.get(id);
-    return item ? [item] : [];
-  });
 }
 
 const PLACEABLE_PROJECT_TYPES = new Set([
@@ -447,6 +370,9 @@ export function projectPlaceActors(
                 header: { type: asset.header.type ?? "Class", name: asset.header.name },
               })
             : undefined,
+        ...(asset.header.type === "Class"
+          ? { ancestry: walkAncestry(asset.header.parentClass ?? "Object", parentOf) }
+          : {}),
         components: prefabForGuid?.(asset.header.guid),
       },
     }));
@@ -540,7 +466,7 @@ export function visualForPlaceActor(item: PlaceActorItem): TypeVisual {
     return resolveTypeVisual({ classId: kind.classId, family: "class" });
   }
   if (kind.type === "asset") {
-    return resolveTypeVisual({ assetType: kind.assetType });
+    return resolveTypeVisual({ assetType: kind.assetType, ancestry: kind.ancestry });
   }
   return resolveActorTypeVisual({ classId: "Actor" });
 }

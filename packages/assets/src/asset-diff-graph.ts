@@ -136,7 +136,7 @@ export interface GraphMemberDiff {
   summary: string;
 }
 
-/** Members under one heading of the Actors window: Variables, Functions, Parameters… */
+/** Members under one heading of the Items window: Variables, Functions, Parameters… */
 export interface GraphMemberGroup {
   id: GraphMemberGroupId;
   title: string;

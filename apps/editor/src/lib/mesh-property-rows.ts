@@ -101,6 +101,8 @@ export function meshPropertyRows(
         type: "Material",
       }));
       materialRow.value = MODEL_MATERIALS_PICKER_VALUE;
+      // The row stands for the Model's one Material, so that is what Open Asset opens; several have no single asset to open.
+      materialRow.openGuid = slot?.materialGuid ?? null;
     }
   }
   return [

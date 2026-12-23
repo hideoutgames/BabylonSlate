@@ -4,10 +4,10 @@ Lights, environment lighting and the light budget decide how lit surfaces look i
 
 ## Add a light
 
-1. Open **Place Actors** and choose **Lights**.
-2. Pick **Point Light**, **Directional Light**, **Spot Light** or **Hemispheric Fill**.
+1. Open **Place Actors**.
+2. Under **Lights**, pick **Point Light**, **Directional Light**, **Spot Light** or **Hemispheric Fill**.
 
-You can also select an actor and use **Add Component > Rendering** to add **Light**, **Rectangular Area Light** or **Hemispheric Fill Light**. For 2D games, **Place Actors > Lights** also has **2D Point Light** and **2D Global Light** ([2D Light](../components/light-2d.md)).
+You can also select an actor and use **Add Component > Rendering** to add **Light**, **Rectangular Area Light** or **Hemispheric Fill Light**. For 2D games, **Place Actors > 2D** has **2D Point Light** and **2D Global Light** ([2D Light](../components/light-2d.md)).
 
 A **Basic 3D** project's scene already contains a warm **Directional Light** with **Cast Shadows** on, a Skybox that also provides [environment lighting](#environment-lighting), and a Camera. The light starts about 45° above the horizon and to the left of the camera, so surfaces facing the camera are well lit and their shadows stay crisp. A **Directional Light** you place from **Place Actors** starts as the same sun. A PBR scene with no lights and no environment lighting renders dark, including meshes with no Material, which draw a [grey checker](models.md#materials) only while a light reaches them. A new Scene and a **Blank** project's first scene are empty: place a **Directional Light** and a [Skybox](../components/skybox.md) for daylight before you place meshes.
 

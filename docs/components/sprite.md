@@ -8,7 +8,7 @@ Draws a 2D image from a Sprite asset, or a Texture a script converted, on a flat
 
 ## Add it
 
-Select an actor, then choose **Add Component > Rendering > Sprite**. You can also place a ready-made actor from **Place Actors > Rendering > Sprite**.
+Select an actor, then choose **Add Component > Rendering > Sprite**. You can also place a ready-made actor from **Place Actors > 2D > Sprite**.
 
 ## Settings
 

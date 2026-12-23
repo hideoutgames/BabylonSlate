@@ -203,7 +203,7 @@ export function ContentBrowserDeleteDialogs({
                           </div>
                           {/* Named outright: a name built from the label's hidden word loses its space where the word is a separate inline run. */}
                           <Button id={`replace-class-${asset.header.guid}`} aria-label={`Replace ${resolveAssetName(asset.header.guid)}`} variant="outline" size="sm"
-                            className="min-h-[var(--touch-target,28px)] w-full shrink-0 justify-between sm:w-48"
+                            className="min-h-[var(--touch-control)] w-full shrink-0 justify-between sm:w-48"
                             onClick={() => setReplacementPicker(asset.header.guid)}>
                             {classReplacementChoices[asset.header.guid]
                               ? <PickerIdentity label={resolveAssetName(classReplacementChoices[asset.header.guid]!)} visual={{ family: "class" }} />
@@ -245,14 +245,14 @@ export function ContentBrowserDeleteDialogs({
             <AlertDialogCancel
               ref={deleteCancelRef}
               disabled={busy}
-              className="pointer-coarse:h-[var(--touch-target,44px)]"
+              className="pointer-coarse:h-[var(--touch-control)]"
               data-testid="content-browser-delete-cancel"
             >
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              className="pointer-coarse:h-[var(--touch-target,44px)]"
+              className="pointer-coarse:h-[var(--touch-control)]"
               disabled={busy}
               data-testid="content-browser-delete-confirm"
               onClick={(event) => {

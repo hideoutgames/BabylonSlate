@@ -73,7 +73,7 @@ function steppedNumber(min: number, max: number, step: number, fallback: number)
 }
 /** Linked Inspector Scale fields remembered on this device; linking another forgets the oldest. */
 const MAX_LINKED_SCALE_KEYS = 1000;
-/** Entries a Scene Layer Recently Used list keeps; adding another forgets the oldest. */
+/** Entries a Recently Used list keeps; adding another forgets the oldest. */
 export const MAX_RECENTLY_USED_ENTRIES = 6;
 
 /** A Recently Used list: ids newest first, bounded; anything malformed reads as empty. */
@@ -125,18 +125,18 @@ const DEFAULT_FOCUS_KEEP_PANELS = {
   "behaviour-tree": ["behaviour-tree-graph"],
   audio: ["audio-preview"],
   "save-game": ["save-game-fields"],
-  "audio-mixer": ["audio-mixer-details"],
+  "audio-mixer": ["audio-mixer"],
   "input-action": ["input-bindings"],
   "input-axis": ["input-bindings"],
-  "audio-channel": ["audio-channel-details"],
-  "sound-attenuation": ["sound-attenuation-details"],
+  "audio-channel": ["audio-channel-routing"],
+  "sound-attenuation": ["sound-attenuation-falloff"],
   "camera-shake": ["camera-shake-details"],
   "particle-emitter": ["particle-emitter-preview"],
   "particle-graph": ["particle-graph-canvas"],
   "particle-system": ["particle-system-preview"],
   water: ["water-preview"],
-  "render-target": ["render-target-details"],
-  "render-target-texture": ["render-target-texture-details"],
+  "render-target": ["render-target-preview"],
+  "render-target-texture": ["render-target-texture-preview"],
   model: ["model-preview"],
   skeleton: ["skeleton-preview"],
   animation: ["animation-preview"],
@@ -344,6 +344,8 @@ export const engineSettingsSchema = z.object({
     .catch([])
     .default([])
     .transform((keys) => keys.slice(-MAX_LINKED_SCALE_KEYS)),
+  /** Place Actors items last placed in a Scene, by place item id, newest first. */
+  sceneRecentPlaceActors: recentlyUsedIds(),
   /** Place Actors items last placed in a Scene Layer, by place item id, newest first. */
   sceneLayerRecentPlaceActors: recentlyUsedIds(),
   /** Add Component items last added in a Scene Layer host, by catalog item id, newest first. */
@@ -460,10 +462,11 @@ export const engineSettingsSchema = z.object({
       /** Play starts Simulate; Preview Build is ignored while this is set. */
       simulate: z.boolean().default(false),
       playFromScene: z.boolean().default(true),
-      overlayStats: z.boolean().default(true),
-      overlayConsole: z.boolean().default(false),
-      overlayInspector: z.boolean().default(false),
-      overlayProfiler: z.boolean().default(false),
+      /** The debug tools' panel stands over the whole screen; off, over `toolsHeight` of it. */
+      toolsFullScreen: z.boolean().default(true),
+      toolsHeight: z.number().min(0.2).max(0.88).catch(0.5).default(0.5),
+      /** Stats opens to its card; off, it is the plain frame rate. */
+      statsExpanded: z.boolean().default(false),
       pauseOnPlay: z.boolean().default(false),
       keepSimulationChanges: z.boolean().default(false),
       /** Simulation pauses the first time each node reports an error. */
@@ -482,10 +485,9 @@ export const engineSettingsSchema = z.object({
       previewBuild: false,
       simulate: false,
       playFromScene: true,
-      overlayStats: true,
-      overlayConsole: false,
-      overlayInspector: false,
-      overlayProfiler: false,
+      toolsFullScreen: true,
+      toolsHeight: 0.5,
+      statsExpanded: false,
       pauseOnPlay: false,
       keepSimulationChanges: false,
       pauseSimulationOnErrors: true,

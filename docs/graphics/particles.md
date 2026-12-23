@@ -17,7 +17,7 @@ Create them in the **Content Browser** from the **Visual Effects** group of the 
 1. Create a [Material](materials.md) and set its **Domain** to **Particle**. Wire [Particle Color](../scripting/material/particle-color.md) into [Particle Output](../scripting/material/particle-output.md), and sample a texture with [Texture Sample](../scripting/material/texture-sample.md) if you want one.
 2. Create a **Basic Particle Emitter** and pick that Material in its **Emitter** module. The default settings make a small fountain.
 3. Create a **Particle System** and add the emitter under **Emitters**.
-4. Open **Place Actors > Particles > Particle** and pick the System in **Particle System**.
+4. Open **Place Actors > Basic > Particle** and pick the System in **Particle System**.
 
 Particles play in Play and in the asset previews. In the scene viewport you see the particle icon only.
 

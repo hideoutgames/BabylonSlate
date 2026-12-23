@@ -266,7 +266,7 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
               return {
                 id: plugin.pluginGuid,
                 label: plugin.settings.displayName,
-                description: `${plugin.settings.version} · ${plugin.pluginGuid}`,
+                description: `${plugin.settings.version}, ${plugin.pluginGuid}`,
                 leading: <Icon />,
               };
             })}

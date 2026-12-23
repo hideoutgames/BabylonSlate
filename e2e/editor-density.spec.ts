@@ -99,7 +99,7 @@ test.describe("Editor density and IA", () => {
   });
 
   test(
-    "Focus hides the Outliner; Place Actors catalog focuses its search",
+    "Focus hides the Outliner; Place Actors searches as you type, without a touch keyboard covering it",
     async ({ page }) => {
       await openTestProject(page);
       await page
@@ -141,9 +141,9 @@ test.describe("Editor density and IA", () => {
 
       await page.getByTestId("outliner-add-actor").click();
       await expect(page.getByTestId("place-actors-catalog")).toBeVisible();
-      await expect(
-        page.getByTestId("place-actors-catalog-search"),
-      ).toBeFocused();
+      const search = page.getByTestId("place-actors-catalog-search");
+      if (coarse) await expect(search).not.toBeFocused();
+      else await expect(search).toBeFocused();
       await expect(page.getByTestId("place-actors-catalog-body")).toBeVisible();
     },
   );

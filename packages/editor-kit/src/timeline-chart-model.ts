@@ -75,10 +75,14 @@ export function timelinePeaks(times: ArrayLike<number>, totals: Float64Array, do
   return peaks;
 }
 
-/** The top of a track's value axis: its budget or its tallest bar, with headroom. */
+/** Bars under this share of the budget would be slivers below its line, so they fill the axis without it. */
+const BUDGET_IN_VIEW = 0.4;
+
+/** The top of a track's value axis: its tallest bar, and its budget unless every bar is far below it, with headroom. */
 export function timelineScale(totals: Float64Array, peaks: Int32Array, threshold?: number): number {
-  let top = threshold ?? 0;
-  for (const index of peaks) if (index >= 0 && totals[index]! > top) top = totals[index]!;
+  let peak = 0;
+  for (const index of peaks) if (index >= 0 && totals[index]! > peak) peak = totals[index]!;
+  const top = threshold === undefined || (peak > 0 && peak < threshold * BUDGET_IN_VIEW) ? peak : Math.max(peak, threshold);
   return top > 0 ? top * 1.1 : 1;
 }
 
@@ -86,7 +90,7 @@ export function timelineScale(totals: Float64Array, peaks: Int32Array, threshold
  * The sample a pointer at `bucket` picks: that bucket's bar, else the nearest bar within `reach`
  * buckets either side, so a thin bar is easy to hit. -1 when there is none.
  */
-export function timelineHit(peaks: Int32Array, bucket: number, reach = 2): number {
+export function timelineHit(peaks: Int32Array, bucket: number, reach: number): number {
   for (let distance = 0; distance <= reach; distance++) {
     const before = peaks[bucket - distance];
     if (before !== undefined && before >= 0) return before;
