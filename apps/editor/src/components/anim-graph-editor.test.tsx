@@ -871,18 +871,41 @@ describe("AnimGraphEditor", () => {
       },
     });
     renderAnimGraph(doc);
-    fireEvent.change(screen.getByTestId("anim-graph-variable-name-var-speed"), {
-      target: { value: "MoveSpeed" },
-    });
+    const name = screen.getByTestId("anim-graph-variable-name-var-speed") as HTMLInputElement;
+    act(() => name.focus());
+    // Typing up to a space keeps it: nothing is stored until the edit ends.
+    for (const text of ["Move", "Move ", "Move Speed "]) fireEvent.change(name, { target: { value: text } });
+    expect(name.value).toBe("Move Speed ");
+    expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(store.applyAssetDocumentChange).toHaveBeenCalledTimes(1);
     const next = lastCommit();
+    expect(next.variables).toEqual([{ id: "var-speed", name: "Move Speed", typeId: "float", defaultValue: 0 }]);
     expect(
       next.animationObject.nodes.find((node) => node.id === "get-speed")?.data
         .variableName,
-    ).toBe("MoveSpeed");
+    ).toBe("Move Speed");
     expect(
       machineOf(next).transitions[0]?.ruleGraph.nodes.find((node) => node.id === "get-speed-rule")
         ?.data.variableName,
-    ).toBe("MoveSpeed");
+    ).toBe("Move Speed");
+  });
+
+  it("keeps an Animation Graph variable whose name is cleared, and its old name on Escape", () => {
+    const doc = locoGraph();
+    doc.variables = [{ id: "var-speed", name: "Speed", typeId: "float", defaultValue: 0 }];
+    renderAnimGraph(doc);
+    const name = screen.getByTestId("anim-graph-variable-name-var-speed") as HTMLInputElement;
+    act(() => name.focus());
+    fireEvent.change(name, { target: { value: "" } });
+    expect(name.value).toBe("");
+    act(() => name.blur());
+    expect(name.value).toBe("Speed");
+    fireEvent.change(name, { target: { value: "Other" } });
+    fireEvent.keyDown(name, { key: "Escape" });
+    fireEvent.blur(name);
+    expect(name.value).toBe("Speed");
+    expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
   });
 
   it("picks an Animation clip for the selected state", async () => {
