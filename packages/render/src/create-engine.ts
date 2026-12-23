@@ -3736,6 +3736,7 @@ function initializeEngine(
         playCursor?.setVisible(command.visible);
       }
       if (command.type === "setInputMode") setInputMode(command.mode);
+      if (command.type === "sceneLayerFocusTargets") uiControls.focusTargets = command.available;
       if (command.type === "setGamepadRumble") applyGamepadRumble(command);
       if (command.type === "vibrateDevice") applyDeviceVibration(command);
       if (command.type === "copyToClipboard") applyClipboardWrite(command);

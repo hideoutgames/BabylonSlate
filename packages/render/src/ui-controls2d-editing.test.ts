@@ -95,6 +95,28 @@ it("shows a numeric editing draft and cancels it without publishing a value", ()
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
 });
 
+it("leaves Tab to the game, without the page moving its focus, unless something in a layer can take focus", () => {
+  const requests: boolean[] = [];
+  const field = editing("2DTextInputComponent", (reverse) => requests.push(reverse));
+  const { canvas, input } = field;
+  playPointer(field)(600); // Ends the edit: nothing is focused.
+  const heard: string[] = [];
+  const game = (event: Event) => heard.push((event as KeyboardEvent).key);
+  window.addEventListener("keydown", game);
+  dispose.push(() => window.removeEventListener("keydown", game));
+  const tab = () => {
+    const event = new KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true, cancelable: true });
+    canvas.addEventListener("keydown", (pressed) => input.keyDown(pressed), { once: true });
+    canvas.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(tab()).toBe(true);
+  expect([heard, requests]).toEqual([["Tab"], []]);
+  input.focusTargets = true;
+  expect(tab()).toBe(true);
+  expect([heard, requests]).toEqual([["Tab"], [false]]);
+});
+
 it("reopens a text editor only after authoritative Tab focus acknowledges an eligible input", () => {
   const requests: boolean[] = [];
   const { native, visual, input } = editing("2DTextInputComponent", reverse => requests.push(reverse));
