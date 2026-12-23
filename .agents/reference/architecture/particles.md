@@ -37,7 +37,7 @@ Basic Particle Emitter, Particle Graph and Particle System assets, `ParticleComp
 
 - The registry runs no normalizer at v1, so every read site normalizes (Play/preview `particleLibraryFromAssets`, player hydrate, Inspector).
 - `ParticleComponent`: `particleSystemGuid`, `playOnStart`, `retrigger` (`overlap` default, `restart`; sent on `assignParticle`), sorting layer/order. The sorting layer maps to `renderingGroupId`; `applySortingToParticleSystem` keeps `scene.particleSystems` in sort-key order because Babylon draws a group's systems in list order.
-- `particleLibraryEmitterKey` keys a graph by compile key + `materialGuid`, so node moves and renames never rebuild.
+- `particleLibraryEmitterKey` keys a graph by compile key + `materialGuid` + `parameters` (the compiled plan leaves a Parameter's Default out), so node moves and node renames never rebuild while a new Default reaches the Preview.
 
 ## Basic Particle Emitter
 

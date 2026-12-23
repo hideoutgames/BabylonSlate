@@ -52,7 +52,7 @@ export interface ParticleGraphEditingValue {
    * What the Preview builds: `document` while it validates, else the last
    * valid graph this tab rendered, with the current Material; null before
    * any valid graph. Identity only changes with its position-free key
-   * (compile key plus Material, `particleLibraryEmitterKey`).
+   * (compile key plus Material and Parameters, `particleLibraryEmitterKey`).
    */
   previewDocument: ParticleGraphDocument | null;
   /** Accepts a Preview build report only when `key` is the current `previewDocument`'s key. */
