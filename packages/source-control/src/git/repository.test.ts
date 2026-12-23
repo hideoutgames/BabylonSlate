@@ -425,6 +425,27 @@ describe("GitRepository", { timeout: 60_000 }, () => {
       return { storage, repository: await clone(storage) };
     };
 
+    it.each([
+      { content: "the same content", theirs: "R" },
+      { content: "new content", theirs: "R-art" },
+    ])("keeps a file the other branch renames by case only, with $content, when a switch fails part way", async ({ theirs }) => {
+      server.seed({ "assets/Rock.hasset": "R", "assets/a.hasset": "A" });
+      const disk = { failOn: null as string | null };
+      const storage = failingDisk(caseInsensitiveStorage(await server.storage()), disk);
+      const repository = await clone(storage);
+      const teammate = server.teammate();
+      teammate.checkout("art");
+      teammate.remove("assets/Rock.hasset");
+      teammate.write({ "assets/rock.hasset": theirs, "assets/zz.hasset": "Z" });
+      teammate.commitAndPush("Rename", "art");
+
+      disk.failOn = "assets/zz.hasset";
+      await expect(repository.switchBranch("art")).rejects.toThrow();
+      expect((await storage.readdir("assets")).map((entry) => entry.name).sort()).toEqual(["Rock.hasset", "a.hasset"]);
+      expect(text(await storage.readBinary("assets/Rock.hasset"))).toBe("R");
+      expect(await repository.status()).toMatchObject({ branch: "main", changes: [] });
+    });
+
     it("refuses a pull that adds a file whose name differs only by case from a file only this copy has", async () => {
       server.seed({ "assets/a.hasset": "A" });
       const { storage, repository } = await foldingClone();

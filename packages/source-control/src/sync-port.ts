@@ -373,11 +373,12 @@ export function throwIfCancelled(signal: AbortSignal | undefined): void {
 export const GITATTRIBUTES_LFS_RULE = "**/.blobs/** filter=lfs diff=lfs merge=lfs -text";
 
 /**
- * `.gitignore` entries Publish writes: one person's dock layout, storage's temporary files, and the files
+ * `.gitignore` entries Publish writes: one person's dock layout, storage's temporary files (a plugin or
+ * extension import's recovery copy among them), and the files
  * Finder and Explorer leave in folders they show (as a new project's scaffold ignores them), which Publish
  * would otherwise commit with everything else.
  */
-export const GITIGNORE_ENTRIES = ["layout.json", ".haptic-*.tmp", ".haptic-move-*", ".DS_Store", "Thumbs.db", "desktop.ini"] as const;
+export const GITIGNORE_ENTRIES = ["layout.json", ".haptic-*.tmp", ".haptic-move-*", ".haptic-*-import-*", ".DS_Store", "Thumbs.db", "desktop.ini"] as const;
 
 /** Whether `.gitattributes` text stores `.blobs` files through LFS. */
 export function hasLfsRule(gitattributes: string): boolean {

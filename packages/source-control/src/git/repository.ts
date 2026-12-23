@@ -597,13 +597,16 @@ export class GitRepository implements SyncPort {
    * Puts back what `checkoutCheckpoint` recorded, through storage directly (a
    * cancelled operation's own writes are refused). Only a file that holds
    * what the checkout wrote, or that it may have made, is put back: one
-   * changed since by anything else is left as it is. Every file is tried;
-   * the first failure is rethrown after the rest.
+   * changed since by anything else is left as it is. The files it made go
+   * first: where a disk ignores letter case, one may be a file to put back
+   * under another spelling. Every file is tried; the first failure is
+   * rethrown after the rest.
    */
   private async rollBack(checkpoint: CheckoutCheckpoint): Promise<void> {
     const failures: unknown[] = [];
     const fs = new StorageFs(this.storage);
-    for (const { path, theirs, was } of checkpoint.files) {
+    const made = checkpoint.files.filter(({ was }) => was === null);
+    for (const { path, theirs, was } of [...made, ...checkpoint.files.filter(({ was }) => was !== null)]) {
       try {
         if (await this.storage.exists(path)) {
           const now = await gitBlobSha1((await fs.promises.readFile(path)) as Uint8Array);
