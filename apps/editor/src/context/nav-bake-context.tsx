@@ -1,4 +1,4 @@
-import { resolvePixelsPerUnit } from "@haptic/core";
+import { engineCommandBus, resolvePixelsPerUnit } from "@haptic/core";
 import {
   createContext,
   useCallback,
@@ -34,10 +34,12 @@ import {
   registerNavBakeSaveFlush,
 } from "../lib/nav-bake-save";
 
-export type NavBakeCollector = (
-  plane: NavMeshPlane,
-  extras?: NavBakeCollectExtras,
-) => NavBakeGeometry;
+/** The Scene's Viewport as a bake reads it. */
+export type NavBakeCollector = {
+  /** Whether the Viewport holds the Scene now; one that is closed, or released by Play while hidden, does not. */
+  ready: () => boolean;
+  collect: (plane: NavMeshPlane, extras?: NavBakeCollectExtras) => NavBakeGeometry;
+};
 
 export type NavBakeContextValue = {
   registerCollector: (collector: NavBakeCollector | null) => void;
@@ -121,9 +123,8 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
                   resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit),
                 );
               });
-              return (
-                collectorRef.current?.(parsed.plane, extras) ?? { positions: [], indices: [] }
-              );
+              const collector = collectorRef.current;
+              return collector?.ready() ? collector.collect(parsed.plane, extras) : null;
             },
             generate: (input) => worker.generate(input),
             write: async (next) => {
@@ -148,14 +149,12 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
           });
           setLastBytes(bytes);
         } catch (caught) {
-          failed = true;
-          const message =
-            caught instanceof Error ? caught.message : String(caught);
-          if (!controller.signal.aborted && !/abort/i.test(message)) {
+          // Only Cancel aborts: an error that says "aborted" (the bake's own out of memory does) is a failure.
+          failed = !controller.signal.aborted;
+          if (failed) {
+            const message = caught instanceof Error ? caught.message : String(caught);
             setError(message);
             console.error("[nav-bake]", message);
-          } else {
-            failed = false;
           }
         } finally {
           worker.terminate();
@@ -179,7 +178,16 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
       const doc = getOpenDocuments().find((entry) => entry.id === documentId);
       if (!doc || doc.ref.kind !== "scene" || !doc.content) return;
       const scene = doc.content as SerializedScene;
-      for (const properties of navMeshAutoBakeProperties(scene)) {
+      const autoBakes = navMeshAutoBakeProperties(scene);
+      if (autoBakes.length > 0 && !collectorRef.current?.ready()) {
+        // As in Script mode, where no Viewport may have been shown: the Scene keeps the navmesh it has.
+        engineCommandBus.dispatch({
+          type: "log",
+          message: `Auto Bake on Save kept the last navmesh of ${doc.ref.label}: its Viewport is not loaded.`,
+        });
+        return;
+      }
+      for (const properties of autoBakes) {
         await startBake(properties, writer);
       }
     });

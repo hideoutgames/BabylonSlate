@@ -43,16 +43,19 @@ export function useViewportNavmesh({
   const registerNavBakeCollector = navBake?.registerCollector;
   useEffect(() => {
     if (!registerNavBakeCollector) return;
-    registerNavBakeCollector((plane, extras) => {
-      const handle = engineRef.current;
-      const current = sceneRef.current;
-      if (!handle?.editor || !current) {
-        return { positions: [], indices: [] };
-      }
-      return collectNavBakeGeometry(handle.editor.sync, current, plane, {
-        ...extras,
-        spriteAssets: handle.editor.sync.spriteCollisionAssets(),
-      });
+    registerNavBakeCollector({
+      ready: () => Boolean(engineRef.current?.editor && sceneRef.current),
+      collect: (plane, extras) => {
+        const handle = engineRef.current;
+        const current = sceneRef.current;
+        if (!handle?.editor || !current) {
+          return { positions: [], indices: [] };
+        }
+        return collectNavBakeGeometry(handle.editor.sync, current, plane, {
+          ...extras,
+          spriteAssets: handle.editor.sync.spriteCollisionAssets(),
+        });
+      },
     });
     return () => registerNavBakeCollector(null);
   }, [registerNavBakeCollector, engineRef, sceneRef]);

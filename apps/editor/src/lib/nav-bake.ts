@@ -16,7 +16,8 @@ export type NavBakeGeometry = Pick<NavMeshGenerateInput, "positions" | "indices"
 
 export type RunNavBakeOptions = {
   waitPaintedFrame: () => Promise<void>;
-  collect: () => NavBakeGeometry | Promise<NavBakeGeometry>;
+  /** Null while the Scene's Viewport is not loaded. */
+  collect: () => NavBakeGeometry | null | Promise<NavBakeGeometry | null>;
   generate: (input: NavMeshGenerateInput) => Promise<Uint8Array>;
   write: (bytes: Uint8Array) => Promise<void>;
   settings: NavMeshGenerateSettings;
@@ -47,8 +48,8 @@ function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
-function geometryReady(geometry: NavBakeGeometry): boolean {
-  return geometry.positions.length >= 9 && geometry.indices.length >= 3;
+function geometryReady(geometry: NavBakeGeometry | null): geometry is NavBakeGeometry {
+  return geometry !== null && geometry.positions.length >= 9 && geometry.indices.length >= 3;
 }
 
 /** First-frame collect can miss meshes while the Viewport engine catches up. */
@@ -66,7 +67,9 @@ export async function runNavBake(options: RunNavBakeOptions): Promise<Uint8Array
     geometry = await options.collect();
   }
   if (!geometryReady(geometry)) {
-    throw new Error("Navmesh bake needs scene geometry (MeshComponent actors).");
+    throw new Error(geometry
+      ? "Navmesh bake needs scene geometry (MeshComponent actors)."
+      : "The Scene's Viewport is not loaded. Show it, then bake again.");
   }
   throwIfAborted(options.signal);
   options.onPhase("generating");
