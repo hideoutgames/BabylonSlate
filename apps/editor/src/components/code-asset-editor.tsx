@@ -31,6 +31,7 @@ import { codeParentCatalog, resolveCodeParent } from "../lib/code-header";
 import { defaultNodeRegistry } from "../services/graph-validation";
 import { KeyboardAwareEditorArea } from "./keyboard-aware-editor-area";
 import { LazyCodeBodyEditor } from "./lazy-code-editors";
+import type { CodeEditorMark } from "./js-body-editor";
 
 /** Edits wait this long after the last keystroke before they commit as one Undo step. */
 const IDLE_COMMIT_MS = 800;
@@ -143,16 +144,28 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
   const [parsed, setParsed] = useState<CodeSourceAnalysis | null>(null);
   if (analysis && analysis !== parsed && !analysis.diagnostics.some((entry) => entry.code === "code.syntax")) setParsed(analysis);
   const completions = useMemo(() => codeCompletionSource(parsed ?? analysis, parents, describeMember), [analysis, parents, parsed]);
-  // Problems that name one token are underlined there too.
-  const marks = useMemo(() => diagnostics.flatMap((entry) => entry.bodyLine && entry.bodyColumn && entry.bodyLength
-    ? [{ line: entry.bodyLine, column: entry.bodyColumn, length: entry.bodyLength, severity: entry.severity === "warning" ? "warning" as const : "error" as const }]
-    : []), [diagnostics]);
-  // A Session Report or Compiler Results row for this asset opens it at the row's line, and column when it names one.
+  // A Session Report or Compiler Results row for this asset, or an error the game paused on, opens it at its line, and
+  // column when it names one. An error's line stays underlined until the source changes.
   const focusLine = validation?.focusDiagnostic?.bodyLine;
   const focusColumn = validation?.focusDiagnostic?.bodyColumn;
+  const focusError = validation?.focusDiagnostic?.severity === "error";
+  const [stopped, setStopped] = useState<{ line: number; source: string } | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   useEffect(() => {
     if (focusLine) setJump({ line: focusLine, column: focusColumn });
-  }, [focusLine, focusColumn]);
+    setStopped(focusLine && focusError ? { line: focusLine, source: draftRef.current } : null);
+  }, [focusLine, focusColumn, focusError]);
+  // Problems that name one token are underlined there too.
+  const marks = useMemo(() => {
+    const found: CodeEditorMark[] = diagnostics.flatMap((entry) => entry.bodyLine && entry.bodyColumn && entry.bodyLength
+      ? [{ line: entry.bodyLine, column: entry.bodyColumn, length: entry.bodyLength, severity: entry.severity === "warning" ? "warning" : "error" }]
+      : []);
+    if (!stopped || stopped.source !== draft || found.some((mark) => mark.line === stopped.line)) return found;
+    const text = draft.split("\n")[stopped.line - 1] ?? "";
+    const start = text.length - text.trimStart().length;
+    return [...found, { line: stopped.line, column: start + 1, length: text.trimEnd().length - start, severity: "error" as const }];
+  }, [diagnostics, draft, stopped]);
   // A hidden tab may not fire blur, so leaving the tab commits; coming back focuses the editor.
   const areaRef = useRef<HTMLDivElement>(null);
   const wasActive = useRef(active);

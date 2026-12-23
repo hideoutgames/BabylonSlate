@@ -34,6 +34,7 @@ export type SessionPauseCause = {
   nodeId?: string;
   btNodeId?: string;
   bodyLine?: number;
+  bodyColumn?: number;
   /** A breakpoint's event or function entry node, in the same graph. */
   entryNodeId?: string;
   /** The object a breakpoint stopped on, and its name as the Debug Instance list shows it. */

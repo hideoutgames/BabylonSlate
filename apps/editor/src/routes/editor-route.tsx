@@ -18,6 +18,7 @@ import { EditorStatusBar } from "../components/editor-status-bar";
 import { DocumentWorkspace } from "../components/document-workspace";
 import { ExternalChangeDialogs } from "../components/external-change-dialogs";
 import { ProjectFolderMissingNotice } from "../components/project-folder-missing-notice";
+import { SessionErrorNotice } from "../components/session-error-notice";
 import { SaveFailedDialog } from "../components/save-failed-dialog";
 import { JournalPausedNotice } from "../components/journal-paused-notice";
 import { ProjectTakenNotice } from "../components/project-taken-notice";
@@ -483,6 +484,7 @@ function EditorChromeAndPrompts() {
       )}
       {/* In the shell's flow under the toolbar: it pushes the workspace down, covering no panel. */}
       <ProjectFolderMissingNotice />
+      <SessionErrorNotice />
       <DirtyCloseDialog
         saving={savingBeforeClose}
         dirtyNames={promptNames}

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
-import { ValidationProvider } from "../context/validation-context";
+import { ValidationProvider, useValidation } from "../context/validation-context";
 import { CodeAssetEditor } from "./code-asset-editor";
 
 const harness = vi.hoisted(() => ({
@@ -23,8 +23,8 @@ vi.mock("../services/code-compiler", async (importOriginal) => {
 });
 // CodeMirror needs a laid-out page; the tab only reads its text.
 vi.mock("./lazy-code-editors", () => ({
-  LazyCodeBodyEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
-    <textarea aria-label="Code" value={value} onChange={(event) => onChange(event.target.value)} />
+  LazyCodeBodyEditor: ({ value, onChange, marks }: { value: string; onChange: (value: string) => void; marks: unknown }) => (
+    <textarea aria-label="Code" value={value} data-marks={JSON.stringify(marks)} onChange={(event) => onChange(event.target.value)} />
   ),
 }));
 vi.mock("../context/document-context", async () =>
@@ -35,10 +35,16 @@ vi.mock("../context/document-context", async () =>
   })),
 );
 
+const validation = { current: null as ReturnType<typeof useValidation> | null };
+function Validation() {
+  validation.current = useValidation();
+  return null;
+}
 const tab = () => (
   <DocumentWorkspaceProvider documentId="code:H">
     <ValidationProvider scopeKey="code:H">
       <CodeAssetEditor active />
+      <Validation />
     </ValidationProvider>
   </DocumentWorkspaceProvider>
 );
@@ -94,4 +100,19 @@ it.each([
   view.rerender(tab());
   await settle();
   expect(screen.queryByTestId("code-problems")).toBeNull();
+});
+
+it("marks the line of an error the game threw there, until the source changes", async () => {
+  const source = "export default class Hero extends Actor {\n  override beginPlay(): void {\n    this.boom();  \n  }\n}\n";
+  await openTab(source);
+  const marks = () => JSON.parse(screen.getByLabelText("Code").dataset.marks!) as unknown[];
+  const focus = (severity: "error" | "info") => act(() => validation.current!.setFocusDiagnostic({
+    severity, code: "runtime.uncaught", message: "this.boom is not a function",
+    assetGuid: "assets/Hero.code.hasset", graphId: "code:assets/Hero.code.hasset", nodeId: "source", bodyLine: 3, bodyColumn: 10,
+  }));
+  const compiled = marks();
+  focus("error");
+  expect(marks()).toEqual([...compiled, { line: 3, column: 5, length: "this.boom();".length, severity: "error" }]);
+  await type(`// Hero\n${source}`);
+  expect(marks().filter((mark) => (mark as { length: number }).length === "this.boom();".length)).toEqual([]);
 });
