@@ -5,6 +5,8 @@ import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { createUIControl2DMesh, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { UIControls2DInput, type SceneLayerControlEvent } from "./ui-controls2d-input";
 import { text2DMeshLayout } from "./text2d-mesh";
+import { createPlayGameInput } from "./play-game-input";
+import { createOverlayPointerState } from "./scene-layer-pointer";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 
 const dispose: Array<() => void> = [];
@@ -29,7 +31,25 @@ function editing(classId = "2DTextInputComponent", navigate?: (reverse: boolean)
   const caret = layer.scene.getMeshByName("control:caret")!;
   const selection = layer.scene.getMeshByName("control:selection")!;
   const renderedText = () => text2DMeshLayout(layer.scene.getMeshByName("control:label") as typeof mesh)?.items.map(item => item.ch ?? "").join("");
-  return { visual, native, caret, selection, input, events, renderedText };
+  return { visual, native, caret, selection, input, events, renderedText, canvas };
+}
+
+/** Play's own pointer listeners over `field`'s canvas: a press left of x 500 lands on the control, any other on nothing. */
+function playPointer({ canvas, input }: Pick<ReturnType<typeof editing>, "canvas" | "input">) {
+  type Context = Parameters<typeof createPlayGameInput>[0];
+  const none = { owns: () => false, move: () => false, release: () => false, reset() {} } as unknown as Context["joysticks"];
+  const game = createPlayGameInput({
+    canvas, options: { playMode: true }, pointerCanvas: () => ({ width: 800, height: 450 }), sceneLayerCompositor: null,
+    scene: { getEngine: () => ({ getHardwareScalingLevel: () => 1, getRenderWidth: () => 800, getRenderHeight: () => 450 }) } as unknown as Context["scene"],
+    layerLoads: new Map(), overlayLayouts: {} as Context["overlayLayouts"], acceptsGameInput: () => true, joysticks: none, uiControls: input, playCursor: null,
+    dispatchOverlayPointer: (phase, x, y, pointerId) => phase === "down" && input.down(pointerId!, x < 500
+      ? [{ layerId: "controls", actorGuid: "actor", componentId: "field", controlMeshName: "control", hitTest: "block" }] : [], x, y),
+    overlayPointerState: createOverlayPointerState(), onRollback: () => {},
+  });
+  dispose.push(() => game.detach());
+  return (x: number) => {
+    for (const type of ["pointerdown", "pointerup"]) canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { pointerId: 7, clientX: x, clientY: 225, pointerType: "touch", button: 0, buttons: 1 }));
+  };
 }
 
 it("shows caret and native selection changes, previews IME composition and publishes only committed text", () => {
@@ -167,4 +187,36 @@ it("keeps the caret and a tap on the right letter when the text holds code point
   expect([...stops].sort((a, b) => a - b)).toEqual(stops);
   // Just right of a letter's left edge, a tap puts the caret before that letter.
   expect(stops.map((x) => visual.textOffsetAt(x + 1e-6, 0))).toEqual([0, 2, 4, 5, 6]);
+});
+
+it("moves the caret on a tap inside the field being edited and submits nothing until a press elsewhere ends the edit", () => {
+  const field = editing();
+  const { native, events, visual, input, canvas } = field;
+  const press = playPointer(field);
+  native.value = "ABCDE"; native.dispatchEvent(new InputEvent("input"));
+  native.setSelectionRange(5, 5);
+  events.length = 0;
+  press(352);
+  expect(document.activeElement).toBe(native);
+  expect(native.selectionStart).toBe(0);
+  // A focus answer the simulation sends for the first tap changes nothing either.
+  input.syncFocus(visual.mesh, true);
+  expect(document.activeElement).toBe(native);
+  expect(events).toEqual([]);
+
+  press(600);
+  expect(document.activeElement).toBe(canvas);
+  expect(native.isConnected).toBe(false);
+  expect(events.map(({ action, value }) => [action, value])).toEqual([["commit", "ABCDE"], ["blur", undefined]]);
+});
+
+it("steps a Numeric Input from the value typed so far", () => {
+  const field = editing("2DNumericInputComponent");
+  const press = playPointer(field);
+  field.native.value = "42"; field.native.dispatchEvent(new InputEvent("input"));
+  // The right end holds the step buttons; a press at mid height steps up.
+  press(445);
+  expect(field.visual.properties.value).toBe(43);
+  expect(field.renderedText()).toContain("43");
+  expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
 });

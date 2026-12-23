@@ -151,7 +151,7 @@ export class UIControls2DInput {
           this.editor.setSelectionRange(capture.selectionAnchor, capture.selectionAnchor);
           this.updateEditing(target);
         }
-      }
+      } else this.closeEditor(true); // A Numeric Input's step buttons change the value being typed.
       return true;
     }
     this.focus(null);

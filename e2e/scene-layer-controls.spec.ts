@@ -79,6 +79,12 @@ for (const mode of ["Play"] as const) {
     const nativeInput = page.getByTestId("scene-layer-native-input");
     await expect(nativeInput).toHaveValue("Initial");
     await nativeInput.fill("Edited Text", { force: true });
+    // A press inside the field being edited moves the caret in the same native editor.
+    await nativeInput.evaluate((node: HTMLInputElement) => { node.dataset.kept = "true"; });
+    await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 2 / 3);
+    await expect(nativeInput).toHaveAttribute("data-kept", "true");
+    await expect(nativeInput).toBeFocused();
+    expect(await nativeInput.evaluate((node: HTMLInputElement) => node.selectionStart)).toBe(0);
     await nativeInput.press("Enter");
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 2 / 3);
     await expect(nativeInput).toHaveValue("Edited Text");
