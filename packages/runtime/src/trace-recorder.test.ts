@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultSceneSettings } from "@haptic/core";
 import {
@@ -26,6 +26,44 @@ describe("runtime trace recorder", () => {
         [{ severity: "log", category: "Script", message: "tick 2" }, { severity: "error", category: "Script", message: "error 2" }],
       ]);
     } finally { runtime.stop(); }
+  });
+
+  it("records a print once, with the prints, though the log ring holds it too", async () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true });
+    try {
+      await runtime.loadScripts([{ assetGuid: "printer", classId: "Printer", anchors: [],
+        source: 'export function onTick(ctx) { ctx.print("score"); ctx.log("log", "Script", "logged"); }',
+        entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }]);
+      runtime.spawnScriptedActor({ classId: "Printer" });
+      runtime.start();
+      runtime.executeConsoleCommand("snapshot start");
+      runtime.tick();
+      runtime.executeConsoleCommand("snapshot stop");
+      const [frame] = runtime.stopTrace()!.frames;
+      expect(frame!.logs).toEqual([{ severity: "log", category: "Script", message: "logged" }]);
+      expect(frame!.prints.map((print) => print.message)).toEqual(["score"]);
+      expect(runtime.executeConsoleCommand("dumplog").output).toContain("score");
+    } finally { runtime.stop(); }
+  });
+
+  it("replays the real length of a frame the clamp cut", () => {
+    const options = { seed: 5, preferSoftwarePhysics: true, dt: 1 / 60 };
+    const recorded = createInProcessRuntime(options);
+    recorded.start();
+    recorded.executeConsoleCommand("snapshot start");
+    recorded.frame(1 / 60);
+    recorded.frame(0.5);
+    recorded.executeConsoleCommand("snapshot stop");
+    const payload = recorded.stopTrace()!;
+    recorded.stop();
+    expect(payload.frames.map((frame) => [frame.deltaSeconds, frame.realDeltaSeconds])).toEqual([[1 / 60, undefined], [4 / 60, 0.5]]);
+
+    const replay = createInProcessRuntime(options);
+    const frames = vi.spyOn(replay, "frame");
+    replay.start();
+    replayTracePayload(replay, payload);
+    replay.stop();
+    expect(frames.mock.calls.map(([seconds]) => seconds)).toEqual([1 / 60, 0.5]);
   });
 
   it("records live object references and collections without interrupting ticks", () => {
@@ -269,7 +307,8 @@ describe("runtime trace recorder", () => {
       setTimeDilation: (rate) => replay.setTimeDilation(rate),
       frame: (delta, frame) => {
         replay.frame(delta, frame);
-        replayed.push(stringifyWorldSnapshot({ ...createWorldSnapshot(replay.getWorld()), dt: delta }));
+        // Replay feeds the 500 ms frame whole, and the frame clamp cuts it to four steps again.
+        replayed.push(stringifyWorldSnapshot({ ...createWorldSnapshot(replay.getWorld()), dt: Math.min(delta, 4 / 60) }));
       },
     }, payload);
     expect(replayed).toEqual(payload.frames.map((frame) => frame.snapshotText));

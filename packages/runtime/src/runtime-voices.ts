@@ -16,8 +16,8 @@ const VOICE_STREAM_SALT = 0x564f4943;
  * The voices this session's commands started and have not stopped, so trace
  * frames can record them. It watches the outgoing `playSound` / `stopSound` /
  * `setVoiceGain` commands and the host's `audioVoiceEnded` reports. Voice age
- * is undilated fixed steps (excluding pauses): audio plays in real time, which
- * the fixed step tracks, while `slomo` only slows simulation.
+ * is the frames' real length (excluding pauses): audio plays in real time, while
+ * `slomo` and the frame clamp only slow the simulation.
  *
  * It also draws each new voice's clip and pitch choice (`prepare`) from a
  * seeded stream of its own, so a run with the same seed plays the same clips

@@ -1,10 +1,12 @@
+import v8 from "node:v8";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { createActor } from "@haptic/core";
 import { Actor } from "@haptic/object-model";
 import type { GraphEdge, GraphNode, LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { ScriptHost, type CompiledScript, type ScriptHostServices } from "./script-host";
-import { DISPATCHER_MAX_DEPTH } from "./script-dispatchers";
+import { DISPATCHER_MAX_DEPTH, DispatcherBindings, EventDelegate } from "./script-dispatchers";
 import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
 const registry = createDefaultNodeRegistry();
@@ -230,6 +232,31 @@ describe("Event Dispatcher bindings", () => {
     expect(log).toEqual([
       `Script: Event Dispatcher "Echo" was called inside its own listeners more than ${DISPATCHER_MAX_DEPTH} times; the deeper Calls were skipped.`,
     ]);
+  });
+
+  it.each(["is destroyed", "is unbound"])("lets a long-lived listener go of what it bound to an object that %s", async (ending) => {
+    v8.setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const bindings = new DispatcherBindings();
+    const game = new Actor({ classId: "Game", guid: "game" });
+    const enemy = (() => {
+      const owner = new Actor({ classId: "Enemy", guid: "enemy" });
+      // As Code binds: the handler's closure holds the object it was bound to.
+      const handler = new EventDelegate(game, "handler", "code", [], { run: () => owner.guid, live: () => true });
+      bindings.bind(owner, "On_Died", handler);
+      if (ending === "is unbound") bindings.unbindAll(owner, "On_Died");
+      else {
+        owner.destroyed = true;
+        bindings.forget(owner);
+      }
+      return new WeakRef(owner);
+    })();
+    for (let pass = 0; pass < 3; pass += 1) {
+      gc();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(enemy.deref()).toBeUndefined();
+    expect(bindings.hasBindings(game)).toBe(false);
   });
 
   it("forgets a destroyed owner's bindings after its last event", async () => {

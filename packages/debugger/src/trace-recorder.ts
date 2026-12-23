@@ -83,6 +83,8 @@ export type TraceFrame = {
    * this × `timeDilation`. Replay runs each frame with it.
    */
   deltaSeconds: number;
+  /** The frame's whole real length, only where the clamp cut it: what real-time readings follow. Replay feeds it instead. */
+  realDeltaSeconds?: number;
   /** Fixed physics steps the frame ran; replay forces the same count. */
   physicsSteps: number;
   /**
