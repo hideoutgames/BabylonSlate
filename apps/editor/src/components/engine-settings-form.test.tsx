@@ -56,11 +56,11 @@ describe("EngineSettingsForm Reset", () => {
       { scalability: { quality: { water: { profile: "low", preset: "low" }, textures: { profile: "ultra", preset: "ultra" } } } },
       { scalability: { quality: { textures: { profile: "ultra", preset: "ultra" } } } }],
     ["scalability", "Overall Quality", { scalability: { quality: { water: { profile: "low", preset: "low" } }, shadows: { profile: "low", preset: "low" } } }, {}],
-    // The last changed field of a group takes the group back to its level, or to the device's.
+    // The last changed field of a group takes the group back to its level, or to the default one.
     ["scalability", "Texture Anisotropy", { scalability: { quality: { textures: { profile: "low", preset: "custom", anisotropy: 2 } } } },
       { scalability: { quality: { textures: { profile: "low", preset: "low" } } } }],
-    ["scalability", "Texture Anisotropy", { scalability: { quality: { textures: { profile: "high", preset: "custom", anisotropy: 2 } } } }, {}],
-    ["scalability", "Shadow Cascades", { scalability: { shadows: { profile: "high", preset: "custom", cascades: 2 } } }, {}],
+    ["scalability", "Texture Anisotropy", { scalability: { quality: { textures: { profile: "medium", preset: "custom", anisotropy: 2 } } } }, {}],
+    ["scalability", "Shadow Cascades", { scalability: { shadows: { profile: "medium", preset: "custom", cascades: 2 } } }, {}],
   ] as const)("on the %s page forgets %s, so it follows later defaults", async (categoryId, name, before, after) => {
     const { store, stored } = device(before);
     const view = render(<DeviceSettings store={store} categoryId={categoryId} />);

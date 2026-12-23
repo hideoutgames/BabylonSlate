@@ -341,7 +341,7 @@ describe("CompilerResultsPanel", () => {
     expect(update.replaces(pairingWarning)).toBe(true);
     expect(update.replaces(graphDiagnostic)).toBe(false);
     // The Scene's own rows of another check: a node of its script, a variable of it, and an asset only Play misses.
-    const { source: _content, ...row } = { ...pairingWarning, actorId: undefined, componentId: undefined };
+    const row = { ...pairingWarning, source: undefined, actorId: undefined, componentId: undefined };
     expect(update.replaces({ ...row, nodeId: "say" })).toBe(false);
     expect(update.replaces(row)).toBe(false);
     expect(update.replaces({ ...pairingWarning, source: "play" })).toBe(false);
