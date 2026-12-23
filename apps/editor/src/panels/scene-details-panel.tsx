@@ -698,7 +698,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       onPickActor: (componentId) => setConstraintTargetPick({ actorId: owner.id, componentId }),
     });
     /** The Class's or Prefab's component a placed one follows. */
-    const componentTemplate = (owner: SerializedActor, component: SerializedComponent) => component.sourceId
+    const componentTemplate = (owner: ComponentOwner, component: SerializedComponent) => component.sourceId
       ? templateOf(owner)?.find((entry) => entry.id === component.sourceId)
       : undefined;
     const targetKey = ({ owner, component }: ComponentTarget) => `${owner.id}-${component.id}`;

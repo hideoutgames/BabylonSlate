@@ -9,7 +9,9 @@ import {
   defaultBlendSpaceAxis,
   type BlendSpaceAxisPayload,
   type BlendSpaceLayoutPayload,
+  type BlendSpacePayload,
   type BlendSpaceSamplePayload,
+  type SpriteBlendSpacePayload,
 } from "@haptic/assets";
 import { animClipCatalogFromAssets } from "./anim-clip-catalog";
 
@@ -127,7 +129,7 @@ export function blendSpacePreviewPoint(payload: Layout, point: BlendSpacePositio
  * Samples whose Animation `clips` lacks are left out.
  */
 export function blendSpaceNodeDataOf(
-  payload: Layout,
+  payload: BlendSpacePayload | SpriteBlendSpacePayload,
   dimension: AnimGraphDimension,
   clips: ReadonlyMap<string, AnimClipCatalogEntry>,
 ): BlendSpaceNodeData {
