@@ -15,6 +15,7 @@ import {
   type PluginDescriptor,
 } from "@haptic/assets";
 import { processAreaEmissionInWorker } from "@haptic/assets/area-emission-client";
+import { decodeStraightAlphaInWorker } from "@haptic/assets/straight-alpha-client";
 import { convertHdrEnvironmentOffMainThread } from "@haptic/assets/import-worker-client";
 import { onEncodeQueuePause } from "./encode-queue-pause";
 import { isProjectWritesLocked, type ProjectWriteAdmission } from "./project-write-admission";
@@ -102,7 +103,7 @@ export class ProjectTextureEncoding {
     this.processAreaEmission = options.processAreaEmission ?? processAreaEmissionInWorker;
     this.createWorkerEncode = options.createWorkerEncode ?? (() =>
       canUseWorkerEncode()
-        ? createWorkerEncodeFn({ workerUrl: editorEncodeWorkerUrl() })
+        ? createWorkerEncodeFn({ workerUrl: editorEncodeWorkerUrl(), decodeStraightAlpha: decodeStraightAlphaInWorker })
         : null);
     this.queue = new EncodeQueue({
       // The signal aborts a timed-out job, so the worker encoder can end a hung encode.

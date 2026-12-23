@@ -8,7 +8,7 @@ import {
   type SourceEncodeRequest,
 } from "./encode-worker-protocol";
 import { isStraightAlphaPng } from "./straight-alpha-png";
-import type { StraightAlphaDecodeReply, StraightAlphaDecodeRequest } from "./straight-alpha-worker";
+import type { StraightAlphaDecodeRequest } from "./straight-alpha-worker";
 import type { TextureEncodeSettings } from "./texture-compression";
 
 export interface WorkerEncodeOptions {
@@ -16,6 +16,8 @@ export interface WorkerEncodeOptions {
   workerUrl?: string;
   /** Recycle underlying Worker after this many completed encodes. */
   recycleAfter?: number;
+  /** Decodes a PNG with transparency off this thread (`decodeStraightAlphaInWorker`); omitted, or when it fails, this thread does. */
+  decodeStraightAlpha?: (request: StraightAlphaDecodeRequest, signal: AbortSignal) => Promise<DecodedRgbaImage>;
 }
 
 interface PendingEncode {
@@ -24,36 +26,16 @@ interface PendingEncode {
   source: Uint8Array;
   settings: TextureEncodeSettings;
   mime?: string;
-  /** Ends the source's decode in its own worker (`decodeStraightAlphaInWorker`), when it has one. */
+  /** Ends the source's `decodeStraightAlpha`, when it has one. */
   decoding?: AbortController;
-}
-
-/**
- * Decodes a PNG with transparency in a worker of its own: the Basis worker is a classic script whose canvas would turn
- * the colour of transparent texels black.
- */
-function decodeStraightAlphaInWorker(request: StraightAlphaDecodeRequest, signal: AbortSignal): Promise<DecodedRgbaImage> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./straight-alpha-worker.ts", import.meta.url), { type: "module" });
-    const cancel = () => settle(() => reject(signal.reason));
-    const settle = (finish: () => void) => { signal.removeEventListener("abort", cancel); worker.terminate(); finish(); };
-    signal.addEventListener("abort", cancel, { once: true });
-    worker.addEventListener("message", (event: MessageEvent<StraightAlphaDecodeReply>) => {
-      const reply = event.data;
-      settle(() => "error" in reply ? reject(new Error(reply.error)) : resolve(reply));
-    });
-    worker.addEventListener("error", (event) => settle(() => reject(new Error(event.message || "Texture decode worker failed."))));
-    worker.addEventListener("messageerror", () => settle(() => reject(new Error("Texture decode worker returned an invalid message."))));
-    const source = request.source.slice();
-    worker.postMessage({ ...request, source }, [source.buffer]);
-  });
 }
 
 /**
  * Browser EncodeFn backed by a dedicated Basis Worker (engineplan §3.5).
  * Transfers source bytes + MIME into the worker for decode/clamp; falls back
  * to main-thread Image.decode when the worker reports decode_unavailable.
- * A PNG with transparency is decoded beside it and handed over as pixels.
+ * A PNG with transparency is decoded beside it and handed over as pixels: the
+ * worker's canvas would turn the colour of its transparent texels black.
  */
 export function createWorkerEncodeFn(
   options: WorkerEncodeOptions = {},
@@ -131,10 +113,9 @@ export function createWorkerEncodeFn(
   const postStraightAlphaEncode = async (id: number, job: PendingEncode) => {
     const { source, settings, mime } = job;
     const { maxDimension, blockAlign } = settings;
-    job.decoding = new AbortController();
-    const decoded = await decodeStraightAlphaInWorker({ source, mime, maxDimension, blockAlign }, job.decoding.signal)
-      .catch(() => job.decoding!.signal.aborted ? null : decodeSourceToRgba(source, maxDimension, mime, { blockAlign, straightAlpha: true }))
-      .catch(() => null);
+    const { signal } = job.decoding = new AbortController();
+    let decoded = await options.decodeStraightAlpha?.({ source, mime, maxDimension, blockAlign }, signal).catch(() => null);
+    if (!decoded && !signal.aborted) decoded = await decodeSourceToRgba(source, maxDimension, mime, { blockAlign, straightAlpha: true }).catch(() => null);
     // A job that ended meanwhile was already rejected.
     if (!pending.has(id) || !worker) return;
     if (decoded) postRgbaEncode(id, decoded, settings);

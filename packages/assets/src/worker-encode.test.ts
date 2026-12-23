@@ -3,6 +3,7 @@ import type {
   RgbaEncodeRequest,
   SourceEncodeRequest,
 } from "./encode-worker-protocol";
+import { decodeStraightAlphaInWorker } from "./straight-alpha-client";
 import type { StraightAlphaDecodeReply } from "./straight-alpha-worker";
 import { pngFixture } from "./test-support/png-fixture";
 import { canUseWorkerEncode, createWorkerEncodeFn } from "./worker-encode";
@@ -171,6 +172,7 @@ describe("createWorkerEncodeFn", () => {
     const leaf = pngFixture({ width: 1, height: 1, colorType: 6, bitDepth: 8, rows: [[20, 200, 40, 0]] });
     const settings = { format: "uastc", quality: 2, maxDimension: 64, generateMipmaps: true, blockAlign: 4 } as const;
     const pixels = { rgba: new Uint8Array(64).fill(7), width: 4, height: 4, clamped: false };
+    const options = { workerUrl: "/basis/encode-worker.js", decodeStraightAlpha: decodeStraightAlphaInWorker };
     const isRgba = (msg: HostMessage) => msg.type === "encode" && "rgba" in msg;
 
     /** Basis workers answer every encode; each decode worker answers with `reply`, or never without one. */
@@ -200,7 +202,7 @@ describe("createWorkerEncodeFn", () => {
 
     it("is decoded in its own worker and handed to Basis as pixels, so its transparent texels keep their colour", async () => {
       const { basis, decoders } = stubWorkers(pixels);
-      const encode = createWorkerEncodeFn({ workerUrl: "/basis/encode-worker.js" });
+      const encode = createWorkerEncodeFn(options);
       await encode(leaf, settings, "image/png");
       expect(decoders[0]!.postMessage).toHaveBeenCalledWith({ source: leaf, mime: "image/png", maxDimension: 64, blockAlign: 4 }, [expect.any(ArrayBuffer)]);
       expect(decoders[0]!.terminate).toHaveBeenCalledTimes(1);
@@ -212,7 +214,7 @@ describe("createWorkerEncodeFn", () => {
 
     it("is decoded on this thread when the worker cannot, and left to the Basis worker when neither can", async () => {
       const { basis } = stubWorkers("broken");
-      const encode = createWorkerEncodeFn({ workerUrl: "/basis/encode-worker.js" });
+      const encode = createWorkerEncodeFn(options);
       const encodes = () => basis.flatMap((worker) => worker.postMessage.mock.calls.map(([msg]) => msg).filter((msg) => msg.type === "encode"));
       await encode(leaf, settings, "image/png");
       expect(decodeSourceToRgba).toHaveBeenCalledWith(leaf, 64, "image/png", { blockAlign: 4, straightAlpha: true });
@@ -225,7 +227,7 @@ describe("createWorkerEncodeFn", () => {
 
     it("stops decoding when its encode is aborted", async () => {
       const { basis, decoders } = stubWorkers();
-      const encode = createWorkerEncodeFn({ workerUrl: "/basis/encode-worker.js" });
+      const encode = createWorkerEncodeFn(options);
       const abort = new AbortController();
       const pending = encode(leaf, settings, "image/png", abort.signal);
       await vi.waitFor(() => expect(decoders).toHaveLength(1));
