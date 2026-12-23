@@ -612,6 +612,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     });
     this.objectLifetime.collector.addRootSource((visit) => this.scriptHost.latentFrames.forEach(visit));
     this.objectLifetime.collector.addRootSource((visit) => this.behaviourTrees.forEachBlackboardValue(visit));
+    this.objectLifetime.collector.addRootSource((visit) => this.scriptHost.code.visitOwnFields(visit));
     // A clip asset instance lives while it plays, even with no reference left.
     this.objectLifetime.collector.addRootSource((visit) => this.timelines.forEachPlayingInstance(visit));
     this.objectLifetime.collector.onRelease((object) => {

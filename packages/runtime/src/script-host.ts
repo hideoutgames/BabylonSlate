@@ -226,7 +226,7 @@ export class ScriptHost {
   /** Locals of latent frames that are waiting: roots for object lifetime. */
   readonly latentFrames = new LatentFrameRoots();
   /** The loaded Code assets' classes and their instances. */
-  private readonly code: CodeClassTable;
+  readonly code: CodeClassTable;
   /** Created objects whose Class implements Event Physics Tick: the only ones a physics step visits. */
   private readonly physicsTickOwners = new PhysicsTickOwners();
   /** `dispatchPhysicsTicks`'s step and gate, read by its prebuilt visitor so a step allocates nothing. */
