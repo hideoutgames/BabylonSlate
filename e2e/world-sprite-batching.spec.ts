@@ -64,3 +64,26 @@ test("batched Play world sprites draw the same image as each sprite drawn alone,
   expect(batched.still.pixels.filter((_, index) => index % 4 === 0 && Math.abs(batched.still.pixels[index]! - clear[0]!) > 20).length)
     .toBeGreaterThan(batched.width * batched.height / 50);
 });
+
+test("a restored graphics context draws the batched sprites and the lit wall as before", async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    // A buffer of the lost context bound again, and the draw that then has no uniform buffer.
+    if (["error", "warning"].includes(message.type()) && /bindBufferBase|uniform buffer|ERROR: 0:|fatal error/i.test(message.text()))
+      errors.push(message.text());
+  });
+  await page.goto("/?test=1&worldSpriteBatchingProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __worldSpriteBatchingProof?: unknown }).__worldSpriteBatchingProof === "function");
+  const result = await page.evaluate(() => (window as unknown as { __worldSpriteBatchingProof: Proof }).__worldSpriteBatchingProof(true, true));
+  for (const name of ["moved", "restored"] as const) {
+    await testInfo.attach(`${name}.png`, {
+      body: Buffer.from(encodeRgbaPng(result.width, result.height, new Uint8Array(result[name]!.pixels))), contentType: "image/png",
+    });
+  }
+  expect(errors).toEqual([]);
+  // Nothing moved over the restore: the wall's Material and lighting and every sprite draw exactly as they did.
+  expect(differences(result.moved.pixels, result.restored!.pixels, result.width)).toEqual({ count: 0, first: [] });
+  expect(result.restored!.batched).toBe(result.moved.batched);
+});

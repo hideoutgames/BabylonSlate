@@ -1,4 +1,5 @@
 import "@babylonjs/core/Meshes/thinInstanceMesh";
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -304,6 +305,8 @@ export class WorldSpriteBatcher {
   private readonly queuedBatches: SpriteBatch[] = [];
   private readonly freeNormal: SpriteBatch[] = [];
   private readonly freeMirrored: SpriteBatch[] = [];
+  /** Every batch made, drawing or pooled. */
+  private readonly allBatches: SpriteBatch[] = [];
   /** Scratch for a bucket's new batch list. */
   private nextBatches: SpriteBatch[] = [];
   private claimPass = 0;
@@ -328,6 +331,7 @@ export class WorldSpriteBatcher {
   private readonly removedObserver: Observer<AbstractMesh> | null;
   private readonly unsub2DLighting: () => void;
   private readonly disposeObserver: Observer<Scene> | null;
+  private readonly restoredObserver: Observer<AbstractEngine> | null;
 
   constructor(scene: Scene) {
     ensureBatchedSpriteTextureHooks();
@@ -343,6 +347,14 @@ export class WorldSpriteBatcher {
       markSceneReadinessDirty(scene, "meshAssets");
     });
     this.disposeObserver = scene.onDisposeObservable.addOnce(() => this.dispose());
+    // Babylon rebuilds an instance buffer from the data of its last upload, and a ranged upload leaves none (or one
+    // row): after a restore every batch uploads its whole buffers again, a pooled one when it next draws.
+    this.restoredObserver = scene.getEngine().onContextRestoredObservable.add(() => {
+      for (const batch of this.allBatches) {
+        batch.buffersBound = false;
+        if (batch.count > 0) this.queueBatch(batch);
+      }
+    });
   }
 
   get stats(): WorldSpriteBatchStats {
@@ -736,6 +748,8 @@ export class WorldSpriteBatcher {
     if (this.beforeRenderObserver) this.scene.onBeforeRenderObservable.remove(this.beforeRenderObserver);
     if (this.removedObserver) this.scene.onMeshRemovedObservable.remove(this.removedObserver);
     if (this.disposeObserver) this.scene.onDisposeObservable.remove(this.disposeObserver);
+    this.scene.getEngine().onContextRestoredObservable.remove(this.restoredObserver);
+    this.allBatches.length = 0;
     this.unsub2DLighting();
     for (let index = this.handles.length - 1; index >= 0; index -= 1) this.handles[index]?.dispose();
     for (const byAlpha of this.buckets.values()) {
@@ -1070,7 +1084,7 @@ export class WorldSpriteBatcher {
       return pooled;
     }
     const mesh = createUnitQuadMesh(this.scene, `worldSpriteBatch:${this.nextMeshId++}`, mirrored);
-    return {
+    const batch: SpriteBatch = {
       mesh,
       mirrored,
       bucket: null,
@@ -1097,6 +1111,8 @@ export class WorldSpriteBatcher {
       boundBlend: null,
       claim: 0,
     };
+    this.allBatches.push(batch);
+    return batch;
   }
 
   private configureBatchMesh(batch: SpriteBatch, renderingGroupId: number, alphaIndex: number): void {
