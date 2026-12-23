@@ -661,6 +661,34 @@ describe("runtime Save Game", () => {
       } finally { runtime.stop(); }
     });
 
+    it("streams a Scene whose actor has a Save Game component, and saves without that actor", async () => {
+      const storage = new MemoryStorage();
+      const commands: CommandMessage[] = [];
+      const coin = createActor("coin", "Coin", { classId: "Coin", ...actorSaving({}) });
+      const host = createActor("area", "Area", { classId: "SceneStreamingActor",
+        components: [{ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "child", sceneName: "Child" } }] });
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [host, structuredClone(coin)] },
+        playSceneGuid: "level", sceneLibrary: { child: { ...createDefaultScene(), actors: [coin] } }, onCommand: (command) => commands.push(command) });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      try {
+        await runtime.loadScripts([beginning("Coin", "")]);
+        await runtime.realizePlayWorld();
+        runtime.start();
+        const area = runtime.getWorld().findActor("area")!;
+        await runtime.loadSceneStream(area);
+        expect(runtime.getSceneState(area)).toBe("Loaded");
+        const coins = runtime.getWorld().getActors().filter((actor) => actor.classId === "Coin");
+        expect(coins).toHaveLength(2);
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        expect([...storage.files.values()][0]!.split('"classId":"Coin"')).toHaveLength(2);
+        for (const actor of coins) actor.transform.position.x = 5;
+        expect(await service.loadGame()).toMatchObject({ ok: true });
+        expect(coins.map((actor) => [actor.guid === "coin", actor.transform.position.x]).sort()).toEqual([[false, 5], [true, 0]]);
+        // Asking for it by name is still refused.
+        expect(() => runtime.registerSaveActor(coins.find((actor) => actor.guid !== "coin")!, "streamed-coin")).toThrow("main world scene");
+      } finally { runtime.stop(); }
+    });
+
     it("loads a level holding a value no save can store, and says so when the game saves", async () => {
       const probe: CompiledScript = { ...beginning("Probe", ""), variables: [{ id: "m-range", name: "range", type: "float", defaultValue: Number.POSITIVE_INFINITY }] };
       const { runtime, service } = await level([createActor("probe", "Probe", { classId: "Probe", ...actorSaving({ actorVariables: ["m-range"] }) })], [probe]);

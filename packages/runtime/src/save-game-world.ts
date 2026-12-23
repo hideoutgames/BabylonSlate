@@ -221,6 +221,11 @@ export class SaveGameWorld {
     this.tracked.clear();
   }
 
+  /** Follow an actor of the World as it comes: one in a streamed Scene or a Scene Layer is not saved, and never fails a load or a save. */
+  track(actor: Actor, spawned: boolean): void {
+    if (this.host.eligible(actor)) this.register(actor, spawned);
+  }
+
   register(actor: Actor, spawned = false, persistentId?: string): void {
     this.updateScene();
     const selected = selection(actor);
@@ -361,7 +366,7 @@ export class SaveGameWorld {
   capture(): SaveGameValue {
     if (this.final) return this.final.capture();
     this.updateScene();
-    for (const actor of this.host.world.getActors()) this.register(actor, this.host.isSpawned(actor));
+    for (const actor of this.host.world.getActors()) this.track(actor, this.host.isSpawned(actor));
     const actors = [...this.tracked.values()].filter((entry) => !entry.actor.destroyed || entry.selection.destruction)
       .map((entry) => this.captureActor(entry));
     // Validate references before persisting, including references to a destroyed target.

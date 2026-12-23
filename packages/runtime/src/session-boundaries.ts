@@ -131,7 +131,7 @@ export class SessionBoundaries {
 
   /** Actor realization tracks the actor for Save Game, outside a Save Game boundary. */
   trackRealized(actor: Actor): void {
-    if (!this.boundaryActive) this.saveGameWorld?.register(actor, this.savedActors.has(actor));
+    if (!this.boundaryActive) this.saveGameWorld?.track(actor, this.savedActors.has(actor));
   }
 
   saveActorId(actor: Actor): string { return this.saveGameWorld?.persistentId(actor) ?? actor.guid; }
@@ -189,7 +189,7 @@ export class SessionBoundaries {
       savedValueSchemas: () => this.host.savedValueSchemas(),
     });
     this.saveGameWorld = state;
-    for (const actor of world.getActors()) state.register(actor, this.savedActors.has(actor));
+    for (const actor of world.getActors()) state.track(actor, this.savedActors.has(actor));
     const assertRunning = () => {
       if (this.host.stopped()) throw new SaveGameError("unavailable", "The game session has stopped.");
     };
