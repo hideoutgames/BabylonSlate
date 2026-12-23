@@ -1795,7 +1795,11 @@ describe("validateGraphs", () => {
         },
       ],
     });
-    expect(diags.some((d) => d.code === "type.unbound_struct")).toBe(true);
+    // The declaration names its variable, which the row selects; the nodes that use the type name themselves.
+    expect(diags.filter((d) => d.code === "type.unbound_struct" && !d.nodeId).map(({ message, memberId }) => [message, memberId])).toEqual([
+      ['"Stats" has no Structure chosen. Choose one in the Inspector.', "var-1"],
+    ]);
+    expect(diags.some((d) => d.code === "type.unbound_struct" && d.nodeId === "get")).toBe(true);
     expect(diags.some((d) => d.code === "type.unbound_enum")).toBe(true);
   });
 

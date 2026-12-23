@@ -101,7 +101,7 @@ export async function navigateToSessionReportEntry(
   // A Play preparation row names the Actor or component that holds a missing asset; the opened document selects it.
   entry: Pick<SessionReportEntry, "code" | "message" | "assetGuid" | "graphId" | "nodeId" | "btNodeId" | "bodyLine" | "bodyColumn"> & {
     severity: Diagnostic["severity"];
-  } & Partial<Pick<Diagnostic, "actorId" | "componentId">>,
+  } & Partial<Pick<Diagnostic, "actorId" | "componentId" | "memberId">>,
   host: SessionReportNavigationHost,
 ): Promise<SessionReportNavigationResult> {
   const nav = sessionReportNavigation(entry, (ref) => host.findAsset(ref));
@@ -126,6 +126,7 @@ export async function navigateToSessionReportEntry(
     ...(entry.bodyColumn !== undefined ? { bodyColumn: entry.bodyColumn } : {}),
     actorId: entry.actorId,
     componentId: entry.componentId,
+    memberId: entry.memberId,
   };
   await focusDiagnosticNode(host, focus, id);
 

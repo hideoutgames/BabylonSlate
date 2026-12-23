@@ -7,6 +7,7 @@ import { EditorSessionStateProvider } from "../context/editor-session-state-cont
 import { useValidation, ValidationProvider } from "../context/validation-context";
 import type { Diagnostic } from "@haptic/scripting";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { useGraphEditing } from "../context/graph-editing-context";
 import { useSceneEditing } from "../context/scene-editing-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import {
@@ -55,9 +56,7 @@ vi.mock("../context/nav-bake-context", () => ({
 vi.mock("../context/prefab-editing-context", () => ({
   PrefabEditingProvider: state.passthrough,
   usePrefabEditing: () => ({ setSelectedId: state.selectComponent }),
-}));
-vi.mock("../context/graph-editing-context", () => ({
-  GraphEditingProvider: state.passthrough,
+  useOptionalPrefabEditing: () => null,
 }));
 vi.mock("../context/project-search-context", () => ({
   useProjectSearch: () => ({ pendingTarget: null, clearPendingTarget: () => {} }),
@@ -85,6 +84,7 @@ function ViewProbe() {
   const { documentId: id } = useDocumentWorkspace();
   const { saveEditorCameraPose, loadEditorCameraPose, selectedActorIds } = useSceneEditing();
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(id);
+  const { selectedMemberId, setSelectedMemberId } = useGraphEditing();
   const liveCamera = useRef<EditorCameraSessionState | null>(null);
   const [restored, setRestored] = useState<EditorCameraSessionState | null>(null);
   useEffect(() => {
@@ -97,6 +97,7 @@ function ViewProbe() {
   return (
     <div data-testid={`view:${id}`}>
       <span data-testid="selected">{selectedActorIds.join(",")}</span>
+      <button type="button" data-testid="member" onClick={() => setSelectedMemberId("health")}>{selectedMemberId}</button>
       <span data-testid="camera">
         {restored ? `radius ${restored.pose3d?.radius}` : "default"}
       </span>
@@ -271,5 +272,18 @@ describe("selection from a focused diagnostic", () => {
     render(<ValidationProvider scopeKey={heroId}>{editor()}<Focus diagnostic={problem(heroId, { componentId: "label" })} /></ValidationProvider>);
     fireEvent.click(screen.getByText("Focus"));
     expect(state.selectComponent).toHaveBeenCalledWith("label");
+  });
+
+  it("selects the Class member a focused row is about, and again once something else was selected", async () => {
+    await open("graph", HERO);
+    const row = problem("event", { assetGuid: HERO, memberId: "stats" });
+    render(<ValidationProvider scopeKey={heroId}>{editor()}<Focus diagnostic={row} /></ValidationProvider>);
+    const member = () => view(heroId).getByTestId("member");
+    fireEvent.click(screen.getByText("Focus"));
+    expect(member().textContent).toBe("stats");
+    fireEvent.click(member());
+    expect(member().textContent).toBe("health");
+    fireEvent.click(screen.getByText("Focus"));
+    expect(member().textContent).toBe("stats");
   });
 });

@@ -945,6 +945,7 @@ function validateMemberBindings(
             : `Local variables "${previous}" and "${local.name}" compile to the same name. Rename one of them.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
+        memberId: local.id,
       }),
     );
   }
@@ -963,6 +964,7 @@ function validateMemberBindings(
             message: `"${member.name}" uses a Class that is not in this project. Choose another Class for it.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
+            memberId: member.id,
           }),
         );
       }
@@ -1164,6 +1166,7 @@ function validateMemberDeclarations(
   const at = (member: ClassMemberSymbol) => ({
     assetGuid: ctx.assetGuid,
     graphId: member.kind === "function" && graphIds.has(member.id) ? member.id : (graphs[0]?.id ?? ""),
+    memberId: member.id,
   });
   const label = (id: string) => classDisplayLabel(ctx, id);
   const named = (member: ClassMemberSymbol) =>
@@ -1269,6 +1272,7 @@ function validateFunctionNames(graphs: readonly LogicGraph[], ctx: TypeContext):
         : `Functions "${other}" and "${member.name}" compile to the same name "${ident}". Rename one of them.`,
       assetGuid: ctx.assetGuid,
       graphId: graphs[0]?.id ?? "",
+      memberId: member.id,
     })];
   });
 }
@@ -1310,11 +1314,12 @@ function validateDispatcherDeclarations(
             : `Event Dispatchers "${other.name}" and "${member.name}" compile to the same name "${ident}"; rename one of them`,
         assetGuid: ctx.assetGuid,
         graphId,
+        memberId: member.id,
       }),
     );
   });
 
-  const staleDelegate = (label: string, row: VariableTypeSpec) => {
+  const staleDelegate = (memberId: string, label: string, row: VariableTypeSpec) => {
     if (row.typeId !== "delegate") return;
     const source = parseDelegateSignatureSource(row.typeClassId);
     if (!source) return;
@@ -1335,13 +1340,14 @@ function validateDispatcherDeclarations(
         message: `Delegate "${label}" copies the inputs of ${source.name} of ${classDisplayLabel(ctx, source.classId)}, which have changed. Choose its Signature again.`,
         assetGuid: ctx.assetGuid,
         graphId,
+        memberId,
       }),
     );
   };
   for (const member of members) {
     if (!own(member)) continue;
-    staleDelegate(member.name, member);
-    for (const row of member.pins ?? []) staleDelegate(`${member.name}: ${row.name}`, row);
+    staleDelegate(member.id, member.name, member);
+    for (const row of member.pins ?? []) staleDelegate(member.id, `${member.name}: ${row.name}`, row);
   }
   return out;
 }
@@ -1389,6 +1395,7 @@ function validateInterfaceAndOverrides(
   const at = (member?: ClassMemberSymbol) => ({
     assetGuid: ctx.assetGuid,
     graphId: member && graphIds.has(member.id) ? member.id : eventGraphId,
+    ...(member ? { memberId: member.id } : {}),
   });
   const label = (classId: string | undefined) => (classId ? classDisplayLabel(ctx, classId) : "This Class");
   const functions = (ctx.members ?? []).filter((member) => member.kind === "function");
@@ -1503,7 +1510,7 @@ function validateFunctionExecPins(
           : `Function "${member.name}" needs an exec input and an exec output; only a Pure function can leave them out. Add the missing exec pin, or turn on Pure.`,
         assetGuid: ctx.assetGuid,
         graphId: graph?.id ?? member.id,
-        ...(endpoint ? { nodeId: endpoint.id } : {}),
+        ...(endpoint ? { nodeId: endpoint.id } : { memberId: member.id }),
       }),
     );
   }
@@ -1552,9 +1559,10 @@ function reportTypeGuid(
   graphId: string,
   kind: "structRef" | "enumRef",
   guid: string | undefined,
-  nodeId?: string,
-  pinId?: string,
+  /** The node (and pin) that uses the type, or the variable declared with it. */
+  at: { nodeId?: string; pinId?: string; member?: ClassMemberSymbol },
 ): void {
+  const { nodeId, pinId, member } = at;
   const unboundCode =
     kind === "structRef" ? "type.unbound_struct" : "type.unbound_enum";
   const label = kind === "structRef" ? "Structure" : "Enum";
@@ -1562,11 +1570,14 @@ function reportTypeGuid(
     out.push(
       diagnostic({
         code: unboundCode,
-        message: `No ${label} is chosen here. Choose one in the Inspector.`,
+        message: member
+          ? `"${member.name}" has no ${label} chosen. Choose one in the Inspector.`
+          : `No ${label} is chosen here. Choose one in the Inspector.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId,
         pinId,
+        memberId: member?.id,
       }),
     );
     return;
@@ -1575,11 +1586,14 @@ function reportTypeGuid(
     out.push(
       diagnostic({
         code: "ref.unknown_guid",
-        message: `The ${label} used here is no longer in this project. Choose another ${label}, or delete what uses it.`,
+        message: member
+          ? `"${member.name}" uses ${kind === "enumRef" ? "an" : "a"} ${label} that is no longer in this project. Choose another ${label} for it, or delete it.`
+          : `The ${label} used here is no longer in this project. Choose another ${label}, or delete what uses it.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId,
         pinId,
+        memberId: member?.id,
       }),
     );
   }
@@ -1611,6 +1625,7 @@ function validateMemberTypes(
           message: `"${member.name}" has a type this editor does not know. Choose another type for it.`,
           assetGuid: ctx.assetGuid,
           graphId,
+          memberId: member.id,
         }),
       );
     }
@@ -1621,6 +1636,7 @@ function validateMemberTypes(
       graphId,
       member.typeId === "struct" ? "structRef" : "enumRef",
       member.typeClassId?.trim() || undefined,
+      { member },
     );
   }
   return out;
@@ -1640,16 +1656,16 @@ function validateTypeRefs(
         graph.id,
         typeId === "struct" ? "structRef" : "enumRef",
         stringProp(node.properties, "typeClassId"),
-        node.id,
+        { nodeId: node.id },
       );
     }
     const structGuid = stringProp(node.properties, "structGuid");
     if (STRUCT_TYPED_NODE_IDS.has(node.typeId)) {
-      reportTypeGuid(out, ctx, graph.id, "structRef", structGuid, node.id);
+      reportTypeGuid(out, ctx, graph.id, "structRef", structGuid, { nodeId: node.id });
     }
     const enumGuid = stringProp(node.properties, "enumGuid");
     if (ENUM_TYPED_NODE_IDS.has(node.typeId)) {
-      reportTypeGuid(out, ctx, graph.id, "enumRef", enumGuid, node.id);
+      reportTypeGuid(out, ctx, graph.id, "enumRef", enumGuid, { nodeId: node.id });
     }
     for (const pin of node.pins) {
       if (pin.type.kind === "structRef" || pin.type.kind === "enumRef") {
@@ -1659,8 +1675,7 @@ function validateTypeRefs(
           graph.id,
           pin.type.kind,
           pin.type.guid.trim() || undefined,
-          node.id,
-          pin.id,
+          { nodeId: node.id, pinId: pin.id },
         );
       }
     }

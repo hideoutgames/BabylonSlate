@@ -190,7 +190,7 @@ describe("Scene Layer Script members in Add Node", () => {
 
 describe("Self in a class's own graph", () => {
   const parents: Record<string, string> = { Item: "SceneLayerActor", "SceneLayer:hud": "SceneLayer", "Scene:main": "Scene",
-    Spin: "ActorComponent", Rules: "GameInstance", Save: "Object", Patrol: "BTTask" };
+    Spin: "ActorComponent", Rules: "GameInstance", Save: "Object", Patrol: "BTTask", Portal: "SceneStreamingActor" };
   const ownParentOf = (id: string) => parents[id] ?? parentOf(id);
   const paletteOf = (classId: string, members: GraphClassMember[] = []) =>
     scriptPaletteNodes(registry, { classId, parentClass: parents[classId], parentOf: ownParentOf, graph: script(members) });
@@ -232,7 +232,7 @@ describe("Self in a class's own graph", () => {
   };
 
   it("types Get Self as the graph's own class, or as the actor a Behaviour Tree node or Animation Graph runs on", () => {
-    for (const classId of ["Item", "SceneLayer:hud", "Scene:main", "Spin", "Rules", "Save"]) expect(selfClassIn(classId), classId).toBe(classId);
+    for (const classId of ["Item", "SceneLayer:hud", "Scene:main", "Spin", "Rules", "Save", "Portal"]) expect(selfClassIn(classId), classId).toBe(classId);
     for (const classId of ["Patrol", "Walk"]) expect(selfClassIn(classId), classId).toBe("Actor");
   });
 
@@ -260,6 +260,9 @@ describe("Self in a class's own graph", () => {
     expect(errors("SceneLayer:hud", wired("scene-layer.remove", "layer"))).toEqual([]);
     expect(errors("SceneLayer:hud", wired("actor.destroy", "target"))).toEqual(["type.mismatch"]);
     expect(errors("Item", wired("actor.destroy", "target"))).toEqual([]);
+    // A streaming actor's own class goes where the engine class it extends does, without a Cast.
+    expect(errors("Portal", wired("sceneStreaming.loadSceneAsync", "target"))).toEqual([]);
+    expect(errors("Item", wired("sceneStreaming.loadSceneAsync", "target"))).toEqual(["type.mismatch"]);
     expect(errors("Patrol", wired("transform.setLocation", "target"))).toEqual([]);
 
     // The canvas keeps a wire into a variable of the class itself, which it drops for a type that does not fit.

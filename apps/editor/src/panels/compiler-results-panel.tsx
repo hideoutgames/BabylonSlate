@@ -368,6 +368,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
           bodyLine: d.bodyLine,
           actorId: d.actorId,
           componentId: d.componentId,
+          memberId: d.memberId,
         });
       } else {
         void focusDiagnosticNode(focusHost, d);

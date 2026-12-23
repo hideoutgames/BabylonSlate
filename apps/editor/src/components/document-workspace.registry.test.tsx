@@ -61,6 +61,7 @@ vi.mock("../context/prefab-editing-context", () => ({
 }));
 vi.mock("../context/graph-editing-context", () => ({
   GraphEditingProvider: state.passthrough,
+  useGraphEditing: () => ({ selectedMemberId: null, setSelectedMemberId: () => {} }),
 }));
 vi.mock("../context/scene-editing-context", () => ({
   SceneEditingProvider: (props: {

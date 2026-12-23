@@ -49,6 +49,7 @@ vi.mock("../context/prefab-editing-context", () => ({
 }));
 vi.mock("../context/graph-editing-context", () => ({
   GraphEditingProvider: harness.passthrough,
+  useGraphEditing: () => ({ selectedMemberId: null, setSelectedMemberId: () => {} }),
 }));
 vi.mock("./document-lock-banner", () => ({ DocumentLockBanner: () => null }));
 vi.mock("../shell/panel-registry", () => {

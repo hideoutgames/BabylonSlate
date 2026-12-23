@@ -15,6 +15,8 @@ export type Diagnostic = {
   bodyLength?: number;
   actorId?: string;
   componentId?: string;
+  /** The Class's own declaration (a variable, function or Event Dispatcher) the problem is in, when no node holds it. */
+  memberId?: string;
 };
 
 export function diagnostic(
@@ -34,6 +36,7 @@ export function diagnostic(
     ...(partial.bodyLength !== undefined ? { bodyLength: partial.bodyLength } : {}),
     actorId: partial.actorId,
     componentId: partial.componentId,
+    ...(partial.memberId !== undefined ? { memberId: partial.memberId } : {}),
   };
 }
 

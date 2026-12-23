@@ -106,8 +106,8 @@
 
 | Code | What it means and what to do |
 | --- | --- |
-| `type.unbound_struct` | No Structure is chosen. Choose one in the **Inspector**. |
-| `type.unbound_enum` | No Enum is chosen. Choose one in the **Inspector**. |
+| `type.unbound_struct` | No Structure is chosen. Choose one in the **Inspector**. When a variable has none, the message names it and choosing the row selects it. |
+| `type.unbound_enum` | No Enum is chosen. Choose one in the **Inspector**. When a variable has none, the message names it and choosing the row selects it. |
 | `ref.unknown_guid` | The Structure or Enum used is no longer in the project. Choose another one, or delete what uses it. |
 | `object.create_invalid_class` | **Create Object** names a Class that is not a plain Object Class. Choose a Class whose parent is Object. |
 | `saveGame.missing_field` | A Save Game node names a field the default Save Game no longer has. Choose another field, or delete the node. |
