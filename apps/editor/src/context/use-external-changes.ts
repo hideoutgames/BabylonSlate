@@ -406,6 +406,28 @@ export function useExternalChanges({
     projectSaveState,
   ]);
 
+  /**
+   * A save left the Code documents of `paths` unsaved because their `.ts` is not at the revision they know. The rescan
+   * reports the change; when it finds none (the snapshot already holds the file's time), File Changed on Disk asks
+   * about them all the same, so a refused save never stays without Reload From Disk or Keep Edits.
+   */
+  const askAboutCodeSourceConflicts = useCallback(async (paths: readonly string[]) => {
+    await runForegroundRescanRef.current();
+    const unsaved = new Set(documentService.getDirtyDocuments().map((doc) => doc.ref.path));
+    const conflicts = paths.filter((path) => unsaved.has(path));
+    setExternalChangePrompt((current) => {
+      if (current?.kind === "reload-project") return current;
+      const dirtyChangedPaths = [...new Set([...(current?.dirtyChangedPaths ?? []), ...conflicts])];
+      if (dirtyChangedPaths.length === (current?.dirtyChangedPaths.length ?? 0)) return current;
+      return {
+        kind: "dirty-disk",
+        changedPaths: [...new Set([...(current?.changedPaths ?? []), ...conflicts])],
+        dirtyChangedPaths,
+        cleanChangedPaths: current?.cleanChangedPaths ?? [],
+      };
+    });
+  }, [documentService]);
+
   const confirmExternalChangeReloadDocs = useCallback(
     async (paths: string[]) => {
       if (documentService.getAuthoringLock().readOnly) return;
@@ -581,6 +603,7 @@ export function useExternalChanges({
     runForegroundRescanRef,
     resetExternalChanges,
     applyPulledChanges,
+    askAboutCodeSourceConflicts,
     actions,
   };
 }

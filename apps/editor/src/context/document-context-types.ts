@@ -127,8 +127,12 @@ export type CloseProjectResult =
  * a save now would move the saved base the recovered edits replay onto) or
  * `no-document` (no project is open).
  */
-/** `folder-missing`: the project folder cannot be found, so nothing was written; its banner says so. */
-export type SaveAllOutcome = "saved" | "locked" | "assets-failed" | "authoring-locked" | "recovery-pending" | "no-document" | "folder-missing";
+/**
+ * `folder-missing`: the project folder cannot be found, so nothing was written; its banner says so.
+ * `source-changed`: everything else was written, but a Code document stays unsaved because its `.ts` changed on disk;
+ * File Changed on Disk asks about it.
+ */
+export type SaveAllOutcome = "saved" | "locked" | "assets-failed" | "source-changed" | "authoring-locked" | "recovery-pending" | "no-document" | "folder-missing";
 
 /** What a Save All the user asked for was for: Play and Preview Build cannot start while documents stay unsaved. */
 export type SaveFailedPurpose = "save" | "play" | "preview";

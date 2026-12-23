@@ -282,6 +282,31 @@ describe("project documents as .hasset", () => {
     expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: "export default class Door extends Actor {} // mine again\n" })).toBe(false);
   });
 
+  it.each(["rename", "move", "folder move"])("saves an open Code document after a %s of its asset, and still refuses over an outside edit", async (operation) => {
+    const { service, storage } = await scaffolded();
+    const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;
+    await service.registry!.createFolder("project", "Doors");
+    const created = await createProjectAsset({ registry: service.registry!, rootId: "project", folderRelative: "Doors", type: "Code", name: "Door", parentClass: "Actor" });
+    await service.loadDocument("code", created.path);
+    expect(await service.saveDocumentUnlessSourceChanged("code", created.path, { source: source(1) })).toBe(true);
+    const guid = created.header.guid;
+    if (operation === "rename") await service.renameAsset(guid, "Gate");
+    else if (operation === "move") await service.registry!.moveAsset(guid, "project", "Gate.code.hasset");
+    else await service.registry!.moveFolder("project", "Doors", "", "Gates");
+    const path = service.registry!.getByGuid(guid)!.path;
+    expect(path).not.toBe(created.path);
+    // The tab's next save: the moved `.ts` is the editor's own, not an outside edit.
+    expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: source(2) })).toBe(true);
+    expect(await storage.readText(path.replace(/\.code\.hasset$/, ".ts"))).toBe(source(2));
+
+    // An outside edit the tab never read, then a move: the moved file still holds it, and the save still refuses.
+    await storage.writeText(path.replace(/\.code\.hasset$/, ".ts"), source(7));
+    await service.registry!.moveAsset(guid, "project", "Hatch.code.hasset");
+    const renamed = service.registry!.getByGuid(guid)!.path;
+    expect(await service.saveDocumentUnlessSourceChanged("code", renamed, { source: source(3) })).toBe(false);
+    expect(await storage.readText(renamed.replace(/\.code\.hasset$/, ".ts"))).toBe(source(7));
+  });
+
   it.each([
     ["opened while unsaved, then saved by Save All with its new assets", false],
     ["edited and saved while unsaved, then its new asset written", true],

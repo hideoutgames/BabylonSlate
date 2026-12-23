@@ -77,7 +77,7 @@ export interface ProjectSaveDeps {
    * starts a fresh interval for what is still unsaved. Save All still saves: it is the user's own call.
    */
   externalChangePending: boolean;
-  /** A save left Code documents unsaved because their `.ts` changed on disk: show the external-change prompt. */
+  /** A save left Code documents unsaved because their `.ts` changed on disk: the external-change prompt asks about them. */
   onCodeSourceConflict?: (paths: readonly string[]) => void;
   /**
    * The project folder, reachable or missing. While it is missing Auto-Save waits (no attempt, no message: the
@@ -355,7 +355,9 @@ export function useProjectSave({
             })),
           });
         }
-        const outcome: SaveAllOutcome = failedAssets.length > 0 ? "assets-failed" : blocked.length > 0 ? "locked" : "saved";
+        // A Code document left unsaved over its changed `.ts` is not saved either: File Changed on Disk asks about it.
+        const outcome: SaveAllOutcome = failedAssets.length > 0 ? "assets-failed" : blocked.length > 0 ? "locked"
+          : codeConflicts.length > 0 ? "source-changed" : "saved";
         flushSync(() => {
           bump();
         });
@@ -442,7 +444,8 @@ export function useProjectSave({
         if (projectService.guid !== guid) return;
         // Documents someone else has locked stay unsaved without a word: Save All names them.
         // New assets that could not be written stay unsaved; the next auto-save tries them again.
-        setAutoSaveStatus(outcome === "saved" || outcome === "locked"
+        // A Code document whose `.ts` changed on disk stays unsaved too: its prompt is open and says so.
+        setAutoSaveStatus(outcome === "source-changed" ? null : outcome === "saved" || outcome === "locked"
           ? { state: "saved" }
           : outcome === "assets-failed"
             ? { state: "error", message: "Auto-Save could not write every new asset. Use Save All to see which." }
