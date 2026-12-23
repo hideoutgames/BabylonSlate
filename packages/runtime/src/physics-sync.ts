@@ -514,8 +514,7 @@ export class PhysicsWorldSync {
   }
 
   setActorSpriteClip(actor: Actor, clip: SpriteClipPlayback | null): void {
-    this.colliders.tiles.setActorSpriteClip(actor, clip);
-    this.dirtyProperties.add(actor);
+    if (this.colliders.tiles.setActorSpriteClip(actor, clip)) this.dirtyProperties.add(actor);
   }
 
   /** Mark actors dirty for the next sync pass (e.g. after async asset content installation). */

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HavokPhysicsBackend } from "./havok-backend";
 import { createPhysicsBackend, type PhysicsBackend, type PhysicsContactEvent } from "./index";
 import { UNITS_PER_METRE } from "@haptic/core";
@@ -226,6 +226,64 @@ describe("Havok contact reporting", () => {
       backend.teleportBody("box", { position: { x: 0, y: 3 * M, z: 0 }, rotation: identity });
       expect([step(), step(), step()]).toEqual([[], [], []]);
     } finally { backend.dispose(); }
+  });
+
+  describe("of a kinematic body with bodies that are not dynamic", () => {
+    const box = (x: number, y: number) => ({ kind: "box" as const, halfExtents: { x, y, z: x } });
+    /** Silent lifts resting on a silent floor, and the actors each step's hits name. */
+    async function liftsOnFloor(count: number) {
+      const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: 0, z: 0 } }) as HavokPhysicsBackend;
+      spawn(backend, "floor", "static", { x: 0, y: -0.5, z: 0 }, box(50, 0.5), { reportContacts: false });
+      for (let i = 0; i < count; i++) spawn(backend, `lift${i}`, "kinematic", { x: i * 2, y: 0.4, z: 0 }, box(0.4, 0.4), { reportContacts: false });
+      const queries = vi.spyOn((backend as unknown as { queries: { kinematicTouches(): void } }).queries, "kinematicTouches");
+      const step = (): string[] => {
+        backend.step(1 / 60);
+        return backend.pollContacts().flatMap((event) => event.kind === "hit" ? [[event.actorAId, event.actorBId].sort().join(" ")] : []).sort();
+      };
+      return { backend, queries, step };
+    }
+
+    it("asks for no touches while nothing solid they could touch reports", async () => {
+      const { backend, queries, step } = await liftsOnFloor(3);
+      try {
+        // Neither a trigger nor a dynamic body that reports can be touched by this query.
+        spawn(backend, "zone", "static", { x: 0, y: 0, z: 0 }, box(1, 1), { isTrigger: true });
+        spawn(backend, "ball", "dynamic", { x: 20, y: 5, z: 0 }, { kind: "sphere", radius: 0.25 });
+        for (let i = 0; i < 10; i++) step();
+        expect(queries).not.toHaveBeenCalled();
+      } finally { backend.dispose(); }
+    });
+
+    it("asks again once a reporting body stops being dynamic", async () => {
+      const { backend, queries, step } = await liftsOnFloor(1);
+      try {
+        backend.updateBody("floor", { motionType: "dynamic" });
+        backend.setContactReporting("actor-floor", true);
+        step();
+        expect(queries).not.toHaveBeenCalled();
+        backend.updateBody("floor", { motionType: "static" });
+        expect(step()).toEqual(["actor-floor actor-lift0"]);
+      } finally { backend.dispose(); }
+    });
+
+    it("reports from the step after either side starts reporting until neither does", async () => {
+      const { backend, step } = await liftsOnFloor(2);
+      try {
+        for (let i = 0; i < 5; i++) expect(step()).toEqual([]);
+        backend.setContactReporting("actor-floor", true);
+        for (let i = 0; i < 5; i++) expect(step()).toEqual(["actor-floor actor-lift0", "actor-floor actor-lift1"]);
+        backend.setContactReporting("actor-floor", false);
+        expect(step()).toEqual([]);
+        backend.setContactReporting("actor-lift1", true);
+        expect(step()).toEqual(["actor-floor actor-lift1"]);
+        // A reporting kinematic body is heard by a silent one that touches it, and no more once it is gone.
+        spawn(backend, "pusher", "kinematic", { x: 0.7, y: 1.1, z: 0 }, box(0.4, 0.4));
+        expect(step()).toEqual(["actor-floor actor-lift1", "actor-lift0 actor-pusher"]);
+        backend.destroyBody("pusher");
+        backend.destroyBody("lift1");
+        expect(step()).toEqual([]);
+      } finally { backend.dispose(); }
+    });
   });
 });
 

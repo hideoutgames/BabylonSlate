@@ -164,12 +164,15 @@ export class SpriteTileColliders {
     this.spriteSources.pixelsPerUnit = this.pixelsPerUnit;
   }
 
-  setActorSpriteClip(actor: Actor, clip: SpriteClipPlayback | null): void {
-    if (!clip) {
-      this.spriteClipByActor.delete(actor);
-      return;
-    }
-    this.spriteClipByActor.set(actor, { ...clip });
+  /** Returns whether what `pushSpriteDescriptor` covers changed: the clip's time alone moves no shape. */
+  setActorSpriteClip(actor: Actor, clip: SpriteClipPlayback | null): boolean {
+    const sprite = ownComponent(actor, "SpriteComponent");
+    const before = sprite && this.shownSpriteSource(actor, sprite);
+    if (clip) this.spriteClipByActor.set(actor, { ...clip });
+    else this.spriteClipByActor.delete(actor);
+    const after = sprite && this.shownSpriteSource(actor, sprite);
+    return before?.source !== after?.source || (before?.flipX === true) !== (after?.flipX === true) ||
+      (before?.flipY === true) !== (after?.flipY === true);
   }
 
   /** A retired body's actor plays no clip. */

@@ -6,6 +6,7 @@ import {
   stringifyWorldSnapshot,
   type Actor,
 } from "@haptic/object-model";
+import { createDefaultSpriteAnimationPayload, createDefaultSpritePayload } from "@haptic/assets";
 import { createSoftwarePhysicsBackend } from "@haptic/physics";
 import { HavokPhysicsBackend } from "@haptic/physics/havok-backend";
 import { Rapier2DPhysicsBackend } from "@haptic/physics/rapier-backend";
@@ -19,6 +20,7 @@ function createTestWorld(): World {
   registry.register({ id: "RigidBodyComponent", kind: "component", parentClassId: null, variables: [], implementedInterfaces: [] });
   registry.register({ id: "ColliderComponent", kind: "component", parentClassId: null, variables: [], implementedInterfaces: [] });
   registry.register({ id: "MeshComponent", kind: "component", parentClassId: null, variables: [], implementedInterfaces: [] });
+  registry.register({ id: "SpriteComponent", kind: "component", parentClassId: null, variables: [], implementedInterfaces: [] });
   registry.register({ id: "DynamicRuntimeMeshComponent", kind: "component", parentClassId: null, variables: [], implementedInterfaces: [] });
   let seq = 0;
   return new World({ seed: 42, dt: 1 / 60, classRegistry: registry, guidFactory: () => `g-${++seq}` });
@@ -565,5 +567,83 @@ describe("event-driven dirty-tracked PhysicsWorldSync", () => {
 
     const [incremental, full] = await Promise.all([runScenario(false), runScenario(true)]);
     expect(incremental).toBe(full);
+  });
+});
+
+describe("a Sprite Collision collider under a playing sprite clip", () => {
+  /** A 1-unit sprite whose clip shows four frames, each solid in its own quarter from the left; the bare sprite is solid all over. */
+  function animatedHero() {
+    const world = createTestWorld();
+    const hero = world.createActor({ classId: "Actor", guid: "hero" });
+    hero.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { motionType: "kinematic", mass: 1 } }));
+    hero.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "sprite" } } }));
+    hero.attachComponent(world.createComponent({ classId: "SpriteComponent", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
+    world.spawnActorNow(hero);
+    const box = (x: number, width: number) => ({ kind: "box" as const, x, y: 0, width, height: 1, blocks: "physicsAndLight" as const });
+    const sprite = createDefaultSpritePayload(100);
+    Object.assign(sprite, { width: 100, height: 100, collision: [box(0, 1)] });
+    const clip = (quarters: number[]) => {
+      const animation = createDefaultSpriteAnimationPayload();
+      animation.frames = quarters.map((quarter) => ({
+        textureGuid: "walk", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [box(quarter / 4, 0.25)], width: 100, height: 100,
+      }));
+      return animation;
+    };
+    const sync = new PhysicsWorldSync(createSoftwarePhysicsBackend("2d", { x: 0, y: 0, z: 0 }));
+    sync.setSpriteContent({
+      sprites: new Map([["hero-sprite", sprite]]),
+      spriteAnimations: new Map([["walk", clip([0, 1, 2, 3])], ["back", clip([3, 2, 1, 0])]]),
+      pixelsPerUnit: 100,
+    });
+    const show = (assetGuid: string, normalisedTime: number, flipX = false) =>
+      sync.setActorSpriteClip(hero, { assetGuid, clipName: "", normalisedTime, flipX });
+    /** The centre of the solid part, from -0.375 (the left quarter) to 0.375. */
+    const solidAt = () => {
+      sync.step(1 / 60, world);
+      return [...sync.publishedColliders(hero)!.values()].map(({ shape }) => {
+        const xs = shape.kind === "polygon" ? shape.points.map((point) => point.x) : [Number.NaN];
+        return (Math.min(...xs) + Math.max(...xs)) / 2;
+      });
+    };
+    return { hero, sync, show, solidAt };
+  }
+
+  it("reconciles the body once per shown frame, and follows each", () => {
+    const { sync, show, solidAt } = animatedHero();
+    try {
+      show("walk", 0);
+      expect(solidAt()).toEqual([-0.375]);
+      const reconcile = vi.spyOn(sync as unknown as { reconcileActor(): boolean }, "reconcileActor");
+      const seen: number[] = [];
+      // One loop of the clip, six ticks a frame, and back to its first frame.
+      for (let tick = 1; tick <= 24; tick++) {
+        show("walk", (tick % 24) / 24);
+        seen.push(...solidAt());
+      }
+      expect(seen).toEqual([-0.375, -0.125, 0.125, 0.375].flatMap((x, frame) => Array<number>(frame === 0 ? 5 : 6).fill(x)).concat(-0.375));
+      expect(reconcile).toHaveBeenCalledTimes(4);
+    } finally { sync.dispose(); }
+  });
+
+  it("follows a flip, another clip at the same time and the end of the clip", () => {
+    const { hero, sync, show, solidAt } = animatedHero();
+    try {
+      show("walk", 0);
+      expect(solidAt()).toEqual([-0.375]);
+      show("walk", 0, true);
+      expect(solidAt()).toEqual([0.375]);
+      show("walk", 0.3);
+      expect(solidAt()).toEqual([-0.125]);
+      show("back", 0.3);
+      expect(solidAt()).toEqual([0.125]);
+      // Two changes between syncs count from what the body last had.
+      show("walk", 0);
+      show("back", 0);
+      expect(solidAt()).toEqual([0.375]);
+      sync.setActorSpriteClip(hero, null);
+      expect(solidAt()).toEqual([0]);
+      show("walk", 0);
+      expect(solidAt()).toEqual([-0.375]);
+    } finally { sync.dispose(); }
   });
 });
