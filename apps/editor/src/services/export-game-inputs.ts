@@ -34,7 +34,6 @@ import {
   normalizeSkeletonPayload,
   PARTICLE_ASSET_TYPES,
   selectTextureChunk,
-  shouldCompressTexture,
   textureEncodeBlockAlign,
   type HassetHeader,
   type IndexedAsset,
@@ -295,17 +294,14 @@ function textureUsage(header: HassetHeader): string {
 }
 
 /**
- * The selected variant, `pixels` where it replaces a KTX2 (always for an
- * uncompressed Usage; for a stale Particle KTX2 once `withPixels`), and the
- * current area emission.
+ * The selected variant (an uncompressed Usage's is its source), `pixels` where
+ * it replaces a stale Particle KTX2 (`withPixels`), and the current area emission.
  */
 function textureChunkIds(header: HassetHeader, transcoderAvailable: boolean, withPixels: boolean): string[] {
   const selected = selectTextureChunk(header, { transcoderAvailable });
   const pixels = texturePixelsChunk(header);
   const ids = [selected.chunk.id];
-  if (pixels && selected.kind === "ktx2" && (withPixels || !shouldCompressTexture(textureUsage(header)))) {
-    ids.push(pixels.id);
-  }
+  if (pixels && selected.kind === "ktx2" && withPixels) ids.push(pixels.id);
   const emission = currentAreaEmissionChunk(header);
   if (emission) ids.push(emission.id);
   return ids;
@@ -319,21 +315,15 @@ function packedTextureBytes(
 ): { bytes: Uint8Array | null; sha256?: string } | undefined {
   const selected = selectTextureChunk(header, { transcoderAvailable });
   const bytes = chunks.get(selected.chunk.id) ?? null;
-  const usage = textureUsage(header);
-  const blockAlign = textureEncodeBlockAlign(usage);
-  if (
-    selected.kind !== "ktx2" ||
-    !bytes ||
-    (shouldCompressTexture(usage) && (!blockAlign || isKtx2BlockAligned(bytes, blockAlign)))
-  ) {
+  const blockAlign = textureEncodeBlockAlign(textureUsage(header));
+  if (selected.kind !== "ktx2" || !bytes || !blockAlign || isKtx2BlockAligned(bytes, blockAlign)) {
     return { bytes, sha256: chunkSha256(header, selected.chunk.id) };
   }
-  // A KTX2 retained from an earlier Usage: uncompressed Usages keep exact
-  // pixels, and Particle encodes block-aligned, so a misaligned Particle
-  // KTX2 is stale (its re-encode pending or failed). Ship the source pixels.
+  // Particle encodes block-aligned, so a misaligned Particle KTX2 is stale: an
+  // earlier Usage's, its re-encode pending or failed. Ship the source pixels.
   const pixels = texturePixelsChunk(header);
   if (!pixels) return { bytes, sha256: chunkSha256(header, selected.chunk.id) };
-  if (!withPixels && shouldCompressTexture(usage)) return undefined;
+  if (!withPixels) return undefined;
   const pixelBytes = chunks.get(pixels.id);
   return pixelBytes
     ? { bytes: pixelBytes, sha256: chunkSha256(header, pixels.id) }

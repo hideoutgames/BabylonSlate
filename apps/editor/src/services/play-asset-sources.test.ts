@@ -592,6 +592,25 @@ describe("Play source ownership", () => {
     fixture.loading.dispose();
   });
 
+  it("reads a Texture's source pixels once its Usage is one that stays uncompressed, whatever encode it keeps", async () => {
+    const fixture = await sceneSaveDuringCompilationFixture();
+    const options = { consumer: "Play Scene", signal: new AbortController().signal };
+    const pixels = new Uint8Array([1, 2, 3]), encoded = new Uint8Array([9, 8]);
+    const read: Record<string, unknown> = {};
+    for (const usage of ["albedo", "colorGrading", "pixelArt", "ui"]) {
+      await fixture.storage.writeBinary("assets/texture.hasset", await encodeHasset({ header: {
+        guid: "texture", name: "Texture", type: "Texture", version: currentFormat("Texture"), engineVersion: "0.0.0", mode: "thin",
+        payload: { width: 4, height: 4, usage, ktx2ChunkId: "ktx2:albedo" }, dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1,
+      }, chunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: pixels }, { id: "ktx2:albedo", kind: "ktx2", mime: "image/ktx2", data: encoded }] }));
+      await fixture.registry.reindexPath("assets/texture.hasset");
+      const acquired = await acquirePlayAssetSources(fixture.host, ["texture"], options);
+      read[usage] = [...acquired.game.textureBytes.get("texture")!];
+      acquired.release();
+    }
+    expect(read).toEqual({ albedo: [9, 8], colorGrading: [1, 2, 3], pixelArt: [1, 2, 3], ui: [1, 2, 3] });
+    fixture.loading.dispose();
+  });
+
   it("checks the closure's documents at every acquisition, outside the compile's cache, and stops on a content error", async () => {
     const fixture = await sceneSaveDuringCompilationFixture();
     const options = { consumer: "Play Scene", signal: new AbortController().signal };

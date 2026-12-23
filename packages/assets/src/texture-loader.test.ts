@@ -125,6 +125,22 @@ describe("selectTextureChunk authored variant", () => {
     ).toBe("ktx2:stale");
   });
 
+  it("reads the source pixels of a Usage that is never compressed, whatever encode an earlier Usage left", () => {
+    const entry = (id: string, kind: string) => ({ id, kind, mime: "image/ktx2", sha256: id, byteLength: 1, locator: { inline: { offset: 0, length: 1 } } });
+    const selected = (usage: string | undefined, ...chunks: ReturnType<typeof entry>[]) => {
+      const header = textureHeader(chunks);
+      header.payload = { ...(usage ? { usage } : {}), ktx2ChunkId: "ktx2:albedo" };
+      return selectTextureChunk(header, { preferredChunkId: "ktx2:albedo" }).chunk.id;
+    };
+    const pixels = entry("pixels", "pixels"), encoded = entry("ktx2:albedo", "ktx2");
+    for (const usage of ["pixelArt", "colorGrading", "sprite", "ui", "font", "skybox"]) {
+      expect(selected(usage, encoded, pixels), usage).toBe("pixels");
+      // Without its source the encode is all there is.
+      expect(selected(usage, encoded), usage).toBe("ktx2:albedo");
+    }
+    for (const usage of [undefined, "albedo", "normal", "orm", "particle"]) expect(selected(usage, encoded, pixels), usage).toBe("ktx2:albedo");
+  });
+
   it("falls back to another ktx2 when the preferred variant is missing", () => {
     const header = textureHeader([
       {
