@@ -44,7 +44,16 @@ export function emitStatementNode(
     emitBody(s, `  ${reportDeadReference(subject, bound.get(subject.pin.id)!, accessLocation(s, node))}`, anchor);
   }
   const usedOutputs = new Set<string>();
-  const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, flow?.outputs, undefined, usedOutputs);
+  const condition = subjects.map((subject) => `!${deadReference(bound.get(subject.pin.id)!)}`).join(" && ");
+  // A started chain waits only for live subjects, and the outputs the node runs after it go on without them.
+  const outputs = flow?.outputs && condition ? {
+    ...flow.outputs,
+    fork: (expression: string, pinId: string) => {
+      endGuard();
+      return flow.outputs!.fork(`${condition} && (${expression})`, pinId);
+    },
+  } : flow?.outputs;
+  const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, outputs, undefined, usedOutputs);
   if (def.latent && (def.latentOutput === undefined ||
     s.index.outgoing(node.id).some((edge) => edge.sourcePinId === def.latentOutput))) s.isAsync = true;
   if (subjects.length === 0) {
@@ -54,26 +63,32 @@ export function emitStatementNode(
     emitOutputProbe(s, node, ctx);
     return { ctx };
   }
-  const condition = subjects.map((subject) => `!${deadReference(bound.get(subject.pin.id)!)}`).join(" && ");
+  let guarded = true;
+  const endGuard = () => {
+    if (!guarded) return;
+    guarded = false;
+    shareFannedOutContainers(s, node, ctx, anchor);
+    declareDataOuts(s, node, ctx, usedOutputs);
+    const resets = node.pins
+      .filter((pin) => pin.kind === "data" && pin.direction === "out" && s.outputDecls.has(ctx.output(pin.id)))
+      .map((pin) => `    ${ctx.output(pin.id)} = ${emptySubjectOutput(s, node, pin)};`);
+    if (resets.length > 0) {
+      emitBody(s, "  } else {", anchor);
+      for (const reset of resets) emitBody(s, reset, anchor);
+    }
+    emitBody(s, "  }", anchor);
+  };
   emitBody(s, `  if (${condition}) {`, anchor);
   const start = s.body.length;
   def.codegen(ctx);
-  shareFannedOutContainers(s, node, ctx, anchor);
-  declareDataOuts(s, node, ctx, usedOutputs);
   if (s.body.length === start) {
+    declareDataOuts(s, node, ctx, usedOutputs);
     // The node emitted nothing (its work is a continuation): no empty block.
     s.body.pop();
     emitOutputProbe(s, node, ctx);
     return { ctx, condition };
   }
-  const resets = node.pins
-    .filter((pin) => pin.kind === "data" && pin.direction === "out" && s.outputDecls.has(ctx.output(pin.id)))
-    .map((pin) => `    ${ctx.output(pin.id)} = ${emptySubjectOutput(s, node, pin)};`);
-  if (resets.length > 0) {
-    emitBody(s, "  } else {", anchor);
-    for (const reset of resets) emitBody(s, reset, anchor);
-  }
-  emitBody(s, "  }", anchor);
+  endGuard();
   emitOutputProbe(s, node, ctx);
   return { ctx, condition };
 }

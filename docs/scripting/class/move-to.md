@@ -47,5 +47,5 @@ Sends an actor toward a destination along the navigation mesh.
 - In a loop, the next pass starts once **On Finished** has run, and a [Break](break.md) after **On Finished** leaves the loop.
 - If the actor is destroyed while it walks, **On Finished** does not run. A loop in another actor's graph goes on with its next pass.
 - A Pure Function cannot use Move to. In a Function, a connected **On Finished** makes the Function wait until it has run.
-- If **Target** is connected to a reference that is empty when the node runs, nothing happens and an error is logged.
+- If **Target** is connected to a reference that is empty or destroyed when the node runs, no actor moves and an error is logged. **Out** still runs, but **On Finished** does not.
 - In [Code](../code.md), `moveTo` starts the move only, as **Out** does.
