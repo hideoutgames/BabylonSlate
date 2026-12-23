@@ -470,6 +470,7 @@ export class ReflectedContent {
     const sky = atmosphereSkyOf(material);
     if (sky) {
       state.value(sky.look);
+      state.value(sky.shownSine);
       return false;
     }
     const revision = materialParameterRevision(material);
