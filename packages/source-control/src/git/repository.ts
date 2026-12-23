@@ -140,6 +140,8 @@ interface CheckoutCheckpoint {
   index: Uint8Array | null;
   /** Each working file the checkout may write: its version then (null when absent) and the blob id the checkout writes (null: it removes it). */
   files: Array<{ path: string; theirs: string | null; was: null | { oid: string } | { bytes: Uint8Array } }>;
+  /** Folders the files the checkout adds need and that were not there, deepest first. */
+  folders: string[];
 }
 
 /** A committed link checkout left out (`StorageFs`): an index link with no working file. */
@@ -562,7 +564,7 @@ export class GitRepository implements SyncPort {
         return { kind: "merged", head, changedPaths };
       } catch (error) {
         // HEAD moves last: one that moved means the pull finished, so nothing is undone.
-        if ((await this.resolve(op, this.localRef).catch(() => local)) === local) await this.rollBack(checkpoint);
+        if ((await this.resolve(op, this.localRef).catch(() => local)) === local) await this.rollBack(op, checkpoint);
         throw error;
       }
     }, signal, true);
@@ -574,7 +576,8 @@ export class GitRepository implements SyncPort {
    * (LFS objects excepted: one is never rewritten, and a new one is only
    * untracked) the version there now. A file at a committed version is recorded
    * by its blob id, which the object store keeps; only an uncommitted edit a
-   * pull replaces (a "theirs" choice) is held as bytes.
+   * pull replaces (a "theirs" choice) is held as bytes. Folders the new files
+   * need are recorded too.
    */
   private async checkoutCheckpoint(op: Op, writes: readonly Incoming[], mine: ReadonlyMap<string, string | null>, links: ReadonlySet<string>): Promise<CheckoutCheckpoint> {
     const index = await this.storage.readBinary(".git/index").catch((error: unknown) => {
@@ -590,7 +593,16 @@ export class GitRepository implements SyncPort {
       else if (current === entry.head || current === entry.base) files.push({ path: entry.path, theirs: entry.theirs, was: { oid: current } });
       else files.push({ path: entry.path, theirs: entry.theirs, was: { bytes: (await op.fs.promises.readFile(entry.path)) as Uint8Array } });
     }
-    return { index, files };
+    const folders = new Set<string>();
+    for (const { path, theirs, was } of files) {
+      if (theirs === null || was !== null) continue;
+      for (let folder = parentOf(path); folder && !folders.has(folder); folder = parentOf(folder)) {
+        // Not there, or a file that a folder of its name replaces.
+        if ((await this.storage.stat(folder).catch(() => null))?.isDir) break;
+        folders.add(folder);
+      }
+    }
+    return { index, files, folders: [...folders].sort((a, b) => b.length - a.length) };
   }
 
   /**
@@ -599,22 +611,23 @@ export class GitRepository implements SyncPort {
    * what the checkout wrote, or that it may have made, is put back: one
    * changed since by anything else is left as it is. The files it made go
    * first: where a disk ignores letter case, one may be a file to put back
-   * under another spelling. Every file is tried; the first failure is
-   * rethrown after the rest.
+   * under another spelling, and a folder it made may stand where a file was.
+   * The checkout's own writes and removals still under way end first. Every
+   * file is tried; the first failure is rethrown after the rest.
    */
-  private async rollBack(checkpoint: CheckoutCheckpoint): Promise<void> {
+  private async rollBack(op: Op, checkpoint: CheckoutCheckpoint): Promise<void> {
+    await op.fs.settled();
     const failures: unknown[] = [];
     const fs = new StorageFs(this.storage);
-    const made = checkpoint.files.filter(({ was }) => was === null);
-    for (const { path, theirs, was } of [...made, ...checkpoint.files.filter(({ was }) => was !== null)]) {
+    const restore = async ({ path, theirs, was }: CheckoutCheckpoint["files"][number]) => {
       try {
         if (await this.storage.exists(path)) {
           const now = await gitBlobSha1((await fs.promises.readFile(path)) as Uint8Array);
           // Still as recorded (the checkout never reached it), or changed by something else since: left as it is.
-          if (was && "oid" in was && now === was.oid) continue;
-          if (now !== theirs) continue;
+          if (was && "oid" in was && now === was.oid) return;
+          if (now !== theirs) return;
         } else if (was === null) {
-          continue;
+          return;
         }
         if (was === null) await this.storage.remove(path);
         else if ("bytes" in was) await this.storage.writeBinary(path, was.bytes);
@@ -622,7 +635,11 @@ export class GitRepository implements SyncPort {
       } catch (error) {
         failures.push(error);
       }
-    }
+    };
+    for (const file of checkpoint.files) if (file.was === null) await restore(file);
+    // Only an empty one goes: anything else in it came from elsewhere since.
+    for (const folder of checkpoint.folders) await fs.promises.rmdir(folder).catch(() => {});
+    for (const file of checkpoint.files) if (file.was !== null) await restore(file);
     try {
       if (checkpoint.index) await this.storage.writeBinary(".git/index", checkpoint.index);
       else if (await this.storage.exists(".git/index")) await this.storage.remove(".git/index");
@@ -1077,7 +1094,7 @@ export class GitRepository implements SyncPort {
       } catch (error) {
         // HEAD moves last: one that moved means the switch finished, so nothing is undone.
         const branch = await git.currentBranch({ ...op.git }).catch(() => this.current);
-        if (branch !== name) await this.rollBack(checkpoint);
+        if (branch !== name) await this.rollBack(op, checkpoint);
         throw error;
       }
       this.current = name;

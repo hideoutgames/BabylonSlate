@@ -149,6 +149,24 @@ export class StorageFs {
   /** Links a checkout of this operation skipped, with their target's length in bytes. */
   private readonly links = new Map<string, number>();
 
+  /** Writes and removals under way. */
+  private readonly changing = new Set<Promise<void>>();
+
+  /**
+   * Waits for the writes and removals under way. isomorphic-git's checkout rejects at the first removal the disk
+   * refuses and leaves the others running, so what undoes it must wait for them first.
+   */
+  async settled(): Promise<void> {
+    while (this.changing.size > 0) await Promise.allSettled([...this.changing]);
+  }
+
+  private change(work: Promise<void>): Promise<void> {
+    this.changing.add(work);
+    const done = () => { this.changing.delete(work); };
+    work.then(done, done);
+    return work;
+  }
+
   /** Committed links a checkout of this operation left out of the working tree. */
   get skippedLinks(): ReadonlySet<string> {
     return new Set(this.links.keys());
@@ -163,21 +181,21 @@ export class StorageFs {
       readFile: async (path, options) => this.readFile(storagePath(path), options),
       writeFile: async (path, data) => {
         throwIfCancelled(this.signal);
-        return this.writeFile(storagePath(path), data);
+        return this.change(this.writeFile(storagePath(path), data));
       },
       unlink: async (path) => {
         throwIfCancelled(this.signal);
-        return this.unlink(storagePath(path));
+        return this.change(this.unlink(storagePath(path)));
       },
       readdir: async (path) => this.readdir(storagePath(path)),
       mkdir: async (path) => {
         throwIfCancelled(this.signal);
-        return this.mkdir(storagePath(path));
+        return this.change(this.mkdir(storagePath(path)));
       },
       // One parameter: isomorphic-git takes a two-parameter rmdir for a recursive remove.
       rmdir: async (path) => {
         throwIfCancelled(this.signal);
-        return this.rmdir(storagePath(path));
+        return this.change(this.rmdir(storagePath(path)));
       },
       stat: async (path) => this.stat(storagePath(path)),
       lstat: async (path) => {

@@ -575,6 +575,53 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect(await repository.status()).toMatchObject({ branch: "art", changes: [{ path: "assets/d.hasset", kind: "modified" }] });
   });
 
+  it("puts every file back when the disk refuses one removal of a switch while the others are still running", async () => {
+    server.seed({ "assets/a.hasset": "A", "assets/b.hasset": "B", "assets/c.hasset": "C" });
+    const storage = await server.storage();
+    const remove = storage.remove.bind(storage);
+    let refuse = false;
+    // Another program holds a.hasset open; the other files take a while.
+    storage.remove = async (path, ...rest) => {
+      if (refuse && path === "assets/a.hasset") throw new Error("EBUSY: resource busy or locked");
+      if (refuse) await new Promise((resolve) => setTimeout(resolve, 30));
+      return remove(path, ...rest);
+    };
+    const repository = await clone(storage);
+    const teammate = server.teammate();
+    teammate.checkout("art");
+    for (const name of ["a", "b", "c"]) teammate.remove(`assets/${name}.hasset`);
+    teammate.write({ "assets/d.hasset": "D" });
+    teammate.commitAndPush("Art", "art");
+
+    refuse = true;
+    await expect(repository.switchBranch("art")).rejects.toThrow("EBUSY");
+    refuse = false;
+    expect((await storage.readdir("assets")).map((entry) => entry.name).sort()).toEqual(["a.hasset", "b.hasset", "c.hasset"]);
+    expect(await repository.status()).toMatchObject({ branch: "main", changes: [] });
+  });
+
+  it("leaves no folder of the other branch behind when a switch fails, and puts back a file a folder of its name replaced", async () => {
+    server.seed({ "assets/a.hasset": "A", "assets/Rock": "a file" });
+    const disk = { failOn: null as string | null };
+    const storage = failingDisk(await server.storage(), disk);
+    const repository = await clone(storage);
+    const teammate = server.teammate();
+    teammate.checkout("art");
+    teammate.remove("assets/Rock");
+    teammate.write({ "assets/New/Deep/b.hasset": "B", "assets/Rock/c.hasset": "C", "assets/zz.hasset": "Z" });
+    teammate.commitAndPush("Art", "art");
+
+    disk.failOn = "assets/zz.hasset";
+    await expect(repository.switchBranch("art")).rejects.toThrow();
+    expect((await storage.readdir("assets")).map((entry) => entry.name).sort()).toEqual(["Rock", "a.hasset"]);
+    expect(text(await storage.readBinary("assets/Rock"))).toBe("a file");
+    expect(await repository.status()).toMatchObject({ branch: "main", changes: [] });
+
+    disk.failOn = null;
+    await repository.switchBranch("art");
+    expect(text(await storage.readBinary("assets/Rock/c.hasset"))).toBe("C");
+  });
+
   it("reads each commit once when a fetch counts and lists the incoming ones", async () => {
     server.seed({ "assets/a.hasset": "1" }, "One");
     const repository = await clone();
