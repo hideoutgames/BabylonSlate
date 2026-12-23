@@ -7,7 +7,7 @@ import { startPlaySession, type PlaySession, type PlaySessionResult } from "../s
 import { PlayOverlay } from "./play-overlay";
 import { BREAKPOINT_PAUSE_CODE } from "@haptic/bridge";
 import { BreakpointStoreProvider } from "../context/breakpoints-context";
-import { SimulationControlsProvider, usePausedSessionError, useSimulationControls, type SimulationControls } from "../context/simulation-controls-context";
+import { SimulationControlsProvider, useSimulationControls, type SimulationControls } from "../context/simulation-controls-context";
 import { BreakpointStore } from "../services/breakpoint-store";
 import { PLAY_BREAK_RESUME_FALLBACK_MS } from "../lib/play-break-resume";
 import { playTools } from "../lib/play-tools";
@@ -242,12 +242,12 @@ it("takes a Simulation's pause on an error as the user's pause and opens the err
   const owner = new GameSessionOwner<PlaySessionResult>();
   const ticket = owner.begin("simulate")!;
   const onPausedAt = vi.fn();
-  const pausedError: { current: ReturnType<typeof usePausedSessionError> } = { current: null };
-  const PausedError = () => { pausedError.current = usePausedSessionError(); return null; };
+  const controls: { current: SimulationControls | null } = { current: null };
+  const Controls = () => { controls.current = useSimulationControls(); return null; };
   render(<SimulationControlsProvider>
     <PlayOverlay sharedEngine={{} as Engine} sessionOwner={owner} sessionTicket={ticket}
       pauseOnErrors onPausedAt={onPausedAt} onClose={() => {}} />
-    <PausedError />
+    <Controls />
   </SimulationControlsProvider>);
   await act(async () => {});
   const options = vi.mocked(startPlaySession).mock.lastCall![0];
@@ -257,10 +257,10 @@ it("takes a Simulation's pause on an error as the user's pause and opens the err
   await act(async () => { options.onSessionPaused?.(true, cause); });
   expect(setPauseReason).toHaveBeenCalledWith("user", true);
   expect(onPausedAt).toHaveBeenCalledWith(cause);
-  // The editor says what the error is until the session resumes.
-  expect(pausedError.current).toBe(cause);
+  // The toolbar says what the error is until the session resumes.
+  expect(controls.current!.stoppedAt).toBe(cause);
   await act(async () => { options.onSessionPaused?.(false); });
-  expect(pausedError.current).toBeNull();
+  expect(controls.current!.stoppedAt).toBeNull();
 });
 
 it("starts a Simulation with the enabled breakpoints and sends it each change", async () => {

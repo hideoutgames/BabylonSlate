@@ -53,7 +53,7 @@ const heldNodes = (page: Page) => page.evaluate(() => document.getAnimations()
   .sort());
 const editorQuiet = (page: Page) => page.evaluate(() => (globalThis as TestHost).__hapticTest.editorQuiet());
 
-test("a breakpoint stops editor Play behind the editor at the node, Resume returns to the game, and an error stops it with its text", async ({ page }) => {
+test("a breakpoint stops editor Play behind the editor at the node, and Resume returns to the game", async ({ page }) => {
   test.setTimeout(240_000);
   await openMinimalTestProject(page);
   await openMainScene(page);
@@ -111,17 +111,7 @@ test("a breakpoint stops editor Play behind the editor at the node, Resume retur
 
   await page.getByTestId("play-overlay-close").click();
   await expect(overlay).toHaveCount(0, { timeout: 30_000 });
-
-  // An error stops Play the same way. The game that would show it is hidden, so the toolbar says which.
-  expect(await page.evaluate((graph) => (globalThis as TestHost).__hapticTest.setMainGraphContent(graph), ERROR_GRAPH)).toBe(true);
-  await page.getByTestId("play-preview").click();
-  await expect(overlay).toHaveAttribute("data-play-break", "", { timeout: 60_000 });
-  const error = page.getByTestId("debug-step-island").getByTestId("simulation-error-stop");
-  await expect(error).toHaveText("Health is missing");
-  await expect(error).toHaveAttribute("aria-label", "Stopped on an error in Main: Health is missing");
-  await expect(page.getByTestId("focused-graph-node")).toHaveAttribute("data-node-id", "report");
-  await page.getByTestId("play-break-stop").click();
-  await expect(overlay).toHaveCount(0, { timeout: 30_000 });
+});
 });
 
 test("Play stopped by an error says what it is and where until it resumes", async ({ page }) => {
@@ -135,20 +125,26 @@ test("Play stopped by an error says what it is and where until it resumes", asyn
   const overlay = page.getByTestId("play-overlay");
   await expect(overlay).toHaveAttribute("data-play-break", "", { timeout: 60_000 });
   await expect(page.getByTestId("focused-graph-node")).toHaveAttribute("data-node-id", "report");
-  const message = page.getByTestId("session-error-message");
-  await expect(message).toContainText("Health is missing");
-  await expect(message).toContainText("Main › Log");
+  const error = page.getByTestId("debug-step-island").getByTestId("simulation-error-stop");
+  await expect(error).toHaveText("Health is missing");
+  await expect(error).toHaveAttribute("aria-label", "Stopped on an error in Main: Health is missing");
 
-  // From the Scene, Show Source goes back to the node.
+  // From the Scene, choosing it goes back to the node.
   await page.locator('[data-testid="document-tab"][data-document-kind="scene"]').getByTestId("document-tab-select").click();
-  await expect(message).toContainText("Health is missing");
-  await page.getByRole("button", { name: "Show Source" }).click();
+  await expect(graphPanel(page).locator('.react-flow__node[data-id="report"]')).toBeHidden();
+  await error.click();
   await expect(graphPanel(page).locator('.react-flow__node[data-id="report"]')).toBeVisible();
 
   // The same node never pauses again.
   await page.getByTestId("play-break-resume").click();
   await expect(overlay).toBeVisible();
-  await expect(page.getByTestId("session-error")).toHaveCount(0);
+  await expect(error).toHaveCount(0);
   await page.getByTestId("play-overlay-close").click();
+  await expect(overlay).toHaveCount(0, { timeout: 30_000 });
+
+  // A new session stops there again; Stop ends it from the editor.
+  await page.getByTestId("play-preview").click();
+  await expect(overlay).toHaveAttribute("data-play-break", "", { timeout: 60_000 });
+  await page.getByTestId("play-break-stop").click();
   await expect(overlay).toHaveCount(0, { timeout: 30_000 });
 });

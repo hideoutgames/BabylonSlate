@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { BREAKPOINT_PAUSE_CODE, type SessionPauseCause } from "@haptic/bridge";
+import type { SessionPauseCause } from "@haptic/bridge";
 
 /**
  * What the global toolbar shows and drives for the running Simulation, or for editor Play while it
@@ -75,15 +75,6 @@ export function useSimulationControls(): SimulationControls | null {
     store?.subscribe ?? noStore,
     store?.getSnapshot ?? noControls,
   );
-}
-
-/** The error the running session is paused on (Pause on Errors), or null. Pause and input changes render nothing. */
-export function usePausedSessionError(): SessionPauseCause | null {
-  const store = useContext(SimulationControlsContext);
-  return useSyncExternalStore(store?.subscribe ?? noStore, () => {
-    const stop = store?.getSnapshot()?.stoppedAt;
-    return stop && stop.code !== BREAKPOINT_PAUSE_CODE ? stop : null;
-  });
 }
 
 /** Publishes `controls` while mounted; null withdraws them. */
