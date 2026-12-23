@@ -90,7 +90,10 @@ function teamProject(): Array<{ guid: string; type: string; path: string; payloa
     { guid: "tree", type: "DataTree", path: "assets/Units.hasset", payload: {
       kind: "dataTree", defaultDefinitionGuid: "def",
       entries: [{ id: "e1", parentId: null, name: "Scout", values: { "f-side": "m-blue", "f-rank": 3 },
-        schema: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }, { id: "f-rank", name: "Level", typeId: "int" }] }],
+        schema: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }, { id: "f-rank", name: "Level", typeId: "int" }] },
+        // A None branch only groups: its child still takes the tree's Default Definition.
+        { id: "g1", parentId: null, name: "Reserve", definitionGuid: null, values: {} },
+        { id: "e2", parentId: "g1", name: "Medic", values: { "f-side": "m-blue", "f-rank": 1 } }],
     } },
   ];
 }
@@ -166,6 +169,8 @@ describe("Enum and Structure values in what Play and Export hand the game", () =
     expect(exported.scene.actors[0].variables).toEqual(play.scene?.actors[0]?.variables);
     expect(exported.scene.actors[0].components.find((component: { id: string }) => component.id === "mover")?.variables).toEqual({ "code:mode": "Navy" });
     expect(exported.tree.entries[0].values).toEqual((play.tree as { entries: Array<{ values: unknown }> }).entries[0]?.values);
+    expect((play.tree as { entries: Array<{ values: unknown }> }).entries[2]).toMatchObject({ values: { Side: "Navy", Rank: 1 } });
+    expect(exported.tree.entries[2].values).toEqual({ Side: "Navy", Rank: 1 });
     expect(exported.kit.fields[0].defaultValue).toEqual({ Strength: 2, Team: "Navy" });
   });
 

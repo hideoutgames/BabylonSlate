@@ -89,11 +89,11 @@ describe("Data Definition and owned entry reference lifecycle", () => {
       { id: "override-root", parentId: "default-texture", name: "Override", definitionGuid: "override-def", values: {} },
       { id: "override-child", parentId: "override-root", name: "Child", values: { icon: "override-texture" } },
       { id: "group", parentId: "default-texture", name: "Group", definitionGuid: null, values: { icon: "untyped-texture" } },
-      { id: "untyped-child", parentId: "group", name: "Untyped", values: { icon: "untyped-child-texture" } },
+      { id: "group-child", parentId: "group", name: "Past Group", values: { icon: "group-child-texture" } },
       { id: "retired", parentId: "group", name: "Retired", values: { icon: "retired-texture" }, schema: fields },
     ] };
     expect(dataAssetDependencies("DataTree", source, [], resolve))
-      .toEqual(["default-def", "default-texture", "override-def", "override-texture", "retired-texture"]);
+      .toEqual(["default-def", "default-texture", "group-child-texture", "override-def", "override-texture", "retired-texture"]);
     const results = remapImportResultGuids([
       imported("DataTree", "tree", source), imported("DataDefinition", "default-def", { kind: "dataDefinition", fields }),
       imported("DataDefinition", "override-def", { kind: "dataDefinition", fields }), imported("Texture", "default-texture", {}),
@@ -103,14 +103,14 @@ describe("Data Definition and owned entry reference lifecycle", () => {
       { id: "default-def", parentId: "default-texture", name: "Inherited", values: { icon: results[3]!.guid, label: "override-texture" } },
       { id: "default-texture", parentId: null, name: "default-def" },
       { definitionGuid: results[2]!.guid }, { values: { icon: results[4]!.guid } },
-      { definitionGuid: null, values: { icon: "untyped-texture" } }, { values: { icon: "untyped-child-texture" } },
+      { definitionGuid: null, values: { icon: "untyped-texture" } }, { values: { icon: "group-child-texture" } },
       { values: { icon: "retired-texture" } },
     ] });
-    const cleared = clearDeletedAssetRefs(source, new Set(["default-def", "override-def", "default-texture", "override-texture", "retired-texture", "untyped-texture", "untyped-child-texture"]), new Set(), resolve).value;
+    const cleared = clearDeletedAssetRefs(source, new Set(["default-def", "override-def", "default-texture", "override-texture", "retired-texture", "untyped-texture", "group-child-texture"]), new Set(), resolve).value;
     expect(cleared).toMatchObject({ defaultDefinitionGuid: null, entries: [
       { id: "default-def", parentId: "default-texture", values: { icon: "", label: "override-texture" } },
       { id: "default-texture", parentId: null }, { definitionGuid: null }, { values: { icon: "" } },
-      { definitionGuid: null, values: { icon: "untyped-texture" } }, { values: { icon: "untyped-child-texture" } },
+      { definitionGuid: null, values: { icon: "untyped-texture" } }, { values: { icon: "" } },
       { values: { icon: "" } },
     ] });
   });

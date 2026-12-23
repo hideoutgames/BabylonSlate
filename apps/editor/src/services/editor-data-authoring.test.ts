@@ -268,16 +268,19 @@ describe("Editor Utility data authoring", () => {
     expect((await api.addEntry(guid, "", "Weapons", undefined, { Price: 99 })).value).toBe("Weapons");
     expect((await api.addEntry(guid, "Weapons", "Sword")).value).toBe("Weapons/Sword");
     await api.addEntry(guid, "", "Groups", null, { Note: "Retained grouping data" });
-    await api.addEntry(guid, "Groups", "Untyped");
+    await api.addEntry(guid, "Groups", "Untyped", null);
+    // None on Groups leaves only Groups without values: its child takes the tree's Default Definition.
+    await api.addEntry(guid, "Groups", "Gem", undefined, { Price: 7 });
     await api.addEntry(guid, "Groups", "Loot", "other", { Price: 12 });
     await api.addEntry(guid, "Groups/Loot", "Shield");
     expect((await api.readEntry(guid, "Weapons/Sword", "item")).value).toEqual({ Price: 5, Label: "Unnamed" });
     expect((await api.readEntry(guid, "Groups/Loot/Shield", "other")).value).toEqual({ Price: 5, Label: "Unnamed" });
     expect((await api.readEntry(guid, "Groups")).success).toBe(false);
     expect((await api.readEntry(guid, "Groups/Untyped")).success).toBe(false);
+    expect((await api.readEntry(guid, "Groups/Gem", "item")).value).toEqual({ Price: 7, Label: "Unnamed" });
     expect((await api.getChildren(guid)).value).toEqual(["Weapons", "Groups"]);
-    expect((await api.getChildren(guid, "Groups")).value).toEqual(["Groups/Untyped", "Groups/Loot"]);
-    expect((await api.getDescendants(guid, "Groups")).value).toEqual(["Groups/Untyped", "Groups/Loot", "Groups/Loot/Shield"]);
+    expect((await api.getChildren(guid, "Groups")).value).toEqual(["Groups/Untyped", "Groups/Gem", "Groups/Loot"]);
+    expect((await api.getDescendants(guid, "Groups")).value).toEqual(["Groups/Untyped", "Groups/Gem", "Groups/Loot", "Groups/Loot/Shield"]);
     expect((await api.getParent(guid, "Weapons")).value).toBe("");
     expect((await api.getParent(guid, "Groups/Loot/Shield")).value).toBe("Groups/Loot");
     expect((await api.getParent(guid, "")).success).toBe(false);

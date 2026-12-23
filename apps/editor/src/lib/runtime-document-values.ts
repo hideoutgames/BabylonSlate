@@ -18,7 +18,7 @@
  */
 import { holdsBlackboardValue } from "@haptic/behaviour-tree/catalog";
 import { walkAncestry } from "@haptic/editor-kit";
-import { CODE_ASSET_TYPE, classIdForAssetPath, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
+import { CODE_ASSET_TYPE, classIdForAssetPath, inheritedDataDefinition, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
 import {
   dataTypeSchemas,
   typedValueSlotOfPinType,
@@ -600,23 +600,15 @@ export function structValueProblemsInDocument(payload: unknown, context: Runtime
   return found;
 }
 
-/** Each Data Tree entry's Definition: its own, else its parent's, else the tree's default. */
+/** Each Data Tree entry's Definition: its own, else the nearest ancestor's that has one (None is passed), else the tree's default. */
 function dataTreeDefinitions(entries: readonly Record<string, unknown>[], treeDefault: string | null): Map<string, string> {
   const byId = new Map(entries.flatMap((entry) => typeof entry.id === "string" ? [[entry.id, entry] as const] : []));
-  const resolved = new Map<string, string | null>();
-  const resolve = (id: string, depth = 0): string | null => {
-    if (resolved.has(id)) return resolved.get(id)!;
-    const entry = byId.get(id);
-    if (!entry || depth > 256) return null;
-    const own = entry.definitionGuid;
-    const value = typeof own === "string" ? own : own === null ? null
-      : typeof entry.parentId === "string" ? resolve(entry.parentId, depth + 1) : treeDefault;
-    resolved.set(id, value);
-    return value;
-  };
+  const parentOf = (entry: Record<string, unknown>) => typeof entry.parentId === "string" ? byId.get(entry.parentId) : undefined;
   const out = new Map<string, string>();
-  for (const id of byId.keys()) {
-    const definition = resolve(id);
+  for (const [id, entry] of byId) {
+    const own = entry.definitionGuid;
+    const definition = typeof own === "string" ? own : own === null ? null
+      : inheritedDataDefinition(parentOf(entry), (ancestor) => ancestor.definitionGuid, parentOf, treeDefault);
     if (definition) out.set(id, definition);
   }
   return out;

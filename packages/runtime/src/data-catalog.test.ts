@@ -113,15 +113,15 @@ describe("runtime data catalog", () => {
         createDataTreeEntry({ id: "own", name: "Own", parentId: "root", values: { Health: 12 } }),
         createDataTreeEntry({ id: "missing", name: "Missing", parentId: "root", values: {} }),
         createDataTreeEntry({ id: "group", name: "Group", parentId: "root", definitionGuid: null, values: { Health: 70 } }),
-        createDataTreeEntry({ id: "untyped", name: "Untyped", parentId: "group", values: { Health: 8 } }),
+        createDataTreeEntry({ id: "grouped", name: "Grouped", parentId: "group", values: { Health: 8 } }),
         createDataTreeEntry({ id: "cost", name: "Cost", parentId: "group", definitionGuid: "price", values: { Price: 2.5 } }),
       ]),
     ]);
     expect(data.readEntry("items", "Root/Own", "stats")).toEqual({ Health: 12 });
     expect(data.readEntry("items", "Root/Missing")).toBeNull();
     expect(data.readEntry("items", "Root/Group")).toBeNull();
-    expect(data.hasEntry("items", "Root/Group/Untyped")).toBe(true);
-    expect(data.readEntry("items", "Root/Group/Untyped")).toBeNull();
+    // None leaves only Group without values: its child takes the Definition from further up.
+    expect(data.readEntry("items", "Root/Group/Grouped", "stats")).toEqual({ Health: 8 });
     expect(data.readEntry("items", "Root/Group/Cost", "price")).toEqual({ Price: 2.5 });
     expect(data.readEntry("items", "Root/Group/Cost", "stats")).toBeNull();
   });
