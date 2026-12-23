@@ -477,7 +477,7 @@ export async function applyPluginImport(
   }
   try {
     if (hadOriginal) await clearPluginFolder(storage, folderPath);
-    await copyStorageTree(storage, staged, folderPath);
+    await copyStorageTree(storage, staged, folderPath, storage, isGitRepositoryEntry);
     const discovered = await discoverProjectPlugins(storage);
     const imported = discovered.find((plugin) => plugin.folderName === folderName);
     if (!imported) throw new Error(`Failed to import plugin into ${folderPath}`);
@@ -487,7 +487,8 @@ export async function applyPluginImport(
     const failures: unknown[] = [error];
     try {
       if (hadOriginal) {
-        await clearPluginFolder(storage, folderPath);
+        // A removal that stops partway still gets every original file back; the error then names the recovery copy.
+        await clearPluginFolder(storage, folderPath).catch((clearError: unknown) => failures.push(clearError));
         await copyStorageTree(storage, backup, folderPath);
       } else if (await storage.exists(folderPath)) await storage.remove(folderPath);
     } catch (restoreError) {

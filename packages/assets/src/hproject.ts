@@ -1,6 +1,7 @@
 import { unzipSync, zipSync } from "fflate";
 import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, type ProjectStorage, type ProjectDocument } from "@haptic/core";
 import { stableStringify } from "./bytes";
+import { FOLDER_MARKER_NAME } from "./registry-types";
 
 export type ManifestKind = "project" | "plugin";
 
@@ -148,12 +149,12 @@ const PRIVATE_KEY_FILE = /^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$|\.(?:pem|key|p1
 /**
  * The files a plugin or extension folder ships in its package. Left out, unread, as they may hold credentials or only
  * matter on this disk: every file and folder whose name starts with a dot (`.git`, `.env`, `.npmrc`, `.DS_Store`),
- * except the content store `assets/.blobs`, and private key files.
+ * except the content store `assets/.blobs` and the markers that keep empty content folders, and private key files.
  */
 export async function readPackageTree(storage: ProjectStorage, folderPath: string): Promise<ProjectTreeFile[]> {
   return readProjectTree(storage, folderPath, (path, isDir) => {
     const name = entryName(path);
-    if (name.startsWith(".")) return !isDir || path !== `${folderPath}/${BLOBS_DIR}`;
+    if (name.startsWith(".")) return isDir ? path !== `${folderPath}/${BLOBS_DIR}` : name !== FOLDER_MARKER_NAME;
     return !isDir && PRIVATE_KEY_FILE.test(name);
   });
 }

@@ -255,6 +255,35 @@ describe("importPluginZip", () => {
     expect((await discoverProjectPlugins(storage))[0]?.settings.version).toBe("1");
   });
 
+  it("puts back every original file, beside the untouched Git repository, when removal is denied partway", async () => {
+    const { storage, incoming, plan } = await replacementFixture();
+    await storage.writeText("plugins/pack/.git/config", "repository");
+    const original = await readProjectTree(storage, "plugins/pack");
+    const remove = storage.remove.bind(storage);
+    let removed = 0;
+    vi.spyOn(storage, "remove").mockImplementation(async (path) => {
+      // The first of the plugin's entries goes; every later removal in the plugin is refused.
+      if (path.startsWith("plugins/pack/") && removed++ > 0) throw new Error("Removal denied");
+      return remove(path);
+    });
+    const error = await applyPluginImport(storage, incoming, plan).catch((error: unknown) => error);
+    expect(removed).toBeGreaterThan(1);
+    const recovery = (error as Error).message.match(/recovery files remain at (.+)$/)?.[1];
+    expect(recovery).toBeDefined();
+    expect((await readProjectTree(storage, `${recovery}/original`)).map((file) => file.path.slice(`${recovery}/original/`.length)).sort())
+      .toEqual(["assets/original.txt", "pack.plugin.hasset"]);
+    expect(await readProjectTree(storage, "plugins/pack")).toEqual(original);
+    expect((await discoverProjectPlugins(storage))[0]?.settings.version).toBe("1");
+  });
+
+  it("never writes an imported Git entry into the plugin's folder", async () => {
+    const { storage, incoming, plan } = await replacementFixture();
+    await storage.writeText("plugins/pack/.git/config", "repository");
+    const withGit = { ...incoming, files: [...incoming.files, { path: ".git/config", data: new TextEncoder().encode("imported") }] };
+    expect((await applyPluginImport(storage, withGit, plan)).settings.version).toBe("2");
+    expect(await storage.readText("plugins/pack/.git/config")).toBe("repository");
+  });
+
   it("accepts standard ZIP directory entries before replacing an installed plugin", async () => {
     const { storage, incoming, plan } = await replacementFixture();
     const archive = encodeProjectZip([
@@ -389,9 +418,10 @@ describe("importPluginZip", () => {
   it("leaves hidden files and private keys out of a plugin's package, unread, and keeps its content store", async () => {
     const storage = await projectStorage();
     const descriptor = await writeProjectPlugin(storage, "pack", createDefaultPluginSettings({ pluginGuid: "pack-guid", displayName: "Pack" }));
-    const secret = [".env", ".npmrc", ".DS_Store", "assets/.DS_Store", "assets/.blobs/.DS_Store", ".cache/token.txt", "keys/.blobs/token", "id_rsa", "keys/ID_ED25519",
-      "keys/server.pem", "keys/server.KEY", "store.p12", "store.pfx", "App.mobileprovision"];
-    const own = ["assets/.blobs/deadbeef", "assets/notes.env.txt", "assets/id_rsa.hasset", "keys/readme.md"];
+    const secret = [".env", ".env.local", ".npmrc", ".gitignore", ".DS_Store", "assets/.DS_Store", "assets/.blobs/.DS_Store", "assets/.blobs/.env", "assets/.blobs/id_rsa", "assets/.blobs/keys/server.pem", ".cache/token.txt", "keys/.blobs/token",
+      "assets/lib/.blobs/token", "id_rsa", "keys/ID_ED25519", "keys/id_ed25519_sk", "keys/server.pem", "keys/server.KEY", "store.p12", "store.pfx", "App.mobileprovision"];
+    // The marker keeps a content folder that holds nothing else.
+    const own = ["assets/.blobs/deadbeef", "assets/empty/.haptic-folder", "assets/notes.env.txt", "assets/id_rsa.hasset", "keys/readme.md"];
     for (const path of [...secret, ...own]) {
       await storage.mkdir(dirname(`plugins/pack/${path}`), true);
       await storage.writeText(`plugins/pack/${path}`, "text");
@@ -399,7 +429,8 @@ describe("importPluginZip", () => {
     const read = vi.spyOn(storage, "readBinary");
     const packed = decodeProjectZip(await exportPluginZip(storage, descriptor));
     expect(packed.map((file) => file.path).sort()).toEqual([...own, "pack.plugin.hasset", "plugin.json"].sort());
-    expect(read.mock.calls.map(([path]) => path)).not.toContain("plugins/pack/.env");
+    const readPaths = read.mock.calls.map(([path]) => path);
+    expect(secret.filter((path) => readPaths.some((readPath) => readPath.startsWith(`plugins/pack/${path}`)))).toEqual([]);
   });
 
   it("treats the same guid at a new version as an in-place update", async () => {
