@@ -64,6 +64,28 @@ describe("applyLiveGizmoToActor", () => {
   });
 });
 
+describe("a resized element with its own Width and Height", () => {
+  const sized = (classId: string, properties: Record<string, unknown>, scale: [number, number, number] = [1, 1, 1]) =>
+    createActor("hud", "Control", { components: [{ id: "control", classId, properties, parentId: null, transform: identitySerializedTransform() }], transform: { ...identitySerializedTransform(), scale } });
+  const drag = (actor: ReturnType<typeof sized>, scale: [number, number, number]) => {
+    const next = applyLiveGizmoToActor(actor, { actorId: "hud", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale });
+    const { width, height } = next.components[0]!.properties;
+    return { width, height, scale: next.transform.scale };
+  };
+
+  it("takes the drag in its Width and Height, as its Size row does, and keeps its scale", () => {
+    // A slider's default Width is 400 and Height 60.
+    expect(drag(sized("2DSliderComponent", {}), [1.5, 1, 1])).toEqual({ width: 600, height: undefined, scale: [1, 1, 1] });
+    expect(drag(sized("2DToggleComponent", { width: 200, height: 50 }, [2, 2, 1]), [3, 1, 1])).toEqual({ width: 300, height: 25, scale: [2, 2, 1] });
+    expect(drag(sized("2DPainterComponent", { width: 200, height: 100 }), [2, 2, 1])).toEqual({ width: 400, height: 200, scale: [1, 1, 1] });
+  });
+
+  it("scales a list's axis that its items size, and moves without writing a size", () => {
+    expect(drag(sized("2DVirtualizedListComponent", { widthMode: "fixed", width: 300, heightMode: "content" }), [2, 2, 1])).toEqual({ width: 600, height: undefined, scale: [1, 2, 1] });
+    expect(drag(sized("2DSliderComponent", {}, [2, 2, 1]), [2, 2, 1])).toEqual({ width: undefined, height: undefined, scale: [2, 2, 1] });
+  });
+});
+
 describe("withGizmoDesignPoses", () => {
   const panel = (id: string, alignment?: [number, number], parentId: string | null = null, position: [number, number, number] = [100, 200, 0]) => ({
     ...createActor(id, id, { classId: "SceneLayerActor", parentId, components: [{ id: `${id}-panel`, classId: "2DPanelComponent", properties: {}, parentId: null, transform: identitySerializedTransform() }] }),

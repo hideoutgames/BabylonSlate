@@ -6,6 +6,7 @@ import {
   type OverlayLayoutOptions,
   type SerializedActor,
 } from "@haptic/core";
+import { overlayOwnSizeResize, overlaySizeOwner, withOverlaySizeEdit } from "./overlay-size-rows";
 
 /**
  * Live mesh TRS may be written back only for an in-progress gizmo drag.
@@ -25,12 +26,23 @@ export type LiveGizmoTransform = {
   text2dWrap?: { wrapWidth: number; wrapHeight: number };
 };
 
-/** Persist gizmo TRS; 2D Text / Rich Text resize writes wrap px, not actor scale. */
+/**
+ * Persist gizmo TRS. A resize writes what the element's Size row writes: a 2D Text / Rich Text its wrap px, an element with
+ * its own Width and Height (`overlayOwnSizeResize`) those, any other its scale. `keepOwnSize`: its scale all the same,
+ * where a Timeline Clip animates that Width or Height.
+ */
 export function applyLiveGizmoToActor(
   actor: SerializedActor,
   live: LiveGizmoTransform,
+  { keepOwnSize = false }: { keepOwnSize?: boolean } = {},
 ): SerializedActor {
   const wrap = live.text2dWrap;
+  const owner = wrap || keepOwnSize ? undefined : overlaySizeOwner(actor);
+  const resized = owner ? overlayOwnSizeResize(owner, actor.transform.scale, live.scale) : null;
+  if (resized) {
+    const { scale, size } = resized;
+    return withOverlaySizeEdit({ ...actor, transform: { position: live.position, rotation: live.rotation, scale } }, { size });
+  }
   return {
     ...actor,
     transform: {

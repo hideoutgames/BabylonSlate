@@ -106,7 +106,7 @@ function MetricLines({ metrics }: { metrics: readonly StatsHudMetric[] }) {
 }
 
 /** Its buttons: small to see, with a finger's press area around them, and as quiet when they opened something. */
-const PRESS = "pointer-events-auto relative rounded-sm text-white/60 hover:bg-white/10 hover:text-white aria-expanded:bg-transparent aria-expanded:text-white/60 aria-expanded:hover:bg-white/10 aria-expanded:hover:text-white pointer-coarse:after:absolute";
+const PRESS = "pointer-events-auto relative rounded-sm [&_svg]:-translate-y-px text-white/60 hover:bg-white/10 hover:text-white aria-expanded:bg-transparent aria-expanded:text-white/60 aria-expanded:hover:bg-white/10 aria-expanded:hover:text-white pointer-coarse:after:absolute";
 /** A press on them leaves the keyboard with the game. */
 const keepKeyboard = (event: MouseEvent) => event.preventDefault();
 

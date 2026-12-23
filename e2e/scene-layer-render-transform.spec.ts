@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import {
   createActor, createDefaultScene, createDefaultSceneLayer, createText2DComponent, MAIN_CLASS_FILE, MAIN_SCENE_FILE, renderTransformOf,
-  type SerializedComponent,
+  type SerializedActor, type SerializedComponent,
 } from "../packages/core/src/index.ts";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
@@ -199,7 +199,7 @@ test("a layout box component's render transform turns and scales what it holds i
 
 type ViewportHost = { __hapticViewportTest: { actorCanvasFraction: (id: string) => { x: number; y: number } | null } };
 
-test("the editor's box moves and resizes a render-transformed actor in its laid-out frame, and a slotted child follows without drift", async ({ page }) => {
+test("the editor's box moves and resizes a render-transformed actor in its laid-out frame, a slotted child follows without drift, and a slider takes a resize in its Width", async ({ page }) => {
   test.setTimeout(240_000);
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
   const layerGuid = "00000000-0000-4000-8000-000000000081";
@@ -217,6 +217,8 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
     { ...createActor("badge", "Badge", { classId: "SceneLayerActor", parentId: "card", transform: at(0, 0, 1, 0.5),
       components: [{ id: "q", classId: "2DMaterialComponent", properties: { tint: [0.9, 0.2, 0.2, 1] } }] }),
       layoutSlot: { horizontalAlignment: "right", verticalAlignment: "bottom", paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } },
+    // 400 x 200 pixels at its own scale of 2; at its middle Value the thumb stays inside the track.
+    createActor("slider", "Slider", { classId: "SceneLayerActor", transform: at(0, 600, 2, 2), components: [{ id: "control", classId: "2DSliderComponent", properties: { width: 200, height: 100, value: 0.5 } }] }),
   ];
   files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
@@ -276,6 +278,22 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
   expect(settled.x).toBeCloseTo(held!.x, 3);
   expect(settled.y).toBeCloseTo(held!.y, 3);
   save("rt-resize-after", await page.screenshot({ clip: canvas }));
+
+  // A 2D Slider has its own Width: the same drag writes it, as its Size row does, and it draws there at the scale it had.
+  await workspace.getByTestId("tree-row-actor:slider").click();
+  await page.waitForTimeout(500);
+  await drag(css(200, 600), css(400, 600));
+  await expect.poll(() => field("property-actor-size-w")).toBeCloseTo(600, -1);
+  const shown = await field("property-actor-size-w");
+  const slider = await page.evaluate(() => ((globalThis as unknown as { __hapticTest: { openDocumentContent(path: string): { actors: SerializedActor[] } } })
+    .__hapticTest.openDocumentContent("assets/Hud.scenelayer.hasset")).actors.find((actor) => actor.id === "slider")!);
+  expect(slider.transform.scale).toEqual([2, 2, 1]);
+  expect(slider.components[0]!.properties.width).toBeCloseTo(shown / 2, 1);
+  expect(slider.components[0]!.properties.height).toBe(100);
+  await expect.poll(() => page.evaluate(() => {
+    const bounds = (globalThis as unknown as { __hapticViewportTest: { visualBounds2D(ids: readonly string[]): { minX: number; minY: number; maxX: number; maxY: number } } }).__hapticViewportTest.visualBounds2D(["slider"]);
+    return [bounds.maxX - bounds.minX, bounds.maxY - bounds.minY];
+  })).toEqual([expect.closeTo(shown, 0), expect.closeTo(200, 0)]);
 });
 
 /**
