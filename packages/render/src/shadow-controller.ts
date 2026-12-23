@@ -244,7 +244,10 @@ export class SceneShadowController {
         entry.failedKey = "";
         entry.recovery = null;
         entry.resetAllocation = true;
+        // The atlas is empty again: a map its casters leave alone would never draw into it.
+        if (entry.generator) neutralUntilRendered(entry.generator);
       }
+      this.views.awaitDraws();
     });
     // What the frame's walk prepared of the casters holds until the Scene's render ends (the Scene drops the observer).
     scene.onAfterRenderObservable.add(() => this.spatial.release());

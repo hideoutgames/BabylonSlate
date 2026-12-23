@@ -64,6 +64,7 @@ import {
   projectHullInFront, resizePlanarMirrorTarget,
   type MirrorPlane, type PlanarMirrorTargetState,
 } from "./planar-mirror";
+import { onContextRestored } from "./context-restore";
 import { hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { ReflectedContent } from "./reflected-content";
 import { reflectionShadowsEnabled } from "./reflection-sun-shadows";
@@ -349,6 +350,13 @@ class SceneMirrors {
 
   constructor(scene: Scene) {
     this.scene = scene;
+    // The restored context's targets are empty: each surface is as one that has not drawn yet.
+    onContextRestored(scene, () => {
+      for (const surface of this.surfaces) {
+        surface.binding.texture = null;
+        surface.drawn = surface.drawnEmpty = surface.ready = false;
+      }
+    });
   }
 
   add(mesh: Mesh, properties: MirrorProperties): void {

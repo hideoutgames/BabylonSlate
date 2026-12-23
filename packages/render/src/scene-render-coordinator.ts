@@ -8,6 +8,7 @@ import { ForwardSceneFrameGraph, type ForwardSceneGraphReadiness, type ForwardSc
 import { onSceneReadinessDirty } from "./scene-perf";
 import type { SharedOutlineView } from "./shared-outline";
 import { flushSceneCables } from "./cable-mesh";
+import { onContextLost, onContextRestored } from "./context-restore";
 import { cullSceneByWhatShows } from "./cull-accuracy";
 import { DriverCompileWatch, pendingDriverEffects } from "./driver-compile";
 import { whenPresentationFenceClear } from "./presented-frame";
@@ -113,6 +114,7 @@ export class SceneRenderCoordinator {
   private editorOverlay: ((camera: Camera) => void) | undefined;
   /** Views may draw planar water reflections; previews and thumbnails never retain one. */
   private readonly releaseWaterPlanarReflections: () => void;
+  private readonly stopContextWatch: () => void;
   private readonly auxiliaryCamera: Camera | undefined;
   private readonly compileHolds: boolean;
   /** Counts `supersedeRequestedPreparation`: a preparation the view asked for itself ends when it has changed. */
@@ -141,6 +143,12 @@ export class SceneRenderCoordinator {
     this.releaseWaterPlanarReflections = options.waterPlanarReflections === false
       ? () => {}
       : retainWaterPlanarReflections(scene);
+    // Babylon builds each render target wrapper of a restored context by itself, with textures of its own, so the
+    // graph's passes would no longer share the ones they hand on. The graph goes with the context instead, before
+    // Babylon builds anything, and the view prepares another; what a preparation latched meanwhile starts over.
+    const stopLosses = onContextLost(scene, () => this.graph.rebuildGraph());
+    const stopRestores = onContextRestored(scene, () => this.rebuildGraph());
+    this.stopContextWatch = () => { stopLosses(); stopRestores(); };
   }
 
   attachPostProcess(options: AttachPostProcessStackOptions): AttachedPostProcessStack {
@@ -504,6 +512,7 @@ export class SceneRenderCoordinator {
     this.outlineView = undefined;
     this.invalidate();
     this.detachReadinessDirty();
+    this.stopContextWatch();
     this.releaseWaterPlanarReflections();
     this.graph.dispose();
   }

@@ -70,10 +70,14 @@ type ClampEngine = AbstractEngine & { _gl?: WebGL2RenderingContext };
 /** Per Engine, its `EXT_depth_clamp` enum, or null without the extension. */
 const clampEnums = new WeakMap<AbstractEngine, number | null>();
 
-/** `DEPTH_CLAMP_EXT` of `engine`'s context, or null where it has no `EXT_depth_clamp` (or no WebGL context). */
+/**
+ * `DEPTH_CLAMP_EXT` of `engine`'s context, or null where it has no `EXT_depth_clamp` (or no WebGL context). Asking for
+ * the extension enables it; a restored context has none enabled, so it is asked again after a restore.
+ */
 function depthClampEnum(engine: AbstractEngine): number | null {
   let value = clampEnums.get(engine);
   if (value === undefined) {
+    engine.onContextRestoredObservable.addOnce(() => clampEnums.delete(engine));
     const extension = (engine as ClampEngine)._gl?.getExtension?.("EXT_depth_clamp") as { DEPTH_CLAMP_EXT: number } | null | undefined;
     value = extension ? extension.DEPTH_CLAMP_EXT : null;
     clampEnums.set(engine, value);

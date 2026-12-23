@@ -33,6 +33,7 @@ import { dueAtUpdateRate, sceneHonoursUpdateRates, takeUpdateRatePhase, updateRa
 import { authoredActorMatrices, authoredComponentActorTransform, authoredTransformMatrix } from "./authored-transform-matrices";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
+import { onContextRestored } from "./context-restore";
 import { DisplayConversion } from "./display-conversion";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
@@ -336,7 +337,18 @@ export class RenderTargetCaptures {
     this.releasePassLists = onPassListed(scene, (meshes, capture) => this.noteListed(meshes, capture));
     this.addedMesh = scene.onNewMeshAddedObservable.add(() => { this.rootsDirty = true; })!;
     this.removedMesh = scene.onMeshRemovedObservable.add(() => { this.rootsDirty = true; })!;
+    // After the first render from the restored context, which draws the shadow maps the captures sample.
+    onContextRestored(scene, () => { scene.onAfterRenderObservable.addOnce(() => this.drawAgain()); });
     scene.onDisposeObservable.addOnce(() => this.dispose());
+  }
+  /** The restored context's outputs are empty: every capture draws at the next render, a manual one that has drawn too. */
+  private drawAgain(): void {
+    for (const [actorId, capture] of this.captures) {
+      capture.due = true;
+      const guid = capture.settings.renderTargetGuid;
+      const target = guid ? this.targets.get(guid) : undefined;
+      if (target?.owner === actorId && target.published && !capture.settings.captureEveryFrame) capture.requested = true;
+    }
   }
   setAssets(targets: ReadonlyMap<string, RenderTargetPayload> = new Map(), textures: ReadonlyMap<string, RenderTargetTexturePayload> = new Map()): void {
     if (this.definitions === targets && this.textureDefinitions === textures) return;

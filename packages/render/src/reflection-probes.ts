@@ -19,6 +19,7 @@ import {
   type ReflectionProbeProperties,
   type SerializedScene,
 } from "@haptic/core";
+import { onContextRestored } from "./context-restore";
 import { DisplayConversion } from "./display-conversion";
 import { drawBorrowedTarget } from "./framegraph-borrowed-draw";
 import { environmentPolynomial } from "./environment-irradiance";
@@ -152,6 +153,11 @@ export class ReflectionProbes {
     scene.onBeforeRenderObservable.add(this.beforeRender);
     scene.onNewMeshAddedObservable.add(this.meshesChanged);
     scene.onMeshRemovedObservable.add(this.meshesChanged);
+    // The restored context's cubes are empty. Nothing is settling: the captures start with the next frame.
+    onContextRestored(scene, () => {
+      this.markDirty(true);
+      this.dirtyAt -= REFLECTION_PROBE_RECAPTURE_DELAY_MS;
+    });
     scene.onDisposeObservable.addOnce(() => this.dispose());
   }
 
@@ -597,7 +603,8 @@ export class ReflectionProbes {
         if (first) this.republish();
         else markSceneReadinessDirty(this.scene, "reflectionProbes");
       }, (error: unknown) => {
-        if (!current()) return;
+        // One superseded meanwhile (an edit, a lost context) captures again.
+        if (!current() || probe.captured !== signature) return;
         probe.failed = true;
         console.warn(`[render] Reflection probe ${probe.id} filtering failed: ${String(error)}`);
       })

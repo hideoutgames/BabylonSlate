@@ -63,6 +63,7 @@ import { waterMeshReflectsObjects, waterMeshRestVaries } from "./water-mesh";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import { sceneViewRenderSize } from "./scene-output-scale";
 import { upscaledRenderSize } from "./scene-effects";
+import { onContextRestored } from "./context-restore";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
 import { UNITS_PER_METRE } from "@haptic/core";
 
@@ -201,6 +202,7 @@ class WaterPlanarReflections {
   private readonly scene: Scene;
   private readonly views = new Map<Camera, View>();
   private readonly sceneDispose: Observer<Scene>;
+  private readonly stopRestores: () => void;
   private beforeRender: Observer<Scene> | null = null;
   private meshAdded: Observer<AbstractMesh> | null = null;
   private meshRemoved: Observer<AbstractMesh> | null = null;
@@ -266,6 +268,10 @@ class WaterPlanarReflections {
   constructor(scene: Scene) {
     this.scene = scene;
     this.sceneDispose = scene.onDisposeObservable.add(() => this.dispose())!;
+    // The restored context's targets are empty: each view draws its reflection before its water shows one again.
+    this.stopRestores = onContextRestored(scene, () => {
+      for (const { target } of this.views.values()) if (target) target.drawnMesh = null;
+    });
   }
 
   diagnostics(): WaterPlanarReflectionDiagnostics {
@@ -303,6 +309,7 @@ class WaterPlanarReflections {
     this.views.forEach(this.releaseView);
     this.detach();
     this.scene.onDisposeObservable.remove(this.sceneDispose);
+    this.stopRestores();
   }
 
   /** Per-render observers exist only while some view has asked for a reflection recently or holds storage. */

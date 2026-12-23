@@ -3330,9 +3330,7 @@ function initializeEngine(
       type: "log",
       message: "WebGL context restored",
     });
-    // A preparation that ran while the context was lost failed (Babylon throws creating GPU resources then) and
-    // latched its failure, which holds every later frame: restart the world's and the layers' preparation.
-    worldRenderer.invalidate();
+    // Every view prepares its graph again by itself (`SceneRenderCoordinator`); the layers forget what they drew too.
     sceneLayerCompositor?.invalidate();
     syncCompileHold(false);
     // Babylon rebuilds retained textures/material effects before notifying.

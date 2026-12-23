@@ -25,6 +25,7 @@ import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { areaEmissionTexture } from "./area-emission-array";
 import { areaLightLtcTexture } from "./area-light-resources";
 import { CEL_UNIFORMS, bindCelSettings, celFunctions } from "./cel-shader";
+import { onContextRestored } from "./context-restore";
 import { HAPTIC_CLUSTERS_GLSL, HAPTIC_LIGHTS_GLSL, bindHapticClusters, bindHapticLights } from "./haptic-lights";
 import { HAPTIC_LIGHT_UNIFORM_BLOCKS } from "./material-record";
 import {
@@ -331,8 +332,11 @@ export function environmentPlaceholder(scene: Scene): BaseTexture {
     const cube = texture = new BaseTexture(engine, source.texture);
     cube.name = "haptic:environmentPlaceholder";
     environmentPlaceholders.set(scene, cube);
+    // The Engine forgets its empty cube over a context restore and makes another.
+    const stopRestores = source.release ? null : onContextRestored(scene, () => { cube._texture = engine.emptyCubeTexture; });
     scene.onDisposeObservable.addOnce(() => {
       environmentPlaceholders.delete(scene);
+      stopRestores?.();
       // The cube is its Engine's or its render target's, never this view of it's.
       cube._texture = null;
       source.release?.();

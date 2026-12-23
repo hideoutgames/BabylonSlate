@@ -88,6 +88,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/text-renderer-parity-proof").then(({ runTextParityProof }) => Object.assign(window, { __textParityProof: runTextParityProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("worldSpriteBatchingProof")) {
   void import("./testing/world-sprite-batching-proof").then(({ runWorldSpriteBatchingProof }) => Object.assign(window, { __worldSpriteBatchingProof: runWorldSpriteBatchingProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("contextRestoreProof")) {
+  void import("./testing/context-restore-proof").then(({ runContextRestoreProof }) => Object.assign(window, { __contextRestoreProof: runContextRestoreProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("instancingParityProof")) {
   void import("./testing/instancing-parity-proof").then(({ runInstancingParityProof }) => Object.assign(window, { __instancingParityProof: runInstancingParityProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("shadowFilterProof")) {
