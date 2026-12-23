@@ -38,7 +38,7 @@ type IndexedSceneAsset = {
   path: string;
   header: { type: string; guid: string; name: string; payload?: Record<string, unknown> };
 };
-type OpenSceneDocument = { ref: { kind: string; path: string }; content: unknown };
+export type OpenSceneDocument = { ref: { kind: string; path: string }; content: unknown };
 
 export function projectTimelineClips(
   assets: readonly IndexedSceneAsset[],

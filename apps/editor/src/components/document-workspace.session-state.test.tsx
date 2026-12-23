@@ -308,7 +308,7 @@ describe("a project search result", () => {
     await open("scene", level);
     rerender(editor());
     expect(state.setSceneMode.mock.calls).toEqual([[levelId, "script"]]);
-    expect(selectedMembers()).toEqual(["speed", "speed"]);
+    expect(selectedMembers()).toEqual(["speed"]);
     expect(state.search.clearPendingTarget).toHaveBeenCalledTimes(1);
 
     state.setSceneMode.mockClear();
@@ -329,7 +329,7 @@ describe("a project search result", () => {
     state.search.pendingTarget = { kind: "script-member", graphPath: level, host: "Scene", memberId: "open", nodeId: "open-input" };
     rerender(editor());
     expect(state.setSceneMode.mock.calls).toEqual([[levelId, "script"]]);
-    expect(selectedMembers()).toEqual(["", ""]);
+    expect(selectedMembers()).toEqual([""]);
   });
 
   it("selects a Class's variable without changing a Scene mode", async () => {

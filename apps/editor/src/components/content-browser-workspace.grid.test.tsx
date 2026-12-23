@@ -69,6 +69,7 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
       lockStateForPath: vi.fn<() => "mine" | null>().mockReturnValue(null),
       transferLock: vi.fn(async () => {}),
       lockForPath: () => null,
+      lockedByOther: () => null,
       refuseIfTheirs: () => null,
     },
     activeDocumentId: "content-browser",

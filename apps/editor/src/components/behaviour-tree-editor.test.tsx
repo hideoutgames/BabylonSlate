@@ -374,6 +374,19 @@ function treeWithMisorderedSiblings(): BehaviourTreeDocument {
   return doc;
 }
 
+// jsdom measures nothing: nodes get a size, so React Flow finds the pins and draws the wires.
+class SizedObserver implements ResizeObserver {
+  private readonly callback: ResizeObserverCallback;
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
+  }
+  observe(target: Element): void {
+    this.callback([{ target, contentRect: { width: 180, height: 80 } } as ResizeObserverEntry], this);
+  }
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
 describe("BehaviourTreeEditor", () => {
   it("leaves the graph context and validation alone when only the selection changes", async () => {
     renderTree(treeWithWait());
@@ -738,18 +751,6 @@ describe("BehaviourTreeEditor", () => {
   });
 
   describe("a composite added from an existing node's parent pin", () => {
-    // jsdom measures nothing: nodes get a size, so React Flow finds the pin the wire starts at.
-    class SizedObserver implements ResizeObserver {
-      private readonly callback: ResizeObserverCallback;
-      constructor(callback: ResizeObserverCallback) {
-        this.callback = callback;
-      }
-      observe(target: Element): void {
-        this.callback([{ target, contentRect: { width: 180, height: 80 } } as ResizeObserverEntry], this);
-      }
-      unobserve(): void {}
-      disconnect(): void {}
-    }
     let elementFromPoint: PropertyDescriptor | undefined;
     beforeEach(() => {
       vi.stubGlobal("ResizeObserver", SizedObserver);
@@ -978,8 +979,7 @@ describe("BehaviourTreeEditor", () => {
       expect(children()).toEqual(["task", expect.any(String)]);
       expect(nodes().find((node) => node.id === children()[1])).toMatchObject({ classId: "bt.task.wait", properties: { durationMs: 500 } });
 
-      const copy = children()[1]!;
-      select(`bt-node-${copy}`);
+      // The copy is selected on the canvas too, so Delete takes it and never the original.
       press("Delete", "Delete");
       expect(children()).toEqual(["task"]);
       // A parent leaves its children in the graph, as the toolbar's Delete does.
@@ -1007,6 +1007,28 @@ describe("BehaviourTreeEditor", () => {
       press("Delete", "Delete");
       expect(rows()).toEqual([decoratorId]);
       expect(nodes()).toHaveLength(3);
+    });
+
+    it("removes the wire chosen after a decorator, never the decorator", async () => {
+      vi.stubGlobal("ResizeObserver", SizedObserver);
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(180);
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(80);
+      try {
+        const doc = addDecorator(createDefaultBehaviourTree(), "task", "bt.decorator.blackboardIsSet");
+        const { container } = renderTree(doc);
+        select(`bt-decorator-${doc.nodes.find((node) => node.id === "task")!.decorators[0]!.id}`);
+        fireEvent.click(await waitFor(() => {
+          const wire = container.querySelector('.react-flow__edge[data-id*="task"]');
+          expect(wire).not.toBeNull();
+          return wire!;
+        }));
+        press("Delete", "Delete");
+        expect(nodes().find((node) => node.id === "task")!.decorators).toHaveLength(1);
+        expect(nodes().find((node) => node.id === "sequence")!.children).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+      }
     });
 
     it("act on the node once it or the empty canvas is clicked after its decorator", () => {

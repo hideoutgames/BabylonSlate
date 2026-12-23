@@ -160,6 +160,8 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     setAttachmentCatalog,
   } = useBehaviourTreeEditingActions();
   const knownNodeIds = useRef<Set<string> | null>(null);
+  /** The node added last, which the canvas selects too, so the Delete key acts on what the Inspector shows. */
+  const [addedId, setAddedId] = useState<string>();
   /** The node the canvas last reported as selected, if any. */
   const canvasSelectedId = useRef<string | null>(null);
   /** Every node the canvas last reported as selected. */
@@ -174,7 +176,11 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     const added = [...current].filter((id) => !knownNodeIds.current!.has(id));
     knownNodeIds.current = current;
     if (added.length === 0) return;
-    setSelectedId(added[added.length - 1]!);
+    // The last one that is not inside another: a copied group's own node, not its last child.
+    const inside = new Set(doc.nodes.flatMap((node) => (current.has(node.id) && added.includes(node.id) ? node.children : [])));
+    const chosen = added.findLast((id) => !inside.has(id)) ?? added[added.length - 1]!;
+    setAddedId(chosen);
+    setSelectedId(chosen);
     setAttachmentId(null);
   }, [doc.nodes, nodeIdKey, setAttachmentId, setSelectedId]);
 
@@ -416,6 +422,11 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     [setAttachmentId, setSelectedId, setSelectedIds],
   );
 
+  // A wire chosen after a decorator or service is what Delete removes.
+  const onEdgeSelectionChange = useCallback((edgeIds: string[]) => {
+    if (edgeIds.length > 0) setAttachmentId(null);
+  }, [setAttachmentId]);
+
   // A decorator or service can be selected while no node of the canvas is, when an empty click changes no selection.
   const onEmptyCanvasClick = useCallback(() => setAttachmentId(null), [setAttachmentId]);
 
@@ -478,7 +489,9 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
           contextMenuItemsForNode={nodeMenu}
           contextMenuItemsForAttachment={attachmentMenu}
           hiddenToolbarActions={BT_HIDDEN_TOOLBAR_ACTIONS}
+          selectedNodeId={addedId}
           onSelectionChange={onSelectionChange}
+          onEdgeSelectionChange={onEdgeSelectionChange}
           onEmptyCanvasClick={onEmptyCanvasClick}
           formatLayout={formatLayout}
           onChange={onChange}

@@ -58,6 +58,7 @@ import { runtimeValueContext } from "../lib/runtime-document-values";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
+import { useOpenSceneClips } from "../lib/use-open-scene-clips";
 import { MessageDetails } from "../components/message-details";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
 import { diagnosticRowDetails } from "../lib/diagnostic-details";
@@ -213,7 +214,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   // A Model's simple collision shapes come from its open tab first, then the registry.
   const { assetRegistry, registryEpoch } = useRegistryState();
   const modelDocuments = useOpenDocumentsOfKinds(MODEL_DOCUMENT_KINDS);
-  const sceneDocuments = useOpenDocumentsOfKinds(SCENE_DOCUMENT_KINDS);
+  const sceneClips = useOpenSceneClips(useOpenDocumentsOfKinds(SCENE_DOCUMENT_KINDS));
   // Class graphs for the Timeline track checks: a track whose Class variable or component is gone.
   const { graphs: classGraphs, parentOf: classParentOf, classLabel } = useTimelinePropertyContext();
   // With the project's Enums, a stored value naming a deleted member is reported too.
@@ -225,7 +226,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     return {
       classes: { graphs: classGraphs, parentOf: classParentOf, schemas: typeSchemas, classLabel },
       values: runtimeValueContext({ schemas: typeSchemas, classGraph: (classId) => classGraphs[classId], parentOf: classParentOf }),
-      timelineClips: projectTimelineClips(assetRegistry?.list() ?? [], sceneDocuments),
+      timelineClips: projectTimelineClips(assetRegistry?.list() ?? [], sceneClips),
       assetName: (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,
       timelineAssetName: (guid) => {
         const asset = assetRegistry?.getByGuid?.(guid);
@@ -233,7 +234,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
       },
       classExists: (classId) => parentOf(classId) !== null,
     };
-  }, [assetRegistry, classGraphs, classLabel, classParentOf, registryEpoch, sceneDocuments, typeSchemas]);
+  }, [assetRegistry, classGraphs, classLabel, classParentOf, registryEpoch, sceneClips, typeSchemas]);
 
   useEffect(() => {
     if (!documentId || documentId !== activeDocumentId) return;
