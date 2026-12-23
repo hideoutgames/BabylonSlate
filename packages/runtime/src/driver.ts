@@ -299,6 +299,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   /** Node breakpoints (Simulation and editor Play), and whether one already stopped this tick: the first hit is the one shown. */
   readonly breakpoints = new ScriptBreakpoints((hit) => breakpointHit(this, hit));
   breakpointReported = false;
+  /** The report of a breakpoint hit outside a tick, sent once the scripts under way have run and its pause applies. */
+  breakpointStop: CommandMessage | null = null;
   readonly anchors = new Map<string, readonly AnchorEntry[]>();
   readonly loopGuard: InfiniteLoopGuard;
 
@@ -363,7 +365,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     const clips = (guid === this.playSceneGuid ? this.playScene : this.sceneLibrary.get(guid))?.timelineClips;
     return clips?.length ? { documentGuid: guid, clips } : undefined;
   }
-  readonly tweens = new TweenRuntime((owner) => !this.stopped && !this.paused && !this.blocks.active &&
+  readonly tweens = new TweenRuntime((owner) => !this.stopped && !this.scriptsPaused && !this.blocks.active &&
     (!owner || this.admission.canRunActions(owner)));
   /**
    * Subsystems with lifecycle hooks. Registration order (`registerRuntimeSubsystems`)
@@ -1235,7 +1237,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     if (this.stopped) return;
     this.running = true;
     this.publishTimeDilation();
-    this.breakpointReported = false;
+    if (!this.breakpointStop) this.breakpointReported = false;
     try {
       this.world.start();
     } catch (error) {
@@ -1277,6 +1279,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.inspector.stop();
     this.boundaries.flush();
     this.pendingPauseChanges.clear();
+    this.breakpointStop = null;
     this.tweens.stop();
     this.timelines.reset();
     this.overlay.clear();
@@ -1333,6 +1336,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     if (this.stopped) return;
     if (this.simulation.quiescent && !paused) return;
     if (this.ticks.processing) { this.pendingPauseChanges.set(reason, paused); return; }
+    this.settleBreakpointStop();
     const wasPaused = this.paused;
     const wasBlockingInput = this.blocksInput();
     if (paused) this.pauseReasons.add(reason); else this.pauseReasons.delete(reason);
@@ -1346,6 +1350,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.ragdolls.settle();
     if (this.paused) return;
     this.ticks.discardNextElapsed();
+    // What the pause held runs now, before the next tick: a breakpoint in it stops the game again.
+    this.breakpointReported = false;
     this.admission.flush();
     this.waits.resumeWaiters();
   }
@@ -1409,7 +1415,26 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   tick(): void {
+    this.settleBreakpointStop();
     this.ticks.tick();
+  }
+
+  /** Whether scripts are held: paused, except for those under way (`SimulationWaits.scriptsAdmitted`). */
+  get scriptsPaused(): boolean { return this.paused && !this.waits.scriptsAdmitted; }
+
+  /** The host began a new task: the scripts a stop let finish have, and nothing new starts until Resume or a step. */
+  nextTask(): void {
+    this.waits.holdScripts();
+    this.settleBreakpointStop();
+  }
+
+  /** Applies the pause of a breakpoint hit outside a tick, then sends its report. */
+  private settleBreakpointStop(): void {
+    const stop = this.breakpointStop;
+    if (!stop || this.ticks.processing) return;
+    this.breakpointStop = null;
+    this.settlePauseChanges();
+    this.emit(stop);
   }
 
   settlePauseChanges(): void {
@@ -1425,6 +1450,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
    * (`performance.timeOrigin` plus the frame clock), is the pose time its snapshot carries (`SnapshotHeader.poseTimeMs`).
    */
   frame(realDeltaSeconds: number, options?: FrameOptions): void {
+    this.settleBreakpointStop();
     this.ticks.frame(realDeltaSeconds, options);
   }
 
