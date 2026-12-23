@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { setEditorQuiet } from "../lib/editor-quiet";
 import { AudioClips, AudioDetails, AudioPreview } from "./audio-editor";
 
 const audioIO = vi.hoisted(() => ({
@@ -45,8 +46,25 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   removeAudioClipChunk: audioIO.remove,
 })));
 
+/** Web Audio whose clips decode to one second of silence. */
+function stubAudioDecoder() {
+  const decodeAudioData = vi.fn(async () => ({
+    length: 4,
+    sampleRate: 4,
+    duration: 1,
+    numberOfChannels: 1,
+    getChannelData: () => new Float32Array(4),
+  }));
+  vi.stubGlobal("AudioContext", class {
+    decodeAudioData = decodeAudioData;
+    close = async () => {};
+  });
+  return decodeAudioData;
+}
+
 afterEach(() => {
   cleanup();
+  setEditorQuiet(false);
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -178,5 +196,31 @@ describe("Audio editor docks", () => {
       />,
     );
     expect(await screen.findByTestId("audio-preview-play")).toBeTruthy();
+  });
+
+  it("stops the preview when Play covers the editor", async () => {
+    const decodeAudioData = stubAudioDecoder();
+    const clips = [{ chunkId: "source", name: "Jump", weight: 1 }];
+    render(<AudioPreview path="assets/Jump.hasset" payload={{ clips, loop: true }} />);
+    await waitFor(() => expect(decodeAudioData).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId("audio-preview-play"));
+    expect(screen.getByTestId("audio-preview-stop")).toBeTruthy();
+    act(() => setEditorQuiet(true));
+    expect(screen.getByTestId("audio-preview-play")).toBeTruthy();
+    // It does not start again on its own once the editor is back.
+    act(() => setEditorQuiet(false));
+    expect(screen.getByTestId("audio-preview-play")).toBeTruthy();
+  });
+
+  it("decodes a clip's waveform once, however often it plays", async () => {
+    const decodeAudioData = stubAudioDecoder();
+    const clips = [{ chunkId: "source", name: "Jump", weight: 1 }];
+    render(<AudioPreview path="assets/Jump.hasset" payload={{ clips }} />);
+    await waitFor(() => expect(screen.getByTestId("audio-preview-duration").textContent).toBe("1.00 s"));
+    for (let play = 0; play < 3; play += 1) {
+      fireEvent.click(screen.getByTestId("audio-preview-play"));
+      fireEvent.click(screen.getByTestId("audio-preview-stop"));
+    }
+    expect(decodeAudioData).toHaveBeenCalledTimes(1);
   });
 });
