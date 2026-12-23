@@ -477,6 +477,7 @@ export class ParticleService {
   private readonly resolveEmitter?: (slotId: number) => AbstractMesh | null;
   private sceneForSlot?: (slotId: number) => Scene | null;
   private readonly slotHidden?: (slotId: number) => boolean;
+  private readonly slotPosed?: (slotId: number) => boolean;
   private readonly onDiagnostic?: (diagnostic: ParticleServiceDiagnostic) => void;
   private readonly assetName?: (guid: string) => string | undefined;
   private readonly onPlaybackEnded?: (report: ParticlePlaybackEndedReport) => void;
@@ -528,6 +529,8 @@ export class ParticleService {
     sceneForSlot?: (slotId: number) => Scene | null;
     /** Whether the slot's actor is hidden, asked each frame: a hidden actor's effects draw and emit nothing. */
     slotHidden?: (slotId: number) => boolean;
+    /** Whether the slot's actor has been placed: Pre Warm waits for it. Without it (previews) every emitter is in place. */
+    slotPosed?: (slotId: number) => boolean;
     onDiagnostic?: (diagnostic: ParticleServiceDiagnostic) => void;
     /** An asset's name by guid, for messages that name it. */
     assetName?: (guid: string) => string | undefined;
@@ -559,6 +562,7 @@ export class ParticleService {
     this.resolveEmitter = options.resolveEmitter;
     this.sceneForSlot = options.sceneForSlot;
     this.slotHidden = options.slotHidden;
+    this.slotPosed = options.slotPosed;
     this.onDiagnostic = options.onDiagnostic;
     this.assetName = options.assetName;
     this.onPlaybackEnded = options.onPlaybackEnded;
@@ -1500,15 +1504,7 @@ export class ParticleService {
         if (!this.current(entry, generation)) return;
         // Before the scene's own pass: the node's world matrix for this frame (cached for that pass).
         node.computeWorldMatrix();
-        const effectScale = particleEffectScale(node);
-        // A warm bundle keeps effect scale 0 (`slotEffectScale`).
-        for (const record of entry.systems) {
-          if (!entry.warm && particleEffectScaleChanged(record.effectScale, effectScale)) this.applyEffectScale(entry, record, effectScale);
-        }
-        if (entry.parametersDirty) {
-          entry.parametersDirty = false;
-          for (const record of entry.systems) this.applySlotParameters(entry, record);
-        }
+        this.refreshSlots(entry, node);
         try {
           for (const record of entry.systems) {
             // A GPU slot's lifetimes change only when a plan or its driver's Lifetime curve writes them.
@@ -1558,6 +1554,18 @@ export class ParticleService {
       }
       this.startIfReady(entry);
     } catch (error) { this.fail(entry, generation, error); }
+  }
+
+  /** Brings an entry's slots to its emitter node's current scale and its written parameters. */
+  private refreshSlots(entry: LiveComponent, node: Mesh): void {
+    const effectScale = particleEffectScale(node);
+    // A warm bundle keeps effect scale 0 (`slotEffectScale`).
+    for (const record of entry.systems) {
+      if (!entry.warm && particleEffectScaleChanged(record.effectScale, effectScale)) this.applyEffectScale(entry, record, effectScale);
+    }
+    if (!entry.parametersDirty) return;
+    entry.parametersDirty = false;
+    for (const record of entry.systems) this.applySlotParameters(entry, record);
   }
 
   /** Library documents are replaced, never mutated, so the document object keys its plan. */
@@ -1758,6 +1766,17 @@ export class ParticleService {
     if (entry.warm || this.halted || entry.scene && isSceneStreamSlotPending(entry.scene, entry.command.slotId)) return;
     this.waitingToStart.delete(entry);
     let unready = false;
+    if (entry.systems.some((record) => !record.started && (record.system as ParticleSystem | GPUParticleSystem).preWarmCycles)) {
+      // Pre Warm simulates its seconds at once, where the emitter stands: a new actor's is at the origin until its first pose.
+      if (this.slotPosed?.(entry.command.slotId) === false) {
+        this.waitingToStart.add(entry);
+        return;
+      }
+      if (entry.node) {
+        entry.node.computeWorldMatrix(true);
+        this.refreshSlots(entry, entry.node);
+      }
+    }
     for (const record of entry.systems) {
       // A start observer may Stop or replace the entry.
       if (!this.current(entry, entry.generation) || !entry.desiredPlaying || entry.state !== "playing") break;

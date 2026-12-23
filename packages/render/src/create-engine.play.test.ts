@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
+import type { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { Material } from "@babylonjs/core/Materials/material";
@@ -1617,6 +1618,69 @@ describe("Play createEngine view", () => {
       vi.spyOn(engine, "getRenderingCanvas").mockReturnValue(new FakeCanvas() as unknown as HTMLCanvasElement);
     return engine._renderViews();
   }
+
+  it("runs a spawned effect's Pre Warm where its actor is and at its scale, once the actor's first pose is in", async () => {
+    const engine = sharedEngine();
+    // The sun's cascaded shadow map, which the actors' boxes ask for.
+    engine._features.supportCSM = true;
+    const graph = createDefaultParticleGraphDocument();
+    graph.materialGuid = "smoke";
+    graph.settings.prewarm = 1;
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: engine, playMode: true,
+      materialDocuments: new Map([["smoke", createDefaultMaterialDocument("Smoke", "particle")]]),
+      particleLibrary: {
+        emitters: new Map<string, ParticleLibraryEmitter>([["campfire", { kind: "graph", document: graph }]]),
+        systems: new Map([["system", { ...createDefaultParticleSystemPayload(), emitterGuids: ["campfire"], space: "world" }]]),
+      },
+    });
+    handles.push(handle);
+    const spawn = (slotId: number) => {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `fire-${slotId}`, classId: "Actor" });
+      handle.applyCommand({ type: "assignMesh", slotId, meshKind: "box", meshAssetGuid: null });
+      handle.applyCommand({ type: "assignParticle", slotId, actorGuid: `fire-${slotId}`, componentId: "particle", particleSystemGuid: "system" });
+    };
+    /** The poses of actors 0 to `count` - 1: each 100 m further along X, and at scale 2. */
+    const pose = (frameId: number, count: number) => {
+      const snapshot = new Float32Array(snapshotFloatCount(8));
+      writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: count, scriptMs: 0, physicsMs: 0 });
+      for (let slotId = 0; slotId < count; slotId++) {
+        writeActorSlot(snapshot, slotId, { slotId, position: { x: 10_000 * (slotId + 1), y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+          scale: { x: 2, y: 2, z: 2 }, flags: SNAPSHOT_FLAG_VISIBLE });
+      }
+      handle.pushSnapshot(snapshot);
+    };
+    const frame = async () => {
+      handle.scheduler.invalidate("manual");
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    const fires = () => handle.scene.particleSystems.filter((system) => system.name.startsWith("particle:fire-")) as ParticleSystem[];
+    spawn(0);
+    pose(1, 1);
+    await handle.prewarmSceneMaterials();
+    let presented = false;
+    const pending = handle.presentFirstFrame().then(() => { presented = true; });
+    for (let index = 0; index < 20 && !(presented && fires()[0]?.isStarted()); index++) await frame();
+    await pending;
+    expect(fires()[0]!.isStarted()).toBe(true);
+    // The second fire is ready as soon as it is assigned. Its commands are in before its pose, and a frame draws in between.
+    spawn(1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await frame();
+    pose(2, 2);
+    for (let index = 0; index < 5 && !fires()[1]!.isStarted(); index++) await frame();
+    for (const [index, system] of fires().entries()) {
+      // A second of particles within a few metres of their fire, drawn at its scale.
+      expect(system.particles.length).toBeGreaterThan(5);
+      for (const particle of system.particles) {
+        expect(Math.abs(particle.position.x - 10_000 * (index + 1))).toBeLessThan(1_000);
+        expect((particle as unknown as { hapticEffectScale: number }).hapticEffectScale).toBeCloseTo(2, 5);
+      }
+    }
+  });
 
   it("retires particle owners on world replacement and SceneLayer lifecycle commands", async () => {
     const engine = sharedEngine();

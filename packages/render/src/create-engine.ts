@@ -1292,6 +1292,7 @@ function initializeEngine(
         },
         resolveEmitter: (slotId) => binding.meshes.get(slotId) ?? null,
         slotHidden: (slotId) => isPlaySlotHidden(binding, slotId),
+        slotPosed: (slotId) => binding.liveSlots.has(slotId),
         acquireTexture: (guid) => {
           const bytes = binding.textureBytes?.get(guid);
           return bytes ? acquireMaterialTexture(resourceCache, guid, engine, bytes) : null;

@@ -186,6 +186,60 @@ describe("particle incarnation and playback ownership", () => {
     expect(system.getActiveCount()).toBeGreaterThan(50);
   });
 
+  it("holds Pre Warm until the actor is placed, then runs it there with the parameters written meanwhile", async () => {
+    const start = async (slotPosed?: (slot: number) => boolean) => {
+      const host = createTestEngine();
+      const owner = MeshBuilder.CreateBox("owner", {}, host.scene);
+      const service = new ParticleService({ scene: host.scene, gpuSupported: false, slotPosed, resolveEmitter: () => owner,
+        acquireMaterial: (_guid, lease) => {
+          const resource = new NodeMaterial("prewarm test material", lease.scene);
+          resource.mode = NodeMaterialModes.Particle;
+          resource.createEffectForParticles = () => {};
+          return { key: "material:1", resource, release: () => resource.dispose() };
+        } });
+      cleanups.push(() => { service.dispose(); host.scene.dispose(); host.engine.dispose(); });
+      service.setLibrary(libraryOf({ campfire: { emitter: { prewarm: 1 }, spawn: { rate: { mode: "constant", value: 20 } },
+        initialize: { lifetime: { mode: "constant", value: 2 } }, bindings: [{ target: "spawn.rateScale", parameterName: "Rate" }] } }));
+      service.handleCommand({ type: "assignParticle", actorGuid: "actor", componentId: "particle", slotId: 1, particleSystemGuid: "system", play: true });
+      await new Promise((settled) => setTimeout(settled, 0));
+      const system = host.scene.particleSystems[0] as ParticleSystem;
+      const frame = () => { host.scene.onBeforeRenderObservable.notifyObservers(host.scene); host.scene.onAfterRenderObservable.notifyObservers(host.scene); };
+      return { service, owner, system, frame };
+    };
+    // A preview places nothing: its effect starts without a word about poses.
+    expect((await start()).system.isStarted()).toBe(true);
+
+    let placed = false;
+    const f = await start(() => placed);
+    for (let i = 0; i < 5; i += 1) f.frame();
+    expect(f.system.isStarted()).toBe(false);
+    f.owner.position.x = 5_000;
+    f.owner.scaling.setAll(3);
+    f.service.handleCommand({ type: "setParticleParameter", actorGuid: "actor", componentId: "particle", name: "Rate", value: [3] });
+    placed = true;
+    f.frame();
+    expect(f.system.isStarted()).toBe(true);
+    // One second at 3 × 20 a second.
+    expect(Math.abs(f.system.getActiveCount() - 60)).toBeLessThanOrEqual(2);
+    for (const particle of f.system.particles) expect(Math.abs(particle.position.x - 5_000)).toBeLessThan(2_000);
+    expect([f.system.minScaleX, f.system.particles[0]!.scale.x]).toEqual([3, 3]);
+
+    // Stopped or removed while it waits, it never starts.
+    for (const end of [
+      (service: ParticleService) => service.handleCommand({ type: "setParticlePlaying", actorGuid: "actor", componentId: "particle", playing: false }),
+      (service: ParticleService) => service.handleCommand({ type: "despawn", slotId: 1, actorGuid: "actor" }),
+    ]) {
+      placed = false;
+      const waiting = await start(() => placed);
+      end(waiting.service);
+      placed = true;
+      for (let i = 0; i < 3; i += 1) waiting.frame();
+      expect(waiting.system.isStarted()).toBe(false);
+      expect(waiting.service.stats().systems).toBe(0);
+      expect(waiting.service.needsFrames()).toBe(false);
+    }
+  });
+
   it("ignores an old Material rejection after a same-key successor starts", async () => {
     let reject!: (error: unknown) => void;
     const firstUpload = new Promise<void>((_resolve, fail) => { reject = fail; });
