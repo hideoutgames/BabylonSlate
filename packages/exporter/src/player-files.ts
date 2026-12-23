@@ -1,4 +1,4 @@
-import { evaluatePlatformCondition, platformSymbols, type BuildPlatform } from "@haptic/core";
+import { evaluatePlatformCondition, platformSymbols, type BuildPlatform, type PhysicsWorldKind } from "@haptic/core";
 
 /** The player build's list of platform module files and their conditions (`apps/player/vite-platform-modules.ts`). */
 export const PLATFORM_MODULES_FILE = "platform-modules.json";
@@ -16,13 +16,12 @@ function platformModuleConditions(files: ReadonlyMap<string, Uint8Array>): Map<s
 }
 
 /**
- * Drop editor-copy junk, physics engines the exported worlds do not use and the player's platform modules for other
- * platforms. A 3D world keeps Rapier only when an exported Scene Layer enables physics, since only those layers get a
- * 2D world (engineplan §15.1).
+ * Drop editor-copy junk, the physics engines none of the game's `physicsWorlds` runs on (Havok 3D, Rapier 2D) and the
+ * player's platform modules for other platforms.
  */
 export function selectPlayerRuntimeFiles(
   files: ReadonlyMap<string, Uint8Array>,
-  options: { physicsWorld: "2d" | "3d"; platform: BuildPlatform; hasPhysicsSceneLayers?: boolean; includePreviewDiagnostics?: boolean },
+  options: { physicsWorlds: ReadonlySet<PhysicsWorldKind>; platform: BuildPlatform; includePreviewDiagnostics?: boolean },
 ): Map<string, Uint8Array> {
   const symbols = platformSymbols(options.platform, { editor: false });
   const platformModules = platformModuleConditions(files);
@@ -34,14 +33,8 @@ export function selectPlayerRuntimeFiles(
     if (condition !== undefined && !evaluatePlatformCondition(condition, symbols)) continue;
     if (relative === "player-preview-diagnostics.js" && !options.includePreviewDiagnostics) continue;
     if (relative.endsWith("README.md") || relative.endsWith(".keep")) continue;
-    if (
-      options.physicsWorld === "3d" &&
-      !options.hasPhysicsSceneLayers &&
-      /rapier/i.test(relative)
-    ) {
-      continue;
-    }
-    if (options.physicsWorld === "2d" && /havok/i.test(relative)) continue;
+    if (!options.physicsWorlds.has("2d") && /rapier/i.test(relative)) continue;
+    if (!options.physicsWorlds.has("3d") && /havok/i.test(relative)) continue;
     selected.set(relative, bytes);
   }
   return selected;

@@ -7,21 +7,23 @@ describe("selectPlayerRuntimeFiles", () => {
       ["player.js", new Uint8Array([1])],
       ["player-preview-diagnostics.js", new Uint8Array([2])],
     ]);
-    expect([...selectPlayerRuntimeFiles(files, { physicsWorld: "3d", platform: "web" }).keys()]).toEqual(["player.js"]);
-    expect([...selectPlayerRuntimeFiles(files, { physicsWorld: "3d", platform: "web", includePreviewDiagnostics: true }).keys()])
+    expect([...selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["3d"]), platform: "web" }).keys()]).toEqual(["player.js"]);
+    expect([...selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["3d"]), platform: "web", includePreviewDiagnostics: true }).keys()])
       .toEqual(["player.js", "player-preview-diagnostics.js"]);
   });
-  it("keeps Havok for 3d and Rapier for 2d", () => {
+  it("keeps Havok for 3d, Rapier for 2d and both for a game with both", () => {
     const files = new Map([
       ["player.js", new Uint8Array([1])],
       ["havok/HavokPhysics.wasm", new Uint8Array([2])],
       ["assets/rapier.es.js", new Uint8Array([3])],
       ["havok/README.md", new Uint8Array([4])],
     ]);
-    const three = selectPlayerRuntimeFiles(files, { physicsWorld: "3d", platform: "web" });
+    const three = selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["3d"]), platform: "web" });
     expect([...three.keys()]).toEqual(["player.js", "havok/HavokPhysics.wasm"]);
-    const two = selectPlayerRuntimeFiles(files, { physicsWorld: "2d", platform: "web" });
+    const two = selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["2d"]), platform: "web" });
     expect([...two.keys()]).toEqual(["player.js", "assets/rapier.es.js"]);
+    const both = selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["2d", "3d"]), platform: "web" });
+    expect([...both.keys()]).toEqual(["player.js", "havok/HavokPhysics.wasm", "assets/rapier.es.js"]);
   });
   it("keeps each platform module only for the platforms its condition names, and never ships the list", () => {
     const list = { "player-platform-desktop.js": "WITH_DESKTOP", "worker-platform-mobile.js": "WITH_MOBILE", "player-platform-not-linux.js": "!WITH_LINUX" };
@@ -33,7 +35,7 @@ describe("selectPlayerRuntimeFiles", () => {
       ["platform-modules.json", new TextEncoder().encode(JSON.stringify(list))],
     ]);
     const kept = (platform: "web" | "windows" | "linux" | "android") =>
-      [...selectPlayerRuntimeFiles(files, { physicsWorld: "3d", platform }).keys()];
+      [...selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["3d"]), platform }).keys()];
     expect(kept("web")).toEqual(["player.js", "player-platform-not-linux.js"]);
     expect(kept("windows")).toEqual(["player.js", "player-platform-desktop.js", "player-platform-not-linux.js"]);
     expect(kept("linux")).toEqual(["player.js", "player-platform-desktop.js"]);
@@ -41,6 +43,6 @@ describe("selectPlayerRuntimeFiles", () => {
   });
   it("names a malformed platform module list", () => {
     const files = new Map([["platform-modules.json", new TextEncoder().encode(JSON.stringify({ "a.js": 1 }))]]);
-    expect(() => selectPlayerRuntimeFiles(files, { physicsWorld: "3d", platform: "web" })).toThrow("platform-modules.json gives a.js no condition.");
+    expect(() => selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["3d"]), platform: "web" })).toThrow("platform-modules.json gives a.js no condition.");
   });
 });

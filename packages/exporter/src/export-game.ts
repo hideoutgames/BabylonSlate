@@ -1,5 +1,5 @@
 import { SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type Result } from "@haptic/core";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSceneSettings, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
@@ -41,8 +41,8 @@ function parseDocument(asset: ExportAssetBytes): unknown {
 type ParseDocument = (asset: ExportAssetBytes) => unknown;
 
 /**
- * One export's parsed JSON documents by their bytes, so the passes that only read a document (Scene Layer physics,
- * the Complex Collision scan, dependency metadata, editor-only field stripping) share one parse. `undefined` is an
+ * One export's parsed JSON documents by their bytes, so the passes that only read a document (physics worlds, the
+ * Complex Collision scan, dependency metadata, editor-only field stripping) share one parse. `undefined` is an
  * unreadable document.
  */
 function documentParser(): ParseDocument {
@@ -300,6 +300,31 @@ function enablesSceneLayerPhysics(asset: ExportAssetBytes, parse: ParseDocument)
   }
 }
 
+/**
+ * An exported Scene's Physics World, read as the player reads it. The game cannot load an unreadable Scene, so that
+ * one needs no engine.
+ */
+function scenePhysicsWorld(asset: ExportAssetBytes, parse: ParseDocument): PhysicsWorldKind | null {
+  if (asset.type !== "Scene" || encodingFor(asset) !== "json") return null;
+  const document = parse(asset);
+  if (!document || typeof document !== "object") return null;
+  const { settings, viewportMode } = document as { settings?: unknown; viewportMode?: unknown };
+  return normalizeSceneSettings(settings, viewportMode === "2d" ? "2d" : "3d").physicsWorld;
+}
+
+/**
+ * Every world the game can simulate: the one it starts with, each exported Scene's (Change Scene replaces the main
+ * world with one of the new Scene's kind) and 2D for the Scene Layers that enable physics.
+ */
+function exportedPhysicsWorlds(startupWorld: PhysicsWorldKind, assets: readonly ExportAssetBytes[], parse: ParseDocument): Set<PhysicsWorldKind> {
+  const worlds = new Set<PhysicsWorldKind>([startupWorld]);
+  for (const asset of assets) {
+    const world = enablesSceneLayerPhysics(asset, parse) ? "2d" : scenePhysicsWorld(asset, parse);
+    if (world) worlds.add(world);
+  }
+  return worlds;
+}
+
 function dependencyCatalog(assets: readonly ExportAssetBytes[], parse: ParseDocument): ExportAssetBytes[] {
   const byId = new Map(assets.map(asset => [asset.guid, asset]));
   // An unreadable document has no metadata here; the player reports corrupt requested payloads.
@@ -382,12 +407,10 @@ export async function exportGame(
   const parse = documentParser();
 
   if (options.playerFiles) {
-    const physicsWorld = options.physicsWorld ?? "3d";
     for (const [path, bytes] of selectPlayerRuntimeFiles(options.playerFiles, {
-      physicsWorld,
+      physicsWorlds: exportedPhysicsWorlds(options.physicsWorld ?? "3d", options.assets, parse),
       platform: options.platform,
       includePreviewDiagnostics: options.includePreviewDiagnostics === true && options.bundleDebugger,
-      hasPhysicsSceneLayers: options.assets.some(asset => enablesSceneLayerPhysics(asset, parse)),
     })) {
       files.set(path, bytes);
     }
