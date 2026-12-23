@@ -50,6 +50,7 @@ afterEach(() => {
   cleanup();
   harness.lifecycle.length = 0;
   harness.actions = null;
+  vi.restoreAllMocks();
 });
 
 async function mountScene(sceneMode: "design" | "script" = "design") {
@@ -141,5 +142,26 @@ describe("Scene mode docks", () => {
     setMode("foliage");
     expect(open("foliage-groups")).toBe(true);
     expect(harness.lifecycle.filter((entry) => entry.endsWith(" viewport"))).toEqual(["mount viewport"]);
+  });
+
+  it.each(["script", "landscape"] as const)("keeps every window's size through round trips between Design and %s", async (other) => {
+    // jsdom lays nothing out: every element measures as the document area would.
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1200);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
+    const { setMode, registered } = await mountScene();
+    const sizes = () => Object.fromEntries(registered.at(-1)!.panels.map(({ id, group }) => [id, [Math.round(group.api.width), Math.round(group.api.height)]]));
+    const design = sizes();
+    setMode(other);
+    const otherSizes = sizes();
+    for (let trip = 0; trip < 5; trip++) {
+      setMode("design");
+      // Script has a dock of its own: the Design dock, the first one, is only hidden meanwhile.
+      if (other === "landscape") expect(sizes()).toEqual(design);
+      setMode(other);
+      expect(sizes()).toEqual(otherSizes);
+    }
+    // The windows were laid out at their own widths, not squeezed to equal thirds.
+    expect(design["scene-details"]![0]).toBeGreaterThan(design["scene-outliner"]![0]!);
   });
 });

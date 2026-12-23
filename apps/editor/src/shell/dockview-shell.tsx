@@ -44,6 +44,7 @@ import { keepDockWindowMinimums } from "./dock-grid-placement";
 import {
   dockLayoutFitsGrid,
   useDockHostLaidOut,
+  withDockGaps,
 } from "./dock-host-size";
 
 type DockviewLayout = ReturnType<DockviewApi["toJSON"]>;
@@ -182,7 +183,7 @@ export function DockviewShell({
       const sized = (hostRef.current?.clientWidth ?? 0) > 0;
       const savedLayout = initial && (dockLayoutFitsGrid(initial) || !sized)
         ? withoutUnknownPanels(
-            initial as unknown as DockviewLayout,
+            withDockGaps(initial as unknown as DockviewLayout),
             (id) => catalogIds.has(id) || isGraphContentPanelId(id),
           )
         : null;

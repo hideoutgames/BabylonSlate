@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { DockviewApi } from "dockview-react";
 import type { createAppSettingsStore } from "@haptic/vfs";
 import { captureAdaptiveDockviewLayout, isPhoneDockLayout } from "../shell/phone-dock-layout";
-import { dockLayoutFitsGrid } from "../shell/dock-host-size";
+import { dockLayoutFitsGrid, withDockGaps } from "../shell/dock-host-size";
 import {
   documentSceneMode,
   hasSceneModes,
@@ -92,7 +92,7 @@ function restorePreFocusSnapshot(
   const api =
     apis.get(dockviewApiKey(id, snapshot.surface)) ?? apis.get(id);
   // Windows Focus kept stay mounted: a remounted Viewport reloads its Scene and ends a running Simulation.
-  api?.fromJSON(snapshot.layout as never, { reuseExistingPanels: true });
+  api?.fromJSON(withDockGaps(snapshot.layout as never), { reuseExistingPanels: true });
 }
 
 export interface DocumentDockLayoutDeps {
@@ -245,7 +245,7 @@ export function useDocumentDockLayouts({
     // A Scene mode returns to its Focus layout. The dock is relaid in place on
     // a mode change, so windows Focus kept, the Viewport among them, stay mounted.
     if (preFocusLayoutsRef.current.has(key) && sceneFocusedLayout) {
-      api.fromJSON(sceneFocusedLayout as never, { reuseExistingPanels: true });
+      api.fromJSON(withDockGaps(sceneFocusedLayout as never), { reuseExistingPanels: true });
     }
     for (const sub of dockSubscriptionsRef.current.get(key) ?? []) {
       sub.dispose();

@@ -1,4 +1,5 @@
 import type { DockviewApi } from "dockview-react";
+import { withDockGaps } from "./dock-host-size";
 import {
   graphContentPrimaryPanelId,
   isGraphContentPanelId,
@@ -185,7 +186,8 @@ export function enterPhoneDockLayout(
       api.exitMaximizedGroup();
       const layout = withLiveFunctionGraphs(desktop, api);
       api.fromJSON(
-        allowDetached ? layout : inlineDetachedDockviewLayout(layout),
+        // Before a detached window joins the grid, whose sizes then no longer add up to it.
+        allowDetached ? withDockGaps(layout) : inlineDetachedDockviewLayout(withDockGaps(layout)),
         { reuseExistingPanels: true },
       );
       desktopLayouts.delete(api);
