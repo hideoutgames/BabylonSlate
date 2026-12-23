@@ -34,7 +34,7 @@ Changes apply at once to sounds already playing. They last for the session only 
 
 ## Reverb
 
-Turn on **Environment Reverb** on an Audio Channel to give its sounds the echo of the space around the listener. Haptic works out the reverb from the static meshes in the scene and stores it with the scene when you save. Sounds without a channel stay dry.
+Turn on **Environment Reverb** on an Audio Channel to give its sounds the echo of the space around the listener. Haptic works out the reverb from the static meshes in the scene and stores it with the scene when you save. Sounds without a channel stay dry. If a scene's reverb cannot be worked out, the **Output Log** says why, and its sounds play without reverb or wall muffling until a later save succeeds.
 
 **Project Settings > Audio** scales the effect for the whole project:
 

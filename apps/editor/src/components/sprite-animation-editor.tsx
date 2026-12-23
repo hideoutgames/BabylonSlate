@@ -239,6 +239,11 @@ export function SpriteAnimationPreview({
         selectedFrameIndexRef.current,
       ));
     }
+    // Played to its end (or scrubbed there) with Loop off: Play starts over.
+    if (spriteAnimationPlayhead(animationRef.current, clock.get(), loopRef.current).finished) {
+      clock.set(0);
+      setSelectedFrameIndex(0);
+    }
     lastTickRef.current = performance.now();
     let rafId = 0;
     const tick = (now: number) => {

@@ -287,6 +287,40 @@ describe("SpriteAnimation editor", () => {
     expect(listAssets).not.toHaveBeenCalled();
   });
 
+  it("plays again from the start after a clip without Loop has ended", () => {
+    let now = 0;
+    const raf = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      const id = nextId++;
+      raf.set(id, callback);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => { raf.delete(id); });
+    const flush = (advanceMs: number) => act(() => {
+      now += advanceMs;
+      const queued = [...raf.values()];
+      raf.clear();
+      for (const callback of queued) callback(now);
+    });
+    const frame = { textureGuid: "a", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [] };
+    render(<SpriteAnimationPreview payload={{ frames: [frame, frame] } as unknown as Record<string, unknown>} />);
+    const preview = screen.getByTestId("sprite-animation-preview");
+    fireEvent.click(screen.getByTestId("sprite-animation-loop"));
+    fireEvent.click(screen.getByTestId("sprite-animation-play"));
+    flush(250);
+    expect(preview.getAttribute("data-playing")).toBe("false");
+    expect(screen.getByTestId("sprite-animation-position").textContent).toBe("Frame 2/2, 200/200 ms");
+
+    fireEvent.click(screen.getByTestId("sprite-animation-play"));
+    flush(50);
+    expect(preview.getAttribute("data-playing")).toBe("true");
+    expect(screen.getByTestId("sprite-animation-position").textContent).toBe("Frame 1/2, 50/200 ms");
+    flush(100);
+    expect(preview.getAttribute("data-frame-index")).toBe("1");
+  });
+
   it("keeps the playback position on one line", () => {
     const payload = createDefaultSpriteAnimationPayload();
     render(<SpriteAnimationPreview payload={payload as unknown as Record<string, unknown>} />);

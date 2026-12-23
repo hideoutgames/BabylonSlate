@@ -221,21 +221,26 @@ describe("EditorExtensionService lifecycle", () => {
     `);
     await writeProjectExtension(project, "tools", enabledSettings("tools"), originalModule);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    /** Awaits `work` while the faked clock runs; loading the extensions' modules takes real turns. */
+    const elapse = async <T,>(work: Promise<T>): Promise<T> => {
+      let settled = false;
+      void work.finally(() => { settled = true; });
+      while (!settled) {
+        await vi.advanceTimersByTimeAsync(100);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return work;
+    };
     try {
       const refresh = service.refresh();
-      const libraries = service.gameLibraries(WEB_PLAY);
-      // Polling moves the faked clock past the time an extension has.
-      await vi.waitFor(() => expect(service.getSnapshot().commands).toMatchObject([{ extensionId: "tools", id: "run" }]), { timeout: 30_000 });
+      expect(await elapse(service.gameLibraries(WEB_PLAY))).toEqual([]);
       await refresh;
-      expect(await libraries).toEqual([]);
+      expect(service.getSnapshot().commands).toMatchObject([{ extensionId: "tools", id: "run" }]);
       expect(service.getSnapshot().diagnostics).toEqual([
         "\"Slow Tools\" did not finish starting within 10 seconds, so it was stopped. Turn it off and on again to retry.",
       ]);
 
-      let closed = false;
-      const closing = service.close().then(() => { closed = true; });
-      await vi.waitFor(() => expect(closed).toBe(true), { timeout: 30_000 });
-      await closing;
+      await elapse(service.close());
       expect(messages).toContain("\"stuck\" did not clean up when it stopped: its cleanup did not finish within 10 seconds. Reload the project if it misbehaves.");
     } finally {
       vi.useRealTimers();

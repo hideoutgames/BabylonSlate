@@ -18,7 +18,7 @@ Import each image as a Texture first. See [Importing](../editor/importing.md).
 
 Double-tap a Sprite Animation to open it.
 
-- **Preview**: **Play** or **Pause** the clip, turn **Loop** on or off, and drag the scrubber. The current frame and time sit next to the scrubber. A strip of frames sits below; tap a frame to select it. Every frame's image loads once when the animation opens, so playback never waits for an image.
+- **Preview**: **Play** or **Pause** the clip, turn **Loop** on or off, and drag the scrubber. With **Loop** off, **Play** starts over once the clip has ended. The current frame and time sit next to the scrubber. A strip of frames sits below; tap a frame to select it. Every frame's image loads once when the animation opens, so playback never waits for an image.
 - On a frame that is not from a Sprite, drag the collision shapes or their handles to change the frame's **Collision**. See [Collision shapes](../2d/index.md#collision-shapes).
 - **Inspector**: an **Animation** section for the whole clip, a **Sheet** section in Sheet mode, and a section for the selected frame, titled **Frame 1**, **Frame 2** and so on. The header shows the frame count and total length.
 - **Add Frame** adds a frame after the others. The duplicate button copies the selected frame, with its duration, pivot, collision and events, right after it. The remove button deletes the selected one; the last frame cannot be removed.

@@ -243,9 +243,62 @@ describe("audio reverb bake controller", () => {
     expect(isDryAudioReverbFallback(field)).toBe(true);
     expect(field?.dryFallback).toBe(true);
     expect(diagnostics).toEqual([
-      expect.objectContaining({ code: "audio.reverb_bake_failed" }),
+      expect.objectContaining({
+        code: "audio.reverb_bake_failed",
+        message: expect.stringMatching(/"Main" took longer than 8 seconds to bake/),
+      }),
     ]);
     release();
+  });
+
+  it("does not hold every Save for a Scene whose bake timed out, until its geometry changes", async () => {
+    vi.useFakeTimers();
+    const bake = vi.fn(() => new Promise<Uint8Array>(() => {}));
+    const controller = createAudioReverbBakeController({ bake, write: async () => {}, timeoutMs: 1000 });
+    const flush = async (scene: ReturnType<typeof sceneWith>) => {
+      const done = controller.flush("assets/Main.scene.hasset", scene);
+      await vi.advanceTimersByTimeAsync(1000);
+      await done;
+    };
+    await flush(sceneWith([boxActor("wall", [0, 0, 0])]));
+    await flush(sceneWith([boxActor("wall", [0, 0, 0])]));
+    expect(bake).toHaveBeenCalledTimes(1);
+    await flush(sceneWith([boxActor("wall", [200, 0, 0])]));
+    expect(bake).toHaveBeenCalledTimes(2);
+    controller.dispose();
+  });
+
+  it("says why a bake failed and bakes the same Scene again at the next Save", async () => {
+    const writes: AudioReverbBakeWrite[] = [];
+    const diagnostics: Array<{ code: string; message: string }> = [];
+    let broken = true;
+    const controller = createAudioReverbBakeController({
+      bake: async (geometry) => {
+        if (broken) throw new Error("Audio reverb bake worker failed.");
+        return bakeAudioReverb(geometry);
+      },
+      write: async (entry) => { writes.push(entry); },
+      onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+    });
+    const scene = sceneWith([boxActor("wall", [0, 0, 0])]);
+    const dry = () => writes.map((entry) => isDryAudioReverbFallback(decodeAudioReverbChunk(entry.bytes)));
+    await controller.flush("assets/Main.scene.hasset", scene);
+    expect(dry()).toEqual([true]);
+    expect(diagnostics).toEqual([{
+      code: "audio.reverb_bake_failed",
+      message: "The reverb of \"Main\" could not be baked, so its sounds play without reverb or wall muffling: Audio reverb bake worker failed. Save again to retry.",
+    }]);
+    broken = false;
+    await controller.flush("assets/Main.scene.hasset", scene);
+    expect(dry()).toEqual([true, false]);
+
+    // A failure after a good bake writes a dry chunk over it, so that Scene bakes again too.
+    broken = true;
+    await controller.flush("assets/Main.scene.hasset", sceneWith([boxActor("wall", [200, 0, 0])]));
+    broken = false;
+    await controller.flush("assets/Main.scene.hasset", scene);
+    expect(dry()).toEqual([true, false, true, false]);
+    controller.dispose();
   });
 
   it("gives each Scene in a flush its own bake timeout", async () => {
