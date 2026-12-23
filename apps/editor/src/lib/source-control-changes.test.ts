@@ -235,4 +235,13 @@ describe("groupConflicts", () => {
       "assets/Hero.class.hasset": "mine",
     });
   });
+
+  it("lists a Code asset whose source alone changed on both sides as one row for the asset", () => {
+    const code: ChangeLookup = (path) => path === "assets/Code/Mover.code.hasset" ? { name: "Mover", type: "Code", blobPaths: [] } : lookup(path);
+    const rows = groupConflicts([{ path: "assets/Code/Mover.ts", mine: "modified", theirs: "deleted" }], code);
+    expect(rows).toEqual([
+      { id: "assets/Code/Mover.code.hasset", name: "Mover", folder: "Code", type: "Code", mine: "modified", theirs: "deleted", paths: ["assets/Code/Mover.ts"] },
+    ]);
+    expect(conflictChoices(rows, new Map([["assets/Code/Mover.code.hasset", "theirs"]]))).toEqual({ "assets/Code/Mover.ts": "theirs" });
+  });
 });
