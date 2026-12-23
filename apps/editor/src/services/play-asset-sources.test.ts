@@ -627,6 +627,7 @@ describe("Play source ownership", () => {
       content: { id: "main-save", schemaVersion: 1, fields: [] } };
     expect(await play("main-save", [unsaved])).toBe(3);
     expect(await play("other-save", [unsaved])).toBe(4);
+    fixture.loading.dispose();
   });
 
   it("reads a Texture's source pixels once its Usage is one that stays uncompressed, whatever encode it keeps", async () => {
