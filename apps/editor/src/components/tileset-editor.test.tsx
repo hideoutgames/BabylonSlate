@@ -298,6 +298,35 @@ describe("TilesetPreview", () => {
     ).toEqual([1, 2, 4, 5]);
   });
 
+  it("writes a collision drag to every selected tile as it ends, and nothing to any when it is cancelled", () => {
+    const onChange = vi.fn();
+    const box = { kind: "box", x: 0.25, y: 0.25, width: 0.5, height: 0.5, blocks: "physics" };
+    const circle = { kind: "circle", x: 0.5, y: 0.5, radius: 0.25, blocks: "light" };
+    render(<TilesetHarness initial={twoTilePayload({ tiles: [{ id: 1, collision: [box] }, { id: 2, collision: [circle] }] })} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("tileset-tool-select"));
+    const surface = screen.getByTestId("tileset-preview-surface");
+    screen.getByTestId("tileset-preview-image").getBoundingClientRect = () => ({ left: 0, top: 0, width: 64, height: 32 }) as DOMRect;
+    act(() => {
+      dispatchPointerEvent(surface, "pointerdown", { clientX: 4, clientY: 4 });
+      dispatchPointerEvent(surface, "pointermove", { clientX: 52, clientY: 20 });
+      dispatchPointerEvent(surface, "pointerup", { clientX: 52, clientY: 20 });
+    });
+    expect(screen.getByTestId("tileset-selected-label").textContent).toBe("2 Tiles");
+    const drag = (end: "pointerup" | "pointercancel") => act(() => {
+      const overlay = screen.getByTestId("tileset-collision");
+      overlay.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect;
+      dispatchPointerEvent(screen.getByTestId("tileset-collision-shape-0"), "pointerdown", { clientX: 50, clientY: 50 });
+      dispatchPointerEvent(overlay, "pointermove", { clientX: 75, clientY: 50 });
+      dispatchPointerEvent(overlay, end, { clientX: 75, clientY: 50 });
+    });
+    drag("pointercancel");
+    expect(onChange).not.toHaveBeenCalled();
+    drag("pointerup");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const tiles = onChange.mock.lastCall![0].tiles as Array<{ collision: Array<{ kind: string; x: number }> }>;
+    expect(tiles.map((tile) => tile.collision.map(({ kind, x }) => [kind, x]))).toEqual([[["box", 0.5]], [["box", 0.5]]]);
+  });
+
   it("selects either tile of a 32×16 sheet and moves the focus cell to it", () => {
     render(
       <TilesetEditingProvider>

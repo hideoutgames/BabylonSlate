@@ -85,6 +85,8 @@ type DragSession = {
   pointerId: number;
   pointerType: string;
   index: number;
+  /** The shape as the press found it: one an undo or another edit changed meanwhile is not written over. */
+  pressed: string;
   drag: Drag;
   /** Where the press landed, on screen and in the host: the shape follows the pointer's movement from there. */
   clientX: number;
@@ -206,7 +208,7 @@ export function Collision2DOverlay({
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     drag.current = {
-      pointerId: event.pointerId, pointerType: event.pointerType, index, drag: next,
+      pointerId: event.pointerId, pointerType: event.pointerType, index, pressed: JSON.stringify(shapes[index]), drag: next,
       clientX: event.clientX, clientY: event.clientY, origin, moved: false, next: null,
     };
     setLive({ index, shape: next.start });
@@ -232,8 +234,8 @@ export function Collision2DOverlay({
     if (session.moved) update(event.clientX, event.clientY);
     drag.current = null;
     setLive(null);
-    const { index, next } = session;
-    if (next && index < shapes.length) onChange?.(shapes.map((shape, at) => (at === index ? next : shape)));
+    const { index, next, pressed } = session;
+    if (next && JSON.stringify(shapes[index]) === pressed) onChange?.(shapes.map((shape, at) => (at === index ? next : shape)));
   };
 
   const cancel = (event: PointerEvent) => {

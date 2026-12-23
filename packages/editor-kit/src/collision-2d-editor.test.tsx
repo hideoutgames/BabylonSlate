@@ -145,12 +145,25 @@ describe("Collision2DOverlay", () => {
     expect(changes[0]!.next[1]).toMatchObject({ points: [{ x: 0.1 }, { x: 0.5 }, { x: 0.9 }] });
   });
 
+  it("writes nothing over shapes that an undo changed during the drag", () => {
+    const changes: Array<{ next: Collision2D; mergeKey?: string }> = [];
+    const [removed, dragged]: Collision2D = [{ kind: "circle", x: 0.1, y: 0.1, radius: 0.05, blocks: "light" }, { kind: "box", x: 0.25, y: 0.25, width: 0.5, height: 0.5, blocks: "physics" }];
+    const overlay = (shapes: Collision2D) => <Collision2DOverlay shapes={shapes} selected={0} onSelect={() => {}} onChange={(next) => changes.push({ next })} data-testid="overlay" />;
+    const { rerender } = render(overlay([dragged!]));
+    sizeHost();
+    act(() => dispatchPointerEvent(screen.getByTestId("overlay-shape-0"), "pointerdown", { clientX: 50, clientY: 50 }));
+    act(() => dispatchPointerEvent(screen.getByTestId("overlay"), "pointermove", { clientX: 60, clientY: 50 }));
+    rerender(overlay([removed!, dragged!]));
+    act(() => dispatchPointerEvent(screen.getByTestId("overlay"), "pointerup", { clientX: 60, clientY: 50 }));
+    expect(changes).toEqual([]);
+  });
+
   it("keeps a pen's drag when a finger lands, and starts over for a new finger after one whose end was never heard", () => {
     const changes: Array<{ next: Collision2D; mergeKey?: string }> = [];
     render(<Harness changes={changes} initial={[{ kind: "box", x: 0.25, y: 0.25, width: 0.5, height: 0.5, blocks: "physics" }]} />);
     sizeHost();
     const box = screen.getByTestId("overlay-shape-0");
-    const send = (type: "pointerdown" | "pointermove" | "pointerup", pointerType: string, pointerId: number, x: number) =>
+    const send = (type: "pointerdown" | "pointermove" | "pointerup", pointerType: "pen" | "touch", pointerId: number, x: number) =>
       act(() => dispatchPointerEvent(box, type, { pointerType, pointerId, isPrimary: true, clientX: x, clientY: 50 }));
     send("pointerdown", "pen", 1, 50);
     send("pointermove", "pen", 1, 60);
