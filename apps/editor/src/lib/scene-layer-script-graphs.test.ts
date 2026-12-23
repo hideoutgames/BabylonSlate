@@ -186,3 +186,21 @@ describe("Scene Layer Script members in Add Node", () => {
     expect(player.source).toContain('ctx.getVariableFrom(');
   });
 });
+
+describe("Self in a class's own graph", () => {
+  const parents: Record<string, string> = { Item: "SceneLayerActor", "SceneLayer:hud": "SceneLayer", "Scene:main": "Scene" };
+  const ownParentOf = (id: string) => parents[id] ?? parentOf(id);
+  const paletteOf = (classId: string, members: GraphClassMember[] = []) =>
+    scriptPaletteNodes(registry, { classId, parentClass: parents[classId], parentOf: ownParentOf, graph: script(members) });
+  const targetsOf = (classId: string, id: string) =>
+    paletteOf(classId, [SCORE]).find((node) => node.id === id)!.pins!.filter((pin) => pin.id === "target").length;
+
+  it("reads and writes an engine variable the class inherits without a Target, as its own", () => {
+    expect(targetsOf("Item", "variables.get:Item:Score")).toBe(0);
+    expect(targetsOf("Item", "variables.get:SceneLayerActor:Item Index")).toBe(0);
+    expect(targetsOf("Scene:main", "variables.set:Scene:Gravity")).toBe(0);
+    // Another object's still needs one, also when it is of the class's own parent.
+    expect(targetsOf("Item", "variables.get:target:SceneLayerActor:Item Index")).toBe(1);
+    expect(targetsOf("Item", "variables.get:LayerCamera:Camera Zoom")).toBe(1);
+  });
+});
