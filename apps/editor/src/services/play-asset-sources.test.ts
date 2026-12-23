@@ -7,7 +7,7 @@ import { createDefaultBehaviourTree, createDefaultBlackboard, type BehaviourTree
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createInProcessRuntime } from "@haptic/runtime";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import type { Diagnostic } from "@haptic/scripting";
+import { isBlockingError, type Diagnostic } from "@haptic/scripting";
 import {
   AssetFormatVersionError,
   AssetRegistry,
@@ -31,7 +31,9 @@ import { acquirePlayAssetSources, acquirePlayStartupSources, createMergedPlaySou
 import type { TrustGateFinding } from "./trust-gate";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
-import type { OpenDocument } from "./document-service";
+import { DocumentService, type OpenDocument } from "./document-service";
+import { createPlayContentService } from "./play-content-service";
+import type { ProjectService } from "./project-service";
 import { PlayAssetPreparationError, PlayRequiredAssetError, PlayContentError, PlayScriptCompileError, playRequiredAssetErrorOf } from "./play-asset-problems";
 
 /** The PlayRequiredAssetError a preparation failed with, as the preparation error's cause. */
@@ -1667,6 +1669,43 @@ describe("Play Behaviour Trees", () => {
     const loaded = prepared.controls.flatMap((control) => control.type === "loadBehaviourTrees" ? control.blackboards ?? [] : []);
     expect(loaded.map((entry) => entry.guid)).toContain("board-b");
     prepared.release();
+    loading.dispose();
+  });
+
+  it.each([
+    ["clears the errors of a tree fixed since the last one", true],
+    ["blocks on an error made since the last one", false],
+  ])("checks the trees at each Play, which %s, without compiling scripts again", async (_case, brokenFirst) => {
+    const fixed = createDefaultBehaviourTree("tree");
+    const broken: BehaviourTreeDocument = { ...fixed, nodes: fixed.nodes.filter((node) => node.id !== "task")
+      .map((node) => node.id === "sequence" ? { ...node, children: [] } : node) };
+    const { registry, loading } = await treeFixture(brokenFirst ? broken : fixed, null);
+    const project = createEmptyProject("Trees");
+    const playContent = createPlayContentService({
+      documents: new DocumentService(),
+      project: { guid: "project", plugins: [], registry,
+        loadDocument: async (_kind: string, path: string) => structuredClone(registry.getByPath(path)!.header.payload),
+        documentContentFromStored: (_kind: string, stored: { payload: unknown }) => structuredClone(stored.payload),
+        guidForPath: (path: string) => registry.getByPath(path)?.header.guid ?? null } as unknown as ProjectService,
+      readAssetChunk: async () => null, projectDocument: () => project, onPreviewScriptsCompiled: () => {},
+    });
+    const compile = vi.fn(playContent.collectPlayPreviewScripts);
+    // One press of Play with the tree open and edited to `tree`, or as saved.
+    const play = async (tree?: BehaviourTreeDocument) => {
+      const ref = createDocumentRef("behaviour-tree", "assets/tree.hasset");
+      const open = tree ? [{ id: documentId(ref), ref, content: structuredClone(tree) as unknown as Record<string, unknown>, dirty: true, layout: null }] : [];
+      const host: PlayAssetSourceHost = { registry, project, documentOverrides: playDocumentOverrides(registry, open),
+        createScope: (owner) => loading.createScope(owner, { keep: true }),
+        compile: (required, storedDocuments) => compile(required, open, project, { storedDocuments }),
+        checkContent: playContent.checkPlayContent };
+      const { prepared } = await acquirePlayStartupSources(host, "scene", [], { consumer: "Play Scene", signal: new AbortController().signal });
+      prepared.release();
+      return prepared.diagnostics.filter(isBlockingError).map((entry) => [entry.severity, entry.code, entry.assetGuid, entry.graphId]);
+    };
+    const problem = ["error", "bt.composite_empty", "assets/tree.hasset", "behaviour-tree:assets/tree.hasset"];
+    expect(await play()).toEqual(brokenFirst ? [problem] : []);
+    expect(await play(brokenFirst ? fixed : broken)).toEqual(brokenFirst ? [] : [problem]);
+    expect(compile).toHaveBeenCalledTimes(1);
     loading.dispose();
   });
 });

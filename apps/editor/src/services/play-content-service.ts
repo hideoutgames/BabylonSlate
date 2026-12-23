@@ -398,7 +398,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
 
   /** A closed document's content: from `stored` when the caller read it already, else read now. */
   const closedDocumentContent = async (
-    kind: "graph" | "code" | "scene" | "scene-layer" | "behaviour-tree" | "blackboard" | AnimGraphDocumentKind,
+    kind: "graph" | "code" | "scene" | "scene-layer" | AnimGraphDocumentKind,
     path: string,
     guid: string | undefined,
     stored: ReadonlyMap<string, StoredPlayDocument> | undefined,
@@ -651,13 +651,10 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const documents = [...classDocuments, ...embeddedDocuments];
     const animDocuments = await loadProjectAnimGraphDocuments(requiredGuids, openDocuments, strict, stored);
     const codeDocuments = await loadCodeDocuments(requiredGuids, openDocuments, strict, stored);
-    // Behaviour Trees are checked as their editor checks them; Play's closure checks the trees it loads.
-    const treeDiagnostics = await behaviourTreePlayDiagnostics(projectService.registry?.list() ?? [], async (kind, path) => {
-      const open = openDocuments.find((document) => document.id === documentId({ kind, path }));
-      if (open?.content) return open.content;
-      const guid = projectService.registry?.getByPath(path)?.header.guid;
-      return closedDocumentContent(kind, path, guid, stored);
-    }, requiredGuids);
+    // Behaviour Trees are checked as their editor checks them. Play checks its closure's trees in `checkPlayContent`:
+    // these scripts stay cached while a tree changes.
+    const treeDiagnostics = requiredGuids ? [] : await behaviourTreePlayDiagnostics(projectService.registry?.list() ?? [], async (kind, path) =>
+      openDocuments.find((document) => document.id === documentId({ kind, path }))?.content ?? projectService.loadDocument(kind, path));
     if (documents.length === 0 && animDocuments.length === 0 && codeDocuments.length === 0) {
       return { bundles: [], diagnostics: treeDiagnostics };
     }
@@ -1333,8 +1330,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
 
   /**
    * Play's content checks (`PlayAssetSourceHost.checkContent`): every Scene, Scene Layer, Timeline Clip asset and raw
-   * document of a Play closure, as the open document's Compiler Results checks it (`contentDiagnostics`). Each
-   * document's rows are kept per payload object and the catalogs they read, so a Play that reads the same documents
+   * document of a Play closure, as the open document's Compiler Results checks it (`contentDiagnostics`), and every
+   * Behaviour Tree against its Blackboard (`behaviourTreePlayDiagnostics`). Each document's content rows are kept per payload object and the catalogs they read, so a Play that reads the same documents
    * under the same Enums, Structures, Classes and Timeline Clips checks none of them again. The checks load with the first
    * Play, out of the Homepage's preload.
    */
@@ -1346,7 +1343,10 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const assets = registry.list();
     const context = projectContentDiagnosticContext({ assets, openDocuments: [...documentService.getState().openDocuments.values()], values });
     const key = fnv1a64(contentDiagnosticContextKey(context, assets.flatMap((asset) => asset.header.type === "Timeline" ? [[asset.header.guid, asset.header.name] as const] : [])));
-    return checked.flatMap((document) => {
+    const payloads = new Map(documents.map((document) => [document.path, document.payload]));
+    const treeDiagnostics = await behaviourTreePlayDiagnostics(
+      documents.map(({ guid, type, path }) => ({ path, header: { guid, type } })), async (_kind, path) => payloads.get(path));
+    return [...treeDiagnostics, ...checked.flatMap((document) => {
       const cached = contentCache.get(document.payload);
       if (cached && cached.key === `${key}\0${document.path}\0${document.name}`) return [...cached.diagnostics];
       const kind = documentKindForAssetType(document.type);
@@ -1354,7 +1354,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       const diagnostics = contentDiagnostics({ type: document.type, path: document.path, name: document.name, graphId, payload: document.payload }, context);
       contentCache.set(document.payload, { key: `${key}\0${document.path}\0${document.name}`, diagnostics });
       return [...diagnostics];
-    });
+    })];
   };
 
   return {
