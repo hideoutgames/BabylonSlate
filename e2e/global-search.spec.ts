@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
-import { createDefaultScene, type SerializedScene } from "../packages/core/src/scene";
+import { createDefaultScene, type SerializedScene } from "../packages/core/src/index";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene, openTestProject } from "./open-test-project";
 
