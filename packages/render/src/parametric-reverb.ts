@@ -25,6 +25,12 @@ function reverbCombFeedbackFromDecay(decay: number): number {
   return 0.35 + clamp01(decay) * 0.55;
 }
 
+/**
+ * The combs' low-pass Q in dB: 1 / sqrt(2), the flattest response, which never lifts a frequency. Web Audio's default
+ * (1 dB) lifts the ones below the cutoff by a quarter, so a long decay fed back more than it took in and grew without end.
+ */
+const REVERB_LOWPASS_Q_DB = -3.02;
+
 /** Low-pass Hz from baked damping (0..1, higher = duller). */
 function reverbLowpassFromDamping(damping: number): number {
   return 200 + (1 - clamp01(damping)) * 9800;
@@ -96,6 +102,7 @@ export function connectParametricReverb(
     const damping = context.createBiquadFilter();
     damping.type = "lowpass";
     damping.frequency.value = 3000;
+    damping.Q.value = REVERB_LOWPASS_Q_DB;
     wet.connect(delay);
     delay.connect(damping);
     damping.connect(feedback);

@@ -17,6 +17,7 @@ type MockNode = {
   delayTime: { value: number };
   type: string;
   frequency: { value: number };
+  Q: { value: number };
 };
 
 function mockAudioGraph(): {
@@ -41,6 +42,8 @@ function mockAudioGraph(): {
       delayTime: { value: 0 },
       type: "",
       frequency: { value: 0 },
+      // Web Audio's default.
+      Q: { value: 1 },
     };
     nodes.push(node);
     return node;
@@ -57,7 +60,34 @@ function mockAudioGraph(): {
   };
 }
 
+/** The highest gain a Web Audio low-pass gives any frequency (its biquad, whose Q is in dB). */
+function lowpassPeak(frequency: number, qDb: number, sampleRate = 48_000): number {
+  const w0 = 2 * Math.PI * frequency / sampleRate, alpha = Math.sin(w0) / (2 * 10 ** (qDb / 20)), cos = Math.cos(w0);
+  const b0 = (1 - cos) / 2, b1 = 1 - cos, a0 = 1 + alpha, a1 = -2 * cos, a2 = 1 - alpha;
+  let peak = 0;
+  for (let step = 0; step <= 4000; step++) {
+    const w = Math.PI * step / 4000;
+    const above = Math.hypot(b0 + b1 * Math.cos(w) + b0 * Math.cos(2 * w), b1 * Math.sin(w) + b0 * Math.sin(2 * w));
+    peak = Math.max(peak, above / Math.hypot(a0 + a1 * Math.cos(w) + a2 * Math.cos(2 * w), a1 * Math.sin(w) + a2 * Math.sin(2 * w)));
+  }
+  return peak;
+}
+
 describe("parametric reverb topology", () => {
+  it("dies away at every decay and damping a profile can hold", () => {
+    const { context, input, output, nodes } = mockAudioGraph();
+    const reverb = connectParametricReverb(context, input, output);
+    // Each comb: a delay through its low-pass into a gain that feeds the delay again.
+    const combs = nodes.filter((node) => node.kind === "filter")
+      .map((filter) => ({ filter, feedback: filter.connections.find((node) => node.connections.some((next) => next.connections.includes(filter)))! }));
+    expect(combs).toHaveLength(AUDIO_REVERB_COMB_COUNT);
+    for (const decay of [0, 0.5, 0.8, 1, 2]) for (const damping of [0, 0.5, 1]) {
+      reverb.setProfile({ wet: 1, decay, damping });
+      for (const { filter, feedback } of combs)
+        expect(feedback.gain.value * lowpassPeak(filter.frequency.value, filter.Q.value)).toBeLessThan(0.95);
+    }
+  });
+
   it("locks one shared bus to four combs and two all-passes", () => {
     const topology = parametricReverbTopology();
     expect(topology.combDelays).toHaveLength(AUDIO_REVERB_COMB_COUNT);
