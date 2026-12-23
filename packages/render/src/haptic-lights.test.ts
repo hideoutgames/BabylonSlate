@@ -430,6 +430,43 @@ describe("HapticLightingBlock and the HapticLights block", () => {
     expect(valid.has(created[1]!)).toBe(true);
   });
 
+  it("binds environment and Material record buffers made after a restore, never those of the lost context", async () => {
+    const { engine, scene } = host();
+    const { mesh, material } = await litBox(scene);
+    const twin = (await litBox(scene)).material;
+    await drawnDefines(scene, mesh, material);
+    const made = new Set<unknown>();
+    const create = engine.createUniformBuffer.bind(engine);
+    vi.spyOn(engine, "createUniformBuffer").mockImplementation((...args) => { const buffer = create(...args); made.add(buffer); return buffer; });
+    const effect = mesh.subMeshes[0]!.effect!;
+    const bound = new Map<string, unknown>();
+    vi.spyOn(effect, "bindUniformBuffer").mockImplementation((buffer, name) => { bound.set(name, buffer); });
+    const bind = (drawn: NodeMaterial) => {
+      bound.clear();
+      // Babylon skips the binds of a Material it has just bound.
+      scene.resetCachedMaterial();
+      drawn.bindForSubMesh(mesh.computeWorldMatrix(true), mesh, mesh.subMeshes[0]!);
+      return { environment: bound.get("HapticEnvironment"), record: bound.get("HapticMaterial") };
+    };
+    const before = bind(material);
+    expect(before.environment).toBeDefined();
+    expect(before.record).toBeDefined();
+    // Materials of one graph and values bind one record buffer.
+    expect(bind(twin).record).toBe(before.record);
+
+    // Babylon's restore rebuilds its own UniformBuffer wrappers, then tells its observers.
+    made.clear();
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    const after = bind(material);
+    expect(after.environment).not.toBe(before.environment);
+    expect(after.record).not.toBe(before.record);
+    expect(made.has(after.environment)).toBe(true);
+    expect(made.has(after.record)).toBe(true);
+    // They share the new buffer.
+    expect(bind(twin).record).toBe(after.record);
+    expect(bind(material).environment).toBe(after.environment);
+  });
+
   it("writes the Scene's lights as records, the first hemispheric light as the fill and rect lights by their half extents", async () => {
     const { scene } = host();
     const fill = new HemisphericLight("fill", Vector3.Up(), scene);
