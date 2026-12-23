@@ -13,6 +13,22 @@ afterEach(() => {
 });
 
 describe("NamedListEditor", () => {
+  it("keeps a repeated name being added, and says so, where the list holds one of each", () => {
+    const onChange = vi.fn();
+    render(<NamedListEditor values={["Default", "Loot"]} onChange={onChange} itemLabel="Sorting Layer" uniqueNames />);
+    const field = screen.getByTestId("named-list-add-value") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: " Loot " } });
+    fireEvent.click(screen.getByTestId("named-list-add"));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(field.value).toBe(" Loot ");
+    expect(screen.getByRole("alert").textContent).toBe('Sorting Layer "Loot" already exists.');
+    // Typing on clears the message, and the new name is added.
+    fireEvent.change(field, { target: { value: "Loot 2" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByTestId("named-list-add"));
+    expect(onChange.mock.calls).toEqual([[["Default", "Loot", "Loot 2"]]]);
+  });
+
   it("edits, adds, removes, and reorders string rows", () => {
     const onChange = vi.fn();
     render(

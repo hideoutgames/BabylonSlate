@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@haptic/ui/components/button";
+import { FieldError } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { CommitTextInput } from "./commit-text-input";
 import { ListRowActions } from "./list-row-actions";
@@ -18,6 +19,8 @@ export interface NamedListEditorProps {
   itemLabel?: string;
   addPlaceholder?: string;
   addLabel?: string;
+  /** The list holds one of each name: adding one it already has keeps the typed text and says so. */
+  uniqueNames?: boolean;
   /** When set, Add is a button only — used for asset-pick rows. */
   onAdd?: () => void;
   /** Extra buttons after the Add button (with `onAdd`), such as an action on the host's selected row. */
@@ -50,12 +53,14 @@ export function NamedListEditor({
   itemLabel = "Name",
   addPlaceholder = "name",
   addLabel = "Add",
+  uniqueNames = false,
   onAdd,
   addActions,
   renderItem,
   "data-testid": testId,
 }: NamedListEditorProps) {
   const [draft, setDraft] = useState("");
+  const [repeated, setRepeated] = useState<string | null>(null);
   // Row keys follow rows through move and remove; keying by value would
   // remount the input on every keystroke and drop focus.
   const rowKeys = useRef({ next: 0, keys: [] as number[] });
@@ -66,6 +71,10 @@ export function NamedListEditor({
   const addDraft = () => {
     const name = draft.trim();
     if (!name) return;
+    if (uniqueNames && values.includes(name)) {
+      setRepeated(name);
+      return;
+    }
     onChange([...values, name]);
     setDraft("");
   };
@@ -147,7 +156,11 @@ export function NamedListEditor({
             className={`${ROW_CONTROL} min-w-0 flex-1`}
             value={draft}
             placeholder={addPlaceholder}
-            onChange={(event) => setDraft(event.target.value)}
+            aria-invalid={repeated !== null}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setRepeated(null);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter") addDraft();
             }}
@@ -165,6 +178,7 @@ export function NamedListEditor({
           </Button>
         </div>
       )}
+      {repeated !== null ? <FieldError className="px-1">{`${itemLabel} "${repeated}" already exists.`}</FieldError> : null}
     </div>
   );
 }

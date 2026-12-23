@@ -23,7 +23,7 @@ Double-tap a Material Instance to open it.
 | Setting | Description |
 | --- | --- |
 | Parent | A Material or another Material Instance. |
-| Parameters | One row per parameter, showing the inherited value. Edit a row to override it; the row is marked **Overridden**. Reset it, or set it back to the parent's value, to inherit again. |
+| Parameters | One row per parameter, showing the inherited value. Edit a row to override it; an overridden row shows its **Reset** button. Reset it, or set it back to the parent's value, to inherit again. |
 | Remove Unused | Appears when the instance overrides parameters the parent no longer has, or has with another type. It clears those overrides. |
 
 ## Notes

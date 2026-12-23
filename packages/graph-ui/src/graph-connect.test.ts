@@ -1010,6 +1010,22 @@ describe("filterPaletteForPin", () => {
     });
   });
 
+  it("wires a new row by the pin named as the dragged one is, whatever its unit, among pins of the type it would take", () => {
+    const vec2 = (id: string, name: string, direction: "in" | "out"): SerializedPin => ({ id, name, kind: "data", direction, type: { kind: "vec2" } });
+    const elementInput: PaletteNode = {
+      id: "input.ui", title: "User Interface Input", category: "ui",
+      pins: [vec2("uv", "Element UV", "out"), vec2("size", "Element Size (Pixels)", "out"), vec2("position", "Element Position (Pixels)", "out"),
+        { id: "depth", name: "Depth Position", kind: "data", direction: "out", type: { kind: "vec3" } }],
+    };
+    const from = (name: string) => paletteConnectPin(elementInput, vec2("dragged", name, "in"))?.id;
+    expect(from("Position (Pixels)")).toBe("position");
+    expect(from("Size (Pixels)")).toBe("size");
+    expect(from("UV")).toBe("uv");
+    // No name in common: the first pin that fits. Part of a word is no name.
+    expect(from("Offset")).toBe("uv");
+    expect(from("ion")).toBe("uv");
+  });
+
   it("wires a row dragged from an Any input by the value it gives, never past it to a status Bool", () => {
     const dataPin = (id: string, direction: "in" | "out", type: SerializedPin["type"]): SerializedPin =>
       ({ id, name: id, kind: "data", direction, type });

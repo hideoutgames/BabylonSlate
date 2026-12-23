@@ -75,11 +75,11 @@ export function materialInstanceParameterRows(
     const current = own?.kind === inherited.kind ? own : inherited;
     const set = (value: MaterialParameterValue | null, mergeKey?: string) =>
       options.commit(setMaterialInstanceOverride(document, name, value, inherited), mergeKey);
+    // An override shows by the row's Reset, which every row has room for: a line of its own would move the rows below.
     const base = {
       id: `parameter-${name}`,
       label: name,
       testId: `material-instance-parameter-${name}`,
-      status: own?.kind === inherited.kind ? "Overridden" : undefined,
     };
     if (inherited.kind === "float") {
       return {

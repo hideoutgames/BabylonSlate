@@ -226,6 +226,7 @@ export function ProjectGameSettings({
               });
             }}
             itemLabel="Sorting Layer"
+            uniqueNames
             addPlaceholder="New Layer"
             addLabel="Add Layer"
             data-testid="settings-sorting-layers"

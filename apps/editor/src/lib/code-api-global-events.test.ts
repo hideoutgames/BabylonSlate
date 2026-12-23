@@ -89,7 +89,10 @@ async function session(scripts: ScriptBundleEntry[]) {
 
 /** The session's script host, to call a Code method as a graph's Call Function does. */
 function scriptHost(runtime: RuntimeDriver) {
-  return (runtime as unknown as { scriptHost: { invokeEngineFunction(self: unknown, name: string, args: Record<string, unknown>): unknown } }).scriptHost;
+  return (runtime as unknown as { scriptHost: {
+    invokeEngineFunction(self: unknown, name: string, args: Record<string, unknown>): unknown;
+    globalEventReceivers(): readonly { self: unknown }[];
+  } }).scriptHost;
 }
 
 const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
