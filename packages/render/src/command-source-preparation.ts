@@ -293,16 +293,9 @@ export class CommandSourcePreparation {
       load.waiting.clear();
       for (const request of members) {
         if (!this.isPending(request)) continue;
-        const slot = this.slotOf(request.slotId);
-        slot.pending.delete(request.key);
-        const error = new Error(`Assets ${request.guids.join(", ")} for actor slot ${request.slotId} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
-        slot.failures.set(request.key, error);
-        slot.followers.push(...request.followers);
-        this.giveUp(slot);
-        request.reject(error);
-        this.onError(error);
-        // The previous visual stays valid; commands queued behind it still apply.
-        this.flushFollowers(request.slotId);
+        this.fail(request, new Error(`Assets ${request.guids.join(", ")} for actor slot ${request.slotId} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }));
+        // The previous visual stays valid; the slot's other assignments and the commands queued behind it still apply.
+        this.publishSlot(request.slotId);
       }
     } finally {
       try { if (release) this.release(release, first.slotId); }
@@ -312,19 +305,14 @@ export class CommandSourcePreparation {
 
   private publishSlot(slotId: number): void {
     const requested = this.slots.get(slotId);
-    if (!requested || requested.failures.size) return;
+    if (!requested) return;
     for (const request of [...requested.pending.values()]) {
       const release = request.preparedRelease;
       if (!release) return;
       try { request.apply(request.command); }
       catch (cause) {
-        const error = new Error(`Prepared assignment for actor slot ${slotId} failed: ${String(cause)}`, { cause });
-        const failed = this.slotOf(slotId);
-        failed.failures.set(request.key, error);
-        this.giveUp(failed);
-        this.onError(error);
-        this.flushFollowers(slotId);
-        return;
+        this.fail(request, new Error(`Prepared assignment for actor slot ${slotId} failed: ${String(cause)}`, { cause }));
+        continue;
       }
       const slot = this.slotOf(slotId);
       const previous = slot.retained.get(request.key);
@@ -339,12 +327,20 @@ export class CommandSourcePreparation {
     this.flushFollowers(slotId);
   }
 
-  /** One of the slot's assignments failed: the others are given up, and what waited for them applies to what it shows. */
-  private giveUp(slot: SlotSources): void {
-    for (const pending of [...slot.pending.values()]) {
-      slot.followers.push(...pending.followers);
-      this.cancel(pending);
-    }
+  /**
+   * One assignment failed, alone: the slot keeps what that one would have replaced, its other assignments still apply
+   * in the order they arrived, and the failure stays on record for readiness until the same assignment is sent again.
+   */
+  private fail(request: Request, error: Error): void {
+    const slot = this.slotOf(request.slotId);
+    slot.pending.delete(request.key);
+    if (request.preparedRelease) this.release(request.preparedRelease, request.slotId);
+    request.preparedRelease = undefined;
+    slot.failures.set(request.key, error);
+    // What waited for it applies to what the slot shows, after everything else it still loads.
+    slot.followers.push(...request.followers.splice(0));
+    request.reject(error);
+    this.onError(error);
   }
 
   private flushFollowers(slotId: number): void {

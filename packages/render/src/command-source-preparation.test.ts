@@ -163,6 +163,61 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  it("keeps a slot's other assignments when the sources of one fail", async () => {
+    const broken = deferred<() => void>();
+    const model = deferred<() => void>();
+    const errors: string[] = [];
+    const applied: string[] = [];
+    const preparation = new CommandSourcePreparation({ onError: (error) => { errors.push(error.message); } });
+    preparation.setLoader(async ([guid]) => guid === "broken" ? broken.promise : guid === "model" ? model.promise : () => undefined);
+    const apply = (command: CommandMessage) => {
+      applied.push(command.type === "assignMesh" ? `mesh ${command.meshAssetGuid}` : command.type === "assignMaterial" ? `material ${command.materialAssetGuid}`
+        : command.type === "assignParticle" ? `effect ${command.particleSystemGuid}` : command.type);
+    };
+    const effect = (particleSystemGuid: string): CommandMessage => ({ type: "assignParticle", slotId: 7, actorGuid: "actor", componentId: "fx", particleSystemGuid });
+    preparation.receive({ type: "assignMaterial", slotId: 7, materialAssetGuid: "broken", componentId: "body" }, apply);
+    preparation.receive({ type: "assignMaterial", slotId: 7, materialAssetGuid: "paint" }, apply);
+    preparation.receive(effect("sparks"), apply);
+    preparation.receive(mesh("model"), apply);
+    preparation.receive({ type: "attachToBone", slotId: 7, targetSlotId: 3, boneName: "hand" }, apply);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(applied).toEqual([]);
+    broken.reject(new Error("Missing source file"));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    // Those sent before the one still loading apply in the order they were sent; the rest wait for it.
+    expect(applied).toEqual(["material paint", "effect sparks"]);
+    model.resolve(() => undefined);
+    await expect(preparation.whenReady([7])).rejects.toThrow("Assets broken for actor slot 7 failed: Missing source file");
+    expect(applied).toEqual(["material paint", "effect sparks", "mesh model", "attachToBone"]);
+    // The failure stays on record for readiness, and holds nothing sent afterwards back.
+    preparation.receive(effect("smoke"), apply);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(applied).toEqual(["material paint", "effect sparks", "mesh model", "attachToBone", "effect smoke"]);
+    await expect(preparation.whenReady([7])).rejects.toThrow("Missing source file");
+    expect(errors).toEqual(["Assets broken for actor slot 7 failed: Missing source file"]);
+    preparation.dispose();
+  });
+
+  it("keeps a slot's other assignments when applying one of them fails", async () => {
+    const released: string[] = [];
+    const applied: string[] = [];
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(async ([guid]) => () => { released.push(guid); });
+    const apply = (command: CommandMessage) => {
+      if (command.type === "assignMesh") throw new Error("No such model");
+      applied.push(command.type);
+    };
+    preparation.receive(mesh("model"), apply);
+    preparation.receive({ type: "assignMaterial", slotId: 7, materialAssetGuid: "paint" }, apply);
+    preparation.receive({ type: "attachToBone", slotId: 7, targetSlotId: 3, boneName: "hand" }, apply);
+    await expect(preparation.whenReady([7])).rejects.toThrow("No such model");
+    expect(applied).toEqual(["assignMaterial", "attachToBone"]);
+    // What the failed assignment prepared is let go; what the applied one prepared stays held.
+    expect(released).toEqual(["model"]);
+    preparation.dispose();
+    expect(released).toEqual(["model", "paint"]);
+  });
+
   it("cancels a despawned consumer and releases late preparation without publishing it", async () => {
     const result = deferred<() => void>();
     let signal: AbortSignal | undefined;
