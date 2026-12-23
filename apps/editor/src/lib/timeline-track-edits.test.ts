@@ -94,6 +94,16 @@ describe("keys", () => {
     expect(shiftTimelineKeys(base, both, 0)).toBe(base);
   });
 
+  it("never moves keys before the start because one is past the end of a shortened clip", () => {
+    const base = { ...clip(), length: 1.5 };
+    const both = snapshotTimelineKeys(base, [{ trackId: "a", keyId: "a0" }, { trackId: "a", keyId: "a2" }]);
+    expect(times(shiftTimelineKeys(base, both, 0), "a")).toEqual([0, 2]);
+    expect(times(shiftTimelineKeys(base, both, 1), "a")).toEqual([0, 2]);
+    expect(times(shiftTimelineKeys(base, both, -1), "a")).toEqual([0, 2]);
+    const past = snapshotTimelineKeys(base, [{ trackId: "a", keyId: "a2" }]);
+    expect(times(shiftTimelineKeys(base, past, -1), "a")).toEqual([0, 1]);
+  });
+
   it("deletes, copies and pastes keys at the playhead", () => {
     expect(times(deleteTimelineKeys(clip(), [{ trackId: "a", keyId: "a2" }]), "a")).toEqual([0]);
     const copied = copyTimelineKeys(clip(), [{ trackId: "a", keyId: "a2" }, { trackId: "b", keyId: "b1" }])!;

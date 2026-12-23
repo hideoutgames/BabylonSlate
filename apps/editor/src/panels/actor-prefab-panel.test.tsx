@@ -22,7 +22,7 @@ if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined")
 const frameActor = vi.hoisted(() => vi.fn());
 const setSelectedIds = vi.hoisted(() => vi.fn());
 const renameComponent = vi.hoisted(() => vi.fn());
-const removeSelected = vi.hoisted(() => vi.fn());
+const removeComponents = vi.hoisted(() => vi.fn());
 const duplicateComponents = vi.hoisted(() => vi.fn());
 const setSelectedMemberId = vi.hoisted(() => vi.fn());
 const setSelectedNodeIds = vi.hoisted(() => vi.fn());
@@ -50,7 +50,7 @@ vi.mock("../context/prefab-editing-context", () => ({
     selectedIds: harness.selectedIds,
     setSelectedIds,
     addComponent: vi.fn(),
-    removeSelected,
+    removeComponents,
     duplicateComponents,
     reparentComponent,
     renameComponent,
@@ -127,7 +127,7 @@ afterEach(() => {
   frameActor.mockClear();
   setSelectedIds.mockClear();
   renameComponent.mockClear();
-  removeSelected.mockClear();
+  removeComponents.mockClear();
   duplicateComponents.mockClear();
   setSelectedMemberId.mockClear();
   setSelectedNodeIds.mockClear();
@@ -249,7 +249,7 @@ describe("ActorPrefabPanel", () => {
     fireEvent.click(screen.getByTestId("prefab-row-menu-mesh-2"));
     expect(setSelectedIds).toHaveBeenLastCalledWith(["mesh-2"]);
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-    expect(removeSelected).toHaveBeenCalledOnce();
+    expect(removeComponents).toHaveBeenCalledOnce();
   });
 
   it("keeps Delete unavailable for an inherited component", async () => {
@@ -261,7 +261,7 @@ describe("ActorPrefabPanel", () => {
     const remove = await screen.findByRole("menuitem", { name: "Delete" });
     expect(remove.getAttribute("aria-disabled")).toBe("true");
     fireEvent.keyDown(screen.getByRole("tree"), { key: "Delete", code: "Delete" });
-    expect(removeSelected).not.toHaveBeenCalled();
+    expect(removeComponents).not.toHaveBeenCalled();
   });
 
   it("duplicates from a row menu after Rename, and with Mod+D while the tree has focus", async () => {
@@ -309,11 +309,11 @@ describe("ActorPrefabPanel", () => {
     const search = screen.getByTestId("prefab-component-search");
     search.focus();
     fireEvent.keyDown(search, { key: "Delete", code: "Delete" });
-    expect(removeSelected).not.toHaveBeenCalled();
+    expect(removeComponents).not.toHaveBeenCalled();
     const tree = screen.getByRole("tree");
     tree.focus();
     fireEvent.keyDown(tree, { key: "Delete", code: "Delete" });
-    await waitFor(() => expect(removeSelected).toHaveBeenCalledOnce());
+    await waitFor(() => expect(removeComponents).toHaveBeenCalledOnce());
   });
 
   describe("with graphs that use the component", () => {
@@ -335,7 +335,7 @@ describe("ActorPrefabPanel", () => {
       fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
       expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero (This Asset)1");
       fireEvent.click(screen.getByTestId("delete-references-cancel"));
-      expect(removeSelected).not.toHaveBeenCalled();
+      expect(removeComponents).not.toHaveBeenCalled();
     });
 
     it("deletes with the Delete key once the warning is confirmed", async () => {
@@ -345,7 +345,22 @@ describe("ActorPrefabPanel", () => {
       tree.focus();
       fireEvent.keyDown(tree, { key: "Delete", code: "Delete" });
       fireEvent.click(await screen.findByTestId("delete-references-confirm"));
-      expect(removeSelected).toHaveBeenCalledOnce();
+      expect(removeComponents).toHaveBeenCalledExactlyOnceWith(["mesh-1"]);
+    });
+
+    it("deletes what was selected when Delete was pressed, not a selection made while the warning is up", async () => {
+      useMesh();
+      harness.components = [createMeshComponent("mesh-1", "box"), createMeshComponent("mesh-2", "box")];
+      const view = render(<KeybindProvider><ActorPrefabPanel {...({} as IDockviewPanelProps)} /></KeybindProvider>);
+      const tree = screen.getByRole("tree");
+      tree.focus();
+      fireEvent.keyDown(tree, { key: "Delete", code: "Delete" });
+      const confirm = await screen.findByTestId("delete-references-confirm");
+      harness.selectedId = "mesh-2";
+      harness.selectedIds = ["mesh-2"];
+      view.rerender(<KeybindProvider><ActorPrefabPanel {...({} as IDockviewPanelProps)} /></KeybindProvider>);
+      fireEvent.click(confirm);
+      expect(removeComponents).toHaveBeenCalledExactlyOnceWith(["mesh-1"]);
     });
   });
 

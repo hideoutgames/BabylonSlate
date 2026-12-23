@@ -168,18 +168,19 @@ export function snapshotTimelineKeys(clip: SerializedTimelineClip, refs: readonl
   return snapshot;
 }
 
+/**
+ * `delta`, as far as keys at these times stay inside a clip of `length`. Keys already past the end (of a clip made
+ * shorter) move no further out, and never pull the others with them.
+ */
+export function clampKeyTimesShift(times: readonly number[], delta: number, length: number): number {
+  if (times.length === 0) return 0;
+  const furthest = Math.max(0, length - Math.max(...times));
+  return Math.max(-Math.min(...times), Math.min(furthest, delta));
+}
+
 /** The shift that keeps every snapshot key inside the clip. */
 export function clampTimelineKeyShift(snapshot: ReadonlyMap<string, readonly TimelineKey[]>, delta: number, length: number): number {
-  let earliest = Number.POSITIVE_INFINITY;
-  let latest = Number.NEGATIVE_INFINITY;
-  for (const keys of snapshot.values()) {
-    for (const key of keys) {
-      earliest = Math.min(earliest, key.Time);
-      latest = Math.max(latest, key.Time);
-    }
-  }
-  if (!Number.isFinite(earliest)) return 0;
-  return Math.min(length - latest, Math.max(-earliest, delta));
+  return clampKeyTimesShift([...snapshot.values()].flat().map((key) => key.Time), delta, length);
 }
 
 /**

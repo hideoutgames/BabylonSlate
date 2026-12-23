@@ -9,7 +9,7 @@ import { frameAt } from "@haptic/editor-kit";
 import { TIMELINE_CLIP_BUILT_IN_DISPATCHERS, isTimelineClipClassId } from "@haptic/object-model";
 import { defaultValueForMember } from "@haptic/scripting";
 import { syncDispatcher } from "./class-members";
-import { copyTimelineKeys, pasteTimelineKeys, type CopiedTimelineKeys, type NewId, type TrackKeyRef } from "./timeline-track-edits";
+import { clampKeyTimesShift, copyTimelineKeys, pasteTimelineKeys, type CopiedTimelineKeys, type NewId, type TrackKeyRef } from "./timeline-track-edits";
 
 /**
  * Pure edits of a clip's Custom Event Tracks: each declares one Event
@@ -161,9 +161,7 @@ export function snapshotTimelineEventKeys(clip: SerializedTimelineClip, refs: re
 
 /** The shift that keeps every snapshot key inside the clip. */
 export function clampTimelineEventKeyShift(snapshot: ReadonlyMap<string, readonly TimelineEventKey[]>, delta: number, length: number): number {
-  const times = [...snapshot.values()].flat().map((key) => key.time);
-  if (times.length === 0) return delta;
-  return Math.min(length - Math.max(...times), Math.max(-Math.min(...times), delta));
+  return clampKeyTimesShift([...snapshot.values()].flat().map((key) => key.time), delta, length);
 }
 
 /** `base` with the snapshot keys moved by `delta` seconds; a moved key replaces an unmoved one on its frame. */
@@ -173,7 +171,7 @@ export function shiftTimelineEventKeys(
   delta: number,
 ): SerializedTimelineClip {
   const shift = clampTimelineEventKeyShift(snapshot, delta, base.length);
-  if (shift === 0 || snapshot.size === 0) return base;
+  if (shift === 0) return base;
   return mapEventTracks(base, (track) => {
     const moving = snapshot.get(track.id);
     if (!moving) return track;

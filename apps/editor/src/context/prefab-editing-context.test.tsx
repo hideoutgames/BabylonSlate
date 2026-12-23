@@ -53,7 +53,7 @@ function SelectionProbe() {
     setSelectedId,
     setSelectedIds,
     addComponent,
-    removeSelected,
+    removeComponents,
     components,
   } = usePrefabEditing();
   return (
@@ -101,9 +101,16 @@ function SelectionProbe() {
       <button
         type="button"
         data-testid="remove-selected"
-        onClick={removeSelected}
+        onClick={() => removeComponents(selectedIds)}
       >
         Remove
+      </button>
+      <button
+        type="button"
+        data-testid="remove-others"
+        onClick={() => removeComponents(components.map((component) => component.id).filter((id) => !selectedIds.includes(id)))}
+      >
+        Remove Others
       </button>
     </>
   );
@@ -724,7 +731,7 @@ describe("PrefabEditingContext selection", () => {
     expect(ids.endsWith(primary)).toBe(true);
   });
 
-  it("removeSelected deletes every selected local component", () => {
+  it("removeComponents deletes every selected local component", () => {
     render(
       <PrefabEditingProvider>
         <SelectionProbe />
@@ -743,6 +750,37 @@ describe("PrefabEditingContext selection", () => {
     expect(screen.getByTestId("prefab-primary-id").textContent).toBe(
       PREFAB_ROOT_ID,
     );
+  });
+
+  it("removeComponents keeps a selection it does not delete", () => {
+    documentOverrides.value = {
+      openDocuments: [{
+        id: "graph:assets/Hero.class.hasset",
+        ref: { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero Class" },
+        content: {
+          nodes: [], edges: [], members: [],
+          components: [
+            { id: "prefab-mesh", classId: "MeshComponent", properties: {}, parentId: null },
+            { id: "light", classId: "PointLightComponent", properties: {}, parentId: null },
+          ],
+        },
+        layout: null,
+        dirty: false,
+      }],
+    };
+    render(
+      <PrefabEditingProvider>
+        <SelectionProbe />
+      </PrefabEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("select-mesh-exclusive"));
+    applyGraphChange.mockClear();
+    fireEvent.click(screen.getByTestId("remove-others"));
+    expect(applyGraphChange).toHaveBeenCalledExactlyOnceWith(
+      "graph:assets/Hero.class.hasset",
+      expect.objectContaining({ components: [expect.objectContaining({ id: "prefab-mesh" })] }),
+    );
+    expect(screen.getByTestId("prefab-selected-ids").textContent).toBe("prefab-mesh");
   });
 
   it("merges assetGuid onto MeshComponent defaults and parents under the selected row", () => {

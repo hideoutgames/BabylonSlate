@@ -76,7 +76,11 @@ interface PrefabEditingContextValue {
   setSelectedId: (id: string | null) => void;
   setSelectedIds: (ids: string[]) => void;
   addComponent: (selection: AddComponentSelection) => void;
-  removeSelected: () => void;
+  /**
+   * Delete: removes each owned component with its subtree, as one edit. The root and inherited components (and any
+   * with inherited children) are skipped. A selection it empties becomes the root.
+   */
+  removeComponents: (componentIds: readonly string[]) => void;
   /**
    * Duplicate: copies each owned component with its subtree right after it, as one edit, and selects the copies.
    * The root and inherited components (and any with inherited children) are skipped, as Delete skips them.
@@ -397,9 +401,9 @@ export function PrefabEditingProvider({
     [components, getOpenDocuments, selectedId, upsertLocalFromViews, viewportMode],
   );
 
-  const removeSelected = useCallback(() => {
+  const removeComponents = useCallback((componentIds: readonly string[]) => {
     const doomed = new Set<string>();
-    for (const id of selectedIds) {
+    for (const id of componentIds) {
       if (id === PREFAB_ROOT_ID) continue;
       const selected = components.find((component) => component.id === id);
       if (selected?.inheritedFrom) continue;
@@ -417,8 +421,11 @@ export function PrefabEditingProvider({
     upsertLocalFromViews(
       components.filter((component) => !doomed.has(component.id)),
     );
-    setSelectedIds([PREFAB_ROOT_ID]);
-  }, [components, selectedIds, upsertLocalFromViews]);
+    setSelectedIds((current) => {
+      const kept = current.filter((id) => !doomed.has(id));
+      return kept.length > 0 ? kept : [PREFAB_ROOT_ID];
+    });
+  }, [components, upsertLocalFromViews]);
 
   const duplicateComponents = useCallback(
     (componentIds: readonly string[]) => {
@@ -708,7 +715,7 @@ export function PrefabEditingProvider({
       setSelectedId,
       setSelectedIds,
       addComponent,
-      removeSelected,
+      removeComponents,
       duplicateComponents,
       reparentComponent,
       wrapComponents,
@@ -739,7 +746,7 @@ export function PrefabEditingProvider({
       applyPivotTransform,
       components,
       inheritedComponents,
-      removeSelected,
+      removeComponents,
       duplicateComponents,
       reparentComponent,
       wrapComponents,

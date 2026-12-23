@@ -182,7 +182,7 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
     selectedIds,
     setSelectedIds,
     addComponent,
-    removeSelected,
+    removeComponents,
     duplicateComponents,
     reparentComponent,
     renameComponent,
@@ -271,6 +271,8 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
   const deleteCheck = useDeleteWithReferenceCheck();
   /** Delete the selection, asking first when graphs use one of the components going with it. */
   const deleteSelected = () => {
+    // What is selected now goes, whatever is selected once the graphs are searched and the question answered.
+    const requested = selectedIds;
     const doomed = new Set<string>();
     for (const id of selectedIds) {
       if (id === PREFAB_ROOT_ID) continue;
@@ -294,7 +296,7 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
         : [],
       label: single ? prefabComponentLabelParts(single).name : `${doomed.size} Components`,
       plural: !single,
-      perform: () => latest.current.removeSelected(),
+      perform: () => latest.current.removeComponents(requested),
     });
   };
 
@@ -401,9 +403,9 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
 
   // Menus opened on a row act on the selection that opening made, so their
   // items call the latest handlers rather than those of the render that built them.
-  const latest = useRef({ removeSelected, deleteSelected, duplicateComponents });
+  const latest = useRef({ removeComponents, deleteSelected, duplicateComponents });
   useLayoutEffect(() => {
-    latest.current = { removeSelected, deleteSelected, duplicateComponents };
+    latest.current = { removeComponents, deleteSelected, duplicateComponents };
   });
 
   /** A row menu acts on the selection, or on the row alone when it is outside it. */
