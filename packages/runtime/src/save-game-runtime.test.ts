@@ -6,6 +6,7 @@ import type { CompiledScript } from "./script-host";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import type { LogicGraph } from "@haptic/scripting";
 import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
+import type { Actor } from "@haptic/object-model";
 import { variablesAtRelease } from "./testing/released-variables";
 
 class MemoryStorage implements SaveGameStorage {
@@ -658,6 +659,31 @@ describe("runtime Save Game", () => {
         expect(reports()).toEqual([]);
         expect((await service.loadGame({ slot: "before" })).ok).toBe(true);
         expect(reports()).toEqual([expect.stringMatching(/^warning: .*Hiker no longer has the component \(pack\)/)]);
+      } finally { runtime.stop(); }
+    });
+
+    it("saves a destroyed actor or component a variable still names as empty", async () => {
+      const turret: CompiledScript = { ...beginning("Turret", ""), variables: [{ id: "m-target", name: "target", type: "Actor" },
+        { id: "m-weapon", name: "weapon", type: "ActorComponent" }, { id: "m-seen", name: "seen", type: "Actor", container: "array" }] };
+      const { runtime, service } = await level([
+        createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-target", "m-weapon", "m-seen"] }) }),
+        createActor("enemy", "Enemy", { components: [{ id: "gun", classId: "ActorComponent", properties: {} }] }),
+      ], [turret]);
+      try {
+        const world = runtime.getWorld();
+        const [actor, enemy] = [world.findActor("turret")!, world.findActor("enemy")!];
+        actor.setVariable("target", enemy);
+        actor.setVariable("weapon", enemy.components[0]);
+        actor.setVariable("seen", [enemy, actor]);
+        world.destroyActor("enemy");
+        world.flushPending();
+        // Script references read as empty at once; the collector clears the variables on a later pass.
+        expect((actor.getVariable("target") as Actor).destroyed).toBe(true);
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        expect(await service.loadGame()).toMatchObject({ ok: true });
+        expect(actor.getVariable("target")).toBeNull();
+        expect(actor.getVariable("weapon")).toBeNull();
+        expect(actor.getVariable("seen")).toEqual([null, actor]);
       } finally { runtime.stop(); }
     });
 

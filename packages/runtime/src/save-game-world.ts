@@ -287,12 +287,14 @@ export class SaveGameWorld {
   }
 
   private encode(value: unknown, seen = new Set<object>()): SaveGameValue {
+    // A destroyed object counts as empty everywhere, before the collector has cleared the variable that holds it.
     if (value instanceof ActorComponent) {
-      if (!value.owner) return null;
+      if (value.destroyed || !value.owner || value.owner.destroyed) return null;
       if (!this.identity.has(value.owner) && this.host.isSpawned(value.owner)) throw new SaveGameError("incompatible", "Register spawned reference targets before saving.");
       return { $saveReference: "component", actor: this.identity.get(value.owner) ?? value.owner.guid, component: componentId(value) };
     }
     if (value instanceof Actor) {
+      if (value.destroyed) return null;
       if (!this.identity.has(value) && this.host.isSpawned(value)) throw new SaveGameError("incompatible", "Register spawned reference targets before saving.");
       return { $saveReference: "actor", actor: this.identity.get(value) ?? value.guid };
     }
@@ -369,7 +371,7 @@ export class SaveGameWorld {
     for (const actor of this.host.world.getActors()) this.track(actor, this.host.isSpawned(actor));
     const actors = [...this.tracked.values()].filter((entry) => !entry.actor.destroyed || entry.selection.destruction)
       .map((entry) => this.captureActor(entry));
-    // Validate references before persisting, including references to a destroyed target.
+    // Validate references before persisting.
     const snapshot = { version: 1, sceneId: this.scene, actors } satisfies WorldSave;
     this.validateReferences(snapshot, this.liveTargets());
     for (const entry of this.tracked.values()) entry.captured = true;
