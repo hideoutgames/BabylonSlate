@@ -1,6 +1,7 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { CascadedShadowGenerator } from "@babylonjs/core/Lights/Shadows/cascadedShadowGenerator";
+import type { BoundingBox } from "@babylonjs/core/Culling/boundingBox";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import type { IShadowLight } from "@babylonjs/core/Lights/shadowLight";
@@ -292,7 +293,18 @@ function reachesCascade(
 }
 
 /**
- * The cascades (a bit each) a caster's bounding sphere reaches and that draw it: the first whatever its size, a later
+ * Whether a world box (its centre and half size) may touch a cascade's rectangle: the caster lists' own test. A caster's
+ * box holds what it draws; Babylon's world radius falls short of the ends of a long mesh scaled unevenly and turned.
+ */
+function boxReachesCascadeRectangle(m: ArrayLike<number>, center: Vector3, half: Vector3): boolean {
+  const x = center.x * m[0]! + center.y * m[4]! + center.z * m[8]! + m[12]!;
+  const y = center.x * m[1]! + center.y * m[5]! + center.z * m[9]! + m[13]!;
+  return !(Math.abs(x) > 1 + half.x * Math.abs(m[0]!) + half.y * Math.abs(m[4]!) + half.z * Math.abs(m[8]!) ||
+    Math.abs(y) > 1 + half.x * Math.abs(m[1]!) + half.y * Math.abs(m[5]!) + half.z * Math.abs(m[9]!));
+}
+
+/**
+ * The cascades (a bit each) a caster's bounding sphere or box reaches and that draw it: the first whatever its size, a later
  * one when it is not too small for its texels (`castsIntoCascade`, the caster list's own test). Run per caster and
  * cascade each frame, so it allocates nothing.
  */
@@ -301,12 +313,14 @@ function cascadesDrawnInto(
   scales: Float64Array,
   center: Vector3,
   radius: number,
+  box: BoundingBox,
   sizes: readonly number[],
   minTexels: number,
 ): number {
   let reached = 0;
   for (let cascade = 0; cascade < matrices.length; cascade++)
-    if (reachesCascadeRectangle(matrices[cascade]!, scales, cascade, center, radius) &&
+    if ((reachesCascadeRectangle(matrices[cascade]!, scales, cascade, center, radius) ||
+      boxReachesCascadeRectangle(matrices[cascade]!, box.centerWorld, box.extendSizeWorld)) &&
       // The cascade's axis scales are those `castsIntoCascade` takes the larger of (`cascadeTexelScale`).
       (!minTexels || cascade === 0 || castsIntoCascade(Math.max(scales[2 * cascade]!, scales[2 * cascade + 1]!), radius, sizes[cascade]!, minTexels)))
       reached |= 1 << cascade;
@@ -1498,10 +1512,10 @@ export class ShadowMapRefresh {
       } else {
         reach = all;
         if (matrices.length) {
-          const sphere = mesh.getBoundingInfo().boundingSphere;
+          const { boundingSphere: sphere, boundingBox } = mesh.getBoundingInfo();
           const center = sphere.centerWorld;
           const radius = sphere.radiusWorld;
-          reach = cascadesDrawnInto(matrices, this.cascadeScales, center, radius, sizes, minTexels);
+          reach = cascadesDrawnInto(matrices, this.cascadeScales, center, radius, boundingBox, sizes, minTexels);
           if (!reach) {
             // Deforming geometry is drawn into the cascades whatever its bounds: no
             // plane culls it, and its skin can leave its bind-pose bounds anywhere.

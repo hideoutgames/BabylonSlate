@@ -1,3 +1,4 @@
+import type { BoundingBox } from "@babylonjs/core/Culling/boundingBox";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -152,17 +153,31 @@ export function posesWithinBounds(mesh: AbstractMesh): boolean {
  * is called for every caster, light and frame.
  */
 export function casterWithinShadowRange(mesh: AbstractMesh, position: Vector3, range: number, cone?: ShadowCone | null): boolean {
-  const sphere = mesh.getBoundingInfo().boundingSphere;
+  const { boundingSphere: sphere, boundingBox: box } = mesh.getBoundingInfo();
   const radius = sphere.radiusWorld;
   const center = sphere.centerWorld;
   const distance = Vector3.Distance(center, position);
   let reach = radius;
   if (!(distance <= range + radius)) {
     // Negated so a NaN distance stays out of range, as with the single comparison.
-    if (!(distance <= range + 2 * radius) || !hasDeformingShadowBounds(mesh) || deformsWithinBounds(mesh)) return false;
-    reach = 2 * radius;
+    if (distance <= range + 2 * radius && hasDeformingShadowBounds(mesh) && !deformsWithinBounds(mesh)) reach = 2 * radius;
+    else if (!boxWithinRange(box, position, range)) return false;
   }
-  return !cone || sphereTouchesCone(center.x - position.x, center.y - position.y, center.z - position.z, reach, cone);
+  if (!cone) return true;
+  const x = center.x - position.x, y = center.y - position.y, z = center.z - position.z;
+  // By its sphere, or by the one round its world box where that falls short (`boxWithinRange`).
+  return sphereTouchesCone(x, y, z, reach, cone) || sphereTouchesCone(x, y, z, box.extendSizeWorld.length(), cone);
+}
+
+/**
+ * Whether the world box, which holds what its mesh draws, comes within `range` of a point. Babylon's world radius falls
+ * short of the ends of a long mesh scaled unevenly and turned.
+ */
+function boxWithinRange(box: BoundingBox, point: Vector3, range: number): boolean {
+  const { centerWorld: center, extendSizeWorld: half } = box;
+  const x = Math.max(0, Math.abs(point.x - center.x) - half.x), y = Math.max(0, Math.abs(point.y - center.y) - half.y),
+    z = Math.max(0, Math.abs(point.z - center.z) - half.z);
+  return x * x + y * y + z * z <= range * range;
 }
 
 /**
