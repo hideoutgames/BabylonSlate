@@ -91,10 +91,10 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
    * command-built visuals survive a stale buffer that predates them. */
   seenSlots: Set<number>;
   /**
-   * Slots a despawn command retired since the view received the snapshot it holds (`despawnPlaySlot`). That snapshot
-   * was taken before the command, so its rows for these slots are of the actors that left.
+   * Slots a despawn command retired that the snapshot the view holds may still list for the actors that left, by the
+   * serial of the last snapshot that does (`despawnPlaySlot`).
    */
-  despawnedSlots: Set<number>;
+  despawnedSlots: Map<number, number>;
   /** meshKind from assignMesh, keyed by slotId. */
   meshKinds: Map<number, string | null>;
   /** Sprite / mesh asset guid from assignMesh, keyed by slotId. */
@@ -283,7 +283,7 @@ export function createSnapshotSceneBinding(): SnapshotSceneBinding {
     liveSlots: new Set(),
     snapshotMeshes: [],
     seenSlots: new Set(),
-    despawnedSlots: new Set(),
+    despawnedSlots: new Map(),
     meshKinds: new Map(),
     meshAssetGuids: new Map(),
     meshParts: new Map(),

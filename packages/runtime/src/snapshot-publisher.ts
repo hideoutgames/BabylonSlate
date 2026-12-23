@@ -269,6 +269,8 @@ export class SnapshotPublisher {
     return mean;
   }
   get writes(): number { return this._writes; }
+  /** The last written snapshot's publish serial, counted anew in each layout generation; 0 before its first. */
+  get serial(): number { return this.snapshots.publishedSerial(); }
   /** Whole-World checks of this publisher's frames; null unless verification is on. */
   get verification(): Readonly<SnapshotPublishVerification> | null { return this.verifying ? this._verification : null; }
 
@@ -374,7 +376,7 @@ export class SnapshotPublisher {
       const slotId = retiring[index]!;
       const owner = this.slots.owner(slotId);
       if (!owner) continue;
-      this.host.emit({ type: "despawn", slotId, actorGuid: owner.guid });
+      this.host.emit({ type: "despawn", slotId, actorGuid: owner.guid, serial: this.serial });
       this.slots.release(slotId);
     }
     this.host.removedActors();

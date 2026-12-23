@@ -823,7 +823,8 @@ export type CommandMessage =
       sceneStreamActorGuid?: string;
       streamLoadId?: number;
     }
-  | { type: "despawn"; slotId: number; actorGuid: string }
+  /** `serial`: the publish serial (`SeqLockSnapshotPair`) of the last snapshot written, which still lists the slot as this actor's. */
+  | { type: "despawn"; slotId: number; actorGuid: string; serial?: number }
   /**
    * Inside Frustum: from now on, report (`insideFrustum`) whether this component's visual meets the frustum of the
    * camera Play draws the world through. Sent on a script's first read only, so nothing is measured for components no

@@ -3825,6 +3825,52 @@ describe("Play createEngine view", () => {
       expect(ball.position.x).toBe(3);
     });
 
+    it.each(["2dtexture", "box"])("keeps a %s when a snapshot written before its slot was freed is received after that", (meshKind) => {
+      const { handle, frame } = play();
+      const inLayer = meshKind === "2dtexture";
+      if (inLayer) handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+      const drawn = () => (inLayer ? handle.sceneLayerScenes()[0]!.scene : handle.scene).getMeshByName("actor-3");
+      const spawn = (actorGuid: string) => {
+        handle.applyCommand({ type: "spawn", slotId: 3, actorGuid, classId: "SceneLayerActor", ...(inLayer ? { sceneLayerId: "hud" } : {}) });
+        handle.applyCommand({ type: "assignMesh", slotId: 3, meshAssetGuid: null, meshKind, actorGuid });
+      };
+      // As the game worker does it: ticks write poses, and a post copies the last one written, however old.
+      const written = SeqLockSnapshotPair.create(256);
+      const write = (slots: number[]) => {
+        written.beginWrite().set(posing(written.publishedSerial() + 1, slots, SNAPSHOT_FLAG_VISIBLE | (inLayer ? SNAPSHOT_FLAG_OVERLAY : 0)));
+        writeSnapshotDirtyMeta(written.writerDirtyView()!, written.publishedSerial() + 1, SNAPSHOT_DIRTY_FLAG_TRACKED | SNAPSHOT_DIRTY_FLAG_FULL, slots.length, true);
+        written.publish();
+      };
+      const post = () => {
+        const copy = new Float32Array(written.floatCount);
+        written.tryRead(copy);
+        return copy;
+      };
+      write([3]);
+      spawn("a");
+      handle.pushSnapshot(post());
+      frame();
+      expect(drawn()!.isVisible).toBe(true);
+      // A tap removes the actor between two ticks, and a post held back until now follows it.
+      handle.applyCommand({ type: "despawn", slotId: 3, actorGuid: "a", serial: 1 });
+      handle.pushSnapshot(post());
+      frame();
+      expect(drawn()).toBeNull();
+      // The next tick's pose is without it. Another tap adds one that takes the slot before that pose is posted.
+      write([]);
+      spawn("b");
+      const visual = drawn()!;
+      handle.pushSnapshot(post());
+      frame();
+      expect(drawn()).toBe(visual);
+      expect(visual.isVisible).toBe(false);
+      write([3]);
+      handle.pushSnapshot(post());
+      frame();
+      expect(drawn()).toBe(visual);
+      expect(visual.isVisible).toBe(true);
+    });
+
     it("does not take a buffer the sampler ignores for the despawn tick's snapshot", () => {
       const { handle, frame } = play();
       handle.applyCommand({ type: "spawn", slotId: 4, actorGuid: "crate", classId: "Actor" });

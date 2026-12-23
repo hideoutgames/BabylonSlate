@@ -300,7 +300,7 @@ describe("snapshot publishing", () => {
       const doomedSlot = slots.get("doomed");
       fourFrames(runtime);
       expect(commands.filter((command) => command.type === "despawn")).toEqual([
-        { type: "despawn", slotId: doomedSlot, actorGuid: "doomed" },
+        expect.objectContaining({ type: "despawn", slotId: doomedSlot, actorGuid: "doomed" }),
       ]);
       // Doomed destroys itself in the third frame (ctx.tickIndex 2), before the last.
       expect(despawnTicks).toEqual([3]);
@@ -368,7 +368,7 @@ describe("snapshot publishing", () => {
       }
       expect(lifecycle(framed.commands)).toEqual(lifecycle(perTick.commands));
       expect(framed.commands.filter((command) => command.type === "despawn")).toEqual([
-        { type: "despawn", slotId: framed.slots.get("doomed"), actorGuid: "doomed" },
+        expect.objectContaining({ type: "despawn", slotId: framed.slots.get("doomed"), actorGuid: "doomed" }),
       ]);
       expect(comparable(framed.runtime)).toEqual(comparable(perTick.runtime));
     } finally {

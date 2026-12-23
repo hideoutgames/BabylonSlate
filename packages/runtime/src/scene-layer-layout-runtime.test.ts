@@ -5,7 +5,8 @@ import {
   text2DGlyphRequests, text2DLayoutFontCatalog, type SerializedActor, type Text2DFontSource, type Text2DLayoutFonts,
 } from "@haptic/core";
 import { scriptLayoutBlock, setScriptLayoutBlock } from "./scene-layer-layout-script";
-import type { CommandMessage } from "@haptic/bridge";
+import { readSnapshotHeader, snapshotDirtyView, snapshotFloatCount, type CommandMessage } from "@haptic/bridge";
+import { readActorSlot } from "@haptic/bridge/read-actor-slot";
 import { actorWorldTransform } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
 import type { SceneLayers } from "./scene-layers";
@@ -885,6 +886,40 @@ describe("Scene Layer layouts and scripts", () => {
       const hud = show("hud");
       hud.call("items", "Fill");
       expect(hud.actor("items").getVariable("rows")).toBe(3);
+    } finally { runtime.stop(); }
+  });
+
+  it("removes and adds a Virtualized List's items between ticks, naming the last pose that still lists each one", async () => {
+    const { runtime, commands, show } = await scripted({
+      hud: [element("items", "2DVirtualizedListComponent", { width: 300, height: 120, itemHeight: 40, itemClassId: "Row", itemCount: 3, overscan: 0 }, { classId: "Probe" })],
+    }, Object.fromEntries([1, 2].map((count) => [`Show${count}`, `ctx.setVariableOn(ctx.getComponentById(ctx.self, "items-part"), "itemCount", ${count});`])));
+    /** What a post sends now: the last pose written. */
+    const pose = () => {
+      const buffer = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
+      expect(runtime.copySnapshot(buffer)).toBe(true);
+      return { serial: snapshotDirtyView(buffer, runtime.snapshotCapacity)![0]!,
+        slots: Array.from({ length: readSnapshotHeader(buffer).actorCount }, (_, row) => readActorSlot(buffer, row).slotId) };
+    };
+    try {
+      const hud = show("hud");
+      commands.length = 0;
+      hud.call("items", "Show1");
+      const despawns = commands.filter((command) => command.type === "despawn");
+      const late = pose();
+      expect(despawns).toHaveLength(2);
+      for (const despawn of despawns) {
+        expect(late.slots).toContain(despawn.slotId);
+        expect(despawn.serial).toBe(late.serial);
+      }
+      runtime.tick();
+      const next = pose();
+      expect(next.serial).toBeGreaterThan(late.serial);
+      // The next item takes a slot that pose has left out.
+      hud.call("items", "Show2");
+      const spawn = commands.find((command) => command.type === "spawn")!;
+      expect(despawns.map((despawn) => despawn.slotId)).toContain(spawn.slotId);
+      expect(pose()).toEqual(next);
+      expect(next.slots).not.toContain(spawn.slotId);
     } finally { runtime.stop(); }
   });
 

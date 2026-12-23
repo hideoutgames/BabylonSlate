@@ -172,6 +172,11 @@ export class SnapshotSampler {
     };
   }
 
+  /** The buffered snapshot's publish serial; 0 when it carries none. */
+  get serial(): number {
+    return this.lastSerial;
+  }
+
   get layoutGeneration(): number {
     return this.generation;
   }

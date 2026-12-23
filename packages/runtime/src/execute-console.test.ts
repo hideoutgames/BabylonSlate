@@ -118,7 +118,7 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     expect(commands).toContainEqual({ type: "possessCamera", slotId: 0 });
     expect(runtime.executeConsoleCommand('destroyactor "cam"').success).toBe(true);
     expect(runtime.inspectWorld().nodes.some((node) => node.id === "cam")).toBe(false);
-    expect(commands).toContainEqual({ type: "despawn", slotId: 0, actorGuid: "cam" });
+    expect(commands).toContainEqual(expect.objectContaining({ type: "despawn", slotId: 0, actorGuid: "cam" }));
     expect(commands).toContainEqual({ type: "stopSound", voiceId: "audio" });
     expect(commands).toContainEqual({ type: "assignParticle", slotId: 0, actorGuid: "cam",
       componentId: "particle", particleSystemGuid: null });
