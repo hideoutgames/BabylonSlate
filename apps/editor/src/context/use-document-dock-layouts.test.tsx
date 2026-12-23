@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { createDockview, DockviewReact, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
 import { createDefaultScene } from "@haptic/core";
 import { engineSettingsSchema, type createAppSettingsStore } from "@haptic/vfs";
@@ -77,6 +77,70 @@ describe("Focus layout", () => {
     expect(lifecycle.sort()).toEqual(["mount scene-details", "mount scene-outliner"]);
     expect(dock().getPanel("viewport")).toBe(viewportPanel);
     expect(screen.getByTestId("window:viewport")).toBe(viewportElement);
+  });
+});
+
+describe("Focus of a tab mounted again", () => {
+  /** A Class tab's dock, mounted from the document's saved layout as its workspace mounts it; `unmount` as the working set does. */
+  async function classTab() {
+    const documentService = new DocumentService();
+    const id = await documentService.openDocument(project, { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" });
+    const focusSettings = { load: async () => engineSettingsSchema.parse({ focusKeepPanels: { graph: ["graph"] } }) } as unknown as typeof settingsStore;
+    const { result } = renderHook(() => useDocumentDockLayouts({ documentService, projectService: project, settingsStore: focusSettings, bump: () => {} }));
+    const mount = () => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const api = createDockview(host, { createComponent: () => ({ element: document.createElement("div"), init() {} }) });
+      api.layout(1200, 800);
+      const saved = documentService.getDocument(id)?.layout;
+      if (saved) api.fromJSON(saved as never);
+      else {
+        api.addPanel({ id: "graph", component: "graph", title: "Graph" });
+        api.addPanel({ id: "inspector", component: "inspector", title: "Inspector", position: { referencePanel: "graph", direction: "right" } });
+      }
+      act(() => result.current.registerDockviewApi(id, api));
+      const unmount = () => {
+        act(() => { result.current.captureLayoutForId(id); result.current.unregisterDockviewApi(id); });
+        api.dispose();
+        host.remove();
+      };
+      onTestFinished(() => { host.remove(); });
+      return { windows: () => api.panels.map((panel) => panel.id).sort(), unmount };
+    };
+    return { mount, layouts: () => result.current, saved: () => documentService.getDocument(id)?.layout as { panels: object } | null, id };
+  }
+
+  it("returns to the focused window, and leaving Focus brings the others back", async () => {
+    const { mount, layouts, saved, id } = await classTab();
+    const first = mount();
+    await act(() => layouts().toggleLayoutFocus());
+    expect(first.windows()).toEqual(["graph"]);
+    first.unmount();
+    // The project still saves the layout from before Focus.
+    expect(Object.keys(saved()!.panels).sort()).toEqual(["graph", "inspector"]);
+
+    const again = mount();
+    expect(layouts().focusedLayoutIds.has(id)).toBe(true);
+    expect(again.windows()).toEqual(["graph"]);
+    await act(() => layouts().toggleLayoutFocus());
+    expect(layouts().focusedLayoutIds.has(id)).toBe(false);
+    expect(again.windows()).toEqual(["graph", "inspector"]);
+  });
+});
+
+describe("Showing a window by name", () => {
+  it("opens a closed window where it was, and brings an open one to the front", async () => {
+    const { dock, layouts } = await mountSceneDock();
+    act(() => layouts().toggleDockWindow("scene-outliner"));
+    expect(dock().getPanel("scene-outliner")).toBeUndefined();
+    act(() => layouts().activateDockPanel("scene-outliner"));
+    expect(dock().getPanel("scene-outliner")).toBeTruthy();
+    expect(dock().activePanel?.id).toBe("scene-outliner");
+    act(() => layouts().activateDockPanel("viewport"));
+    expect(dock().activePanel?.id).toBe("viewport");
+    // Not a window of this document: nothing opens.
+    act(() => layouts().activateDockPanel("data-tree-values"));
+    expect(dock().panels).toHaveLength(3);
   });
 });
 

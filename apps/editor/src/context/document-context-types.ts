@@ -611,6 +611,7 @@ export interface DocumentContextValue {
   captureLayoutForId: (id: string) => void;
   sceneMode: SceneMode;
   setSceneMode: (id: string, mode: SceneMode) => void;
+  /** Brings a window of the active document to the front, opening it when it is closed. */
   activateDockPanel: (panelId: string) => void;
   toggleDockWindow: (panelId: string) => void;
   /** Lays the active document's dock (its Scene mode's, for a Scene) out as a new document's, ending Focus. */

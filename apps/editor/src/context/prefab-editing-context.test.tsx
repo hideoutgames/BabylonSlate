@@ -591,6 +591,23 @@ describe("PrefabEditingContext batch transforms", () => {
     );
   });
 
+  it("stores a dropped child of a Spring Arm without the arm's offset, which the preview shows it at", () => {
+    const arm = { id: "arm", classId: "SpringArmComponent", parentId: null, properties: { armLength: 4 },
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } };
+    documentOverrides.value = { openDocuments: [{
+      id: "graph:assets/Hero.class.hasset",
+      ref: { kind: "graph", path: "assets/Hero.class.hasset" },
+      content: { nodes: [], edges: [], members: [], components: [arm, { ...createMeshComponent("box", "box"), parentId: "arm" }] },
+    }] };
+    // The preview places the box at the arm's end, 4 behind it; the drop lowered it by 2 from there.
+    render(<PrefabEditingProvider><BatchTransformProbe changes={[
+      { componentId: "box", transform: { position: [1, -2, -4], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } },
+    ]} /></PrefabEditingProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Commit Transforms" }));
+    const stored = applyGraphChange.mock.lastCall![1].components!.find((component) => component.id === "box")!;
+    expect(stored.transform!.position).toEqual([1, -2, 0]);
+  });
+
   it("leaves the document clean when no component can move", () => {
     render(
       <PrefabEditingProvider>

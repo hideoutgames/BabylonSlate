@@ -678,10 +678,8 @@ export function PrefabEditingProvider({
         components.map((component) => {
           const transform = transforms.get(component.id);
           if (!transform) return component;
-          // The preview shows top-level rows under the Root Scale; store what they author.
-          const authored = component.parentId
-            ? transform
-            : authoredTransformFromPreview(components, component.id, transform, previewRootScale);
+          // The preview shows top-level rows under the Root Scale and a Spring Arm's children at its socket; store what they author.
+          const authored = authoredTransformFromPreview(components, component.id, transform, previewRootScale);
           return {
             ...component,
             transform: {

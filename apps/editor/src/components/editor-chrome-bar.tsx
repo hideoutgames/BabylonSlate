@@ -361,6 +361,7 @@ export function EditorChromeBar({
     toggleLayoutFocus,
     collectPlayPreviewScripts,
     activateDockPanel,
+    isDockWindowOpen,
     getOpenDocuments,
     listRecentTraces,
     openTraceDocument,
@@ -648,7 +649,8 @@ export function EditorChromeBar({
     </DropdownMenu>
   );
   const compileFocusedGraph = async () => {
-    activateDockPanel("compiler-results");
+    // A closed Compiler Results stays closed: the error indicator opens it.
+    if (isDockWindowOpen("compiler-results")) activateDockPanel("compiler-results");
     // The project compiles, but Compiler Results shows only this class, as live
     // validation does. Play validates the classes it needs when it starts.
     const focused = getOpenDocuments().find(

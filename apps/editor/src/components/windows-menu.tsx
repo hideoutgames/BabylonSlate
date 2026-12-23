@@ -33,7 +33,7 @@ export function WindowsMenu() {
   const { activeDocumentId, sceneMode } = useActiveDocumentState();
   const { assetRegistry, registryEpoch } = useRegistryState();
   // Dock windows opening or closing: `isDockWindowOpen` and the count change.
-  useDockWindowTick();
+  const dockWindowTick = useDockWindowTick();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const activeDoc = openDocuments.find((doc) => doc.id === activeDocumentId);
@@ -65,6 +65,9 @@ export function WindowsMenu() {
   }, [canToggleWindows, projectName]);
 
   const items = useMemo((): NestedMenuItem[] => {
+    // `isDockWindowOpen` answers for the document in front, as its windows are now.
+    void activeDocumentId;
+    void dockWindowTick;
     const windows = isDockviewDocumentKind(activeKind)
       ? listDockWindows(activeKind, {
           actorPrefab,
@@ -100,6 +103,8 @@ export function WindowsMenu() {
       },
     ];
   }, [
+    activeDocumentId,
+    dockWindowTick,
     canResetLayout,
     resetDockLayout,
     resetLayoutShortcut,

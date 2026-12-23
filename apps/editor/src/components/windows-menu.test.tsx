@@ -6,6 +6,11 @@ import { WindowsMenu } from "./windows-menu";
 const state = vi.hoisted(() => ({
   activeDocumentId: "scene:assets/Main.scene.hasset" as string | null,
   resetDockLayout: () => {},
+  /** Closed windows by document. */
+  closed: {} as Record<string, string>,
+  // One function for the provider's lifetime, as the app's document actions are.
+  isDockWindowOpen: (id: string): boolean => state.closed[state.activeDocumentId ?? ""] !== id,
+  getOpenDockWindowCount: () => 5,
 }));
 
 vi.mock("../context/document-context", async () =>
@@ -15,9 +20,10 @@ vi.mock("../context/document-context", async () =>
     sceneMode: "design",
     openDocuments: [
       { id: "scene:assets/Main.scene.hasset", ref: { kind: "scene", path: "assets/Main.scene.hasset", label: "Main" } } as OpenDocument,
+      ...["Hero", "Rock"].map((name) => ({ id: `graph:assets/${name}.class.hasset`, ref: { kind: "graph", path: `assets/${name}.class.hasset`, label: name } }) as OpenDocument),
     ],
-    isDockWindowOpen: () => true,
-    getOpenDockWindowCount: () => 5,
+    isDockWindowOpen: state.isDockWindowOpen,
+    getOpenDockWindowCount: state.getOpenDockWindowCount,
     resetDockLayout: state.resetDockLayout,
   })),
 );
@@ -39,6 +45,18 @@ describe("WindowsMenu", () => {
     expect(screen.getByTestId("windows-menu-content").querySelector("[role='separator']")).not.toBeNull();
     fireEvent.click(screen.getByTestId("windows-menu-reset-layout"));
     expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks the windows of the document in front, also when both show equally many", () => {
+    state.closed = { "graph:assets/Hero.class.hasset": "inspector", "graph:assets/Rock.class.hasset": "compiler-results" };
+    state.activeDocumentId = "graph:assets/Hero.class.hasset";
+    const view = render(<WindowsMenu />);
+    fireEvent.click(screen.getByTestId("windows-menu"));
+    const checked = (id: string) => screen.getByTestId(`windows-menu-${id}`).getAttribute("aria-checked");
+    expect([checked("inspector"), checked("compiler-results")]).toEqual(["false", "true"]);
+    state.activeDocumentId = "graph:assets/Rock.class.hasset";
+    view.rerender(<WindowsMenu />);
+    expect([checked("inspector"), checked("compiler-results")]).toEqual(["true", "false"]);
   });
 
   it("is unavailable with no document open", () => {
