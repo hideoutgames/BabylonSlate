@@ -3,7 +3,8 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
 import type { IFontData } from "@babylonjs/core/Meshes/Builders/textBuilder";
-import { afterEach, describe, expect, it } from "vitest";
+import { PolygonMeshBuilder } from "@babylonjs/core/Meshes/polygonMesh";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createText3DComponent } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { bundledAsciiTypeFace } from "./default-typeface";
@@ -326,6 +327,32 @@ describe("3D Text mesh", () => {
     expect(rightBox.maximum.x).toBeCloseTo(0, 4);
     expect(leftBox.minimum.y).toBeCloseTo(centerBox.minimum.y, 4);
     expect(rightBox.minimum.y).toBeCloseTo(centerBox.minimum.y, 4);
+  });
+
+  // Zone labels: once every letter of every text was triangulated as a mesh of its own, with buffers on the GPU, then merged.
+  it("triangulates each character once per font and makes no mesh but the text's own", () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const triangulated = vi.spyOn(PolygonMeshBuilder.prototype, "buildVertexData");
+    const assets = { fontFacetypeBytes: new Map([["font-t", new TextEncoder().encode(JSON.stringify(TEXT3D_TEST_FONTFACE_T))]]) };
+    const make = (text: string, size: number) =>
+      createText3DMesh(handle.scene, text, { text, size, fontAssetGuid: "font-t", alignment: "left" }, assets);
+    try {
+      const long = make("TTTT\nT TT", 2);
+      // The font's T is two contours.
+      expect(triangulated).toHaveBeenCalledTimes(2);
+      const short = make("TT", 5);
+      expect(triangulated).toHaveBeenCalledTimes(2);
+      expect(handle.scene.meshes).toEqual([long, short]);
+      expect(long.getTotalIndices()).toBe(7 * 12);
+      // Advance 600 of 1000 units at size 2: the fourth T of the line ends at 3 x 1.2 + 1.1, less the first's 0.1 margin.
+      long.refreshBoundingInfo();
+      expect(long.getBoundingInfo().boundingBox.maximum.x).toBeCloseTo(3 * 1.2 + 1.1 - 0.1, 5);
+      // Two lines of cap height 1.4, one line height (750 units) apart.
+      expect(long.getBoundingInfo().boundingBox.extendSize.y * 2).toBeCloseTo(1.4 + 1.5, 5);
+    } finally {
+      triangulated.mockRestore();
+    }
   });
 
   it("reuses cached CPU geometry across separate Scenes with identical bounds and counts", () => {
