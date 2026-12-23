@@ -29,7 +29,12 @@ import {
   type SerializedScene,
   type SerializedActor,
   type SerializedSceneLayer,
+  applyScalabilityPatch,
   defaultScalabilitySettings,
+  overallQualityLabel,
+  packagedScalability,
+  qualityPresetPatch,
+  resolveRenderingQuality,
 } from "@haptic/core";
 import {
   blendSpaceNodeData,
@@ -91,7 +96,7 @@ import { loadOptionalEngineContent } from "../lib/engine-content";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
 import { FEATURE_TEST_CODE_CLASSES } from "../lib/feature-test/code";
 import { FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME, FEATURE_TEST_PHYSICS_RATE } from "../lib/feature-test/physics";
-import { FEATURE_TEST_COLOR_PALETTE } from "../lib/feature-test/settings";
+import { FEATURE_TEST_COLOR_PALETTE, FEATURE_TEST_EXPORT_SCALABILITY } from "../lib/feature-test/settings";
 import { JournalBuffer } from "../lib/journal-buffer";
 import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
@@ -1040,6 +1045,12 @@ describe("FeatureTest starter", () => {
     expect(document.settings.colorPalettes.map((palette) => palette.name)).toEqual(["FT_Palette", "FT_ScriptPalette"]);
     // Pickers show opaque and translucent swatches.
     expect(FEATURE_TEST_COLOR_PALETTE.swatches.some((swatch) => swatch.color[3] < 1)).toBe(true);
+  });
+
+  it("authors its own packaged Scalability, so its packages start alike whichever device makes them", () => {
+    expect(document.settings.exportScalability).toEqual(FEATURE_TEST_EXPORT_SCALABILITY);
+    const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra"));
+    expect(overallQualityLabel(resolveRenderingQuality(packagedScalability(document.settings.exportScalability, device)))).toBe("medium");
   });
 
   it("authors the project-owned rendering choices, and overrides each from an ft_ command", async () => {

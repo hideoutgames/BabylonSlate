@@ -13,7 +13,7 @@
 
 1. In the toolbar, choose **Settings > Packaging** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>).
 2. In the platform list, select a platform under **Available**. Platforms under **Unavailable** can't be packaged with this copy of Haptic.
-3. Check the summary: the output file, **Startup Scene**, **Overall Quality** (the [quality the game starts with](#quality-in-the-packaged-game), taken from this device), **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
+3. Check the summary: the output file, **Startup Scene**, **Scalability From** and **Overall Quality** (the [quality the game starts with](#quality-in-the-packaged-game) and whether it comes from this device or the project), **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
 4. Choose **Package**.
 5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. The file is named after the project (after **App Identity > Display Name** for macOS, Android and iOS, when it is set), with underscores for spaces, and packages end in `-Web`, `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
 
@@ -27,12 +27,21 @@ A Material that does not compile is a warning too, naming the Material and the n
 
 ## Quality in the packaged game
 
-The **Overall Quality** in the **Packaging** window is the quality players start with on every device: a game packaged at **High** opens at High on a phone too. It is this device's [Scalability](../editor/settings.md#scalability).
+The **Overall Quality** in the **Packaging** window is the quality players start with on every device: a game packaged at **High** opens at High on a phone too. It is this device's [Scalability](../editor/settings.md#scalability), or the project's own when you set one ([Packaged Scalability](#packaged-scalability)). **Scalability From** says which: **This Device** or **Project Override**.
 
 - A device starts at **Medium**, so a game is packaged at Medium unless you change it in **Engine Settings > Scalability**.
 - A computer whose **Overall Quality** already shows High packages at High until you set it to **Medium** there.
 - When the game's **Resolution Scale** is below 100%, the **Packaging** window says so with the value, such as **Resolution Scale Is 85%**, since the world then looks softer than menus and text. Low and Medium draw below 100% to keep phones fast; High and Ultra draw at 100%. A project whose **Upscaling** is **Pixelated** always draws at full resolution and gets no warning.
 - For a game that also runs on phones, package at Medium or lower, or lower the quality on slower devices [from a script](../graphics/index.md#change-quality-from-scripts). Phones and tablets still limit textures and very large shadow maps: see [Scalability](../graphics/index.md#scalability).
+
+### Packaged Scalability
+
+By default a package takes the Scalability of the device that packages it, so the same project packaged on two devices can start at different quality. To fix it for the project, turn on **Project Settings > Export > Packaged Scalability > Override Device Scalability**, then set **Overall Quality**, a level per group or any single value, **Resolution Scale** and shadows included, as in **Engine Settings > Scalability**.
+
+- The first time, it starts from this device's values, so turning it on changes nothing until you edit one. The row always says what packages start with, and from where.
+- It is saved with the project, so it reaches your teammates through source control and every device packages the same quality.
+- It applies to every platform and to [Preview Build](preview-build.md). The editor and **Play** keep using this device's Scalability.
+- Turning it off goes back to the packaging device's Scalability and keeps the project's values; turning it on again uses them. **Reset** turns it off and drops them.
 
 ## App icon
 

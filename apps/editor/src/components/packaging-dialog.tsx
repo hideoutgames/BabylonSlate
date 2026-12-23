@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { DownloadIcon, TriangleAlertIcon } from "lucide-react";
-import { defaultExportPreset, overallQualityLabel, pixelatedUpscaling, resolveRenderingQuality } from "@haptic/core";
+import { defaultExportPreset, overallQualityLabel, packagedScalability, pixelatedUpscaling, resolveRenderingQuality } from "@haptic/core";
 import { resolvedAppIdentity } from "@haptic/core";
 import { desktopGameNames, macGameNames } from "@haptic/exporter/native-desktop";
 import { androidGameFileName, type AndroidPackageFormat } from "@haptic/exporter/native-android";
@@ -23,6 +23,7 @@ import { useAppSettings } from "../context/app-settings-context";
 import { usePlayDiagnosticsActions } from "../context/play-context";
 import { useProjectState, useRegistryState } from "../context/document-context";
 import { useAndroidPackaging } from "../lib/android-packaging";
+import { resolutionScalePercent } from "../lib/device-render-settings";
 import { packagingTargets, type PackagingTarget } from "../lib/packaging-targets";
 import { AppIconImage, appIconShape, useAppIconPreviewUrl } from "./app-icon-preview";
 import { PLATFORM_MARKS } from "./platform-marks";
@@ -106,12 +107,12 @@ export function PackagingDialog({
   const settings = projectDocument?.settings;
   const projectName = projectDocument?.metadata.name ?? "";
   const { macSigning, scalability } = useAppSettings().settings;
-  // What the game starts with on every device.
-  const starting = resolveRenderingQuality(scalability);
+  // What the game starts with on every device: this device's Scalability, or the project's own.
+  const projectScalability = settings?.exportScalability?.enabled === true;
+  const starting = resolveRenderingQuality(packagedScalability(settings?.exportScalability, scalability));
   const quality = overallQualityLabel(starting);
-  // Upscaling Pixelated draws in full whatever the scale. Below 100% never rounds up to it.
-  const resolutionPercent = pixelatedUpscaling(settings?.render) || starting.resolution.scale >= 1 ? 100
-    : Math.min(99, Math.round(starting.resolution.scale * 100));
+  // Upscaling Pixelated draws in full whatever the scale.
+  const resolutionPercent = pixelatedUpscaling(settings?.render) ? 100 : resolutionScalePercent(starting.resolution.scale);
   const appIdentity = settings ? resolvedAppIdentity(settings.appIdentity, projectName) : null;
   const placeholderAppId = !settings?.appIdentity.appId;
   const startupGuid = settings?.startupSceneGuid ?? null;
@@ -334,6 +335,10 @@ export function PackagingDialog({
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-3 px-3 py-1.5">
+                    <dt className="text-muted-foreground">Scalability From</dt>
+                    <dd className="font-medium">{projectScalability ? "Project Override" : "This Device"}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-3 py-1.5">
                     <dt className="text-muted-foreground">Overall Quality</dt>
                     <dd className="font-medium">{quality[0]!.toUpperCase() + quality.slice(1)}</dd>
                   </div>
@@ -351,7 +356,7 @@ export function PackagingDialog({
                     <TriangleAlertIcon className="text-(--warning)" />
                     <AlertTitle>Resolution Scale Is {resolutionPercent}%</AlertTitle>
                     <AlertDescription>
-                      The game draws its world at {resolutionPercent}% of the screen's width and height, so it looks softer than menus and text. Change it in Engine Settings &gt; Scalability.
+                      The world draws below the game's full resolution, so it looks softer than menus and text. Change it in {projectScalability ? "Project Settings > Export > Packaged Scalability" : "Engine Settings > Scalability"}.
                     </AlertDescription>
                   </Alert>
                 ) : null}

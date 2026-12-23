@@ -4,12 +4,23 @@ import {
   defaultExportPreset,
   paletteColorToHex,
   humanizePropertyLabel,
+  overallQualityLabel,
+  qualityGroupLabel,
+  QUALITY_GROUP_LABELS,
+  QUALITY_GROUPS,
+  resolveLocalLightBudget,
+  resolveRenderingQuality,
+  SHADOW_CAPACITY_PROFILES,
   type CollisionPreset,
   type ColorPalette,
   type PaletteRgba,
   type ExportPreset,
+  type ExportScalability,
   type ProjectDocument,
+  type QualityGroup,
+  type RenderingQuality,
   type SceneLayerPostProcessEntry,
+  type ShadowScalabilitySettings,
 } from "@haptic/core";
 import type { AssetDiff } from "./asset-diff";
 import { formatDiffValue, groupStatus, valueRow, type DiffStatus, type PropertyDiffGroup, type PropertyDiffRow } from "./asset-diff-values";
@@ -261,6 +272,83 @@ function exportPresets(document: ProjectDocument): readonly ExportPreset[] {
   return document.settings.exportPresets.length > 0 ? document.settings.exportPresets : [defaultExportPreset()];
 }
 
+type ScalabilityGroups = RenderingQuality & { shadows: ShadowScalabilitySettings };
+/** A Scalability field as its settings row names and shows it. */
+type ScalabilityField = readonly [label: string, format?: (value: unknown) => string];
+const nameOf = (names: Readonly<Record<string, string>>) => (value: unknown) => names[String(value)] ?? formatDiffValue(value);
+
+/** Every Scalability field by group: a field without an entry fails the typecheck. */
+const SCALABILITY_FIELDS: { readonly [G in QualityGroup]: Readonly<Record<Exclude<keyof ScalabilityGroups[G], "profile" | "preset">, ScalabilityField>> } = {
+  shadows: {
+    enabled: ["Shadows Enabled"], distance: ["Shadow Distance"], mapSize: ["Directional Map Size"],
+    firstCascadeScale: ["First Cascade Detail", nameOf({ 1: "Map Size", 2: "Twice Map Size" })],
+    cascades: ["Shadow Cascades"], filterQuality: ["Shadow Filter Quality"], screenShadows: ["Screen-Space Shadows"],
+    reflections: ["Reflection Shadows"], localLightMode: ["Local Shadow Budget Mode"],
+    maxLocalLights: ["Local Shadow Light Budget"], localMapSize: ["Local Shadow Map Size"],
+  },
+  resolution: { scale: ["Resolution Scale"] },
+  textures: {
+    lodBias: ["Texture LOD Bias"], anisotropy: ["Texture Anisotropy"],
+    byteBudget: ["Texture Budget (MiB)", (value) => formatSettingNumber(Number(value) / 1024 ** 2)],
+  },
+  geometry: { autoLod: ["Auto LOD"], lodDistanceScale: ["LOD Distance Scale"], mirrorReflections: ["Mirror Reflections"] },
+  water: {
+    shadingDetail: ["Water Shading Detail"], meshDensity: ["Water Mesh Density"], contactResolution: ["Contact Resolution"],
+    refraction: ["Water Refraction"], refractionScale: ["Refraction Resolution"],
+    reflections: ["Water Reflections", nameOf({ sky: "Sky Only", screenSpace: "Screen Space", planar: "Planar" })],
+    reflectionSteps: ["Reflection Steps"], planarScale: ["Planar Resolution"], fftSize: ["FFT Size"], fftCascades: ["FFT Cascades"],
+  },
+  postprocessing: {
+    resolutionScale: ["Post-Processing Resolution Scale"], antiAliasingQuality: ["Anti-Aliasing Quality"],
+    ambientOcclusion: ["Allow Ambient Occlusion"], reflections: ["Allow Reflections"], volumetricLighting: ["Allow Volumetric Lighting"],
+    ambientOcclusionDetail: ["Ambient Occlusion Detail"], volumetricDetail: ["Volumetric Detail"],
+  },
+  lighting: { localLightMode: ["Local Light Budget Mode"], maxLocalLights: ["Local Light Budget"] },
+};
+
+/** What a field holds; a light budget in Auto is its level's, which the stored count does not say. */
+function scalabilityValue(own: ExportScalability, group: QualityGroup, field: string): unknown {
+  if (field === "maxLocalLights" && group === "lighting" && own.quality.lighting.localLightMode === "auto") {
+    return `Auto (${resolveLocalLightBudget(own.quality.lighting)})`;
+  }
+  if (field === "maxLocalLights" && group === "shadows" && own.shadows.localLightMode === "auto") {
+    return `Auto (${SHADOW_CAPACITY_PROFILES[own.shadows.profile].autoLocalLights})`;
+  }
+  return ((group === "shadows" ? own.shadows : own.quality[group]) as unknown as Record<string, unknown>)[field];
+}
+
+/**
+ * The project's Packaged Scalability: whether it is on, then, once either version has values, the level of every group,
+ * and the fields that say more: those that differ between two versions with values, and all of a Custom group's when
+ * only one version has any.
+ */
+function exportScalabilityRows(base: ProjectDocument | null, compare: ProjectDocument | null): PropertyDiffRow[] {
+  const row = (id: string, label: string, read: (own: ExportScalability | null) => unknown, format: (shown: unknown) => string) =>
+    valueRow(`exportScalability:${id}`, label, base ? read(base.settings.exportScalability) : undefined, compare ? read(compare.settings.exportScalability) : undefined, format);
+  const from = base?.settings.exportScalability;
+  const to = compare?.settings.exportScalability;
+  const rows = [row("enabled", "Override Device Scalability", (own) => own?.enabled === true, (shown) => (shown ? "On" : "Off"))];
+  const shownOwn = to ?? from;
+  if (!shownOwn) return rows;
+  const set = (format: (shown: unknown) => string) => (shown: unknown) => (shown === null ? "Not Set" : format(shown));
+  const level = set((shown) => humanizePropertyLabel(String(shown)));
+  const label = (name: string) => `Packaged Scalability › ${name}`;
+  rows.push(row("overall", label("Overall Quality"), (own) => (own ? overallQualityLabel(resolveRenderingQuality(own)) : null), level));
+  for (const group of QUALITY_GROUPS) {
+    rows.push(row(group, label(`${QUALITY_GROUP_LABELS[group]} Quality`), (own) => (own ? qualityGroupLabel(resolveRenderingQuality(own), group) : null), level));
+  }
+  for (const group of QUALITY_GROUPS) {
+    if (!(from && to) && qualityGroupLabel(resolveRenderingQuality(shownOwn), group) !== "custom") continue;
+    for (const [field, [name, format]] of Object.entries<ScalabilityField>(SCALABILITY_FIELDS[group])) {
+      if (from && to && scalabilityValue(from, group, field) === scalabilityValue(to, group, field)) continue;
+      const shown = format ?? ((value: unknown) => (typeof value === "boolean" ? (value ? "On" : "Off")
+        : typeof value === "number" ? formatSettingNumber(value) : humanizePropertyLabel(String(value))));
+      rows.push(row(`${group}.${field}`, label(name), (own) => (own ? scalabilityValue(own, group, field) : null), set(shown)));
+    }
+  }
+  return rows;
+}
+
 function pluginName(guid: string, lookup: ProjectDiffLookup): string {
   return lookup.plugin(guid)?.name ?? `Missing Plugin (${shortId(guid)})`;
 }
@@ -401,6 +489,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
     },
     orderLabel: "Export Preset Order",
   }),
+  { kind: "list", key: "exportScalability", category: "export", rows: exportScalabilityRows },
   value("appIdentity.appId", "export", "App ID", (shown) => (shown ? String(shown) : "None")),
   value("appIdentity.displayName", "export", "Display Name", (shown) => (shown ? String(shown) : "None")),
   value("metadata.version", "export", "Project Version", text, { read: (document) => document.metadata.version }),

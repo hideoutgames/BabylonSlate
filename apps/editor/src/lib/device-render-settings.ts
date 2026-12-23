@@ -27,3 +27,8 @@ export function useRenderSettings(project: RenderProjectSettings | undefined): R
   const scalability = useScalabilitySettings();
   return useMemo(() => (project ? resolveRenderSettings(project, scalability) : undefined), [project, scalability]);
 }
+
+/** A Resolution Scale as a whole percentage; one below full never reads 100%. */
+export function resolutionScalePercent(scale: number): number {
+  return scale >= 1 ? 100 : Math.min(99, Math.round(scale * 100));
+}
