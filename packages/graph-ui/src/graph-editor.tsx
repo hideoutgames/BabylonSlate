@@ -287,7 +287,7 @@ export interface GraphEditorProps {
    * pointer up. Material graphs use this so layout does not dirty every frame.
    */
   commitPositionsOnDragEnd?: boolean;
-  /** Selected canvas node ids; not part of the serialized graph. */
+  /** Selected canvas node ids, reported when they change and on every node click; not part of the serialized graph. */
   onSelectionChange?: (nodeIds: string[]) => void;
   /** A click or tap on the empty canvas, after it clears the selection. */
   onEmptyCanvasClick?: () => void;
@@ -3928,11 +3928,19 @@ function GraphEditorCanvas({
     onSelectionChangeRef.current = onSelectionChange;
     onEmptyCanvasClickRef.current = onEmptyCanvasClick;
   });
+  // A click on a node reports the selection even when it stays the same: the host may have moved its own
+  // selection on (a Class member) while the node stayed selected here.
+  const [nodeClicks, setNodeClicks] = useState(0);
+  const handleNodeClick = useCallback((event: React.MouseEvent) => {
+    // A choice in the node's menu bubbles here through React from outside the node; it may select something else.
+    if (event.currentTarget.contains(event.target as Node)) setNodeClicks((count) => count + 1);
+  }, []);
   useEffect(() => {
+    void nodeClicks;
     onSelectionChangeRef.current?.(
       selectionKey === "" ? [] : selectionKey.split("\0"),
     );
-  }, [selectionKey]);
+  }, [nodeClicks, selectionKey]);
 
   const onEdgeSelectionChangeRef = useRef(onEdgeSelectionChange);
   useLayoutEffect(() => {
@@ -5678,6 +5686,7 @@ function GraphEditorCanvas({
           onConnectEnd={handleConnectEnd}
           // `startConnectAutoPan` pans for a dragged wire instead: XYFlow's loop outlived the pointer moves it read.
           autoPanOnConnect={false}
+          onNodeClick={handleNodeClick}
           onNodeDoubleClick={handleNodeDoubleClick}
           onEdgeClick={handleEdgeClick}
           onEdgeDoubleClick={handleEdgeDoubleClick}

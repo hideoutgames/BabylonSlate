@@ -4606,6 +4606,13 @@ describe("GraphEditor", () => {
     await waitFor(() => {
       expect(onSelectionChange).toHaveBeenCalledWith(["log-a"]);
     });
+
+    // The host may have moved its own selection on (a Class member), so a click on the still-selected node reports it again.
+    onSelectionChange.mockClear();
+    fireEvent.click(node!);
+    await waitFor(() => {
+      expect(onSelectionChange.mock.calls).toEqual([[["log-a"]]]);
+    });
     expect(onChange).not.toHaveBeenCalled();
   });
 

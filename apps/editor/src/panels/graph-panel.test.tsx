@@ -115,12 +115,14 @@ const seen: {
   panelProps: IDockviewPanelProps;
   graphId: string;
   selection: { nodeIds: string[]; memberId: string | null } | null;
+  selectMember: ((id: string) => void) | null;
   validation: ReturnType<typeof useValidation> | null;
-} = { actions: null, documents: null, panelProps: {} as IDockviewPanelProps, graphId: MAIN_CLASS_ID, selection: null, validation: null };
+} = { actions: null, documents: null, panelProps: {} as IDockviewPanelProps, graphId: MAIN_CLASS_ID, selection: null, selectMember: null, validation: null };
 
 /** Records the shared graph selection the Inspector and Class window read. */
 function GraphSelectionProbe() {
-  const { selectedNodeIds, selectedMemberId } = useGraphEditing();
+  const { selectedNodeIds, selectedMemberId, setSelectedMemberId } = useGraphEditing();
+  seen.selectMember = setSelectedMemberId;
   seen.selection = { nodeIds: selectedNodeIds, memberId: selectedMemberId };
   return null;
 }
@@ -173,6 +175,7 @@ afterEach(async () => {
   seen.panelProps = {} as IDockviewPanelProps;
   seen.graphId = MAIN_CLASS_ID;
   seen.selection = null;
+  seen.selectMember = null;
   seen.validation = null;
   playFocus.set(null);
 });
@@ -639,6 +642,35 @@ describe("Graph panel", () => {
     fireEvent.click(document.querySelector(".react-flow__pane")!);
     await waitFor(() => expect(seen.validation!.focusDiagnostic).toBeNull());
     expect(seen.selection?.nodeIds).toEqual([]);
+  });
+
+  it("returns the selection to the still-selected node when it is tapped after a Class member was chosen", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Retap", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const graph = addClassMember(openContent<SerializedGraph>(MAIN_CLASS_ID), "variable", "Score", () => "var-score", { typeId: "int" });
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...graph,
+      nodes: [{ id: "print", type: "debug.print", position: { x: 80, y: 80 }, data: {} }],
+      edges: [],
+    }));
+    const tap = () => {
+      fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+      fireEvent.click(document.querySelector('.react-flow__node[data-id="print"]')!);
+    };
+    await waitFor(() => expect(document.querySelector('.react-flow__node[data-id="print"]')).toBeTruthy());
+    tap();
+    await waitFor(() => expect(seen.selection).toEqual({ nodeIds: ["print"], memberId: null }));
+    act(() => seen.selectMember!("var-score"));
+    expect(seen.selection).toEqual({ nodeIds: [], memberId: "var-score" });
+    tap();
+    await waitFor(() => expect(seen.selection).toEqual({ nodeIds: ["print"], memberId: null }));
   });
 
   it("selects a breakpoint's node on each visit, after a click away or beside another selected node", async () => {
