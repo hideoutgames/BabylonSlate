@@ -389,6 +389,37 @@ export function renameCodeClassName(source: string, from: string, to: string): s
   return result + source.slice(copied);
 }
 
+/** The indexes of `tokens` that are names, by their 1-based line. */
+function nameTokensByLine(tokens: readonly Token[]): ReadonlyMap<number, readonly number[]> {
+  const byLine = new Map<number, number[]>();
+  tokens.forEach((token, index) => {
+    if (token.type !== "name") return;
+    const list = byLine.get(token.line) ?? [];
+    list.push(index);
+    byLine.set(token.line, list);
+  });
+  return byLine;
+}
+
+/**
+ * Finds where `source` writes a name as code, so comments, strings and template text never count: the offset of `name`
+ * (a private one with its `#`) on the 1-based `line`, at or after the 1-based `fromColumn`, or -1.
+ */
+export function codeNameFinder(source: string): (name: string, line: number, fromColumn: number) => number {
+  const tokens = tokenize(source);
+  const byLine = nameTokensByLine(tokens);
+  return (name, line, fromColumn) => {
+    const isPrivate = name.startsWith("#");
+    for (const index of byLine.get(line) ?? []) {
+      const token = tokens[index]!;
+      const before = tokens[index - 1];
+      if (token.value !== (isPrivate ? name.slice(1) : name) || token.column < fromColumn) continue;
+      if ((before?.type === "punct" && before.value === "#") === isPrivate) return isPrivate ? before!.start : token.start;
+    }
+    return -1;
+  };
+}
+
 /** A class member's name as the caller found it: its 1-based line, and a 1-based column it is written at or after. */
 export interface CodeMemberName {
   name: string;
@@ -411,13 +442,7 @@ export interface CodeMemberModifiers {
  */
 export function findCodeMemberModifiers(source: string, members: readonly CodeMemberName[]): Array<CodeMemberModifiers | null> {
   const tokens = tokenize(source);
-  const byLine = new Map<number, number[]>();
-  tokens.forEach((token, index) => {
-    if (token.type !== "name") return;
-    const list = byLine.get(token.line) ?? [];
-    list.push(index);
-    byLine.set(token.line, list);
-  });
+  const byLine = nameTokensByLine(tokens);
   return members.map((member) => {
     const index = (byLine.get(member.line) ?? []).find((at) => tokens[at]!.value === member.name && tokens[at]!.column >= member.fromColumn
       && !(tokens[at - 1]?.type === "punct" && tokens[at - 1]!.value === "#"));
