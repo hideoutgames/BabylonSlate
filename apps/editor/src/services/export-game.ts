@@ -852,13 +852,14 @@ export async function collectAndExportGame(
       throwOnError: true,
     };
     try {
+      const classDocuments = [
+        ...graphDocs.map(document => ({ ...document, classId: classIdForGraphPath(document.path), className: document.name.trim() || classDisplayNameForGraphPath(document.path), path: document.guid })),
+        ...embeddedDocs.map(document => ({ ...document, path: document.guid })),
+      ];
       scripts.push(
-        ...compileGraphDocuments([
-          ...graphDocs.map(document => ({ ...document, classId: classIdForGraphPath(document.path), className: document.name.trim() || classDisplayNameForGraphPath(document.path), path: document.guid })),
-          ...embeddedDocs.map(document => ({ ...document, path: document.guid })),
-        ], compileOptions),
+        ...compileGraphDocuments(classDocuments, compileOptions),
         // Exported Animation Graph scripts are keyed by guid, as the pack is.
-        ...compileAnimGraphScripts(animDocs.map(document => ({ ...document, path: document.guid })), compileOptions),
+        ...compileAnimGraphScripts(animDocs.map(document => ({ ...document, path: document.guid })), { ...compileOptions, classDocuments }),
       );
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };

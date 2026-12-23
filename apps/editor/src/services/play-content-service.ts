@@ -807,6 +807,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }
     // Play's closure compiles through the same codegen cache: a graph whose key matches an earlier
     // compile (a previous Play, the whole project, Compile on Save) is not generated again.
+    const codeClasses = codeGraphCompileClasses(code.bundles, assets);
     const bundles = [
       ...compileGraphDocuments(documents, {
         // A graph validation passed whose code generation still failed blocks Play like a validation error.
@@ -824,7 +825,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
           });
         },
         // A Call of an `async` Code method waits for it.
-        codeClasses: codeGraphCompileClasses(code.bundles, assets),
+        codeClasses,
         // Spawn nodes take the Expose on Spawn inputs of Classes Play loads on demand.
         spawnClassGraphs: classGraphs,
         scriptInterfaces,
@@ -841,6 +842,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         transformScriptBody,
       }),
       ...compileAnimGraphScripts(animDocuments, {
+        // Its Calls wait for the latent functions and `async` methods of the Classes above.
+        classDocuments: documents,
+        codeClasses,
         cache: compileCache,
         instrumentExecutionTrace: compileOptions?.traceExecution,
         inputAssets,

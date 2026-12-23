@@ -168,6 +168,47 @@ describe("createPlayContentService", () => {
     expect(playContent.graphSignature(undefined)).not.toBe(compiledSignature);
   });
 
+  it("makes an Animation Object wait for the latent function it calls on another Class, as a Class does, and follows its latency", async () => {
+    const guard = (latent: boolean): SerializedGraph => ({
+      nodes: [], edges: [],
+      members: [{ id: "fn-wait", kind: "function", name: "Wait" }],
+      functionGraphs: { "fn-wait": {
+        nodes: [
+          { id: "in", type: "functions.entry", position: { x: 0, y: 0 }, data: {} },
+          ...(latent ? [{ id: "delay", type: "timers.delay", position: { x: 100, y: 0 }, data: { duration: 0.25 } }] : []),
+          { id: "out", type: "functions.result", position: { x: 200, y: 0 }, data: {} },
+        ],
+        edges: latent ? [
+          { id: "e1", source: "in", target: "delay", sourceHandle: "exec", targetHandle: "execIn" },
+          { id: "e2", source: "delay", target: "out", sourceHandle: "execOut", targetHandle: "then" },
+        ] : [{ id: "e1", source: "in", target: "out", sourceHandle: "exec", targetHandle: "then" }],
+      } },
+    });
+    const callsGuard = (event: string): SerializedGraph => ({
+      nodes: [
+        { id: "start", type: event, position: { x: 0, y: 0 }, data: {} },
+        { id: "call", type: "functions.call", position: { x: 200, y: 0 }, data: { functionName: "Wait", classId: "Guard", implicitSelf: false,
+          pins: [{ name: "exec", typeId: "exec", direction: "in" }, { name: "then", typeId: "exec", direction: "out" }] } },
+      ],
+      edges: [{ id: "run", source: "start", target: "call", sourceHandle: "execOut", targetHandle: "exec" }],
+    });
+    const { documents, playContent, open } = createPlayContent([
+      { guid: "guard", type: "Class", name: "Guard", path: "Guard.hasset", content: guard(false) },
+      { guid: "caller", type: "Class", name: "Caller", path: "Caller.hasset", content: callsGuard("flow.event.beginPlay") },
+      { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.anim3d.hasset",
+        content: { ...createDefaultAnimGraph(), animationObject: callsGuard("anim.event.initialize") } },
+    ]);
+    const id = await open({ kind: "graph", path: "Guard.hasset", label: "Guard" });
+    const awaited = async () => {
+      const { bundles } = await playContent.collectPlayPreviewScripts(new Set(["guard", "caller", "loco"]));
+      return ["Caller", "AnimGraph:loco"].map((classId) =>
+        /\(yield ctx\.invokeFunction\([^,]+,\s*"Wait"/.test(bundles.find((bundle) => bundle.classId === classId)!.source));
+    };
+    expect(await awaited()).toEqual([false, false]);
+    documents.updateGraph(id, guard(true));
+    expect(await awaited()).toEqual([true, true]);
+  });
+
   it("compiles a graph's Calls of one method name on two Code classes, whose methods share an id", async () => {
     const code = (name: string, method: string): Asset => ({
       guid: name, type: "Code", name, path: `${name}.code.hasset`, parentClass: "Actor",

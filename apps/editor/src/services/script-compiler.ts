@@ -1082,22 +1082,16 @@ export type GraphDocumentsCompileOptions = GraphCompileCacheOptions & {
   spawnClassGraphs?: Record<string, SerializedGraph>;
 };
 
-export function compileGraphDocuments(
-  documents: ReadonlyArray<{
-    path: string;
-    content: SerializedGraph | LogicGraph;
-    classId?: string;
-    className?: string;
-    parentClassId?: string | null;
-  }>,
-  options: GraphDocumentsCompileOptions = {},
-): ScriptBundleEntry[] {
-  const typesFingerprint = typeSchemasFingerprint(
-    options.enums,
-    options.structs,
-    options.dataDefinitions,
-  );
-  const dataFingerprint = fnv1a(JSON.stringify(options.dataAssets ?? []));
+type ClassCompileDocument = {
+  path: string;
+  content: SerializedGraph | LogicGraph;
+  classId?: string;
+  className?: string;
+  parentClassId?: string | null;
+};
+
+/** The documents with their member references written in, and which of their functions wait. */
+function stampedProject(documents: ReadonlyArray<ClassCompileDocument>, options: GraphDocumentsCompileOptions) {
   const authoredGraphs = serializedGraphsByClassId(documents);
   // A spawned Class Play loads on demand is not compiled with its spawner, yet its exposed variables are inputs.
   // Merged once: each document's lookup reads only the Classes its spawn nodes pick.
@@ -1107,7 +1101,20 @@ export function compileGraphDocuments(
   const parentByClass = new Map(documents.map((doc) => [documentClassId(doc), doc.parentClassId ?? null] as const));
   const stampContext = { parentOf: (classId: string) => parentByClass.get(classId) ?? null, otherClassGraphs: authoredGraphs, spawnClassGraphs: authoredSpawnGraphs, scriptInterfaces: options.scriptInterfaces };
   const stamped = documents.map((doc) => withMemberReferences(doc, documentClassId(doc), stampContext));
-  const project = projectLatentFunctions(stamped, options.codeClasses);
+  return { stamped, project: projectLatentFunctions(stamped, options.codeClasses) };
+}
+
+export function compileGraphDocuments(
+  documents: ReadonlyArray<ClassCompileDocument>,
+  options: GraphDocumentsCompileOptions = {},
+): ScriptBundleEntry[] {
+  const typesFingerprint = typeSchemasFingerprint(
+    options.enums,
+    options.structs,
+    options.dataDefinitions,
+  );
+  const dataFingerprint = fnv1a(JSON.stringify(options.dataAssets ?? []));
+  const { stamped, project } = stampedProject(documents, options);
   const otherClassGraphs = serializedGraphsByClassId(stamped);
   const spawnClassGraphs = options.spawnClassGraphs ? { ...options.spawnClassGraphs, ...otherClassGraphs } : otherClassGraphs;
   const scripts: ScriptBundleEntry[] = [];
@@ -1149,9 +1156,12 @@ function serializedGraphCompileSlice(
   return graphCompileSignature([{ path, content }]);
 }
 
+/** Which functions an Animation Object's Calls wait for, and the lineage that finds them. */
+type AnimObjectLatency = { latentFunctions: ReadonlySet<string>; parentOf: (classId: string) => string | null };
+
 function animGraphCompileCacheKey(
   entry: AnimGraphCompileDocument,
-  options: GraphCompileCacheOptions & { typesFingerprint: string; dataFingerprint: string },
+  options: GraphCompileCacheOptions & { typesFingerprint: string; dataFingerprint: string } & AnimObjectLatency,
 ): string {
   const parsed = parseAnimGraphDocument(entry.document);
   const document = parsed
@@ -1186,6 +1196,7 @@ function animGraphCompileCacheKey(
     tags: tagRegistryCompileFingerprint(options.tagRegistry),
     types: options.typesFingerprint,
     dataAssets: options.dataFingerprint,
+    latent: parsed ? latentCallFingerprint(parsed.animationObject, options.latentFunctions, options.parentOf, "Object") : "",
     inputAssets: options.inputAssets,
     globalEvents: globalEventsFingerprint(options.globalEvents),
     saveGame: saveGameFingerprint(options.saveGameDefinition),
@@ -1196,7 +1207,7 @@ function animGraphCompileCacheKey(
 
 function compileAnimGraphDocument(
   entry: AnimGraphCompileDocument,
-  options: GraphCompileCacheOptions,
+  { latentFunctions, parentOf, ...options }: GraphCompileCacheOptions & AnimObjectLatency,
 ): ScriptBundleEntry[] {
   const scripts: ScriptBundleEntry[] = [];
   const doc = parseAnimGraphDocument(entry.document);
@@ -1209,6 +1220,8 @@ function compileAnimGraphDocument(
     parentClassId: "Object",
     stripDevelopmentOnly: options.stripDevelopmentOnly,
     tagRegistry: options.tagRegistry,
+    latentFunctions,
+    parentOf,
   });
   if (objectScript) {
     scripts.push({
@@ -1294,11 +1307,16 @@ function compileAnimGraphDocument(
  */
 export function compileAnimGraphScripts(
   documents: ReadonlyArray<AnimGraphCompileDocument>,
-  options: GraphDocumentsCompileOptions = {},
+  /** `classDocuments`: the Classes compiled with them, whose latent functions an Animation Object's Calls wait for. */
+  { classDocuments = [], ...options }: GraphDocumentsCompileOptions & { classDocuments?: ReadonlyArray<ClassCompileDocument> } = {},
 ): ScriptBundleEntry[] {
   const scripts: ScriptBundleEntry[] = [];
+  if (documents.length === 0) return scripts;
+  const { latentFunctions, parentOf } = stampedProject(classDocuments, options).project;
   const cacheOptions = {
     ...options,
+    latentFunctions,
+    parentOf,
     typesFingerprint: typeSchemasFingerprint(options.enums, options.structs, options.dataDefinitions),
     dataFingerprint: fnv1a(JSON.stringify(options.dataAssets ?? [])),
   };
@@ -1312,7 +1330,7 @@ export function compileAnimGraphScripts(
     }
     try {
       if (cache) cache.compiles += 1;
-      const compiled = compileAnimGraphDocument(entry, { ...options, transformScriptBody });
+      const compiled = compileAnimGraphDocument(entry, { ...options, latentFunctions, parentOf, transformScriptBody });
       if (cache && key) cache.retainAnimation(key, compiled);
       scripts.push(...compiled);
     } catch (error) {
