@@ -530,6 +530,16 @@ describe("AnimGraphEditor", () => {
     expect(singlePlayerOf(states[1]!.stateGraph)?.type).toBe("anim.pose.sequencePlayer");
   });
 
+  it("selects a state added from the States list in place of the one selected before it", () => {
+    renderAnimGraph();
+    fireEvent.click(screen.getByTestId("anim-graph-state-idle"));
+    fireEvent.click(screen.getByTestId("anim-graph-add-state"));
+    const added = machineOf(lastCommit()).states[1]!;
+    expect(screen.getByTestId(`anim-graph-state-${added.id}`).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("anim-graph-state-idle").getAttribute("aria-pressed")).toBe("false");
+    expect((screen.getByTestId("property-name") as HTMLInputElement).value).toBe(added.name);
+  });
+
   it("shows Details after selecting a state and toggles loop", () => {
     renderAnimGraph();
     fireEvent.click(screen.getByTestId("anim-graph-state-idle"));

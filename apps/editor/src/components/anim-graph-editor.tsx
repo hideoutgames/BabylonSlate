@@ -433,7 +433,13 @@ function AnimGraphVariablesList() {
                 variant="outline"
                 size="sm"
                 data-testid="anim-graph-add-state"
-                onClick={() => commit(addAnimState(doc, dimension))}
+                onClick={() => {
+                  const next = addAnimState(doc, dimension);
+                  commit(next);
+                  // The new state is what the Inspector edits next, not the one chosen before it.
+                  setCanvas("stateMachine");
+                  setSelectedId(next.stateMachine.states.at(-1)?.id ?? null);
+                }}
               >
                 Add State
               </Button>
