@@ -163,6 +163,22 @@ describe("Convert to Math Expression", () => {
     const disabled = { ...hydrated, nodes: hydrated.nodes.map((entry) => entry.id === "sub" ? { ...entry, data: { ...entry.data, __disabled: true } } : entry) };
     expect(canConvertToMathExpression(disabled, ["sub"], registry)).toBe(false);
   });
+
+  it("is refused when a selected node reads another through one left out, which would make a loop", () => {
+    const { graph } = scalarGraph();
+    const hydrated = hydrateSerializedGraphForEditor(graph, registry);
+    // Subtract feeds Add only through Multiply.
+    expect(canConvertToMathExpression(hydrated, ["sub", "add"], registry)).toBe(false);
+    expect(convertToMathExpression(hydrated, ["sub", "add"], registry, "mx")).toBeNull();
+    // Clamp reads Subtract through two nodes left out.
+    expect(canConvertToMathExpression(hydrated, ["sub", "clamp"], registry)).toBe(false);
+    expect(canConvertToMathExpression(hydrated, ["sub", "mul", "add"], registry)).toBe(true);
+    // Unrelated branches make none.
+    expect(canConvertToMathExpression(hydrated, ["sin", "mul"], registry)).toBe(true);
+    // A Set that stores Subtract and gives its value on is such a node too.
+    const through = { ...hydrated, edges: [...hydrated.edges.filter((edge) => edge.target !== "log"), wire("set_Diff.value", "log.value")] };
+    expect(canConvertToMathExpression(through, ["sub", "log"], registry)).toBe(false);
+  });
 });
 
 describe("Convert to Math Nodes", () => {
