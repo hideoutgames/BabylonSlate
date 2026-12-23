@@ -152,3 +152,19 @@ it("keeps only a Number's characters as the player types and hides a Password be
   expect(password.renderedText()).toBe("Secret");
 });
 
+
+it("keeps the caret and a tap on the right letter when the text holds code points that draw nothing", () => {
+  // A heart with its emoji selector, then a zero-width space between two letters: six UTF-16 units, four letters.
+  const { native, caret, renderedText, visual } = editing("2DTextInputComponent", undefined, { text: "\u2764\ufe0fA\u200bBC" });
+  expect(renderedText()).toBe("\u2764\ufe0fABC");
+  const at = (offset: number) => {
+    native.setSelectionRange(offset, offset);
+    native.dispatchEvent(new Event("select"));
+    return caret.position.x;
+  };
+  const stops = [at(0), at(2), at(4), at(5), at(6)];
+  expect(new Set(stops).size).toBe(5);
+  expect([...stops].sort((a, b) => a - b)).toEqual(stops);
+  // Just right of a letter's left edge, a tap puts the caret before that letter.
+  expect(stops.map((x) => visual.textOffsetAt(x + 1e-6, 0))).toEqual([0, 2, 4, 5, 6]);
+});

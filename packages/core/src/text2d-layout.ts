@@ -1,4 +1,4 @@
-import { text2DFormattedText } from "./text2d-appear";
+import { text2DCharacters, text2DFormattedText } from "./text2d-appear";
 import { parseText2DProperties, text2DEffectiveFontGuid, type Text2DAlignment, type Text2DOverflowPolicy, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
 import type { RichTextEffects, RichTextStyle } from "./rich-text";
 
@@ -932,7 +932,7 @@ export const TEXT2D_BASE_CHARACTERS: readonly string[] = Object.freeze([
 /** Every glyph request a set of faces needs for the base characters and `texts`' characters, in all four variants. */
 export function text2DGlyphRequests(faces: Iterable<{ stack: string; pixelSize: number }>, texts: Iterable<string> = []): Text2DGlyphRequest[] {
   const characters = new Set(TEXT2D_BASE_CHARACTERS);
-  for (const text of texts) for (const ch of text) if (ch !== "\n") characters.add(ch);
+  for (const text of texts) for (const { ch } of text2DCharacters(text)) if (ch !== "\n") characters.add(ch);
   const seen = new Set<string>(), requests: Text2DGlyphRequest[] = [];
   for (const face of faces) {
     const key = `${face.stack}|${face.pixelSize}`;

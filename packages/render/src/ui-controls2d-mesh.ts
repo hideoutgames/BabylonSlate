@@ -5,7 +5,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseUIControl2DProperties, uiControl2DDisplayText, uiControl2DFraction, type UIControl2DProperties } from "@haptic/core";
+import { parseUIControl2DProperties, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -198,8 +198,9 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         const textMesh = labels.get("label")?.mesh;
         const items = textMesh && text2DMeshLayout(textMesh)?.items.filter(item => item.kind === "glyph");
         if (textMesh && items) {
-          const startIndex = Array.from(editingText.slice(0, selectionStart)).length;
-          const endIndex = Array.from(editingText.slice(0, selectionEnd)).length;
+          // The label draws a glyph per character (`text2DCharacters`), so its items are the text's characters in order.
+          const startIndex = text2DCharacters(editingText.slice(0, selectionStart)).length;
+          const endIndex = text2DCharacters(editingText.slice(0, selectionEnd)).length;
           const point = (index: number) => {
             const item = items[index]; const last = items.at(-1);
             return item ? item.x - item.width / 2 : last ? last.x + last.width / 2 : 0;
@@ -261,7 +262,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         if (!entry || !items) return text.length;
         const local = (x - entry.mesh.position.x) / entry.mesh.scaling.x;
         const index = items.findIndex(item => local < item.x);
-        return index < 0 ? text.length : Array.from(text).slice(0, index).join("").length;
+        return text2DCharacters(text)[index]?.start ?? text.length;
       },
     };
     controls.set(mesh, visual);

@@ -601,7 +601,8 @@ function rasterizeSoftwareBitmapGlyph(
   // The allocation preflight reserved this cell size; paint with the same numbers.
   const { width, height, scale, outlinePx } = softwareGlyphSize(style);
   const pixels = new Uint8ClampedArray(width * height * 4);
-  const rows = asciiBitmapRows(ch);
+  // A character may carry a variation selector (`text2DCharacters`), which this face knows nothing of.
+  const rows = asciiBitmapRows(String.fromCodePoint(ch.codePointAt(0)!));
   const lit = (col: number, row: number, shift: number): boolean => {
     const bit = col - shift;
     if (bit < 0 || bit >= ASCII_BITMAP_COLS) return false;
