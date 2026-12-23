@@ -51,18 +51,19 @@ const pressedButtons = (state: OverlayPointerState) =>
  * Button state machine runs, over a Jump button (x 50–64) and another button
  * (x 65–100). `boxes` are the scrolling boxes its layer laid out.
  */
-function fixture({ compositor = true, hostOwnsEscape = false, boxes = [scrollBox("list", 0, 100, { maxY: 500 })] } = {}) {
+function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true, boxes = [scrollBox("list", 0, 100, { maxY: 500 })] } = {}) {
   const view = new FakeTarget();
-  const document = Object.assign(new FakeTarget(), { hidden: false, defaultView: view, pointerLockElement: null });
+  const document = Object.assign(new FakeTarget(), { hidden: false, defaultView: view, pointerLockElement: null, activeElement: null as unknown });
   // Play listens on the page's window and document.
   vi.stubGlobal("window", view);
   vi.stubGlobal("document", document);
   const captured = new Set<number>();
   const released: number[] = [];
+  const focus = vi.fn();
   const canvas = Object.assign(new FakeTarget(), {
-    ownerDocument: document,
+    ownerDocument: inDocument ? document : undefined,
     tabIndex: 0,
-    focus() {},
+    focus,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
     setPointerCapture: (id: number) => { captured.add(id); },
     releasePointerCapture: (id: number) => { captured.delete(id); released.push(id); },
@@ -75,8 +76,9 @@ function fixture({ compositor = true, hostOwnsEscape = false, boxes = [scrollBox
     reset: vi.fn(() => sticks.clear()),
   };
   const editor = { name: "native text editor" };
+  const controlPointers = new Set<number>();
   const uiControls = {
-    owns: () => false,
+    owns: (id: number) => controlPointers.has(id),
     allowsScroll: () => true,
     move: () => false,
     release: vi.fn(() => false),
@@ -125,7 +127,7 @@ function fixture({ compositor = true, hostOwnsEscape = false, boxes = [scrollBox
   const pointer = (type: string, pointerId: number, x: number, y = 50, pointerType = "touch") =>
     canvas.emit(type, { pointerId, clientX: x, clientY: y, pointerType, buttons: type === "pointerup" ? 0 : 1 });
   return {
-    canvas, view, document, captured, released, joysticks, uiControls, editor, overlayPointerState, overlayEvents, dispatched, scrolls, input, pointer,
+    canvas, view, document, focus, controlPointers, captured, released, joysticks, uiControls, editor, overlayPointerState, overlayEvents, dispatched, scrolls, input, pointer,
     pause: () => { accepting = false; },
   };
 }
@@ -148,6 +150,31 @@ describe("createPlayGameInput", () => {
   });
 
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("leaves the focus with a 2D Text Input being edited when a press lands inside it, and takes it back for a press elsewhere", () => {
+    const { document, editor, focus, controlPointers, pointer } = fixture();
+    pointer("pointerdown", 1, 80);
+    expect(focus).toHaveBeenCalledTimes(1);
+    pointer("pointerup", 1, 80);
+    focus.mockClear();
+    document.activeElement = editor;
+    // The control took the press and its editor still has the focus: the tap only moved the caret.
+    controlPointers.add(2);
+    pointer("pointerdown", 2, 80);
+    expect(focus).not.toHaveBeenCalled();
+    pointer("pointerup", 2, 80);
+    // No control took this press, so the canvas takes the focus and the edit ends.
+    pointer("pointerdown", 3, 80);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a press on a canvas that is in no document, where no text can be edited", () => {
+    const { focus, captured, dispatched, pointer } = fixture({ inDocument: false });
+    expect(() => pointer("pointerdown", 1, 80)).not.toThrow();
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(captured.has(1)).toBe(true);
+    expect(dispatched).toEqual(["down"]);
+  });
 
   it("lets go of a stick, a scroll and 2D presses held by a finger that lifts while the game takes no input, and delivers nothing", () => {
     const { joysticks, uiControls, overlayPointerState, overlayEvents, dispatched, input, pointer, pause } = fixture();
