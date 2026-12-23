@@ -86,10 +86,16 @@ export function editorOverlayLayoutOptions(assets: EditorOverlayLayoutAssets | u
   };
 }
 
-/** Every face the assets' Fonts resolve to (the default included). */
-function facesOf(assets: Text2DLayoutFontAssets): Array<{ stack: string; pixelSize: number }> {
+/**
+ * The faces the Fonts in `loaded` resolve to (the default included). A Font still to load has none: its stack would
+ * measure as the face it falls back to, and a session keeps the first measure of a glyph.
+ */
+function facesOf(assets: Text2DLayoutFontAssets, loaded: ReadonlySet<string>): Array<{ stack: string; pixelSize: number }> {
   const catalog = text2DFontCatalogOf(assets);
-  const guids = [null, ...(assets.fontCssStackByGuid?.keys() ?? [])];
+  const guids = [null, ...(assets.fontCssStackByGuid?.keys() ?? [])].filter((guid) => {
+    const font = guid ?? assets.fontDefaultGuid;
+    return !font || loaded.has(font);
+  });
   return guids.map((guid) => resolveText2DFontFace({ fontAssetGuid: guid, renderer: "bitmap" }, catalog));
 }
 
@@ -103,8 +109,8 @@ export function measureText2DGlyphs(requests: Iterable<Text2DGlyphRequest>): Tex
 }
 
 /**
- * The layout fonts of a load, measured in this document once `faces` have loaded: every face's base characters and the
- * characters of `texts`, the Fonts' stacks and Pixel Sizes, and their MSDF glyph metrics. Play sends it to the game
+ * The layout fonts of a load, measured in this document once `faces`, its Fonts, have loaded: their base characters and
+ * the characters of `texts`, every Font's stack and Pixel Size, and the MSDF glyph metrics. Play sends it to the game
  * worker before any Scene Layer lays out, so the worker measures text exactly as this document's renderer draws it.
  */
 export async function measureText2DLayoutFonts(assets: Text2DLayoutFontAssets, faces: readonly FontAssetEntry[], texts: Iterable<string>, registry?: FontRegistry): Promise<Text2DLayoutFonts | null> {
@@ -116,7 +122,9 @@ export async function measureText2DLayoutFonts(assets: Text2DLayoutFontAssets, f
       const atlas = msdfAtlasFor(assets, guid);
       if (atlas) msdf[guid] = packText2DMsdfAtlas(atlas);
     }
-    const table = measureText2DGlyphs(text2DGlyphRequests(facesOf(assets), texts));
+    // A Font made from an atlas alone has no face to load.
+    const requests = text2DGlyphRequests(facesOf(assets, new Set([...faces.map((face) => face.guid), ...(assets.fontMsdfJson?.keys() ?? [])])), texts);
+    const table = requests.length ? measureText2DGlyphs(requests) : { glyphs: {}, pixel: {} };
     // A document without a 2D canvas measures nothing: its renderer draws the bundled face, as layout then does.
     if (!table) return null;
     return {

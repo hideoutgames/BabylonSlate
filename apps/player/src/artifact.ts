@@ -596,7 +596,8 @@ export async function loadGameFromHttp(
   options: Pick<NonNullable<Parameters<typeof loadGameFromFiles>[1]>, "prefetchDecoders" | "onManifest"> = {},
 ): Promise<LoadedGame> {
   const manifestUrl = new URL(GAME_MANIFEST_FILE, baseUrl).href;
-  const manifestRes = await fetchImpl(manifestUrl, { signal });
+  // Asked of the host at every start: the catalog names each data file by revision, so a current one finds current data.
+  const manifestRes = await fetchImpl(manifestUrl, { signal, cache: "no-cache" });
   if (!manifestRes.ok) throw new Error("Export is missing game.json");
   const manifestBytes = new Uint8Array(await manifestRes.arrayBuffer());
   const files = new Map<string, Uint8Array>([[GAME_MANIFEST_FILE, manifestBytes]]);

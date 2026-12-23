@@ -1,5 +1,6 @@
 import type { HassetHeader, ChunkEntry } from "./hasset";
 import { isEnvironmentTexturePayload } from "./environment-texture";
+import { shouldCompressTexture } from "./texture-compression";
 
 export interface TextureChunkSelection {
   chunk: ChunkEntry;
@@ -17,6 +18,8 @@ export interface SelectTextureChunkOptions {
 /**
  * Prefer the KTX2 chunk when present and the transcoder can run; otherwise
  * fall back to the source `pixels` chunk with an explicit reason (never silent).
+ * A Usage that stays uncompressed takes its source: a KTX2 it still has is an
+ * earlier Usage's encode. Play, the viewports and export all choose here.
  */
 export function selectTextureChunk(
   header: HassetHeader,
@@ -48,6 +51,10 @@ export function selectTextureChunk(
   }
 
   const transcoderAvailable = options.transcoderAvailable !== false;
+
+  if (source && !shouldCompressTexture(String(header.payload.usage ?? "albedo"))) {
+    return { chunk: source, kind: "source", reason: "uncompressed-usage" };
+  }
 
   if (ktx2 && transcoderAvailable) {
     return { chunk: ktx2, kind: "ktx2", reason: "ktx2-preferred" };

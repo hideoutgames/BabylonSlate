@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { layoutText2DComponent, text2DTableFontSource } from "@haptic/core";
+import { layoutText2DComponent, mergeText2DLayoutFonts, text2DTableFontSource, type Text2DGlyphRequest, type Text2DLayoutFonts } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { createText2DMesh, text2DMeshLayout } from "./text2d-mesh";
+import { FontRegistry, type FontFaceHost } from "./font-registry";
 import { canvasText2DFontSource, rasterizeBitmapGlyph } from "./text2d-bitmap";
 import { measureText2DLayoutFonts, text2DFontCatalogOf, type Text2DLayoutFontAssets } from "./text2d-layout-fonts";
 
@@ -52,6 +53,9 @@ const assets: Text2DLayoutFontAssets & { pixelsPerUnit: number } = {
   fontMsdfPng: new Map([["msdf", new Uint8Array([1])]]),
 };
 
+/** The Fonts a load brings, as its faces: this suite's document has no FontFace, so its canvas draws them unregistered. */
+const LOADED = ["body", "pixel"].map((guid) => ({ guid, family: guid, bytes: new Uint8Array([1]) }));
+
 const CASES: Array<[string, Record<string, unknown>, boolean]> = [
   ["a single unwrapped line", { text: "Score 1200", size: 32, wrapWidth: 0, wrapHeight: 0 }, false],
   ["explicit line breaks, bold and outline", { text: "Two\nlines here", size: 24, bold: true, outline: 2, wrapWidth: 0, wrapHeight: 0 }, false],
@@ -81,7 +85,7 @@ describe("2D Text measured for layout", () => {
       expect([measured.width, measured.height]).toEqual([drawn.width, drawn.height]);
       expect(measured.lines).toEqual(drawn.lines);
       // The game worker's measure: the table the host measured at load, glyph for glyph.
-      const table = (await measureText2DLayoutFonts(assets, [], [String(properties.text)]))!.table;
+      const table = (await measureText2DLayoutFonts(assets, LOADED, [String(properties.text)]))!.table;
       const worker = layoutText2DComponent(properties, { rich, fonts, source: text2DTableFontSource(table) });
       expect([worker.width, worker.height]).toEqual([drawn.width, drawn.height]);
     } finally {
@@ -124,6 +128,59 @@ describe("2D Text measured for layout", () => {
     const worker = layoutText2DComponent(properties, { rich: false, fonts: text2DFontCatalogOf(assets), source: text2DTableFontSource(table) });
     expect(worker.items.at(-1)!.ch).toBe("…");
     expect(worker.width).toBeLessThanOrEqual(120);
+  });
+
+  it("gives a session the same table whether its Fonts load together or one after another, each measured in its own face", async () => {
+    // The canvas draws the first family of a stack that is loaded, at that family's own width (in thousandths of an em).
+    const widths: Record<string, number> = { Body: 500, Title: 900, "sans-serif": 300 };
+    const loaded = new Set<string>();
+    installCanvas();
+    const createCanvas = document.createElement.bind(document);
+    (globalThis as { document: unknown }).document = { createElement: () => {
+      const canvas = createCanvas("canvas"), context = canvas.getContext("2d")!;
+      context.measureText = function (this: CanvasRenderingContext2D) {
+        const size = Number(/([\d.]+)px/.exec(this.font)![1]);
+        const family = this.font.slice(this.font.indexOf("px") + 2).split(",").map((name) => name.trim().replaceAll("\"", "")).find((name) => name === "sans-serif" || loaded.has(name))!;
+        const width = widths[family]! / 1000 * size;
+        return { width, actualBoundingBoxAscent: size * 0.7, actualBoundingBoxDescent: size * 0.2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width, fontBoundingBoxAscent: size * 0.8, fontBoundingBoxDescent: size * 0.2 } as TextMetrics;
+      };
+      return { ...canvas, getContext: () => context };
+    } };
+    const host: FontFaceHost = {
+      create: (family) => { const face = { family, load: async () => { loaded.add(family); return face; } }; return face; },
+      add: () => undefined, delete: (face) => { loaded.delete(face.family); },
+    };
+    const fonts = { fontDefaultGuid: "body", fontCssStack: "\"Body\", sans-serif", fontCssStackByGuid: new Map([["body", "\"Body\", sans-serif"], ["title", "\"Title\", \"Body\", sans-serif"]]) };
+    const [body, title] = [["body", "Body"], ["title", "Title"]].map(([guid, family]) => ({ guid: guid!, family: family!, bytes: new Uint8Array([1]) }));
+    const session = async (...loads: Array<NonNullable<typeof body>[]>) => {
+      const registry = new FontRegistry(host);
+      let union: Text2DLayoutFonts | undefined;
+      for (const faces of loads) {
+        const measured = (await measureText2DLayoutFonts(fonts, faces, ["Hi"], registry))!;
+        union = union ? mergeText2DLayoutFonts(union, measured) : measured;
+      }
+      registry.dispose();
+      return union!;
+    };
+    const reference = 100;
+    const width = (table: Text2DLayoutFonts, stack: string) => table.table.glyphs[stack]?.[0]?.H?.[0];
+    const together = await session([body!, title!]);
+    expect([width(together, "\"Body\", sans-serif"), width(together, "\"Title\", \"Body\", sans-serif")]).toEqual([0.5 * reference, 0.9 * reference]);
+    // As an exported game does: the startup Font, then a Scene's; and again once a load without Fonts, or the first Font's again, comes.
+    expect(await session([body!], [title!])).toEqual(together);
+    expect(await session([], [body!], [], [title!], [body!])).toEqual(together);
+    // Until its Font loads, a face has no measure at all, not another face's.
+    const early = await session([body!]);
+    expect(width(early, "\"Body\", sans-serif")).toBe(0.5 * reference);
+    expect(early.table.glyphs).not.toHaveProperty(["\"Title\", \"Body\", sans-serif"]);
+    expect(early.fontCssStackByGuid.title).toBe("\"Title\", \"Body\", sans-serif");
+    // Nor does layout ask for one glyph by glyph, which its host could only measure in the fallback face.
+    const asked: Text2DGlyphRequest[] = [];
+    const text = (table: Text2DLayoutFonts, ch: string) => text2DTableFontSource(table.table, (request) => asked.push(request)).glyph("\"Title\", \"Body\", sans-serif", ch, false, false);
+    text(early, "H"); text(early, "☃");
+    expect(asked).toEqual([]);
+    text(together, "H"); text(together, "☃");
+    expect(asked.map((request) => request.ch)).toEqual(["☃"]);
   });
 
   it("measures nothing without a 2D canvas, so Play lays text out with the bundled face as its renderer draws it", async () => {

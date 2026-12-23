@@ -48,7 +48,7 @@ Font assets, optional facetype/MSDF chunks, CSS fallback stacks and the main-thr
 
 - Duplicates drop. Families are always quoted, so a Font named `serif` still names its own face.
 - The stack always ends in a generic family so a failed load is never a silent Arial.
-- `compileText2DFontStacks` gives editor viewport, Play and player a project default stack plus a per-Font map (`fontCssStack` / `fontCssStackByGuid`). Play compiles them from every project Font in each source acquisition (`playText2DFontStacks` in `play-asset-sources.ts`), because engine source unions keep the last acquisition's `fontCssStack`; the player compiles them from the manifest's Fonts and its `globalFallback` (Project Settings **Global Fallback**).
+- `compileText2DFontStacks` gives editor viewport, Play and player a project default stack plus a per-Font map (`fontCssStack` / `fontCssStackByGuid`). Play compiles them from every project Font in each source acquisition (`playText2DFontStacks` in `play-asset-sources.ts`), because engine source unions keep the last acquisition's `fontCssStack`; the player compiles them once from the manifest's Fonts and its `globalFallback` (Project Settings **Global Fallback**) and gives every source owner the same stacks, for the same reason.
 - A stack that leaves out the Font draws the generic face without any error, so all three hosts must compile stacks the same way.
 - The same compile returns `defaultPixelSize` and `pixelSizeByGuid` (Fonts with `pixelSize > 0`), carried beside the stacks as `fontPixelSize` / `fontPixelSizeByGuid` through every host's mesh assets. Export writes `pixelSize` on a pixel Font's catalog entry (`GameAssetIndexEntry.pixelSize`), and the player reads it from the manifest.
 

@@ -4929,6 +4929,81 @@ describe("Play createEngine view", () => {
     expect({ document, authored }).toEqual(before);
   });
 
+  it("puts a Render Target Texture a script sets on a Texture Parameter of a surface, a Scene Layer and a post-process pass", async () => {
+    const engine = sharedEngine();
+    const screen = (domain?: "postProcess") => {
+      const document = createDefaultMaterialDocument("Screen", domain);
+      document.nodes.push(
+        { id: "image", type: "param.texture", position: { x: 0, y: 0 }, properties: { name: "Image", textureGuid: "wood" } },
+        { id: "sample", type: "texture.sample", position: { x: 0, y: 0 }, properties: {} },
+      );
+      const [pin, target] = domain ? ["rgba", "color"] : ["rgb", "emissive"];
+      document.edges = document.edges.filter((edge) => edge.id !== "e-scene-output");
+      document.edges.push(
+        { id: "image-sample", sourceNodeId: "image", sourcePinId: "out", targetNodeId: "sample", targetPinId: "texture" },
+        { id: "sample-output", sourceNodeId: "sample", sourcePinId: pin!, targetNodeId: "output", targetPinId: target! },
+      );
+      return document;
+    };
+    const stack = [{ id: "pass", materialGuid: "grade", enabled: true }];
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: engine, playMode: true, materialDocuments: new Map([["screen", screen()], ["grade", screen("postProcess")]]), postProcessStack: stack,
+      textureBytes: new Map([["wood", encodeRgbaPng(1, 1, new Uint8Array([90, 60, 30, 255]))], ["steel", encodeRgbaPng(1, 1, new Uint8Array([90, 90, 90, 255]))]]),
+      renderTargets: new Map([["camera", { mode: "SceneColor" as const, width: 16, height: 8 }]]),
+      renderTargetTextures: new Map([["feed", { renderTargetGuid: "camera" }]]),
+    });
+    handles.push(handle);
+    handle.applyCommand({ type: "sceneLoading", sceneAssetGuid: "world", sceneLoadId: 1 });
+    // The world is presented first: a write before that names a Scene still loading.
+    await handle.prewarmSceneMaterials();
+    let presented = false;
+    const frame = handle.presentFirstFrame().then(() => { presented = true; });
+    await vi.waitFor(() => {
+      renderViews(engine); engine.onEndFrameObservable.notifyObservers(engine);
+      expect(presented).toBe(true);
+    });
+    await frame;
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+    for (const slotId of [3, 4]) {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `screen-${slotId}`, classId: "Actor", ...(slotId === 4 ? { sceneLayerId: "hud" } : {}) });
+      handle.applyCommand({ type: "assignMesh", slotId, meshKind: "box", meshAssetGuid: null, primaryComponentId: "mesh" });
+      handle.applyCommand({ type: "assignMaterial", slotId, componentId: "mesh", materialAssetGuid: "screen" });
+    }
+    const settle = async () => { await handle.whenEditorModelsReady(); await handle.prewarmSceneMaterials(); };
+    const samples = (material: { getActiveTextures(): { name: string }[] }) => [...new Set(material.getActiveTextures().map((texture) => texture.name))];
+    const layer = handle.sceneLayerScenes().find((entry) => entry.layerId === "hud")!.scene;
+    const surfaces = () => [[handle.scene, 3], [layer, 4]].map(([scene, slotId]) => samples(visualMeshes((scene as Scene).getMeshByName(`actor-${slotId}`)!)[0]!.material!));
+    const pass = () => samples(handle.scene.materials.find((material) => material.name === "material:grade")!);
+    const show = async (textureAssetGuid: string) => {
+      const write = { parameterName: "Image", parameter: { kind: "texture" as const, textureAssetGuid } };
+      for (const slotId of [3, 4]) handle.applyCommand({ type: "setMaterialParameter", slotId, componentId: "mesh", materialAssetGuid: "screen", ...write });
+      handle.applyCommand({ type: "setPostProcessMaterialParameter", owner: { kind: "scene", sceneAssetGuid: "world", sceneLoadId: 1 }, entryId: "pass", materialAssetGuid: "grade", ...write });
+      await settle();
+    };
+    await settle();
+    // Where each of the three samples a texture; a pass names the one it drew too, until it draws again.
+    const shown = (name: string) => [...surfaces(), pass()].map((names) => names.includes(name));
+    const [wood] = surfaces()[0]!;
+    expect(shown(wood!)).toEqual([true, true, true]);
+    // A Texture asset, as before.
+    await show("steel");
+    const [steel] = surfaces()[0]!;
+    expect(steel).not.toBe(wood);
+    expect(shown(steel!)).toEqual([true, true, true]);
+    const feed = "renderTargetTexture:feed";
+    expect(shown(feed)).toEqual([false, false, false]);
+    await show("feed");
+    expect(shown(feed)).toEqual([true, true, true]);
+    expect(surfaces()).toEqual([[feed], [feed]]);
+    // One that no asset has leaves what is shown.
+    await show("ghost");
+    expect(shown(feed)).toEqual([true, true, true]);
+    expect(surfaces()).toEqual([[feed], [feed]]);
+    await show("wood");
+    expect(shown(wood!)).toEqual([true, true, true]);
+    expect(surfaces()).toEqual([[wood], [wood]]);
+  });
+
   it("attaches an authored post-process stack when the local gate is on", async () => {
     const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
     const handle = createEngine(canvas, {

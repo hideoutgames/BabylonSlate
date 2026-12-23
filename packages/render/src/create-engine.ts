@@ -1230,7 +1230,8 @@ function initializeEngine(
   onRollback(releaseGlobalParameters);
   const materialLibrary = new MaterialLibrary({
     globalParameters,
-    textureIdentity: (guid) => { const source = binding.textureBytes?.get(guid); return source ? assetByteFingerprint(source) : undefined; },
+    // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
+    textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? assetByteFingerprint(source) : undefined; },
     functions: () => materialFunctionRecord,
     acquireTexture: (guid, consumerScene, filter) => {
       if (binding.renderTargetTextures?.has(guid)) {
