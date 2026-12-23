@@ -31,9 +31,8 @@ import { createScenePostProcessHostBindings } from "./scene-post-process";
 import { createSceneStreamHostBindings } from "./scene-streams";
 import { ScriptHost } from "./script-host";
 import { ticksWhilePaused } from "./runtime-game-pause";
-import { setTiles } from "@haptic/assets";
 import { componentAssetGuid } from "./physics-preparation";
-import { componentTilemap, setTilemapCellsCopy } from "./runtime-tilemap-cells";
+import { componentTilemap, writeTilemapCell } from "./runtime-tilemap-cells";
 
 export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverOptions, registry: ClassRegistry): ScriptHost {
   const projectName = options.project?.name ?? "";
@@ -117,9 +116,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
         const assetGuid = componentAssetGuid(component);
         const base = componentTilemap(component, assetGuid, rt.physics.installedTilemaps);
         if (!owner || !assetGuid || !base) return;
-        const next = setTiles(base, layerId, [{ x, y, id: gid }]);
-        if (next === base) return;
-        setTilemapCellsCopy(component, assetGuid, next);
+        if (!writeTilemapCell(component, assetGuid, base, layerId, { x, y, gid })) return;
         const first = rt.renderEmitter.queueTilemapCell(component, assetGuid, { layerId, x, y, gid });
         // Outside a tick (after a latent node) the cells go once the script that writes them returns.
         if (first && !rt.ticks.processing) queueMicrotask(() => { if (!rt.stopped) rt.renderEmitter.flushTilemapCells(); });

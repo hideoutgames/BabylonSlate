@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { Collision2DGeometry } from "./collision-2d";
+import type { Collision2DGeometry, Collision2DOutline } from "./collision-2d";
 import {
   tilemapLayerLightOutlines,
   tilemapLayerPhysicsShapes,
   tilemapLightOutlines,
+  TilemapOutlineCache,
   tilemapPhysicsShapes,
 } from "./tilemap-chains";
-import { emptyChunkTiles, normalizeTilemapPayload } from "./tilemap-payload";
+import { emptyChunkTiles, normalizeTilemapPayload, setTiles } from "./tilemap-payload";
 import { normalizeTilesetPayload } from "./tileset-payload";
 
 const box = (blocks: string) => ({ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks });
@@ -303,5 +304,69 @@ describe("tile shapes per Blocks", () => {
     expect(outlineBounds((physics[0]!.geometry as Chain).points.flatMap((p) => [p.x, p.y]))).toEqual([1, 2, 4, 5]);
     const light = tilemapLightOutlines(map, fullTileset(), 1, 1);
     expect(light.map((outline) => outlineBounds(outline.points))).toEqual([[0, 1, 0, 1]]);
+  });
+});
+
+describe("TilemapOutlineCache", () => {
+  /** Three chunks in a row (4 x 4 cells each): a floor along row 0 across all of them, and a lone block in the last. */
+  function rowMap() {
+    const chunk = (cx: number, cells: number[]) => {
+      const tiles = emptyChunkTiles(4);
+      for (const cell of cells) tiles[cell] = 1;
+      return { cx, cy: 0, tiles };
+    };
+    return normalizeTilemapPayload({
+      width: 12, height: 4, chunkSize: 4, tilesets: [{ guid: "t", firstGid: 1, tileCount: 6 }],
+      layers: [{ id: "ground", chunks: [chunk(0, [0, 1, 2, 3]), chunk(1, [0, 1, 2, 3]), chunk(2, [0, 1, 2, 3, 10])] }],
+    });
+  }
+
+  /** The Tileset, counting every cell that reads tile 1's shapes. */
+  function countingTilesets() {
+    const tileset = fullTileset();
+    const counter = { cells: 0 };
+    const first = tileset.tiles[0]!, collision = first.collision;
+    Object.defineProperty(first, "collision", { get: () => { counter.cells++; return collision; } });
+    return { tilesets: new Map([["t", tileset]]), counter };
+  }
+
+  it("reads only the chunk a write changed and joins it with its neighbours as a full build does", () => {
+    const { tilesets, counter } = countingTilesets();
+    const physics = new TilemapOutlineCache<Collision2DGeometry>(), light = new TilemapOutlineCache<Collision2DOutline>();
+    const build = (map: ReturnType<typeof rowMap>) => [
+      tilemapPhysicsShapes(map, tilesets, 1, 1, physics).map(({ geometry }) => geometry),
+      tilemapLightOutlines(map, tilesets, 1, 1, { cache: light }),
+    ];
+    let map = rowMap();
+    const before = build(map);
+    // The last cell of chunk 0 (a gap at the chunk border), then a cell above it, then the gap closed again.
+    for (const write of [{ x: 3, y: 0, id: 0 }, { x: 3, y: 1, id: 1 }, { x: 3, y: 0, id: 1 }]) {
+      map = setTiles(map, "ground", [write]);
+      counter.cells = 0;
+      const [shapes, outlines] = build(map);
+      // Chunk 0 holds at most five solid cells, read a few times each per purpose; the other chunks' nine are not read.
+      const own = map.layers[0]!.chunks[0]!.tiles.filter((gid) => gid === 1).length;
+      expect(counter.cells).toBeLessThanOrEqual(own * 4);
+      expect(shapes).toEqual(tilemapPhysicsShapes(map, tilesets, 1, 1).map(({ geometry }) => geometry));
+      expect(outlines).toEqual(tilemapLightOutlines(map, tilesets, 1, 1));
+      // The lone block in chunk 2 did not change, so it is the same shape object for physics and light.
+      expect(before[0]!.filter((shape) => (shapes as unknown[]).includes(shape)).length).toBeGreaterThan(0);
+      expect(before[1]!.filter((shape) => (outlines as unknown[]).includes(shape)).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("starts over when a tile's Tileset, the tile size or the pivot differs", () => {
+    const cache = new TilemapOutlineCache<Collision2DGeometry>();
+    const map = rowMap();
+    const build = (source: typeof map, tilesets: Map<string, ReturnType<typeof fullTileset>>, size: number) =>
+      tilemapPhysicsShapes(source, tilesets, size, size, cache);
+    const tilesets = new Map([["t", fullTileset()]]);
+    expect(build(map, tilesets, 1)).toHaveLength(2);
+    expect(build(map, tilesets, 2)).toEqual(tilemapPhysicsShapes(map, tilesets, 2, 2));
+    const moved = { ...map, unbounded: true as const, pivot: { x: 2, y: 0 } } as unknown as typeof map;
+    expect(build(moved, tilesets, 2)).toEqual(tilemapPhysicsShapes(moved, tilesets, 2, 2));
+    const open = fullTileset();
+    open.tiles[0]!.collision = [];
+    expect(build(moved, new Map([["t", open]]), 2)).toEqual([]);
   });
 });
