@@ -24,6 +24,8 @@ describe("property clipboard", () => {
     ["a number into a number", number(), { kind: "number", value: 4 }, 4],
     ["a slider value into a number, clamped to its range", number({ max: 2 }), { kind: "slider", value: 5 }, 2],
     ["a number into a slider, clamped", { ...base, kind: "slider", value: 0, min: 0, max: 1, onChange: () => {} }, { kind: "number", value: -3 }, 0],
+    ["a number past a slider's track, up to its field limit", { ...base, kind: "slider", value: 0, min: 0, max: 16, fieldMax: 1000, onChange: () => {} }, { kind: "number", value: 500 }, 500],
+    ["a number past a slider's field limit, clamped to it", { ...base, kind: "slider", value: 0, min: 0, max: 16, fieldMax: 1000, onChange: () => {} }, { kind: "number", value: 5000 }, 1000],
     ["a boolean into a number", number(), { kind: "boolean", value: true }, undefined],
     ["a vector into a vector of the same size", { ...base, kind: "vector3", value: [0, 0, 0], onChange: () => {} }, { kind: "vector3", value: [1, 2, 3] }, [1, 2, 3]],
     ["a vector into a vector of another size", { ...base, kind: "vector3", value: [0, 0, 0, 0], onChange: () => {} }, { kind: "vector3", value: [1, 2, 3] }, undefined],

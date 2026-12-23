@@ -51,7 +51,7 @@ interface EnvironmentUboEntry {
 }
 
 interface SceneEnvironmentUbos {
-  disabled: DataBuffer;
+  disabled: EnvironmentUboEntry;
   active: Map<BaseTexture, EnvironmentUboEntry>;
 }
 
@@ -64,14 +64,21 @@ function environmentUbosFor(scene: Scene): SceneEnvironmentUbos {
     const disabledData = new Float32Array(HAPTIC_ENVIRONMENT_FLOATS);
     // `hapticEnvironment = vec4(1, 0, 0, 0)`: scale zero, read before sampling.
     disabledData[16] = 1;
-    const disabled = engine.createUniformBuffer(disabledData, HAPTIC_ENVIRONMENT_BLOCK);
-    state = { disabled, active: new Map() };
+    const disabled = { data: disabledData, buffer: engine.createUniformBuffer(disabledData, HAPTIC_ENVIRONMENT_BLOCK) };
+    const made: SceneEnvironmentUbos = { disabled, active: new Map() };
+    state = made;
     sceneEnvironmentUbos.set(scene, state);
+    // A restored context keeps none of these buffers, and Babylon rebuilds only `UniformBuffer` wrappers: each is
+    // made again from the bytes it held.
+    const restored = engine.onContextRestoredObservable.add(() => {
+      for (const entry of [made.disabled, ...made.active.values()]) entry.buffer = engine.createUniformBuffer(entry.data, HAPTIC_ENVIRONMENT_BLOCK);
+    });
     scene.onDisposeObservable.addOnce(() => {
+      engine.onContextRestoredObservable.remove(restored);
       const current = sceneEnvironmentUbos.get(scene);
       if (!current) return;
       sceneEnvironmentUbos.delete(scene);
-      engine._releaseBuffer(current.disabled);
+      engine._releaseBuffer(current.disabled.buffer);
       for (const entry of current.active.values()) engine._releaseBuffer(entry.buffer);
       current.active.clear();
     });
@@ -93,7 +100,7 @@ function writeEnvironmentFloat(data: Float32Array, index: number, value: number)
 function bindHapticEnvironment(scene: Scene, effect: Effect, environment: BaseTexture | null): void {
   const state = environmentUbosFor(scene);
   if (!environment) {
-    effect.bindUniformBuffer(state.disabled, HAPTIC_ENVIRONMENT_BLOCK);
+    effect.bindUniformBuffer(state.disabled.buffer, HAPTIC_ENVIRONMENT_BLOCK);
     return;
   }
   const engine = scene.getEngine();

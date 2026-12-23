@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { getTile, TERRAIN_E, TERRAIN_W } from "@haptic/assets";
 import { createActor, createDefaultScene, createTimelineClip, type DocumentRef, type ProjectDocument, type SaveGameDefinition, type SerializedGraph } from "@haptic/core";
+import { ClassRegistry } from "@haptic/object-model";
+import { ScriptHost } from "@haptic/runtime";
 import { EXEC, pin } from "@haptic/scripting";
+import { createEditorUtilityObjects, EDITOR_UTILITY_EVENTS, fireEditorUtilityEvent } from "../lib/editor-utility-scripts";
 import { defaultNodeRegistry } from "./graph-validation";
 import { runtimeValueContextFromAssets } from "../lib/runtime-document-values";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
@@ -509,5 +512,59 @@ describe("createPlayContentService", () => {
     const id = await open({ kind: "tileset", path: "Ledges.hasset", label: "Ledges" });
     documents.updateAssetDocument(id, ledges([0, TERRAIN_E, TERRAIN_E | TERRAIN_W, TERRAIN_W]));
     expect(await row()).toEqual([2, 3, 4]);
+  });
+});
+
+describe("collectEditorUtilityScripts", () => {
+  const position = { x: 0, y: 0 };
+  const pins = [{ name: "exec", typeId: "exec", direction: "in" }, { name: "then", typeId: "exec", direction: "out" }];
+  const wire = (id: string, source: string, target: string, sourceHandle = "execOut", targetHandle = "execIn") => ({ id, source, target, sourceHandle, targetHandle });
+  const utility = (name: string, parentClass: string, content: SerializedGraph): Asset =>
+    ({ guid: `guid-${name}`, type: "Class", name, path: `assets/${name}.class.hasset`, content, parentClass });
+  const ASSETS = [
+    utility("EdLib", "EditorFunctionLibrary", { nodes: [], edges: [], members: [{ id: "fn-hello", kind: "function", name: "Hello", pins }], functionGraphs: { "fn-hello": {
+      nodes: [
+        { id: "in", type: "flow.function.input", position, data: { __protected: true, pins } },
+        { id: "log", type: "debug.log", position, data: { "default:message": "from the library" } },
+        { id: "out", type: "flow.function.output", position, data: { __protected: true, pins } },
+      ],
+      edges: [wire("e1", "in", "log", "exec"), wire("e2", "log", "out", "execOut", "then")],
+    } } } as SerializedGraph),
+    utility("ToolsBase", "EditorUtilityObject", {
+      nodes: [{ id: "open", type: "flow.event.sceneOpen", position, data: {} }, { id: "log", type: "debug.log", position, data: { "default:message": "from the parent" } }],
+      edges: [wire("e1", "open", "log")],
+    }),
+    utility("Tools", "ToolsBase", {
+      nodes: [
+        { id: "startup", type: "flow.event.editorStartup", position, data: {} },
+        { id: "call", type: "functions.call", position, data: { title: "Hello", memberId: "fn-hello", functionName: "Hello", classId: "EdLib", implicitSelf: true, static: true, pins } },
+      ],
+      edges: [wire("e1", "startup", "call", "execOut", "exec")],
+    }),
+    utility("Unlisted", "EditorUtilityObject", logGraph("unlisted")),
+    utility("Hero", "Actor", logGraph("game")),
+  ];
+  const collect = (editorUtilityObjects: string[]) =>
+    createPlayContent(ASSETS, undefined, { settings: { editorUtilityObjects } } as unknown as ProjectDocument).playContent.collectEditorUtilityScripts();
+
+  it("loads a listed utility's graph parents and the Editor Function Libraries, and starts only the listed one", async () => {
+    const scripts = await collect(["Tools"]);
+    expect(scripts.map((script) => script.classId).sort()).toEqual(["EdLib", "Tools", "ToolsBase"]);
+    const classes = new ClassRegistry();
+    const logs: string[] = [];
+    const host = new ScriptHost({
+      classRegistry: classes, log: (_severity, _category, message) => logs.push(message), print: () => {}, destroyActor: () => {},
+      executeConsoleCommand: () => ({ success: true, output: "" }), delay: async () => {}, reportError: (error) => { throw error; },
+    });
+    for (const script of scripts) await host.load(script);
+    const objects = createEditorUtilityObjects(classes, scripts, ["Tools"]);
+    expect([...objects.keys()]).toEqual(["Tools"]);
+    fireEditorUtilityEvent(host, objects, EDITOR_UTILITY_EVENTS.startup);
+    fireEditorUtilityEvent(host, objects, EDITOR_UTILITY_EVENTS.sceneOpen);
+    expect(logs).toEqual(["from the library", "from the parent"]);
+  });
+
+  it("loads nothing for a project that lists no utility", async () => {
+    expect(await collect([])).toEqual([]);
   });
 });

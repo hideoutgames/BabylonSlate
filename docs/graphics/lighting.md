@@ -40,6 +40,19 @@ Only one directional light lights a scene at a time: the first enabled one in th
 
 For a textured **Rectangular Area Light**, pick a Texture in **Emission Texture**. The editor prepares its emission data automatically; the light stays off until it is ready.
 
+### Lighting a large area with one lamp
+
+Because a point or spot light falls off with the square of the distance, a far surface needs a much higher **Intensity**: a surface 10 m away gets a hundredth of the light of one 1 m away. To light a surface as an Intensity of 1 lights it from 1 m, set Intensity to about the square of the distance in metres, and keep **Range** well past that surface, because the light also fades towards Range.
+
+| Range | Intensity for the same brightness halfway to Range |
+| --- | --- |
+| 1000 (10 m) | 28 |
+| 3000 (30 m) | 260 |
+| 7000 (70 m) | 1400 |
+| 10000 (100 m) | 2800 |
+
+The Intensity slider stops at 16. Type a higher value in the number field beside it, or drag the number; Point and Spot accept up to 100000. Surfaces close to such a lamp are very bright, so place it high or away from walls.
+
 ## Light icons
 
 Light icons in the viewport show each light's state:

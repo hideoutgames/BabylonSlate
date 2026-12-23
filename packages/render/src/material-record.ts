@@ -65,8 +65,31 @@ export type MaterialRecordValue = number | Vector2 | Vector3 | Vector4 | Color3 
  * hapticMaterial[N]; }`), in a uniform buffer of its own. The slot layout is the program's (the plan's shape decides
  * it), the bytes are the Material's: Materials sharing a program bind their own record on every draw.
  */
-/** Per Engine, the shared record buffers by their bytes, with how many records bind each. */
-const sharedRecords = new WeakMap<AbstractEngine, Map<string, { buffer: DataBuffer; users: number }>>();
+/**
+ * Per Engine, the shared record buffers by their bytes, with how many records bind each, and how many times its
+ * context was restored: a restore leaves every record buffer made before it dead (Babylon rebuilds `UniformBuffer`
+ * wrappers, not buffers made with `createUniformBuffer`), so it empties `shared`, and each record makes or joins a
+ * buffer again at its next bind.
+ */
+interface EngineRecords {
+  readonly shared: Map<string, { buffer: DataBuffer; users: number }>;
+  restores: number;
+}
+
+const engineRecords = new WeakMap<AbstractEngine, EngineRecords>();
+
+function recordsOf(engine: AbstractEngine): EngineRecords {
+  let records = engineRecords.get(engine);
+  if (!records) {
+    const made: EngineRecords = { shared: new Map(), restores: 0 };
+    engineRecords.set(engine, (records = made));
+    engine.onContextRestoredObservable.add(() => {
+      made.shared.clear();
+      made.restores += 1;
+    });
+  }
+  return records;
+}
 
 /** A record's bytes as a key: two records with one key hold the same values in the same size of buffer. */
 function recordKey(data: Float32Array): string {
@@ -93,12 +116,24 @@ export class MaterialRecord {
   private dirty = true;
   private disposed = false;
   private readonly engine: AbstractEngine;
+  private readonly records: EngineRecords;
+  /** The Engine's count of restores when the record got its buffer. */
+  private restores = 0;
   readonly slots: number;
 
   constructor(engine: AbstractEngine, slots: number) {
     this.engine = engine;
+    this.records = recordsOf(engine);
     this.slots = slots;
     this.data = new Float32Array(slots * 4);
+  }
+
+  /** Forgets a buffer of a context since lost: it is gone with that context, and so is its shared entry. */
+  private forgetLostBuffer(): void {
+    if (this.restores === this.records.restores) return;
+    this.restores = this.records.restores;
+    this.buffer = null;
+    this.sharedKey = null;
   }
 
   /** Writes `components` (at most four) into `slot`; the next bind uploads them. */
@@ -114,6 +149,7 @@ export class MaterialRecord {
     }
     if (!changed) return;
     this.dirty = true;
+    this.forgetLostBuffer();
     if (this.sharedKey !== null) {
       // Other records still bind the shared buffer with the old bytes.
       this.leaveShared();
@@ -124,11 +160,11 @@ export class MaterialRecord {
   /** Binds the record at the program's `HapticMaterial` binding point. */
   bind(effect: Effect): void {
     if (this.disposed) return;
+    this.forgetLostBuffer();
     if (!this.buffer) {
       if (this.own) this.buffer = this.engine.createUniformBuffer(this.data, MATERIAL_RECORD_BLOCK);
       else {
-        let shared = sharedRecords.get(this.engine);
-        if (!shared) sharedRecords.set(this.engine, (shared = new Map()));
+        const shared = this.records.shared;
         const key = recordKey(this.data);
         let entry = shared.get(key);
         if (!entry) shared.set(key, (entry = { buffer: this.engine.createUniformBuffer(this.data, MATERIAL_RECORD_BLOCK), users: 0 }));
@@ -147,10 +183,10 @@ export class MaterialRecord {
   private leaveShared(): void {
     const key = this.sharedKey;
     if (key === null) return;
-    const shared = sharedRecords.get(this.engine);
-    const entry = shared?.get(key);
+    const shared = this.records.shared;
+    const entry = shared.get(key);
     if (entry && --entry.users === 0) {
-      shared!.delete(key);
+      shared.delete(key);
       this.engine._releaseBuffer(entry.buffer);
     }
     this.sharedKey = null;
@@ -160,6 +196,7 @@ export class MaterialRecord {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.forgetLostBuffer();
     if (this.sharedKey !== null) this.leaveShared();
     else if (this.buffer) this.engine._releaseBuffer(this.buffer);
     this.buffer = null;
