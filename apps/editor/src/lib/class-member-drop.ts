@@ -59,6 +59,8 @@ export type ClassMemberDropRow = {
   eventType?: string;
   inherited?: boolean;
   inheritedFrom?: string;
+  /** The parent's own declaration of an inherited row, whose `id` names only the row. */
+  declaration?: GraphClassMember;
   pins?: GraphClassMemberPin[];
   /** Functions: a Pure function's Call has no exec pins. */
   pure?: boolean;
@@ -155,15 +157,24 @@ export function canDropClassMember(
   );
 }
 
-/** The variable a dropped row stands for: its declaration on this graph, else what the row carries. */
+/** The declaration a row stands for: its parent Class's when inherited, else this graph's own. */
+export function declaredMember(
+  graph: SerializedGraph,
+  row: ClassMemberDropRow,
+): GraphClassMember | undefined {
+  return (
+    row.declaration ??
+    (graph.members ?? []).find((entry) => entry.id === row.id && entry.kind === row.kind)
+  );
+}
+
+/** The variable a dropped row stands for: its declaration, else what the row carries (a component's variable). */
 export function dropVariableBinding(
   graph: SerializedGraph,
   row: ClassMemberDropRow,
 ): GraphClassMember {
   return (
-    (graph.members ?? []).find(
-      (entry) => entry.id === row.id && entry.kind === "variable",
-    ) ?? {
+    declaredMember(graph, row) ?? {
       id: row.id,
       kind: "variable",
       name: row.name,
@@ -248,23 +259,17 @@ function placeClassMemberDrop(options: {
       graph = addVariableAccessNode(graph, binding, access, spawn);
       height = dropNodeHeight(access, undefined);
     } else if (row.kind === "function") {
-      const declared = (graph.members ?? []).find(
-        (entry) => entry.kind === "function" && entry.id === row.id,
-      );
+      const declared = declaredMember(graph, row);
       graph = addCallFunctionNode(graph, declared ?? row, spawn);
       height = dropNodeHeight(null, (declared ?? row).pins);
     } else if (row.kind === "dispatcher") {
-      const declared = (graph.members ?? []).find(
-        (entry) => entry.kind === "dispatcher" && entry.id === row.id,
-      );
+      const declared = declaredMember(graph, row);
       const action = options.dispatcherAction ?? "call";
       graph = addDispatcherNodes(graph, declared ?? row, action, spawn);
       // Assign also places the custom event below its Bind node.
       height = dropNodeHeight(null, (declared ?? row).pins) + (action === "assign" ? 200 : 0);
     } else if (canDropClassMember(row)) {
-      const declared = (graph.members ?? []).find(
-        (entry) => entry.kind === "event" && entry.id === row.id,
-      );
+      const declared = declaredMember(graph, row);
       graph = addCallEventNode(graph, declared ?? row, spawn);
       height = dropNodeHeight(null, (declared ?? row).pins);
     } else {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedGraph } from "@haptic/core";
@@ -42,6 +42,10 @@ const classState = vi.hoisted(() => ({
   heroRootScale: null as [number, number, number] | null,
   /** Replaces the Hero Class's components, for a test whose edits build on each other. */
   heroComponents: null as import("@haptic/core").SerializedComponent[] | null,
+  /** The variables Base declares, which Hero inherits when it extends Base. */
+  baseMembers: [] as import("@haptic/core").GraphClassMember[],
+  /** Further assets the registry lists. */
+  assets: [] as Array<{ path: string; header: Record<string, unknown> }>,
 }));
 
 vi.mock("../context/document-workspace-context", () => ({
@@ -105,7 +109,7 @@ vi.mock("../context/document-context", async () => {
       // A parent whose prefab-mesh is a cone; Hero's own box stands over it when Hero extends Base.
       id: "graph:assets/Base.class.hasset",
       ref: { kind: "graph", path: "assets/Base.class.hasset", label: "Base Class" },
-      content: { nodes: [], edges: [], components: [createMeshComponent("prefab-mesh", "cone")] },
+      content: { nodes: [], edges: [], components: [createMeshComponent("prefab-mesh", "cone")], members: classState.baseMembers },
       layout: null,
       dirty: false,
     },
@@ -137,6 +141,7 @@ vi.mock("../context/document-context", async () => {
       { path: "assets/Base.class.hasset", header: { type: "Class", name: "Base", parentClass: "Actor", guid: "base-1" } },
       { path: "assets/Badge.material.hasset", header: { type: "Material", name: "Badge", parentClass: null, guid: "ui-badge", payload: { domain: "ui" } } },
       { path: "assets/Rock.material.hasset", header: { type: "Material", name: "Rock", parentClass: null, guid: "mat-rock", payload: { domain: "surface" } } },
+      ...classState.assets,
     ];
     return { list: assets, getByPath: (path: string) => assets().find((asset) => asset.path === path) };
   })(),
@@ -203,6 +208,8 @@ afterEach(() => {
   classState.documentId = "graph:assets/Hero.class.hasset";
   classState.heroRootScale = null;
   classState.heroComponents = null;
+  classState.baseMembers = [];
+  classState.assets = [];
   applyAssetDocumentChange.mockClear();
 });
 
@@ -436,6 +443,50 @@ describe("Inspector prefab component details", () => {
       classState.parentClass = parentClass;
       renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
       expect(screen.queryByTestId("inspector-prefab-root-transform")).toBeNull();
+    });
+  });
+
+  describe("Class variable values", () => {
+    const VARIABLES: import("@haptic/core").GraphClassMember[] = [
+      { id: "v-mood", kind: "variable", name: "Mood", typeId: "enum", typeClassId: "mood" },
+      { id: "v-weapon", kind: "variable", name: "Weapon", typeId: "class", typeClassId: "Actor" },
+      { id: "v-skin", kind: "variable", name: "Skin", typeId: "asset", typeClassId: "Material" },
+    ];
+    const pick = async (control: string, item: string) => {
+      fireEvent.click(screen.getByTestId(`property-${control}`));
+      fireEvent.click(await screen.findByTestId(`search-item-${item}`));
+    };
+    beforeEach(() => {
+      classState.assets = [
+        { path: "assets/Mood.enum.hasset", header: { type: "Enum", name: "Mood", guid: "mood", payload: { members: [{ id: "calm", name: "Calm", value: 0 }, { id: "angry", name: "Angry", value: 1 }] } } },
+        { path: "assets/Kit.class.hasset", header: { type: "Class", name: "Kit", parentClass: "ActorComponent", guid: "kit", payload: { variables: VARIABLES } } },
+      ];
+    });
+
+    it("sets a child Class's own Enum, Class and Asset defaults for the variables it inherits", async () => {
+      classState.parentClass = "Base";
+      classState.baseMembers = VARIABLES;
+      renderInspector();
+      const classDefaults = () => applyGraphChange.mock.calls.at(-1)![1].classDefaults;
+      fireEvent.click(screen.getByTestId("property-class-defaults-var-v-mood"));
+      const angry = await screen.findByRole("option", { name: "Angry" });
+      fireEvent.pointerDown(angry);
+      fireEvent.click(angry);
+      expect(classDefaults()).toEqual({ "v-mood": "angry" });
+      await pick("class-defaults-var-v-weapon", "Quiet");
+      expect(classDefaults()).toEqual({ "v-weapon": "Quiet" });
+      await pick("class-defaults-var-v-skin", "mat-rock");
+      expect(classDefaults()).toEqual({ "v-skin": "mat-rock" });
+    });
+
+    it("sets a component's Class and Asset values", async () => {
+      classState.heroComponents = [{ id: "kit-1", classId: "Kit", properties: {} }];
+      renderInspector({ selectedComponentId: "kit-1" });
+      const values = () => applyGraphChange.mock.calls.at(-1)![1].components![0]!.variables;
+      await pick("prefab-root-kit-1-var-v-weapon", "Quiet");
+      expect(values()).toEqual({ "v-weapon": "Quiet" });
+      await pick("prefab-root-kit-1-var-v-skin", "mat-rock");
+      expect(values()).toEqual({ "v-skin": "mat-rock" });
     });
   });
 
