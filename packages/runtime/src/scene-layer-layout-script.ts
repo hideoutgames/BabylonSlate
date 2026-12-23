@@ -1,6 +1,6 @@
 import {
   isOverlayContentSizedClass, isOverlayLayoutClass, normalizeOverlayLayoutContainer, overlayActorContentSized, overlaySlotParent, overlaySlotParentComponent, overlayContainerClipping, OVERLAY_CLIPPING_MODES, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot,
-  overlayActorRootVisual, overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
+  overlayActorRootVisual, OVERLAY_CONTAINER_PADDING_KEYS, overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
   OVERLAY_SLOT_VERTICAL_ALIGNMENTS, type OverlaySlotSchema, normalizeOverlayCanvasSlot, resolveOverlayCanvasSlot,
 } from "@haptic/core";
 import { Actor, ActorComponent, type World } from "@haptic/object-model";
@@ -60,7 +60,7 @@ function schemaOf(world: World | undefined, target: Actor | ActorComponent): Ove
 const isBox = (target: Actor | ActorComponent): target is ActorComponent => target instanceof ActorComponent && isOverlayLayoutClass(target.classId);
 /**
  * An actor's root visual (`overlayActorRootVisual`): the actor and it are one element, whose Size to Content is either
- * one's, so scripts read it from both and write it to the visual.
+ * one's and whose Content Padding is the visual's, so scripts read Size to Content from both and write both to the visual.
  */
 const rootVisualOf = (target: Actor | ActorComponent): ActorComponent | undefined =>
   target instanceof Actor ? overlayActorRootVisual({ components: target.components.filter((component) => !component.destroyed) }) : undefined;
@@ -112,8 +112,11 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
       const side = (key: string) => finite(target.getVariable(key)) ?? 0;
       return { padding: { x: side("paddingLeft"), y: side("paddingTop"), z: side("paddingRight"), w: side("paddingBottom") }, sizeToContent: false, clipping };
     }
-    const sizeToContent = container?.sizeToContent === true || storedSizeToContent(rootVisualOf(target)) || slottedContentSized(world, target);
-    return { padding: { x: container?.paddingLeft ?? 0, y: container?.paddingTop ?? 0, z: container?.paddingRight ?? 0, w: container?.paddingBottom ?? 0 }, sizeToContent, clipping };
+    const visual = rootVisualOf(target);
+    const sizeToContent = container?.sizeToContent === true || storedSizeToContent(visual) || slottedContentSized(world, target);
+    // One element: an actor's Content Padding is its root visual's.
+    const padded = visual ? normalizeOverlayLayoutContainer(visual.getVariable("layoutContainer")) : container;
+    return { padding: { x: padded?.paddingLeft ?? 0, y: padded?.paddingTop ?? 0, z: padded?.paddingRight ?? 0, w: padded?.paddingBottom ?? 0 }, sizeToContent, clipping };
   }
   const limits = normalizeOverlayLayoutSize(target.getVariable("layoutSize"));
   // A limit that is not set reads as -1.
@@ -193,17 +196,16 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
       if (clipping !== undefined) write(target, "layoutContainer", normalizeOverlayLayoutContainer(container));
       return;
     }
-    if (padding) Object.assign(container, { paddingLeft: padding.x, paddingTop: padding.y, paddingRight: padding.z, paddingBottom: padding.w });
     const sizeToContent = typeof fields.sizeToContent === "boolean" && !slottedContentSized(world, target) ? fields.sizeToContent : undefined;
     if (sizeToContent === undefined && padding === undefined && clipping === undefined) return;
-    const visual = sizeToContent !== undefined ? rootVisualOf(target) : undefined;
-    if (visual) {
-      // One element: its Size to Content lives on its visual, so the actor's own block never disagrees with it.
-      const own = plain(visual.getVariable("layoutContainer"));
-      own.sizeToContent = sizeToContent;
-      write(visual, "layoutContainer", normalizeOverlayLayoutContainer(own));
-      delete container.sizeToContent;
-    } else if (sizeToContent !== undefined) container.sizeToContent = sizeToContent;
+    // One element: an actor's Content Padding and Size to Content live on its root visual, so its own block never disagrees with it.
+    const visual = rootVisualOf(target), shared = visual ? plain(visual.getVariable("layoutContainer")) : container;
+    if (padding) Object.assign(shared, { paddingLeft: padding.x, paddingTop: padding.y, paddingRight: padding.z, paddingBottom: padding.w });
+    if (sizeToContent !== undefined) shared.sizeToContent = sizeToContent;
+    if (visual && (padding || sizeToContent !== undefined)) {
+      for (const key of [...OVERLAY_CONTAINER_PADDING_KEYS, "sizeToContent"]) delete container[key];
+      write(visual, "layoutContainer", normalizeOverlayLayoutContainer(shared));
+    }
     write(target, "layoutContainer", normalizeOverlayLayoutContainer(container));
     return;
   }

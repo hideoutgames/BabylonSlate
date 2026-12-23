@@ -81,8 +81,7 @@ function expectSamePicture(played: ReadonlyMap<string, { x: number; y: number }>
 
 const switcherFrame = (properties: Record<string, unknown> = {}): SerializedActor => createActor("menu", "Menu", {
   classId: "Menu", transform: { position: [100, 200, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, properties,
-  layoutContainer: { sizeToContent: true, paddingLeft: 25, paddingTop: 25, paddingRight: 25, paddingBottom: 25 },
-  components: [{ id: "frame", classId: "2DPanelComponent", properties: {} }],
+  components: [{ id: "frame", classId: "2DPanelComponent", properties: { layoutContainer: { sizeToContent: true, paddingLeft: 25, paddingTop: 25, paddingRight: 25, paddingBottom: 25 } } }],
 });
 const cardA: FixtureClass = { classId: "CardA", parent: "SceneLayerActor", components: [
   { id: "column", classId: "2DVerticalBoxComponent", properties: { widthMode: "content", heightMode: "content", gap: 10 } },

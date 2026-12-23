@@ -222,9 +222,15 @@ describe("Container and Size Limits rows", () => {
     if (padding.kind !== "margin" || sized.kind !== "boolean") throw new Error("unexpected row kinds");
     padding.onChange([50, 10, 20, 30]);
     sized.onChange(true);
-    // The actor and its panel are one element: Size to Content is stored on the panel, whose card shows it too.
-    expect(doc.get("panel").layoutContainer).toEqual({ paddingLeft: 50, paddingTop: 10, paddingRight: 20, paddingBottom: 30 });
-    expect(doc.get("panel").components[0]!.properties.layoutContainer).toEqual({ sizeToContent: true });
+    // The actor and its panel are one element: Content Padding and Size to Content are stored on the panel, whose card shows them too.
+    expect(doc.get("panel")).not.toHaveProperty("layoutContainer");
+    const stored = { paddingLeft: 50, paddingTop: 10, paddingRight: 20, paddingBottom: 30, sizeToContent: true };
+    expect(doc.get("panel").components[0]!.properties.layoutContainer).toEqual(stored);
+    // The actor row shows what the panel's card row shows, and the card's edit reaches the actor row.
+    const card = componentPaddingPropertyRows("panel", doc.get("panel").components[0]!, () => {});
+    expect(row(card, "panel-panel-padding")).toMatchObject({ value: [50, 10, 20, 30] });
+    const edited = { ...doc.get("panel"), components: [{ ...doc.get("panel").components[0]!, properties: { layoutContainer: { ...stored, paddingLeft: 7 } } }] };
+    expect(row(overlayContainerPropertyRows([edited], () => {}), "actor-padding")).toMatchObject({ value: [7, 10, 20, 30] });
     padding.onChange([0, 0, 0, 0]);
     const off = row(overlayContainerPropertyRows([doc.get("panel")], doc.update(["panel"])), "actor-size-to-content");
     if (off.kind !== "boolean") throw new Error("expected a boolean row");
@@ -409,9 +415,12 @@ describe("laid-out sizes", () => {
 
   it("show a Size to Content element's laid-out size, slotted or free, and a placed panel's content size without it", () => {
     const padded = { paddingLeft: 50, paddingRight: 50 };
-    const content = (id: string, parentId: string | null) => panel(id, parentId, { layoutContainer: { sizeToContent: true, ...padded } }, [8, 8, 1]);
-    const doc = layout([visual("slotted", "row", { layoutContainer: { sizeToContent: true, ...padded } }, [8, 8, 1]), visual("inner", "slotted", {}, [2, 1, 1]),
-      panel("hugging", "row", { layoutContainer: padded }, [8, 8, 1]), visual("held", "hugging", {}, [2, 1, 1]),
+    /** A panel or material actor with its element's container block on its visual, where Content Padding lives. */
+    const holding = <A extends SerializedActor>(entry: A, layoutContainer: Record<string, unknown>): A =>
+      ({ ...entry, components: entry.components.map((component) => ({ ...component, properties: { ...component.properties, layoutContainer } })) });
+    const content = (id: string, parentId: string | null) => holding(panel(id, parentId, {}, [8, 8, 1]), { sizeToContent: true, ...padded });
+    const doc = layout([holding(visual("slotted", "row", {}, [8, 8, 1]), { sizeToContent: true, ...padded }), visual("inner", "slotted", {}, [2, 1, 1]),
+      holding(panel("hugging", "row", {}, [8, 8, 1]), padded), visual("held", "hugging", {}, [2, 1, 1]),
       content("free", null), visual("child", "free", {}, [1.5, 0.5, 1])]);
     // Size to Content sets its width; the row's Fill sets its height, whatever its content asks for.
     expect(size(doc, ["slotted"])).toMatchObject([{ kind: "vector3", value: [300, 200, 0], disabled: true, status: "Size to Content sets the size; Fill sets the height" }]);

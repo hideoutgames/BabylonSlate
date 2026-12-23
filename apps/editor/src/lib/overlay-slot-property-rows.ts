@@ -7,6 +7,7 @@ import {
   normalizeOverlayLayoutSize,
   normalizeOverlayLayoutSlot,
   overlayActorContentSized,
+  overlayActorElementPadding,
   overlayActorElementSizesToContent,
   overlayActorRootVisual,
   overlayActorSizesToContent,
@@ -139,24 +140,33 @@ const CONTENT_STATUS = "Content sets the size";
 /** Whether a placed actor has no size of its own (`overlayActorContentSized`): its content and Padding size it. */
 const placedContentSized = (actor: SerializedActor, lookup: ActorLookup) => overlayActorContentSized(actor) && !!overlaySlotParent(actor, lookup);
 
+/** The settings an actor shares with its root visual as one element: Content Padding and Size to Content. */
+type ElementContainerFields = Partial<Pick<OverlayLayoutContainer, "paddingLeft" | "paddingTop" | "paddingRight" | "paddingBottom" | "sizeToContent">>;
+const ELEMENT_CONTAINER_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom", "sizeToContent"] as const;
+
 /**
- * The actor with its element's Size to Content set (`overlayActorElementSizesToContent`): stored on its root visual,
- * the block its component card shows too, and cleared from the actor's own block, so the two never disagree.
+ * The actor with its element's Content Padding or Size to Content set (`overlayActorElementPadding`,
+ * `overlayActorElementSizesToContent`): stored on its root visual, the block its component card shows too, and cleared
+ * from the actor's own block, so the two never disagree. Without a root visual the actor's own block holds them.
  */
-export function withOverlayElementSizeToContent(actor: SerializedActor, value: boolean): SerializedActor {
+export function withOverlayElementContainer(actor: SerializedActor, fields: ElementContainerFields): SerializedActor {
   const visual = overlayActorRootVisual(actor);
-  if (!visual) return withOverlayLayoutContainer(actor, { ...normalizeOverlayLayoutContainer(actor.layoutContainer), sizeToContent: value || undefined });
   const own = normalizeOverlayLayoutContainer(actor.layoutContainer);
-  const next = own?.sizeToContent ? withOverlayLayoutContainer(actor, { ...own, sizeToContent: undefined }) : { ...actor };
+  if (!visual) return withOverlayLayoutContainer(actor, { ...own, ...fields });
+  const kept: OverlayLayoutContainer = { ...own };
+  for (const key of ELEMENT_CONTAINER_KEYS) delete kept[key];
+  const next = withOverlayLayoutContainer(actor, kept);
   next.components = actor.components.map((component) => {
     if (component !== visual) return component;
-    const container = normalizeOverlayLayoutContainer({ ...normalizeOverlayLayoutContainer(component.properties.layoutContainer), sizeToContent: value || undefined });
+    const container = normalizeOverlayLayoutContainer({ ...normalizeOverlayLayoutContainer(component.properties.layoutContainer), ...fields });
     const properties = { ...component.properties };
     if (container) properties.layoutContainer = container; else delete properties.layoutContainer;
     return { ...component, properties };
   });
   return next;
 }
+export const withOverlayElementSizeToContent = (actor: SerializedActor, value: boolean): SerializedActor =>
+  withOverlayElementContainer(actor, { sizeToContent: value || undefined });
 
 /**
  * Whether a slot fills its parent on each axis: Fill alignment, and on a stack's main axis also Size Fill (an Auto
@@ -303,9 +313,12 @@ export function overlayContainerPropertyRows(actors: readonly SerializedActor[],
   lookup?: ActorLookup): PropertyRow[] {
   if (actors.length === 0 || !actors.every(overlaySlotParentUsesPadding)) return [];
   const containers = actors.map((actor) => normalizeOverlayLayoutContainer(actor.layoutContainer));
-  const paddings = containers.map(containerPadding), sides = mixedSides(paddings);
+  // One element with its root visual: the row shows and writes the Content Padding its card shows.
+  const paddings = actors.map((actor): MarginValue => { const pad = overlayActorElementPadding(actor); return [pad.left, pad.top, pad.right, pad.bottom]; });
+  const sides = mixedSides(paddings);
   const apply = (actor: SerializedActor, fields: Partial<OverlayLayoutContainer>) =>
     overlaySlotParentUsesPadding(actor) ? withOverlayLayoutContainer(actor, { ...normalizeOverlayLayoutContainer(actor.layoutContainer), ...fields }) : actor;
+  const applyPadding = (actor: SerializedActor, value: MarginValue) => overlaySlotParentUsesPadding(actor) ? withOverlayElementContainer(actor, paddingFields(value)) : actor;
   const sizable = actors.every((actor) => overlayActorSizesToContent(actor) && !(lookup && placedContentSized(actor, lookup)));
   // One element with its root visual: the row shows and writes the Size to Content its card shows.
   const sized = actors.map(asksSizeToContent);
@@ -313,10 +326,10 @@ export function overlayContainerPropertyRows(actors: readonly SerializedActor[],
     {
       kind: "margin", id: "actor-padding", label: CONTAINER_PADDING_LABEL, value: paddings[0]!, defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
       mixed: sides.some(Boolean), mixedSides: sides, itemValues: paddings,
-      onChange: (value) => update((actor) => apply(actor, paddingFields(value))),
+      onChange: (value) => update((actor) => applyPadding(actor, value)),
       onItemValuesChange: (values) => {
         const byId = new Map(actors.map((actor, index) => [actor.id, values[index]]));
-        update((actor) => { const value = byId.get(actor.id); return value ? apply(actor, paddingFields(value)) : actor; });
+        update((actor) => { const value = byId.get(actor.id); return value ? applyPadding(actor, value) : actor; });
       },
     },
     ...(sizable ? [{

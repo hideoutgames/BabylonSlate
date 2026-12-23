@@ -7,6 +7,8 @@ import {
   componentRenderTransformOf,
   isIdentityRenderTransform,
   isOverlaySlotBoxClass,
+  overlayActorElementPadding,
+  overlayActorElementSizesToContent,
   normalizeOverlayLayoutContainer,
   overlayActorRootBox,
   overlayInheritedOpacity,
@@ -488,13 +490,13 @@ describe("FeatureTest starter", () => {
     for (const layer of layers) {
       const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
       for (const actor of layer.actors) {
-        if (actor.layoutContainer?.sizeToContent && !overlaySlotParent(actor, (id) => byId.get(id))) shown.sizedToContent = true;
+        if (overlayActorElementSizesToContent(actor) && !overlaySlotParent(actor, (id) => byId.get(id))) shown.sizedToContent = true;
         if (actor.components.some((component) => component.properties.appearSizeToRevealed === true)) shown.revealed = true;
         const parent = overlaySlotParent(actor, (id) => byId.get(id));
         if (!parent) continue;
         const { horizontalAlignment, verticalAlignment, paddingRight, paddingBottom, size, fillWeight } = resolvedOverlayActorSlot(actor, parent);
-        const container = parent.layoutContainer;
-        if (container && (container.paddingLeft || container.paddingTop) && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
+        const container = overlayActorElementPadding(parent);
+        if ((container.left || container.top) && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
         if (horizontalAlignment === "fill" || verticalAlignment === "fill") shown.fill = true;
         if (horizontalAlignment === "right" && verticalAlignment === "bottom" && paddingRight > 0 && paddingBottom > 0) shown.aligned = true;
         if (overlaySlotParent(parent, (id) => byId.get(id))) shown.nested = true;
