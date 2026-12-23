@@ -328,6 +328,8 @@ export {
   classRowIdentity,
   selectedPickerIdentity,
   type PickerIdentityProps,
+  typeAssetRowIdentity,
+  unresolvedPickerLabel,
 } from "./picker-identity";
 export {
   SearchDialog,

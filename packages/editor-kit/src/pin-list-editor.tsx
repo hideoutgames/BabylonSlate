@@ -32,8 +32,8 @@ import { AssetPickerControl } from "./asset-picker-control";
 import { SearchDropdown } from "./search-dropdown";
 import {
   PickerIdentity,
-  assetRowIdentity,
   classRowIdentity,
+  typeAssetRowIdentity,
 } from "./picker-identity";
 import {
   ASSET_REF_PICKER_TYPES,
@@ -320,15 +320,10 @@ export function PinListEditor({
         const typeAsset = typeAssetList.find(
           (asset) => asset.guid === row.typeClassId,
         );
-        const typeAssetIdentity = assetRowIdentity(
-          typeAsset
-            ? { name: typeAsset.name, type: typeAsset.type }
-            : row.typeClassId
-              ? {
-                  name: row.typeClassId,
-                  type: row.type === "enum" ? "Enum" : structAssetType ?? "Record",
-                }
-              : undefined,
+        const typeAssetIdentity = typeAssetRowIdentity(
+          typeAsset,
+          row.typeClassId,
+          row.type === "enum" ? "Enum" : structAssetType ?? "Record",
         );
         const showClassType = isReferencePinType(row.type);
         const showAssetType = isAssetPinType(row.type);
@@ -489,7 +484,7 @@ export function PinListEditor({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-auto min-h-7 justify-start"
+                      className="h-auto min-h-7 justify-start pointer-coarse:min-h-[var(--touch-control)]"
                       data-testid={`${testIdPrefix}-${row.id}-class-type`}
                       onClick={() => setClassPickRowId(row.id)}
                     >
@@ -515,7 +510,7 @@ export function PinListEditor({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-auto min-h-7 justify-start"
+                        className="h-auto min-h-7 justify-start pointer-coarse:min-h-[var(--touch-control)]"
                         data-testid={`${testIdPrefix}-${row.id}-asset-type`}
                       >
                         {row.typeClassId?.trim()
@@ -535,16 +530,12 @@ export function PinListEditor({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-auto min-h-7 justify-start w-full"
+                        className="h-auto min-h-7 justify-start pointer-coarse:min-h-[var(--touch-control)] w-full"
                         data-testid={`${testIdPrefix}-${row.id}-type-asset`}
                         onClick={() => setTypeAssetPickRowId(row.id)}
                       >
                         <PickerIdentity
-                          label={
-                            typeAssetIdentity.displayLabel ??
-                            row.typeClassId ??
-                            "None"
-                          }
+                          label={typeAssetIdentity.displayLabel ?? "None"}
                           description={typeAssetIdentity.displayType}
                           visual={typeAssetIdentity.visual}
                         />

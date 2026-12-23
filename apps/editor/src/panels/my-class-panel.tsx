@@ -1002,6 +1002,7 @@ function ClassMembersView({
               <PinTypeMenu
                 title={`${addLabel} Type`}
                 types={CLASS_PIN_PICKER_TYPES}
+                labels={{ struct: "Structure / Data Definition" }}
                 onSelect={(type) => addVariableRef.current(type, section.local === true)}
                 data-testid={`class-add-${section.id}-menu`}
               >
