@@ -9,7 +9,7 @@ import { normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { camelCaseName } from "@haptic/scripting";
 import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
-import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "./class-asset-lookup";
+import { classIdFromClassAsset, classParentLookup, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeConsoleCommand, codeHeaderMeta, type CodeHeaderMeta } from "./code-compile";
 import { codeInterfaceCatalog, resolveCodeInterface, type CodeInterfaceAsset } from "./code-interfaces";
 import type { CodeTools } from "./code-tools";
@@ -42,8 +42,7 @@ export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodePar
     if (named && asset.header.guid) named.set(asset.header.name, [...named.get(asset.header.name) ?? [], asset.header.guid]);
     if (asset.header.type !== "Code") continue;
     const classId = classIdFromClassAsset(asset);
-    const saved = asset.header.payload?.codeClassName;
-    const name = typeof saved === "string" && saved ? saved : classId;
+    const name = codeClassNameFromAsset(asset);
     const list = codeClasses.get(name) ?? [];
     list.push({ classId, path: asset.path ?? classId });
     codeClasses.set(name, list);
