@@ -150,9 +150,9 @@ describe("frames that repeat the last one", () => {
     expect(frames.stats().recorded).toBeLessThan(25);
   });
 
-  it("ends the hold for an upload made between two frames, and not for the calls every frame end makes", () => {
+  it("ends the hold for an upload made between two frames, and not for a fence", () => {
     const { frames, frame, gl } = harness();
-    const between = () => { gl.bindFramebuffer(FRAMEBUFFER, null); gl.fenceSync(); };
+    const between = () => { gl.fenceSync(); };
     for (let index = 0; index < 60; index++) { frame(picture()); between(); }
     expect(frame(picture()).repeated).toBe(true);
     between();
@@ -163,10 +163,45 @@ describe("frames that repeat the last one", () => {
     expect(frame(picture())).toEqual({ made: made(picture()), repeated: false });
   });
 
-  it("is not held while each gap between two frames works from the state the frame left", () => {
+  it("follows the functions a context has of its own, which Babylon gives it from an extension", () => {
+    const { frames, frame, gl } = harness();
+    const own = gl as unknown as { disableIndexed(value: number, index: number): void };
+    const original = (value: number, index: number) => { gl.calls.push(`disableIndexed ${value} ${index}`); };
+    own.disableIndexed = original;
+    const pass = (value: number) => (context: FakeContext) => {
+      picture()(context);
+      own.disableIndexed(BLEND, 1);
+      context.drawArrays(4, 0, value);
+    };
+    for (let index = 0; index < 60; index++) frame(pass(3));
+    expect(frame(pass(3))).toEqual({ made: [], repeated: true });
+    // The held call is made in its place.
+    expect(frame(pass(4)).made).toEqual([...made(picture()), `disableIndexed ${BLEND} 1`, "draw 0 4"]);
+    expect(frames.stats().holding).toBe(false);
+    expect(own.disableIndexed).toBe(original);
+  });
+
+  it("leaves in place what a measurement put before the context's calls while frames are held", () => {
+    const { rest, frame, gl } = harness();
+    rest(picture());
+    const measured: string[] = [];
+    const before = gl.drawArrays;
+    const probe = function (this: FakeContext, ...args: [number, number, number]) { measured.push("draw"); before.apply(this, args); };
+    gl.drawArrays = probe;
+    const own = (gl as unknown as { drawArrays: unknown });
+    // The probe's frames must all reach the GPU.
+    expect(frame(picture(), false)).toEqual({ made: made(picture()), repeated: false });
+    expect(measured).toEqual(["draw"]);
+    expect(own.drawArrays).toBe(probe);
+    rest(picture(), 2);
+    expect(frame(picture(), false).made).toEqual(made(picture()));
+    expect(own.drawArrays).toBe(probe);
+  });
+
+  it("is not held while anything is drawn between two frames: it works from the state the frame left", () => {
     const { frames, frame, gl } = harness();
     // Another view's draw, the same after every frame: with the frame held, it would draw with its own leftovers.
-    const between = () => { gl.bindFramebuffer(FRAMEBUFFER, null); gl.drawArrays(4, 0, 6); };
+    const between = () => { gl.drawArrays(4, 0, 6); };
     for (let index = 0; index < 90; index++) { frame(picture()); between(); }
     expect(frames.stats()).toMatchObject({ holding: false, repeated: 0, ended: "drawArrays between frames" });
     // Looked for ever more rarely.

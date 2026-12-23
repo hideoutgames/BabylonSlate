@@ -95,7 +95,7 @@ export type RenderDiagnostics = {
   gpuProbe?: GpuProbeSnapshot | null;
   /** The Engine frame loop's GPU backpressure (`frame-backpressure.ts`): its `framesinflight` mode, frames queued, renders skipped. */
   frameBackpressure?: FrameBackpressureStats | null;
-  /** Play's frames that repeated the one before and so submitted nothing (`repeated-frames.ts`); null in other views. */
+  /** Play's and an idle editor view's frames that repeated the one before and so submitted nothing (`repeated-frames.ts`); null in other views. */
   repeatedFrames?: RepeatedFrameStats | null;
   /** View-owned draw/copy counts. A held draw never replaces the visible bitmap.
    * Phase timing is enabled by requesting diagnostics, independently of GPU timers. */

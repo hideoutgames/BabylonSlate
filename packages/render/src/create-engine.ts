@@ -906,10 +906,12 @@ function initializeEngine(
     if (worldLoading || pendingPresentations.size > 0 || hasPendingOwners() || performanceFeed.active || frameReportFeed.active ||
       presentedImageRequests.length > 0) scheduler.noteActivity();
   };
-  /** Play's frames that repeat the last one, which submit nothing (`repeated-frames.ts`); null without WebGL2. */
-  const playContext = options.playMode && !presentRtt && "webGLVersion" in engine && engine.webGLVersion === 2
+  /** Frames of Play and of an idle editor view that repeat the last one, which submit nothing (`repeated-frames.ts`); null without WebGL2. */
+  const followedContext = (options.playMode || options.editor) && !presentRtt && "webGLVersion" in engine && engine.webGLVersion === 2
     ? (engine as unknown as { _gl?: object })._gl ?? null : null;
-  const repeatedFrames = playContext ? new RepeatedFrames(playContext, engine as unknown as RepeatedFramesEngine) : null;
+  const repeatedFrames = followedContext ? new RepeatedFrames(followedContext, engine as unknown as RepeatedFramesEngine) : null;
+  /** Whether the view's frames may be followed: Play's always, an editor's while it idles, so an edit never pays for it. */
+  const mayRepeat = (now: number) => repeatedFrames !== null && (options.playMode === true || scheduler.isIdle(now));
   onRollback(() => repeatedFrames?.release());
   // A resize empties the drawing buffer, also one to the size it has, so the next frame must reach it.
   const repeatedFramesResize = repeatedFrames ? engine.onResizeObservable.add(() => repeatedFrames.release()) : null;
@@ -985,7 +987,8 @@ function initializeEngine(
       // player's and Preview Build's); an Engine this view created for itself keeps copying into its view canvas.
       allowDirect: () => directViewPresentationAllowed(engine),
       // Play, which draws every frame, holds its image only before a frame it holds back (`holdPresentedImage` below).
-      holdsLazily: () => options.playMode === true,
+      // So does an idle editor view: a copy after each frame would be a frame of its own to the GPU.
+      holdsLazily: () => options.playMode === true || mayRepeat(frameClockMs()),
       copied: (milliseconds) => {
         presentationStats.copyMs = milliseconds;
         acknowledgeFrameCopy(undefined, pendingPerformanceReceipt, milliseconds);
@@ -2990,7 +2993,7 @@ function initializeEngine(
     const engineDelta = engineClock._deltaTime;
     engineClock._deltaTime = scheduler.takeFrameDelta(engineDelta);
     // Loads, first presentations, captures, recordings, read-backs and GPU probes need the frame on the GPU.
-    repeatedFrames?.begin(frameStart, !loadingFrame && !worldLoading && !pendingPresentations.size && !frameScope && !profileReceipt &&
+    repeatedFrames?.begin(frameStart, mayRepeat(frameStart) && !loadingFrame && !worldLoading && !pendingPresentations.size && !frameScope && !profileReceipt &&
       !presentedImageRequests.length && !existingGpuProbe(engine)?.active && !webGlCallsTimed(engine) && !webGlDrawsStubbed(engine));
     let repeated: boolean;
     try {
