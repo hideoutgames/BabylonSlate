@@ -259,10 +259,10 @@ export function overlayOwnSizeResize(component: SerializedComponent, from: reado
   const scale: [number, number, number] = [to[0], to[1], to[2]];
   for (const axis of [0, 1] as const) {
     const value = stored[OWN_KEYS[axis]], factor = to[axis] / from[axis];
-    if (value === undefined || !Number.isFinite(factor)) continue;
-    // A side dragged past the other mirrors the element, which only its scale can.
-    scale[axis] = factor < 0 ? -from[axis] : from[axis];
-    if (Math.abs(Math.abs(factor) - 1) > 1e-6) size[OWN_KEYS[axis]] = value * Math.abs(factor);
+    // The transform box keeps each side's sign; a mirrored or zero scale has no size to write.
+    if (value === undefined || !(factor > 0) || !Number.isFinite(factor)) continue;
+    scale[axis] = from[axis];
+    if (Math.abs(factor - 1) > 1e-6) size[OWN_KEYS[axis]] = value * factor;
   }
   return Object.keys(size).length > 0 ? { scale, size } : null;
 }

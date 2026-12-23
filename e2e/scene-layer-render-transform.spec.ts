@@ -217,8 +217,8 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
     { ...createActor("badge", "Badge", { classId: "SceneLayerActor", parentId: "card", transform: at(0, 0, 1, 0.5),
       components: [{ id: "q", classId: "2DMaterialComponent", properties: { tint: [0.9, 0.2, 0.2, 1] } }] }),
       layoutSlot: { horizontalAlignment: "right", verticalAlignment: "bottom", paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } },
-    // 400 x 200 pixels at its own scale of 2; at its middle Value the thumb stays inside the track.
-    createActor("slider", "Slider", { classId: "SceneLayerActor", transform: at(0, 600, 2, 2), components: [{ id: "control", classId: "2DSliderComponent", properties: { width: 200, height: 100, value: 0.5 } }] }),
+    // 400 x 200 pixels at its own scale of 2; at its Min the thumb stands out past the track's left end.
+    createActor("slider", "Slider", { classId: "SceneLayerActor", transform: at(0, 600, 2, 2), components: [{ id: "control", classId: "2DSliderComponent", properties: { width: 200, height: 100, value: 0 } }] }),
   ];
   files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
@@ -288,12 +288,14 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
   const slider = await page.evaluate(() => ((globalThis as unknown as { __hapticTest: { openDocumentContent(path: string): { actors: SerializedActor[] } } })
     .__hapticTest.openDocumentContent("assets/Hud.scenelayer.hasset")).actors.find((actor) => actor.id === "slider")!);
   expect(slider.transform.scale).toEqual([2, 2, 1]);
+  // Its left end, at -200, stays where it was.
+  expect(slider.transform.position[0] - shown / 2).toBeCloseTo(-200, 0);
   expect(slider.components[0]!.properties.width).toBeCloseTo(shown / 2, 1);
   expect(slider.components[0]!.properties.height).toBe(100);
   await expect.poll(() => page.evaluate(() => {
     const bounds = (globalThis as unknown as { __hapticViewportTest: { visualBounds2D(ids: readonly string[]): { minX: number; minY: number; maxX: number; maxY: number } } }).__hapticViewportTest.visualBounds2D(["slider"]);
-    return [bounds.maxX - bounds.minX, bounds.maxY - bounds.minY];
-  })).toEqual([expect.closeTo(shown, 0), expect.closeTo(200, 0)]);
+    return [bounds.maxX, bounds.maxY - bounds.minY];
+  })).toEqual([expect.closeTo(shown - 200, 0), expect.closeTo(200, 0)]);
 });
 
 /**
