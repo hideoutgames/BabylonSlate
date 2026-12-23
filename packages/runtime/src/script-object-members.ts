@@ -18,7 +18,7 @@ import {
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, writeObservedPosition, writeObservedRotation, writeObservedScale } from "@haptic/object-model";
 import {
-  actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid, copyTransform, inverseQuaternionInto,
+  actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid, copyTransform, inverseQuaternionInto, multiplyQuaternion,
 } from "./actor-world-transform";
 import type { HostContextMembers } from "./script-context-types";
 import { asActor, asActorComponent, finiteRotator, finiteVector, transformTarget } from "./script-host-helpers";
@@ -78,11 +78,11 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
   // Set Element Visibility names it does not know, each reported once.
   const unknownVisibilities = new Set<string>();
   const worldOf = (actor: Actor): Transform | null => actorChainWorldTransform(actor, findActor);
-  /** The rotation of the frame an actor's transform is relative to: its parent actor's world rotation. */
-  const parentRotation = (actor: Actor) => {
+  /** The frame an actor's transform is relative to: its parent actor's world pose, or undefined without a parent in the world. */
+  const parentPose = (actor: Actor): Transform | null | undefined => {
     const parentId = actorParentGuid(actor);
     const parent = parentId ? findActor(parentId) : undefined;
-    return parent ? worldOf(parent)?.rotation ?? null : { x: 0, y: 0, z: 0, w: 1 };
+    return parent && worldOf(parent);
   };
   const addActorLocalOffsetXYZ = (actor: unknown, dx: number, dy: number, dz: number): void => {
     const target = transformTarget(actor);
@@ -119,9 +119,17 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     if (!target || !Number.isFinite(pitch) || !Number.isFinite(yaw) || !Number.isFinite(roll)) return;
     eulerToQuatScratch(pitch, yaw, roll);
     let dx = EULER_SCRATCH.x, dy = EULER_SCRATCH.y, dz = EULER_SCRATCH.z, dw = EULER_SCRATCH.w;
-    if (actorParentGuid(target) !== null) {
-      const parent = parentRotation(target);
-      if (!parent) return;
+    const frame = parentPose(target);
+    if (frame === null) return;
+    if (frame) {
+      const { rotation: parent, scale } = frame;
+      if (scale.x !== scale.y || scale.y !== scale.z) {
+        // A mirrored or unevenly scaled parent turns its child's axes over or skews them: only its whole matrix
+        // gives the local rotation, as for Set Actor World Rotation.
+        const world = worldPose(target);
+        if (world) setWorldChannel(target, "rotation", multiplyQuaternion({ x: dx, y: dy, z: dz, w: dw }, world.rotation));
+        return;
+      }
       // World delta in the parent's frame: parent⁻¹ × delta × parent, applied before the local rotation.
       const inv = inverseQuaternionInto(parent, INV_PARENT_SCRATCH);
       const tx = inv.w * dx + inv.x * dw + inv.y * dz - inv.z * dy;

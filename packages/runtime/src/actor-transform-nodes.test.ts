@@ -114,6 +114,20 @@ describe("actor transform nodes", () => {
       expectClose(out[1], { x: 0, y: 0, z: 55 });
     });
 
+    it.each([
+      ["turned", [2, 2, 2], 90],
+      ["mirrored", [-1, 1, 1], 0],
+      ["mirrored and turned", [2, 2, -2], 90],
+    ] as const)("Add Actor World Rotation turns about the world's axes under a %s parent", async (_name, scale, yaw) => {
+      const frame = createActor("parent", "Parent", { transform: pose([100, 0, 0], yaw, [...scale]) });
+      const graph = beginPlay([["before", "out"], n("turn", "transform.addWorldRotation"), ["after", "out"]],
+        [rot("thirty", 0, 30, 0), n("before", "transform.getWorldRotation"), n("after", "transform.getWorldRotation")],
+        [wire("thirty", "out", "turn", "rotation")]);
+      const [before, after] = printed((await play(graph, [frame], attached)).commands) as Array<{ pitch: number; yaw: number; roll: number }>;
+      expect([after!.pitch, after!.roll]).toEqual([before!.pitch, before!.roll]);
+      expect((after!.yaw - before!.yaw + 360) % 360).toBeCloseTo(30, 3);
+    });
+
     it("Set Actor World Location, Rotation and Scale write the parent-relative values that reach them", async () => {
       const graph = beginPlay([
         n("place", "transform.setWorldLocation"), n("turn", "transform.setWorldRotation"), n("grow", "transform.setWorldScale"),
