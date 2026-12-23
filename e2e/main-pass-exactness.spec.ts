@@ -43,10 +43,11 @@ type Run = Awaited<ReturnType<typeof run>>;
 /**
  * Each run's frames, capture images and atlas pages are the same bytes: still, after the casters moved and a lattice
  * cage bent and turned (the reference redraws every sun cascade, the savings only those the changes reach), and
- * (`rewritten`) one frame after a sprite quad's and a tilemap chunk's notified geometry writes, which the maps follow.
+ * (`rewritten`) one frame after a sprite quad's and a tilemap chunk's notified geometry writes, which the maps follow, and
+ * (`cut`) while a cutout's holes move without notice, which redraws only the part of each sun cascade it covers.
  */
 function expectSameImages(current: Run, reference: Run) {
-  for (const stage of ["still", "moved", "rewritten"] as const) {
+  for (const stage of ["still", "moved", "rewritten", "cut"] as const) {
     const images = current[stage];
     const before = reference[stage];
     // Not blank: the view and each capture show the lit scene.
@@ -89,10 +90,11 @@ test("the main pass's and the captures' GPU savings change no pixel", async ({ p
     ({ view: sha(view), fast: sha(captures.fast), highQuality: sha(captures.highQuality), atlas });
   const summary = {
     renderer: current.renderer, stillTexelsPerFrame: { current: current.stillTexelsPerFrame, reference: reference.stillTexelsPerFrame },
+    cutTexelsPerFrame: { current: current.cutTexelsPerFrame, reference: reference.cutTexelsPerFrame },
     movedCounters: { current: current.movedCounters, reference: reference.movedCounters },
     passes: { current: current.glFrame.passes, reference: reference.glFrame.passes }, calls,
-    current: { still: digest(current.still), moved: digest(current.moved), rewritten: digest(current.rewritten) },
-    reference: { still: digest(reference.still), moved: digest(reference.moved), rewritten: digest(reference.rewritten) },
+    current: { still: digest(current.still), moved: digest(current.moved), rewritten: digest(current.rewritten), cut: digest(current.cut) },
+    reference: { still: digest(reference.still), moved: digest(reference.moved), rewritten: digest(reference.rewritten), cut: digest(reference.cut) },
   };
   await testInfo.attach("main-pass-exactness", { body: JSON.stringify(summary), contentType: "application/json" });
   if (process.env.HAPTIC_MAIN_PASS_PROOF_OUT) writeFileSync(process.env.HAPTIC_MAIN_PASS_PROOF_OUT, JSON.stringify(summary));
@@ -104,6 +106,8 @@ test("the main pass's and the captures' GPU savings change no pixel", async ({ p
   // reference, which redraws every cascade of every map that draws.
   expect(current.rewrittenTiles).toBeGreaterThan(0);
   expect(current.rewrittenTiles).toBeLessThan(reference.rewrittenTiles);
+  expect(current.cutTexelsPerFrame).toBeGreaterThan(0);
+  expect(current.cutTexelsPerFrame).toBeLessThan(reference.cutTexelsPerFrame);
   // The reference redraws the High Quality capture's own sun map in every still frame; the savings draw none, the
   // translucent and the caged caster included.
   expect(reference.stillTexelsPerFrame).toBeGreaterThan(0);

@@ -1812,6 +1812,48 @@ describe("cutout casters", () => {
     expect([animated.tiles(), animated.tiles(), animated.tiles()]).toEqual([2, 2, 2]);
   });
 
+  it("redraws a cutout cut by Time in the part of each cascade it covers, with the casters there, and every cascade whole once the view or a caster moves", async () => {
+    const sun = await cutoutSun(byTime());
+    const { scene, camera, map, near, material, controller } = sun;
+    const counts = shadowAtlasDrawCounts(scene);
+    // Beside the near caster: in both cascades, clear of what it covers in them.
+    const aside = MeshBuilder.CreateBox("aside", {}, scene);
+    aside.position.set(near.position.x - 5, near.position.y, near.position.z);
+    aside.material = material;
+    controller.setParticipation(aside, { castShadows: true });
+    const list = map.getCustomRenderList!;
+    let passes: AbstractMesh[][] = [];
+    map.getCustomRenderList = (layer, meshes, length) => {
+      const casters = list.call(map, layer, meshes, length);
+      passes.push([...(casters ?? [])]);
+      return casters;
+    };
+    /** The texels one scene frame cleared, and how many of its passes drew each caster. */
+    const frame = () => {
+      const before = counts.texels;
+      passes = [];
+      scene.render();
+      const drew = (mesh: AbstractMesh) => passes.filter((casters) => casters.includes(mesh)).length;
+      return { texels: counts.texels - before, near: drew(near), aside: drew(aside) };
+    };
+    for (let index = 0; index < 5; index++) frame();
+    // Two cascade tiles of 256 texels: NullEngine's texture limit halves the authored map size.
+    const whole = 2 * 256 ** 2;
+    for (const still of [frame(), frame(), frame()]) {
+      expect(still).toMatchObject({ near: 2, aside: 0 });
+      expect(still.texels).toBeGreaterThan(0);
+      expect(still.texels).toBeLessThan(whole / 4);
+    }
+    // The view moved: every cascade is refitted, so drawn whole with every caster.
+    camera.position.x += 1;
+    expect(frame()).toEqual({ texels: whole, near: 2, aside: 2 });
+    expect(frame().aside).toBe(0);
+    // Another caster moved: the cascades it reaches are drawn whole.
+    aside.position.x -= 0.5;
+    expect(frame()).toEqual({ texels: whole, near: 2, aside: 2 });
+    expect(frame().aside).toBe(0);
+  });
+
   it("redraws once for a changed parameter or alpha cutoff, and not for a write of the value it already has", async () => {
     const sun = await cutoutSun(byParameter());
     sun.settleTiles();
