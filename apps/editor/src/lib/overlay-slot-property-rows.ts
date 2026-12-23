@@ -210,9 +210,14 @@ function slotRows(idPrefix: string, slots: readonly ResolvedOverlaySlot[], schem
   const grid = schemas.every((entry) => entry.kind === "uniformGrid" || entry.kind === "grid");
   const spans = schemas.every((entry) => entry.kind === "grid");
   const wrap = schemas.every((entry) => entry.kind === "wrap");
+  // Each element's own value, so a mixed row edits each from its own and Escape puts each back.
+  const own = (key: "row" | "column" | "rowSpan" | "columnSpan" | "fillWeight") => slots.length > 1 ? {
+    itemValues: slots.map((slot) => slot[key]),
+    onItemValuesChange: (values: number[]) => writeAll((slot, index) => ({ [key]: values[index] ?? slot[key] })),
+  } : {};
   const cell = (key: "row" | "column" | "rowSpan" | "columnSpan", label: string, min: number): PropertyRow => ({
     kind: "number", id: `${idPrefix}-slot-${key}`, label, value: first[key], mixed: slots.some((slot) => slot[key] !== first[key]),
-    defaultValue: min, min, precision: 0, onChange: (value: number) => writeAll(() => ({ [key]: value })),
+    defaultValue: min, min, precision: 0, onChange: (value: number) => writeAll(() => ({ [key]: value })), ...own(key),
   });
   return [
     ...(grid ? [cell("row", "Row", 0), cell("column", "Column", 0)] : []),
@@ -228,7 +233,7 @@ function slotRows(idPrefix: string, slots: readonly ResolvedOverlaySlot[], schem
     } satisfies PropertyRow, {
       kind: "number", id: `${idPrefix}-slot-fill-weight`, label: "Fill Weight", value: first.fillWeight, mixed: slots.some((slot) => slot.fillWeight !== first.fillWeight),
       defaultValue: 1, min: 0, precision: 2, disabled: !fill, ...(fill ? {} : { status: "Used when Size is Fill" }),
-      onChange: (value: number) => writeAll(() => ({ fillWeight: value })),
+      onChange: (value: number) => writeAll(() => ({ fillWeight: value })), ...own("fillWeight"),
     } satisfies PropertyRow] : []),
     alignment("horizontal", SLOT_HORIZONTAL_ALIGNMENT_OPTIONS),
     alignment("vertical", SLOT_VERTICAL_ALIGNMENT_OPTIONS),

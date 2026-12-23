@@ -52,9 +52,10 @@ function compatible(rows: readonly PropertyRow[]): boolean {
  * The Inspector rows a multi-selection shares: rows every item has under the
  * same key, of the same kind and with the same choices, in the first item's
  * order. A row whose values differ is `mixed` and shows `Mixed Values`; an
- * edit runs each item's own `onChange` inside `batch`. Number, slider and
- * vector rows carry each item's value, so typed math and scrubs change each
- * from its own (`Mixed Values+4`); a flags edit sets or clears only the bits
+ * edit runs each item's own `onChange` inside `batch`. Number, slider, vector,
+ * margin, range and `color4` rows carry each item's value, so typed math and
+ * scrubs change each from its own (`Mixed Values+4`) and Escape puts each
+ * back; a flags edit sets or clears only the bits
  * it changed, on each item. One item's rows come back unchanged.
  */
 export function mergePropertyRows(
@@ -95,15 +96,18 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
     case "info":
       return { ...(base as Row<"info">), value: mixed ? MIXED_VALUES_LABEL : first.value };
     case "number":
-    case "slider": {
-      const typed = rows as Array<Row<"number"> | Row<"slider">>;
+    case "slider":
+    case "range":
+    case "value-range":
+    case "color4": {
+      const typed = rows as Array<PropertyRow & { onChange: (value: unknown) => void; onCommit?: (value: unknown) => void }>;
       return {
-        ...(base as Row<"number"> | Row<"slider">),
-        onChange: (value: number) => each((_, index) => typed[index]!.onChange(value)),
-        onCommit: (value: number) => each((_, index) => typed[index]!.onCommit?.(value)),
-        itemValues: typed.map((row) => row.value),
-        onItemValuesChange: (next: number[]) => each((_, index) => typed[index]!.onChange(next[index]!)),
-        onItemValuesCommit: (next: number[]) => each((_, index) => typed[index]!.onCommit?.(next[index]!)),
+        ...base,
+        onChange: (value: unknown) => each((_, index) => typed[index]!.onChange(value)),
+        onCommit: (value: unknown) => each((_, index) => typed[index]!.onCommit?.(value)),
+        itemValues: values,
+        onItemValuesChange: (next: unknown[]) => each((_, index) => typed[index]!.onChange(next[index])),
+        onItemValuesCommit: (next: unknown[]) => each((_, index) => typed[index]!.onCommit?.(next[index])),
       } as PropertyRow;
     }
     case "vector3": {

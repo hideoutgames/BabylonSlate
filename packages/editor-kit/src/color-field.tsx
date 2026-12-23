@@ -27,6 +27,9 @@ export interface ColorFieldProps {
   mixed?: boolean;
   /** A multi-selection's alphas differ. */
   alphaMixed?: boolean;
+  /** Their own alphas, `alpha`'s first: with `onAlphaItemsChange` a mixed A field edits each from its own. */
+  alphaItemValues?: readonly number[];
+  onAlphaItemsChange?: (alphas: number[]) => void;
   disabled?: boolean;
   "data-testid"?: string;
 }
@@ -42,6 +45,8 @@ export function ColorField({
   onRgbaChange,
   mixed = false,
   alphaMixed = false,
+  alphaItemValues,
+  onAlphaItemsChange,
   disabled,
   "data-testid": testId,
 }: ColorFieldProps) {
@@ -129,6 +134,8 @@ export function ColorField({
               aria-label={ariaLabel ? `${ariaLabel} Alpha` : "Alpha"}
               value={alpha}
               mixed={alphaMixed}
+              itemValues={alphaItemValues}
+              onItemsChange={onAlphaItemsChange}
               min={0}
               max={1}
               sensitivity={0.01}

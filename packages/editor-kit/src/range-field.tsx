@@ -13,6 +13,13 @@ export interface RangeFieldProps {
   onChange: (value: RangeFieldValue) => void;
   /** Once per finished scrub or typed edit, with the final value (one undo entry). */
   onCommit?: (value: RangeFieldValue) => void;
+  /**
+   * A multi-selection's own ranges, `value`'s first. With `onItemValuesChange` an edit of a `mixed` range changes
+   * that end of each, keeps their other values and is reported here instead of `onChange` / `onCommit`.
+   */
+  itemValues?: readonly RangeFieldValue[];
+  onItemValuesChange?: (values: RangeFieldValue[]) => void;
+  onItemValuesCommit?: (values: RangeFieldValue[]) => void;
   "aria-label": string;
   /** Shown after each value (`deg` shows `°`). */
   unit?: string;
@@ -31,34 +38,49 @@ export interface RangeFieldProps {
  * ranges show a one-line summary that expands to a Min – Max pair per axis. Min is always at most Max.
  */
 export function RangeField({
-  kind, value, onChange, onCommit, "aria-label": ariaLabel, unit, min, max, sensitivity, disabled, mixed,
+  kind, value, onChange, onCommit, itemValues, onItemValuesChange, onItemValuesCommit, "aria-label": ariaLabel, unit, min, max, sensitivity, disabled, mixed,
   defaultExpanded = false, "data-testid": testId,
 }: RangeFieldProps) {
   const axes = AXES[kind];
   const [expanded, setExpanded] = useState(defaultExpanded);
   const editorId = useId();
-  /** The range where the live edit began; every edit clears it when it ends, however it ends. */
-  const baseline = useRef<Ends | null>(null);
+  const items = itemValues && itemValues.length > 1 && onItemValuesChange ? itemValues : undefined;
+  /** The range (and each item's) where the live edit began; every edit clears it when it ends, however it ends. */
+  const baseline = useRef<{ value: Ends; items?: Ends[] } | null>(null);
   const current = endsOf(kind, value);
   const integer = kind === "int";
   const fieldUnit = unit === "deg" || kind === "rotator" ? "°" : unit;
 
+  const begin = () => (baseline.current ??= { value: current, items: items?.map((item) => endsOf(kind, item)) });
   const change = (axis: number, end: "min" | "max", next: number) => {
-    baseline.current ??= current;
-    onChange(toValue(kind, applyEdit(baseline.current, axis, end, next, integer, false)));
+    onChange(toValue(kind, applyEdit(begin().value, axis, end, next, integer, false)));
   };
   const commit = (axis: number, end: "min" | "max", next: number, source: "drag" | "typed") => {
-    const start = baseline.current ?? current;
+    const start = begin().value;
     baseline.current = null;
     const final = toValue(kind, applyEdit(start, axis, end, next, integer, source === "typed"));
     if (JSON.stringify(final) !== JSON.stringify(value)) onChange(final);
     onCommit?.(final);
   };
 
+  const editItems = (axis: number, end: "min" | "max", next: readonly number[], typed: boolean) =>
+    (begin().items ?? []).map((start, index) => toValue(kind, applyEdit(start, axis, end, next[index]!, integer, typed)));
+  const commitItems = (axis: number, end: "min" | "max", next: readonly number[], source: "drag" | "typed") => {
+    const final = editItems(axis, end, next, source === "typed");
+    baseline.current = null;
+    onItemValuesChange?.(final);
+    onItemValuesCommit?.(final);
+  };
   const cancel = (source: "drag" | "typed") => {
     const start = baseline.current;
     baseline.current = null;
-    const restored = start ? toValue(kind, start) : value;
+    if (start?.items) {
+      const restored = start.items.map((item) => toValue(kind, item));
+      onItemValuesChange?.(restored);
+      if (source === "drag") onItemValuesCommit?.(restored);
+      return;
+    }
+    const restored = start ? toValue(kind, start.value) : value;
     if (start) onChange(restored);
     // A cancelled scrub still ends its gesture, on the range it began with.
     if (source === "drag") onCommit?.(restored);
@@ -75,6 +97,9 @@ export function RangeField({
             aria-label={`${prefix} ${end === "min" ? "Min" : "Max"}`}
             value={(end === "min" ? current.min : current.max)[axis]!}
             mixed={mixed}
+            itemValues={items?.map((item) => endsOf(kind, item)[end][axis]!)}
+            onItemsChange={items && ((next) => onItemValuesChange!(editItems(axis, end, next, false)))}
+            onItemsEnd={(next, source) => commitItems(axis, end, next, source)}
             min={min}
             max={max}
             precision={integer ? 0 : undefined}
