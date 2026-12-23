@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { DownloadIcon, TriangleAlertIcon } from "lucide-react";
-import { defaultExportPreset } from "@haptic/core";
+import { defaultExportPreset, overallQualityLabel, resolveRenderingQuality, startingRenderSettings } from "@haptic/core";
 import { resolvedAppIdentity } from "@haptic/core";
 import { desktopGameNames, macGameNames } from "@haptic/exporter/native-desktop";
 import { androidGameFileName, type AndroidPackageFormat } from "@haptic/exporter/native-android";
@@ -105,7 +105,9 @@ export function PackagingDialog({
   const androidReady = android.status !== null && androidProblems.length === 0;
   const settings = projectDocument?.settings;
   const projectName = projectDocument?.metadata.name ?? "";
-  const macSigning = useAppSettings().settings.macSigning;
+  const { macSigning, scalability } = useAppSettings().settings;
+  // As the game starts: a phone or tablet takes no group above its own default level.
+  const quality = overallQualityLabel(resolveRenderingQuality(startingRenderSettings(scalability, target.id === "android" || target.id === "ios")));
   const appIdentity = settings ? resolvedAppIdentity(settings.appIdentity, projectName) : null;
   const placeholderAppId = !settings?.appIdentity.appId;
   const startupGuid = settings?.startupSceneGuid ?? null;
@@ -326,6 +328,10 @@ export function PackagingDialog({
                     <dd className={cn("truncate font-medium", !startupScene && "text-(--warning)")}>
                       {startupScene ? startupScene.header.name : startupGuid ? "Missing" : "Not Set"}
                     </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-3 py-1.5">
+                    <dt className="text-muted-foreground">Overall Quality</dt>
+                    <dd className="font-medium">{quality[0]!.toUpperCase() + quality.slice(1)}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-3 px-3 py-1.5">
                     <dt className="text-muted-foreground">Bundle Debugger</dt>

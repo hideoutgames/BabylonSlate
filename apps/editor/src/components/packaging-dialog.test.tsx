@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { ok } from "@haptic/core";
+import { applyScalabilityPatch, ok, qualityPresetPatch } from "@haptic/core";
 import { encodeIcns } from "@haptic/exporter/app-icon";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { appIconImages } from "@haptic/exporter/test-support/app-icon-images";
 import { electronExe } from "@haptic/exporter/test-support/windows-executable";
 import { defaultEngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
-import { AppSettingsProvider } from "../context/app-settings-context";
+import { AppSettingsProvider, updateAppSettings } from "../context/app-settings-context";
 import type { GameShellManifest } from "../lib/game-shells";
 import { PackagingDialog } from "./packaging-dialog";
 
@@ -387,6 +387,28 @@ it("packages an Android game in the desktop app in the chosen format, with the A
     });
     expect(downloads).toEqual(["Harbour_Run-Android.aab"]);
     expect(screen.getByText("Debug-signed Android game downloaded. Check your downloads.")).toBeTruthy();
+  } finally {
+    delete (globalThis as { haptic?: unknown }).haptic;
+  }
+});
+
+it("names the Overall Quality the game starts with, at most Medium in an Android package", async () => {
+  androidApp({ keystore: null, alias: "", problems: [] });
+  const store = new MemoryAppSettingsStore();
+  const settings = defaultEngineSettings();
+  await store.save({ ...settings, scalability: applyScalabilityPatch(settings.scalability, qualityPresetPatch("ultra")) });
+  const quality = () => summary().getByText("Overall Quality").parentElement!.querySelector("dd")!.textContent;
+  try {
+    await act(async () => {
+      render(<AppSettingsProvider store={store}><PackagingDialog open onOpenChange={() => {}} onOpenProjectSettings={vi.fn()} /></AppSettingsProvider>);
+    });
+    expect(quality()).toBe("Ultra");
+    await act(async () => { fireEvent.click(screen.getByTestId("packaging-target-android")); });
+    expect(quality()).toBe("Medium");
+
+    // Groups at different levels.
+    await act(async () => { await updateAppSettings((latest) => { latest.scalability = applyScalabilityPatch(latest.scalability, qualityPresetPatch("low", "water")); }); });
+    expect(quality()).toBe("Custom");
   } finally {
     delete (globalThis as { haptic?: unknown }).haptic;
   }
