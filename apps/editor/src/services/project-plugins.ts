@@ -13,6 +13,7 @@ import {
   installEnginePluginDefaults,
   mountEnabledPlugins,
   planPluginImport,
+  PLUGINS_DIR,
   isBuiltInPlugin,
   resolveDescriptorEnabled,
   resolvePluginGraph,
@@ -283,13 +284,13 @@ export class ProjectPlugins {
     options: PluginImportOptions = {},
   ): Promise<PluginImportResult> {
     const incoming = await inspectHplugin(bytes);
+    const { storage } = this.host;
     const plan = planPluginImport({
       incoming,
       existingPlugins: this.pluginDescriptors,
       indexedAssets: this.host.registry()?.list() ?? [],
-      existingFolderNames: this.pluginDescriptors.map(
-        (plugin) => plugin.folderName,
-      ),
+      // The project's folders as they are on disk, one that holds no readable plugin included.
+      existingFolderNames: (await storage.exists(PLUGINS_DIR)) ? (await storage.readdir(PLUGINS_DIR)).map((entry) => entry.name) : [],
     });
     if (plan.kind === "conflict") {
       if (decision === "keep") return { status: "kept" };

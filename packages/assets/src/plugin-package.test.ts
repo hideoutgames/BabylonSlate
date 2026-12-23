@@ -339,6 +339,25 @@ describe("importPluginZip", () => {
     expect(plan).toMatchObject({ kind: "remap-plugin", previousGuid: ENGINE_CONTENT_PLUGIN_GUID, nextGuid: "fresh-guid" });
   });
 
+  it("leaves a plugin's own Git repository out of its package, and ignores one inside a package", async () => {
+    const storage = await projectStorage();
+    const descriptor = await writeProjectPlugin(storage, "pack", createDefaultPluginSettings({ pluginGuid: "pack-guid", displayName: "Pack" }));
+    const bytes = new TextEncoder().encode("private");
+    for (const path of [".git/config", ".git/objects/ab/cd", "assets/lib/.git", ".gitignore"]) {
+      await storage.mkdir(dirname(`plugins/pack/${path}`), true);
+      await storage.writeBinary(`plugins/pack/${path}`, bytes);
+    }
+    const packed = decodeProjectZip(await exportPluginZip(storage, descriptor));
+    expect(packed.filter((file) => file.data.length === bytes.length).map((file) => file.path)).toEqual([".gitignore"]);
+
+    // A folder that ignores case would take .GIT/hooks for the repository's own.
+    const incoming = await inspectHplugin(encodeProjectZip([...packed, { path: ".git/config", data: bytes }, { path: ".GIT/hooks/pre-commit", data: bytes }]));
+    const target = await projectStorage();
+    await applyPluginImport(target, incoming, { kind: "install", folderName: "pack" });
+    expect((await target.readdir("plugins/pack")).map((entry) => entry.name).filter((name) => /^\.git$/i.test(name))).toEqual([]);
+    expect(await target.exists("plugins/pack/.gitignore")).toBe(true);
+  });
+
   it("treats the same guid at a new version as an in-place update", async () => {
     const storage = await projectStorage();
     const settings = createDefaultPluginSettings({

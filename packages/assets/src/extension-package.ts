@@ -1,6 +1,6 @@
 import { newGuid, type ProjectStorage } from "@haptic/core";
 import { Unzip, UnzipInflate, unzipSync } from "fflate";
-import { encodeProjectZip, readProjectTree, writeProjectTree, type ProjectTreeFile } from "./hproject";
+import { encodeProjectZip, readPackageTree, readProjectTree, withoutGitRepositoryData, writeProjectTree, type ProjectTreeFile } from "./hproject";
 import { discoverEngineExtensions, discoverProjectExtensions, type ExtensionDescriptor } from "./extension-host";
 import { decodeExtensionSettings, encodeExtensionSettings, EXTENSIONS_DIR, EXTENSION_MANIFEST_FILE, EXTENSION_MANIFEST_MAX_BYTES, isExtensionCodePath, isExtensionPackagePath, type ExtensionSettings } from "./extension-settings";
 import { isZipArchive } from "./importers/zip-import";
@@ -182,13 +182,13 @@ export async function inspectHextension(bytes: Uint8Array): Promise<InspectedHex
   if (bytes.byteLength > MAX_ARCHIVE_BYTES) throw new Error("Extension archive exceeds 64 MiB.");
   // iOS pickers show every file; name a wrong pick rather than fail to unzip it.
   if (!isZipArchive(bytes)) throw new Error("Not a .hextension: the file is not an Extension archive.");
-  return inspectExtensionFiles(unzipExtensionArchive(bytes));
+  return inspectExtensionFiles(withoutGitRepositoryData(unzipExtensionArchive(bytes)));
 }
 
 export async function exportExtensionZip(storage: ProjectStorage, descriptor: ExtensionDescriptor): Promise<Uint8Array> {
   if (descriptor.invalid) throw new Error(`The Extension is invalid: ${descriptor.invalid}`);
   const prefix = `${descriptor.folderPath}/`;
-  const files = (await readProjectTree(storage, descriptor.folderPath)).map((file) => ({
+  const files = (await readPackageTree(storage, descriptor.folderPath)).map((file) => ({
     path: file.path.slice(prefix.length),
     data: file.path === descriptor.settingsPath ? encodeExtensionSettings(descriptor.settings) : file.data,
   }));

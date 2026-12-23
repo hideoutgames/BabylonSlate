@@ -97,3 +97,30 @@ test(
       .toBeGreaterThan(0.6);
   },
 );
+
+test(
+  "a tap on a property field edits it; only a hold opens the row's Copy and Paste menu",
+  { tag: IPAD_TEST_TAG },
+  async ({ page }) => {
+    await openGallerySlider(page);
+    const grid = page.getByTestId("gallery-property-grid");
+    const speed = grid.getByTestId("property-gallery-speed");
+    const menu = page.getByTestId("property-context-menu");
+    await speed.scrollIntoViewIfNeeded();
+    // The first tap selects the text, and Chromium then sends a contextmenu for it.
+    await speed.tap();
+    await expect(speed).toBeFocused();
+    await page.keyboard.type("7");
+    await expect(speed).toHaveValue("7");
+    await expect(menu).toHaveCount(0);
+
+    await page.keyboard.press("Enter");
+    const box = (await grid.getByText("Position", { exact: true }).boundingBox())!;
+    const session = await page.context().newCDPSession(page);
+    const touchPoints = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+    await expect(menu).toBeVisible();
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(menu).toBeVisible();
+  },
+);

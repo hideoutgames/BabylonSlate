@@ -131,10 +131,16 @@ const GIT_REPOSITORY_FOLDERS: ReadonlySet<string> = new Set([".git"]);
 
 /**
  * `files` without a Git repository's data: every entry inside a `.git` folder at any depth, and a `.git` file (a
- * gitlink or worktree pointer). `.gitignore` and `.gitattributes` are project files and stay.
+ * gitlink or worktree pointer), in any case, as a disk that ignores case reads them. `.gitignore` and
+ * `.gitattributes` are project files and stay.
  */
 export function withoutGitRepositoryData(files: ProjectTreeFile[]): ProjectTreeFile[] {
-  return files.filter((file) => !file.path.split("/").some((part) => GIT_REPOSITORY_FOLDERS.has(part)));
+  return files.filter((file) => !file.path.split("/").some((part) => GIT_REPOSITORY_FOLDERS.has(part.toLowerCase())));
+}
+
+/** The files a plugin or extension folder ships in its package: its own, never a Git repository's data. */
+export async function readPackageTree(storage: ProjectStorage, folderPath: string): Promise<ProjectTreeFile[]> {
+  return withoutGitRepositoryData(await readProjectTree(storage, folderPath, GIT_REPOSITORY_FOLDERS));
 }
 
 /**
