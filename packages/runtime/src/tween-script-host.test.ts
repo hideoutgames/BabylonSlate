@@ -39,6 +39,24 @@ describe("Tween script targets", () => {
     expect(ctx.variableReference(component("2DRichTextComponent"), "appearProgress")).toBeNull();
   });
 
+  it("tweens the component a default 2D actor holds, past others the actor has", async () => {
+    const { ctx, tweens, refresh } = harness();
+    const label = new Actor({ classId: "2DTextActor", guid: "label" });
+    const add = (classId: string) => { const object = new ActorComponent({ classId, variables: {} }); label.attachComponent(object); return object; };
+    const panel = add("2DPanelComponent"), text = add("2DTextComponent");
+    const fade = ctx.tweenProperty(label, "overlay.opacity", "float", 1, 0, 2, "linear");
+    const size = ctx.tweenProperty(label, "text.fontSize", "float", 10, 20, 2, "linear");
+    tweens.advance(1);
+    expect([text.getVariable("opacity"), text.getVariable("size"), panel.getVariable("opacity")]).toEqual([0.5, 15, 1]);
+    expect(refresh).toHaveBeenCalledWith(text, "opacity");
+    tweens.advance(1);
+    expect([await fade, await size]).toEqual([true, true]);
+    // Without its component, and on an actor of another kind, there is nothing to tween.
+    text.destroyed = true;
+    expect(await ctx.tweenProperty(label, "overlay.opacity", "float", 1, 0, 2, "linear")).toBe(false);
+    expect(await ctx.tweenProperty(new Actor({ classId: "MeshActor" }), "overlay.opacity", "float", 1, 0, 2, "linear")).toBe(false);
+  });
+
   it("eases a tween and Ease along a custom easing curve's baked table, and an unbaked one as Linear", async () => {
     const { ctx, tweens, actor } = harness();
     try {

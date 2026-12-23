@@ -74,6 +74,7 @@ export * from "./code-calls";
 export * from "./global-parameters";
 export * from "./global-event";
 export * from "./tween";
+export * from "./tween-component-properties";
 export * from "./cursor-ray";
 export * from "./format-value";
 export * from "./humanize-property-label";

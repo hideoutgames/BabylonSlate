@@ -1,21 +1,15 @@
 import {
-  humanizePropertyLabel, isOverlayLayoutClass, isOverlayScrollClass, parseOverlayLayoutProperties, supportsOverlayOpacity, supportsOverlayVisualStyle,
-  type TweenValueType,
+  COMPONENT_TWEEN_PROPERTIES, humanizePropertyLabel, parseOverlayLayoutProperties, supportsOverlayOpacity, type TweenValueType,
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, LayerCamera, engineScriptApiFor } from "@haptic/object-model";
+import { defaultActorRowOf, forwardedComponentOf } from "./default-actor-forwarding";
 import { RENDER_TRANSFORM_CHANNEL_TYPES, renderTransformTarget, writeRenderTransform, type RenderTransformChannel } from "./render-transform-writes";
 import { unchangedComponentWrite } from "./runtime-property-writes";
 import type { ScriptHostServices } from "./script-host";
 import type { TweenReference } from "./tween-runtime";
 import { applyTweenTransform, tweenWorldTransformDepth, type TweenTransformChannel } from "./tween-transforms";
 
-const textClasses = new Set(["2DTextComponent", "2DRichTextComponent"]);
 const transformChannels = ["position", "rotation", "scale", "transform"] as const;
-const propertyTypes: Record<string, TweenValueType> = {
-  "overlay.opacity": "float", "overlay.tint": "color",
-  "scroll.offset": "vec2", "layout.size": "vec2", "text.fontSize": "float",
-  "text.color": "color", "text.outline": "float", "text.outlineColor": "color", "text.wrapSize": "vec2",
-};
 
 const layerCameraTypes: Record<string, TweenValueType> = {
   "layerCamera.location": "vec2", "layerCamera.rotation": "float", "layerCamera.zoom": "float",
@@ -117,28 +111,26 @@ export function propertyTweenReference(
       set(value) { writeRenderTransform(object, { [channel!]: value }, services); },
     };
   }
-  // A 2D Scroll Box Actor (its Target accepts the default actors) tweens its scroll box.
-  if (property === "scroll.offset" && target instanceof Actor) {
-    const scrollBox = target.components.find((component) => isOverlayScrollClass(component.classId) && !component.destroyed);
-    return scrollBox ? propertyTweenReference(scrollBox, property, type, space, services) : null;
+  // The Targets accept the default actors too: such an actor's component is tweened.
+  if (target instanceof Actor) {
+    const row = defaultActorRowOf(services.classRegistry, target.classId);
+    const held = row && forwardedComponentOf(services.classRegistry, target, row);
+    return held ? propertyTweenReference(held, property, type, space, services) : null;
   }
-  if (!(target instanceof ActorComponent) || propertyTypes[property] !== type) return null;
+  const tweened = COMPONENT_TWEEN_PROPERTIES[property];
+  if (!(target instanceof ActorComponent) || tweened?.type !== type || !tweened.takes(target.classId)) return null;
   let keys: string[];
   switch (property) {
     case "overlay.opacity":
-      if (!supportsOverlayOpacity(target.classId)) return null;
       keys = ["opacity"];
       break;
     case "overlay.tint":
-      if (!supportsOverlayVisualStyle(target.classId)) return null;
       keys = ["tint"];
       break;
     case "scroll.offset":
-      if (!isOverlayScrollClass(target.classId)) return null;
       keys = ["scrollX", "scrollY"];
       break;
     case "layout.size":
-      if (!isOverlayLayoutClass(target.classId)) return null;
       {
         const layout = parseOverlayLayoutProperties(Object.fromEntries(target.variables), target.classId);
         if (layout.widthMode !== "fixed" && layout.heightMode !== "fixed") return null;
@@ -146,7 +138,6 @@ export function propertyTweenReference(
       keys = ["width", "height"];
       break;
     default:
-      if (!textClasses.has(target.classId)) return null;
       keys = property === "text.wrapSize" ? ["wrapWidth", "wrapHeight"] :
         [property === "text.fontSize" ? "size" : property.slice(5)];
   }

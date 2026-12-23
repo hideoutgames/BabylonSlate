@@ -1,10 +1,11 @@
+import { COMPONENT_TWEEN_PROPERTIES, ENGINE_DEFAULT_ACTOR_CLASSES } from "@haptic/core";
 import {
   pin, EXEC, FLOAT, INT, VEC2, VEC3, VEC4, ROTATOR, QUAT, COLOR, TRANSFORM,
   objectRef, enumRef, defaultJsValue,
   ENGINE_EASING_CURVE_ENUM_ID, ENGINE_TWEEN_SPACE_ENUM_ID,
-  type NodeDefinition, type PinType,
+  type GraphPin, type NodeDefinition, type PinType,
 } from "@haptic/scripting";
-import { SCENE_LAYER_ELEMENT_CLASSES, componentTargetPin, selfActorPin, selfPin } from "./self-pin";
+import { SCENE_LAYER_ELEMENT_CLASSES, selfActorPin, selfPin, subject } from "./self-pin";
 
 const curve = enumRef(ENGINE_EASING_CURVE_ENUM_ID);
 const space = enumRef(ENGINE_TWEEN_SPACE_ENUM_ID);
@@ -12,8 +13,6 @@ const actor = objectRef("Actor");
 const component = objectRef("ActorComponent");
 const layerCamera = objectRef("LayerCamera");
 const scrollBox = objectRef("2DScrollBoxComponent");
-/** They scroll like a 2D Scroll Box, so its tween takes them too. */
-const VIRTUALIZED_LISTS = ["2DVirtualizedListComponent", "2DVirtualizedGridComponent"];
 /** A Scene Layer actor or component (Render Transform tweens); unwired, the object running the graph. */
 const renderTarget = objectRef("Object");
 const identityTransform = {
@@ -21,6 +20,17 @@ const identityTransform = {
   rotation: { x: 0, y: 0, z: 0, w: 1 },
   scale: { x: 1, y: 1, z: 1 },
 };
+
+/**
+ * A property tween's Target. It also takes the default actors whose component has the property (the runtime tweens
+ * that component) and, for Scroll Offset, the lists that scroll like a 2D Scroll Box.
+ */
+function componentTarget(type: PinType, property: string): GraphPin {
+  const takes = COMPONENT_TWEEN_PROPERTIES[property]?.takes;
+  const holders = takes ? ENGINE_DEFAULT_ACTOR_CLASSES.filter((entry) => takes(entry.componentClassId)) : [];
+  const accepts = holders.flatMap((entry) => (type === scrollBox ? [entry.componentClassId, entry.classId] : [entry.classId]).map((id) => objectRef(id)));
+  return { ...subject(pin("target", "Target", "in", type)), ...(accepts.length > 0 ? { accepts } : {}) };
+}
 
 function tweenNode(
   id: string, title: string, value: PinType, target?: PinType,
@@ -35,7 +45,7 @@ function tweenNode(
       pin("execOut", "Completed", "out", EXEC),
       target === actor ? selfActorPin("target", "Target")
         : target === renderTarget ? selfPin("target", "Target", renderTarget)
-        : target?.kind === "objectRef" ? componentTargetPin("target", "Target", target.classId, target === scrollBox ? VIRTUALIZED_LISTS : [])
+        : target ? componentTarget(target, property!)
         : { ...pin("target", "Target", "in", value), reference: "required" as const },
       pin("a", "A", "in", value, "data", true, initial),
       pin("b", "B", "in", value, "data", true, initial),
