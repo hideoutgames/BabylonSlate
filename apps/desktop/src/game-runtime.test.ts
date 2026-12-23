@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -44,6 +45,29 @@ describe("The desktop app's own runtime", () => {
     expect(content("locales/en-US.pak")).toBe("en");
     expect(byName.get("electron")!.externalAttributes >>> 16).toBe(0o100755);
     expect(byName.get("resources.pak")!.externalAttributes >>> 16).toBe(0o100644);
+  });
+
+  it("zips the runtime of an installed build, whose release folder electron-builder cleaned up", async () => {
+    dir = await mkdtemp(join(tmpdir(), "haptic-runtime-"));
+    const release = ["LICENSE", "LICENSES.chromium.html", "electron", "resources.pak", "version", "resources/default_app.asar"];
+    await mkdir(join(dir, "resources"));
+    for (const name of release) await writeFile(join(dir, name), `release ${name}`);
+    // electron-builder's own step for a downloaded release, then the executable's product name.
+    const builder = createRequire(createRequire(import.meta.url).resolve("electron-builder"));
+    const { cleanupAfterUnpack } = builder("app-builder-lib/out/electron/ElectronFramework") as {
+      cleanupAfterUnpack(options: { appOutDir: string; packager: { platform: unknown } }, macAppName: string, fullCleanup: boolean): Promise<unknown>;
+    };
+    await cleanupAfterUnpack({ appOutDir: dir, packager: { platform: "linux" } }, "Haptic.app", true);
+    await rename(join(dir, "electron"), join(dir, "haptic"));
+    expect((await readdir(dir)).sort()).toEqual(["LICENSE.electron.txt", "LICENSES.chromium.html", "haptic", "resources", "resources.pak"]);
+
+    const zip = await ownRuntimeZip({ installDir: dir, executablePath: join(dir, "haptic"), platform: "linux", files: release });
+
+    const entries = readZipEntries(zip);
+    expect(entries.map((entry) => entry.name)).toEqual(["LICENSE", "LICENSES.chromium.html", "electron", "resources.pak"]);
+    const license = entries[0]!;
+    const start = license.localOffset + 30 + new DataView(zip.buffer).getUint16(license.localOffset + 26, true);
+    expect(inflateRawSync(zip.subarray(start, start + license.compressedSize)).toString()).toBe("release LICENSE");
   });
 
   it("refuses a missing runtime file, a list without the executable and names that leave the install folder", async () => {

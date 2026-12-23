@@ -1158,10 +1158,13 @@ it("holds a frame invalidated before its graph draws, and keeps one invalidated 
   expect(renderer.render()).toMatchObject({ rendered: false, readyForPresentation: false });
   ready = true;
   expect(renderer.render()).toMatchObject({ path, rendered: true, readyForPresentation: true });
-  // A node added before the draw: Babylon announces it only after the frame, so its count alone holds the frame.
-  scene.onBeforeRenderObservable.addOnce(() => { new Mesh("added before the draw", scene); });
+  // A visual added before the draw: Babylon announces it only after the frame, so its count alone holds the frame.
+  scene.onBeforeRenderObservable.addOnce(() => { MeshBuilder.CreateBox("added before the draw", {}, scene); });
   expect(renderer.render()).toMatchObject({ rendered: false });
   expect(renderer.render()).toMatchObject({ path, rendered: true });
+  // A mesh nothing draws (an actor's root, a spawned effect's place) has nothing to get ready: the frame stays drawn.
+  scene.onBeforeRenderObservable.addOnce(() => { new Mesh("drawn by nothing", scene); });
+  expect(renderer.render()).toMatchObject({ path, rendered: true, readyForPresentation: true });
   // After the graph has drawn (a Spawn Emitter's spawned Emitter, a drained one's disposal), a change cannot alter the
   // image: the frame stays drawn, though not presentable, and the next frame probes again before it draws.
   scene.onAfterRenderObservable.addOnce(() => {

@@ -68,10 +68,19 @@ export function sceneDepthTerms(projection: Pick<Matrix, "m">, orthographic: boo
   return orthographic ? [2 / (m[10] || 1), (1 + m[14]!) / 2, 1, 0] : [m[14]! / 2 / (m[11] || 1), (1 + m[10]! / (m[11] || 1)) / 2, 0, 0];
 }
 
-/** Declares `aoDistance`, the distance along the view of the depth texel at a uv; nothing drawn there is very far. */
+/**
+ * Occlusion is written as 8-bit visibility: a filtered read above this found every texel under it wholly visible, so
+ * what is made from them is 1 whatever their depths, and a pass can leave those unread.
+ */
+export const OCCLUSION_VISIBLE = "0.9995";
+
+/**
+ * Declares `aoDistance`, the distance along the view of the depth texel at a uv; nothing drawn there is very far. The
+ * depth has one level, read as such: a read that asks for a derivative keeps a shader from skipping it (ANGLE's HLSL).
+ */
 export function occlusionDepthGlsl(depth: OcclusionDepth, sampler = "depthSampler"): string {
-  return depth === "geometry" ? `float aoDistance(vec2 at) { return abs(texture2D(${sampler}, at).r); }\n` : `uniform vec4 ${OCCLUSION_DEPTH_UNIFORM};
-float aoRaw(vec2 at) { return texture2D(${sampler}, at).r; }
+  return depth === "geometry" ? `float aoDistance(vec2 at) { return abs(textureLod(${sampler}, at, 0.0).r); }\n` : `uniform vec4 ${OCCLUSION_DEPTH_UNIFORM};
+float aoRaw(vec2 at) { return textureLod(${sampler}, at, 0.0).r; }
 float aoRawDistance(float raw) {
   if (raw >= 1.0) return 1e9;
   float from = raw - ${OCCLUSION_DEPTH_UNIFORM}.y;
@@ -218,7 +227,8 @@ ${loop("i", 0, samples)} {
   if (sampleUv.x < 0.0 || sampleUv.y < 0.0 || sampleUv.x > 1.0 || sampleUv.y > 1.0) { continue; }
   ${decl(v2, "sceneUv", `(floor(sampleUv / depthTexel) + ${v2}(0.5)) * depthTexel`)}
   ${decl(f, "sceneDepth", "aoDistance(sceneUv)")}
-  if (sceneDepth < 0.000001) { continue; }
+  // Not behind what shows there, as most samples over an open surface.
+  if (sceneDepth < 0.000001 || abs(samplePosition.z) < sceneDepth + ${u("aoSettings")}.w) { continue; }
   // The surface point the sample's depth texel shows, in the same view space as the centre's.
   ${point("scenePoint", "sceneUv", "sceneDepth")}
   ${decl(v3, "toScene", "scenePoint - viewPosition")}
@@ -229,7 +239,7 @@ ${loop("i", 0, samples)} {
   ${decl(f, "rise", "smoothstep(0.15, 0.35, min(dot(toScene, surfaceNormal), dot(toScene, faceNormal)) / max(sceneDistance, 0.0001))")}
   // Within the radius in 3D, fading out by twice it: a surface far in front (another object) occludes nothing.
   ${decl(f, "rangeWeight", "1.0 - smoothstep(radius, 2.0 * radius, sceneDistance)")}
-  occlusion += step(sceneDepth + ${u("aoSettings")}.w, abs(samplePosition.z)) * rise * rangeWeight;
+  occlusion += rise * rangeWeight;
 }
 ${decl(f, "visibility", `clamp(1.0 - ${u("aoSettings")}.y * occlusion / ${f}(${samples}), 0.0, 1.0)`)}
 visibility = mix(visibility, 1.0, smoothstep(${u("aoSettings")}.z * 0.75, ${u("aoSettings")}.z, depth));
@@ -246,31 +256,42 @@ ${output(`${v4}(visibility, visibility, visibility, 1.0)`)}
  * without a depth read, and a tap across a depth edge is rejected as there.
  */
 export function ambientOcclusionSquareBlurShader(from: OcclusionDepth = "geometry"): string {
-  const { v2, v4, f, uv, u, decl, field, texture, sample, output, main } = syntax();
+  const beside = Math.exp(-1 / 2).toFixed(7), diagonal = Math.exp(-1).toFixed(7);
+  return occlusionBlur(from, [
+    [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([x, y]) => ({ offset: [x!, y!] as const, spatial: beside })),
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => ({ offset: [x!, y!] as const, spatial: diagonal })),
+  ]);
+}
+
+/** One tap of a blur: how many steps from the centre on each axis, and its constant spatial weight. */
+type BlurTap = { offset: readonly [number, number]; spatial: string };
+
+/**
+ * A depth-aware blur of the eight `taps`, four and four, about the centre (weight 1). It reads their visibility first:
+ * where the centre and all of them are wholly visible the result is 1, and no depth is read.
+ */
+function occlusionBlur(from: OcclusionDepth, taps: readonly (readonly BlurTap[])[]): string {
+  const { v2, v4, f, uv, u, decl, field, texture, output, main } = syntax();
+  const at = ({ offset: [x, y] }: BlurTap) => `${uv} + ${u("aoBlurStep")} * ${v2}(${x.toFixed(1)}, ${y.toFixed(1)})`;
+  const four = (group: readonly BlurTap[], value: (tap: BlurTap) => string) => `${v4}(${group.map(value).join(", ")})`;
+  const each = (text: (group: readonly BlurTap[], index: number) => string) => taps.map(text).join("\n");
   const header = `varying vec2 vUV;
 ${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
-${occlusionDepthGlsl(from)}`;
-  const taps = [-1, 0, 1]
-    .flatMap((j) => [-1, 0, 1].map((i) => [i, j] as const))
-    .filter(([i, j]) => i !== 0 || j !== 0)
-    .map(([i, j]) => {
-      const spatial = Math.exp(-(i * i + j * j) / 2).toFixed(7);
-      return `{
-  ${decl(v2, "tap", `${uv} + ${u("aoBlurStep")} * ${v2}(${i.toFixed(1)}, ${j.toFixed(1)})`)}
-  ${decl(f, "tapDepth", "aoDistance(tap)")}
-  ${decl(f, "weight", `${spatial} / (1.0 + abs(tapDepth - centerDepth) * invCenter)`)}
-  total += ${sample("textureSampler", "tap")}.r * weight;
-  weights += weight;
-}`;
-    })
-    .join("\n");
+${occlusionDepthGlsl(from)}float aoVisibility(vec2 at) { return textureLod(textureSampler, at, 0.0).r; }
+`;
   const body = `
+${decl(f, "center", `aoVisibility(${uv})`)}
+${each((group, index) => decl(v4, `seen${index}`, four(group, (tap) => `aoVisibility(${at(tap)})`)))}
+${decl(v4, "lowest", taps.map((_, index) => `seen${index}`).reduce((all, next) => `min(${all}, ${next})`))}
+if (min(center, min(min(lowest.x, lowest.y), min(lowest.z, lowest.w))) > ${OCCLUSION_VISIBLE}) { ${output(`${v4}(1.0)`)} }
 ${decl(f, "centerDepth", `aoDistance(${uv})`)}
 ${decl(f, "invCenter", `50.0 / max(centerDepth, ${AO_BLUR_DEPTH_FLOOR})`)}
-${decl(f, "total", `${sample("textureSampler", uv)}.r`)}
+${decl(f, "total", "center")}
 ${decl(f, "weights", "1.0")}
-${taps}
-${decl(f, "visibility", "total / max(weights, 0.000001)")}
+${each((group, index) => `${decl(v4, `weight${index}`, `${four(group, (tap) => tap.spatial)} / (1.0 + abs(${four(group, (tap) => `aoDistance(${at(tap)})`)} - centerDepth) * invCenter)`)}
+total += dot(seen${index}, weight${index});
+weights += dot(weight${index}, ${v4}(1.0));`)}
+${decl(f, "visibility", "total / weights")}
 ${output(`${v4}(visibility, visibility, visibility, 1.0)`)}
 `;
   return header + main(body);
@@ -281,30 +302,7 @@ ${output(`${v4}(visibility, visibility, visibility, 1.0)`)}
  * occlusion texel along the blur axis; taps across a depth edge are rejected.
  */
 export function ambientOcclusionBlurShader(from: OcclusionDepth = "geometry"): string {
-  const { v2, v4, f, uv, u, decl, field, texture, sample, output, main } = syntax();
-  const header = `varying vec2 vUV;
-${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
-${occlusionDepthGlsl(from)}`;
-  const taps = [-4, -3, -2, -1, 1, 2, 3, 4]
-    .map((offset) => {
-      const spatial = Math.exp(-(offset * offset) / 8).toFixed(7);
-      return `{
-  ${decl(v2, "tap", `${uv} + ${u("aoBlurStep")} * ${offset.toFixed(1)}`)}
-  ${decl(f, "tapDepth", "aoDistance(tap)")}
-  ${decl(f, "weight", `${spatial} / (1.0 + abs(tapDepth - centerDepth) * invCenter)`)}
-  total += ${sample("textureSampler", "tap")}.r * weight;
-  weights += weight;
-}`;
-    })
-    .join("\n");
-  const body = `
-${decl(f, "centerDepth", `aoDistance(${uv})`)}
-${decl(f, "invCenter", `50.0 / max(centerDepth, ${AO_BLUR_DEPTH_FLOOR})`)}
-${decl(f, "total", `${sample("textureSampler", uv)}.r`)}
-${decl(f, "weights", "1.0")}
-${taps}
-${decl(f, "visibility", "total / max(weights, 0.000001)")}
-${output(`${v4}(visibility, visibility, visibility, 1.0)`)}
-`;
-  return header + main(body);
+  const taps = (offsets: readonly number[]) => offsets.map((offset): BlurTap =>
+    ({ offset: [offset, offset], spatial: Math.exp(-(offset * offset) / 8).toFixed(7) }));
+  return occlusionBlur(from, [taps([-1, 1, -2, 2]), taps([-3, 3, -4, 4])]);
 }

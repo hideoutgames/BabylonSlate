@@ -243,4 +243,32 @@ describe("AnimVisibilityGate", () => {
     expect((masks[0]!.bits & (1 << 0)) !== 0).toBe(true);
     expect((masks[0]!.bits & (1 << 1)) !== 0).toBe(false);
   });
+
+  it("tells the worker every slot is seen once no When Visible slot is left, so one that returns unseen runs again", () => {
+    const meshes = new Map<number, AbstractMesh>();
+    const pendingAnimState = new Map<number, AnimStateCommand>();
+    const meshSorting = new Map<number, { castShadows?: boolean }>();
+    const masks: Array<{ words: number[]; maxSlot: number }> = [];
+    const gate = new AnimVisibilityGate(
+      scene,
+      { meshes, pendingAnimState, meshSorting },
+      () => undefined,
+      (visible, maxSlotId) => masks.push({ words: [...visible], maxSlot: maxSlotId }),
+    );
+    meshes.set(0, actorAt("behind", new Vector3(0, 0, -10)));
+    meshSorting.set(0, { castShadows: false });
+    const offer = (whenVisible: boolean) => {
+      const command: AnimStateCommand = { type: "animState", slotId: 0, stateId: "idle", normalisedTime: 0, blendWeights: {}, ...(whenVisible ? { whenVisible } : {}) };
+      pendingAnimState.set(0, command);
+      gate.offer(command);
+    };
+    offer(true);
+    gate.flush();
+    expect(masks).toEqual([{ words: [0xfffffffe], maxSlot: 0 }]);
+    // Another mode takes the slot over while it is out of view: the worker must not keep its unseen bit.
+    offer(false);
+    gate.flush();
+    gate.flush();
+    expect(masks).toEqual([{ words: [0xfffffffe], maxSlot: 0 }, { words: [], maxSlot: -1 }]);
+  });
 });

@@ -246,7 +246,8 @@ export function groupConflicts(conflicts: readonly PullConflict[], lookup: Chang
   const grouped = groupChanges(conflicts.map((conflict) => ({ path: conflict.path, kind: conflict.mine })), lookup);
   const byPath = new Map(conflicts.map((conflict) => [conflict.path, conflict]));
   const rows = grouped.rows.map((row): ConflictRow => {
-    const conflict = byPath.get(row.id)!;
+    // A row's first path is the conflicting file it stands for: its own, or the `.ts` of a Code asset whose source alone conflicts.
+    const conflict = byPath.get(row.paths[0]!)!;
     return { id: row.id, name: row.name, folder: row.folder, type: row.type, mine: conflict.mine, theirs: conflict.theirs, paths: row.paths };
   });
   // A conflicting blob no conflicting asset claims still needs a choice: list it on its own.

@@ -122,6 +122,21 @@ export function springArmRigsOf(root: Mesh): readonly SpringArmRig[] {
   return rigsByRoot.get(root) ?? [];
 }
 
+/**
+ * Give a rig its component's properties as they are now (an Arm Length or lag write): the socket moves to the new
+ * length and the lag steps with the new speeds from the next frame, its accumulated lag kept, and the debug lines are
+ * drawn or removed.
+ */
+export function setSpringArmProperties(rig: SpringArmRig, properties: SpringArmProperties): void {
+  rig.properties = properties;
+  rig.socket.position.fromArray(springArmSocketPosition(properties.armLength));
+  if (properties.drawDebugLag) rig.debug ??= new SpringArmDebugLines(rig.arm, rig.key);
+  else {
+    rig.debug?.dispose();
+    rig.debug = null;
+  }
+}
+
 /** Change the component's lag target without discarding its accumulated lag. */
 export function setSpringArmAuthoredTransform(rig: SpringArmRig, transform: Transform): void {
   rig.authored.position.copyFromFloats(transform.position.x, transform.position.y, transform.position.z);

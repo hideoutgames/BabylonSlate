@@ -290,11 +290,41 @@ describe("timers from Code", () => {
       run.runtime.spawnScriptedActor({ classId: "GraphClock" });
       run.runtime.spawnScriptedActor({ classId: "CodeClock" });
       await run.tick();
-      await run.runtime.loadScripts(scripts.map((script) => ({ ...script, assetGuid: script.assetGuid.replace(/\W/g, "-") })));
+      // A reload is a load that changes a module; loading unchanged scripts again leaves running Code alone.
+      await run.runtime.loadScripts(scripts.map((script) => ({ ...script, assetGuid: script.assetGuid.replace(/\W/g, "-"), source: `${script.source}\n// edited` })));
       for (let index = 0; index < 3; index++) await run.tick();
       expect(run.errors()).toEqual([]);
       // The graph's ping at 0.5 s and 1 s; the Code timer was set by the classes the reload replaced.
       expect(run.lines()).toEqual(["2 ping", "4 ping"]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+
+  it("keep a Code timer, a private field and a waiting async method when a load only adds a class", async () => {
+    const keeper = await compiled([{ name: "Keeper", parent: "Actor", source: `export default class Keeper extends Actor {
+  _count = 0;
+  override async beginPlay() {
+    this._count = 5;
+    Engine.Timers.setTimerByEvent(this.ping, 0.5, true);
+    await Engine.Timers.delay(0.75);
+    this.log("resumed", this._count, this.ctx.self === this.self);
+  }
+  ping() {
+    this._count += 1;
+    this.log("ping", this._count);
+  }
+}
+` }]);
+    const run = await session(keeper);
+    try {
+      run.runtime.spawnScriptedActor({ classId: "Keeper" });
+      await run.tick();
+      // A class loaded on demand during Play: nothing the session already runs changed.
+      await run.runtime.loadScripts([graphClock(0.5, true, 0)]);
+      for (let index = 0; index < 3; index++) await run.tick();
+      expect(run.errors()).toEqual([]);
+      expect(run.lines()).toEqual(["2 ping 6", "3 resumed 6 true", "4 ping 7"]);
     } finally {
       run.runtime.stop();
     }

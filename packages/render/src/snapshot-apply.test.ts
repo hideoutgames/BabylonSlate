@@ -1056,7 +1056,7 @@ describe("createPlayMesh", () => {
     expect(scene.cameras.filter(camera => camera.name.startsWith("authoredCamera:"))).toEqual([]);
   });
 
-  it("keeps the working visual for a light property write but rebuilds it for any other part change", () => {
+  it("keeps the working visual for a light property write and a moved part but rebuilds it for any other part change", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const { scene } = handle;
@@ -1067,21 +1067,33 @@ describe("createPlayMesh", () => {
       part("body", "box", 0),
       { ...part("lamp", "light:point", 1), light: { color: [1, 0, 0], intensity: 2, enabled: true } },
     ] };
+    // Each command is its own object, as one from the game is: the slot keeps and updates the parts it was given.
     const withPart = (componentId: string, change: Record<string, unknown>): AssignMeshCommand =>
-      ({ ...command, parts: command.parts!.map(p => p.componentId === componentId ? { ...p, ...change } : p) });
-    applyAssignMesh(scene, binding, command);
+      ({ ...command, parts: structuredClone(command.parts!).map(p => p.componentId === componentId ? { ...p, ...change } : p) });
+    applyAssignMesh(scene, binding, structuredClone(command));
     const visual = binding.meshes.get(0);
 
     applyAssignMesh(scene, binding, withPart("lamp", { light: { color: [1, 0, 0], intensity: 4, enabled: true } }));
     expect(binding.meshes.get(0)).toBe(visual);
     expect((scene.getLightByName("authoredLight:0") as PointLight).intensity).toBe(4);
 
+    // A command carries each part's pose: a part that moved since is posed in the visual.
+    const body = scene.getMeshByName("actor-0|body") as Mesh;
     applyAssignMesh(scene, binding, withPart("body", { scale: [2, 1, 1] }));
+    expect(binding.meshes.get(0)).toBe(visual);
+    expect(body.scaling.asArray()).toEqual([2, 1, 1]);
+    applyAssignMesh(scene, binding, withPart("lamp", { position: [3, 0, 0], light: { color: [1, 0, 0], intensity: 6, enabled: true } }));
+    expect(binding.meshes.get(0)).toBe(visual);
+    expect(body.isDisposed()).toBe(false);
+    // The body is back at its first scale, as this command says.
+    expect(body.scaling.asArray()).toEqual([1, 1, 1]);
+    const light = scene.getLightByName("authoredLight:0") as PointLight;
+    expect(light.intensity).toBe(6);
+    expect(light.getAbsolutePosition().asArray()).toEqual([3, 0, 0]);
+
+    applyAssignMesh(scene, binding, withPart("body", { meshKind: "sphere" }));
     expect(binding.meshes.get(0)).not.toBe(visual);
     expect(visual!.isDisposed()).toBe(true);
-    const rebuilt = binding.meshes.get(0);
-    applyAssignMesh(scene, binding, withPart("lamp", { position: [3, 0, 0] }));
-    expect(binding.meshes.get(0)).not.toBe(rebuilt);
   });
 
   it("keeps the visual for an identical assignment, and rebuilds it for a change, an install since or another host Scene", () => {

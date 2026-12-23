@@ -77,6 +77,9 @@ import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
+import type { ValueRowEditors } from "../lib/typed-value-rows";
+import { useValuePicks } from "../lib/use-value-row-editors";
+import { ValueRowPickers } from "../components/value-row-pickers";
 import { documentComponentClassId } from "../lib/linked-scale";
 import { delegateSignatureEntries } from "../lib/delegate-signatures";
 import { logicGraphHostClass } from "../lib/embedded-script";
@@ -172,6 +175,16 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     fontPixelSize,
     defaultFontGuid,
   } = catalogs;
+  // Class Defaults are typed values, edited with the catalogs the graph's own rows use.
+  const valuePicks = useValuePicks();
+  const { onPick: onPickValue } = valuePicks;
+  const valueRowEditors = useMemo((): ValueRowEditors => ({
+    schemas: typeSchemas,
+    enumMembers,
+    assetEntries: pickerAssets.map((asset) => ({ id: asset.guid, name: asset.name, type: asset.type, path: asset.path })),
+    classEntries: objectClassEntries,
+    onPick: onPickValue,
+  }), [enumMembers, objectClassEntries, onPickValue, pickerAssets, typeSchemas]);
   // Open Class and Script Interface tabs' unsaved content feeds pin hydration.
   const classGraphs = useClassGraphs();
   const { classLabel } = useTimelinePropertyContext();
@@ -583,7 +596,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
             idPrefix: "class-defaults",
             ownerLabel: classDoc.label,
             className: parentClass ? classLabel(parentClass) ?? parentClass : "The parent Class",
-            schemas: typeSchemas,
+            editors: valueRowEditors,
             variables: inherited,
             stored: classGraph.classDefaults,
             showAll: true,
@@ -598,6 +611,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           });
           return rows.length > 0 ? <PropertyGrid title="Class Defaults" rows={rows} data-testid="inspector-class-defaults" /> : null;
         })()}
+        <ValueRowPickers editors={valueRowEditors} picks={valuePicks} />
       </>
     );
   };

@@ -70,6 +70,9 @@ test("a shadow edge across texels wider than pixels is smooth and monotonic", as
   expect(low.stairs).toBeLessThan(0.15 * low.pixelsPerTexel);
   expect(low.width).toBeGreaterThan(1.5 * low.pixelsPerTexel);
   expect(medium.width).toBeGreaterThan(low.width);
+  // Normal Bias sets a caster's faces back from the light and never apart: no light falls through a hard crease.
+  expect(result.hardEdged.length).toBeGreaterThan(1500);
+  expect(Math.max(...result.hardEdged)).toBeLessThan(0.02);
   // Drawn into its depth texture alone: the atlas keeps no unused depth renderbuffer of its size.
   expect(result.atlasDepthRenderbuffer).toBe(false);
 });

@@ -1159,11 +1159,13 @@ export function GraphPanel(
             },
           },
         }
+      // The canvas holds only nodes, wires, members and components: every other field stays the document's.
       : adoptBoundEventSignatures({
-          ...edited,
+          ...current,
+          nodes: edited.nodes,
+          edges: edited.edges,
           members: edited.members ?? current.members,
           components: edited.components ?? current.components,
-          functionGraphs: current.functionGraphs,
         }, classId);
     applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, merged));
   }, [activeFunctionId, classId, dataAssets, doc, documentActions, documentId, graph, graphContent]);

@@ -72,12 +72,14 @@ import {
   treeNodeTypes,
   type GraphFormatLayout,
 } from "@haptic/graph-ui";
-import { defaultJsValue } from "@haptic/scripting";
+import { defaultJsValue, typeClassIdFromPinType, typeIdFromPinType } from "@haptic/scripting";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@haptic/ui/components/empty";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
 import { commitBehaviourTreeGraphChange } from "../lib/behaviour-tree-graph-commit";
-import { pinDefaultPropertyRows } from "../lib/graph-inspector";
+import { typedValueRows } from "../lib/typed-value-rows";
+import { useValueRowEditors } from "../lib/use-value-row-editors";
+import { ValueRowPickers } from "./value-row-pickers";
 import { documentBatch } from "../lib/document-batch";
 import { useSharedBehaviourTreeDocument } from "../context/behaviour-tree-document-context";
 import {
@@ -707,6 +709,9 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
   const { selectedIds, attachmentId } = useBehaviourTreeSelection();
   const { setAttachmentId, setAttachmentCatalog } = useBehaviourTreeEditingActions();
   const [assetPick, setAssetPick] = useState<BtAssetPick | null>(null);
+  const { editors: valueRowEditors, picks: valuePicks } = useValueRowEditors();
+  /** A Set / Compare Blackboard Value's Asset and Class rows by their key's type: nodes share one only when it matches. */
+  const valueRowKeys = new Map<PropertyRow, string>();
   const selectedNodes = selectedIds.flatMap((id) => doc.nodes.find((node) => node.id === id) ?? []);
   // Several nodes show the rows they share; attachments stay per node.
   const multi = selectedNodes.length > 1;
@@ -746,31 +751,21 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
     return fields.flatMap<PropertyRow>((field) => {
       if (typedValue && field.key === "value") {
         if (!selectedKey || !selectedType) return [];
-        const rows = pinDefaultPropertyRows(
-          [
-            {
-              pinId: field.id,
-              name: field.key,
-              type: selectedType,
-              value: propertyValue(field, properties),
-              unit: selectedEntry?.unit,
-            },
-          ],
-          (patch) => {
-            if ("default:value" in patch) write({ value: patch["default:value"] });
+        const rows = typedValueRows(
+          typeIdFromPinType(selectedType),
+          propertyValue(field, properties),
+          (value) => write({ [field.key]: value }),
+          valueRowEditors,
+          {
+            label: field.label,
+            pinId: field.id,
+            typeClassId: typeClassIdFromPinType(selectedType),
+            container: selectedType.kind === "array" || selectedType.kind === "map" ? selectedType.kind : "single",
+            unit: selectedEntry?.unit,
           },
         );
-        if (rows.length > 0) return rows;
-        const raw = propertyValue(field, properties);
-        return [
-          {
-            id: field.id,
-            kind: "text" as const,
-            label: field.label,
-            value: raw === undefined ? "" : String(raw),
-            onChange: (value: string) => write({ [field.key]: value }),
-          },
-        ];
+        for (const row of rows) if (row.kind === "asset") valueRowKeys.set(row, `${row.id}:${JSON.stringify(selectedType)}`);
+        return rows;
       }
       const raw = propertyValue(field, properties);
       if (field.kind === "number") {
@@ -945,17 +940,21 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
   const rows: PropertyRow[] = [];
   if (multi) {
     const items = selectedNodes.map(nodeRows);
-    rows.push(...mergePropertyRows(items, { batch: edit.batch }).map((row): PropertyRow => row.kind !== "asset" ? row : {
+    rows.push(...mergePropertyRows(items, { batch: edit.batch, key: (row) => valueRowKeys.get(row) ?? row.id }).map((row): PropertyRow => row.kind !== "asset" ? row : {
       ...row,
       // One pick goes to every selected node, each through its own write.
       onPick: () => {
         const requests: BtAssetPick[] = [];
         pickCollector.requests = requests;
-        try {
+        const ask = () => {
           for (const itemRows of items) {
             const entry = itemRows.find((candidate) => candidate.id === row.id);
             if (entry?.kind === "asset") entry.onPick();
           }
+        };
+        try {
+          // A Value row's picks go to the value pickers; the nodes' own asset fields fill `requests`.
+          valuePicks.pickEach([ask], edit.batch);
         } finally {
           pickCollector.requests = null;
         }
@@ -1229,6 +1228,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         }}
         data-testid="bt-asset-picker"
       />
+      <ValueRowPickers editors={valueRowEditors} picks={valuePicks} />
       <AttachmentCatalogDialog selectedNodeId={selected?.id ?? null} />
     </PanelFrame>
   );

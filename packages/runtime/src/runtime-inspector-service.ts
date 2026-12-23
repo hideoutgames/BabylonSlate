@@ -249,7 +249,7 @@ export class RuntimeInspectorService {
         }
         if (target instanceof ActorComponent) {
           const slotId = this.host.renderSlots().recordedSlot(actor);
-          if (slotId !== undefined) this.host.renderEmitter().emitComponentTransforms(actor, slotId);
+          if (slotId !== undefined) this.host.renderEmitter().emitComponentTransforms(actor, slotId, target);
         }
         this.publishSnapshot();
       },

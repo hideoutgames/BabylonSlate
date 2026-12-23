@@ -135,7 +135,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     this.seed = new EffectWrapper({
       name: `${name} Depth Seed`, engine: graph.engine, useShaderStore: true,
       fragmentShader: SHARED_OUTLINE_DEPTH_SEED_SHADER,
-      uniformNames: [], samplerNames: ["sceneDepth"],
+      uniformNames: ["sampleSpread"], samplerNames: ["sceneDepth"],
       shaderLanguage: ShaderLanguage.GLSL,
       onError: this.compileFailure.for(`${name} Depth Seed`),
     });
@@ -340,6 +340,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     pass.setRenderTargetDepth(record.clear.outputDepthTexture);
     pass.addDependencies(sceneDepth);
     pass.setInitializeFunc((context) => context.setTextureSamplingMode(sceneDepth, Texture.NEAREST_SAMPLINGMODE));
+    const spread = (graph.textureManager.getTextureDescription(sceneDepth).options.samples ?? 1) > 1 ? 1 : 0;
     pass.setExecuteFunc((context) => {
       const effect = this.seed.effect;
       context.applyFullScreenEffect(this.seed.drawWrapper, () => {
@@ -347,6 +348,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
         graph.engine.setDepthWrite(true);
         graph.engine.setDepthFunction(Constants.ALWAYS);
         effect.setFloat2("scale", 1, 1);
+        effect.setFloat3("sampleSpread", spread / this.width, spread / this.height, graph.engine.useReverseDepthBuffer ? 1 : 0);
         context.bindTextureHandle(effect, "sceneDepth", sceneDepth);
       }, undefined, true, false, true);
     });

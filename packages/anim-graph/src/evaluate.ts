@@ -1217,8 +1217,9 @@ function visitPoseGraph(
           ...(additive ? { additive: true } : {}),
         });
       };
-      if (outgoing) scaled(outgoing, b * share);
+      // The newest play first: render plays layers sharing a clip once, at the first one's time, so a replay restarts.
       if (active) scaled(active, a * share);
+      if (outgoing) scaled(outgoing, b * share);
       return;
     }
     if (node.type === ANIM_POSE_APPLY_ADDITIVE_TYPE) {

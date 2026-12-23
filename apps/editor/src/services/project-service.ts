@@ -98,6 +98,7 @@ import {
   isAssetDocumentPath,
   isTracePath,
   createDefaultMigrationRegistry,
+  DEFAULT_MODEL_IMPORT_SCALE,
   projectContentRoot,
   readAssetDocumentHeader,
   readTraceDocument,
@@ -1645,7 +1646,7 @@ export class ProjectService {
       progress?.advance();
       // Feature Test pins the import scale so the workload ignores Engine Settings, and lays its own floors.
       await scaffoldKenneyMannequinEmpty(this.starterHost(), document,
-        kind === "feature-test" ? { modelImportScale: 1, floor: false } : { floor: true });
+        kind === "feature-test" ? { modelImportScale: DEFAULT_MODEL_IMPORT_SCALE, floor: false } : { floor: true });
       progress?.advance();
     }
     if (kind === "2d") {

@@ -114,7 +114,8 @@ export type CodegenContext = {
   /** Emit a statement with an optional anchor override. */
   emit(statement: string, anchorNodeId?: string): void;
   /**
-   * Hoist a module-scope function (Execute Script).
+   * Hoist a module-scope function or constant, declared once per graph. Declare it with `var` or
+   * `function`: a Class joins its graphs' modules, so another graph's code may declare it again.
    * `bodyAnchors` are 1-based lines within this chunk that map to the user body.
    */
   hoist(

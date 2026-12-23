@@ -52,6 +52,7 @@ import {
   renameCustomEvent,
   canDropClassMember,
   completeClassMemberDrop,
+  declaredMember,
   dropVariableBinding,
   droppedRowsNotice,
   resolveClassMemberDrop,
@@ -133,6 +134,8 @@ export type MyClassMember = {
   inherited?: boolean;
   /** Declaring parent class id when `inherited` is set. */
   inheritedFrom?: string;
+  /** An inherited row's declaration on that parent: `detail` is only the row's id, so nodes bind to this member. */
+  declaration?: GraphClassMember;
   eventType?: string;
   typeId?: string;
   typeClassId?: string;
@@ -170,6 +173,7 @@ function dropRowOf(member: MyClassMember): ClassMemberDropRow {
     eventType: member.eventType,
     inherited: member.inherited,
     inheritedFrom: member.inheritedFrom,
+    ...(member.declaration ? { declaration: member.declaration } : {}),
     pins: member.pins,
     ...(member.pure ? { pure: true } : {}),
     typeId: member.typeId,
@@ -332,6 +336,7 @@ function inheritedMembers(
           detail: nativeStubId(`${member.kind}:${className}:${member.name}`),
           inherited: true,
           inheritedFrom: className,
+          declaration: member,
           ...(member.typeId ? { typeId: member.typeId } : {}),
           ...(member.typeClassId ? { typeClassId: member.typeClassId } : {}),
           ...(member.container && member.container !== "single"
@@ -882,12 +887,10 @@ function ClassMembersView({
   const spawnDispatcher = (action: "call" | "bind", memberId: string) => {
     const row = rowById.get(memberId);
     if (!graph || row?.kind !== "dispatcher") return;
-    const declared = (graph.members ?? []).find(
-      (entry) => entry.kind === "dispatcher" && entry.id === memberId,
-    );
+    const dropRow = dropRowOf(row);
     onGraphChange(
       spawnInView(graph, activeFunctionId, canvasDropApi, (position) =>
-        addDispatcherNodes(graph, declared ?? dropRowOf(row), action, {
+        addDispatcherNodes(graph, declaredMember(graph, dropRow) ?? dropRow, action, {
           functionId: activeFunctionId,
           classId: row.inheritedFrom ?? classId,
           position,

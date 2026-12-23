@@ -118,8 +118,13 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
    * (`flushComponentTransforms`): a tween or script moving several components
    * in one tick sends one message for the actor, not one per write.
    */
-  queueComponentTransforms(actor: Actor): void {
+  queueComponentTransforms(actor: Actor, moved: ActorComponent): void {
     this.state.dirtyComponentTransformActors.add(actor);
+    const carried = posedBindingClassesUnder(actor, moved);
+    if (!carried) return;
+    const waiting = this.state.dirtyPosedBindings.get(actor);
+    if (waiting) for (const classId of carried) waiting.add(classId);
+    else this.state.dirtyPosedBindings.set(actor, carried);
   }
 
   /** What a 2D Rich Text's assignment draws beyond its variables: its reveal, letter poses and expanded text. */
@@ -187,6 +192,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
       this.state.dirtyComponentTransformActors.delete(actor);
       const slotId = this.host.slot(actor);
       if (!actor.destroyed && slotId !== undefined) this.sendComponentTransforms(actor, slotId);
+      else this.state.dirtyPosedBindings.delete(actor);
     }
   }
 
@@ -326,14 +332,35 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
     if (component) this.state.captureSlots.add(slotId); else this.state.captureSlots.delete(slotId);
   }
 
-  /** Send this actor's component transforms now, a Scene Layer actor's after the next layout (`flushComponentTransforms`). */
-  emitComponentTransforms(actor: Actor, slotId: number): void {
-    if (actor.sceneLayerId) { this.queueComponentTransforms(actor); return; }
+  /**
+   * Send this actor's component transforms now that `moved` changed, a Scene Layer actor's after the next layout
+   * (`flushComponentTransforms`).
+   */
+  emitComponentTransforms(actor: Actor, slotId: number, moved: ActorComponent): void {
+    this.queueComponentTransforms(actor, moved);
+    if (actor.sceneLayerId) return;
     this.state.dirtyComponentTransformActors.delete(actor);
     this.sendComponentTransforms(actor, slotId);
   }
 
+  /**
+   * The actor's component transforms, then the bindings that carry a moved component's pose in their transform chain
+   * (`POSED_BINDING_CLASSES`): they are not Play renderables, so the transforms command does not place them.
+   */
   private sendComponentTransforms(actor: Actor, slotId: number): void {
+    this.sendRenderableTransforms(actor, slotId);
+    const carried = this.state.dirtyPosedBindings.get(actor);
+    if (!carried) return;
+    this.state.dirtyPosedBindings.delete(actor);
+    if (carried.has("RenderTargetCaptureComponent")) this.emitRenderTargetCapture(actor, slotId);
+    if (carried.has("FogVolumeComponent")) this.emitActorFogVolumes(actor, slotId);
+    if (carried.has("DecalComponent")) this.emitActorDecals(actor, slotId);
+    if (carried.has("ReflectionProbeComponent")) this.emitActorReflectionProbes(actor, slotId);
+    if (carried.has("AreaRectLightComponent")) this.emitActorAreaLights(actor, slotId);
+    if (carried.has(LIGHT_2D_CLASS_ID)) this.emitActorLights2D(actor, slotId);
+  }
+
+  private sendRenderableTransforms(actor: Actor, slotId: number): void {
     const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, this.host.world()));
     const ids = new Set(renderables.map(component => component.guid));
     const components = new Map(actor.components.map(component => [component.guid, component]));
@@ -617,6 +644,30 @@ const hasLiveComponent = (actor: Actor, classId: string): boolean =>
 const offWhenHidden = (component: ActorComponent): { enabled?: false } => component.getVariable("visible") === false ? { enabled: false } : {};
 
 /** The actor's live components as a core binding builder reads them; only `classId` ones carry properties. */
+/** The component classes whose bindings carry their transform chain, so a move of any component in it resends them. */
+const POSED_BINDING_CLASSES: ReadonlySet<string> = new Set([
+  "RenderTargetCaptureComponent", "FogVolumeComponent", "DecalComponent", "ReflectionProbeComponent", "AreaRectLightComponent", LIGHT_2D_CLASS_ID,
+]);
+
+/**
+ * The posed binding classes `moved` carries: its own and those of the live components under it. Only these are sent
+ * again, as a resent binding costs its renderer work (a Reflection Probe captures again).
+ */
+function posedBindingClassesUnder(actor: Actor, moved: ActorComponent): Set<string> | undefined {
+  let carried: Set<string> | undefined;
+  let components: Map<string, ActorComponent> | undefined;
+  for (const component of actor.components) {
+    if (component.destroyed || !POSED_BINDING_CLASSES.has(component.classId) || carried?.has(component.classId)) continue;
+    components ??= new Map(actor.components.map((entry) => [entry.guid, entry]));
+    const visited = new Set<string>();
+    for (let node: ActorComponent | undefined = component; node && !visited.has(node.guid); node = node.parentId ? components.get(node.parentId) : undefined) {
+      if (node === moved) { (carried ??= new Set()).add(component.classId); break; }
+      visited.add(node.guid);
+    }
+  }
+  return carried;
+}
+
 function liveBindingInputs(actor: Actor, classId: string, properties: (component: ActorComponent) => Record<string, unknown>): SerializedComponent[] {
   return actor.components.filter((component) => !component.destroyed).map((component) => {
     const { position, rotation, scale } = component.transform;
@@ -979,7 +1030,7 @@ function text2dAssignPayload(
     wrapWidth: parsed.wrapWidth,
     wrapHeight: parsed.wrapHeight,
     ...(parsed.overflowPolicy !== "overflow" ? { overflowPolicy: parsed.overflowPolicy } : {}),
-    ...(parsed.lineWrap !== null ? { [TEXT2D_LINE_WRAP_KEY]: parsed.lineWrap } : {}),
+    ...(parsed.layoutLineWrap !== null ? { layoutLineWrap: parsed.layoutLineWrap } : {}),
     appearModes: parsed.appearModes,
     appearTransition: parsed.appearTransition,
     appearInterval: parsed.appearInterval,

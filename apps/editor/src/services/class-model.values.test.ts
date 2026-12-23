@@ -10,6 +10,8 @@ import { patchClassMember } from "../lib/class-members";
 import { countMemberReferences } from "../lib/member-references";
 import { classVariableValueRows, lineageVariables, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
 import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
+import { codeHeaderForSave } from "./code-compiler";
+import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
 import { syncActorComponentsFromPrefab } from "../lib/prefab-instance-sync";
@@ -18,6 +20,9 @@ import {
 } from "../testing/class-model-kit";
 
 const FLOAT = { kind: "float" } as const;
+const EDITORS: Parameters<typeof classVariableValueRows>[0]["editors"] = {
+  schemas: { enums: {}, structs: {} }, enumMembers: {}, assetEntries: [], classEntries: [], onPick: () => undefined,
+};
 const HEALTH: GraphClassMember = { id: "var-health", kind: "variable", name: "Health", typeId: "float", defaultValue: 100 };
 
 /** Base declares Health (100); its Begin Play logs Health. */
@@ -67,7 +72,7 @@ describe("Class variable values by member id", () => {
     const rows = classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
       variables: lineageVariables("Base", { Base: base().graph }, () => null),
-      stored: placed.variables, showAll: false, update: () => undefined,
+      stored: placed.variables, showAll: false, update: () => undefined, editors: EDITORS,
     });
     expect(rows.map((row) => [row.label, row.error])).toEqual([
       ["Health", 'Hero 1\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.'],
@@ -88,9 +93,9 @@ describe("Class variable values by member id", () => {
 
   it("names a mismatched Enum value's Enum in the Inspector's rows when the schemas are given", () => {
     const mood = { id: "var-mood", name: "Mood", typeId: "enum", typeClassId: "mood-guid", classId: "Base" } as const;
-    const rows = (schemas?: Parameters<typeof classVariableValueRows>[0]["schemas"]) => classVariableValueRows({
+    const rows = (schemas = EDITORS.schemas) => classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Base", variables: [mood], stored: { "var-mood": 3 }, showAll: false,
-      update: () => undefined, ...(schemas ? { schemas } : {}),
+      update: () => undefined, editors: { ...EDITORS, schemas },
     }).map((row) => row.error);
     expect(rows({ enums: { "mood-guid": { name: "Feeling", members: [] } }, structs: {} }))
       .toEqual(["Hero 1's Mood value 3 is not a Feeling any more, so the game uses the variable's default. Set the value again."]);
@@ -106,7 +111,7 @@ describe("Class variable values by member id", () => {
     const rows = classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
       variables: lineageVariables("Base", { Base: base().graph }, () => null),
-      stored: placed.variables, showAll: false, update: (id, value) => removed.push([id, value]),
+      stored: placed.variables, showAll: false, update: (id, value) => removed.push([id, value]), editors: EDITORS,
     });
     expect(rows.map((row) => [row.label, row.error ?? null])).toEqual([
       ["Health", null],
@@ -230,7 +235,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
     const rows = classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Child",
       variables: lineageVariables("Child", { Base: base().graph, Child: child({ [HEALTH.id]: 75 }).graph }, (id) => (id === "Child" ? "Base" : null)),
-      stored: undefined, showAll: true, update: (id, value) => writes.push([id, value]),
+      stored: undefined, showAll: true, update: (id, value) => writes.push([id, value]), editors: EDITORS,
     });
     expect(rows.map((row) => [row.label, "value" in row ? row.value : null, "defaultValue" in row ? row.defaultValue : null])).toEqual([["Health", 75, 75]]);
     const health = rows[0]! as { onChange: (value: unknown) => void };
@@ -245,6 +250,64 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
     const graphs = { Base: base().graph, Child: header, Leaf: { nodes: [], edges: [] } };
     const parentOf = (id: string) => ({ Leaf: "Child", Child: "Base" } as Record<string, string>)[id] ?? null;
     expect(lineageVariables("Child", graphs, parentOf).map((variable) => [variable.name, variable.defaultValue])).toEqual([["Health", 75]]);
+  });
+
+  it.each([
+    ["a graph Class", () => Promise.resolve(classHeaderMeta({ members: [
+      { id: "var-speed", kind: "variable", name: "Speed", typeId: "float", defaultValue: 600 },
+      { id: "var-offset", kind: "variable", name: "Offset", typeId: "vec3", defaultValue: { x: 10, y: 20, z: 30 } },
+    ] })), "var-offset"],
+    ["a Code class", async () => (await codeHeaderForSave({ source: "export default class Base extends Actor {\n  speed = 600;\n  offset = { x: 10, y: 20, z: 30 };\n}\n" }, "Actor", [], "Base")).meta, "code:offset"],
+  ] as const)("the rows of %s that is saved and closed start at its variables' defaults, and editing one axis keeps the others", async (_label, header, offsetId) => {
+    const saved = classGraphFromHeaderPayload(JSON.parse(JSON.stringify(await header())) as Record<string, unknown>);
+    const writes: Array<[string, unknown]> = [];
+    const rows = classVariableValueRows({
+      idPrefix: "a0", ownerLabel: "Hero 1", className: "Base", editors: EDITORS,
+      variables: lineageVariables("Base", { Base: saved }, () => null),
+      stored: undefined, showAll: true, update: (id, value) => writes.push([id, value]),
+    });
+    expect(rows.map((row) => [row.label, row.value])).toEqual([["Speed", 600], ["Offset", [10, 20, 30]]]);
+    (rows[1] as { onChange: (value: unknown) => void }).onChange([15, 20, 30]);
+    expect(writes).toEqual([[offsetId, { x: 15, y: 20, z: 30 }]]);
+  });
+
+  it("a Code field's Enum and Structure defaults show by the members and fields they name", async () => {
+    const mood = { id: "m-calm", name: "Calm", value: 0 }, angry = { id: "m-angry", name: "Angry", value: 1 };
+    const fields = [{ id: "f-speed", name: "Speed", typeId: "float", defaultValue: 1 }];
+    const assets = [
+      { path: "assets/Mood.enum.hasset", header: { type: "Enum", name: "Mood", guid: "mood", payload: { members: [mood, angry] } } },
+      { path: "assets/Stats.structure.hasset", header: { type: "Structure", name: "Stats", guid: "stats", payload: { fields } } },
+    ];
+    const source = "export default class Base extends Actor {\n  mood: Mood = \"Angry\";\n  stats: Stats = { Speed: 9 };\n}\n";
+    const { meta } = await codeHeaderForSave({ source }, "Actor", assets, "Base");
+    const rows = classVariableValueRows({
+      idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
+      editors: { ...EDITORS, enumMembers: { mood: [mood, angry] },
+        schemas: { enums: { mood: { name: "Mood", members: [mood, angry] } }, structs: { stats: { name: "Stats", fields } } } },
+      variables: lineageVariables("Base", { Base: classGraphFromHeaderPayload(meta as unknown as Record<string, unknown>) }, () => null),
+      stored: undefined, showAll: true, update: () => undefined,
+    });
+    expect(rows.map((row) => [row.label, row.value, row.error])).toEqual([["Mood", "m-angry", undefined], ["Stats Speed", 9, undefined]]);
+  });
+
+  it("a Scene with an object of a closed Class depends on the Class, not on the defaults its header carries", async () => {
+    const asset = (type: string, guid: string, name: string, payload: unknown) => ({
+      rootId: "project", path: `assets/${name}.hasset`,
+      header: { guid, type, name, parentClass: "Actor", payload, dependencies: [], requiredDependencies: [] },
+    }) as never;
+    const hero = classHeaderMeta({ members: [
+      { id: "v-icon", kind: "variable", name: "Icon", typeId: "asset", typeClassId: "Texture", defaultValue: "tex-default" },
+      { id: "v-skin", kind: "variable", name: "Skin", typeId: "asset", typeClassId: "Texture", defaultValue: "tex-spawn", exposeOnSpawn: true },
+    ] });
+    // A Code field's text is a plain value, whatever its annotation.
+    const kit = (await codeHeaderForSave({ source: "export default class Kit extends Actor {\n  icon: Texture = \"Not An Asset\";\n}\n" }, "Actor", [], "Kit")).meta;
+    const scene = { actors: [
+      { id: "a", name: "A", classId: "Hero", properties: {}, components: [] },
+      { id: "b", name: "B", classId: "Kit", properties: {}, components: [] },
+    ] };
+    const { dependencies, requiredDependencies } = assetHeaderDependencyMetadata("Scene", scene, [asset("Class", "hero-guid", "Hero", hero), asset("Code", "kit-guid", "Kit", kit)]);
+    expect(dependencies).toEqual(["hero-guid", "kit-guid", "tex-spawn"]);
+    expect(requiredDependencies).toEqual(["hero-guid", "kit-guid", "tex-spawn"]);
   });
 
   it("Compiler Results warn, by display names and cause first, about a value whose variable is gone or no longer takes it", () => {

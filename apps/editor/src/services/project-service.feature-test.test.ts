@@ -43,6 +43,7 @@ import {
   normalizeAnimationPayload,
   normalizeFontPayload,
   normalizeAudioPayload,
+  DEFAULT_MODEL_IMPORT_SCALE,
   normalizeModelPayload,
   normalizeTilemapPayload,
   normalizeTilesetPayload,
@@ -227,6 +228,9 @@ describe("FeatureTest starter", () => {
       .map((payload) => payload.clipName);
     expect(clipsOn(medium)).toEqual(expect.arrayContaining(["Idle_A", "Interact", "PickUp", "Walking_A", "Running_A"]));
     expect(clipsOn(large)).toEqual(expect.arrayContaining(["Walking_A", "Running_A"]));
+    // The Mannequin stands as tall as in a new 3D project, on the hub and wherever a zone or a crowd places it.
+    const mannequin = assets.find((asset) => asset.header.type === "Model" && asset.header.name === "mannequin")!;
+    expect(normalizeModelPayload(mannequin.header.payload).importScale).toBe(DEFAULT_MODEL_IMPORT_SCALE);
     // The Velociraptor comes from FBX: a Model on its own Skeleton with the file's clips.
     const raptor = skeletonOfModel("Velociraptor");
     expect(raptor).toBeTruthy();

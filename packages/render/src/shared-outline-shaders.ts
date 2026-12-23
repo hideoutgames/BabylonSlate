@@ -12,7 +12,12 @@ export const SHARED_OUTLINE_MASK_SHADER = "hapticSharedOutlineMask";
 export const SHARED_OUTLINE_COMPOSE_SHADER = "hapticSharedOutlineCompose";
 /** Marks the blocks of pixels a silhouette runs through or beside (`SHARED_OUTLINE_TILE`), one channel a group. */
 export const SHARED_OUTLINE_TILES_SHADER = "hapticSharedOutlineTiles";
-/** Copies the scene's depth into the strict mask's own, so its pass draws no occluder that depth holds. */
+/**
+ * Copies the scene's depth into the strict mask's own, so its pass draws no occluder that depth holds. A multisampled
+ * scene leaves each pixel one sample's depth, up to half a pixel off its centre, where the mask's draws are: beside every
+ * step in depth some pixels hold the surface on its other side, which would hide what the mask draws there and dot its
+ * seams and silhouettes. The farthest of a pixel and its neighbours (`sampleSpread`) hides nothing the pixel shows.
+ */
 export const SHARED_OUTLINE_DEPTH_SEED_SHADER = "hapticSharedOutlineDepthSeed";
 
 function maskVertex(source: string): string {
@@ -68,9 +73,18 @@ export function registerSharedOutlineShaders(): void {
   ShaderStore.ShadersStore[`${SHARED_OUTLINE_DEPTH_SEED_SHADER}PixelShader`] = `
 varying vec2 vUV;
 uniform sampler2D sceneDepth;
+// A texel's size where the scene is multisampled, else zero, and whether its depth is reversed.
+uniform vec3 sampleSpread;
+float sceneDepthAt(vec2 offset) { return texture2DLodEXT(sceneDepth, vUV + offset * sampleSpread.xy, 0.0).r; }
 void main(void) {
   gl_FragColor = vec4(0.0);
-  gl_FragDepth = texture2DLodEXT(sceneDepth, vUV, 0.0).r;
+  float depth = sceneDepthAt(vec2(0.0));
+  if (sampleSpread.x > 0.0) {
+    vec4 beside = vec4(sceneDepthAt(vec2(-1.0, 0.0)), sceneDepthAt(vec2(1.0, 0.0)), sceneDepthAt(vec2(0.0, -1.0)), sceneDepthAt(vec2(0.0, 1.0)));
+    depth = sampleSpread.z > 0.5 ? min(depth, min(min(beside.x, beside.y), min(beside.z, beside.w)))
+      : max(depth, max(max(beside.x, beside.y), max(beside.z, beside.w)));
+  }
+  gl_FragDepth = depth;
 }`;
   ShaderStore.ShadersStore[`${SHARED_OUTLINE_TILES_SHADER}PixelShader`] = `
 uniform vec2 screenSize;

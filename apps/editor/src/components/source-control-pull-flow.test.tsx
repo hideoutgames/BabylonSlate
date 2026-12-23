@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
 const headers: Record<string, { name: string; type: string; chunks: [] }> = {
   "assets/Forest.scene.hasset": { name: "Forest", type: "Scene", chunks: [] },
   "assets/Rock.texture.hasset": { name: "Rock", type: "Texture", chunks: [] },
+  "assets/Mover.code.hasset": { name: "Mover", type: "Code", chunks: [] },
 };
 
 vi.mock("../context/document-context", async () =>
@@ -266,6 +267,26 @@ describe("Pull", () => {
     expect(state.applyPulledChanges).toHaveBeenCalledWith(["assets/Rock.texture.hasset"], expect.objectContaining({ release: expect.any(Function) }));
     // Kept: Forest is still an uncommitted change.
     expect(service.getSnapshot().rows.map((row) => row.name)).toEqual(["Forest"]);
+  });
+
+  it("asks once for a Code asset whose source alone changed on both sides, and applies the choice to the source", async () => {
+    const { service, remote, storage } = await integratedSync({ files: { "assets/Mover.code.hasset": "M", "assets/Mover.ts": "export {};" } });
+    state.sync = service;
+    remote.commit({ "assets/Mover.ts": "export const theirs = 1;" }, "Teammate");
+    await storage.writeText("assets/Mover.ts", "export const mine = 1;");
+    const onDone = vi.fn();
+    render(<SourceControlPullFlow onDone={onDone} />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("source-control-pull-confirm-action"));
+    });
+    await screen.findByTestId("source-control-pull-conflicts");
+    expect(screen.getByTestId("source-control-pull-conflicts-reason").textContent).toBe("Choose a version for Mover.");
+    fireEvent.click(screen.getByTestId("source-control-conflict-theirs-assets/Mover.code.hasset"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("source-control-pull-conflicts-apply"));
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(await storage.readText("assets/Mover.ts")).toBe("export const theirs = 1;");
   });
 
   it("compares a conflicting asset's incoming version with the working copy, keeping the pull's choices and hold", async () => {

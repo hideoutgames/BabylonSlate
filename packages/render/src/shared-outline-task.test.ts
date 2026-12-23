@@ -24,12 +24,12 @@ afterEach(() => {
 
 /**
  * A 16 × 8 graph holding only a shared outline task, outlining one box with an Outline component; `sceneDepth`: a scene
- * depth texture of that size for it to read; `others`: the through and selection groups also outline a box each as
+ * depth texture of that size (and `samples`, one by default) for it to read; `others`: the through and selection groups also outline a box each as
  * the task is built; `externalCompose`: another pass composites the stroke.
  */
-async function outlineGraph(sceneDepth?: { width: number; height: number }, others = false, externalCompose = false) {
+async function outlineGraph(sceneDepth?: { width: number; height: number; samples?: number }, others = false, externalCompose = false) {
   const engine = adaptNullEngineFrameGraph(new NullEngine());
-  Object.assign(engine.getCaps(), { maxDrawBuffers: 4, drawBuffersExtension: true, textureFloatRender: true, textureHalfFloatRender: true, blendFloat: true });
+  Object.assign(engine.getCaps(), { maxMSAASamples: 4, maxDrawBuffers: 4, drawBuffersExtension: true, textureFloatRender: true, textureHalfFloatRender: true, blendFloat: true });
   const scene = new Scene(engine);
   const camera = new FreeCamera("camera", new Vector3(0, 0, -4), scene);
   scene.activeCamera = camera;
@@ -52,8 +52,8 @@ async function outlineGraph(sceneDepth?: { width: number; height: number }, othe
     options: { createMipMaps: false, samples: 1, types: [Constants.TEXTURETYPE_UNSIGNED_BYTE], formats: [Constants.TEXTUREFORMAT_RGBA], useSRGBBuffers: [false] },
   });
   if (sceneDepth) task.sceneDepthTexture = graph.textureManager.createRenderTargetTexture("scene depth", {
-    size: sceneDepth, sizeIsPercentage: false,
-    options: { createMipMaps: false, samples: 1, types: [Constants.TEXTURETYPE_FLOAT], formats: [Constants.TEXTUREFORMAT_DEPTH32_FLOAT], useSRGBBuffers: [false] },
+    size: { width: sceneDepth.width, height: sceneDepth.height }, sizeIsPercentage: false,
+    options: { createMipMaps: false, samples: sceneDepth.samples ?? 1, types: [Constants.TEXTURETYPE_FLOAT], formats: [Constants.TEXTUREFORMAT_DEPTH32_FLOAT], useSRGBBuffers: [false] },
   });
   graph.addTask(task);
   await graph.buildAsync(false);
@@ -142,6 +142,23 @@ it("seeds the strict mask from a scene depth of its own size: one depth copy, an
   // With no strict outline left there is nothing to seed.
   setOutlineContribution(view, "component", { kind: "component", color: [1, 0, 0], width: 2, targets: [] });
   expect([task.drawingPassCount, task.renderRecordCount]).toEqual([0, 0]);
+});
+
+it("seeds from the farthest depth around each pixel of a multisampled scene, and from the pixel's own otherwise", async () => {
+  /** What the depth copy is told as it draws: a texel's size, or zero where it reads the pixel alone. */
+  const spread = async (samples: number) => {
+    const { task } = await outlineGraph({ width: 16, height: 8, samples });
+    const { seed, masks } = task as unknown as {
+      seed: { effect: Effect }; masks: { seedPass?: { _executeFunc(context: FrameGraphRenderContext): void } }[];
+    };
+    const told = vi.spyOn(seed.effect, "setFloat3");
+    const context = { applyFullScreenEffect: (_: unknown, bind: () => void) => bind(), bindTextureHandle: () => {} };
+    masks.find((record) => record.seedPass)!.seedPass!._executeFunc(context as unknown as FrameGraphRenderContext);
+    return told.mock.calls.find(([name]) => name === "sampleSpread")!.slice(1);
+  };
+  expect(await spread(1)).toEqual([0, 0, 0]);
+  // A multisampled depth is one sample's surface, off the pixel's centre: a shape's nearer part would hide its farther one.
+  expect(await spread(4)).toEqual([1 / 16, 1 / 8, 0]);
 });
 
 it("draws none of its passes in a frame where no outlined member can show, and all of them otherwise", async () => {

@@ -6,6 +6,7 @@ import {
   TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE,
   TEXT2D_REFERENCE_SIZE,
   text2DBitmapGlyphCell,
+  text2DItalicOverhang,
   text2DLayoutFontCatalog,
   packText2DMsdfAtlas,
   type Text2DFontCatalog,
@@ -71,9 +72,9 @@ function baselineOf(item: Text2DLayoutItem): number {
   return item.y + (cell.height / 2 - cell.baseline);
 }
 
-/** Where a glyph's pen stands, in layer units: a bitmap cell's left edge, an MSDF quad's left edge less its atlas offset. */
+/** Where a glyph's pen stands, in layer units: a bitmap cell's left edge (its quad's, less an italic's overhang), an MSDF quad's left edge less its atlas offset. */
 function penOf(item: Text2DLayoutItem): number {
-  return item.x - item.width / 2;
+  return item.x - item.width / 2 + (item.source === "bitmap" ? text2DItalicOverhang(item.style) : 0);
 }
 
 /** Tolerance, in layer units at 100 Pixels per Unit: a thousandth of a pixel (the same arithmetic in another order). */
@@ -89,7 +90,7 @@ const TEXTS = [
 const SIZES = [12, 32, 57.5];
 const ALIGNMENTS = ["left", "center", "right"] as const;
 const WRAPS = [0, 140, 333];
-const STYLES = [{}, { bold: true }, { italic: true }, { outline: 3 }, { underline: true, outline: 1.5 }];
+const STYLES = [{}, { bold: true }, { italic: true }, { outline: 3 }, { underline: true, outline: 1.5 }, { underline: true, italic: true }];
 
 describe("Bitmap and MSDF layout parity", () => {
   it("breaks, sizes and places every glyph the same for the same Font and size", () => {

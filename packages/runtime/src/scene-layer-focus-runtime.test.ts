@@ -39,6 +39,27 @@ describe("SceneLayer focus runtime integration", () => {
     } finally { runtime.stop(); }
   });
 
+  it("tells the host when a layer starts and stops showing something that can take focus", () => {
+    const hud = createDefaultSceneLayer();
+    hud.actors = [createActor("score", "Score", { classId: "SceneLayerActor", components: [{ id: "label", classId: "2DTextComponent", properties: {} }] })];
+    const menu = createDefaultSceneLayer();
+    menu.actors = [createActor("resume", "Resume", { classId: "SceneLayerActor", components: [{ id: "button", classId: "2DButtonComponent", properties: {} }] })];
+    const told: boolean[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud, menu },
+      onCommand: (command) => { if (command.type === "sceneLayerFocusTargets") told.push(command.available); } });
+    try {
+      runtime.realizePlayWorld(); runtime.createSceneLayer("hud"); runtime.start();
+      runtime.tick(); runtime.tick();
+      expect(told).toEqual([]);
+      const live = runtime.createSceneLayer("menu", 1)!;
+      runtime.tick(); runtime.tick();
+      expect(told).toEqual([true]);
+      runtime.getWorld().findActor(`${live.guid}:resume`)!.components[0]!.setVariable("enabled", false);
+      runtime.tick(); runtime.tick();
+      expect(told).toEqual([true, false]);
+    } finally { runtime.stop(); }
+  });
+
   it("focuses a button in the graph that shows the menu holding it", async () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [
