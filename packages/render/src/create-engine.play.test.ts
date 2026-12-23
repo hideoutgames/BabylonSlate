@@ -5621,13 +5621,23 @@ describe("Play createEngine view", () => {
     camera.minZ = 1;
     camera.maxZ = 1000;
     tap(128, 128, 2);
+    await vi.waitFor(() => expect(picks).toEqual([{ actorGuid: "actor-guid-2", slotId: 2 }]));
     // Beside the boxes only the sky is drawn, which is no actor to select.
     tap(4, 4, 3);
-    expect(picks).toEqual([{ actorGuid: "actor-guid-2", slotId: 2 }, null]);
+    await vi.waitFor(() => expect(picks).toEqual([{ actorGuid: "actor-guid-2", slotId: 2 }, null]));
 
+    // The pick waits for the pass that draws it: a later tap's answer is the one that selects.
+    tap(4, 4, 4);
+    tap(128, 128, 5);
+    await vi.waitFor(() => expect(picks).toHaveLength(3));
+    expect(picks[2]).toEqual({ actorGuid: "actor-guid-2", slotId: 2 });
+
+    // Back in Game before it answers, a tap selects nothing.
+    tap(128, 128, 6);
     handle.setSimulationEditMode(false);
-    tap(128, 128, 4);
-    expect(picks).toHaveLength(2);
+    tap(128, 128, 7);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(picks).toHaveLength(3);
     expect(handle.scene.meshes.filter((mesh) => /^actor-\d/.test(mesh.name) && mesh.isPickable)).toEqual([]);
     tools.dispose();
   });

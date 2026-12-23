@@ -31,7 +31,7 @@ function fixture(pose: { scale?: [number, number, number]; turn?: Quaternion } =
   const owner = createRuntimeTransformTools(scene, canvas, {
     mode: "3d", scheduler: { acquireContinuous: () => () => {} }, requestRedraw: () => {},
     pointerCanvas: () => ({ width: 800, height: 600 }), cameraGestureActive: () => false,
-    forwardPointers: true, pick: () => null, selectVisuals: () => {}, registerOverlay: () => () => {},
+    forwardPointers: true, pick: () => Promise.resolve(null), selectVisuals: () => {}, registerOverlay: () => () => {},
     resolve: (selection, slot) => {
       const resolved = liveTarget;
       return selection.actorToken === liveToken && selection.sceneInstanceId === identity.sceneInstanceId && slot === 3

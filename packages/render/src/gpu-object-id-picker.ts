@@ -22,15 +22,18 @@ import { onSceneReadinessDirty, pinFloatingOrigin } from "./scene-readiness-sign
 
 /** Mesh hit by a GPU pick; `null` is background, `undefined` means use CPU picking. */
 type GpuPickResult = AbstractMesh | null | undefined;
+/** Which meshes a pick may hit: the pickable ones, as `scene.pick`'s own predicate, unless a caller widens it. */
+type PickEligibility = (mesh: AbstractMesh) => boolean;
+const pickable: PickEligibility = (mesh) => mesh.isPickable;
 
 const READY_TIMEOUT_MS = 1000;
 const READY_POLL_MS = 16;
 const PICK_TARGET_SIZE = { width: 1, height: 1 } as const;
 
-/** Same eligibility as Babylon's default `scene.pick` predicate, without a mesh a world view does not draw yet. */
-function gpuPickableMeshes(scene: Scene): AbstractMesh[] {
+/** The meshes a pick may hit: `eligible` ones that are drawn, without a mesh a world view does not draw yet. */
+function gpuPickableMeshes(scene: Scene, eligible: PickEligibility): AbstractMesh[] {
   return scene.meshes.filter(
-    (mesh) => mesh.isPickable && mesh.isVisible && mesh.isEnabled() && mesh.getTotalVertices() > 0 && !isRevealPending(mesh),
+    (mesh) => eligible(mesh) && mesh.isVisible && mesh.isEnabled() && mesh.getTotalVertices() > 0 && !isRevealPending(mesh),
   );
 }
 
@@ -170,6 +173,7 @@ interface Tap {
   readonly height: number;
   readonly px: number;
   readonly py: number;
+  readonly eligible: PickEligibility;
 }
 
 /**
@@ -449,8 +453,8 @@ class ScenePicker {
    * matrices, render size, scale, pixel) is read here, when it is made, not when
    * its turn comes.
    */
-  pick(x: number, y: number): Promise<GpuPickResult> {
-    const tap = this.snapshot(x, y);
+  pick(x: number, y: number, eligible: PickEligibility): Promise<GpuPickResult> {
+    const tap = this.snapshot(x, y, eligible);
     const result = this.tail.then(() => "camera" in tap ? this.run(tap) : tap.answer);
     this.tail = result.catch(() => undefined);
     return result;
@@ -472,7 +476,7 @@ class ScenePicker {
   }
 
   /** The tap as made, or the answer when the GPU path cannot take it. */
-  private snapshot(x: number, y: number): Tap | { answer: GpuPickResult } {
+  private snapshot(x: number, y: number, eligible: PickEligibility): Tap | { answer: GpuPickResult } {
     const { scene } = this;
     if (this.disposed || scene.isDisposed) return { answer: undefined };
     const engine = scene.getEngine();
@@ -494,7 +498,7 @@ class ScenePicker {
     const py = Math.floor(y / scale);
     if (px < 0 || py < 0 || px >= width || py >= height) return { answer: null };
     // Between frames no target is bound, so the camera's projection is the one the canvas was drawn with.
-    return { camera, view: camera.getViewMatrix().clone(), projection: camera.getProjectionMatrix().clone(), width, height, px, py };
+    return { camera, view: camera.getViewMatrix().clone(), projection: camera.getProjectionMatrix().clone(), width, height, px, py, eligible };
   }
 
   /** The wait ran out: probe each candidate alone and latch the ones that are still not ready. */
@@ -514,7 +518,7 @@ class ScenePicker {
     try {
       if (this.disposed || scene.isDisposed) return undefined;
       const engine = scene.getEngine();
-      const meshes = gpuPickableMeshes(scene);
+      const meshes = gpuPickableMeshes(scene, tap.eligible);
       if (meshes.length === 0) return null;
       const numbered = numberedMeshes(meshes);
       if (numbered.length >= 0xffffff) {
@@ -587,7 +591,8 @@ const pickers = new WeakMap<Scene, ScenePicker>();
  * node-material offsets) therefore matches what is drawn, unlike the CPU ray
  * against bind-pose geometry. Only the tapped pixel is rendered: a pick
  * projection fills 1×1 object-ID and depth targets with it, so the pass costs
- * one texel regardless of viewport size. Coordinates are `scene.pick` pixels.
+ * one texel regardless of viewport size. Coordinates are `scene.pick` pixels, and
+ * `eligible` widens what a tap may hit beyond the pickable meshes.
  *
  * The graph, its targets and its render pass id persist per Scene: the first
  * tap builds them and Scene disposal releases them. A tap draws, and strictly
@@ -600,9 +605,9 @@ const pickers = new WeakMap<Scene, ScenePicker>();
  * and taps then run one at a time in call order. `undefined` means use the CPU
  * ray, and the cause is logged (rate limited).
  */
-export async function gpuPickMesh(scene: Scene, x: number, y: number): Promise<GpuPickResult> {
+export async function gpuPickMesh(scene: Scene, x: number, y: number, eligible: PickEligibility = pickable): Promise<GpuPickResult> {
   if (scene.isDisposed) return undefined;
   let picker = pickers.get(scene);
   if (!picker) pickers.set(scene, picker = new ScenePicker(scene));
-  return picker.pick(x, y);
+  return picker.pick(x, y, eligible);
 }

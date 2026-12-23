@@ -9,6 +9,7 @@ import { setPreviewScene } from "./preview-parity";
 import { previewPhysicsScene, previewPlacementScene } from "./preview-scene-fixture";
 import { readSaveAllDiagnostics } from "./save-all";
 import { simulationParticleProject } from "./simulation-particle-fixture";
+import { simulationPickProject } from "./simulation-pick-fixture";
 
 type RuntimeVisual = { slotId: number; name: string; visible: boolean; position: number[] };
 type TestHost = typeof globalThis & {
@@ -526,4 +527,41 @@ test("Simulation redraws initialized GPU particles without advancing their visib
   await evidence(page, testInfo, { native, pausedTick, frozen, samples, errors,
     limitation: "Pixel reads are explicit correctness evidence, excluded from timing/performance qualification." });
   expect(errors).toEqual([]);
+});
+
+test("a tap in Simulation Edit selects the actor drawn under it, not the one whose rest shape is there", async ({ page }) => {
+  test.setTimeout(180_000);
+  await openMinimalTestProject(page, await simulationPickProject());
+  await openMainScene(page);
+  await startSimulation(page);
+  const canvas = page.getByTestId("play-canvas");
+  /** The middle of what is drawn in pure blue or green, in the canvas's CSS pixels, or null when nothing is. */
+  const drawnAt = (channel: "blue" | "green") => canvas.evaluate((node, channel) => {
+    const source = node as HTMLCanvasElement, width = 320, height = 180;
+    const copy = document.createElement("canvas");
+    copy.width = width; copy.height = height;
+    const context = copy.getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(source, 0, 0, width, height);
+    const rgba = context.getImageData(0, 0, width, height).data;
+    let x = 0, y = 0, count = 0;
+    for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
+      const index = (row * width + column) * 4, green = rgba[index + 1]!, blue = rgba[index + 2]!;
+      if (channel === "blue" ? !(blue > 150 && green < 60) : !(green > 150 && blue < 60)) continue;
+      x += column + 0.5; y += row + 0.5; count++;
+    }
+    const box = source.getBoundingClientRect();
+    return count > 20 ? { x: x / count / width * box.width, y: y / count / height * box.height } : null;
+  }, channel);
+  await expect.poll(() => drawnAt("blue"), { timeout: 30_000 }).not.toBeNull();
+  await enterEdit(page);
+  const [blue, green] = [(await drawnAt("blue"))!, (await drawnAt("green"))!];
+  // The blue box is drawn beside its rest shape, where the green one shows.
+  expect(blue.x - green.x).toBeGreaterThan(50);
+  const row = (name: string) => page.getByTestId("simulation-outliner").getByRole("treeitem", { name, exact: true });
+  // The green one first: selected, the blue one has its transform tools at its rest place, over the green one.
+  await canvas.click({ position: green });
+  await expect(row("Box Behind")).toHaveAttribute("aria-selected", "true");
+  await canvas.click({ position: blue });
+  await expect(row("Shifted Box")).toHaveAttribute("aria-selected", "true");
+  await stopSimulation(page);
 });

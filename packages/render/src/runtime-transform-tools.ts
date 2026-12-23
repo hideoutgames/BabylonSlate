@@ -54,7 +54,8 @@ type Host = {
   pointerCanvas: () => PointerCanvasSize;
   cameraGestureActive: () => boolean;
   resolve: (identity: RuntimeObjectIdentity, slotId: number | undefined) => RuntimeTransformBinding | null;
-  pick: (x: number, y: number) => { actorGuid: string; slotId: number } | null;
+  /** What is drawn under a tap, as it was when the tap was made. */
+  pick: (x: number, y: number) => Promise<{ actorGuid: string; slotId: number } | null>;
   selectVisuals: (meshes: AbstractMesh[]) => void;
   registerOverlay: (draw: (camera: Camera) => void) => () => void;
   forwardPointers: boolean;
@@ -78,6 +79,7 @@ export function createRuntimeTransformTools(
   let pendingCommit = false;
   let suppressCommit = false;
   let revision = 0;
+  let taps = 0;
   let pointer: { id: number; x: number; y: number; moved: boolean; gizmo: boolean } | null = null;
   let tool: GizmoTool = "translate";
   const proxy = new Mesh("simulation-transform-draft", scene);
@@ -228,6 +230,13 @@ export function createRuntimeTransformTools(
     pointer.moved ||= Math.hypot(p.x - pointer.x, p.y - pointer.y) > 6;
     if (pointer.gizmo && host.forwardPointers) gizmos.forwardPointer("move", p.x, p.y, { ...host.pointerCanvas(), pointerId: event.pointerId });
   };
+  /** Selects what a tap hit once the pick answers, unless a later tap was made or the tools were turned off meanwhile. */
+  const pick = (x: number, y: number) => {
+    const tap = ++taps;
+    host.pick(x, y).then((target) => {
+      if (tap === taps && enabled && !disposed) callbacks.onPick(target);
+    }, (error: unknown) => callbacks.onError?.(error instanceof Error ? error.message : String(error)));
+  };
   const up = (event: PointerEvent) => {
     if (!enabled || pointer?.id !== event.pointerId) return;
     const gesture = pointer;
@@ -235,7 +244,7 @@ export function createRuntimeTransformTools(
     pointer = null;
     if (gesture.gizmo) {
       if (host.forwardPointers) gizmos.forwardPointer("up", p.x, p.y, { ...host.pointerCanvas(), pointerId: event.pointerId });
-    } else if (!gesture.moved) callbacks.onPick(host.pick(p.x, p.y));
+    } else if (!gesture.moved) pick(p.x, p.y);
   };
   const cancel = (event: PointerEvent) => { if (pointer?.id === event.pointerId) cancelGesture(); };
   canvas.addEventListener("pointerdown", down);

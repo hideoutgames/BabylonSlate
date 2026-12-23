@@ -249,7 +249,7 @@ import { AnimVisibilityGate } from "./anim-visibility";
 import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
 import { applyBoneAttachmentAudioPoses } from "./bone-attachment";
-import { isWorldSurface, pickAtCanvas } from "./picking";
+import { actorMeshSlot, isWorldSurface, pickActorMeshName } from "./picking";
 import { mapCanvasPointer } from "./pick-coords";
 import { refreshJoystick2DMaterials } from "./joystick2d-mesh";
 import { Joystick2DInput } from "./joystick2d-input";
@@ -4383,13 +4383,15 @@ function initializeEngine(
               (!identity.componentGuid || meshForPlayComponent(binding, slot, identity.componentGuid) === mesh),
           };
         },
-        pick: (x, y) => {
+        pick: async (x, y) => {
           const mapped = mapCanvasPointer(scene, x, y, pointerCanvas());
+          // Whose actors these are: a slot another actor takes while the pick waits is not the one tapped.
+          const tapped = new Map(captureActorSlots);
           // Play creates its meshes unpickable (`performancePriority`), so a tap tests what is drawn instead. A Text2D's
           // pick plane is undrawn and says itself that it is pickable.
-          const picked = pickAtCanvas(scene, mapped.x, mapped.y, (mesh) => mesh.isPickable || isWorldSurface(mesh));
-          const actorGuid = picked?.slotId != null ? captureActorSlots.get(picked.slotId) : undefined;
-          return actorGuid && picked?.slotId != null ? { actorGuid, slotId: picked.slotId } : null;
+          const slotId = actorMeshSlot(await pickActorMeshName(scene, mapped.x, mapped.y, (mesh) => mesh.isPickable || isWorldSurface(mesh)));
+          const actorGuid = slotId === null ? undefined : captureActorSlots.get(slotId);
+          return slotId !== null && actorGuid && tapped.get(slotId) === actorGuid ? { actorGuid, slotId } : null;
         },
       }, callbacks);
       runtimeTransformTools = owner;
