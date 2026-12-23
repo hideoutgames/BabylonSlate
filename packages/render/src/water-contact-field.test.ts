@@ -854,7 +854,7 @@ describe("Water contact field", () => {
   ])("re-cuts a moved surface's contacts within its interval while %s", (_name, parked) => {
     // The break: each look at a waiting or moving object restarted the surface's interval, so its own move never landed.
     setup();
-    const post = MeshBuilder.CreateCylinder("post", { diameterTop: 0, diameterBottom: 2 * M, height: 4 * M }, scene);
+    MeshBuilder.CreateCylinder("post", { diameterTop: 0, diameterBottom: 2 * M, height: 4 * M }, scene);
     const other = MeshBuilder.CreateBox("other", { width: 1 * M, height: 4 * M, depth: 1 * M }, scene);
     other.position.x = 10 * M;
     frame();
