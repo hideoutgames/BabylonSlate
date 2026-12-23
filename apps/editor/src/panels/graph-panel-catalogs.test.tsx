@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, renderHook } from "@testing-library/react";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useGraphPanelCatalogs } from "./graph-panel-catalogs";
 
 const SAVE_PATH = "assets/Progress.hasset";
@@ -13,6 +13,7 @@ const docs = vi.hoisted(() => {
     },
     registryEpoch: 1,
     openDocuments: [] as unknown[],
+    loadAssetDocument: async (): Promise<unknown> => undefined,
   };
 });
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => docs));
@@ -44,4 +45,12 @@ it("follows unsaved edits to the open Save Game tab and keeps its definition bet
   docs.openDocuments = [saveGameTab("Gold")];
   rerender();
   expect(result.current.saveGameDefinition?.fields.map((field) => field.name)).toEqual(["Gold"]);
+});
+
+it("reads the stored definition while the Save Game's restored tab has not loaded", async () => {
+  docs.loadAssetDocument = async () => saveGameTab("Coins").content;
+  docs.openDocuments = [{ ...saveGameTab("Coins"), content: null, dirty: false }];
+  const { result } = renderHook(() => useGraphPanelCatalogs());
+
+  await waitFor(() => expect(result.current.saveGameDefinition?.fields.map((field) => field.name)).toEqual(["Coins"]));
 });
