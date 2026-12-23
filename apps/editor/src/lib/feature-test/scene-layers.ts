@@ -64,6 +64,8 @@ const FEATURE_TEST_SCENE_LAYER_NAMES = {
   cardB: "FT_UICardB",
   switcher: "FT_UICardSwitcher",
   clickButton: "FT_UIClickButton",
+  /** A 2D Text Input that Begin Editing opens when it is activated and End Editing confirms once it is full. */
+  textField: "FT_UITextField",
   pitCounter: "FT_UIPitCounter",
   cameraRig: "FT_UICameraRig",
   /** A Progress Bar Event Tick sweeps from Delta Seconds, as `FT_PhysTickMeter` sweeps its glow. */
@@ -146,7 +148,7 @@ interface LayerRefs {
   /** Class ids of the custom Appear Mode and Letter Effect the rich text uses, and the rich text's own Class. */
   richText: { mode: string; effect: string; label: PlacedClass };
   icons: Record<"camera" | "audio" | "particles" | "point_light" | "spot_light" | "navmesh" | "default", string>;
-  classes: Record<"listItem" | "gridItem" | "cardA" | "cardB" | "switcher" | "clickButton" | "pitCounter" | "cameraRig" | "frameMeter" | "fader" | "slotCard", PlacedClass>;
+  classes: Record<"listItem" | "gridItem" | "cardA" | "cardB" | "switcher" | "clickButton" | "textField" | "pitCounter" | "cameraRig" | "frameMeter" | "fader" | "slotCard", PlacedClass>;
   /** FT_Timeline and its FT_HudPulse clip asset, which FT_HUD's script plays. */
   timeline: { timeline: string; hudPulse: string };
 }
@@ -224,6 +226,7 @@ export async function buildFeatureTestSceneLayers(ctx: FeatureTestContext): Prom
       cardB,
       switcher: await saveSwitcher(ctx, base),
       clickButton: await saveClickButton(ctx, base),
+      textField: await saveTextField(ctx),
       pitCounter: await savePitCounter(ctx, base),
       cameraRig: await saveCameraRig(ctx),
       frameMeter: await saveFrameMeter(ctx, base),
@@ -868,13 +871,7 @@ function addForms(refs: LayerRefs, add: AddActor): void {
   control("ft-ui-radio-low", "Radio Low", "2DRadioButtonComponent", { width: 30, group: "quality", checked: true }, toggles);
   control("ft-ui-radio-high", "Radio High", "2DRadioButtonComponent", { width: 30, group: "quality" }, toggles);
   control("ft-ui-toggle", "Toggle", "2DToggleComponent", { width: 60, checked: true }, toggles);
-  control("ft-ui-text-input", "Text Input", "2DTextInputComponent", {
-    width: 246,
-    text: "FeatureTest",
-    placeholder: "Type here",
-    inputType: "email",
-    maxLength: 24,
-  });
+  add(classInstance(refs.classes.textField, "ft-ui-text-input", "Text Input", { parentId: column }));
   control("ft-ui-numeric-input", "Numeric Input", "2DNumericInputComponent", {
     width: 246,
     min: 0,
@@ -2021,6 +2018,53 @@ async function saveOverlayClass(
 ): Promise<PlacedClass> {
   const ref = await ctx.saveClass({ folder: FOLDER, name, parentClass, graph: { ...graph, components } });
   return { ref, components };
+}
+
+/** The Form Column's Text Input holds at most this many characters, and confirms itself when it holds them all. */
+const TEXT_FIELD_MAX_LENGTH = 24;
+
+/**
+ * The Form Column's 2D Text Input as a Class: Event On Focus Activate (the Activate Input on the focused field, a gamepad's
+ * bottom face button included) calls Begin Editing, so the field takes typing without a tap, and Event On UI Text Changed
+ * calls End Editing once the text is as long as Maximum Length, which confirms it as Enter does.
+ */
+async function saveTextField(ctx: FeatureTestContext): Promise<PlacedClass> {
+  const components = [
+    comp("prefab-control", "2DTextInputComponent", {
+      width: 246, height: 30, fontSize: 16.8, text: "FeatureTest", placeholder: "Type here", inputType: "email", maxLength: TEXT_FIELD_MAX_LENGTH,
+    }, undefined, { name: "Field" }),
+  ];
+  const call = (id: string, x: number, y: number, name: string) => {
+    const fn = engineFunction("2DTextInputComponent", name);
+    return gNode(id, "functions.call", x, y, {
+      functionName: fn.name, classId: "2DTextInputComponent", implicitSelf: false, pins: fn.pins.map((pin) => ({ ...pin })), runtime: fn.runtime,
+    });
+  };
+  const fieldEvent = (id: string, type: string, name: string, y: number) =>
+    gNode(id, type, 0, y, { componentId: "prefab-control", eventQualifier: "Field", title: `Event ${name} (Field)` });
+  return saveOverlayClass(ctx, NAMES.textField, "SceneLayerActor", components, classGraph({
+    nodes: [
+      gNode("field", "component.getNamed", 0, 200, { componentClassId: "2DTextInputComponent", implicitSelf: true }),
+      fieldEvent("activate", "flow.event.focusActivate", "On Focus Activate", 0),
+      call("begin-editing", 320, 0, "Begin Editing"),
+      fieldEvent("changed", "flow.event.uiTextChanged", "On UI Text Changed", 400),
+      gNode("length", "string.length", 320, 560),
+      gNode("full", "math.greaterEqual", 560, 560, { "default:b": TEXT_FIELD_MAX_LENGTH }),
+      gNode("when-full", "flow.branch", 800, 400),
+      call("end-editing", 1040, 400, "End Editing"),
+    ],
+    edges: [
+      gWire("activate", "execOut", "begin-editing", "exec"),
+      gWire("field", "out", "begin-editing", "target"),
+      gWire("changed", "execOut", "when-full", "execIn"),
+      gWire("changed", "text", "length", "in"),
+      gWire("length", "out", "full", "a"),
+      gWire("full", "out", "when-full", "condition"),
+      gWire("when-full", "true", "end-editing", "exec"),
+      gWire("field", "out", "end-editing", "target"),
+    ],
+    actorDefaults: { eventTick: "disabled" },
+  }));
 }
 
 /** Begin Play: format the native Item Index (set by virtualization) into the label. */
