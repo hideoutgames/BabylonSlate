@@ -256,10 +256,11 @@ export interface LogOptions extends TransferOptions {
   /**
    * Only commits that changed any of these paths: their files differ from every
    * parent's. So the version a merge did not keep and a deletion are listed, and
-   * a merge that took one side's files is not.
+   * a merge that took one side's files is not. Past the commit that made them the page may stop early, with
+   * `hasMore`: only `deepen` reads on to the branch's first commit.
    */
   paths?: readonly string[];
-  /** Fetch older history once when the page ends at this shallow copy's boundary (writes `.git`). */
+  /** The user asks for older history: read all of it, and fetch more once when the page ends at this shallow copy's boundary (writes `.git`). */
   deepen?: boolean;
 }
 
@@ -274,7 +275,7 @@ export interface CommitInfo {
 
 export interface LogPage {
   commits: CommitInfo[];
-  /** False only when the branch's first commit was reached. */
+  /** False only when the branch's first commit was reached: with `paths`, a page may be short and still have more. */
   hasMore: boolean;
   /**
    * The page reached this shallow copy's boundary: it ended there, or (with `paths`) lists a commit there, which may

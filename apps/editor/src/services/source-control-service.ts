@@ -1205,6 +1205,8 @@ export class SourceControlService {
       const banner = this.banners.get(path);
       if (lock && !lock.ours) {
         if (banner?.kind === "theirs") {
+          // Another lock since the last check, with no check between that saw none.
+          if (mode === "edit-anyway" && banner.lock.id !== lock.id) this.editMode.delete(path);
           this.banners.set(path, { kind: "theirs", lock });
         }
         continue;

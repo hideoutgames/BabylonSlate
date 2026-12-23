@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProjectStorage } from "@haptic/core";
@@ -662,6 +663,50 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect(await repository.log({ limit: 2, paths, deepen: true })).toMatchObject({ commits: [{ message: "One\n" }], hasMore: false, shallow: false });
     // The branch's own list is right either way: its next page only goes on.
     expect(await repository.log({ limit: 1 })).toMatchObject({ commits: [{ message: "Two\n" }], hasMore: true, shallow: false });
+  });
+
+  it("lists an asset untouched since before a shallow copy's end once, however many merged branches end there", async () => {
+    server.seed({ "assets/a.hasset": "1" }, "One");
+    const teammate = server.teammate();
+    for (const branch of ["b", "c", "d"]) {
+      teammate.checkout(branch);
+      for (const step of ["1", "2", "3"]) {
+        teammate.write({ [`assets/${branch}.hasset`]: step });
+        server.git(teammate.dir, "add", "--all");
+        server.git(teammate.dir, "commit", "--quiet", "-m", `${branch}${step}`);
+      }
+      server.git(teammate.dir, "checkout", "--quiet", "main");
+      server.git(teammate.dir, "merge", "--quiet", "--no-ff", "-m", `Merge ${branch}`, branch);
+    }
+    server.git(teammate.dir, "push", "--quiet", "origin", "main");
+    const paths = ["assets/a.hasset"];
+    const shallow = await (await clone(undefined, { depth: 3 })).log({ limit: 10, paths });
+    expect(shallow.commits).toHaveLength(1);
+    expect(shallow).toMatchObject({ hasMore: true, shallow: true });
+    const full = await (await clone(undefined, { depth: 50 })).log({ limit: 10, paths });
+    expect(full).toMatchObject({ commits: [{ message: "One\n" }], hasMore: false, shallow: false });
+  });
+
+  it("answers an asset's history without reading a long branch to its end, which only a request for older history does", async () => {
+    const file = (path: string, content: string) => `M 100644 inline ${path}\ndata ${content.length}\n${content}\n`;
+    const commit = (index: number, message: string, change: string) =>
+      `commit refs/heads/main\ncommitter T <t@example.com> ${1_700_000_000 + index} +0000\ndata ${message.length}\n${message}\n${change}\n`;
+    const commits = Array.from({ length: 300 }, (_, index) => {
+      if (index === 5) return commit(index, "Old", file("assets/old.hasset", "1"));
+      return index === 290 ? commit(index, "New", file("assets/new.hasset", "1")) : commit(index, `Step ${index}`, file("project.json", `${index}`));
+    });
+    execFileSync("git", ["fast-import", "--quiet"], { cwd: server.bare, input: commits.join("") });
+    const repository = await clone(undefined, { depth: 1000 });
+    const read = async (path: string, deepen = false) => {
+      vi.mocked(git.readCommit).mockClear();
+      const { commits: found, hasMore, shallow } = await repository.log({ limit: 50, paths: [path], ...(deepen ? { deepen } : {}) });
+      return { found: found.map((entry) => entry.message.trim()), hasMore, shallow, all: vi.mocked(git.readCommit).mock.calls.length >= 300 };
+    };
+    expect(await read("assets/new.hasset")).toEqual({ found: ["New"], hasMore: true, shallow: false, all: false });
+    expect(await read("assets/new.hasset", true)).toEqual({ found: ["New"], hasMore: false, shallow: false, all: true });
+    // One the branch does not have yet, and one it has had nearly from the start.
+    expect(await read("assets/none.hasset")).toEqual({ found: [], hasMore: true, shallow: false, all: false });
+    expect(await read("assets/old.hasset")).toEqual({ found: ["Old"], hasMore: false, shallow: false, all: true });
   });
 
   it("stops reading an asset's history when it is cancelled", async () => {

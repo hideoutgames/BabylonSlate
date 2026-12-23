@@ -1090,7 +1090,7 @@ export function EditorChromeBar({
                 controls={debugStepControls}
                 stopping={sessionState.lifecycle === "stopping"}
                 stop={breakpointStop ?? errorStop}
-                onOpenStop={openStop}
+                onOpenStop={simulationControls?.stoppedAt?.assetGuid ? openStop : undefined}
                 graphDebug={graphDebug}
                 onFocusStep={focusStep}
               />

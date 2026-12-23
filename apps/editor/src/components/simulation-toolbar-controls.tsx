@@ -81,6 +81,8 @@ function SessionStopButton({ stop, onOpenStop }: { stop: BreakpointStop | ErrorS
     ? `Stopped on an error${stop.assetName ? ` in ${stop.assetName}` : ""}: ${stop.error}`
     : `Stopped at ${breakpointStopText(stop)}`;
   const Icon = isError ? CircleAlertIcon : OctagonPauseIcon;
+  // An error that names no asset has nothing to open.
+  const opens = onOpenStop !== undefined;
   return (
     <ToolbarOverflowItem
       id="breakpoint-stop"
@@ -89,9 +91,11 @@ function SessionStopButton({ stop, onOpenStop }: { stop: BreakpointStop | ErrorS
         id: "breakpoint-stop",
         label: isError ? text : `Open ${text}`,
         icon: <Icon />,
+        disabled: !opens,
         onSelect: () => onOpenStop?.(),
       }]}
     >
+      {isError ? <span role="status" className="sr-only">{where}</span> : null}
       <Tooltip>
         <TooltipTrigger
           render={
@@ -100,6 +104,7 @@ function SessionStopButton({ stop, onOpenStop }: { stop: BreakpointStop | ErrorS
               variant="outline"
               className={cn("chrome-action-button min-w-0", isError ? "max-w-72" : "max-w-40")}
               aria-label={where}
+              aria-disabled={!opens || undefined}
               onClick={() => onOpenStop?.()}
               data-testid={isError ? "simulation-error-stop" : "simulation-breakpoint-stop"}
             />

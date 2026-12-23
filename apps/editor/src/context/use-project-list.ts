@@ -115,18 +115,22 @@ export function useProjectList({
         name: trimmed,
       });
       if (details.appearance) await syncCover(handle.id, details.appearance);
-      await settingsStore.update((settings) => {
-        settings.recents = settings.recents.map((recent) =>
-          recent.id === handle.id
-            ? {
-                ...recent,
-                name: trimmed,
-                ...(stored ? { appearance: stored } : details.appearance ? { appearance: storedProjectAppearance(details.appearance) } : {}),
-              }
-            : recent,
-        );
-      });
-      await refreshProjectList();
+      try {
+        await settingsStore.update((settings) => {
+          settings.recents = settings.recents.map((recent) =>
+            recent.id === handle.id
+              ? {
+                  ...recent,
+                  name: trimmed,
+                  ...(stored ? { appearance: stored } : details.appearance ? { appearance: storedProjectAppearance(details.appearance) } : {}),
+                }
+              : recent,
+          );
+        });
+      } finally {
+        // The project itself has changed, also when the list's own entry could not be written.
+        await refreshProjectList();
+      }
     },
     [projectService, refreshProjectList, settingsStore, syncCover],
   );

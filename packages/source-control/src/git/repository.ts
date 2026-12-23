@@ -201,6 +201,9 @@ export function stagedElsewhereMessage(paths: readonly string[], action: "commit
   return `Another Git app staged changes to ${named} that differ from both the last commit and the files on disk, and setting them aside would lose them. ${what}. ${next}`;
 }
 
+/** Commits without the asset that its History reads past the one that made it, before the user asks for older ones. */
+const LOG_PATIENCE = 200;
+
 /** At most this many bytes of packs stay in isomorphic-git's cache after an operation that reads history or the network. */
 export const MAX_PACK_CACHE_BYTES = 32 * 1024 * 1024;
 
@@ -881,13 +884,17 @@ export class GitRepository implements SyncPort {
    * `paths`, in the order the branch's own log has them: those whose files
    * differ from every parent's. Both sides of a merge are read, so the version
    * a merge did not keep is listed, as is a deletion, and the merge itself only
-   * when it made a version neither side had. A root, or a commit whose parents this copy
-   * lacks, counts when it has one of the files. Follows no renames. Not
+   * when it made a version neither side had. A root counts when it has one of the files, and so does a commit whose
+   * parents this copy lacks, unless the change next to it already shows the same version (every side branch a shallow
+   * copy cuts off ends in such a commit). Follows no renames. Not
    * isomorphic-git's `filepath` log: it compares commits that are neighbours
    * in time, which mixes a merge's two sides, and ends at the first one
    * without the file.
+   *
+   * `patience`: how many commits in a row without any of the files it reads before it stops (`stopped`), while no commit
+   * still to come has one. Older ones could only hold a file that was deleted and made again.
    */
-  private async logOfPaths(op: Op, paths: readonly string[], count: number, signal?: AbortSignal): Promise<{ oid: string; commit: CommitObject }[]> {
+  private async logOfPaths(op: Op, paths: readonly string[], count: number, patience: number, signal?: AbortSignal): Promise<{ entries: { oid: string; commit: CommitObject }[]; stopped: boolean }> {
     const wanted = paths.map((path) => storagePath(path).split("/"));
     const names = new Set(wanted.flat());
     // Each tree on the way to a path is read once: most commits leave the asset's folder as it was.
@@ -911,7 +918,8 @@ export class GitRepository implements SyncPort {
       return versions;
     };
     const shallow = await this.shallowCommits();
-    const found: { oid: string; commit: CommitObject }[] = [];
+    const found: { oid: string; commit: CommitObject; cut: boolean; versions: (string | null)[] }[] = [];
+    let without = 0;
     const seen = new Set<string>();
     // Newest first, commits of one second in the order the walk reached them, as `git.log` walks.
     const queue: { oid: string; commit: CommitObject; order: number }[] = [];
@@ -941,18 +949,34 @@ export class GitRepository implements SyncPort {
         const before = await versionsAt(parent);
         changed = versions.some((version, index) => version !== before[index]);
       }
-      if (changed) found.push({ oid, commit });
+      if (changed) {
+        const cut = parents.length === 0 && commit.parent.length > 0;
+        const last = found.at(-1);
+        const same = last !== undefined && last.versions.every((version, index) => version === versions[index]);
+        // Of two that show one version, the older made it, unless only this copy's end makes it look like a change.
+        if (same && last.cut) found.pop();
+        if (!same || last.cut || !cut) found.push({ oid, commit, cut, versions });
+      }
+      without = versions.some((version) => version !== null) ? 0 : without + 1;
+      if (without >= patience) {
+        const ahead = await Promise.all(queue.map((next) => versionsAt(next.commit)));
+        if (ahead.every((next) => next.every((version) => version === null))) return { entries: found, stopped: queue.length > 0 };
+      }
     }
-    return found;
+    return { entries: found, stopped: false };
   }
 
   log({ limit, skip = 0, paths, deepen = false, signal }: LogOptions): Promise<LogPage> {
     return this.run(async (op) => {
       // Each read walks from HEAD; the pages before are read again (from isomorphic-git's object cache) and left out.
+      let stopped = false;
       const read = async (): Promise<CommitInfo[]> => {
         try {
           const depth = skip + limit;
-          const entries = await (paths ? this.logOfPaths(op, paths, depth, signal) : git.log({ ...op.git, ref: this.localRef, depth }));
+          let entries: { oid: string; commit: CommitObject }[];
+          // Every other operation waits for this one, so only a page the user asked for (`deepen`) reads a long history to its end.
+          if (paths) ({ entries, stopped } = await this.logOfPaths(op, paths, depth, deepen ? Infinity : LOG_PATIENCE, signal));
+          else entries = await git.log({ ...op.git, ref: this.localRef, depth });
           return entries.slice(skip, skip + limit).map(({ oid, commit }) => ({
             id: oid,
             message: commit.message,
@@ -969,6 +993,7 @@ export class GitRepository implements SyncPort {
       // A commit at the boundary is listed for its whole files, so a page of an asset's history that has one, full or not,
       // changes once its parent is here: it is read again after deepening.
       const atBoundary = async (page: readonly CommitInfo[]) => {
+        if (stopped) return false;
         if (page.length < limit) return this.reachesShallow(op);
         if (!paths) return false;
         const boundary = await this.shallowCommits();
@@ -981,7 +1006,7 @@ export class GitRepository implements SyncPort {
         commits = await read();
         shallow = await atBoundary(commits);
       }
-      return { commits, hasMore: commits.length === limit || shallow, shallow };
+      return { commits, hasMore: commits.length === limit || shallow || stopped, shallow };
     }, signal, true);
   }
 

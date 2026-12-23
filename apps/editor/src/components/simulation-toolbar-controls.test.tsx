@@ -107,8 +107,12 @@ describe("DebugStepToolbarControls", () => {
     fireEvent.click(button);
     expect(onOpenStop).toHaveBeenCalledOnce();
     cleanup();
+    // One that names no asset has nothing to open.
     renderDebug({ stop: { error: "Physics did not load" } });
-    expect(screen.getByTestId("simulation-error-stop").getAttribute("aria-label")).toBe("Stopped on an error: Physics did not load");
+    const placeless = screen.getByTestId("simulation-error-stop");
+    expect(placeless.getAttribute("aria-label")).toBe("Stopped on an error: Physics did not load");
+    expect(placeless.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("status").textContent).toBe("Stopped on an error: Physics did not load");
   });
 
   it("runs one frame from Next Frame, and not while a step is still running", () => {

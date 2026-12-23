@@ -776,6 +776,13 @@ describe("SourceControlService", () => {
       fake.addTheirs(clean, "Cleo");
       await service.refresh();
       expect(shown()).toEqual([["Cleo", true], [null, false], [null, false]]);
+      // Nor the next one when no check saw the file free in between.
+      service.setEditAnyway(clean);
+      const cleos = service.bannerFor(clean);
+      await fake.unlock(cleos?.kind === "theirs" ? cleos.lock.id : "", { force: true });
+      fake.addTheirs(clean, "Dan");
+      await service.refresh();
+      expect(shown()).toEqual([["Dan", true], [null, false], [null, false]]);
     } finally { service.dispose(); }
   });
 

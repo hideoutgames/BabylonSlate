@@ -80,6 +80,18 @@ describe("useProjectList removeListedProject", () => {
     warn.mockRestore();
   });
 
+  it("reads the list again with an edited project when this device's settings could not be read, and says so", async () => {
+    const settingsStore = new MemoryAppSettingsStore();
+    vi.spyOn(settingsStore, "update").mockRejectedValue(new Error("EBUSY"));
+    const listProjects = vi.fn(async () => []);
+    const projectService = { listProjects, needsReconnect: vi.fn(async () => false), updateListedProject: vi.fn(async () => undefined) } as unknown as ProjectService;
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+    await act(async () => {
+      await expect(result.current.actions.updateListedProject(PROJECTS[1]!, { name: "Renamed" })).rejects.toThrow("EBUSY");
+    });
+    expect(listProjects).toHaveBeenCalledOnce();
+  });
+
   it("lists every project in app storage, one never opened from here by its project.json, but no folder that is not a project", async () => {
     const storage = new MemoryStorageAdapter("documents");
     const never = await storage.openDocumentsProject("Cloned");
