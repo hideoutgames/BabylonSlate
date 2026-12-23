@@ -40,7 +40,7 @@ A scene opens with these windows:
 | Outliner | Every actor in the scene, in folders and parent–child order. |
 | Inspector | Settings for the selected actor and its components. |
 | Output Log | Messages from the editor and from Play. |
-| Compiler Results | Errors and warnings from compiling scripts. While there are none it shows only its tab; the first one opens it. |
+| Compiler Results | Errors and warnings from compiling scripts. While there are none it shows only its tab; the first one opens it, after you finish a drag that is under way. |
 
 The arrow at the end of the **Output Log** and **Compiler Results** tabs collapses and opens their window. Tapping one of the tabs opens it too. When a window opens beside or under a graph, the graph moves just enough to keep the selected node in view.
 

@@ -159,6 +159,33 @@ describe("useResultsDrawer", () => {
     expect(drawerCollapsed(drawer.group())).toBe(true);
   });
 
+  it("waits for every pointer to be released before a result opens it, and stays closed if the result is gone by then", () => {
+    const pointer = (type: string, pointerId: number) =>
+      act(() => void window.dispatchEvent(Object.assign(new Event(type), { pointerId })));
+    const drawer = setup({ empty: true });
+    pointer("pointerdown", 1);
+    pointer("pointerdown", 2);
+    drawer.setEmpty(false);
+    settle();
+    pointer("pointerup", 1);
+    settle();
+    expect(drawerCollapsed(drawer.group())).toBe(true);
+    pointer("pointercancel", 2);
+    // It opens after the event that released the pointer, not inside it.
+    expect(drawerCollapsed(drawer.group())).toBe(true);
+    act(() => vi.advanceTimersByTime(0));
+    expect(drawerCollapsed(drawer.group())).toBe(false);
+
+    const gone = setup({ empty: true });
+    pointer("pointerdown", 1);
+    gone.setEmpty(false);
+    settle();
+    gone.setEmpty(true);
+    pointer("pointerup", 1);
+    settle();
+    expect(drawerCollapsed(gone.group())).toBe(true);
+  });
+
   it.each(["choose", "chooseSibling"] as const)("opens when a tab of its group comes to the front (%s)", (action) => {
     const drawer = setup({ empty: true });
     drawer[action]();

@@ -8,6 +8,44 @@ const DRAWER_HEIGHT = 160;
 /** How long results must stand before they open the drawer, so an error that comes and goes in one edit does not. */
 export const DRAWER_OPEN_DELAY_MS = 300;
 
+/** The pointers (mouse, touch, pen) that are down, by ID. */
+const pointersDown = new Set<number>();
+const pointerWaiters = new Set<() => void>();
+const releasePointer = (id?: number) => {
+  if (id === undefined) pointersDown.clear();
+  else pointersDown.delete(id);
+  if (pointersDown.size > 0) return;
+  for (const waiter of [...pointerWaiters]) waiter();
+};
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", (event) => pointersDown.add(event.pointerId), true);
+  window.addEventListener("pointerup", (event) => releasePointer(event.pointerId), true);
+  window.addEventListener("pointercancel", (event) => releasePointer(event.pointerId), true);
+  // A release outside the window never arrives here.
+  window.addEventListener("blur", () => releasePointer());
+}
+
+/**
+ * Calls `run` once no pointer is down, after the event that released the last one: a drawer that moved during a drag
+ * would shift the graph under the finger. Returns its cancel.
+ */
+function whenPointersUp(run: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const released = () => {
+    pointerWaiters.delete(released);
+    timer = setTimeout(attempt);
+  };
+  const attempt = () => {
+    if (pointersDown.size === 0) run();
+    else pointerWaiters.add(released);
+  };
+  attempt();
+  return () => {
+    pointerWaiters.delete(released);
+    clearTimeout(timer);
+  };
+}
+
 /** The parts of a DockView group a drawer uses. */
 export interface DrawerGroup {
   element: HTMLElement;
@@ -107,7 +145,7 @@ export function toggleDrawer(dock: DrawerDock, group: DrawerGroup): void {
 
 /**
  * Keeps a results window (Compiler Results) down to its tabs while it opens with nothing to report. Its first result
- * opens it, as does choosing any of its group's tabs; after that it stays as it is left, and the button beside the
+ * opens it once no pointer is down, as does choosing any of its group's tabs; after that it stays as it is left, and the button beside the
  * tabs (`ResultsDrawerToggle`) opens and collapses it. On a phone, which shows one window at a time, it does nothing.
  */
 export function useResultsDrawer(
@@ -171,9 +209,15 @@ export function useResultsDrawer(
     const drawer = api.group && drawers.get(group());
     if (drawer) drawer.hasResults = !empty;
     if (empty) return;
+    let cancel: (() => void) | undefined;
     const timer = setTimeout(() => {
-      if (!drawers.get(group())?.dismissed) setDrawerCollapsed(dock, group(), false);
+      cancel = whenPointersUp(() => {
+        if (!drawers.get(group())?.dismissed) setDrawerCollapsed(dock, group(), false);
+      });
     }, DRAWER_OPEN_DELAY_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      cancel?.();
+    };
   }, [api, containerApi, empty]);
 }
