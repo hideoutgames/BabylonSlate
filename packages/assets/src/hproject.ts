@@ -76,8 +76,8 @@ export async function writeProjectTree(
 export async function readProjectTree(
   storage: ProjectStorage,
   root = "",
-  /** Folders with one of these names are left out, unread, at any depth. */
-  skipFolders: ReadonlySet<string> = new Set(),
+  /** Entries this holds for are left out, unread, at any depth: a folder with everything in it. */
+  skip?: (path: string, isDir: boolean) => boolean,
 ): Promise<ProjectTreeFile[]> {
   const out: ProjectTreeFile[] = [];
 
@@ -85,8 +85,8 @@ export async function readProjectTree(
     const entries = await storage.readdir(dir || ".");
     for (const entry of entries) {
       const path = dir ? `${dir}/${entry.name}` : entry.name;
+      if (skip?.(path, entry.isDir)) continue;
       if (entry.isDir) {
-        if (skipFolders.has(entry.name)) continue;
         await walk(path);
       } else {
         out.push({ path, data: await storage.readBinary(path) });
@@ -124,35 +124,39 @@ export function decodeProjectZip(bytes: Uint8Array): ProjectTreeFile[] {
 }
 
 /**
- * A Git repository's own data: history, Large File Storage objects and a config that can hold
- * credentials in its remote URLs. Never part of a project's files.
+ * Whether a file or folder name is a Git repository's own data: the `.git` folder with its history, Large File Storage
+ * objects and a config that can hold credentials in its remote URLs, or a `.git` file (a submodule's or worktree's
+ * pointer), in any case, as a disk that ignores case reads them. Never part of a project's files; `.gitignore` and
+ * `.gitattributes` are.
  */
-const GIT_REPOSITORY_FOLDERS: ReadonlySet<string> = new Set([".git"]);
+function isGitRepositoryEntry(name: string): boolean {
+  return name.toLowerCase() === ".git";
+}
 
-/**
- * `files` without a Git repository's data: every entry inside a `.git` folder at any depth, and a `.git` file (a
- * gitlink or worktree pointer), in any case, as a disk that ignores case reads them. `.gitignore` and
- * `.gitattributes` are project files and stay.
- */
+function entryName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** `files` without a Git repository's data at any depth (`isGitRepositoryEntry`). */
 export function withoutGitRepositoryData(files: ProjectTreeFile[]): ProjectTreeFile[] {
-  return files.filter((file) => !file.path.split("/").some((part) => GIT_REPOSITORY_FOLDERS.has(part.toLowerCase())));
+  return files.filter((file) => !file.path.split("/").some(isGitRepositoryEntry));
 }
 
 /** The files a plugin or extension folder ships in its package: its own, never a Git repository's data. */
 export async function readPackageTree(storage: ProjectStorage, folderPath: string): Promise<ProjectTreeFile[]> {
-  return withoutGitRepositoryData(await readProjectTree(storage, folderPath, GIT_REPOSITORY_FOLDERS));
+  return readProjectTree(storage, folderPath, (path) => isGitRepositoryEntry(entryName(path)));
 }
 
 /**
  * Export Project: directory tree → zip bytes (ignores derived data by construction). The backup
- * holds the project's own files only: no `.git` folder, at the root or inside a plugin or
- * extension. `.gitignore` and `.gitattributes` are project files and stay.
+ * holds the project's own files only: no Git repository data, at the root or inside a plugin or
+ * extension.
  */
 export async function exportProjectZip(
   storage: ProjectStorage,
   snapshot?: ProjectDocument,
 ): Promise<Uint8Array> {
-  const files = await readProjectTree(storage, "", GIT_REPOSITORY_FOLDERS);
+  const files = await readProjectTree(storage, "", (path) => isGitRepositoryEntry(entryName(path)));
   if (snapshot) {
     const manifest = files.find((file) => file.path === PROJECT_MANIFEST_FILE);
     if (!manifest) throw new Error("Project manifest is missing");

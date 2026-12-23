@@ -116,6 +116,9 @@ describe("hproject codec", () => {
       { path: ".git/objects/ab/cdef", data: text("history") },
       { path: ".git/lfs/objects/12/34/1234", data: text("lfs") },
       { path: "plugins/pack/.git/HEAD", data: text("ref: refs/heads/main\n") },
+      // A submodule's or worktree's pointer file, and a folder on a disk that ignores case.
+      { path: "plugins/module/.git", data: text("gitdir: ../../.git/modules/module\n") },
+      { path: "plugins/cased/.GIT/config", data: text("private") },
       { path: ".gitignore", data: text("layout.json\n") },
       { path: ".gitattributes", data: text("*.hasset binary\n") },
       { path: "assets/git.notes.hasset", data: text("asset") },
@@ -123,7 +126,7 @@ describe("hproject codec", () => {
 
     const paths = decodeProjectZip(await exportProjectZip(storage)).map((file) => file.path);
 
-    expect(paths.filter((path) => path.split("/").includes(".git"))).toEqual([]);
+    expect(paths.filter((path) => path.split("/").some((part) => part.toLowerCase() === ".git"))).toEqual([]);
     expect(paths).toEqual(expect.arrayContaining([".gitignore", ".gitattributes", "assets/git.notes.hasset", "project.json"]));
   });
 
