@@ -356,6 +356,8 @@ function mergedRings(chunkEdges: readonly (readonly number[])[], chunkSize: numb
       if (edges[next + 2]! - x !== dx || edges[next + 3]! - y !== dy) ring.push(x, y);
       edge = next;
     } while (edge !== first);
+    // From the first edge's own start when that is a corner.
+    if (ring.at(-2) === edges[first] && ring.at(-1) === edges[first + 1]) ring.unshift(...ring.splice(-2));
     rings.set(edgeKey(edges[first]!, edges[first + 1]!, edges[first + 2]!, edges[first + 3]!), ring);
   }
   return rings;

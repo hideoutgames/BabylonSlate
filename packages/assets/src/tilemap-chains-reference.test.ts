@@ -38,41 +38,53 @@ const LAYERS = [
   { id: "shade", collision: false },
 ];
 
+/** Whether `at` is inside the ring (even-odd). */
+function inside(ring: Point[], at: Point): boolean {
+  let crossings = 0;
+  ring.forEach((a, index) => {
+    const b = ring[(index + 1) % ring.length]!;
+    if (a.x === b.x && a.x > at.x && (a.y > at.y) !== (b.y > at.y)) crossings++;
+  });
+  return crossings % 2 === 1;
+}
+
 /**
- * The reference these tests hold the builder to: every full cell's four unit edges in chunk and cell order, an edge
- * dropped with the opposite one already there, then each loop walked from the first edge left, taking at every vertex
- * the first edge not yet walked, and keeping only the corners.
+ * The reference these tests hold the builder to: every full cell's four unit edges in chunk and cell order, counter-
+ * clockwise, an edge dropped with the opposite one already there, then each loop walked along its edges from the first
+ * one left, staying on the same cell where two cells touch at a corner, and keeping only the corners. A loop that does
+ * not hold the cell it runs along is a hole.
  */
-function referenceLoops(cells: Point[]): Point[][] {
+function referenceLoops(cells: Point[]): Array<{ ring: Point[]; hole: boolean }> {
   const key = (point: Point) => `${point.x},${point.y}`;
-  const remaining = new Map<string, [Point, Point]>();
-  for (const { x, y } of cells) {
+  type Edge = { from: Point; to: Point; cell: Point };
+  const remaining = new Map<string, Edge>();
+  for (const cell of cells) {
+    const { x, y } = cell;
     const corners = [{ x, y }, { x: x + 1, y }, { x: x + 1, y: y + 1 }, { x, y: y + 1 }];
     for (let side = 0; side < 4; side++) {
       const from = corners[side]!, to = corners[(side + 1) % 4]!;
-      if (!remaining.delete(`${key(to)}>${key(from)}`)) remaining.set(`${key(from)}>${key(to)}`, [from, to]);
+      if (!remaining.delete(`${key(to)}>${key(from)}`)) remaining.set(`${key(from)}>${key(to)}`, { from, to, cell });
     }
   }
-  const at = new Map<string, Array<{ edge: string; to: Point }>>();
-  for (const [edge, [from, to]] of remaining) {
-    for (const [here, there] of [[from, to], [to, from]] as const) at.set(key(here), [...(at.get(key(here)) ?? []), { edge, to: there }]);
-  }
-  const walked = new Set<string>();
-  const loops: Point[][] = [];
-  for (const [first, [start]] of remaining) {
+  const leaving = new Map<string, Edge[]>();
+  for (const edge of remaining.values()) leaving.set(key(edge.from), [...(leaving.get(key(edge.from)) ?? []), edge]);
+  const loops: Array<{ ring: Point[]; hole: boolean }> = [];
+  const walked = new Set<Edge>();
+  for (const first of remaining.values()) {
     if (walked.has(first)) continue;
     const ring: Point[] = [];
-    let here = start;
+    let edge = first;
     do {
-      const next = at.get(key(here))!.find((candidate) => !walked.has(candidate.edge))!;
-      walked.add(next.edge);
-      ring.push(here);
-      here = next.to;
-    } while (key(here) !== key(start));
-    loops.push(ring.filter((point, index) => {
+      walked.add(edge);
+      ring.push(edge.from);
+      const next = leaving.get(key(edge.to))!;
+      edge = next.find((candidate) => candidate.cell === edge.cell) ?? next[0]!;
+    } while (edge !== first);
+    const corners = ring.filter((point, index) => {
       const before = ring[(index + ring.length - 1) % ring.length]!, after = ring[(index + 1) % ring.length]!;
       return (before.x === point.x) !== (after.x === point.x);
-    }));
+    });
+    loops.push({ ring: corners, hole: !inside(corners, { x: first.cell.x + 0.5, y: first.cell.y + 0.5 }) });
   }
   return loops;
 }
@@ -80,7 +92,7 @@ function referenceLoops(cells: Point[]): Point[][] {
 /** One layer's reference shapes: merged loops first, then every other shape of each cell in chunk and cell order. */
 function referenceLayer<T>(
   map: TilemapPayload, layer: TilemapPayload["layers"][number], size: number,
-  takes: (shape: Collision2DShape) => boolean, place: (shapes: Collision2DShape[], frame: Collision2DFrame) => T[], loop: (points: Point[]) => T,
+  takes: (shape: Collision2DShape) => boolean, place: (shapes: Collision2DShape[], frame: Collision2DFrame) => T[], loop: (points: Point[], hole: boolean) => T,
 ): T[] {
   const pivot = tilemapPivot(map);
   const full: Point[] = [];
@@ -94,7 +106,7 @@ function referenceLayer<T>(
       if (rest.length) placed.push(...place(rest, { x: (x - pivot.x) * size, y: (y + 1 - pivot.y) * size, width: size, height: size }));
     });
   }
-  const loops = referenceLoops(full).map((ring) => loop(ring.map((point) => ({ x: (point.x - pivot.x) * size, y: (point.y - pivot.y) * size }))));
+  const loops = referenceLoops(full).map(({ ring, hole }) => loop(ring.map((point) => ({ x: (point.x - pivot.x) * size, y: (point.y - pivot.y) * size })), hole));
   return [...loops, ...placed];
 }
 
@@ -107,7 +119,7 @@ function referencePhysics(map: TilemapPayload, size: number): Array<{ layerId: s
 function referenceLight(map: TilemapPayload, size: number, lightOnly: boolean): Collision2DOutline[] {
   return map.layers.filter((layer) => layer.blocksLight).flatMap((layer) =>
     referenceLayer<Collision2DOutline>(map, layer, size, (shape) => (lightOnly ? shape.blocks === "light" : collision2DBlocksLight(shape.blocks)),
-      collision2DLightOutlines, (points) => ({ closed: true, points: points.flatMap((point) => [point.x, point.y]) })));
+      collision2DLightOutlines, (points, hole) => ({ closed: true, points: points.flatMap((point) => [point.x, point.y]), tiles: hole ? "hole" : "solid" })));
 }
 
 /** A repeatable stream of numbers in [0, 1). */
