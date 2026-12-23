@@ -181,19 +181,21 @@ export function DockviewShell({
       // sizes: a dock laid out at a real size builds the default instead.
       const initial = initialLayoutRef.current;
       const sized = (hostRef.current?.clientWidth ?? 0) > 0;
-      const savedLayout = initial && (dockLayoutFitsGrid(initial) || !sized)
-        ? withoutUnknownPanels(
-            withDockGaps(initial as unknown as DockviewLayout),
-            (id) => catalogIds.has(id) || isGraphContentPanelId(id),
-          )
+      const saved = initial && (dockLayoutFitsGrid(initial) || !sized)
+        ? (initial as unknown as DockviewLayout)
         : null;
-      const originalLayout = savedLayout
-        ? withCatalogTitles(savedLayout, windows)
-        : undefined;
+      const prepared = (layout: DockviewLayout) => {
+        const known = withoutUnknownPanels(layout, (id) => catalogIds.has(id) || isGraphContentPanelId(id));
+        return known ? withCatalogTitles(known, windows) : undefined;
+      };
+      // The phone keeps the layout as saved, without the gaps a restore adds:
+      // leaving the phone layout adds them itself, and a capture saves it again.
+      const originalLayout = saved ? prepared(saved) : undefined;
+      const restoredLayout = saved ? prepared(withDockGaps(saved)) : undefined;
       const hostLayout =
-        originalLayout && platformOptions.disableFloatingGroups
-          ? inlineDetachedDockviewLayout(originalLayout)
-          : originalLayout;
+        restoredLayout && platformOptions.disableFloatingGroups
+          ? inlineDetachedDockviewLayout(restoredLayout)
+          : restoredLayout;
       const options = { actorPrefab, sceneMode, sourceControlIntegrated };
       if (hostLayout) {
         api.fromJSON(hostLayout, swap ? { reuseExistingPanels: true } : undefined);
@@ -205,7 +207,7 @@ export function DockviewShell({
       closeHiddenWindows(api, { actorPrefab });
       // A phone returns to the saved floating and popout groups, not the
       // inlined grid; hidden windows close again after that restore.
-      if (platformOptions.singleWindow && hostLayout !== originalLayout) {
+      if (platformOptions.singleWindow && hostLayout !== restoredLayout) {
         initialDesktopLayoutRef.current = originalLayout;
       }
       appliedSceneModeRef.current = sceneMode;
