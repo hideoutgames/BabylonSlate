@@ -296,7 +296,8 @@ export class SceneLayerLayout {
         // List order is layout order: actors that changed places lay out again in theirs.
         if (record.index < before) all = true;
         before = record.index;
-        if ((!written || written.has(actor) || revealed && record.richText) && !record.holds(inputs, revealed)) changed.push(record);
+        // After a layout that threw, what it read of an actor may never have been laid out, or have been put back since.
+        if (retry || (!written || written.has(actor) || revealed && record.richText) && !record.holds(inputs, revealed)) changed.push(record);
       }
       if (kept < state.records.size) {
         const live = new Set(listed);

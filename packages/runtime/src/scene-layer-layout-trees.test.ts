@@ -273,4 +273,24 @@ describe("Scene Layer layout by trees", () => {
     expect([...laid.keys()].sort()).toEqual(["added", "added/added-image", "kept", "kept/kept-image"]);
     expect(Object.fromEntries(f.layout.entries(LAYER))).toEqual(Object.fromEntries(resolveOverlayLayout(f.document, { includeUnmanagedBounds: true, textureSize: () => ({ width: 64, height: 64 }) }).entries));
   });
+
+  it("lays out what an actor holds now after a layout that threw, not a value written for that one and put back since", () => {
+    const f = layerFixture(), texture = (id: string, textureGuid: string) => f.spawn(createActor(id, id, { classId: "SceneLayerActor",
+      components: [{ id: `${id}-image`, classId: "2DTextureComponent", properties: { textureGuid } }] }));
+    let failing = false;
+    const sizes = { small: { width: 32, height: 32 }, large: { width: 96, height: 96 }, get broken(): { width: number; height: number } { if (failing) throw new Error("no size"); return { width: 64, height: 64 }; } };
+    const update = () => f.layout.update(LAYER, sceneLayerActors(f.world, LAYER), sizes);
+    const laidOut = () => JSON.stringify(f.layout.entries(LAYER).get("shown"));
+    texture("shown", "small");
+    update();
+    const before = laidOut();
+    f.actor("shown").components[0]!.setVariable("textureGuid", "large");
+    texture("added", "broken");
+    failing = true;
+    expect(update).toThrow("no size");
+    f.actor("shown").components[0]!.setVariable("textureGuid", "small");
+    failing = false;
+    update();
+    expect(laidOut()).toBe(before);
+  });
 });
