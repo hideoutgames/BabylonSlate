@@ -213,7 +213,8 @@ describe("tilemap outlines against the reference builder", () => {
       }
     }
     expect(builds).toBeGreaterThan(900);
-  });
+    // About a thousand builds, each checked twice: four seconds on a quiet machine, so the default five is too tight.
+  }, 30_000);
 
   it("orders a chunk that was emptied and painted again where a build from nothing does", () => {
     const caches = newCaches();
