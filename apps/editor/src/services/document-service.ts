@@ -1174,7 +1174,7 @@ export class DocumentService {
     });
   }
 
-  /** `layout.json`'s view of the tabs: background and transient (Text Editor) documents are left out. */
+  /** Whether `layout.json` keeps a tab: background and transient (Text Editor) documents are left out. */
   private isPersistedTab(id: string): boolean {
     return !isTransientDocumentId(id) && !this.state.openDocuments.get(id)?.background;
   }

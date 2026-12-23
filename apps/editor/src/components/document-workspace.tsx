@@ -54,6 +54,7 @@ import {
 } from "../lib/document-working-set";
 import { ContentBrowserWorkspace } from "./content-browser-workspace";
 import { DocumentLockBanner } from "./document-lock-banner";
+import { DocumentTab } from "./document-tab";
 import { SourceControlLockPrompt } from "./source-control-lock-prompt";
 import { SourceControlSignInBanner } from "./source-control-sign-in-banner";
 import { ProjectTrustBanner } from "./project-trust-banner";
@@ -349,6 +350,8 @@ export function DocumentWorkspace() {
         // Restored tabs become consumers only after their asynchronous activation.
         if (isAssetDocumentKind(doc.ref.kind) && doc.content === null) return null;
         const active = id === resolvedActiveId;
+        // A Simulation keeps its document running behind another tab.
+        const live = active || id === simulationDocumentId;
         const shouldMount =
           id === simulationDocumentId || mountedIds.has(id) ||
           (!isAssetDocumentKind(doc.ref.kind) && active);
@@ -411,7 +414,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "code") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-code" active={active}>
                   <Suspense fallback={null}>
@@ -419,7 +422,7 @@ export function DocumentWorkspace() {
                   </Suspense>
                 </DocumentShell>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
@@ -431,7 +434,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "data-definition") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <DataDefinitionEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-data-definition" active={active}>
@@ -439,14 +442,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </DataDefinitionEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "data-tree") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <DataAssetEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId={`document-workspace-${doc.ref.kind}`} active={active}>
@@ -454,7 +457,7 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </DataAssetEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
@@ -465,7 +468,7 @@ export function DocumentWorkspace() {
         ) {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <MaterialEditingProvider documentId={id} active={active}>
                   <DocumentShell
@@ -482,14 +485,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </MaterialEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "particle-graph") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <ParticleGraphEditingProvider documentId={id}>
                   <DocumentShell
@@ -506,14 +509,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </ParticleGraphEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "extension-graph") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <ExtensionGraphEditingProvider documentId={id}>
                   <DocumentShell
@@ -530,14 +533,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </ExtensionGraphEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (isAnimGraphDocumentKind(doc.ref.kind)) {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <AnimGraphEditingProvider>
                   <AnimGraphDocumentProvider>
@@ -558,14 +561,14 @@ export function DocumentWorkspace() {
                   </AnimGraphDocumentProvider>
                 </AnimGraphEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "blend-space" || doc.ref.kind === "sprite-blend-space") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <BlendSpaceEditingProvider>
                   <DocumentShell
@@ -578,14 +581,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </BlendSpaceEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "behaviour-tree") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <BehaviourTreeEditingProvider>
                   <BehaviourTreeDocumentProvider>
@@ -604,14 +607,14 @@ export function DocumentWorkspace() {
                   </BehaviourTreeDocumentProvider>
                 </BehaviourTreeEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "sprite-animation") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <SpriteAnimationEditingProvider>
                   <DocumentShell
@@ -628,14 +631,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </SpriteAnimationEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "tileset") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <TilesetEditingProvider>
                   <DocumentShell
@@ -652,14 +655,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </TilesetEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "tilemap") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <TilemapEditingProvider>
                   <DocumentShell
@@ -676,14 +679,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </TilemapEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "trace") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <TracePlaybackProvider documentId={id}>
                   <DocumentShell
@@ -700,14 +703,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </TracePlaybackProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "model") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <ModelColliderSessionProvider>
                   <DocumentShell
@@ -724,14 +727,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </ModelColliderSessionProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "blackboard") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <BlackboardEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-blackboard" active={active}>
@@ -739,14 +742,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </BlackboardEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "input-action" || doc.ref.kind === "input-axis") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <InputAssetEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId={`document-workspace-${doc.ref.kind}`} active={active}>
@@ -754,14 +757,14 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </InputAssetEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (doc.ref.kind === "save-game") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <SaveGameEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-save-game" active={active}>
@@ -769,7 +772,7 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </SaveGameEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
@@ -817,7 +820,7 @@ export function DocumentWorkspace() {
             </DocumentShell>
           );
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 {/* A clip asset's Timeline windows share a playhead and key selection, as a Scene's do. */}
                 {doc.ref.kind === "timeline-clip-2d" || doc.ref.kind === "timeline-clip-3d"
@@ -830,14 +833,14 @@ export function DocumentWorkspace() {
                       ? <AnimationEditingProvider>{shell}</AnimationEditingProvider>
                       : shell}
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
         if (isTypeAsset) {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <DocumentTab key={id} id={id} live={live}>
               <DocumentWorkspaceProvider documentId={id}>
                 <TypeAssetEditingProvider>
                   <DocumentShell
@@ -854,7 +857,7 @@ export function DocumentWorkspace() {
                   </DocumentShell>
                 </TypeAssetEditingProvider>
               </DocumentWorkspaceProvider>
-            </WorkspaceErrorBoundary>
+            </DocumentTab>
           );
         }
 
@@ -878,7 +881,7 @@ export function DocumentWorkspace() {
           doc.ref.kind === "scene-layer" || overlayPrefab;
 
         return (
-          <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+          <DocumentTab key={id} id={id} live={live}>
             <DocumentWorkspaceProvider documentId={id}>
               <SceneWorkspaceEditing
                 documentId={id}
@@ -911,7 +914,7 @@ export function DocumentWorkspace() {
               </SceneToolsProvider>
             </SceneWorkspaceEditing>
             </DocumentWorkspaceProvider>
-          </WorkspaceErrorBoundary>
+          </DocumentTab>
         );
       })}
     </div>
