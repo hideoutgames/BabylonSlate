@@ -10,6 +10,7 @@ import { pausedSceneRedrawIssue, renderSceneWithGameTime } from "./scene-game-ti
 import { PostProcessRetirement } from "./post-process-retirement";
 import { captureActorListDiagnostics, renderTargetCaptureDrawing } from "./render-target-capture-state";
 import { createScenePostProcessGraph, type ScenePostProcessGraph } from "./scene-post-process-graph";
+import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { FrameGraphCopyToTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/copyToTextureTask";
 import { ScenePostProcessOwner } from "./scene-post-process-owner";
 import { SceneEffectsGraph } from "./scene-effects-graph";
@@ -541,6 +542,8 @@ export class ForwardSceneFrameGraph {
   /** The candidates a seeded spatial geometry pass's readiness probe asks (`sceneDepthLacks`). */
   private readonly seededProbeList: FrameGraphObjectList = { meshes: [], particleSystems: null };
   private clear: FrameGraphClearTextureTask | undefined;
+  /** The clear colour of a Scene Linear view, decoded each frame; undefined for a display-space one. */
+  private linearClearColor: Color4 | undefined;
   private preparedWidth = 0;
   private preparedHeight = 0;
   /** The output scale (`sceneOutputScale`) the graph was built for. */
@@ -1838,7 +1841,7 @@ export class ForwardSceneFrameGraph {
           throw new Error("A view drawing into a target without depth requires its own scene depth.");
         // The authored clear color is display-space; a Scene Linear scene
         // color holds linear HDR that the Display Color stage encodes once.
-        this.clear.convertColorToLinearSpace = effectsPlan?.sceneLinear === true;
+        this.linearClearColor = effectsPlan?.sceneLinear ? new Color4() : undefined;
         this.cull = new CameraOutputCullTask(
           "Forward cull",
           this.graph,
@@ -2512,7 +2515,10 @@ export class ForwardSceneFrameGraph {
 
   private syncSceneInputs(): void {
     if (this.outlineTask) this.outlineTask.camera = this.objects!.camera;
-    this.clear!.color = this.scene.clearColor;
+    const clearColor = this.scene.clearColor;
+    // Decoded here: the clear task's own conversion is a 2.2 power, whatever curve the Engine encodes with.
+    if (this.linearClearColor) clearColor.toLinearSpaceToRef(this.linearClearColor, this.scene.getEngine().useExactSrgbConversions);
+    this.clear!.color = this.linearClearColor ?? clearColor;
     this.clear!.clearColor = this.scene.autoClear;
     this.clear!.clearDepth = this.scene.autoClearDepthAndStencil;
     this.clear!.clearStencil = this.scene.autoClearDepthAndStencil;
