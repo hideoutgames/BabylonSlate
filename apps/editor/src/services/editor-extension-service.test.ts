@@ -188,6 +188,60 @@ describe("EditorExtensionService lifecycle", () => {
     expect(await project.exists("code/imported.js")).toBe(false);
   });
 
+  it("closes the project at once while an extension is still starting, and lets it start nothing afterwards", async () => {
+    const { project, service } = await fixture();
+    vi.stubGlobal("__starting", [] as string[]);
+    const hanging = `
+      export async function activate(api) {
+        globalThis.__starting.push("started");
+        await new Promise(() => {});
+      }
+    `;
+    await writeProjectExtension(project, "a-hangs", enabledSettings("a-hangs"), hanging);
+    await writeProjectExtension(project, "b-hangs", enabledSettings("b-hangs"), hanging);
+    const refresh = service.refresh();
+    const starting = (globalThis as unknown as { __starting: string[] }).__starting;
+    await vi.waitFor(() => expect(starting).toHaveLength(1));
+    await service.close();
+    await refresh;
+    expect(starting).toHaveLength(1);
+    expect(service.getSnapshot().entries).toEqual([]);
+  });
+
+  it("stops an extension that does not finish starting or cleaning up in time, so Play goes on", async () => {
+    const { project, service, messages } = await fixture();
+    await writeProjectExtension(project, "hangs", { ...enabledSettings("hangs"), displayName: "Slow Tools" }, `
+      export async function activate(api) {
+        api.registerCommand({ id: "late", title: "Late", execute() {} });
+        await new Promise(() => {});
+      }
+    `);
+    await writeProjectExtension(project, "stuck", enabledSettings("stuck"), `
+      export function activate() { return () => new Promise(() => {}); }
+    `);
+    await writeProjectExtension(project, "tools", enabledSettings("tools"), originalModule);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const refresh = service.refresh();
+      const libraries = service.gameLibraries(WEB_PLAY);
+      // Polling moves the faked clock past the time an extension has.
+      await vi.waitFor(() => expect(service.getSnapshot().commands).toMatchObject([{ extensionId: "tools", id: "run" }]), { timeout: 30_000 });
+      await refresh;
+      expect(await libraries).toEqual([]);
+      expect(service.getSnapshot().diagnostics).toEqual([
+        "\"Slow Tools\" did not finish starting within 10 seconds, so it was stopped. Turn it off and on again to retry.",
+      ]);
+
+      let closed = false;
+      const closing = service.close().then(() => { closed = true; });
+      await vi.waitFor(() => expect(closed).toBe(true), { timeout: 30_000 });
+      await closing;
+      expect(messages).toContain("\"stuck\" did not clean up when it stopped: its cleanup did not finish within 10 seconds. Reload the project if it misbehaves.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports cleanup failures when disabling an extension and keeps independent commands usable", async () => {
     const { project, service, messages } = await fixture();
     await writeProjectExtension(project, "faulty", enabledSettings("faulty"), `

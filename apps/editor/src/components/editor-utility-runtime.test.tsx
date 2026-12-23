@@ -11,7 +11,7 @@ const { invokeEvent, load, hostServices, docs, trust } = vi.hoisted(() => ({
   trust: { trusted: true, appendLog: vi.fn() },
   invokeEvent: vi.fn(),
   load: vi.fn(async () => {}),
-  hostServices: [] as Array<{ getAssetCatalog?: () => { getAssetsByPath(folder: string, recursive: boolean): Array<{ Path: string }> } | null }>,
+  hostServices: [] as Array<{ delay(seconds: number): PromiseLike<void>; getAssetCatalog?: () => { getAssetsByPath(folder: string, recursive: boolean): Array<{ Path: string }> } | null }>,
   docs: {
     projectName: "Demo" as string | null,
     projectGuid: "project-guid",
@@ -234,6 +234,35 @@ describe("EditorUtilityRuntime", () => {
       "Tools",
       EDITOR_UTILITY_EVENTS.shutdown, expect.any(EngineObject),
     );
+  });
+
+  it.each([
+    ["the project closes", () => { window.dispatchEvent(new CustomEvent(EDITOR_UTILITY_LIFECYCLE_EVENT, { detail: { event: EDITOR_UTILITY_EVENTS.shutdown } })); }],
+    ["the utilities restart", (view: ReturnType<typeof render>) => { view.unmount(); }],
+  ])("drops a graph's waiting Delays when %s", async (_when, stop) => {
+    const view = render(<EditorUtilityRuntime />);
+    await waitFor(() => expect(hostServices).toHaveLength(1));
+    await waitFor(() => expect(invokeEvent).toHaveBeenCalledWith("Tools", EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject)));
+    vi.useFakeTimers();
+    try {
+      const { delay } = hostServices[0]!;
+      const resumed: string[] = [];
+      void delay(1).then(() => { resumed.push("before"); });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(resumed).toEqual(["before"]);
+      void delay(1).then(() => { resumed.push("waiting"); });
+      // On Editor Shutdown is a graph's last chance to run: a Delay in it does not carry on either.
+      invokeEvent.mockImplementation((_classId: string, event: string) => {
+        if (event === EDITOR_UTILITY_EVENTS.shutdown) void delay(1).then(() => { resumed.push("in shutdown"); });
+      });
+      stop(view);
+      expect(invokeEvent).toHaveBeenLastCalledWith("Tools", EDITOR_UTILITY_EVENTS.shutdown, expect.any(EngineObject));
+      void delay(0).then(() => { resumed.push("after"); });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(resumed).toEqual(["before"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops loading an unmounted host's remaining scripts", async () => {

@@ -153,6 +153,8 @@ Files import each other with relative paths, such as `import { clamp } from "./c
 
 The editor entry exports an `activate(api)` function. It can be `async` and can return a cleanup function that runs when the extension stops. Dynamic `import()` is not supported.
 
+`activate` and the cleanup function each have 10 seconds. An extension that has not finished starting by then is stopped, and Project Settings says so; turn it off and on again to retry. Do slow work, such as asking a server, in a command, or start it without waiting for it.
+
 TypeScript is accepted without type checking: Haptic removes the types and keeps your code on the same lines, so errors point at the line you wrote. A few TypeScript features work differently:
 
 - `namespace` blocks with values are not supported. Use modules instead; type-only namespaces are fine.
