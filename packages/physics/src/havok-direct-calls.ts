@@ -10,7 +10,7 @@ import type {
  * `@babylonjs/havok` 1.3.14 exposes its C functions twice: through Emscripten's bindings (`HP_World_ShapeCast...`), which
  * build every argument and result struct in fresh wasm memory one field at a time, each through a call into wasm, and
  * plainly (`_HP_World_ShapeCast...`), taking ids and the addresses of the structs. The bindings cost more than the cast
- * or the move itself. `useDirectHavokCalls` replaces the hot ones on the module with functions of the same signature and
+ * or the move itself. `installDirectHavokCalls` replaces the hot ones on the module with functions of the same signature and
  * results that write and read the structs in one buffer of their own, so callers do not change. Same functions, same
  * 32-bit floats: the same simulation. `havok-direct-calls.test.ts` compares each with the binding it replaces.
  */
@@ -45,7 +45,7 @@ export type DirectHavokCall = (typeof REPLACED)[number];
 export const DIRECT_HAVOK_CALLS: readonly DirectHavokCall[] = REPLACED;
 
 /** Replaces the hot functions of `havok`, or leaves it as it is when its C functions are not there. Returns whether it did. */
-export function useDirectHavokCalls(havok: HavokPhysicsWithBindings): boolean {
+export function installDirectHavokCalls(havok: HavokPhysicsWithBindings): boolean {
   const module = havok as DirectModule;
   if (!module.HEAPF32 || !module.HEAP32 || !module.HEAP64 || REPLACED.some((name) => typeof module[`_${name}`] !== "function")) return false;
   const buffer = havok._malloc(BUFFER_BYTES);

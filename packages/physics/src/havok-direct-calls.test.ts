@@ -3,7 +3,7 @@ import type {
   ContactPoint, HavokPhysicsWithBindings, HP_BodyId, HP_CollectorId, HP_ShapeId, HP_WorldId, PointProximityInput, QTransform, Quaternion,
   RayCastInput, ShapeCastInput, ShapeProximityInput, Vector3,
 } from "@babylonjs/havok";
-import { DIRECT_HAVOK_CALLS, useDirectHavokCalls, type DirectHavokCall } from "./havok-direct-calls";
+import { DIRECT_HAVOK_CALLS, installDirectHavokCalls, type DirectHavokCall } from "./havok-direct-calls";
 import { loadHavokModule, resetHavokModuleCache } from "./havok-loader";
 import { IDENTITY_HAVOK_QUAT, NULL_BODY_ID, ZERO_HAVOK_VEC3 } from "./havok-wasm-memory";
 
@@ -41,7 +41,7 @@ beforeEach(async () => {
   const path = createRequire(import.meta.url).resolve("@babylonjs/havok/lib/esm/HavokPhysics.wasm");
   havok = await HavokPhysics({ wasmBinary: new Uint8Array(readFileSync(path)).buffer });
   bound = pick();
-  expect(useDirectHavokCalls(havok)).toBe(true);
+  expect(installDirectHavokCalls(havok)).toBe(true);
   direct = pick();
   world = ok(havok.HP_World_Create());
   const { next, vector, turn } = random(7);
@@ -82,7 +82,7 @@ it("is what the loader hands to the game", async () => {
 it("leaves a module without the C functions as it is", () => {
   const other = { ...havok, _HP_World_AddBody: undefined } as unknown as HavokPhysicsWithBindings;
   const before = other.HP_World_AddBody;
-  expect(useDirectHavokCalls(other)).toBe(false);
+  expect(installDirectHavokCalls(other)).toBe(false);
   expect(other.HP_World_AddBody).toBe(before);
 });
 

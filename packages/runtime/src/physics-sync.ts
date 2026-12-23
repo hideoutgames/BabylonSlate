@@ -1689,6 +1689,8 @@ export class PhysicsWorldSync {
     this.bindWorld(world);
     if (world.findActor(actor.guid) !== actor) return;
     if (this.deferPlacement(actor, options)) return;
+    // Most of what a script or a tween moves has no part in physics: nothing to host, make or place.
+    if (!this.bodyOwnerByActor.has(actor.guid) && !this.participates(actor)) return;
     this.flushPlacements();
     if (
       this.bodyOwnerByActor.has(actor.guid) &&

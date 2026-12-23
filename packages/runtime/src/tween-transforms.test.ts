@@ -50,6 +50,21 @@ describe("tween transform writes", () => {
     expect(tweenWorldTransformDepth(component, find)).toBeNull();
   });
 
+  it("tells the world once about a sample, however many values it moves", () => {
+    const { actor, find } = fixture();
+    const before = actor.transformRevision;
+    expect(applyTweenTransform(actor, "position", { x: 1, y: 2, z: 3 }, "local", find)).toBe(true);
+    expect(actor.transformRevision).toBe(before + 1);
+    const { position, rotation, scale } = actor.transform;
+    expect(applyTweenTransform(actor, "transform", { position: { x: 4, y: 5, z: 6 }, rotation: { x: 0, y: 1, z: 0, w: 0 }, scale: { x: 2, y: 3, z: 4 } }, "local", find)).toBe(true);
+    expect(actor.transformRevision).toBe(before + 2);
+    // The same objects, written in place.
+    expect([actor.transform.position === position, actor.transform.rotation === rotation, actor.transform.scale === scale]).toEqual([true, true, true]);
+    expect({ ...position }).toEqual({ x: 4, y: 5, z: 6 });
+    expect(applyTweenTransform(actor, "position", { x: 4, y: 5, z: 6 }, "local", find)).toBe(true);
+    expect(actor.transformRevision).toBe(before + 2);
+  });
+
   it("converts world positions through current parent translation, rotation and scale on every sample", () => {
     const { parent, actor, find } = fixture();
     const rotation = actor.transform.rotation;

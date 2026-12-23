@@ -8,7 +8,7 @@
  */
 
 import type { HavokPhysicsWithBindings } from "@babylonjs/havok";
-import { useDirectHavokCalls } from "./havok-direct-calls";
+import { installDirectHavokCalls } from "./havok-direct-calls";
 
 export type HavokModule = HavokPhysicsWithBindings;
 
@@ -44,7 +44,7 @@ export function loadHavokModule(havokWasmUrl?: string): Promise<HavokModule> {
 }
 
 function withDirectCalls(havok: HavokModule): HavokModule {
-  useDirectHavokCalls(havok);
+  installDirectHavokCalls(havok);
   return havok;
 }
 

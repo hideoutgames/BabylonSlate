@@ -262,6 +262,31 @@ describe("dirty-tracked PhysicsWorldSync review fixes", () => {
     }
   });
 
+  it("does nothing for a scripted move of an actor without a part in physics, and places one that gains it", () => {
+    const world = createTestWorld();
+    const backend = createSoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 });
+    const sync = new PhysicsWorldSync(backend);
+    try {
+      const lamp = spawnPlain(world, "lamp");
+      const mesh = world.createComponent({ classId: "MeshComponent", guid: "lamp-mesh", variables: { meshKind: "box", collisionMode: "none" } });
+      lamp.attachComponent(mesh);
+      sync.syncFromWorld(world);
+      const classified = vi.spyOn((sync as unknown as { classifier: { classify(actor: unknown): unknown } }).classifier, "classify");
+      const created = vi.spyOn(backend, "createBody");
+      lamp.transform.position.x = 3;
+      sync.teleportActor(lamp, world);
+      expect(classified).not.toHaveBeenCalled();
+      expect(created).not.toHaveBeenCalled();
+      // Collision switched on by the same script: the move after it makes the body at once.
+      mesh.setVariable("collisionMode", "simple");
+      lamp.transform.position.x = 4;
+      sync.teleportActor(lamp, world);
+      expect(backendPose(sync, "lamp")).toEqual({ x: 4, y: 0, z: 0 });
+    } finally {
+      sync.dispose();
+    }
+  });
+
   it("composes dirty chains into one reused map and pose pool", () => {
     const world = createTestWorld();
     const carrier = spawnPlain(world, "carrier", { x: 1 });
