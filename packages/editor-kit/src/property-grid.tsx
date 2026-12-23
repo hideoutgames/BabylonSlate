@@ -1234,7 +1234,7 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
   const rowIdRef = useRef<string | null>(null);
   // A right press focuses a field before contextmenu fires, so whether the
   // user was typing is read at the press.
-  const pressRef = useRef<{ target: EventTarget | null; editing: boolean } | null>(null);
+  const pressRef = useRef<{ target: EventTarget | null; editing: boolean; released: boolean } | null>(null);
   const { menu, closeMenu, bind } = useContextMenu({
     items: (): ContextMenuItem[] => {
       const { rows: current, readOnly: locked, docs: host } = latestRef.current;
@@ -1276,15 +1276,24 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
   };
   const onPointerDown = (event: ReactPointerEvent) => {
     const editing = event.target instanceof Element && isEditingText(event.target);
-    pressRef.current = { target: event.target, editing };
+    pressRef.current = { target: event.target, editing, released: false };
     const id = rowIdFor(event, editing);
     if (!id) return;
     rowIdRef.current = id;
     bind.onPointerDown(event);
     claimContextMenuEvent(event);
   };
+  const onPointerUp = (event: ReactPointerEvent) => {
+    if (pressRef.current) pressRef.current.released = true;
+    bind.onPointerUp(event);
+  };
   const onContextMenu = (event: ReactMouseEvent) => {
     const press = pressRef.current;
+    // Chromium follows a tap that selects a field's text with a contextmenu: that tap edits, only a hold opens the menu.
+    if (press?.released && (event.nativeEvent as PointerEvent).pointerType === "touch") {
+      claimContextMenuEvent(event);
+      return;
+    }
     const editing = press && press.target === event.target
       ? press.editing
       : event.target instanceof Element && isEditingText(event.target);
@@ -1303,7 +1312,7 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
       onPointerDown,
       onContextMenu,
       onPointerMove: bind.onPointerMove,
-      onPointerUp: bind.onPointerUp,
+      onPointerUp,
       onPointerCancel: bind.onPointerCancel,
     },
   };
