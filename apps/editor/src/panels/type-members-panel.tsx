@@ -143,20 +143,21 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
                 const enumGuid = typeGuid(asset.guid);
                 // Values that held the member take the first member left; with none left they stay as they are.
                 const replacement = enumMemberReplacement(asset, selectedIndex) ?? undefined;
-                const remove = () => {
-                  commit(removeEnumMember(asset, selectedIndex));
+                const memberId = enumMemberId(member);
+                const remove = (content: unknown) => {
+                  commit(removeEnumMember(asEnumAsset(content as Record<string, unknown>), memberId));
                   setSelectedMemberId(null);
                 };
                 deleteCheck.requestDelete({
                   owner,
-                  targets: [{ kind: "enumMember", enumGuid, memberId: enumMemberId(member) }],
+                  targets: [{ kind: "enumMember", enumGuid, memberId }],
                   label: member.name,
                   enumReplacement: replacement,
                   enumReplacementName: asset.members.find((entry) => enumMemberId(entry) === replacement)?.name,
                   perform: remove,
-                  performWithReferences: replacement === undefined ? undefined : () => {
-                    remove();
-                    followMember(enumGuid, member.name, { kind: "removeEnumMember", memberId: enumMemberId(member), replacement });
+                  performWithReferences: replacement === undefined ? undefined : (content) => {
+                    remove(content);
+                    followMember(enumGuid, member.name, { kind: "removeEnumMember", memberId, replacement });
                   },
                 });
               }}
@@ -251,19 +252,20 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
                 const field = selectedIndex === null ? undefined : asset.fields[selectedIndex];
                 if (selectedIndex === null || !field) return;
                 const structGuid = typeGuid(asset.guid);
-                const remove = () => {
-                  commit(removeStructureField(asset, selectedIndex));
+                const fieldId = structFieldKey(field);
+                const remove = (content: unknown) => {
+                  commit(removeStructureField(asStructureAsset(content as Record<string, unknown>), fieldId));
                   setSelectedMemberId(null);
                 };
                 // Stored values are keyed by field id: with references, every value of the Structure loses the field.
                 deleteCheck.requestDelete({
                   owner,
-                  targets: [{ kind: "structField", structGuid, fieldId: structFieldKey(field) }],
+                  targets: [{ kind: "structField", structGuid, fieldId }],
                   label: field.name,
                   perform: remove,
-                  performWithReferences: () => {
-                    remove();
-                    followMember(structGuid, field.name, { kind: "removeStructField", fieldId: structFieldKey(field) });
+                  performWithReferences: (content) => {
+                    remove(content);
+                    followMember(structGuid, field.name, { kind: "removeStructField", fieldId });
                   },
                 });
               }}

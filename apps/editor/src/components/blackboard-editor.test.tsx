@@ -4,6 +4,9 @@ import { useState } from "react";
 import { createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { BlackboardInspector, BlackboardKeys } from "./blackboard-editor";
 
+/** The AI Blackboard's own tab, when it is open. */
+const board = vi.hoisted(() => ({ content: null as Record<string, unknown> | null }));
+
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   // A Behaviour Tree on the AI Blackboard whose Move to task reads `alert`.
   openDocuments: [{
@@ -14,7 +17,13 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     ] },
     layout: null,
     dirty: false,
-  }],
+  }, ...(board.content ? [{
+    id: "blackboard:assets/AI.blackboard.hasset",
+    ref: { kind: "blackboard" as const, path: "assets/AI.blackboard.hasset", label: "AI" },
+    content: board.content,
+    layout: null,
+    dirty: false,
+  }] : [])],
   assetRegistry: { getByPath: (path: string) => path === "assets/AI.blackboard.hasset"
     ? { path, header: { type: "Blackboard", guid: "bb-ai", name: "AI" } } : undefined, list: () => [{ path: "assets/Item.datadefinition.hasset", header: {
     type: "DataDefinition", guid: "item", name: "Item", payload: { kind: "dataDefinition", fields: [
@@ -44,6 +53,7 @@ if (typeof window !== "undefined") {
 
 afterEach(() => {
   cleanup();
+  board.content = null;
 });
 
 /** Keys and Inspector side by side, sharing the selection as the docked panels do. */
@@ -215,23 +225,23 @@ describe("BlackboardEditor", () => {
     expect(onSelect).toHaveBeenLastCalledWith(1);
   });
 
-  it("asks before deleting a key a Behaviour Tree reads, then deletes it", () => {
+  it("asks before deleting a key a Behaviour Tree reads, then deletes it from the Blackboard as edited meanwhile", () => {
     const onChange = vi.fn();
-    render(
-      <BlackboardKeys
-        payload={alertBoard()}
-        documentPath="assets/AI.blackboard.hasset"
-        onChange={onChange}
-        selected={0}
-        onSelect={() => {}}
-      />,
+    const onSelect = vi.fn();
+    const keys = (payload: Record<string, unknown>) => (
+      <BlackboardKeys payload={payload} documentPath="assets/AI.blackboard.hasset" onChange={onChange} selected={0} onSelect={onSelect} />
     );
+    const { rerender } = render(keys(alertBoard()));
     fireEvent.click(screen.getByTestId("blackboard-delete-key"));
     expect(screen.getByRole("heading", { name: "Delete alert?" })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Patrol1");
     expect(onChange).not.toHaveBeenCalled();
+    const added = ["home", "target"].map((name) => ({ name, type: { kind: "bool" }, defaultValue: false }));
+    board.content = { ...alertBoard(), keys: [...added, ...alertBoard().keys as object[]] };
+    rerender(keys(board.content));
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
-    expect((onChange.mock.calls.at(-1)?.[0] as { keys: unknown[] }).keys).toEqual([]);
+    expect((onChange.mock.calls.at(-1)?.[0] as { keys: unknown[] }).keys).toEqual(added);
+    expect(onSelect).toHaveBeenLastCalledWith(1);
   });
 
   it("picks an Asset Default guid for an asset key", async () => {

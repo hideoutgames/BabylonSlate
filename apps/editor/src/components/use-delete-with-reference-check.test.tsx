@@ -8,6 +8,8 @@ const harness = vi.hoisted(() => ({
   /** Enemy references Hero; whether its stored document can be read. */
   enemyReadable: true,
   perform: vi.fn(),
+  /** Hero's open tab, when it has one. */
+  hero: null as object | null,
 }));
 
 vi.mock("../services/member-reference-scan", async (importOriginal) => {
@@ -24,7 +26,9 @@ const assets = [
   { path: "assets/Enemy.class.hasset", header: { guid: "enemy", type: "Class", name: "Enemy" } },
 ];
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  openDocuments: [],
+  openDocuments: harness.hero
+    ? [{ id: "graph:hero", ref: { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" }, content: harness.hero, layout: null, dirty: true }]
+    : [],
   assetRegistry: {
     list: () => assets,
     getByPath: (path: string) => assets.find((asset) => asset.path === path),
@@ -61,6 +65,7 @@ afterEach(() => {
   cleanup();
   harness.failScan = false;
   harness.enemyReadable = true;
+  harness.hero = null;
   harness.perform.mockClear();
 });
 
@@ -70,6 +75,17 @@ describe("useDeleteWithReferenceCheck", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete Health" }));
     await waitFor(() => expect(harness.perform).toHaveBeenCalledOnce());
     expect(screen.queryByTestId("delete-references-dialog")).toBeNull();
+  });
+
+  it("deletes from the document as edited while the scan ran", async () => {
+    harness.hero = { nodes: [], edges: [] };
+    const { rerender } = render(<DeleteHealth />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Health" }));
+    const edited = { nodes: [{ id: "added" }], edges: [] };
+    harness.hero = edited;
+    rerender(<DeleteHealth />);
+    await waitFor(() => expect(harness.perform).toHaveBeenCalledOnce());
+    expect(harness.perform).toHaveBeenCalledWith(edited);
   });
 
   it("asks when the scan fails, and only Delete deletes", async () => {
