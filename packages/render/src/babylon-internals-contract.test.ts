@@ -576,6 +576,10 @@ const INVENTORY: Record<string, Row[]> = {
     referenced("WebGLHardwareTexture", "_MSAARenderBuffers"), referenced("WebGLRenderTargetWrapper", "_depthStencilBuffer"),
     referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("InternalTexture", "_hardwareTexture"),
   ],
+  "repeated-frames.ts": [
+    field("Engine", "_boundTexturesCache", "object"), field("Engine", "_currentTextureChannel", "number"), referenced("Engine", "_currentEffect"), referenced("Engine", "_currentProgram"),
+    referenced("Effect", "_samplerList"), referenced("Effect", "_samplers"), referenced("Effect", "_pipelineContext"), referenced("InternalTexture", "_hardwareTexture"),
+  ],
   "resource-cache.ts": [field("InternalTexture", "_references", "number"), field("InternalTexture", "_source", "number")],
   "sample-discard.ts": [
     referenced("WebGLRenderTargetWrapper", "_MSAAFramebuffer"), referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("Engine", "_gl"),

@@ -162,7 +162,10 @@ class FeedbackCheck {
     } else if (name.startsWith("framebufferTexture") || name === "framebufferRenderbuffer") {
       // Another texture on the target: read again at its next use.
       const target = args[0] === READ_FRAMEBUFFER ? this.read : this.drawn;
-      if (target) this.attachments.delete(target);
+      if (target) {
+        this.attachments.delete(target);
+        this.cleared.delete(target);
+      }
     } else if (name === "clear") {
       if (!this.scissor && ((args[0] as number) & COLOR_BUFFER_BIT)) this.cleared.add(this.drawn ?? this.canvas);
       this.write();
@@ -173,6 +176,10 @@ class FeedbackCheck {
       for (const source of this.attached(this.read)) this.reads(source);
       if (!this.scissor) this.cleared.add(this.drawn ?? this.canvas);
       this.write();
+    } else if (name.startsWith("copyTex")) {
+      for (const source of this.attached(this.read)) this.reads(source);
+      const target = this.units[this.unit];
+      if (target) this.writes(target);
     } else if (DRAWS.test(name)) {
       for (const texture of this.sampled()) this.reads(texture);
       if (this.blend && !this.cleared.has(this.drawn ?? this.canvas)) this.found = "blends into a target it did not clear";
@@ -189,14 +196,16 @@ class FeedbackCheck {
   }
 
   private write(): void {
-    for (const target of this.attached(this.drawn)) {
-      if (this.readFirst.has(target)) this.found = "samples a target before it draws it";
-      this.written.add(target);
-    }
+    for (const target of this.attached(this.drawn)) this.writes(target);
+  }
+
+  private writes(target: object): void {
+    if (this.readFirst.has(target)) this.found = "samples a target before it draws it";
+    this.written.add(target);
   }
 
   private attached(framebuffer: object | null): readonly object[] {
-    if (!framebuffer) return [];
+    if (!framebuffer) return [this.canvas];
     let known = this.attachments.get(framebuffer);
     if (known) return known;
     known = [];
@@ -244,6 +253,8 @@ export class RepeatedFrames {
   private repeated = 0;
   private recorded = 0;
   private ended: string | null = null;
+  /** While a call is made on the context: what stands before it only passes on what that call makes. */
+  private making = false;
 
   constructor(context: object, engine: RepeatedFramesEngine) {
     this.context = context as Context;
@@ -321,7 +332,8 @@ export class RepeatedFrames {
   /** Stops following the context (a lost context, the view's disposal); a held frame is made first. */
   release(): void {
     if (this.phase === "hold" && this.inFrame) this.replay(this.cursor);
-    if (this.phase !== "off") this.stop(false, "released");
+    // A canvas that two views of different sizes share is resized at every frame: looked for ever more rarely.
+    if (this.phase !== "off") this.stop(this.phase !== "hold", "released");
     this.inFrame = false;
   }
 
@@ -334,10 +346,19 @@ export class RepeatedFrames {
     return new Proxy({}, { get: (_target, name: string) => (...args: unknown[]) => this.make(name, args) }) as Context;
   }
 
-  /** Makes a call on the context itself, whatever stands before it. */
-  private make(name: string, args: unknown[]): unknown {
-    // The prototype's is looked up at each call: a measurement may replace it meanwhile.
-    return (this.own.get(name)?.original ?? this.native[name] as Method).apply(this.context, args);
+  /**
+   * Makes a call on the context itself, whatever stands before it: a function of its own, `original`, or its prototype's,
+   * which is looked up at each call, as a measurement may replace it meanwhile. A wrapper that a tool put on the context
+   * while it was followed took a follower for the context's function, so a follower asked from inside a call makes it.
+   */
+  private make(name: string, args: unknown[], original = this.own.get(name)?.original): unknown {
+    const nested = this.making;
+    this.making = true;
+    try {
+      return (original ?? this.native[name] as Method).apply(this.context, args);
+    } finally {
+      this.making = nested;
+    }
   }
 
   /** Puts the followers before the context's calls: before its prototype's, and before the functions it has of its own. */
@@ -386,17 +407,17 @@ export class RepeatedFrames {
   private followed(name: string, original?: Method): Method {
     const answers = !NEUTRAL.has(name) && ANSWERS.test(name), builds = BUILDS.test(name), neutral = NEUTRAL.has(name);
     const follow = (args: unknown[]): boolean => this.follow(name, args, answers, builds);
-    // An own function's follower may outlive the attempt, in the hands of who took it for the context's: it knows its call.
-    const make = (args: unknown[]) => (original ? original.apply(this.context, args) : this.make(name, args));
-    if (ASKS.test(name)) return (...args) => this.ask(name, args);
+    // A follower may outlive the attempt, in the hands of who took it for the context's: it knows its call.
+    const make = (args: unknown[]) => this.make(name, args, original ?? this.native[name] as Method);
+    if (ASKS.test(name)) return (...args) => (this.making ? make(args) : this.ask(name, args, make));
     return neutral
       ? (...args) => make(args)
-      : (...args) => (follow(args) ? undefined : make(args));
+      : (...args) => (!this.making && follow(args) ? undefined : make(args));
   }
 
   /** A question about the context's state: a held frame answers it as the recorded one was answered at the same place. */
-  private ask(name: string, args: unknown[]): unknown {
-    const asked = () => this.make(name, args);
+  private ask(name: string, args: unknown[], make: (args: unknown[]) => unknown): unknown {
+    const asked = () => make(args);
     if (this.phase === "off" || !this.inFrame) return asked();
     if (this.phase === "record") {
       const answer = asked();
@@ -463,21 +484,22 @@ export class RepeatedFrames {
   private keep(calls: Call[], name: string, args: readonly unknown[]): void {
     const kept: unknown[] = [];
     for (const value of args) {
-      if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
+      if (typeof value !== "object" || value === null) kept.push(value);
+      else if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
         this.bytes += value.byteLength;
+        if (this.bytes > MAX_RECORDED_BYTES) {
+          this.stop(true, "too much uploaded");
+          this.inFrame = false;
+          return;
+        }
         kept.push(copied(value));
       } else if (Array.isArray(value)) kept.push(copied(value));
       // An image, a canvas or a video: its pixels may change with the object the same. A buffer without a view likewise.
-      else if (value instanceof ArrayBuffer || value instanceof DataView || /Image|Canvas|Video|Bitmap|Frame$/.test((value as object | null)?.constructor?.name ?? "")) {
+      else if (value instanceof ArrayBuffer || value instanceof DataView || /Image|Canvas|Video|Bitmap|Frame$|^SharedArrayBuffer$/.test(value.constructor?.name ?? "")) {
         this.stop(true, `${name} from an image`);
         this.inFrame = false;
         return;
       } else kept.push(value);
-    }
-    if (this.bytes > MAX_RECORDED_BYTES) {
-      this.stop(true, "too much uploaded");
-      this.inFrame = false;
-      return;
     }
     calls.push({ name, args: kept });
   }

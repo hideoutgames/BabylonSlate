@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RepeatedFrames, type RepeatedFramesEngine } from "./repeated-frames";
 
 const COLOR_BUFFER_BIT = 0x4000, BLEND = 0x0be2, FRAMEBUFFER = 0x8d40, TEXTURE0 = 0x84c0, TEXTURE_2D = 0x0de1;
@@ -31,6 +31,8 @@ class FakeContext {
   drawArrays(_mode: number, first: number, count: number) { this.#note("draw", first, count); }
   bindBufferBase(target: number, index: number) { this.#note("base", target, index); }
   beginTransformFeedback() { this.#note("feedback"); }
+  framebufferTextureLayer(_target: number, _attachment: number, _texture: object, _level: number, layer: number) { this.#note("layer", layer); }
+  copyTexSubImage2D() { this.#note("copy"); }
   createTexture() { this.#note("create"); return {}; }
   fenceSync() { this.#note("fence"); return {}; }
   getError() { this.#note("error"); return 0; }
@@ -198,6 +200,34 @@ describe("frames that repeat the last one", () => {
     expect(own.drawArrays).toBe(probe);
   });
 
+  it("makes each call once where a tool wrapped a call of the context while frames were held", () => {
+    const { rest, frame, gl, wait } = harness();
+    rest(picture());
+    // What the wrapper takes for the context's own call is a follower.
+    const taken = gl.drawArrays, asked = gl.isEnabled;
+    gl.drawArrays = function (this: FakeContext, ...args) { taken.apply(this, args); };
+    gl.isEnabled = function (this: FakeContext, ...args) { return asked.apply(this, args); };
+    const draw = (value: number) => (context: FakeContext) => { context.isEnabled(BLEND); picture(value)(context); };
+    for (let index = 0; index < 600; index++) expect(frame(draw(index)).made).toEqual(made(draw(index)));
+    wait(5000);
+    expect(rest(draw(1))).toEqual({ made: [], repeated: true });
+    expect(frame(draw(2)).made).toEqual(made(draw(2)));
+  });
+
+  it("looks ever more rarely where the canvas is resized at every frame, as two views of different sizes do", () => {
+    const { frame, frames } = harness();
+    for (let index = 0; index < 60 * 60; index++) { frames.release(); frame(picture()); }
+    expect(frames.stats().recorded).toBeLessThan(25);
+  });
+
+  it("copies nothing of an upload larger than it keeps", () => {
+    const { frame, frames } = harness();
+    const data = new Uint8Array(9 * 1024 * 1024), slice = vi.spyOn(data, "slice");
+    frame((gl) => { gl.bufferSubData(1, 0, data as unknown as Float32Array); });
+    expect(slice).not.toHaveBeenCalled();
+    expect(frames.stats().ended).toBe("too much uploaded");
+  });
+
   it("is not held while anything is drawn between two frames: it works from the state the frame left", () => {
     const { frames, frame, gl } = harness();
     // Another view's draw, the same after every frame: with the frame held, it would draw with its own leftovers.
@@ -272,6 +302,40 @@ describe("a frame that reads what the last one drew", () => {
       gl.bindFramebuffer(FRAMEBUFFER, target);
       gl.bindTexture(TEXTURE_2D, null);
       gl.clear(COLOR_BUFFER_BIT);
+    });
+  });
+
+  it("is never held: it blends into a layer attached after the one it cleared", () => {
+    never((gl) => {
+      gl.bindFramebuffer(FRAMEBUFFER, target);
+      gl.framebufferTextureLayer(FRAMEBUFFER, COLOR_ATTACHMENT0, target.texture, 0, 0);
+      gl.clear(COLOR_BUFFER_BIT);
+      gl.framebufferTextureLayer(FRAMEBUFFER, COLOR_ATTACHMENT0, target.texture, 0, 1);
+      gl.enable(BLEND);
+      gl.drawArrays(4, 0, 3);
+      gl.disable(BLEND);
+    });
+  });
+
+  it("is never held: it copies into a texture that it sampled before", () => {
+    never((gl) => {
+      gl.bindFramebuffer(FRAMEBUFFER, null);
+      gl.clear(COLOR_BUFFER_BIT);
+      gl.activeTexture(TEXTURE0);
+      gl.bindTexture(TEXTURE_2D, target.texture);
+      gl.drawArrays(4, 0, 3);
+      gl.copyTexSubImage2D();
+    });
+  });
+
+  it("is never held: it copies the canvas before it draws on it", () => {
+    never((gl) => {
+      gl.bindFramebuffer(FRAMEBUFFER, null);
+      gl.activeTexture(TEXTURE0);
+      gl.bindTexture(TEXTURE_2D, target.texture);
+      gl.copyTexSubImage2D();
+      gl.clear(COLOR_BUFFER_BIT);
+      gl.drawArrays(4, 0, 3);
     });
   });
 

@@ -2992,9 +2992,11 @@ function initializeEngine(
     const engineClock = engine as unknown as { _deltaTime: number };
     const engineDelta = engineClock._deltaTime;
     engineClock._deltaTime = scheduler.takeFrameDelta(engineDelta);
+    // An editor view that idled holds its image from the first frame it is active again, which may fail or be held back.
+    if (repeatedFrames && registeredView && !mayRepeat(frameStart)) holdPresentedImage(engine, registeredView);
     // Loads, first presentations, captures, recordings, read-backs and GPU probes need the frame on the GPU.
     repeatedFrames?.begin(frameStart, mayRepeat(frameStart) && !loadingFrame && !worldLoading && !pendingPresentations.size && !frameScope && !profileReceipt &&
-      !presentedImageRequests.length && !existingGpuProbe(engine)?.active && !webGlCallsTimed(engine) && !webGlDrawsStubbed(engine));
+      !presentedImageRequests.length && !existingGpuProbe(engine)?.active && !existingGpuBusyProbe(engine)?.measuring && !webGlCallsTimed(engine) && !webGlDrawsStubbed(engine));
     let repeated: boolean;
     try {
       let presentingLayers = NO_PRESENTING_LAYERS;
