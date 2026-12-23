@@ -6,26 +6,39 @@ import { reconcileDataDefinitionDefault, structFieldKey } from "@haptic/scriptin
 import {
   AssetLoadingField, AssetPicker, ClassPicker, PanelFrame, PinListEditor,
   PropertyGrid, PropertySectionTitle, TypeColorMark, VariableTypeFields, assetRowIdentity, classRowIdentity,
-  humanizePropertyLabel, pinPickerColorVar, pinPickerLabel, type PropertyRow,
+  humanizePropertyLabel, pinPickerColorVar, pinPickerLabel, type PinListRow, type PropertyRow,
 } from "@haptic/editor-kit";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
 import { DATA_DEFINITION_FIELD_TYPES, useDataDefinitionEditing } from "../context/data-definition-editing-context";
 import { DataValueEditor } from "../components/data-value-editor";
+import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
 import { assetRefPickerItems, offersAssetLoadingPolicy } from "../lib/asset-ref-picker-types";
 
 /** Compact field authoring; selected field settings live in the Details dock. */
 export function DataDefinitionFieldsPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { definition, selected, setSelectedId, changeFields, duplicateField, readOnly, error, issues, typeAssets, catalog } = useDataDefinitionEditing();
+  const { doc, guid, definition, selected, setSelectedId, changeFields, removeField, duplicateField, readOnly, error, issues, typeAssets, catalog } = useDataDefinitionEditing();
+  const deleteCheck = useDeleteWithReferenceCheck();
+  const changeRows = (rows: PinListRow[]) => {
+    const removed = definition.fields.find(field => !rows.some(row => row.id === field.id));
+    if (!removed) return changeFields(rows);
+    // Removing a field other assets use asks first, as removing a Structure field does. Data Trees keep its values (Retained Values).
+    deleteCheck.requestDelete({
+      owner: doc ? { path: doc.ref.path, content: doc.content } : null,
+      targets: guid ? [{ kind: "structField", structGuid: guid, fieldId: structFieldKey(removed) }] : [],
+      label: removed.name || "Unnamed Field",
+      perform: () => removeField(removed),
+    });
+  };
   return <PanelFrame data-testid="data-definition-fields-panel">
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-2">
       {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
       {issues.length ? <Alert variant="destructive"><AlertDescription><ul className="list-disc pl-4">{issues.map((issue, index) => <li key={`${issue.path}:${issue.code}:${index}`}>{issue.path ? `${issue.path}: ` : ""}{issue.message}</li>)}</ul></AlertDescription></Alert> : null}
       <PinListEditor
         rows={definition.fields.map(field => ({ ...field, type: field.typeId, defaultValue: undefined }))}
-        onChange={changeFields} onDuplicate={duplicateField} selectedId={selected?.id} onSelect={setSelectedId}
+        onChange={changeRows} onDuplicate={duplicateField} selectedId={selected?.id} onSelect={setSelectedId}
         itemLabel="Field" addPosition="top" showDetails={false} showOptional={false} showDefault={false}
         types={DATA_DEFINITION_FIELD_TYPES} structAssetType="DataDefinition" typeAssets={typeAssets}
         classEntries={catalog.classEntries} readOnly={readOnly}
@@ -35,6 +48,7 @@ export function DataDefinitionFieldsPanel(_props: IDockviewPanelProps) {
       />
       {definition.fields.length === 0 ? <Empty><EmptyHeader><EmptyTitle>No Fields</EmptyTitle><EmptyDescription>Add a field above, then edit its type, default and rules in the Inspector. Reopen the Inspector from the Windows menu.</EmptyDescription></EmptyHeader></Empty> : null}
     </div>
+    {deleteCheck.dialog}
   </PanelFrame>;
 }
 

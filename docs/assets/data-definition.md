@@ -16,7 +16,7 @@ Or right-click a [Structure](structure.md) and choose **Create Data Definition**
 
 Double-tap a Data Definition to open it.
 
-- **Fields**: one row per field, with its name and type. Use **Add Field** to add one and select a row to edit it. **Duplicate**, beside **Add Field**, adds a copy of the selected field with the same type, default and rules, named like **Damage_1**, right after it. A row's buttons move it up or down or remove it.
+- **Fields**: one row per field, with its name and type. Use **Add Field** to add one and select a row to edit it. **Duplicate**, beside **Add Field**, adds a copy of the selected field with the same type, default and rules, named like **Damage_1**, right after it. A row's buttons move it up or down or remove it. Removing a field that graphs, Data Trees or other assets use first shows a **Delete** dialog that lists them, as removing a [Structure](structure.md) field does.
 - **Inspector**: the settings of the selected field. If it is closed, reopen it from the **Windows** menu.
 
 ## Settings
@@ -37,7 +37,7 @@ Double-tap a Data Definition to open it.
 
 ## Notes
 
-- New entries start from the Definition's defaults, then keep their own values. Renaming a field keeps every entry's value. Duplicating a Data Definition in the **Content Browser** gives the copy its own fields, so entries of the copy and of the original never mix; copying a folder points its Data Trees at the copies inside it, values included. When the Definition changes in another way, an entry that uses it shows **Definition Changed** with **Review Changes**.
+- New entries start from the Definition's defaults, then keep their own values. Renaming a field keeps every entry's value. Duplicating a Data Definition in the **Content Browser** gives the copy its own fields, so entries of the copy and of the original never mix; copying a folder points its Data Trees at the copies inside it, values included. When the Definition changes in another way, an entry that uses it shows **Definition Changed** with **Review Changes**. A removed field's values stay in Data Trees as [Retained Values](data-tree.md#notes); graph nodes wired to it are reported in **Compiler Results**.
 - A Data Definition also works as a variable type, so scripts can build and break records with **Make** and **Break** nodes.
 - Right-click a Data Definition and choose **Create Data Tree** for a Data Tree that uses it, or **Create Linked Save Game** for a [Save Game](save-game.md#fields-from-a-data-definition) whose fields come from it. Field changes here reach the Save Game.
 

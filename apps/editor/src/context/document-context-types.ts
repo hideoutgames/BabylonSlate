@@ -493,6 +493,7 @@ export interface DocumentContextValue {
     next: SerializedScene,
     options?: { mergeKey?: string },
   ) => Promise<boolean>;
+  /** Whether the document holds `next`, also when it already did; false when the edit was refused (closed, read-only or locked). */
   applyAssetDocumentChange: (
     id: string,
     next: Record<string, unknown>,
