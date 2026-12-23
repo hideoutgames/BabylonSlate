@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { GraphClassMember, SerializedGraph } from "@haptic/core";
 import type { ComponentProps } from "react";
 import { subclassClassEntries } from "../lib/component-property-rows";
@@ -55,6 +55,20 @@ describe("the assets in a collection variable's default", () => {
     fireEvent.click(await screen.findByText("Coin"));
     expect(written()).toEqual(["", "coin"]);
   });
+});
+
+it("names each field of a Structure in an Array, and no single value", () => {
+  renderMember({ typeId: "struct", typeClassId: "loot", container: "array", defaultValue: [{ icon: "", count: 1 }, { icon: "", count: 7 }] });
+  const labels = (item: HTMLElement) =>
+    [...item.querySelectorAll('[data-slot="field-label"]')].map((label) => [label.textContent, label.classList.contains("sr-only")]);
+  for (const name of ["Item 1", "Item 2"]) {
+    expect(labels(screen.getByRole("group", { name }))).toEqual([["Icon", false], ["Count", false]]);
+  }
+  expect((within(screen.getByRole("group", { name: "Item 2" })).getByLabelText("Count") as HTMLInputElement).value).toBe("7");
+  cleanup();
+
+  renderMember({ typeId: "int", container: "array", defaultValue: [4] });
+  expect(labels(screen.getByTestId("inspector-member-defaults"))).toEqual([["Item 1", true]]);
 });
 
 describe("a Class variable's Default", () => {
