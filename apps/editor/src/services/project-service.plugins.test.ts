@@ -407,6 +407,11 @@ describe("ProjectService plugin roots", () => {
     expect(await storage.readText("plugins/starter-content-1/notes.txt")).toBe("keep");
     // The copy keeps the engine plugin's asset ids, so references to them stay.
     expect(service.registry!.getByGuid(STARTER_ACTOR_GUID)?.path).toBe("plugins/starter-content-2/assets/StarterActor.class.hasset");
+
+    // Importing it again finds the project copy: it asks, then replaces that folder, and adds no other.
+    expect(await service.importPlugin(encodeProjectZip(files))).toMatchObject({ status: "conflict", plan: { folderName: "starter-content-2" } });
+    expect(await service.importPlugin(encodeProjectZip(files), "replace")).toMatchObject({ status: "imported", descriptor: { folderName: "starter-content-2" } });
+    expect((await storage.readdir("plugins")).map((entry) => entry.name).sort()).toEqual(["starter-content", "starter-content-1", "starter-content-2"]);
   });
 
   it("returns a Keep/Replace conflict for the same guid and version", async () => {
