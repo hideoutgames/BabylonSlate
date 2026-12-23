@@ -32,7 +32,7 @@ import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaul
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
 import {
-  applyEnvironmentLighting, buildSceneLayerHud, createMirrorSurfaceMesh, createSkyboxMesh, isEnvironmentLightingReady, mirrorDiagnostics, pendingDriverEffects, readEngineDrawCalls,
+  applyEnvironmentLighting, buildSceneLayerHud, createMirrorSurfaceMesh, createSkyboxMesh, isEnvironmentLightingReady, mirrorDiagnostics, pendingDriverEffects,
   resolveSkyboxCubeTexture, retainWaterPlanarReflections, SCENE_LAYER_HUD_CANVAS, SceneLayerCompositor, sceneDecalStats, sceneReflectionProbes, setDecalMaterialSource,
   setSceneRenderSettings, setUnlitMaterial, upsertDecals,
 } from "@haptic/render/editor-proofs";
@@ -53,8 +53,8 @@ export type ContextRestoreProof = {
   height: number;
   before: number[];
   after: number[];
-  /** What the subject drew before and after, to prove the world shows it. */
-  drawn: { before: number; after: number };
+  /** The restored world without its subject, to prove the other two show it. */
+  without: number[];
   renderer: string;
 };
 
@@ -85,13 +85,13 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
   try {
     scene.clearColor = new Color4(0.05, 0.06, 0.09, 1);
     configureEditorRenderingGroups(scene);
-    setSceneRenderSettings(scene, {
+    const render = (effects: unknown) => setSceneRenderSettings(scene, {
       mode: "pbr",
-      effects: normalizeRenderEffectsSettings(subject === "effects"
-        ? { ambientOcclusion: { enabled: true }, bloom: { enabled: true }, reflections: { enabled: true } } : {}),
+      effects: normalizeRenderEffectsSettings(effects),
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" }, water: { reflections: "planar" } }),
       shadows: normalizeShadowSettings({ cascades: 1, mapSize: 512, distance: 3000 }),
     });
+    render(subject === "effects" ? { ambientOcclusion: { enabled: true }, bloom: { enabled: true }, reflections: { enabled: true } } : {});
     const camera = new FreeCamera("Main Camera", new Vector3(0, 260, -700), scene);
     camera.setTarget(new Vector3(0, 60, 100));
     camera.minZ = 10;
@@ -129,17 +129,20 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
 
     const lights: Light[] = [];
     const authored = (light: Light, color: number[], intensity: number, castShadows: boolean, outerAngle = 70, innerAngle = 40) => {
-      applyAuthoredLightProperties(light, { color, intensity, castShadows, range: 1200, outerAngle, innerAngle, groundColor: [0.2, 0.18, 0.15] });
+      const apply = (shadows: boolean) =>
+        applyAuthoredLightProperties(light, { color, intensity, castShadows: shadows, range: 1200, outerAngle, innerAngle, groundColor: [0.2, 0.18, 0.15] });
+      apply(castShadows);
       lights.push(light);
+      return { withoutShadow: () => apply(false) };
     };
     if (subject !== "sky" && subject !== "probe") {
       authored(new HemisphericLight("fill", Vector3.Up(), scene), [0.5, 0.6, 0.8], 0.25, false);
       authored(new DirectionalLight("sun", new Vector3(0.4, -0.8, 0.5).normalize(), scene), [1, 0.95, 0.85], subject === "localShadows" ? 0.3 : 2, true);
     }
 
-    /** Whether the subject is whole, and how much of it has drawn; `extra` draws with each frame after the world. */
+    /** Whether the subject is whole, and what takes it out of the world again. */
     let ready = () => true;
-    let drawn = () => 1;
+    let hide = () => render({});
     let beforeWorld = () => {};
     let afterWorld = () => {};
 
@@ -153,8 +156,8 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
         { id: "b", classId: "DecalComponent", properties: { materialGuid: "scorch", size: [90, 200, 90], tint: [0.2, 1, 0.2], fadeAngle: 180 },
           transform: { position: [-160, 40, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } },
       ] as unknown as Parameters<typeof decalBindings>[0]));
-      drawn = () => sceneDecalStats(scene).draws;
       ready = () => sceneDecalStats(scene).draws > 0 && sceneDecalStats(scene).pending === 0;
+      hide = () => upsertDecals(scene, "decal", root, []);
     }
     if (subject === "sky" || subject === "probe") {
       const cube = resolveSkyboxCubeTexture(scene);
@@ -162,6 +165,7 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
       createSkyboxMesh(scene, "sky", cube);
       applyEnvironmentLighting(scene, null, undefined, { skybox: true });
       ready = () => isEnvironmentLightingReady(scene);
+      hide = () => applyEnvironmentLighting(scene, null);
     }
     if (subject === "probe") {
       // A closed box of its own around the ball, so what the ball reflects is the capture's.
@@ -177,16 +181,18 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
       probes.upsert("probe", root, [{ id: "probe", properties: { ...parseReflectionProbeProperties({ size: [800, 400, 800], enabled: true }) }, transforms: [] }]);
       const sky = ready;
       ready = () => sky() && probes.diagnostics().every((entry) => entry.published);
+      hide = () => probes.upsert("probe", root, []);
     }
     if (subject === "localShadows") {
-      authored(new SpotLight("spot", new Vector3(-250, 400, -50), new Vector3(0.3, -1, 0.4).normalize(), 1, 2, scene), [1, 0.4, 0.2], 40, true, 70, 50);
-      authored(new PointLight("bulb", new Vector3(0, 220, 180), scene), [0.6, 0.85, 1], 25, true);
+      const spot = authored(new SpotLight("spot", new Vector3(-250, 400, -50), new Vector3(0.3, -1, 0.4).normalize(), 1, 2, scene), [1, 0.4, 0.2], 40, true, 70, 50);
+      const bulb = authored(new PointLight("bulb", new Vector3(0, 220, 180), scene), [0.6, 0.85, 1], 25, true);
+      hide = () => { spot.withoutShadow(); bulb.withoutShadow(); };
     }
     if (subject === "mirror") {
       const mirror = createMirrorSurfaceMesh(scene, "mirror", parseMirrorProperties({ width: 500, height: 260 }));
       mirror.position.set(0, 140, 380);
-      drawn = () => mirrorDiagnostics(scene)?.draws ?? 0;
-      ready = () => drawn() > 0;
+      ready = () => (mirrorDiagnostics(scene)?.draws ?? 0) > 0;
+      hide = () => mirror.setEnabled(false);
     }
     if (subject === "water") {
       disposers.push(retainWaterPlanarReflections(scene));
@@ -205,6 +211,7 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
       const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 1600, length: 1600, resolution: 8 }), water, compiled.material);
       lake.position.set(0, 10, 300);
       disposers.push(() => lake.dispose());
+      hide = () => lake.setEnabled(false);
       beforeWorld = () => updateSceneWater(scene, false, true);
     }
     if (subject === "captures") {
@@ -217,6 +224,7 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
       const lens = new Mesh("Lens", scene);
       lens.position.set(-300, 250, -300);
       lens.rotationQuaternion = Quaternion.FromEulerAngles(0.35, 0.6, 0);
+      const screens: Mesh[] = [];
       for (const [index, quality] of CAPTURES.entries()) {
         captures.configure(quality, {
           ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: quality, quality, enabled: true, captureEveryFrame: false, fieldOfView: 60, nearClip: 10, farClip: 6000,
@@ -224,18 +232,20 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
         // Shown on a screen of its own.
         const screen = MeshBuilder.CreatePlane(`${quality} screen`, { size: 220 }, scene);
         screen.position.set(index ? 180 : -180, 260, 420);
+        screens.push(screen);
         setUnlitMaterial(screen, { textured: true, backFaceCulling: true, fog: false, role: "world" },
           { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false });
         captures.request(quality);
       }
-      drawn = () => captures.diagnostics().reduce((sum, entry) => sum + entry.draws, 0);
       ready = () => captures.diagnostics().every((entry) => entry.published);
+      hide = () => { for (const screen of screens) screen.setEnabled(false); };
     }
     if (subject === "hud" || subject === "worldLayer") {
       const node = new Mesh("sign", scene);
       node.position.set(0, 180, 200);
       const world = subject === "worldLayer";
-      const compositor = new SceneLayerCompositor({ engine, worldScene: scene, worldCamera: () => camera, hostNode: () => node });
+      let shown = true;
+      const compositor = new SceneLayerCompositor({ engine, worldScene: scene, worldCamera: () => camera, hostNode: () => shown ? node : null });
       disposers.push(() => compositor.dispose());
       const { layerActorClassId: _class, layerAssetGuid: _asset, ...display } = parseLayerComponentProperties({ drawSize: [480, 270], space: "world", manualRedraw: true });
       void _class; void _asset;
@@ -264,27 +274,24 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
       beforeWorld = () => { if (world) compositor.beforeWorld(presented ? undefined : presenting); };
       afterWorld = () => {
         if (world) presented ||= compositor.worldHostDrawCount > 0;
-        else compositor.render(presenting, (_id, render) => { presented = render(); });
+        else if (shown) compositor.render(presenting, (_id, draw) => { presented = draw(); });
       };
+      hide = () => { shown = false; };
       engine.onContextRestoredObservable.add(() => compositor.invalidate());
       ready = () => presented;
     }
 
     const view = new SceneRenderCoordinator(scene, { leanPreparation: true });
     disposers.push(() => view.dispose());
-    let layerDraws = 0;
     const frame = () => {
       engine.beginFrame();
       try {
         beforeWorld();
         const result = view.render();
-        const calls = readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
         afterWorld();
-        layerDraws = readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]) - calls;
         return result;
       } finally { engine.endFrame(); }
     };
-    if (subject === "hud") drawn = () => layerDraws;
     const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 16));
     /** The frame after everything the world shows has settled; an answer that never settles is drawn as it stands. */
     const settle = async (what: string, strict: boolean) => {
@@ -303,15 +310,15 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
         await tick();
       }
       const pixels = await engine.readPixels(0, 0, WIDTH, HEIGHT);
-      return { pixels: Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)), drawn: drawn() };
+      return Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength));
     };
     const before = await settle("before the loss", true);
     await loseAndRestoreContext(engine);
     const after = await settle("after the restore", false);
-    return {
-      width: WIDTH, height: HEIGHT, before: before.pixels, after: after.pixels, drawn: { before: before.drawn, after: after.drawn },
-      renderer: engine.getGlInfo().renderer,
-    };
+    ready = () => true;
+    hide();
+    const without = await settle("without its subject", false);
+    return { width: WIDTH, height: HEIGHT, before, after, without, renderer: engine.getGlInfo().renderer };
   } finally {
     for (const dispose of disposers.reverse()) await dispose();
     scene.dispose();

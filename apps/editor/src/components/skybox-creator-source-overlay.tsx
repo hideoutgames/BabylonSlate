@@ -176,8 +176,10 @@ export function SkyboxCreatorSourceOverlay({
       // Only the image and its handles take pointers, so the artboard pans around them.
       className="pointer-events-none absolute inset-0 z-10"
       onPointerMove={(event) => {
-        if (!pointers.current.has(event.pointerId)) return;
+        const last = pointers.current.get(event.pointerId);
         const client = eventClient(event);
+        // A pen or finger pressed harder reports a move that goes nowhere.
+        if (!last || (client.x === last.x && client.y === last.y)) return;
         pointers.current.set(event.pointerId, client);
         if (drag.current) update(client.x, client.y, event.shiftKey);
       }}

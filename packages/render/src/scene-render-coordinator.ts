@@ -403,7 +403,7 @@ export class SceneRenderCoordinator {
 
   diagnostics() { return this.graph.diagnostics(); }
 
-  /** Debug (`renderreset graph`): builds the view's graph again with nothing changed, as a new run of frames. */
+  /** Builds the view's graph again with nothing changed, as a new run of frames: in a restored graphics context, and for `renderreset graph`. */
   rebuildGraph(): void {
     this.graph.rebuildGraph();
     this.invalidate();

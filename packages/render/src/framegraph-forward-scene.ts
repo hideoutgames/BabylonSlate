@@ -957,7 +957,7 @@ export class ForwardSceneFrameGraph {
     this.markReadinessDirty("invalidate");
   }
 
-  /** Debug (`renderreset graph`): the next preparation builds the graph again, with nothing changed. */
+  /** Releases the graph, and the next preparation builds it again, with nothing changed (`SceneRenderCoordinator.rebuildGraph`). */
   rebuildGraph(): void {
     this.postProcessRevision += 1;
     if (!this.pending) this.releaseGraph();

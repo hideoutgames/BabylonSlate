@@ -913,9 +913,8 @@ export class SceneDecalHost {
         this.totalDraws += 1;
       }
       for (const material of [...this.firstDraws]) {
-        const slot = this.slots.get(material);
-        if (!slot || isDisposedNodeMaterial(material, this.scene)) { this.firstDraws.delete(material); continue; }
-        if (draw(slot, [], false)) this.firstDraws.delete(material);
+        if (!this.slots.has(material) || isDisposedNodeMaterial(material, this.scene)) { this.firstDraws.delete(material); continue; }
+        if (draw(this.slotFor(material, 1), [], false)) this.firstDraws.delete(material);
       }
     } finally {
       engine.setAlphaMode(Constants.ALPHA_DISABLE);

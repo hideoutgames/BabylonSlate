@@ -47,14 +47,14 @@ for (const [subject, title] of SUBJECTS) {
     await page.goto("/?test=1&contextRestoreProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __contextRestoreProof?: unknown }).__contextRestoreProof === "function");
     const result = await page.evaluate((subject) => (window as unknown as { __contextRestoreProof: Proof }).__contextRestoreProof(subject), subject);
-    for (const name of ["before", "after"] as const) {
+    for (const name of ["before", "after", "without"] as const) {
       await testInfo.attach(`${subject}-${name}.png`, {
         body: Buffer.from(encodeRgbaPng(result.width, result.height, new Uint8Array(result[name]))), contentType: "image/png",
       });
     }
-    // The subject drew, and drew again.
-    expect(result.drawn.before).toBeGreaterThan(0);
     expect(differences(result.before, result.after, result.width, 1)).toEqual({ count: 0, first: [] });
+    // The world shows what the test is about: without it, much of the image is another.
+    expect(differences(result.before, result.without, result.width, 8).count).toBeGreaterThan(400);
     expect(errors).toEqual([]);
   });
 }

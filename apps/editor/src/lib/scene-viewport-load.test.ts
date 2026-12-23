@@ -57,13 +57,17 @@ it("reloads effective shadow changes in PBR and CEL and restores inherited value
   }
 });
 
-it("reloads for the effects a Scene's Post-Processing overrides turn on or off, never for their values", () => {
+it("reloads for the effects a Scene's Post-Processing overrides turn on or off or compile, never for their other values", () => {
   const project = { effects: normalizeRenderEffectsSettings({ bloom: { enabled: true } }) };
   const initial = key(project);
   expect(key(project, {}, {}, {}, null, { bloom: { enabled: true } })).toBe(initial);
   // The view applies the overrides itself, with the Scene: these reach it live, and so does taking them back.
-  expect(key(project, {}, {}, {}, null, { bloom: { weight: 0.3, kernel: 32 }, exposure: 2, vignette: { color: [1, 0, 0] } })).toBe(initial);
-  for (const overrides of [{ bloom: { enabled: false } }, { toneMapping: "aces" }, { colorGrading: { lutTextureGuid: "lut" } }] as const) {
+  expect(key(project, {}, {}, {}, null, { bloom: { weight: 0.3 }, exposure: 2, vignette: { color: [1, 0, 0] } })).toBe(initial);
+  for (const overrides of [
+    { bloom: { enabled: false } }, { toneMapping: "aces" }, { colorGrading: { lutTextureGuid: "lut" } },
+    // Numbers a program is built with compile a new one.
+    { bloom: { kernel: 32 } }, { ambientOcclusion: { samples: 8 } }, { volumetricLighting: { steps: 12 } }, { volumetricLighting: { maxLights: 2 } },
+  ] as const) {
     const overridden = key(project, {}, {}, {}, null, overrides);
     expect(overridden).not.toBe(initial);
     // The project's effects stay the project's: a value the Scene stops overriding returns to them.

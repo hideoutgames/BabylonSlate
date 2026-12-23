@@ -77,6 +77,8 @@ type Probe = {
   published: boolean;
   /** Static-mesh set of the last capture drawn; an unchanged set skips a recapture, and a forced one clears it. */
   captured: string;
+  /** When that set was last asked for (`REFLECTION_PROBE_MESH_WAIT_MS`). */
+  askedAt: number;
   /** A capture or filter is in flight; another waits for it. */
   busy: boolean;
   failed: boolean;
@@ -135,6 +137,8 @@ export class ReflectionProbes {
   private dirtyAt = -1;
   /** When the wait for the mesh changes under way began (`REFLECTION_PROBE_MESH_WAIT_MS`). */
   private dirtySince = -1;
+  /** Bumped when the graphics context is restored: a capture of the lost one publishes nothing. */
+  private context = 0;
   private disposed = false;
   private authored: SerializedScene | null = null;
   private readonly world = Matrix.Identity();
@@ -165,8 +169,12 @@ export class ReflectionProbes {
     scene.onBeforeRenderObservable.add(this.beforeRender);
     scene.onNewMeshAddedObservable.add(this.meshesChanged);
     scene.onMeshRemovedObservable.add(this.meshesChanged);
-    // The restored context's cubes are empty. Nothing is settling: the captures start with the next frame.
+    // The restored context's cubes are empty: the meshes reflect the scene's environment until each probe captured
+    // again. Nothing is settling, so the captures start with the next frame.
     onContextRestored(scene, () => {
+      this.context++;
+      for (const probes of this.probes.values()) for (const probe of probes) probe.published = false;
+      this.republish();
       this.markDirty(true);
       this.dirtySince -= REFLECTION_PROBE_MESH_WAIT_MS;
     });
@@ -203,7 +211,7 @@ export class ReflectionProbes {
       }
       next.push({
         actorId, id: binding.id, properties: binding.properties, local, root,
-        min: new Vector3(), max: new Vector3(), volume: 0, published: false, captured: "", busy: false, failed: false,
+        min: new Vector3(), max: new Vector3(), volume: 0, published: false, captured: "", askedAt: -Infinity, busy: false, failed: false,
       });
     }
     for (const probe of previous.values()) this.retire(probe);
@@ -332,7 +340,8 @@ export class ReflectionProbes {
     for (const probes of this.probes.values()) for (const probe of probes) this.place(probe);
     if (this.dirtyAt < 0) return;
     const now = performance.now();
-    if (now - this.dirtyAt < REFLECTION_PROBE_RECAPTURE_DELAY_MS && now - this.dirtySince < REFLECTION_PROBE_MESH_WAIT_MS) return;
+    const settled = now - this.dirtyAt >= REFLECTION_PROBE_RECAPTURE_DELAY_MS;
+    if (!settled && now - this.dirtySince < REFLECTION_PROBE_MESH_WAIT_MS) return;
     // One capture per frame: six draws of the static scene are the CPU cost.
     // The signature is built once, for the first probe that can take a capture: none while every probe is busy.
     let signature: string | undefined;
@@ -341,8 +350,10 @@ export class ReflectionProbes {
     for (const probes of this.probes.values()) for (const probe of probes) {
       if (probe.busy) { pending = true; continue; }
       if (probe.failed) continue;
+      // While the static set itself keeps changing, each probe follows it once per wait.
+      if (!settled && probe.captured && now - probe.askedAt < REFLECTION_PROBE_MESH_WAIT_MS) { pending = true; continue; }
       signature ??= this.staticSignature();
-      if (probe.captured === signature) continue;
+      if (probe.captured === signature) { probe.askedAt = now; continue; }
       if (this.capture(probe, signature)) return;
       // The ledger refused a published probe's new capture cube: let the next probe take this frame's capture.
       refused = true;
@@ -526,13 +537,13 @@ export class ReflectionProbes {
 
   /**
    * Takes this frame's capture for `probe`: draws it and starts its filtering. Returns false, taking nothing, when the
-   * ledger refuses a published probe's new capture cube: the probe keeps its last filtered cube and stays dirty, to
+   * ledger refuses a new capture cube to a probe that has its filtered one: it keeps what it shows and stays dirty, to
    * retry. A refused first capture has nothing to show and fails.
    */
   private capture(probe: Probe, signature: string): boolean {
     const target = this.ensureTarget(probe);
     if (!target) {
-      if (probe.published) return false;
+      if (probe.target) return false;
       probe.failed = true;
       return true;
     }
@@ -605,8 +616,10 @@ export class ReflectionProbes {
     probe.busy = true;
     // Noted before the filter runs: an edit made meanwhile clears it, and the probe captures again.
     probe.captured = signature;
+    probe.askedAt = performance.now();
     const engine = this.scene.getEngine();
-    const current = () => !this.disposed && probe.target === target;
+    const { context } = this;
+    const current = () => !this.disposed && probe.target === target && context === this.context;
     void filterEnvironment(engine, texture, target.filtered)
       .then(() => current() ? environmentPolynomial(target.filtered.cube, current, { rgbd: false, gamma: false, exactSrgb: false }) : null)
       .then((polynomial) => {
@@ -620,8 +633,7 @@ export class ReflectionProbes {
           markSceneReadinessDirty(this.scene, "reflectionProbes");
         }
       }, (error: unknown) => {
-        // One superseded meanwhile (an edit, a lost context) captures again.
-        if (!current() || probe.captured !== signature) return;
+        if (!current()) return;
         probe.failed = true;
         console.warn(`[render] Reflection probe ${probe.id} filtering failed: ${String(error)}`);
       })

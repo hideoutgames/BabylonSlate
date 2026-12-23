@@ -312,7 +312,7 @@ function TimelineLegend({ tracks, budget, tickLimit, metric, longTasksUnreported
       <span className={cn("size-2 rounded-[2px]", COLOR_CLASS[segment.color])} />{segment.label}
     </span>) : <span>{METRICS.find((entry) => entry.value === metric)?.label}</span>}
     <span className="flex items-center gap-1 whitespace-nowrap"><span className="w-3 border-t border-dashed border-destructive" aria-hidden="true" />
-      <LabelHint hint={`A frame may take ${budget.toFixed(2)} ms, a quarter more than the interval the game was paced at. A tick's script and physics may take that interval less 1 ms, ${tickLimit.toFixed(2)} ms. Ticks stand at the frames that show them.`}><span>Budget</span></LabelHint>
+      <LabelHint hint={`A frame may take ${budget.toFixed(2)} ms, a little more than the interval the game was paced at. A tick's script and physics may take that interval less 1 ms, ${tickLimit.toFixed(2)} ms. Ticks stand at the frames that show them.`}><span>Budget</span></LabelHint>
     </span>
     <span className="ml-auto">
       {longTasksUnreported ? "This browser does not report long tasks. " : ""}Drag across the chart to measure a range.

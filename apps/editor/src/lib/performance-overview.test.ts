@@ -28,7 +28,7 @@ describe("performanceOverview", () => {
     expect(overview.frameRate).toEqual({ fps: 100, ms: 10 });
     expect(overview.lowFrameRate).toEqual({ fps: 20, ms: 50 });
     expect(overview.slowFrames).toMatchObject({ count: 5, total: 200 });
-    expect(overview.slowFrames.budgetMs).toBeCloseTo(20.833, 3);
+    expect(overview.slowFrames.budgetMs).toBeCloseTo(19.667, 3);
     expect(overview.tick).toMatchObject({ ms: 5, slow: 0, total: 201 });
   });
 
@@ -63,13 +63,13 @@ describe("performanceLimit", () => {
   });
 
   it("counts no slow frame, and blames nothing, while 60 Hz frames end a little early and a little late", () => {
-    // Every second frame ends 3 ms later in its slot than the one before.
-    const profile = recording(100, { frameMs: 13.7, scriptMs: 2, physicsMs: 3 }, Array.from({ length: 50 }, (_, index) => index * 2), 19.7);
+    // Every second frame ends 2.5 ms later in its slot than the one before.
+    const profile = recording(100, { frameMs: 14.2, scriptMs: 2, physicsMs: 3 }, Array.from({ length: 50 }, (_, index) => index * 2), 19.2);
     const overview = performanceOverview(profile);
     expect(overview.slowFrames).toMatchObject({ count: 0, total: 99 });
     expect(performanceLimit(overview)).toBeNull();
     // Frames that miss their slot count.
-    expect(limit({ frameMs: 13.7, scriptMs: 2, physicsMs: 3 }, [10, 20, 30, 40, 50, 60])).toBe("gpu");
+    expect(limit({ frameMs: 14.2, scriptMs: 2, physicsMs: 3 }, [10, 20, 30, 40, 50, 60])).toBe("gpu");
     // An average frame is still measured against the interval itself.
     expect(overview.frames!.budgetMs).toBeCloseTo(16.667, 3);
   });

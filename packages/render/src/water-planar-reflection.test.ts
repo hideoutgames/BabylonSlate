@@ -621,21 +621,24 @@ it.each(["readiness", "draw"] as const)("restores the view's rendering state aft
     engine.currentRenderPassId = 47;
     throw new Error("GPU mirror pass failed");
   };
-  const cleanup: (() => void)[] = [];
-  const initialize = ObjectRenderer.prototype.initRender;
-  // The first draw of a target waits for readiness, which initializes the pass; later draws only render.
-  const initialization = vi.spyOn(ObjectRenderer.prototype, "initRender").mockImplementation(function (this: ObjectRenderer, width, height) {
-    initialize.call(this, width, height);
-    if (stage === "readiness") fail();
-    else if (!cleanup.length) {
-      const observer = this.onBeforeRenderingManagerRenderObservable.add(fail);
-      cleanup.push(() => { this.onBeforeRenderingManagerRenderObservable.remove(observer); });
-    }
-  });
-  expect(frame()).toBeNull();
-  initialization.mockRestore();
-  for (const remove of cleanup) remove();
-  expectRestored();
+  const failOnce = () => {
+    const cleanup: (() => void)[] = [];
+    const initialize = ObjectRenderer.prototype.initRender;
+    // The first draw of a target waits for readiness, which initializes the pass; later draws only render.
+    const initialization = vi.spyOn(ObjectRenderer.prototype, "initRender").mockImplementation(function (this: ObjectRenderer, width, height) {
+      initialize.call(this, width, height);
+      if (stage === "readiness") fail();
+      else if (!cleanup.length) {
+        const observer = this.onBeforeRenderingManagerRenderObservable.add(fail);
+        cleanup.push(() => { this.onBeforeRenderingManagerRenderObservable.remove(observer); });
+      }
+    });
+    expect(frame()).toBeNull();
+    initialization.mockRestore();
+    for (const remove of cleanup) remove();
+    expectRestored();
+  };
+  failOnce();
   expect(warn).toHaveBeenCalledTimes(1);
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("GPU mirror pass failed"));
   expect(waterPlanarReflectionDiagnostics(scene)).toMatchObject({ views: 0, targets: 0 });
@@ -648,6 +651,14 @@ it.each(["readiness", "draw"] as const)("restores the view's rendering state aft
   expect(waterPlanarReflectionDiagnostics(scene)).toMatchObject({ views: 0, targets: 0, draws: stage === "draw" ? 1 : 0 });
   quality(scene, "high");
   quality(scene, "ultra");
+  frame();
+  succeed();
+  // A restored graphics context may draw what the lost one failed.
+  camera.position.x += 0.1;
+  failOnce();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(frame()).toBeNull();
+  engine.onContextRestoredObservable.notifyObservers(engine);
   frame();
   succeed();
   borrowed.dispose(); interrupted.dispose();

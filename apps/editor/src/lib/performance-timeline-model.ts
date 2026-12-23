@@ -15,13 +15,17 @@ export const recordedFrameIntervalMs = (profile: PerformanceProfile) => profile.
   ?? (profile.identity.frameCap && profile.identity.frameCap > 0 ? 1000 / profile.identity.frameCap : UNMEASURED_FRAME_INTERVAL_MS);
 
 /**
- * The part of the paced interval a frame may run over it and still be on time. Frames that keep their pace end earlier or
- * later within their slot, so their intervals vary around it; one that misses its slot ends a display refresh later.
+ * How far a frame may run over the paced interval and still be on time: a quarter of it, at most 3 ms. Frames that keep
+ * their pace end earlier or later within their slot, so their intervals vary around it. One that misses its slot ends at
+ * least a display refresh later, 4.2 ms on a 240 Hz display, however many refreshes the interval spans.
  */
-const FRAME_TIME_TOLERANCE = 0.25;
+const frameTolerance = (intervalMs: number) => Math.min(intervalMs / 4, 3);
 
 /** The frame threshold: a completed game frame slower than the recording's paced interval and its tolerance was late. */
-export const frameBudget = (profile: PerformanceProfile) => recordedFrameIntervalMs(profile) * (1 + FRAME_TIME_TOLERANCE);
+export const frameBudget = (profile: PerformanceProfile) => {
+  const interval = recordedFrameIntervalMs(profile);
+  return interval + frameTolerance(interval);
+};
 
 /** The tick threshold: what one game frame's script and physics could spend, its interval less about 1 ms. */
 export const tickBudget = (profile: PerformanceProfile) => gameFrameBudgetMs(recordedFrameIntervalMs(profile));

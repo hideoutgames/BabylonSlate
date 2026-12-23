@@ -350,11 +350,12 @@ class SceneMirrors {
 
   constructor(scene: Scene) {
     this.scene = scene;
-    // The restored context's targets are empty: each surface is as one that has not drawn yet.
+    // The restored context's targets are empty: each surface is as one that has not drawn yet. What failed on the lost
+    // context may work on this one.
     onContextRestored(scene, () => {
       for (const surface of this.surfaces) {
         surface.binding.texture = null;
-        surface.drawn = surface.drawnEmpty = surface.ready = false;
+        surface.drawn = surface.drawnEmpty = surface.ready = surface.failed = false;
       }
     });
   }

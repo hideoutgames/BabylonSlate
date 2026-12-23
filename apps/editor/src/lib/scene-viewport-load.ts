@@ -14,16 +14,19 @@ import {
 } from "@haptic/core";
 import { holdEncodeQueuePause } from "../services/encode-queue-pause";
 
-/** Which effects run and how, without their values: what a Scene's Post-Processing overrides may compile. */
+/** Effect numbers a pass's program is built with: Occlusion Samples, Volumetric Steps, Volumetric Light Limit, Bloom Kernel. */
+const PROGRAM_NUMBERS: ReadonlySet<string> = new Set(["samples", "steps", "maxLights", "kernel"]);
+
+/** Which effects run and how, without the numbers that only feed them: what must compile before the view shows again. */
 function effectsStructure(effects: RenderEffectsSettings): string {
-  return JSON.stringify(effects, (_key, value: unknown) => typeof value === "number" ? undefined : value);
+  return JSON.stringify(effects, (key, value: unknown) => typeof value === "number" && !PROGRAM_NUMBERS.has(key) ? undefined : value);
 }
 
 /**
  * Requested path changes enter the same shader/presentation barrier as other structural settings. `render` is the
  * project's rendering settings with this device's Scalability (`useRenderSettings`), so a Scalability change in Engine
- * Settings changes the key as a Project Settings edit does. A value of the Scene's Post-Processing overrides (Bloom
- * Weight) is no path change: the view takes it live with the Scene.
+ * Settings changes the key as a Project Settings edit does. A value of the Scene's Post-Processing overrides that no
+ * program is built with (Bloom Weight) is no path change: the view takes it live with the Scene.
  */
 export function sceneViewportRenderSettingsKey(
   render: RenderSettings | undefined,

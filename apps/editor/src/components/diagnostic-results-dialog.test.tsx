@@ -41,10 +41,10 @@ function recording(frames = 3, slow: readonly number[] = [], memory = false) {
   return recorder.stop()!;
 }
 it("leads with the frame rate, the slow frames and the tick, and measures frames and ticks apart", () => {
-  // Three frames 20 ms apart, so two intervals, late by less than a quarter of the paced one; a tick spends 1 ms on scripts and 2 ms on physics.
+  // Three frames 20 ms apart, so two late intervals; a tick spends 1 ms on scripts and 2 ms on physics.
   render(<PerformanceSummary profile={recording()} />);
   expect(figure("Frame Rate")).toEqual({ value: "50FPS", detail: "20.0 ms" });
-  expect(figure("Slow Frames")).toEqual({ value: "0", detail: "of 2" });
+  expect(figure("Slow Frames")).toEqual({ value: "2", detail: "of 2" });
   expect(figure("Script and Physics")).toEqual({ value: "3.00ms", detail: "of 15.7" });
   expect(figure("GPU")).toEqual({ value: "–", detail: "not measured" });
   expect(screen.getByRole("group", { name: "Game" }).textContent).toContain("Physics2.00");
@@ -53,7 +53,7 @@ it("leads with the frame rate, the slow frames and the tick, and measures frames
   expect(screen.queryByText("All Measurements")).toBeTruthy();
   expect(screen.queryAllByTestId("profile-row")).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "All Measurements" }));
-  expect(rowTexts("profile-row", "Frame Time").slice(0, 7)).toEqual(["Frame Time", "2", "20.00", "20.00", "20.00", "20.00", "0 (0.0%)"]);
+  expect(rowTexts("profile-row", "Frame Time").slice(0, 7)).toEqual(["Frame Time", "2", "20.00", "20.00", "20.00", "20.00", "2 (100.0%)"]);
   expect(rowTexts("profile-row", "Physics").slice(0, 7)).toEqual(["Physics", "3", "2.00", "2.00", "2.00", "2.00", "–"]);
   expect(rowTexts("profile-row", "Scene Systems").slice(1, 3)).toEqual(["3", "0.15"]);
 });
@@ -61,7 +61,7 @@ it("compares two recordings side by side, marking each percentile that got slowe
   // The baseline's frames are 20 ms apart; this recording has one 40 ms frame, so its median interval is 30 ms.
   render(<PerformanceSummary profile={recording(3, [1])} baseline={{ label: "Recording 1", profile: recording() }} />);
   expect(figure("Frame Rate")).toEqual({ value: "33FPS", detail: "-33.3%" });
-  expect(figure("Slow Frames")).toEqual({ value: "1", detail: "0 before" });
+  expect(figure("Slow Frames")).toEqual({ value: "2", detail: "2 before" });
   // The comparison opens the measurements by itself.
   const row = screen.getAllByTestId("profile-compare-row").find((entry) => entry.textContent?.startsWith("Frame Time"))!;
   expect(row.textContent).toContain("20.00 → 30.00");

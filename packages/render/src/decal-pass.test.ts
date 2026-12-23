@@ -449,5 +449,16 @@ describe("projected decal pass", () => {
       const second = await drawDecals(scene, camera);
       expect(second.events.filter((event) => event.startsWith("draw"))).toEqual([]);
     });
+
+    it("draws a warmed Decal Material's first draw in a graphics context restored since", async () => {
+      const scene = testScene();
+      const material = await compiledDecal(scene);
+      setDecalMaterialSource(scene, { resolve: () => material });
+      expect(await warmDecalMaterials(scene, [material])).toBe(1);
+      const engine = scene.getEngine();
+      engine.onContextRestoredObservable.notifyObservers(engine);
+      const first = await drawDecals(scene, cameraAt(scene));
+      expect(first.events.filter((event) => event.startsWith("draw"))).toEqual(["draw:1"]);
+    });
   });
 });

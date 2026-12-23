@@ -478,6 +478,19 @@ it("redraws once when a Global Parameter or a per-instance value that what it re
   compiled.dispose();
 });
 
+it("tries a mirror whose draw failed on a lost graphics context again once it is restored", () => {
+  const { engine, scene, frame } = host();
+  MeshBuilder.CreateBox("box", { size: 0.5 }, scene).position.set(0, 1, 1.5);
+  mirror(scene, "glass", new Vector3(0, 1, 3));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.mocked(engine.createRenderTargetTexture).mockImplementationOnce(() => { throw new Error("Unable to create texture"); });
+  expect(frame()).toEqual([]);
+  expect(frame()).toEqual([]);
+  expect(warn).toHaveBeenCalledTimes(1);
+  engine.onContextRestoredObservable.notifyObservers(engine);
+  expect(frame()).toHaveLength(1);
+});
+
 it("redraws once when a cube that lights what it reflects (a Reflection Probe's) is drawn again", () => {
   const { scene, drawsOver } = settledMirror();
   noteMeshEnvironmentDrawn(scene);

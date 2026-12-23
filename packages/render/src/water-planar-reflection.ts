@@ -268,8 +268,10 @@ class WaterPlanarReflections {
   constructor(scene: Scene) {
     this.scene = scene;
     this.sceneDispose = scene.onDisposeObservable.add(() => this.dispose())!;
-    // The restored context's targets are empty: each view draws its reflection before its water shows one again.
+    // The restored context's targets are empty: each view draws its reflection before its water shows one again. What
+    // failed on the lost context may work on this one.
     this.stopRestores = onContextRestored(scene, () => {
+      this.failedRevision = -1;
       for (const { target } of this.views.values()) if (target) target.drawnMesh = null;
     });
   }

@@ -480,6 +480,8 @@ describe("SkyboxCreatorPreview", () => {
       }));
     };
     dispatchPointer("pointerdown", 385, 290);
+    // A finger pressed harder.
+    dispatchPointer("pointermove", 385, 290);
     dispatchPointer("pointerup", 385, 290);
     expect(onChange).not.toHaveBeenCalled();
     // A cancelled touch keeps the last place it was dragged to; its own event has no position.

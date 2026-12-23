@@ -3512,6 +3512,8 @@ function initializeEngine(
       track(actual, () => renderTargetCaptures.whenReleased());
       track(actual, () => outlineHost.whenReleased());
       track(actual, () => sceneLayerCompositor?.whenReleased());
+      // Their Scenes draw with this view's Materials.
+      track(actual, () => layerPreviews?.dispose());
       const retired = Promise.all(bounded);
       const released = Promise.all(actual).then(() => {});
       releasedHandle = released;
@@ -3521,7 +3523,6 @@ function initializeEngine(
       editor?.grid.dispose();
       editor?.selection.dispose();
       editor?.sync.dispose();
-      layerPreviews?.dispose();
       // Host-side timers and DOM stop now; the preview RTT and meshes wait
       // for native release with the Scene.
       debugOverlay?.stop();
