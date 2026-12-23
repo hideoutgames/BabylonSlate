@@ -203,6 +203,22 @@ describe("transform groups", () => {
     expect(row(overlayTransformGroups(transform(sized), [sized], doc.lookup).transform, "actor-size")).toMatchObject({ kind: "text", disabled: true, status: "Size to Content sets the size" });
   });
 
+  it("write a free form control's or virtualized list's Size to its Width and Height, never its Scale", () => {
+    for (const [classId, natural] of [["2DTextInputComponent", [400, 60]], ["2DVirtualizedListComponent", [400, 400]]] as const) {
+      let control: SerializedActor = createActor("control", "control", { classId: "SceneLayerActor", components: [{ id: "part", classId, properties: {} }] });
+      const update = (change: (actor: SerializedActor) => SerializedActor) => { control = change(control); };
+      const size = () => row(overlayTransformGroups(transform(control), [control], () => undefined, overlayLaidOut([control], {}), update).transform, "actor-size");
+      const shown = size();
+      if (shown.kind !== "vector3") throw new Error("expected a Size row");
+      expect(shown.value).toEqual([...natural, 0]);
+      shown.onChange([700, 80, 0]);
+      expect(control.components[0]!.properties).toMatchObject({ width: 700, height: 80 });
+      expect(control.transform.scale).toEqual([1, 1, 1]);
+      // The row shows what now draws, and layout measures the same size.
+      expect(size()).toMatchObject({ value: [700, 80, 0] });
+    }
+  });
+
   it("keep slotted actors' stored X and Y when a mixed selection's Position is edited", () => {
     const doc = document();
     const moved = (actor: SerializedActor) => ({ ...actor, transform: { ...actor.transform, position: [5, 6, 2] as [number, number, number] } });

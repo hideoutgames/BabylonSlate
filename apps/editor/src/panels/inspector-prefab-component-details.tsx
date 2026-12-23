@@ -208,11 +208,11 @@ function prefabComponentLaidOut(laidOut: OverlayLaidOut): OverlayLaidOut {
   return { ...laidOut, size: (_actorId, componentId) => componentId ? laidOut.size(componentId) : undefined };
 }
 
-/** A Size edit on a component: its scale through its transform, a 2D Text's wrap through its properties. */
+/** A Size edit on a component: its scale through its transform, a 2D Text's wrap or its own Width and Height through its properties. */
 function applyComponentSizeEdit(edit: OverlaySizeEdit, transform: SerializedTransform,
   onUpdateTransform: (transform: SerializedTransform) => void, onUpdate: ComponentPropertyUpdate): void {
   if (edit.scale) onUpdateTransform({ ...transform, scale: edit.scale });
-  const [first, ...rest] = Object.entries(edit.wrap ?? {});
+  const [first, ...rest] = Object.entries({ ...edit.wrap, ...edit.size });
   if (first) onUpdate(first[0], first[1], rest.length > 0 ? Object.fromEntries(rest) : undefined);
 }
 

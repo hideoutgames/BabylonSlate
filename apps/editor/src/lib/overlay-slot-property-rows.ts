@@ -39,7 +39,7 @@ import {
 import { humanizePropertyLabel, type AlignmentOption, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { OverlayLaidOut } from "./overlay-laid-out";
 import {
-  overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeItem, overlaySizeRow, overlaySizeText, pendingOverlaySizeRow,
+  overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeItem, overlaySizeRow, overlaySizeOwner, pendingOverlaySizeRow,
   withOverlaySizeEdit, type OverlaySizeEdit, type OverlaySizeItem, type SizeLink,
 } from "./overlay-size-rows";
 import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
@@ -397,7 +397,7 @@ const sizeReason = (status: { width?: string; height?: string }) =>
 function actorSizeRow(actors: readonly SerializedActor[], laidOut: OverlayLaidOut | null | undefined, status: { width?: string; height?: string },
   link: SizeLink | undefined, update: UpdateActors | undefined): PropertyRow | null {
   if (!laidOut) return pendingOverlaySizeRow("actor-size", sizeReason(status));
-  const items = actors.map((actor) => overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeText(actor)));
+  const items = actors.map((actor) => overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeOwner(actor)));
   if (items.some((item) => !item)) return pendingOverlaySizeRow("actor-size", sizeReason(status));
   if (!(status.width && status.height) && !items.every((item) => overlaySizeDrivable(item!))) return null;
   const index = new Map(actors.map((actor, position) => [actor.id, position]));
@@ -526,7 +526,7 @@ export function componentSizeLimitPropertyRows(actorId: string, component: Seria
  * Rotation or Scale (its slot places and sizes it): a scale-sized visual shows Size, disabled on an axis its slot fills
  * or Size to Content sets and there showing its laid-out size; Z-Order stays. A free component shows Size (disabled,
  * showing its laid-out size, while Size to Content sizes it); one whose scale cannot size it keeps Scale. Until
- * `laidOut` is ready Size is empty. `write` applies a Size edit (its scale, or a 2D Text's wrap). `layer`: the Class is a
+ * `laidOut` is ready Size is empty. `write` applies a Size edit (its scale, a 2D Text's wrap, or its own Width and Height). `layer`: the Class is a
  * SceneLayerActor, so a free Sprite shows Size too.
  */
 export function slottedComponentTransformRows(rows: readonly PropertyRow[], component: SerializedComponent, siblings: readonly SerializedComponent[],
@@ -536,17 +536,18 @@ export function slottedComponentTransformRows(rows: readonly PropertyRow[], comp
   const sized = componentAsksSizeToContent(component) && (laidOut ? laidOut.contentSized(component.id) : true);
   const scale = rows.find((row) => row.id.endsWith("-scale"));
   const id = `${scale?.id.slice(0, -"-scale".length) ?? component.id}-size`;
-  const sizeRow = (status: { width?: string; height?: string }, text?: SerializedComponent): PropertyRow | null => {
+  const sizeRow = (status: { width?: string; height?: string }, owner?: SerializedComponent): PropertyRow | null => {
     if (scale?.kind !== "vector3") return null;
-    const item = laidOut ? overlaySizeItem(laidOut, component.transform?.scale ?? [1, 1, 1], { actorId: component.id }, text) : undefined;
+    const item = laidOut ? overlaySizeItem(laidOut, component.transform?.scale ?? [1, 1, 1], { actorId: component.id }, owner) : undefined;
     if (!laidOut || !item) return pendingOverlaySizeRow(id, sizeReason(status));
     if (!(status.width && status.height) && !overlaySizeDrivable(item)) return null;
     return overlaySizeRow(id, [item], { status, link: scaleLinkOf(scale), write: ([edit]) => { if (edit) write?.(edit); } });
   };
   if (!parent) {
     if (!overlayComponentSizeCandidate(component, options.layer)) return [...rows];
-    // A stand-in holds only its component at its origin, so a text is resized by its wrap, as the box does.
-    const size = sizeRow(sized ? { width: STC_STATUS, height: STC_STATUS } : {}, RESIZED_TEXT.has(component.classId) ? component : undefined);
+    // A stand-in holds only its component at its origin, so a text is resized by its wrap, as the box does, and a
+    // component with its own Width and Height by those (`overlaySizeItem` reads which from its class).
+    const size = sizeRow(sized ? { width: STC_STATUS, height: STC_STATUS } : {}, component);
     return size ? rows.map((row) => row === scale ? size : row) : [...rows];
   }
   const schema = overlaySlotSchemaForComponent(parent, siblings), fills = slotFills(resolveOverlaySlot(component.properties.layoutSlot, schema), schema);
