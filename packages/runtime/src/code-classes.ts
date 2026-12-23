@@ -1,6 +1,6 @@
 import type { InfiniteLoopCounter } from "@haptic/debugger";
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
-import { Actor, ActorComponent, codeBaseMembersFor, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, type EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, codeBaseMembersFor, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, EngineObject } from "@haptic/object-model";
 import { camelCaseName } from "@haptic/scripting";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
@@ -106,6 +106,8 @@ export interface CodeClassHost {
 type CodeInstance = TickIntervalSchedule & {
   instance: Record<string, unknown>;
   className: string;
+  /** Its public fields when it keeps them itself, with no variable store (`construct`): what they hold stays alive. */
+  ownFields?: readonly string[];
   graphOverridden?: { codeClass: CodeClass; names: ReadonlySet<string> };
 };
 
@@ -146,7 +148,7 @@ export class CodeClassTable {
    * Instances of a class for an object of another class (a Behaviour Tree node's, on the actor running its tree), and
    * a class's own instance for calls with no object (Debug Commands, Function Libraries, Editor Utility Objects).
    */
-  private detached = new WeakMap<EngineObject, Map<string, CodeInstance>>();
+  private detached = new Map<EngineObject, Map<string, CodeInstance>>();
   private statics = new Map<string, CodeInstance>();
   private readonly bases = new Map<string, CodeClass>();
   /** Every script of the loaded union (Code and graph) per class id, in load order: what `replace` compares the next one with. */
@@ -267,7 +269,7 @@ export class CodeClassTable {
     this.classes = new Map();
     this.graphChildClasses = new Map();
     this.instances = new WeakMap();
-    this.detached = new WeakMap();
+    this.detached = new Map();
     this.statics = new Map();
     this.asyncContexts = new WeakMap();
     this.engineReceivers = new WeakMap();
@@ -305,6 +307,25 @@ export class CodeClassTable {
   clear(): void {
     this.replace([]);
     this.stack.length = 0;
+  }
+
+  /**
+   * The collector's root source for instances that keep their fields themselves: visits what each public field holds
+   * and empties one that holds a destroyed object. Drops the instances of objects destroyed since.
+   */
+  visitOwnFields(visit: (value: unknown) => void): void {
+    const visitFields = ({ instance, ownFields = [] }: CodeInstance) => {
+      for (const field of ownFields) {
+        const value = instance[field];
+        if (value instanceof EngineObject && value.destroyed) instance[field] = null;
+        else visit(value);
+      }
+    };
+    this.statics.forEach(visitFields);
+    for (const [self, byClass] of this.detached) {
+      if (self.destroyed) this.detached.delete(self);
+      else byClass.forEach(visitFields);
+    }
   }
 
   /** Whether `script` is a compiled Code asset. */
@@ -556,9 +577,11 @@ export class CodeClassTable {
     } finally {
       this.constructing = previous;
     }
+    const ownFields: string[] = [];
     for (let current: string | undefined = classId; current !== undefined;) {
       const entry = this.entries.get(current);
       if (!entry) break;
+      for (const { field } of entry.fields) ownFields.push(field);
       for (const [field, value] of entry.defaults) {
         if (!Object.hasOwn(instance, field)) continue;
         instance[field] = structuredClone(value);
@@ -566,7 +589,7 @@ export class CodeClassTable {
       current = entry.parentClassId;
     }
     if (self) this.installDispatchers(instance, self, classId);
-    return codeInstance(instance, className);
+    return { ...codeInstance(instance, className), ownFields };
   }
 
   /** The Code class `self` runs: a Code Component's bound class, else the nearest Code class in its lineage. */

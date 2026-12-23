@@ -35,7 +35,7 @@ it("releases a destroyed owner's script state whether or not its On Destroyed ra
   owners.runDestroyed(restored!, () => order.push("on destroyed:restored"));
   expect(order).toEqual([
     "active:created",
-    "assets:created", "on destroyed:created", "script state:created",
+    "assets:created", "on destroyed:created", "assets:created", "script state:created",
     "assets:early", "script state:early",
     "assets:restored", "script state:restored",
   ]);

@@ -689,9 +689,10 @@ export class World {
         this.commitDestroy(actor);
       }
     }
-    layer.destroyed = true;
     this.destroyCount++;
+    // As an actor's: flagged once its hook returned, so cleanup reads the layer as valid.
     layer.callOnDestroyed();
+    layer.destroyed = true;
   }
 
   createScene(options: {
@@ -772,8 +773,9 @@ export class World {
     if (!scene) return;
     if (this.currentScene === scene) this.currentScene = null;
     if (scene.destroyed) return;
-    scene.destroyed = true;
+    // No longer current, so a scene change its hook asks for never ends it twice; flagged once the hook returned.
     scene.callOnDestroyed();
+    scene.destroyed = true;
   }
 
   /** The live actor with this guid, including one queued for destruction. */
@@ -951,7 +953,8 @@ export class World {
     // A Spawned hook may have destroyed it already; it then never begins play.
     if (actor.destroyed) return;
     actor.callOnCreation();
-    for (const component of actor.components) component.callOnCreation();
+    // A copy: a Begin Play may remove its component. One added there began play as it was attached.
+    for (const component of [...actor.components]) component.callOnCreation();
   }
 
   /**
