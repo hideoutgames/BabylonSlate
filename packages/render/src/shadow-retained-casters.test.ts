@@ -788,7 +788,8 @@ describe("RetainedShadowCasters", () => {
 });
 
 describe("a Scene's shadow maps", () => {
-  it("leave a retained caster out of Babylon's list, draw it from the shared buffer, and forget it when it leaves", async () => {
+  /** A Scene whose sun's map is up, with the casters `populate` makes. */
+  async function shadowed<T>(populate: (scene: Scene) => T) {
     const engine = new NullEngine();
     Object.assign(engine.getCaps(), { maxTexturesImageUnits: 16 });
     engine._features.supportCSM = true;
@@ -800,15 +801,7 @@ describe("a Scene's shadow maps", () => {
     scene.activeCamera = camera;
     updateSceneRenderingSettings(scene, { shadows: normalizeShadowSettings({ cascades: 2, distance: 100, mapSize: 512, maxLocalLights: 1 }) });
     const added = new Promise<void>((resolve) => scene.onNewMeshAddedObservable.addOnce(() => resolve()));
-    const material = new StandardMaterial("opaque", scene);
-    const rigid = CreateBox("rigid", {}, scene);
-    rigid.position.set(2, 1, 0);
-    rigid.material = material;
-    // A caster that draws through a hook can change without notice: Babylon keeps drawing it.
-    const hooked = CreateBox("hooked", {}, scene);
-    hooked.position.set(-2, 1, 0);
-    hooked.material = material;
-    hooked.onBeforeRenderObservable.add(() => {});
+    const made = populate(scene);
     const sun = new DirectionalLight("sun", new Vector3(0.3, -1, 0.4), scene);
     const controller = sceneShadowController(scene);
     // A map's allocation is validated against the context's own framebuffers, which NullEngine has none of.
@@ -819,7 +812,22 @@ describe("a Scene's shadow maps", () => {
     controller.sync();
     Object.assign(engine, { _gl: context });
     controller.refreshShadowMaps();
-    const map = controller.generator(sun)!.getShadowMap()!;
+    return { ...made, scene, controller, calls, map: controller.generator(sun)!.getShadowMap()! };
+  }
+
+  it("leave a retained caster out of Babylon's list, draw it from the shared buffer, and forget it when it leaves", async () => {
+    const { scene, controller, calls, map, rigid, hooked } = await shadowed((scene) => {
+      const material = new StandardMaterial("opaque", scene);
+      const rigid = CreateBox("rigid", {}, scene);
+      rigid.position.set(2, 1, 0);
+      rigid.material = material;
+      // A caster that draws through a hook can change without notice: Babylon keeps drawing it.
+      const hooked = CreateBox("hooked", {}, scene);
+      hooked.position.set(-2, 1, 0);
+      hooked.material = material;
+      hooked.onBeforeRenderObservable.add(() => {});
+      return { rigid, hooked };
+    });
     const list = map.getCustomRenderList!(0, map.renderList!, map.renderList!.length)!;
     expect(list).toContain(hooked);
     expect(list).not.toContain(rigid);
@@ -845,6 +853,33 @@ describe("a Scene's shadow maps", () => {
     expect(controller.retainedCasters()).toMatchObject({ casters: 1, draws: 1 });
     rigid.dispose();
     expect(controller.retainedCasters()).toMatchObject({ casters: 0, draws: 0 });
+    scene.dispose();
+  });
+
+  it("follows a caster whose Material changes again after a translucent one left it out of the maps", async () => {
+    // The break: back in the maps, its first walk gave it the revision its kept draws were described at, so they stayed.
+    const { scene, controller, map, prop } = await shadowed((scene) => {
+      const prop = CreateBox("prop", {}, scene);
+      prop.material = new StandardMaterial("opaque", scene);
+      return { prop };
+    });
+    const translucent = new StandardMaterial("translucent", scene);
+    translucent.alpha = 0.5;
+    const wireframe = new StandardMaterial("wireframe", scene);
+    wireframe.wireframe = true;
+    /** One map draw: whether the sun's map lists the prop for Babylon, and what the shared buffer draws of it. */
+    const drawn = () => {
+      controller.sync();
+      controller.refreshShadowMaps();
+      const list = map.getCustomRenderList!(0, map.renderList!, map.renderList!.length) ?? [];
+      return { listed: Array.from(list).includes(prop), retained: controller.retainedCasters()!.draws };
+    };
+    expect(drawn()).toEqual({ listed: false, retained: 1 });
+    prop.material = translucent;
+    expect(drawn().listed).toBe(false);
+    prop.material = wireframe;
+    // The shared buffer draws filled triangles only: the prop's lines are Babylon's to draw.
+    expect(drawn()).toEqual({ listed: true, retained: 0 });
     scene.dispose();
   });
 });
