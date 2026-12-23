@@ -525,6 +525,36 @@ export function CurveEditor({
     longPressRef.current = null;
   };
 
+  /** Ends a running key or tangent drag without a change: the keys and their selection go back. */
+  const cancelHandleDrag = () => {
+    const gesture = gestureRef.current;
+    if (gesture?.kind !== "key" && gesture?.kind !== "tangent") return;
+    pointerSelectRef.current = false;
+    if (gesture.kind === "key") select(gesture.handles);
+    endGesture();
+    setFrozenView(null);
+    setDraft(null);
+  };
+
+  /**
+   * Counts a press on the plot, its keys and its tangents. A second finger, wherever it lands, cancels what the first
+   * one did (a hold, a selection box, a key or tangent drag) and pinches with it: true.
+   */
+  const pinchesWith = (event: PointerEvent<Element>): boolean => {
+    cancelHandleDrag();
+    // The first finger down; one whose release never came must not count as its partner.
+    if (event.isPrimary) pointersRef.current.clear();
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const [a, b] = [...pointersRef.current.values()];
+    if (!a || !b) return false;
+    endGesture();
+    setMarquee(null);
+    trackRef.current?.setPointerCapture?.(event.pointerId);
+    const mid = fraction((a.x + b.x) / 2, (a.y + b.y) / 2);
+    gestureRef.current = { kind: "pinch", start: view, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, fx: mid?.fx ?? 0.5, fy: mid?.fy ?? 0.5 };
+    return true;
+  };
+
   // Keys -------------------------------------------------------------------------------------------
 
   /**
@@ -550,6 +580,7 @@ export function CurveEditor({
     event.stopPropagation();
     setAddHere(null);
     setHover(null);
+    if (pinchesWith(event)) return;
     pointerSelectRef.current = true;
     const mode = selectModeOf(event);
     const current = selectionRef.current;
@@ -616,6 +647,7 @@ export function CurveEditor({
 
   const onHandlePointerUp = (event: PointerEvent<Element>) => {
     pointerSelectRef.current = false;
+    pointersRef.current.delete(event.pointerId);
     const gesture = gestureRef.current;
     if (!gesture || (gesture.kind !== "key" && gesture.kind !== "tangent") || gesture.pointerId !== event.pointerId) return;
     endGesture();
@@ -628,12 +660,8 @@ export function CurveEditor({
 
   const onHandlePointerCancel = (event: PointerEvent<Element>) => {
     pointerSelectRef.current = false;
-    const gesture = gestureRef.current;
-    if (gesture && "pointerId" in gesture && gesture.pointerId !== event.pointerId) return;
-    if (gesture?.kind === "key") select(gesture.handles);
-    endGesture();
-    setFrozenView(null);
-    setDraft(null);
+    pointersRef.current.delete(event.pointerId);
+    if (handleGestureOf(event)) cancelHandleDrag();
   };
 
   /** Keyboard focus (Tab) selects a key that is not selected yet; a pointer press already chose the selection. */
@@ -712,18 +740,8 @@ export function CurveEditor({
     if (mouse && event.button !== 0 && event.button !== 2) return;
     setAddHere(null);
     setHover(null);
-    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinchesWith(event)) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    const pointers = [...pointersRef.current.values()];
-    if (pointers.length >= 2) {
-      // A second finger cancels a pending hold or selection box and pinches.
-      endGesture();
-      setMarquee(null);
-      const [a, b] = pointers as [{ x: number; y: number }, { x: number; y: number }];
-      const mid = fraction((a.x + b.x) / 2, (a.y + b.y) / 2);
-      gestureRef.current = { kind: "pinch", start: view, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, fx: mid?.fx ?? 0.5, fy: mid?.fy ?? 0.5 };
-      return;
-    }
     const at = fraction(event.clientX, event.clientY);
     if (mouse && event.button === 0) {
       // A mouse drag draws a selection box: Shift adds to the selection, Ctrl/Cmd toggles.
@@ -1254,6 +1272,7 @@ export function CurveEditor({
                 onPointerDown={(event) => {
                   event.stopPropagation();
                   setHover(null);
+                  if (pinchesWith(event)) return;
                   gestureRef.current = { kind: "tangent", pointerId: event.pointerId, index: selectedIndex, channel, side, handles: selectionRef.current };
                   setFrozenView(view);
                   event.currentTarget.setPointerCapture?.(event.pointerId);

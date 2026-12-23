@@ -90,7 +90,7 @@ Tap the row to expand the editor in place. A **Color Curve** opens as a gradient
 In the curve plot:
 
 - A time ruler runs along the top and a value ruler down the side. Outside the first and last key the plot is hatched and the curve is dashed: that part follows **Before** and **After**.
-- Tap or click a key to select it, and drag it to change its time and value. On a **Vector Curve**, each axis has its own handle; use **X**, **Y** and **Z** to show or hide axes. The selected axis draws on top.
+- Tap or click a key to select it, and drag it to change its time and value; a second finger puts it back and zooms instead. On a **Vector Curve**, each axis has its own handle; use **X**, **Y** and **Z** to show or hide axes. The selected axis draws on top.
 - On a **Vector Curve**, dragging one axis's handle sideways moves that axis on its own, as its own key; drag it back onto the other axes to join them again. Removing a handle removes only that axis, choosing an interpolation for one axis changes only that axis, and a new key sets the axes that are shown.
 - To select several keys, Shift-click to add a key and Ctrl/Cmd-click to add or drop one. With a mouse, drag across empty space to select the keys in a box; on touch, hold empty space, then drag. Tap or click empty space to clear the selection.
 - Drag any selected key to move them all together. Arrow keys nudge the selected keys; hold Shift to move ten times as far. **Delete** removes them.
