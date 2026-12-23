@@ -443,6 +443,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     this.world.removeRigidBody(record.body);
     this.bodies.delete(bodyId);
     this.dynamicBodies.delete(record);
+    this.forgetReporting(record.desc.actorId);
     this.queriesDirty = true;
   }
 
@@ -694,6 +695,13 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
 
   setContactReporting(actorId: string, enabled: boolean): void {
     this.reportingByActor.set(actorId, enabled);
+  }
+
+  /** Drops an actor's reporting once it has no body, as Havok does with the body: spawned actors never reuse their ids. */
+  private forgetReporting(actorId: string): void {
+    if (!this.reportingByActor.has(actorId)) return;
+    for (const body of this.bodies.values()) if (body.desc.actorId === actorId) return;
+    this.reportingByActor.delete(actorId);
   }
 
   private isActorReporting(actorId: string): boolean {

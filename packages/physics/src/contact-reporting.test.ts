@@ -407,4 +407,22 @@ describe("overlaps Havok does not report as a body enters the world", () => {
     expect(untouched).toBeGreaterThan(60);
     expect(Math.abs(await hits(true) - untouched)).toBeLessThan(5);
   });
+
+  it.each(["3d", "2d"] as const)("in %s forgets a muted actor with its last body: a new one starts out reporting", async (kind) => {
+    const backend = await createPhysicsBackend({ kind, gravity: { x: 0, y: 0, z: 0 } });
+    const box = (hx: number, hy: number) => kind === "3d" ? { kind: "box" as const, halfExtents: { x: hx, y: hy, z: hx } }
+      : { kind: "box2d" as const, halfExtents: { x: hx, y: hy } };
+    const place = (reportContacts?: boolean) => {
+      spawn(backend, "floor", "static", { x: 0, y: -0.5, z: 0 }, box(5, 0.5), { reportContacts });
+      spawn(backend, "ball", "dynamic", { x: 0, y: 0.24, z: 0 }, box(0.25, 0.25), { reportContacts });
+    };
+    try {
+      place(false);
+      expect(pressAndCountHits(backend, 10)).toBe(0);
+      backend.destroyBody("ball");
+      backend.destroyBody("floor");
+      place();
+      expect(pressAndCountHits(backend, 10)).toBeGreaterThan(5);
+    } finally { backend.dispose(); }
+  });
 });
