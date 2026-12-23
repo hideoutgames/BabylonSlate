@@ -155,6 +155,22 @@ describe("TimelineClipPreviewPanel", () => {
     expect([...tools!.timelineUnkeyed.keys()]).toEqual(["t"]);
   });
 
+  it("leaves a proxy under the gizmo while the clip plays over the drag, then shows the playhead's frame", async () => {
+    render(<SceneToolsProvider><Probe /><TimelineClipPreviewPanel {...panel} /></SceneToolsProvider>);
+    await waitFor(() => expect(harness.handle.loadScene).toHaveBeenCalled());
+    const { onGizmoDragStart, onGizmoDragEnd } = harness.createEngineMock.mock.calls[0]![1] as { onGizmoDragStart?: () => void; onGizmoDragEnd: () => void };
+    harness.handle.loadScene.mockClear();
+    act(() => onGizmoDragStart?.());
+    act(() => tools!.timelinePlayhead.set(1));
+    expect(harness.handle.loadScene).not.toHaveBeenCalled();
+    // Released where the clip puts it, so nothing is keyed: it goes on with the clip.
+    harness.handle.editor.selectedActorTransforms.mockReturnValue([{ actorId: "door", position: [6, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] }]);
+    act(() => onGizmoDragEnd());
+    expect(lastScene().actors.find((actor) => actor.id === "door")!.transform.position).toEqual([6, 0, 0]);
+    act(() => tools!.timelinePlayhead.set(2));
+    expect(lastScene().actors.find((actor) => actor.id === "door")!.transform.position).toEqual([7, 0, 0]);
+  });
+
   it("selects the proxies a marquee frames, and adds or takes out a proxy on a Shift or Ctrl tap", async () => {
     harness.content = { ...harness.content, proxies: [...harness.content.proxies, { id: "lamp", name: "Lamp", represents: "actor", classId: "Actor", tracks: [] }] };
     render(<SceneToolsProvider><Probe /><TimelineClipPreviewPanel {...panel} /></SceneToolsProvider>);

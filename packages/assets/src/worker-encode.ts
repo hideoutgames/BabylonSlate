@@ -1,5 +1,5 @@
 import type { EncodeFn } from "./encode-queue";
-import { decodeSourceToRgba } from "./decode-source-rgba";
+import { decodeSourceToRgba, type DecodedRgbaImage } from "./decode-source-rgba";
 import {
   ENCODE_WORKER_DECODE_UNAVAILABLE,
   sourceEncodeTransferables,
@@ -7,6 +7,8 @@ import {
   type RgbaEncodeRequest,
   type SourceEncodeRequest,
 } from "./encode-worker-protocol";
+import { isStraightAlphaPng } from "./straight-alpha-png";
+import type { StraightAlphaDecodeRequest } from "./straight-alpha-worker";
 import type { TextureEncodeSettings } from "./texture-compression";
 
 export interface WorkerEncodeOptions {
@@ -14,6 +16,8 @@ export interface WorkerEncodeOptions {
   workerUrl?: string;
   /** Recycle underlying Worker after this many completed encodes. */
   recycleAfter?: number;
+  /** Decodes a PNG with transparency off this thread (`decodeStraightAlphaInWorker`); omitted, or when it fails, this thread does. */
+  decodeStraightAlpha?: (request: StraightAlphaDecodeRequest, signal: AbortSignal) => Promise<DecodedRgbaImage>;
 }
 
 interface PendingEncode {
@@ -22,12 +26,16 @@ interface PendingEncode {
   source: Uint8Array;
   settings: TextureEncodeSettings;
   mime?: string;
+  /** Ends the source's `decodeStraightAlpha`, when it has one. */
+  decoding?: AbortController;
 }
 
 /**
  * Browser EncodeFn backed by a dedicated Basis Worker (engineplan §3.5).
  * Transfers source bytes + MIME into the worker for decode/clamp; falls back
  * to main-thread Image.decode when the worker reports decode_unavailable.
+ * A PNG with transparency is decoded beside it and handed over as pixels: the
+ * worker's canvas would turn the colour of its transparent texels black.
  */
 export function createWorkerEncodeFn(
   options: WorkerEncodeOptions = {},
@@ -47,6 +55,7 @@ export function createWorkerEncodeFn(
     rejectReady?.(error);
     rejectReady = null;
     for (const entry of pending.values()) {
+      entry.decoding?.abort(error);
       entry.reject(error);
     }
     pending.clear();
@@ -98,6 +107,19 @@ export function createWorkerEncodeFn(
         pending.delete(id);
         entry.reject(error);
       });
+  };
+
+  /** Decode a PNG with transparency as it is stored, then encode its pixels; any failure leaves the file to the worker. */
+  const postStraightAlphaEncode = async (id: number, job: PendingEncode) => {
+    const { source, settings, mime } = job;
+    const { maxDimension, blockAlign } = settings;
+    const { signal } = job.decoding = new AbortController();
+    let decoded = await options.decodeStraightAlpha?.({ source, mime, maxDimension, blockAlign }, signal).catch(() => null);
+    if (!decoded && !signal.aborted) decoded = await decodeSourceToRgba(source, maxDimension, mime, { blockAlign, straightAlpha: true }).catch(() => null);
+    // A job that ended meanwhile was already rejected.
+    if (!pending.has(id) || !worker) return;
+    if (decoded) postRgbaEncode(id, decoded, settings);
+    else postSourceEncode(id, job);
   };
 
   const ensureWorker = (): Promise<void> => {
@@ -200,7 +222,10 @@ export function createWorkerEncodeFn(
             mime,
           };
           pending.set(id, job);
-          postSourceEncode(id, job);
+          if (isStraightAlphaPng(source)) {
+            postStraightAlphaEncode(id, job).catch((error: unknown) => { if (pending.delete(id)) reject(error); });
+          }
+          else postSourceEncode(id, job);
         },
       );
       await maybeRecycle();

@@ -28,6 +28,8 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 
 **Compression** shows a state: **Not Compressed**, **Queued**, **Encoding**, **Compressed** or **Failed**. Albedo, Normal and Particle Textures are compressed in the background. The other usages stay uncompressed so their pixels are exact. If encoding fails, the Inspector shows the error and **Retry Encoding**.
 
+In a compressed Texture made from a PNG, see-through pixels keep the color they are saved with, so the edges of leaves, decals and particles do not turn dark. Save the PNG with sRGB colors and without interlacing: one with another color profile, an interlaced one, and other formats with transparency, such as WebP, lose the color of fully transparent pixels when they are compressed.
+
 **Area Light Emission** prepares the Texture for a textured [Rectangular Area Light](../components/area-rect-light.md). Picking the Texture as a light's **Emission Texture** prepares it automatically (the state shows **Preparing**), or choose **Prepare Emission**; **Cancel** stops a preparation you started here. Prepared data is saved with the asset and included in game exports.
 
 A cube Texture's Inspector shows its container, encoding, face size and roughness mip levels. To light a scene with it, set **Environment Source** to **Texture** in the scene's settings and pick it in **Environment Texture**.

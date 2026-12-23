@@ -5,12 +5,15 @@ import {
   type GraphClassMemberPin,
   type SerializedGraph,
 } from "@haptic/core";
-import { formatEventMemberName, formatEventTitle } from "@haptic/editor-kit";
+import { formatEventMemberName, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
 import {
   dispatcherEventPins,
   dispatcherNodeData,
   dropGraphNodes,
+  isCustomEventReferenceTo,
   isFunctionCallOf,
+  isFunctionReferenceTo,
+  isSelfInterfaceCallOf,
   isVariableAccessNode,
   mapGraphNodes,
   nextId,
@@ -664,6 +667,14 @@ export function pruneEventMembersToNodes(
   return { ...graph, members: nextMembers };
 }
 
+/** Whether a Class with these members implements a Script Interface, by a member row of its own or through a parent. */
+export function implementsInterface(members: readonly GraphClassMember[], assetGuid: string, context: ClassMemberEditContext = {}): boolean {
+  const declares = (list: readonly GraphClassMember[] = []) => list.some((member) => member.kind === "interface" && member.assetGuid === assetGuid);
+  const { classId, parentOf, parentGraphs } = context;
+  return declares(members) || (classId !== undefined && parentOf !== undefined &&
+    walkAncestry(classId, parentOf).some((ancestor) => ancestor !== classId && declares(parentGraphs?.[ancestor]?.members)));
+}
+
 export function removeClassMember(
   graph: SerializedGraph,
   memberId: string,
@@ -680,16 +691,12 @@ export function removeClassMember(
   if (declared?.kind === "function") {
     const functionGraphs = { ...graph.functionGraphs };
     delete functionGraphs[memberId];
-    // Its Call Function nodes here go with it; elsewhere they are reported as naming a function that is gone.
-    return dropGraphNodes({ ...graph, members, functionGraphs }, (node) => isFunctionCallOf(node, memberId));
+    // Its Call Function and Create Event nodes here go with it; elsewhere they are reported as naming a function that is gone.
+    return dropGraphNodes({ ...graph, members, functionGraphs }, (node) => isFunctionReferenceTo(node, memberId));
   }
   if (declared?.kind === "event") {
-    return {
-      ...graph,
-      members,
-      nodes: graph.nodes.filter((node) => node.id !== memberId),
-      edges: graph.edges.filter((edge) => edge.source !== memberId && edge.target !== memberId),
-    };
+    // Its Call and Create Event nodes go with it, as a function's do.
+    return dropGraphNodes({ ...graph, members }, (node) => node.id === memberId || isCustomEventReferenceTo(node, memberId));
   }
   if (declared?.kind === "variable") {
     // Get / Set / Validated Get nodes go with the variable, as a rename syncs them.
@@ -704,19 +711,18 @@ export function removeClassMember(
     );
   }
   if (declared) {
-    return { ...graph, members };
+    const { assetGuid } = declared;
+    // An interface's calls on Self need the Class to implement it.
+    return assetGuid && !implementsInterface(members, assetGuid, context)
+      ? dropGraphNodes({ ...graph, members }, (node) => isSelfInterfaceCallOf(node, assetGuid))
+      : { ...graph, members };
   }
   const node = graph.nodes.find((entry) => entry.id === memberId);
   if (!node) return graph;
   // An inherited event override takes its Call Parent with it.
   const overridden = node.data.eventQualifier === "Inherited" ? node.data.eventId : undefined;
-  const dropIds = new Set(graph.nodes.filter((entry) => entry.id === memberId ||
-    (overridden !== undefined && entry.type === "flow.event.callParent" && entry.data.eventId === overridden)).map((entry) => entry.id));
-  return {
-    ...graph,
-    nodes: graph.nodes.filter((entry) => !dropIds.has(entry.id)),
-    edges: graph.edges.filter((edge) => !dropIds.has(edge.source) && !dropIds.has(edge.target)),
-  };
+  return dropGraphNodes(graph, (entry) => entry.id === memberId || isCustomEventReferenceTo(entry, memberId) ||
+    (overridden !== undefined && entry.type === "flow.event.callParent" && entry.data.eventId === overridden));
 }
 
 /** The signature rows a delegate input stands for: a dispatcher node's inputs, else the input's own signature. */

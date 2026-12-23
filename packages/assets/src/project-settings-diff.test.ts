@@ -292,8 +292,47 @@ describe("diffProjectVersions", () => {
       ["extension:ext-dialogue", "Start Scene", "None", "Forest"],
       ["extension:ext-dialogue", "Box Offset", "0, 0 px", "4, 0.5 px"],
       ["extension:ext-dialogue", "Box Tint", "1, 1, 1, 1", "1, 0, 0, 1"],
-      ["extension:ext-dialogue", "Lines", "0 Items", "3 Items"],
+      ["extension:ext-dialogue", "Lines › Item 1", null, "Hi"],
+      ["extension:ext-dialogue", "Lines › Item 2", null, "Bye"],
+      ["extension:ext-dialogue", "Lines › Item 3", null, "Again"],
       ["extension:ext-dialogue", "Layout", "None", "{\"columns\":2}"],
+    ]);
+  });
+
+  it("shows which items of an extension's list changed, objects by their id and single values by position", () => {
+    const lookup: ProjectDiffLookup = {
+      ...LOOKUP,
+      extension: () => ({
+        name: "Dialogue",
+        enabledByDefault: true,
+        settings: { title: "Dialogue", sections: [{ id: "main", title: "Main", fields: normalizeExtensionFields([
+          { id: "lines", label: "Lines", type: "list", item: { type: "text" } },
+          { id: "speakers", label: "Speakers", type: "list", labelField: "name", fields: [
+            { id: "name", label: "Name", type: "text" }, { id: "portrait", label: "Portrait", type: "asset" },
+          ] },
+        ]) }] },
+      }),
+    };
+    const speaker = (id: string, name: string, portrait: string | null = null) => ({ id, name, portrait });
+    const version = (lines: string[], speakers: unknown[]) => manifest({ settings: { extensionSettings: { "ext-dialogue": { lines, speakers } } } });
+    const rows = (base: ReturnType<typeof version>, compare: ReturnType<typeof version>) =>
+      changes(diff(base, compare, lookup)).map(([, ...row]) => row);
+    expect(rows(
+      version(["Hi", "Bye"], [speaker("a", "Ann"), speaker("b", "Bo"), speaker("c", "Cy")]),
+      version(["Hi", "Later"], [speaker("a", "Ann", "scene-forest"), speaker("c", "Cy"), speaker("d", "Di")]),
+    )).toEqual([
+      ["Lines › Item 2", "Bye", "Later"],
+      ["Speakers › Ann › Portrait", "None", "Forest"],
+      ["Speakers › Di › Name", null, "Di"],
+      ["Speakers › Di › Portrait", null, "None"],
+      ["Speakers › Bo › Name", "Bo", null],
+      ["Speakers › Bo › Portrait", "None", null],
+    ]);
+    expect(rows(version([], [speaker("a", "Ann"), speaker("b", "Bo")]), version([], [speaker("b", "Bo"), speaker("a", "Ann")])))
+      .toEqual([["Speakers Order", "Ann, Bo", "Bo, Ann"]]);
+    // Without names, each item is told apart by one number.
+    expect(rows(version([], [speaker("a", ""), speaker("b", "", "scene-forest")]), version([], [speaker("b", ""), speaker("a", "")]))).toEqual([
+      ["Speakers › Item 1 › Portrait", "Forest", "None"], ["Speakers Order", "Item 2, Item 1", "Item 1, Item 2"],
     ]);
   });
 

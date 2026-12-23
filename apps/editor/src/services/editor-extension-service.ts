@@ -1,5 +1,5 @@
 import {
-  classIdForAssetPath, ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, isClassAssetType, isExtensionGraphAssetType, platformSymbols,
+  classIdForAssetPath, ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, extensionGeneratedGuid, isClassAssetType, isExtensionGraphAssetType, platformSymbols,
   type BuildPlatform, type ExtensionCompiledGraph, type ExtensionGameLibrary, type ExtensionLibraryAsset, type ProjectStorage,
 } from "@haptic/core";
 import {
@@ -105,6 +105,9 @@ function extensionClassDiagnostics(
 }
 
 export type ExtensionOverrides = Record<string, { enabled: boolean }>;
+
+/** An extension that does not run (`EditorExtensionService.offExtensionWith`); `on` when its dependencies are why. */
+export type OffExtension = { name: string; on: boolean };
 
 export interface ExtensionSnapshot {
   entries: ExtensionDescriptor[];
@@ -723,6 +726,19 @@ export class EditorExtensionService {
   }
 
   getOverrides(): ExtensionOverrides { return { ...this.overrides }; }
+
+  /**
+   * An installed extension that is not running and whose settings declare the Class `ref` names (by id or its generated
+   * asset's guid) or the Enum with that guid; null when none does. `on`: it is turned on, but its dependencies keep it
+   * from starting.
+   */
+  offExtensionWith(ref: string): OffExtension | null {
+    const entry = this.state.entries.find(({ extensionGuid, settings: { contributes } }) =>
+      !this.order.some((entry) => entry.extensionGuid === extensionGuid)
+      && (contributes.classes?.some(({ id }) => id === ref || extensionGeneratedGuid(extensionGuid, "class", id) === ref)
+        || contributes.enums?.some(({ id }) => extensionGeneratedGuid(extensionGuid, "enum", id) === ref)));
+    return entry ? { name: entry.settings.displayName, on: this.overrides[entry.extensionGuid]?.enabled ?? entry.settings.enabledByDefault } : null;
+  }
 
   /**
    * The project's stored settings values. Running extensions see their

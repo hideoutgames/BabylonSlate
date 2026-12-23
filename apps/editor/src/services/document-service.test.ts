@@ -441,8 +441,12 @@ describe("DocumentService", () => {
     expect(service.getState().activeDocumentId).toBe(CONTENT_BROWSER_ID);
     expect(service.buildLayouts()).toMatchObject({ documents: {}, tabOrder: [CONTENT_BROWSER_ID] });
     expect(service.buildLayouts().panelPlacements?.[id]).toBeUndefined();
+    const activity = vi.fn();
+    service.onLayoutActivity(activity);
     if (action === "open") await service.openDocument(project, ref);
     else service.setActiveDocument(id);
+    // The new tab is remembered in layout.json.
+    expect(activity).toHaveBeenCalledWith("changed");
     expect(service.getDocument(id)).toBe(working);
     expect(working).toMatchObject({ content: edited, dirty: true });
     expect(working.background).not.toBe(true);
@@ -1472,20 +1476,20 @@ describe("DocumentService remembered editor cameras", () => {
   it("reports a released camera and tracks whether layout.json holds the current poses, whatever their order", () => {
     const service = new DocumentService();
     const activity = vi.fn();
-    service.onEditorCameraActivity(activity);
-    expect(service.editorCamerasUnwritten()).toBe(false);
+    service.onLayoutActivity(activity);
+    expect(service.layoutUnwritten()).toBe(false);
 
     service.rememberEditorCamera("a", pose);
     service.rememberEditorCamera("b", pose);
     expect(activity.mock.calls).toEqual([["released"], ["released"]]);
-    expect(service.editorCamerasUnwritten()).toBe(true);
-    service.markEditorCamerasWritten(service.buildLayouts());
-    expect(service.editorCamerasUnwritten()).toBe(false);
+    expect(service.layoutUnwritten()).toBe(true);
+    service.markLayoutWritten(service.buildLayouts());
+    expect(service.layoutUnwritten()).toBe(false);
 
     // Rewriting the same pose moves it in write order but leaves nothing to write.
     service.rememberEditorCamera("a", pose);
-    expect(service.editorCamerasUnwritten()).toBe(false);
+    expect(service.layoutUnwritten()).toBe(false);
     service.rememberEditorCamera("a", { ...pose, pose3d: { ...pose.pose3d, radius: 30 } });
-    expect(service.editorCamerasUnwritten()).toBe(true);
+    expect(service.layoutUnwritten()).toBe(true);
   });
 });

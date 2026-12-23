@@ -12,6 +12,7 @@ const harness = vi.hoisted(() => ({
   service: null as EditorExtensionService | null,
   projectOpen: false,
   overrides: {} as ExtensionOverrides,
+  registry: null as unknown,
 }));
 vi.mock("../lib/engine-extension-library", async (importOriginal) => ({
   ...await importOriginal<typeof import("../lib/engine-extension-library")>(),
@@ -28,6 +29,7 @@ vi.mock("../context/document-context", async () => {
     if (!harness.projectOpen) return {};
     return {
       extensionService: harness.service,
+      assetRegistry: harness.registry,
       projectDocument: project,
       projectName: "Demo",
       updateProjectSettings: (patch: { extensionOverrides: ExtensionOverrides }) => {
@@ -63,6 +65,7 @@ beforeEach(async () => {
   await harness.library.import(await archive("custom", "Custom Tool"));
   harness.projectOpen = false;
   harness.overrides = {};
+  harness.registry = null;
   // An existing project sees bundled Engine Extensions but holds no copy of user-added ones.
   projectStorage = await memory("project");
   const unused = async () => { throw new Error("No test assets"); };
@@ -121,6 +124,10 @@ describe("EngineExtensionsSettings", () => {
 
   it("asks where a change applies while a project is open, and copies a missing extension in", async () => {
     harness.projectOpen = true;
+    harness.registry = {
+      list: () => [{ rootId: "project", header: { guid: "note", name: "Note", type: "extension.bundled.note" } }],
+      showReferences: () => ({ inbound: [], outbound: [] }),
+    };
     render(<EngineExtensionsSettings />);
     const bundledSwitch = within(await screen.findByTestId("engine-extension-row-bundled")).getByRole("switch");
 
@@ -137,7 +144,7 @@ describe("EngineExtensionsSettings", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
     fireEvent.click(bundledSwitch);
-    await choose("Disable Bundled Tool", "Engine Only");
+    expect(await choose("Disable Bundled Tool", "Engine Only")).toContain("Other assets in Demo still use it: Note.");
     await waitFor(() => expect(bundledSwitch.getAttribute("aria-checked")).toBe("false"));
     expect(harness.overrides).toEqual({ bundled: { enabled: true } });
 

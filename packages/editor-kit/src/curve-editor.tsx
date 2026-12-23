@@ -46,6 +46,10 @@ import {
   keyAt,
   keyTangent,
   roundTime,
+  handleSlopPx,
+  MOUSE_SLOP_PX,
+  MOVE_TOLERANCE_PX,
+  nudgedTime,
   rulerTicks,
   sampleChannel,
   snapTime,
@@ -105,10 +109,6 @@ export interface CurveEditorProps {
   "data-testid"?: string;
 }
 
-/** Finger movement that starts a drag (and cancels a hold). */
-const MOVE_TOLERANCE_PX = 6;
-/** Mouse movement that turns a press into a drag or a selection box. */
-const MOUSE_SLOP_PX = 3;
 /** Tangent handle reach when the plot has not been measured, as a share of the plot. */
 const TANGENT_LENGTH = 0.12;
 const VALUE_RULER_WIDTH = 40;
@@ -129,7 +129,9 @@ type KeyDrag = {
   collapse: boolean;
 };
 /** Sets one slope on the primary key and every other selected Auto or Custom key on the same channel. */
-type TangentDrag = { kind: "tangent"; pointerId: number; index: number; channel: number; side: "arrive" | "leave"; handles: KeyHandle[] };
+type TangentDrag = {
+  kind: "tangent"; pointerId: number; index: number; channel: number; side: "arrive" | "leave"; handles: KeyHandle[]; x: number; y: number; moved: boolean;
+};
 /** A finger or right-drag on empty space; `held` once a finger stayed still for a long press. */
 type PanDrag = {
   kind: "pan"; pointerId: number; x: number; y: number; start: CurveView; moved: boolean;
@@ -609,10 +611,9 @@ export function CurveEditor({
     pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const point = fraction(event.clientX, event.clientY);
     if (!point) return;
+    if (!gesture.moved && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < handleSlopPx(event.pointerType)) return;
+    gesture.moved = true;
     if (gesture.kind === "key") {
-      const slop = event.pointerType === "mouse" ? MOUSE_SLOP_PX : MOVE_TOLERANCE_PX;
-      if (!gesture.moved && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < slop) return;
-      gesture.moved = true;
       const data = toData(point.fx, point.fy);
       const primaryTime = committed[gesture.primary.index]!.time;
       let dt = snappedShift(committed, gesture.primary.index, primaryTime + data.time - gesture.startTime);
@@ -681,7 +682,7 @@ export function CurveEditor({
     const handles = current.some((other) => sameHandle(other, handle)) ? current : [handle];
     const key = keys[handle.index]!;
     const large = event.shiftKey ? 10 : 1;
-    const timeStep = (constraints.fixedTime ? 0.01 : spanT / 100) * large;
+    const timeStep = constraints.fixedTime ? 0.01 : spanT / 100;
     const valueStep = (spanV / 100) * large;
     const nudge = (dt: number, dv: number | null) => {
       const shifted = shiftKeys(keys, handles, dt, dv);
@@ -694,7 +695,7 @@ export function CurveEditor({
     switch (event.key) {
       case "ArrowLeft":
       case "ArrowRight":
-        nudge(snappedShift(keys, handle.index, key.time + timeStep * (event.key === "ArrowLeft" ? -1 : 1)), null);
+        nudge(snappedShift(keys, handle.index, nudgedTime(key.time, event.key === "ArrowLeft" ? -1 : 1, timeStep, large, constraints)), null);
         break;
       case "ArrowUp":
       case "ArrowDown":
@@ -1277,7 +1278,7 @@ export function CurveEditor({
                   event.stopPropagation();
                   setHover(null);
                   if (pinchesWith(event)) return;
-                  gestureRef.current = { kind: "tangent", pointerId: event.pointerId, index: selectedIndex, channel, side, handles: selectionRef.current };
+                  gestureRef.current = { kind: "tangent", pointerId: event.pointerId, index: selectedIndex, channel, side, handles: selectionRef.current, x: event.clientX, y: event.clientY, moved: false };
                   setFrozenView(view);
                   event.currentTarget.setPointerCapture?.(event.pointerId);
                 }}

@@ -1028,6 +1028,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           checkContent: checkPlayContent,
           // Workspace Trust, read at each acquisition: Play, Simulate and every Scene, Class or preload slot of the session.
           assertTrustGatedNodesAllowed: (findings) => extensionService.assertTrustGatedNodesAllowed(findings),
+          offExtensionWith: (ref) => extensionService.offExtensionWith(ref),
           // An opened Scene's reverb is baked in memory until a Save writes it to the file.
           stagedSceneReverb: stagedSceneAudioReverb,
         };

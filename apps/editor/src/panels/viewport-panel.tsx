@@ -41,6 +41,7 @@ import {
   useSceneEditing,
 } from "../context/scene-editing-context";
 import { usePlay } from "../context/play-context";
+import { AreaEmissionPreparer } from "../components/area-emission-preparer";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { SceneLayerPreviewSizeControls } from "../components/scene-layer-preview-size-controls";
 import { useEditorSessionState, useLayerPreviewSize } from "../context/editor-session-state-context";
@@ -596,7 +597,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     }
   }, [editorViewsPaused, sceneReady, engineEpoch]);
 
-  useViewportSceneLoad({
+  const { areaTextureGuids } = useViewportSceneLoad({
     scene,
     setOverlayLayoutOptions,
     contentScene,
@@ -604,6 +605,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     scenePath: doc?.ref.path,
     requestedRenderSettingsKey,
     renderSettingsKey,
+    renderingUpdatesHeld,
     engineEpoch,
     dropReady,
     editorTextureLodEnabled,
@@ -722,6 +724,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       data-scene-ready={sceneReady ? "true" : "false"}
       {...bind}
     >
+      <AreaEmissionPreparer guids={areaTextureGuids} />
       <ViewportToolbar
         onDrop={dropSelection}
         dropDisabled={dropDisabled}

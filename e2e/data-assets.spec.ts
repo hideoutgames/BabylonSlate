@@ -123,8 +123,9 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   const values = tree.getByTestId("data-tree-values-panel");
   await values.getByRole("button", { name: "Entry Definition", exact: true }).click();
   await page.getByTestId("asset-picker").getByTestId(`search-item-${definitionGuid}`).click();
-  await values.getByRole("button", { name: "Review Changes", exact: true }).click();
-  await page.getByRole("button", { name: "Apply Changes", exact: true }).click();
+  // The entry held no values, so its new fields need no review.
+  await expect(values.getByRole("textbox", { name: "Damage", exact: true })).toHaveValue("12");
+  await expect(values.getByRole("textbox", { name: "Damage", exact: true })).toBeEnabled();
   const swordId = await addNamedEntry(page, "Iron Sword", true);
   const sword = tree.getByTestId(`data-tree-entry-${swordId}`);
   const damage = sword.getByRole("textbox", { name: "Iron Sword Damage", exact: true });
@@ -144,8 +145,6 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   const armorId = await addNamedEntry(page, "Armor");
   await values.getByRole("button", { name: "Entry Definition", exact: true }).click();
   await page.getByTestId("asset-picker").getByTestId(`search-item-${armorGuid}`).click();
-  await values.getByRole("button", { name: "Review Changes", exact: true }).click();
-  await page.getByRole("button", { name: "Apply Changes", exact: true }).click();
   await expect(values.getByRole("textbox", { name: "Defense", exact: true })).toHaveValue("8");
   const helmetId = await addNamedEntry(page, "Iron Helmet", true);
   await expect(tree.getByTestId(`data-tree-entry-${helmetId}`).getByRole("textbox", { name: "Iron Helmet Defense", exact: true })).toHaveValue("8");

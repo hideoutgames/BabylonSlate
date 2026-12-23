@@ -361,6 +361,18 @@ describe("document tab close requests", () => {
       expect(error).toHaveBeenCalled();
       expect(state.closeDocument).not.toHaveBeenCalled();
       expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main", "Hero"]);
+      // The prompt says why, until the next try or the next prompt.
+      expect(within(screen.getByTestId("dirty-close-dialog")).getByRole("alert").textContent).toContain("Storage unavailable");
+      state.saveAll.mockImplementationOnce(() => new Promise(() => {}));
+      fireEvent.click(screen.getByTestId("dirty-save"));
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.click(screen.getByTestId("dirty-cancel"));
+      requestBulkClose();
+      fireEvent.click(screen.getByTestId("dirty-save"));
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("dirty-cancel"));
+      requestBulkClose();
+      expect(screen.queryByRole("alert")).toBeNull();
     } finally {
       error.mockRestore();
     }

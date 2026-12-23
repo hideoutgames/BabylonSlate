@@ -5,6 +5,7 @@ import {
 import { AssetLoadError, sceneLayerPostProcessAssetGuids, type AssetRegistry } from "@haptic/assets";
 import { diagnostic, isBlockingError, type Diagnostic } from "@haptic/scripting";
 import { componentTypeLabel } from "../panels/add-component-catalog";
+import type { OffExtension } from "./editor-extension-service";
 
 /** A required asset Play cannot find. */
 export const PLAY_MISSING_ASSET_CODE = "play.missing_asset";
@@ -226,11 +227,17 @@ const text = (value: unknown): string | undefined => typeof value === "string" &
  * `class:ID`), with the Actor (an entry of an `actors` list), component (an entry of a `components` list),
  * graph node (an entry of a `nodes` list) and property around it. Generic over Scene, Scene Layer, Class,
  * Prefab and plain payloads; null when the document does not hold it.
+ *
+ * With `className`, `guid` is a Class's name, an ordinary word: only a whole value outside a `name` is one, and the
+ * key that holds it (`classId`) says nothing a component's or Actor's property does not.
  */
-export function findAssetReference(payload: Json, guid: string): PlayAssetReferenceLocation | null {
+export function findAssetReference(payload: Json, guid: string, className = false): PlayAssetReferenceLocation | null {
   const token = new RegExp(`(^|[^\\w-])${guid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w-])`);
   const visit = (value: Json, at: PlayAssetReferenceLocation, key: string | undefined, depth: number): PlayAssetReferenceLocation | null => {
-    if (typeof value === "string") return value === guid || token.test(value) ? { ...at, property: at.property ?? key } : null;
+    if (typeof value === "string") {
+      if (className) return value === guid && key !== "name" ? at : null;
+      return value === guid || token.test(value) ? { ...at, property: at.property ?? key } : null;
+    }
     if (depth > 64 || !value || typeof value !== "object") return null;
     if (Array.isArray(value)) {
       for (const entry of value) {
@@ -274,7 +281,14 @@ export function projectSettingNaming(project: ProjectDocument, guid: string): { 
   return null;
 }
 
-export type PlayAssetFailure = { guid: string; code: PlayAssetProblemCode; cause?: unknown };
+export interface PlayAssetFailure {
+  /** The id Play could not resolve: an asset's, or a Class's name as a document writes it (`unresolvedClass`). */
+  guid: string;
+  code: PlayAssetProblemCode;
+  cause?: unknown;
+  /** `guid` names a Class no asset is, or that several are. */
+  unresolvedClass?: "missing" | "ambiguous";
+}
 
 export interface PlayAssetProblemContext {
   registry: AssetRegistry;
@@ -283,6 +297,8 @@ export interface PlayAssetProblemContext {
   referrers: ReadonlyMap<string, string>;
   /** The open working document of an asset, when one replaces its stored payload. */
   workingPayload: (guid: string) => Record<string, unknown> | undefined;
+  /** An installed extension that does not run and has the missing Class or Enum (`EditorExtensionService.offExtensionWith`). */
+  offExtensionWith?: (ref: string) => OffExtension | null;
   signal?: AbortSignal;
 }
 
@@ -327,7 +343,7 @@ export async function playRequiredAssetError(context: PlayAssetProblemContext, f
       chain.unshift(describePlayAsset(registry, referrer));
     }
     const referrer = chain.at(-1);
-    const location = referrer ? findAssetReference(await payloadOf(referrer.guid), failure.guid) : null;
+    const location = referrer ? findAssetReference(await payloadOf(referrer.guid), failure.guid, failure.unresolvedClass !== undefined) : null;
     // A text without a Font asks for the Default Font, which its document does not name: the setting is what to change.
     const setting = location ? null : projectSettingNaming(context.project, failure.guid);
     const owner = setting ? undefined : referrer;
@@ -350,23 +366,32 @@ export async function playRequiredAssetError(context: PlayAssetProblemContext, f
 function problemMessage(context: PlayAssetProblemContext, failure: PlayAssetFailure, setting: ReturnType<typeof projectSettingNaming>,
   owner: PlayAssetDescription | undefined, location: PlayAssetReferenceLocation | null): string {
   const failing = describePlayAsset(context.registry, failure.guid);
+  const ambiguous = failure.unresolvedClass === "ambiguous";
+  const extension = failure.code === PLAY_MISSING_ASSET_CODE && !ambiguous ? context.offExtensionWith?.(failure.guid) : null;
+  const advice = ambiguous ? " Give them distinct names." : extension ? ` ${offExtensionSentence(extension)}` : "";
   const what = failure.code === PLAY_MISSING_ASSET_CODE
-    ? `an asset that does not exist: ${failure.guid}`
+    ? `${failure.unresolvedClass ? "a Class" : "an asset"} that ${ambiguous ? "several assets are" : "does not exist"}: ${failure.guid}`
     : failure.code === PLAY_UNSUPPORTED_ASSET_FORMAT_CODE
       ? `${formatPlayAsset(failing, true)}, which is saved in a format Play cannot read: ${causeText(failure.cause)}`
       : `${formatPlayAsset(failing, true)}, which could not be read: ${causeText(failure.cause)}`;
   if (setting) {
     const named = failure.code === PLAY_MISSING_ASSET_CODE ? `${setting.what} that does not exist: ${failure.guid}` : what;
-    return `Project Settings > ${setting.label} names ${named}.`;
+    return `Project Settings > ${setting.label} names ${named}.${advice}`;
   }
-  if (!owner) return `Play needs ${what}.`;
+  if (!owner) return `Play needs ${what}.${advice}`;
   const component = location?.componentClassId ? location.componentName || componentTypeLabel(location.componentClassId) : undefined;
   const actor = location?.actorName ?? location?.actorId;
   const subject = [
     component, actor ? `${component ? "on " : ""}"${actor}"` : undefined, `${component || actor ? "in " : ""}${formatPlayAsset(owner)}`,
   ].filter(Boolean).join(" ");
   const property = location?.property ? ` (${propertyLabel(location.property)})` : "";
-  return failure.code === PLAY_MISSING_ASSET_CODE ? `${subject} uses ${what}${property}.` : `${subject}${property} uses ${what}.`;
+  return failure.code === PLAY_MISSING_ASSET_CODE ? `${subject} uses ${what}${property}.${advice}` : `${subject}${property} uses ${what}.`;
+}
+
+/** What to do about a Class or Enum of an extension that does not run. */
+export function offExtensionSentence({ name, on }: OffExtension): string {
+  return on ? `It belongs to the extension "${name}", which could not start. Project Settings > Project Extensions says why.`
+    : `It belongs to the extension "${name}", which is off. Turn it on in Project Settings > Project Extensions.`;
 }
 
 /**

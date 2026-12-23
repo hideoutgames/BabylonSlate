@@ -16,6 +16,7 @@ import { SettingsModal } from "../components/settings-modal";
 import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, textureSpriteId, type AssetRegistry, type AreaEmissionPixels } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { playAudioLibraryFromAssets } from "../lib/play-audio";
+import { holdRenderingUpdates } from "../lib/rendering-update-holds";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 import type { SimulationViewport } from "../services/simulation-viewport";
 
@@ -1308,6 +1309,34 @@ describe("ViewportPanel engine", () => {
     } finally {
       play.editorViewsPaused = false;
     }
+  });
+
+  it("finishes loading a view rebuilt while a settings window holds a rendering change, then applies the change once it closes", async () => {
+    const scene = createDefaultScene();
+    const open = (content: typeof scene) => {
+      documents.openDocuments = [{ id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" }, content }];
+    };
+    open(scene);
+    const { rerender } = renderViewport();
+    const ready = () => waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    await ready();
+    const distances = () => handle.setRenderSettings.mock.calls.map(([settings]) => (settings as { shadows: { distance: number } }).shadows.distance);
+    const release = holdRenderingUpdates();
+    try {
+      open({ ...scene, settings: { ...scene.settings, shadowOverrides: { distance: 8000 } } });
+      rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
+      // The GPU context comes back: the loading dialog must not wait for the window it covers to close.
+      const restored = handle.engine.onContextRestoredObservable.add.mock.calls.at(-1)![0] as () => void;
+      act(() => restored());
+      await waitFor(() => expect(createEngineMock).toHaveBeenCalledTimes(2));
+      await ready();
+      await waitFor(() => expect(screen.queryByTestId("scene-loading-dialog")).toBeNull());
+      expect(distances()).not.toContain(8000);
+    } finally {
+      act(() => release());
+    }
+    await waitFor(() => expect(distances()).toContain(8000));
+    await ready();
   });
 
   it("reloads after a context restore that came while a game held it paused only once it may draw again", async () => {

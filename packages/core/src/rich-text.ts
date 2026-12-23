@@ -164,8 +164,10 @@ function parseTagInner(inner: string): ParsedTag | null {
   const attrs: Record<string, string> = {};
   if (rest.startsWith("=")) {
     const after = rest.slice(1);
-    // An Asset Reference (`<path>#<guid>`) may hold spaces in its path: it runs to the end of its guid.
-    const reference = /^.*#[^\s#]+/.exec(after)?.[0];
+    // An Asset Reference (`<path>#<guid>`) runs to the end of its guid. Its folders may hold spaces, even one before an
+    // `=`; anything else with a `#` ends before the first keyword (`color=#f00`).
+    const keywords = after.search(/\s[^\s=]+=/);
+    const reference = (/^[^\s/]+\/.*?\.hasset#[^\s#]+/.exec(after) ?? /^.*#[^\s#]+/.exec(keywords < 0 ? after : after.slice(0, keywords)))?.[0];
     const space = reference ? (after.length > reference.length ? reference.length : -1) : after.search(/\s/);
     if (space < 0) {
       primary = after;

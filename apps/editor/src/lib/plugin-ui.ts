@@ -1,4 +1,8 @@
-import { BUILT_IN_PLUGIN_GUIDS, extensionContentRootId, pluginFolderSlug, resolvePluginEnabled } from "@haptic/assets";
+import {
+  BUILT_IN_PLUGIN_GUIDS, extensionContentRootId, extensionGeneratedContentRootId, pluginFolderSlug, resolvePluginEnabled,
+  type AssetRegistry,
+} from "@haptic/assets";
+import { extensionAssetType } from "@haptic/core";
 
 export function pluginDownloadFileName(displayName: string): string {
   return `${pluginFolderSlug(displayName)}.hplugin`;
@@ -156,16 +160,16 @@ export function inboundRefsFromOtherRoots(
     header: { guid: string; name: string };
   }>,
   showReferences: (guid: string) => { inbound: string[] },
-  targetRootId: string,
+  ...targetRootIds: string[]
 ): Array<{ guid: string; name: string }> {
   const byGuid = new Map(assets.map((asset) => [asset.header.guid, asset]));
   const names: Array<{ guid: string; name: string }> = [];
   const seen = new Set<string>();
   for (const asset of assets) {
-    if (asset.rootId !== targetRootId) continue;
+    if (!targetRootIds.includes(asset.rootId)) continue;
     for (const inbound of showReferences(asset.header.guid).inbound) {
       const referrer = byGuid.get(inbound);
-      if (!referrer || referrer.rootId === targetRootId) continue;
+      if (!referrer || targetRootIds.includes(referrer.rootId)) continue;
       if (seen.has(referrer.header.guid)) continue;
       seen.add(referrer.header.guid);
       names.push({
@@ -175,6 +179,23 @@ export function inboundRefsFromOtherRoots(
     }
   }
   return names;
+}
+
+/**
+ * The assets outside an extension that stop working without it, by name: those of the types it declares, and those that
+ * reference its content or the Classes and Enums made from its settings.
+ */
+export function assetsUsingExtension(
+  registry: Pick<AssetRegistry, "list" | "showReferences">,
+  extensionGuid: string,
+): string[] {
+  const roots = [extensionContentRootId(extensionGuid), extensionGeneratedContentRootId(extensionGuid)];
+  const assets = registry.list();
+  const ownType = extensionAssetType(extensionGuid, "");
+  const users = new Map(assets.filter((asset) => !roots.includes(asset.rootId) && asset.header.type.startsWith(ownType))
+    .map((asset) => [asset.header.guid, asset.header.name]));
+  for (const user of inboundRefsFromOtherRoots(assets, (guid) => registry.showReferences(guid), ...roots)) users.set(user.guid, user.name);
+  return [...users.values()].sort((a, b) => a.localeCompare(b));
 }
 
 export interface ContentRootMovePlugin {

@@ -170,6 +170,29 @@ export function snapTime(time: number, constraints: CurveEditorConstraints = {})
   return range ? clampNumber(snapped, range[0], range[1]) : snapped;
 }
 
+/**
+ * Where an arrow key takes a key at `time`: `distance` along, `times` over (Shift). With a time step it moves whole
+ * lines, at least one each time, so a step wider than the nudge cannot hold the key; a key between lines goes to one.
+ */
+export function nudgedTime(time: number, direction: 1 | -1, distance: number, times: number, constraints: CurveEditorConstraints = {}): number {
+  const step = constraints.timeSnap;
+  if (!step || step <= 0) return time + direction * distance * times;
+  // Stored times are rounded (`roundTime`), so a key on a line can sit just beside it.
+  const slack = Math.min(0.25, 1e-4 / step);
+  const line = direction > 0 ? Math.floor(time / step + slack) : Math.ceil(time / step - slack);
+  return (line + direction * Math.max(1, Math.round(distance / step)) * times) * step;
+}
+
+/** Finger movement that starts a drag (and cancels a hold). */
+export const MOVE_TOLERANCE_PX = 6;
+/** Mouse movement that turns a press into a drag or a selection box. */
+export const MOUSE_SLOP_PX = 3;
+
+/** How far a press on a key, a stop or a tangent travels before it is a drag: a finger's tap jitters more than a mouse's. */
+export function handleSlopPx(pointerType: string): number {
+  return pointerType === "mouse" ? MOUSE_SLOP_PX : MOVE_TOLERANCE_PX;
+}
+
 export function clampValue(value: number, constraints: CurveEditorConstraints = {}): number {
   return clampNumber(
     value,

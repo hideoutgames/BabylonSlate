@@ -3,6 +3,9 @@ import type {
   RgbaEncodeRequest,
   SourceEncodeRequest,
 } from "./encode-worker-protocol";
+import { decodeStraightAlphaInWorker } from "./straight-alpha-client";
+import type { StraightAlphaDecodeReply } from "./straight-alpha-worker";
+import { pngFixture } from "./test-support/png-fixture";
 import { canUseWorkerEncode, createWorkerEncodeFn } from "./worker-encode";
 
 const decodeSourceToRgba = vi.hoisted(() =>
@@ -42,6 +45,7 @@ describe("createWorkerEncodeFn", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    decodeSourceToRgba.mockClear();
   });
 
   it("respawns the worker after an init error so later encodes can retry", async () => {
@@ -162,6 +166,90 @@ describe("createWorkerEncodeFn", () => {
     expect(decodeSourceToRgba).not.toHaveBeenCalled();
     encode.dispose();
     await pending.catch(() => undefined);
+  });
+
+  describe("a PNG with transparency", () => {
+    const leaf = pngFixture({ width: 1, height: 1, colorType: 6, bitDepth: 8, rows: [[20, 200, 40, 0]] });
+    const settings = { format: "uastc", quality: 2, maxDimension: 64, generateMipmaps: true, blockAlign: 4 } as const;
+    const pixels = { rgba: new Uint8Array(64).fill(7), width: 4, height: 4, clamped: false };
+    const options = { workerUrl: "/basis/encode-worker.js", decodeStraightAlpha: decodeStraightAlphaInWorker };
+    const isRgba = (msg: HostMessage) => msg.type === "encode" && "rgba" in msg;
+
+    /** Basis workers answer every encode; each decode worker answers with `reply`, or never without one. */
+    function stubWorkers(reply?: StraightAlphaDecodeReply | "broken") {
+      const basis: FakeWorker[] = [], decoders: FakeWorker[] = [];
+      vi.stubGlobal("Worker", class {
+        constructor(url: string | URL) {
+          const worker = new FakeWorker();
+          if (!String(url).includes("straight-alpha-worker")) {
+            const init = worker.postMessage.getMockImplementation()!;
+            worker.postMessage.mockImplementation((msg) => {
+              init(msg);
+              if (msg.type === "encode") queueMicrotask(() => worker.dispatchEvent(new MessageEvent("message", { data: { type: "encoded", id: msg.id, ktx2: new ArrayBuffer(1) } })));
+            });
+            basis.push(worker);
+            return worker;
+          }
+          worker.postMessage.mockImplementation(() => {
+            if (reply) queueMicrotask(() => worker.dispatchEvent(reply === "broken" ? new Event("error") : new MessageEvent("message", { data: reply })));
+          });
+          decoders.push(worker);
+          return worker;
+        }
+      });
+      return { basis, decoders };
+    }
+
+    it("is decoded in its own worker and handed to Basis as pixels, so its transparent texels keep their colour", async () => {
+      const { basis, decoders } = stubWorkers(pixels);
+      const encode = createWorkerEncodeFn(options);
+      await encode(leaf, settings, "image/png");
+      expect(decoders[0]!.postMessage).toHaveBeenCalledWith({ source: leaf, mime: "image/png", maxDimension: 64, blockAlign: 4 }, [expect.any(ArrayBuffer)]);
+      expect(decoders[0]!.terminate).toHaveBeenCalledTimes(1);
+      const message = basis[0]!.postMessage.mock.calls.map(([msg]) => msg).find((msg) => msg.type === "encode") as RgbaEncodeRequest;
+      expect([new Uint8Array(message.rgba), message.width, message.height]).toEqual([pixels.rgba, 4, 4]);
+      expect(decodeSourceToRgba).not.toHaveBeenCalled();
+      encode.dispose();
+    });
+
+    it("is decoded on this thread when the worker cannot, and left to the Basis worker when neither can", async () => {
+      const { basis } = stubWorkers("broken");
+      const encode = createWorkerEncodeFn(options);
+      const encodes = () => basis.flatMap((worker) => worker.postMessage.mock.calls.map(([msg]) => msg).filter((msg) => msg.type === "encode"));
+      await encode(leaf, settings, "image/png");
+      expect(decodeSourceToRgba).toHaveBeenCalledWith(leaf, 64, "image/png", { blockAlign: 4, straightAlpha: true });
+      expect(encodes().map(isRgba)).toEqual([true]);
+      decodeSourceToRgba.mockRejectedValueOnce(new Error("no canvas"));
+      await encode(leaf, settings, "image/png");
+      expect(encodes().map(isRgba)).toEqual([true, false]);
+      encode.dispose();
+    });
+
+    it("fails at once when its pixels cannot be handed over, leaving the next encode free", async () => {
+      const { basis } = stubWorkers(pixels);
+      const encode = createWorkerEncodeFn(options);
+      await encode(leaf, settings, "image/png");
+      const post = basis[0]!.postMessage.getMockImplementation()!;
+      basis[0]!.postMessage.mockImplementationOnce(() => { throw new RangeError("Array buffer allocation failed"); });
+      await expect(encode(leaf, settings, "image/png")).rejects.toThrow("Array buffer allocation failed");
+      basis[0]!.postMessage.mockImplementation(post);
+      await encode(leaf, settings, "image/png");
+      encode.dispose();
+    });
+
+    it("stops decoding when its encode is aborted", async () => {
+      const { basis, decoders } = stubWorkers();
+      const encode = createWorkerEncodeFn(options);
+      const abort = new AbortController();
+      const pending = encode(leaf, settings, "image/png", abort.signal);
+      await vi.waitFor(() => expect(decoders).toHaveLength(1));
+      abort.abort(new Error("superseded"));
+      await expect(pending).rejects.toThrow("superseded");
+      expect(decoders[0]!.terminate).toHaveBeenCalledTimes(1);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(basis.flatMap((worker) => worker.postMessage.mock.calls).some(([msg]) => msg.type === "encode")).toBe(false);
+      expect(decodeSourceToRgba).not.toHaveBeenCalled();
+    });
   });
 
   it("falls back to main-thread decode, keeping the encode block alignment, when the worker cannot decode", async () => {

@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   mountedIds: new Set<string>(),
   tabs: [] as string[],
   documents: null as OpenDocument[] | null,
+  simulationDocumentId: null as string | null,
   passthrough: ({ children }: { children: ReactNode }) => children,
 }));
 
@@ -88,6 +89,11 @@ vi.mock("../shell/dockview-shell", () => ({
     <div data-testid="prefab-docks" data-prefab={String(actorPrefab)} data-kind={documentKind} />
   ),
 }));
+vi.mock("../context/play-context", () => ({ useOptionalPlay: () => ({ simulationDocumentId: state.simulationDocumentId }) }));
+vi.mock("./tab-registry-state", () => ({
+  TabRegistryState: ({ live, children }: { live: boolean; children: ReactNode }) => <div data-live={String(live)}>{children}</div>,
+}));
+vi.mock("./text-editor-workspace", () => ({ TextEditorWorkspace: () => null }));
 vi.mock("./document-lock-banner", () => ({ DocumentLockBanner: () => null }));
 vi.mock("./code-asset-editor", () => ({
   CodeAssetEditor: ({ active }: { active: boolean }) => <div data-testid="code-editor-stub" data-active={String(active)} />,
@@ -167,6 +173,20 @@ describe("Code tab", () => {
     const workspace = screen.getByTestId("document-workspace-code");
     expect((await screen.findByTestId("code-editor-stub")).getAttribute("data-active")).toBe("true");
     expect(workspace.querySelector("[data-testid='prefab-docks']")).toBeNull();
+  });
+});
+
+describe("tabs behind another", () => {
+  it("follow no saves, except a running Simulation's, the pinned tabs and a text tab", () => {
+    state.tabs = ["front", "behind", "simulated", "source-control", "text-editor:note"];
+    state.mountedIds = new Set(state.tabs);
+    state.simulationDocumentId = "simulated";
+    const kinds: Record<string, string> = { "source-control": "source-control", "text-editor:note": "text-editor" };
+    state.documents = state.tabs.map((id) => ({ id, ref: { kind: kinds[id] ?? "graph", path: `assets/${id}.class.hasset`, label: id }, content: { nodes: [], edges: [] }, layout: null, dirty: false }) as OpenDocument);
+    try {
+      const { container } = render(<DocumentWorkspace />);
+      expect([...container.querySelectorAll("[data-live]")].map((tab) => tab.getAttribute("data-live"))).toEqual(["true", "false", "true", "true", "true"]);
+    } finally { state.simulationDocumentId = null; }
   });
 });
 

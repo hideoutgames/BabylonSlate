@@ -67,6 +67,7 @@ import {
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { AudioReverbBakeUnsavedError } from "../lib/audio-reverb-bake";
 import { embeddedScriptHost } from "../lib/embedded-script";
+import { offExtensionSentence, type PlayAssetProblemContext } from "./play-asset-problems";
 import { trustGateFindings, untrustedNodesMessage, type TrustGateFinding } from "./trust-gate";
 
 /** The pack entry type the player loads as compiled script code (`packages/exporter` `export-game.ts`, `apps/player` `artifact.ts`). */
@@ -252,6 +253,8 @@ export function leftOutReferenceProblems(options: {
   plugins: readonly ExportPluginDescriptor[];
   parentOf: (classId: string) => string | null | undefined;
   setting: (ref: string) => { label: string; what: string } | null;
+  /** An extension that does not run and has the missing Class (`EditorExtensionService.offExtensionWith`). */
+  offExtensionWith?: PlayAssetProblemContext["offExtensionWith"];
 }): { errors: string[]; warnings: string[] } {
   const { reachability, parentOf } = options;
   const assets = new Map(options.assets.map((asset) => [asset.guid, asset]));
@@ -267,6 +270,10 @@ export function leftOutReferenceProblems(options: {
   const errors = new Set<string>();
   const warnings: string[] = [];
   const required = new Set<string>();
+  const advice = (ref: string) => {
+    const extension = options.offExtensionWith?.(ref);
+    return extension ? ` ${offExtensionSentence(extension)}` : "";
+  };
   for (const guid of reachability.guids) {
     const asset = assets.get(guid);
     if (!asset) continue;
@@ -277,14 +284,14 @@ export function leftOutReferenceProblems(options: {
       errors.add(named ? `${owner} requires ${namedAsset(named)}, which the export could not pack: ${reason(named)}.`
         : options.assets.some((entry) => isClassAssetType(entry.type) && entry.path && classIdForAssetPath(entry.path) === ref)
           ? `${owner} requires Class ${ref}, which several assets are; give them distinct names.`
-          : `${owner} requires Class ${ref}, which is not in the project.`);
+          : `${owner} requires Class ${ref}, which is not in the project.${advice(ref)}`);
     }
   }
   for (const [ref, from] of reachability.unresolvedRefs) {
     const named = leftOut.get(ref);
     const setting = options.setting(ref);
     if (setting) {
-      errors.add(`Project Settings > ${setting.label} names ${named ? `${namedAsset(named)}, which the export leaves out: ${reason(named)}` : `${setting.what} that does not exist: ${ref}`}.`);
+      errors.add(`Project Settings > ${setting.label} names ${named ? `${namedAsset(named)}, which the export leaves out: ${reason(named)}` : `${setting.what} that does not exist: ${ref}`}.${named ? "" : advice(ref)}`);
     } else if (named && from !== null && !required.has(ref) && !isEditorOnlyAsset({ type: named.type, parentClass: named.parentClass ?? null }, parentOf)) {
       const owner = assets.get(from)!;
       warnings.push(`${assetTypeLabel(owner.type)} "${owner.name}" uses ${namedAsset(named)}, which the export left out: ${reason(named)}.`);

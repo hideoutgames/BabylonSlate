@@ -48,13 +48,13 @@ Tap a result in **Compiler Results** to select its node or actor, and double-tap
 
 ### When Play cannot start
 
-Play needs every asset the game loads at the start. When one does not exist, is saved in a format Haptic cannot read, or cannot be read, Play does not start:
+Play needs every asset and class the game loads at the start. When one does not exist, is saved in a format Haptic cannot read, or cannot be read, Play does not start:
 
 - The **Play Could Not Start** dialog (**Simulation Could Not Start** for a Simulation) lists each problem. Each row names the asset and the actor, component and setting that use it, such as `2D Rich Text on "Dialogue" in Scene Layer "HUD" uses an asset that does not exist: … (Text).` Tap a row to open that Scene, Scene Layer or class with the actor or component selected.
 - **Compiler Results** lists the same problems; double-tap one to go to it the same way.
 - The **Output Log** shows each problem in full.
 
-When a project setting names the missing asset, such as **Startup Scene** or **Game Instance**, the row names the setting in **Project Settings** instead. Fix the reference, or remove it, and press Play again. Other preparation failures show in the **Output Log**, or in a **Play Failed** dialog when no Output Log is open.
+When a project setting names the missing asset, such as **Startup Scene** or **Game Instance**, the row names the setting in **Project Settings** instead. When a missing class belongs to an [extension](../projects/extensions.md) that is off, the row names the extension. Fix the reference, remove it, or turn the extension on, and press Play again. Other preparation failures show in the **Output Log**, or in a **Play Failed** dialog when no Output Log is open.
 
 Play, Simulate and Preview Build also say why they did not start where you pressed them, as well as in the **Output Log**:
 

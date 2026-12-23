@@ -93,6 +93,29 @@ it("searches values and sorts visible entries without reordering stored data", (
   expect(state.apply).not.toHaveBeenCalled();
 });
 
+it.each<{ column: string; field: { typeId: string; typeClassId?: string; defaultValue?: number }; values: unknown[] }>([
+  { column: "Rarity", field: { typeId: "enum", typeClassId: "rarity" }, values: ["m3", "m1", "m2"] },
+  { column: "Icon", field: { typeId: "asset", typeClassId: "Texture" }, values: ["guid-3", "guid-1", "guid-2"] },
+  { column: "Category", field: { typeId: "tag" }, values: [3, 1, 2] },
+  { column: "Spawn", field: { typeId: "struct", typeClassId: "engine:IntRange" }, values: [{ Min: -10, Max: 1 }, { Min: 10, Max: 12 }, { Min: -5, Max: 40 }] },
+  { column: "Added Later", field: { typeId: "float", defaultValue: 5 }, values: [1, 9, undefined] },
+])("sorts the $column column by what its cells show, not by what is stored", ({ column, field, values }) => {
+  // The names of members, assets and tags run against their ids, so sorting by the ids gives another order.
+  state.assets.push(
+    indexed("rarity", "Rarity", "Enum", { kind: "enum", members: [{ id: "m1", name: "Rare" }, { id: "m2", name: "Epic" }, { id: "m3", name: "Common" }] }),
+    ...["Water", "Stone", "Acid"].map((name, index) => indexed(`guid-${index + 1}`, name, "Texture", {})),
+  );
+  const tags = ["Weapon", "Shield", "Armor"].map((path, index) => ({ id: index + 1, path, parentId: 0 }));
+  configureEntries([{ id: "column", name: column, ...field }], ["First", "Last", "Middle"].map((name, index) => ({ id: name.toLowerCase(), name, values: values[index] === undefined ? {} : { column: values[index] } })));
+  if (values.includes(undefined)) tree().entries[2]!.schema = [];
+  render(<TagProvider entries={tags}><TreeViewFixture /></TagProvider>);
+  const rowIds = () => within(screen.getByRole("grid", { name: "Branch Entries" })).getAllByRole("row").slice(1).map((row) => row.getAttribute("data-testid"));
+  fireEvent.click(screen.getByRole("button", { name: `Sort by ${column}` }));
+  expect(rowIds()).toEqual(["first", "middle", "last"].map((id) => `data-tree-entry-${id}`));
+  fireEvent.click(screen.getByRole("button", { name: `Sort by ${column}` }));
+  expect(rowIds()).toEqual(["last", "middle", "first"].map((id) => `data-tree-entry-${id}`));
+});
+
 it.each(["sorted", "searched"])("keeps a cell on its entry while typing moves it in a %s table", async (table) => {
   configureEntries(fields, [["apple", "Apple", 10], ["bread", "Bread", 20], ["candle", "Candle", 100]].map(([id, name, damage]) => ({ id: String(id), name: String(name), values: { damage } })));
   const view = render(<TreeViewFixture />);
@@ -439,6 +462,31 @@ it("preserves values while overriding a branch to None and returning to its inhe
   await waitFor(() => expect(tree().entries[0]!.definitionGuid).toBeUndefined());
   view.rerender(<TreeViewFixture />);
   expect((screen.getByLabelText("Damage") as HTMLInputElement).value).toBe("25");
+});
+
+it("fills in entries that only gain fields when a Definition is picked, and keeps the review for one with stored values", async () => {
+  state.assets.push(indexed("armor", "Armor", "DataDefinition", { kind: "dataDefinition", fields: [{ id: "defense", name: "Defense", typeId: "float", defaultValue: 5 }] }));
+  const untyped = { values: {}, schema: [] };
+  state.documents[0]!.content = { kind: "dataTree", defaultDefinitionGuid: null, entries: [
+    { id: "swords", parentId: null, name: "Swords", ...untyped },
+    { id: "iron", parentId: "swords", name: "Iron", ...untyped },
+    { id: "shield", parentId: "swords", name: "Shield", values: { defense: 50 }, schema: [{ id: "defense", name: "Defense", typeId: "float" }] },
+    { id: "potion", parentId: null, name: "Potion", ...untyped },
+  ] };
+  const view = render(<TreeViewFixture />);
+  act(() => captured.selectEntry("swords", false));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Definition" }));
+  fireEvent.click(screen.getByRole("option", { name: /Stats/ }));
+  await waitFor(() => expect(tree().entries[0]!.definitionGuid).toBe("stats"));
+  // One edit fills in the entry and the child that inherits the Definition; the others keep what they hold.
+  expect(state.apply).toHaveBeenCalledTimes(1);
+  expect(tree().entries.map((entry) => entry.values)).toEqual([{ damage: 10 }, { damage: 10 }, { defense: 50 }, {}]);
+  view.rerender(<TreeViewFixture />);
+  expect(screen.queryByRole("button", { name: "Review Changes" })).toBeNull();
+  expect((screen.getByLabelText("Damage") as HTMLInputElement).disabled).toBe(false);
+  act(() => captured.selectEntry("shield", false));
+  expect(screen.getByRole("button", { name: "Review Changes" })).toBeTruthy();
+  expect((screen.getByLabelText("Damage") as HTMLInputElement).disabled).toBe(true);
 });
 
 it("uses a mixed Definition overview until the user filters to a homogeneous editable grid", () => {

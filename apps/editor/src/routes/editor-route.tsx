@@ -2,6 +2,7 @@ import { lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { isChromeDocumentId } from "@haptic/core";
 import { flushTextDrafts } from "@haptic/editor-kit";
 import { setProjectCloseRequestHandler, type ProjectCloseAnswer } from "@haptic/vfs";
+import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Button } from "@haptic/ui/components/button";
 import {
   AlertDialog,
@@ -40,7 +41,7 @@ import { GraphPinDefaultsProvider } from "../context/graph-pin-defaults-provider
 import { BreakpointsProvider } from "../context/breakpoints-context";
 import { WatchesProvider } from "../context/watches-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
-import { useEditorCameraLayoutWrites } from "../lib/use-editor-camera-layout-writes";
+import { useLayoutWrites } from "../lib/use-layout-writes";
 import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { DocumentationProvider } from "../context/documentation-provider";
@@ -87,6 +88,7 @@ function DirtyCloseDialog({
   onDiscard,
   onCancel,
   saving,
+  saveError,
   askedByOtherTab = false,
 }: {
   dirtyNames: string[];
@@ -95,6 +97,8 @@ function DirtyCloseDialog({
   onDiscard: () => void;
   onCancel: () => void;
   saving: boolean;
+  /** Why the last Save All here failed; the documents listed are still unsaved. */
+  saveError: string | null;
   /** The close was asked for by another tab that wants to open this project. */
   askedByOtherTab?: boolean;
 }) {
@@ -114,6 +118,12 @@ function DirtyCloseDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <PromptList items={dirtyNames} />
+        {saveError !== null ? (
+          <Alert variant="destructive" data-testid="dirty-save-error">
+            <AlertTitle>Save Failed</AlertTitle>
+            <AlertDescription>{saveError}</AlertDescription>
+          </Alert>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel data-testid="dirty-cancel">
             Cancel
@@ -292,6 +302,7 @@ function EditorChromeAndPrompts() {
   const closeRequest = useRef(0);
   const [closeError, setCloseError] = useState<CloseError | null>(null);
   const [savingBeforeClose, setSavingBeforeClose] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   /** The tabs a close request will close, listed by whichever of them are unsaved. */
   const [pendingTabClose, setPendingTabClose] = useState<string[] | null>(null);
 
@@ -400,6 +411,7 @@ function EditorChromeAndPrompts() {
   // An auto-save under the prompt would save what Discard is about to drop.
   // Cancel resumes it with a new interval; closing the project ends it anyway.
   useEffect(() => {
+    if (!closePromptOpen) setSaveError(null);
     setAutoSavePaused(closePromptOpen);
     return () => setAutoSavePaused(false);
   }, [closePromptOpen, setAutoSavePaused]);
@@ -431,6 +443,7 @@ function EditorChromeAndPrompts() {
   const saveBeforeClose = () => {
     const request = ++closeRequest.current;
     setSavingBeforeClose(true);
+    setSaveError(null);
     void (async () => {
       try {
         if (pendingExclusiveScene && !pendingTabClose) {
@@ -466,6 +479,7 @@ function EditorChromeAndPrompts() {
       } catch (error) {
         // The documents stay dirty and the prompt stays open to retry or discard.
         console.error("[editor] Save All before closing failed", error);
+        if (request === closeRequest.current) setSaveError(errorMessage(error));
       } finally {
         if (request === closeRequest.current) setSavingBeforeClose(false);
       }
@@ -488,6 +502,7 @@ function EditorChromeAndPrompts() {
       <SessionErrorNotice />
       <DirtyCloseDialog
         saving={savingBeforeClose}
+        saveError={saveError}
         dirtyNames={promptNames}
         open={closePromptOpen}
         askedByOtherTab={askedByOtherTab && projectClosePrompt}
@@ -590,9 +605,9 @@ function EditorLayout() {
   );
 }
 
-/** Keeps `layout.json`'s remembered editor cameras current between saves. */
-function EditorCameraLayoutWriter() {
-  useEditorCameraLayoutWrites();
+/** Keeps `layout.json`'s open tabs and remembered editor cameras current between saves. */
+function LayoutWriter() {
+  useLayoutWrites();
   return null;
 }
 
@@ -638,7 +653,7 @@ export default function EditorRoute({
                       <PlayProvider>
                         <MaterialRenderControlProvider>
                           <EditorUtilityRuntime />
-                          <EditorCameraLayoutWriter />
+                          <LayoutWriter />
                           <EditorExtensionsRuntime />
                           <TestAudioHostStats />
                           <TestParticleHostStats />

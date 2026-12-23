@@ -173,8 +173,13 @@ function sameLayout(
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** `moved`: a viewport's editor camera moved; `released`: a viewport let go of its camera (tab closed, remount). */
-export type EditorCameraActivity = "moved" | "released";
+/** `changed`: a tab opened, closed or moved, or an editor camera moved; `released`: a viewport let go of its camera (tab closed, remount). */
+export type LayoutActivity = "changed" | "released";
+
+/** The tabs of an order that a reopened project restores: chrome tabs are always there. */
+function assetTabs(tabOrder: readonly string[]): string[] {
+  return tabOrder.filter((id) => !isChromeDocumentId(id));
+}
 
 function editorCameraSnapshot(layout: Record<string, unknown> | undefined): Map<string, string> {
   return new Map(Object.entries(layout ?? {}).map(([guid, pose]) => [guid, JSON.stringify(pose)]));
@@ -336,15 +341,28 @@ export class DocumentService {
   /** A viewport released its camera (tab closed, remount): remembered, and reported as `released` activity. */
   rememberEditorCamera(guid: string, pose: EditorCameraSessionState): void {
     this.editorCameras.set(guid, pose);
-    this.noteEditorCameraActivity("released");
+    this.noteLayoutActivity("released");
   }
 
+  /** The asset tabs `layout.json` last held, in order. */
+  private tabsWritten: readonly string[] = [];
   /** Each remembered camera as `layout.json` last held it, by guid (JSON per pose, so order never matters). */
   private editorCamerasWritten: ReadonlyMap<string, string> = new Map();
-  private readonly editorCameraActivityListeners = new Set<(activity: EditorCameraActivity) => void>();
+  private readonly layoutActivityListeners = new Set<(activity: LayoutActivity) => void>();
 
-  /** Whether a remembered camera differs from what `layout.json` last held. */
-  editorCamerasUnwritten(): boolean {
+  /** Called where a tab opens, closes, moves (`pinStickyTabs`) or a background document becomes one. */
+  private noteTabChange(): void {
+    if (this.tabsUnwritten()) this.noteLayoutActivity("changed");
+  }
+
+  private tabsUnwritten(): boolean {
+    const tabs = assetTabs(this.persistedTabs());
+    return tabs.length !== this.tabsWritten.length || tabs.some((id, index) => id !== this.tabsWritten[index]);
+  }
+
+  /** Whether the open asset tabs or a remembered camera differ from what `layout.json` last held. */
+  layoutUnwritten(): boolean {
+    if (this.tabsUnwritten()) return true;
     const current = editorCameraSnapshot(this.editorCameras.toLayout());
     if (current.size !== this.editorCamerasWritten.size) return true;
     for (const [guid, pose] of current) if (this.editorCamerasWritten.get(guid) !== pose) return true;
@@ -352,18 +370,19 @@ export class DocumentService {
   }
 
   /** `layouts` (from `buildLayouts`) is now in `layout.json`. */
-  markEditorCamerasWritten(layouts: ProjectLayouts): void {
+  markLayoutWritten(layouts: ProjectLayouts): void {
+    this.tabsWritten = assetTabs(layouts.tabOrder);
     this.editorCamerasWritten = editorCameraSnapshot(layouts.editorCameras);
   }
 
-  /** Camera moves and releases, for the writer that keeps `layout.json`'s cameras current. */
-  onEditorCameraActivity(listener: (activity: EditorCameraActivity) => void): () => void {
-    this.editorCameraActivityListeners.add(listener);
-    return () => this.editorCameraActivityListeners.delete(listener);
+  /** Tab changes and camera moves and releases, for the writer that keeps `layout.json` current. */
+  onLayoutActivity(listener: (activity: LayoutActivity) => void): () => void {
+    this.layoutActivityListeners.add(listener);
+    return () => this.layoutActivityListeners.delete(listener);
   }
 
-  noteEditorCameraActivity(activity: EditorCameraActivity): void {
-    for (const listener of this.editorCameraActivityListeners) listener(activity);
+  noteLayoutActivity(activity: LayoutActivity): void {
+    for (const listener of this.layoutActivityListeners) listener(activity);
   }
 
   /** A mounted viewport's camera, read by `captureEditorCameras`; the returned call unregisters it. */
@@ -447,6 +466,7 @@ export class DocumentService {
       ...rest,
       ...(this.state.openDocuments.has(SOURCE_CONTROL_ID) ? [SOURCE_CONTROL_ID] : []),
     ];
+    this.noteTabChange();
   }
 
   private isPinnedChromeTabId(id: string): boolean {
@@ -525,6 +545,7 @@ export class DocumentService {
     };
     this.editorCameras = new EditorCameraMemory(layouts.editorCameras);
     this.editorCamerasWritten = editorCameraSnapshot(this.editorCameras.toLayout());
+    this.tabsWritten = assetTabs(layouts.tabOrder);
     // Every previous tab closed; each restored one advances its kind on open.
     this.advanceKinds(closedKinds);
 
@@ -893,6 +914,7 @@ export class DocumentService {
     if (!doc.background) return;
     delete doc.background;
     this.advanceKinds([doc.ref.kind]);
+    this.noteTabChange();
   }
 
   reorderClosableTabs(fromClosableIndex: number, toClosableIndex: number): void {
@@ -1157,9 +1179,18 @@ export class DocumentService {
     });
   }
 
-  /** `layout.json`'s view of the tabs: background and transient (Text Editor) documents are left out. */
+  /** Whether `layout.json` keeps a tab: background and transient (Text Editor) documents are left out. */
+  private isPersistedTab(id: string): boolean {
+    return !isTransientDocumentId(id) && !this.state.openDocuments.get(id)?.background;
+  }
+
+  /** The open tabs `layout.json` keeps, in order. */
+  private persistedTabs(): string[] {
+    return this.state.tabOrder.filter((id) => this.isPersistedTab(id));
+  }
+
   buildLayouts(): ProjectLayouts {
-    const persisted = (id: string) => !isTransientDocumentId(id) && !this.state.openDocuments.get(id)?.background;
+    const persisted = (id: string) => this.isPersistedTab(id);
     const documents: Record<string, Record<string, unknown>> = {};
     for (const [id, doc] of this.state.openDocuments) {
       if (doc.layout && persisted(id)) {
@@ -1171,7 +1202,7 @@ export class DocumentService {
         ([id, placements]) => persisted(id) && Object.keys(placements).length > 0,
       ),
     );
-    const tabOrder = this.state.tabOrder.filter(persisted);
+    const tabOrder = this.persistedTabs();
     let activeDocumentId = this.state.activeDocumentId;
     if (activeDocumentId && isTransientDocumentId(activeDocumentId)) {
       // An active Text Editor tab saves its field's document as active instead, a Documentation tab the tab it

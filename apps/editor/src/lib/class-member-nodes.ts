@@ -140,12 +140,28 @@ export function dropGraphNodes(
   };
 }
 
-/** A Call Function or Create Event node naming the function `memberId`, in whichever Class it sits. */
-export function isFunctionCallOf(
-  node: SerializedGraph["nodes"][number],
-  memberId: string,
-): boolean {
+type MemberNode = Pick<SerializedGraph["nodes"][number], "type" | "data">;
+
+/** A Call Function node naming the function `memberId`, in whichever Class it sits. */
+export function isFunctionCallOf(node: MemberNode, memberId: string): boolean {
   return node.type === "functions.call" && node.data.memberId === memberId;
+}
+
+/** A Call Function or Create Event node naming the function `memberId`. */
+export function isFunctionReferenceTo(node: MemberNode, memberId: string): boolean {
+  return isFunctionCallOf(node, memberId) ||
+    (node.type === CREATE_EVENT_NODE_TYPE_ID && node.data.memberKind === "function" && node.data.memberId === memberId);
+}
+
+/** A Call Custom Event or Create Event node naming the custom event `eventId`. */
+export function isCustomEventReferenceTo(node: MemberNode, eventId: string): boolean {
+  return (node.type === "flow.event.call" || (node.type === CREATE_EVENT_NODE_TYPE_ID && node.data.memberKind !== "function")) &&
+    node.data.memberId === eventId;
+}
+
+/** A call of the Script Interface on Self, which needs the Class to implement it. */
+export function isSelfInterfaceCallOf(node: MemberNode, interfaceGuid: string): boolean {
+  return node.type === "interface.call" && node.data.interfaceGuid === interfaceGuid && node.data.implicitSelf === true;
 }
 
 export function syncVariableAccessNodes(

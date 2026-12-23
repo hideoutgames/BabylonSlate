@@ -16,8 +16,10 @@ import {
   clampNumber,
   curveValue,
   editorKeys,
+  handleSlopPx,
   insertionTime,
   keyAt,
+  nudgedTime,
   roundTime,
   type CurveEditorConstraints,
   type CurveEditorValue,
@@ -61,7 +63,8 @@ export function GradientEditor({
   const [frozenDomain, setFrozenDomain] = useState<[number, number] | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const stopRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const dragRef = useRef<{ pointerId: number; index: number } | null>(null);
+  /** The held stop: where the press landed, in px and beside the stop's Location. */
+  const dragRef = useRef<{ pointerId: number; index: number; x: number; grab: number; moved: boolean } | null>(null);
   const focusIndexRef = useRef<number | null>(null);
 
   const domain = frozenDomain ?? gradientDomain(keys, constraints.fixedTime);
@@ -123,7 +126,8 @@ export function GradientEditor({
   const onStopPointerDown = (event: PointerEvent<HTMLButtonElement>, index: number) => {
     setSelected(index);
     if (disabled) return;
-    dragRef.current = { pointerId: event.pointerId, index };
+    const time = keys[index]!.time;
+    dragRef.current = { pointerId: event.pointerId, index, x: event.clientX, grab: (pointerToTime(event.clientX) ?? time) - time, moved: false };
     setFrozenDomain(domain);
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
@@ -131,8 +135,11 @@ export function GradientEditor({
   const onStopPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId || locked(drag.index)) return;
+    // A tap that jitters selects the stop and leaves it where it is.
+    if (!drag.moved && Math.abs(event.clientX - drag.x) < handleSlopPx(event.pointerType)) return;
+    drag.moved = true;
     const time = pointerToTime(event.clientX);
-    if (time !== null) setDraft(moved(draftRef.current ?? committed, drag.index, clampNumber(time, start, end)));
+    if (time !== null) setDraft(moved(draftRef.current ?? committed, drag.index, clampNumber(time - drag.grab, start, end)));
   };
 
   const endStopDrag = (event: PointerEvent<HTMLButtonElement>, commit: boolean) => {
@@ -149,8 +156,8 @@ export function GradientEditor({
     switch (event.key) {
       case "ArrowLeft":
       case "ArrowRight": {
-        const step = (constraints.fixedTime ? 0.01 : span / 100) * (event.shiftKey ? 10 : 1) * (event.key === "ArrowLeft" ? -1 : 1);
-        emit(moved(keys, index, keys[index]!.time + step));
+        const time = nudgedTime(keys[index]!.time, event.key === "ArrowLeft" ? -1 : 1, constraints.fixedTime ? 0.01 : span / 100, event.shiftKey ? 10 : 1, constraints);
+        emit(moved(keys, index, time));
         break;
       }
       case "Delete":

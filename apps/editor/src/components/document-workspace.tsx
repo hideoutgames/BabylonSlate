@@ -5,7 +5,7 @@ import { BlackboardEditingProvider } from "../context/blackboard-editing-context
 import { SaveGameEditingProvider } from "../context/save-game-editing-context";
 import { DataAssetEditingProvider } from "../context/data-asset-editing-context";
 import { SceneToolsProvider } from "../context/scene-tools-context";
-import { CONTENT_BROWSER_ID, isAssetDocumentKind, isSceneWorkspaceKind, isTransientDocumentKind, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
+import { CONTENT_BROWSER_ID, isAssetDocumentKind, isChromeDocumentId, isSceneWorkspaceKind, isTransientDocumentId, isTransientDocumentKind, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import type { DockviewApi } from "dockview-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -59,6 +59,7 @@ import { SourceControlLockPrompt } from "./source-control-lock-prompt";
 import { SourceControlSignInBanner } from "./source-control-sign-in-banner";
 import { ProjectTrustBanner } from "./project-trust-banner";
 import { SourceControlPublishNotice } from "./source-control-publish-notice";
+import { TabRegistryState } from "./tab-registry-state";
 import { UndoHistoryNotice } from "./undo-history-notice";
 import { WorkspaceErrorBoundary } from "./workspace-error-boundary";
 import { DockviewShell } from "../shell/dockview-shell";
@@ -948,6 +949,11 @@ export function DocumentWorkspace() {
             </DocumentWorkspaceProvider>
           </WorkspaceErrorBoundary>
         );
+      }).map((workspace, index) => {
+        const id = visibleTabOrder[index]!;
+        // An asset tab behind another follows no saves; a Simulation keeps its document running there.
+        const live = id === resolvedActiveId || id === simulationDocumentId || isChromeDocumentId(id) || isTransientDocumentId(id);
+        return workspace && <TabRegistryState key={id} live={live}>{workspace}</TabRegistryState>;
       })}
     </div>
     </AudioReverbBakeProvider>

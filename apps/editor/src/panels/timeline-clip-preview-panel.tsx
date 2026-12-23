@@ -96,12 +96,22 @@ function ClipPreview(_props: IDockviewPanelProps) {
     : base);
   const shownRef = useRef(shown);
   shownRef.current = shown;
+  // A gizmo drag holds the proxies it moves: the clip playing on, or an edit, would put them back under it.
+  const gizmoDraggingRef = useRef(false);
+  const showAtPlayhead = useCallback(() => {
+    const next = gizmoDraggingRef.current ? null : shownRef.current(tools.timelinePlayhead.get());
+    if (next) engineRef.current?.loadScene(next);
+  }, [tools.timelinePlayhead]);
 
   // A released gizmo: keys, unkeyed values or a moved placement, in one undo step.
   const commitGizmo = () => {
     const handle = engineRef.current;
     const lives = handle?.editor?.selectedActorTransforms() ?? [];
-    if (!handle || !scene || !clip || lives.length === 0) return;
+    if (!handle || !scene || !clip) return;
+    if (lives.length === 0) {
+      showAtPlayhead();
+      return;
+    }
     const time = Math.min(clip.length, Math.max(0, tools.timelinePlayhead.get()));
     const edit = timelineProxyGizmoEdit(payload, scene, time, lives, {
       autoKey: tools.timelineAutoKey, unkeyed: tools.timelineUnkeyed, newId: () => crypto.randomUUID(),
@@ -153,7 +163,11 @@ function ClipPreview(_props: IDockviewPanelProps) {
         setDragSelectActiveRef.current(false);
         setMarqueeRect(null);
       },
-      onGizmoDragEnd: () => commitGizmoRef.current(),
+      onGizmoDragStart: () => { gizmoDraggingRef.current = true; },
+      onGizmoDragEnd: () => {
+        gizmoDraggingRef.current = false;
+        commitGizmoRef.current();
+      },
       editorFlySpeed: () => flySpeedRef.current,
       editorZoomInstant: prefersReducedMotion,
     });
@@ -193,6 +207,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
       if (handle.editor) saveEditorCameraPose(handle.editor.camera.exportSessionState());
       handle.dispose();
       engineRef.current = null;
+      gizmoDraggingRef.current = false;
     };
     // Mode, grid and selection are pushed below; remount when the app Engine swaps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,15 +224,11 @@ function ClipPreview(_props: IDockviewPanelProps) {
 
   // The document or an unkeyed change: the proxies at the playhead.
   useEffect(() => {
-    const next = shownRef.current(tools.timelinePlayhead.get());
-    if (next) engineRef.current?.loadScene(next);
-  }, [base, clip, tools.timelinePlayhead, tools.timelineUnkeyed, engineEpoch]);
+    showAtPlayhead();
+  }, [base, clip, showAtPlayhead, tools.timelineUnkeyed, engineEpoch]);
 
   // Scrubbing and playback move the proxies without React state.
-  useEffect(() => tools.timelinePlayhead.subscribe(() => {
-    const next = shownRef.current(tools.timelinePlayhead.get());
-    if (next) engineRef.current?.loadScene(next);
-  }), [tools.timelinePlayhead]);
+  useEffect(() => tools.timelinePlayhead.subscribe(showAtPlayhead), [showAtPlayhead, tools.timelinePlayhead]);
 
   // The Models, Materials and Textures the representations draw.
   useEffect(() => {

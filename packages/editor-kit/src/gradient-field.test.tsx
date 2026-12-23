@@ -66,6 +66,28 @@ describe("GradientField", () => {
     ]);
   });
 
+  it.each([
+    { pointerType: "touch", jitter: 5 },
+    { pointerType: "mouse", jitter: 2 },
+  ] as const)("selects a stop with a $pointerType tap that jitters, without moving it, and drags it from where it was held", ({ pointerType, jitter }) => {
+    const onChange = vi.fn();
+    render(<StatefulGradient initial={[RED, GREEN, BLUE]} onChange={onChange} />);
+    const stop = screen.getByTestId("color-stop-1");
+    vi.spyOn(stop.closest<HTMLElement>(".relative.isolate")!.firstElementChild!, "getBoundingClientRect")
+      .mockReturnValue({ left: 0, width: 200, top: 0, height: 40 } as DOMRect);
+    // The stop is at 100 px, held 6 px right of its middle.
+    const at = (type: "pointerdown" | "pointermove" | "pointerup", clientX: number) => act(() => { dispatchPointerEvent(stop, type, { pointerType, clientX }); });
+    at("pointerdown", 106);
+    at("pointermove", 106 + jitter);
+    at("pointerup", 106 + jitter);
+    expect(screen.getByTestId("color-stop-1").getAttribute("aria-pressed")).toBe("true");
+    expect(onChange).not.toHaveBeenCalled();
+    at("pointerdown", 106);
+    at("pointermove", 146);
+    at("pointerup", 146);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([RED, { ...GREEN, t: 0.7 }, BLUE]);
+  });
+
   it("keeps an interior stop between its neighbours and endpoints in place", () => {
     const onChange = vi.fn();
     render(<StatefulGradient initial={[RED, GREEN, BLUE]} onChange={onChange} />);

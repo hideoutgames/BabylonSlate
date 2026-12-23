@@ -16,6 +16,7 @@ import {
 } from "../context/document-context";
 import type { EditorExtensionCommandDescriptor } from "../lib/editor-extension-host";
 import { resolvePluginIcon } from "../lib/plugin-icons";
+import { assetsUsingExtension } from "../lib/plugin-ui";
 import { assertFilesChangeable } from "../lib/file-change-refusal";
 import { ExtensionCommandDialog, ExtensionEditorDialog, ExtensionExportDialog } from "./project-extension-dialogs";
 import { SettingsSection } from "./settings-section";
@@ -24,10 +25,12 @@ import { ProjectTrustField } from "./project-trust-field";
 export function ProjectExtensionsSettings() {
   const { getAuthoringLock, updateProjectSettings, getOpenDocuments, closeDocumentsForPaths, followReplacedFolder } = useDocumentActions();
   const { projectDocument } = useProjectState();
-  const { extensionService: service } = useRegistryState();
+  const { extensionService: service, assetRegistry } = useRegistryState();
   const snapshot = useSyncExternalStore(service.subscribe, service.getSnapshot);
   const [newOpen, setNewOpen] = useState(false);
   const [enableTarget, setEnableTarget] = useState<ExtensionDescriptor | null>(null);
+  /** An extension being turned off while `users`, the names of assets outside it, still need it. */
+  const [disableTarget, setDisableTarget] = useState<{ entry: ExtensionDescriptor; users: string[] } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ExtensionDescriptor | null>(null);
   const [exportTarget, setExportTarget] = useState<ExtensionDescriptor | null>(null);
   const [editor, setEditor] = useState<{ entry: ExtensionDescriptor; files: ExtensionCodeFile[] } | null>(null);
@@ -56,6 +59,12 @@ export function ProjectExtensionsSettings() {
     const next = { ...service.getOverrides(), [entry.extensionGuid]: { enabled } };
     await service.refresh(next);
     updateProjectSettings({ extensionOverrides: next });
+  };
+  const disable = (entry: ExtensionDescriptor) => void run("Disabling Extension", () => setEnabled(entry, false));
+  const requestDisable = (entry: ExtensionDescriptor) => {
+    const users = assetRegistry ? assetsUsingExtension(assetRegistry, entry.extensionGuid) : [];
+    if (users.length) setDisableTarget({ entry, users });
+    else disable(entry);
   };
   const importArchive = async (bytes: Uint8Array, replace = false) => {
     assertFilesChangeable(getAuthoringLock());
@@ -112,7 +121,7 @@ export function ProjectExtensionsSettings() {
           <Field orientation="horizontal"><FieldContent><FieldLabel htmlFor={`extension-enabled-${entry.extensionGuid}`}>Enable {entry.settings.displayName}</FieldLabel></FieldContent>
             <Switch id={`extension-enabled-${entry.extensionGuid}`} aria-label={`Enable ${entry.settings.displayName}`} checked={enabled} disabled={Boolean(pending || entry.invalid)} onCheckedChange={(checked) => {
               if (checked) setEnableTarget(entry);
-              else void run("Disabling Extension", () => setEnabled(entry, false));
+              else requestDisable(entry);
             }} />
           </Field>
           {commands.length ? <div className="flex flex-wrap gap-2">{commands.map((value) => <Button key={value.id} variant="outline" size="sm" disabled={Boolean(pending)} onClick={() => setCommand(value)}>{value.title}</Button>)}</div> : null}
@@ -132,6 +141,10 @@ export function ProjectExtensionsSettings() {
     <AlertDialog open={Boolean(enableTarget)} onOpenChange={(open) => { if (!open) setEnableTarget(null); }}><AlertDialogContent>
       <AlertDialogHeader><AlertDialogTitle>{`Enable ${maturity ? `${maturity} ` : ""}Extension`}</AlertDialogTitle><AlertDialogDescription>{enableTarget?.settings.displayName}{maturity ? ` is marked ${maturity}` : ""}. Its code runs in the editor and can modify project assets and code{enableTarget && !enableTarget.settings.editorOnly ? ", and its game library runs in Play and packaged games" : ""}. Enable only code you trust.</AlertDialogDescription></AlertDialogHeader>
       <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => { if (enableTarget) { const entry = enableTarget; setEnableTarget(null); void run("Enabling Extension", () => setEnabled(entry, true)); } }}>Enable</AlertDialogAction></AlertDialogFooter>
+    </AlertDialogContent></AlertDialog>
+    <AlertDialog open={Boolean(disableTarget)} onOpenChange={(open) => { if (!open) setDisableTarget(null); }}><AlertDialogContent data-testid="settings-extension-disable-refs-dialog">
+      <AlertDialogHeader><AlertDialogTitle>Disable Extension</AlertDialogTitle><AlertDialogDescription>Other assets still use {disableTarget?.entry.settings.displayName}: {disableTarget?.users.join(", ")}. Play and exports that need them fail until it is on again.</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => { if (disableTarget) { const { entry } = disableTarget; setDisableTarget(null); disable(entry); } }}>Disable</AlertDialogAction></AlertDialogFooter>
     </AlertDialogContent></AlertDialog>
     <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}><AlertDialogContent variant="destructive">
       <AlertDialogHeader><AlertDialogTitle>Delete Extension</AlertDialogTitle><AlertDialogDescription>Permanently delete {deleteTarget?.settings.displayName} and its package files from this project. Created project assets remain. This cannot be undone.</AlertDialogDescription></AlertDialogHeader>

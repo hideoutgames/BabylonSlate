@@ -612,10 +612,13 @@ export class AssetRegistry {
     return header ? resolveDependenciesWithClassAliases(header, () => this.classAliases()) : [];
   }
 
-  /** Required class identities resolve entirely from the mounted metadata catalog. */
-  requiredDependenciesFor(guid: string, header = this.byGuid.get(guid)?.header): string[] {
+  /**
+   * Required class identities resolve entirely from the mounted metadata catalog. `unresolved` is told of each Class no
+   * asset, or more than one, answers to; without it, the first one throws.
+   */
+  requiredDependenciesFor(guid: string, header = this.byGuid.get(guid)?.header, unresolved?: (classId: string, ambiguous: boolean) => void): string[] {
     if (!header) throw new Error(`Required asset is missing: ${guid}`);
-    return resolveDependenciesWithClassAliases(header, () => this.classAliases(), true);
+    return resolveDependenciesWithClassAliases(header, () => this.classAliases(), true, unresolved);
   }
 
   private classAliases(): ClassAliasIndex {
