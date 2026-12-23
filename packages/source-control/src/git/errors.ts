@@ -23,6 +23,33 @@ export function statusError(status: number, what: string, kind: "lfs" | "network
   return new SyncError(kind, `${what} failed (HTTP ${status}).`, { status });
 }
 
+/** What a server says of a ref that is no longer where the push found it: someone else's push landed first. */
+const REMOTE_MOVED = /non-fast-forward|fetch first|incorrect old value|reference already exists|is at [0-9a-f]+ but expected|failed to update ref/;
+/** The server's text shown at most, in characters. */
+const REFUSAL_TEXT = 500;
+
+/**
+ * A push the server answered with a refusal (`GitPushError`: a protected
+ * branch, a hook, a size limit), with its reason for the ref and the text it
+ * sent beside it (`said`, line by line), where hosts explain themselves. Only
+ * a ref that moved meanwhile asks to pull first.
+ */
+export function pushRefusal(error: unknown, said: readonly string[] = []): SyncError {
+  const { ok, error: unpack, refs = {} } = (error as { data?: { result?: { ok?: boolean; error?: string; refs?: Record<string, { ok: boolean; error: string }> } } }).data?.result ?? {};
+  const reason = (ok === false ? unpack : undefined) ?? Object.values(refs).find((ref) => !ref.ok)?.error ?? "";
+  if (REMOTE_MOVED.test(reason)) return remoteMovedError(error);
+  // Without the progress counts (`Resolving deltas: 100% (3/3)`) and Git's own prefixes.
+  const lines = said.map((line) => line.trim().replace(/^(remote|error):\s*/, "")).filter((line) => line !== "" && !/\d+% \(\d+\/\d+\)/.test(line));
+  const text = lines.join(" ");
+  const shown = text.length > REFUSAL_TEXT ? `${text.slice(0, REFUSAL_TEXT)}…` : text;
+  const what = `The server refused the push${reason ? ` (${reason})` : ""}`;
+  return new SyncError("conflict", shown ? `${what}: ${shown}` : `${what}.`, { code: "push-refused", cause: error });
+}
+
+function remoteMovedError(cause: unknown): SyncError {
+  return new SyncError("conflict", "The remote branch has commits this copy lacks. Pull first.", { code: "push-rejected", cause });
+}
+
 /**
  * An isomorphic-git failure as the UI phrases it. Anything else (a storage
  * failure, a bug) passes through unchanged.
@@ -40,8 +67,9 @@ export function toSyncError(error: unknown): unknown {
     case "NotFoundError":
       return new SyncError("not-found", message, { cause: error });
     case "PushRejectedError":
+      return remoteMovedError(error);
     case "GitPushError":
-      return new SyncError("conflict", "The remote branch has commits this copy lacks. Pull first.", { code: "push-rejected", cause: error });
+      return pushRefusal(error);
     case "SmartHttpError":
     case "UnknownTransportError":
     case "RemoteCapabilityError":

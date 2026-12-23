@@ -862,12 +862,15 @@ export function duplicateSceneActor(
   options?: {
     position?: [number, number, number];
     parentId?: string | null;
+    /** Keep the source's name when no actor of `scene` has it (a paste). */
+    keepFreeName?: boolean;
   },
 ): SerializedActor {
   const copy = structuredClone(source);
   // Never a number a deleted actor had: its Timeline tracks, constraints and saved games would take the copy for it.
   copy.id = newGuid();
-  copy.name = uniqueSceneActorName(scene, duplicateBaseName(source.name));
+  copy.name = options?.keepFreeName && scene.actors.every((actor) => actor.name !== source.name)
+    ? source.name : uniqueSceneActorName(scene, duplicateBaseName(source.name));
   const componentIds = new Map(copy.components.map((component, index) => [
     component.id, `${copy.id}-${component.classId}-${index + 1}`,
   ]));
@@ -879,6 +882,9 @@ export function duplicateSceneActor(
     ...(component.classId === "DeformerComponent" && typeof component.properties.targetMeshComponentId === "string"
       ? { properties: { ...component.properties, targetMeshComponentId:
         componentIds.get(component.properties.targetMeshComponentId) ?? component.properties.targetMeshComponentId } } : {}),
+    ...(component.classId === "MovementComponent" && typeof component.properties.colliderComponentId === "string"
+      ? { properties: { ...component.properties, colliderComponentId:
+        componentIds.get(component.properties.colliderComponentId) ?? component.properties.colliderComponentId } } : {}),
     ...(component.classId === "CableComponent" && (!component.properties.targetActorId || component.properties.targetActorId === source.id)
       ? { properties: {
         ...component.properties,
@@ -906,6 +912,8 @@ export function duplicateSceneActors(
   actorIds: readonly string[],
   sources: readonly SerializedActor[] = scene.actors,
 ): SerializedActor[] {
+  // A paste brings its own sources: a name that is free here stays.
+  const keepFreeName = sources !== scene.actors;
   // Source ids may overlap freshly allocated destination ids on cross-scene
   // paste. Reserve them until every reference has been remapped exactly once.
   const destinationIds = new Set(scene.actors.map((actor) => actor.id));
@@ -918,7 +926,7 @@ export function duplicateSceneActors(
   for (const id of new Set(actorIds)) {
     const source = sources.find((actor) => actor.id === id);
     if (!source) continue;
-    const copy = duplicateSceneActor(next, source);
+    const copy = duplicateSceneActor(next, source, { keepFreeName });
     actorCopies.set(source.id, copy.id);
     componentCopies.set(source.id, new Map(source.components.map((component, index) => [component.id, copy.components[index]!.id])));
     copies.push(copy);

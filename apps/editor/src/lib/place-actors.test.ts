@@ -117,6 +117,23 @@ it("duplicates cable attachments within the copied actor or selection and retain
   expect(owner.components[1]!.properties.targetComponentId).toBe("local-hook");
 });
 
+it("duplicates an actor with its Movement naming the copy's own Collider, and an inherited Collider by its Class id", () => {
+  const capsule = { shape: { kind: "capsule", radius: 50, halfHeight: 85 } };
+  const owner = createActor("owner", "Runner", { components: [
+    { id: "capsule", classId: "ColliderComponent", properties: capsule },
+    { id: "motor", classId: "MovementComponent", properties: { colliderComponentId: "capsule" } },
+  ] });
+  const instance = createActor("instance", "Placed Runner", { components: [
+    { id: "instance-capsule", sourceId: "class-capsule", classId: "ColliderComponent", properties: capsule },
+    { id: "instance-motor", sourceId: "class-motor", classId: "MovementComponent", properties: { colliderComponentId: "class-capsule" } },
+  ] });
+  const scene = { ...createDefaultScene(), actors: [owner, instance] };
+  const copy = duplicateSceneActor(scene, owner);
+  expect(copy.components[0]!.id).not.toBe("capsule");
+  expect(copy.components[1]!.properties.colliderComponentId).toBe(copy.components[0]!.id);
+  expect(duplicateSceneActor(scene, instance).components[1]!.properties.colliderComponentId).toBe("class-capsule");
+});
+
 it("places a Water Removal Volume that cuts a 4 m box by default", () => {
   const entry = ENGINE_PLACE_ACTORS.find((item) => item.id === "water-removal")!;
   const actor = spawnPlacedActor(createDefaultScene(), entry, "cut", ORIGIN);

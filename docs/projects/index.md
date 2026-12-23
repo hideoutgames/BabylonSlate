@@ -27,7 +27,7 @@ Thumbnails, compiled scripts and other caches are kept by the app outside the pr
 2. Open **Project Settings > Export** and choose **Export Project**.
 3. Haptic prepares a ZIP of the whole project and saves it. See [Saving exported files](#saving-exported-files).
 
-The backup includes every plugin and extension in the project, even disabled ones. It does not include game saves made in the editor. It also leaves out the project's Git repository data (the hidden `.git` folder with its history), so a backup carries no commit history or remote settings; `.gitignore` and `.gitattributes` are included.
+The backup includes every plugin and extension in the project, even disabled ones. It does not include game saves made in the editor. It also leaves out the project's Git repository data (the hidden `.git` folder with its history, or the `.git` file of a submodule or worktree), so a backup carries no commit history or remote settings; `.gitignore` and `.gitattributes` are included.
 
 ::: tip
 **Export Project** makes an editable copy of the project. To make a playable game, use **Settings > Packaging** instead. See [Publishing](../publishing/index.md).

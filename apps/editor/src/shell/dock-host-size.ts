@@ -55,6 +55,33 @@ export function useDockHostLaidOut(hostRef: RefObject<HTMLElement | null>): bool
 
 type GridNode = { type?: unknown; data?: unknown; size?: unknown; visible?: unknown };
 
+function withNodeGaps<T extends GridNode>(node: T, extent: number, orthogonal: number): T {
+  if (node.type !== "branch" || !Array.isArray(node.data)) return node;
+  const children = node.data as GridNode[];
+  const shown = children.filter((child) => child.visible !== false);
+  const gaps = extent - shown.reduce((sum, child) => sum + (child.size as number), 0);
+  const share = gaps > 0 ? gaps / shown.length : 0;
+  return {
+    ...node,
+    data: children.map((child) => {
+      const inside = withNodeGaps(child, orthogonal, child.size as number);
+      return child.visible === false ? inside : { ...inside, size: (child.size as number) + share };
+    }),
+  };
+}
+
+/**
+ * `layout` ready for `fromJSON`. Dockview saves each window without its share
+ * of the gaps between windows, but restores the sizes as if they held it, so
+ * each round trip would scale the small side windows down. This gives every
+ * shown window its equal share back.
+ */
+export function withDockGaps<T extends { grid: { root: object; width: number; height: number; orientation: string } }>(layout: T): T {
+  const { root, width, height, orientation } = layout.grid;
+  const [extent, orthogonal] = orientation === "HORIZONTAL" ? [width, height] : [height, width];
+  return { ...layout, grid: { ...layout.grid, root: withNodeGaps(root, extent, orthogonal) } };
+}
+
 /**
  * Whether a branch's shown children fit the extent it lays them along. They
  * share it out less the gaps between them; Dockview rounds each to a pixel.

@@ -325,6 +325,9 @@ export default class FT_CodeReach extends Actor {
     const data = Engine.Object.createObject(FT_ScriptDataObject);
     data.note = "Written by Code";
     this.log("FT_CodeReach reads FT_ScriptDataObject", data.describeObject());
+    // A graph Class's custom event, called as a function with its input.
+    data.stamp("Stamped by Code");
+    this.log("FT_CodeReach stamps FT_ScriptDataObject", data.note);
     // A graph and a Code Function Library, by their names.
     this.log("FT_CodeReach libraries", Math.round(FT_ScriptMathLib.wave(0.5, 2) * 100) / 100, FT_CodeLib.twice(21));
     // A Script Interface on any object, and the Game Subsystem's function and variable.

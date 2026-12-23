@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { createActor, createDefaultScene, createDefaultSceneLayer, createRichText2DComponent, MAIN_SCENE_FILE } from "../packages/core/src/index.ts";
+import { classHeaderMeta, createActor, createDefaultScene, createDefaultSceneLayer, createRichText2DComponent, MAIN_SCENE_FILE, type SerializedGraph } from "../packages/core/src/index.ts";
+import { engineScriptApiFor } from "../packages/object-model/src/engine-script-api";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
@@ -97,6 +98,70 @@ for (const mode of ["Play"] as const) {
     await page.getByTestId("play-overlay-close").click();
   });
 }
+
+test("Begin Editing takes typing into a 2D Text Input without a tap and End Editing confirms it", async ({ page }) => {
+  test.setTimeout(120000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const layerGuid = "00000000-0000-4000-8000-000000000064", classGuid = "00000000-0000-4000-8000-000000000065";
+  const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, data, position: { x: 0, y: 0 } });
+  const edge = (source: string, sourceHandle: string, target: string, targetHandle: string) =>
+    ({ id: `${source}.${sourceHandle}>${target}.${targetHandle}`, source, sourceHandle, target, targetHandle });
+  const call = (id: string, name: string) => {
+    const fn = engineScriptApiFor("2DTextInputComponent")!.functions!.find(entry => entry.name === name)!;
+    return node(id, "functions.call", { functionName: fn.name, classId: "2DTextInputComponent", implicitSelf: false, pins: fn.pins.map(pin => ({ ...pin })), runtime: fn.runtime });
+  };
+  const control = { classId: "2DTextInputComponent", properties: { width: 800, height: 100, text: "Initial", maxLength: 12 } };
+  // Round: Begin Play starts editing its field; the field confirms itself once it holds ten characters.
+  const graph = {
+    members: [],
+    components: [{ id: "control", name: "Field", ...control }],
+    nodes: [
+      node("begin", "flow.event.beginPlay"),
+      node("field", "component.getNamed", { componentClassId: "2DTextInputComponent", implicitSelf: true }),
+      call("begin-editing", "Begin Editing"),
+      node("changed", "flow.event.uiTextChanged", { componentId: "control", eventQualifier: "Field", title: "Event On UI Text Changed (Field)" }),
+      node("length", "string.length"),
+      node("full", "math.greaterEqual", { "default:b": 10 }),
+      node("when-full", "flow.branch"),
+      call("end-editing", "End Editing"),
+    ],
+    edges: [
+      edge("begin", "execOut", "begin-editing", "exec"), edge("field", "out", "begin-editing", "target"),
+      edge("changed", "execOut", "when-full", "execIn"), edge("changed", "text", "length", "in"), edge("length", "out", "full", "a"),
+      edge("full", "out", "when-full", "condition"), edge("when-full", "true", "end-editing", "exec"), edge("field", "out", "end-editing", "target"),
+    ],
+  } as unknown as SerializedGraph;
+  files.set("assets/Round.class.hasset", await encodeAssetDocument({ guid: classGuid, type: "Class", name: "Round",
+    version: versions.currentVersion("Class"), payload: graph as unknown as Record<string, unknown> },
+  { parentClass: "SceneLayerActor", dependencies: [], headerMeta: classHeaderMeta(graph as Parameters<typeof classHeaderMeta>[0]) as unknown as Record<string, unknown> }));
+  const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
+  layer.actors = [createActor("round", "Round", { classId: "Round", components: [{ id: "round-control", sourceId: "control", name: "Field", ...control }] })];
+  files.set("assets/Typing.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Typing",
+    version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }, { dependencies: [classGuid] }));
+  const scene = createDefaultScene();
+  scene.actors = scene.actors.filter(actor => actor.id === scene.settings.defaultCameraActorId);
+  scene.settings.sceneLayers = [{ assetGuid: layerGuid, zOrder: 0, enabled: true }];
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await clickPlayAndWaitForOverlay(page);
+  // No tap and no Tab: the editor is open with the caret after the text, and the keyboard reaches it.
+  const nativeInput = page.getByTestId("scene-layer-native-input");
+  await expect(nativeInput).toHaveValue("Initial", { timeout: 30000 });
+  await expect(nativeInput).toBeFocused();
+  expect(await nativeInput.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([7, 7]);
+  await page.keyboard.type("ab");
+  await expect(nativeInput).toHaveValue("Initialab");
+  // The tenth character makes the graph call End Editing, which closes the editor and keeps the text.
+  await page.keyboard.type("c");
+  await expect(nativeInput).toHaveCount(0);
+  const box = (await page.getByTestId("play-canvas").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(nativeInput).toHaveValue("Initialabc");
+  await page.getByTestId("play-overlay-close").click();
+});
 
 test("a 2D Rich Text's Text opens in a Text Editor tab that completes tags at the cursor and commits to the component", async ({ page }) => {
   test.setTimeout(120000);

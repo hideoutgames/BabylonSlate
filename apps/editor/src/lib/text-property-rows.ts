@@ -102,7 +102,8 @@ export function text3DPropertyRows(
       kind: "text",
       id: rowId(actorId, component.id, "typeface-note"),
       label: "Typeface",
-      value: "Bundled ASCII (no Font facetype chunk)",
+      value: "Built-in",
+      status: parsed.fontAssetGuid ? "This Font has no typeface data for 3D Text. Import its facetype.js JSON to use it." : undefined,
       disabled: true,
       onChange: () => {},
     });

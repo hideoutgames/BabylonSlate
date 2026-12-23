@@ -109,6 +109,7 @@ import { selectionTransformPropertyRows } from "../lib/selection-transform-prope
 import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
 import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlayElementSizeToContent, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
 import { useOverlayLaidOut } from "../lib/overlay-laid-out";
+import { fittedColliderTransform } from "../lib/fitted-collider";
 import { overlayCanvasPropertyRows } from "../lib/overlay-canvas-property-rows";
 import { useSceneLayerNestedPreview } from "../lib/use-scene-layer-nested-preview";
 import { actorRenderTransformPropertyRows, componentRenderTransformPropertyRows } from "../lib/render-transform-property-rows";
@@ -1340,6 +1341,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                   id: newGuid(),
                   classId: selection.classId,
                   ...(placement ? { parentId: placement.parentId } : {}),
+                  ...(selection.classId === "ColliderComponent" ? { transform: fittedColliderTransform(entry.components, null) } : {}),
                   // A box added under a Scroll Box grows with its content along the scroll direction.
                   properties: componentPropertiesUnder(selection.classId, {
                     ...defaultPropertiesFor(
@@ -1347,6 +1349,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                       overlay ? "2d" : scene.settings.physicsWorld,
                       overlay ? "2d" : scene.viewportMode,
                       entry.components,
+                      placement?.parentId,
                     ),
                     ...selection.properties,
                     ...(placement?.layoutSlot ? { layoutSlot: placement.layoutSlot } : {}),

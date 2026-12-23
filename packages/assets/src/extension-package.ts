@@ -1,8 +1,9 @@
-import { newGuid, type ProjectStorage } from "@haptic/core";
+import { codeSourcePathFor, isCodeAssetPath, newGuid, type ProjectStorage } from "@haptic/core";
 import { Unzip, UnzipInflate, unzipSync } from "fflate";
-import { encodeProjectZip, readPackageTree, readProjectTree, withoutGitRepositoryData, writeProjectTree, type ProjectTreeFile } from "./hproject";
+import { encodeProjectZip, isGitRepositoryEntry, readPackageTree, readProjectTree, withoutGitRepositoryData, writeProjectTree, zipEntryPath, type ProjectTreeFile } from "./hproject";
 import { discoverEngineExtensions, discoverProjectExtensions, type ExtensionDescriptor } from "./extension-host";
 import { decodeExtensionSettings, encodeExtensionSettings, EXTENSIONS_DIR, EXTENSION_MANIFEST_FILE, EXTENSION_MANIFEST_MAX_BYTES, isExtensionCodePath, isExtensionPackagePath, type ExtensionSettings } from "./extension-settings";
+import { readHassetHeader } from "./hasset";
 import { isZipArchive } from "./importers/zip-import";
 
 const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
@@ -118,7 +119,7 @@ export function unzipExtensionArchive(bytes: Uint8Array, maxExpandedBytes = MAX_
   try {
     unzipSync(bytes, { filter(file) {
       if (file.name.endsWith("/") && file.originalSize === 0) return false;
-      declaredPath(file.name);
+      declaredPath(zipEntryPath(file.name));
       declaredBytes += Math.max(file.originalSize, file.size);
       if (declaredBytes > maxExpandedBytes ||
           (file.name === EXTENSION_MANIFEST_FILE && file.originalSize > EXTENSION_MANIFEST_MAX_BYTES)) {
@@ -150,14 +151,15 @@ export function unzipExtensionArchive(bytes: Uint8Array, maxExpandedBytes = MAX_
         if (!final) return;
         // A folder entry carries no data; one with data is checked as a file and refused.
         if (file.name.endsWith("/") && size === 0) return;
-        checkPath(file.name);
+        const path = zipEntryPath(file.name);
+        checkPath(path);
         const joined = new Uint8Array(size);
         let offset = 0;
         for (const chunk of chunks) {
           joined.set(chunk, offset);
           offset += chunk.byteLength;
         }
-        files.push({ path: file.name, data: joined });
+        files.push({ path, data: joined });
       } catch (cause) {
         failure = cause;
         file.terminate();
@@ -226,26 +228,56 @@ async function writeExtensionFiles(storage: ProjectStorage, folderPath: string, 
   await writeProjectTree(storage, files.map((file) => ({ ...file, path: `${folderPath}/${file.path}` })));
 }
 
-/**
- * Removes what an import into an installed extension's folder replaces: everything but its content folder, and there
- * the files `incoming` has under another case. The assets added to it stay, and the import writes over the rest.
- */
-async function clearReplacedFiles(storage: ProjectStorage, folderPath: string, installed: ProjectTreeFile[], incoming: ProjectTreeFile[]): Promise<void> {
-  for (const entry of await storage.readdir(folderPath)) {
-    if (entry.name !== "assets") await storage.remove(`${folderPath}/${entry.name}`);
-  }
-  const paths = new Map(incoming.map((file) => [`${folderPath}/${file.path}`.toLowerCase(), `${folderPath}/${file.path}`]));
-  for (const { path } of installed) {
-    if (path.startsWith(`${folderPath}/assets/`) && (paths.get(path.toLowerCase()) ?? path) !== path) await storage.remove(path);
+/** The guid of a `.hasset` file; null for another file or one that cannot be read. */
+function assetGuidOf(file: ProjectTreeFile): string | null {
+  if (!file.path.endsWith(".hasset")) return null;
+  try {
+    return readHassetHeader(file.data).guid;
+  } catch {
+    return null;
   }
 }
 
-/** Installs `incoming`, or replaces the extension the plan names: its code and settings, never the assets added to it. */
+/**
+ * Removes what an import into an installed extension's folder replaces: everything but its content folder (and a Git
+ * repository of its own), and in there the files `incoming` has under another case and the assets it has at another
+ * path. Every other asset stays, as nothing records which ones a former version of the package brought and which the
+ * user added: their paths in the content folder are returned.
+ */
+async function clearReplacedFiles(storage: ProjectStorage, folderPath: string, installed: ProjectTreeFile[], incoming: ProjectTreeFile[]): Promise<string[]> {
+  for (const entry of await storage.readdir(folderPath)) {
+    if (entry.name !== "assets" && !isGitRepositoryEntry(entry.name)) await storage.remove(`${folderPath}/${entry.name}`);
+  }
+  const content = `${folderPath}/assets/`;
+  const paths = new Map(incoming.map((file) => [`${folderPath}/${file.path}`.toLowerCase(), `${folderPath}/${file.path}`]));
+  const guids = new Set(incoming.flatMap((file) => assetGuidOf(file) ?? []));
+  const present = new Set(installed.map((file) => file.path));
+  const kept: string[] = [];
+  for (const file of installed) {
+    const { path } = file;
+    if (!path.startsWith(content)) continue;
+    const incomingPath = paths.get(path.toLowerCase());
+    if (incomingPath === path) continue;
+    const guid = assetGuidOf(file);
+    if (incomingPath !== undefined) await storage.remove(path);
+    else if (guid && guids.has(guid)) {
+      await storage.remove(path);
+      const source = isCodeAssetPath(path) ? codeSourcePathFor(path) : null;
+      if (source && present.has(source) && !paths.has(source.toLowerCase())) await storage.remove(source);
+    } else if (path.endsWith(".hasset")) kept.push(path.slice(content.length));
+  }
+  return kept;
+}
+
+/**
+ * Installs `incoming`, or replaces the extension the plan names: its code and settings, never the assets added to it.
+ * `keptAssets` are the content folder's assets the imported version does not have.
+ */
 export async function applyExtensionImport(
   storage: ProjectStorage,
   incoming: InspectedHextension,
   plan: ExtensionImportPlan,
-): Promise<ExtensionDescriptor> {
+): Promise<{ descriptor: ExtensionDescriptor; keptAssets: string[] }> {
   validateFolderName(plan.folderName);
   const checked = inspectExtensionFiles(incoming.files);
   if (plan.kind === "conflict" && !plan.replace) throw new Error("Extension import conflict was not replaced.");
@@ -265,8 +297,9 @@ export async function applyExtensionImport(
   const files = checked.files.map((file) => file.path === EXTENSION_MANIFEST_FILE
     ? { ...file, data: encodeExtensionSettings(settings) }
     : file);
+  let keptAssets: string[] = [];
   try {
-    if (exists) await clearReplacedFiles(storage, folderPath, backup, files);
+    if (exists) keptAssets = await clearReplacedFiles(storage, folderPath, backup, files);
     await writeExtensionFiles(storage, folderPath, files);
   } catch (error) {
     if (await storage.exists(folderPath)) await storage.remove(folderPath);
@@ -275,7 +308,7 @@ export async function applyExtensionImport(
   }
   const descriptor = (await discoverProjectExtensions(storage)).find((extension) => extension.folderName === plan.folderName);
   if (!descriptor) throw new Error("Extension import did not produce a descriptor.");
-  return descriptor;
+  return { descriptor, keptAssets };
 }
 
 export async function unpackEngineExtensionZip(storage: ProjectStorage, bytes: Uint8Array, folderName: string): Promise<ExtensionDescriptor> {
@@ -299,7 +332,7 @@ export async function installEngineExtensionDefaults(projectStorage: ProjectStor
     if (guids.has(extension.extensionGuid)) continue;
     const incoming = await inspectHextension(await exportExtensionZip(engineStorage, extension));
     const folderName = uniqueExtensionFolderName(extension.folderName, folders);
-    installed.push(await applyExtensionImport(projectStorage, incoming, { kind: "install", folderName }));
+    installed.push((await applyExtensionImport(projectStorage, incoming, { kind: "install", folderName })).descriptor);
     guids.add(extension.extensionGuid);
     folders.push(folderName);
   }

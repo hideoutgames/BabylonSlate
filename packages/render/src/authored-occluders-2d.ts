@@ -1,15 +1,16 @@
 import { collision2DLightOutlines, spriteCollision2DFrame, tilemapLightOutlines, tilemapTilesetGuids } from "@haptic/assets";
 import {
-  collision2DBlocksLight, MIN_BLOCKING_VOLUME_HALF_EXTENT, parseMovementProperties, resolvePixelsPerUnit, VOLUME_UNIT_SIZE,
+  collision2DBlocksLight, MIN_BLOCKING_VOLUME_HALF_EXTENT, movementColliderComponent, parseMovementProperties, resolvePixelsPerUnit, VOLUME_UNIT_SIZE,
   type SerializedActor, type SerializedTransform,
 } from "@haptic/core";
-import { colliderShapeOutline2D, parseColliderProperties, parseRigidBodyProperties, transformOutlines2D, type Occluder2DShape } from "@haptic/physics";
+import { colliderShapeOutline2D, movementCapsule, parseColliderProperties, parseRigidBodyProperties, transformOutlines2D, type Occluder2DShape } from "@haptic/physics";
+import { authoredComponentActorTransform } from "./authored-transform-matrices";
 import { spritePayloadFor, type MeshAssetContext } from "./mesh-assets";
 
-const local = (transform: SerializedTransform | undefined) => ({
-  position: { x: transform?.position[0] ?? 0, y: transform?.position[1] ?? 0, z: transform?.position[2] ?? 0 },
-  rotation: { x: transform?.rotation[0] ?? 0, y: transform?.rotation[1] ?? 0, z: transform?.rotation[2] ?? 0, w: transform?.rotation[3] ?? 1 },
-  scale: { x: transform?.scale[0] ?? 1, y: transform?.scale[1] ?? 1, z: transform?.scale[2] ?? 1 },
+const local = (transform: SerializedTransform) => ({
+  position: { x: transform.position[0], y: transform.position[1], z: transform.position[2] },
+  rotation: { x: transform.rotation[0], y: transform.rotation[1], z: transform.rotation[2], w: transform.rotation[3] },
+  scale: { x: transform.scale[0], y: transform.scale[1], z: transform.scale[2] },
 });
 
 /** The actor's world pose a body caster depends on: its 2D scale and its angle about Z. */
@@ -41,7 +42,7 @@ export function authoredOccluders2D(
     if (collider.shape.kind === "sprite") { spriteCollider = true; continue; }
     if (!collision2DBlocksLight(collider.blocks)) continue;
     const outline = colliderShapeOutline2D(collider.shape);
-    if (outline) outlines.push(...transformOutlines2D([outline], local(component.transform)));
+    if (outline) outlines.push(...transformOutlines2D([outline], local(authoredComponentActorTransform(actor, component))));
   }
   const guid = (value: unknown) => typeof value === "string" ? value : "";
   const sprite = actor.components.find((component) => component.classId === "SpriteComponent");
@@ -54,7 +55,7 @@ export function authoredOccluders2D(
       pixelsPerUnit: resolvePixelsPerUnit(spritePayload.pixelsPerUnit > 0 ? spritePayload.pixelsPerUnit : assets?.pixelsPerUnit),
     });
     const shapes = spritePayload.collision.filter((shape) => shape.blocks === "light" || (spriteCollider && shape.blocks === "physicsAndLight"));
-    outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, frame), local(sprite.transform)));
+    outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, frame), local(authoredComponentActorTransform(actor, sprite))));
   }
   const tilemapComponent = actor.components.find((component) => component.classId === "TilemapComponent");
   const tilemap = tilemapComponent ? assets?.tilemaps?.get(guid(tilemapComponent.properties.assetGuid)) : undefined;
@@ -62,7 +63,7 @@ export function authoredOccluders2D(
   if (tilemapComponent && tilemap && tilesets && tilemapTilesetGuids(tilemap).length > 0) {
     const ppu = resolvePixelsPerUnit(assets?.pixelsPerUnit);
     const shapes = tilemapLightOutlines(tilemap, tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu);
-    outlines.push(...transformOutlines2D(shapes, local(tilemapComponent.transform)));
+    outlines.push(...transformOutlines2D(shapes, local(authoredComponentActorTransform(actor, tilemapComponent))));
   }
   return { shapes: outlines, bodyShapes: colliders2D ? bodyOccluders(actor, pose, solid || !!tilemapComponent) : [] };
 }
@@ -87,10 +88,16 @@ function bodyOccluders(actor: SerializedActor, pose: AuthoredBodyPose, solid: bo
   if (movements.length !== 1 || has("NavAgentComponent") || has("RagdollComponent") || has("WaterBuoyancyComponent") || motion === "static") return outlines;
   if (motion === "dynamic" && (solid || volume)) return outlines;
   const props = parseMovementProperties(movements[0]!.properties);
-  const capsule = colliderShapeOutline2D({ kind: "capsule2d", radius: props.radius, halfHeight: Math.max(0, props.height / 2 - props.radius) });
+  // The capsule Collider that Movement names gives the capsule its size and its centre.
+  const named = movementColliderComponent(actor.components, props.colliderComponentId);
+  let shape: ReturnType<typeof parseColliderProperties>["shape"] | undefined;
+  try { shape = named ? parseColliderProperties(named.properties, "2d").shape : undefined; } catch { shape = undefined; }
+  const pose2d = named ? local(authoredComponentActorTransform(actor, named)) : undefined;
+  const { radius, height, center } = movementCapsule(props, shape && pose2d ? { shape, position: pose2d.position, scale: pose2d.scale } : null, { x: pose.scale.x, y: pose.scale.y, z: 1 });
+  const capsule = colliderShapeOutline2D({ kind: "capsule2d", radius, halfHeight: Math.max(0, height / 2 - radius) });
   // Upright in the world: turned back by the actor's angle in its body's frame.
   if (capsule) outlines.push(...transformOutlines2D([capsule], {
-    position: { x: 0, y: 0, z: 0 },
+    position: center,
     rotation: { x: 0, y: 0, z: Math.sin(-pose.angle / 2), w: Math.cos(-pose.angle / 2) },
     scale: { x: 1, y: 1, z: 1 },
   }));

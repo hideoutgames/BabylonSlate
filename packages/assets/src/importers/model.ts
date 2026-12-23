@@ -270,7 +270,8 @@ function importFromBrowse(
       ? modelImportScale
       : DEFAULT_MODEL_IMPORT_SCALE;
   // Rest-pose geometry is read once for the collider and the occluder. A
-  // skinned model's vertices leave their rest pose, so it gets neither.
+  // skinned model's vertices leave their rest pose, so it gets neither, and a
+  // model whose clips move its meshes gets no occluder, which stays at rest.
   // Geometry the read cannot decode (Draco, malformed) gets a placeholder box
   // the size of the Model's declared bounds, and no occluder: an occluder must
   // lie inside the surface, which bounds do not.
@@ -282,7 +283,7 @@ function importFromBrowse(
           placeholderBounds: read.problem ? readGltfPositionBounds(bytes, importScale) : null,
         })]
       : [];
-  const occluder = triangles ? bakeOccluderFromMesh(packGltfTriangles(triangles)) : null;
+  const occluder = triangles && !browse.animatesMeshes ? bakeOccluderFromMesh(packGltfTriangles(triangles)) : null;
 
   results.unshift({
     type: "Model",

@@ -176,6 +176,23 @@ export class MovementWorldSync {
   }
 
   /**
+   * A loaded save placed the actor: its motors lose their speed, a jump they still owed and the ground they left, as if
+   * the actor had just been created there. The input scripts set stays theirs, and a steered Rigid Body's own velocity
+   * is physics's to reset.
+   */
+  rest(actor: Actor): void {
+    for (const component of actor.components) {
+      const state = this.states.get(component);
+      if (!state) continue;
+      state.velocity = zero(); state.velocityWritten = false;
+      state.rootMotion = null; state.frameRootMotion = null;
+      state.jumpRequested = false; state.jumpRemaining = 0;
+      state.climb = 0; state.lift = 0; state.sinceGround = Infinity;
+      this.publish(component, state);
+    }
+  }
+
+  /**
    * Root motion for the actor's next Movement step: its horizontal velocity is `velocity` instead of what its input
    * steers, so the character controller still collides and falls. False when the actor has no Movement motor.
    */

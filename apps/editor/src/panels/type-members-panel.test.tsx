@@ -341,6 +341,44 @@ describe("type asset member table", () => {
     }] }));
   });
 
+  it("makes a Structure field an Array or a Map and edits the collection's default", () => {
+    harness.kind = "structure";
+    harness.content = { kind: "structure", guid: "s1", name: "Stats", fields: [
+      { id: "scores", name: "Scores", typeId: "int", defaultValue: 3 },
+      { id: "tags", name: "Tags", typeId: "int", container: "array", defaultValue: [4] },
+    ] };
+    render(<TypeAssetEditingProvider>
+      <TypeMembersPanel {...({} as IDockviewPanelProps)} />
+      <TypeDetailsPanel {...({} as IDockviewPanelProps)} />
+    </TypeAssetEditingProvider>);
+    selectRow("member:0");
+    // A collection starts empty: the single default cannot be an item list.
+    fireEvent.click(screen.getByTestId("inspector-member-container-array"));
+    expect(applyAssetDocumentChange).toHaveBeenLastCalledWith("enum:assets/Colors.hasset", expect.objectContaining({ fields: [
+      { id: "scores", name: "Scores", typeId: "int", container: "array", defaultValue: [] },
+      expect.objectContaining({ id: "tags" }),
+    ] }));
+    fireEvent.click(screen.getByTestId("inspector-member-container-map"));
+    expect(applyAssetDocumentChange).toHaveBeenLastCalledWith("enum:assets/Colors.hasset", expect.objectContaining({ fields: [
+      { id: "scores", name: "Scores", typeId: "int", container: "map", keyTypeId: "string", defaultValue: [] },
+      expect.objectContaining({ id: "tags" }),
+    ] }));
+    // An Array field edits its items in place of the single Default row.
+    selectRow("member:1");
+    expect(screen.queryByTestId("property-default")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add Item" }));
+    expect(applyAssetDocumentChange).toHaveBeenLastCalledWith("enum:assets/Colors.hasset", expect.objectContaining({ fields: [
+      expect.objectContaining({ id: "scores" }),
+      { id: "tags", name: "Tags", typeId: "int", container: "array", defaultValue: [4, 0] },
+    ] }), expect.any(String));
+    // Back to Single, the field takes its type's default again.
+    fireEvent.click(screen.getByTestId("inspector-member-container-single"));
+    expect(applyAssetDocumentChange).toHaveBeenLastCalledWith("enum:assets/Colors.hasset", expect.objectContaining({ fields: [
+      expect.objectContaining({ id: "scores" }),
+      { id: "tags", name: "Tags", typeId: "int", defaultValue: 0 },
+    ] }));
+  });
+
   it("edits the Loading of an asset field and offers none for other field types", () => {
     harness.kind = "structure";
     harness.content = { kind: "structure", guid: "s1", name: "Kit", fields: [

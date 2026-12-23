@@ -20,6 +20,12 @@ describe("authoredOccluders2D", () => {
       { closed: true, points: [1, -1, 3, -1, 3, 1, 1, 1] },
       { closed: true, points: [-1, -1, 1, -1, 1, 1, -1, 1] },
     ]);
+    // Under a moved and scaled component, a Collider's outline moves and scales with it.
+    const pivot = identitySerializedTransform(); pivot.position = [10, 0, 0]; pivot.scale = [2, 2, 1];
+    expect(authoredOccluders2D(createActor("post", "Post", { components: [
+      { id: "pivot", classId: "SpriteComponent", properties: {}, transform: pivot },
+      { id: "solid", classId: "ColliderComponent", parentId: "pivot", properties: { shape: { kind: "box2d", halfExtents: { x: 0.5, y: 1 } } } },
+    ] }), undefined, true).shapes).toEqual([{ closed: true, points: [9, -2, 11, -2, 11, 2, 9, 2] }]);
     // Outside a 2D physics Scene Colliders cast nothing.
     expect(authoredOccluders2D(actor, undefined, false).shapes).toEqual([]);
   });
@@ -67,8 +73,8 @@ describe("authoredOccluders2D", () => {
     turned.rotation = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
     const actor: SerializedActor = createActor("hero", "Hero", { components: [
       { id: "sprite", classId: "SpriteComponent", properties: { assetGuid: "hero" }, transform: turned },
-      { id: "map", classId: "TilemapComponent", properties: { assetGuid: "map" } },
-      { id: "shade", classId: "ColliderComponent", properties: { shape: { kind: "capsule2d", radius: 0.25, halfHeight: 0.5 }, blocks: "light" } },
+      { id: "map", classId: "TilemapComponent", properties: { assetGuid: "map" }, parentId: "sprite", transform: turned },
+      { id: "shade", classId: "ColliderComponent", parentId: "map", properties: { shape: { kind: "capsule2d", radius: 0.25, halfHeight: 0.5 }, blocks: "light" } },
       { id: "body", classId: "ColliderComponent", properties: { shape: { kind: "sprite" } } },
     ] });
     const wall: SerializedActor = createActor("wall", "Wall", { components: [{ id: "volume", classId: "BlockingVolumeComponent", properties: {} }] });

@@ -78,6 +78,7 @@ export {
   type ContentBrowserSortMode,
   CONTENT_BROWSER_SORT_OPTIONS,
   sortAssets,
+  sortFolderTrees,
   sortChildFolders,
   assetTypeFilterChips,
   type ContentBrowserTypeChip,

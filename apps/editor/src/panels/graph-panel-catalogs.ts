@@ -105,7 +105,8 @@ export function useGraphPanelCatalogs() {
     const asset = saveGameGuid ? assetRegistry?.getByGuid(saveGameGuid) : undefined;
     return asset?.header.type === "SaveGame" ? [asset] : [];
   }, [saveGameGuid, assetRegistry, registryEpoch]);
-  const openSaveDefinition = saveGameDocuments.find((doc) => doc.ref.path === saveGameAssets[0]?.path);
+  // A restored tab has no content until it is first shown; the stored definition stands in for it.
+  const openSaveDefinition = saveGameDocuments.find((doc) => doc.content && doc.ref.path === saveGameAssets[0]?.path);
   const [loadedSaveDefinition, setLoadedSaveDefinition] = useState<{
     assets: typeof saveGameAssets; documents: typeof saveGameDocuments; definition?: SaveGameDefinition;
   }>();

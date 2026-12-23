@@ -37,6 +37,7 @@ import {
 } from "../lib/dirty-trace";
 import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
 import { tileThumbnailJobs } from "../lib/tile-asset-thumbnails";
+import { savedThumbnailJobs } from "../lib/thumbnail-jobs";
 import type { DocumentService } from "../services/document-service";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
@@ -338,6 +339,10 @@ export function useProjectSave({
           void tileThumbnailJobs(registry.list(), savedGuids, guid, document.settings.twoD.pixelsPerUnit)
             .then(enqueueModelThumbnailJobs)
             // A thumbnail that cannot be queued keeps the type icon.
+            .catch(() => undefined);
+          // Saved Materials and actor Classes draw again, and so do the nearest that show a saved asset.
+          void savedThumbnailJobs(registry.list(), savedGuids, guid, document.settings.twoD.pixelsPerUnit)
+            .then(enqueueModelThumbnailJobs)
             .catch(() => undefined);
         }
         projectSaveState.current.complete(projectSave);

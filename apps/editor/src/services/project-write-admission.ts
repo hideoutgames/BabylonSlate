@@ -30,6 +30,17 @@ export function isProjectWritesLocked(error: unknown): error is ProjectWritesLoc
   return error instanceof ProjectWritesLockedError;
 }
 
+/**
+ * A write refused because its asset is read-only (an engine plugin's, an extension's generated one): nothing was
+ * written, so a caller that takes the refusal, as Save All's reverb flush does, has nothing left to fail for.
+ */
+export class ReadOnlyAssetError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReadOnlyAssetError";
+  }
+}
+
 export interface ProjectWriteLockOptions {
   /**
    * Admissions that arrive once the lock holds the writes wait for its
@@ -346,7 +357,10 @@ async function exclusively<T>(
 
 function noop(): void {}
 
-/** Revocable writer capability: late callbacks cannot reuse an earlier save lane. */
+/**
+ * Revocable writer capability: late callbacks cannot reuse an earlier save lane. A write that fails fails the whole
+ * operation, awaited or not; a refused one (`ReadOnlyAssetError`) only its own caller.
+ */
 export function withProjectWriter<TWriter extends object, TResult>(
   admission: ProjectWriteAdmission,
   writer: TWriter,
@@ -366,7 +380,7 @@ export function withProjectWriter<TWriter extends object, TResult>(
           pending.add(work);
           void work.then(
             () => { pending.delete(work); },
-            error => { pending.delete(work); failures.push(error); },
+            error => { pending.delete(work); if (!(error instanceof ReadOnlyAssetError)) failures.push(error); },
           );
           return work;
         };

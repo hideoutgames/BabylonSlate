@@ -371,7 +371,7 @@ function withPropertyDefaults(
       if ((prefab.classId === "PhysicsConstraintComponent" || prefab.classId === "CableComponent") && row.kind === "asset" && key === "targetActorId") {
         return { ...row, defaultValue: String(prefab.properties[key] ?? "") || null };
       }
-      if (prefab.classId === "CableComponent" && row.kind === "enum" && key === "targetComponentId") {
+      if ((prefab.classId === "CableComponent" && key === "targetComponentId" || prefab.classId === "MovementComponent" && key === "colliderComponentId") && row.kind === "enum") {
         return { ...row, defaultValue: String(prefab.properties[key] ?? "") };
       }
       if (

@@ -86,15 +86,17 @@ describe("resolveGpuTexture", () => {
     expect(pixelArt?.targetEdge).toBe(4);
     expect(pixelArt?.missingPreferred).toBe(false);
 
-    // LUT samples address exact texels; a retained encode would grade wrongly.
-    asset.payload.usage = "colorGrading";
-    const lut = await resolveGpuTexture({
-      header: asset,
-      readChunk: async (id) => byId[id] ?? null,
-      editorLod: { enabled: true, quality: 0.5 },
-    });
-    expect(lut?.kind).toBe("source");
-    expect(lut?.bytes).toBe(png);
+    // LUT samples address exact texels; a retained encode would grade wrongly. No other uncompressed Usage takes it either.
+    for (const usage of ["colorGrading", "ui", "sprite", "font", "skybox"]) for (const enabled of [true, false]) {
+      asset.payload.usage = usage;
+      const source = await resolveGpuTexture({
+        header: asset,
+        readChunk: async (id) => byId[id] ?? null,
+        editorLod: { enabled, quality: 0.5 },
+      });
+      expect(source?.kind, usage).toBe("source");
+      expect(source?.bytes, usage).toBe(png);
+    }
   });
 
   it("reads only the KTX2 it binds when the header records the Texture's size, and the source once it is the result", async () => {

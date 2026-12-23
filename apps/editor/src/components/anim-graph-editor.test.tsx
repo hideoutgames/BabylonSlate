@@ -668,6 +668,21 @@ describe("AnimGraphEditor", () => {
     expect(screen.getByTestId("graph-editor").getAttribute("data-selected-edge-id")).toBe("idle-to-run");
   });
 
+  it("shows an untouched rule's Enter State On, which is what it does, and keeps one that was turned off", async () => {
+    const open = async (doc: AnimGraphDocument) => {
+      const view = renderAnimGraph(doc);
+      fireEvent.click(screen.getByTestId("anim-graph-state-idle"));
+      fireEvent.click(screen.getByTestId("anim-graph-open-rule-idle-to-run"));
+      return { view, checkbox: await screen.findByTestId("pin-default-enter-state-value") };
+    };
+    const untouched = await open(locoGraph());
+    expect(untouched.checkbox.getAttribute("aria-checked")).toBe("true");
+    untouched.view.unmount();
+    const doc = locoGraph();
+    machineOf(doc).transitions[0]!.ruleGraph.nodes.find((node) => node.id === "enter-state")!.data["default:value"] = false;
+    expect((await open(doc)).checkbox.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("highlights a Both Ways pair's one wire after its reverse rule closes", async () => {
     renderAnimGraph(setTransitionBidirectional(locoGraph(), "idle-to-run", true));
     fireEvent.click(screen.getByTestId("anim-graph-state-idle"));

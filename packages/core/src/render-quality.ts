@@ -573,6 +573,11 @@ export function qualityGroupLabel(
 ): QualityLevel | "custom" {
   return qualityValueLabel(value[group], group);
 }
+/** The level every group shares, or `custom` when they differ. */
+export function overallQualityLabel(value: EffectiveRenderingQuality): QualityLevel | "custom" {
+  const [first, ...rest] = QUALITY_GROUPS.map((group) => qualityGroupLabel(value, group));
+  return rest.every((label) => label === first) ? first! : "custom";
+}
 function qualityValueLabel(
   value: EffectiveRenderingQuality[QualityGroup],
   group: QualityGroup,

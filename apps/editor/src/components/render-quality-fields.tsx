@@ -2,6 +2,7 @@ import {
   QUALITY_GROUPS,
   QUALITY_LEVELS,
   defaultQualityLevel,
+  overallQualityLabel,
   qualityGroupLabel,
   qualityPresetPatch,
   resolveRenderingQuality,
@@ -135,12 +136,7 @@ export function RenderQualityFields({
     );
   const displayLabel = (value: string) =>
     value[0]!.toUpperCase() + value.slice(1);
-  const groupLabels = QUALITY_GROUPS.map((group) =>
-    qualityGroupLabel(effective, group),
-  );
-  const overall = groupLabels.every((value) => value === groupLabels[0])
-    ? groupLabels[0]!
-    : "custom";
+  const overall = overallQualityLabel(effective);
   /** A quality level goes back to the one this device starts at. */
   const levelReset = (group?: QualityGroup): SettingReset => ({
     changed: (group ? qualityGroupLabel(effective, group) : overall) !== defaultLevel,

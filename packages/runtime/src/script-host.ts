@@ -97,6 +97,7 @@ type ObjectMember =
   | { kind: "codeMethod"; codeClassId: string; method: string; exportName: string; title: string }
   | { kind: "graphVariable"; variable: string }
   | { kind: "graphFunction"; exportName: string; title: string; inputs: readonly string[]; outputs: readonly string[] }
+  | { kind: "graphEvent"; event: string; inputs: readonly string[] }
   /** An Event Dispatcher the object's Code class, graph Class or engine class declares: its handle. */
   | { kind: "dispatcher"; spec: CodeDispatcherSpec }
   | { kind: "engine" };
@@ -1186,7 +1187,7 @@ export class ScriptHost {
 
   /**
    * The member names Code reaches on this host's objects: each Code class's public methods and fields, each graph
-   * Class's functions and variables by the camelCase of their names, and the engine members the Code modules install.
+   * Class's functions, custom events and variables by the camelCase of their names, and the engine members the Code modules install.
    */
   private objectMemberNames(): Set<string> {
     const names = new Set<string>();
@@ -1201,7 +1202,10 @@ export class ScriptHost {
           for (const { field } of script.code.dispatchers ?? []) names.add(field);
           continue;
         }
-        for (const point of script.entryPoints) if (point.event === undefined && point.title) names.add(camelCaseName(point.title));
+        for (const point of script.entryPoints) {
+          if (point.event === undefined && point.title) names.add(camelCaseName(point.title));
+          else if (point.customEvent) names.add(camelCaseName(point.customEvent));
+        }
         for (const variable of script.variables ?? []) names.add(camelCaseName(variable.name));
         for (const dispatcher of script.dispatchers ?? []) names.add(camelCaseName(dispatcher.name));
       }
@@ -1213,7 +1217,7 @@ export class ScriptHost {
 
   /**
    * `target`'s member `name` as other Code reaches it: its Code class's (the nearest first), else its graph Class
-   * lineage's function or variable, else an engine member; null for none.
+   * lineage's function, variable, dispatcher or custom event (in that order within a Class), else an engine member; null for none.
    */
   private objectMemberOf(target: EngineObject, name: string): ObjectMember | null {
     const codeClassId = this.code.codeClassIdOf(target);
@@ -1247,6 +1251,11 @@ export class ScriptHost {
           member = { kind: "dispatcher", spec: dispatcher };
           break;
         }
+        const event = script.entryPoints.find((entry) => entry.event !== undefined && entry.customEvent && camelCaseName(entry.customEvent) === name);
+        if (event) {
+          member = { kind: "graphEvent", event: event.event!, inputs: event.inputs ?? [] };
+          break;
+        }
       }
       if (member) break;
     }
@@ -1277,6 +1286,7 @@ export class ScriptHost {
         return this.variableForCode(call.ctx, target, member.variable);
       case "codeMethod":
       case "graphFunction":
+      case "graphEvent":
         return this.objectCallable(target, name, member);
       case "dispatcher":
         return this.code.dispatcherHandle(target, member.spec);
@@ -1314,6 +1324,8 @@ export class ScriptHost {
       case "codeMethod":
       case "graphFunction":
         throw new TypeError(`${name} is a function of ${this.classDisplayName(target.classId) ?? target.classId}; it cannot be assigned.`);
+      case "graphEvent":
+        throw new TypeError(`${name} is a custom event of ${this.classDisplayName(target.classId) ?? target.classId}; it cannot be assigned.`);
       case "dispatcher":
         throw new TypeError(`${name} is an Event Dispatcher of ${this.classDisplayName(target.classId) ?? target.classId}; it cannot be assigned.`);
       default:
@@ -1324,7 +1336,7 @@ export class ScriptHost {
   private objectCallable(
     target: EngineObject,
     name: string,
-    member: Extract<ObjectMember, { kind: "codeMethod" | "graphFunction" }>,
+    member: Extract<ObjectMember, { kind: "codeMethod" | "graphFunction" | "graphEvent" }>,
   ): (...args: unknown[]) => unknown {
     let byName = this.objectCallables.get(target);
     if (!byName) this.objectCallables.set(target, byName = new Map());
@@ -1332,7 +1344,9 @@ export class ScriptHost {
     if (!callable) {
       callable = member.kind === "codeMethod"
         ? (...args: unknown[]) => this.callCodeMethod(target, member, args)
-        : (...args: unknown[]) => this.callGraphFunction(target, member, args);
+        : member.kind === "graphEvent"
+          ? (...args: unknown[]) => this.callGraphEvent(target, member, args)
+          : (...args: unknown[]) => this.callGraphFunction(target, member, args);
       byName.set(name, callable);
     }
     return callable;
@@ -1427,6 +1441,22 @@ export class ScriptHost {
       return new Promise((resolve, reject) => {
         result.then((settled) => resolve(graphFunctionResult(member.outputs, copyValue(settled))), reject);
       });
+    } finally {
+      if (!caller) this.releaseContext(ctx as PooledScriptContext);
+    }
+  }
+
+  /**
+   * Another object's custom event, called from Code with positional arguments (its inputs in order): exactly a graph's
+   * Call Custom Event on that target, in the caller's call. It returns nothing, as the node has no outputs.
+   */
+  private callGraphEvent(target: EngineObject, member: Extract<ObjectMember, { kind: "graphEvent" }>, args: readonly unknown[]): void {
+    const eventArgs: Record<string, unknown> = {};
+    member.inputs.forEach((input, index) => { eventArgs[input] = copyValue(args[index]); });
+    const caller = this.code.currentCall()?.ctx;
+    const ctx = caller ?? this.acquireContext(null, 0, 0);
+    try {
+      ctx.invokeCustomEvent(target, member.event, eventArgs);
     } finally {
       if (!caller) this.releaseContext(ctx as PooledScriptContext);
     }

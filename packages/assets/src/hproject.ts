@@ -1,6 +1,7 @@
 import { unzipSync, zipSync } from "fflate";
 import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, type ProjectStorage, type ProjectDocument } from "@haptic/core";
 import { stableStringify } from "./bytes";
+import { FOLDER_MARKER_NAME } from "./registry-types";
 
 export type ManifestKind = "project" | "plugin";
 
@@ -76,8 +77,8 @@ export async function writeProjectTree(
 export async function readProjectTree(
   storage: ProjectStorage,
   root = "",
-  /** Folders with one of these names are left out, unread, at any depth. */
-  skipFolders: ReadonlySet<string> = new Set(),
+  /** Entries this holds for are left out, unread, at any depth: a folder with everything in it. */
+  skip?: (path: string, isDir: boolean) => boolean,
 ): Promise<ProjectTreeFile[]> {
   const out: ProjectTreeFile[] = [];
 
@@ -85,8 +86,8 @@ export async function readProjectTree(
     const entries = await storage.readdir(dir || ".");
     for (const entry of entries) {
       const path = dir ? `${dir}/${entry.name}` : entry.name;
+      if (skip?.(path, entry.isDir)) continue;
       if (entry.isDir) {
-        if (skipFolders.has(entry.name)) continue;
         await walk(path);
       } else {
         out.push({ path, data: await storage.readBinary(path) });
@@ -116,43 +117,71 @@ export function encodeProjectZip(files: ProjectTreeFile[]): Uint8Array {
   return zipSync(record, { level: 6, mtime: SAFE_ZIP_MTIME });
 }
 
+/**
+ * An entry's path as `fflate` gives it, with a UTF-8 name read as one. A ZIP can write UTF-8 without the flag that
+ * marks it (macOS Finder does), and `fflate` reads such a name byte for byte.
+ */
+export function zipEntryPath(name: string): string {
+  if (!/^[\0-\xff]*[\x80-\xff][\0-\xff]*$/.test(name)) return name;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(name, (char) => char.charCodeAt(0)));
+  } catch {
+    return name;
+  }
+}
+
 export function decodeProjectZip(bytes: Uint8Array): ProjectTreeFile[] {
   const record = unzipSync(bytes);
   return Object.entries(record)
-    .map(([path, data]) => ({ path, data }))
+    .map(([name, data]) => ({ path: zipEntryPath(name), data }))
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /**
- * A Git repository's own data: history, Large File Storage objects and a config that can hold
- * credentials in its remote URLs. Never part of a project's files.
+ * Whether a file or folder name is a Git repository's own data: the `.git` folder with its history, Large File Storage
+ * objects and a config that can hold credentials in its remote URLs, or a `.git` file (a submodule's or worktree's
+ * pointer), in any case, as a disk that ignores case reads them. Never part of a project's files; `.gitignore` and
+ * `.gitattributes` are.
  */
-const GIT_REPOSITORY_FOLDERS: ReadonlySet<string> = new Set([".git"]);
-
-/**
- * `files` without a Git repository's data: every entry inside a `.git` folder at any depth, and a `.git` file (a
- * gitlink or worktree pointer), in any case, as a disk that ignores case reads them. `.gitignore` and
- * `.gitattributes` are project files and stay.
- */
-export function withoutGitRepositoryData(files: ProjectTreeFile[]): ProjectTreeFile[] {
-  return files.filter((file) => !file.path.split("/").some((part) => GIT_REPOSITORY_FOLDERS.has(part.toLowerCase())));
+export function isGitRepositoryEntry(name: string): boolean {
+  return name.toLowerCase() === ".git";
 }
 
-/** The files a plugin or extension folder ships in its package: its own, never a Git repository's data. */
+function entryName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** `files` without a Git repository's data at any depth (`isGitRepositoryEntry`). */
+export function withoutGitRepositoryData(files: ProjectTreeFile[]): ProjectTreeFile[] {
+  return files.filter((file) => !file.path.split("/").some(isGitRepositoryEntry));
+}
+
+/** Private keys and signing files, by the names key tools give them. */
+const PRIVATE_KEY_FILE = /^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$|\.(?:pem|key|p12|pfx|mobileprovision)$/i;
+
+/**
+ * The files a plugin or extension folder ships in its package. Left out, unread, as they may hold credentials or only
+ * matter on this disk: every file and folder whose name starts with a dot (`.git`, `.env`, `.npmrc`, `.DS_Store`),
+ * except the content store `assets/.blobs` and the markers that keep empty content folders, and private key files.
+ */
 export async function readPackageTree(storage: ProjectStorage, folderPath: string): Promise<ProjectTreeFile[]> {
-  return withoutGitRepositoryData(await readProjectTree(storage, folderPath, GIT_REPOSITORY_FOLDERS));
+  return readProjectTree(storage, folderPath, (path, isDir) => {
+    const name = entryName(path);
+    if (name.startsWith(".")) return isDir ? path !== `${folderPath}/${BLOBS_DIR}` : name !== FOLDER_MARKER_NAME;
+    return !isDir && PRIVATE_KEY_FILE.test(name);
+  });
 }
 
 /**
  * Export Project: directory tree → zip bytes (ignores derived data by construction). The backup
- * holds the project's own files only: no `.git` folder, at the root or inside a plugin or
- * extension. `.gitignore` and `.gitattributes` are project files and stay.
+ * holds the project's own files only: no Git repository data, at the root or inside a plugin or
+ * extension.
  */
 export async function exportProjectZip(
   storage: ProjectStorage,
   snapshot?: ProjectDocument,
 ): Promise<Uint8Array> {
-  const files = await readProjectTree(storage, "", GIT_REPOSITORY_FOLDERS);
+  const files = await readProjectTree(storage, "", (path) => isGitRepositoryEntry(entryName(path)));
   if (snapshot) {
     const manifest = files.find((file) => file.path === PROJECT_MANIFEST_FILE);
     if (!manifest) throw new Error("Project manifest is missing");

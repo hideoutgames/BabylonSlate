@@ -38,6 +38,8 @@ export type ExportClosureInput = {
   audioMixerGuid?: string | null;
   /** Assets referenced by project render settings, such as the grading LUT. */
   renderAssetGuids?: readonly string[];
+  /** The project's grading LUT, on or off: it ships with a reached Scene that turns Color Grading on over it (`sceneUsesProjectLut`). */
+  projectLutGuid?: string | null;
   /**
    * Project Default Font. An export ships it only when a reached document may draw text with it
    * (`documentMayUseDefaultFont`) or a Code asset is reached; the header-only walk always lists it.

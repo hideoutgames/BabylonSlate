@@ -331,6 +331,11 @@ export class PhysicsWorldSync {
       /** Told once per Physics Constraint and problem when an enabled constraint joins nothing (`UnjoinedConstraint`). */
       onConstraintUnjoined?: (owner: Actor, problem: UnjoinedConstraint) => void;
       /**
+       * Told once per collision component that its parent components skew (turned parents on an actor whose scale is
+       * not uniform), so that its shapes take the nearest pose (`PhysicsColliderSets.bakePlaced`).
+       */
+      onColliderSkewed?: (owner: Actor, component: ActorComponent) => void;
+      /**
        * Display interpolation (`PhysicsInterpolation`): told just before a step writes the pose of a dynamic body or
        * a Movement character to its actor. Omitted: poses show as each step leaves them.
        */
@@ -345,7 +350,7 @@ export class PhysicsWorldSync {
     this.eligibilityRevision = options?.eligibilityRevision;
     this.contactReportingRevision = options?.contactReportingRevision;
     this.observedLayerId = options?.sceneLayerId;
-    this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff);
+    this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff, options?.onColliderSkewed);
     this.collidersPublished = options?.onCollidersPublished;
     this.interpolation = options?.interpolation;
     this.classifier = new PhysicsBodyClassifier(backend.kind, this.colliders.meshes);
@@ -1691,8 +1696,9 @@ export class PhysicsWorldSync {
     props: MovementProperties,
     free = false,
   ): { position: Vec3; velocity: Vec3; grounded: boolean; climb: number; lift: number } | null {
-    if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) ||
-      this.classifier.movementDrive(actor)?.dynamic !== false || !Number.isFinite(dt) || dt <= 0) return null;
+    if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) || !Number.isFinite(dt) || dt <= 0) return null;
+    const drive = this.classifier.movementDrive(actor);
+    if (drive?.dynamic !== false) return null;
     const owner = this.bodyOwnerByActor.get(actor.guid);
     if (owner && owner !== actor) return null;
     // Motors run as `step`'s hook after its pre-step composition and reuse that
@@ -1706,11 +1712,12 @@ export class PhysicsWorldSync {
     if (!this.bodyByActor.has(actor.guid)) this.createForActor(actor, world);
     const bodyId = this.bodyByActor.get(actor.guid);
     if (!bodyId) return null;
-    const descriptor = [props.radius, props.height, props.maxSlopeAngle, props.groundSnapDistance, free];
+    const { radius, height, center } = this.colliders.movementCapsule(actor, drive.component, world(actor).scale);
+    const descriptor = [radius, height, center.x, center.y, center.z, props.maxSlopeAngle, props.groundSnapDistance, free];
     if (!sameDescriptor(this.movementControllerDescriptors.get(actor.guid), descriptor)) {
       this.backend.createCharacterController({
-        id: actor.guid, bodyId, offset: Math.min(CHARACTER_SKIN, props.radius * 0.1),
-        radius: props.radius, height: props.height,
+        id: actor.guid, bodyId, offset: Math.min(CHARACTER_SKIN, radius * 0.1),
+        radius, height, center: { ...center },
         maxSlopeAngle: props.maxSlopeAngle, groundSnapDistance: free ? 0 : props.groundSnapDistance, free,
       });
       this.characterByActor.set(actor.guid, actor.guid);

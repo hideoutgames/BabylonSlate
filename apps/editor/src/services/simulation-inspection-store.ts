@@ -38,6 +38,8 @@ export class SimulationInspectionStore {
   private commandRevision = -1;
   private cursor: RuntimeIdentityCursor | undefined;
   private loadNext = false;
+  /** Identity pages shown: the first and each Load More, read again together when the runtime structure changes. */
+  private pages = 1;
   private selectionOffset = 0;
   private identityBytes = 0;
 
@@ -54,6 +56,7 @@ export class SimulationInspectionStore {
     this.identityRevision = undefined;
     this.commandRevision = -1;
     this.cursor = undefined;
+    this.pages = 1;
     this.reading = false;
     this.state = emptyState();
     this.publish({ connected: true });
@@ -153,9 +156,12 @@ export class SimulationInspectionStore {
     try {
       const extending = this.loadNext && !!this.cursor;
       this.loadNext = false;
+      if (extending) this.pages++;
       const result = await transport(extending ? { kind: "identities", cursor: this.cursor } : { kind: "identities", knownRevision: this.identityRevision });
       if (generation !== this.generation || !this.hasConsumers()) return;
-      if (!result.success) patch.identityError = result.reason ?? "Runtime identities are unavailable.";
+      // A structure that changed under the cursor is no error: the next poll reads every page again.
+      if (!result.success && extending && result.identityRevision !== this.identityRevision) this.cursor = undefined;
+      else if (!result.success) patch.identityError = result.reason ?? "Runtime identities are unavailable.";
       else if (result.payload?.kind === "identities") {
         const payload = result.payload;
         // An unchanged poll with no selection then publishes nothing at all.
@@ -164,15 +170,24 @@ export class SimulationInspectionStore {
           const rows = extending ? [...this.state.rows] : [];
           let bytes = extending ? this.identityBytes : 0;
           let limited = false;
-          for (const row of payload.rows) {
-            const cost = JSON.stringify(row).length * 2;
-            if (rows.length >= MAX_IDENTITIES || bytes + cost > 512 * 1024) { limited = true; break; }
-            rows.push(row); bytes += cost;
+          let page = payload;
+          for (let read = extending ? this.pages : 1; ; read++) {
+            for (const row of page.rows) {
+              const cost = JSON.stringify(row).length * 2;
+              if (rows.length >= MAX_IDENTITIES || bytes + cost > 512 * 1024) { limited = true; break; }
+              rows.push(row); bytes += cost;
+            }
+            if (limited || !page.nextCursor || read >= this.pages) break;
+            const next = await transport({ kind: "identities", cursor: page.nextCursor });
+            if (generation !== this.generation || !this.hasConsumers()) return;
+            // Changed again meanwhile: these rows show until the next poll, which reads every page.
+            if (!next.success || next.payload?.kind !== "identities") break;
+            page = next.payload;
           }
           this.identityBytes = bytes;
           patch.rows = rows;
-          patch.identitiesLimited = limited || (rows.length >= MAX_IDENTITIES && !!payload.nextCursor);
-          this.cursor = payload.nextCursor;
+          patch.identitiesLimited = limited || (rows.length >= MAX_IDENTITIES && !!page.nextCursor);
+          this.cursor = page.nextCursor;
           patch.moreIdentities = !!this.cursor;
           this.identityRevision = result.identityRevision;
           // The cursor advanced with these rows: publish them now so a

@@ -1758,6 +1758,24 @@ describe("SceneDetailsPanel authoring", () => {
     });
   });
 
+  it("adds a Collider where the actor's Mesh is, at the Mesh's size", () => {
+    scene().actors = [createActor("actor-1", "Actor", { components: [{
+      ...createMeshComponent("actor-1-component-1", "box"),
+      transform: { position: [0, 75, 20], rotation: [0, 0, 0, 1], scale: [2, 1, 1] },
+    }] })];
+    harness.selectedActorIds = ["actor-1"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByTestId("details-add-component"));
+    fireEvent.click(screen.getByTestId("add-component-catalog-item-ColliderComponent"));
+    const next = harness.applySceneChange.mock.calls[0]![1] as SerializedScene;
+    expect(next.actors[0]?.components.at(-1)).toMatchObject({
+      classId: "ColliderComponent",
+      transform: { position: [0, 75, 20], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      // A Box Mesh is 150 across.
+      properties: { shape: { kind: "box", halfExtents: { x: 150, y: 75, z: 75 } } },
+    });
+  });
+
   it("narrows the component cards from the Search components field", () => {
     scene().actors = [createActor("actor-1", "Actor", { components: [
       createMeshComponent("actor-1-component-1", "box"),

@@ -249,7 +249,7 @@ import { AnimVisibilityGate } from "./anim-visibility";
 import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
 import { applyBoneAttachmentAudioPoses } from "./bone-attachment";
-import { pickAtCanvas } from "./picking";
+import { isWorldSurface, pickAtCanvas } from "./picking";
 import { mapCanvasPointer } from "./pick-coords";
 import { refreshJoystick2DMaterials } from "./joystick2d-mesh";
 import { Joystick2DInput } from "./joystick2d-input";
@@ -1251,7 +1251,8 @@ function initializeEngine(
   onRollback(releaseGlobalParameters);
   const materialLibrary = new MaterialLibrary({
     globalParameters,
-    textureIdentity: (guid) => { const source = binding.textureBytes?.get(guid); return source ? assetByteFingerprint(source) : undefined; },
+    // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
+    textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? assetByteFingerprint(source) : undefined; },
     functions: () => materialFunctionRecord,
     acquireTexture: (guid, consumerScene, filter) => {
       if (binding.renderTargetTextures?.has(guid)) {
@@ -2975,7 +2976,12 @@ function initializeEngine(
       const drawOwner = (key: string, draw: () => boolean, fallback?: () => void) => {
         const pending = pendingPresentations.get(key);
         if (!pending) { draw(); return; }
-        if (presentationFenceWaiting()) return;
+        if (presentationFenceWaiting()) {
+          // Its own attempt drew and is on screen while its fence waits: it draws again like any steady owner, with no
+          // probe, so a new layer never leaves the screen for the frames between its first draw and its acknowledgement.
+          if (pending.rendered && pending.submission && draw()) frameOwners.set(key, pending);
+          return;
+        }
         if (!presentationReady(pending)) {
           pending.rendered = false;
           pending.copied = false;
@@ -3709,7 +3715,7 @@ function initializeEngine(
         const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
         if (mesh) {
           uiControls.syncText(mesh, command.answers);
-          if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.beginEditing);
+          if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.editing);
         }
         scheduler.invalidate("asset");
       }
@@ -4367,7 +4373,9 @@ function initializeEngine(
         },
         pick: (x, y) => {
           const mapped = mapCanvasPointer(scene, x, y, pointerCanvas());
-          const picked = pickAtCanvas(scene, mapped.x, mapped.y);
+          // Play creates its meshes unpickable (`performancePriority`), so a tap tests what is drawn instead. A Text2D's
+          // pick plane is undrawn and says itself that it is pickable.
+          const picked = pickAtCanvas(scene, mapped.x, mapped.y, (mesh) => mesh.isPickable || isWorldSurface(mesh));
           const actorGuid = picked?.slotId != null ? captureActorSlots.get(picked.slotId) : undefined;
           return actorGuid && picked?.slotId != null ? { actorGuid, slotId: picked.slotId } : null;
         },

@@ -151,6 +151,20 @@ const MINION: CodeDoc = { name: "Minion", parent: "Actor", source: `export defau
 }
 ` };
 
+/** The graph Class Flower: custom event Flash (Strength) sets its variable Flashed. */
+const FLASH_PINS: GraphClassMemberPin[] = [{ name: "Strength", typeId: "float", direction: "out" }];
+const FLOWER: SerializedGraph = {
+  nodes: [
+    node("flash", "flow.event.custom", { title: "Event Flash", name: "Flash", pins: FLASH_PINS }),
+    node("set", "variables.set", { variableName: "Flashed", typeId: "float", implicitSelf: true }),
+  ],
+  edges: [edge("flash", "execOut", "set", "execIn"), edge("flash", "Strength", "set", "value")],
+  members: [
+    { id: "v-flashed", kind: "variable", name: "Flashed", typeId: "float", defaultValue: 0 },
+    { id: "flash", kind: "event", name: "Flash", pins: FLASH_PINS },
+  ],
+};
+
 /** The runtime's spawn pose at the origin. */
 const ORIGIN = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
 
@@ -227,6 +241,31 @@ describe("another Code object's members, on its reference", () => {
       ]);
       const [minion] = actorsOf(runtime, "Minion");
       expect(minion!.getVariable("Health")).toBe(5);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("calls a graph Class's custom event by its camelCase name, with its inputs in order", async () => {
+    const flower = compileGraphDocument(FLOWER, { path: "assets/Flower.class.hasset", parentClassId: "Actor" })!;
+    const { bundles, diagnostics } = await compileCode([{ name: "Gardener", parent: "Actor", source: `export default class Gardener extends Actor {
+  target: any = null;
+  override beginPlay() {
+    const flower = this.target;
+    this.log(typeof flower.flash, flower.flash(4), flower.flashed);
+    try { flower.flash = null; } catch (error) { this.log((error as Error).message); }
+  }
+}
+` }], ["Flower"]);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const { runtime, logs, errors } = await session([flower, ...bundles]);
+    try {
+      const target = runtime.spawnScriptedActor({ classId: "Flower" });
+      runtime.spawnScriptedActor({ classId: "Gardener", variables: { Target: target } });
+      await ticks(runtime, 1);
+      expect(errors()).toEqual([]);
+      // The event ran on the flower with its one input, and returns nothing, as Call Custom Event has no outputs.
+      expect(logs()).toEqual(["function undefined 4", "flash is a custom event of Flower; it cannot be assigned."]);
     } finally {
       runtime.stop();
     }
@@ -669,6 +708,13 @@ describe("other objects in Code's IDE types", () => {
       "Property 'isShut' does not exist on type 'Door'.",
     ]);
   }, 60_000);
+
+  it("declares a graph Class's custom event as a function of its inputs that returns nothing", () => {
+    const header = headerMetaForSave("Class", FLOWER, classHeaderContextForSave("Flower", FLOWER, "Actor"))!;
+    const flower = { path: "assets/Flower.class.hasset", header: { type: "Class", name: "Flower", parentClass: "Actor", payload: header } };
+    const dts = hapticDts(codeIdeTypesInput([flower], scriptContextMemberNames(), undefined, codeIdeEngineApiNow()));
+    expect(dts).toContain("declare class Flower extends Actor {\n  flash(strength: number): void;\n  flashed: number;\n}");
+  });
 
   it("declares a graph function that waits as returning a Promise, as calling it from Code does", () => {
     // The saved header marks the function with a Delay as waiting, and only that one.

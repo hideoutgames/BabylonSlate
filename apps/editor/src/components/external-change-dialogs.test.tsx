@@ -43,6 +43,18 @@ describe("ExternalChangeDialogs file lists", () => {
     expect(handlers.onReloadDocs).toHaveBeenCalledWith([LONG_PATH]);
   });
 
+  it("shows why Reload Project failed in its own dialog, where it can be tried again", () => {
+    const failed = { kind: "reload-project" as const, changedPaths: [], dirtyChangedPaths: [], cleanChangedPaths: [], error: "The project could not be read: Unexpected end of JSON input" };
+    const handlers = { onReloadProject: vi.fn(), onReloadDocs: vi.fn(), onKeepEdits: vi.fn(), onDismiss: vi.fn() };
+    const { rerender } = render(<ExternalChangeDialogs prompt={{ ...failed, error: undefined }} {...handlers} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(<ExternalChangeDialogs prompt={failed} {...handlers} />);
+    expect(within(screen.getByTestId("external-change-reload-project")).getByRole("alert").textContent).toBe(failed.error);
+    fireEvent.click(screen.getByTestId("external-change-reload-project-confirm"));
+    expect(handlers.onReloadProject).toHaveBeenCalledOnce();
+    expect(handlers.onDismiss).not.toHaveBeenCalled();
+  });
+
   it("scrolls 30 files inside the list while the title and both buttons stay outside it", () => {
     show(prompt("reload-clean", MANY_PATHS));
     const list = screen.getByTestId("external-change-reload-clean-files");

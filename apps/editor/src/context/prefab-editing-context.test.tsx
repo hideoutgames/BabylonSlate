@@ -791,6 +791,33 @@ describe("PrefabEditingContext selection", () => {
     expect(added.properties.layoutSlot).toEqual({ column: 1 });
   });
 
+  it("adds a Collider where the Class's Mesh is", () => {
+    const transform = { position: [0, 75, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    documentOverrides.value = {
+      openDocuments: [{
+        id: "graph:assets/Hero.class.hasset",
+        ref: { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero Class" },
+        content: {
+          nodes: [], edges: [], members: [],
+          components: [{ id: "body", classId: "MeshComponent", properties: { meshKind: "box" }, parentId: null, transform }],
+        },
+        layout: null,
+        dirty: false,
+      }],
+    };
+    function ColliderProbe() {
+      const { addComponent } = usePrefabEditing();
+      return <button type="button" data-testid="add-collider" onClick={() => addComponent({ classId: "ColliderComponent" })}>Add</button>;
+    }
+    render(
+      <PrefabEditingProvider>
+        <ColliderProbe />
+      </PrefabEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("add-collider"));
+    expect(applyGraphChange.mock.calls.at(-1)![1].components!.at(-1)).toMatchObject({ classId: "ColliderComponent", parentId: null, transform });
+  });
+
   it("gives a 2D Horizontal Box added under a selected horizontal Scroll Box Content width", () => {
     documentOverrides.value = {
       openDocuments: [{

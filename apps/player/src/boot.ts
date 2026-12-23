@@ -568,6 +568,7 @@ function initializePlayer(
     dataAssets: content.dataAssets,
     curveAssets: content.curveAssets,
     cameraShakeAssets: content.cameraShakeAssets,
+    timelineClipAssets: content.timelineClipAssets,
     globalParameterCatalog: content.globalParameterCatalog,
     assetCatalog: runtimeAssetCatalogFromManifest(manifest.assets),
     focusNavigation: manifest.focusNavigation,
@@ -909,6 +910,35 @@ function initializePlayer(
     }
     return sourcePublication;
   };
+  // Scene Layer text in the game lays out from the packed Fonts as this page draws them: each is measured once it has
+  // loaded, at boot or with a later acquisition, sent to the game, and kept for every later source publication. A page
+  // that measures none, or fails to, sends null and its layers lay text out with the bundled face.
+  const measuredFonts = new Set<string>();
+  const atlasOnlyFonts = new Set(manifest.assets.flatMap((entry) => entry.type === "Font" && !entry.path ? [entry.guid] : []));
+  let layoutFontWork: Promise<void> | undefined;
+  const measureLayoutFonts = () => {
+    const first = !layoutFontWork;
+    return layoutFontWork = (layoutFontWork ?? Promise.resolve()).then(async () => {
+      const faces = [...game.fontBytes].filter(([guid]) => !measuredFonts.has(guid));
+      // An atlas counts once the rest of its Font is here, which another acquisition may still be loading.
+      const fontMsdfJson = new Map([...game.fontMsdfJson].filter(([guid]) => game.fontMsdfPng.has(guid) && (game.fontBytes.has(guid) || atlasOnlyFonts.has(guid))));
+      const fresh = [...faces.map(([guid]) => guid), ...[...fontMsdfJson.keys()].map((guid) => `msdf:${guid}`)].filter((key) => !measuredFonts.has(key));
+      if (halted || !(first || fresh.length)) return;
+      for (const key of fresh) measuredFonts.add(key);
+      const fonts = await measureText2DLayoutFonts(
+        { ...fontCss, fontMsdfJson, fontMsdfPng: game.fontMsdfPng },
+        faces.map(([guid, bytes]) => ({ guid, family: game.fontFamilies.get(guid) ?? guid, bytes: bytes.slice().buffer })),
+        [...game.sceneLayers.values()].flatMap((layer) => text2DLayoutTexts(layer.actors)),
+      ).catch((error: unknown) => {
+        recordDiagnostic({ code: "player.text.layoutFonts", severity: "warning", message: error instanceof Error ? error.message : String(error) });
+        return null;
+      });
+      if (halted) return;
+      if (fonts) (game.text2dLayoutFonts ??= new Map()).set(`${measuredFonts.size}`, fonts);
+      if (worker) worker.postControl({ type: "loadText2DLayoutFonts", fonts });
+      else runtime?.addText2DLayoutFonts(fonts);
+    });
+  };
   const renderSources = (sources: GameSourceContent) => {
     const prepared = packedContentFromGame(sources);
     return {
@@ -993,6 +1023,7 @@ function initializePlayer(
       request.signal.throwIfAborted();
       clearResourceFailures(requiredGameAssets(manifest, ids));
       await refreshSourceContent();
+      await measureLayoutFonts();
       request.signal.throwIfAborted();
       publishAssetStates();
       return holdSources(ids, () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } });
@@ -1016,6 +1047,7 @@ function initializePlayer(
       request.signal.throwIfAborted();
       clearResourceFailures(requiredGameAssets(manifest, [guid]));
       await refreshSourceContent();
+      await measureLayoutFonts();
       request.signal.throwIfAborted();
       publishAssetStates();
       return { scene: source.scene, release: holdSources([guid], () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } }) };
@@ -1091,6 +1123,7 @@ function initializePlayer(
         request.release = () => { releaseRender?.(); source.release(); };
         clearResourceFailures(requiredGameAssets(manifest, ids));
         await refreshSourceContent();
+        await measureLayoutFonts();
         request.controller.signal.throwIfAborted();
         // Prepared: a command source load may share it past this preload's release, which then refreshes the content.
         request.release = holdSources(ids, () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } });
@@ -1343,24 +1376,8 @@ function initializePlayer(
         if (!halted) inProcess.reportError(error);
       });
   }
-  // Scene Layer text in the game lays out from the packed Fonts as this page draws them: measured once their faces
-  // load (the faces text visuals wait for too), sent to the game, and kept for every later source publication. The
-  // load is marked `text2dLayoutFontsPending`, so no layer is ready before this arrives; a page that measures none,
-  // or fails to, sends null and its layers lay text out with the bundled face.
-  const sendLayoutFonts = (fonts: import("@haptic/core").Text2DLayoutFonts | null) => {
-    if (halted) return;
-    if (fonts) game.text2dLayoutFonts = new Map([["boot", fonts]]);
-    if (worker) worker.postControl({ type: "loadText2DLayoutFonts", fonts });
-    else runtime?.addText2DLayoutFonts(fonts);
-  };
-  void measureText2DLayoutFonts(
-    { ...fontCss, fontMsdfJson: game.fontMsdfJson, fontMsdfPng: game.fontMsdfPng },
-    [...game.fontBytes].map(([guid, bytes]) => ({ guid, family: game.fontFamilies.get(guid) ?? guid, bytes: bytes.slice().buffer })),
-    [...game.sceneLayers.values()].flatMap((layer) => text2DLayoutTexts(layer.actors)),
-  ).then(sendLayoutFonts, (error: unknown) => {
-    recordDiagnostic({ code: "player.text.layoutFonts", severity: "warning", message: error instanceof Error ? error.message : String(error) });
-    sendLayoutFonts(null);
-  });
+  // The load is marked `text2dLayoutFontsPending`, so no layer is ready before the first measure arrives.
+  void measureLayoutFonts();
   // The view size too: two-finger drags, cursor projection and Scene Layers measure against it.
   handle.publishSceneLayerSize();
   const initialScalability = handle.scalabilityStatus?.();

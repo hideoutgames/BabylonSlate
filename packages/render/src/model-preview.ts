@@ -97,7 +97,7 @@ export async function loadModelPreviewSource(
   host: MaterialPreviewScene,
   bytes: Uint8Array,
   importScale = DEFAULT_MODEL_IMPORT_SCALE,
-): Promise<{ dispose: () => void; animationGroups: AnimationGroup[]; hasMesh: boolean } | null> {
+): Promise<{ dispose: () => void; animationGroups: AnimationGroup[]; meshes: AbstractMesh[]; hasMesh: boolean } | null> {
   if (!isGltfModelBytes(bytes)) return null;
   const request = {};
   previewRequests.set(host, request);
@@ -151,6 +151,7 @@ export async function loadModelPreviewSource(
     return {
       dispose: () => bundle.dispose(),
       animationGroups: container.animationGroups,
+      meshes: container.meshes,
       hasMesh,
     };
   } catch (error) {

@@ -469,6 +469,7 @@ async function saveWalker(ctx: FeatureTestContext, palette: Palette, withBody: b
   const heading = varMember("ft-phys-var-heading", "Heading", "float", 0, { category: "Walker", unit: "deg" });
   const hop = varMember("ft-phys-var-hop", "Hop", "bool", false, { category: "Walker" });
   // Capsule: radius 0.4, height 1.8, centred on the actor origin (the Rigid Body's collider too, as it has none).
+  // The character-controller walker takes that capsule from its capsule Collider, which Movement names.
   const components: SerializedComponent[] = [
     visual("prefab-body", "cylinder", { position: [0, -0.3, 0], scale: fitCylinder(0.8, 1.2), materialGuid: palette.surface }),
     visual("prefab-head", "sphere", { position: [0, 0.55, 0], scale: fit(0.6), materialGuid: palette.surface }),
@@ -478,8 +479,9 @@ async function saveWalker(ctx: FeatureTestContext, palette: Palette, withBody: b
       maxSpeed: m(WALKER_SPEED),
       acceleration: m(20),
       jumpSpeed: m(4),
+      ...(withBody ? {} : { colliderComponentId: "prefab-capsule" }),
     }, undefined, { name: "Movement" }),
-    ...(withBody ? [body("prefab-rigid-body", "dynamic")] : []),
+    ...(withBody ? [body("prefab-rigid-body", "dynamic")] : [collider("prefab-capsule", { kind: "capsule", radius: 0.4, halfHeight: 0.5 }, {}, undefined, "Capsule")]),
   ];
   const graph = classGraph({
     members: [turnRate, heading, hop],

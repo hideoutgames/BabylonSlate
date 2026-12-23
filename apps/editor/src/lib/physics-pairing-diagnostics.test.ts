@@ -1,5 +1,6 @@
+import type { SerializedComponent } from "@haptic/core";
 import { describe, expect, it } from "vitest";
-import { modelSimpleColliderCounter, physicsPairingDiagnostics } from "./physics-pairing-diagnostics";
+import { classPhysicsDiagnostics, modelSimpleColliderCounter, physicsPairingDiagnostics } from "./physics-pairing-diagnostics";
 
 const box = { id: "box", name: "Box", kind: "box", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], halfExtents: { x: 1, y: 1, z: 1 } };
 
@@ -48,6 +49,16 @@ describe("physicsPairingDiagnostics", () => {
     expect(rows).toEqual([expect.objectContaining({
       severity: "warning", code: "physics.mesh_collision_empty", assetGuid: options.assetGuid, graphId: options.graphId, actorId: "statue", componentId: "mesh",
     })]);
+  });
+
+  it("reports a Class's own components against its whole lineage, and leaves an ancestor's to the ancestor", () => {
+    const collider = (id: string) => ({ id, classId: "ColliderComponent", properties: {} });
+    const body = { id: "body", classId: "RigidBodyComponent", properties: {} };
+    const rows = (own: SerializedComponent[], inherited: SerializedComponent[]) =>
+      classPhysicsDiagnostics(own, [...inherited, ...own], options).map((row) => row.componentId);
+    expect(rows([collider("own")], [])).toEqual(["own"]);
+    expect(rows([collider("own")], [body])).toEqual([]);
+    expect(rows([], [collider("inherited")])).toEqual([]);
   });
 
   it("checks Mesh collision against the scene's physics world only when it is given", () => {

@@ -27,7 +27,7 @@ import { createAssetUnlocked, detachFromExistingAsset, importFile, linkImportedA
 import { withoutFontMsdfAtlas } from "./font-payload";
 import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
 import { copyFolder, duplicateAssetUnlocked, remapFolderCopyReferences } from "./registry-copy";
-import { createFolderUnlocked, deleteFolderUnlocked, moveFolderUnlocked, portableSubtreeError } from "./registry-folders";
+import { createFolderUnlocked, deleteFolderUnlocked, folderDeleteError, moveFolderUnlocked, portableSubtreeError } from "./registry-folders";
 import { MISSING_ASSET, moveAssetUnlocked, renameAssetUnlocked, renameTarget } from "./registry-asset-moves";
 import { combinedCodeMtime, companionPathFor, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
 import {
@@ -753,6 +753,14 @@ export class AssetRegistry {
     this.reportOwnSetChange([asset], []);
     // After the asset file: an interrupted delete leaves a stray `.ts`, never an asset without its source.
     await removeCompanion(this.host, storage, asset.path);
+  }
+
+  /**
+   * Why `deleteFolder(rootId, relativeFolder)` would refuse now (the folder holds a file the index does not list), or
+   * null. Delete checks it before it closes a tab or rewrites a reference.
+   */
+  folderDeleteError(rootId: string, relativeFolder: string): string | null {
+    return folderDeleteError(this.host, rootId, joinRootPath(this.getRootOrThrow(rootId), relativeFolder));
   }
 
   async deleteFolder(rootId: string, relativeFolder: string): Promise<void> {

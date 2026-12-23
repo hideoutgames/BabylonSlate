@@ -49,10 +49,10 @@ const isRepeat = (item: AddComponentMenuItem) =>
   item.id.startsWith(RECENT_PREFIX) || item.id.startsWith(COMMON_PREFIX);
 
 /**
- * A Scene Layer host's search: each item once, 2D elements first, then other components, then project items; within
- * each, title prefix matches before other matches.
+ * Each item once, title prefix matches before other matches. A Scene Layer host lists 2D elements first, then other
+ * components, then project items, each ranked so; a world host has one tier.
  */
-function filterLayerItems(items: readonly AddComponentMenuItem[], query: string): AddComponentMenuItem[] {
+function filterRankedItems(items: readonly AddComponentMenuItem[], query: string): AddComponentMenuItem[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [...items];
   return items
@@ -158,6 +158,8 @@ export function AddComponentMenu({
       items={items}
       anchor={anchor}
       onSelect={select}
+      filterItems={filterRankedItems}
+      rankedSearch
       renderLeading={({ source }) => (
         <TypeVisualIcon visual={visualForAddComponentItem(source)} />
       )}
@@ -167,8 +169,6 @@ export function AddComponentMenu({
             leadingCategories: LAYER_LEADING_CATEGORIES,
             trailingCategories: LAYER_TRAILING_CATEGORIES,
             defaultCollapsedCategories: LAYER_COLLAPSED_CATEGORIES,
-            filterItems: filterLayerItems,
-            rankedSearch: true,
           }
         : { trailingCategories: TRAILING_CATEGORIES })}
       // An engine component's page; a project's own class has none.

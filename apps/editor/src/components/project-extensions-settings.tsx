@@ -16,12 +16,13 @@ import {
 } from "../context/document-context";
 import type { EditorExtensionCommandDescriptor } from "../lib/editor-extension-host";
 import { resolvePluginIcon } from "../lib/plugin-icons";
+import { assertFilesChangeable } from "../lib/file-change-refusal";
 import { ExtensionCommandDialog, ExtensionEditorDialog, ExtensionExportDialog } from "./project-extension-dialogs";
 import { SettingsSection } from "./settings-section";
 import { ProjectTrustField } from "./project-trust-field";
 
 export function ProjectExtensionsSettings() {
-  const { updateProjectSettings, getOpenDocuments, closeDocumentsForPaths, followReplacedFolder } = useDocumentActions();
+  const { getAuthoringLock, updateProjectSettings, getOpenDocuments, closeDocumentsForPaths, followReplacedFolder } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { extensionService: service } = useRegistryState();
   const snapshot = useSyncExternalStore(service.subscribe, service.getSnapshot);
@@ -32,6 +33,8 @@ export function ProjectExtensionsSettings() {
   const [editor, setEditor] = useState<{ entry: ExtensionDescriptor; files: ExtensionCodeFile[] } | null>(null);
   const [command, setCommand] = useState<EditorExtensionCommandDescriptor | null>(null);
   const [conflict, setConflict] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  /** After a replacement: the content folder's assets the imported version does not have. */
+  const [keptAssets, setKeptAssets] = useState<string[]>([]);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<{ message: string; retry(): void } | null>(null);
   const pendingRef = useRef(false);
@@ -42,23 +45,29 @@ export function ProjectExtensionsSettings() {
     pendingRef.current = true;
     setPending(label);
     setError(null);
+    setKeptAssets([]);
     try { await action(); }
     catch (cause) { setError({ message: cause instanceof Error ? cause.message : String(cause), retry: () => { void run(label, action); } }); }
     finally { pendingRef.current = false; setPending(null); }
   };
+  // Each change below is refused before its first step while the project is read-only: its Project Settings would not follow.
   const setEnabled = async (entry: ExtensionDescriptor, enabled: boolean) => {
+    assertFilesChangeable(getAuthoringLock());
     const next = { ...service.getOverrides(), [entry.extensionGuid]: { enabled } };
     await service.refresh(next);
     updateProjectSettings({ extensionOverrides: next });
   };
   const importArchive = async (bytes: Uint8Array, replace = false) => {
+    assertFilesChangeable(getAuthoringLock());
     const result = await service.import(bytes, replace);
     if (result.status === "conflict") { setConflict({ name: result.name, bytes }); return; }
     setConflict(null);
+    setKeptAssets(result.keptAssets);
     if (replace) await followReplacedFolder(EXTENSIONS_DIR);
     updateProjectSettings({ extensionOverrides: service.getOverrides() });
   };
   const remove = async (entry: ExtensionDescriptor) => {
+    assertFilesChangeable(getAuthoringLock());
     // As for a deleted asset: a tab left open would write its file back into the deleted folder.
     closeDocumentsForPaths(getOpenDocuments().map((doc) => doc.ref.path).filter((path) => path.startsWith(`${entry.folderPath}/`)));
     await service.remove(entry.extensionGuid);
@@ -74,6 +83,7 @@ export function ProjectExtensionsSettings() {
       {snapshot.entries.some((entry) => entry.source === "project") ? <ProjectTrustField id="settings-extension-trust" className="" held={snapshot.untrusted} /> : null}
       {pending ? <p role="status">{pending}…</p> : null}
       {error ? <Alert variant="destructive"><AlertTitle>Extension Action Failed</AlertTitle><AlertDescription>{error.message}<Button variant="outline" size="sm" disabled={Boolean(pending)} onClick={error.retry}>Retry</Button></AlertDescription></Alert> : null}
+      {keptAssets.length > 0 ? <Alert data-testid="settings-extension-kept-assets"><AlertTitle>Assets Kept</AlertTitle><AlertDescription>The imported version does not have these assets. Delete the ones you no longer need in the Content Browser.<ul className="list-disc pl-4">{keptAssets.map((path) => <li key={path}>{path}</li>)}</ul></AlertDescription></Alert> : null}
       {snapshot.diagnostics.length > 0 ? <Alert><AlertTitle>Extension Diagnostics</AlertTitle><AlertDescription><ul className="list-disc pl-4">{snapshot.diagnostics.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul></AlertDescription></Alert> : null}
       {snapshot.entries.map((entry) => {
         const enabled = !entry.invalid && (overrides[entry.extensionGuid]?.enabled ?? entry.settings.enabledByDefault);

@@ -1007,6 +1007,35 @@ describe("DocumentEditingService", () => {
       expect(recovered).toEqual(contentOf(documents));
     });
 
+    it.each([
+      { when: "before", classFirst: true },
+      { when: "after", classFirst: false },
+    ])("keeps an edit made after Undo left the Scene clean and Save All skipped it, its copies refreshed $when the undone edit", async ({ classFirst }) => {
+      const harness = await openHero();
+      const { documents, editing, heroId, journaled, journalLines, sceneRecords } = harness;
+      const rename = (name: string) => editing.applySceneChange(SCENE_ID, { ...contentOf(documents), name });
+      if (!classFirst) await rename("Undone");
+      await editing.applyGraphChange(heroId, heroWith(row("body"), row("lamp")));
+      if (classFirst) await rename("Undone");
+      editing.stepHistory("undo", SCENE_ID);
+      expect(documents.getDocument(SCENE_ID)!.dirty).toBe(false);
+
+      // Save All writes the Class alone, then empties the journal: nothing is unsaved. The Scene's file keeps its older copy.
+      documents.markAllClean(documents.getDirtyDocuments().map((doc) => ({ ...doc })));
+      await journaled();
+      journalLines.length = 0;
+
+      await editing.applySceneChange(SCENE_ID, { ...contentOf(documents), actors: contentOf(documents).actors.map((actor) =>
+        ({ ...actor, components: actor.components.map((entry) => entry.sourceId === "lamp" ? { ...entry, properties: { tint: "red" } } : entry) })) });
+      expect((await recover(harness)).actors[0]!.components.map((entry) => [entry.sourceId, entry.properties])).toEqual([["body", {}], ["lamp", { tint: "red" }]]);
+
+      // Saved with its copies, the Scene needs no checkpoint any more.
+      documents.markAllClean([{ ...documents.getDocument(SCENE_ID)! }]);
+      journalLines.length = 0;
+      await rename("Later");
+      expect(await sceneRecords()).toEqual(["scene.setSceneName"]);
+    });
+
     it("recovers an Undo that brought back a copy from before its Class changed as the tab showed it", async () => {
       const harness = await openHero();
       const { documents, editSession, editing, heroId } = harness;

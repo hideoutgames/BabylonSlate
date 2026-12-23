@@ -1194,12 +1194,17 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       markPlayStopPhase("overlayClosedMs");
       setPlayOpen(false);
       setSessionPlayScene(null);
-      setDropped(result.droppedDiagnostics);
-      setReportEntries(result.diagnostics);
+      const showReport = ({ diagnostics, droppedDiagnostics }: Pick<PlaySessionResult, "diagnostics" | "droppedDiagnostics">) => {
+        setDropped(droppedDiagnostics);
+        setReportEntries(diagnostics);
+        if (diagnostics.length > 0 && !automatedSessionReportingHeld()) setReportOpen(true);
+      };
+      showReport(result);
+      const { generation } = sessionOwner.getSnapshot();
+      void result.lateDiagnostics?.then((late) => {
+        if (late && sessionOwner.getSnapshot().generation === generation) showReport(late);
+      });
       setLastRuntimeMode(result.runtimeMode);
-      if (result.diagnostics.length > 0 && !automatedSessionReportingHeld()) {
-        setReportOpen(true);
-      }
       publishPlaySessionClosed(result);
       appendLog(`Play ended (${result.runtimeMode})`);
       // Released Scene viewports rebuild once Play's view has released its own, while its worker still runs End Play.

@@ -13,9 +13,9 @@
 
 1. In the toolbar, choose **Settings > Packaging** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>).
 2. In the platform list, select a platform under **Available**. Platforms under **Unavailable** can't be packaged with this copy of Haptic.
-3. Check the summary: the output file, **Startup Scene**, **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
+3. Check the summary: the output file, **Startup Scene**, **Overall Quality** (the [Scalability](../editor/settings.md#scalability) the game starts with, taken from this device), **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
 4. Choose **Package**.
-5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. The file is named after the project (after **App Identity > Display Name** for macOS, Android and iOS, when it is set), with underscores for spaces, and native packages end in `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
+5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. The file is named after the project (after **App Identity > Display Name** for macOS, Android and iOS, when it is set), with underscores for spaces, and packages end in `-Web`, `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
 
 The web ZIP has `index.html` at its root. Upload it to itch.io as an HTML game, or unzip it and serve the folder from any static web host over HTTPS; [Hosting web games](web-hosting.md) covers the headers and settings a host needs. The page's title is the project name. For desktop ZIPs, see [Desktop games](#desktop-games).
 

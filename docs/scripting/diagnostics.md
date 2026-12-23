@@ -184,6 +184,7 @@
 | `physics.collider_without_body` | A collider has no Rigid Body on its actor, so it is not simulated. Add a Rigid Body, or turn on what the message names. |
 | `physics.body_without_collider` | A Rigid Body has no collider on its actor, so it collides with nothing. Add a collider. |
 | `physics.movement_conflict` | Movement cannot simulate on the actor for the reasons given. Fix what the message names. |
+| `physics.movement_collider_missing` | Movement's **Collider** names a Collider that is gone or is no longer a capsule, so Movement uses its own Radius and Height. Choose a capsule Collider, or None. |
 | `physics.mesh_collision_empty` | A mesh collides through its Model's collision shapes, and the Model has none. Add collision to the Model, or use another collider. |
 | `physics.mesh_collision_2d` | Mesh collision only works in 3D scenes. Use a 2D collider. |
 

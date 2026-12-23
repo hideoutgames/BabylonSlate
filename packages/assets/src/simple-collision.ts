@@ -291,9 +291,6 @@ export function cookGeneratedCollisionFromTriangles(
   triangles: GltfTriangles | null,
   options?: { id?: string; name?: string; placeholderBounds?: GltfBounds | null },
 ): ModelSimpleCollider {
-  // Babylon's glTF loader converts to our left-handed model space with a
-  // Y half-turn and negative Z scale (together an X reflection). Apply it
-  // after node transforms, before cooking, so saved hulls match loaded models.
   const positions = triangles?.positions ?? [];
   const name = options?.name ?? SIMPLE_COLLIDER_KIND_LABELS.generated;
   const bounds = options?.placeholderBounds;
@@ -301,8 +298,7 @@ export function cookGeneratedCollisionFromTriangles(
     const { min, max } = bounds;
     return {
       ...createDefaultSimpleCollider("box", { id: options?.id, name }),
-      // The X mirror as for the hull points; `0 -` keeps a centred box at +0.
-      position: [0 - (min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2],
+      position: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2],
       halfExtents: {
         x: Math.max(0.01, (max[0] - min[0]) / 2),
         y: Math.max(0.01, (max[1] - min[1]) / 2),
@@ -312,7 +308,7 @@ export function cookGeneratedCollisionFromTriangles(
   }
   const points: HullVec3[] = [];
   for (let index = 0; index + 2 < positions.length; index += 3) {
-    points.push({ x: -positions[index]!, y: positions[index + 1]!, z: positions[index + 2]! });
+    points.push({ x: positions[index]!, y: positions[index + 1]!, z: positions[index + 2]! });
   }
   return generateSimpleCollisionFromPoints(points, { id: options?.id, name });
 }

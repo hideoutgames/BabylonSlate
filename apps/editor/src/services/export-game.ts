@@ -125,13 +125,14 @@ export function exportRootSettings(settings: {
   renderSettings: RenderProjectSettings;
   sceneLayerPostProcessStack?: readonly SceneLayerPostProcessEntry[];
   alwaysPackageFolders?: readonly string[];
-}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "defaultFontGuid" | "alwaysPackageFolders"> {
+}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "projectLutGuid" | "defaultFontGuid" | "alwaysPackageFolders"> {
   return {
     saveGameDefinitionGuid: settings.saveGameDefinitionGuid,
     gameInstanceClass: settings.gameInstanceClass,
     audioMixerGuid: settings.audioMixerGuid,
     renderAssetGuids: [...renderEffectsAssetGuids(settings.renderSettings.effects),
       ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)],
+    projectLutGuid: settings.renderSettings.effects?.colorGrading.lutTextureGuid ?? null,
     // Not a root: an export ships it only when a reached text may draw with it.
     defaultFontGuid: settings.defaultFontGuid ?? null,
     alwaysPackageFolders: settings.alwaysPackageFolders,
@@ -852,13 +853,14 @@ export async function collectAndExportGame(
       throwOnError: true,
     };
     try {
+      const classDocuments = [
+        ...graphDocs.map(document => ({ ...document, classId: classIdForGraphPath(document.path), className: document.name.trim() || classDisplayNameForGraphPath(document.path), path: document.guid })),
+        ...embeddedDocs.map(document => ({ ...document, path: document.guid })),
+      ];
       scripts.push(
-        ...compileGraphDocuments([
-          ...graphDocs.map(document => ({ ...document, classId: classIdForGraphPath(document.path), className: document.name.trim() || classDisplayNameForGraphPath(document.path), path: document.guid })),
-          ...embeddedDocs.map(document => ({ ...document, path: document.guid })),
-        ], compileOptions),
+        ...compileGraphDocuments(classDocuments, compileOptions),
         // Exported Animation Graph scripts are keyed by guid, as the pack is.
-        ...compileAnimGraphScripts(animDocs.map(document => ({ ...document, path: document.guid })), compileOptions),
+        ...compileAnimGraphScripts(animDocs.map(document => ({ ...document, path: document.guid })), { ...compileOptions, classDocuments }),
       );
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };

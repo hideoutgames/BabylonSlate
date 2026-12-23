@@ -533,6 +533,14 @@ describe("Inspector class member details", () => {
     expect(screen.queryByTestId("property-default")).toBeNull();
   });
 
+  it("offers an asset variable the asset types nodes take", async () => {
+    renderMemberInspector("var-asset");
+    fireEvent.click(screen.getByTestId("inspector-member-asset-type"));
+    for (const type of ["Texture", "Scene", "SceneLayer", "Tileset", "GlobalParameterCollection"]) {
+      expect(await screen.findByTestId(`search-item-${type}`)).toBeTruthy();
+    }
+  });
+
   it("shows a Record Type AssetPicker for struct variables", () => {
     renderMemberInspector("var-struct");
     const typeAsset = screen.getByTestId("inspector-member-type-asset");
@@ -571,13 +579,11 @@ describe("Inspector class member details", () => {
     expect(screen.getByTestId("inspector-member-type-asset-open")).toBeTruthy();
   });
 
-  it("requires a Class Type for class variables and omits a Default", () => {
+  it("requires a Class Type for class variables", () => {
     renderMemberInspector("var-class");
     const typeButton = screen.getByTestId("inspector-member-class-type");
     expect(typeButton.textContent).toContain("Actor");
     expect(typeButton.textContent).toContain("Class");
-    expect(screen.queryByTestId("inspector-member-class-default")).toBeNull();
-    expect(screen.queryByTestId("property-default")).toBeNull();
   });
 
   it("writes Class Type onto typeClassId and defaultValue for class variables", async () => {

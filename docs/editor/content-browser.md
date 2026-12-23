@@ -20,7 +20,7 @@ The toolbar above the grid has:
 | Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
 | Search assets… | Filter the grid by name, path or asset type, such as `scene layer`. In the top **Content** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **Content**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. It lists each type in the project by name, in alphabetical order. Folders always show. |
-| Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**. |
+| Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**, in the grid and the folder tree. |
 | Select | Turn on Select mode to pick several assets and folders by tapping them (see [Select assets](#select-assets)). While it is on, the button reads **Cancel**. On a phone it is the circled check icon next to **New Asset**. |
 
 ## Select assets
@@ -158,6 +158,8 @@ While **Duplicate** or **Copy to Folder…** runs, a progress window shows the i
 
 A Sprite's thumbnail shows its whole Texture, a Tileset's its whole sheet, and a Tilemap's all the tiles its visible layers paint, over a checkerboard where nothing is drawn. They are drawn again when you save them or a Texture or Tileset they show, and **Create Tileset** draws the new Tileset's. A Sprite or Tileset without a Texture and a Tilemap with nothing painted keep the type icon, and a Sprite Animation always shows its icon.
 
+A Material's thumbnail and an actor Class's are drawn again when you save them, so a Material or Class you create gets its thumbnail with its first save. Saving also draws again the Materials and Classes that show a saved asset, such as a Material Instance of a saved Material, a Class that uses it or a child Class: the nearest first, 16 at most for one save. Any other keeps its type icon until you choose **Generate Thumbnail**.
+
 An actor Class's thumbnail shows its components. A Class whose parent, at any depth, is **Scene Layer Actor** is drawn flat and straight on, as the 2D view shows it, and so is any other Class that draws only 2D elements, such as Sprites, Tilemaps and 2D components. Every other Class is drawn from an angle.
 
 A new project, whether from a starter, a template or an imported project, draws a thumbnail for every asset that has one when it first opens. They appear one by one while you work.
@@ -185,6 +187,7 @@ When a move changes how a plugin behaves, **Move…** shows **Plugin Content Cha
 Deleting asks for confirmation and cannot be undone.
 
 - If other assets or settings use what you are deleting, the dialog lists them under **Referenced by**. **Delete** clears those references. An entry of an Array variable becomes **None** and the entries after it keep their index.
+- A folder that holds a damaged file, or a copy of an asset with the same id, is not deleted, and nothing else in the selection is either. **Delete Failed** names the file to fix or remove first.
 - Deleting a Model also removes the foliage painted with it. Other Models painted in the same strokes stay.
 - When you delete a Class that is used elsewhere, choose a replacement under **Replace Class**, or leave **None**. **Delete** then asks once more: review the replacements and confirm with **Delete and Update References**. With **None**, settings that held the Class are empty, and a child of the deleted Class takes the deleted Class's own parent, so a child of an Actor Class stays an Actor. If you delete that parent too, the child takes the next one up that is left. [Code](../scripting/code.md) that names a deleted graph Class names the graph Class you chose instead. With **None**, or when either Class is written in Code, it keeps naming the deleted Class until you change it.
 

@@ -783,6 +783,11 @@ export class ResourceCache {
     // as its PNG whether the decoder picks a block format or RGBA. Upload keys
     // keep the requested invertY: flipped and unflipped wrappers stay distinct.
     const flipV = !options.isCube && ktx2.mimeType !== undefined && options.invertY !== false;
+    const uploads = entry.textureUploads ??= new Map();
+    // Babylon finds a shared upload by its URL and sampling mode, which Nearest Texture Filtering changes in place, and
+    // a raw upload by neither: hand over the one a live wrapper holds. It keeps the mode it has.
+    const shared = options.isCube ? undefined : [...uploads].flatMap(([sampling, upload]) =>
+      upload === uploadKey ? liveTexture(entry, sampling)?.getInternalTexture() ?? [] : [])[0];
     const preparation = this.preparing(entry);
     let texture: Texture | CubeTexture;
     try {
@@ -794,7 +799,7 @@ export class ResourceCache {
           prefiltered: !!environment,
           createPolynomials: !!environment,
         }, preparation)
-      : rawRgba && raw !== null
+      : rawRgba && raw !== null && !shared
         ? (() => {
             const rawTex = new RawTexture(
               raw.subarray(RAW_RGBA_TEXTURE_HEADER_BYTES),
@@ -829,7 +834,9 @@ export class ResourceCache {
               : raw.slice())
             : undefined,
           onLoad: preparation.onLoad, onError: preparation.onError,
+          internalTexture: shared,
         });
+      shared?.incrementReferences();
     } catch (error) {
       preparation.onError();
       this.release(entry.key);
@@ -845,8 +852,6 @@ export class ResourceCache {
     texture.hasAlpha = options.hasAlpha === true;
     texture.anisotropicFilteringLevel = options.anisotropicFilteringLevel ?? 4;
     textureRequests.set(texture, { cache: this, assetGuid, engine, bytes, options });
-    entry.textureUploads ??= new Map();
-    const uploads = entry.textureUploads;
     // The earliest live wrapper on an upload owns its admission; later variants
     // add no accounted bytes. Check again at load: a rejected owner is removed.
     // Binding defers to any earlier sharer so it cannot throw; load defers only

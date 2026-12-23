@@ -43,6 +43,7 @@ import { BundledPluginsNotice } from "./bundled-plugins-notice";
 import { PluginExportDialog } from "./plugin-export-dialog";
 import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
 import { settingReset } from "../lib/setting-reset";
+import { assertFilesChangeable } from "../lib/file-change-refusal";
 import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 
@@ -57,6 +58,7 @@ function maturityLabels(plugin: PluginDescriptor) {
 
 export function ProjectPluginsSettings() {
   const {
+    getAuthoringLock,
     updateProjectSettings,
     applyPluginOverrides,
     createProjectPlugin,
@@ -134,6 +136,8 @@ export function ProjectPluginsSettings() {
   );
 
   const setEnabled = async (plugin: PluginDescriptor, enabled: boolean) => {
+    // The setting would be refused after the plugin had mounted or unmounted.
+    assertFilesChangeable(getAuthoringLock());
     const next = {
       ...overrides,
       [plugin.pluginGuid]: { enabled },

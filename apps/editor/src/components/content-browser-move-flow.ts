@@ -15,7 +15,8 @@ import type {
   useRegistryState,
   useSourceControl,
 } from "../context/document-context";
-import { applyLockTransfers, containedAssetPaths, fileChangeRefusal } from "../lib/source-control-file-ops";
+import { fileChangeRefusal } from "../lib/file-change-refusal";
+import { applyLockTransfers, containedAssetPaths } from "../lib/source-control-file-ops";
 import {
   ASSETS_ROOT,
   contentBrowserMovePreviewName,

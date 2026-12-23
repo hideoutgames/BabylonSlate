@@ -135,7 +135,7 @@ When Play reaches a breakpoint or an error, the game pauses (its time, physics a
 
 To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
 
-The **Debug** menu stays available. Documents are read-only until you choose **Resume** or **Stop**, and the **Content Browser** renames, moves and deletes nothing until then. You can still import assets, and add, remove and disable breakpoints. The Scene view does not redraw until Play ends.
+The **Debug** menu stays available. Documents are read-only until you choose **Resume** or **Stop**, and the **Content Browser** renames, moves and deletes nothing until then. **Project Settings** can't be changed either. You can still import assets, and add, remove and disable breakpoints. The Scene view does not redraw until Play ends.
 
 ## Watch a graph run
 

@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -40,6 +41,7 @@ import { KeybindProvider } from "../context/keybind-context";
 import { GraphPanel } from "./graph-panel";
 import { InspectorPanel } from "./inspector-panel";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { navigateToSessionReportEntry, type SessionReportNavigationHost } from "../services/diagnostic-navigation";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
 import { applyLogicGraphCommit, commitLogicGraph } from "../lib/logic-graph-document";
 
@@ -79,10 +81,29 @@ vi.mock("@haptic/render/scene-load-readiness", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render/scene-load-readiness")>()),
   waitForSceneLoadingPaint: async () => {},
 }));
-// Play is not running; the panel only reads the focused debugger node, the Inspector also the simulated document.
+/** The node Play holds as focused, as its provider keeps it. */
+const playFocus = vi.hoisted(() => {
+  let nodeId: string | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => nodeId,
+    set: (next: string | null) => {
+      nodeId = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+});
+// Play is not running; the panel and the Inspector share the focused debugger node.
 vi.mock("../context/play-context", () => ({
-  usePlay: () => ({ focusedNodeId: null }),
-  usePlayFocusedNodeId: () => null,
+  usePlay: () => ({
+    focusedNodeId: useSyncExternalStore(playFocus.subscribe, playFocus.get),
+    clearFocusedNode: () => playFocus.set(null),
+  }),
+  usePlayFocusedNodeId: () => useSyncExternalStore(playFocus.subscribe, playFocus.get),
   usePlaySimulationDocumentId: () => null,
 }));
 
@@ -94,12 +115,14 @@ const seen: {
   panelProps: IDockviewPanelProps;
   graphId: string;
   selection: { nodeIds: string[]; memberId: string | null } | null;
+  selectMember: ((id: string) => void) | null;
   validation: ReturnType<typeof useValidation> | null;
-} = { actions: null, documents: null, panelProps: {} as IDockviewPanelProps, graphId: MAIN_CLASS_ID, selection: null, validation: null };
+} = { actions: null, documents: null, panelProps: {} as IDockviewPanelProps, graphId: MAIN_CLASS_ID, selection: null, selectMember: null, validation: null };
 
 /** Records the shared graph selection the Inspector and Class window read. */
 function GraphSelectionProbe() {
-  const { selectedNodeIds, selectedMemberId } = useGraphEditing();
+  const { selectedNodeIds, selectedMemberId, setSelectedMemberId } = useGraphEditing();
+  seen.selectMember = setSelectedMemberId;
   seen.selection = { nodeIds: selectedNodeIds, memberId: selectedMemberId };
   return null;
 }
@@ -152,7 +175,9 @@ afterEach(async () => {
   seen.panelProps = {} as IDockviewPanelProps;
   seen.graphId = MAIN_CLASS_ID;
   seen.selection = null;
+  seen.selectMember = null;
   seen.validation = null;
+  playFocus.set(null);
 });
 
 describe("Graph panel", () => {
@@ -377,7 +402,7 @@ describe("Graph panel", () => {
     ).toBeTruthy();
   });
 
-  it("offers a Get row for a component its parent Class adds", async () => {
+  it("offers a Get row for a component its parent Class adds, and counts its parent's Rigid Body for its own Collider", async () => {
     render(
       <DocumentProvider>
         <MainClassGraph />
@@ -404,7 +429,10 @@ describe("Graph panel", () => {
     await act(() =>
       actions.applyGraphChange(baseId, {
         ...baseGraph,
-        components: [...(baseGraph.components ?? []), createText3DComponent("label")],
+        components: [
+          ...(baseGraph.components ?? []), createText3DComponent("label"),
+          { id: "body", classId: "RigidBodyComponent", name: "Rigid Body", properties: {} },
+        ],
       }),
     );
     seen.graphId = documentId({ kind: "graph", path: child.path });
@@ -418,6 +446,17 @@ describe("Graph panel", () => {
     expect(
       await within(screen.getByTestId("node-palette")).findByText("Get 3D Text"),
     ).toBeTruthy();
+
+    const childGraph = openContent<SerializedGraph>(seen.graphId);
+    await act(() =>
+      actions.applyGraphChange(seen.graphId, {
+        ...childGraph,
+        components: [{ id: "shape", classId: "ColliderComponent", name: "Collider", properties: {} }],
+      }),
+    );
+    // Longer than the validation debounce.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+    expect(seen.validation!.diagnostics.filter((row) => row.code.startsWith("physics."))).toEqual([]);
   });
 
   it("duplicates a custom event under a free name and leaves a second Event Tick out", async () => {
@@ -617,6 +656,90 @@ describe("Graph panel", () => {
     fireEvent.click(document.querySelector(".react-flow__pane")!);
     await waitFor(() => expect(seen.validation!.focusDiagnostic).toBeNull());
     expect(seen.selection?.nodeIds).toEqual([]);
+  });
+
+  it("returns the selection to the still-selected node when it is tapped after a Class member was chosen", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Retap", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const graph = addClassMember(openContent<SerializedGraph>(MAIN_CLASS_ID), "variable", "Score", () => "var-score", { typeId: "int" });
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...graph,
+      nodes: [{ id: "print", type: "debug.print", position: { x: 80, y: 80 }, data: {} }],
+      edges: [],
+    }));
+    const tap = () => {
+      fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+      fireEvent.click(document.querySelector('.react-flow__node[data-id="print"]')!);
+    };
+    await waitFor(() => expect(document.querySelector('.react-flow__node[data-id="print"]')).toBeTruthy());
+    tap();
+    await waitFor(() => expect(seen.selection).toEqual({ nodeIds: ["print"], memberId: null }));
+    act(() => seen.selectMember!("var-score"));
+    expect(seen.selection).toEqual({ nodeIds: [], memberId: "var-score" });
+    tap();
+    await waitFor(() => expect(seen.selection).toEqual({ nodeIds: ["print"], memberId: null }));
+  });
+
+  it("selects a breakpoint's node on each visit, after a click away or beside another selected node", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Visits", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [
+        { id: "stop", type: "flow.event.beginPlay", position: { x: 80, y: 80 }, data: {} },
+        { id: "other", type: "flow.event.custom", position: { x: 80, y: 400 }, data: { name: "Ping" } },
+      ],
+      edges: [],
+    }));
+    await waitFor(() => expect(document.querySelector('.react-flow__node[data-id="stop"]')).toBeTruthy());
+    // Each step is its own act, so React commits between them as it does in the editor.
+    const host: SessionReportNavigationHost = {
+      findAsset: () => ({ type: "Class", path: MAIN_CLASS_FILE, name: "Main" }) as never,
+      currentFocus: () => seen.validation!.focusDiagnostic,
+      setFocusDiagnostic: (next) => act(() => seen.validation!.setFocusDiagnostic(next)),
+      setFocusedNodeId: (id) => act(() => playFocus.set(id)),
+      openDocument: async (ref) => { await act(() => actions.openDocument(ref)); },
+      isDocumentOpen: () => true,
+      setActiveDocument: (id) => act(() => actions.setActiveDocument(id)),
+      setSceneMode: () => {},
+      requestDocumentFocus: () => {},
+      log: () => {},
+    };
+    const visit = () =>
+      navigateToSessionReportEntry({ severity: "info", code: "debug.breakpoint", message: "Paused", assetGuid: "main", nodeId: "stop" }, host);
+    const selected = () => [...document.querySelectorAll(".react-flow__node.selected")].map((node) => node.getAttribute("data-id"));
+
+    await visit();
+    await waitFor(() => expect(selected()).toEqual(["stop"]));
+    fireEvent.click(document.querySelector(".react-flow__pane")!);
+    await waitFor(() => expect(selected()).toEqual([]));
+    // Nor does the Inspector, which reads Play's focused node, hold on to it.
+    expect(playFocus.get()).toBeNull();
+    await visit();
+    await waitFor(() => expect(selected()).toEqual(["stop"]));
+
+    // With the node still selected in a group, the next visit goes to it alone.
+    fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+    fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft" });
+    fireEvent.click(document.querySelector('.react-flow__node[data-id="other"]')!);
+    fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });
+    await waitFor(() => expect(selected()).toEqual(["stop", "other"]));
+    await visit();
+    await waitFor(() => expect(selected()).toEqual(["stop"]));
   });
 
   it.each([

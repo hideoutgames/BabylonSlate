@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate";
-import { isZipArchive, withoutGitRepositoryData, type ProjectTreeFile } from "@haptic/assets";
+import { isZipArchive, withoutGitRepositoryData, zipEntryPath, type ProjectTreeFile } from "@haptic/assets";
 
 export const PROJECT_IMPORT_LIMIT = 200 * 1024 * 1024;
 
@@ -21,13 +21,14 @@ export function readProjectArchive(bytes: Uint8Array): ProjectTreeFile[] {
   return normalizeImportedProject(
     Object.entries(archive)
       .filter(([path]) => !path.endsWith("/"))
-      .map(([path, data]) => ({ path, data })),
+      .map(([name, data]) => ({ path: zipEntryPath(name), data })),
   );
 }
 
 /**
  * Accept either an exported archive or a single containing directory. A Git repository's data (`.git` at any depth)
  * is left out: an imported project or a template brings no history, Large File Storage objects or remote settings.
+ * So is the `__MACOSX` folder macOS Finder adds beside the folder it compresses.
  */
 export function normalizeImportedProject(
   files: ProjectTreeFile[],
@@ -47,7 +48,7 @@ export function normalizeImportedProject(
     )
   )
     throw new Error("The project contains invalid file paths.");
-  let result = withoutGitRepositoryData(files);
+  let result = withoutGitRepositoryData(files).filter(({ path }) => !path.startsWith("__MACOSX/"));
   if (!result.some(({ path }) => path === "project.json")) {
     const root = result[0]?.path.split("/")[0];
     if (root && result.every(({ path }) => path.startsWith(`${root}/`)))

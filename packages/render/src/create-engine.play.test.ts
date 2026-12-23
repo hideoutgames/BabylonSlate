@@ -1,4 +1,5 @@
 import { ktx2HeaderBytes, mockCubeTextureIO } from "./texture-test-fixtures";
+import { isRevealPending } from "./reveal-pending";
 import { overlayHardCutouts } from "./overlay-paint-order";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 import { isBatchedSpriteRoot } from "./sprite-batch-handle";
@@ -1802,6 +1803,52 @@ describe("Play createEngine view", () => {
     expect(layerFrames).toHaveBeenCalledTimes(1);
     expect(settle).not.toHaveBeenCalled();
     release();
+  });
+
+  it("keeps drawing a new layer whose first frame is on screen while that frame's fence waits", async () => {
+    const engine = sharedEngine();
+    const { handle } = playHandle(engine);
+    // The game draws every frame, as a running one does; the cadence that spaces frames while an owner loads reads the
+    // clock, which these back-to-back frames do not advance.
+    vi.spyOn(handle.scheduler, "shouldRenderReadyOwners").mockReturnValue(true);
+    const frame = () => { handle.scheduler.invalidate("asset"); engine.beginFrame(); renderViews(engine); engine.endFrame(); };
+    await handle.prewarmSceneMaterials();
+    const world = handle.presentFirstFrame();
+    frame();
+    await world;
+    handle.applyCommand({ type: "sceneLayerLoading", layerId: "menu", layerLoadId: 1, assetGuid: "menu-asset" });
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "menu", assetGuid: "menu-asset", zOrder: 1, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+    const layer = handle.sceneLayerScenes().find((entry) => entry.layerId === "menu")!.scene;
+    await handle.prewarmSceneMaterials({ layerId: "menu", layerLoadId: 1 });
+    let layerFrames = 0;
+    layer.onAfterRenderObservable.add(() => { layerFrames += 1; });
+    let worldFrames = 0;
+    handle.scene.onAfterRenderObservable.add(() => { worldFrames += 1; });
+    let waiting = true;
+    let complete!: () => void;
+    const submitted = vi.spyOn(presentation, "submitPresentedFrame").mockImplementation((_engine, draw) => {
+      draw();
+      return { completed: new Promise<void>((resolve) => { complete = resolve; }), cancel: () => {}, fenceWaiting: () => waiting };
+    });
+    try {
+      let presented = false;
+      const first = handle.presentFirstFrame({ layerId: "menu", layerLoadId: 1 }).then(() => { presented = true; });
+      frame();
+      expect([worldFrames, layerFrames]).toEqual([1, 1]);
+      // The driver has not signalled the first frame's fence: the world goes on drawing, and the layer with it.
+      frame();
+      frame();
+      expect([worldFrames, layerFrames]).toEqual([3, 3]);
+      expect(submitted).toHaveBeenCalledTimes(1);
+      expect(presented).toBe(false);
+      waiting = false;
+      complete();
+      await first;
+      frame();
+      expect([worldFrames, layerFrames]).toEqual([4, 4]);
+    } finally {
+      submitted.mockRestore();
+    }
   });
 
   function renderViews(engine: NullEngine) {
@@ -5216,6 +5263,81 @@ describe("Play createEngine view", () => {
     expect({ document, authored }).toEqual(before);
   });
 
+  it("puts a Render Target Texture a script sets on a Texture Parameter of a surface, a Scene Layer and a post-process pass", async () => {
+    const engine = sharedEngine();
+    const screen = (domain?: "postProcess") => {
+      const document = createDefaultMaterialDocument("Screen", domain);
+      document.nodes.push(
+        { id: "image", type: "param.texture", position: { x: 0, y: 0 }, properties: { name: "Image", textureGuid: "wood" } },
+        { id: "sample", type: "texture.sample", position: { x: 0, y: 0 }, properties: {} },
+      );
+      const [pin, target] = domain ? ["rgba", "color"] : ["rgb", "emissive"];
+      document.edges = document.edges.filter((edge) => edge.id !== "e-scene-output");
+      document.edges.push(
+        { id: "image-sample", sourceNodeId: "image", sourcePinId: "out", targetNodeId: "sample", targetPinId: "texture" },
+        { id: "sample-output", sourceNodeId: "sample", sourcePinId: pin!, targetNodeId: "output", targetPinId: target! },
+      );
+      return document;
+    };
+    const stack = [{ id: "pass", materialGuid: "grade", enabled: true }];
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: engine, playMode: true, materialDocuments: new Map([["screen", screen()], ["grade", screen("postProcess")]]), postProcessStack: stack,
+      textureBytes: new Map([["wood", encodeRgbaPng(1, 1, new Uint8Array([90, 60, 30, 255]))], ["steel", encodeRgbaPng(1, 1, new Uint8Array([90, 90, 90, 255]))]]),
+      renderTargets: new Map([["camera", { mode: "SceneColor" as const, width: 16, height: 8 }]]),
+      renderTargetTextures: new Map([["feed", { renderTargetGuid: "camera" }]]),
+    });
+    handles.push(handle);
+    handle.applyCommand({ type: "sceneLoading", sceneAssetGuid: "world", sceneLoadId: 1 });
+    // The world is presented first: a write before that names a Scene still loading.
+    await handle.prewarmSceneMaterials();
+    let presented = false;
+    const frame = handle.presentFirstFrame().then(() => { presented = true; });
+    await vi.waitFor(() => {
+      renderViews(engine); engine.onEndFrameObservable.notifyObservers(engine);
+      expect(presented).toBe(true);
+    });
+    await frame;
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+    for (const slotId of [3, 4]) {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `screen-${slotId}`, classId: "Actor", ...(slotId === 4 ? { sceneLayerId: "hud" } : {}) });
+      handle.applyCommand({ type: "assignMesh", slotId, meshKind: "box", meshAssetGuid: null, primaryComponentId: "mesh" });
+      handle.applyCommand({ type: "assignMaterial", slotId, componentId: "mesh", materialAssetGuid: "screen" });
+    }
+    const settle = async () => { await handle.whenEditorModelsReady(); await handle.prewarmSceneMaterials(); };
+    const samples = (material: { getActiveTextures(): { name: string }[] }) => [...new Set(material.getActiveTextures().map((texture) => texture.name))];
+    const layer = handle.sceneLayerScenes().find((entry) => entry.layerId === "hud")!.scene;
+    const surfaces = () => [[handle.scene, 3], [layer, 4]].map(([scene, slotId]) => samples(visualMeshes((scene as Scene).getMeshByName(`actor-${slotId}`)!)[0]!.material!));
+    const pass = () => samples(handle.scene.materials.find((material) => material.name === "material:grade")!);
+    const show = async (textureAssetGuid: string) => {
+      const write = { parameterName: "Image", parameter: { kind: "texture" as const, textureAssetGuid } };
+      for (const slotId of [3, 4]) handle.applyCommand({ type: "setMaterialParameter", slotId, componentId: "mesh", materialAssetGuid: "screen", ...write });
+      handle.applyCommand({ type: "setPostProcessMaterialParameter", owner: { kind: "scene", sceneAssetGuid: "world", sceneLoadId: 1 }, entryId: "pass", materialAssetGuid: "grade", ...write });
+      await settle();
+    };
+    await settle();
+    // Where each of the three samples a texture; a pass names the one it drew too, until it draws again.
+    const shown = (name: string) => [...surfaces(), pass()].map((names) => names.includes(name));
+    const [wood] = surfaces()[0]!;
+    expect(shown(wood!)).toEqual([true, true, true]);
+    // A Texture asset, as before.
+    await show("steel");
+    const [steel] = surfaces()[0]!;
+    expect(steel).not.toBe(wood);
+    expect(shown(steel!)).toEqual([true, true, true]);
+    const feed = "renderTargetTexture:feed";
+    expect(shown(feed)).toEqual([false, false, false]);
+    await show("feed");
+    expect(shown(feed)).toEqual([true, true, true]);
+    expect(surfaces()).toEqual([[feed], [feed]]);
+    // One that no asset has leaves what is shown.
+    await show("ghost");
+    expect(shown(feed)).toEqual([true, true, true]);
+    expect(surfaces()).toEqual([[feed], [feed]]);
+    await show("wood");
+    expect(shown(wood!)).toEqual([true, true, true]);
+    expect(surfaces()).toEqual([[wood], [wood]]);
+  });
+
   it("attaches an authored post-process stack when the local gate is on", async () => {
     const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
     const handle = createEngine(canvas, {
@@ -5436,6 +5558,63 @@ describe("Play createEngine view", () => {
     expect(isBatchedSpriteRoot(sprite(4))).toBe(false);
     handle.setSimulationEditMode(false);
     expect(isBatchedSpriteRoot(sprite(5))).toBe(true);
+    tools.dispose();
+  });
+
+  it("picks the actor under a tap in Simulation Edit, leaving Play's meshes unpickable", async () => {
+    const engine = sharedEngine();
+    engine.getCaps().instancedArrays = true;
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const canvas = new FakeCanvas();
+    const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
+    handles.push(handle);
+    const actor = (slotId: number, meshKind: string) => {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `actor-guid-${slotId}`, classId: "Actor" });
+      handle.applyCommand({ type: "assignMesh", slotId, meshAssetGuid: null, meshKind, castShadows: false });
+    };
+    actor(1, "skybox");
+    actor(2, "box");
+    actor(3, "box");
+    const buf = new Float32Array(snapshotFloatCount(3));
+    writeSnapshotHeader(buf, { frameId: 1, tickIndex: 1, actorCount: 3, scriptMs: 0, physicsMs: 0 });
+    [0, 30, 40].forEach((z, index) => writeActorSlot(buf, index, {
+      slotId: index + 1, position: { x: 0, y: 0, z }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: 1,
+    }));
+    handle.pushSnapshot(buf);
+    // A mesh shows, and can be picked, once a frame finds its Material ready.
+    await vi.waitFor(() => {
+      runRenderLoop.mock.calls[0]?.[0]?.();
+      expect(isRevealPending(handle.scene.getMeshByName("actor-2:drawn")!)).toBe(false);
+    });
+    expect(handle.scene.getMeshByName("actor-1")!.isVisible).toBe(true);
+    const picks: unknown[] = [];
+    const tools = handle.attachRuntimeTransformTools({ onPick: (picked) => picks.push(picked), onTransform: async () => {} });
+    tools.setEnabled(true);
+    const tap = (x: number, y: number, pointerId: number) => {
+      canvas.emit("pointerdown", pointerAt(x, y, { pointerId }));
+      canvas.emit("pointerup", pointerAt(x, y, { pointerId }));
+    };
+    tap(128, 128, 1);
+    expect(picks).toEqual([]);
+
+    handle.setSimulationEditMode(true);
+    const camera = handle.scene.activeCamera as import("@babylonjs/core/Cameras/freeCamera").FreeCamera;
+    camera.position.set(0, 0, 0);
+    camera.setTarget(new Vector3(0, 0, 1));
+    // Its clip planes were fitted to the view it started from.
+    camera.minZ = 1;
+    camera.maxZ = 1000;
+    tap(128, 128, 2);
+    // Beside the boxes only the sky is drawn, which is no actor to select.
+    tap(4, 4, 3);
+    expect(picks).toEqual([{ actorGuid: "actor-guid-2", slotId: 2 }, null]);
+
+    handle.setSimulationEditMode(false);
+    tap(128, 128, 4);
+    expect(picks).toHaveLength(2);
+    expect(handle.scene.meshes.filter((mesh) => /^actor-\d/.test(mesh.name) && mesh.isPickable)).toEqual([]);
     tools.dispose();
   });
 

@@ -67,6 +67,23 @@ describe("useGameExport", () => {
     expect(actions.updateProjectSettings).not.toHaveBeenCalled();
   });
 
+  it.each(["switches to another project", "closes with its project"])("moves no Build Number when the editor %s before the package is done", async (change) => {
+    let finishExport!: (value: unknown) => void;
+    actions.exportGameArtifact.mockReturnValueOnce(new Promise((resolve) => { finishExport = resolve; }) as never);
+    const { result, rerender, unmount } = renderHook(({ projectGuid, document }) => useGameExport(document, { manifest: null, projectGuid, log }),
+      { initialProps: { projectGuid: "project-a", document: project(7, true) } });
+    let run!: Promise<void>;
+    act(() => { run = result.current.packageTarget(WEB); });
+    if (change === "closes with its project") unmount();
+    else rerender({ projectGuid: "project-b", document: project(7, true) });
+    await act(async () => {
+      finishExport(ok({ files: new Map(), appIcon: null, warnings: [] }));
+      await run;
+    });
+    expect(actions.zipExportedGame).toHaveBeenCalledOnce();
+    expect(actions.updateProjectSettings).not.toHaveBeenCalled();
+  });
+
   it("keeps the export's warnings when a later packaging step fails, and clears them when a new run starts", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { result } = renderHook(() => useGameExport(project(7, true), { manifest: null, projectGuid: "project-a", log }));

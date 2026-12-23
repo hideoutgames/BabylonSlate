@@ -8,6 +8,11 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
+import { encodeGlbJsonBin, installAssetBytes } from "@haptic/assets";
+import { applyPoseClip, poseRigFor } from "./anim-pose";
+import { beginSlotModelAnimLoad, createModelActorRoot } from "./glb-anim";
+import { createSnapshotSceneBinding } from "./snapshot-apply";
+import { createTestEngine } from "./test-support/test-engine";
 import { isUnlitMaterial } from "./unlit-material";
 import {
   attachSkeletonPreview,
@@ -408,16 +413,125 @@ describe("bindAnimationGroupByName", () => {
       const knight = new TransformNode("knight", scene);
       const hips = new TransformNode("hips", scene);
       hips.parent = knight;
-      const bound = bindAnimationGroupByName(source, knight)!;
+      const bound = bindAnimationGroupByName(source, knight, [])!;
       expect(bound.targetedAnimations.map(({ target }) => target)).toEqual([hips]);
       expect(bound.targetedAnimations[0]!.animation).toBe(hipsKeys);
       expect([bound.from, bound.to]).toEqual([5, 25]);
 
       const empty = new TransformNode("crate", scene);
-      expect(bindAnimationGroupByName(source, empty)).toBeNull();
+      expect(bindAnimationGroupByName(source, empty, [])).toBeNull();
     } finally {
       scene.dispose();
       engine.dispose();
     }
+  });
+});
+
+describe("a blend shape Animation another Model plays by name", () => {
+  /** A mesh node of triangles, one per primitive, with blend shapes by name and their authored weights. */
+  interface Face { name: string; primitives?: number; shapes: Record<string, number>; to?: number[] }
+  /** Meshes under one root; `to` animates a mesh's weights from 0 to those values over the clip "Talk". */
+  function faceGlb(faces: readonly Face[]) {
+    const animated = faces.filter((face) => face.to);
+    const floats = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1];
+    const outputs = animated.map((face) => {
+      const at = floats.length;
+      floats.push(...face.to!.map(() => 0), ...face.to!);
+      return { at, count: face.to!.length * 2 };
+    });
+    const bin = new Uint8Array(new Float32Array(floats).buffer);
+    const scalar = (count: number, bufferView: number) => ({ bufferView, componentType: 5126, count, type: "SCALAR", min: [0], max: [1] });
+    return encodeGlbJsonBin({
+      asset: { version: "2.0" },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ name: "head", children: faces.map((_, i) => i + 1) }, ...faces.map(({ name }, mesh) => ({ name, mesh }))],
+      materials: [{ name: "a" }, { name: "b" }],
+      meshes: faces.map(({ primitives = 1, shapes }) => ({
+        extras: { targetNames: Object.keys(shapes) },
+        weights: Object.values(shapes),
+        primitives: Array.from({ length: primitives }, (_, material) => ({
+          attributes: { POSITION: 0 }, material, targets: Object.keys(shapes).map(() => ({ POSITION: 0 })),
+        })),
+      })),
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] },
+        scalar(2, 1),
+        ...outputs.map(({ count }, i) => scalar(count, i + 2)),
+      ],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: 36 },
+        { buffer: 0, byteOffset: 36, byteLength: 8 },
+        ...outputs.map(({ at, count }) => ({ buffer: 0, byteOffset: at * 4, byteLength: count * 4 })),
+      ],
+      buffers: [{ byteLength: bin.byteLength }],
+      ...(animated.length ? {
+        animations: [{
+          name: "Talk",
+          channels: animated.map((face, sampler) => ({ sampler, target: { node: faces.indexOf(face) + 1, path: "weights" } })),
+          samplers: animated.map((_, i) => ({ input: 1, output: i + 2, interpolation: "LINEAR" })),
+        }],
+      } : {}),
+    }, bin);
+  }
+
+  /** Every mesh's blend shape weights with the clip at its end, on the Model that owns it or one that plays it by name. */
+  async function weightsPlaying(source: readonly Face[], played?: readonly Face[]): Promise<Record<string, Record<string, number>>> {
+    const handle = createTestEngine();
+    const binding = createSnapshotSceneBinding();
+    try {
+      const sourceBytes = installAssetBytes(faceGlb(source));
+      binding.modelSources = new Map([["source", sourceBytes]]);
+      binding.modelClipAnimationGuids = new Map([["source", new Map([["Talk", "talk"]])]]);
+      binding.retargetAnimationLoads = new Map([
+        ["played", [{ animationGuid: "talk", sourceModelGuid: "source", clipName: "Talk", bindByName: true }]],
+      ]);
+      const root = createModelActorRoot(handle.scene, "actor");
+      await beginSlotModelAnimLoad(handle.scene, binding, 1, played ? "played" : "source",
+        played ? installAssetBytes(faceGlb(played)) : sourceBytes, root);
+      const clips = binding.slotPoseClips!.get(1)!;
+      const talk = clips.find((clip) => clip.clipAssetGuid === "talk")!;
+      applyPoseClip(poseRigFor(clips), talk, talk.to);
+      return Object.fromEntries(root.getChildMeshes(false).flatMap((mesh) => {
+        const manager = mesh.morphTargetManager;
+        return manager ? [[mesh.name, Object.fromEntries(Array.from({ length: manager.numTargets }, (_, i) =>
+          [manager.getTarget(i).name, Number(manager.getTarget(i).influence.toFixed(4))]))]] : [];
+      }));
+    } finally {
+      handle.scene.dispose();
+      handle.engine.dispose();
+    }
+  }
+
+  const source: Face[] = [
+    { name: "Face", shapes: { Smile: 0, Blink: 0 }, to: [1, 0.5] },
+    { name: "Brows", shapes: { Smile: 0 }, to: [0.25] },
+    { name: "Teeth", shapes: { Smile: 0.3 } },
+  ];
+
+  it("moves every primitive of a mesh with several Materials, as on the Model that owns the clip", async () => {
+    expect(await weightsPlaying(source.map((face) => (face.name === "Face" ? { ...face, primitives: 2 } : face)))).toEqual({
+      Face_primitive0: { Smile: 1, Blink: 0.5 }, Face_primitive1: { Smile: 1, Blink: 0.5 }, Brows: { Smile: 0.25 }, Teeth: { Smile: 0.3 },
+    });
+    expect(await weightsPlaying(source, [{ name: "Face", primitives: 2, shapes: { Blink: 0, Smile: 0 } }])).toEqual({
+      Face_primitive0: { Smile: 1, Blink: 0.5 }, Face_primitive1: { Smile: 1, Blink: 0.5 },
+    });
+  });
+
+  it("matches a blend shape on the mesh of the same name first, then on any other mesh", async () => {
+    // Brows before Face; Teeth, which the clip leaves alone on its own Model, keeps this Model's authored weight.
+    expect(await weightsPlaying(source, [
+      { name: "Jaw", shapes: { Smile: 0.2, Wide: 0.6 } },
+      { name: "Brows", shapes: { Smile: 0.1 } },
+      { name: "Teeth", shapes: { Smile: 0.7 } },
+      { name: "Face", shapes: { Smile: 0.4 } },
+    ])).toEqual({ Jaw: { Smile: 1, Wide: 0.6 }, Brows: { Smile: 0.25 }, Teeth: { Smile: 0.7 }, Face: { Smile: 1 } });
+  });
+
+  it("moves one mesh from a clip whose mesh had several Materials", async () => {
+    expect(await weightsPlaying(
+      [{ name: "Face", primitives: 2, shapes: { Smile: 0 }, to: [0.5] }],
+      [{ name: "Head", shapes: { Smile: 0 } }],
+    )).toEqual({ Head: { Smile: 0.5 } });
   });
 });

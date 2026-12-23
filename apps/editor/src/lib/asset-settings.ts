@@ -186,6 +186,12 @@ export function patchStructureField(
       // Hard is the absence of the property.
       if ("loading" in patch && patch.loading !== "soft") delete next.loading;
       if ("unit" in patch && !patch.unit) delete next.unit;
+      // A single value is the absence of the container, and only a Map has a key type.
+      if (next.container !== "array" && next.container !== "map") delete next.container;
+      if (next.container !== "map") {
+        delete next.keyTypeId;
+        delete next.keyTypeClassId;
+      } else if (!next.keyTypeClassId) delete next.keyTypeClassId;
       return next;
     }),
   };

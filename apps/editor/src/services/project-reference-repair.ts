@@ -156,7 +156,8 @@ export async function replaceClassReferencesBeforeDelete(
   const plans = await planClassReferenceReplacements(host, replacements, deletingGuids, onProgress);
   await options?.beforeWrite?.(plans.map((plan) => plan.path));
   // Like a Class rename, the referrers are rewritten together or not at all.
-  await writePlansTogether(host, plans, "Replacing Class references", onProgress);
+  // Each plan holds the text just read from its file, so a Code file edited outside is rewritten, not refused.
+  await writePlansTogether(host, plans, "Replacing Class references", onProgress, { fileRewrite: true });
 }
 
 /** Saves every plan, or, when one save fails, restores the files written so far and rethrows. */
@@ -165,6 +166,7 @@ async function writePlansTogether(
   plans: ReadonlyArray<{ kind: AssetDocumentKind; path: string; content: DocumentContent; parentClass: string | null }>,
   operation: string,
   onProgress?: (path: string) => Promise<void>,
+  options?: { fileRewrite?: boolean },
 ): Promise<void> {
   const backups = await backupFiles(host, plans);
   let attempted = 0;
@@ -172,7 +174,7 @@ async function writePlansTogether(
     for (const plan of plans) {
       await onProgress?.(plan.path);
       attempted += 1;
-      await host.saveDocument(plan.kind, plan.path, plan.content, { parentClass: plan.parentClass });
+      await host.saveDocument(plan.kind, plan.path, plan.content, { parentClass: plan.parentClass, fileRewrite: options?.fileRewrite });
     }
   } catch (error) {
     const failures: string[] = [];

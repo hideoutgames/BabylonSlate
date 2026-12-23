@@ -14,6 +14,7 @@ import {
   createDefaultSceneLayer,
   createDefaultTimelineClipAsset,
   defaultScalabilitySettings,
+  normalizeRenderTargetPayload,
   parseFoliageProperties,
   serializeFoliageProperties,
   type SerializedGraph,
@@ -23,6 +24,8 @@ import {
   decodeAssetDocument,
   encodeAssetDocument,
   normalizeAnimationPayload,
+  normalizeAudioChannelPayload,
+  normalizeAudioMixerPayload,
   normalizeSkeletonPayload,
   readAssetDocumentHeader,
   clearDeletedAssetRefs,
@@ -59,6 +62,7 @@ import {
 import { NAVMESH_CHUNK_ID } from "@haptic/navigation";
 import { parseAnimGraphDocument, singlePlayerOf } from "@haptic/anim-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
+import { audioRoutingRows } from "../lib/audio-routing-tree";
 import { caseInsensitiveStorage } from "@haptic/vfs/test-support/case-insensitive-storage";
 import { createProjectAsset } from "../lib/create-project-asset";
 import { ProjectService } from "./project-service";
@@ -310,7 +314,7 @@ describe("project documents as .hasset", () => {
     const { service, storage } = await scaffolded();
     const path = "assets/Door.code.hasset";
     await service.saveDocument("code", path, { source: "export default class Door extends Actor {}\n" });
-    await service.loadDocument("code", path);
+    await service.loadDocument("code", path, { forTab: true });
     // The IDE saves the moment the editor's write lands, before anything could read the file again.
     const write = storage.writeBinary.bind(storage);
     let raced = false;
@@ -335,7 +339,7 @@ describe("project documents as .hasset", () => {
     const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;
     await service.registry!.createFolder("project", "Doors");
     const created = await createProjectAsset({ registry: service.registry!, rootId: "project", folderRelative: "Doors", type: "Code", name: "Door", parentClass: "Actor" });
-    await service.loadDocument("code", created.path);
+    await service.loadDocument("code", created.path, { forTab: true });
     expect(await service.saveDocumentUnlessSourceChanged("code", created.path, { source: source(1) })).toBe(true);
     const guid = created.header.guid;
     if (operation === "rename") await service.renameAsset(guid, "Gate");
@@ -363,7 +367,7 @@ describe("project documents as .hasset", () => {
     // As New Asset makes it: held in memory until Save All writes the new assets.
     const created = await createProjectAsset({ registry: service.registry!, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
     const path = created.path;
-    await service.loadDocument("code", path);
+    await service.loadDocument("code", path, { forTab: true });
     const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;
     if (editedWhilePending) expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: source(0) })).toBe(true);
     await service.saveUnsavedAssets();
@@ -407,6 +411,32 @@ describe("project documents as .hasset", () => {
     await reopened.loadCurrentProject();
     expect(reopened.registry!.list().filter((asset) => asset.header.guid === rock.header.guid).map((asset) => asset.path)).toEqual(files);
     expect(await storage.exists(rock.path)).toBe(false);
+  });
+
+  it("keeps the values other windows read of closed Audio Channels, Audio Mixers, sounds and Render Targets in their headers when they are saved", async () => {
+    const { service, storage } = await scaffolded();
+    const create = async (type: "AudioChannel" | "AudioMixer" | "SoundAttenuation" | "RenderTarget", name: string) =>
+      (await createProjectAsset({ registry: service.registry!, rootId: "project", folderRelative: "", type, name })) as { path: string; header: { guid: string } };
+    const [master, music, mixer, near, screen] = [
+      await create("AudioChannel", "Master"), await create("AudioChannel", "Music"), await create("AudioMixer", "Mixer"),
+      await create("SoundAttenuation", "Near"), await create("RenderTarget", "Screen"),
+    ];
+    const reverb = [{ kind: "environmentReverb", enabled: true }, { kind: "muffleThroughWalls", enabled: false }];
+    await service.saveDocument("audio-channel", music.path, { parentChannelGuid: master.header.guid, effects: reverb });
+    await service.saveDocument("audio-mixer", mixer.path, { globalVolume: 1, channels: [{ channelGuid: music.header.guid, volume: 0.5 }] });
+    await service.saveDocument("audio", "assets/Theme.hasset", { audioChannelGuid: music.header.guid, soundAttenuationGuid: near.header.guid, clips: [] });
+    await service.saveDocument("render-target", screen.path, { mode: "DepthPass", width: 320, height: 200 });
+
+    // A later session, none of them open: the Audio Channel's Routing window and the Render Target Texture's Preview.
+    const reopened = new ProjectService(storage);
+    await reopened.loadCurrentProject();
+    const entries = reopened.registry!.list();
+    const header = (guid: string) => reopened.registry!.getByGuid(guid)!.header.payload;
+    expect(audioRoutingRows(entries, { guid: master.header.guid, payload: normalizeAudioChannelPayload({}) }, normalizeAudioMixerPayload(header(mixer.header.guid)))
+      .map((row) => [row.depth, row.name, row.detail])).toEqual([
+      [0, "Master", "Volume 1"], [1, "Music", "Volume 0.5, Environment Reverb"], [2, "Theme", "Near"],
+    ]);
+    expect(normalizeRenderTargetPayload(header(screen.header.guid))).toEqual({ mode: "DepthPass", width: 320, height: 200 });
   });
 
   it("leaves a Code child's code alone when its Code Parent's asset is renamed, and keeps a deleted Parent", async () => {

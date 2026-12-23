@@ -40,7 +40,7 @@ Set both in **Project Settings > Physics > Simulation**. They apply to every sce
 An actor needs a **Rigid Body** and at least one **Collider** on the same actor. A Collider on an actor with no Rigid Body (and none of the [sources below](#collision-without-a-rigid-body)) is not simulated: it blocks nothing, raises no events and is not found by traces. For a trigger volume or a fixed collider, add a Rigid Body and set its **Motion Type** to **Static**.
 
 1. Select the actor and choose **Add Component > Physics > Rigid Body**.
-2. Choose **Add Component > Physics > Collider**. A new Collider is sized to fit the actor's primitive Mesh.
+2. Choose **Add Component > Physics > Collider**. A new Collider is sized to fit the actor's primitive Mesh and placed on it.
 3. Set the Rigid Body's **Motion Type**.
 4. Press **Play**.
 

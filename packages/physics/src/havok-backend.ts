@@ -90,8 +90,13 @@ const DEFAULT_FIXED_STEP_SECONDS = 1 / 60;
  */
 export const HAVOK_MAX_LINEAR_SPEED = 200 * UNITS_PER_METRE;
 export const HAVOK_MAX_ANGULAR_SPEED = 100;
-/** Density of a shape that must not weigh on its body: Havok 1.3.14 rejects 0 (`E_INVALIDARG`); the default is 1000. */
-const NEGLIGIBLE_DENSITY = 1e-6;
+/** Havok's own density for a new shape. */
+const SOLID_DENSITY = 1000;
+/**
+ * Density of a shape that must not weigh on its body, a sensor of 100 m around a small crate included: Havok 1.3.14
+ * rejects 0 (`E_INVALIDARG`).
+ */
+const NEGLIGIBLE_DENSITY = 1e-12;
 /** How deep (world units) an overlap Havok missed must be to open: faces that touch do not overlap, and what is barely inside is leaving. */
 const MISSED_OVERLAP_DEPTH = 1;
 /** A body with its place and reach at hand, for the many distance checks of `holdMissedOverlaps`. */
@@ -843,7 +848,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       if (topologyChanged) this.attachShape(record, attachment);
       for (const child of next.values()) this.applyColliderTuning(child);
       this.restoreWorldMembership(record);
-      if (topologyChanged) this.applyBodyTuning(record);
+      if (topologyChanged || upsert.some((desc) => record.colliders.get(desc.id)?.desc.isTrigger !== desc.isTrigger))
+        this.applyBodyTuning(record, next);
       checked(this.havok, this.havok.HP_Body_SetLinearVelocity(record.hpBodyId, linear), "restore linear velocity");
       checked(this.havok, this.havok.HP_Body_SetAngularVelocity(record.hpBodyId, angular), "restore angular velocity");
     } catch (error) {
@@ -924,6 +930,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const havok = this.havok;
     const { desc, shape, proxy } = collider;
     checked(havok, havok.HP_Shape_SetTrigger(shape, desc.isTrigger), "shape trigger flag");
+    checked(havok, havok.HP_Shape_SetDensity(shape, desc.isTrigger ? NEGLIGIBLE_DENSITY : SOLID_DENSITY), "shape density");
     checked(
       havok,
       havok.HP_Shape_SetMaterial(shape, [
@@ -1236,19 +1243,23 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     );
   }
 
-  private applyBodyTuning(record: BodyRecord): void {
+  /** `colliders`: the set the body is getting, while `applyColliderChanges` has not recorded it yet. */
+  private applyBodyTuning(record: BodyRecord, colliders: ReadonlyMap<string, ColliderRecord> = record.colliders): void {
     checked(this.havok, this.havok.HP_Body_SetLinearDamping(record.hpBodyId, record.desc.linearDamping), "linear damping");
     checked(this.havok, this.havok.HP_Body_SetAngularDamping(record.hpBodyId, record.desc.angularDamping), "angular damping");
     checked(this.havok, this.havok.HP_Body_SetGravityFactor(record.hpBodyId, record.desc.gravityScale), "gravity factor");
     record.massProps.mass = record.desc.motionType === "static" ? 0 : Math.max(record.desc.mass, 1e-6);
     record.massProps.lockRotation = record.desc.lockRotation === true && record.desc.motionType === "dynamic";
-    this.updateMassProperties(record);
+    this.updateMassProperties(record, colliders);
   }
 
-  private updateMassProperties(record: BodyRecord): void {
+  /** The authored mass, spread as the body's solid shapes are; triggers weigh nothing. */
+  private updateMassProperties(record: BodyRecord, colliders: ReadonlyMap<string, ColliderRecord> = record.colliders): void {
     let computed: MassProperties = [[0, 0, 0], 1, [1, 1, 1], [0, 0, 0, 1]];
     const shapeRes = this.havok.HP_Body_GetShape(record.hpBodyId);
-    if (shapeRes[0] === this.havok.Result.RESULT_OK && shapeRes[1][0] !== 0n) {
+    let solid = false;
+    for (const collider of colliders.values()) solid ||= !collider.desc.isTrigger;
+    if (solid && shapeRes[0] === this.havok.Result.RESULT_OK && shapeRes[1][0] !== 0n) {
       const shapeMass = this.havok.HP_Shape_BuildMassProperties(shapeRes[1]);
       if (shapeMass[0] === this.havok.Result.RESULT_OK) {
         computed = shapeMass[1];

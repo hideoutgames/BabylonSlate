@@ -26,7 +26,7 @@ Select an actor, then choose **Add Component > Rendering > 3D Text**. You can al
 - Works in world scenes and in Scene Layers.
 - Lights and shadows do not affect the text, and it casts no shadow unless you turn on **Cast Shadows**.
 - Each new line sits above the previous one. The actor's origin stays at the bottom of the block.
-- Without a Font, or with a Font that has no 3D typeface data, the text uses a built-in typeface with basic ASCII characters. The Inspector then shows **Typeface**.
+- Without a Font, or with a Font that has no 3D typeface data, the text uses a built-in typeface with basic ASCII characters. The Inspector then shows **Typeface** as **Built-in**, and says so when the Font you picked is the one without the data; see [Font](../assets/font.md#notes) for how to add it.
 - Change the text from a script with the component's **Set Text** function.
 - For text in HUDs and menus, use [2D Text](2d-text.md) in a Scene Layer.
 

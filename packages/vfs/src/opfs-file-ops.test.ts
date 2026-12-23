@@ -46,7 +46,7 @@ describe("OPFS file operations", () => {
     lookups.length = 0;
     // Recreated from the project folder, not tried first through the removed folder's handles.
     await ops.writeBinary(PROJECT, "a/b/d.txt", bytes(2));
-    expect(lookups).toEqual([`directory:${PROJECT}`, "directory:a", "directory:b", "file:d.txt"]);
+    expect(lookups).toEqual([`directory:${PROJECT}`, "directory:a", "directory:b", "file:d.txt", "file:d.txt"]);
     expect((await failureOf(ops.readBinary(PROJECT, "a/b/c.txt"))).kind).toBe("not-found");
     expect(await ops.readdir(PROJECT, "a/b")).toEqual([expect.objectContaining({ name: "d.txt" })]);
 
@@ -160,6 +160,42 @@ describe("OPFS file operations", () => {
       message: "Could not stat dir/file.bin: InvalidStateError: Handle state changed",
       cause: { name: "InvalidStateError", message: "Handle state changed" },
     });
+  });
+});
+
+describe("OPFS writes through createWritable", () => {
+  /** Every file created in `project` from now on refuses its bytes for lack of space. */
+  function fillStorage(project: FileSystemDirectoryHandle) {
+    const getFileHandle = project.getFileHandle.bind(project);
+    vi.spyOn(project, "getFileHandle").mockImplementation(async (name, options) => {
+      const handle = await getFileHandle(name, options);
+      const createWritable = handle.createWritable.bind(handle);
+      vi.spyOn(handle, "createWritable").mockImplementation(async () => {
+        const writer = await createWritable();
+        writer.close = async () => { throw new DOMException("Storage is full", "QuotaExceededError"); };
+        return writer;
+      });
+      return handle;
+    });
+  }
+
+  it.each([
+    ["the first write, which learns that createWritable exists", false],
+    ["a write once that is known", true],
+  ])("leaves no file behind when creating one fails: %s", async (_case, known) => {
+    const { ops, folder } = await setup();
+    if (known) await ops.writeBinary(PROJECT, "other.bin", bytes(1));
+    fillStorage(await folder());
+    expect((await failureOf(ops.writeBinary(PROJECT, "new.bin", bytes(1, 2)))).cause?.name).toBe("QuotaExceededError");
+    expect(await ops.exists(PROJECT, "new.bin")).toBe(false);
+  });
+
+  it("keeps an existing empty file when a write over it fails", async () => {
+    const { ops, folder } = await setup();
+    await ops.writeBinary(PROJECT, "empty.txt", bytes());
+    fillStorage(await folder());
+    expect((await failureOf(ops.writeBinary(PROJECT, "empty.txt", bytes(1, 2)))).cause?.name).toBe("QuotaExceededError");
+    expect(await ops.exists(PROJECT, "empty.txt")).toBe(true);
   });
 });
 

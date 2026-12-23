@@ -111,10 +111,10 @@ import { shouldPublishGraphDiagnostics } from "../lib/graph-diagnostics-scope";
 import {
   MODEL_DOCUMENT_KINDS,
   modelSimpleColliderCounter,
-  physicsPairingDiagnostics,
+  classPhysicsDiagnostics,
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
-import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
+import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
 import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import {
   applyLogicGraphCommit,
@@ -154,7 +154,7 @@ export function GraphPanel(
   const documentActions = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { activeDocumentId, sceneMode } = useActiveDocumentState();
-  const { focusedNodeId } = usePlay();
+  const { clearFocusedNode } = usePlay();
   const {
     selectedNodeIds,
     setSelectedNodeIds,
@@ -586,13 +586,9 @@ export function GraphPanel(
             ...switcherEntryValueDiagnostics(positionFreeContent.actorDefaults?.properties, name, values, anchor),
           ];
         })() : []),
-        ...physicsPairingDiagnostics(
-          [
-            {
-              id: PREFAB_ROOT_ID,
-              components: positionFreeContent?.components ?? [],
-            },
-          ],
+        ...classPhysicsDiagnostics(
+          positionFreeContent?.components,
+          mergedPrefabViewsForGraph({ graph: positionFreeContent, classId, parentClass, parentOf, parentGraphs: otherClassGraphs }),
           {
             assetGuid,
             graphId: documentId,
@@ -706,7 +702,6 @@ export function GraphPanel(
     [paletteKey, paletteOpen],
   );
 
-  const focusId = focusDiagnostic?.nodeId ?? focusedNodeId ?? undefined;
   const graphDiagnostics = useMemo(
     () =>
       diagnostics.map((d) => ({
@@ -724,9 +719,13 @@ export function GraphPanel(
     return new Map((nodes ?? []).map((node) => [node.id, node.type]));
   }, [activeFunctionId, graphContent]);
   // A Compiler Results or Session Report focus ends once the user selects something
-  // else, or nothing, in the graph that holds its node.
+  // else, or nothing, in the graph that holds its node. Play's focused node is only a copy of it, so it ends too:
+  // framing from the copy would hide a second visit to the same node, and the Inspector would keep showing it.
   const focusNodeId = focusDiagnostic?.nodeId;
-  const endFocus = useCallback(() => setFocusDiagnostic(null), [setFocusDiagnostic]);
+  const endFocus = useCallback(() => {
+    clearFocusedNode();
+    setFocusDiagnostic(null);
+  }, [clearFocusedNode, setFocusDiagnostic]);
   useEndFocusOnDeselect(
     focusNodeId && documentId === activeDocumentId && nodeTypeById.has(focusNodeId) ? focusNodeId : undefined,
     selectedNodeIds,
@@ -1268,7 +1267,7 @@ export function GraphPanel(
             defaultZoom={defaultZoom}
             sessionViewport={sessionViewport}
             onSessionViewportChange={onSessionViewportChange}
-            focusedNodeId={focusId}
+            focusedNodeId={focusNodeId}
             diagnostics={graphDiagnostics}
             paletteNodes={paletteNodes}
             onPaletteOpenChange={setPaletteOpen}

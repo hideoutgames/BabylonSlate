@@ -868,7 +868,8 @@ const ESTIMATED_GLYPH: Text2DRawGlyph = Object.freeze({ width: TEXT2D_REFERENCE_
 
 /**
  * A font source answering from a measured table. A glyph or face the table lacks is estimated and reported to `missing`
- * once, so the host can measure it and add it (`mergeText2DFontMetricsTable`), after which layout runs again.
+ * once, so the host can measure it and add it (`mergeText2DFontMetricsTable`), after which layout runs again. A face the
+ * table has nothing of is not reported: its Font is still loading, and brings its measures with it.
  */
 export function text2DTableFontSource(table: Text2DFontMetricsTable, missing?: (request: Text2DGlyphRequest) => void): Text2DFontSource {
   const reported = new Set<string>();
@@ -882,13 +883,13 @@ export function text2DTableFontSource(table: Text2DFontMetricsTable, missing?: (
     glyph(stack, ch, bold, italic) {
       const variant = (bold ? 2 : 0) + (italic ? 1 : 0), raw = table.glyphs[stack]?.[variant]?.[ch];
       if (raw) return { width: raw[0], ascent: raw[1], descent: raw[2] };
-      miss(stack, 0, ch, variant);
+      if (table.glyphs[stack]) miss(stack, 0, ch, variant);
       return ESTIMATED_GLYPH;
     },
     pixelGlyph(stack, pixelSize, ch, bold, italic) {
       const variant = (bold ? 2 : 0) + (italic ? 1 : 0), raw = table.pixel[`${stack}|${pixelSize}`]?.glyphs[variant]?.[ch];
       if (raw) return { advance: raw[0], left: raw[1], right: raw[2] };
-      miss(stack, pixelSize, ch, variant);
+      if (table.pixel[`${stack}|${pixelSize}`]) miss(stack, pixelSize, ch, variant);
       return { advance: Math.round(pixelSize * 0.6), left: 0, right: Math.round(pixelSize * 0.6) };
     },
     pixelLine(stack, pixelSize, bold, italic) {

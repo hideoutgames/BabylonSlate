@@ -261,6 +261,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       return typeof reached === "boolean" ? reached : reached.then(resume);
     },
     registerSaveActor: (actor, persistentId) => rt.registerSaveActor(actor, persistentId),
+    savedValueSchemas: () => rt.dataCatalog.savedValueSchemas(),
     getSaveActorId: (actor) => rt.boundaries.saveActorId(actor),
     resolveSaveActor: (id) => rt.boundaries.findSaveActor(id) ?? rt.world.findActor(id),
     getSubsystem: (classId) => rt.scriptRuntime.findSubsystem(classId),

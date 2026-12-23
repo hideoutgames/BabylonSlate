@@ -813,7 +813,7 @@ export function beginSlotModelAnimLoad(
             if (sourceGroup) {
               // Another Model's clip on the same Skeleton binds as it is; a clip from another rig is retargeted.
               const retargeted = row.bindByName
-                ? bindAnimationGroupByName(sourceGroup, prepared.staging, targetLookup ??= buildAnimationTargetLookup(prepared.staging))
+                ? bindAnimationGroupByName(sourceGroup, prepared.staging, sourceContainer.meshes, targetLookup ??= buildAnimationTargetLookup(prepared.staging))
                 : (retargeter ??= createInstanceRetargeter(prepared, importScale)).retarget(sourceContainer, sourceGroup);
               if (retargeted) {
                 prepared.bundle.ownRenderUser(retargeted);
@@ -914,6 +914,34 @@ export function beginSlotModelAnimLoad(
   return chained;
 }
 
+/**
+ * An actor's clips across its Models. A clip several Models have is one clip that drives the nodes of each, so a layer
+ * poses them all; a clip repeated within one Model stays apart, and the first is found.
+ */
+function joinModelClips(instances: readonly PreparedModelInstance[]): PreparedModelInstance["clips"] {
+  if (instances.length === 1) return instances[0]!.clips;
+  const joined: PreparedModelInstance["clips"] = [];
+  const positions = new Map<string, number>();
+  for (const { clips } of instances) {
+    const own = new Set<string>();
+    for (const clip of clips) {
+      const key = `${clip.name}\0${clip.clipAssetGuid}`;
+      const at = positions.get(key);
+      if (at === undefined || own.has(key)) {
+        if (at === undefined) positions.set(key, joined.length);
+        joined.push(clip);
+      } else {
+        const channels = [...joined[at]!.channels, ...clip.channels];
+        const shared = { ...joined[at]!, channels, keyHints: new Int32Array(channels.length) };
+        bundleOwnedClips.add(shared);
+        joined[at] = shared;
+      }
+      own.add(key);
+    }
+  }
+  return joined;
+}
+
 /** Publish already prepared multipart model animations with the whole visual.
  * Parts prepare against isolated animation maps; the live slot changes only here. */
 export function publishModelHierarchyAnimations(
@@ -925,16 +953,17 @@ export function publishModelHierarchyAnimations(
     const instance = (mesh.metadata as ModelPlaceholderMeta | null)?.[MODEL_INSTANCE_KEY];
     return instance ? [instance] : [];
   });
-  const clips = instances.flatMap((instance) => instance.clips);
+  let live = instances;
+  let published = joinModelClips(live);
   binding.slotPoseClips ??= new Map();
-  binding.slotPoseClips.set(slotId, clips);
+  binding.slotPoseClips.set(slotId, published);
   for (const instance of instances) {
     instance.bundle.releaseWith(() => {
-      const current = binding.slotPoseClips?.get(slotId);
-      if (!current) return;
-      const remaining = current.filter((clip) => !instance.clips.includes(clip));
-      if (remaining.length) binding.slotPoseClips!.set(slotId, remaining);
-      else binding.slotPoseClips!.delete(slotId);
+      if (binding.slotPoseClips?.get(slotId) !== published) return;
+      live = live.filter((other) => other !== instance);
+      published = joinModelClips(live);
+      if (published.length) binding.slotPoseClips.set(slotId, published);
+      else binding.slotPoseClips.delete(slotId);
     });
   }
   replayPendingAnimState(binding, slotId);

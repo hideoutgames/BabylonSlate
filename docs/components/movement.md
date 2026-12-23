@@ -10,6 +10,8 @@ Walks and jumps an actor as a character that follows input, gravity and ground, 
 
 Select an actor, then choose **Add Component > General > Movement**. Place the actor above a collision surface.
 
+When the actor has exactly one capsule [Collider](collider.md), the new Movement uses it as its capsule ([use a Collider as the capsule](#use-a-collider-as-the-capsule)).
+
 ## Settings
 
 | Setting | Description |
@@ -26,12 +28,22 @@ Select an actor, then choose **Add Component > General > Movement**. Place the a
 | Input Yaw | 3D only. Turns input directions around the world Y axis, in degrees. Set it from a graph for camera-relative controls. Default 0. |
 | Input Scale | Scales input strength before it is limited to full movement. Default 1. |
 | Dead Zone | Small inputs ignored, 0 to 0.999. Default 0.1. |
-| Radius | Capsule radius in world units. Default 40. |
-| Height | Total capsule height, including the rounded ends. Default 180. |
+| Collider | A capsule Collider on the same actor that gives the capsule its size and position ([use a Collider as the capsule](#use-a-collider-as-the-capsule)). **None** uses Radius and Height. Default None. |
+| Radius | Capsule radius in world units, centred on the actor. Default 40. Hidden while a Collider is chosen. |
+| Height | Total capsule height, including the rounded ends. Default 180. Hidden while a Collider is chosen. |
 | Max Slope Angle | Steepest surface treated as ground, in degrees. The actor keeps its horizontal speed on every slope up to it. Default 50. |
 | Ground Snap Distance | Stays attached to ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. Default 10. |
 | Coyote Time | Allows a jump briefly after walking off an edge, in seconds. Default 0.1. |
 | Jump Buffer Time | Remembers a jump pressed right before landing, in seconds. Default 0.1. |
+
+## Use a Collider as the capsule
+
+With **Collider** set to None, the capsule is centred on the actor's origin. An actor whose origin is at its feet, such as the starter Mannequin, then stands half a capsule above the ground. Choose the actor's capsule Collider instead, and Movement moves that capsule: the feet stand on the ground.
+
+- The list shows the capsule Colliders on the same actor, including the ones a Class inherits. Colliders of other shapes are not offered.
+- Movement takes the Collider's radius, height and position, sized by the Collider's and the actor's scale. The capsule always stands upright, so the Collider's rotation is ignored. Friction, Restitution, Is Trigger and the collision settings of the Collider are not used.
+- Change the capsule by editing the Collider. Radius and Height on Movement are hidden.
+- If the Collider is deleted or changed to another shape, the row shows **Missing Collider**, Movement goes back to its own Radius and Height, and Compiler Results reports it.
 
 ## Drive it from a graph
 
@@ -64,7 +76,7 @@ With a Dynamic Rigid Body:
 - Movement sets the horizontal speed from input using Max Speed, Acceleration, Braking and Air Control. Gravity and collisions decide the vertical speed. With the Rigid Body's Gravity Scale at 0, Movement steers the vertical speed too ([without gravity](#without-gravity)).
 - Jump adds Jump Speed while the actor is on the ground. Coyote Time, Jump Buffer Time and Max Fall Speed work as usual.
 - Gravity Scale on Movement does nothing. Set **Gravity Scale** on the Rigid Body instead; 0 there moves the actor freely.
-- The actor keeps the shape of its [Colliders](collider.md) or Mesh collision. With no solid shape, Movement adds its capsule from Radius and Height.
+- The actor keeps the shape of its [Colliders](collider.md) or Mesh collision, so choosing one of them as Movement's **Collider** changes nothing. With no solid shape, Movement adds its capsule.
 - The actor stays upright: collisions and impulses never tip it over. Set its facing from a graph.
 - Is Grounded, Is in Air, Landed and Left Ground follow a short check below the actor, using Max Slope Angle and Ground Snap Distance. Velocity, Speed and Is Moving read the body's velocity.
 - [Add Impulse](../scripting/class/add-impulse.md) pushes the body, and Movement slows the push down at its Braking rate. Give the Collider a Friction of 0 so the actor does not stick to walls.
@@ -76,7 +88,7 @@ With no Rigid Body, or a Kinematic one, Add Impulse adds the impulse divided by 
 - World scenes only. It works in 3D and 2D physics.
 - World Y is up. Ground movement uses X and Z in 3D, and X in 2D. Without gravity, movement also uses Y.
 - The actor covers the same distance across the ground uphill and downhill as on a flat floor. See [Slopes](../physics/movement.md#slopes).
-- The capsule is a fixed size. Actor scale does not resize it, so change Radius and Height. Without a Rigid Body, or with a Kinematic one, Mesh collision and Colliders add no shapes while Movement owns the actor.
+- A capsule from Radius and Height is a fixed size: actor scale does not resize it. A capsule taken from a Collider follows that Collider and the actor's scale. Without a Rigid Body, or with a Kinematic one, Mesh collision and Colliders add no shapes while Movement owns the actor: the chosen Collider only describes Movement's capsule.
 - Use one Movement per actor. A Nav Agent, Ragdoll, Water Buoyancy, second Movement or Static Rigid Body on the same actor stops it. Compiler Results reports this.
 - Moving platforms are not guaranteed to carry the character.
 - Without a Rigid Body, or with a Kinematic one, walking into a wall or standing on the floor runs no [Event On Hit](../scripting/class/event-on-hit.md) on either actor: Movement stops the capsule just short of every surface. To react when the character reaches something, give it a trigger Collider slightly larger than its solid shape and use [Event On Begin Overlap](../scripting/class/event-on-begin-overlap.md). With a Dynamic Rigid Body, hits run as for any body. See [Collision](../physics/collision.md#hits-and-overlaps).

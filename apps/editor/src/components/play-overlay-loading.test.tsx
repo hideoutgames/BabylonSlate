@@ -7,9 +7,10 @@ import { PlayOverlay } from "./play-overlay";
 import { blockingSceneLoadOpen } from "../lib/blocking-scene-loads";
 
 vi.mock("../services/play-session", () => ({ startPlaySession: vi.fn() }));
-vi.mock("../context/play-context", () => ({
-  usePlay: () => ({}),
-}));
+vi.mock("../context/play-context", () => {
+  const play = { appendLog: () => {} };
+  return { usePlay: () => play };
+});
 // Stable: a new settings object each render would restart the session effect.
 const appSettings = vi.hoisted(() => ({ settings: { debugMode: false } }));
 vi.mock("../context/app-settings-context", () => ({

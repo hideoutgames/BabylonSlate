@@ -64,6 +64,16 @@ export function bakeColliderLocal(
   };
 }
 
+/**
+ * A pose that only a sheared attachment could hold: an oblique rotation under a scale that is not uniform. Callers that
+ * can settle for the nearest pose tell it from the other pose errors by its class.
+ */
+export class ColliderShearError extends Error {
+  constructor() {
+    super("Collider transform contains unsupported shear");
+  }
+}
+
 const PLANAR_KINDS: ReadonlySet<ColliderShape["kind"]> = new Set(["box2d", "circle", "capsule2d", "polygon", "chain"]);
 /** The rotated axes `checkColliderLocal` writes, scaled by the parent: x, y, z of each in turn. */
 const axesScratch = new Float64Array(9);
@@ -141,7 +151,7 @@ function checkColliderLocal(
         (ax * bx + ay * by + az * bz) /
         (Math.hypot(ax, ay, az) * Math.hypot(bx, by, bz));
       if (Math.abs(relativeDot) > 1e-6)
-        throw new Error("Collider transform contains unsupported shear");
+        throw new ColliderShearError();
     }
   return is2d;
 }

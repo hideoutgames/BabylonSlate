@@ -113,3 +113,49 @@ test("a Scene Layer keeps the default Viewport size when opened, after a window 
   await expect.poll(async () => (await viewportShare(page, "scene-layer")).width).toBeGreaterThan(0.6);
   expectDefaultViewport(await viewportShare(page, "scene-layer"));
 });
+
+/** The Scene's Outliner, Viewport and Inspector widths, in whole pixels. */
+async function sceneWindowWidths(page: Page) {
+  return Promise.all(["scene-outliner-panel", "viewport-panel", "scene-details-panel"].map(async (id) =>
+    Math.round((await page.getByTestId(id).boundingBox())?.width ?? 0)));
+}
+
+test("a Scene's side docks return to their widths after the window was phone sized", async ({ page }) => {
+  test.setTimeout(180_000);
+  const desktop = { width: 1600, height: 900 }, phone = { width: 390, height: 844 };
+  const switcher = page.getByTestId("document-workspace-scene").getByTestId("phone-window-switcher");
+  const selectMode = async (label: string) => {
+    await page.getByTestId("scene-mode-select").click();
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await expect(page.getByTestId("scene-mode-select")).toContainText(label);
+  };
+  await openMinimalTestProject(page, await projectFiles());
+  await openAssetFromBrowser(page, MAIN_SCENE_FILE);
+  await waitForSceneViewportReady(page);
+  const before = await sceneWindowWidths(page);
+  expectDefaultViewport(await viewportShare(page, "scene"));
+
+  await page.setViewportSize(phone);
+  await expect(switcher).toBeVisible();
+  await page.setViewportSize(desktop);
+  await expect.poll(() => sceneWindowWidths(page)).toEqual(before);
+
+  // Behind another tab the dock has no size of its own while the window changes.
+  await selectTab(page, "content-browser");
+  await page.setViewportSize(phone);
+  await expect(switcher).toHaveCount(1);
+  await page.setViewportSize(desktop);
+  await expect(switcher).toHaveCount(0);
+  await selectTab(page, "scene");
+  await expect.poll(() => sceneWindowWidths(page)).toEqual(before);
+
+  // A mode change on the phone relays the dock there, for the phone's width and for the return.
+  await page.setViewportSize(phone);
+  await expect(switcher).toBeVisible();
+  await selectMode("Landscape");
+  await selectMode("Design");
+  await expect.poll(async () => (await page.getByTestId("viewport-panel").boundingBox())?.width ?? 0).toBeGreaterThan(300);
+  expect((await page.getByTestId("viewport-panel").boundingBox())!.width).toBeLessThanOrEqual(phone.width);
+  await page.setViewportSize(desktop);
+  await expect.poll(() => sceneWindowWidths(page)).toEqual(before);
+});

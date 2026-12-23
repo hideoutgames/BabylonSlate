@@ -10,7 +10,7 @@ A Save Game stores a player's progress, such as coins or the last checkpoint, in
 4. Under **Save Setup**, choose **Use as Project Default**. You can also pick it in **Project Settings > Save Games > Default Definition**.
 5. Optionally change **Default Slot** and **Default Profile**. Use profiles to keep several players' saves apart, and slots for manual saves. Keep the names short and not empty: **Project Settings > Save Games** marks a **Default Slot** or **Default Profile** that a save cannot store.
 
-Fields can be Bool, Int, Float, String, Tag, TagContainer, Enum, Vector2, Vector3, Vector4, Rotator, Quaternion, Color, Palette Color, Transform, Actor Reference, Class Reference, Asset Reference or Structure, as one value, an Array or a Map. A Map field's **Get Save** node returns a Map, and **Set Save** takes one. A Structure field holds any Structure without object references, such as an **Int Range** or a **Float Curve** ([Curves and ranges](curves-and-ranges.md)); choose it under **Structure**. An Enum field holds one member of the Enum you choose under **Enum**. To keep the fields in one place, a Save Game can take them from a [Data Definition](../assets/save-game.md#fields-from-a-data-definition). Renaming a field keeps existing saves working. When an older save loads, fields it does not have get their default value.
+Fields can be Bool, Int, Float, String, Tag, TagContainer, Enum, Vector2, Vector3, Vector4, Rotator, Quaternion, Color, Palette Color, Transform, Actor Reference, Class Reference, Asset Reference or Structure, as one value, an Array or a Map. A Map field's **Get Save** node returns a Map, and **Set Save** takes one. A Structure field holds any Structure without object references, such as an **Int Range** or a **Float Curve** ([Curves and ranges](curves-and-ranges.md)), Map fields included; choose it under **Structure**. An Enum field holds one member of the Enum you choose under **Enum**. To keep the fields in one place, a Save Game can take them from a [Data Definition](../assets/save-game.md#fields-from-a-data-definition). Renaming a field keeps existing saves working. When an older save loads, fields it does not have get their default value.
 
 ## Save and load
 
@@ -49,9 +49,11 @@ A **Set Save** node given a value its field cannot hold, such as text for an Int
 
 ## Save actors
 
-To save an actor's position and selected variables, add a [Save Game](../components/save-game.md) component to it (**Add Component > General > Save Game**) and pick what to save. A moving physics body saves where its last physics step left it, not the pose drawn between steps. Actors spawned during play also need [Register Save Actor](class/register-save-actor.md) with a persistent ID. [Event On Game Loaded](class/event-on-game-loaded.md) runs on the Game Instance and Game Subsystems after a load has restored them. Restored actors do not run Event Begin Play again; to let them react to a load, bind them to an [Event Dispatcher](event-dispatchers.md) that the Game Instance calls from On Game Loaded.
+To save an actor's position and selected variables, add a [Save Game](../components/save-game.md) component to it (**Add Component > General > Save Game**) and pick what to save. A moving physics body saves where its last physics step left it, not the pose drawn between steps. An actor starts at rest where a load or [New Game](class/new-game.md) puts it; its speed is not saved. Actors spawned during play also need [Register Save Actor](class/register-save-actor.md) with a persistent ID. [Event On Game Loaded](class/event-on-game-loaded.md) runs on the Game Instance and Game Subsystems after a load has restored them. Restored actors do not run Event Begin Play again; to let them react to a load, bind them to an [Event Dispatcher](event-dispatchers.md) that the Game Instance calls from On Game Loaded.
 
 Saved actors belong to the scene that is active when you save; switch to that scene before loading. Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
+
+A saved variable that names an actor or component destroyed since is saved as empty. An actor whose parent was destroyed is saved without a parent.
 
 Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
 

@@ -8,6 +8,8 @@ import {
   PanelFrame,
   PinTypePicker,
   PropertyGrid,
+  PropertySectionTitle,
+  VariableTypeFields,
   assetRowIdentity,
   selectedPickerIdentity,
   type PropertyRow,
@@ -22,6 +24,8 @@ import {
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
+import { DataValueEditor } from "../components/data-value-editor";
+import { useDataCatalog } from "../lib/use-data-catalog";
 import { enumMemberNameError, patchEnumMember, patchStructureField, structureFieldNameError } from "../lib/asset-settings";
 import {
   collectEnumMembers,
@@ -53,6 +57,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
   const [typeAssetPickerOpen, setTypeAssetPickerOpen] = useState(false);
   /** The Default row the asset picker fills: the whole value or one Structure field. */
   const [defaultAssetPick, setDefaultAssetPick] = useState<{ rowId: string; assetType: string } | null>(null);
+  const dataCatalog = useDataCatalog();
   const doc = useOpenDocument(documentId);
   const payload = (doc?.content ?? {}) as Record<string, unknown>;
   const kind = doc?.ref.kind;
@@ -152,6 +157,10 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
     const isStruct = field.typeId === "struct";
     const isEnum = field.typeId === "enum";
     const typeClassId = field.typeClassId?.trim() ?? "";
+    const container = field.container === "array" || field.container === "map" ? field.container : "single";
+    /** An Array or a Map starts empty; a single value takes its type's default. */
+    const defaultFor = (typeId: string, classId: string | undefined, of: typeof container = container) =>
+      of === "single" ? defaultValueForMember(typeId, classId, typeSchemas) : [];
     const typeAsset = typeAssets.find((entry) => entry.guid === typeClassId);
     const typeAssetIdentity = assetRowIdentity(
       typeAsset
@@ -180,6 +189,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
         })),
         onPickAsset: (rowId, assetType) => setDefaultAssetPick({ rowId, assetType }),
         unit: field.unit,
+        container,
       },
     );
     const unitRow = valueUnitRow("structure-field-unit", field.typeId, field.unit, (unit) =>
@@ -220,11 +230,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
                   patchStructureField(asset, selectedIndex, {
                     typeId,
                     typeClassId: nextTypeClassId,
-                    defaultValue: defaultValueForMember(
-                      typeId,
-                      nextTypeClassId,
-                      typeSchemas,
-                    ),
+                    defaultValue: defaultFor(typeId, nextTypeClassId),
                     // Loading only applies to asset and Class references.
                     ...(carriesLoadingPolicy({ ...field, typeId }) ? {} : { loading: undefined }),
                     ...unitPatchForType(typeId),
@@ -255,6 +261,29 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
               </AssetPickerControl>
             </div>
           ) : null}
+          <VariableTypeFields
+            showType={false}
+            value={{ typeId: field.typeId, typeClassId: field.typeClassId, container, keyTypeId: field.keyTypeId, keyTypeClassId: field.keyTypeClassId }}
+            onChange={(next) => {
+              const isMap = next.container === "map";
+              const patch = {
+                container: next.container === "single" ? undefined : next.container,
+                keyTypeId: isMap ? next.keyTypeId ?? "string" : undefined,
+                keyTypeClassId: isMap ? next.keyTypeClassId : undefined,
+              };
+              commit(
+                patchStructureField(asset, selectedIndex, {
+                  ...patch,
+                  // Stored items and entries fit one container and one key type only.
+                  defaultValue: defaultFor(field.typeId, field.typeClassId, next.container),
+                  ...(carriesLoadingPolicy({ ...field, ...patch }) ? {} : { loading: undefined }),
+                }),
+              );
+            }}
+            classEntries={dataCatalog.classEntries}
+            typeAssets={typeAssets}
+            data-testid="structure-field-container"
+          />
           {carriesLoadingPolicy(field) ? (
             <AssetLoadingField
               value={field.loading}
@@ -270,6 +299,27 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
           ) : null}
           {unitRow ? <PropertyGrid rows={[unitRow]} /> : null}
           {defaultRows.length > 0 ? <PropertyGrid rows={defaultRows} /> : null}
+          {container === "single" ? null : (
+            <div>
+              <PropertySectionTitle>Default</PropertySectionTitle>
+              <DataValueEditor
+                field={field}
+                value={field.defaultValue ?? []}
+                defaultValue={[]}
+                onChange={(value) =>
+                  commit(
+                    patchStructureField(asset, selectedIndex, { defaultValue: value }),
+                    `structure:field:${selectedIndex}:defaultValue`,
+                  )
+                }
+                label="Default Value"
+                path={field.name}
+                disabled={false}
+                catalog={dataCatalog}
+                issues={[]}
+              />
+            </div>
+          )}
           <AssetPicker
             open={typeAssetPickerOpen}
             onOpenChange={setTypeAssetPickerOpen}
@@ -281,11 +331,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
               commit(
                 patchStructureField(asset, selectedIndex, {
                   typeClassId: guid ?? undefined,
-                  defaultValue: defaultValueForMember(
-                    field.typeId,
-                    guid ?? undefined,
-                    typeSchemas,
-                  ),
+                  defaultValue: defaultFor(field.typeId, guid ?? undefined),
                 }),
               );
               setTypeAssetPickerOpen(false);

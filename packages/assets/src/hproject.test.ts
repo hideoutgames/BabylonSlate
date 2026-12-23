@@ -10,6 +10,7 @@ import {
   decodeProjectZip,
   encodeProjectZip,
   exportProjectZip,
+  zipEntryPath,
   readProjectTree,
   rewriteProjectIdentity,
   writeProjectTree,
@@ -116,6 +117,9 @@ describe("hproject codec", () => {
       { path: ".git/objects/ab/cdef", data: text("history") },
       { path: ".git/lfs/objects/12/34/1234", data: text("lfs") },
       { path: "plugins/pack/.git/HEAD", data: text("ref: refs/heads/main\n") },
+      // A submodule's or worktree's pointer file, and a folder on a disk that ignores case.
+      { path: "plugins/module/.git", data: text("gitdir: ../../.git/modules/module\n") },
+      { path: "plugins/cased/.GIT/config", data: text("private") },
       { path: ".gitignore", data: text("layout.json\n") },
       { path: ".gitattributes", data: text("*.hasset binary\n") },
       { path: "assets/git.notes.hasset", data: text("asset") },
@@ -123,7 +127,7 @@ describe("hproject codec", () => {
 
     const paths = decodeProjectZip(await exportProjectZip(storage)).map((file) => file.path);
 
-    expect(paths.filter((path) => path.split("/").includes(".git"))).toEqual([]);
+    expect(paths.filter((path) => path.split("/").some((part) => part.toLowerCase() === ".git"))).toEqual([]);
     expect(paths).toEqual(expect.arrayContaining([".gitignore", ".gitattributes", "assets/git.notes.hasset", "project.json"]));
   });
 
@@ -223,5 +227,23 @@ describe("hproject codec", () => {
     ).toBe("keep");
     expect(JSON.parse(new TextDecoder().decode(rewritten.find((f) => f.path === "plugin.json")!.data)))
       .toMatchObject({ guid: "new", name: "New" });
+  });
+});
+
+describe("zipEntryPath", () => {
+  // `fflate` gives an unmarked name one character for each byte.
+  const bytes = (...values: number[]) => String.fromCharCode(...values);
+
+  it("reads an unmarked UTF-8 name and leaves a name in another encoding as it was", () => {
+    expect(zipEntryPath(`assets/Gr${bytes(0xc3, 0xb6, 0xc3, 0x9f)}e.hasset`)).toBe("assets/Größe.hasset");
+    // "Größe" in CP437 or Latin-1 is not UTF-8.
+    expect(zipEntryPath(`assets/Gr${bytes(0x94, 0xe1)}e.hasset`)).toBe(`assets/Gr${bytes(0x94, 0xe1)}e.hasset`);
+    expect(zipEntryPath("assets/Größe.hasset")).toBe("assets/Größe.hasset");
+    expect(zipEntryPath("assets/木.hasset")).toBe("assets/木.hasset");
+  });
+
+  it("never makes a parent folder or a separator out of bytes that only encode one the long way", () => {
+    const dots = `${bytes(0xc0, 0xae, 0xc0, 0xae)}${bytes(0xc0, 0xaf)}evil.txt`;
+    expect(zipEntryPath(dots)).toBe(dots);
   });
 });

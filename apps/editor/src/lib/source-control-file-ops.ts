@@ -1,4 +1,3 @@
-import type { DocumentAuthoringLock } from "../services/document-service";
 import { remapPathAfterFolderMove } from "./content-browser-helpers";
 
 export type LockPathState = "mine" | "theirs" | null;
@@ -6,14 +5,6 @@ export type LockPathState = "mine" | "theirs" | null;
 export interface LockTransferPair {
   from: string;
   to: string;
-}
-
-/**
- * Why no file can be renamed, moved or deleted right now, or null. While documents are read-only (Play is stopped, a
- * Simulation runs) an open one could not follow, and its next save would bring the old path or reference back.
- */
-export function fileChangeRefusal(lock: DocumentAuthoringLock): string | null {
-  return lock.readOnly ? lock.reason ?? "Documents are read-only right now." : null;
 }
 
 /** Returns a holder message when any path is locked by someone else. */

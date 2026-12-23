@@ -9,7 +9,7 @@ import { encodeGlbJsonBin } from "./importers/glb-parse";
 import { cookComplexCollision } from "./mesh-collision";
 import { normalizeModelPayload } from "./model-payload";
 
-/** Geometry at the file's own scale (Import Scale 1), so positions read as the fixture wrote them. */
+/** Geometry at the file's own scale (Import Scale 1), so positions read as the fixture wrote them, mirrored in X. */
 const AT_SOURCE_SCALE = normalizeModelPayload({ importScale: 1 });
 import { bytesOf, meshoptBoxGlb, meshoptFixtureGlb, type MeshoptFixtureCompression } from "./test-support/meshopt-gltf";
 
@@ -52,8 +52,8 @@ describe("EXT_meshopt_compression geometry", () => {
     "cooks float positions (no filter) and TRIANGLES indices, %s, exactly as the uncompressed file", async (compression) => {
       const plain = await meshoptBoxGlb("none", 2);
       expect(cooked(plain)).toEqual({
-        positions: [-1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1, -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1],
-        indices: [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 3, 2, 6, 3, 6, 7, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2],
+        positions: [1, -1, -1, -1, -1, -1, -1, 1, -1, 1, 1, -1, 1, -1, 1, -1, -1, 1, -1, 1, 1, 1, 1, 1],
+        indices: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 5, 4, 0, 1, 5, 3, 6, 2, 3, 7, 6, 0, 7, 3, 0, 4, 7, 1, 6, 5, 1, 2, 6],
         problem: null,
       });
       expect(cookedTriangles(await meshoptBoxGlb(compression, 2))).toEqual(cookedTriangles(plain));
@@ -75,7 +75,7 @@ describe("EXT_meshopt_compression geometry", () => {
       { bytes: bytesOf(positions), count: 4, byteStride: 8, mode: "ATTRIBUTES", vertex: true },
       { bytes: bytesOf(indices), count: 6, byteStride: 4, mode: "INDICES" },
     ]);
-    expect(cooked(plain)).toEqual({ positions: [-1, 0, 0, 1, 0, 0, -1, 2, 0, -1, 0, -2], indices: [0, 1, 2, 0, 2, 3], problem: null });
+    expect(cooked(plain)).toEqual({ positions: [1, 0, 0, -1, 0, 0, 1, 2, 0, 1, 0, -2], indices: [0, 2, 1, 0, 3, 2], problem: null });
     expect(cooked(compressed)).toEqual(cooked(plain));
   });
 
@@ -91,7 +91,7 @@ describe("EXT_meshopt_compression geometry", () => {
       bytes: bytesOf(positions), count: 3, byteStride: 12, mode: "ATTRIBUTES", vertex: true, filter: "EXPONENTIAL",
       filtered: MeshoptEncoder.encodeFilterExp(positions, 3, 12, 24, "Separate"),
     }]);
-    expect(cooked(plain)).toEqual({ positions: [0.5, -1.25, 3, 1, 2, -0.75, -2, 0.25, 0], indices: [0, 1, 2], problem: null });
+    expect(cooked(plain)).toEqual({ positions: [-0.5, -1.25, 3, -1, 2, -0.75, 2, 0.25, 0], indices: [0, 2, 1], problem: null });
     expect(cooked(compressed)).toEqual(cooked(plain));
   });
 
@@ -112,7 +112,7 @@ describe("EXT_meshopt_compression geometry", () => {
       meshes: [{ primitives: [{ attributes: { POSITION: 0, COLOR_0: 1 } }] }],
       nodes: [{ mesh: 0 }, { mesh: 0, translation: [0, 0, 5] }], scenes: [{ nodes: [0, 1] }], scene: 0,
     }, [{ bytes: new Uint8Array(vertices), count: 3, byteStride: 16, mode: "ATTRIBUTES", vertex: true }]);
-    expect(cooked(plain)).toEqual({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 5, 1, 0, 5, 0, 1, 5], indices: [0, 1, 2, 3, 4, 5], problem: null });
+    expect(cooked(plain)).toEqual({ positions: [0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, 5, -1, 0, 5, 0, 1, 5], indices: [0, 2, 1, 3, 5, 4], problem: null });
     const decode = vi.spyOn(MeshoptDecoder, "decodeGltfBuffer");
     try {
       expect(cooked(compressed)).toEqual(cooked(plain));
@@ -130,7 +130,7 @@ describe("EXT_meshopt_compression geometry", () => {
       accessors: [{ bufferView: 0, componentType: FLOAT, count: 3, type: "VEC3", min: [-h, 0, 0], max: [h, h, 0] }],
       meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], nodes: [{ mesh: 0 }], scenes: [{ nodes: [0] }], scene: 0,
     }, [{ bytes: bytesOf(positions), count: 3, byteStride: 12, mode: "ATTRIBUTES", vertex: true }], "optional-with-fallback", { corrupt: true });
-    expect(cooked(fallback)).toEqual({ positions: [-0.5, 0, 0, 0.5, 0, 0, 0, 0.5, 0], indices: [0, 1, 2], problem: null });
+    expect(cooked(fallback)).toEqual({ positions: [0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0], indices: [0, 2, 1], problem: null });
   });
 
   /** A required meshopt triangle whose extension (or file) `change` edits. */

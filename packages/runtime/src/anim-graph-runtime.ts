@@ -11,6 +11,7 @@ import {
   animTransitionEdgeId,
   defaultAnimVariableValue,
   evaluateAnimGraph,
+  resolvedClipAdditive,
   ANIM_DEFAULT_SLOT,
   type AnimClipCatalogEntry,
   type AnimSlotClip,
@@ -249,12 +250,14 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     const sprite = animGraphDimension(document) === "2d";
     if (!entry || entry.type !== (sprite ? "SpriteAnimation" : "Animation")) return null;
     const durationMs = typeof entry.durationMs === "number" && entry.durationMs > 0 ? entry.durationMs : 1000;
+    const additive = sprite ? undefined : resolvedClipAdditive(entry, this.clipCatalog);
     return {
       assetGuid: guid,
       clipName: sprite ? "" : entry.clipName ?? "",
       clipKind: sprite ? "sprite" : "animation",
       durationMs,
       ...(entry.events && entry.events.length > 0 ? { events: [...entry.events] } : {}),
+      ...(additive ? { additive } : {}),
       ...(!sprite && entry.rootMotion ? { rootMotion: entry.rootMotion } : {}),
     };
   }

@@ -275,7 +275,7 @@ describe("switching material domain", () => {
     expect(back.edges.map((edge) => edge.id)).toEqual(["e-color-output"]);
   });
 
-  it("puts a replaced output node where the old one was, without the old one's wires", () => {
+  it("puts a replaced output node where the old one was", () => {
     const doc = createDefaultMaterialDocument("Badge");
     doc.nodes = doc.nodes.map((node) => node.id === "output" ? { ...node, position: { x: 980, y: -40 } } : node);
     doc.nodes.push({ id: "sample", type: "texture.sample", position: { x: 340, y: 0 }, properties: {} });
@@ -284,7 +284,9 @@ describe("switching material domain", () => {
     expect(ui.nodes.filter((node) => node.type === "output.ui")).toEqual([
       { id: "output", type: "output.ui", position: { x: 980, y: -40 }, properties: {} },
     ]);
-    expect(ui.edges).toEqual([]);
+    expect(ui.edges).toEqual([
+      { id: "e-color-output", sourceNodeId: "baseColor", sourcePinId: "out", targetNodeId: "output", targetPinId: "color" },
+    ]);
 
     const particle = setMaterialDomain(ui, "particle");
     expect(particle.nodes.find((node) => node.type === "output.particle")).toMatchObject({ id: "output", position: { x: 980, y: -40 } });
@@ -407,7 +409,31 @@ describe("switching material domain", () => {
     expect(ui).toMatchObject({ domain: "ui", shadingModel: "unlit", blendMode: "translucent", twoSided: true });
     // The Surface terminal and the surface-only World Position go; UV is legal in both.
     expect(ui.nodes.map((node) => node.type).sort()).toEqual(["const.color", "input.uv", "output.ui"]);
-    expect(ui.edges).toEqual([]);
+    expect(ui.edges).toEqual([
+      { id: "e-color-output", sourceNodeId: "baseColor", sourcePinId: "out", targetNodeId: "output", targetPinId: "color" },
+    ]);
+  });
+
+  it("carries what feeds the old output's color and Opacity into the User Interface Output", () => {
+    const doc = createDefaultMaterialDocument("Badge");
+    doc.nodes.push(
+      { id: "sample", type: "texture.sample", position: { x: 0, y: 200 }, properties: {} },
+      { id: "fade", type: "const.float", position: { x: 0, y: 400 }, properties: { value: [0.5] } },
+    );
+    doc.edges = [
+      { id: "tint", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" },
+      { id: "rough", sourceNodeId: "fade", sourcePinId: "out", targetNodeId: "output", targetPinId: "roughness" },
+      { id: "fade", sourceNodeId: "fade", sourcePinId: "out", targetNodeId: "output", targetPinId: "opacity" },
+    ];
+    for (const domain of ["surface", "landscape", "decal"] as const) {
+      const ui = setMaterialDomain(setMaterialDomain(doc, domain), "ui");
+      expect(ui.edges, domain).toEqual([
+        { id: "tint", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "color" },
+        { id: "fade", sourceNodeId: "fade", sourcePinId: "out", targetNodeId: "output", targetPinId: "opacity" },
+      ]);
+    }
+    // Particle Color is a Particle-only node, so its wire goes with it.
+    expect(setMaterialDomain(createDefaultMaterialDocument("Sparks", "particle"), "ui").edges).toEqual([]);
   });
 
   it("drops User Interface nodes and the forced settings when leaving User Interface", () => {

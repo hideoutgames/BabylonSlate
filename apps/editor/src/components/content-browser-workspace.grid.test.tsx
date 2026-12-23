@@ -158,8 +158,22 @@ function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
     // Rename, Rename Folder and New Asset check the path a name gives; these paths fit every host.
     renamedAssetPath: (guid: string) => assets.find((asset) => asset.header.guid === guid)?.path ?? "",
     folderMoveError: () => null,
+    folderDeleteError: () => null,
     newAssetPath: (_rootId: string, folder: string, name: string, suffix: string) => (folder ? `${folder}/${name}${suffix}` : `${name}${suffix}`),
   };
+}
+
+/** A real registry over memory storage holding `files`, for what only the index and the disk decide. */
+async function registryOnDisk(files: Record<string, { type: string; guid: string } | Uint8Array>) {
+  const storage = new MemoryStorageAdapter("documents");
+  await storage.openDocumentsProject("test.hproject");
+  for (const [path, file] of Object.entries(files)) {
+    await storage.mkdir(path.slice(0, path.lastIndexOf("/")), true);
+    await storage.writeBinary(path, file instanceof Uint8Array ? file : await encodeAssetDocument({ ...file, name: file.guid, version: 1, payload: {} }));
+  }
+  const registry = new AssetRegistry(storage);
+  await registry.mountRoot(projectContentRoot());
+  return { storage, registry };
 }
 
 /** A picked `.zip` holding `entries`, readable as the import input reads files. */
@@ -1742,6 +1756,27 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(await screen.findByTestId("tree-row-assets/Characters/Rock.mat.hasset")).toBeTruthy();
   });
 
+  it("lists the tree's folders and assets in the grid's order, and follows Sort", async () => {
+    docs.thumbnailsEnabled = false;
+    // Guids run against the names, so an unsorted tree shows in either direction.
+    const named = (guid: string, name: string, type: string): IndexedAsset => {
+      const asset = { ...texture(0), path: `assets/${name}.hasset` };
+      asset.header = { ...asset.header, guid, name, type };
+      return asset;
+    };
+    installRegistry([named("guid-1", "Walnut", "Material"), named("guid-2", "birch", "Texture"), named("guid-3", "Aspen", "Texture")], ["Characters", "Props"]);
+    render(<ContentBrowserWorkspace />);
+    const tree = () => screen.getAllByTestId(/^tree-row-assets\//).map((row) => row.dataset.testid!.slice("tree-row-assets/".length));
+    const grid = () => Array.from(document.querySelectorAll("[data-asset-guid]"), (tile) => tile.getAttribute("data-asset-guid"));
+    expect(grid()).toEqual(["guid-3", "guid-2", "guid-1"]);
+    expect(tree()).toEqual(["Characters", "Props", "Aspen.hasset", "birch.hasset", "Walnut.hasset"]);
+
+    fireEvent.click(screen.getByTestId("content-browser-sort"));
+    fireEvent.click(await screen.findByTestId("content-browser-sort-name-desc"));
+    await waitFor(() => expect(grid()).toEqual(["guid-1", "guid-2", "guid-3"]));
+    expect(tree()).toEqual(["Props", "Characters", "Walnut.hasset", "birch.hasset", "Aspen.hasset"]);
+  });
+
   it("names asset types in words in the Filter menu, sorted by that name, and finds an asset by its type's name", async () => {
     const layer = texture(2);
     layer.path = "assets/Hud.scenelayer.hasset";
@@ -1983,6 +2018,49 @@ describe("ContentBrowserWorkspace grid window", () => {
     const closed = docs.closeDocumentsForPaths.mock.calls.flatMap(([paths]) => [...paths as Iterable<string>]);
     expect(closed).toContain("assets/tex-0.hasset");
     expect(closed).not.toContain("assets/tex-2.hasset");
+  });
+
+  it("changes nothing when a chosen folder holds a file its deletion would refuse", async () => {
+    docs.thumbnailsEnabled = false;
+    docs.closeDocumentsForPaths.mockClear();
+    const { storage, registry } = await registryOnDisk({
+      "assets/Actors/Hero.class.hasset": { type: "Class", guid: "hero" },
+      "assets/Broken/cut-short.hasset": new Uint8Array(),
+    });
+    docs.assetRegistry = registry;
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-folder-assets/Actors"));
+    fireEvent.click(screen.getByTestId("content-folder-assets/Broken"), { ctrlKey: true });
+    fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
+    fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
+    await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Delete Failed" })).toBeTruthy());
+
+    expect(screen.getByRole("alertdialog", { name: "Delete Failed" }).textContent).toContain("assets/Broken/cut-short.hasset");
+    expect(docs.replaceClassReferencesBeforeDelete).not.toHaveBeenCalled();
+    expect(docs.closeDocumentsForPaths).not.toHaveBeenCalled();
+    expect(await storage.exists("assets/Actors/Hero.class.hasset")).toBe(true);
+  });
+
+  it("repairs the assets a folder deletion removed before it failed", async () => {
+    docs.thumbnailsEnabled = false;
+    const { storage, registry } = await registryOnDisk({
+      "assets/Props/a.hasset": { type: "Material", guid: "a" },
+      "assets/Props/b.hasset": { type: "Material", guid: "b" },
+    });
+    const remove = storage.remove.bind(storage);
+    vi.spyOn(storage, "remove").mockImplementation(async (path) => {
+      if (path === "assets/Props/b.hasset") throw new Error("Storage unavailable");
+      await remove(path);
+    });
+    docs.assetRegistry = registry;
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-folder-assets/Props"));
+    fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
+    fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
+    await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Delete Failed" })).toBeTruthy());
+
+    expect(await storage.exists("assets/Props/a.hasset")).toBe(false);
+    expect(docs.repairAfterAssetDelete).toHaveBeenCalledWith(new Set(["a"]), new Set(), expect.any(Function), []);
   });
 
   it("repairs a deleted Class by its compile id, not its display name", async () => {

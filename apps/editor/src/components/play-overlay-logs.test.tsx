@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { Profiler } from "react";
 import type { Engine } from "@babylonjs/core";
 import { statsHudModel } from "@haptic/debugger";
-import { startPlaySession, type PlaySession } from "../services/play-session";
+import { GameSessionOwner } from "../services/game-session-owner";
+import { startPlaySession, type PlaySession, type PlaySessionResult } from "../services/play-session";
 import { PlayOverlay } from "./play-overlay";
 
 vi.mock("../services/play-session", () => ({ startPlaySession: vi.fn() }));
@@ -140,4 +141,19 @@ it("skips the hidden Stats HUD when the overlay renders for its own state", asyn
   await screen.findByTestId("debug-console-transcript");
   expect(renders.overlay).toBeGreaterThan(overlayRenders);
   expect(vi.mocked(statsHudModel).mock.calls.length).toBe(hudRenders);
+});
+
+it("closes a session that fails to start with its error in the Session Report and the Output Log", async () => {
+  vi.mocked(startPlaySession).mockImplementation(() => { throw new Error("The physics module did not load."); });
+  const owner = new GameSessionOwner<PlaySessionResult>();
+  const ticket = owner.begin("play")!;
+  const onClose = vi.fn<(result: PlaySessionResult) => void>();
+  appendLog.mockClear();
+  render(<PlayOverlay sharedEngine={{} as Engine} sessionOwner={owner} sessionTicket={ticket} onClose={onClose} />);
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  // The Play view and its console close with the session, so only what outlives them can tell the user.
+  expect(onClose.mock.calls[0]![0].diagnostics).toEqual([
+    expect.objectContaining({ severity: "error", message: expect.stringContaining("The physics module did not load.") }),
+  ]);
+  expect(appendLog.mock.calls.flat().join("\n")).toContain("The physics module did not load.");
 });

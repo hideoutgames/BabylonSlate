@@ -22,6 +22,7 @@ import type { JournalBuffer } from "../lib/journal-buffer";
 import { assertWritableUnderLock, lockedWriteRefusal } from "../lib/locked-writes";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import type { ProjectSaveState } from "../lib/project-save-state";
+import { assertFilesChangeable } from "../lib/file-change-refusal";
 import type { DocumentContent, DocumentService, OpenDocument } from "../services/document-service";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
@@ -298,6 +299,8 @@ export function useAssetFileOperations({
   }), [bump, documentService, enqueueProjectWrite, followFileRewrite, projectService, retireRewrittenHistory, setProjectDocument, projectDocumentRef, sourceControlRef, writeProjectInQueue]);
 
   const rewriteTypeMemberValues = useCallback((request: TypeMemberValuesRewrite) => enqueueProjectWrite(async () => {
+    // The tab refused its own edit then, so its values must not follow it, and no open tab could.
+    assertFilesChangeable(documentService.getAuthoringLock());
     cancelDebouncedSave();
     try {
       const registry = projectService.registry;
@@ -338,6 +341,7 @@ export function useAssetFileOperations({
           },
           {
             beforeWrite: (paths) => {
+              assertFilesChangeable(documentService.getAuthoringLock());
               if (paths.every((path) => path === typePath) && openChanges.length === 0) throw NOTHING_TO_REWRITE;
               const locked = new Set([...paths, ...openChanges.map((doc) => doc.ref.path), ...(typeTab ? [typeTab.ref.path] : [])]);
               for (const path of locked) {

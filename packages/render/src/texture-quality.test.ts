@@ -8,11 +8,13 @@ import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTa
 import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import type { Effect } from "@babylonjs/core/Materials/effect";
-import { installAssetBytes } from "@haptic/assets";
+import { installAssetBytes, packRawRgbaTexture } from "@haptic/assets";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { compileMaterialPlan } from "./material-compiler";
-import { ResourceCache } from "./resource-cache";
+import { setNearestTextures } from "./nearest-textures";
+import { acquireMaterialTexture, ResourceCache } from "./resource-cache";
 import { sceneRenderingSettings } from "./render-settings";
 import { QualityTextureBlock, TextureQualityPlugin } from "./texture-quality";
 
@@ -91,6 +93,59 @@ it("isolates scene sampler quality without duplicating uploads or reacquiring st
   } finally {
     a.dispose(); b.dispose(); lease.release(); cache.dispose(); first.dispose(); second.dispose(); engine.dispose();
   }
+});
+
+it.each([
+  ["an encoded image", () => new Uint8Array([1, 2, 3]), false],
+  ["an encoded image, switched on after the first draw", () => new Uint8Array([1, 2, 3]), true],
+  ["raw pixels", () => packRawRgbaTexture(2, 2, new Uint8Array(16).fill(255)), false],
+  ["raw pixels, switched on after the first draw", () => packRawRgbaTexture(2, 2, new Uint8Array(16).fill(255)), true],
+] as const)("draws the scene anisotropy variant of %s with Nearest Texture Filtering on the source's own upload", async (_name, bytes, late) => {
+  const engine = new NullEngine();
+  // As a real engine's: raw pixels are uploaded at once.
+  const createRaw = engine.createRawTexture.bind(engine), create = engine.createTexture.bind(engine);
+  const uploads: InternalTexture[] = [];
+  const uploaded = (texture: InternalTexture) => { uploads.push(texture); return texture; };
+  vi.spyOn(engine, "createRawTexture").mockImplementation((...args) => uploaded(Object.assign(createRaw(...args), { isReady: true })));
+  vi.spyOn(engine, "createTexture").mockImplementation((...args) => uploaded(create(...args)));
+  engine.getCaps().maxAnisotropy = 16;
+  const scene = new Scene(engine);
+  const cache = new ResourceCache();
+  if (!late) setNearestTextures(engine, true);
+  const lease = acquireMaterialTexture(cache, "tiles", engine, bytes())!;
+  await lease.ready;
+  const source = lease.resource, accounted = cache.accountedBytes();
+  const block = new QualityTextureBlock("sample");
+  block.texture = source;
+  const material = new NodeMaterial("floor", scene);
+  const effect = { setTexture: vi.fn(), setFloat: vi.fn(), setMatrix: vi.fn() } as unknown as Effect;
+  const modes = () => [source.samplingMode, block.texture!.samplingMode];
+  const nearest = [Texture.NEAREST_SAMPLINGMODE, Texture.NEAREST_SAMPLINGMODE], trilinear = [Texture.TRILINEAR_SAMPLINGMODE, Texture.TRILINEAR_SAMPLINGMODE];
+  try {
+    sceneRenderingSettings(scene).textureAnisotropy = 8;
+    block.bind(effect, material);
+    if (late) { expect(modes()).toEqual(trilinear); setNearestTextures(engine, true); }
+    expect(block.texture).not.toBe(source);
+    expect(block.texture!.anisotropicFilteringLevel).toBe(8);
+    expect(modes()).toEqual(nearest);
+    // One upload, so its accounted bytes are all there are.
+    expect(uploads).toEqual([source.getInternalTexture()]);
+    expect(cache.accountedBytes()).toBe(accounted);
+    setNearestTextures(engine, false);
+    expect(modes()).toEqual(trilinear);
+    setNearestTextures(engine, true);
+    expect(modes()).toEqual(nearest);
+    // Another tier while it is on, then both go with their last owner.
+    sceneRenderingSettings(scene).textureAnisotropy = 16;
+    block.bind(effect, material);
+    expect(block.texture!.anisotropicFilteringLevel).toBe(16);
+    expect(modes()).toEqual(nearest);
+    expect(uploads).toHaveLength(1);
+    block.dispose(); lease.release();
+    cache.flushUnreferenced();
+    expect(cache.accountedBytes()).toBe(0);
+    expect(uploads[0]!._references).toBe(0);
+  } finally { block.dispose(); lease.release(); cache.dispose(); scene.dispose(); engine.dispose(); }
 });
 
 it("binds the scene anisotropy variant through a compiled graph's image source", async () => {

@@ -2,15 +2,12 @@ import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { SerializedScene, ViewportMode } from "@haptic/core";
-import { isColliderVisualTree } from "./collider-visual";
 import type { EditorDropTransform } from "./editor-drop";
 import { actorVisualBounds } from "./editor-drop";
 import { viewCenterWorldPosition, worldPositionFromCanvas, type PlaceCanvas } from "./editor-place";
-import { isEditorHelperMesh } from "./helper-mesh";
-import { isSkyboxMesh } from "./skybox";
+import { isWorldSurface } from "./picking";
 
 /** Where a placement trace put a new actor. */
 export interface SurfacePlacement {
@@ -28,21 +25,6 @@ export interface SurfaceRest {
 
 const tuple = (v: Vector3): [number, number, number] => [v.x, v.y, v.z];
 
-/** Visible world geometry a placement may land on: no editor helpers, sky, lines or collider visuals. */
-function isPlacementSurface(mesh: AbstractMesh): boolean {
-  return (
-    mesh.isEnabled() &&
-    mesh.isVisible &&
-    mesh.visibility > 0 &&
-    !(mesh instanceof LinesMesh) &&
-    mesh.getTotalVertices() > 0 &&
-    !mesh.infiniteDistance &&
-    !isSkyboxMesh(mesh) &&
-    !isEditorHelperMesh(mesh) &&
-    !isColliderVisualTree(mesh)
-  );
-}
-
 /**
  * Trace from `origin` along `direction` up to `maxDistance`: the first
  * surface hit, or the point at the end of the trace with no normal.
@@ -54,7 +36,7 @@ export function traceSurfacePlacement(
   maxDistance: number,
 ): SurfacePlacement {
   const forward = direction.normalizeToNew();
-  const pick = scene.pickWithRay(new Ray(origin, forward, maxDistance), isPlacementSurface, false);
+  const pick = scene.pickWithRay(new Ray(origin, forward, maxDistance), isWorldSurface, false);
   if (pick?.hit && pick.pickedPoint && pick.distance <= maxDistance) {
     const normal = pick.getNormal(true, true) ?? forward.negate();
     // A back face (or a flipped normal) still places on the side facing the camera.

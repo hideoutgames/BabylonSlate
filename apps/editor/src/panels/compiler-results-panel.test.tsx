@@ -316,6 +316,24 @@ describe("CompilerResultsPanel", () => {
     expect(details.queryByText(/Node: |Pin: /)).toBeNull();
   });
 
+  it("stops looking a row's missing asset up when a read adds nothing", async () => {
+    const findAsset = vi.spyOn(reportLocationSources, "findAsset");
+    try {
+      diagnostics.current = [
+        { severity: "error", code: "x", message: "Gone", assetGuid: "assets/Gone.class.hasset", graphId: "graph:assets/Gone.class.hasset", nodeId: "tick" },
+        { severity: "error", code: "x", message: "Far", assetGuid: "assets/Arena.class.hasset", graphId: "graph:assets/Arena.class.hasset", nodeId: "far" },
+      ];
+      render(<CompilerResultsPanel {...({} as IDockviewPanelProps)} />);
+      // The asset that is still there gets its node's name.
+      await waitFor(() => expect(screen.getByText(/Tick/)).toBeTruthy());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      // Both assets once, then the missing one again when the other's content arrives: a miss is not stored.
+      expect(findAsset.mock.calls.map(([ref]) => ref)).toEqual(["assets/Gone.class.hasset", "assets/Arena.class.hasset", "assets/Gone.class.hasset"]);
+    } finally {
+      findAsset.mockRestore();
+    }
+  });
+
   it("keeps the rows Play reported for other assets and the Scene's script when its checks run again", () => {
     render(<CompilerResultsPanel {...({} as IDockviewPanelProps)} />);
     const update = setDiagnostics.mock.lastCall![1] as { replaces: (d: Diagnostic) => boolean };

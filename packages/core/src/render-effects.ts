@@ -383,7 +383,16 @@ export function resolveRenderEffectsSettings(project: unknown, overrides?: unkno
   return resolved as unknown as RenderEffectsSettings;
 }
 
-/** Project assets the effects block references; exports and Play must load them. */
+/**
+ * Whether a Scene document turns Color Grading on without choosing a LUT of its own: it shows the project's, and so
+ * requires it even while the project has Color Grading off.
+ */
+export function sceneUsesProjectLut(scene: unknown): boolean {
+  const { colorGrading } = normalizeRenderEffectsOverrides(object(object(scene).settings).effectsOverrides);
+  return colorGrading?.enabled === true && colorGrading.lutTextureGuid === undefined;
+}
+
+/** Project assets the effects block references; exports and Play must load them. `sceneUsesProjectLut` adds a Scene's. */
 export function renderEffectsAssetGuids(effects: RenderEffectsSettings | undefined): string[] {
   const guid = effects?.colorGrading.enabled ? effects.colorGrading.lutTextureGuid : null;
   return guid ? [guid] : [];

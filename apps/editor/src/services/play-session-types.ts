@@ -49,6 +49,11 @@ import type {
 export interface PlaySessionResult {
   diagnostics: SessionReportEntry[];
   droppedDiagnostics: number;
+  /**
+   * The whole report once the stopped worker finished, when its End Play raised diagnostics after `diagnostics` was
+   * read; null when it raised none. In process, `diagnostics` holds them already. Never rejects.
+   */
+  lateDiagnostics?: Promise<{ diagnostics: SessionReportEntry[]; droppedDiagnostics: number } | null>;
   textureCountBefore: number;
   /**
    * Settles after the shared-Engine teardown confirms actual release and a

@@ -24,8 +24,9 @@ Double-tap a Structure to open it.
 | Name | The field's name. It cannot be empty or the same as another field's name (capitals count); a refused name is not applied, and the reason shows under it. Any other characters are allowed. |
 | Type | The kind of value the field holds. See [Pin Types](../scripting/pin-types.md). |
 | Enum Type, Record Type | For an **Enum** or **Structure / Data Definition** field: which Enum, Structure or Data Definition it uses. |
+| Container | **Single**, **Array** or **Map**. A Map also asks for a **Key Type**. Changing it empties the field's default. |
 | Loading | For Asset and Class fields. **Hard (Load With Owner)**, the default, loads with the object that holds it; **Soft (Load on Demand)** loads on first use. Make and Break draw a Soft field's pin dashed. See [Soft and Hard assets](../scripting/variables.md#soft-and-hard-assets). |
-| Default | The field's starting value. The editor depends on the type. |
+| Default | The field's starting value. The editor depends on the type. An Array lists its items and a Map its entries, with **Add Item** or **Add Entry**. |
 
 ## Notes
 

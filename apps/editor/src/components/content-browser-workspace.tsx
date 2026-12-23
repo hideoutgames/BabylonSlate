@@ -290,6 +290,7 @@ function ContentBrowserWorkspaceBody({
     folderRoot,
     isReadOnlyFolder,
     folderTrees,
+    sortedFolderTrees,
     allAssets,
     treeAssets,
     referenceAssets,
@@ -456,7 +457,7 @@ function ContentBrowserWorkspaceBody({
     toggleFolderExpanded,
     revealFolder,
   } = useContentBrowserTreeState({
-    folderTrees,
+    folderTrees: sortedFolderTrees,
     treeAssets,
     assetsByGuid,
     selectedFolderPath,
@@ -495,7 +496,7 @@ function ContentBrowserWorkspaceBody({
     [orderedTileHits, selectedFolderPaths, selectedGuids, selecting, tileAnchorKey],
   );
 
-  const { scrollerRef, slice, spacerHeight, thumbnailUrls, tileLocks } = useContentBrowserMountedTiles({
+  const { scrollerRef, attachScroller, slice, spacerHeight, thumbnailUrls, tileLocks } = useContentBrowserMountedTiles({
     gridItems,
     hidden,
     classParentOf,
@@ -1095,7 +1096,7 @@ function ContentBrowserWorkspaceBody({
               setSelectedGuids(new Set());
               setSelectedFolderPaths(new Set());
             }}
-            scrollerRef={scrollerRef}
+            attachScroller={attachScroller}
             searchPending={searchPending}
             emptyGridBind={emptyGridBind}
             selecting={selecting}

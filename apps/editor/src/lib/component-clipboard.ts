@@ -25,6 +25,7 @@ const CONSTRAINT_TARGET_KEYS = ["targetActorId"] as const;
 const OTHER_REFERENCE_KEYS: Readonly<Record<string, readonly string[]>> = {
   RenderTargetCaptureComponent: ["actorIds"],
   [DEFORMER_COMPONENT_CLASS_ID]: ["targetMeshComponentId"],
+  MovementComponent: ["colliderComponentId"],
   // The streamed Scene and the label it writes on the actor's editor-only 3D Text (`setSceneStreamingTarget`).
   SceneStreamingComponent: ["sceneGuid", "sceneName"],
   WaterBuoyancyComponent: ["waterActorId"],

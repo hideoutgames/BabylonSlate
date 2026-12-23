@@ -2,6 +2,7 @@ export { authoredActorTransformUnder, authoredActorWorldTransform } from "./auth
 export * from "./editor-clear-color";
 export * from "./create-engine";
 export { createEngine } from "./editor-engine";
+export { authoredComponentRelativeTransform } from "./authored-transform-matrices";
 export { editorEngineFeatures, type EditorEngineFeatures } from "./editor-engine-features";
 export * from "./context-lost-error";
 export {

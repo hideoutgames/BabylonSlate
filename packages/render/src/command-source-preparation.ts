@@ -43,6 +43,7 @@ interface SlotSources {
   /** Queued, loading or waiting for those before them, in the order they arrived. */
   pending: Map<string, Request>;
   retained: Map<string, { release: () => void; representationKey: string }>;
+  /** Reported by `whenReady` until the same kind and component is assigned again; they hold back nothing else. */
   failures: Map<string, Error>;
   followers: Follower[];
   /** The actor whose effects it holds. */

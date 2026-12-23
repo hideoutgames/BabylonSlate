@@ -572,7 +572,7 @@ export class DocumentEditingService {
     for (const docId of edited) {
       const doc = this.documents.getDocument(docId);
       if (!doc || !isAssetDocumentKind(doc.ref.kind)) continue;
-      const loaded = await this.project.loadDocument(doc.ref.kind, doc.ref.path);
+      const loaded = await this.project.loadDocument(doc.ref.kind, doc.ref.path, { forTab: true });
       if (!current()) return { outcome: "aborted" };
       this.documents.replaceLoadedContent(docId, editorTabContentForKind(doc.ref.kind, loaded) as DocumentContent);
       this.editSession.dropDocument(docId);
