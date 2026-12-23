@@ -14,6 +14,7 @@ import {
   type LayerComponentPreview,
   type SceneLayerRect,
 } from "@haptic/core";
+import { onContextRestored } from "./context-restore";
 import { createDepthTextureTarget } from "./depth-texture-target";
 import { EditorSceneSync, type EditorSceneSyncOptions } from "./editor-scene-sync";
 import type { MeshAssetContext } from "./mesh-assets";
@@ -133,10 +134,12 @@ export class EditorLayerPreviews {
     return false;
   }
 
-  dispose(): void {
+  /** Resolves once every preview's renderer is released, and its Scene and target with it. */
+  dispose(): Promise<void> {
     this.disposed = true;
-    for (const preview of this.previews.values()) this.release(preview);
+    const released = [...this.previews.values()].map((preview) => this.release(preview));
     this.previews.clear();
+    return Promise.all(released).then(() => {});
   }
 
   private create(key: string, drawSize: readonly [number, number]): Preview {
@@ -165,6 +168,8 @@ export class EditorLayerPreviews {
       preparationPriority: "background", releaseMaterialInstance, validateMaterialParameter,
       ...(resolveMaterial ? { resolveMaterial: (guid: string, options?: Parameters<typeof resolveMaterial>[1]) => resolveMaterial(guid, { ...options, scene }) } : {}),
     });
+    // The restored context's target is empty.
+    onContextRestored(scene, () => this.redraw(key));
     return { key, scene, camera, sync, renderer: new SceneRenderCoordinator(scene), target, applied: null, drawn: false, applying: null, controller: null };
   }
 
@@ -197,19 +202,17 @@ export class EditorLayerPreviews {
     preview.applying = applying;
   }
 
-  private release(preview: Preview): void {
+  private release(preview: Preview): Promise<void> {
     preview.applying = null;
     preview.controller?.abort();
     preview.camera.outputRenderTarget = null;
     preview.sync.dispose();
     void preview.renderer.retire().catch(() => {});
-    void preview.renderer.whenReleased().then(() => {
+    const dispose = () => {
       preview.target.dispose();
       preview.scene.dispose();
-    }, () => {
-      preview.target.dispose();
-      preview.scene.dispose();
-    });
+    };
+    return preview.renderer.whenReleased().then(dispose, dispose);
   }
 }
 

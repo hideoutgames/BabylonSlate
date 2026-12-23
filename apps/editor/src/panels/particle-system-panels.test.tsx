@@ -266,6 +266,25 @@ describe("ParticleSystemPreview", () => {
     expect(harness.loadAssetDocument).toHaveBeenCalledOnce();
   });
 
+  it("follows an open tab of an emitter that a slot's Particle Graph spawns", async () => {
+    const spawning = { ...graph(), nodes: [...graph().nodes,
+      { id: "spawn", type: "trigger.spawn", position: { x: 0, y: 0 }, properties: { emitterGuid: "em-2" } }] };
+    harness.loadAssetDocument.mockImplementation(async (kind: string) => kind === "particle-graph" ? spawning : withMaterial);
+    const smoke = (capacity: number) => ({ ref: { kind: "particle-emitter", path: "assets/Smoke.emitter.hasset" },
+      content: { ...withMaterial, emitter: { ...withMaterial.emitter, capacity } } });
+    const payload = { ...system, emitterGuids: ["pg-1"] };
+    const spawnedCapacity = () => {
+      const spawned = harness.services[0] ? appliedLibraries().at(-1)?.emitters.get("em-2") : undefined;
+      return spawned?.kind === "basic" ? spawned.payload.emitter.capacity : null;
+    };
+    harness.openDocuments = [smoke(100)];
+    const view = renderPreview(payload);
+    await waitFor(() => expect(spawnedCapacity()).toBe(100));
+    harness.openDocuments = [smoke(200)];
+    view.rerender(<ParticleSystemPreview payload={payload as unknown as Record<string, unknown>} />);
+    await waitFor(() => expect(spawnedCapacity()).toBe(200));
+  });
+
   it("names a loaded emitter without a Material instead of drawing a blank canvas", async () => {
     harness.loadAssetDocument.mockResolvedValue(emitter);
     renderPreview(system);

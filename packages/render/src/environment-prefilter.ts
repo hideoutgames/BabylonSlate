@@ -42,11 +42,13 @@ type Entry = {
   ready: Promise<void>;
   references: number;
   parkedTimer: ReturnType<typeof setTimeout> | null;
+  /** Holds no usable light (its filter failed, or its context was lost): nobody retains it anew, and it is never parked. */
   failed: boolean;
 };
 type EngineCache = {
   entries: Map<InternalTexture, Entry>;
   lost: Observer<AbstractEngine>;
+  restored: Observer<AbstractEngine>;
   disposed: Observer<AbstractEngine>;
 };
 const caches = new WeakMap<AbstractEngine, EngineCache>();
@@ -133,6 +135,15 @@ export function createFilteredEnvironmentTarget(engine: AbstractEngine, faceSize
   if (!lease) return null;
   let target: RenderTargetWrapper | undefined;
   let cube: CubeTexture | undefined;
+  let lost: Observer<AbstractEngine> | null = null;
+  let restored: Observer<AbstractEngine> | null = null;
+  const dispose = () => {
+    engine.onContextLostObservable.remove(lost);
+    engine.onContextRestoredObservable.remove(restored);
+    cube?.dispose();
+    target?.dispose();
+    void releaseManagedRenderLeaseAfterDisposal(engine, lease);
+  };
   try {
     target = engine.createRenderTargetCubeTexture(size, {
       format: Constants.TEXTUREFORMAT_RGBA,
@@ -145,8 +156,12 @@ export function createFilteredEnvironmentTarget(engine: AbstractEngine, faceSize
       samplingMode: Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
       label: "Filtered environment",
     });
-    // Every mip is written by the filter; nothing may regenerate them over it.
-    target.texture!.generateMipMaps = false;
+    // Every mip is written by the filter; nothing may regenerate them over it. A restored context's target is made from
+    // what the texture says of itself, so it says it has mips meanwhile.
+    const internal = target.texture!;
+    internal.generateMipMaps = false;
+    lost = engine.onContextLostObservable.add(() => { internal.generateMipMaps = true; });
+    restored = engine.onContextRestoredObservable.add(() => { internal.generateMipMaps = false; });
     engine.updateTextureWrappingMode(target.texture!, Constants.TEXTURE_CLAMP_ADDRESSMODE, Constants.TEXTURE_CLAMP_ADDRESSMODE, Constants.TEXTURE_CLAMP_ADDRESSMODE);
     // An engine-bound wrapper sharing the target's texture: Scene disposal never drops it.
     cube = new CubeTexture("", engine);
@@ -158,21 +173,16 @@ export function createFilteredEnvironmentTarget(engine: AbstractEngine, faceSize
     cube._prefiltered = true;
     lease.commit([{ handle: target.texture!, bytes, category: "environment" }]);
   } catch (error) {
-    cube?.dispose();
-    target?.dispose();
-    void releaseManagedRenderLeaseAfterDisposal(engine, lease);
+    dispose();
     throw error;
   }
-  const owned = { cube, target };
   let released = false;
   return {
     cube, target, size,
     release: () => {
       if (released) return;
       released = true;
-      owned.cube.dispose();
-      owned.target.dispose();
-      void releaseManagedRenderLeaseAfterDisposal(engine, lease);
+      dispose();
     },
   };
 }
@@ -198,12 +208,18 @@ export function retainFilteredEnvironment(
       }
     };
     const lost = engine.onContextLostObservable.add(clearParked);
+    // The filter drew the held cubes, so the restored context's are empty: the next holder filters its source again.
+    const restored = engine.onContextRestoredObservable.add(() => {
+      for (const item of entries.values()) item.failed = true;
+      entries.clear();
+    });
     const disposed = engine.onDisposeObservable.addOnce(() => {
       engine.onContextLostObservable.remove(lost);
+      engine.onContextRestoredObservable.remove(restored);
       for (const [key, item] of [...entries]) dropEntry(entries, key, item);
       caches.delete(engine);
     });
-    bucket = { entries, lost, disposed };
+    bucket = { entries, lost, restored, disposed };
     caches.set(engine, bucket);
   }
   const cache = bucket.entries;

@@ -574,7 +574,6 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       return next;
     });
   }, []);
-  const sceneViewportLoading = loadingSceneViewports.size > 0;
 
   useEffect(() => {
     return attachLifecyclePause((paused) => {
@@ -645,6 +644,9 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     sessionState,
     appendLog,
   });
+  // Also while the project's Engine starts again, under its own Updating Rendering: the views load right after it.
+  const sceneViewportLoading = loadingSceneViewports.size > 0 ||
+    (projectOpen && (projectEngineState.phase === "preparing" || projectEngineState.phase === "initializing"));
 
   // Nearest Texture Filtering is the shared Engine's: every editor view and overlay Play draws with it.
   const nearestTextures = projectDocument ? nearestTextureFiltering(projectDocument.settings.twoD) : false;

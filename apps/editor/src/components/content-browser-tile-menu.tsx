@@ -26,6 +26,8 @@ import {
 import type { ProjectDocument } from "@haptic/core";
 import { pickImportFiles } from "@haptic/vfs";
 import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
+import { assertMsdfAtlasWritable } from "../lib/font-msdf-atlas";
+import type { LockLookup } from "../lib/locked-writes";
 import { thumbnailJobsFor } from "../lib/thumbnail-jobs";
 import type { useKeybindings } from "../context/keybind-context";
 import {
@@ -62,6 +64,7 @@ export interface ContentBrowserTileMenuDeps {
   menuTargetGuidsRef: RefObject<string[]>;
   menuTargetFoldersRef: RefObject<string[]>;
   assetRegistry: AssetRegistry | null;
+  sourceControl: LockLookup;
   projectGuid: string | null;
   projectDocument: ProjectDocument | null;
   thumbnailsEnabled: boolean;
@@ -103,6 +106,7 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
     menuTargetGuidsRef,
     menuTargetFoldersRef,
     assetRegistry,
+    sourceControl,
     projectGuid,
     projectDocument,
     thumbnailsEnabled,
@@ -224,6 +228,7 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
             try {
               for (const [index, file] of prepared.entries()) {
                 updateImportProgress(controller.signal, { phase: file.name, completed: index, total: prepared.length, fraction: null });
+                assertMsdfAtlasWritable(assetRegistry, guid, sourceControl);
                 await assetRegistry.importFile(
                   asset.rootId,
                   browse.relative,

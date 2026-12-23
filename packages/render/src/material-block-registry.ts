@@ -47,7 +47,6 @@ import { SmoothStepBlock } from "@babylonjs/core/Materials/Node/Blocks/smoothSte
 import { StepBlock } from "@babylonjs/core/Materials/Node/Blocks/stepBlock";
 import { SubtractBlock } from "@babylonjs/core/Materials/Node/Blocks/subtractBlock";
 import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
-import { TriPlanarBlock } from "@babylonjs/core/Materials/Node/Blocks/triPlanarBlock";
 import {
   TrigonometryBlock,
   TrigonometryBlockOperations,
@@ -76,6 +75,7 @@ import { componentCount, customGlslInterface, materialGradientStops, swizzleComp
 import { customGlslFunctionName } from "./material-glsl-diagnostics";
 import { UserInterfaceProgressBlock, UserInterfaceShapeBlock, type UserInterfaceShape } from "./user-interface-blocks";
 import { ColorEncodingBlock } from "./color-encoding-block";
+import { UprightTriPlanarBlock } from "./upright-triplanar-block";
 
 /**
  * One lowered operation realised as Babylon blocks.
@@ -1121,7 +1121,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "texture.triplanar": (context) => {
     const { name, operation, plumbing } = context;
     if (!plumbing.worldPosition || !plumbing.worldNormal) throw new Error("Triplanar is only available in a Surface material");
-    const block = new TriPlanarBlock(name);
+    const block = new UprightTriPlanarBlock(name);
     block.convertToLinearSpace = operation.properties.colorSpace !== "data";
     // The absolute world position, so the pattern stays put when the render origin moves.
     const position = ADAPTERS["input.worldPosition"]!({ ...context, name: `${name}_position` });

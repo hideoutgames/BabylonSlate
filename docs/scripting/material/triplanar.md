@@ -31,5 +31,6 @@ Samples a texture along the three world axes and blends the results by the surfa
 ## Notes
 
 - The texture is placed by world position, so it stays put when the mesh moves and lines up across neighbouring meshes.
+- Seen from outside, the texture is upright and the right way round on walls. On floors and ceilings its top points to +Z.
 - Costs three texture samples.
 - Only in Surface, Landscape and Decal materials, in the fragment stage.

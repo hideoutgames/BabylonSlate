@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
 import { generateAndAttachMsdfAtlas, msdfProgressFraction } from "../lib/font-msdf-atlas";
+import type { LockLookup } from "../lib/locked-writes";
 import { ImportProgressDialog, type ImportProgress } from "./import-progress-dialog";
 import { MsdfAtlasOptionsDialog } from "./msdf-atlas-dialog";
 
@@ -23,9 +24,11 @@ type Outcome = { title: string; message: string };
  */
 export function useMsdfAtlasGeneration({
   assetRegistry,
+  sourceControl,
   onGenerated,
 }: {
   assetRegistry: AssetRegistry | null;
+  sourceControl: LockLookup;
   onGenerated?: (fontGuid: string, report: MsdfAtlasReport) => void | Promise<void>;
 }): { request: (target: Target) => void; running: boolean; dialogs: ReactNode } {
   const [target, setTarget] = useState<Target | null>(null);
@@ -44,6 +47,7 @@ export function useMsdfAtlasGeneration({
     setProgress({ title, phase: font.name, completed: 0, total: 1, fraction: 0, canceling: false });
     try {
       const report = await generateAndAttachMsdfAtlas(assetRegistry, font.guid, options, {
+        sourceControl,
         payload: font.payload,
         signal: controller.signal,
         onProgress: (step) => setProgress((current) => current && {
@@ -67,7 +71,7 @@ export function useMsdfAtlasGeneration({
       job.current = null;
       setProgress(null);
     }
-  }, [assetRegistry, onGenerated]);
+  }, [assetRegistry, onGenerated, sourceControl]);
 
   const request = useCallback((next: Target) => {
     if (!job.current) setTarget(next);

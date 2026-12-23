@@ -21,6 +21,8 @@ type MeshEnvironmentResolver = (mesh: AbstractMesh) => BaseTexture | null;
 const resolvers = new WeakMap<Scene, MeshEnvironmentResolver>();
 /** Bumped when a resolved cube's bound values (its projection box) change in place. */
 const revisions = new WeakMap<BaseTexture, number>();
+/** Per Scene, bumped by every change of what its resolver answers or of what a resolved cube shows. */
+const sceneRevisions = new WeakMap<Scene, number>();
 /** The cube, and its revision, each material's uniforms last bound, so a switch or change forces a rebind. */
 const lastBound = new WeakMap<Material, { view: BaseTexture | null; revision: number }>();
 
@@ -32,14 +34,26 @@ let installed = false;
 
 /** Route `scene`'s PBR and Node materials through `resolver`; null restores scene-wide lighting. */
 export function setMeshEnvironmentResolver(scene: Scene, resolver: MeshEnvironmentResolver | null): void {
+  noteMeshEnvironmentDrawn(scene);
   if (!resolver) { resolvers.delete(scene); return; }
   install();
   resolvers.set(scene, resolver);
 }
 
 /** `view`'s box moved or resized: materials that bound it rebind its uniforms on their next draw, frozen ones included. */
-export function markMeshEnvironmentChanged(view: BaseTexture): void {
+export function markMeshEnvironmentChanged(scene: Scene, view: BaseTexture): void {
   revisions.set(view, (revisions.get(view) ?? 0) + 1);
+  noteMeshEnvironmentDrawn(scene);
+}
+
+/** A cube that lights some of `scene`'s meshes shows something else: an image that keeps what they looked like is stale. */
+export function noteMeshEnvironmentDrawn(scene: Scene): void {
+  sceneRevisions.set(scene, meshEnvironmentRevision(scene) + 1);
+}
+
+/** Changes whenever a cube of `scene`'s own meshes (not the Scene's) comes, goes, moves or is drawn again. */
+export function meshEnvironmentRevision(scene: Scene): number {
+  return sceneRevisions.get(scene) ?? 0;
 }
 
 /**

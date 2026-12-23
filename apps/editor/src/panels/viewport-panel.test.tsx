@@ -17,6 +17,7 @@ import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, text
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { playAudioLibraryFromAssets } from "../lib/play-audio";
 import { holdRenderingUpdates } from "../lib/rendering-update-holds";
+import { materialGuidsFromScenes } from "../lib/play-content";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 import type { SimulationViewport } from "../services/simulation-viewport";
 
@@ -759,6 +760,29 @@ describe("ViewportPanel engine", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 180)); });
     expect(createEngineMock).toHaveBeenCalledOnce();
     expect(handle.presentFirstFrame).toHaveBeenCalledTimes(2);
+  });
+
+  it("applies a value of the Scene's Post-Processing overrides live, with no dialog over the Inspector", async () => {
+    const scene = createDefaultScene();
+    const open = (weight: number) => {
+      documents.openDocuments = [{
+        id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+        content: { ...scene, settings: { ...scene.settings, effectsOverrides: { bloom: { enabled: true, weight } } } },
+      }];
+    };
+    open(0.25);
+    const view = renderViewport();
+    await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    const presented = handle.presentFirstFrame.mock.calls.length;
+    handle.loadScene.mockClear();
+    open(0.3);
+    view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
+    await waitFor(() => expect(handle.loadScene.mock.calls.at(-1)?.[0].settings.effectsOverrides).toEqual({ bloom: { enabled: true, weight: 0.3 } }));
+    // Longer than a rendering update's coalescing delay.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    expect(screen.queryByTestId("scene-loading-dialog")).toBeNull();
+    expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true");
+    expect(handle.presentFirstFrame).toHaveBeenCalledTimes(presented);
   });
 
   it("recreates compiled material ownership when shading changes while keeping the project Engine", async () => {
@@ -1794,6 +1818,29 @@ describe("ViewportPanel engine", () => {
       refresh();
       await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
       expect([...handle.setMeshAssets.mock.calls.at(-1)![0][installed].keys()]).toEqual(["chosen"]);
+    });
+
+    it("loads a Material that only a Timeline Clip's key sets on a Mesh", async () => {
+      useAssets([asset("Material", "keyed", {})]);
+      const collect = documents.collectPlayMaterialLibrary as unknown as ReturnType<typeof vi.fn<(scene: SerializedScene) => Promise<unknown>>>;
+      collect.mockImplementation(async (scene) => ({
+        documents: new Map(materialGuidsFromScenes([scene]).map((guid) => [guid, {}])), functions: new Map(), textureGuids: [],
+      }));
+      const actors = [createActor("actor", "Actor", { components: [createMeshComponent("mesh", "box")] })];
+      const edit = (keys: string[]) => {
+        documents.openDocuments = [{
+          id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+          content: { ...unedited, actors, timelineClips: [{ ...createTimelineClip("clip", "Intro"), objects: [{ id: "o", actorId: "actor", tracks: [{
+            id: "look", target: { kind: "component", componentId: "mesh", property: "materialGuid" }, valueType: "asset",
+            keys: keys.map((Value, Time) => ({ id: Value, Time, Value, Interpolation: "constant", ArriveTangent: 0, LeaveTangent: 0 })),
+          }] }] }] },
+        }];
+      };
+      edit([]);
+      const refresh = await renderReady();
+      edit(["keyed"]);
+      refresh();
+      await waitFor(() => expect([...handle.setMaterialDocuments.mock.calls.at(-1)?.[0]?.keys() ?? []]).toEqual(["keyed"]));
     });
 
     it("reads a scene no more for a scrubbed component value than for a scrubbed transform", async () => {

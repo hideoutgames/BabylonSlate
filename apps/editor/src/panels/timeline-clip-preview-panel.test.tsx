@@ -9,6 +9,7 @@ import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-contex
 import { selectProxies, useSelectedProxies } from "../components/timeline-clip-asset-editor";
 import { NumericDragField } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
+import { materialGuidsFromScenes } from "../lib/play-content";
 import { TimelineClipPreviewPanel } from "./timeline-clip-preview-panel";
 
 const DOC = "timeline-clip-3d:assets/Swing.timelineclip3d.hasset";
@@ -72,7 +73,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   projectDocument: null,
   collectPlayModelBytes: async () => new Map(),
   collectPlayModelPayloads: async () => new Map(),
-  collectPlayMaterialLibrary: async () => ({ documents: new Map(), functions: new Map(), textureGuids: [] }),
+  collectPlayMaterialLibrary: async (scene: SerializedScene) =>
+    ({ documents: new Map(materialGuidsFromScenes([scene]).map((guid) => [guid, {}])), functions: new Map(), textureGuids: [] }),
   collectPlayTextureBytes: async () => new Map(),
   collectPlayTexturePixelSizes: () => new Map(),
 })));
@@ -123,6 +125,18 @@ describe("TimelineClipPreviewPanel", () => {
     expect(door.transform.scale).toEqual([2, 2, 2]);
     // Relative: the keyed offset at 0 s is the preview placement itself.
     expect(door.transform.position).toEqual([5, 0, 0]);
+  });
+
+  it("loads the Materials the clip's keys and an unkeyed change set on a Component proxy", async () => {
+    harness.content = { ...harness.content, proxies: [{ id: "body", name: "Body", represents: "component", classId: "MeshComponent", tracks: [{
+      id: "look", target: { kind: "component", componentId: "body", property: "materialGuid" }, valueType: "asset",
+      keys: [{ ...key("a", 0, "rust"), Interpolation: "constant" }, { ...key("b", 1, "gold"), Interpolation: "constant" }],
+    }] }] };
+    render(<SceneToolsProvider><Probe /><TimelineClipPreviewPanel {...panel} /></SceneToolsProvider>);
+    const loaded = () => [...(harness.handle.setMaterialDocuments.mock.calls.at(-1)?.[0] as Map<string, unknown> | undefined)?.keys() ?? []];
+    await waitFor(() => expect(loaded()).toEqual(["rust", "gold"]));
+    act(() => tools!.setTimelineUnkeyed(new Map([["look", "moss"]])));
+    await waitFor(() => expect(loaded()).toEqual(["rust", "gold", "moss"]));
   });
 
   it("moves the proxies with the playhead, and a pick selects the proxy", async () => {

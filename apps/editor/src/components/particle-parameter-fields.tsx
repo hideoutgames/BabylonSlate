@@ -6,12 +6,12 @@ import {
   type ParticleBasicBindingTarget,
 } from "@haptic/assets";
 import { EntryListEditor, PropertyGrid, type PropertyRow } from "@haptic/editor-kit";
-import { normalizeParticleParameterName } from "@haptic/particle-graph";
+import { normalizeParticleParameterName, uniqueParticleParameterName } from "@haptic/particle-graph";
 import { particleParameterValueRow } from "../lib/particle-parameter-rows";
 
-function uniqueName(taken: ReadonlySet<string>, base: string): string {
-  if (!taken.has(base)) return base;
-  for (let index = 2; ; index += 1) if (!taken.has(`${base} ${index}`)) return `${base} ${index}`;
+/** `name`, or a free name like it when one of `bindings` has it. */
+function uniqueName(bindings: readonly ParticleBasicBinding[], name: string): string {
+  return uniqueParticleParameterName(bindings.map((binding) => ({ id: binding.target, name: binding.parameterName })), name);
 }
 
 /**
@@ -26,6 +26,13 @@ export function ParticleBasicBindingsEditor({
   onChange: (bindings: ParticleBasicBinding[]) => void;
 }) {
   const used = new Set(bindings.map((binding) => binding.target));
+  /** `name` for a binding of `target`: a free one when another binding gives it another type, which would drop this one. */
+  const nameFor = (binding: ParticleBasicBinding, target: ParticleBasicBindingTarget, name: string): string => {
+    const others = bindings.filter((entry) => entry.target !== binding.target);
+    const type = PARTICLE_BASIC_BINDING_TARGETS[target].type;
+    const conflicts = others.some((entry) => entry.parameterName === name && PARTICLE_BASIC_BINDING_TARGETS[entry.target].type !== type);
+    return conflicts ? uniqueName(others, name) : name;
+  };
   const rows = (binding: ParticleBasicBinding, update: (value: ParticleBasicBinding) => void): PropertyRow[] => {
     const spec = PARTICLE_BASIC_BINDING_TARGETS[binding.target];
     return [
@@ -39,9 +46,10 @@ export function ParticleBasicBindingsEditor({
           label: PARTICLE_BASIC_BINDING_TARGETS[target].label,
           disabled: target !== binding.target && used.has(target),
         })),
-        onChange: (target) => {
-          const next = PARTICLE_BASIC_BINDING_TARGETS[target as ParticleBasicBindingTarget];
-          update({ ...binding, target: target as ParticleBasicBindingTarget,
+        onChange: (value) => {
+          const target = value as ParticleBasicBindingTarget;
+          const next = PARTICLE_BASIC_BINDING_TARGETS[target];
+          update({ ...binding, target, parameterName: nameFor(binding, target, binding.parameterName),
             defaultValue: next.type === spec.type ? binding.defaultValue : [...next.defaultValue] });
         },
       },
@@ -53,7 +61,7 @@ export function ParticleBasicBindingsEditor({
         onChange: () => undefined,
         onCommit: (text) => {
           const name = normalizeParticleParameterName(text);
-          if (name) update({ ...binding, parameterName: name });
+          if (name) update({ ...binding, parameterName: nameFor(binding, binding.target, name) });
         },
       },
       particleParameterValueRow({
@@ -73,7 +81,7 @@ export function ParticleBasicBindingsEditor({
       onChange={onChange}
       onCreate={() => {
         const target = PARTICLE_BASIC_BINDING_TARGET_IDS.find((entry) => !used.has(entry)) ?? "spawn.rateScale";
-        return { target, parameterName: uniqueName(new Set(bindings.map((binding) => binding.parameterName)), "Intensity"),
+        return { target, parameterName: uniqueName(bindings, "Intensity"),
           defaultValue: [...PARTICLE_BASIC_BINDING_TARGETS[target].defaultValue] };
       }}
       maxItems={Math.min(PARTICLE_BASIC_BINDINGS_MAX, PARTICLE_BASIC_BINDING_TARGET_IDS.length)}

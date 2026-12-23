@@ -6,7 +6,7 @@ import {
   type PerformanceProfile,
   type PerformanceStream,
 } from "@haptic/debugger";
-import { frameBudget, streamColumn, tickBudget } from "./performance-timeline-model";
+import { frameBudget, recordedFrameIntervalMs, streamColumn, tickBudget } from "./performance-timeline-model";
 
 export type TimePart = { id: string; label: string; ms: number };
 /** What an average tick or frame spent, part by part in the order they run, beside what it could spend. */
@@ -71,7 +71,7 @@ export function performanceOverview(profile: PerformanceProfile): PerformanceOve
     gpu: gpu.median !== null ? { ms: gpu.median }
       : { reason: gpuTiming === "disabled" ? "Turn on GPU Timing in Engine Settings to measure it." : gpuReason ?? "This device does not measure it." },
     ticks: breakdown(profile.ticks, TICK_TIMING_PHASES.map((phase) => [`${phase}Ms`, TICK_TIMING_PHASE_LABELS[phase]] as const), tickMs),
-    frames: breakdown(profile.frames, FRAME_PARTS, frameMs),
+    frames: breakdown(profile.frames, FRAME_PARTS, recordedFrameIntervalMs(profile)),
   };
 }
 

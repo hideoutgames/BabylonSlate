@@ -9,7 +9,7 @@ import {
 import { DisclosureSection, LabelHint, TimelineChart, type TimelineTrack } from "@haptic/editor-kit";
 import { cn } from "@haptic/ui/lib/utils";
 import { performanceLimit, performanceOverview, type PerformanceLimit, type PerformanceOverview, type TimeBreakdown } from "../lib/performance-overview";
-import { formatRecorded as format, frameBudget, streamColumn, tickBudget } from "../lib/performance-timeline-model";
+import { formatRecorded as format, frameBudget, recordedFrameIntervalMs, streamColumn, tickBudget } from "../lib/performance-timeline-model";
 import { recordFacts } from "../lib/recorded-facts";
 import { Facts } from "./diagnostic-facts";
 
@@ -73,7 +73,7 @@ function Figures({ now, before }: { now: PerformanceOverview; before: Performanc
     <Figure label="1% Low" hint="One frame in a hundred took at least this long. It shows the stutter an even frame rate hides."
       value={now.lowFrameRate ? formatFps(now.lowFrameRate.fps) : "–"} unit="FPS"
       detail={now.lowFrameRate && before?.lowFrameRate ? <Before before={before.lowFrameRate.fps} after={now.lowFrameRate.fps} /> : now.lowFrameRate ? `${format(now.lowFrameRate.ms, 1)} ms` : null} />
-    <Figure label="Slow Frames" hint={`Frames that took longer than ${format(slowFrames.budgetMs)} ms, the interval the game was paced at.`}
+    <Figure label="Slow Frames" hint={`Frames that took longer than ${format(slowFrames.budgetMs)} ms: the interval the game was paced at and a little more, as frames that keep their pace still vary.`}
       value={String(slowFrames.count)} tone={share >= 0.05 ? "destructive" : share > 0 ? "warning" : undefined}
       detail={before ? `${before.slowFrames.count} before` : `of ${slowFrames.total}`} />
     <Figure label="Script and Physics" hint={`What the game's own work took in the median tick, beside what one frame leaves for it.${tick ? ` ${tick.slow} of ${tick.total} ticks took longer.` : ""}`}
@@ -268,7 +268,7 @@ export function PerformanceSummary({ profile, baseline, onOpenFrame, roomy = fal
     </DisclosureSection>
     <DisclosureSection title="About This Recording" open={detailsOpen} onOpenChange={setDetailsOpen} data-testid="profile-details">
       <div className="flex flex-col gap-1 px-2 pt-1 text-xs text-muted-foreground">
-        <p>A frame's budget is the interval the game was paced at, {format(budget)} ms. A tick's is 1 ms less, for script and physics together. The game and the rendering run side by side, so their times are not added up.</p>
+        <p>The game was paced at a frame every {format(recordedFrameIntervalMs(profile))} ms. A frame counts as slow past {format(budget)} ms, as frames that keep their pace still vary. A tick's budget is that interval less 1 ms, for script and physics together. The game and the rendering run side by side, so their times are not added up.</p>
         <p>Submission includes waiting for the graphics driver, and copying a frame can overlap it. Timings come without a picture of the world, and without heap or video memory.</p>
         <p>{(profile.retainedBytes / 1048576).toFixed(2)} of {(profile.byteBudget / 1048576).toFixed(0)} MiB recorded; {profile.droppedRecords} records dropped.</p>
       </div>

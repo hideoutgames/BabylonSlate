@@ -1,4 +1,5 @@
 import type { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
+import type { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import type { GlobalParameterSelection } from "@haptic/core";
@@ -6,6 +7,14 @@ import { createConstantBlock } from "./material-block-registry";
 import { globalParameterComponents, type GlobalParameterValueSource } from "./global-parameter-values";
 
 const BLOCK_TYPES = { float: "float", vec2: "vec2", vec3: "vec3", vec4: "vec4", color: "vec4" } as const;
+
+/** What each block reads: its source's current value, a new array per write. */
+const reads = new WeakMap<NodeMaterialBlock, () => readonly number[] | null>();
+
+/** The value the Global Parameter block `block` draws now; undefined for any other block. A write gives another array. */
+export function globalParameterBlockValue(block: NodeMaterialBlock): readonly number[] | null | undefined {
+  return reads.get(block)?.();
+}
 
 /**
  * The uniform of a Material **Global Parameter** node. It reads `source` when the Material
@@ -22,6 +31,7 @@ export function createGlobalParameterBlock(
   const read = () => globalParameterComponents(source, collectionGuid, parameterId, valueType);
   const initial = read();
   const block = createConstantBlock(name, BLOCK_TYPES[valueType], initial, valueType === "color", true);
+  reads.set(block, () => source.value(collectionGuid, parameterId));
   let revision = source.revision;
   let scalar = initial[0] ?? 0;
   // Babylon transmits a Color uniform from `block.value` even with a callback, so vectors and

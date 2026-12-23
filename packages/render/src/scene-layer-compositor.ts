@@ -856,6 +856,8 @@ export class SceneLayerCompositor {
       layer.probedReady = false;
       // Their views are built again with the next frame.
       layer.panels?.invalidate();
+      // A World component's target is empty again, however rarely it redraws.
+      if (layer.host) layer.host.drawn = false;
     }
     if (this.stack) {
       this.stack.renderer.invalidate();

@@ -41,7 +41,7 @@ function recording(frames = 3, slow: readonly number[] = [], memory = false) {
   return recorder.stop()!;
 }
 it("leads with the frame rate, the slow frames and the tick, and measures frames and ticks apart", () => {
-  // Three frames 20 ms apart, so two intervals; a tick spends 1 ms on scripts and 2 ms on physics.
+  // Three frames 20 ms apart, so two late intervals; a tick spends 1 ms on scripts and 2 ms on physics.
   render(<PerformanceSummary profile={recording()} />);
   expect(figure("Frame Rate")).toEqual({ value: "50FPS", detail: "20.0 ms" });
   expect(figure("Slow Frames")).toEqual({ value: "2", detail: "of 2" });
@@ -61,6 +61,7 @@ it("compares two recordings side by side, marking each percentile that got slowe
   // The baseline's frames are 20 ms apart; this recording has one 40 ms frame, so its median interval is 30 ms.
   render(<PerformanceSummary profile={recording(3, [1])} baseline={{ label: "Recording 1", profile: recording() }} />);
   expect(figure("Frame Rate")).toEqual({ value: "33FPS", detail: "-33.3%" });
+  expect(figure("Slow Frames")).toEqual({ value: "2", detail: "2 before" });
   // The comparison opens the measurements by itself.
   const row = screen.getAllByTestId("profile-compare-row").find((entry) => entry.textContent?.startsWith("Frame Time"))!;
   expect(row.textContent).toContain("20.00 → 30.00");

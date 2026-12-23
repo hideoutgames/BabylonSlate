@@ -47,6 +47,7 @@ import {
   useOpenDocument,
   useProjectState,
   useRegistryState,
+  useSourceControl,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { familyFromAssetPayload, fontEditorStack, textDrawsSame } from "../lib/font-preview";
@@ -57,7 +58,7 @@ import {
 } from "../lib/pixel-font-preview";
 import { PixelFontText } from "./pixel-font-text";
 import { useMsdfAtlasGeneration } from "./use-msdf-atlas-generation";
-import { msdfAtlasWriteBlocker, msdfGenerationBlocker } from "../lib/font-msdf-atlas";
+import { assertMsdfAtlasWritable, msdfAtlasWriteBlocker, msdfGenerationBlocker } from "../lib/font-msdf-atlas";
 
 const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 const WATERFALL_SIZES = [12, 16, 24, 36, 48] as const;
@@ -308,6 +309,7 @@ export function FontInspector({
   onChange: (next: Record<string, unknown>) => void;
 }) {
   const { assetRegistry } = useRegistryState();
+  const { sourceControl } = useSourceControl();
   const font = normalizeFontPayload(payload, "Custom Font");
   // A generation starts from the document as it is then, unsaved edits included.
   const payloadRef = useRef(payload);
@@ -323,10 +325,11 @@ export function FontInspector({
   const msdfJob = useRef<AbortController | null>(null);
 
   const [removeConfirm, setRemoveConfirm] = useState(false);
-  const generation = useMsdfAtlasGeneration({ assetRegistry });
+  const generation = useMsdfAtlasGeneration({ assetRegistry, sourceControl });
   const removeMsdf = async () => {
     if (!assetRegistry || !indexedFont) return;
     try {
+      assertMsdfAtlasWritable(assetRegistry, indexedFont.header.guid, sourceControl);
       await assetRegistry.removeFontMsdfAtlas(indexedFont.header.guid);
       setMsdfError(null);
     } catch (error) {
@@ -352,6 +355,7 @@ export function FontInspector({
           fraction: null,
           canceling: current?.canceling ?? false,
         }));
+        assertMsdfAtlasWritable(assetRegistry, indexedFont.header.guid, sourceControl);
         await assetRegistry.importFile(indexedFont.rootId, folder, file.name, file.bytes, {
           sidecars: file.sidecars,
           attachToGuid: indexedFont.header.guid,
@@ -395,8 +399,9 @@ export function FontInspector({
   };
 
   const hasAtlas = font.representations.msdfJson || font.representations.msdfPng;
-  // A Font in a read-only root (Engine Content) cannot take an atlas write: offer no action that can only fail.
-  const atlasWriteBlocker = assetRegistry && indexedFont ? msdfAtlasWriteBlocker(assetRegistry, indexedFont.header.guid) : null;
+  // A Font in a read-only root (Engine Content), or one someone else has locked, cannot take an atlas write: offer no
+  // action that can only fail.
+  const atlasWriteBlocker = assetRegistry && indexedFont ? msdfAtlasWriteBlocker(assetRegistry, indexedFont.header.guid, sourceControl) : null;
   const representations = [
     ["font-rep-source", "Source Font", font.representations.source],
     ["font-rep-typeface", "Typeface", font.representations.facetype],

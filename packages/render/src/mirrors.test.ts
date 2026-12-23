@@ -14,7 +14,10 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_RENDER_EFFECTS, normalizeRenderingQuality, normalizeShadowSettings, parseMirrorProperties } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { GlobalParameterSession } from "./global-parameter-values";
+import { setMeshInstanceParameters } from "./instance-parameters";
 import { compileMaterialPlan } from "./material-compiler";
+import { noteMeshEnvironmentDrawn } from "./mesh-environment";
 import {
   createMirrorSurfaceMesh, mirrorDiagnostics, redrawMirrorReflections, verifyMirrorContentPolls, verifyMirrorFootprintCrops, verifyMirrorSharedCulls,
   walkMirrorCullsUnshared,
@@ -439,6 +442,59 @@ it("crops a Mirror whose Offset a graph drives by the bound on that graph, and c
   const divided = await use(doc);
   expect(reflected()).toEqual(expect.arrayContaining(["box", "side"]));
   ripple.dispose(); strong.dispose(); divided.dispose();
+});
+
+it("redraws once when a Global Parameter or a per-instance value that what it reflects draws with is set, and for no other", async () => {
+  const { scene, box, drawsOver } = settledMirror();
+  scene.getEngine().getCaps().instancedArrays = true;
+  const globals = new GlobalParameterSession();
+  const doc = createDefaultMaterialDocument("door");
+  const tint = doc.nodes.find((node) => node.id === "baseColor")!;
+  tint.type = "param.color";
+  tint.properties = { name: "Tint", value: [1, 1, 1, 1], perInstance: true };
+  doc.edges.find((edge) => edge.sourceNodeId === "baseColor")!.sourcePinId = "rgb";
+  doc.nodes.push({ id: "glow", type: "global.parameter", position: { x: 0, y: 0 }, properties: { collectionGuid: "fx", parameterId: "glow", valueType: "color" } });
+  doc.edges.push({ id: "glow-output", sourceNodeId: "glow", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "emissive" });
+  const lowered = lowerMaterialDocument(doc);
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "door", globalParameters: globals });
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+  expect(await compiled.ready).toEqual([]);
+  box.material = compiled.material;
+  await compiled.material.forceCompilationAsync(box);
+  drawsOver(4);
+  expect(drawsOver(10)).toBe(0);
+  globals.set("fx", "glow", [1, 0, 0, 1]);
+  expect(drawsOver(10)).toBe(1);
+  globals.set("fx", "weather", [1]);
+  expect(drawsOver(10)).toBe(0);
+  const own = (value: [number, number, number, number]) => setMeshInstanceParameters(box, compiled.material, new Map([["Tint", { kind: "color" as const, value }]]));
+  own([0, 1, 0, 1]);
+  expect(drawsOver(10)).toBe(1);
+  // The value it already draws with.
+  own([0, 1, 0, 1]);
+  expect(drawsOver(10)).toBe(0);
+  globals.dispose();
+  compiled.dispose();
+});
+
+it("tries a mirror whose draw failed on a lost graphics context again once it is restored", () => {
+  const { engine, scene, frame } = host();
+  MeshBuilder.CreateBox("box", { size: 0.5 }, scene).position.set(0, 1, 1.5);
+  mirror(scene, "glass", new Vector3(0, 1, 3));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.mocked(engine.createRenderTargetTexture).mockImplementationOnce(() => { throw new Error("Unable to create texture"); });
+  expect(frame()).toEqual([]);
+  expect(frame()).toEqual([]);
+  expect(warn).toHaveBeenCalledTimes(1);
+  engine.onContextRestoredObservable.notifyObservers(engine);
+  expect(frame()).toHaveLength(1);
+});
+
+it("redraws once when a cube that lights what it reflects (a Reflection Probe's) is drawn again", () => {
+  const { scene, drawsOver } = settledMirror();
+  noteMeshEnvironmentDrawn(scene);
+  expect(drawsOver(10)).toBe(1);
 });
 
 it("redraws a reflection on every render while a time-driven Material it reflects animates", async () => {

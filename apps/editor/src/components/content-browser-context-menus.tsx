@@ -72,6 +72,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     menuTargetGuidsRef,
     menuTargetFoldersRef,
     assetRegistry,
+    sourceControl,
     projectGuid,
     projectDocument,
     thumbnailsEnabled,
@@ -117,6 +118,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       menuTargetGuidsRef,
       menuTargetFoldersRef,
       assetRegistry,
+      sourceControl,
       projectGuid,
       projectDocument,
       thumbnailsEnabled,
@@ -153,6 +155,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       requestMsdfGeneration,
       enterSelectMode,
       assetRegistry,
+      sourceControl,
       busy,
       projectGuid,
       projectDocument,
@@ -340,9 +343,10 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
           continue;
         }
         if (!actionIds.has(item.id)) continue;
-        // A Font in a read-only root (Engine Content) keeps its atlas: as creation in a read-only folder, disabled.
+        // A Font in a read-only root (Engine Content), or locked by someone else, keeps its atlas: as creation in a
+        // read-only folder, disabled.
         if ((item.id === "generate-msdf-atlas" || item.id === "import-msdf-atlas") && assetRegistry
-          && msdfAtlasWriteBlocker(assetRegistry, guids[0]!) !== null) {
+          && msdfAtlasWriteBlocker(assetRegistry, guids[0]!, sourceControl) !== null) {
           items.push({ ...item, disabled: true });
           continue;
         }
@@ -351,9 +355,9 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       }
       let deleteIndex = items.findIndex((item) => item.id === "delete");
       // Source Control sits above Delete, for assets only; it reads the locks and changes as they are now.
-      const sourceControl = folders.length === 0 ? sourceControlMenu(guids) : null;
-      if (sourceControl) {
-        items.splice(deleteIndex < 0 ? items.length : deleteIndex, 0, sourceControl);
+      const lockMenu = folders.length === 0 ? sourceControlMenu(guids) : null;
+      if (lockMenu) {
+        items.splice(deleteIndex < 0 ? items.length : deleteIndex, 0, lockMenu);
         if (deleteIndex >= 0) deleteIndex += 1;
       }
       // One asset: its asset type's page, above Delete.
@@ -374,6 +378,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       assetExtensionItems,
       folderExtensionItems,
       assetRegistry,
+      sourceControl,
       closeEmptyGridMenu,
       docs,
       openMenuAt,

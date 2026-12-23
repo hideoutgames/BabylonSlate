@@ -15,6 +15,7 @@ import {
   DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
   isDrawBatchTextMaterial, markDrawBatchMesh,
 } from "./draw-batch-world-block";
+import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
 import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./draw-batching";
 import { hasMeshLatticeDeformer, latticeMarksRevision } from "./lattice-deformer-binding";
 import { verifyLayerDrawableMeshes } from "./layer-drawable-meshes";
@@ -737,6 +738,7 @@ function pollValues(stamp: Stamp, object: object, texture: boolean): boolean {
 class OverlayDrawBatcher implements SceneDrawBatcher {
   private readonly scene: Scene;
   private readonly stopReadiness: () => void;
+  private readonly stopRestores: () => void;
   /** Each pass of an Engine frame's kept work, by the pass's place among the frame's passes. */
   private readonly records: PassRecord[] = [];
   /** The Engine frame whose passes took the first `passCount` records. */
@@ -796,6 +798,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         if (entries) for (const entry of entries) entry.readyKnown = false;
       }
     });
+    // The Scene lists no batch mesh; each fill writes whole arrays, which the buffers keep.
+    this.stopRestores = onContextRestored(scene, () => { for (const slot of this.slots) rebuildUnlistedMesh(slot.mesh); });
   }
 
   /** Whether batches sample the Scene's shared page of small images (they do unless turned off, as a proof does). */
@@ -895,6 +899,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (this.disposed) return;
     this.disposed = true;
     this.stopReadiness();
+    this.stopRestores();
     for (const slot of this.slots) {
       slot.mesh.dispose(false, false);
       slot.worldBuffer?.dispose();

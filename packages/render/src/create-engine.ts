@@ -3330,9 +3330,7 @@ function initializeEngine(
       type: "log",
       message: "WebGL context restored",
     });
-    // A preparation that ran while the context was lost failed (Babylon throws creating GPU resources then) and
-    // latched its failure, which holds every later frame: restart the world's and the layers' preparation.
-    worldRenderer.invalidate();
+    // Every view prepares its graph again by itself (`SceneRenderCoordinator`); the layers forget what they drew too.
     sceneLayerCompositor?.invalidate();
     syncCompileHold(false);
     // Babylon rebuilds retained textures/material effects before notifying.
@@ -3514,6 +3512,8 @@ function initializeEngine(
       track(actual, () => renderTargetCaptures.whenReleased());
       track(actual, () => outlineHost.whenReleased());
       track(actual, () => sceneLayerCompositor?.whenReleased());
+      // Their Scenes draw with this view's Materials.
+      track(actual, () => layerPreviews?.dispose());
       const retired = Promise.all(bounded);
       const released = Promise.all(actual).then(() => {});
       releasedHandle = released;

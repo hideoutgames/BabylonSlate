@@ -18,6 +18,7 @@ import { createFilteredEnvironmentTarget, filterEnvironment } from "./environmen
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { DisplayConversion } from "./display-conversion";
 import { REFLECTION_PROBE_RECAPTURE_DELAY_MS, sceneReflectionProbes } from "./reflection-probes";
+import { meshEnvironmentRevision } from "./mesh-environment";
 import { drawOutsideSceneView } from "./render-target-capture";
 
 // Capturing and filtering need a GPU; what the controller does with a published cube is what this covers.
@@ -172,6 +173,128 @@ it("frees a runtime probe's raw capture cube once its filtered cube publishes, a
   await vi.waitFor(() => expect(environment()).toBe(0));
   expect(captureCube(scene)).toBeUndefined();
   expect(probes.diagnostics()[0]?.published).toBe(true);
+});
+
+it("captures while the game keeps spawning meshes that no probe records, and once more only when the recorded ones change", async () => {
+  const { scene, inside, root, probes } = fixture();
+  probes.setStaticPredicate((mesh) => mesh === inside || mesh.name === "wall");
+  probes.upsert("actor", root, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [800, 400, 800], resolution: 64 } }]));
+  let now = performance.now();
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const captures = () => vi.mocked(drawOutsideSceneView).mock.calls.length;
+  /** A shot every half second for `seconds`, each gone after the next, and a frame after each. */
+  const shoot = async (seconds: number) => {
+    const before = captures();
+    let last: Mesh | undefined;
+    for (let shot = 0; shot < seconds * 2; shot += 1) {
+      const next = MeshBuilder.CreateBox("projectile", { size: 5 }, scene);
+      last?.dispose();
+      last = next;
+      now += 500;
+      scene.onBeforeRenderObservable.notifyObservers(scene);
+      await Promise.resolve();
+    }
+    return captures() - before;
+  };
+  expect(await shoot(10)).toBe(1);
+  await vi.waitFor(() => expect(probes.diagnostics()[0]?.published).toBe(true));
+  expect(await shoot(10)).toBe(0);
+  MeshBuilder.CreateBox("wall", { size: 100 }, scene);
+  expect(await shoot(10)).toBe(1);
+});
+
+it("captures again at once from a restored graphics context, also when the loss failed the capture under way", async () => {
+  const { scene, publish, probes } = fixture();
+  const engine = scene.getEngine();
+  const captures = () => vi.mocked(drawOutsideSceneView).mock.calls.length;
+  await publish([800, 400, 800]);
+  const before = captures();
+  // The very next frame: nothing in the Scene changed that would have to settle.
+  engine.onContextRestoredObservable.notifyObservers(engine);
+  // Its cube is empty, so until the probe captured again its meshes reflect the scene's environment.
+  expect(probes.diagnostics()[0]?.published).toBe(false);
+  let fail!: (error: Error) => void;
+  vi.mocked(filterEnvironment).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+  scene.onBeforeRenderObservable.notifyObservers(scene);
+  expect(captures()).toBe(before + 1);
+  // Lost again while that capture is filtered: its failure, heard only after the restore, is not the probe's.
+  engine.onContextRestoredObservable.notifyObservers(engine);
+  fail(new Error("The context was lost"));
+  await vi.waitFor(() => {
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    expect(captures()).toBe(before + 2);
+  });
+  await vi.waitFor(() => expect(probes.diagnostics()[0]?.published).toBe(true));
+});
+
+it("publishes nothing a lost graphics context filtered, and tries again while the budget refuses the restored one's capture", async () => {
+  const { scene, inside, publish, probes, frame } = fixture();
+  const engine = scene.getEngine();
+  const captures = () => vi.mocked(drawOutsideSceneView).mock.calls.length;
+  const restore = () => engine.onContextRestoredObservable.notifyObservers(engine);
+  await publish([800, 400, 800]);
+  await vi.waitFor(() => expect(managedRenderReservations(engine).categoryBytes.environment).toBe(0));
+  const filler = beginManagedRenderAllocation(engine, availableManagedRenderBytes(engine))!;
+  restore();
+  const before = captures();
+  frame();
+  frame();
+  expect(captures()).toBe(before);
+  filler.release();
+  let filtered!: () => void;
+  vi.mocked(filterEnvironment).mockImplementationOnce(() => new Promise((resolve) => { filtered = resolve; }));
+  frame();
+  expect(captures()).toBe(before + 1);
+  restore();
+  filtered();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(probes.diagnostics()[0]?.published).toBe(false);
+  frame();
+  await vi.waitFor(() => expect(probes.diagnostics()[0]?.published).toBe(true));
+  expect(captures()).toBe(before + 2);
+  // A cube drawn again where it shows already: what mirrors a mesh it lights draws again too.
+  const revision = meshEnvironmentRevision(scene);
+  MeshBuilder.CreateBox("added", { size: 100 }, scene).parent = inside;
+  frame();
+  await vi.waitFor(() => expect(meshEnvironmentRevision(scene)).toBeGreaterThan(revision));
+});
+
+it("follows a static set that never stops changing once per wait, each probe in turn", async () => {
+  const { scene, root, probes } = fixture();
+  probes.upsert("actor", root, reflectionProbeBindings(["a", "b", "c", "d", "e", "f"].map((id) => (
+    { id, classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [800, 400, 800], resolution: 64 } }))));
+  let now = performance.now();
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const captures = () => vi.mocked(drawOutsideSceneView).mock.calls.length;
+  const start = captures();
+  // Filtering takes six frames, so with six probes the set changes before the last one shows it.
+  const filtering: Array<{ due: number; done: () => void }> = [];
+  let frames = 0;
+  vi.mocked(filterEnvironment).mockImplementation(() => new Promise((done) => { filtering.push({ due: frames + 6, done }); }));
+  const step = async () => {
+    frames += 1;
+    while (filtering[0] && filtering[0].due <= frames) filtering.shift()!.done();
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    for (let turn = 0; turn < 6; turn += 1) await Promise.resolve();
+  };
+  // 12 s at 60 frames a second, with a static mesh built again every 200 ms.
+  let wall: Mesh | undefined;
+  for (let frame = 0; frame < 720; frame += 1) {
+    if (frame % 12 === 0) {
+      const next = MeshBuilder.CreateBox("wall", { size: 10 }, scene);
+      wall?.dispose();
+      wall = next;
+    }
+    now += 1000 / 60;
+    await step();
+  }
+  const during = captures() - start;
+  expect(during).toBeGreaterThanOrEqual(18);
+  expect(during).toBeLessThanOrEqual(24);
+  // Settled, each shows the last of it.
+  now += REFLECTION_PROBE_RECAPTURE_DELAY_MS;
+  for (let frame = 0; frame < 30; frame += 1) await step();
+  expect(captures() - start).toBe(during + 6);
 });
 
 /** Runs the capture's draw with the GPU work recorded in order instead of done. */
@@ -371,6 +494,21 @@ it("captures an edit made while the last capture was being filtered", async () =
   probes.syncAuthored(document());
   filtered();
   await vi.waitFor(() => expect(probes.diagnostics()[0]?.published).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  frame();
+  expect(vi.mocked(drawOutsideSceneView).mock.calls.length).toBe(draws + 1);
+});
+
+it("captures an edit made while the last capture's filtering fails", async () => {
+  const { probes, publish, frame } = fixture();
+  await publish([800, 400, 800]);
+  let fail!: (error: Error) => void;
+  vi.mocked(filterEnvironment).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+  probes.markDirty(true);
+  frame();
+  const draws = vi.mocked(drawOutsideSceneView).mock.calls.length;
+  probes.markDirty(true);
+  fail(new Error("The filter's program did not compile"));
   await new Promise((resolve) => setTimeout(resolve, 0));
   frame();
   expect(vi.mocked(drawOutsideSceneView).mock.calls.length).toBe(draws + 1);

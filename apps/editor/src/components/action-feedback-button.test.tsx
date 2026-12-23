@@ -137,4 +137,27 @@ describe("ActionFeedbackButton", () => {
     expect(action).toHaveBeenCalledTimes(1);
     expect((screen.getByRole("button", { name: "Save All" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("keeps its chord while the command waits under a modal, and runs it once afterwards", async () => {
+    const action = vi.fn(async () => true);
+    const saveAll = (commandWaits: boolean) => (
+      <KeybindProvider>
+        <TooltipProvider>
+          <ActionFeedbackButton icon={SaveAllIcon} iconOnly label="Save All" command="editor.saveAll" commandWaits={commandWaits} onAction={action} />
+        </TooltipProvider>
+        {commandWaits ? <div role="dialog" aria-modal="true">Updating Rendering</div> : null}
+      </KeybindProvider>
+    );
+    const press = () => fireEvent.keyDown(document.body, { key: "s", code: "KeyS", ctrlKey: true });
+    const view = render(saveAll(true));
+    press();
+    press();
+    expect(action).not.toHaveBeenCalled();
+    await act(async () => { view.rerender(saveAll(false)); });
+    expect(action).toHaveBeenCalledTimes(1);
+    // Nothing pressed, nothing kept.
+    view.rerender(saveAll(true));
+    await act(async () => { view.rerender(saveAll(false)); });
+    expect(action).toHaveBeenCalledTimes(1);
+  });
 });

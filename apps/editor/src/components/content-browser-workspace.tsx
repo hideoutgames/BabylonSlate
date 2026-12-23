@@ -640,6 +640,7 @@ function ContentBrowserWorkspaceBody({
     answerExecuteScriptReview,
   } = useContentBrowserImportFlow({
     assetRegistry,
+    sourceControl,
     selectedRoot,
     existingFolderPaths,
     play,
@@ -786,7 +787,7 @@ function ContentBrowserWorkspaceBody({
   }, [assetRegistry, browserRoots, integratedSync, runLockAction, sourceControl, sourceControlActions]);
 
   const keybinds = useKeybindings();
-  const { request: requestMsdf, dialogs: msdfDialogs } = useMsdfAtlasGeneration({ assetRegistry, onGenerated: () => refreshAssetRegistry() });
+  const { request: requestMsdf, dialogs: msdfDialogs } = useMsdfAtlasGeneration({ assetRegistry, sourceControl, onGenerated: () => refreshAssetRegistry() });
   const requestMsdfGeneration = useCallback((guid: string) => {
     const asset = assetRegistry?.getByGuid(guid);
     if (!asset || asset.header.type !== "Font") return;
@@ -806,6 +807,7 @@ function ContentBrowserWorkspaceBody({
     menuTargetGuidsRef,
     menuTargetFoldersRef,
     assetRegistry,
+    sourceControl,
     projectGuid,
     projectDocument,
     thumbnailsEnabled,

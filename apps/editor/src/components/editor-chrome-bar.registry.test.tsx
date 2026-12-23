@@ -27,6 +27,7 @@ import { MaterialRenderControlProvider } from "../context/material-render-contro
 import type { OpenDocument } from "../services/document-service";
 import { getDocumentationSession, removeDocumentationSession } from "../services/documentation-sessions";
 import type { GraphDebugStore } from "../services/graph-debug-store";
+import type { ComponentProps } from "react";
 import { EditorChromeBar } from "./editor-chrome-bar";
 import { SourceControlActionsProvider } from "./source-control-actions";
 import { SourceControlStateContext } from "../context/document-context-hooks";
@@ -104,13 +105,13 @@ function sourceControlState(locks: Record<string, { ours: boolean; ownerName: st
   return { sourceControl } as unknown as SourceControlState;
 }
 
-function Chrome({ onCloseAllDocuments }: { onCloseAllDocuments?: () => void }) {
+function Chrome({ onCloseAllDocuments, onSaveProject }: Pick<ComponentProps<typeof EditorChromeBar>, "onCloseAllDocuments" | "onSaveProject">) {
   const chrome = (
     <MaterialRenderControlProvider>
       <TooltipProvider>
         {/* As in the editor route: Source Control's actions and open diff (the toolbar's version pickers). */}
         <SourceControlActionsProvider>
-          <EditorChromeBar onCloseAllDocuments={onCloseAllDocuments} />
+          <EditorChromeBar onCloseAllDocuments={onCloseAllDocuments} onSaveProject={onSaveProject} />
         </SourceControlActionsProvider>
       </TooltipProvider>
     </MaterialRenderControlProvider>
@@ -228,6 +229,26 @@ describe("chrome Play", () => {
     state.sceneViewportLoading = false;
     rerender(<Chrome />);
     expect(screen.getByTestId("play-preview").hasAttribute("disabled")).toBe(false);
+  });
+});
+
+describe("chrome Save All", () => {
+  it("saves once a Scene viewport's loading dialog closes when its shortcut was pressed under it", async () => {
+    state.documents = [{ ...openDocument("scene", createDocumentRef("scene", "assets/main.scene.hasset")), dirty: true }];
+    state.sceneViewportLoading = true;
+    const onSaveProject = vi.fn(async () => "saved" as const);
+    const chrome = (loading: boolean) => (
+      <KeybindProvider>
+        <Chrome onSaveProject={onSaveProject} />
+        {loading ? <div role="dialog" aria-modal="true" /> : null}
+      </KeybindProvider>
+    );
+    const { rerender } = render(chrome(true));
+    fireEvent.keyDown(document.body, { key: "s", code: "KeyS", ctrlKey: true });
+    expect(onSaveProject).not.toHaveBeenCalled();
+    state.sceneViewportLoading = false;
+    rerender(chrome(false));
+    await waitFor(() => expect(onSaveProject).toHaveBeenCalledOnce());
   });
 });
 

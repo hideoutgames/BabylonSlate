@@ -112,12 +112,13 @@ function useSystemEmitters(system: ParticleSystemPayload) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  // Only this system's emitters matter. An edit replaces an open tab's content
-  // object, so the same objects mean nothing the preview reads has changed.
-  const slotGuids = new Set(system.emitterGuids);
+  // Only this system's emitters and those they spawn (loaded with them) matter. An
+  // edit replaces an open tab's content object, so the same objects mean nothing the
+  // preview reads has changed.
+  const usedGuids = new Set([...system.emitterGuids, ...(emitters?.keys() ?? [])]);
   const nextOpenPayloads = new Map<string, unknown>();
   for (const asset of assets) {
-    if (!slotGuids.has(asset.header.guid) || !isParticleEmitterAssetType(asset.header.type)) continue;
+    if (!usedGuids.has(asset.header.guid) || !isParticleEmitterAssetType(asset.header.type)) continue;
     const doc = emitterDocuments.find((entry) => entry.ref.path === asset.path);
     if (doc?.content) nextOpenPayloads.set(asset.header.guid, doc.content);
   }

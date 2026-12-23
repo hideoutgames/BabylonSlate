@@ -1468,6 +1468,9 @@ function MaterialFunctionPicker<T extends MaterialGraphDocument>({
         title="Pick Material Function"
         allowNone
         onPick={(picked) => {
+          setOpen(false);
+          // Picking the current function again keeps its connections.
+          if ((picked ?? "") === guid) return;
           commit({
             ...document,
             nodes: document.nodes.map((entry) =>
@@ -1484,7 +1487,6 @@ function MaterialFunctionPicker<T extends MaterialGraphDocument>({
               (edge) => edge.sourceNodeId !== node && edge.targetNodeId !== node,
             ),
           });
-          setOpen(false);
         }}
         data-testid="material-node-function-picker"
       />
