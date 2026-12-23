@@ -761,6 +761,29 @@ describe("ViewportPanel engine", () => {
     expect(handle.presentFirstFrame).toHaveBeenCalledTimes(2);
   });
 
+  it("applies a value of the Scene's Post-Processing overrides live, with no dialog over the Inspector", async () => {
+    const scene = createDefaultScene();
+    const open = (weight: number) => {
+      documents.openDocuments = [{
+        id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+        content: { ...scene, settings: { ...scene.settings, effectsOverrides: { bloom: { enabled: true, weight } } } },
+      }];
+    };
+    open(0.25);
+    const view = renderViewport();
+    await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    const presented = handle.presentFirstFrame.mock.calls.length;
+    handle.loadScene.mockClear();
+    open(0.3);
+    view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
+    await waitFor(() => expect(handle.loadScene.mock.calls.at(-1)?.[0].settings.effectsOverrides).toEqual({ bloom: { enabled: true, weight: 0.3 } }));
+    // Longer than a rendering update's coalescing delay.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    expect(screen.queryByTestId("scene-loading-dialog")).toBeNull();
+    expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true");
+    expect(handle.presentFirstFrame).toHaveBeenCalledTimes(presented);
+  });
+
   it("recreates compiled material ownership when shading changes while keeping the project Engine", async () => {
     documents.projectDocument = createEmptyProject("Rendering");
     documents.openDocuments = [{

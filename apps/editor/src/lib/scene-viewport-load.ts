@@ -10,13 +10,20 @@ import {
   type EnvironmentLightingSettings,
   resolveRenderEffectsSettings,
   type RenderEffectsOverrides,
+  type RenderEffectsSettings,
 } from "@haptic/core";
 import { holdEncodeQueuePause } from "../services/encode-queue-pause";
+
+/** Which effects run and how, without their values: what a Scene's Post-Processing overrides may compile. */
+function effectsStructure(effects: RenderEffectsSettings): string {
+  return JSON.stringify(effects, (_key, value: unknown) => typeof value === "number" ? undefined : value);
+}
 
 /**
  * Requested path changes enter the same shader/presentation barrier as other structural settings. `render` is the
  * project's rendering settings with this device's Scalability (`useRenderSettings`), so a Scalability change in Engine
- * Settings changes the key as a Project Settings edit does.
+ * Settings changes the key as a Project Settings edit does. A value of the Scene's Post-Processing overrides (Bloom
+ * Weight) is no path change: the view takes it live with the Scene.
  */
 export function sceneViewportRenderSettingsKey(
   render: RenderSettings | undefined,
@@ -30,8 +37,9 @@ export function sceneViewportRenderSettingsKey(
   return JSON.stringify({
     ...project,
     mode: project.mode ?? "pbr",
-    // The Scene's Post-Processing overrides change the plan as the project's effects do.
-    effects: resolveRenderEffectsSettings(project.effects, effectsOverrides),
+    effects: resolveRenderEffectsSettings(project.effects),
+    // An effect the Scene's Post-Processing overrides turn on or off changes the plan as the project's do.
+    sceneEffects: effectsStructure(resolveRenderEffectsSettings(project.effects, effectsOverrides)),
     environmentLighting: {
       enabled: resolveEnvironmentLightingSettings(
         project.environmentLighting,
@@ -47,15 +55,20 @@ export function sceneViewportRenderSettingsKey(
   });
 }
 
-/** Resource identity stays in the key; live environment scalars use latest defaults. */
+/**
+ * Resource identity stays in the key; live environment scalars use latest defaults, and the view applies the Scene's
+ * Post-Processing overrides to the project's effects itself (`loadScene`).
+ */
 export function sceneViewportRenderSettings(
   key: string,
   environmentLighting?: EnvironmentLightingSettings,
 ): RenderSettings {
   const settings = JSON.parse(key) as RenderSettings & {
     environmentSource?: string | null;
+    sceneEffects?: string;
   };
   delete settings.environmentSource;
+  delete settings.sceneEffects;
   return {
     ...settings,
     environmentLighting:

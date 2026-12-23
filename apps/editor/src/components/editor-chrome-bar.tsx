@@ -926,6 +926,7 @@ export function EditorChromeBar({
               // The key also runs with nothing unsaved: text still being typed (a Code tab's last words, a field
               // that commits on blur) becomes an edit only now. With none of it there is nothing to save or to show.
               commandEnabled={Boolean(projectName)}
+              commandWaits={sceneViewportLoading}
               // Only a complete save shows success; Save Failed or the migration prompt explains the rest.
               onAction={async () => {
                 if (!unsaved && !flushTextDrafts()) return false;

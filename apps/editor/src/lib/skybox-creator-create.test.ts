@@ -61,6 +61,7 @@ describe("writeSkyboxCreatorFaceAssets", () => {
       deleteAsset: async () => {
         throw new Error("should not delete on first create");
       },
+      sourceControl: unlocked,
     });
     expect(created.map((row) => row.relativePath)).toEqual([
       "skies/Day_px.hasset",
@@ -194,6 +195,7 @@ describe("writeSkyboxCreatorFaceAssets", () => {
         encoded[key] = [...(result.chunks[0]!.data as Uint8Array).slice(0, 4)];
       },
       deleteAsset: async () => {},
+      sourceControl: unlocked,
     });
     expect(encoded.py).toEqual([200, 10, 10, 255]);
     expect(encoded.pz).toEqual([0, 0, 0, 255]);
