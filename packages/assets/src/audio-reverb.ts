@@ -212,49 +212,44 @@ export function occlusionFactor(
   const endX = (listener.x - occupancy.originX) / occupancy.voxelX;
   const endY = (listener.y - occupancy.originY) / occupancy.voxelY;
   const endZ = (listener.z - occupancy.originZ) / occupancy.voxelZ;
-  const dx = endX - startX;
-  const dy = endY - startY;
-  const dz = endZ - startZ;
-  let ix = Math.floor(startX);
-  let iy = Math.floor(startY);
-  let iz = Math.floor(startZ);
-  const endIx = Math.floor(endX);
-  const endIy = Math.floor(endY);
-  const endIz = Math.floor(endZ);
-  const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
-  const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
-  const stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
-  const tDeltaX = dx === 0 ? Number.POSITIVE_INFINITY : Math.abs(1 / dx);
-  const tDeltaY = dy === 0 ? Number.POSITIVE_INFINITY : Math.abs(1 / dy);
-  const tDeltaZ = dz === 0 ? Number.POSITIVE_INFINITY : Math.abs(1 / dz);
-  const firstPlane = (coord: number, step: number): number => {
-    if (step > 0) return Math.floor(coord) + 1 - coord;
-    if (step < 0) return coord - Math.floor(coord);
-    return Number.POSITIVE_INFINITY;
-  };
-  let tMaxX =
-    stepX === 0
-      ? Number.POSITIVE_INFINITY
-      : firstPlane(startX, stepX) * tDeltaX;
-  let tMaxY =
-    stepY === 0
-      ? Number.POSITIVE_INFINITY
-      : firstPlane(startY, stepY) * tDeltaY;
-  let tMaxZ =
-    stepZ === 0
-      ? Number.POSITIVE_INFINITY
-      : firstPlane(startZ, stepZ) * tDeltaZ;
-  const maxSteps = occupancy.sizeX + occupancy.sizeY + occupancy.sizeZ + 8;
-  const start = [startX, startY, startZ] as const, delta = [dx, dy, dz] as const;
+  const start = [startX, startY, startZ] as const, delta = [endX - startX, endY - startY, endZ - startZ] as const;
+  const sizes = [occupancy.sizeX, occupancy.sizeY, occupancy.sizeZ] as const;
+  // The part of the line inside the grid: only it can meet a surface, however far away its ends are.
+  let entered = 0;
+  let leaves = 1;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const at = start[axis]!, along = delta[axis]!;
+    if (along === 0) {
+      if (at < 0 || at > sizes[axis]!) return 0;
+      continue;
+    }
+    const low = -at / along, high = (sizes[axis]! - at) / along;
+    entered = Math.max(entered, Math.min(low, high));
+    leaves = Math.min(leaves, Math.max(low, high));
+  }
+  if (entered >= leaves) return 0;
+  /** An emitter in the grid does not meet its own cell; a line that enters the grid meets the first cell's surfaces. */
+  let own = entered === 0;
+  const cell: [number, number, number] = [0, 0, 0];
+  /** Where the line crosses into the next cell of each axis, and how far apart those crossings lie. */
+  const next: [number, number, number] = [Infinity, Infinity, Infinity];
+  const spacing: [number, number, number] = [Infinity, Infinity, Infinity];
+  for (let axis = 0; axis < 3; axis += 1) {
+    const at = start[axis]!, along = delta[axis]!;
+    cell[axis] = Math.min(sizes[axis]! - 1, Math.max(0, Math.floor(at + along * entered)));
+    if (along === 0) continue;
+    next[axis] = (cell[axis]! + (along > 0 ? 1 : 0) - at) / along;
+    spacing[axis] = Math.abs(1 / along);
+  }
   // Both faces of one wall, or a face on the border of two cells, are one wall: closer together than half a cell.
   const wallGap = Math.min(occupancy.voxelX, occupancy.voxelY, occupancy.voxelZ) / 2 /
     Math.hypot(listener.x - emitter.x, listener.y - emitter.y, listener.z - emitter.z);
   let walls = 0;
   let lastWall = Number.NEGATIVE_INFINITY;
-  let entered = 0;
-  for (let step = 0; step < maxSteps; step += 1) {
-    const left = Math.min(1, tMaxX, tMaxY, tMaxZ);
-    const wall = step === 0 ? -1 : surfaceCrossing(occupancy, [ix, iy, iz], start, delta, entered, left);
+  while (entered < leaves) {
+    const left = Math.min(leaves, next[0], next[1], next[2]);
+    const wall = own ? -1 : surfaceCrossing(occupancy, cell, start, delta, entered, left);
+    own = false;
     if (wall >= 0) {
       if (wall - lastWall >= wallGap) walls += 1;
       lastWall = wall;
@@ -263,19 +258,9 @@ export function occlusionFactor(
       }
     }
     entered = left;
-    if (ix === endIx && iy === endIy && iz === endIz) {
-      break;
-    }
-    if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
-      ix += stepX;
-      tMaxX += tDeltaX;
-    } else if (tMaxY <= tMaxZ) {
-      iy += stepY;
-      tMaxY += tDeltaY;
-    } else {
-      iz += stepZ;
-      tMaxZ += tDeltaZ;
-    }
+    const axis = next[0] <= next[1] && next[0] <= next[2] ? 0 : next[1] <= next[2] ? 1 : 2;
+    cell[axis]! += delta[axis]! > 0 ? 1 : -1;
+    next[axis]! += spacing[axis]!;
   }
   return Math.min(1, walls / AUDIO_OCCLUSION_WALLS_TO_SATURATE);
 }
@@ -927,7 +912,7 @@ function subsampleCells(
         continue;
       }
       const nIndex = indexOf(nx, ny, nz);
-      if (exterior[nIndex] || grid.occupied[nIndex]) open += 1;
+      if (exterior[nIndex]) open += 1;
     }
     const openness = neighbors === 0 ? 1 : open / neighbors;
     const enclosed = 1 - openness;

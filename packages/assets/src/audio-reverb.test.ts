@@ -250,6 +250,18 @@ describe("audio reverb bake", () => {
     expect(openness(2400, 1600, 2400)).toBeLessThan(0.7);
   });
 
+  it("bakes the smallest closed room as enclosed as a large one, and an open floor as open", () => {
+    const probes = (geometry: Parameters<typeof bakeAudioReverb>[0]) => decodeAudioReverbChunk(bakeAudioReverb(geometry))!.probes;
+    // 6 m across is three cells: its only empty cell has a wall on every side.
+    const [small, ...others] = probes(shell(600, 600, 600));
+    expect(others).toEqual([]);
+    const large = probes(shell(2400, 1600, 2400)).reduce((most, probe) => (probe.openness < most.openness ? probe : most));
+    expect(small).toMatchObject({ openness: 0, wet: large.wet, decay: large.decay });
+    const floor = { ax: 0, ay: 0, az: 0, bx: 3000, by: 0, bz: 0, cx: 0, cy: 0, cz: 3000 };
+    const post = { ax: 0, ay: 0, az: 0, bx: 0, by: 800, bz: 0, cx: 0, cy: 0, cz: 200 };
+    for (const probe of probes({ triangles: [floor, post] })) expect(probe.openness).toBeGreaterThan(0.6);
+  });
+
   describe("muffling between two points", () => {
     /** A 30 m floor with its top at y = 0, with walls 6 m tall and `thickness` thick across x at the given places. */
     async function level(walls: number[], thickness = 15) {
@@ -304,6 +316,20 @@ describe("audio reverb bake", () => {
       const factor = await level([]);
       expect(factor([100, -400, 0], [200, 250, 0])).toBe(0.5);
       expect(factor([-1600, 100, 0], [-800, 100, 0])).toBe(0.5);
+    });
+
+    it("counts them however far outside the level the sound or the listener is", async () => {
+      const factor = await level([0]);
+      for (const away of [2000, 20_000, 500_000]) {
+        // Through the wall at the level's end, and through both.
+        expect([away, factor([-away, 100, 30], [-800, 100, 30])]).toEqual([away, 0.5]);
+        expect([away, factor([-800, 100, 30], [-away, 100, 30])]).toEqual([away, 0.5]);
+        expect([away, factor([-away, 100, 30], [away, 100, 40])]).toEqual([away, 1]);
+        // Past the level, above it and along its floor.
+        expect([away, factor([-away, 100, away], [away, 100, away])]).toEqual([away, 0]);
+        expect([away, factor([-away, 2000, 0], [away, 2000, 0])]).toEqual([away, 0]);
+        expect([away, factor([300, 100, -away], [300, 100, away])]).toEqual([away, 0]);
+      }
     });
   });
 
