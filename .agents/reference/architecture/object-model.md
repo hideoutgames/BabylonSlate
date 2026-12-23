@@ -95,6 +95,7 @@ Tick Interval (`ActorDefaults.tickInterval`, seconds of game time, `normalizeAct
 - `parentId` names the parent guid; parents resolve through the live guid index. Child world matrix = `local × parentWorld` (Babylon parenting; math in [`packages/core/src/affine-transform.ts`](../../../packages/core/src/affine-transform.ts)).
 - Shear from nonuniform parent scale with an oblique child: exact translation, per-axis world length scale, nearest proper rotation (polar decomposition), one `actor` warning per actor. Physics still rejects shear.
 - Parent cycles in loaded data are broken at load: the link closing the cycle (last-spawned member's) is cleared with a warning; streamed actors re-root under their streaming actor.
+- A streamed Scene's root actors are children of the streaming actor, and their transforms hold the stream component's load-time Transform (`SceneStreams.realize`). A script spawn from a streamed owner, Spawn Particles effects included (`SceneStreams.adoptSpawned`), is parented to the streaming actor with its transform kept as given: the same space, so the component's Transform is never composed in again.
 
 ## Snapshots
 
