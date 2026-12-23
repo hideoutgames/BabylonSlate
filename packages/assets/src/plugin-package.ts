@@ -260,25 +260,28 @@ export function planPluginImport(options: {
   const existing = BUILT_IN_PLUGIN_GUIDS.has(guid) ? undefined : options.existingPlugins.find(
     (plugin) => plugin.pluginGuid === guid,
   );
+  const newFolderName = () => uniquePluginFolderName(
+    options.incoming.settings.displayName,
+    options.existingFolderNames,
+  );
   if (existing) {
+    // An engine plugin's folder is not the project's: the copy that hides it gets a folder of its own.
+    const folderName = existing.source === "project" ? existing.folderName : newFolderName();
     if (existing.settings.version === options.incoming.settings.version) {
       return {
         kind: "conflict",
-        folderName: existing.folderName,
+        folderName,
         existingGuid: guid,
         version: existing.settings.version,
       };
     }
     return {
       kind: "update",
-      folderName: existing.folderName,
+      folderName,
       existingGuid: guid,
     };
   }
-  const folderName = uniquePluginFolderName(
-    options.incoming.settings.displayName,
-    options.existingFolderNames,
-  );
+  const folderName = newFolderName();
   const occupiedGuids = new Set([...BUILT_IN_PLUGIN_GUIDS, ...options.existingPlugins.map((plugin) => plugin.pluginGuid)]);
   for (const asset of options.indexedAssets) {
     if (!asset.placeholder) occupiedGuids.add(asset.header.guid);
