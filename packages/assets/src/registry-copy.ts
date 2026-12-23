@@ -298,13 +298,10 @@ export async function copyFolder(
   } catch (error) {
     // Canceled or failed, nothing of the copy stays: its references are pointed at its own assets last, so a part of
     // it would still use the originals.
-    try {
-      await host.deleteFolder(rootId, destRelative);
-    } catch (cleanup) {
-      const text = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
-      throw new Error(`${text(error)} The unfinished copy in ${destPath} could not be removed: ${text(cleanup)}`, { cause: error });
-    }
-    throw error;
+    const left = await host.deleteFolder(rootId, destRelative).then(() => null, (reason: unknown) => ({ reason }));
+    if (!left) throw error;
+    const text = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+    throw new Error(`${text(error)} The unfinished copy in ${destPath} could not be removed: ${text(left.reason)}`, { cause: error });
   }
   return destRelative;
 }
