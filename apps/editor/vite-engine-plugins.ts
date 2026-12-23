@@ -4,12 +4,14 @@ import path from "node:path";
 import { zipSync } from "fflate";
 import type { Plugin } from "vite";
 import { BUILT_IN_PLUGIN_GUIDS } from "@haptic/assets/engine-content";
+import { leftOutOfPackage } from "@haptic/assets/package-files";
 
 interface TreeFile {
   path: string;
   data: Uint8Array;
 }
 
+/** A bundled plugin's files, but for those its package would leave out (`leftOutOfPackage`): a `.DS_Store` or a key beside it never ships. */
 function readTree(dir: string, prefix = ""): TreeFile[] {
   const out: TreeFile[] = [];
   let entries;
@@ -21,6 +23,7 @@ function readTree(dir: string, prefix = ""): TreeFile[] {
   for (const entry of entries) {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     const abs = path.join(dir, entry.name);
+    if (leftOutOfPackage(rel, entry.isDirectory())) continue;
     if (entry.isDirectory()) {
       out.push(...readTree(abs, rel));
     } else if (entry.isFile()) {

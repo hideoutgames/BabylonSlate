@@ -1,7 +1,9 @@
 import { unzipSync, zipSync } from "fflate";
 import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, type ProjectStorage, type ProjectDocument } from "@haptic/core";
 import { stableStringify } from "./bytes";
-import { FOLDER_MARKER_NAME } from "./registry-types";
+import { leftOutOfPackage } from "./package-files";
+
+export { BLOBS_DIR } from "./package-files";
 
 export type ManifestKind = "project" | "plugin";
 
@@ -24,7 +26,6 @@ export const PROJECT_MANIFEST_FILE = "project.json";
 export const PLUGIN_MANIFEST_FILE = "plugin.json";
 export const LAYOUT_FILE = "layout.json";
 export const ASSETS_DIR = "assets";
-export const BLOBS_DIR = "assets/.blobs";
 export const PLUGINS_DIR = "plugins";
 
 /**
@@ -156,20 +157,9 @@ export function withoutGitRepositoryData(files: ProjectTreeFile[]): ProjectTreeF
   return files.filter((file) => !file.path.split("/").some(isGitRepositoryEntry));
 }
 
-/** Private keys and signing files, by the names key tools give them. */
-const PRIVATE_KEY_FILE = /^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$|\.(?:pem|key|p12|pfx|mobileprovision)$/i;
-
-/**
- * The files a plugin or extension folder ships in its package. Left out, unread, as they may hold credentials or only
- * matter on this disk: every file and folder whose name starts with a dot (`.git`, `.env`, `.npmrc`, `.DS_Store`),
- * except the content store `assets/.blobs` and the markers that keep empty content folders, and private key files.
- */
+/** The files a plugin or extension folder ships in its package: what `leftOutOfPackage` leaves out is never read. */
 export async function readPackageTree(storage: ProjectStorage, folderPath: string): Promise<ProjectTreeFile[]> {
-  return readProjectTree(storage, folderPath, (path, isDir) => {
-    const name = entryName(path);
-    if (name.startsWith(".")) return isDir ? path !== `${folderPath}/${BLOBS_DIR}` : name !== FOLDER_MARKER_NAME;
-    return !isDir && PRIVATE_KEY_FILE.test(name);
-  });
+  return readProjectTree(storage, folderPath, (path, isDir) => leftOutOfPackage(path.slice(folderPath.length + 1), isDir));
 }
 
 /**
