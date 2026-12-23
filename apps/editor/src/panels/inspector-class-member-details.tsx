@@ -119,9 +119,14 @@ function ClassMemberRows({
     rowId: string;
     assetType: string;
   } | null>(null);
+  /** The Array item or Map entry row a picker fills: the whole value or one Structure field. */
   const [entryPick, setEntryPick] = useState<{
     index: number;
     field: "value" | "key";
+    rowId: string;
+    kind: "asset" | "class";
+    /** The asset type or base class picked from. */
+    type: string;
   } | null>(null);
   const [pinRowIds, setPinRowIds] = useState<CommittedPinRowIds | null>(null);
   const extensionAssetTypes = useExtensionAssetTypes();
@@ -230,6 +235,36 @@ function ClassMemberRows({
         unit: member.unit,
       },
     );
+    const entryRows = (field: "value" | "key", index: number, value: unknown, onChange: (value: unknown) => void) => {
+      const key = field === "key", list = container === "array";
+      const pick = (kind: "asset" | "class") => (rowId: string, type: string) => setEntryPick({ index, field, rowId, kind, type });
+      return variableDefaultPropertyRows(key ? member.keyTypeId ?? "string" : typeId, value, onChange, {
+        typeClassId: key ? member.keyTypeClassId : member.typeClassId,
+        schemas,
+        enumMembers,
+        assetEntries,
+        onPickAsset: pick("asset"),
+        classEntries,
+        onPickClass: pick("class"),
+        label: list ? `Item ${index + 1}` : key ? "Key" : "Value",
+        pinId: `${list ? "item" : field}-${index}`,
+        unit: key ? undefined : member.unit,
+      });
+    };
+    /** The picked row writes its own value, so a Structure field keeps the rest of the item's Structure. */
+    const pickEntry = (picked: string) => {
+      setEntryPick(null);
+      if (!entryPick) return;
+      const { index, field, rowId } = entryPick;
+      const entries: unknown[] = container === "array" ? asArrayDefaults(member.defaultValue) : parseMapDefaultEntries(member.defaultValue);
+      if (!(index in entries)) return;
+      const entry = entries[index] as { key: unknown; value: unknown };
+      const row = entryRows(field, index, container === "array" ? entry : entry[field], (value) => {
+        entries[index] = container === "array" ? value : { ...entry, [field]: value };
+        commit({ defaultValue: entries });
+      }).find((candidate) => candidate.id === rowId);
+      if (row?.kind === "asset") row.onChange(picked);
+    };
     const unitRow = valueUnitRow("unit", typeId, member.unit, (unit) => commit({ unit }));
     return (
       <div
@@ -388,18 +423,7 @@ function ClassMemberRows({
                 orientation="horizontal"
                 hideLabels
                 density="compact"
-                rows={variableDefaultPropertyRows(typeId, item, changeItem, {
-                  typeClassId: member.typeClassId,
-                  schemas,
-                  enumMembers,
-                  assetEntries,
-                  onPickAsset: () => setEntryPick({ index, field: "value" }),
-                  classEntries,
-                  onPickClass: () => setEntryPick({ index, field: "value" }),
-                  label: `Item ${index + 1}`,
-                  pinId: `item-${index}`,
-                  unit: member.unit,
-                })}
+                rows={entryRows("value", index, item, changeItem)}
               />
             )}
           />
@@ -424,45 +448,12 @@ function ClassMemberRows({
                 <PropertyGrid
                   orientation="horizontal"
                   density="compact"
-                  rows={variableDefaultPropertyRows(
-                    member.keyTypeId ?? "string",
-                    item.key,
-                    (key) => changeItem({ ...item, key }),
-                    {
-                      typeClassId: member.keyTypeClassId,
-                      schemas,
-                      enumMembers,
-                      assetEntries,
-                      onPickAsset: () => setEntryPick({ index, field: "key" }),
-                      classEntries,
-                      onPickClass: () => setEntryPick({ index, field: "key" }),
-                      label: "Key",
-                      pinId: `key-${index}`,
-                    },
-                  )}
+                  rows={entryRows("key", index, item.key, (key) => changeItem({ ...item, key }))}
                 />
                 <PropertyGrid
                   orientation="horizontal"
                   density="compact"
-                  rows={variableDefaultPropertyRows(
-                    typeId,
-                    item.value,
-                    (value) => changeItem({ ...item, value }),
-                    {
-                      typeClassId: member.typeClassId,
-                      schemas,
-                      enumMembers,
-                      assetEntries,
-                      onPickAsset: () =>
-                        setEntryPick({ index, field: "value" }),
-                      classEntries,
-                      onPickClass: () =>
-                        setEntryPick({ index, field: "value" }),
-                      label: "Value",
-                      unit: member.unit,
-                      pinId: `value-${index}`,
-                    },
-                  )}
+                  rows={entryRows("value", index, item.value, (value) => changeItem({ ...item, value }))}
                 />
               </div>
             )}
@@ -522,78 +513,28 @@ function ClassMemberRows({
           data-testid="inspector-member-default-asset-picker"
         />
         <AssetPicker
-          open={
-            entryPick !== null &&
-            (entryPick.field === "key" ? member.keyTypeId === "asset" : isAsset)
-          }
+          open={entryPick?.kind === "asset"}
           onOpenChange={(open) => {
             if (!open) setEntryPick(null);
           }}
           assets={pickerAssets}
-          allowedTypes={variableAssetPickerAllowedTypes(
-            entryPick?.field === "key"
-              ? member.keyTypeClassId
-              : member.typeClassId,
-          )}
+          allowedTypes={variableAssetPickerAllowedTypes(entryPick?.type)}
           allowNone
           title="Pick Asset"
-          onPick={(guid) => {
-            if (!entryPick) return;
-            const nextValue = guid ?? "";
-            if (container === "array") {
-              const items = asArrayDefaults(member.defaultValue);
-              items[entryPick.index] = nextValue;
-              commit({ defaultValue: items });
-            } else {
-              const entries = parseMapDefaultEntries(member.defaultValue);
-              const current = entries[entryPick.index];
-              if (current) {
-                entries[entryPick.index] =
-                  entryPick.field === "key"
-                    ? { ...current, key: nextValue }
-                    : { ...current, value: nextValue };
-                commit({ defaultValue: entries });
-              }
-            }
-            setEntryPick(null);
-          }}
+          onPick={(guid) => pickEntry(guid ?? "")}
           data-testid="inspector-member-entry-asset-picker"
         />
         <ClassPicker
-          open={
-            entryPick !== null &&
-            (entryPick.field === "key" ? member.keyTypeId === "class" : isClass)
-          }
+          open={entryPick?.kind === "class"}
           onOpenChange={(open) => {
             if (!open) setEntryPick(null);
           }}
           classes={classEntries}
           allowNone={false}
-          createBaseClass={
-            (entryPick?.field === "key"
-              ? member.keyTypeClassId
-              : member.typeClassId
-            )?.trim() || "Object"
-          }
+          createBaseClass={entryPick?.type.trim() || "Object"}
           title="Pick Class"
           onPick={(classId) => {
-            if (!entryPick || !classId) return;
-            if (container === "array") {
-              const items = asArrayDefaults(member.defaultValue);
-              items[entryPick.index] = classId;
-              commit({ defaultValue: items });
-            } else {
-              const entries = parseMapDefaultEntries(member.defaultValue);
-              const current = entries[entryPick.index];
-              if (current) {
-                entries[entryPick.index] =
-                  entryPick.field === "key"
-                    ? { ...current, key: classId }
-                    : { ...current, value: classId };
-                commit({ defaultValue: entries });
-              }
-            }
-            setEntryPick(null);
+            if (classId) pickEntry(classId);
           }}
           data-testid="inspector-member-entry-class-picker"
         />
