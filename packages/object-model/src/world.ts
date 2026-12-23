@@ -951,7 +951,8 @@ export class World {
     // A Spawned hook may have destroyed it already; it then never begins play.
     if (actor.destroyed) return;
     actor.callOnCreation();
-    for (const component of actor.components) component.callOnCreation();
+    // A copy: a Begin Play may remove its component. One added there began play as it was attached.
+    for (const component of [...actor.components]) component.callOnCreation();
   }
 
   /**

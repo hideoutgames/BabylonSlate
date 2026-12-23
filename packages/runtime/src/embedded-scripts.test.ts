@@ -93,6 +93,31 @@ describe("SceneScript and SceneLayerScript", () => {
     runtime.stop();
   });
 
+  it("ticks every remaining Scene Layer in the frame one of them removes itself", async () => {
+    const commands: CommandMessage[] = [];
+    const overlay = createDefaultSceneLayer();
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true,
+      playScene: scene("Level1", ["first", "second"]), playSceneGuid: "level-1",
+      sceneLayerLibrary: { first: overlay, second: overlay },
+      onCommand: (command) => commands.push(command),
+    });
+    const ticking = (assetGuid: string, source: string): CompiledScript => ({
+      ...lifecycleScript(sceneLayerAssetClassId(assetGuid), "SceneLayer"),
+      source: `export function tick(ctx) { ctx.log("log", "Script", "${assetGuid}"); ${source} }`,
+      entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
+    });
+    await runtime.loadScripts([ticking("first", "ctx.removeSceneLayer(ctx.self);"), ticking("second", "")]);
+    runtime.realizePlayWorld();
+    expect(runtime.getWorld().getSceneLayers()).toHaveLength(2);
+    runtime.start();
+    runtime.tick();
+    expect(logs(commands)).toEqual(["first", "second"]);
+    runtime.tick();
+    expect(logs(commands)).toEqual(["first", "second", "second"]);
+    runtime.stop();
+  });
+
   it("gives each Scene Layer instance its own script, ended when its owning Scene unloads", async () => {
     const commands: CommandMessage[] = [];
     const overlay = { ...createDefaultSceneLayer(), actors: [createActor("panel", "Panel", {
