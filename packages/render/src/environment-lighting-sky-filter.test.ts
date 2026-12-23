@@ -18,7 +18,7 @@ import { applySceneEnvironment } from "./scene-illumination";
 import { createSkyboxMesh, isSkyboxMesh } from "./skybox";
 import { atmosphereSkyOf } from "./atmosphere-sky";
 import { isEnvironmentLightingReady } from "./environment-lighting";
-import { retainFilteredEnvironment, type FilteredEnvironment } from "./environment-prefilter";
+import { PARKED_FILTERED_ENVIRONMENT_MS, retainFilteredEnvironment, type FilteredEnvironment } from "./environment-prefilter";
 
 // The GGX pass needs a GPU; the controller's use of its result is what this covers.
 vi.mock("./environment-prefilter", async (importOriginal) => ({
@@ -273,4 +273,24 @@ it("renews the light again after a read that failed or never answers, and keeps 
   await vi.waitFor(() => expect(scene.environmentTexture).not.toBe(before));
   await settle();
   expect(environmentBytes()).toBe(bytes);
+});
+
+it("keeps nothing of a renewal whose Scene is disposed before its read answers", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { scene, reads, frame, turnSun, settle, environmentBytes } = await atmosphereView();
+  await settle();
+  const lit = environmentBytes();
+  turnSun(20);
+  for (let count = 0; count < 20 && !reads.length; count++) await frame();
+  expect(reads).toHaveLength(1);
+  expect(environmentBytes()).toBeGreaterThan(lit);
+  // A filtered sky is kept a while for a Scene that loads it again, then dropped unless something still holds it.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  disposers.push(() => vi.useRealTimers());
+  scene.dispose();
+  reads.shift()!.answer();
+  await vi.advanceTimersByTimeAsync(PARKED_FILTERED_ENVIRONMENT_MS + 1);
+  expect(scene.environmentTexture).toBeNull();
+  expect(environmentBytes()).toBe(0);
+  expect(logged).not.toHaveBeenCalled();
 });
