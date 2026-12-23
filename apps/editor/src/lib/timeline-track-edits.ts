@@ -274,12 +274,15 @@ export function timelineKeyTimes(clip: SerializedTimelineClip, trackIds?: Readon
   return times.filter((value, index) => index === 0 || !sameFrame(value, times[index - 1]!, clip.frameRate));
 }
 
-/** The next key time after `time` (or before it, going back), if any. */
+/** The nearest key time after `time` (or before it, going back), if any. `times` may be in any order. */
 export function adjacentTimelineKeyTime(times: readonly number[], time: number, direction: 1 | -1, frameRate: number): number | undefined {
   const epsilon = 0.5 / Math.max(1, frameRate);
-  if (direction > 0) return times.find((value) => value > time + epsilon);
-  for (let index = times.length - 1; index >= 0; index--) if (times[index]! < time - epsilon) return times[index];
-  return undefined;
+  let nearest: number | undefined;
+  for (const value of times) {
+    const ahead = (value - time) * direction;
+    if (ahead > epsilon && (nearest === undefined || ahead < (nearest - time) * direction)) nearest = value;
+  }
+  return nearest;
 }
 
 /** The key on `time`'s frame, if the track has one. */

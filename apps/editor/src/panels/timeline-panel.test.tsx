@@ -143,6 +143,18 @@ describe("Timeline window", () => {
     expect(screen.getByTestId("timeline-row-t-loc").textContent).toContain("4, 0, 0");
   });
 
+  it("steps between property keys and event keys in time order", () => {
+    harness.scene = sceneWith({ ...animated(), eventTracks: [{ id: "e-hit", name: "Hit", inputs: [], keys: [{ id: "e1", time: 1, values: {} }, { id: "e3", time: 3, values: {} }] }] });
+    renderPanel();
+    const time = () => Number.parseFloat((screen.getByLabelText("Playhead Time") as HTMLInputElement).value);
+    const steps = (testId: string, count: number) => Array.from({ length: count }, () => {
+      fireEvent.click(screen.getByTestId(testId));
+      return time();
+    });
+    expect(steps("timeline-next-key", 3)).toEqual([1, 2, 3]);
+    expect(steps("timeline-previous-key", 3)).toEqual([2, 1, 0]);
+  });
+
   it("sets and removes the key on the playhead's frame from a track row", () => {
     harness.scene = sceneWith(animated());
     const view = renderPanel();
@@ -316,7 +328,7 @@ describe("Timeline window", () => {
     expect(lastClip().eventTracks.map((track) => track.id)).toEqual(["e2"]);
   });
 
-  it("asks before deleting an event track whose dispatcher the script binds, then deletes it", () => {
+  it.each(["its row menu", "the Delete key"])("asks before %s deletes an event track whose dispatcher the script binds, then deletes it", (way) => {
     harness.scene = {
       ...sceneWith({ ...animated(), eventTracks: [{ id: "e1", name: "On Open", inputs: [], keys: [] }] }),
       script: {
@@ -325,8 +337,14 @@ describe("Timeline window", () => {
       },
     } as unknown as SerializedScene;
     renderPanel();
-    fireEvent.contextMenu(screen.getByTestId("timeline-row-e1"));
-    fireEvent.click(screen.getByTestId("timeline-row-menu-delete"));
+    if (way === "its row menu") {
+      fireEvent.contextMenu(screen.getByTestId("timeline-row-e1"));
+      fireEvent.click(screen.getByTestId("timeline-row-menu-delete"));
+    } else {
+      fireEvent.click(screen.getByTestId("timeline-row-e1"));
+      act(() => screen.getByTestId("keyframe-timeline-ruler").focus());
+      fireEvent.keyDown(screen.getByTestId("keyframe-timeline-ruler"), { key: "Delete", code: "Delete" });
+    }
     expect(screen.getByRole("heading", { name: "Delete On Open?" })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Main (This Asset)1");
     expect(harness.applySceneChange).not.toHaveBeenCalled();
