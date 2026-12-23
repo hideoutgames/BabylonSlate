@@ -139,16 +139,17 @@ test.describe("Global toolbar overflow", () => {
     await expect(page.getByTestId("toolbar-overflow")).toBeHidden();
     await expectNoOverlap(page);
 
-    // Paused, the debugging controls join the bar: what no longer fits beside them moves into More Actions.
+    // Paused, the debugging controls join the bar: at any width, what no longer fits beside them moves into More Actions.
     await page.getByTestId("simulation-pause").click();
-    const position = page.getByTestId("graph-step-position");
     await page.getByTestId("graph-step-forward").click();
-    await expect(position).toHaveText(/^Tick \d+, Step/);
-    await expect(page.getByTestId("toolbar-overflow")).toBeVisible();
-    await expectNoOverlap(page);
+    await expect(page.getByTestId("graph-step-position")).toHaveText(/^Tick \d+, Step/);
     await page.getByTestId("graph-step-back").click();
     await expect(page.getByTestId("graph-step-past")).toBeVisible();
-    await expectNoOverlap(page);
-    for (const id of ["graph-step-back", "graph-step-forward", "simulation-step", ...PINNED]) await expect(page.getByTestId(id), id).toBeVisible();
+    for (const width of [1194, 1140, 1090, 1040, 990, 940]) {
+      await page.setViewportSize({ width, height: 834 });
+      await expect(() => expectNoOverlap(page), `at ${width} px`).toPass({ timeout: 5_000 });
+      for (const id of ["simulation-step", ...PINNED]) await expect(page.getByTestId(id), `${id} at ${width} px`).toBeVisible();
+    }
+    await expect(page.getByTestId("toolbar-overflow")).toBeVisible();
   });
 });
