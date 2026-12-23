@@ -51,8 +51,8 @@ function isFixed(value: object): boolean {
  * not scanned, so they never keep an object alive.
  *
  * A cycle is either atomic (`collect`) or incremental: `begin` snapshots the
- * roots, `step` marks within a work budget between ticks while scripts keep
- * changing the graph, and `finish` completes it atomically. Every write to a
+ * roots, `step` marks from them and from the root sources within a work budget
+ * between ticks while scripts keep changing the graph, and `finish` completes it atomically. Every write to a
  * variable map advances its `variablesRevision`, but containers held in
  * variables (arrays, maps, structures) can change in place unseen, for example
  * from Execute Script. So `finish` re-establishes reachability at that
@@ -86,11 +86,11 @@ export class ObjectCollector {
 
   // Incremental cycle state; every list is reused by the next cycle.
   private cycleActive = false;
-  /** Whether `begin` started the cycle, so steps may already have marked. */
-  private incremental = false;
   /** Owned objects alive when the cycle began, marked by `step` in this order. */
   private readonly rootSnapshot: EngineObject[] = [];
   private rootCursor = 0;
+  /** Whether a step reported the root sources: the last thing steps take, so marking is complete once all it reached is scanned. */
+  private sourcesVisited = false;
   /** Whether `scanOwner` records what it scans, for `finish` to recheck: only inside `step`. */
   private recording = false;
   /** Owners `step` scanned, with their variable revision right after the scan. */
@@ -165,16 +165,15 @@ export class ObjectCollector {
    */
   begin(roots: Iterable<EngineObject | null | undefined>): void {
     this.startCycle();
-    this.incremental = true;
     for (const root of roots) if (root) this.rootSnapshot.push(root);
   }
 
   /**
    * Marks until `budget` work units are spent, stopping between owners and
    * containers, so a step exceeds the budget by at most the variables of one
-   * owner or the entries of one container. Returns true when
-   * marking has nothing left and only `finish` remains. Run it only when no
-   * script is mid-call.
+   * owner, the entries of one container or the values the root sources report,
+   * which it takes last. Returns true when marking has nothing left and only
+   * `finish` remains. Run it only when no script is mid-call.
    */
   step(budget: number): boolean {
     if (!this.cycleActive) return true;
@@ -183,11 +182,15 @@ export class ObjectCollector {
     try {
       while (this.work < limit) {
         if (this.scanNext()) continue;
-        if (this.rootCursor >= this.rootSnapshot.length) return true;
-        this.work++;
-        this.markObject(this.rootSnapshot[this.rootCursor++]!);
+        if (this.rootCursor < this.rootSnapshot.length) {
+          this.work++;
+          this.markObject(this.rootSnapshot[this.rootCursor++]!);
+        } else if (!this.sourcesVisited) {
+          this.sourcesVisited = true;
+          this.visitSources();
+        } else return true;
       }
-      return this.pending.length === 0 && this.pendingContainers.length === 0 && this.rootCursor >= this.rootSnapshot.length;
+      return this.markingComplete;
     } finally {
       this.recording = false;
     }
@@ -200,10 +203,11 @@ export class ObjectCollector {
    */
   finish(roots: Iterable<EngineObject | null | undefined>): CollectionResult {
     if (!this.cycleActive) this.startCycle();
+    const complete = this.markingComplete;
     // Unprocessed snapshot roots that are still roots come back with `roots`.
     this.rootSnapshot.length = 0;
     this.rootCursor = 0;
-    if (!this.incremental || this.hasUnmarkedCollectable()) {
+    if (!complete || this.hasUnmarkedCollectable()) {
       // A container scanned by a step may hold something else now.
       this.seenContainers.clear();
       for (const container of this.pendingContainers) this.seenContainers.add(container);
@@ -211,7 +215,7 @@ export class ObjectCollector {
         this.work++;
         if (root) this.markObject(root);
       }
-      for (const source of this.sources) source(this.visitRoot);
+      this.visitSources();
       this.recheckScanned();
       this.drain();
     }
@@ -237,6 +241,15 @@ export class ObjectCollector {
     this.endCycle();
   }
 
+  /** Whether the steps scanned everything they could reach. */
+  private get markingComplete(): boolean {
+    return this.sourcesVisited && this.pending.length === 0 && this.pendingContainers.length === 0;
+  }
+
+  private visitSources(): void {
+    for (const source of this.sources) source(this.visitRoot);
+  }
+
   private startCycle(): void {
     this.endCycle();
     this.epoch = ++lastCycle;
@@ -246,7 +259,7 @@ export class ObjectCollector {
 
   private endCycle(): void {
     this.cycleActive = false;
-    this.incremental = false;
+    this.sourcesVisited = false;
     this.recording = false;
     this.pending.length = 0;
     this.pendingContainers.length = 0;
@@ -260,10 +273,10 @@ export class ObjectCollector {
   }
 
   /**
-   * Whether a live collectable is still unmarked. When none is after the steps,
-   * the sweep can collect nothing, so `finish` skips establishing reachability
-   * again; references to destroyed objects that no step reached are cleared by
-   * a later cycle.
+   * Whether a live collectable is still unmarked. When none is after the steps
+   * marked everything, the sweep can collect nothing, so `finish` skips
+   * establishing reachability again; references to objects destroyed since a
+   * step scanned them are cleared by a later cycle.
    */
   private hasUnmarkedCollectable(): boolean {
     for (const object of this.collectables) {

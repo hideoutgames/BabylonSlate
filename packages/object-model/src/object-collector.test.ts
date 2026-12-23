@@ -323,7 +323,7 @@ describe("ObjectCollector incremental cycles", () => {
       run.gc.finish(run.roots);
       const alive = run.collectables.filter((entry) => !entry.destroyed);
       expect(alive.map((entry) => entry.guid), `seed ${seed}`).toEqual(run.collectables.filter((entry) => kept.has(entry)).map((entry) => entry.guid));
-      expect(destroyedReferences(run.roots, []), `seed ${seed}`).toBe(0);
+      expect(destroyedReferences(run.roots, run.sourceValues), `seed ${seed}`).toBe(0);
     }
   });
 
@@ -362,6 +362,52 @@ describe("ObjectCollector incremental cycles", () => {
         expect(destroyedReferences(run.roots, run.sourceValues), `seed ${seed}, split ${split}`).toBe(0);
       }
     }
+  });
+
+  it("clears destroyed references held by root sources and by owners no step reached, with nothing to collect", () => {
+    const gc = collector();
+    const gone = object();
+    gone.destroyed = true;
+    const board = () => ({ target: gone, seen: [gone], byName: new Map([["last", gone]]) });
+    const cleared = { target: null, seen: [null], byName: new Map([["last", null]]) };
+    let blackboard = board();
+    gc.addRootSource((visit) => visit(blackboard));
+    const roots = [object({ Score: 1 }), object({ Target: gone })];
+
+    // All steps ran.
+    gc.begin(roots);
+    while (!gc.step(1)) { /* mark */ }
+    expect(gc.finish(roots)).toEqual({ marked: 2, collected: 0, cleared: 4 });
+    expect(blackboard).toEqual(cleared);
+
+    // Collect Garbage or a Scene change finishes the cycle after its first step.
+    blackboard = board();
+    roots[1]!.setVariable("Target", gone);
+    gc.begin(roots);
+    expect(gc.step(1)).toBe(false);
+    expect(gc.finish(roots).cleared).toBe(4);
+    expect(blackboard).toEqual(cleared);
+    expect(roots[1]!.getVariable("Target")).toBeNull();
+  });
+
+  it("marks what a root source holds within the budget of the steps", () => {
+    const gc = collector();
+    const held = object();
+    gc.register(held);
+    const lists = Array.from({ length: 200 }, (_, index) => [index, index === 150 ? held : null]);
+    gc.addRootSource((visit) => visit({ lists }));
+
+    gc.begin([]);
+    for (let done = false; !done;) {
+      const before = gc.workDone;
+      done = gc.step(20);
+      expect(gc.workDone - before).toBeLessThanOrEqual(20 + lists.length);
+    }
+    expect(held.collectorMark).not.toBe(0);
+    const before = gc.workDone;
+    expect(gc.finish([]).collected).toBe(0);
+    // Every live collectable was reached, so nothing is scanned again.
+    expect(gc.workDone - before).toBe(1);
   });
 
   it("collects as an atomic pass does when nothing changes during the cycle", () => {
