@@ -7,7 +7,7 @@ import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
 import { clearDownsampledTextureCache } from "../lib/texture-downsample-client";
 import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunctionDocument, validateMaterialParameterNames } from "@haptic/shader-graph";
 import { EditorExtensionService } from "./editor-extension-service";
-import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
+import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, ReadOnlyAssetError, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
 import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionGeneratedRootId, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
 import { generateExtensionAssets } from "../lib/extension-generated-assets";
@@ -1438,7 +1438,7 @@ export class ProjectService {
   /** An extension's generated Classes and Enums follow its manifest, so no write reaches them. */
   private assertNotGeneratedAsset(path: string): void {
     const rootId = this.assetRegistry?.getByPath(path)?.rootId;
-    if (rootId && isExtensionGeneratedRootId(rootId)) throw new Error("Extension classes and enums are read-only.");
+    if (rootId && isExtensionGeneratedRootId(rootId)) throw new ReadOnlyAssetError("Extension classes and enums are read-only.");
   }
 
   /** In-memory storage holding the Class and Enum assets an extension's manifest declares; null when it declares none. */
@@ -1712,7 +1712,7 @@ export class ProjectService {
   async loadDocument(
     kind: AssetDocumentKind,
     path: string,
-    options: { scope?: AssetLoadScope; signal?: AbortSignal } = {},
+    options: { scope?: AssetLoadScope; signal?: AbortSignal; forTab?: boolean } = {},
   ): Promise<
     | SerializedScene
     | SerializedSceneLayer
@@ -1731,17 +1731,18 @@ export class ProjectService {
     }
     const raw = await this.readStoredAssetDocument(kind, path, options);
     const content = this.documentContent(kind, raw);
-    return kind === "code" ? this.withCodeSource(path, content as Record<string, unknown>, options.signal) : content;
+    return kind === "code" ? this.withCodeSource(path, content as Record<string, unknown>, options) : content;
   }
 
   /**
    * A Code document as the editor holds it: the `.code.hasset`'s settings with the source read from its
-   * `.ts` file (`sourceMissing` when there is none). The source's revision is kept, so a save can tell
-   * an edit made outside the editor since (`CodeSourceChangedError`).
+   * `.ts` file (`sourceMissing` when there is none). Read for its tab (`forTab`), the source's revision is
+   * kept, so a save can tell an edit made outside the editor since (`CodeSourceChangedError`). Any other read (Play,
+   * export, a reference repair) leaves it: the tab still holds the older text.
    */
-  private async withCodeSource(path: string, content: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  private async withCodeSource(path: string, content: Record<string, unknown>, { signal, forTab }: { signal?: AbortSignal; forTab?: boolean }): Promise<Record<string, unknown>> {
     const read = await readCodeSource(this.storageForPath(path), path, { signal });
-    this.rememberCodeSource(this.codeSourceKey(path), read?.revision ?? null, read?.source ?? null);
+    if (forTab) this.rememberCodeSource(this.codeSourceKey(path), read?.revision ?? null, read?.source ?? null);
     return { ...normalizeCodeAsset({ ...content, source: read?.source ?? "", ...(read ? {} : { sourceMissing: true }) }) };
   }
 
@@ -2009,7 +2010,7 @@ export class ProjectService {
       | SerializedSceneLayer
       | SerializedGraph
       | Record<string, unknown>,
-    options?: { parentClass?: string | null; type?: string },
+    options?: { parentClass?: string | null; type?: string; fromTab?: boolean },
   ): Promise<void> {
     return this.withDocumentWrite(path, (currentPath) => this.saveDocumentUnlocked(kind, currentPath, content, options));
   }
@@ -2021,7 +2022,7 @@ export class ProjectService {
    */
   async saveDocumentUnlessSourceChanged(kind: AssetDocumentKind, path: string, content: Parameters<ProjectService["saveDocument"]>[2]): Promise<boolean> {
     try {
-      await this.saveDocument(kind, path, content);
+      await this.saveDocument(kind, path, content, { fromTab: true });
       return true;
     } catch (error) {
       if (error instanceof CodeSourceChangedError) return false;
@@ -2037,7 +2038,7 @@ export class ProjectService {
    * nothing written) until Keep Edits or a reload. The revision kept afterwards is the one the write
    * returned, so the folder watch's report of this write reads as the editor's own.
    */
-  private async writeCodeDocument(path: string, storage: ProjectStorage, code: CodeAssetPayload, writeAsset: () => Promise<void>): Promise<void> {
+  private async writeCodeDocument(path: string, storage: ProjectStorage, code: CodeAssetPayload, writeAsset: () => Promise<void>, fromTab: boolean): Promise<void> {
     const key = this.codeSourceKey(path);
     const { current, writeSource, conflict, expected } = await this.codeSourceWrite(path, storage, code);
     if (conflict) throw new CodeSourceChangedError(path);
@@ -2053,7 +2054,8 @@ export class ProjectService {
       throw error;
     }
     if (writeSource) this.rememberCodeSource(key, sourceRevision, code.source);
-    else this.rememberCodeSource(key, current?.revision ?? null, current?.source ?? null);
+    // A file rewrite saves the text it just read, which the open tab may not hold.
+    else if (fromTab) this.rememberCodeSource(key, current?.revision ?? null, current?.source ?? null);
     // The asset's mtime covers its `.ts`: the index takes this write's, so the change snapshot does not see it as external.
     if (writeSource) await this.assetRegistry?.reindexPath(path);
   }
@@ -2134,7 +2136,7 @@ export class ProjectService {
     kind: AssetDocumentKind,
     path: string,
     content: SerializedScene | SerializedSceneLayer | SerializedGraph | Record<string, unknown>,
-    options?: { parentClass?: string | null; type?: string },
+    options?: { parentClass?: string | null; type?: string; fromTab?: boolean },
   ): Promise<void> {
     if (kind === "trace" || isTracePath(path)) {
       throw new Error("Trace documents are read-only");
@@ -2148,7 +2150,7 @@ export class ProjectService {
     const storage = this.storageForPath(path);
     const blobs = this.blobsForPath(path);
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
-      throw new Error("Engine plugin assets are read-only");
+      throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
     const dir = parentDir(path);
@@ -2284,7 +2286,7 @@ export class ProjectService {
     );
     // Reported as the editor's own write: a save outside Save All (a Class reparent) recaptures no snapshot.
     const writeAsset = () => storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks), this.reportOwnAssetWrite);
-    if (code) await this.writeCodeDocument(path, storage, code, writeAsset);
+    if (code) await this.writeCodeDocument(path, storage, code, writeAsset, options?.fromTab === true);
     else await writeAsset();
     if (pluginContentChanged && ownerPlugin) {
       // In the settings file's own write queue, so a PluginSettings save is
@@ -2415,7 +2417,7 @@ export class ProjectService {
     payload: Record<string, unknown>,
   ): Promise<void> {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
-      throw new Error("Engine plugin assets are read-only");
+      throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
     const guid = await this.guidForAsset(path);
@@ -2460,7 +2462,7 @@ export class ProjectService {
     payload: Record<string, unknown>,
   ): Promise<void> {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
-      throw new Error("Engine plugin assets are read-only");
+      throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
     const registry = this.assetRegistry;
@@ -2579,7 +2581,7 @@ export class ProjectService {
     added?: ChunkInput,
   ): Promise<void> {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
-      throw new Error("Engine plugin assets are read-only");
+      throw new ReadOnlyAssetError("Engine plugin assets are read-only");
     }
     this.assertNotGeneratedAsset(path);
     const existing = await readExistingAssetMeta(this.files, path);

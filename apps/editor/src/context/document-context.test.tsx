@@ -1377,6 +1377,76 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().externalChangePrompt).toBeNull();
   });
 
+  it.each(["Reload From Disk", "Keep Edits"])("still asks about a changed document a later rescan did not find again, answered with %s", async (answer) => {
+    const { actions, stats, statsId, hp, sceneOutside, statsOutside, rescan } = await openSceneAndStats();
+    await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));
+    await statsOutside();
+    await rescan();
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [stats.path], cleanChangedPaths: [] });
+
+    // Another app writes the Scene while the prompt is open; the folder watch rescans.
+    const moved = await sceneOutside(5);
+    act(() => { for (const listener of folderWatch) listener(); });
+    await waitFor(() => expect(documents().externalChangePrompt?.changedPaths).toContain(MAIN_SCENE_FILE));
+    expect(documents().externalChangePrompt).toEqual({
+      kind: "dirty-disk", changedPaths: [stats.path, MAIN_SCENE_FILE], dirtyChangedPaths: [stats.path], cleanChangedPaths: [MAIN_SCENE_FILE],
+    });
+
+    if (answer === "Keep Edits") act(() => actions.dismissExternalChange());
+    else await act(() => actions.confirmExternalChangeReloadDocs([stats.path]));
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-clean", cleanChangedPaths: [MAIN_SCENE_FILE] });
+    await act(() => actions.confirmExternalChangeReloadDocs([MAIN_SCENE_FILE]));
+    expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(moved.actors[0]!.transform.position);
+    expect(documents().externalChangePrompt).toBeNull();
+
+    // Answered, a file is asked about again only when it changes again.
+    await sceneOutside(5);
+    await rescan();
+    expect(documents().externalChangePrompt).toEqual({ kind: "reload-clean", changedPaths: [MAIN_SCENE_FILE], dirtyChangedPaths: [], cleanChangedPaths: [MAIN_SCENE_FILE] });
+  });
+
+  it("keeps an unanswered Reload Project when a later rescan finds one changed document", async () => {
+    const { actions, outside, sceneOutside, rescan } = await openSceneAndStats();
+    const { document, layouts } = await outside.loadCurrentProject();
+    await outside.saveProject({ ...document, metadata: { ...document.metadata, version: "9.9" } }, layouts);
+    await rescan();
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project" });
+    const moved = await sceneOutside(5);
+    act(() => { for (const listener of folderWatch) listener(); });
+    await waitFor(() => expect(documents().externalChangePrompt?.changedPaths).toContain(MAIN_SCENE_FILE));
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project" });
+
+    await act(() => actions.confirmExternalChangeReloadProject());
+    expect(documents().projectDocument?.metadata.version).toBe("9.9");
+    expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(moved.actors[0]!.transform.position);
+    expect(documents().externalChangePrompt).toBeNull();
+  });
+
+  it("says why Reload Project could not read project.json, keeps the project as it was, and reloads it once the file is repaired", async () => {
+    const { actions, stats, statsId, hp, rescan } = await openSceneAndStats();
+    await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const good = await storage.readText(PROJECT_FILE);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await storage.writeText(PROJECT_FILE, good.slice(0, 40));
+    await rescan();
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project" });
+    const before = documents().projectDocument;
+
+    await act(() => actions.confirmExternalChangeReloadProject());
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project", error: expect.stringMatching(/^The project could not be read: .*JSON/) });
+    expect(documents().projectDocument).toBe(before);
+    expect(actions.getOpenDocuments().find((doc) => doc.id === statsId)).toMatchObject({ content: hp(10), dirty: true });
+    expect(documents().assetRegistry!.getByPath(stats.path)).toBeDefined();
+
+    await storage.writeText(PROJECT_FILE, good);
+    await act(() => actions.confirmExternalChangeReloadProject());
+    expect(documents().projectDocument).not.toBe(before);
+    expect(documents().externalChangePrompt).toBeNull();
+    expect(await act(() => actions.saveAll())).toBe("saved");
+  });
+
   it("keeps documents with unsaved edits on Reload Project, and asks about the one whose file changed", async () => {
     const { actions, statsId, hp, outside, sceneOutside, rescan } = await openSceneAndStats();
     await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));

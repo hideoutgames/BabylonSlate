@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PROJECT_FILE, createDefaultScene, ENGINE_VERSION, SCENE_SCHEMA_VERSION } from "@haptic/core";
+import { PROJECT_FILE, createDefaultScene, ENGINE_VERSION, MAIN_SCENE_FILE, SCENE_SCHEMA_VERSION } from "@haptic/core";
 import {
   createDefaultPluginSettings,
   createVfsBlobStore,
@@ -23,6 +23,7 @@ import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
 import { inboundRefsFromOtherRoots, pluginRootId } from "../lib/plugin-ui";
 import { trackExternalChanges } from "../testing/external-change-tracker";
+import { createAudioReverbBakeController } from "../lib/audio-reverb-bake";
 import { EnginePluginLibrary } from "../lib/engine-plugin-library";
 import { bundledPluginsUnavailableMessage, ensureEnginePluginStorage } from "../lib/engine-plugins";
 
@@ -630,6 +631,32 @@ describe("ProjectService plugin roots", () => {
         {},
       ),
     ).rejects.toThrow(/read-only/i);
+  });
+
+  it("saves the other documents when a baked reverb of a read-only plugin Scene is refused, and fails when a file cannot be written", async () => {
+    const { storage, service } = await scaffolded();
+    service.setEnginePluginStorage(await engineStarterStorage());
+    await service.loadCurrentProject();
+    const pluginScene = "starter-content/assets/Main.scene.hasset";
+    const reverb = createAudioReverbBakeController({ bake: async () => new Uint8Array([1, 2, 3]), write: async () => {} });
+    /** What Save All does: the reverb of every library Scene, then the unsaved documents. */
+    const saveAll = (name: string) => service.withBaselineSave(async (writer) => {
+      const scenes = [pluginScene, MAIN_SCENE_FILE].map((path) => ({ path, scene: { ...createDefaultScene(), name } }));
+      const unsaved = await reverb.flushAll(scenes, ({ path, bytes, payload }) => writer.writeSceneAudioReverbChunk(path, bytes, payload));
+      await writer.saveDocument("scene", MAIN_SCENE_FILE, scenes[1]!.scene);
+      return [...unsaved.keys()];
+    });
+
+    // The reverb flush reports the refused Scene; the save itself went through.
+    expect(await saveAll("Saved")).toEqual([pluginScene]);
+    expect(await service.loadDocument("scene", MAIN_SCENE_FILE)).toMatchObject({ name: "Saved" });
+
+    // Control: a reverb write that started and failed still fails the save, though its caller took the error.
+    const write = vi.spyOn(storage, "writeBinary").mockRejectedValueOnce(new Error("No space"));
+    const saved = await service.loadDocument("scene", MAIN_SCENE_FILE) as Record<string, unknown>;
+    await expect(service.withBaselineSave((writer) =>
+      writer.writeSceneAudioReverbChunk(MAIN_SCENE_FILE, new Uint8Array([9]), saved).catch(() => undefined))).rejects.toThrow("No space");
+    write.mockRestore();
   });
 
   it("does not copy engine defaults onto an existing project open", async () => {

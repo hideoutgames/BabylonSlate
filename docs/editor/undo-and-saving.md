@@ -107,9 +107,9 @@ When you return to Haptic after another app changed the project's files, for exa
 | File Changed on Disk | A document with unsaved edits changed | **Reload From Disk** (loses your edits) or **Keep Edits** |
 | Reload From Disk | Open documents without unsaved edits changed | **Reload From Disk** or **Keep Open** |
 
-**Reload Project** reads the project and every open document without unsaved edits again. Documents with unsaved edits stay as they are; unsaved Project Settings are lost. If the file of a document with unsaved edits changed, **File Changed on Disk** asks about it next.
+**Reload Project** reads the project and every open document without unsaved edits again. Documents with unsaved edits stay as they are; unsaved Project Settings are lost. If the file of a document with unsaved edits changed, **File Changed on Disk** asks about it next. If the project can't be read, for example because `project.json` is damaged, nothing changes and the prompt stays open with the reason: repair the file and choose **Reload Project** again.
 
-When documents with and without unsaved edits changed together, **File Changed on Disk** asks about the unsaved ones first, then **Reload From Disk** asks about the rest.
+When documents with and without unsaved edits changed together, **File Changed on Disk** asks about the unsaved ones first, then **Reload From Disk** asks about the rest. Files that change while a prompt is open are added to it.
 
 Auto-save waits while one of these prompts is open, so it never writes over the files the prompt asks about. A new countdown starts once you answer.
 

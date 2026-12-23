@@ -25,7 +25,7 @@ import type { DocumentService, OpenDocument } from "../services/document-service
 import type { ProjectService } from "../services/project-service";
 import type { ProjectWriteLease } from "../services/project-write-admission";
 import type { SourceControlService } from "../services/source-control-service";
-import type { AuthoringHold, DocumentActions, PulledReloadFailure, ReloadFailedFile } from "./document-context-types";
+import type { AuthoringHold, DocumentActions, ExternalChangePrompt, PulledReloadFailure, ReloadFailedFile } from "./document-context-types";
 
 /** A time no file has: the previous time of a file a pull wrote, so it always classifies as changed. */
 const PULLED_MTIME = -1;
@@ -112,6 +112,26 @@ export function promptForRemaining(
   };
 }
 
+/**
+ * `asked`, which the user has not answered yet, with what was found since (`found`): the change snapshot has moved past
+ * its files, so a prompt that took its place would leave them unasked for good. The documents are sorted by their edits
+ * now (`open`), as either may have gained or lost some, and a closed one needs no answer.
+ */
+export function promptWithUnanswered(
+  asked: ExternalChangeClassification | null,
+  found: ExternalChangeClassification,
+  open: readonly OpenDocument[],
+): ExternalChangeClassification | null {
+  if (!asked) return found;
+  const reached = new Set([asked, found].flatMap((prompt) => [...prompt.dirtyChangedPaths, ...prompt.cleanChangedPaths]));
+  const pathsOf = (dirty: boolean) => open.flatMap((doc) => doc.dirty === dirty && reached.has(doc.ref.path) ? [doc.ref.path] : []);
+  const changedPaths = [...new Set([...asked.changedPaths, ...found.changedPaths])];
+  if (asked.kind === "reload-project" || found.kind === "reload-project") {
+    return { kind: "reload-project", changedPaths, dirtyChangedPaths: pathsOf(true), cleanChangedPaths: pathsOf(false) };
+  }
+  return promptForRemaining({ ...found, changedPaths }, pathsOf(true), pathsOf(false));
+}
+
 /** Every path a classification found changed, added, deleted or reaching an open document. */
 function classifiedPaths(result: ExternalChangeClassification): string[] {
   return [...result.changedPaths, ...result.dirtyChangedPaths, ...result.cleanChangedPaths];
@@ -141,11 +161,16 @@ export function useExternalChanges({
   projectWritesSettledRef,
 }: ExternalChangeDeps) {
   const [externalChangePrompt, setExternalChangePrompt] =
-    useState<ExternalChangeClassification | null>(null);
+    useState<ExternalChangePrompt | null>(null);
   const mtimeSnapshotRef = useRef<{
     assets: Record<string, number | null>;
     projectJson: number | null;
   } | null>(null);
+  /** Asks about `found` beside whatever the open prompt still asks. */
+  const askAbout = useCallback((found: ExternalChangeClassification) => {
+    const open = documentService.getOpenDocumentsOrdered();
+    setExternalChangePrompt((asked) => promptWithUnanswered(asked, found, open));
+  }, [documentService]);
   /** One entry per rescan running now: the files the editor itself wrote since it began. */
   const rescansRef = useRef(new Set<Set<string>>());
   const runForegroundRescanRef = useRef<() => Promise<void>>(async () => {});
@@ -211,7 +236,7 @@ export function useExternalChanges({
         );
         if (!doc || !isAssetDocumentKind(doc.ref.kind)) continue;
         try {
-          const loaded = await projectService.loadDocument(doc.ref.kind, doc.ref.path);
+          const loaded = await projectService.loadDocument(doc.ref.kind, doc.ref.path, { forTab: true });
           reads.contents.push({ id: doc.id, content: editorTabContentForKind(doc.ref.kind, loaded) as NonNullable<typeof doc.content> });
         } catch (error) {
           if (!(await projectService.documentExists(path).catch(() => true))) {
@@ -287,13 +312,13 @@ export function useExternalChanges({
     const changedPaths = [...contents.map(({ id }) => pathOf.get(id)!), ...reads.deleted].filter(asks);
     const dirtyChangedPaths = changedPaths.filter((path) => dirty.has(path));
     if (changedPaths.length > 0) {
-      setExternalChangePrompt({
+      askAbout({
         kind: dirtyChangedPaths.length > 0 ? "dirty-disk" : "reload-clean", changedPaths, dirtyChangedPaths,
         cleanChangedPaths: changedPaths.filter((path) => !dirty.has(path)),
       });
     }
     filesChangedOnDiskRef.current((projectService.registry?.list() ?? []).flatMap(({ path }) => within(path) ? [path] : []));
-  }, [applyOpenDocuments, documentService, filesChangedOnDiskRef, projectService, readOpenDocuments]);
+  }, [applyOpenDocuments, askAbout, documentService, filesChangedOnDiskRef, projectService, readOpenDocuments]);
 
   const restoreCodeSource = useCallback(async (documentId: string, source: string) => {
     const doc = documentService.getDocument(documentId);
@@ -365,13 +390,11 @@ export function useExternalChanges({
       const cleanCode = result.kind === "reload-project" ? [] : result.cleanChangedPaths.filter(isCodeAssetPath);
       const failed = cleanCode.length > 0 ? await reloadDocumentsFromDisk(cleanCode) : [];
       const prompt = withoutReloadedCode(result, cleanCode.filter((path) => failed !== null && !failed.includes(path)));
-      if (prompt.kind !== "none") {
-        setExternalChangePrompt(prompt);
-      }
+      if (prompt.kind !== "none") askAbout(prompt);
     } finally {
       rescansRef.current.delete(ownWrites);
     }
-  }, [bump, documentService, filesChangedOnDiskRef, folderPresence, noteRegistryReread, projectService, projectDocumentRef, projectWritesSettledRef, reloadDocumentsFromDisk, sourceControlRef]);
+  }, [askAbout, bump, documentService, filesChangedOnDiskRef, folderPresence, noteRegistryReread, projectService, projectDocumentRef, projectWritesSettledRef, reloadDocumentsFromDisk, sourceControlRef]);
   useLayoutEffect(() => {
     runForegroundRescanRef.current = runForegroundRescan;
   }, [runForegroundRescan]);
@@ -379,12 +402,19 @@ export function useExternalChanges({
   /**
    * Reload Project: `project.json` and every open document without unsaved edits are read again. A document with
    * unsaved edits is never replaced here: it keeps them, and one whose file changed is asked about next, as is one
-   * that could not be read (the snapshot moves on, so no later rescan reports either).
+   * that could not be read (the snapshot moves on, so no later rescan reports either). A project that cannot be read
+   * (a broken `project.json`) changes nothing: the prompt stays and says why.
    */
   const confirmExternalChangeReloadProject = useCallback(async () => {
     const authoring = documentService.getAuthoringLock();
     if (authoring.readOnly) return;
-    const { document } = await projectService.loadCurrentProject();
+    let document: ProjectDocument;
+    try {
+      ({ document } = await projectService.loadCurrentProject());
+    } catch (error) {
+      setExternalChangePrompt((current) => current && { ...current, error: `The project could not be read: ${errorText(error)}` });
+      return;
+    }
     if (documentService.getAuthoringLock() !== authoring) return;
     projectSaveState.current.reset(document);
     setProjectDocument(document);
@@ -415,18 +445,8 @@ export function useExternalChanges({
     await runForegroundRescanRef.current();
     const unsaved = new Set(documentService.getDirtyDocuments().map((doc) => doc.ref.path));
     const conflicts = paths.filter((path) => unsaved.has(path));
-    setExternalChangePrompt((current) => {
-      if (current?.kind === "reload-project") return current;
-      const dirtyChangedPaths = [...new Set([...(current?.dirtyChangedPaths ?? []), ...conflicts])];
-      if (dirtyChangedPaths.length === (current?.dirtyChangedPaths.length ?? 0)) return current;
-      return {
-        kind: "dirty-disk",
-        changedPaths: [...new Set([...(current?.changedPaths ?? []), ...conflicts])],
-        dirtyChangedPaths,
-        cleanChangedPaths: current?.cleanChangedPaths ?? [],
-      };
-    });
-  }, [documentService]);
+    if (conflicts.length > 0) askAbout({ kind: "dirty-disk", changedPaths: conflicts, dirtyChangedPaths: conflicts, cleanChangedPaths: [] });
+  }, [askAbout, documentService]);
 
   const confirmExternalChangeReloadDocs = useCallback(
     async (paths: string[]) => {
@@ -533,7 +553,7 @@ export function useExternalChanges({
       // The snapshot has moved on, so the next rescan will not report these again: ask now.
       // The documents without unsaved edits are loaded (or held by the failure below), so only the others are asked about.
       if (result.dirtyChangedPaths.length > 0 || (result.kind === "reload-project" && !reloadProject)) {
-        setExternalChangePrompt({ ...result, cleanChangedPaths: [] });
+        askAbout({ ...result, cleanChangedPaths: [] });
       }
       return reads.failed.length > 0 ? fail(reads.failed, null) : null;
     } catch (error) {
@@ -542,7 +562,7 @@ export function useExternalChanges({
     } finally {
       hold.release();
     }
-  }, [applyOpenDocuments, bump, documentService, filesChangedOnDiskRef, noteRegistryReread, projectDocumentRef, projectSaveState, projectService, readOpenDocuments, setProjectDocument, sourceControlRef]);
+  }, [applyOpenDocuments, askAbout, bump, documentService, filesChangedOnDiskRef, noteRegistryReread, projectDocumentRef, projectSaveState, projectService, readOpenDocuments, setProjectDocument, sourceControlRef]);
 
   const promptRef = useRef<ExternalChangeClassification | null>(null);
   useLayoutEffect(() => {

@@ -6,6 +6,7 @@ import {
   useContextMenu,
   useDocumentation,
   useDocumentationGesture,
+  useEditorReadOnly,
   type DocumentationTarget,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -69,11 +70,14 @@ function useHeadingDocumentation(target: DocumentationTarget | null, isHeading: 
 /**
  * One collapsible sub-category of a Settings category. Every setting in
  * Project and Engine Settings sits inside one. `id` is stable: it keys the
- * remembered open state and the search index (`settings-search.ts`).
+ * remembered open state and the search index (`settings-search.ts`). Under a
+ * read-only `EditorReadOnlyContext` its settings are disabled; its heading still
+ * opens and closes it.
  */
 export function SettingsSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   const host = useContext(SettingsSectionsContext);
   const page = useContext(SettingsPageContext);
+  const readOnly = useEditorReadOnly();
   const [localOpen, setLocalOpen] = useState(true);
   const register = host?.register;
   useLayoutEffect(() => register?.(id), [register, id]);
@@ -93,7 +97,7 @@ export function SettingsSection({ id, title, children }: { id: string; title: st
         onOpenChange={(open) => (host ? host.setOpen([id], open) : setLocalOpen(open))}
         data-testid={`settings-section-${id}`}
       >
-        {children}
+        {readOnly ? <div inert className="opacity-60">{children}</div> : children}
       </DisclosureSection>
       {heading.overlay}
     </div>

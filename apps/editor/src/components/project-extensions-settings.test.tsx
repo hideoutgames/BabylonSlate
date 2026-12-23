@@ -15,6 +15,7 @@ const harness = vi.hoisted(() => ({
   open: [] as Array<{ ref: { path: string } }>,
   closeDocumentsForPaths: vi.fn(),
   followReplacedFolder: vi.fn(async () => {}),
+  lock: { readOnly: false, reason: null } as { readOnly: boolean; reason: string | null },
 }));
 
 vi.mock("../context/app-settings-context", async () => {
@@ -50,6 +51,7 @@ vi.mock("../context/document-context", async () => {
       extensionService: harness.service,
       projectGuid: "project-guid",
       projectDocument: project,
+      getAuthoringLock: () => harness.lock,
       getOpenDocuments: () => harness.open,
       closeDocumentsForPaths: harness.closeDocumentsForPaths,
       followReplacedFolder: harness.followReplacedFolder,
@@ -75,6 +77,7 @@ beforeEach(async () => {
   vi.stubGlobal("PointerEvent", MouseEvent);
   harness.pick.mockReset();
   harness.overrides = {};
+  harness.lock = { readOnly: false, reason: null };
   storage = new MemoryStorageAdapter("opfs");
   await storage.openDocumentsProject("extension-ui");
   await storage.mkdir("scripts", true);
@@ -115,6 +118,30 @@ describe("ProjectExtensionsSettings", () => {
     render(<ProjectExtensionsSettings />);
     fireEvent.click(screen.getByRole("switch", { name: "Trust This Project" }));
     await waitFor(() => expect(harness.trusted).toEqual([]));
+  });
+
+  it("refuses to disable or delete an extension while the project is read-only, before the editor or the open tabs change", async () => {
+    harness.overrides = { tools: { enabled: true } };
+    await harness.service!.refresh(harness.overrides);
+    harness.open = [{ ref: { path: "extensions/tools/assets/Door.class.hasset" } }];
+    harness.closeDocumentsForPaths.mockClear();
+    harness.lock = { readOnly: true, reason: "Read-only during Simulation Play" };
+    render(<ProjectExtensionsSettings />);
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Tools" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Read-only during Simulation Play");
+    expect(harness.service!.getOverrides()).toEqual({ tools: { enabled: true } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete Tools" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(harness.closeDocumentsForPaths).not.toHaveBeenCalled();
+    expect(harness.service!.getSnapshot().entries.map((entry) => entry.extensionGuid)).toContain("tools");
+
+    // Retry runs it once the project can change again.
+    harness.lock = { readOnly: false, reason: null };
+    harness.open = [];
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Tools" }));
+    await waitFor(() => expect(harness.overrides).toEqual({ tools: { enabled: false } }));
+    expect(harness.service!.getOverrides()).toEqual({ tools: { enabled: false } });
   });
 
   it("keeps healthy commands usable and lets users delete a malformed package, whose open assets close", async () => {

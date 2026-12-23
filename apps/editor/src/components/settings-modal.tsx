@@ -17,6 +17,7 @@ import {
   classRowIdentity,
   selectedPickerIdentity,
   type AssetCreateOptions,
+  EditorReadOnlyContext,
 } from "@haptic/editor-kit";
 import {
   GARBAGE_COLLECTION_INTERVAL_SECONDS,
@@ -103,6 +104,8 @@ import {
 } from "../lib/settings-search";
 import { SettingsField } from "./settings-field";
 import { projectSettingDefaults, settingReset } from "../lib/setting-reset";
+import { fileChangeRefusal } from "../lib/source-control-file-ops";
+import { useAuthoringLock } from "../lib/use-authoring-lock";
 
 export type SettingsScope = "project" | "engine";
 
@@ -135,6 +138,9 @@ const GENERIC_FONT_FALLBACKS = [
   "system-ui",
 ] as const;
 
+/** Pages whose actions work while the project is read-only (an export, an extension's commands); what would change it is refused there. */
+const PAGES_WITH_ACTIONS: ReadonlySet<string> = new Set(["plugins", "extensions", "export"]);
+
 export function SettingsModal({
   open,
   onOpenChange,
@@ -153,6 +159,9 @@ export function SettingsModal({
     readSourceControlFolder,
     setSourceControlAdoption,
   } = useDocumentActions();
+  const authoringLock = useAuthoringLock();
+  // Simulation, or Play stopped at a breakpoint: no Project Setting can change until it ends.
+  const readOnlyReason = scope === "project" ? fileChangeRefusal(authoringLock) : null;
   const sourceControlSync = useIntegratedSync();
   const { projectDocument: liveProjectDocument } = useProjectState();
   const { projectGuid, assetRegistry, registryEpoch, extensionService } = useRegistryState();
@@ -414,7 +423,9 @@ export function SettingsModal({
           </div>
         )
       ) : <div ref={settingsBodyRef} tabIndex={-1} className="flex flex-col gap-2 outline-none">
+      {readOnlyReason ? <p role="status" className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
       <SettingsSectionsProvider value={sections.value} page={settingsPage}>
+      <EditorReadOnlyContext.Provider value={readOnlyReason !== null && !PAGES_WITH_ACTIONS.has(activeCategoryId)}>
       {scope === "engine" ? (
         <EngineSettingsForm
           settings={engineSettings}
@@ -850,6 +861,7 @@ export function SettingsModal({
           setDisableSourceControlOpen={setDisableSourceControlOpen}
         />
       ) : null}
+      </EditorReadOnlyContext.Provider>
       </SettingsSectionsProvider>
       </div>}
     </CatalogDialog>
