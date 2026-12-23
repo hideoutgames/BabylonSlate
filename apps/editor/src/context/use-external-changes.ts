@@ -455,18 +455,18 @@ export function useExternalChanges({
 
   const confirmExternalChangeReloadDocs = useCallback(
     async (paths: string[]): Promise<string[] | null> => {
-      if (documentService.getAuthoringLock().readOnly) return null;
-      const reloaded = await reloadDocumentsFromDisk(paths);
-      const failed = reloaded ?? [];
+      const failed = await reloadDocumentsFromDisk(paths);
+      // Read-only documents, so nothing was reloaded: the prompt stays as it is.
+      if (!failed) return null;
       // The next rescan will not report these files again, so the prompt keeps offering the ones that could not be
       // read, and the changed documents it has not asked about yet (the ones without unsaved edits, after the others).
       const left = (list: string[]) => list.filter((path) => failed.includes(path) || !paths.includes(path));
       setExternalChangePrompt((current) => current && promptForRemaining(
         current, left(current.dirtyChangedPaths), left(current.cleanChangedPaths),
       ));
-      return reloaded;
+      return failed;
     },
-    [documentService, reloadDocumentsFromDisk],
+    [reloadDocumentsFromDisk],
   );
 
   /**
