@@ -60,8 +60,11 @@ export interface OpenDocument {
   dirty: boolean;
   /** Canonical working document used by another editor, without its own tab. */
   background?: boolean;
-  /** Neither its file nor the crash journal holds its refreshed Class and Prefab instances (`takeUnrecordedRefresh`). */
-  unrecordedRefresh?: boolean;
+  /**
+   * Its file lacks its refreshed Class and Prefab instances, until a save writes them. `unrecorded`: nor does the crash
+   * journal hold them for its next edit, as a save may empty it whenever the document is clean (`takeUnrecordedRefresh`).
+   */
+  refreshPastFile?: "recorded" | "unrecorded";
   /**
    * Rows its instances lost with a component of their Class or Prefab, which return with it (`refreshSceneInstances`):
    * as its content had them, and as its saved content did. A save leaves the file without them.
@@ -203,6 +206,7 @@ export class DocumentService {
     const saved = this.savedContent.get(doc);
     doc.dirty = saved === undefined || !sameDocumentContent(saved, doc.content);
     if (doc.dirty) recordDocumentDirty(doc.ref.kind, doc.id);
+    else if (doc.refreshPastFile) doc.refreshPastFile = "unrecorded";
   }
 
   getAuthoringLock(): DocumentAuthoringLock {
@@ -946,8 +950,9 @@ export class DocumentService {
    * it was. A Save writes them with the Scene's next edit; until then the file
    * keeps older copies, which every open, Play and export refresh the same way.
    * Only the rows of a removed component that return after a save left them out
-   * are unsaved. A dirty document's caller journals the refresh; a clean one is
-   * marked instead. Returns whether the content changed.
+   * are unsaved. A dirty document's caller journals the refresh; a clean one,
+   * and one an Undo leaves clean later, is marked for a checkpoint instead.
+   * Returns whether the content changed.
    */
   refreshSceneInstances(id: string, sync: (scene: SerializedScene, removed: readonly SerializedActor[]) => OpenInstanceSync): boolean {
     const doc = this.state.openDocuments.get(id);
@@ -958,11 +963,11 @@ export class DocumentService {
     const saved = this.savedContent.get(doc) as SerializedScene | undefined;
     const nextSaved = saved === undefined || (saved === scene && removed.saved === removed.content) ? next : sync(saved, removed.saved);
     if (saved !== undefined) this.savedContent.set(doc, nextSaved.scene);
+    if (nextSaved.scene !== saved) doc.refreshPastFile ??= "recorded";
     setRemovedInstanceRows(doc, next.removed, nextSaved.removed);
     if (next.scene === scene) return false;
     doc.content = next.scene;
     if (!doc.dirty) this.updateDirty(doc);
-    if (!doc.dirty) doc.unrecordedRefresh = true;
     doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, next.scene, doc.ref.label);
     this.advanceKinds([doc.ref.kind]);
     return true;
@@ -970,14 +975,14 @@ export class DocumentService {
 
   /**
    * Whether the next journal records of a document need a checkpoint of the
-   * content they were made on, because its instances were refreshed while it
-   * was clean. Asking clears the mark, so there is one checkpoint however
-   * often they were refreshed.
+   * content they were made on, because it was clean with instances its file
+   * lacks. An edit that leaves it clean needs none. Asking clears the mark, so
+   * there is one checkpoint however often they were refreshed.
    */
   takeUnrecordedRefresh(id: string): boolean {
     const doc = this.state.openDocuments.get(id);
-    if (!doc?.unrecordedRefresh) return false;
-    delete doc.unrecordedRefresh;
+    if (!doc?.dirty || doc.refreshPastFile !== "unrecorded") return false;
+    doc.refreshPastFile = "recorded";
     return true;
   }
 
@@ -1052,6 +1057,7 @@ export class DocumentService {
       if (doc && isAssetDocumentKind(doc.ref.kind) && doc.ref.path === snapshot.ref.path) {
         if (snapshot.content) this.savedContent.set(doc, snapshot.content);
         if (doc.removedInstanceRows) setRemovedInstanceRows(doc, doc.removedInstanceRows.content, NO_ROWS);
+        delete doc.refreshPastFile;
         const dirty = !sameDocumentContent(snapshot.content, doc.content);
         if (doc.dirty !== dirty) changed.push(doc.ref.kind);
         doc.dirty = dirty;
@@ -1080,6 +1086,7 @@ export class DocumentService {
     doc.content = content;
     this.savedContent.set(doc, content);
     delete doc.removedInstanceRows;
+    delete doc.refreshPastFile;
     doc.dirty = false;
     this.advanceKinds([doc.ref.kind]);
   }
