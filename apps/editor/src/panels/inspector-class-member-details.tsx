@@ -54,6 +54,7 @@ import {
   type CommittedPinRowIds,
 } from "./inspector-member-rows";
 import { FunctionPinListEditors } from "./inspector-function-pins";
+import { embeddedScriptEntry } from "../lib/embedded-script";
 import { assetRefPickerItems, assetRefTypeLabel, offersAssetLoadingPolicy } from "../lib/asset-ref-picker-types";
 import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
 
@@ -325,7 +326,7 @@ function ClassMemberRows({
             >
               {selectedPickerIdentity(
                 classRowIdentity(
-                  classEntries.find((entry) => entry.id === typeClassId),
+                  classEntries.find((entry) => entry.id === typeClassId) ?? embeddedScriptEntry(typeClassId, pickerAssets),
                   typeClassId,
                 ),
               )}

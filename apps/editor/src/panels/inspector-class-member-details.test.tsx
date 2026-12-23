@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { GraphClassMember, SerializedGraph } from "@haptic/core";
 import type { ComponentProps } from "react";
+import { subclassClassEntries } from "../lib/component-property-rows";
 import { ClassMemberDetails } from "./inspector-class-member-details";
 
 vi.mock("../components/use-extension-asset-types", () => ({ useExtensionAssetTypes: () => [] }));
@@ -54,4 +55,15 @@ describe("the assets in a collection variable's default", () => {
     fireEvent.click(await screen.findByText("Coin"));
     expect(written()).toEqual(["", "coin"]);
   });
+});
+
+it("names a Scene Layer's class by its asset", () => {
+  const guid = "3f2a9c1e-7b4d-4a10-9c55-0d8e6f1a2b3c";
+  renderMember({ typeId: "object", typeClassId: `SceneLayer:${guid}` }, {
+    classEntries: subclassClassEntries("Object", []),
+    pickerAssets: [{ guid, name: "HUD", type: "SceneLayer" }],
+  });
+  const button = screen.getByTestId("inspector-member-class-type");
+  expect(button.textContent).toContain("HUD");
+  expect(button.textContent).not.toContain(guid);
 });

@@ -1,5 +1,5 @@
 import { isAnimGraphDocumentKind } from "@haptic/core";
-import { sceneAssetClassId, sceneLayerAssetClassId } from "@haptic/object-model";
+import { embeddedScriptParentOf, sceneAssetClassId, sceneLayerAssetClassId } from "@haptic/object-model";
 
 /**
  * The script a Scene (SceneScript) or Scene Layer (SceneLayerScript) document
@@ -27,6 +27,17 @@ export function embeddedScriptHost(
     return { classId: sceneLayerAssetClassId(guid), parentClass: "SceneLayer", className: name, assetGuid: guid };
   }
   return null;
+}
+
+/** The class of a Scene's or Scene Layer's embedded script, named as its asset; undefined for any other class. */
+export function embeddedScriptEntry(
+  classId: string,
+  assets: ReadonlyArray<{ guid: string; name: string }>,
+): { id: string; name: string } | undefined {
+  if (!embeddedScriptParentOf(classId)) return undefined;
+  const guid = classId.slice(classId.indexOf(":") + 1);
+  const asset = assets.find((entry) => entry.guid === guid);
+  return asset && { id: classId, name: asset.name };
 }
 
 /**
