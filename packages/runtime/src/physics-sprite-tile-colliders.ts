@@ -15,7 +15,7 @@ import {
   type TilemapPayload,
   type TilesetPayload,
 } from "@haptic/assets";
-import { collision2DBlocksLight, DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, type CollisionFilter } from "@haptic/core";
+import { collision2DBlocksLight, DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, type CollisionFilter, type Transform } from "@haptic/core";
 import {
   bakeColliderLocal,
   colliderHasVolume,
@@ -28,6 +28,7 @@ import {
   type Vec3,
 } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
+import { componentActorTransform } from "./component-actor-transform";
 import { componentColliderPhysicsId } from "./physics-collider-id";
 import { componentTilemap, tilemapCellsCopy } from "./runtime-tilemap-cells";
 import {
@@ -223,7 +224,8 @@ export class SpriteTileColliders {
         !component.destroyed &&
         component.owner === actor,
     );
-    if (tilemap && colliderHasVolume("chain", tilemap.transform.scale)) {
+    const placed = tilemap && componentActorTransform(tilemap);
+    if (tilemap && placed && colliderHasVolume("chain", placed.scale)) {
       const assetGuid = componentAssetGuid(tilemap);
       const cells = tilemapCellsCopy(tilemap, assetGuid);
       let prepared = this.tilemapCollidersByComponent.get(tilemap);
@@ -233,13 +235,13 @@ export class SpriteTileColliders {
         prepared = { assetGuid, cells, colliders: [...collected.values()] };
         this.tilemapCollidersByComponent.set(tilemap, prepared);
       }
-      // Chains follow the component's local transform and the actor's scale,
+      // Chains follow the component's place on the actor and the actor's scale,
       // as the tilemap's visual does.
       for (const collider of prepared.colliders) {
         // A circle tile shape keeps its map-local centre as its translation until the component transform moves it.
         const local = collider.shape.kind === "circle" && collider.translation
-          ? placedShape2DCollider({ kind: "circle", center: collider.translation, radius: 0 }, tilemap.transform).local
-          : tilemap.transform;
+          ? placedShape2DCollider({ kind: "circle", center: collider.translation, radius: 0 }, placed).local
+          : placed;
         const baked = this.host.geometry(tilemap, collider.id).prepare(collider.shape, local, scale);
         colliders.set(collider.id, { ...collider, bodyId, ...baked });
       }
@@ -248,12 +250,14 @@ export class SpriteTileColliders {
 
   /**
    * A Sprite Collision Collider's shapes: every physics shape of the actor's current Sprite or Sprite Animation
-   * frame (flipped as Flip Frame shows it), one collider each, all with the Collider's tuning and filter. None
+   * frame (flipped as Flip Frame shows it) at `placement`, the Collider's place on the actor, one collider each, all with
+   * its tuning and filter. None
    * without a SpriteComponent or a resolved Sprite.
    */
   collectSpriteCollider(
     actor: Actor,
     component: ActorComponent,
+    placement: Transform,
     collider: ReturnType<typeof parseColliderProperties>,
     bodyId: string,
     scale: Vec3,
@@ -264,7 +268,7 @@ export class SpriteTileColliders {
     if (!shown) return;
     const filter = this.host.collisionFilter(collider, component.getVariable("collisionPreset"));
     collision2DPhysicsGeometry(shown.collision, shown.frame).forEach((placed, index) => {
-      const { shape, local } = placedShape2DCollider(placed, component.transform);
+      const { shape, local } = placedShape2DCollider(placed, placement);
       const baked = bakeColliderLocal(shape, local, scale);
       const id = componentColliderPhysicsId(actor.guid, component.guid, `sprite:${index}`);
       colliders.set(id, {
@@ -303,17 +307,17 @@ export class SpriteTileColliders {
         if (collider.shape.kind === "sprite") { spriteCollider = true; continue; }
         if (!casts(collider.blocks)) continue;
         const outline = colliderShapeOutline2D(collider.shape);
-        if (outline) outlines.push(...transformOutlines2D([outline], component.transform));
+        if (outline) outlines.push(...transformOutlines2D([outline], componentActorTransform(component)));
       }
     }
     const sprite = ownComponent(actor, "SpriteComponent");
     const shown = sprite ? this.shownSprite(actor, sprite) : null;
     if (sprite && shown) {
       const shapes = shown.collision.filter((shape) => shape.blocks === "light" || (spriteCollider && casts(shape.blocks)));
-      outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, shown.frame), sprite.transform));
+      outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, shown.frame), componentActorTransform(sprite)));
     }
     const tilemap = ownComponent(actor, "TilemapComponent");
-    if (tilemap) outlines.push(...transformOutlines2D(this.tilemapLight(tilemap, collisionOn), tilemap.transform));
+    if (tilemap) outlines.push(...transformOutlines2D(this.tilemapLight(tilemap, collisionOn), componentActorTransform(tilemap)));
     return outlines;
   }
 

@@ -19,6 +19,7 @@ import {
 } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 import { actorParentGuid, inverseQuaternionInto, rotateVector, rotateVectorInto } from "./actor-world-transform";
+import { componentActorTransform } from "./component-actor-transform";
 import { dynamicMeshCollisionDescriptor } from "./dynamic-mesh-collision";
 import { parsedMovementProperties } from "./movement-settings";
 import type { MovementDrive } from "./physics-body-classification";
@@ -263,21 +264,22 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
         component.classId !== "ColliderComponent" ||
         component.destroyed ||
         component.owner !== actor ||
-        shrunkAway ||
-        this.flat(component.transform.scale)
+        shrunkAway
       ) {
         continue;
       }
+      const local = componentActorTransform(component);
+      if (this.flat(local.scale)) continue;
       const collider = this.ordinaryCollider(component);
       // A Light Only Collider casts 2D light shadows only (`SpriteTileColliders.lightOutlines`): no physics collider.
       if (collider.blocks === "light") continue;
       if (collider.shape.kind === "sprite") {
-        this.tiles.collectSpriteCollider(actor, component, collider, bodyId, scale, colliders);
+        this.tiles.collectSpriteCollider(actor, component, local, collider, bodyId, scale, colliders);
         continue;
       }
       const baked = this.geometry(component, "ordinary").prepare(
         collider.shape,
-        component.transform,
+        local,
         scale,
       );
       const id = componentColliderPhysicsId(actor.guid, component.guid);
@@ -309,10 +311,11 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     this.meshes.collectDynamicMeshColliders(actor, bodyId, scale, colliders);
     // Adding buoyancy alone is enough for a physical float. Authored collision wins.
     const buoyancy = actor.components.find((c) => c.classId === "WaterBuoyancyComponent" && !c.destroyed && c.owner === actor);
-    if (this.backend.kind === "3d" && colliders.size === 0 && buoyancy && !this.flat(buoyancy.transform.scale)) {
+    const float = buoyancy && componentActorTransform(buoyancy);
+    if (this.backend.kind === "3d" && colliders.size === 0 && float && !this.flat(float.scale)) {
       const props = normalizeWaterBuoyancy(Object.fromEntries(buoyancy.variables));
       const collider = parseColliderProperties({}, "3d");
-      const transform = { ...buoyancy.transform, position: { ...buoyancy.transform.position } };
+      const transform = { ...float, position: { ...float.position } };
       const offset = rotateVector(transform.rotation, { x: props.offset[0] * transform.scale.x, y: props.offset[1] * transform.scale.y, z: props.offset[2] * transform.scale.z });
       transform.position.x += offset.x; transform.position.y += offset.y; transform.position.z += offset.z;
       const baked = this.geometry(buoyancy, "water").prepare({ kind: "box", halfExtents: { x: props.width / 2, y: props.height / 2, z: props.length / 2 } }, transform, scale);
@@ -410,7 +413,8 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       descriptor.push(component.destroyed);
       descriptor.push(component.parentId);
       descriptor.push(componentAssetGuid(component));
-      descriptor.pushTransform(component.transform);
+      // Its place on the actor, so moving a parent component rebuilds it too.
+      descriptor.pushTransform(componentActorTransform(component));
       if (component.destroyed) continue;
       if (component.classId === "DynamicRuntimeMeshComponent")
         for (const value of dynamicMeshCollisionDescriptor(component))

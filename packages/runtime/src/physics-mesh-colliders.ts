@@ -13,6 +13,7 @@ import {
 } from "@haptic/core";
 import { colliderHasVolume, type ColliderDesc, type ColliderShape, type PhysicsWorldKind, type Vec3 } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
+import { componentActorTransform } from "./component-actor-transform";
 import { DynamicMeshCollisionCache } from "./dynamic-mesh-collision";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import { componentColliderPhysicsId } from "./physics-collider-id";
@@ -140,7 +141,8 @@ export class MeshColliders {
 
   collectLandscapeColliders(actor: Actor, bodyId: string, scale: Vec3, colliders: Map<string, ColliderDesc>): void {
     for (const component of this.landscapePhysicsComponents(actor)) {
-      if (!colliderHasVolume("box", component.transform.scale)) continue;
+      const local = componentActorTransform(component);
+      if (!colliderHasVolume("box", local.scale)) continue;
       const names = ["width", "depth", "subdivisions", "heights", "data", "collisionsEnabled"];
       const descriptor = names.map((name) => component.getVariable(name));
       let source = this.landscapeSources.get(component);
@@ -149,7 +151,7 @@ export class MeshColliders {
         this.landscapeSources.set(component, source);
       }
       if (!source.shape) continue;
-      const baked = this.host.geometry(component, "landscape").prepare(source.shape, component.transform, scale);
+      const baked = this.host.geometry(component, "landscape").prepare(source.shape, local, scale);
       const id = componentColliderPhysicsId(actor.guid, component.guid);
       colliders.set(id, { id, bodyId, ...baked, friction: 0.5, restitution: 0, isTrigger: false, ...this.meshCollisionFilter(component) });
     }
@@ -204,7 +206,8 @@ export class MeshColliders {
     colliders: Map<string, ColliderDesc>,
   ): void {
     for (const component of this.meshPhysicsComponents(actor)) {
-      if (!colliderHasVolume("box", component.transform.scale)) continue;
+      const local = componentActorTransform(component);
+      if (!colliderHasVolume("box", local.scale)) continue;
       const { layer, mask, overlapMask } = this.meshCollisionFilter(component);
       for (const collision of this.resolvedMeshCollisions(component)) {
         const colliderId = componentColliderPhysicsId(
@@ -235,7 +238,7 @@ export class MeshColliders {
               z: collision.scale[2],
             },
           },
-          component.transform,
+          local,
           scale,
         );
         colliders.set(colliderId, {
