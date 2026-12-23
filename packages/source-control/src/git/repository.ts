@@ -134,11 +134,11 @@ interface Incoming {
 
 type StatusRow = [string, 0 | 1, 0 | 1 | 2, 0 | 1 | 2 | 3];
 
-/** What a failed pull puts back (`GitRepository.pullCheckpoint`). */
-interface PullCheckpoint {
+/** What a failed pull or branch switch puts back (`GitRepository.checkoutCheckpoint`). */
+interface CheckoutCheckpoint {
   /** `.git/index` as it was; null when there was none. */
   index: Uint8Array | null;
-  /** Each working file the pull may write: its version then (null when absent) and the blob id the pull writes (null: it removes it). */
+  /** Each working file the checkout may write: its version then (null when absent) and the blob id the checkout writes (null: it removes it). */
   files: Array<{ path: string; theirs: string | null; was: null | { oid: string } | { bytes: Uint8Array } }>;
 }
 
@@ -532,7 +532,7 @@ export class GitRepository implements SyncPort {
       const staged = fastForward ? [] : await this.stagedOutside(op, local, (path) => pulled.has(path), "pull");
 
       await this.downloadMissing(op, remote, new Set(writes));
-      const checkpoint = await this.pullCheckpoint(op, writes.map((path) => byPath.get(path)!), mine, links);
+      const checkpoint = await this.checkoutCheckpoint(op, writes.map((path) => byPath.get(path)!), mine, links);
       try {
         await this.resetIndexEntries(op, local, staged);
         if (writes.length > 0) await git.checkout({ ...op.git, ref: remote, filepaths: writes, force: true, noUpdateHead: true });
@@ -569,19 +569,19 @@ export class GitRepository implements SyncPort {
   }
 
   /**
-   * What a pull's rollback restores, recorded before it changes anything: the
-   * index file's bytes, and for each working file it may write (LFS objects
-   * excepted: one is never rewritten, and a new one is only untracked) the
-   * version there now. A file at a committed version is recorded by its blob
-   * id, which the object store keeps; only an uncommitted edit the pull
-   * replaces (a "theirs" choice) is held as bytes.
+   * What a pull's or switch's rollback restores, recorded before it changes
+   * anything: the index file's bytes, and for each working file it may write
+   * (LFS objects excepted: one is never rewritten, and a new one is only
+   * untracked) the version there now. A file at a committed version is recorded
+   * by its blob id, which the object store keeps; only an uncommitted edit a
+   * pull replaces (a "theirs" choice) is held as bytes.
    */
-  private async pullCheckpoint(op: Op, writes: readonly Incoming[], mine: ReadonlyMap<string, string | null>, links: ReadonlySet<string>): Promise<PullCheckpoint> {
+  private async checkoutCheckpoint(op: Op, writes: readonly Incoming[], mine: ReadonlyMap<string, string | null>, links: ReadonlySet<string>): Promise<CheckoutCheckpoint> {
     const index = await this.storage.readBinary(".git/index").catch((error: unknown) => {
       if (isStorageNotFound(error)) return null;
       throw error;
     });
-    const files: PullCheckpoint["files"] = [];
+    const files: CheckoutCheckpoint["files"] = [];
     for (const entry of writes) {
       if (lfsObjectId(entry.path)) continue;
       // A skipped link has no working file: there was none to put back.
@@ -594,20 +594,20 @@ export class GitRepository implements SyncPort {
   }
 
   /**
-   * Puts back what `pullCheckpoint` recorded, through storage directly (a
+   * Puts back what `checkoutCheckpoint` recorded, through storage directly (a
    * cancelled operation's own writes are refused). Only a file that holds
-   * what the pull wrote, or that the pull may have made, is put back: one
+   * what the checkout wrote, or that it may have made, is put back: one
    * changed since by anything else is left as it is. Every file is tried;
    * the first failure is rethrown after the rest.
    */
-  private async rollBack(checkpoint: PullCheckpoint): Promise<void> {
+  private async rollBack(checkpoint: CheckoutCheckpoint): Promise<void> {
     const failures: unknown[] = [];
     const fs = new StorageFs(this.storage);
     for (const { path, theirs, was } of checkpoint.files) {
       try {
         if (await this.storage.exists(path)) {
           const now = await gitBlobSha1((await fs.promises.readFile(path)) as Uint8Array);
-          // Still as recorded (the pull never reached it), or changed by something else since: left as it is.
+          // Still as recorded (the checkout never reached it), or changed by something else since: left as it is.
           if (was && "oid" in was && now === was.oid) continue;
           if (now !== theirs) continue;
         } else if (was === null) {
@@ -991,7 +991,9 @@ export class GitRepository implements SyncPort {
       if (!target) throw new SyncError("not-found", `There is no branch ${name}.`);
 
       const differing = await this.differing(op, head, target);
-      const working = await this.workingOids(op, differing.map(({ path, from, to }) => ({ path, base: null, theirs: to, head: from })), await this.indexLinks(op));
+      const links = await this.indexLinks(op);
+      const incoming = differing.map(({ path, from, to }): Incoming => ({ path, base: null, theirs: to, head: from }));
+      const working = await this.workingOids(op, incoming, links);
       const mine = (path: string) => working.get(path) ?? null;
       // A file the switch replaces must hold what one of the branches holds; anything else is work it would lose.
       const blocked = differing.filter(({ path, from, to }) => mine(path) !== from && mine(path) !== to).map(({ path }) => path);
@@ -1000,20 +1002,29 @@ export class GitRepository implements SyncPort {
       // An LFS object's file the target lacks stays, untracked: it may be the only copy of an unpushed commit's object.
       // One already there is the object the target names (by name and size), so it is taken as it is.
       const writes = differing.filter(({ path, to }) => mine(path) !== to).map(({ path }) => path);
-      await this.refuseCaseCollisions(differing.filter(({ path, to }) => to !== null && mine(path) === null).map(({ path }) => path), new Set(writes), "switch");
-      await this.downloadMissing(op, target, new Set(writes));
-      if (writes.length > 0) await git.checkout({ ...op.git, ref: target, filepaths: writes, force: true, noUpdateHead: true });
-      // A file that already holds the other branch's version keeps it; only its index entry moves.
-      for (const { path, to } of differing) {
-        if (mine(path) !== to) continue;
-        if (to) await git.updateIndex({ ...op.git, filepath: path, oid: to, add: true });
-        else await git.updateIndex({ ...op.git, filepath: path, remove: true, force: true });
+      const replaced = new Set(writes);
+      await this.refuseCaseCollisions(differing.filter(({ path, to }) => to !== null && mine(path) === null).map(({ path }) => path), replaced, "switch");
+      await this.downloadMissing(op, target, replaced);
+      const checkpoint = await this.checkoutCheckpoint(op, incoming.filter(({ path }) => replaced.has(path)), working, links);
+      try {
+        if (writes.length > 0) await git.checkout({ ...op.git, ref: target, filepaths: writes, force: true, noUpdateHead: true });
+        // A file that already holds the other branch's version keeps it; only its index entry moves.
+        for (const { path, to } of differing) {
+          if (mine(path) !== to) continue;
+          if (to) await git.updateIndex({ ...op.git, filepath: path, oid: to, add: true });
+          else await git.updateIndex({ ...op.git, filepath: path, remove: true, force: true });
+        }
+        if (!local) {
+          await git.writeRef({ ...op.git, ref: `refs/heads/${name}`, value: target });
+          await this.setUpstream(op, name);
+        }
+        await git.writeRef({ ...op.git, ref: "HEAD", value: `refs/heads/${name}`, symbolic: true, force: true });
+      } catch (error) {
+        // HEAD moves last: one that moved means the switch finished, so nothing is undone.
+        const branch = await git.currentBranch({ ...op.git }).catch(() => this.current);
+        if (branch !== name) await this.rollBack(checkpoint);
+        throw error;
       }
-      if (!local) {
-        await git.writeRef({ ...op.git, ref: `refs/heads/${name}`, value: target });
-        await this.setUpstream(op, name);
-      }
-      await git.writeRef({ ...op.git, ref: "HEAD", value: `refs/heads/${name}`, symbolic: true, force: true });
       this.current = name;
       const changedPaths = writtenPaths(writes, new Map(differing.map(({ path, to }) => [path, to]))).filter((path) => !op.fs.skippedLinks.has(path));
       return { head: target, changedPaths };
