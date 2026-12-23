@@ -107,6 +107,73 @@ describe("Slots", () => {
       .toEqual([[expect.closeTo(0.1, 6), 0.5], [expect.closeTo(0.6, 6), 0.5]]);
   });
 
+  describe("over a whole play, whatever the frame rate", () => {
+    const mark = (name: string, timeMs: number, durationMs = 0) => ({ name, timeMs, durationMs, triggerWeight: 0.5, action: null });
+    /** A 1 s lunge 2 forward, with events at its start, middle and end, and a window to its end. */
+    const lunge: AnimSlotClip = {
+      assetGuid: "lunge", clipName: "lunge", clipKind: "animation", durationMs: 1000,
+      events: [mark("Start", 0), mark("Hit", 500), mark("End", 1000), mark("Trail", 700, 300)],
+      rootMotion: { bone: "hips", track: { durationMs: 1000, stepMs: 500, x: [0, 0, 0], z: [0, 1, 2], yaw: [0, 0, 0] } },
+    };
+    /** Runs `seconds` at `dt`, asking `at(tick, completed)`'s requests, and sums the travel, events and completions. */
+    function perform(dt: number, seconds: number, at: (tick: number, completed: number) => AnimSlotRequest[]) {
+      const doc = slotted();
+      let state = evaluateAnimGraph(doc, null, 0, {});
+      let travel = 0;
+      let completed = 0;
+      const fired: Record<string, number> = {};
+      for (let tick = 0; tick < Math.round(seconds / dt); tick++) {
+        state = evaluateAnimGraph(doc, state, dt, { slotRequests: at(tick, completed) });
+        travel += state.rootMotion?.z ?? 0;
+        for (const { name, phase } of state.events ?? []) {
+          const key = phase === "event" ? name : `${name} ${phase}`;
+          fired[key] = (fired[key] ?? 0) + 1;
+        }
+        completed += (state.slotEvents ?? []).filter(({ phase }) => phase === "completed").length;
+      }
+      expect(state.slots).toBeUndefined();
+      expect(state.openWindows).toBeUndefined();
+      return { travel: Number(travel.toFixed(6)), fired, completed };
+    }
+    const cut = (id: number, extra = {}) => play(id, { clip: lunge, blendInSeconds: 0, blendOutSeconds: 0, ...extra });
+    const once = { Start: 1, Hit: 1, End: 1, "Trail begin": 1, "Trail end": 1 };
+    const times = (count: number) => Object.fromEntries(Object.keys(once).map((name) => [name, count]));
+
+    describe.each([1 / 60, 1 / 30, 0.07, 0.1, 0.3, 1.5])("at %f s a tick", (dt) => {
+      it("moves the full travel and fires every event once with no blend out", () => {
+        expect(perform(dt, 3, (tick) => (tick === 0 ? [cut(1)] : []))).toEqual({ travel: 2, fired: once, completed: 1 });
+      });
+
+      it("counts each pass of a looping play, and starts none after the last", () => {
+        expect(perform(dt, 6, (tick) => (tick === 0 ? [cut(1, { loopCount: 3 })] : []))).toEqual({ travel: 6, fired: times(3), completed: 1 });
+      });
+
+      it("counts chained plays in full, each asked for once the one before completed", () => {
+        let asked = 0;
+        expect(perform(dt, 9, (_, completed) => (asked === completed && asked < 3 ? [cut(++asked)] : [])))
+          .toEqual({ travel: 6, fired: times(3), completed: 3 });
+      });
+
+      it("fades out what a blend out covers, firing no event twice", () => {
+        const { travel, fired, completed } = perform(dt, 6, (tick) => (tick === 0 ? [cut(1, { loopCount: 2, blendOutSeconds: 0.2 })] : []));
+        expect(completed).toBe(1);
+        expect(fired.Start).toBe(2);
+        expect(fired.Hit).toBe(2);
+        for (const count of Object.values(fired)) expect(count).toBeLessThanOrEqual(2);
+        expect(travel).toBeGreaterThan(3.4);
+        expect(travel).toBeLessThanOrEqual(4);
+      });
+    });
+
+    it("stops the travel and events where a stop or a new play without blends cuts in", () => {
+      // Five 0.1 s ticks: half of the lunge, its window not yet begun.
+      expect(perform(0.1, 3, (tick) => (tick === 0 ? [cut(1)] : tick === 5 ? [{ kind: "stop", slot: "", blendOutSeconds: 0 }] : [])))
+        .toEqual({ travel: 1, fired: { Start: 1, Hit: 1 }, completed: 0 });
+      expect(perform(0.1, 3, (tick) => (tick === 0 ? [cut(1)] : tick === 8 ? [cut(2)] : [])))
+        .toEqual({ travel: 3.6, fired: { Start: 2, Hit: 2, End: 1, "Trail begin": 2, "Trail end": 2 }, completed: 1 });
+    });
+  });
+
   it("loop until stopped with Loop Count 0, and play on a named slot only", () => {
     const { slotEvents, state } = run(slotted("UpperBody"), [play(1, { loopCount: 0, slot: "UpperBody" })], 30);
     expect(slotEvents).toEqual([]);

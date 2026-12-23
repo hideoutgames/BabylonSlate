@@ -1718,8 +1718,13 @@ export function evaluateAnimGraph(
       const { playback } = sweep;
       const source = `slot:${sweep.slot}#${playback.id}`;
       if (sweep.fresh) effectivePending.push({ restart: source });
-      effectiveSources.push({ key: source, weight: playback.weight });
+      // An ended play closes its open windows now.
+      if (!sweep.ended) effectiveSources.push({ key: source, weight: playback.weight });
       const clipSweep = animClipSweep(sweep.previous, sweep.next, playback.loopCount !== 1, sweep.fresh);
+      // The end of a looping play's last pass starts no other pass (past `animSweepCrossingsInto`'s tolerance).
+      if (playback.loopCount > 1 && sweep.next.loopCount === playback.loopCount - 1) {
+        clipSweep.to -= Math.max(0, sweep.next.normalised - (1 - 2e-9));
+      }
       if (playback.clip.events && playback.clip.events.length > 0) {
         sweepEvents(
           effectivePending,
