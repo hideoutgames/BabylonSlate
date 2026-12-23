@@ -147,7 +147,7 @@ describe("SceneOutlinerPanel menus", () => {
     await waitFor(() => expect(applySceneChange).toHaveBeenCalledOnce());
     const [documentId, pasted] = applySceneChange.mock.calls[0]!;
     expect(documentId).toBe("scene:assets/Empty.scene.hasset");
-    expect(pasted.actors).toEqual([expect.objectContaining({ name: "Copied Cube Copy" })]);
+    expect(pasted.actors).toEqual([expect.objectContaining({ name: "Copied Cube" })]);
   });
 
   it("pastes into a 2D Scene at the source's Z-Order, and duplicates above the highest drawn actor while stacking", async () => {

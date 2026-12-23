@@ -63,6 +63,16 @@ describe("actor clipboard", () => {
     expect(source.actors[1]!.transform.position).toEqual([2, 0, 0]);
   });
 
+  it("keeps a pasted actor's name when it is free there, and numbers a clash as Duplicate does", () => {
+    const source = createDefaultScene();
+    source.actors = [createActor("a", "Lamp Copy"), createActor("b", "Door"), createActor("c", "Crate"), createActor("d", "Crate")];
+    const copied = copySceneActors(source, ["a", "b", "c", "d"]);
+    // Pasted ids may repeat ids of the destination: only names decide.
+    const destination = { ...createDefaultScene(), actors: [createActor("a", "Door")] };
+    expect(pasteSceneActors(destination, copied).map((actor) => actor.name)).toEqual(["Lamp Copy", "Door Copy", "Crate", "Crate Copy"]);
+    expect(pasteSceneActors(source, copied.slice(1, 2)).map((actor) => actor.name)).toEqual(["Door Copy"]);
+  });
+
   it("copies subtrees between scenes with new identities and internal references", () => {
     const source = createDefaultScene();
     source.actors = [
@@ -84,7 +94,7 @@ describe("actor clipboard", () => {
     const [parent, child] = copies;
     expect(copies).toHaveLength(2);
     expect(new Set([...destination.actors, ...copies].map((actor) => actor.id)).size).toBe(3);
-    expect(parent).toMatchObject({ name: "Parent Copy", parentId: null, folderId: null });
+    expect(parent).toMatchObject({ name: "Parent", parentId: null, folderId: null });
     expect(child).toMatchObject({ parentId: parent!.id, folderId: null });
     expect(child!.components[0]!.properties.targetActorId).toBe(parent!.id);
     expect(parent!.components[0]!.properties.focusRight).toBe(parent!.id);
@@ -93,7 +103,7 @@ describe("actor clipboard", () => {
     expect(new EditorSessionState().readCopiedActors(false)).toEqual([]);
     // Pasting never consumes or edits the snapshot.
     const repeated = pasteSceneActors({ ...destination, actors: [...destination.actors, ...copies] }, store.readCopiedActors(false));
-    expect(repeated[0]!.name).toBe("Parent Copy 2");
+    expect(repeated.map((actor) => actor.name)).toEqual(["Parent Copy", "Child Copy"]);
     expect(repeated[1]!.parentId).toBe(repeated[0]!.id);
   });
 });
