@@ -1,5 +1,5 @@
 import type { Scene } from "@babylonjs/core/scene";
-import { TEXT2D_REFERENCE_SIZE, text2DBitmapGlyphCell, text2DPixelGlyphCell, text2DPixelScaleOf, text2DSoftwareGlyphCell, type RichTextStyle, type Text2DFontSource, type Text2DRawGlyph, type Text2DRawPixelGlyph, type Text2DRawPixelLine } from "@haptic/core";
+import { TEXT2D_REFERENCE_SIZE, text2DBitmapGlyphCell, text2DItalicOverhang, text2DPixelGlyphCell, text2DPixelScaleOf, text2DSoftwareGlyphCell, type RichTextStyle, type Text2DFontSource, type Text2DRawGlyph, type Text2DRawPixelGlyph, type Text2DRawPixelLine } from "@haptic/core";
 import {
   ASCII_BITMAP_COLS,
   ASCII_BITMAP_ROWS,
@@ -354,10 +354,10 @@ function channel(color: [number, number, number], index: number): number {
 
 /**
  * A cell's ink bounds about its centre, or null when the canvas painted no letter: nothing, nearly the whole cell, or a
- * solid block filling the cell inside its `pad` (a canvas that draws boxes for text). A solid glyph that leaves part of
+ * solid block filling the cell inside its padding, `padX` at the sides and `pad` above and below (a canvas that draws boxes for text). A solid glyph that leaves part of
  * that box empty is a letter: a bold "I" or "l", a "|" or a "." stays the face's own glyph.
  */
-function letterShapedBounds(pixels: Uint8ClampedArray, width: number, height: number, pad = 0): BitmapGlyphCell["inkBounds"] | null {
+function letterShapedBounds(pixels: Uint8ClampedArray, width: number, height: number, pad = 0, padX = pad): BitmapGlyphCell["inkBounds"] | null {
   const total = width * height;
   if (total <= 0) return null;
   let opaque = 0;
@@ -379,7 +379,7 @@ function letterShapedBounds(pixels: Uint8ClampedArray, width: number, height: nu
   const bboxW = maxX - minX + 1;
   const bboxH = maxY - minY + 1;
   const solid = opaque >= bboxW * bboxH * 0.95;
-  const filling = bboxW >= Math.max(1, width - pad * 2) * 0.95 && bboxH >= Math.max(1, height - pad * 2) * 0.95;
+  const filling = bboxW >= Math.max(1, width - padX * 2) * 0.95 && bboxH >= Math.max(1, height - pad * 2) * 0.95;
   return solid && filling ? null : { top: height / 2 - minY, bottom: height / 2 - maxY - 1 };
 }
 
@@ -398,9 +398,12 @@ const softwareGlyphSize = (style: RichTextStyle) => text2DSoftwareGlyphCell(styl
  * A bitmap glyph's cell: scaled from its measure at the reference size (`text2DBitmapGlyphCell`), never measured at its
  * own size, so the layout core computes from the same raw numbers (in the editor, or from Play's table in the game
  * worker) is the one drawn. The glyph is drawn at its own size inside it; the cell's padding takes up the difference.
+ * `width` includes the overhang of an italic (`text2DItalicOverhang`), and `penX` is the pen's column in it.
  */
 function canvasGlyphSize(ch: string, style: RichTextStyle, stack: string, scratch?: BitmapCanvasScratch) {
-  return text2DBitmapGlyphCell(measureRawBitmapGlyph(ch, style.bold, style.italic, stack, scratch) ?? { width: 0, ascent: 0, descent: 0 }, style);
+  const cell = text2DBitmapGlyphCell(measureRawBitmapGlyph(ch, style.bold, style.italic, stack, scratch) ?? { width: 0, ascent: 0, descent: 0 }, style);
+  const overhang = text2DItalicOverhang(style);
+  return { ...cell, width: cell.width + overhang * 2, penX: overhang + cell.pad };
 }
 
 /** One bitmap glyph measured at the reference size in `stack`: its advance and its ink above and below the alphabetic top; null without a 2D canvas. */
@@ -654,7 +657,7 @@ function tryCanvasRasterize(
   const font = cssFontForText2D(style, stack);
   const cell = canvasGlyphSize(ch, style, stack, scratch);
   // The glyph is drawn at its size in text pixels, `scale` texels to each.
-  const { pad, baseline } = cell;
+  const { pad, penX, baseline } = cell;
   const width = cell.width * scale, height = cell.height * scale;
   checkedCellBytes(width, height, limits);
   if (width > expected.width || height > expected.height) {
@@ -667,7 +670,7 @@ function tryCanvasRasterize(
   ctx.font = font;
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
-  const x = pad;
+  const x = penX;
   const y = baseline;
   drawInk(ctx, style.bold, stack, weight, () => {
     if (style.outline > 0) {
@@ -686,7 +689,7 @@ function tryCanvasRasterize(
   });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const image = ctx.getImageData(0, 0, width, height);
-  const texelBounds = letterShapedBounds(image.data, width, height, pad * scale);
+  const texelBounds = letterShapedBounds(image.data, width, height, pad * scale, penX * scale);
   if (!texelBounds) return null;
   bleedGlyphColour(image.data, width, height);
   // Ink bounds stay in text pixels, as layout places by them.

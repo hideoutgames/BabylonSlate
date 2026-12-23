@@ -280,6 +280,46 @@ export async function runOutlineGapProof() {
   }
 }
 
+/**
+ * How much wider the ink of an italic letter is than the ink its cell holds, in whole pixels, for the Onest face as Play
+ * registers it (no italic of its own, so the canvas leans it): what the cell cuts off at the sides.
+ */
+export async function runItalicInkProof() {
+  const face = new FontFace("HapticItalicInk", await (await fetch(ONEST_URL)).arrayBuffer());
+  await face.load();
+  document.fonts.add(face);
+  try {
+    const stack = `"HapticItalicInk"`;
+    const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const inkWidth = (pixels: Uint8ClampedArray, width: number, height: number) => {
+      let left = width, right = -1;
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+        if (pixels[(y * width + x) * 4 + 3]! <= INK_ALPHA) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+      return Math.max(0, right - left + 1);
+    };
+    const found: Array<{ ch: string; size: number; bold: boolean; outline: number; ink: number; lost: number }> = [];
+    for (const size of [16, 64]) for (const bold of [false, true]) for (const outline of [0, 2]) for (const ch of "dlHT4fjpy\u00c9") {
+      const cell = rasterizeBitmapGlyph(ch, { bold, italic: true, underline: false, color: [1, 1, 1], size, outline, outlineColor: [1, 1, 1] }, stack);
+      canvas.width = canvas.height = size * 4;
+      ctx.font = `italic ${bold ? 700 : 400} ${size}px ${stack}`;
+      if (!bold) ctx.textRendering = "geometricPrecision";
+      ctx.fillStyle = ctx.strokeStyle = "#fff";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = outline * 2;
+      if (outline > 0) ctx.strokeText(ch, size, size * 2);
+      ctx.fillText(ch, size, size * 2);
+      const ink = inkWidth(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+      found.push({ ch, size, bold, outline, ink, lost: ink - inkWidth(cell.pixels, cell.width, cell.height) });
+    }
+    return found;
+  } finally {
+    document.fonts.delete(face);
+  }
+}
+
 const PIXEL_FONT_URL = "/engine-content/fonts/ArkPixel/ark-pixel-12px-proportional-latin.woff2";
 const PIXEL_FONT_FAMILY = "HapticTextEdgeProofArkPixel";
 const PIXEL_FONT_SIZE = 12;

@@ -18,6 +18,8 @@ export type GlyphMetrics = {
   lineHeight?: number;
   /** The baseline's height above the quad's centre (negative below it), where italic shears about; absent for a bitmap cell. */
   baseline?: number;
+  /** How far the quad reaches past the glyph's cell on the left and on the right, for ink that leans out of it (`text2DItalicOverhang`). */
+  overhang?: number;
 };
 
 export type GlyphMetricsProvider = {
@@ -110,6 +112,7 @@ type Pending = {
   uvs?: GlyphMetrics["uvs"];
   lineHeight?: number;
   baseline?: number;
+  overhang?: number;
   index: number;
 };
 
@@ -241,9 +244,10 @@ function flushLine(
   };
   cursorX = shift;
   // A glyph's box along the line: its quad, or for an MSDF glyph (whose quad is its atlas cell) the Bitmap cell it
-  // stands in, its advance from the pen, so underlines run the same under either renderer.
-  const boxBearing = (entry: Pending) => entry.source === "msdf" ? 0 : entry.bearingX;
-  const boxWidth = (entry: Pending) => entry.source === "msdf" ? entry.advance : entry.width;
+  // stands in, its advance from the pen, so underlines run the same under either renderer. An italic quad's overhang is
+  // no part of the box.
+  const boxBearing = (entry: Pending) => entry.source === "msdf" ? 0 : entry.bearingX + (entry.overhang ?? 0);
+  const boxWidth = (entry: Pending) => entry.source === "msdf" ? entry.advance : entry.width - (entry.overhang ?? 0) * 2;
   for (let index = 0; index < line.length; index++) {
     const entry = line[index]!;
     const left = cursorX + boxBearing(entry);
@@ -343,7 +347,7 @@ function ellipsizeLines(lines: Array<{ pending: Pending[]; width: number; height
       const ellipsis: Pending = {
         kind: "glyph", ch: TEXT2D_ELLIPSIS, width: glyph.width, height: glyph.height, advance: glyph.advance, bearingX: glyph.bearingX,
         bearingY: glyph.bearingY, style, effects: last.effects, source: glyph.source, inkBounds: glyph.inkBounds, uvs: glyph.uvs,
-        lineHeight: glyph.lineHeight, baseline: glyph.baseline, index: last.index,
+        lineHeight: glyph.lineHeight, baseline: glyph.baseline, overhang: glyph.overhang, index: last.index,
       };
       entry.pending = [...entry.pending.slice(0, keep), ellipsis];
       entry.width = width;
@@ -448,6 +452,7 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
       uvs: metrics.uvs,
       lineHeight: metrics.lineHeight,
       baseline: metrics.baseline,
+      overhang: metrics.overhang,
       index: span.index,
     });
   }
@@ -649,6 +654,18 @@ export function text2DSoftwareGlyphCell(style: Pick<RichTextStyle, "size" | "bol
 /** The padding a bitmap glyph's cell keeps around its ink, in pixels. */
 export const text2DBitmapGlyphPad = (outline: number): number => Math.max(2, Math.ceil(outline) + 1);
 
+/** How far a canvas leans the italic of a face that has none, across per pixel up: 14 degrees or a little less in every browser. */
+const CANVAS_ITALIC_SLANT = 0.25;
+
+/**
+ * How far an italic bitmap glyph's quad reaches past its cell on each side, in pixels. The cell is as wide as the
+ * advance, and a leaning letter's top passes it on the right and its descender on the left: by the slant of a full em at
+ * most. Both sides reach as far, so the quad stays centred on the cell and the advance and line box are an upright
+ * glyph's.
+ */
+export const text2DItalicOverhang = (style: Pick<RichTextStyle, "size" | "italic">): number =>
+  style.italic ? Math.ceil(Math.max(1, Math.round(style.size)) * CANVAS_ITALIC_SLANT) : 0;
+
 /** A bitmap glyph's cell in pixels at `style`'s size, scaled from its raw reference measure; `baseline` is its baseline row from the top. */
 export function text2DBitmapGlyphCell(raw: Text2DRawGlyph, style: Pick<RichTextStyle, "size" | "outline">): { width: number; height: number; pad: number; baseline: number; ascent: number } {
   const size = Math.max(1, Math.round(style.size)), scale = size / TEXT2D_REFERENCE_SIZE, pad = text2DBitmapGlyphPad(style.outline);
@@ -721,7 +738,9 @@ export function text2DGlyphMetrics(face: Text2DFontFace, source?: Text2DFontSour
       }
       const raw = source?.glyph(face.stack, ch, style.bold, style.italic) ?? null;
       const cell = raw ? text2DBitmapGlyphCell(raw, style) : text2DSoftwareGlyphCell(style);
-      return { width: cell.width, height: cell.height, bearingX: 0, bearingY: 0, advance: cell.width, source: "bitmap" };
+      // The bundled face has no italic.
+      const overhang = raw ? text2DItalicOverhang(style) : 0;
+      return { width: cell.width + overhang * 2, height: cell.height, bearingX: 0 - overhang, bearingY: 0, advance: cell.width, source: "bitmap", ...(overhang ? { overhang } : {}) };
     },
     measureImage(_guid, sizePx) {
       const height = sizePx;
