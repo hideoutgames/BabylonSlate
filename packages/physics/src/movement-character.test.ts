@@ -711,18 +711,49 @@ it.each(["havok", "rapier", "software3d", "software2d"] as const)("%s reports ho
   }
 });
 
-it.each(["havok", "rapier"] as const)("%s still reports the lift of a rising floor while the character's capsule moves or changes size", async (kind) => {
-  const { backend, move, place } = await standing(kind);
-  try {
-    let result;
-    for (let i = 1; i <= 30; i++) {
-      place("floor", 0, -0.5 + i / 60);
-      backend.createCharacterController({ id: "motor", bodyId: "player", offset: 0.01 * M, radius: 0.4 * M, height: 1.8 * M - i * 0.01, center: { x: Math.sin(i), y: 0, z: 0 } });
-      result = move(0);
+it.each(["havok", "rapier"] as const)("%s reports how fast the floor rises, and no lift from a still one, while the character's capsule grows, bobs or circles", async (kind) => {
+  // Its height and its centre from the body, each tick.
+  const capsules: Record<string, (tick: number) => [height: number, x: number, y: number]> = {
+    grows: (tick) => [0.9 + Math.min(tick, 24) * 0.0375, 0, 0],
+    // Never up faster than the floor rises: a capsule that leaves the floor feels no lift.
+    bobs: (tick) => [1.8, 0, 0.1 * Math.cos(tick * 0.15)],
+    circles: (tick) => [1.8, 0.1 * Math.cos(tick * 0.3), 0],
+  };
+  for (const [name, at] of Object.entries(capsules)) for (const [degrees, speed] of [[0, 0], [30, 0], [0, 1]] as const) {
+    const backend = await characterBackend(kind);
+    try {
+      const turn = (degrees * Math.PI) / 360, rotation = { x: 0, y: 0, z: Math.sin(turn), w: Math.cos(turn) };
+      backend.createBody({ id: "floor", actorId: "floor", motionType: "kinematic", mass: 1, linearDamping: 0, angularDamping: 0, gravityScale: 0,
+        transform: { position: { x: 0, y: 0, z: 0 }, rotation } });
+      box(backend, "floor", { x: 20, y: 0.5, z: 20 });
+      const wear = ([height, x, y]: ReturnType<typeof at>) => {
+        backend.destroyCollider("player:shape");
+        backend.createCollider({ id: "player:shape", bodyId: "player", translation: cm({ x, y, z: 0 }),
+          shape: { kind: backend.kind === "3d" ? "capsule" : "capsule2d", radius: 0.4 * M, halfHeight: (height / 2 - 0.4) * M },
+          friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
+        backend.createCharacterController({ id: "motor", bodyId: "player", offset: 0.01 * M, radius: 0.4 * M, height: height * M, center: cm({ x, y, z: 0 }), groundSnapDistance: 0.2 * M });
+      };
+      body(backend, "player", { x: 0, y: 1.6, z: 0 }, true);
+      wear(at(0));
+      const move = (y: number) => {
+        const result = backend.moveCharacter("motor", { x: 0, y, z: 0 }, 1 / 60)!;
+        backend.step(1 / 60);
+        return result;
+      };
+      for (let i = 0; i < 40; i++) move(-0.05 * M);
+      const lifts: number[] = [];
+      for (let tick = 1; tick <= 40; tick++) {
+        if (speed) backend.setBodyTargetTransform("floor", { position: cm({ x: 0, y: (speed * tick) / 60, z: 0 }), rotation });
+        wear(at(tick));
+        const result = move(PULL);
+        expect(result.grounded, `${name}, ${degrees} degrees, tick ${tick}`).toBe(true);
+        lifts.push(result.lift / M);
+      }
+      // The floor starts to rise a tick after it is told to, and one push alone is no lift.
+      for (const lift of lifts.slice(4)) expect(Math.abs(lift - speed), `${name}, ${degrees} degrees, floor at ${speed} m/s: ${lifts.map((v) => v.toFixed(2)).join(" ")}`).toBeLessThan(0.05);
+    } finally {
+      backend.dispose();
     }
-    expect(result!.lift / M).toBeCloseTo(1, 1);
-  } finally {
-    backend.dispose();
   }
 });
 

@@ -662,6 +662,16 @@ it("Movement jumps as high off a lift while the component above its capsule Coll
   expect(Math.abs(Math.max(...above.slice(60)) - above[58]! - 178.515)).toBeLessThan(6);
 });
 
+it.each(["3d", "2d"] as const)("Movement takes no lift for a jump from a %s character that stands up", async (kind) => {
+  const { track } = await record(kind, [ground("floor", kind, -10, 10)], [0, 0.47 * M, 0], 160, { start: Infinity, jumpAt: 66, motor: { height: 90 },
+    each: "motor.setVariable('height', 90 + Math.min(12, Math.max(0, frame - 60)) * 7.5);" });
+  // The capsule grows both ways from the actor's origin, so its feet push it up by 45 cm in all.
+  expect(track[59]!.y).toBeCloseTo(46, 0);
+  const height = Math.max(...track.map(({ y }) => y)) - track[65]!.y;
+  expect(height).toBeGreaterThan(178);
+  expect(height).toBeLessThan(190);
+});
+
 it.each(["3d", "2d"] as const)("Movement without a Rigid Body jumps off a %s piston at no more than twice Jump Speed", async (kind) => {
   const piston: SerializedActor = { ...solid("piston", kind, [0, -0.5 * M, 0], 10 * M, 0.5 * M), classId: "Piston" };
   (piston.components as SerializedComponent[])[0]!.properties = { motionType: "kinematic" };

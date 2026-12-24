@@ -1066,6 +1066,8 @@ describe("content-browser-helpers", () => {
     ]);
     // The path as the pickers show it.
     expect(filterFolderTreeRows(rows, "Content/fx").map((row) => row.path)).toEqual(["assets", "assets/fx"]);
+    // Every path is shown in Content, which must not match them all.
+    expect(filterFolderTreeRows(rows, "ten").map((row) => row.path)).toEqual(["assets"]);
   });
 
   it("remaps contained paths after a folder move", () => {

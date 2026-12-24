@@ -77,6 +77,14 @@ export function parentFolderPath(
   return path.slice(0, path.lastIndexOf("/")) || rootPath;
 }
 
+/**
+ * Whether a lowercase search names a folder: a part of its path or, once the search spans folders, of the path as it
+ * is shown. Every folder is shown in Content, so a single word never looks there.
+ */
+export function folderPathMatches(path: string, needle: string): boolean {
+  return path.toLowerCase().includes(needle) || (needle.includes("/") && folderPathLabel(path).toLowerCase().includes(needle));
+}
+
 export function filterFolderTreeRows<T extends { path: string; label: string }>(
   rows: T[],
   query: string,
@@ -87,8 +95,7 @@ export function filterFolderTreeRows<T extends { path: string; label: string }>(
   for (const row of rows) {
     if (
       row.label.toLowerCase().includes(needle) ||
-      row.path.toLowerCase().includes(needle) ||
-      folderPathLabel(row.path).toLowerCase().includes(needle)
+      folderPathMatches(row.path, needle)
     ) {
       matching.add(row.path);
     }
