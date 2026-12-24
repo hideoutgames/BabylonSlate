@@ -17,6 +17,10 @@ Haptic has two kinds of settings: **Engine Settings** belong to the app on this 
 
 Use **Search settings** in either window to find a setting by name. Each result shows its page and sub-category, such as **Scalability › Shadows**. Choosing a result opens that page and sub-category at the setting. Part of a setting or page name is enough; a page also appears for a whole related word, such as **Debugger** for `snapshot`.
 
+## When a setting cannot be saved
+
+Settings that belong to this device are saved the moment you change them: Engine Settings, your theme, **Recently Used** lists, the **Debug** menu's choices and the release news you have read. When the device refuses, for example because its storage is full or private browsing blocks it, a notice says why. In a browser and in the desktop app the changes then last until you close Haptic, and are saved after all with the next change that works.
+
 ## Sub-categories
 
 Every page groups its settings into sub-categories, such as **Environment Lighting** and **Post-Processing** on **Rendering**.

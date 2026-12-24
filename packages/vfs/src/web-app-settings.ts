@@ -1,6 +1,7 @@
 import {
   engineSettingsSchema,
   parseStoredEngineSettings,
+  reportAppSettingsSaveFailure,
   type AppSettingsStore,
   type AppSettingsMutation,
   type EngineSettings,
@@ -46,7 +47,9 @@ export class WebAppSettingsStore implements AppSettingsStore {
       localStorage.setItem(KEY, JSON.stringify(parsed));
       this.unsaved = null;
       this.lastKnown = parsed;
-    } catch {
+    } catch (error) {
+      // Told once until a save works again: that one stores everything changed since.
+      if (!this.unsaved) reportAppSettingsSaveFailure(error, true);
       this.unsaved = parsed;
     }
   }

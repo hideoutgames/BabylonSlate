@@ -70,7 +70,7 @@ export function ReleaseNews({
     if (!announce || !firstLaunch || !version) return;
     void updateSettings(settings => {
       if (settings.seenReleaseVersions.length === 0) settings.seenReleaseVersions.push(version);
-    }).catch(error => console.warn("Could not remember the first launch version:", error));
+    });
   }, [announce, firstLaunch, version, updateSettings]);
   const news = showNews && !open;
 
@@ -80,7 +80,7 @@ export function ReleaseNews({
       setDismissed(version);
       void updateSettings(settings => {
         if (!settings.seenReleaseVersions.includes(version)) settings.seenReleaseVersions.push(version);
-      }).catch(error => console.warn("Could not remember release news dismissal:", error));
+      });
     }
   }
 

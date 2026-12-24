@@ -13,6 +13,7 @@ import {
   createAppSettingsStore,
   defaultEngineSettings,
   ENGINE_SETTINGS_CHANGED_EVENT,
+  reportAppSettingsSaveFailure,
   resolveCompactMode,
   type AppSettingsStore,
   type EngineSettings,
@@ -76,15 +77,20 @@ export class AppSettingsOwner {
     );
   };
 
-  update = async (
-    mutate: (settings: EngineSettings) => void,
-  ): Promise<void> => {
+  /** A change that cannot be stored is told to the user here, so a caller with nothing to add may leave the rejection. */
+  update = (mutate: (settings: EngineSettings) => void): Promise<void> => {
+    const saved = this.save(mutate);
+    saved.catch((error: unknown) => reportAppSettingsSaveFailure(error, false));
+    return saved;
+  };
+
+  private async save(mutate: (settings: EngineSettings) => void): Promise<void> {
     const generation = this.generation;
     const settings = await this.store.update(mutate);
     // Browser stores publish the completed update. Keep non-browser/test stores
     // reactive without publishing the same logical update twice.
     if (generation === this.generation) this.receiveUpdate(settings);
-  };
+  }
 
   private publish(settings: EngineSettings, hydrated: boolean): void {
     this.snapshot = {

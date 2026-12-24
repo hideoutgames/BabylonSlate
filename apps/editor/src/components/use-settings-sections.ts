@@ -39,7 +39,7 @@ export function useSettingsSectionsHost(scope: string, categoryId: string): Sett
     void updateSettings((next) => {
       const rest = next.collapsedSettingsSections.filter((key) => !keys.includes(key));
       next.collapsedSettingsSections = open ? rest : [...rest, ...keys];
-    }).catch((error) => console.warn("Could not remember the Settings section:", error));
+    });
   }, [updateSettings]);
 
   const isOpen = useCallback((id: string) => {

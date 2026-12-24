@@ -11,6 +11,7 @@ import {
   type PaletteRgba,
 } from "@haptic/core";
 import { swatchHex } from "@haptic/editor-kit";
+import { reportAppSettingsSaveFailure } from "@haptic/vfs";
 
 /**
  * Edits of the project's color palettes as pure functions over `ProjectSettings.colorPalettes`: each returns the
@@ -158,8 +159,8 @@ export function writeActivePaletteId(projectGuid: string | null, paletteId: stri
   if (!projectGuid) return;
   try {
     localStorage.setItem(ACTIVE_PALETTE_KEY + projectGuid, paletteId);
-  } catch {
-    // Storage may be unavailable (private browsing); the choice then lasts for the session.
+  } catch (error) {
+    reportAppSettingsSaveFailure(error, true);
   }
 }
 

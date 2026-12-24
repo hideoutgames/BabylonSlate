@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultEngineSettings } from "./app-settings";
+import { defaultEngineSettings, ENGINE_SETTINGS_SAVE_FAILED_EVENT, type AppSettingsSaveFailure } from "./app-settings";
 import { ElectronAppSettingsStore } from "./electron-app-settings";
 import { getElectronUserDataBridge, getHostPlatform, isElectronHost } from "./platform";
 
@@ -70,6 +70,32 @@ describe("Electron userData app settings", () => {
 
     expect([next.viewportFrameCap, next.undoHistoryLength]).toEqual([30, 75]);
     expect((await store.load()).viewportFrameCap).toBe(30);
+  });
+
+  it("reports the first save the bridge refuses, until one works again", async () => {
+    const failures: AppSettingsSaveFailure[] = [];
+    vi.stubGlobal("dispatchEvent", (event: CustomEvent<AppSettingsSaveFailure>) => {
+      if (event.type === ENGINE_SETTINGS_SAVE_FAILED_EVENT) failures.push(event.detail);
+      return true;
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bridge = fakeBridge();
+    const store = new ElectronAppSettingsStore(bridge);
+    const change = () => store.update((settings) => { settings.viewportFrameCap = 30; });
+    try {
+      bridge.writeSettings.mockRejectedValueOnce(new Error("disk full")).mockRejectedValueOnce(new Error("disk full"));
+      await change();
+      await change();
+      expect(failures).toEqual([{ reason: "disk full", kept: true }]);
+      await change();
+      expect(failures).toHaveLength(1);
+      bridge.writeSettings.mockRejectedValueOnce(new Error("read-only"));
+      await change();
+      expect(failures[1]).toEqual({ reason: "read-only", kept: true });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 
   it("builds the next update on the last saved settings when a later read fails", async () => {

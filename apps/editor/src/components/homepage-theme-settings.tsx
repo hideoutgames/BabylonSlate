@@ -96,7 +96,7 @@ export function ThemeSettingsFields() {
       return;
     }
     let importedName = parsed.name;
-    await updateSettings((next) => {
+    const saved = await updateSettings((next) => {
       importedName = uniqueThemeName(
         parsed.name,
         listEditorThemes(next.customEditorThemes).map((theme) => theme.name),
@@ -104,8 +104,9 @@ export function ThemeSettingsFields() {
       const id = newCustomThemeId();
       next.customEditorThemes.push({ id, name: importedName, colors: themeColorOverrides(parsed.colors) });
       next.editorTheme = id;
-    });
-    setNotice({ tone: "info", text: `Imported ${importedName}.` });
+    }).then(() => true, () => false);
+    // The settings notice says why.
+    if (saved) setNotice({ tone: "info", text: `Imported ${importedName}.` });
   };
 
   return (
