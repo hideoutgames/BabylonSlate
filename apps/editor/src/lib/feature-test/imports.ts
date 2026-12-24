@@ -78,6 +78,7 @@ const skyboxFacePath = (key: (typeof SKYBOX_FACE_KEYS)[number]) => `engine-conte
 
 /** Every required file the starter loads, in the order it asks for them, so they are loaded ahead (`loadAhead`). */
 export const FEATURE_TEST_STARTER_FILES: readonly string[] = [
+  QUATERNIUS_VELOCIRAPTOR_PATH,
   HOLIDAY_COLORMAP_PATH,
   PLATFORMER_TILESHEET_PATH,
   ...ROBOT_FRAMES.map(robotFramePath),
@@ -87,7 +88,6 @@ export const FEATURE_TEST_STARTER_FILES: readonly string[] = [
   ...FEATURE_TEST_HOLIDAY_MODELS.map(holidayModelPath),
   KAYKIT_FILES.knight, KAYKIT_FILES.rogueHooded, KAYKIT_FILES.mannequinLarge,
   KAYKIT_FILES.rigMediumGeneral, KAYKIT_FILES.rigMediumMovement, KAYKIT_FILES.rigLargeMovement,
-  QUATERNIUS_VELOCIRAPTOR_PATH,
   ONEST_FONT_PATH,
   ONEST_MSDF_JSON_PATH,
   ONEST_MSDF_PNG_PATH,
@@ -104,6 +104,10 @@ export const FEATURE_TEST_STARTER_FILES: readonly string[] = [
 export async function importFeatureTestContent(ctx: FeatureTestContext): Promise<void> {
   const { host, assets } = ctx;
   recordMannequin(ctx);
+
+  // Converts while the files before it import. An import that fails first ends the starter with its own error.
+  const velociraptorGlb = convertVelociraptor(ctx);
+  velociraptorGlb.catch(() => {});
 
   const colormap = await host.loadBytes(HOLIDAY_COLORMAP_PATH);
   // File names choose the usage: plain → compressed albedo, `_tileset` → pixel art, `ui_` → UI.
@@ -188,7 +192,7 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
   }), "Model").header.guid;
 
   await importKayKit(ctx);
-  await importVelociraptor(ctx);
+  await importVelociraptor(ctx, await velociraptorGlb);
 
   const facetype = await ctx.importFile(
     FONTS,
@@ -285,14 +289,18 @@ async function importKayKit(ctx: FeatureTestContext): Promise<void> {
 /** The Velociraptor FBX is about 12 units long: imported at this scale it is a 1.8 m raptor (180 units). */
 const VELOCIRAPTOR_IMPORT_SCALE = 0.15 * UNITS_PER_METRE;
 
+const VELOCIRAPTOR_FILE = QUATERNIUS_VELOCIRAPTOR_PATH.slice(QUATERNIUS_VELOCIRAPTOR_PATH.lastIndexOf("/") + 1);
+
+async function convertVelociraptor({ host }: FeatureTestContext): Promise<Uint8Array> {
+  return host.convertFbx({ name: VELOCIRAPTOR_FILE, bytes: await host.loadBytes(QUATERNIUS_VELOCIRAPTOR_PATH) });
+}
+
 /**
  * The Quaternius Velociraptor, imported from FBX as the Content Browser imports it: converted to GLB, then a Model with
  * its own Skeleton and an Animation per clip, keyed by the clip's name after its last `_` (`Run`, `Idle`, ...).
  */
-async function importVelociraptor(ctx: FeatureTestContext): Promise<void> {
-  const name = QUATERNIUS_VELOCIRAPTOR_PATH.slice(QUATERNIUS_VELOCIRAPTOR_PATH.lastIndexOf("/") + 1);
-  const glb = await ctx.host.convertFbx({ name, bytes: await ctx.host.loadBytes(QUATERNIUS_VELOCIRAPTOR_PATH) });
-  const created = await ctx.importFile(CHARACTERS, name.replace(/\.fbx$/i, ".glb"), glb, { modelImportScale: VELOCIRAPTOR_IMPORT_SCALE });
+async function importVelociraptor(ctx: FeatureTestContext, glb: Uint8Array): Promise<void> {
+  const created = await ctx.importFile(CHARACTERS, VELOCIRAPTOR_FILE.replace(/\.fbx$/i, ".glb"), glb, { modelImportScale: VELOCIRAPTOR_IMPORT_SCALE });
   const model = single(created, "Model");
   const skeleton = normalizeModelPayload(model.header.payload).skeletonGuid;
   if (!skeleton) throw new Error("FeatureTest Velociraptor imported without a Skeleton.");

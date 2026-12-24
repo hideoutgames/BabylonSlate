@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { convertFbxImportBatch } from "./convert-fbx-to-glb";
+import { convertFbxImportBatch, convertFbxOnWorker } from "./convert-fbx-to-glb";
 
 type Posted = { message: { type: string; [key: string]: unknown }; transfer: Transferable[] };
 
@@ -138,5 +138,15 @@ describe("convertFbxImportBatch", () => {
     expect(result.files.map((entry) => entry.name)).toEqual(["a.glb", "albedo.png", "b.glb"]);
     expect(FakeWorker.instances.map((worker) => worker.terminated)).toEqual([true, true]);
     expect(FakeWorker.instances[1]!.posted[0]!.message).toEqual({ type: "sidecars", sidecars: [albedo] });
+  });
+});
+
+describe("convertFbxOnWorker", () => {
+  it("converts one file on a worker that ends with it, and fails with the converter's own error", async () => {
+    FakeWorker.outcomes = ["ok", "error", "crash"];
+    expect(text(await convertFbxOnWorker(file("a.fbx")))).toBe("a.fbx.converted");
+    await expect(convertFbxOnWorker(file("b.fbx"))).rejects.toThrow(/^cannot parse b\.fbx$/);
+    await expect(convertFbxOnWorker(file("c.fbx"))).rejects.toThrow(/^worker crashed$/);
+    expect(FakeWorker.instances.map((worker) => [worker.posted.length, worker.terminated])).toEqual([[1, true], [1, true], [1, true]]);
   });
 });
