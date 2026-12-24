@@ -5,9 +5,11 @@ import {
   createActor, createDefaultScene, createDefaultSceneLayer, createDefaultSceneSettings, createMeshComponent, UNITS_PER_METRE,
   type SerializedActor, type SerializedComponent, type SerializedSceneLayer,
 } from "@haptic/core";
+import { animRuleScriptClassId, createDefaultAnimGraph } from "@haptic/anim-graph";
 import { TICK_TIMING_PHASES } from "@haptic/debugger";
 import { initNavigation } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
+import { addClipState, addTransition, setStateClip } from "./anim-graph-test-fixtures";
 import { createInProcessRuntime, type RuntimeDriver, type RuntimeDriverOptions } from "./driver";
 import type { CompiledScript } from "./script-host";
 import { verifyLayoutUpdates } from "./scene-layer-layout-verification";
@@ -251,6 +253,30 @@ const WORKLOADS: Record<string, () => Workload> = {
       blackboards: { "enemy-board": { name: "Enemy", keys: [{ name: "seen", type: { kind: "bool" }, defaultValue: false }] } },
     },
   }),
+  /** 60 animated characters whose graph walks between idle, walk, run and jump by a speed their script writes each tick. */
+  animated: () => {
+    const doc = createDefaultAnimGraph();
+    doc.variables = [{ id: "speed", name: "speed", typeId: "float", defaultValue: 0 }];
+    setStateClip(doc, "idle", { assetGuid: "clip-idle", clipName: "Idle", durationMs: 2000 });
+    for (const [id, durationMs] of [["walk", 1000], ["run", 700], ["jump", 900]] as const) addClipState(doc, id, id, { assetGuid: `clip-${id}`, clipName: id, durationMs });
+    const rules: Array<[from: string, to: string, rule: string]> = [["idle", "walk", "speed > 0.1"], ["walk", "idle", "speed <= 0.1"], ["walk", "run", "speed > 3"], ["run", "walk", "speed <= 3"], ["run", "jump", "speed > 5.9"], ["jump", "run", "speed < 5"]];
+    for (const [from, to] of rules) addTransition(doc, `${from}-${to}`, from, to, 0.2);
+    return {
+      scripts: [
+        script("Runner", `export function onTick(ctx) {
+          const turn = Number(ctx.self.guid.split("-")[1]);
+          ctx.setAnimGraphVariable(ctx.self.components.find((entry) => entry.classId === "AnimationGraphComponent"), "speed", 3 + 3 * Math.sin((ctx.tickIndex + turn * 11) / 45));
+        }`, ["onTick"]),
+        ...rules.map(([from, to, rule]) => ({ ...script(animRuleScriptClassId("loco", `${from}-${to}`), `export function evaluate(ctx) { const speed = ctx.getVariable("speed"); return { enter: ${rule}, exit: true }; }`, [], { parentClassId: "Object" }),
+          entryPoints: [{ name: "evaluate", event: "evaluate", isAsync: false }] }) as CompiledScript),
+      ],
+      actors: Array.from({ length: 60 }, (_, index) => createActor(`runner-${index}`, `Runner ${index}`, {
+        classId: "Runner", transform: at([...grid(index, 8, 3 * M), 0] as unknown as Vec),
+        components: [createMeshComponent(`runner-${index}-mesh`, "model-1", "none"), part(`runner-${index}-anim`, "AnimationGraphComponent", { graphGuid: "loco" })],
+      })),
+      runtime: { animGraphs: { loco: doc } },
+    };
+  },
   /** 60 agents walking to the hero, who never stands still, on a 100 m square of ground. */
   chasers: () => ({
     scripts: [SPIN, script("Chaser", `export function onTick(ctx) {
