@@ -1,5 +1,6 @@
 import { ENGINE_VERSION } from "@haptic/core";
 import type { GameManifest } from "@haptic/exporter";
+import { assetNameAndPath, withAssetNames } from "./asset-names";
 import { RESTART_REASON } from "./startup-restart";
 
 /** Why the player stopped for good. */
@@ -18,7 +19,8 @@ export type PlayerFailure = {
   webglRenderer?: string;
   /** This was the game's second start: `startup-restart.ts` had loaded the page again. */
   restarted?: boolean;
-  manifest?: Pick<GameManifest, "project" | "platform">;
+  /** The build's identity, and its catalog, which names the assets a message holds the ids of. */
+  manifest?: Partial<Pick<GameManifest, "project" | "platform" | "assets">>;
 };
 
 export type PlayerCrashEnvironment = {
@@ -51,10 +53,10 @@ function errorMessage(error: unknown): string {
   try { return String(error); } catch { return "Unknown error"; }
 }
 
-/** The first line of the error's message: what the screen shows under its fixed first line. */
-export function playerErrorSummary(error: unknown): string {
+/** The first line of the error's message, assets by name: what the screen shows under its fixed first line. */
+export function playerErrorSummary({ error, manifest }: Pick<PlayerFailure, "error" | "manifest">): string {
   const first = errorMessage(error).split(/\r?\n/, 1)[0]?.trim();
-  return first || "Unknown error";
+  return first ? withAssetNames(first, manifest?.assets) : "Unknown error";
 }
 
 function bounded(value: string): string {
@@ -69,7 +71,8 @@ function errorLines(label: string, error: unknown, lines: string[]): void {
 
 /**
  * The plain-text crash report the Copy Error Details button copies. Pure: every value comes from its arguments.
- * Holds no project file contents, only the build identity, the failure and the device.
+ * Holds no project file contents, only the build identity, the failure and the device. Assets read by name and project
+ * path, never by id, wherever the export knows them.
  */
 export function formatPlayerCrashReport(failure: PlayerFailure, environment: PlayerCrashEnvironment): string {
   const lines = [PLAYER_ERROR_TITLE];
@@ -78,7 +81,10 @@ export function formatPlayerCrashReport(failure: PlayerFailure, environment: Pla
   lines.push(`Engine: Haptic ${environment.engineVersion}`);
   lines.push(`Failed: ${FAILURE_LABELS[failure.kind]}`);
   if (failure.restarted) lines.push(`Restarted once before: ${RESTART_REASON}`);
-  if (failure.sceneGuid) lines.push(`Scene: ${bounded(failure.sceneGuid)}`);
+  if (failure.sceneGuid) {
+    const scene = failure.manifest?.assets?.find((entry) => entry.guid === failure.sceneGuid);
+    lines.push(`Scene: ${bounded((scene && assetNameAndPath(scene)) || failure.sceneGuid)}`);
+  }
   if (failure.sceneLoadPhase) lines.push(`Load phase: ${bounded(failure.sceneLoadPhase)}`);
   errorLines("Error", failure.error, lines);
   const { error } = failure;
@@ -100,7 +106,7 @@ export function formatPlayerCrashReport(failure: PlayerFailure, environment: Pla
   if (environment.crossOriginIsolated !== undefined) lines.push(`Cross-origin isolated: ${environment.crossOriginIsolated ? "yes" : "no"}`);
   if (failure.webglRenderer) lines.push(`WebGL renderer: ${bounded(failure.webglRenderer)}`);
   lines.push(`Time: ${environment.time.toISOString()}`);
-  return `${lines.join("\n")}\n`;
+  return `${withAssetNames(lines.join("\n"), failure.manifest?.assets)}\n`;
 }
 
 /** Writes through a selected hidden text area: the path WebViews without the Clipboard API, or that refuse it, still allow. */
@@ -182,7 +188,7 @@ export function showPlayerFatalError(failure: PlayerFailure, doc: Document = doc
   title.textContent = PLAYER_ERROR_TITLE;
   const summary = doc.createElement("p");
   summary.dataset.testid = "player-error-summary";
-  summary.textContent = playerErrorSummary(failure.error);
+  summary.textContent = playerErrorSummary(failure);
   const button = doc.createElement("button");
   button.type = "button";
   button.dataset.testid = "player-error-copy";

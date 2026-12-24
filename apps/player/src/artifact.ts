@@ -28,6 +28,7 @@ import {
   type GameManifest,
 } from "@haptic/exporter";
 import type { ScriptBundleEntry } from "@haptic/bridge";
+import { exportedAssetName } from "./asset-names";
 import type { DecoderPrefetch } from "./decoder-prefetch";
 import { DocumentCache, type CachedDocument } from "./document-cache";
 import {
@@ -173,9 +174,8 @@ export async function loadGameFromFiles(
     }
   }
   const projectId = options.baseUrl ?? `memory-export:${manifest.project?.name ?? "game"}`;
-  /** `Scene "Second" (Levels/Second.hasset)`: what the export knows of an asset, for a message that ends with its guid. */
-  const named = (entry: GameAssetIndexEntry) =>
-    `${entry.type}${entry.name ? ` "${entry.name}"` : ""}${entry.assetPath ? ` (${entry.assetPath})` : ""}`;
+  /** `Scene "Second" (Levels/Second.hasset)`; an asset the export cannot name reads as its type and guid. */
+  const named = (entry: GameAssetIndexEntry) => exportedAssetName(entry, (guid) => entries.get(guid)) ?? `${entry.type} ${entry.guid}`;
   async function readResponse(entry: GameAssetIndexEntry, response: Response): Promise<Uint8Array> {
     readMetrics.operations++;
     readMetrics.fullReads++;
@@ -184,7 +184,7 @@ export async function loadGameFromFiles(
     const length = response.headers.get("Content-Length");
     if (expected !== undefined && length !== null && !response.headers.has("Content-Encoding") && Number(length) !== expected) {
       await response.body?.cancel();
-      throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${length}). Asset ${entry.guid}.`);
+      throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${length}).`);
     }
     if (expected === undefined || !response.body) {
       const bytes = new Uint8Array(await response.arrayBuffer());
@@ -200,11 +200,11 @@ export async function loadGameFromFiles(
         const chunk = await reader.read();
         if (chunk.done) break;
         readMetrics.actualBytesRead += chunk.value.byteLength;
-        if (offset + chunk.value.byteLength > expected) throw new Error(`${named(entry)} has a data file ${entry.path} longer than its catalog byte length (${expected}). Asset ${entry.guid}.`);
+        if (offset + chunk.value.byteLength > expected) throw new Error(`${named(entry)} has a data file ${entry.path} longer than its catalog byte length (${expected}).`);
         bytes.set(chunk.value, offset);
         offset += chunk.value.byteLength;
       }
-      if (offset !== expected) throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${offset}). Asset ${entry.guid}.`);
+      if (offset !== expected) throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${offset}).`);
       return bytes;
     } catch (error) { await reader.cancel().catch(() => {}); throw error; }
     finally { reader.releaseLock(); }
@@ -220,14 +220,14 @@ export async function loadGameFromFiles(
     else if (entry.path && options.readFile) bytes = await options.readFile(entry.path, signal);
     else if (entry.path && fetchAsset && options.baseUrl) {
       const response = await fetchAsset(new URL(entry.path, options.baseUrl).href, { signal });
-      if (!response.ok) throw new Error(`${named(entry)} has no data file ${entry.path} where the game is hosted (HTTP ${response.status}). Asset ${entry.guid}.`);
+      if (!response.ok) throw new Error(`${named(entry)} has no data file ${entry.path} where the game is hosted (HTTP ${response.status}).`);
       accounted = true;
       bytes = await readResponse(entry, response);
-    } else throw new Error(`${named(entry)} has no data file${entry.path ? ` ${entry.path}` : ""} in this export. Asset ${entry.guid}.`);
+    } else throw new Error(`${named(entry)} has no data file${entry.path ? ` ${entry.path}` : ""} in this export.`);
     if (!accounted) { readMetrics.operations++; readMetrics.fullReads++; readMetrics.requestedBytes += entry.byteLength ?? bytes.byteLength; readMetrics.actualBytesRead += bytes.byteLength; }
     signal.throwIfAborted();
-    if (entry.byteLength !== undefined && bytes.byteLength !== entry.byteLength) throw new Error(`${named(entry)} has a corrupt data file${entry.path ? ` ${entry.path}` : ""}: its length does not match the catalog. Asset ${entry.guid}.`);
-    if (await sha256Hex(bytes) !== entry.revision) throw new Error(`${named(entry)} has a corrupt revision: its data file${entry.path ? ` ${entry.path}` : ""} no longer matches the catalog. Asset ${entry.guid}.`);
+    if (entry.byteLength !== undefined && bytes.byteLength !== entry.byteLength) throw new Error(`${named(entry)} has a corrupt data file${entry.path ? ` ${entry.path}` : ""}: its length does not match the catalog.`);
+    if (await sha256Hex(bytes) !== entry.revision) throw new Error(`${named(entry)} has a corrupt revision: its data file${entry.path ? ` ${entry.path}` : ""} no longer matches the catalog.`);
     signal.throwIfAborted();
     return bytes;
   }
@@ -264,7 +264,7 @@ export async function loadGameFromFiles(
       install = () => { areaEmissions.set(guid, value); };
     } else if (entry.type === "Model") {
       const value = decodePackedModelAsset(bytes);
-      if (!value) throw new Error(`Model ${entry.guid} is not a packed Model asset.`);
+      if (!value) throw new Error(`${named(entry)} is not a packed Model asset.`);
       options.prefetchDecoders?.model(value.source);
       // The GLB is part of the verified payload, so the payload's revision identifies it too.
       const source = installAssetBytes(value.source, "model/gltf-binary", `${entry.revision}:source`);
@@ -287,12 +287,12 @@ export async function loadGameFromFiles(
     }
     else if (entry.type === "Audio") {
       const value = peekPackedAudioPayload(bytes);
-      if (!value) throw new Error(`Audio ${entry.guid} is not a packed Audio asset.`);
+      if (!value) throw new Error(`${named(entry)} is not a packed Audio asset.`);
       install = () => { audioPayloads.set(entry.guid, value); };
     } else if (entry.type === "CompiledScript") {
       const value = document as Partial<ScriptBundleEntry> | undefined;
       if (!value || typeof value.assetGuid !== "string" || typeof value.classId !== "string" || typeof value.source !== "string" || !Array.isArray(value.anchors) || !Array.isArray(value.entryPoints))
-        throw new Error(`Compiled Class ${entry.guid} has invalid script metadata.`);
+        throw new Error(`${named(entry)} has invalid script metadata.`);
       install = () => { const index = scripts.findIndex(script => script.assetGuid === value.assetGuid && script.classId === value.classId); if (index >= 0) scripts[index] = value as ScriptBundleEntry; else scripts.push(value as ScriptBundleEntry); };
     } else if (entry.type === NAVMESH_EXPORT_TYPE) { const guid = sidecarOwner(sceneGuidFromNavmeshExport(entry.guid)); install = () => { navmeshBytes.set(guid, bytes); }; }
     else if (entry.type === AUDIO_REVERB_EXPORT_TYPE) { const guid = sidecarOwner(sceneGuidFromAudioReverbExport(entry.guid)); install = () => { audioReverbBytes.set(guid, bytes); }; }
@@ -504,8 +504,8 @@ export async function loadGameFromFiles(
     for (const asset of [...prepared, ...extra]) asset.publish();
     return closure;
   }
-  const startupScope = service.createScope("player:startup");
-  const systemScope = service.createScope("player:systems");
+  const startupScope = service.createScope("the Startup Scene");
+  const systemScope = service.createScope("the game's systems");
   const liveScopes = new Set<AssetLoadScope>([startupScope, systemScope]);
   game.releaseStartup = () => { startupScope.dispose(); liveScopes.delete(startupScope); };
   game.acquireAssets = async (ids, { consumer, signal, onProgress, priority, fontModes }) => {

@@ -1255,7 +1255,7 @@ describe("player startup and Stop ownership", () => {
       .toEqual(["The game stopped because of an error.", "Material textures did not become ready before the loading deadline"]);
     expect(screen.querySelector('[data-testid="player-error-copy"]')?.textContent).toBe("Copy Error Details");
     const report = screen.querySelector('[data-testid="player-error-details"]')?.textContent;
-    expect(report).toContain("Failed: scene load\nScene: world\nLoad phase: Preparing Scene\n");
+    expect(report).toContain('Failed: scene load\nScene: "World" (assets/Levels/World.scene.hasset)\nLoad phase: Preparing Scene\n');
     expect(report).toContain("Error stack:\n");
     expect(report).toContain("Packaged for: web\n");
   });

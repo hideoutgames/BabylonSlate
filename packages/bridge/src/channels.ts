@@ -824,6 +824,8 @@ export type CommandMessage =
       slotId: number;
       actorGuid: string;
       classId: string;
+      /** The actor's name, its class for an unnamed one: what messages about its slot call it. */
+      actorName?: string;
       /** Live overlay instance id when this actor belongs to a SceneLayer. */
       sceneLayerId?: string | null;
       /** Loading stream ownership is available before asynchronous visual assignment. */

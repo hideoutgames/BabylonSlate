@@ -5,6 +5,7 @@ import {
 } from "@haptic/vfs/device-memory";
 import { audioStats, installDirectViewReadSync, particleStats } from "@haptic/render";
 import { loadGameFromFiles, loadGameFromHttp } from "./artifact";
+import { withAssetNames } from "./asset-names";
 import { createDecoderPrefetch } from "./decoder-prefetch";
 import { preloadPlayerWorkerPhysics, prewarmPlayerWorker, type PlayerWorkerHost } from "./worker-host";
 import { startPlayerWithEngine } from "./player-engine";
@@ -409,7 +410,7 @@ async function launchLoaded(
 
 function bootFailure(error: unknown): void {
   if (startupAbort.signal.aborted) return;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = withAssetNames(error instanceof Error ? error.message : String(error), bootManifest?.assets);
   rootEl().dataset.error = message;
   showPlayerFatalError({ kind: "boot", error, manifest: bootManifest, restarted: startupRestart?.restarted });
   startupRestart?.end();
