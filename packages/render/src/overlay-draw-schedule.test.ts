@@ -66,6 +66,29 @@ describe("DrawSchedule", () => {
     }
   });
 
+  it("orders piles of draws all over each other by work near their number", () => {
+    const schedule = new DrawSchedule(), rng = createSeededRng(3), pick = (limit: number) => Math.floor(rng.nextFloat() * limit);
+    let read = 0;
+    /** `draw`, counting each time it is compared or placed. */
+    const counted = (draw: Draw): Draw => Object.defineProperty({ ...draw }, "minX", { get: () => { read += 1; return draw.minX; } });
+    const piles: Record<string, (index: number) => Draw> = {
+      fullScreen: (index) => box(index % 12, 0, 0, 1920, 1080),
+      anywhere: (index) => ({ kind: index % 12, minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity }),
+      large: () => box(pick(12), pick(1620), pick(780), 300, 300),
+    };
+    for (const [name, make] of Object.entries(piles)) {
+      const draws = Array.from({ length: 1500 }, (_, index) => make(index));
+      expect(() => batches(schedule, draws), name).not.toThrow();
+      const reading = draws.map(counted);
+      read = 0;
+      schedule.schedule(reading, reading.length, (index) => reading[index]!.kind, 12);
+      expect(read / draws.length, name).toBeLessThan(name === "large" ? 700 : 60);
+      read = 0;
+      expect(schedule.eachOverlap(reading, reading.length, () => {}), name).toBe(false);
+      expect(read / draws.length, name).toBeLessThan(40);
+    }
+  });
+
   it("finds the fewest batches, or one or two more, in small passes", () => {
     const schedule = new DrawSchedule(), rng = createSeededRng(5), pick = (limit: number) => Math.floor(rng.nextFloat() * limit);
     let made = 0, best = 0;

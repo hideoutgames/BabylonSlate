@@ -196,6 +196,8 @@ interface PassRecord {
   listChanged: boolean;
   /** Whether a member moved since: fewer batches may do now. */
   loose: boolean;
+  /** Where the order check of a pass whose draws are piled over each other goes on. */
+  orderAt: number;
   /** Members that cover nothing, and are in no batch. */
   uncovered: Entry[];
   /** Members the journal named since the pass last drew. */
@@ -293,6 +295,10 @@ export interface OverlayBatchWork {
 
 /** In how many retained passes the full path is worked out beside all of a pass's batches and a difference healed. */
 const FULL_CHECK_INTERVAL = 32;
+/** Draws whose order a check round compares with all others where the draws are piled over each other. */
+const ORDER_CHECKS = 8;
+/** Steps a draw, on average, that finding whether moved draws keep the batches' order may take before the pass is grouped anew. */
+const ORDER_STEPS_PER_DRAW = 128;
 /** Differences `OverlayBatchWork.mismatchDetails` describes, and kinds `missedKinds` names. */
 const MAX_MISMATCH_DETAILS = 4;
 const MAX_MISSED_KINDS = 8;
@@ -615,7 +621,7 @@ function createBatch(): Batch {
 
 function createRecord(): PassRecord {
   return {
-    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, uncovered: [], dirty: [], polled: [], tally: emptyTally(),
+    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, orderAt: 0, uncovered: [], dirty: [], polled: [], tally: emptyTally(),
     transform: new Float64Array(16), marginX: 0, marginY: 0, gridWidth: 0, gridHeight: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, latticeRevision: -1,
     readinessRevision: -1, renderPassId: -1, checkAt: 0, checkMember: 0, checkDue: 0,
   };
@@ -834,6 +840,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private readonly scratchBounds: Bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   /** Members whose bounds a pass found changed. */
   private readonly boundsChanged: Entry[] = [];
+  /** Steps `outOfOrder` may still take for the pass at hand. */
+  private orderSteps = 0;
   private readonly scratchCorner = { x: 0, y: 0, z: 0 };
   private readonly scratchGrid = [0, 0];
   private readonly scratchViewport = new Viewport(0, 0, 1, 1);
@@ -1277,7 +1285,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         }
       }
     }
-    for (let index = 0; !regroup && index < boundsChanged.length; index += 1) if (this.outOfOrder(record, boundsChanged[index]!)) regroup = true;
+    this.orderSteps = ORDER_STEPS_PER_DRAW * count;
+    for (let index = 0; !regroup && index < boundsChanged.length; index += 1) if (this.orderSteps < 0 || this.outOfOrder(record, boundsChanged[index]!)) regroup = true;
     if (boundsChanged.length > 0) record.loose = true;
     boundsChanged.length = 0;
     if (!all) record.dirty.length = 0;
@@ -1295,9 +1304,11 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
   /** Whether `entry`, where it is now, would draw before a draw of an earlier place in the list that it overlaps, or after one of a later. */
   private outOfOrder(record: PassRecord, entry: Entry): boolean {
+    this.orderSteps -= record.batchCount;
     for (let index = 0; index < record.batchCount; index += 1) {
       const batch = record.batches[index]!;
       if (index === entry.batch || !overlaps(entry, batch)) continue;
+      this.orderSteps -= batch.entries.length;
       for (const other of batch.entries) if ((other.index < entry.index) !== (index < entry.batch) && overlaps(entry, other)) return true;
     }
     return false;
@@ -1939,9 +1950,15 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       });
     }
     if (seated !== entries.length || entries.some((entry, index) => entry.index !== index)) other ||= `${seated} members, not ${entries.length}`;
-    this.schedule.eachOverlap(entries, entries.length, (earlier, later) => {
+    const compared = this.schedule.eachOverlap(entries, entries.length, (earlier, later) => {
       if (entries[earlier]!.batch > entries[later]!.batch) other ||= `batch ${entries[later]!.batch}, out of order`;
     });
+    // Piled over each other, too many to compare every two at once: some against all in this round, the next in the next.
+    for (let left = compared ? 0 : verifies ? entries.length : Math.min(entries.length, ORDER_CHECKS); left > 0 && !other; left -= 1) {
+      record.orderAt = (record.orderAt + 1) % entries.length;
+      const entry = entries[record.orderAt]!;
+      if (entry.batch >= 0 && this.outOfOrder(record, entry)) other = `batch ${entry.batch}, out of order`;
+    }
     if (other) return { kind: "batches", where: other };
     if (record.loose) {
       record.loose = false;

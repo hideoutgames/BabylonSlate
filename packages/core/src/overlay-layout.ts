@@ -111,7 +111,7 @@ export type OverlayLayoutResult = {
    * asks with nothing to hold keeps its own size and is not here. An actor and its root visual are one element, keyed by the actor.
    */
   contentSized: ReadonlySet<string>;
-  /** The wraps each text was measured at, by `overlayLayoutKey` (`overlayTextMeasuresAlike`). */
+  /** The wraps each text was measured at, by `overlayLayoutKey` (`overlayTextMeasuresAlike`); one more than it compares stands for more. */
   textWraps: ReadonlyMap<string, OverlayTextWraps>;
 };
 /**
@@ -245,13 +245,19 @@ let nextMsdfId = 0;
 /** How far a text's unwrapped lines may run past its Wrap Width before the Wrap Width counts as breaking them. */
 const TEXT_CAP_TOLERANCE = 1e-6;
 
+/**
+ * The wraps a kept layout notes of a text, and the widths it keeps a child actor's size at, before it starts over: a box
+ * whose width animates asks for another on every frame. A whole layout asks for a few.
+ */
+const KEPT_WIDTHS = 16;
+
 /** A text's properties as laying it out reads them, parsed and named once however often its size is asked. */
 class MeasuredText {
   readonly properties: Record<string, unknown>;
   readonly rich: boolean;
   readonly parsed: Text2DProperties;
   private readonly text: OverlayLayoutText | undefined;
-  /** Every wrap it is measured at is added here. */
+  /** Every wrap it is measured at is added here, up to one more than are compared (`overlayTextMeasuresAlike`). */
   private readonly wraps: Set<number> | undefined;
   /** What `textMeasureCache` names it by, before and after the width it wraps at. */
   private name: readonly [before: string, after: string] | null = null;
@@ -267,7 +273,7 @@ class MeasuredText {
   /** Its measured size wrapped at `wrapWidth` (its own Wrap Width when undefined), or that of the letters `started` has revealed. */
   extent(wrapWidth: number | undefined, started?: number): TextExtent {
     const { properties, rich, parsed, text } = this, wrap = wrapWidth ?? parsed.wrapWidth;
-    this.wraps?.add(started === undefined ? wrap : NaN);
+    if (this.wraps && this.wraps.size <= KEPT_WIDTHS) this.wraps.add(started === undefined ? wrap : NaN);
     const [before, after] = this.name ??= this.names();
     const key = `${before}${wrap}${after}`;
     const owner = text?.source ?? NO_SOURCE;
@@ -346,10 +352,11 @@ export function overlayTextSize(properties: Record<string, unknown>, classId: st
  * Whether a text whose words changed from `before`'s to `after`'s, and nothing else, lays out as before: it measures the
  * same at every wrap the layout measured it at (`OverlayLayoutResult.textWraps`), as a score or a clock does whose new
  * digits are as wide as the old. The layout asked nothing else of it, so it would ask the same again and get the same.
+ * False past `KEPT_WIDTHS` wraps: laying it out again costs less than comparing them all, and notes them afresh.
  */
 export function overlayTextMeasuresAlike(before: Record<string, unknown>, after: Record<string, unknown>, classId: string, wraps: OverlayTextWraps | undefined, options: { text?: OverlayLayoutText }): boolean {
   if (!wraps) return true;
-  if (wraps.has(NaN)) return false;
+  if (wraps.size > KEPT_WIDTHS || wraps.has(NaN)) return false;
   const was = new MeasuredText(before, classId, options), is = new MeasuredText(after, classId, options);
   for (const wrap of wraps) {
     const a = was.extent(wrap), b = is.extent(wrap);
@@ -1365,6 +1372,8 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
       arranged.delete(node.key);
     };
     reset(n, actor.transform);
+    // Its sizes at other widths still hold, as many as it is likely to be asked for again.
+    if ((atWidth.get(n)?.size ?? 0) > KEPT_WIDTHS) atWidth.delete(n);
     n.parts!.forEach((part, index) => {
       part.component = actor.components[index]!;
       reset(part, part.component.transform!);

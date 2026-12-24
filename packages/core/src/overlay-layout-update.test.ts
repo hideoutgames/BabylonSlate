@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepOverlayLayout, overlayLayoutTraits, resolveOverlayLayout, OVERLAY_LAYOUT_REVEALED_KEY, type KeptOverlayLayout, type OverlayLayoutOptions } from "./overlay-layout";
+import { keepOverlayLayout, overlayLayoutTraits, overlayTextMeasuresAlike, resolveOverlayLayout, OVERLAY_LAYOUT_REVEALED_KEY, type KeptOverlayLayout, type OverlayLayoutOptions } from "./overlay-layout";
 import { createActor, identitySerializedTransform, type SerializedActor, type SerializedComponent } from "./scene";
 import type { Text2DFontSource } from "./text2d-layout";
 
@@ -167,7 +167,9 @@ function follow(random: Random, size: number, changes: number) {
     expect([...kept.result.entries.keys()].sort()).toEqual([...whole.entries.keys()].sort());
     for (const [key, entry] of whole.entries) expect(kept.result.entries.get(key), `change ${change}, ${key}`).toEqual(entry);
     for (const entry of whole.actors) expect(laid.get(entry.id), `change ${change}, ${entry.id}`).toEqual(entry);
-    for (const [key, wraps] of whole.textWraps) for (const wrap of wraps) expect(kept.result.textWraps.get(key)?.has(wrap), `change ${change}, wrap ${wrap} of ${key}`).toBe(true);
+    // Every wrap the whole layout asked for, unless so many were that none is compared any more.
+    for (const [key, wraps] of whole.textWraps) for (const wrap of wraps)
+      expect(kept.result.textWraps.get(key)!.size > 16 || kept.result.textWraps.get(key)!.has(wrap), `change ${change}, wrap ${wrap} of ${key}`).toBe(true);
     expect([...kept.result.contentSized].sort()).toEqual([...whole.contentSized].sort());
     // The scrolling boxes stay in the order a whole layout arranges them in, which tells overlapping ones apart.
     const scrolling = (entries: typeof whole.entries) => [...entries].filter(([, { scroll }]) => scroll).map(([key]) => key);
@@ -180,6 +182,33 @@ function resolveTraits(actors: readonly SerializedActor[]) {
 }
 
 describe("a kept Scene Layer layout", () => {
+  it("remembers a bounded number of widths of what a box whose width animates holds", () => {
+    const fill = { layoutSlot: { horizontalAlignment: "fill" } };
+    const label = (text: string) => actor("label", [component("text", "2DTextComponent", { text, size: 20, ...fill })], "row");
+    const root = (width: number) => actor("root", [component("box", "2DVerticalBoxComponent", { width, height: 300 })]);
+    const actors = [root(400), actor("row", [component("box", "2DVerticalBoxComponent", { width: 100, height: 40, heightMode: "content", ...fill })], "root"), label("120")];
+    actors[1]!.layoutSlot = actors[2]!.layoutSlot = { horizontalAlignment: "fill" };
+    const kept = keepOverlayLayout(actors, options), wraps = () => kept.result.textWraps.get("label/text")!;
+    const same = () => {
+      const whole = resolveOverlayLayout(actors, options);
+      for (const [key, entry] of whole.entries) expect(kept.result.entries.get(key), key).toEqual(entry);
+    };
+    for (let frame = 0; frame < 500; frame++) {
+      actors[0] = root(200 + frame / 3);
+      expect(kept.update(new Map([["root", actors[0]]]))).not.toBeNull();
+      expect(wraps().size).toBeLessThanOrEqual(17);
+    }
+    same();
+    // The next words are laid out instead of compared at them all, and what is noted starts over.
+    expect(overlayTextMeasuresAlike({ text: "120", size: 20 }, { text: "120", size: 20 }, "2DTextComponent", wraps(), options)).toBe(false);
+    const words = { ...label("121"), layoutSlot: { horizontalAlignment: "fill" as const } };
+    actors[2] = words;
+    expect(kept.update(new Map([["label", words]]))).not.toBeNull();
+    expect(wraps().size).toBeLessThan(5);
+    expect(overlayTextMeasuresAlike({ text: "120", size: 20 }, { text: "120", size: 20 }, "2DTextComponent", wraps(), options)).toBe(true);
+    same();
+  });
+
   it("lays random trees out in part as whole, whatever a script writes", () => {
     let updates = 0, laidAgain = 0, structural = 0, changes = 0;
     for (let seed = 1; seed <= SEEDS; seed++) {
