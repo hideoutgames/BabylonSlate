@@ -469,12 +469,6 @@ export function animPoseGraphs(doc: AnimGraphDocument): Array<{
   }));
 }
 
-/** A transition as the editor names it, by the states it joins: `Idle to Run`. */
-export function animTransitionLabel(machine: AnimStateMachine, transition: Pick<AnimTransition, "fromStateId" | "toStateId">): string {
-  const nameOf = (id: string, places: ReadonlyArray<{ id: string; name: string }>) => places.find((place) => place.id === id)?.name ?? id;
-  return `${nameOf(transition.fromStateId, [...machine.states, ...(machine.aliases ?? [])])} to ${nameOf(transition.toStateId, machine.states)}`;
-}
-
 /** The names the graph's Save Cached Pose nodes save under, once each, sorted. */
 export function animCachedPoseNames(machine: AnimStateMachine): string[] {
   const names = new Set<string>();

@@ -30,24 +30,6 @@ function animationWithData(value: SerializedGraph["nodes"][number], rule: Serial
 }
 
 describe("Animation data graph compilation", () => {
-  it("titles each transition rule by the states it joins, as they are named now, for the Profiler", () => {
-    const document = createDefaultAnimGraph();
-    const idle = document.stateMachine.states[0]!;
-    document.stateMachine.states.push({ ...structuredClone(idle), id: "run", name: "Run" });
-    const transition = { blendSeconds: 0, priority: 0, ruleGraph: { nodes: [], edges: [] } };
-    document.stateMachine.transitions.push(
-      { ...transition, id: "go", fromStateId: idle.id, toStateId: "run" },
-      { ...transition, id: "stop", fromStateId: "run", toStateId: idle.id },
-    );
-    const cache = new GraphScriptCompileCache();
-    const titles = () => compileAnimGraphScripts([{ guid: "loco", path: "assets/Loco.anim3d.hasset", document }], { cache })
-      .filter((script) => script.classId.startsWith("AnimRule:"))
-      .flatMap((script) => script.entryPoints.map((point) => point.title));
-    expect(titles()).toEqual(["Transition Rule (Idle to Run)", "Transition Rule (Run to Idle)"]);
-    document.stateMachine.states[1]!.name = "Sprint";
-    expect(titles()).toEqual(["Transition Rule (Idle to Sprint)", "Transition Rule (Sprint to Idle)"]);
-  });
-
   it("refreshes object and transition field hydration and cached code after Definition rename/add changes", () => {
     const original: TypeSchemas["structs"] = { stats: { name: "Stats", fields: [
       { id: "allowed", name: "Allowed", typeId: "bool", defaultValue: false },

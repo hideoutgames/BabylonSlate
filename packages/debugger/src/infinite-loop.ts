@@ -36,12 +36,6 @@ export type InfiniteLoopGuard = {
   reset(): void;
 };
 
-/** What stopped the loop and where its limit is set, since a loop that is only long looks the same. */
-function loopLimitMessage(loopCount: number): string {
-  const count = String(loopCount).replace(/\B(?=(\d{3})+$)/g, ",");
-  return `${INFINITE_LOOP_ERROR_MESSAGE}: loops ran more than ${count} times in one tick, the Loop Count in Project Settings > General.`;
-}
-
 export function createInfiniteLoopGuard(options: {
   enabled: boolean;
   loopCount: number;
@@ -59,7 +53,7 @@ export function createInfiniteLoopGuard(options: {
     check() {
       if (!options.enabled) return;
       state.n += 1;
-      if (state.n > loopCount) throw new InfiniteLoopError(loopLimitMessage(loopCount));
+      if (state.n > loopCount) throw new InfiniteLoopError();
     },
     reset() {
       state.n = 0;

@@ -17,7 +17,6 @@ import {
   animPoseGraphs,
   animPoseScriptClassId,
   animRuleScriptClassId,
-  animTransitionLabel,
   decorateTransitionRuleGraph,
   findReverseTransition,
   parseAnimGraphDocument,
@@ -1177,8 +1176,6 @@ function animGraphCompileCacheKey(
           `${entry.path}#animation-object`,
           parsed.animationObject,
         ),
-        // The names the scripts' entry points are titled with.
-        states: parsed.stateMachine.states.map((state) => [state.id, state.name]),
         poseGraphs: animPoseGraphs(parsed).map(({ key, graph }) => ({
           key,
           graph: serializedGraphCompileSlice(`${entry.path}#pose-${key}`, graph),
@@ -1187,7 +1184,6 @@ function animGraphCompileCacheKey(
           id: transition.id,
           fromStateId: transition.fromStateId,
           toStateId: transition.toStateId,
-          label: animTransitionLabel(parsed.stateMachine, transition),
           rule: serializedGraphCompileSlice(
             `${entry.path}#rule-${transition.id}`,
             transition.ruleGraph,
@@ -1272,7 +1268,7 @@ function compileAnimGraphDocument(
         name: point.name,
         isAsync: point.isAsync,
         ...(point.event ? { event: point.event } : {}),
-        title: `Transition Rule (${animTransitionLabel(doc.stateMachine, transition)})`,
+        title: "Transition Rule",
       })),
       parentClassId: "Object",
       ...trustGatedField(compiled.trustGatedNodes),
@@ -1280,8 +1276,7 @@ function compileAnimGraphDocument(
   }
   // Each pose graph's wired data inputs (Play Rate, Alpha, Active) compile into one module; its pose wires do not,
   // and a graph with no wired data input needs none.
-  for (const { key, graph, location } of animPoseGraphs(doc)) {
-    const stateName = doc.stateMachine.states.find((state) => state.id === location.stateId)?.name;
+  for (const { key, graph } of animPoseGraphs(doc)) {
     const logic = materializeLogicGraph(graph, `pose-${key}`, "event", options);
     const compiled = compilePoseDataGraph(logic, {
       assetGuid: entry.path,
@@ -1302,7 +1297,7 @@ function compileAnimGraphDocument(
         name: point.name,
         isAsync: point.isAsync,
         ...(point.event ? { event: point.event } : {}),
-        title: stateName ? `Pose Data (${stateName})` : "Pose Data",
+        title: "Pose Data",
       })),
       parentClassId: "Object",
       ...trustGatedField(compiled.trustGatedNodes),

@@ -137,7 +137,7 @@ describe("runtime infinite loop guard", () => {
       expect.arrayContaining([
         expect.objectContaining({
           code: INFINITE_LOOP_DIAGNOSTIC_CODE,
-          message: expect.stringMatching(/^Infinite loop detected: .* 5 times .*Loop Count/),
+          message: "Infinite loop detected",
           nodeId: "js",
           assetGuid: "loop-asset",
           graphId: "event-graph",
