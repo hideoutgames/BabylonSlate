@@ -875,11 +875,11 @@ export class ForwardSceneFrameGraph {
     return this.graph?.tasks.map((task) => task.name) ?? [];
   }
 
-  /** Actual mask/compose drawing passes, separately from clear records. */
-  sharedOutlineDiagnostics(): { drawingPassCount: number; renderRecordCount: number } {
+  /** The outlines' render passes and the copies of the scene's depth they draw. */
+  sharedOutlineDiagnostics(): { drawingPassCount: number; depthCopies: number } {
     return {
       drawingPassCount: this.outlineTask?.drawingPassCount ?? 0,
-      renderRecordCount: this.outlineTask?.renderRecordCount ?? 0,
+      depthCopies: this.outlineTask?.depthCopies ?? 0,
     };
   }
 
@@ -1899,6 +1899,7 @@ export class ForwardSceneFrameGraph {
             decalTask.targetTexture = sampleable.color;
             decalTask.depthTexture = sampleable.depth;
             decalTask.disabled = true;
+            decalTask.colorIsSampled = () => this.water?.copiesScene === true;
             this.decalTask = decalTask;
             extraSplitDemand = () => {
               const active = sceneDecalHost(scene).prepare(decalTask.camera);

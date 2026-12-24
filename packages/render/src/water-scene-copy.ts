@@ -459,7 +459,7 @@ export class WaterSceneCopyGraph {
   private readonly probeList: FrameGraphObjectList = { meshes: null, particleSystems: null };
   private probing: FrameGraphObjectList | undefined;
   private visible: boolean | undefined;
-  private splitActive: boolean | undefined;
+  private extraVisible: boolean | undefined;
   private frames = 0;
   private visibleFrames = 0;
   private committed = false;
@@ -702,13 +702,14 @@ export class WaterSceneCopyGraph {
       // Release references held for a pass that will not run.
       list.length = 0;
     }
-    this.apply(waterVisible, splitActive);
+    this.apply(waterVisible, extraVisible);
   }
 
-  private apply(waterVisible: boolean, splitActive = waterVisible): void {
-    if (this.visible === waterVisible && this.splitActive === splitActive) return;
+  private apply(waterVisible: boolean, extraVisible = false): void {
+    if (this.visible === waterVisible && this.extraVisible === extraVisible) return;
     this.visible = waterVisible;
-    this.splitActive = splitActive;
+    this.extraVisible = extraVisible;
+    const splitActive = waterVisible || extraVisible;
     for (const task of this.waterPasses) {
       task.disabled = task === this.copy ? !waterVisible : !splitActive;
     }
@@ -720,8 +721,15 @@ export class WaterSceneCopyGraph {
       // The direct path draws the output exactly as before on frames without such water.
       this.sceneClear.disabled = splitActive;
       this.objects.disabled = splitActive;
+    } else {
+      // A multisampled colour resolves only where something samples it before a later pass draws into it and resolves it
+      // again: the copy samples the opaque pass's, or the extra consumer's (projected decals), which draws after it.
+      this.objects.resolveMSAAColors = !splitActive || (waterVisible && !extraVisible);
     }
   }
+
+  /** Whether this frame's scene copy runs: it samples the scene colour as the pass before it left it. */
+  get copiesScene(): boolean { return this.visible === true; }
 
   /** Attach the built copy to the registry and commit the reservation; after each build. */
   reconcile(): void {

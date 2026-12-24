@@ -1024,6 +1024,11 @@ export class FrameGraphDecalTask extends FrameGraphTask {
   camera!: Camera;
   targetTexture!: FrameGraphTextureHandle;
   depthTexture!: FrameGraphTextureHandle;
+  /**
+   * Whether something samples the colour before the transparent pass draws into it (the water scene copy). Otherwise
+   * nothing reads a multisampled colour's resolve here: that pass resolves it whole again.
+   */
+  colorIsSampled: () => boolean = () => false;
   draws = 0;
 
   constructor(name: string, graph: FrameGraph) {
@@ -1045,6 +1050,11 @@ export class FrameGraphDecalTask extends FrameGraphTask {
     pass.setRenderTarget(this.targetTexture);
     pass.addDependencies([this.depthTexture]);
     pass.setExecuteFunc((context) => {
+      const target = pass.frameGraphRenderTarget.renderTargetWrapper;
+      const sampled = this.colorIsSampled();
+      if (target) target.resolveMSAAColors = sampled;
+      // Resolved as the pass leaves its target, which a pass that draws nothing would never have bound.
+      if (sampled) context.bindRenderTarget(pass.frameGraphRenderTarget, true);
       const host = hosts.get(graph.scene);
       if (!host) return;
       this.draws += host.render(context, this.camera, this.depthTexture, size.width, size.height);
@@ -1224,6 +1234,8 @@ export class DecalSplitGraph {
     this.objects.renderTransparentMeshes = !visible;
     this.objects.renderParticles = !visible;
     this.objects.renderSprites = !visible;
+    // The transparent pass draws into the colour again and resolves it: nothing samples it before.
+    this.objects.resolveMSAAColors = !visible;
   }
 
   dispose(): void {

@@ -8,16 +8,21 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Effect } from "@babylonjs/core/Materials/effect";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGraphRenderContext";
+import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   createDefaultWaterDefinition,
+  DECAL_CLASS_ID,
+  decalBindings,
   DEFAULT_RENDER_EFFECTS,
   normalizeRenderingQuality,
   normalizeWaterBody,
 } from "@haptic/core";
 import { AREA_LIGHT_LOOKUP_BYTES } from "./area-light-resources";
+import { sceneDecalHost, upsertDecals } from "./decal-pass";
 import { COMPILE_AHEAD_LIMIT } from "./driver-compile";
 import { setSceneOutputScale } from "./scene-output-scale";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
@@ -234,6 +239,72 @@ it("copies a multisampled world view's resolved scene, depth included, and draws
   });
   expect(work).toEqual({ frames: 2, visibleFrames: 2, copies: 2 });
   expect(clears).toEqual(["Forward objects", "Forward objects"]);
+  graph.dispose();
+});
+
+/** The multisampled passes of a frame that `graph` draws, each with whether it resolves its colour as it leaves its target. */
+function colorResolves(engine: NullEngine, graph: ForwardSceneFrameGraph, camera: FreeCamera): Record<string, boolean> {
+  const resolves: Record<string, boolean> = {};
+  const passes = (graph as unknown as { graph: FrameGraph }).graph.tasks.flatMap((task) => task.passes as FrameGraphRenderPass[]);
+  const names = new Map(passes.map((pass) => [pass.frameGraphRenderTarget?.renderTargetWrapper, pass.name] as const));
+  const restore = engine.restoreDefaultFramebuffer;
+  const unbind = vi.spyOn(engine, "restoreDefaultFramebuffer").mockImplementation(() => {
+    const target = engine._currentRenderTarget, name = target && names.get(target);
+    if (name?.startsWith("Forward")) resolves[name] = target!.resolveMSAAColors;
+    restore.call(engine);
+  });
+  try { expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true }); } finally { unbind.mockRestore(); }
+  return resolves;
+}
+
+it("resolves a multisampled scene's colour only where it is read: after its last pass, and before the water's scene copy", async () => {
+  const { engine, scene, camera } = host();
+  engine.getCaps().maxMSAASamples = 4;
+  allowSceneScreenShadows(scene, () => false);
+  const water = lake(scene);
+  box(scene, "opaque");
+  upsertDecals(scene, "decal", new TransformNode("decal", scene), decalBindings([{ id: "decal", classId: DECAL_CLASS_ID, properties: { materialGuid: "decal" } }]));
+  let decals = false;
+  vi.spyOn(sceneDecalHost(scene), "prepare").mockImplementation(() => decals);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.taskNames()).toEqual(expect.arrayContaining(["Forward objects", "Forward decals", "Water scene copy", "Forward transparent"]));
+  await settle(graph, camera);
+  const frame = () => colorResolves(engine, graph, camera);
+  // The copy samples what the opaque pass left, or the decals, which draw over it; it is never drawn again unresolved.
+  expect(frame()).toEqual({ "Forward objects": true, "Forward transparent": true });
+  decals = true;
+  expect(frame()).toEqual({ "Forward objects": false, "Forward decals": true, "Forward transparent": true });
+  // Without the water in view nothing copies: the transparent pass's resolve is the only one read.
+  water.position.x = 10_000;
+  water.computeWorldMatrix(true);
+  const alone = frame();
+  expect(alone).toMatchObject({ "Forward objects": false, "Forward transparent": true });
+  // The decals here have no Material ready, so their pass binds no target, which would resolve nothing.
+  expect(alone["Forward decals"] ?? false).toBe(false);
+  // One pass draws the frame, whose resolve is read.
+  decals = false;
+  expect(frame()).toEqual({ "Forward objects": true });
+  graph.dispose();
+});
+
+it("resolves a multisampled view without copying water once in a frame that draws decals", async () => {
+  const { engine, scene, camera } = host();
+  engine.getCaps().maxMSAASamples = 4;
+  allowSceneScreenShadows(scene, () => false);
+  box(scene, "opaque");
+  upsertDecals(scene, "decal", new TransformNode("decal", scene), decalBindings([{ id: "decal", classId: DECAL_CLASS_ID, properties: { materialGuid: "decal" } }]));
+  let decals = true;
+  vi.spyOn(sceneDecalHost(scene), "prepare").mockImplementation(() => decals);
+  // A decal draws: the pass binds its target.
+  vi.spyOn(sceneDecalHost(scene), "render").mockImplementation((context) => { context.setDepthStates(false, false); (context as unknown as { _applyRenderTarget(): void })._applyRenderTarget(); return 1; });
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.taskNames()).toEqual(expect.arrayContaining(["Decal split", "Forward objects", "Forward decals", "Forward transparent"]));
+  await settle(graph, camera);
+  expect(colorResolves(engine, graph, camera)).toEqual({ "Forward objects": false, "Forward decals": false, "Forward transparent": true });
+  decals = false;
+  expect(colorResolves(engine, graph, camera)).toEqual({ "Forward objects": true });
   graph.dispose();
 });
 
