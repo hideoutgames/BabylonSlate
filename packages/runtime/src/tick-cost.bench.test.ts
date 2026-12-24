@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { Session, type Profiler } from "node:inspector/promises";
+import { PerformanceObserver } from "node:perf_hooks";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createActor, createDefaultScene, createDefaultSceneLayer, createDefaultSceneSettings, createMeshComponent, UNITS_PER_METRE,
@@ -9,11 +10,14 @@ import { animRuleScriptClassId, createDefaultAnimGraph } from "@haptic/anim-grap
 import { TICK_TIMING_PHASES } from "@haptic/debugger";
 import { initNavigation } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
+import { globalEventEntryName, type LogicGraph } from "@haptic/scripting";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { addClipState, addTransition, setStateClip } from "./anim-graph-test-fixtures";
 import { createInProcessRuntime, type RuntimeDriver, type RuntimeDriverOptions } from "./driver";
 import type { CompiledScript } from "./script-host";
 import { verifyLayoutUpdates } from "./scene-layer-layout-verification";
 import { verifySnapshotPublishes } from "./snapshot-verification";
+import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
 
 /*
  * Opt-in: the game worker's cost per frame as one kind of content grows, on the native physics backends.
@@ -22,7 +26,9 @@ import { verifySnapshotPublishes } from "./snapshot-verification";
  *
  * Env: HAPTIC_TICK_BENCH_LOADS (comma list of workload names, default all), HAPTIC_TICK_BENCH_TICKS (measured ticks,
  *      default 600), HAPTIC_TICK_BENCH_WARMUP (default 300), HAPTIC_TICK_BENCH_OUT (absolute path of a JSON report),
- *      HAPTIC_TICK_BENCH_PROFILE=1 (with the report: a CPU profile of each workload's measured ticks beside it).
+ *      HAPTIC_TICK_BENCH_PROFILE=1 (with the report: CPU profiles of each workload's start and of its measured ticks beside it),
+ *      HAPTIC_TICK_BENCH_SCALE (default 1: that many times each workload's content, at the same density, so runs at
+ *      1, 4 and 16 show what grows faster than the game does).
  *
  * It reports and never asserts a time: compare runs of one machine only. The Feature Test scenes have their own
  * (`apps/editor/src/services/feature-test-tick-bench.test.ts`).
@@ -33,6 +39,9 @@ const TICKS = count("HAPTIC_TICK_BENCH_TICKS", 600);
 const WARMUP = count("HAPTIC_TICK_BENCH_WARMUP", 300);
 const OUT = process.env.HAPTIC_TICK_BENCH_OUT;
 const PROFILE = process.env.HAPTIC_TICK_BENCH_PROFILE === "1" && !!OUT;
+const SCALE = Math.max(0.01, Number(process.env.HAPTIC_TICK_BENCH_SCALE) || 1);
+/** How many of a workload's content there are at this scale. */
+const many = (total: number) => Math.max(1, Math.round(total * SCALE));
 const LOADS = process.env.HAPTIC_TICK_BENCH_LOADS?.split(",");
 
 const M = UNITS_PER_METRE;
@@ -45,11 +54,14 @@ const script = (classId: string, source: string, events: string[], extra: Partia
   assetGuid: `${classId}.class`, classId, parentClassId: "Actor", source, anchors: [],
   entryPoints: events.map((event) => ({ name: event, event, isAsync: false, ...(event === "onTick" || event === "onBeginPlay" ? {} : { anyComponent: true }) })), ...extra,
 });
-const grid = (index: number, columns: number, spacing: number): [number, number] =>
-  [(index % columns - columns / 2) * spacing, (Math.floor(index / columns) - columns / 2) * spacing];
+/** Places on a square that grows with the scale, so neighbours stay as near. */
+const grid = (index: number, base: number, spacing: number): [number, number] => {
+  const columns = Math.max(1, Math.round(base * Math.sqrt(SCALE)));
+  return [(index % columns - columns / 2) * spacing, (Math.floor(index / columns) - columns / 2) * spacing];
+};
 
 const box = (half: number) => ({ kind: "box", halfExtents: { x: half, y: half, z: half } });
-const floor3d = (size = 200): SerializedActor => createActor("floor", "Floor", {
+const floor3d = (size = 200 * Math.max(1, Math.sqrt(SCALE))): SerializedActor => createActor("floor", "Floor", {
   transform: at([0, -0.5 * M, 0]),
   components: [part("floor-body", "RigidBodyComponent", { motionType: "static" }),
     part("floor-collider", "ColliderComponent", { shape: { kind: "box", halfExtents: { x: size * M, y: 0.5 * M, z: size * M } } })],
@@ -87,11 +99,11 @@ const SPIN = script("Spinner", `export function onTick(ctx) {
 
 const WORKLOADS: Record<string, () => Workload> = {
   /** 1500 actors with a mesh and no script: a level nothing happens in. */
-  still: () => ({ actors: [floor3d(), ...props(1500)] }),
+  still: () => ({ actors: [floor3d(), ...props(many(1500))] }),
   /** 500 actors that each move themselves in Event Tick. */
   movers: () => ({
     scripts: [SPIN],
-    actors: Array.from({ length: 500 }, (_, index) => createActor(`mover-${index}`, `Mover ${index}`, {
+    actors: Array.from({ length: many(500) }, (_, index) => createActor(`mover-${index}`, `Mover ${index}`, {
       classId: "Spinner", transform: at([...grid(index, 25, 3 * M), 0] as unknown as Vec), components: [createMeshComponent(`mover-${index}-mesh`, "box", "none")],
     })),
   }),
@@ -108,17 +120,17 @@ const WORKLOADS: Record<string, () => Workload> = {
           part("bullet-body", "RigidBodyComponent", { motionType: "kinematic" }),
           part("bullet-collider", "ColliderComponent", { shape: { kind: "sphere", radius: 10 }, isTrigger: true })] as unknown as CompiledScript["components"] }),
       script("Gun", `export function onTick(ctx) {
-        for (let lane = 0; lane < 4; lane++) ctx.spawnActor("Bullet", { position: { x: 0, y: 3000, z: lane * 200 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+        for (let lane = 0; lane < ${many(4)}; lane++) ctx.spawnActor("Bullet", { position: { x: 0, y: 3000, z: lane * 200 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
       }`, ["onTick"]),
     ],
-    actors: [floor3d(), ...props(1000), createActor("gun", "Gun", { classId: "Gun" })],
+    actors: [floor3d(), ...props(many(1000)), createActor("gun", "Gun", { classId: "Gun" })],
   }),
   /** 250 dynamic boxes that never rest. */
   bodies: () => ({
     scripts: [script("Shaker", `export function onTick(ctx) {
       if (ctx.tickIndex % 30 === 0) ctx.addImpulse(ctx.self, { x: 0, y: 400, z: 0 }, 1);
     }`, ["onTick"])],
-    actors: [floor3d(), ...Array.from({ length: 250 }, (_, index) => {
+    actors: [floor3d(), ...Array.from({ length: many(250) }, (_, index) => {
       const [x, z] = grid(index, 16, 1.5 * M);
       return createActor(`body-${index}`, `Body ${index}`, {
         classId: "Shaker", transform: at([x, 1 * M, z]),
@@ -131,7 +143,7 @@ const WORKLOADS: Record<string, () => Workload> = {
   /** 60 Movement characters walking among 600 static props, 3D. */
   walkers: () => ({
     scripts: [WALKER],
-    actors: [floor3d(), ...props(600), ...Array.from({ length: 60 }, (_, index) => {
+    actors: [floor3d(), ...props(many(600)), ...Array.from({ length: many(60) }, (_, index) => {
       const [x, z] = grid(index, 8, 5 * M);
       return createActor(`walker-${index}`, `Walker ${index}`, {
         classId: "Walker", transform: at([x, 1 * M, z]),
@@ -145,21 +157,21 @@ const WORKLOADS: Record<string, () => Workload> = {
     runtime: { physicsWorld: "2d" },
     actors: [
       createActor("floor", "Floor", { transform: at([0, -0.5 * M, 0]), components: [part("floor-body", "RigidBodyComponent", { motionType: "static" }),
-        part("floor-collider", "ColliderComponent", { shape: { kind: "box2d", halfExtents: { x: 500 * M, y: 0.5 * M } } })] }),
-      ...Array.from({ length: 1500 }, (_, index) => createActor(`tile-${index}`, `Tile ${index}`, {
-        transform: at([(index % 100 - 50) * 2 * M, (6 + Math.floor(index / 100) * 2) * M, 0]),
+        part("floor-collider", "ColliderComponent", { shape: { kind: "box2d", halfExtents: { x: 500 * M * Math.max(1, SCALE), y: 0.5 * M } } })] }),
+      ...Array.from({ length: many(1500) }, (_, index) => createActor(`tile-${index}`, `Tile ${index}`, {
+        transform: at([(index % many(100) - many(100) / 2) * 2 * M, (6 + Math.floor(index / many(100)) * 2) * M, 0]),
         components: [part(`tile-${index}-body`, "RigidBodyComponent", { motionType: "static" }),
           part(`tile-${index}-collider`, "ColliderComponent", { shape: { kind: "box2d", halfExtents: { x: 0.5 * M, y: 0.5 * M } } })],
       })),
-      ...Array.from({ length: 60 }, (_, index) => createActor(`walker-${index}`, `Walker ${index}`, {
-        classId: "Walker", transform: at([(index - 30) * 3 * M, 1 * M, 0]), components: [part(`walker-${index}-move`, "MovementComponent", {})],
+      ...Array.from({ length: many(60) }, (_, index) => createActor(`walker-${index}`, `Walker ${index}`, {
+        classId: "Walker", transform: at([(index - many(60) / 2) * 3 * M, 1 * M, 0]), components: [part(`walker-${index}-move`, "MovementComponent", {})],
       })),
     ],
   }),
   /** 40 kinematic enemies, each with a trigger range that follows it as a static child, among 200 still-moving crates. */
   ranges: () => ({
     scripts: [SPIN, script("Watcher", "export function onBeginOverlap(ctx) { ctx.setVariable('Seen', 1); }", ["onBeginOverlap"])],
-    actors: [floor3d(), ...Array.from({ length: 40 }, (_, index) => {
+    actors: [floor3d(), ...Array.from({ length: many(40) }, (_, index) => {
       const [x, z] = grid(index, 7, 8 * M);
       return [
         createActor(`enemy-${index}`, `Enemy ${index}`, { classId: "Spinner", transform: at([x, 1 * M, z]), components: [
@@ -168,7 +180,7 @@ const WORKLOADS: Record<string, () => Workload> = {
           part(`range-${index}-body`, "RigidBodyComponent", { motionType: "static" }),
           part(`range-${index}-collider`, "ColliderComponent", { shape: { kind: "sphere", radius: 3 * M }, isTrigger: true })] }),
       ];
-    }).flat(), ...Array.from({ length: 200 }, (_, index) => {
+    }).flat(), ...Array.from({ length: many(200) }, (_, index) => {
       const [x, z] = grid(index, 15, 4 * M);
       return createActor(`crate-${index}`, `Crate ${index}`, { classId: "Spinner", transform: at([x, 6 * M, z]), components: [
         part(`crate-${index}-body`, "RigidBodyComponent", { motionType: "kinematic" }), part(`crate-${index}-collider`, "ColliderComponent", { shape: box(0.4 * M) })] });
@@ -186,7 +198,7 @@ const WORKLOADS: Record<string, () => Workload> = {
       };
       void bob();
     }`, ["onBeginPlay"])],
-    actors: Array.from({ length: 300 }, (_, index) => createActor(`pickup-${index}`, `Pickup ${index}`, {
+    actors: Array.from({ length: many(300) }, (_, index) => createActor(`pickup-${index}`, `Pickup ${index}`, {
       classId: "Bobber", transform: at([...grid(index, 20, 3 * M), 0] as unknown as Vec), components: [createMeshComponent(`pickup-${index}-mesh`, "box", "none")],
     })),
   }),
@@ -201,7 +213,7 @@ const WORKLOADS: Record<string, () => Workload> = {
       }
       ctx.setVariable("Near", ctx.sphereOverlap({ x, y, z }, 600).length);
     }`, ["onTick"])],
-    actors: [floor3d(), ...props(800), ...Array.from({ length: 80 }, (_, index) => {
+    actors: [floor3d(), ...props(many(800)), ...Array.from({ length: many(80) }, (_, index) => {
       const [x, z] = grid(index, 10, 6 * M);
       return createActor(`scout-${index}`, `Scout ${index}`, { classId: "Scout", transform: at([x, 0.5 * M, z]), components: [createMeshComponent(`scout-${index}-mesh`, "capsule", "none")] });
     })],
@@ -209,7 +221,7 @@ const WORKLOADS: Record<string, () => Workload> = {
   /** 100 moving vehicles of six actors each, three deep, every actor with two mesh components. */
   families: () => ({
     scripts: [SPIN],
-    actors: Array.from({ length: 100 }, (_, index) => [
+    actors: Array.from({ length: many(100) }, (_, index) => [
       ["", -1], ["-turret", 0], ["-barrel", 1], ["-wheel-a", 0], ["-wheel-b", 0], ["-flag", 2],
     ].map(([suffix, parent], place, family) => createActor(`tank-${index}${suffix}`, `Tank ${index}${suffix}`, {
       classId: place < 2 ? "Spinner" : "Actor", parentId: parent === -1 ? undefined : `tank-${index}${family[parent as number]![0]}`,
@@ -225,7 +237,7 @@ const WORKLOADS: Record<string, () => Workload> = {
       if (ctx.tickIndex % 8 === 0) ctx.setVariableOn(mesh, "visible", ctx.tickIndex % 16 === 0);
       ctx.setActorScaleXYZ(ctx.self, 1, 1 + Math.sin(ctx.tickIndex / 10) / 4, 1);
     }`, ["onTick"])],
-    actors: Array.from({ length: 150 }, (_, index) => createActor(`lamp-${index}`, `Lamp ${index}`, {
+    actors: Array.from({ length: many(150) }, (_, index) => createActor(`lamp-${index}`, `Lamp ${index}`, {
       classId: "Flicker", transform: at([...grid(index, 15, 3 * M), 0] as unknown as Vec),
       components: [createMeshComponent(`lamp-${index}-mesh`, "box", "none"), part(`lamp-${index}-light`, "LightComponent", { lightType: "point", intensity: 1 })],
     })),
@@ -240,7 +252,7 @@ const WORKLOADS: Record<string, () => Workload> = {
       { ...script("BTTask_Look", `export function onBtTick(ctx) { ctx.setBlackboard("seen", ctx.self.getVariable("Seen") === true); if (ctx.tickIndex % 20 === 0) ctx.btFinish("success"); }`, []),
         entryPoints: [{ name: "onBtTick", event: "onBtTick", isAsync: false }] },
     ],
-    actors: Array.from({ length: 40 }, (_, index) => createActor(`enemy-${index}`, `Enemy ${index}`, {
+    actors: Array.from({ length: many(40) }, (_, index) => createActor(`enemy-${index}`, `Enemy ${index}`, {
       classId: "Brain", transform: at([...grid(index, 8, 3 * M), 0] as unknown as Vec),
       components: [createMeshComponent(`enemy-${index}-mesh`, "capsule", "none"), part(`enemy-${index}-tree`, "BehaviourTreeComponent", { treeGuid: "enemy-tree" })],
     })),
@@ -270,7 +282,7 @@ const WORKLOADS: Record<string, () => Workload> = {
         ...rules.map(([from, to, rule]) => ({ ...script(animRuleScriptClassId("loco", `${from}-${to}`), `export function evaluate(ctx) { const speed = ctx.getVariable("speed"); return { enter: ${rule}, exit: true }; }`, [], { parentClassId: "Object" }),
           entryPoints: [{ name: "evaluate", event: "evaluate", isAsync: false }] }) as CompiledScript),
       ],
-      actors: Array.from({ length: 60 }, (_, index) => createActor(`runner-${index}`, `Runner ${index}`, {
+      actors: Array.from({ length: many(60) }, (_, index) => createActor(`runner-${index}`, `Runner ${index}`, {
         classId: "Runner", transform: at([...grid(index, 8, 3 * M), 0] as unknown as Vec),
         components: [createMeshComponent(`runner-${index}-mesh`, "model-1", "none"), part(`runner-${index}-anim`, "AnimationGraphComponent", { graphGuid: "loco" })],
       })),
@@ -282,13 +294,13 @@ const WORKLOADS: Record<string, () => Workload> = {
     scripts: [SPIN, script("Chaser", `export function onTick(ctx) {
       if (ctx.tickIndex % 10 === 0) ctx.moveTo(ctx.self, ctx.scene?.findActor?.("hero")?.transform.position ?? { x: 0, y: 0, z: 0 });
     }`, ["onTick"])],
-    actors: [createActor("hero", "Hero", { classId: "Spinner", transform: at([0, 0, 0]) }), ...Array.from({ length: 60 }, (_, index) => {
+    actors: [createActor("hero", "Hero", { classId: "Spinner", transform: at([0, 0, 0]) }), ...Array.from({ length: many(60) }, (_, index) => {
       const [x, z] = grid(index, 8, 5 * M);
       return createActor(`chaser-${index}`, `Chaser ${index}`, { classId: "Chaser", transform: at([x + M, 0, z + M]),
         components: [createMeshComponent(`chaser-${index}-mesh`, "capsule", "none"), part(`chaser-${index}-nav`, "NavAgentComponent", { radius: 0.4 * M, height: 2 * M, maxSpeed: 3.5 * M })] });
     })],
     ready: async (runtime) => {
-      const half = 50 * M;
+      const half = 50 * M * Math.max(1, Math.sqrt(SCALE));
       await initNavigation();
       await runtime.loadNavMesh(await generateNavMesh({ positions: [-half, 0, -half, half, 0, -half, half, 0, half, -half, 0, half], indices: [0, 3, 2, 0, 2, 1] }));
     },
@@ -313,13 +325,50 @@ const WORKLOADS: Record<string, () => Workload> = {
       }`, ["onTick"]),
     ],
     actors: [createActor("caller", "Caller", { classId: "Caller" }),
-      ...Array.from({ length: 200 }, (_, index) => createActor(`listener-${index}`, `Listener ${index}`, { classId: "Listener", transform: at([...grid(index, 20, M), 0] as unknown as Vec) })),
+      ...Array.from({ length: many(200) }, (_, index) => createActor(`listener-${index}`, `Listener ${index}`, { classId: "Listener", transform: at([...grid(index, 20, M), 0] as unknown as Vec) })),
       ...Array.from({ length: 40 }, (_, index) => createActor(`seeker-${index}`, `Seeker ${index}`, { classId: "Seeker", transform: at([...grid(index, 8, 2 * M), 0] as unknown as Vec) }))],
   }),
+  /** 1000 actors that each run a compiled Event Graph: a phase kept in a variable, a sine, a branch, an offset. */
+  graphs: () => ({ scripts: [compileClassScript({ registry: NODES, classId: "Graphed", graph: DRIFT, variables: FLOAT_PHASE })],
+    actors: Array.from({ length: many(1000) }, (_, index) => createActor(`graphed-${index}`, `Graphed ${index}`, {
+      classId: "Graphed", transform: at([...grid(index, 32, 3 * M), 0] as unknown as Vec), components: [createMeshComponent(`graphed-${index}-mesh`, "box", "none")],
+    })) }),
+  /** 1000 actors of a Code class that does the same in `tick`. */
+  code: () => ({ scripts: [{
+    assetGuid: "Coded.class", classId: "Coded", parentClassId: "Actor", anchors: [], variables: FLOAT_PHASE,
+    code: { fields: [{ field: "phase", variable: "Phase" }], methods: [] },
+    source: `export function __define(Parent) { return class Coded extends Parent {
+      phase = 0;
+      tick(dt) {
+        this.phase += dt;
+        const lift = Math.sin(this.phase);
+        if (lift > 0) this.ctx.addActorWorldOffset(this.self, { x: 0, y: lift, z: 0 });
+      }
+    }; }
+    export function onTick(ctx) { return ctx.codeTick(ctx); }`,
+    entryPoints: [{ name: "__define", isAsync: false }, { name: "onTick", event: "onTick", isAsync: false, title: "Tick" }],
+  }], actors: Array.from({ length: many(1000) }, (_, index) => createActor(`coded-${index}`, `Coded ${index}`, {
+    classId: "Coded", transform: at([...grid(index, 32, 3 * M), 0] as unknown as Vec), components: [createMeshComponent(`coded-${index}-mesh`, "box", "none")],
+  })) }),
+  /** 1000 actors that each wait on a Delay of their own length, over and over: 20 to 60 frames. */
+  delays: () => ({ scripts: [script("Waiter", `export async function onBeginPlay(ctx) {
+      const seconds = (20 + Number(ctx.self.guid.split("-")[1]) % 41) / 60;
+      for (;;) { await ctx.delay(seconds); ctx.setVariable("Turns", (ctx.getVariable("Turns") ?? 0) + 1); }
+    }`, [], { entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: true }] })],
+    actors: Array.from({ length: many(1000) }, (_, index) => createActor(`waiter-${index}`, `Waiter ${index}`, { classId: "Waiter" })) }),
+  /** One Global Event a tick that 500 actors receive. */
+  globals: () => ({ scripts: [
+    script("Receiver", `export function ${globalEventEntryName("bench-ping")}(ctx) { ctx.setVariable("Points", ctx.commandArgs.Points); }`, [],
+      { entryPoints: [{ name: globalEventEntryName("bench-ping"), event: globalEventEntryName("bench-ping"), isAsync: false }] }),
+    script("Announcer", `export function onTick(ctx) { ctx.callGlobalEvent("bench-ping", { Points: ctx.tickIndex }); }`, ["onTick"]),
+  ], actors: [createActor("announcer", "Announcer", { classId: "Announcer" }),
+    ...Array.from({ length: many(500) }, (_, index) => createActor(`receiver-${index}`, `Receiver ${index}`, { classId: "Receiver" }))] }),
   /** 250 dynamic boxes that never rest, 2D (Rapier). */
   bodies2d: () => {
     const load = WORKLOADS.bodies!();
-    return { ...load, runtime: { physicsWorld: "2d" }, actors: load.actors.map((actor) => ({ ...actor, components: actor.components.map((entry) => {
+    // One line of the plane: the rows of the 3D square lie on each other, as many deep at every scale.
+    const place = (index: number): Vec => [(index % many(16) - many(16) / 2) * 1.5 * M, 1 * M, 0];
+    return { ...load, runtime: { physicsWorld: "2d" }, actors: load.actors.map((actor, index) => ({ ...actor, ...(index ? { transform: at(place(index - 1)) } : {}), components: actor.components.map((entry) => {
       const shape = (entry.properties as { shape?: { halfExtents: { x: number; y: number } } }).shape;
       return shape ? { ...entry, properties: { ...entry.properties, shape: { kind: "box2d", halfExtents: { x: shape.halfExtents.x, y: shape.halfExtents.y } } } } : entry;
     }) })) } as Workload;
@@ -351,8 +400,10 @@ const WORKLOADS: Record<string, () => Workload> = {
         components: [part("line-text", "2DTextComponent", { text: "Ada won over Bo", fontSize: 24 })] as unknown as CompiledScript["components"] }),
       script("Feed", `export function onTick(ctx) {
         if (ctx.tickIndex % 3) return;
-        const line = ctx.spawnActor("Line", { position: { x: 700, y: 400, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
-        ctx.attachActor(line, ctx.self);
+        for (let entry = 0; entry < ${many(1)}; entry++) {
+          const line = ctx.spawnActor("Line", { position: { x: 700, y: 400, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+          ctx.attachActor(line, ctx.self);
+        }
       }`, ["onTick"], { parentClassId: "SceneLayerActor" })] };
   },
   /** Damage numbers: a Scene Layer Actor with a text spawns every third tick and drifts for 40, over a HUD of 300. */
@@ -368,7 +419,7 @@ const WORKLOADS: Record<string, () => Workload> = {
         components: [part("number-text", "2DTextComponent", { text: "42", fontSize: 32 })] as unknown as CompiledScript["components"] }),
       script("Dealer", `export function onTick(ctx) {
         if (ctx.tickIndex % 3) return;
-        ctx.spawnActor("Number", { position: { x: 100, y: 100, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+        for (let hit = 0; hit < ${many(1)}; hit++) ctx.spawnActor("Number", { position: { x: 100, y: 100, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
       }`, ["onTick"], { parentClassId: "SceneLayerActor" })] };
   },
   /** A HUD of 300 elements, 100 of them buttons, where nothing changes but one counter, over a world of 300 movers. */
@@ -389,6 +440,21 @@ const WORKLOADS: Record<string, () => Workload> = {
   },
 };
 
+const NODES = createDefaultNodeRegistry();
+const FLOAT_PHASE = [{ name: "Phase", type: "float", defaultValue: 0 }] as unknown as CompiledScript["variables"];
+const PHASE = { variableName: "Phase", typeId: "float", implicitSelf: true };
+/** Event Tick: Phase = Phase + Delta Seconds; when Sin(Phase) > 0, Add Actor World Offset (0, Sin(Phase), 0). */
+const DRIFT: LogicGraph = {
+  id: "event-graph", kind: "event",
+  nodes: [graphNode(NODES, "tick", "flow.event.tick"), graphNode(NODES, "get", "variables.get", PHASE), graphNode(NODES, "sum", "math.add"),
+    graphNode(NODES, "set", "variables.set", PHASE), graphNode(NODES, "read", "variables.get", PHASE), graphNode(NODES, "sine", "math.sin"),
+    graphNode(NODES, "up", "math.greater", { "default:b": 0 }), graphNode(NODES, "branch", "flow.branch"),
+    graphNode(NODES, "offset", "vector.make3"), graphNode(NODES, "move", "transform.addWorldOffset")],
+  edges: [wire("tick", "execOut", "set", "execIn"), wire("get", "value", "sum", "a"), wire("tick", "deltaSeconds", "sum", "b"), wire("sum", "out", "set", "value"),
+    wire("set", "execOut", "branch", "execIn"), wire("read", "value", "sine", "in"), wire("sine", "out", "up", "a"), wire("up", "out", "branch", "condition"),
+    wire("branch", "true", "move", "execIn"), wire("sine", "out", "offset", "y"), wire("offset", "out", "move", "offset")],
+};
+
 const WALKER = script("Walker", `export function onTick(ctx) {
   const motor = ctx.self.components.find((entry) => entry.classId === "MovementComponent");
   const angle = Math.floor(ctx.tickIndex / 60) * Math.PI / 2;
@@ -398,7 +464,7 @@ const WALKER = script("Walker", `export function onTick(ctx) {
 /** Nested boxes: five columns of ten rows, each row a label and a readout; the readouts of three columns change every tick. */
 function readouts() {
   const layer = createDefaultSceneLayer();
-  layer.actors = Array.from({ length: 5 }, (_, column) => [
+  layer.actors = Array.from({ length: many(5) }, (_, column) => [
     createActor(`column-${column}`, `Column ${column}`, { classId: "SceneLayerActor", transform: at([column * 300, 0, 0]),
       components: [part(`column-${column}-box`, "2DVerticalBoxComponent", { width: 280, height: 900 })] }),
     ...Array.from({ length: 10 }, (_, row) => [
@@ -406,7 +472,7 @@ function readouts() {
         components: [part(`row-${column}-${row}-box`, "2DHorizontalBoxComponent", { width: 280, height: 80 })] }),
       createActor(`label-${column}-${row}`, `Label ${column} ${row}`, { classId: "SceneLayerActor", parentId: `row-${column}-${row}`,
         components: [part(`label-${column}-${row}-text`, "2DTextComponent", { text: `Label ${row}`, fontSize: 24 })] }),
-      createActor(`value-${column}-${row}`, `Value ${column} ${row}`, { classId: column < 3 ? "Readout" : "SceneLayerActor", parentId: `row-${column}-${row}`,
+      createActor(`value-${column}-${row}`, `Value ${column} ${row}`, { classId: column % 5 < 3 ? "Readout" : "SceneLayerActor", parentId: `row-${column}-${row}`,
         components: [part(`value-${column}-${row}-text`, "2DTextComponent", { text: "0", fontSize: 24 })] }),
     ]).flat(),
   ]).flat();
@@ -421,9 +487,9 @@ function readouts() {
 
 function hud(second = "SceneLayerActor") {
   const layer = createDefaultSceneLayer();
-  layer.actors = Array.from({ length: 300 }, (_, index) => createActor(`hud-${index}`, `Hud ${index}`, {
+  layer.actors = Array.from({ length: many(300) }, (_, index) => createActor(`hud-${index}`, `Hud ${index}`, {
     classId: index === 0 ? "Counter" : index === 1 ? second : "SceneLayerActor",
-    parentId: index >= 10 ? `hud-${index % 10}` : undefined,
+    parentId: index >= many(10) ? `hud-${index % many(10)}` : undefined,
     transform: at([(index % 20) * 40, Math.floor(index / 20) * 40, 0]),
     components: [index % 3 === 0
       ? part(`hud-${index}-button`, "2DButtonComponent", { width: 120, height: 40 })
@@ -452,6 +518,9 @@ describe.skipIf(!ENABLED)("game frame cost by workload", () => {
       const phaseSums = new Float64Array(TICK_TIMING_PHASES.length);
       const commands = new Map<string, number>();
       const errors: string[] = [];
+      const pauses: number[] = [];
+      const collections = new PerformanceObserver((list) => { if (measuring) for (const entry of list.getEntries()) pauses.push(entry.duration); });
+      collections.observe({ entryTypes: ["gc"] });
       const runtime = createInProcessRuntime({
         seed: 1,
         playSceneGuid: "bench-scene",
@@ -471,50 +540,71 @@ describe.skipIf(!ENABLED)("game frame cost by workload", () => {
       const session = new Session();
       session.connect();
       try {
+        const startProfile = async () => {
+          if (!PROFILE) return;
+          await session.post("Profiler.enable");
+          await session.post("Profiler.setSamplingInterval", { interval: 100 });
+          await session.post("Profiler.start");
+        };
+        const stopProfile = async (suffix: string) => {
+          if (!PROFILE) return;
+          const { profile } = await session.post("Profiler.stop") as { profile: Profiler.Profile };
+          writeFileSync(`${OUT}.${name}${suffix}.cpuprofile`, JSON.stringify(profile));
+        };
         await runtime.loadScripts(load.scripts ?? []);
+        await startProfile();
+        const booted = performance.now();
         await runtime.realizePlayWorld();
         await runtime.loadPhysics();
         await load.ready?.(runtime);
         runtime.start();
         load.begin?.(runtime);
-        for (let tick = 0; tick < WARMUP; tick++) {
+        load.before?.(runtime, 0);
+        runtime.tick();
+        const startMs = performance.now() - booted;
+        await stopProfile(".start");
+        for (let tick = 1; tick < WARMUP; tick++) {
           load.before?.(runtime, tick);
           runtime.tick();
           await Promise.resolve();
         }
         const actors = runtime.getWorld().getActors().length;
         measuring = true;
-        if (PROFILE) {
-          await session.post("Profiler.enable");
-          await session.post("Profiler.setSamplingInterval", { interval: 100 });
-          await session.post("Profiler.start");
-        }
+        await startProfile();
         const times: number[] = [];
+        // Bytes the heap grew in the ticks no collection ran in: what one tick leaves to collect.
+        const grown: number[] = [];
         for (let tick = 0; tick < TICKS; tick++) {
+          const heap = process.memoryUsage().heapUsed;
           const started = performance.now();
           load.before?.(runtime, tick);
           runtime.tick();
           times.push(performance.now() - started);
+          const growth = process.memoryUsage().heapUsed - heap;
+          if (growth >= 0) grown.push(growth);
           await Promise.resolve();
         }
-        if (PROFILE) {
-          const { profile } = await session.post("Profiler.stop") as { profile: Profiler.Profile };
-          writeFileSync(`${OUT}.${name}.cpuprofile`, JSON.stringify(profile));
-        }
+        await stopProfile("");
         expect(errors).toEqual([]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        grown.sort((a, b) => a - b);
         const sorted = [...times].sort((a, b) => a - b);
         const share = (value: number) => round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * value))]!);
         report[name] = {
           actors,
+          startMs: round(startMs),
           tickMs: { median: share(0.5), p95: share(0.95), p99: share(0.99), max: share(1), mean: round(times.reduce((sum, ms) => sum + ms, 0) / TICKS) },
           phaseMs: Object.fromEntries(TICK_TIMING_PHASES.map((phase, index) => [phase, round(phaseSums[index]! / Math.max(1, windows))])),
           publishMs: round(publishMs / Math.max(1, windows)),
+          allocatedKb: { median: round((grown[Math.floor(grown.length / 2)] ?? 0) / 1024) },
+          collections: { count: pauses.length, totalMs: round(pauses.reduce((sum, ms) => sum + ms, 0)), maxMs: round(Math.max(0, ...pauses)) },
           commandsPerTick: Object.fromEntries([...commands].sort((a, b) => b[1] - a[1]).map(([type, total]) => [type, round(total / TICKS)])),
         };
         console.log(`[tick-bench] ${name} ${JSON.stringify(report[name])}`);
         if (OUT) writeFileSync(OUT, JSON.stringify({ ticks: TICKS, warmup: WARMUP, workloads: report }, null, 2));
       } finally {
         session.disconnect();
+        collections.disconnect();
         runtime.stop();
       }
     }, 600_000);
