@@ -892,6 +892,28 @@ it("charges the copy and own pair to the water ledger and releases them with the
   expect(managedRenderReservations(engine).categoryBytes.areaLight).toBe(AREA_LIGHT_LOOKUP_BYTES);
 });
 
+it("still draws decals when the shared budget refuses the water's scene copy", async () => {
+  const { engine, scene, camera } = host();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  box(scene, "opaque");
+  upsertDecals(scene, "decal", new TransformNode("decal", scene), decalBindings([{ id: "decal", classId: DECAL_CLASS_ID, properties: { materialGuid: "decal" } }]));
+  vi.spyOn(sceneDecalHost(scene), "prepare").mockReturnValue(true);
+  const draws = vi.spyOn(sceneDecalHost(scene), "render").mockReturnValue(1);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  // Room for the replaced graph's targets and a second set of them, not for the copy.
+  const { reservedBytes } = managedRenderReservations(engine);
+  limitManagedRenderBytes(engine, 2 * reservedBytes - AREA_LIGHT_LOOKUP_BYTES + 1024);
+  lake(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(warn).toHaveBeenCalledWith("Water scene copy disabled: shared Engine render-target budget is exhausted.");
+  await settle(graph, camera);
+  draws.mockClear();
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect(draws).toHaveBeenCalledTimes(1);
+  graph.dispose();
+});
+
 it("degrades to the plain graph with a warning when the shared budget refuses the copy", async () => {
   const { engine, scene, camera } = host();
   lake(scene);

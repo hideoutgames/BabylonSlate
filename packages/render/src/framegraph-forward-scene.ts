@@ -1913,7 +1913,11 @@ export class ForwardSceneFrameGraph {
             output: { color, texture: Boolean(output.color) },
             extraSplitDemand,
           });
-        } else if (decalDemand) {
+        }
+        if (decalDemand && !this.water) {
+          // No water to split for, or its copy was refused: the decals split the objects by themselves.
+          this.decalTask?.dispose();
+          this.decalTask = undefined;
           this.decalSplit = new DecalSplitGraph({
             frameGraph: this.graph,
             camera,
