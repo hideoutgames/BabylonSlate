@@ -5,12 +5,13 @@ import {
   normalizeRootScale,
   parseDocumentId,
   type ProjectStorage,
+  type SerializedComponent,
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
 import { capturedDocumentValues } from "../lib/runtime-document-values";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
-import { discardSealedJournal, readSealedJournalLines, unsealJournal } from "@haptic/assets";
+import { discardSealedJournal, readSealedJournalLines, unsealJournal, type IndexedAsset } from "@haptic/assets";
 import {
   changedPathsMergeKey,
   commandToJournalPayload,
@@ -33,7 +34,7 @@ import {
 } from "@haptic/edit";
 import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
 import { resolveClassRenameRecovery } from "../lib/class-rename-recovery";
-import { classParentLookup } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { commandHoldsId } from "../lib/command-ids";
 import { afterMutatingApply, isMutatingApplyBlocked } from "../lib/document-lock-apply";
 import type { JournalBuffer } from "../lib/journal-buffer";
@@ -42,14 +43,16 @@ import { notifyDocumentEdited } from "../lib/notify-document-edited";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
 import {
+  componentlessLineage,
   descendantClassIds,
+  NO_TEMPLATE,
   prefabAssetTemplateKey,
   prefabAssetTemplates,
   prefabTemplatesByClassId,
   stampUserComponentOverrides,
   syncOpenSceneInstances,
 } from "../lib/prefab-instance-sync";
-import type { DocumentContent, DocumentService } from "./document-service";
+import type { DocumentContent, DocumentService, OpenDocument } from "./document-service";
 import type { ProjectService } from "./project-service";
 import { classIdForGraphPath } from "./script-compiler";
 import type { SimulationDocumentTransaction } from "./simulation-document";
@@ -123,6 +126,8 @@ export class DocumentEditingService {
   private readonly sourceControl: SourceControlService;
   private readonly journal: JournalBuffer;
   private readonly options: DocumentEditingServiceOptions;
+  /** Whether the file of a Class whose saved header lists no components has none either, by its registry entry. */
+  private readonly componentlessFiles = new WeakMap<object, boolean>();
   /** Each recovery target's registry entry when the project opened (`noteRecoveryBase`). */
   private readonly recoveryBase = new Map<string, unknown>();
   private prefabTemplatesCache: {
@@ -400,7 +405,7 @@ export class DocumentEditingService {
     const classIds = options?.classIds ?? (targeted ? [] : Object.keys(graphs));
     const assetTemplates = prefabAssetTemplates({ assets, openDocuments: open });
     const prefabKeys = options?.prefabGuids?.map(prefabAssetTemplateKey);
-    const templates = {
+    const templates: Record<string, readonly SerializedComponent[]> = {
       ...prefabTemplatesByClassId({
         classIds: [...classIds],
         parentOf,
@@ -411,6 +416,7 @@ export class DocumentEditingService {
             assetTemplates[key] ? [[key, assetTemplates[key]] as const] : []))
         : assetTemplates),
     };
+    const unread = this.addComponentlessTemplates(templates, sceneDocs, new Set(classIds), { assets, open, parentOf, graphs });
     const canReturn = this.componentReturns();
     for (const sceneDoc of sceneDocs) {
       // Read again per document: an earlier document's apply can run edit observers.
@@ -421,6 +427,47 @@ export class DocumentEditingService {
       if (synced.dirty) this.journalCommands(sceneDoc.id, scene, planSceneChange(scene, synced.content as SerializedScene));
       this.options.bump();
     }
+    if (unread.size === 0) return;
+    await Promise.all([...new Set([...unread.values()].flat())].map((file) => this.readComponentless(file)));
+    await this.syncPrefabInstances({ documentIds: options?.documentIds, classIds: [...unread.keys()] });
+  }
+
+  /**
+   * Adds `NO_TEMPLATE` for each of `classIds` whose lineage has no components while an open instance holds rows from
+   * when it had some. A closed Class's header can leave out components its file has, so the rows wait for a read of
+   * each such file: the answer holds the Classes whose files are still to be read.
+   */
+  private addComponentlessTemplates(
+    templates: Record<string, readonly SerializedComponent[]>,
+    sceneDocs: readonly OpenDocument[],
+    classIds: ReadonlySet<string>,
+    { assets, open, parentOf, graphs }: { assets: readonly IndexedAsset[]; open: readonly OpenDocument[] } & ReturnType<DocumentEditingService["classGraphsForPrefabSync"]>,
+  ): Map<string, IndexedAsset[]> {
+    const unread = new Map<string, IndexedAsset[]>();
+    for (const { content } of sceneDocs) {
+      for (const { classId, prefabGuid, components } of (content as SerializedScene).actors) {
+        if (prefabGuid || templates[classId] || unread.has(classId) || !classIds.has(classId) || !components.some((row) => row.sourceId)) continue;
+        const lineage = componentlessLineage({ classId, parentOf, graphs });
+        if (!lineage) continue;
+        // An open Class's document says all it has, and Code has no components.
+        const files = assets.filter((asset) => asset.header.type === "Class" && lineage.includes(classIdFromClassAsset(asset)) &&
+          !open.some((doc) => doc.ref.path === asset.path && doc.content));
+        const read = files.filter((file) => !this.componentlessFiles.has(file));
+        if (read.length > 0) unread.set(classId, read);
+        else if (files.every((file) => this.componentlessFiles.get(file))) templates[classId] = NO_TEMPLATE;
+      }
+    }
+    return unread;
+  }
+
+  private async readComponentless(file: IndexedAsset): Promise<void> {
+    let componentless = false;
+    try {
+      componentless = !Array.isArray((await this.project.loadDocument("graph", file.path) as SerializedGraph).components);
+    } catch {
+      // An unreadable file says nothing: the rows stay.
+    }
+    this.componentlessFiles.set(file, componentless);
   }
 
   /**
