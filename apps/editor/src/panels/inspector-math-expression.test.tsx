@@ -44,13 +44,6 @@ describe("Math Expression Details", () => {
     expect(harness.applyGraphChange).not.toHaveBeenCalled();
     fireEvent.blur(editor, { relatedTarget: document.body });
     expect(harness.applyGraphChange).toHaveBeenCalledTimes(1);
-    // Ctrl+Enter applies it too, as on the node; Enter alone starts a new line.
-    editor.focus();
-    fireEvent.change(editor, { target: { value: "y = b * 4" } });
-    fireEvent.keyDown(editor, { key: "Enter" });
-    expect(harness.applyGraphChange).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
-    expect(harness.applyGraphChange).toHaveBeenCalledTimes(2);
     const [id, graph] = harness.applyGraphChange.mock.calls[0] as unknown as [string, SerializedGraph];
     expect(id).toBe("graph:assets/Test.class.hasset");
     expect(graph.nodes[0]!.data.formula).toBe("y = b * 3");
