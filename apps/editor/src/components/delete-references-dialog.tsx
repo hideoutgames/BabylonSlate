@@ -21,7 +21,7 @@ export type DeleteReferencesRequest = {
   plural?: boolean;
   /** The delete also removes the nodes in this asset that use it, as Class members do. */
   removesOwnReferences?: boolean;
-  /** An Enum member's delete: the member the values holding it are set to, which cannot be undone. */
+  /** An Enum member's delete: the member the values holding it are set to. */
   resetsValuesTo?: string;
   /** What the scan found; null when it could not finish, so the targets may be referenced. */
   result: MemberReferenceScanResult | null;
@@ -37,7 +37,7 @@ function deleteReferencesDescription(request: DeleteReferencesRequest): string {
   const it = plural ? "them" : "it";
   const name = plural ? "these members" : label;
   if (resetsValuesTo !== undefined) {
-    const reset = `Values using ${label} are set to ${resetsValuesTo}. It cannot be undone.`;
+    const reset = `Values using ${label} are set to ${resetsValuesTo}. Undo in this tab sets them back.`;
     if (!result) return `References to ${label} could not be checked. ${reset}`;
     if (result.total === 0) return `Some assets could not be checked, so ${label} may still be used. ${reset}`;
     return `${label} is used ${count(result.total, "time", "times")} in ${count(result.byAsset.length, "asset", "assets")}. ${reset}`;
@@ -60,7 +60,7 @@ function deleteReferencesDescription(request: DeleteReferencesRequest): string {
 }
 
 /**
- * Confirms a delete of something other things reference (undoable, unless it resets an Enum member's values): the count,
+ * Confirms a delete of something other things reference (undoable): the count,
  * the referencing assets, **Cancel** (focused) and **Delete**. When the scan
  * failed, or found nothing but could not read every asset, it says references
  * could not be checked and lists nothing. Open while `request` is set; Escape

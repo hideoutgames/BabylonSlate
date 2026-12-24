@@ -222,7 +222,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   const { setSelectedMemberId, setSelectedNodeIds, setActiveFunctionId, canvasDropApi, activeFunctionId } = useGraphEditing();
   const [dropHint, setDropHint] = useState<GraphDropHintState | null>(null);
   // A drop on the graph asks Get / Validated Get first, as a component variable dragged from the Class panel does.
-  const [accessDrop, setAccessDrop] = useState<{ memberIds: string[]; names: string[]; position: { x: number; y: number } } | null>(null);
+  const [accessDrop, setAccessDrop] = useState<{ memberIds: string[]; names: string[]; anchor: { x: number; y: number }; position: { x: number; y: number } } | null>(null);
   const { frameActor } = useSceneEditing();
   const keybinds = useKeybindings();
   const touchSizing = usePhoneTouchSizing();
@@ -377,6 +377,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     else if (result.kind === "choose-access") setAccessDrop({
       memberIds: result.memberIds,
       names: members.filter((member) => result.memberIds.includes(member.id)).map((member) => member.name),
+      anchor: { x: clientX, y: clientY },
       position: result.position,
     });
   };
@@ -633,6 +634,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
       <GraphDropHint hint={dropHint} />
       <MemberAccessChooser
         open={accessDrop !== null}
+        anchor={accessDrop?.anchor ?? null}
         memberName={accessNames.length > 1 ? `${accessNames.length} Members` : (accessNames[0] ?? "Component")}
         variableCount={accessNames.length}
         showValidatedGet

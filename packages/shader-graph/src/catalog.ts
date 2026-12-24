@@ -1,5 +1,5 @@
 import { lowercaseShortPrepositions, UNITS_PER_METRE } from "@haptic/core";
-import type { MaterialValueType } from "./types";
+import { isNumericType, type MaterialValueType } from "./types";
 
 /**
  * Surface shades a mesh; post-process shades a camera pass; particle shades GPUParticleSystem quads; text shades
@@ -1638,6 +1638,16 @@ const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", 
 
 export function materialNodeTakesTextureAsset(type: string): boolean {
   return TEXTURE_ASSET_NODE_TYPES.has(type);
+}
+
+/**
+ * Whether an input with nothing typed or wired uses a value of the node's own (the element's size, the surface's normal,
+ * the mesh UV) instead of 0: a number input the catalog declares no default for. Its fields are blank until a value is
+ * typed. A Material Function's inputs and outputs are not in the catalog, and read 0.
+ */
+export function materialInputIsBlankWhenUnset(type: string, pinId: string): boolean {
+  const pin = BY_TYPE.get(type)?.inputs.find((entry) => entry.id === pinId);
+  return pin !== undefined && pin.defaultValue === undefined && (pin.type.kind === "generic" || isNumericType(pin.type.kind));
 }
 
 export function nodeIsLegalInDomain(

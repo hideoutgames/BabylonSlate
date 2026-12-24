@@ -20,7 +20,7 @@ import {
   pinTypeForVariable,
   type VariableTypeSpec,
 } from "./member-pin-type";
-import { GLOBAL_EVENT_EVENT_TYPE, globalEventGuidOf, isEventEntryNodeType, jsIdent } from "./compile-events";
+import { ANIM_NOTIFY_EVENT_TYPE, GLOBAL_EVENT_EVENT_TYPE, globalEventGuidOf, isEventEntryNodeType, jsIdent } from "./compile-events";
 import {
   pinAcceptsLiteralDefault,
   pinRejectsStoredDefault,
@@ -1869,6 +1869,8 @@ export function singletonEventKey(
     const asset = input?.Asset || input?.Name;
     return typeof asset === "string" && asset ? `${node.typeId}\0${asset}` : undefined;
   }
+  // One event node per Animation Event: each runs for its own name.
+  if (node.typeId === ANIM_NOTIFY_EVENT_TYPE) return `${node.typeId}\0${(stringProp(node.properties, "eventName") ?? "").trim()}`;
   return `${node.typeId}\0${stringProp(node.properties, "componentId") ?? ""}`;
 }
 

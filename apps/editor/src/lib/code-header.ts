@@ -12,7 +12,7 @@ import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset, classParentLookup, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeConsoleCommand, codeHeaderMeta, type CodeHeaderMeta } from "./code-compile";
 import { codeInterfaceCatalog, resolveCodeInterface, type CodeInterfaceAsset } from "./code-interfaces";
-import type { CodeTools } from "./code-tools";
+import { loadedCodeTools, type CodeTools } from "./code-tools";
 import type { CodeTypeNames } from "./code-types";
 
 /**
@@ -164,4 +164,20 @@ export function codeHeaderOfOpenDocument(
   classId: string,
 ): CodeHeader {
   return codeHeaderWith(tools, payload, codeHeaderContext(assets).parentOf(classId), assets, classId);
+}
+
+/**
+ * An open Code document's methods as its saved header would list them, unsaved edits included. Nothing until the Code
+ * tools load (an open Code tab loads them) or while the source does not parse, when the saved header stands.
+ */
+export function openCodeMethods(
+  content: unknown,
+  assets: ReadonlyArray<ClassAssetRef>,
+  path: string,
+): Pick<CodeHeaderMeta, "codeMethods"> | null {
+  const tools = loadedCodeTools();
+  const asset = assets.find((entry) => entry.path === path);
+  if (!tools || !asset) return null;
+  const { meta } = codeHeaderOfOpenDocument(tools, content, assets, classIdFromClassAsset(asset));
+  return meta.codeClassName ? { codeMethods: meta.codeMethods } : null;
 }

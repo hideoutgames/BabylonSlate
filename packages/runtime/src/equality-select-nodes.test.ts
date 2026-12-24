@@ -107,7 +107,7 @@ describe("Equal and Not Equal", () => {
 });
 
 describe("Select of references and Quaternions", () => {
-  it("returns True's value when Index is true and False's otherwise, an unwired object reference being None", async () => {
+  it("returns True's value when Condition is true and False's otherwise, an unwired object reference being None", async () => {
     const rotation = { x: 0, y: 0.7071, z: 0, w: 0.7071 };
     const identity = { x: 0, y: 0, z: 0, w: 1 };
     const logic = printing("flow.event.beginPlay", [

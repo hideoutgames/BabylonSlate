@@ -54,6 +54,7 @@ import { GRAPH_ISLAND_INSET, GRAPH_TOOL_COLUMN_EDGE, GraphActionsIsland, GraphTo
 import { graphToolbarOverflow } from "./graph-toolbar-layout";
 import { leaveGraphCutLinks, setGraphToolMode, toggleGraphCutLinks, useGraphToolMode } from "./graph-tool-mode";
 import {
+  isApplePlatform,
   AssetOpenProvider,
   documentationMenuItem,
   doubleTapWindowMs,
@@ -542,6 +543,11 @@ export interface GraphEditorProps {
    * live graph (a new custom event's free name). Bundled nodes are not passed.
    */
   preparePaletteNode?: (node: PaletteNode) => PaletteNode;
+  /**
+   * An Add Node row this graph already holds its only copy of (an engine event): the host brings that node into view
+   * and returns its id, and nothing is added. A wire being dragged goes on it, unless its execution output has one.
+   */
+  revealPlacedNode?: (node: PaletteNode, current: GraphPasteElements) => string | undefined;
   /** After Add Node placed `node` as `nodeId` (a new custom event opens its rename). */
   onPaletteNodeAdded?: (node: PaletteNode, nodeId: string) => void;
 }
@@ -553,6 +559,8 @@ export type GraphPasteResult = { nodes: CanvasNode[]; edges?: Edge[]; notice?: s
 const NOTICE_MS = 4000;
 /** A stable default, so the menu and key handlers do not rebuild every render. */
 const NO_HIDDEN_TOOLBAR_ACTIONS: NonNullable<GraphEditorProps["hiddenToolbarActions"]> = [];
+/** Held, they add a tapped node or wire to the selection, or take it out: Mod, and Shift as in the Outliner and the viewport. */
+const MULTI_SELECT_KEYS = [isApplePlatform() ? "Meta" : "Control", "Shift"];
 /** One object: XYFlow renders every wire when this changes. */
 const DEFAULT_EDGE_OPTIONS: DefaultEdgeOptions = { type: "default" };
 const REPLACED_WIRE_NOTICE = "Replaced the existing wire. Use a Sequence to run several.";
@@ -1597,6 +1605,7 @@ function GraphEditorCanvas({
   clipboard: hostClipboard,
   preparePaste,
   preparePaletteNode,
+  revealPlacedNode,
   onPaletteNodeAdded,
   reroute,
   renamingNodeId = null,
@@ -1681,10 +1690,12 @@ function GraphEditorCanvas({
   });
   const preparePasteRef = useRef(preparePaste);
   const preparePaletteNodeRef = useRef(preparePaletteNode);
+  const revealPlacedNodeRef = useRef(revealPlacedNode);
   const onPaletteNodeAddedRef = useRef(onPaletteNodeAdded);
   useLayoutEffect(() => {
     preparePasteRef.current = preparePaste;
     preparePaletteNodeRef.current = preparePaletteNode;
+    revealPlacedNodeRef.current = revealPlacedNode;
     onPaletteNodeAddedRef.current = onPaletteNodeAdded;
   });
   const setPaletteOpenState = useCallback((next: boolean) => {
@@ -3759,9 +3770,53 @@ function GraphEditorCanvas({
     [historyContexts, paletteOpen],
   );
 
+  /** `edges` with the wire from a dragged pin to the pin of `node`, placed as `id`, it connects to; undefined with none. */
+  const withDraggedWire = useCallback(
+    (pin: SerializedPin, nodeId: string, node: PaletteNode, id: string, nodes: CanvasNode[], edges: Edge[]) => {
+      const match = paletteConnectPin(node, overlayPin(pin, nodeId, pinDisplayTypesRef.current), pinCompatibility);
+      if (!match) return undefined;
+      const sourceIsDragged = pin.direction === "out";
+      const source = sourceIsDragged ? nodeId : id;
+      const sourceHandle = sourceIsDragged ? pin.id : match.id;
+      const target = sourceIsDragged ? id : nodeId;
+      const targetHandle = sourceIsDragged ? match.id : pin.id;
+      const pinFor = (ownerId: string, pinId: string) => connectPinOnNode(nodes, pinDisplayTypesRef.current, ownerId, pinId);
+      const replaced = singleExecOutputOnConnect &&
+        replacesExecOutputWire(edges, { source, sourceHandle, target, targetHandle }, pinFor);
+      return {
+        replaced,
+        edges: edgesAfterConnect(
+          edges,
+          {
+            id: createEdgeId(source, sourceHandle, target, targetHandle),
+            source,
+            target,
+            sourceHandle,
+            targetHandle,
+            ...(defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {}),
+          },
+          pinFor,
+          { replaceIncoming: replaceIncomingOnConnect, uniqueDirectedPair: uniqueDirectedPairOnConnect, singleExecOutput: singleExecOutputOnConnect },
+        ),
+      };
+    },
+    [defaultEdgeOptions.type, pinCompatibility, replaceIncomingOnConnect, singleExecOutputOnConnect, uniqueDirectedPairOnConnect],
+  );
+
   const handleAddPaletteNode = useCallback(
     (picked: PaletteNode) => {
       const paletteNode = preparePaletteNodeRef.current?.(picked) ?? picked;
+      const placedId = revealPlacedNodeRef.current?.(paletteNode, graphStateRef.current);
+      if (placedId !== undefined) {
+        const { nodes: placed, edges: wires } = graphStateRef.current;
+        const wired = pendingConnect?.pin && pendingConnect.nodeId
+          ? withDraggedWire(pendingConnect.pin, pendingConnect.nodeId, paletteNode, placedId, placed, wires)
+          : undefined;
+        // Only the event's execution output keeps the wire it has; an input takes the new one in place of its old, as ever.
+        if (wired && !wired.replaced && wired.edges.some((edge) => !wires.includes(edge))) commitGraph(placed, wired.edges);
+        setPendingConnect(null);
+        return;
+      }
       // Toolbar additions have no chosen point: centre them on the canvas and
       // step by node footprint to a free slot.
       let position = pendingConnect?.position;
@@ -3804,42 +3859,11 @@ function GraphEditorCanvas({
       let learnedFrom: AddNodeHistoryContexts | null =
         historyContexts && paletteNode.noHistory !== true ? { scope: historyContexts.scope } : null;
       if (connect?.pin && connect.nodeId) {
-        const dragged = overlayPin(
-          connect.pin,
-          connect.nodeId,
-          pinDisplayTypesRef.current,
-        );
-        const match = paletteConnectPin(paletteNode, dragged, pinCompatibility);
-        if (match) {
+        const wired = withDraggedWire(connect.pin, connect.nodeId, paletteNode, id, next, nextEdges);
+        if (wired) {
           if (learnedFrom) learnedFrom = historyContexts;
-          const sourceIsDragged = connect.pin.direction === "out";
-          const source = sourceIsDragged ? connect.nodeId : id;
-          const sourceHandle = sourceIsDragged ? connect.pin.id : match.id;
-          const target = sourceIsDragged ? id : connect.nodeId;
-          const targetHandle = sourceIsDragged ? match.id : connect.pin.id;
-          const edgeId = createEdgeId(source, sourceHandle, target, targetHandle);
-          replacedWire =
-            singleExecOutputOnConnect &&
-            replacesExecOutputWire(
-              nextEdges,
-              { source, sourceHandle, target, targetHandle },
-              (nodeId, pinId) => connectPinOnNode(next, pinDisplayTypesRef.current, nodeId, pinId),
-            );
-          nextEdges = edgesAfterConnect(
-            nextEdges,
-            {
-              id: edgeId,
-              source,
-              target,
-              sourceHandle,
-              targetHandle,
-              ...(defaultEdgeOptions.type
-                ? { type: defaultEdgeOptions.type }
-                : {}),
-            },
-            (nodeId, pinId) => connectPinOnNode(next, pinDisplayTypesRef.current, nodeId, pinId),
-            { replaceIncoming: replaceIncomingOnConnect, uniqueDirectedPair: uniqueDirectedPairOnConnect, singleExecOutput: singleExecOutputOnConnect },
-          );
+          nextEdges = wired.edges;
+          replacedWire = wired.replaced;
         }
       }
       for (const wire of paletteNode.bundle?.edges ?? []) {
@@ -3872,11 +3896,8 @@ function GraphEditorCanvas({
       nodeDragHandle,
       noteReplacedWire,
       pendingConnect,
-      pinCompatibility,
-      replaceIncomingOnConnect,
-      uniqueDirectedPairOnConnect,
-      singleExecOutputOnConnect,
       screenToFlowPosition,
+      withDraggedWire,
     ],
   );
 
@@ -5086,7 +5107,8 @@ function GraphEditorCanvas({
       trail?.closest("div")?.removeAttribute("hidden");
     };
     const handle = attachGraphPaneMarquee(wrapper, {
-      arming: () => marqueeArmingRef.current,
+      // Shift, which adds a tapped node to the selection, draws the box without the hold.
+      arming: (press) => marqueeArmingRef.current === "hold" && (press as PointerEvent).shiftKey ? "immediate" : marqueeArmingRef.current,
       onArmedChange: setMarqueeArmed,
       onMarqueePoint: (point, startClient) => {
         if (!swipe) {
@@ -5791,6 +5813,9 @@ function GraphEditorCanvas({
                 : undefined
           }
           deleteKeyCode={null}
+          multiSelectionKeyCode={MULTI_SELECT_KEYS}
+          // Unset, a held Shift would take every press for XYFlow's own selection box, a tap on a node included.
+          selectionKeyCode={null}
           nodesFocusable={nodesFocusable}
           edgesFocusable={nodesFocusable}
           fitView={mountViewport.fitView}

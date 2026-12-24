@@ -213,6 +213,27 @@ describe("toolbar Add Node placement", () => {
     expect(added).toHaveBeenCalledWith(expect.objectContaining({ id: "flow.event.custom", defaultData: { name: "NewEvent_1" } }), latest.nodes[0]!.id);
   });
 
+  it("adds nothing for a row the host shows on the graph already", async () => {
+    const onChange = vi.fn(), added = vi.fn();
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} };
+    const row = { id: "flow.event.beginPlay", title: "Event Begin Play", category: "flow" };
+    const reveal = vi.fn((node: { id: string }, current: { nodes: Array<{ id: string }> }) =>
+      node.id === row.id ? current.nodes[0]!.id : undefined);
+    const { getByTestId, queryByTestId } = render(
+      <GraphEditor initialGraph={{ nodes: [begin], edges: [] }} sessionViewport={viewport} paletteNodes={[row]}
+        revealPlacedNode={reveal} onPaletteNodeAdded={added} onChange={onChange} />,
+    );
+    stubGraphBounds(getByTestId("graph-editor"), canvas);
+
+    fireEvent.click(getByTestId("graph-add-node"));
+    fireEvent.click(getByTestId("node-palette-item-flow.event.beginPlay"));
+
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(added).not.toHaveBeenCalled();
+    await waitFor(() => expect(queryByTestId("node-palette")).toBeNull());
+  });
+
   it("treats an existing node as its measured size, not the larger estimate", () => {
     const restoreLayout = stubMeasuredGraphLayout();
     try {
@@ -248,11 +269,12 @@ describe("toolbar Add Node placement", () => {
 function dispatchPointerEvent(
   target: Element,
   type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel",
-  init: { clientX?: number; clientY?: number; pointerId?: number } = {},
+  init: { clientX?: number; clientY?: number; pointerId?: number; shiftKey?: boolean } = {},
 ): void {
   const event = new MouseEvent(type, {
     bubbles: true,
     cancelable: true,
+    shiftKey: init.shiftKey === true,
     clientX: init.clientX ?? 0,
     clientY: init.clientY ?? 0,
   });
@@ -5442,6 +5464,20 @@ describe("GraphEditor", () => {
     expect(box.style.height).toBe("90px");
   });
 
+  it("draws the marquee without a hold while Shift is held", () => {
+    const { container, getByTestId, queryByTestId } = render(<GraphEditor initialGraph={graphWithPins()} />);
+    const pane = container.querySelector(".react-flow__pane")!;
+    const drag = (shiftKey: boolean) => act(() => {
+      dispatchPointerEvent(pane, "pointerdown", { clientX: 20, clientY: 20, shiftKey });
+      dispatchPointerEvent(pane, "pointermove", { clientX: 140, clientY: 110, shiftKey });
+    });
+    drag(false);
+    expect(queryByTestId("graph-marquee")).toBeNull();
+    act(() => { dispatchPointerEvent(pane, "pointerup", { clientX: 140, clientY: 110 }); });
+    drag(true);
+    expect(getByTestId("graph-marquee")).toBeTruthy();
+  });
+
   it("positions the marquee overlay relative to an offset graph panel", () => {
     const { container, getByTestId } = render(
       <GraphEditor initialGraph={graphWithPins()} />,
@@ -5939,6 +5975,26 @@ describe("GraphEditor", () => {
     expect(last.edges.map((edge) => edge.id)).toEqual([
       "e:log-a:execOut:log-c:execIn",
     ]);
+  });
+
+  it.each([["Control", "ControlLeft"], ["Shift", "ShiftLeft"]])("adds a node tapped with %s held to the selection, or takes it out", (key, code) => {
+    const { container } = render(<GraphEditor initialGraph={graphWithWiredPins()} />);
+    const tap = (id: string) => {
+      const node = container.querySelector(`.react-flow__node[data-id="${id}"]`)!;
+      fireEvent.pointerDown(node, { button: 0, isPrimary: true, shiftKey: key === "Shift" });
+      fireEvent.pointerUp(node, { button: 0, isPrimary: true, shiftKey: key === "Shift" });
+      fireEvent.click(node);
+    };
+    const selected = () => [...container.querySelectorAll(".react-flow__node.selected")].map((node) => node.getAttribute("data-id"));
+    tap("log-a");
+    fireEvent.keyDown(document.body, { key, code });
+    tap("log-b");
+    expect(selected()).toEqual(["log-a", "log-b"]);
+    tap("log-a");
+    expect(selected()).toEqual(["log-b"]);
+    fireEvent.keyUp(document.body, { key, code });
+    tap("log-c");
+    expect(selected()).toEqual(["log-c"]);
   });
 
   it("pastes each copied wire once under Strict Mode", () => {

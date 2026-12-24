@@ -229,6 +229,20 @@ describe("material graph serialization", () => {
     ]);
   });
 
+  it("marks the inputs a node has its own values for, which are blank while unset, and no Material Function's", () => {
+    const blank = (type: string, context = {}) => pinsForMaterialNode(type, context).filter((pin) => pin.blankWhenUnset).map((pin) => pin.id);
+    expect(blank("ui.roundedRectangle")).toEqual(["position", "size"]);
+    expect(blank("output.surface")).toEqual(["normal", "alphaClip"]);
+    // A Texture input holds no number; Add's inputs declare 0.
+    expect(blank("texture.sample")).toEqual(["uv"]);
+    expect(blank("math.add")).toEqual([]);
+    const fn = createDefaultMaterialFunctionDocument();
+    fn.inputs = [{ id: "in", name: "In", type: "float" }];
+    fn.outputs = [{ id: "out", name: "Out", type: "float" }];
+    expect(blank("function.call", { functionGuid: "fn", functions: { fn } })).toEqual([]);
+    expect(blank("function.output", { functionInterface: fn })).toEqual([]);
+  });
+
   it("lets a Float widen into a vector pin on the canvas", () => {
     const float = {
       id: "out",

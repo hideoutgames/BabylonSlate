@@ -472,6 +472,44 @@ describe("ProjectSearchIndex", () => {
     ]);
   });
 
+  it("finds a Class's own components, and the methods of a Code class by its source's name and a graph's", async () => {
+    const storage = await createStorage();
+    const hero = "assets/Hero.class.hasset", healer = "assets/Healer.code.hasset";
+    await writeDocument(storage, hero, {
+      guid: "hero", type: "Class", name: "Hero",
+      payload: { nodes: [], edges: [], components: [
+        { id: "blade", classId: "MeshComponent", name: "Blade", properties: {} },
+        { id: "label", classId: "2DTextComponent", properties: { text: "Champion" } },
+      ] },
+    });
+    await storage.writeBinary(healer, await encodeHasset({
+      header: {
+        dependencyMetadataVersion: 1, requiredDependencies: [], guid: "healer", type: "Code", name: "Healer", engineVersion: "0.0.0", version: 1,
+        mode: "thin", dependencies: [], parentClass: "Actor", payload: { codeMethods: [{ name: "healPlayer", params: [] }] },
+      },
+      chunks: [],
+    }));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const names: Record<string, string> = { MeshComponent: "Mesh", "2DTextComponent": "2D Text" };
+    const index = new ProjectSearchIndex(storage, { componentLabel: (classId) => names[classId] ?? classId });
+    readStoredAssetDocument.mockClear();
+    await index.rebuild(registry);
+    const rows = (needle: string) => index.query(needle).map(({ kind, label, description }) => [kind, label, description]);
+    expect(rows("blade")).toEqual([["component", "Blade", `Mesh, ${hero}`]]);
+    expect(rows("champion")).toEqual([["component", "2D Text", hero]]);
+    expect(index.query("blade")[0]!.target).toEqual({ kind: "class-component", graphPath: hero, componentId: "blade", componentClass: "MeshComponent" });
+    expect(rows("healplayer")).toEqual([["function", "healPlayer", `Method, ${healer}`]]);
+    expect(rows("Heal Player")).toEqual(rows("healplayer"));
+    expect(index.query("healplayer")[0]!.target).toEqual({ kind: "code-method", path: healer, method: "healPlayer" });
+    // A Code asset's header lists its methods: its document is not read.
+    expect(readStoredAssetDocument.mock.calls.map((call) => call[1])).toEqual([hero]);
+
+    // An open Code tab brings its unsaved methods.
+    await index.rebuild(registry, { openDocuments: [{ path: healer, payload: { source: "", codeMethods: [{ name: "revivePlayer" }] } }] });
+    expect(rows("Player")).toEqual([["function", "revivePlayer", `Method, ${healer}`]]);
+  });
+
   it("indexes the actors and components of a Scene Layer", async () => {
     const storage = await createStorage();
     await writeDocument(storage, "assets/hud.layer.hasset", {

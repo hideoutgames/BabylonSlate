@@ -23,6 +23,7 @@ import {
 import {
   DEFAULT_EDIT_BYTE_BUDGET,
   EditSession,
+  type LinkedAssetDocumentCommand,
 } from "@haptic/edit";
 import { attachJournalFlushOnHide, JournalBuffer } from "../lib/journal-buffer";
 import {
@@ -110,7 +111,7 @@ import { useSourceControlSync } from "./use-source-control-sync";
 import { useProjectList } from "./use-project-list";
 import { useProjectSave } from "./use-project-save";
 import { useDocumentTabs } from "./use-document-tabs";
-import { useAssetFileOperations } from "./use-asset-file-operations";
+import { useAssetFileOperations, type TypeMemberDeletion } from "./use-asset-file-operations";
 import { useProjectLifecycle } from "./use-project-lifecycle";
 import { moveRecentProjectCover } from "../lib/listed-projects";
 import { moveRecentProject, ProjectFolderPresence } from "../lib/project-folder-presence";
@@ -208,9 +209,11 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const dismissUndoHistoryNotice = useCallback(() => setUndoHistoryNotice(null), []);
   const [publishNotice, setPublishNotice] = useState<DocumentContextValue["publishNotice"]>(null);
   const dismissPublishNotice = useCallback(() => setPublishNotice(null), []);
-  const noteUndoHistoryCleared = useCallback((id: string) => {
-    setUndoHistoryNotice((current) => ({ documentId: id, sequence: (current?.sequence ?? 0) + 1 }));
+  const noteUndoHistory = useCallback((notice: Omit<NonNullable<DocumentContextValue["undoHistoryNotice"]>, "sequence">) => {
+    setUndoHistoryNotice((current) => ({ ...notice, sequence: (current?.sequence ?? 0) + 1 }));
   }, []);
+  /** Set once the file operations exist, which the editing service comes before. */
+  const stepTypeMemberDeleteRef = useRef<ReturnType<typeof useAssetFileOperations>["stepTypeMemberDelete"] | null>(null);
 
   // Actions keep their identity across edits: the state they read when they
   // run (the project document here, templates and the pending exclusive scene
@@ -657,12 +660,18 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         derivedStorage: ensureDerived,
         bump,
         scheduleDebouncedSave,
-        onHistoryCleared: noteUndoHistoryCleared,
+        onHistoryCleared: (documentId) => noteUndoHistory({ documentId }),
+        stepLinkedDocument: (direction, documentId, step) => {
+          stepTypeMemberDeleteRef.current?.(direction, documentId, step as LinkedAssetDocumentCommand<TypeMemberDeletion>)
+            .catch((error: unknown) => {
+              noteUndoHistory({ documentId, refused: { direction, reason: error instanceof Error ? error.message : String(error) } });
+            });
+        },
         registryTick: () => registryTickRef.current,
         isProjectDirty: () => projectSaveState.current.isDirty(projectDocumentRef.current),
         onRecoveryResolved: () => setRecoveryPending(false),
       }),
-    [bump, documentService, ensureDerived, journalBuffer, noteUndoHistoryCleared, projectService, scheduleDebouncedSave, setRecoveryPending],
+    [bump, documentService, ensureDerived, journalBuffer, noteUndoHistory, projectService, scheduleDebouncedSave, setRecoveryPending],
   );
   useLayoutEffect(() => {
     documentsReloadedRef.current = (ids) => {
@@ -701,7 +710,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     closeDocumentsForPathsRef,
   });
   const syncAllPrefabInstances = useCallback(() => editing.syncPrefabInstances(), [editing]);
-  const { actions: fileOperationActions, dropHistoryHolding, retireRewrittenHistory } = useAssetFileOperations({
+  const { actions: fileOperationActions, dropHistoryHolding, retireRewrittenHistory, stepTypeMemberDelete } = useAssetFileOperations({
+    editing,
     documentService,
     projectService,
     editSessionRef,
@@ -724,6 +734,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     syncPrefabInstances: syncAllPrefabInstances,
     followCodeSources,
   });
+  useLayoutEffect(() => {
+    stepTypeMemberDeleteRef.current = stepTypeMemberDelete;
+  }, [stepTypeMemberDelete]);
   // Effects after the deferred auto-save, before the open Texture Usage effect.
   const { actions: lifecycleActions, create: createLifecycle } = useProjectLifecycle({
     projectService,

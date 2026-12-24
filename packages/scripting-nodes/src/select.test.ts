@@ -69,7 +69,7 @@ describe("select nodes", () => {
     expect(pins.find((pin) => pin.id === "out")?.type).toEqual(BOOL);
   });
 
-  it("builds fixed typed Selects with a Bool Index and False/True values", () => {
+  it("builds fixed typed Selects with a Bool Condition and False/True values", () => {
     const expected: Array<{ id: string; type: PinType; title: string }> = [
       { id: "select.int", type: INT, title: "Select Int" },
       { id: "select.float", type: FLOAT, title: "Select Float" },
@@ -96,6 +96,11 @@ describe("select nodes", () => {
       expect(pins.find((pin) => pin.id === "true")?.type).toEqual(row.type);
       expect(pins.find((pin) => pin.id === "out")?.type).toEqual(row.type);
     }
+  });
+
+  it("names the chooser Condition when it is a Bool, as Branch does, and Index when it is an Enum", () => {
+    const chooser = (def: (typeof selectNodes)[number]) => def.pins(def.id === "enum.select" ? team : {}).find((pin) => pin.id === "index")!;
+    for (const def of selectNodes) expect([def.id, chooser(def).name]).toEqual([def.id, chooser(def).type.kind === "bool" ? "Condition" : "Index"]);
   });
 
   it("builds enum Select with one enum index and shared resolving wildcard options", () => {

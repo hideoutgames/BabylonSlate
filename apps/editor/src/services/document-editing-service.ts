@@ -20,6 +20,7 @@ import {
   graphEditMergeKey,
   journalCheckpointLine,
   journalDiscardLine,
+  LinkedAssetDocumentCommand,
   PatchTilemapDocumentCommand,
   planSceneChange,
   sceneEditMergeKey,
@@ -93,6 +94,8 @@ export interface DocumentEditingServiceOptions {
   scheduleDebouncedSave: () => void;
   /** An edit applied but cleared its document's Undo history; once per gesture. */
   onHistoryCleared: (documentId: string) => void;
+  /** Undo or Redo reached a step that changed other files too: change those, then run the step (`stepAssetDocument`). */
+  stepLinkedDocument: (direction: "undo" | "redo", documentId: string, step: LinkedAssetDocumentCommand) => void;
   /** Registry-adjacent changes outside the registry generation (plugins, search index). */
   registryTick: () => number;
   /** Unsaved project settings; recovery then keeps the replayed journal. */
@@ -372,15 +375,46 @@ export class DocumentEditingService {
       if (untemplated.size > 0) void this.syncPrefabInstances({ documentIds: [activeDocumentId], classIds: [...untemplated] });
       return;
     }
-    if (isAssetDocumentKind(doc.ref.kind)) {
-      const stack = this.editSession.getStack<Record<string, unknown>>(activeDocumentId);
-      const content = doc.content as Record<string, unknown>;
-      const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
-      if (!result) return;
-      this.documents.updateAssetDocument(activeDocumentId, result.doc);
-      void this.notifyAppliedCommand(activeDocumentId, content, result.command);
-      if (doc.ref.kind === "prefab") void this.syncPrefabsForPrefabPath(doc.ref.path);
-    }
+    if (!isAssetDocumentKind(doc.ref.kind)) return;
+    const step = this.nextAssetStep(direction, activeDocumentId);
+    if (step instanceof LinkedAssetDocumentCommand) this.options.stepLinkedDocument(direction, activeDocumentId, step);
+    else this.stepAssetDocument(direction, activeDocumentId);
+  }
+
+  /** The step Undo or Redo would run in an asset tab. */
+  nextAssetStep(direction: "undo" | "redo", id: string): EditCommand<Record<string, unknown>> | undefined {
+    const stack = this.editSession.getStack<Record<string, unknown>>(id);
+    return direction === "undo" ? stack.nextUndo : stack.nextRedo;
+  }
+
+  /** Undo or Redo one step of an asset tab alone. */
+  stepAssetDocument(direction: "undo" | "redo", id: string): void {
+    const doc = this.documents.getState().openDocuments.get(id);
+    if (!doc?.content) return;
+    const stack = this.editSession.getStack<Record<string, unknown>>(id);
+    const content = doc.content as Record<string, unknown>;
+    const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
+    if (!result) return;
+    this.documents.updateAssetDocument(id, result.doc);
+    void this.notifyAppliedCommand(id, content, result.command);
+    if (doc.ref.kind === "prefab") void this.syncPrefabsForPrefabPath(doc.ref.path);
+  }
+
+  /**
+   * Makes `next` an asset tab's content as one Undo step that carries what its host changed in other files with it.
+   * Returns whether the tab took it: false for a closed tab, or one that refuses edits now.
+   */
+  applyLinkedAssetChange(id: string, next: Record<string, unknown>, linked: unknown): boolean {
+    const doc = this.documents.getState().openDocuments.get(id);
+    if (!doc?.content || this.isApplyBlocked(doc.ref.path)) return false;
+    const previous = doc.content as Record<string, unknown>;
+    const command = new LinkedAssetDocumentCommand(previous, next, linked);
+    const result = this.editSession.apply(id, previous, command);
+    this.documents.updateAssetDocument(id, result.doc);
+    this.reportHistoryOutcome(id, result);
+    void this.notifyAppliedCommand(id, previous, command);
+    void afterMutatingApply(this.sourceControl, doc.ref.path);
+    return true;
   }
 
   /**

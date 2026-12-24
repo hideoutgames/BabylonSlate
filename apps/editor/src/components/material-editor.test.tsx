@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { ReactNode } from "react";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
@@ -705,6 +705,24 @@ describe("Material details panel", () => {
     expect(
       lastCommit().nodes.find((node) => node.id === "output")?.properties,
     ).toEqual({ "default:metallic": [0.25] });
+  });
+
+  it("lists Material Output's Normal and Alpha Clip blank, takes a typed 0, and Reset blanks it again", () => {
+    harness.selectedNodeId = "output";
+    const { rerender } = render(<MaterialDetailsPanel {...panelProps} />);
+    const clip = () => screen.getByTestId<HTMLInputElement>("property-alphaClip");
+    const normal = () => ["X", "Y", "Z"].map((axis) => screen.getByRole<HTMLInputElement>("textbox", { name: `Normal ${axis}` }).value);
+    expect([clip().value, normal()]).toEqual(["", ["", "", ""]]);
+    const properties = () => lastCommit().nodes.find((node) => node.id === "output")?.properties;
+    act(() => clip().focus());
+    fireEvent.change(clip(), { target: { value: "0" } });
+    act(() => clip().blur());
+    expect(properties()).toEqual({ "default:alphaClip": [0] });
+    harness.content = lastCommit() as unknown as Record<string, unknown>;
+    rerender(<MaterialDetailsPanel {...panelProps} />);
+    expect(clip().value).toBe("0");
+    fireEvent.click(screen.getByRole("button", { name: "Reset Alpha Clip" }));
+    expect(properties()).toEqual({});
   });
 });
 

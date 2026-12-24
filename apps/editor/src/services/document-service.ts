@@ -185,6 +185,12 @@ function editorCameraSnapshot(layout: Record<string, unknown> | undefined): Map<
   return new Map(Object.entries(layout ?? {}).map(([guid, pose]) => [guid, JSON.stringify(pose)]));
 }
 
+/** One reading of a file into a tab (`DocumentService.tabOrigin`). */
+export interface TabOrigin {
+  /** How often the tab's content was written to its file since. */
+  saves: number;
+}
+
 export class DocumentService {
   private readonly assetScopes = new Map<string, AssetLoadScope>();
   private readonly pendingLoads = new Map<string, Set<AbortController>>();
@@ -200,6 +206,7 @@ export class DocumentService {
    * retaining closed project content.
    */
   private readonly savedContent = new WeakMap<OpenDocument, DocumentContent>();
+  private readonly origins = new WeakMap<OpenDocument, TabOrigin>();
 
   /**
    * Dirty means the content differs from what is saved, after any change:
@@ -886,6 +893,8 @@ export class DocumentService {
     this.state.openDocuments.set(newId, next);
     const saved = this.savedContent.get(doc);
     if (saved !== undefined) this.savedContent.set(next, saved);
+    const origin = this.origins.get(doc);
+    if (origin) this.origins.set(next, origin);
     this.state.tabOrder = this.state.tabOrder.map((id) =>
       id === oldId ? newId : id,
     );
@@ -1079,7 +1088,11 @@ export class DocumentService {
     for (const snapshot of saved) {
       const doc = this.state.openDocuments.get(snapshot.id);
       if (doc && isAssetDocumentKind(doc.ref.kind) && doc.ref.path === snapshot.ref.path) {
-        if (snapshot.content) this.savedContent.set(doc, snapshot.content);
+        if (snapshot.content) {
+          this.savedContent.set(doc, snapshot.content);
+          const origin = this.origins.get(doc);
+          if (origin) origin.saves += 1;
+        }
         if (doc.removedInstanceRows) setRemovedInstanceRows(doc, doc.removedInstanceRows.content, NO_ROWS);
         delete doc.refreshPastFile;
         const dirty = !sameDocumentContent(snapshot.content, doc.content);
@@ -1088,6 +1101,15 @@ export class DocumentService {
       }
     }
     this.advanceKinds(changed);
+  }
+
+  /** The reading of its file that the tab's content goes back to: the same object until the file is read into the tab again. */
+  tabOrigin(id: string): TabOrigin | undefined {
+    const doc = this.state.openDocuments.get(id);
+    if (!doc?.content) return undefined;
+    let origin = this.origins.get(doc);
+    if (!origin) this.origins.set(doc, origin = { saves: 0 });
+    return origin;
   }
 
   /** What the document's file holds, as last read or written: what its tab returns to when its edits are discarded. */
@@ -1109,6 +1131,7 @@ export class DocumentService {
     if (!doc || !isAssetDocumentKind(doc.ref.kind)) return;
     doc.content = content;
     this.savedContent.set(doc, content);
+    this.origins.delete(doc);
     delete doc.removedInstanceRows;
     delete doc.refreshPastFile;
     doc.dirty = false;
@@ -1121,9 +1144,10 @@ export class DocumentService {
    * saved content and to the tab's, unsaved edits included, so dirty still
    * means the tab differs from its file. `written` false: the file kept its
    * content (a lock, a failed write), so the change is unsaved. Returns
-   * whether the tab's content changed.
+   * whether the tab's content changed. `side` is the content `rewrite` is given:
+   * the tab's or its file's.
    */
-  applyFileRewrite(id: string, rewrite: (content: DocumentContent) => DocumentContent, written = true): boolean {
+  applyFileRewrite(id: string, rewrite: (content: DocumentContent, side: "tab" | "file") => DocumentContent, written = true): boolean {
     return this.followRewrite(id, rewrite, written, () => this.assertAuthoringWritable());
   }
 
@@ -1137,20 +1161,20 @@ export class DocumentService {
   }
 
   /** `admit` runs once the rewrite is known to change something, before it does; throwing refuses it. */
-  private followRewrite(id: string, rewrite: (content: DocumentContent) => DocumentContent, written: boolean, admit: () => void): boolean {
+  private followRewrite(id: string, rewrite: (content: DocumentContent, side: "tab" | "file") => DocumentContent, written: boolean, admit: () => void): boolean {
     const doc = this.state.openDocuments.get(id);
     if (!doc?.content || !isAssetDocumentKind(doc.ref.kind)) return false;
     const before = doc.content;
     const saved = this.savedContent.get(doc);
     if (doc.removedInstanceRows) {
       // Rows that may return follow it as the instances they left do.
-      const follow = (rows: readonly SerializedActor[]) =>
-        rows.length > 0 ? (rewrite({ ...before, actors: [...rows] }) as SerializedScene).actors : rows;
+      const follow = (rows: readonly SerializedActor[], side: "tab" | "file") =>
+        rows.length > 0 ? (rewrite({ ...before, actors: [...rows] }, side) as SerializedScene).actors : rows;
       const { content, saved: savedRows } = doc.removedInstanceRows;
-      doc.removedInstanceRows = { content: follow(content), saved: written ? follow(savedRows) : savedRows };
+      doc.removedInstanceRows = { content: follow(content, "tab"), saved: written ? follow(savedRows, "file") : savedRows };
     }
-    const next = rewrite(before);
-    const nextSaved = !written || saved === undefined ? saved : saved === before ? next : rewrite(saved);
+    const next = rewrite(before, "tab");
+    const nextSaved = !written || saved === undefined ? saved : saved === before ? next : rewrite(saved, "file");
     if (next === before && nextSaved === saved) return false;
     admit();
     doc.content = next;

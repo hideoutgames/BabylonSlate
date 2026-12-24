@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Button } from "@haptic/ui/components/button";
 import { PinTypeMenu, PinTypePicker } from "./pin-type-picker";
@@ -36,6 +36,8 @@ describe("PinTypePicker", () => {
     ["Actor", ["object"]],
     ["Object Reference", ["object"]],
     ["Component", ["object"]],
+    // A shown layer is an Object of the SceneLayer class; the layer to show is an Asset.
+    ["Scene Layer", ["object", "asset"]],
     // Pin menus name all three reference types this way.
     ["Reference", ["object", "class", "asset"]],
     ["Ref", ["object", "class", "asset"]],
@@ -54,5 +56,27 @@ describe("PinTypePicker", () => {
     );
     fireEvent.change(screen.getByTestId("types-query"), { target: { value: query } });
     expect(listedTypes()).toEqual(types);
+  });
+
+  it("finds a Class only by typing its name, listed after the types, and picks an Object of it", () => {
+    const onSelect = vi.fn(), onSelectClass = vi.fn();
+    render(
+      <PinTypeMenu open onSelect={onSelect} onSelectClass={onSelectClass} data-testid="types"
+        classes={[{ id: "Planet", name: "Planet", ancestry: ["Planet", "Actor"] }, { id: "string", name: "string" }]}>
+        <Button>Add Variable</Button>
+      </PinTypeMenu>,
+    );
+    const search = (value: string) => fireEvent.change(screen.getByTestId("types-query"), { target: { value } });
+    expect(listedTypes()).not.toContain("class:Planet");
+    // The word for all of them finds the Class type, not every Class.
+    search("Class");
+    expect(listedTypes()).toEqual(["class"]);
+    search("string");
+    expect(listedTypes()).toEqual(["string", "class:string"]);
+    search("plan");
+    expect(listedTypes()).toEqual(["class:Planet"]);
+    fireEvent.click(screen.getByTestId("search-item-class:Planet"));
+    expect(onSelectClass).toHaveBeenCalledExactlyOnceWith("Planet");
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

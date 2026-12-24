@@ -1,4 +1,4 @@
-import { assetTypeLabel, type ProjectStorage } from "@haptic/core";
+import { assetTypeLabel, formatMemberName, type ProjectStorage } from "@haptic/core";
 import { readStoredAssetDocument, type AssetDocument } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import { isExtensionGeneratedRootId } from "./content-root";
@@ -37,6 +37,10 @@ export type SearchOpenTarget =
       componentId: string;
       componentClass: string;
     }
+  /** A component of a Class's own (its Prefab). */
+  | { kind: "class-component"; graphPath: string; componentId: string; componentClass: string }
+  /** A method a Code class declares, by its source name. */
+  | { kind: "code-method"; path: string; method: string }
   | { kind: "graph-node"; graphPath: string; host: SearchScriptHost; nodeId: string }
   /**
    * A function, variable or Event Dispatcher a script declares. `nodeId`: the Input node of the function, or of the one
@@ -83,7 +87,8 @@ export interface ProjectSearchRebuildOptions {
 /**
  * Project-wide text index layered on the header-only asset registry.
  * Reads only the header and document chunk of Scene, Scene Layer, Class and
- * Script Interface files; never loads binary payloads.
+ * Script Interface files, and a Code asset's header alone, which lists its
+ * methods; never loads binary payloads.
  */
 export class ProjectSearchIndex {
   private readonly storage: ProjectStorage;
@@ -223,6 +228,7 @@ export class ProjectSearchIndex {
     read?: Promise<AssetDocument>,
   ): Promise<void> {
     this.addHeaderEntries(asset);
+    if (asset.header.type === "Code") this.addCodeEntries(asset, {});
     if (!readsDocument(asset)) return;
     try {
       const document = await (read ?? this.readDocument(asset, registry));
@@ -294,8 +300,66 @@ export class ProjectSearchIndex {
       if (isRecord(payload.script)) this.addScriptEntries(asset, asset.header.type, payload.script);
       return;
     }
-    if (asset.header.type === "Class") this.addScriptEntries(asset, "Class", payload);
+    if (asset.header.type === "Class") {
+      this.addClassComponentEntries(asset, payload);
+      this.addScriptEntries(asset, "Class", payload);
+    } else if (asset.header.type === "Code") this.addCodeEntries(asset, payload);
     else if (asset.header.type === "ScriptInterface") this.addInterfaceEntries(asset, payload);
+  }
+
+  /** A Class's own components; the ones it inherits are its parent's. */
+  private addClassComponentEntries(asset: IndexedAsset, payload: Record<string, unknown>): void {
+    const { header: { guid }, path } = asset;
+    for (const component of records(payload.components)) {
+      const componentId = stringField(component.id);
+      if (!componentId) continue;
+      const { componentClass, typeLabel, label, keywords } = this.componentText(component);
+      this.add({
+        id: `component:${guid}:${componentId}`,
+        kind: "component",
+        label,
+        description: label === typeLabel ? path : `${typeLabel}, ${path}`,
+        keywords,
+        target: { kind: "class-component", graphPath: path, componentId, componentClass },
+        sourceGuid: guid,
+        sourcePath: path,
+      });
+    }
+  }
+
+  /**
+   * The methods a Code class adds, as its saved header lists them; an open Code document's unsaved ones when its
+   * overlay brings them (`codeMethods`). A graph's name for one (`Heal Player`) finds it too.
+   */
+  private addCodeEntries(asset: IndexedAsset, payload: Record<string, unknown>): void {
+    const { header: { guid }, path } = asset;
+    for (const { name } of records(payload.codeMethods ?? asset.header.payload?.codeMethods)) {
+      const method = stringField(name);
+      if (!method) continue;
+      this.add({
+        id: `function:${guid}:${method}`,
+        kind: "function",
+        label: method,
+        description: `Method, ${path}`,
+        keywords: [formatMemberName(method)],
+        target: { kind: "code-method", path, method },
+        sourceGuid: guid,
+        sourcePath: path,
+      }, path);
+    }
+  }
+
+  /** What a component is listed by: its own name, else its type's, and the words that find it. */
+  private componentText(component: Record<string, unknown>) {
+    const id = stringField(component.id);
+    const componentClass = stringField(component.classId);
+    const typeLabel = componentClass ? this.componentLabel(componentClass) : id;
+    return {
+      componentClass,
+      typeLabel,
+      label: stringField(component.name).trim() || typeLabel,
+      keywords: [id, componentClass, ...collectStringLeaves(component.properties)],
+    };
   }
 
   /** A Script Interface's functions, which open the interface. */
@@ -351,16 +415,13 @@ export class ProjectSearchIndex {
         const component = rawComponent as Record<string, unknown>;
         const componentId = stringField(component.id);
         if (!componentId) continue;
-        const componentClass = stringField(component.classId);
-        const typeLabel = componentClass ? this.componentLabel(componentClass) : componentId;
-        const label = stringField(component.name).trim() || typeLabel;
-        const propertyStrings = collectStringLeaves(component.properties);
+        const { componentClass, typeLabel, label, keywords } = this.componentText(component);
         this.add({
           id: `component:${asset.header.guid}:${actorId}:${componentId}`,
           kind: "component",
           label,
           description: `${label === typeLabel ? name : `${typeLabel} on ${name}`}, ${asset.path}`,
-          keywords: [componentId, componentClass, actorId, name, ...propertyStrings],
+          keywords: [actorId, name, ...keywords],
           target: {
             kind: "scene-component",
             scenePath: asset.path,

@@ -112,6 +112,13 @@ describe("pinDefaultPreview", () => {
     });
   });
 
+  it("leaves an input the node has its own value for blank until a value is typed, and shows the 0 of any other", () => {
+    const own = { ...amount, blankWhenUnset: true };
+    expect(pinDefaultPreview(own, {}, false)).toEqual({ kind: "float", text: "", unset: true });
+    expect(pinDefaultPreview({ ...own, type: { kind: "vec2" } }, {}, false)).toEqual({ kind: "vec2", text: "", unset: true });
+    expect(pinDefaultPreview(own, { "default:a": [0] }, false)).toEqual({ kind: "float", text: "0" });
+  });
+
   it("returns a compact number field for float defaults", () => {
     expect(pinDefaultPreview(amount, {}, false)).toEqual({
       kind: "float",

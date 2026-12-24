@@ -66,6 +66,12 @@ describe("documentOpenForTarget", () => {
     ).toEqual({ kind: "graph", path: "assets/main.class.hasset" });
   });
 
+  it("opens a Class for its component and a Code asset for its method", () => {
+    const graphPath = "assets/Hero.class.hasset", path = "assets/Healer.code.hasset";
+    expect(documentOpenForTarget({ kind: "class-component", graphPath, componentId: "blade", componentClass: "MeshComponent" })).toEqual({ kind: "graph", path: graphPath });
+    expect(documentOpenForTarget({ kind: "code-method", path, method: "healPlayer" })).toEqual({ kind: "code", path });
+  });
+
   it("opens a Scene's and a Scene Layer's own script in that document's Script mode", () => {
     const member: SearchOpenTarget = { kind: "script-member", graphPath: "assets/main.scene.hasset", host: "Scene", memberId: "speed" };
     const node: SearchOpenTarget = { kind: "graph-node", graphPath: "assets/hud.layer.hasset", host: "SceneLayer", nodeId: "log-1" };

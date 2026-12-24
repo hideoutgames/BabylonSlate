@@ -1078,10 +1078,16 @@ export function collectGraphTypeAssets(options: {
     }
   }
   return {
-    structures: [...structures.values()],
+    structures: engineTypesLast([...structures.values()]),
     dataDefinitions: [...dataDefinitions.values()],
-    enums: [...enums.values()],
+    enums: engineTypesLast([...enums.values()]),
   };
+}
+
+/** Structures or Enums as type lists show them: the project's own (and its plugins'), then the engine's, each in the given order. */
+export function engineTypesLast<T extends { guid: string }>(entries: readonly T[]): T[] {
+  const isEngine = (entry: T) => entry.guid.startsWith("engine:");
+  return [...entries.filter((entry) => !isEngine(entry)), ...entries.filter(isEngine)];
 }
 
 export function typeSchemasFromGraphAssets(
