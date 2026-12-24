@@ -273,9 +273,9 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
 
 /**
  * Takes the frame's simulation step of every GPU system `camera`'s view draws, before its passes: each is a transform
- * feedback draw, which Babylon issues between the systems' own draws. In the middle of the object pass, that ends the
- * pass on a tile-based GPU (ANGLE over Metal), which then stores and loads its multisampled targets again for every
- * system. The draws show the stepped buffers, as a second draw of a frame does. A system the view does not draw is not
+ * feedback draw, which Babylon issues between the systems' own draws. In the middle of the object pass, that can end the
+ * pass on a tile-based GPU, which then stores and loads its multisampled targets again for every system (over ANGLE's
+ * Metal backend the pass's timer query fell a hundredfold once the steps left it). The draws show the stepped buffers, as a second draw of a frame does. A system the view does not draw is not
  * stepped: `listed` is the view's list, and Babylon draws a system only with its emitter in it (`_renderParticles`).
  */
 export function stepGpuParticles(scene: Scene, camera: Camera, listed: readonly AbstractMesh[] | null): void {
