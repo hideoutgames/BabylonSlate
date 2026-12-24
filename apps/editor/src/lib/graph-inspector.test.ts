@@ -9,6 +9,7 @@ import {
   nodeStatePropertyRows,
   enumNodePropertyRows,
   flowSwitchCaseListValues,
+  flowSwitchCaseRefusal,
   inspectorLiteralPinDefaults,
   isFlowSwitchTypeId,
   logNodePropertyRows,
@@ -283,6 +284,18 @@ describe("sequencePropertyRows", () => {
 
   it("returns no rows for other flow nodes", () => {
     expect(sequencePropertyRows("flow.branch", { count: 3 }, vi.fn())).toEqual([]);
+  });
+});
+
+describe("flowSwitchCaseRefusal", () => {
+  it("says why a Switch cannot take a case: one another row has, by its value, or no whole number", () => {
+    const cases = ["1", "2"];
+    expect(["3", " 4 "].map((name) => flowSwitchCaseRefusal("flow.switchInt", cases, name))).toEqual([undefined, undefined]);
+    expect(["1", "01"].map((name) => flowSwitchCaseRefusal("flow.switchInt", cases, name)))
+      .toEqual(['Case "1" already exists.', 'Case "1" already exists.']);
+    expect(flowSwitchCaseRefusal("flow.switchInt", cases, "two")).toBe("Enter a whole number.");
+    expect([flowSwitchCaseRefusal("flow.switchString", ["a"], "a"), flowSwitchCaseRefusal("flow.switchString", ["a"], "b")])
+      .toEqual(['Case "a" already exists.', undefined]);
   });
 });
 

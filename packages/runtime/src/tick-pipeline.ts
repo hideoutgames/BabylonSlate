@@ -257,6 +257,8 @@ export class TickPipeline {
       // Animation and other script phases also abort via the already-reported
       // loop sentinel; keep it inside the runtime boundary, like Actor ticks.
       if (!isInfiniteLoopError(error)) throw error;
+      // No frame ended to take the tick's prints; a loop in every tick must not pile them up.
+      if (!this.trace.isRecording) this.prints = [];
     } finally {
       this._processing = false;
       if (profiling && this.world.clock.tickIndex > previousTick) this.diagnosticRecorder?.record(this.world.clock.tickIndex,

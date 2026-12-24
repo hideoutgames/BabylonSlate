@@ -498,12 +498,14 @@ function sameMasks(a: readonly AnimLayerMaskRef[] | undefined, b: readonly AnimL
   return true;
 }
 
-/** The Layered Blend input a layer plays on (the innermost), or undefined where it is of the pose beneath them all. */
+/** The Layered Blend input a layer plays on, or undefined where it is of the pose beneath, or under several blends. */
 function branchOf(layer: AnimClipLayer): AnimLayerMaskRef | undefined {
-  const masks = layer.masks;
-  if (masks) for (let m = masks.length - 1; m >= 0; m--) if (masks[m]!.input >= 0) return masks[m];
-  return undefined;
+  const { masks } = layer;
+  return masks?.length === 1 && masks[0]!.input >= 0 ? masks[0] : undefined;
 }
+
+/** Rigs that have shown a pose with every layer's clip there: before that, a slot has no pose of its own to hold. */
+const wholePoses = new WeakSet<ReturnType<typeof poseRigFor>>();
 
 /**
  * `blends` while the clips of `waiting` are on their way: each input gives up the share they have of it, which the pose
@@ -622,8 +624,15 @@ export function applyAnimStateToScene(
       poseWeights[at] += layer.weight;
       if (poseLayers[at]!.stateId !== command.stateId) poseLayers[at] = layer;
     }
-    // What no layer plays rests. A slot not posed yet has no pose to hold.
-    if (slotClips.length > 0 && !(waits && poseRigFor(slotClips).generation > 0)) {
+    // What a branch leaves would go to the blends inside it as well as to the pose beneath: hold instead.
+    if (waitingBranches && layers.some((layer) => (layer.masks?.length ?? 0) > 1)) {
+      waits = true;
+      waitingBranches = null;
+    }
+    const rig = slotClips.length > 0 ? poseRigFor(slotClips) : null;
+    // What no layer plays rests.
+    if (rig && !(waits && wholePoses.has(rig))) {
+      if (!waits) wholePoses.add(rig);
       for (let i = 0; i < count; i++) poseFrames[i] = clipFrame(poseClips[i]!, poseLayers[i]!.normalisedTime);
       // Additive and root motion clips need the layering too.
       let perClip = false;
@@ -635,7 +644,7 @@ export function applyAnimStateToScene(
         scratchLayering.modifiers = command.boneModifiers ?? NO_MODIFIERS;
         layering = scratchLayering;
       }
-      applyPose(poseRigFor(slotClips), count, poseClips, poseFrames, poseWeights, layering);
+      applyPose(rig, count, poseClips, poseFrames, poseWeights, layering);
     }
   } finally {
     scratchLayering.blends = NO_BLENDS;

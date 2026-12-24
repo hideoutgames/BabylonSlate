@@ -554,24 +554,27 @@ describe("applyAnimStateToScene", () => {
     expect(pose.value).toBeCloseTo(6);
   });
 
-  it("poses a slot that was never posed with the clips it has while another is on its way", () => {
+  it("plays the clips a slot has until it once had them all, as it has no pose of its own to hold before", () => {
     const pose = { value: 0 };
-    const walk = frameClip("Walk", 20, "walk", pose);
-    applyAnimStateToScene({ getPoseClips: () => [walk], onMissingClip: () => true }, {
+    const clips = [frameClip("Walk", 20, "walk", pose)];
+    const play = (time: number) => applyAnimStateToScene({ getPoseClips: () => clips, onMissingClip: () => true }, {
       type: "animState", slotId: 1, stateId: "s", normalisedTime: 0, blendWeights: { s: 1 },
       layers: [
-        { stateId: "s", clipAssetGuid: "walk", clipName: "Walk", clipKind: "animation", normalisedTime: 0.5, weight: 0.5 },
+        { stateId: "s", clipAssetGuid: "walk", clipName: "Walk", clipKind: "animation", normalisedTime: time, weight: 0.5 },
         { stateId: "s", clipAssetGuid: "wave", clipName: "Wave", clipKind: "animation", normalisedTime: 0.5, weight: 0.5 },
       ],
     });
+    play(0.5);
     expect(pose.value).toBeCloseTo(5);
+    play(0.6);
+    expect(pose.value).toBeCloseTo(6);
   });
 
   it("plays the pose beneath on while a Layered Blend's branch or an additive layer waits for its clip", () => {
     const pose = { name: "Spine", value: 0 };
-    const walk = frameClip("Walk", 20, "walk", pose);
+    const clips = [frameClip("Walk", 20, "walk", pose)];
     const play = (time: number, extra: Partial<NonNullable<Parameters<typeof applyAnimStateToScene>[1]["layers"]>[number]>, layerBlends?: { filters: string[]; weights: number[] }[]) =>
-      applyAnimStateToScene({ getPoseClips: () => [walk], onMissingClip: () => true }, {
+      applyAnimStateToScene({ getPoseClips: () => clips, onMissingClip: () => true }, {
         type: "animState", slotId: 1, stateId: "s", normalisedTime: 0, blendWeights: { s: 1 }, layerBlends,
         layers: [
           { stateId: "s", clipAssetGuid: "walk", clipName: "Walk", clipKind: "animation", normalisedTime: time, weight: 1, ...(layerBlends ? { masks: [{ blend: 0, input: -1 }] } : {}) },
@@ -584,6 +587,15 @@ describe("applyAnimStateToScene", () => {
     play(0.6, { masks: [{ blend: 0, input: 0 }] }, whole);
     expect(pose.value).toBeCloseTo(12);
     play(0.7, { additive: true });
+    expect(pose.value).toBeCloseTo(14);
+    // A blend inside the waiting branch plays on it too: the slot holds.
+    applyAnimStateToScene({ getPoseClips: () => clips, onMissingClip: () => true }, {
+      type: "animState", slotId: 1, stateId: "s", normalisedTime: 0, blendWeights: { s: 1 }, layerBlends: [...whole, ...whole],
+      layers: [
+        { stateId: "s", clipAssetGuid: "wave", clipName: "Wave", clipKind: "animation", normalisedTime: 0.5, weight: 1, masks: [{ blend: 0, input: 0 }] },
+        { stateId: "s", clipAssetGuid: "walk", clipName: "Walk", clipKind: "animation", normalisedTime: 0.2, weight: 1, masks: [{ blend: 0, input: 0 }, { blend: 1, input: 0 }] },
+      ],
+    });
     expect(pose.value).toBeCloseTo(14);
     // The clip is there, but the base pose its change is from is not.
     play(0.8, { clipAssetGuid: "walk", clipName: "Walk", additive: true, additiveBase: { clipAssetGuid: "stand", clipName: "Stand", normalisedTime: 0 } });
