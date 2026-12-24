@@ -109,7 +109,7 @@ Probes recapture on their own after you stop editing. They light and reflect onl
 
 ## CEL shading
 
-When **Render Mode** is **CEL**, **Project Settings > Rendering > CEL Shading** sets the style. Scenes can override each field in the Inspector the same way as environment lighting. A number or color a scene overrides shows in the Scene view as you change it; a switch or **Light Mixing** shows **Updating Rendering** for a moment.
+When **Render Mode** is **CEL**, **Project Settings > Rendering > CEL Shading** sets the style. Scenes can override each field in the Inspector the same way as environment lighting.
 
 | Setting | Default | Description |
 | --- | --- | --- |

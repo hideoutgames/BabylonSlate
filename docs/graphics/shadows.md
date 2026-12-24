@@ -145,8 +145,6 @@ The sun's shadow map has a limited number of texels, so small objects resting on
 
 A scene's overrides are saved with the scene, so they apply on every device, on top of the project's shadow settings and that device's Shadows.
 
-A change to the shadow distance, fade, softness or bias shows in the Scene view as you make it. Turning shadows on or off, or changing the filter, a map size, the cascades or the local light limit, shows **Updating Rendering** for a moment.
-
 ## Fix common problems
 
 - **Stripes or speckles on lit surfaces (shadow acne):** raise **Shadow Normal Bias** slightly, or turn on **Automatic Shadow Bias**.

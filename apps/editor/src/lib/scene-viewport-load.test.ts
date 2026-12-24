@@ -47,36 +47,14 @@ it("keeps environment scalar edits live while loading newly admitted resources b
   expect(settings).not.toHaveProperty("environmentSource");
 });
 
-it("reloads for the shadow maps and programs a Scene's overrides build, never for the numbers they are drawn with", () => {
+it("reloads effective shadow changes in PBR and CEL and restores inherited values", () => {
   for (const mode of ["pbr", "cel"] as const) {
     const project = { mode, shadows: normalizeShadowSettings({ distance: 200 }) };
     const initial = key(project);
     expect(key(project, {}, { distance: 200 })).toBe(initial);
-    // The view applies the overrides itself, with the Scene: these reach it live, and so does taking them back.
-    expect(key(project, {}, { distance: 8_000, fadeFraction: 0.3, softness: 0.7, depthBias: 0.01, normalBias: 2 })).toBe(initial);
-    for (const overrides of [
-      { enabled: false }, { filter: "pcss" }, { filterQuality: "high" }, { screenShadows: "high" }, { reflections: !project.shadows.reflections },
-      { cascades: 1 }, { mapSize: 4096 }, { localMapSize: 2048 }, { firstCascadeScale: 2 }, { localLightMode: "manual", maxLocalLights: 3 },
-    ] as const) {
-      const overridden = key(project, {}, overrides);
-      expect(overridden).not.toBe(initial);
-      // The project's shadows stay the project's: a value the Scene stops overriding returns to them.
-      expect(sceneViewportRenderSettings(overridden)).toEqual(sceneViewportRenderSettings(initial));
-    }
-    expect(key({ ...project, shadows: { ...project.shadows, distance: 8_000 } })).not.toBe(initial);
+    expect(key(project, {}, { distance: 80 })).not.toBe(initial);
+    expect(key(project, {}, {})).toBe(initial);
   }
-});
-
-it("takes a Scene's CEL numbers and colors live and reloads for its switches and Light Mixing", () => {
-  const project = { mode: "cel" as const, cel: normalizeCelShadingSettings({}) };
-  const initial = key(project);
-  expect(key(project, { shadowBands: 6, shadowStrength: 0.2, outlineWidth: 4, outlineColor: [1, 0, 0], outlineFadeEnd: 20_000 })).toBe(initial);
-  for (const overrides of [{ specularEnabled: false }, { outlinesEnabled: false }, { lightMixing: "additive" }, { outlineDistanceFadeEnabled: true }] as const) {
-    const overridden = key(project, overrides);
-    expect(overridden).not.toBe(initial);
-    expect(sceneViewportRenderSettings(overridden)).toEqual(sceneViewportRenderSettings(initial));
-  }
-  expect(key({ ...project, cel: { ...project.cel, outlineWidth: 4 } })).not.toBe(initial);
 });
 
 it("reloads for the effects a Scene's Post-Processing overrides turn on or off or compile, never for their other values", () => {

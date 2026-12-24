@@ -9,7 +9,7 @@ import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-ev
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
 import { syncEditorPlayState } from "@haptic/render";
-import { createActor, createDefaultScene, createEmptyProject, createMeshComponent, createTimelineClip, engineCommandBus, normalizeScalabilitySettings, normalizeShadowProjectSettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedComponent, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createEmptyProject, createMeshComponent, createTimelineClip, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { useState } from "react";
 import { SettingsModal } from "../components/settings-modal";
@@ -737,11 +737,10 @@ describe("ViewportPanel engine", () => {
     documents.openDocuments = [document];
     const view = renderViewport();
     await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
-    handle.setRenderSettings.mockClear();
     let present!: () => void;
     handle.presentFirstFrame.mockReturnValueOnce(new Promise<void>((resolve) => { present = resolve; }));
     documents.openDocuments = [{ ...document, content: {
-      ...scene, settings: { ...scene.settings, shadowOverrides: { mapSize: 4096 } },
+      ...scene, settings: { ...scene.settings, shadowOverrides: { distance: 8000 } },
     } }];
     view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
     expect(handle.loadSceneAsync).toHaveBeenCalledTimes(1);
@@ -750,9 +749,7 @@ describe("ViewportPanel engine", () => {
     expect(handle.dispose).not.toHaveBeenCalled();
     expect(handle.editor.camera.importSessionState).toHaveBeenCalledOnce();
     expect(handle.editor.camera.exportSessionState).not.toHaveBeenCalled();
-    expect(handle.setRenderSettings).toHaveBeenCalled();
-    expect(handle.loadSceneAsync).toHaveBeenLastCalledWith(
-      expect.objectContaining({ settings: expect.objectContaining({ shadowOverrides: { mapSize: 4096 } }) }), expect.anything());
+    expect(handle.setRenderSettings).toHaveBeenCalledWith(expect.objectContaining({ shadows: expect.objectContaining({ distance: 8000 }) }));
     expect(screen.getByRole("dialog").textContent).toContain("Updating Rendering");
     expect(screen.getByRole("dialog").textContent).toContain("Presenting First Frame");
     expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("false");
@@ -765,30 +762,22 @@ describe("ViewportPanel engine", () => {
     expect(handle.presentFirstFrame).toHaveBeenCalledTimes(2);
   });
 
-  it.each([
-    ["Post-Processing", { effectsOverrides: { bloom: { enabled: true, weight: 0.25 } } }, { effectsOverrides: { bloom: { enabled: true, weight: 0.3 } } }],
-    ["Shadow", { shadowOverrides: { distance: 8000 } }, { shadowOverrides: { distance: 9000, softness: 0.5 } }],
-    ["CEL", { celShading: { outlineWidth: 2 } }, { celShading: { outlineWidth: 3, outlineColor: [1, 0, 0] as [number, number, number] } }],
-  ])("applies a value of the Scene's %s overrides live, with no dialog over the Inspector", async (kind, before, after) => {
-    if (kind === "CEL") {
-      const project = createEmptyProject("Rendering");
-      documents.projectDocument = { ...project, settings: { ...project.settings, render: { ...project.settings.render, mode: "cel" } } };
-    }
+  it("applies a value of the Scene's Post-Processing overrides live, with no dialog over the Inspector", async () => {
     const scene = createDefaultScene();
-    const open = (overrides: Partial<typeof scene.settings>) => {
+    const open = (weight: number) => {
       documents.openDocuments = [{
         id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
-        content: { ...scene, settings: { ...scene.settings, ...overrides } },
+        content: { ...scene, settings: { ...scene.settings, effectsOverrides: { bloom: { enabled: true, weight } } } },
       }];
     };
-    open(before);
+    open(0.25);
     const view = renderViewport();
     await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
     const presented = handle.presentFirstFrame.mock.calls.length;
     handle.loadScene.mockClear();
-    open(after);
+    open(0.3);
     view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
-    await waitFor(() => expect(handle.loadScene.mock.calls.at(-1)?.[0].settings).toMatchObject(after));
+    await waitFor(() => expect(handle.loadScene.mock.calls.at(-1)?.[0].settings.effectsOverrides).toEqual({ bloom: { enabled: true, weight: 0.3 } }));
     // Longer than a rendering update's coalescing delay.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
     expect(screen.queryByTestId("scene-loading-dialog")).toBeNull();
@@ -1347,17 +1336,18 @@ describe("ViewportPanel engine", () => {
   });
 
   it("finishes loading a view rebuilt while a settings window holds a rendering change, then applies the change once it closes", async () => {
-    const project = createEmptyProject("Rendering");
-    documents.projectDocument = project;
-    documents.openDocuments = [{ id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" }, content: createDefaultScene() }];
+    const scene = createDefaultScene();
+    const open = (content: typeof scene) => {
+      documents.openDocuments = [{ id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" }, content }];
+    };
+    open(scene);
     const { rerender } = renderViewport();
     const ready = () => waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
     await ready();
-    const fades = () => handle.setRenderSettings.mock.calls.map(([settings]) => (settings as { shadows: { fadeFraction: number } }).shadows.fadeFraction);
+    const distances = () => handle.setRenderSettings.mock.calls.map(([settings]) => (settings as { shadows: { distance: number } }).shadows.distance);
     const release = holdRenderingUpdates();
     try {
-      const { render } = project.settings;
-      documents.projectDocument = { ...project, settings: { ...project.settings, render: { ...render, shadows: normalizeShadowProjectSettings({ ...render.shadows, fadeFraction: 0.4 }) } } };
+      open({ ...scene, settings: { ...scene.settings, shadowOverrides: { distance: 8000 } } });
       rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
       // The GPU context comes back: the loading dialog must not wait for the window it covers to close.
       const restored = handle.engine.onContextRestoredObservable.add.mock.calls.at(-1)![0] as () => void;
@@ -1365,11 +1355,11 @@ describe("ViewportPanel engine", () => {
       await waitFor(() => expect(createEngineMock).toHaveBeenCalledTimes(2));
       await ready();
       await waitFor(() => expect(screen.queryByTestId("scene-loading-dialog")).toBeNull());
-      expect(fades()).not.toContain(0.4);
+      expect(distances()).not.toContain(8000);
     } finally {
       act(() => release());
     }
-    await waitFor(() => expect(fades()).toContain(0.4));
+    await waitFor(() => expect(distances()).toContain(8000));
     await ready();
   });
 
