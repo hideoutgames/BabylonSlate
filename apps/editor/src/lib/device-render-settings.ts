@@ -37,15 +37,16 @@ export function qualityLevelName(level: QualityLevel | "custom"): string {
 }
 
 /**
- * The Resolution Scale a package starts with when it is below what its quality level sets by itself, in whole
- * percentages beside that level's; null at or above it, and with Pixelated Upscaling, which draws in full whatever the
- * scale. A Custom group keeps the level it was edited from.
+ * The Resolution Scale a package starts with when it is below what its Resolution Quality level sets by itself, in
+ * whole percentages beside that level's; null at or above it, and with Pixelated Upscaling, which draws in full
+ * whatever the scale. A Custom group keeps the level it was edited from.
  */
 export function loweredResolutionScale(scalability: ScalabilitySettings, pixelated: boolean): { percent: number; level: string; levelPercent: number } | null {
   const { scale, preset, profile } = resolveRenderingQuality(scalability).resolution;
   const level = preset && preset !== "custom" ? preset : profile ?? DEFAULT_QUALITY_LEVEL;
   const own = RENDER_QUALITY_PROFILES[level].resolution.scale;
-  if (pixelated || scale >= own) return null;
+  // Typed sums (0.95-0.05-0.05) miss the level's number by a rounding error.
+  if (pixelated || own - scale < 1e-6) return null;
   const levelPercent = Math.round(own * 100);
   // Never rounds up to the level's own number.
   return { percent: Math.min(levelPercent - 1, Math.round(scale * 100)), level: qualityLevelName(level), levelPercent };

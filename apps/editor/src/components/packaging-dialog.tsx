@@ -364,7 +364,7 @@ export function PackagingDialog({
                     <TriangleAlertIcon className="text-(--warning)" />
                     <AlertTitle>Resolution Scale Is {lowered.percent}%</AlertTitle>
                     <AlertDescription>
-                      {lowered.level} quality sets {lowered.levelPercent}%, so the world looks softer than at that level. Change it in {projectScalability ? "Project Settings > Export > Packaged Scalability" : "Engine Settings > Scalability"}.
+                      {lowered.level} Resolution Quality sets {lowered.levelPercent}%, so the world looks softer than at that level. Change it in {projectScalability ? "Project Settings > Export > Packaged Scalability" : "Engine Settings > Scalability"}.
                     </AlertDescription>
                   </Alert>
                 ) : null}

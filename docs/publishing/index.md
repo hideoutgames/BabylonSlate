@@ -31,7 +31,7 @@ The **Overall Quality** in the **Packaging** window is the quality players start
 
 - A device starts at **Medium**, so a game is packaged at Medium unless you change it in **Engine Settings > Scalability**.
 - A computer whose **Overall Quality** already shows High packages at High until you set it to **Medium** there.
-- When the game's **Resolution Scale** is below what its quality level sets by itself, the **Packaging** window warns with both values, such as **Resolution Scale Is 40%** where Medium sets 85%, since the world then looks softer than that level should. A level's own scale gives no warning: Low is 75%, Medium 85%, and High and Ultra 100%. A **Custom** group counts as the level it was changed from. A project whose **Upscaling** is **Pixelated** always draws at full resolution and gets no warning.
+- When the game's **Resolution Scale** is below what its **Resolution Quality** level sets by itself, the **Packaging** window warns with both values, such as **Resolution Scale Is 40%** where Medium sets 85%, since the world then looks softer than that level should. A level's own scale gives no warning: Low is 75%, Medium 85%, and High and Ultra 100%. **Custom** counts as the level it was changed from. A project whose **Upscaling** is **Pixelated** always draws at full resolution and gets no warning.
 - For a game that also runs on phones, package at Medium or lower, or lower the quality on slower devices [from a script](../graphics/index.md#change-quality-from-scripts). Phones and tablets still limit textures and very large shadow maps: see [Scalability](../graphics/index.md#scalability).
 
 ### Packaged Scalability

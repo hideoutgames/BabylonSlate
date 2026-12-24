@@ -192,13 +192,13 @@ describe("Packaged Scalability", () => {
     const saved = vi.fn();
     render(<Page saved={saved} />);
     expect(override().getAttribute("aria-checked")).toBe("false");
-    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium sets 85%).");
+    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%).");
     expect(section().queryByLabelText("Overall Quality")).toBeNull();
 
     fireEvent.click(override());
     // Turning it on changes nothing about the package until a value is edited.
     expect(saved).toHaveBeenLastCalledWith({ enabled: true, ...device });
-    expect(status()).toBe("Packages start with this project's Scalability, whichever device makes them: Overall Quality Custom, Resolution Scale 40% (Medium sets 85%).");
+    expect(status()).toBe("Packages start with this project's Scalability, whichever device makes them: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%).");
     expect((section().getByLabelText("Resolution Scale") as HTMLInputElement).value).toBe("0.4");
     expect(section().getByLabelText("Shadow Distance")).toBeTruthy();
   });
@@ -221,7 +221,7 @@ describe("Packaged Scalability", () => {
 
     fireEvent.click(override());
     expect(saved).toHaveBeenLastCalledWith({ ...edited, enabled: false });
-    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium sets 85%). This project's own values are kept but not used.");
+    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%). This project's own values are kept but not used.");
     fireEvent.click(override());
     expect(saved).toHaveBeenLastCalledWith(edited);
   });

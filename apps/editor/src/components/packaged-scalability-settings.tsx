@@ -23,7 +23,7 @@ import { ShadowSettingsFields } from "./shadow-settings-fields";
 function startingSummary(scalability: ScalabilitySettings, pixelated: boolean): string {
   const overall = `Overall Quality ${qualityLevelName(overallQualityLabel(resolveRenderingQuality(scalability)))}`;
   const lowered = loweredResolutionScale(scalability, pixelated);
-  return lowered ? `${overall}, Resolution Scale ${lowered.percent}% (${lowered.level} sets ${lowered.levelPercent}%).` : `${overall}.`;
+  return lowered ? `${overall}, Resolution Scale ${lowered.percent}% (${lowered.level} Resolution Quality sets ${lowered.levelPercent}%).` : `${overall}.`;
 }
 
 /**
