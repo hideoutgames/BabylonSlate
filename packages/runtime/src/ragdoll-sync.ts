@@ -3,6 +3,7 @@ import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
 import { RagdollPhysics, type Vec3 } from "@haptic/physics";
 import { actorParentGuid, composeActorWorldTransforms } from "./actor-world-transform";
+import { componentLabel } from "./component-label";
 import { blendPhysicsPose } from "./physics-interpolation";
 import { actorLocalPhysicsTransform, type PhysicsPoseTracker, type PhysicsWorldSync } from "./physics-sync";
 import { sameDescriptor } from "./physics-preparation";
@@ -370,7 +371,7 @@ export class RagdollWorldSync implements RuntimeSubsystem {
     state.component.setVariable("status", "failed");
     this.host.physics().suppressActorBody(state.actor, false);
     this.host.emit({ type: "clearRagdollPose", slotId: state.slotId, requestId: state.requestId });
-    this.host.error(new Error(`Ragdoll ${state.component.guid} on actor ${state.actor.guid}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+    this.host.error(new Error(`${componentLabel(state.component)}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
   }
 }
 

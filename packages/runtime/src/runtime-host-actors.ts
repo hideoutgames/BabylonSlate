@@ -8,6 +8,7 @@ import {
   type EngineObject,
   type World,
 } from "@haptic/object-model";
+import { actorDisplayName } from "./actor-world-transform";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import { assetLoadError, type RuntimeAssetPreloads } from "./asset-preloads";
 import type { ScriptHost, ScriptHostServices, SpawnActorOptions } from "./script-host";
@@ -208,7 +209,7 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
     finishDeferredSpawn: (actor) => {
       if (!deferred.has(actor)) {
         if (actor.destroyed) return null;
-        throw new Error(`${actor.classId} (${actor.guid}) is not waiting to finish spawning; pass the result of Spawn Actor Deferred to Finish Deferred Spawn Actor once`);
+        throw new Error(`${actorDisplayName(actor)} is not waiting to finish spawning; pass the result of Spawn Actor Deferred to Finish Deferred Spawn Actor once`);
       }
       const preloadId = deferred.get(actor) ?? null;
       deferred.delete(actor);

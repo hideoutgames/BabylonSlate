@@ -16,7 +16,7 @@ import {
   type World,
 } from "@haptic/object-model";
 import type { PhysicsWorldKind } from "@haptic/physics";
-import { composeParentChildTransform, copyTransform } from "./actor-world-transform";
+import { actorDisplayName, composeParentChildTransform, copyTransform } from "./actor-world-transform";
 import { componentActorTransform } from "./component-actor-transform";
 import type { OwnerAdmission } from "./owner-admission";
 import type { RuntimeNavigation } from "./runtime-navigation";
@@ -276,7 +276,7 @@ export class SceneStreams implements RuntimeSubsystem {
       let prepared = document;
       const acquireScene = this.host.acquireScene();
       if (acquireScene) {
-        const acquisition = acquireScene(guid, { consumer: `SceneStreamingActor ${actor.guid} (${loadId})`, signal: stream.controller.signal,
+        const acquisition = acquireScene(guid, { consumer: `actor "${actorDisplayName(actor)}"`, signal: stream.controller.signal,
           stream: { actorGuid: actor.guid, streamLoadId: loadId } }).then((source) => {
           if (stream.controller.signal.aborted || this.streams.get(actor.guid) !== stream) {
             source.release();

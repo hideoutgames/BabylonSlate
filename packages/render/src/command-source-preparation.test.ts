@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSkyboxProperties, parseUIControl2DProperties } from "@haptic/core";
+import { AssetLoadError } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
 import { CommandSourcePreparation, commandSourceGuids } from "./command-source-preparation";
 
@@ -228,12 +229,17 @@ describe("cold command source preparation", () => {
     const errors: string[] = [];
     const applied: string[] = [];
     const preparation = new CommandSourcePreparation({ onError: (error) => { errors.push(error.message); } });
-    preparation.setLoader(async ([guid]) => guid === "broken" ? broken.promise : guid === "model" ? model.promise : () => undefined);
+    const consumers = new Set<string>();
+    preparation.setLoader(async ([guid], { consumer }) => {
+      consumers.add(consumer);
+      return guid === "broken" ? broken.promise : guid === "model" ? model.promise : () => undefined;
+    });
     const apply = (command: CommandMessage) => {
       applied.push(command.type === "assignMesh" ? `mesh ${command.meshAssetGuid}` : command.type === "assignMaterial" ? `material ${command.materialAssetGuid}`
         : command.type === "assignParticle" ? `effect ${command.particleSystemGuid}` : command.type);
     };
     const effect = (particleSystemGuid: string): CommandMessage => ({ type: "assignParticle", slotId: 7, actorGuid: "actor", componentId: "fx", particleSystemGuid });
+    preparation.receive({ type: "spawn", slotId: 7, actorGuid: "actor", classId: "Prop", actorName: "Crate" }, apply);
     preparation.receive({ type: "assignMaterial", slotId: 7, materialAssetGuid: "broken", componentId: "body" }, apply);
     preparation.receive({ type: "assignMaterial", slotId: 7, materialAssetGuid: "paint" }, apply);
     preparation.receive(effect("sparks"), apply);
@@ -246,14 +252,30 @@ describe("cold command source preparation", () => {
     // Those sent before the one still loading apply in the order they were sent; the rest wait for it.
     expect(applied).toEqual(["material paint", "effect sparks"]);
     model.resolve(() => undefined);
-    await expect(preparation.whenReady([7])).rejects.toThrow("Assets broken for actor slot 7 failed: Missing source file");
+    await expect(preparation.whenReady([7])).rejects.toThrow('Assets broken for actor "Crate" failed: Missing source file');
     expect(applied).toEqual(["material paint", "effect sparks", "mesh model", "attachToBone"]);
+    // What the loader's own errors call it.
+    expect([...consumers]).toEqual(['actor "Crate"']);
     // The failure stays on record for readiness, and holds nothing sent afterwards back.
     preparation.receive(effect("smoke"), apply);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(applied).toEqual(["material paint", "effect sparks", "mesh model", "attachToBone", "effect smoke"]);
     await expect(preparation.whenReady([7])).rejects.toThrow("Missing source file");
-    expect(errors).toEqual(["Assets broken for actor slot 7 failed: Missing source file"]);
+    expect(errors).toEqual(['Assets broken for actor "Crate" failed: Missing source file']);
+    preparation.dispose();
+  });
+
+  it("reports a loader error that names the asset and its actor as it is, and an actor it was never told of as one", async () => {
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(async ([guid], { consumer }) => { throw new AssetLoadError("load", guid, consumer, "Missing source file"); });
+    preparation.receive({ type: "spawn", slotId: 7, actorGuid: "actor", classId: "Prop", actorName: "Crate" }, () => {});
+    preparation.receive(mesh("model"), () => {});
+    await expect(preparation.whenReady([7])).rejects.toThrow(/^Asset model requested by actor "Crate": Missing source file$/);
+    expect(preparation.actorName(7)).toBe("Crate");
+    // The slot's next actor never reads as the one before it.
+    preparation.receive({ type: "despawn", slotId: 7, actorGuid: "actor" }, () => {});
+    preparation.receive(mesh("model"), () => {});
+    await expect(preparation.whenReady([7])).rejects.toThrow(/^Asset model requested by an actor: Missing source file$/);
     preparation.dispose();
   });
 

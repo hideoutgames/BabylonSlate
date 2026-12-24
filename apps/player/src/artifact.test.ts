@@ -467,7 +467,7 @@ describe("loadGameFromFiles", () => {
       ],
     });
     if (!packed.ok) throw new Error(packed.error);
-    await expect(loadGameFromFiles(packed.value.files)).rejects.toThrow(`${type} raw is not a packed ${type} asset.`);
+    await expect(loadGameFromFiles(packed.value.files)).rejects.toThrow(`Asset raw requested by the game's systems: ${type} "Raw" is not a packed ${type} asset.`);
   });
 
   it("loads packed SceneLayer documents onto the compositor library", async () => {
@@ -751,7 +751,7 @@ it("rejects a corrupt deferred deployed file without reading it during startup a
   } finally { game.dispose?.(); }
 });
 
-it("names a deployed asset whose data file is missing by its name and path, with its guid last", async () => {
+it("names a deployed asset whose data file is missing by its name and path, without its guid", async () => {
   const scene = encoder.encode(JSON.stringify(createDefaultScene()));
   const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
     { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, requiredDependencies: [] },
@@ -764,7 +764,7 @@ it("names a deployed asset whose data file is missing by its name and path, with
   const game = await loadGameFromFiles(files);
   try {
     await expect(game.acquireScene!("b", { consumer: "offline stream", signal: new AbortController().signal }))
-      .rejects.toThrow(`Scene "Second" (Levels/Second.hasset) has no data file ${pathB} in this export. Asset b.`);
+      .rejects.toThrow(/: Scene "Second" \(Levels\/Second\.hasset\) has no data file assets\/\S+\.bin in this export\.$/);
   } finally { game.dispose?.(); }
 });
 

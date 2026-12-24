@@ -136,6 +136,7 @@ async function fixture(withWater = false, saveGame?: SaveGameConfiguration, with
     playVisualStates: () => [], playMeshMaterialNames: () => [], isFreeCamEnabled: () => false,
     whenEditorModelsReady: async () => {}, whenMaterialTexturesReady: async () => {},
     prewarmSceneMaterials: async () => {}, presentFirstFrame: vi.fn(async () => {}),
+    actorName: (slotId: number) => slotId === 12 ? "Crate" : undefined,
     unlockAudio: async () => {},
     scheduler: { invalidate: vi.fn(), acquireObstruction: vi.fn(() => () => {}), stats: () => ({ renderedFps: 0 }), gameFrameIntervalMs: () => 1000 / 60 },
   };
@@ -1051,7 +1052,7 @@ describe("player startup and Stop ownership", () => {
     const worker = TestWorker.instances[0]!;
     worker.command({ channel: "command", payload: { type: "assetPreload", preloadId: "load", ownerId: "actor", assetGuids: ["world"], priority } });
     await vi.waitFor(() => expect(handle.acquireSceneSources).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ prepare: true, priority })));
-    expect(acquireAssets).toHaveBeenCalledWith(["world"], expect.objectContaining({ consumer: "preload:actor", priority }));
+    expect(acquireAssets).toHaveBeenCalledWith(["world"], expect.objectContaining({ consumer: "the game's scripts", priority }));
   });
   it("waits for worker Class registration before completing a cold preload", async () => {
     const { game, canvas } = await fixture();
@@ -1248,14 +1249,14 @@ describe("player startup and Stop ownership", () => {
     const worker = TestWorker.instances[0]!;
     worker.command({ channel: "command", payload: { type: "sceneLoading", sceneAssetGuid: "world", sceneLoadId: 1 } });
     worker.command({ channel: "command", payload: { type: "sceneLoadFailed", sceneAssetGuid: "world", sceneLoadId: 1,
-      message: "Material textures did not become ready before the loading deadline\nsecond line" } });
+      message: "Stalled compiling \"glow\" for \"actor-12|9ab1\"\nsecond line" } });
     const screen = document.querySelector<HTMLElement>('[data-testid="player-error"]')!;
     expect(screen.hidden).toBe(false);
     expect([...screen.querySelectorAll("p")].map((line) => line.textContent))
-      .toEqual(["The game stopped because of an error.", "Material textures did not become ready before the loading deadline"]);
+      .toEqual(["The game stopped because of an error.", 'Stalled compiling "glow" for actor "Crate"']);
     expect(screen.querySelector('[data-testid="player-error-copy"]')?.textContent).toBe("Copy Error Details");
     const report = screen.querySelector('[data-testid="player-error-details"]')?.textContent;
-    expect(report).toContain("Failed: scene load\nScene: world\nLoad phase: Preparing Scene\n");
+    expect(report).toContain('Failed: scene load\nScene: "World" (assets/Levels/World.scene.hasset)\nLoad phase: Preparing Scene\n');
     expect(report).toContain("Error stack:\n");
     expect(report).toContain("Packaged for: web\n");
   });

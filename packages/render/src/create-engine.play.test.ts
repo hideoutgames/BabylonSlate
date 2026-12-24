@@ -3000,8 +3000,12 @@ describe("Play createEngine view", () => {
       first.name = "slow-albedo";
       const second = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, handle.scene, false);
       second.name = "stuck-normal";
+      // An asset's texture is named by its upload address, which says nothing to a reader: the asset's id does.
+      const asset = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, handle.scene, false);
+      asset.name = handle.resourceCache.acquireTexture("stone", handle.engine, new Uint8Array([1, 2, 3, 4])).resource.name;
       first.getInternalTexture()!.isReady = false;
       second.getInternalTexture()!.isReady = false;
+      asset.getInternalTexture()!.isReady = false;
       let outcome: "ready" | Error | null = null;
       const pending = handle.whenMaterialTexturesReady().then(() => { outcome = "ready"; }, (error: Error) => { outcome = error; });
       // Progress just before the stall budget keeps the load alive past the total budget.
@@ -3014,7 +3018,7 @@ describe("Play createEngine view", () => {
       await pending;
       expect(outcome).toBeInstanceOf(Error);
       expect((outcome as unknown as Error).message).toBe(
-        'Material textures did not become ready before the loading deadline. Still waiting for 1: texture "stuck-normal".',
+        'Material textures did not become ready before the loading deadline. Still waiting for 2: texture "stuck-normal", texture "stone".',
       );
     } finally {
       vi.useRealTimers();

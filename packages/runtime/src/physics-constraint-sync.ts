@@ -8,6 +8,7 @@ import {
   type Quat,
   type Vec3,
 } from "@haptic/physics";
+import { componentLabel } from "./component-label";
 import { sameDescriptor } from "./physics-preparation";
 import { componentOwners } from "./world-component-index";
 
@@ -210,7 +211,7 @@ export class PhysicsConstraintSync {
         } catch (error) {
           if (failure) continue;
           const detail = error instanceof Error ? error.message : String(error);
-          failure = new Error(`Physics constraint ${component.guid} on actor ${owner.guid}: ${detail}`, { cause: error });
+          failure = new Error(`${componentLabel(component)}: ${detail}`, { cause: error });
         }
       }
     }
