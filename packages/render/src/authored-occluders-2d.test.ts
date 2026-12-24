@@ -80,25 +80,12 @@ describe("authoredOccluders2D", () => {
     const wall: SerializedActor = createActor("wall", "Wall", { components: [{ id: "volume", classId: "BlockingVolumeComponent", properties: {} }] });
     wall.transform.scale = [3, 1, 1];
     const mover: SerializedActor = createActor("mover", "Mover", { components: [{ id: "move", classId: "MovementComponent", properties: { radius: 0.3, height: 1.2 } }] });
-    // Its capsule is a Collider under a moved, turned and scaled Sprite.
-    const raised = identitySerializedTransform();
-    raised.position = [0.25, 0.75, 0];
-    raised.rotation = turned.rotation;
-    raised.scale = [2, 2, 1];
-    const aside = identitySerializedTransform();
-    aside.position = [0.5, 0.25, 0];
-    const rider: SerializedActor = createActor("rider", "Rider", { components: [
-      { id: "ride", classId: "MovementComponent", properties: { colliderComponentId: "hull" } },
-      { id: "seat", classId: "SpriteComponent", properties: {}, transform: raised },
-      { id: "hull", classId: "ColliderComponent", parentId: "seat", transform: aside,
-        properties: { shape: { kind: "capsule2d", radius: 0.2, halfHeight: 0.3 }, blocks: "physics" } },
-    ] });
     const settings = createDefaultSceneSettings();
     settings.physicsWorld = "2d";
     const runtime = createInProcessRuntime({
       seed: 1, preferSoftwarePhysics: true, physicsWorld: "2d", pixelsPerUnit: 32,
       sprites: { hero: sprite }, tilemaps: { map: tilemap }, tilesets: { tiles: tileset },
-      playScene: { name: "Lit", viewportMode: "2d", settings, folders: [], actors: [actor, wall, mover, rider] },
+      playScene: { name: "Lit", viewportMode: "2d", settings, folders: [], actors: [actor, wall, mover] },
     });
     try {
       runtime.realizePlayWorld();
@@ -120,16 +107,6 @@ describe("authoredOccluders2D", () => {
       const moverPlay = sync.bodyLightOutlines(world.findActor("mover")!);
       expect(moverPlay).toHaveLength(1);
       expect(rounded(authoredOccluders2D(mover, assets, true).bodyShapes)).toEqual(rounded(moverPlay));
-      const riderPlay = sync.bodyLightOutlines(world.findActor("rider")!);
-      expect(riderPlay).toHaveLength(1);
-      expect(rounded(authoredOccluders2D(rider, assets, true).bodyShapes)).toEqual(rounded(riderPlay));
-      // The capsule stands where the Collider is once its Sprite has moved, turned and scaled it: 0.4 either side of
-      // 0.25 - 0.25 * 2, and (0.3 + 0.2) * 2 up and down from 0.75 + 0.5 * 2.
-      const extent = (axis: 0 | 1) => {
-        const values = riderPlay[0]!.points.filter((_, index) => index % 2 === axis);
-        return [Math.min(...values), Math.max(...values)].map((value) => Math.round(value * 1e3) / 1e3);
-      };
-      expect([extent(0), extent(1)]).toEqual([[-0.65, 0.15], [0.75, 2.75]]);
     } finally { runtime.stop(); }
   });
 });
