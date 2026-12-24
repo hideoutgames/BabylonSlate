@@ -324,9 +324,10 @@ function AnimGraphVariablesList() {
               className="flex flex-col gap-1 px-1"
               data-testid={`anim-graph-variable-${variable.id}`}
             >
-              <div className="flex min-h-[var(--chrome-row,28px)] items-center gap-1">
+              {/* Too narrow for a readable name, the row's actions go under it. */}
+              <div className="flex min-h-[var(--chrome-row,28px)] flex-wrap items-center gap-1">
                 <CommitTextInput
-                  className="h-7 min-h-7"
+                  className="h-7 min-h-7 min-w-28 flex-1"
                   value={variable.name}
                   aria-label="Variable Name"
                   data-testid={`anim-graph-variable-name-${variable.id}`}
@@ -366,41 +367,43 @@ function AnimGraphVariablesList() {
                     );
                   }}
                 />
-                <IconActionButton
-                  label="Duplicate Variable"
-                  variant="ghost"
-                  data-testid={`anim-graph-variable-duplicate-${variable.id}`}
-                  onClick={() => {
-                    const duplicated = duplicateAnimGraphVariable(doc, variable.id);
-                    if (duplicated) commit(duplicated.doc);
-                  }}
-                >
-                  <CopyPlusIcon />
-                </IconActionButton>
-                <IconActionButton
-                  label="Remove Variable"
-                  variant="ghost"
-                  data-testid={`anim-graph-variable-remove-${variable.id}`}
-                  onClick={() =>
-                    // Its Get and Set nodes in the graph's own state, rule and Animation Object graphs.
-                    deleteCheck.requestDelete({
-                      owner: { path: documentId, name: assetName, content: doc },
-                      targets: [{ kind: "animVariable", variableId: variable.id }],
-                      label: variable.name,
-                      perform: () => {
-                        const current = latestDoc();
-                        commit(
-                          commitAnimGraphVariables(
-                            current,
-                            current.variables.filter((row) => row.id !== variable.id),
-                          ),
-                        );
-                      },
-                    })
-                  }
-                >
-                  <Trash2Icon />
-                </IconActionButton>
+                <div className="ml-auto flex items-center gap-1">
+                  <IconActionButton
+                    label="Duplicate Variable"
+                    variant="ghost"
+                    data-testid={`anim-graph-variable-duplicate-${variable.id}`}
+                    onClick={() => {
+                      const duplicated = duplicateAnimGraphVariable(doc, variable.id);
+                      if (duplicated) commit(duplicated.doc);
+                    }}
+                  >
+                    <CopyPlusIcon />
+                  </IconActionButton>
+                  <IconActionButton
+                    label="Remove Variable"
+                    variant="ghost"
+                    data-testid={`anim-graph-variable-remove-${variable.id}`}
+                    onClick={() =>
+                      // Its Get and Set nodes in the graph's own state, rule and Animation Object graphs.
+                      deleteCheck.requestDelete({
+                        owner: { path: documentId, name: assetName, content: doc },
+                        targets: [{ kind: "animVariable", variableId: variable.id }],
+                        label: variable.name,
+                        perform: () => {
+                          const current = latestDoc();
+                          commit(
+                            commitAnimGraphVariables(
+                              current,
+                              current.variables.filter((row) => row.id !== variable.id),
+                            ),
+                          );
+                        },
+                      })
+                    }
+                  >
+                    <Trash2Icon />
+                  </IconActionButton>
+                </div>
               </div>
               {variable.typeId === "tag" || variable.typeId === "vec3" || variable.typeId === "rotator" ||
                 (variable.typeId === "struct" && variable.typeClassId === "engine:TagContainer") ? (

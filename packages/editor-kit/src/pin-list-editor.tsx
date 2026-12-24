@@ -348,9 +348,10 @@ export function PinListEditor({
         return (
           <div
             key={row.id}
-            className="flex flex-nowrap items-center gap-1"
+            // Too narrow for a readable name (a small panel, a large Text Size), the row's actions go under it.
+            className="flex flex-wrap items-center gap-1"
           >
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex min-w-[min(100%,8rem)] flex-1 flex-col gap-1">
             <div
               className={cn(
                 "flex min-h-[var(--chrome-row,28px)] items-center gap-1.5 rounded-sm pl-2 pr-0.5 transition-colors motion-reduce:transition-none pointer-coarse:min-h-[var(--touch-control)]",
@@ -585,6 +586,7 @@ export function PinListEditor({
             </div>
             {readOnly ? null : (
               <ListRowActions
+                className="ml-auto"
                 index={index}
                 count={rows.length}
                 name={pinRowLabel(row)}
