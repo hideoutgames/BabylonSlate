@@ -33,7 +33,7 @@ if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1")
   test.use({ launchOptions: { args: ["--enable-precise-memory-info"] } });
 
 interface StorageCall { at: number; op: string; path: string; end: number | null }
-type RouteHost = { __storageCalls: StorageCall[]; __openMarks: Record<string, number>; __longTasks: Array<[number, number]>; __hapticTest?: Record<string, (...args: unknown[]) => unknown> };
+type RouteHost = { __storageCalls: StorageCall[]; __openMarks: Record<string, number>; __longTasks: Array<[number, number]>; __programLinks: Array<[number, string, string]>; __hapticTest?: Record<string, (...args: unknown[]) => unknown> };
 
 /** Page-level hooks installed before the editor boots: every request to the storage worker, and long tasks. */
 async function installHooks(page: Page): Promise<void> {
@@ -57,6 +57,15 @@ async function installHooks(page: Page): Promise<void> {
     };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch, { once: true });
     else watch();
+    // Every program link, with its shader's name and what asked for it.
+    const links: Array<[number, string, string]> = (host.__programLinks = []);
+    const link = WebGL2RenderingContext.prototype.linkProgram;
+    WebGL2RenderingContext.prototype.linkProgram = function (this: WebGL2RenderingContext, program: WebGLProgram) {
+      const names = (this.getAttachedShaders(program) ?? []).map((shader) => /SHADER_NAME\s+(?:vertex|fragment):(\S+)/.exec(this.getShaderSource(shader) ?? "")?.[1] ?? "?");
+      const stack = (new Error().stack ?? "").split("\n").slice(2, 40).map((line) => /at (?:async )?(?:new )?([^\s(]+)/.exec(line)?.[1] ?? "").filter((name) => name.length > 6 && !name.startsWith("http"));
+      links.push([performance.now(), names.join("+"), stack.join("<")]);
+      return link.call(this, program);
+    };
     const pending = new WeakMap<Worker, Map<number, StorageCall>>();
     const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void;
     Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
@@ -337,7 +346,11 @@ test("large project route", async ({ page }, testInfo) => {
       await waitForPlayLoaded(page, LONG_MS);
       return { bootTimings: await page.evaluate(() => (globalThis as unknown as { __hapticPlayTest?: { bootTimings?: () => unknown } }).__hapticPlayTest?.bootTimings?.() ?? null) };
     });
-    await page.waitForTimeout(1_000);
+    // A program linked now holds up a frame of the running game: nothing warmed it while the Scene loaded.
+    const loadedAt = await page.evaluate(() => performance.now());
+    await page.waitForTimeout(5_000);
+    const late = await page.evaluate((from) => (globalThis as unknown as RouteHost).__programLinks.filter(([at]) => at >= from).map(([at, shader, stack]) => ({ afterMs: Math.round(at - from), shader, stack })), loadedAt);
+    Object.assign(steps[name] as object, { programsLinkedInPlay: late });
     await step(`${name}-stop`, async () => {
       await page.getByTestId("play-overlay-close").click();
       await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 60_000 });

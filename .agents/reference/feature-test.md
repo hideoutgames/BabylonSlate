@@ -254,6 +254,22 @@ A switched quality is saved before the first scene opens; scene edits a flight l
 | `HAPTIC_PERF_SETTLE_MS` | 8000 | How long after ready the settled window keeps counting |
 | `HAPTIC_PERF_LABEL`, `HAPTIC_PERF_OUT` | none | Label; extra report path |
 
+### Project scale
+
+What opening, searching, saving, importing, renaming, deleting, playing and exporting cost in a project of realistic size. Two opt-in measurements share generated projects: the Feature Test starter's assets copied into `assets/Area01/`, `Area02/` and so on, each copy with its own guids and class ids ([`large-project.ts`](../../apps/editor/src/testing/large-project.ts); ten copies are about 5,300 assets in 320 folders). Nothing generated is committed. Compare storage calls, which do not depend on the machine; neither asserts a time.
+
+- [`project-scale.bench.test.ts`](../../apps/editor/src/services/project-scale.bench.test.ts) (`HAPTIC_SCALE_BENCH=1 pnpm test <file>`; its header lists its variables) runs `ProjectService` over a real folder through the desktop's storage path without a window, and counts every call the renderer would make to the main process. `HAPTIC_SCALE_DIR` keeps the generated projects.
+- `e2e/large-project-route.spec.ts` (`HAPTIC_PERF_PROJECT=<absolute project folder>`, through `playwright.perf.config.ts`) writes such a project into the browser's storage, opens it and times each step from the click to its result, with the storage worker's calls and the main thread's long tasks. The import steps make numeric PNGs (16 of 2048 px, two of 4096 px) and a 980,000-triangle GLB at run time.
+
+| Env | Default | Effect |
+| --- | --- | --- |
+| `HAPTIC_PERF_STEPS` | all | Comma list of `rescan`, `search`, `save`, `play`, `play-again`, `preview-build`, `import-textures`, `import-model`, `rename`, `delete`, `reopen` |
+| `HAPTIC_PERF_SCENE` | `assets/main.scene.hasset` | The Scene opened and played |
+| `HAPTIC_PERF_PROFILE` | off | `1` with `HAPTIC_PERF_OUT`: a CPU profile of each step's main thread beside the report |
+| `HAPTIC_PERF_LABEL`, `HAPTIC_PERF_OUT` | none | Label; extra report path |
+
+The Homepage's boot intro holds clicks for 2.6 s from the start of the page, so the `homepage` step reports when the project was listed (`listedMs`) beside its end, and `open` starts after it. The first run on a machine can open a Scene seconds slower than the next, all of it in the shader stages (`timings.warmShadersMs`, `presentFirstFrameMs`): measured 5.5 s, then 1.4 s, with the same storage calls. Discard it.
+
 ### Heap route
 
 `e2e/feature-test-heap-route.spec.ts` (opt-in `HAPTIC_PERF_HEAP=1`, same config) looks for memory that grows with every frame. It creates FeatureTest, then for each scene measures the page's live JavaScript heap over a window of the editor's viewport and a window of Play, and times Stop. Live heap is read through the DevTools protocol after a forced collection (`HeapProfiler.collectGarbage`, `Runtime.getHeapUsage`), so garbage does not count; a heap that grows steadily while nothing changes is a leak. Each window reports its readings, the growth in megabytes per minute (least squares over the readings) and what it allocated that is still alive at its end, by allocating function, from the sampling heap profiler: the test build is minified, so read those names from a build that is not (`vite build --minify false`). Stop's time is there because a leak that registers observers pays for them at Stop, one removal each. It asserts only that the route ran cleanly, unless `HAPTIC_PERF_HEAP_BUDGET` gives a rate neither window may exceed. A real GPU (`perf-gpu`) is needed for main-scene Play.
