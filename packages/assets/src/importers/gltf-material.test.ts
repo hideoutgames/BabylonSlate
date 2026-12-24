@@ -92,6 +92,24 @@ describe("imported glTF material graphs", () => {
     expect(validateMaterialDocument(unlit.document, { textureExists: () => true })).toEqual([]);
   });
 
+  it("places its nodes to be read from left to right, clear of one another", () => {
+    const transform = { extensions: { KHR_texture_transform: { offset: [0.5, 0] } } };
+    const { document } = importedGltfMaterial("Wall", { name: "Wall", unlit: false, albedoImageIndex: 0, textureImages: [0, 1, 2, 3], source: {
+      pbrMetallicRoughness: { baseColorTexture: { index: 0, ...transform }, metallicRoughnessTexture: { index: 1 } },
+      emissiveTexture: { index: 2, ...transform }, occlusionTexture: { index: 1 }, normalTexture: { index: 3 }, alphaMode: "MASK",
+    } }, ["albedo", "packed", "glow", "bumps"]);
+    const at = new Map(document.nodes.map(({ id, position }) => [id, position]));
+    for (const { sourceNodeId, targetNodeId } of document.edges) expect(at.get(targetNodeId)!.x - at.get(sourceNodeId)!.x).toBeGreaterThan(400);
+    // A Texture Sample is the tallest, with its title and seven outputs of 44 px.
+    const samples = document.nodes.filter(({ type }) => type === "texture.sample");
+    expect(samples).toHaveLength(5);
+    for (const sample of samples) {
+      const below = document.nodes.filter(({ position }) => position.x === sample.position.x && position.y > sample.position.y);
+      for (const { position } of below) expect(position.y - sample.position.y).toBeGreaterThan(400);
+    }
+    expect(new Set(document.nodes.map(({ position }) => `${position.x} ${position.y}`)).size).toBe(document.nodes.length);
+  });
+
   it("filters a texture whose sampler magnifies NEAREST as nearest, and draws a texture with no image by its factor", () => {
     const result = importedGltfMaterial("Palette", { name: "Palette", unlit: false, albedoImageIndex: 0, textureImages: [0, null], nearestTextures: [true, false], source: {
       pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicRoughnessTexture: { index: 1 }, metallicFactor: 0.25 },

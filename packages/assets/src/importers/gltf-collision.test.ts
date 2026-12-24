@@ -3,7 +3,7 @@ import { extractGltfCollisionMesh } from "../glb-geometry";
 import { modelStartsWithCollision, normalizeModelPayload } from "../model-payload";
 import type { ModelSimpleCollider } from "../simple-collision";
 import { boxMesh, capsuleMesh, joinedMesh, sceneGlb, towerGlb, turnedMesh, type FixtureMesh, type FixtureNode } from "../test-support/collision-glb";
-import { ONE_BY_ONE_PNG } from "../test-support/glb-fixtures";
+import { ONE_BY_ONE_PNG, withFixtureClips, type FixtureTrack } from "../test-support/glb-fixtures";
 import { encodeGlbJsonBin, splitGlbJsonBin } from "./glb-parse";
 import { namedCollision, takeGltfCollision } from "./gltf-collision";
 import { importModel } from "./model";
@@ -325,6 +325,18 @@ describe("a Model imported from a file with collision meshes", () => {
     expect((source.images as Json[]).map(({ name }) => name)).toEqual(["Bark", "Dirt"]);
     // The occluder is baked from what is drawn: the 2 m rock, not the 10 m hull.
     expect(payload.occluder?.boundsMax).toEqual([100, 100, 100]);
+  });
+
+  it("still moves the texture a clip names by its Material's place in the file, once a Material before it is gone", async () => {
+    const move = (material: number): FixtureTrack => ({
+      target: `/materials/${material}/pbrMetallicRoughness/baseColorTexture/extensions/KHR_texture_transform/offset`,
+      interpolation: "STEP", times: [0, 1, 2], values: [[0, 0], [0.5, 0], [0, 0]],
+    });
+    const drawn = [{ name: "UCX_Rock", mesh: boxMesh([5, 5, 5]), material: 0 }, { ...ROCK, material: 1 }, { name: "Path", mesh: boxMesh([1, 1, 1]), material: 2 }];
+    const materials = [...textured.materials, { name: "Path", pbrMetallicRoughness: { baseColorTexture: { index: 2 } } }];
+    const results = await importRock(withFixtureClips(sceneGlb(drawn, { ...textured, materials }), { Flow: [move(1)], Debug: [move(0)] }));
+    const moving = results.filter(({ type, payload }) => type === "Material" && (payload.nodes as Json[]).some((node) => node.type === "input.time"));
+    expect(moving.map(({ name }) => name)).toEqual(["rock_Moss"]);
   });
 
   it("keeps a Material a drawn mesh shares, and an emptied node that carries another mesh", async () => {
