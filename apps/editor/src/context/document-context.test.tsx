@@ -1243,6 +1243,25 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().assetRegistry!.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Actor");
   });
 
+  it("asks Lock on Edit for a Parent Class change, which is the Class's first edit, and not for a refused one", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    const hosts = await signedInHosts();
+    await act(() => documents().sourceControl.configure({
+      settings: { ...MANUAL_SOURCE_CONTROL, lockOnEdit: "ask" }, projectKey: documents().projectGuid,
+      platform: "electron", testMode: true, hosts, fake: new FakeLockProvider(),
+    }));
+    expect(await act(() => actions.reparentClassDocument(id, "Missing"))).not.toBeNull();
+    expect(documents().sourceControl.lockPrompt).toEqual([]);
+    expect(await act(() => actions.reparentClassDocument(id, "Hero"))).toBeNull();
+    expect(documents().sourceControl.lockPrompt).toEqual([MAIN_CLASS_FILE]);
+  });
+
   it("refuses to rewrite a Scene someone else has locked when a Class or Material it uses is deleted", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;

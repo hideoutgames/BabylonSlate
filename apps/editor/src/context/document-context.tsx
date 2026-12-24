@@ -69,6 +69,7 @@ import { prefabAncestors, rehomeOrphanedOverrides } from "../lib/prefab-componen
 import { mergePrefabComponents } from "../lib/prefab-preview";
 import { ProjectSaveState } from "../lib/project-save-state";
 import { lockedWriteRefusal, refusingLockedScenes } from "../lib/locked-writes";
+import { afterMutatingApply } from "../lib/document-lock-apply";
 import {
   AssetFormatVersionError,
 } from "@haptic/assets";
@@ -949,6 +950,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         return error instanceof Error ? error.message : String(error);
       }
+      void afterMutatingApply(sourceControlRef.current, doc.ref.path);
       // The graph signature does not cover the header's parent, so Compile
       // would otherwise keep the previous parent.
       setLastCompiledSignature(null);
