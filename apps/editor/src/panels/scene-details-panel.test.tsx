@@ -805,6 +805,15 @@ describe("shared actor Details", () => {
     ).toEqual(["Renamed", "Renamed", "Control"]);
   });
 
+  it("sends no blank text to the selected actors' names", () => {
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const name = screen.getByTestId("property-actor-name");
+    name.focus();
+    fireEvent.change(name, { target: { value: "  " } });
+    fireEvent.blur(name);
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
   it("locks every selected actor from a mixed Locked and drops them from the selection", () => {
     scene().actors[1]!.locked = true;
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);

@@ -36,7 +36,7 @@ A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Me
 
 - Works in world scenes and in Scene Layers.
 - The shape kinds depend on the scene's **Physics World**, 3D or 2D. Scene Layers use 2D shapes.
-- A Collider is always drawn as a dashed outline in the editor.
+- In the editor, a Collider draws a dashed outline while it is selected, or while anything it is under is: a component, its actor or a parent actor. Turn on **Show Collisions** in the viewport's **View** menu to see every Collider.
 - A blocking Collider runs [Event On Hit](../scripting/class/event-on-hit.md). A trigger runs [Event On Begin Overlap](../scripting/class/event-on-begin-overlap.md) and [Event On End Overlap](../scripting/class/event-on-end-overlap.md).
 - Name layers in **Project Settings > Physics > Collision Layers** and define presets in **Collision Presets**. Layer and Collision Responses are read only unless the Collision Preset is Custom. Two colliders block each other only when both Block the other's Layer; Overlap on either side makes them overlap instead. See [Collision](../physics/collision.md#collision-presets).
 - An actor can have several Colliders.

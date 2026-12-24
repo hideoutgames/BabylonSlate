@@ -33,7 +33,10 @@ export function dragArmDelayMs(): number {
   return Math.round(holdMs / 2);
 }
 
-/** Longest gap between the two taps of a double-tap. */
+/**
+ * Longest gap between the two taps of a double-tap, measured between the taps' own events (`event.timeStamp`): read
+ * when a handler runs, a busy page would stretch the gap and miss the tap.
+ */
 export function doubleTapWindowMs(): number {
   return doubleTapMs;
 }

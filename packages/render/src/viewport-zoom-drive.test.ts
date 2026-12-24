@@ -111,9 +111,11 @@ describe("createViewportZoomDrive", () => {
     expect(factors).toHaveLength(60);
     expect(product()).toBeCloseTo(3, 6);
 
-    // A stalled frame counts at most 50 ms.
+    // As far per second at 10 frames a second as at 60; a stalled frame counts at most 250 ms.
+    for (let i = 0; i < 10; i += 1) pump(100);
+    expect(product()).toBeCloseTo(3 * 3, 6);
     pump(500);
-    expect(product()).toBeCloseTo(3 * 3 ** 0.05, 6);
+    expect(product()).toBeCloseTo(3 * 3 * 3 ** 0.25, 6);
 
     const before = factors.length;
     drive.stop();

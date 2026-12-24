@@ -359,7 +359,7 @@ export function PrefabComponentDetails({
         <ComponentSectionRows title={sections.layout.length || renderTransformRows.length ? componentTypeLabel(component.classId) : undefined}
           rows={sections.own} data-testid={`own-grid-${component.id}`} inserts={[
             ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (
-              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)} />
+              <div key="options" className="px-2 py-1.5"><NamedListEditor title="Options" itemLabel="Option" addPlaceholder="New Option" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)} /></div>
             ) }] : []),
             ...(component.classId === "2DRichTextComponent" ? [{ before: "appearStart", node: (
               <ProjectRichTextAppearModesField

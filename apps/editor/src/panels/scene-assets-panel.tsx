@@ -552,7 +552,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
       }
       select(id, event.shiftKey ? { range: true } : modifier ? { additive: true } : undefined);
       if ("key" in event || event.shiftKey || modifier) return;
-      const now = Date.now();
+      const now = event.timeStamp;
       const last = lastTapRef.current;
       if (last && last.id === id && now - last.at <= doubleTapWindowMs()) {
         lastTapRef.current = null;

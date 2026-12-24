@@ -119,13 +119,13 @@ export function InlineRenameInput({ value, onDone, validate, className, "aria-la
 
 /** Calls `onDoubleTap` for a second touch/pen tap within the double-tap window; mouse uses native dblclick. */
 export function useDoubleTap(onDoubleTap: () => void) {
-  const last = useRef(0);
+  const last = useRef(-Infinity);
   return (event: PointerEvent) => {
     if (event.pointerType === "mouse") return;
-    const now = Date.now();
+    const now = event.timeStamp;
     // Taps within the Double-Tap Time count as a double-tap rename gesture.
     if (now - last.current <= doubleTapWindowMs()) {
-      last.current = 0;
+      last.current = -Infinity;
       onDoubleTap();
     } else last.current = now;
   };

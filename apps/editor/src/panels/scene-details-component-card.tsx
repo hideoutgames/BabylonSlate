@@ -312,7 +312,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
           {layoutRows.length ? <PropertyGrid title="Layout" rows={layoutRows} data-testid={`layout-grid-${component.id}`} /> : null}
           <ComponentSectionRows title={ownTitle} rows={rows} data-testid={`own-grid-${component.id}`} inserts={showExtras ? [
             ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (
-              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => updateActor(entry => ({ ...entry, components: entry.components.map(candidate => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, options } } : candidate) }))} />
+              <div key="options" className="px-2 py-1.5"><NamedListEditor title="Options" itemLabel="Option" addPlaceholder="New Option" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => updateActor(entry => ({ ...entry, components: entry.components.map(candidate => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, options } } : candidate) }))} /></div>
             ) }] : []),
             ...(component.classId === "2DRichTextComponent" ? [{ before: "appearStart", node: (
               <ProjectRichTextAppearModesField
