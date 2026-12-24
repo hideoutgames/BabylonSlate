@@ -40,7 +40,7 @@ describe("NewProjectStorage", () => {
     const held = (await storage.readBinaryRange("assets/A.hasset", 0, 0)).revision;
     expect(calls).toEqual([]);
 
-    const stored = await storage.storeHeld("project.json", "last");
+    const stored = await storage.storeHeld("project.json");
     expect(calls).toEqual(["mkdir assets/Deep", "mkdir plugins", ...["assets/A.hasset", "assets/Deep/B.hasset", "project.json"].map((path) => `writeBinary ${path}`)]);
     const a = stored.find((file) => file.path === "assets/A.hasset")!;
     expect(a.heldRevision).toBe(held);
@@ -62,7 +62,7 @@ describe("NewProjectStorage", () => {
       await new Promise((resolve) => setTimeout(resolve, 1));
       try { return await write(...args); } finally { running -= 1; }
     });
-    expect(await storage.storeHeld("project.json", "last")).toHaveLength(20);
+    expect(await storage.storeHeld("project.json")).toHaveLength(20);
     expect(most).toBe(8);
   });
 
@@ -72,7 +72,7 @@ describe("NewProjectStorage", () => {
     await storage.writeText("assets/A.hasset", "mine");
     await storage.writeText("project.json", "{}");
     await disk.writeText("assets/A.hasset", "theirs");
-    await expect(storage.storeHeld("project.json", "last")).rejects.toSatisfy(isStorageWriteConflict);
+    await expect(storage.storeHeld("project.json")).rejects.toSatisfy(isStorageWriteConflict);
     expect(await disk.readText("assets/A.hasset")).toBe("theirs");
     // The project is not complete, so it has no project.json; what was held is still there until it is dropped.
     expect(await disk.exists("project.json")).toBe(false);
@@ -94,7 +94,7 @@ describe("NewProjectStorage", () => {
       await new Promise((resolve) => setTimeout(resolve, 2));
       try { return await write(path, ...args); } finally { running -= 1; }
     });
-    await expect(storage.storeHeld("project.json", "last")).rejects.toThrow("disk full");
+    await expect(storage.storeHeld("project.json")).rejects.toThrow("disk full");
     expect(running).toBe(0);
     expect(await disk.exists("project.json")).toBe(false);
   });
@@ -109,7 +109,7 @@ describe("NewProjectStorage", () => {
     const taken = new Promise<void>((resolve) => { release = resolve; });
     const write = disk.writeBinary.bind(disk);
     const writing = vi.spyOn(disk, "writeBinary").mockImplementation(async (...args) => { await taken; return write(...args); });
-    const storing = storage.storeHeld("project.json", "last");
+    const storing = storage.storeHeld("project.json");
     await vi.waitFor(() => expect(writing).toHaveBeenCalledTimes(2));
     const later = [storage.writeText("assets/A.hasset", "second"), storage.remove("assets/B.hasset")];
     release();
@@ -125,21 +125,38 @@ describe("NewProjectStorage", () => {
     await storage.writeText("a.txt", "held");
     await storage.openDocumentsProject("Other");
     expect(await storage.exists("a.txt")).toBe(false);
-    expect(await storage.storeHeld("project.json", "last")).toEqual([]);
+    expect(await storage.storeHeld("project.json")).toEqual([]);
     await storage.writeText("b.txt", "written");
     expect(await disk.readText("b.txt")).toBe("written");
     expect(storage.hasStrongSourceRevisions).toBe(true);
     expect(storage.getCurrentFolder()).toEqual(disk.getCurrentFolder());
   });
 
-  it("stores project.json before the rest where the caller asks for it", async () => {
+  it.each(["project.json", "assets/A.hasset"])("takes back a %s the host stored but could not answer for, and leaves another program's", async (failing) => {
     const { disk, storage } = await fixture();
-    await storage.holdWrites();
-    await storage.writeText("assets/A.hasset", "a");
-    await storage.writeText("project.json", "{}");
-    const calls = diskCalls(disk);
-    await storage.storeHeld("project.json", "first");
-    expect(calls).toEqual(["writeBinary project.json", "mkdir assets", "writeBinary assets/A.hasset"]);
+    const write = disk.writeBinary.bind(disk);
+    const fill = async () => {
+      await storage.holdWrites();
+      await storage.writeText("assets/A.hasset", "a");
+      await storage.writeText("project.json", "{}");
+      await expect(storage.storeHeld("project.json")).rejects.toThrow("no answer");
+      await storage.undo();
+      storage.dropHeld();
+    };
+    const writing = vi.spyOn(disk, "writeBinary").mockImplementation(async (path, ...args) => {
+      const written = await write(path, ...args);
+      if (path === failing) throw new Error("no answer");
+      return written;
+    });
+    await fill();
+    expect(await disk.readdir("")).toEqual([]);
+    writing.mockImplementation(async (path, data, ...args) => {
+      if (path !== failing) return write(path, data, ...args);
+      await write(path, new TextEncoder().encode("theirs"));
+      throw new Error("no answer");
+    });
+    await fill();
+    expect(await disk.readText(failing)).toBe("theirs");
   });
 
   it("holds nothing of the folders that go straight through, and shows them beside what it holds", async () => {
@@ -153,7 +170,7 @@ describe("NewProjectStorage", () => {
     expect(await storage.readText("./plugins/Pack/plugin.hasset")).toBe("plugin");
     expect((await storage.readdir("")).map((entry) => entry.name)).toEqual(["assets", "plugins", "pluginsNotes.txt"]);
     expect((await storage.readdir("plugins")).map((entry) => entry.name)).toEqual(["Pack"]);
-    expect((await storage.storeHeld("project.json", "last")).map((file) => file.path).sort()).toEqual(["assets/A.hasset", "pluginsNotes.txt"]);
+    expect((await storage.storeHeld("project.json")).map((file) => file.path).sort()).toEqual(["assets/A.hasset", "pluginsNotes.txt"]);
   });
 
   it("keeps only an asset file's bytes for the index", async () => {
@@ -161,7 +178,7 @@ describe("NewProjectStorage", () => {
     await storage.holdWrites();
     await storage.writeText("assets/A.hasset", "a");
     await storage.writeText("assets/.blobs/abc", "blob");
-    const stored = await storage.storeHeld("project.json", "last");
+    const stored = await storage.storeHeld("project.json");
     expect(Object.fromEntries(stored.map((file) => [file.path, file.bytes && new TextDecoder().decode(file.bytes)])))
       .toEqual({ "assets/A.hasset": "a", "assets/.blobs/abc": null });
   });
@@ -174,7 +191,7 @@ describe("NewProjectStorage", () => {
     await storage.writeText("project.json", "{}");
     // Another program's file, in a folder of ours and in the way of one of our files.
     await disk.writeText("assets/Deep/B.hasset", "theirs");
-    await expect(storage.storeHeld("project.json", "first")).rejects.toSatisfy(isStorageWriteConflict);
+    await expect(storage.storeHeld("project.json")).rejects.toSatisfy(isStorageWriteConflict);
     await storage.undo();
     storage.dropHeld();
     expect((await disk.readdir("")).map((entry) => entry.name)).toEqual(["assets"]);
@@ -193,7 +210,7 @@ describe("NewProjectStorage", () => {
       if (writes === 9) await storage.openDocumentsProject("Other");
       return write(...args);
     });
-    await expect(storage.storeHeld("project.json", "last")).rejects.toThrow("Another project folder was opened");
+    await expect(storage.storeHeld("project.json")).rejects.toThrow("Another project folder was opened");
     expect(writes).toBeLessThan(30);
     await disk.writeText("assets/0.hasset", "theirs");
     await storage.undo();
@@ -210,7 +227,7 @@ describe("NewProjectStorage", () => {
     await storage.holdWrites();
     await storage.writeText("a.txt", "held");
     expect(await storage.withReadScope!((reader) => reader.readText("a.txt"))).toBe("held");
-    await storage.storeHeld("project.json", "last");
+    await storage.storeHeld("project.json");
     expect(await storage.withReadScope!((reader) => reader.readText("a.txt"))).toBe("held");
   });
 });

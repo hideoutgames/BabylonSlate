@@ -1124,7 +1124,7 @@ describe("project round-trip", () => {
     expect(await storage.readText("notes.txt")).toBe("kept");
   });
 
-  it("leaves a picked folder as it was when its new project cannot be stored, writes project.json first there, and can try again", async () => {
+  it("leaves a picked folder as it was when its new project cannot be stored, and can try again with project.json last", async () => {
     const storage = new MemoryStorageAdapter("documents");
     const written: string[] = [];
     const write = storage.writeBinary.bind(storage);
@@ -1135,13 +1135,14 @@ describe("project round-trip", () => {
     });
     const service = new ProjectService(storage);
     await expect(service.createEmptyProject("Picked", { kind: "blank", pickFolder: true })).rejects.toThrow("The disk is full.");
-    // No creation marker tells this folder: one cut short by a killed app still opens.
-    expect(written[0]).toBe(PROJECT_FILE);
+    expect(written).not.toContain(PROJECT_FILE);
     expect(await storage.readdir("")).toEqual([]);
     full = false;
     const { created } = await service.createEmptyProject("Picked", { kind: "blank", pickFolder: true });
     expect(created).toBe(true);
     expect(await storage.exists(MAIN_SCENE_FILE)).toBe(true);
+    // No creation marker tells this folder, so one cut short by a killed app must not look like a project.
+    expect(written.at(-1)).toBe(PROJECT_FILE);
   });
 
   it("indexes a new project from its files where a write does not answer the time it left", async () => {

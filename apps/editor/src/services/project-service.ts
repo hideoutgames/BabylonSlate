@@ -868,18 +868,16 @@ export class ProjectService {
 
   /**
    * Fills the empty project folder with `fill` in memory and then stores it (`NewProjectStorage`): each file is written
-   * once, several at a time. `marked`: the folder carries the creation marker, so a creation cut short is told by its
-   * missing `project.json`, which comes last; in any other folder that file comes first, since nothing else would open
-   * or clear what is there. The plugins and extensions copied in are written straight away. A failure takes back what it
-   * wrote.
+   * once, several at a time and `project.json` last, so a creation cut short never looks like a project. The plugins
+   * and extensions copied in are written straight away. A failure takes back what it wrote.
    */
-  private async fillNewProject<T>(marked: boolean, fill: () => Promise<T>, progress?: StepProgress): Promise<T> {
+  private async fillNewProject<T>(fill: () => Promise<T>, progress?: StepProgress): Promise<T> {
     await this.newProject.holdWrites([PLUGINS_DIR, EXTENSIONS_DIR]);
     try {
       const filled = await fill();
       const registry = this.assetRegistry;
       const store = async () => {
-        const stored = await this.newProject.storeHeld(PROJECT_FILE, marked ? "last" : "first");
+        const stored = await this.newProject.storeHeld(PROJECT_FILE);
         this.adoptCodeSourceRevisions(new Map(stored.map((file) => [file.heldRevision, file.written.revision])));
         await mapWithConcurrency(stored, STORED_INDEX_CONCURRENCY, async ({ path, bytes, written }) => {
           if (bytes) await registry?.indexWrittenPath(path, bytes, written);
@@ -1070,7 +1068,7 @@ export class ProjectService {
       }
       await assertEmptyProjectFolder(this.storage);
       progress?.advance();
-      return { ...(await this.fillNewProject(false, () => this.scaffoldNewProject(projectName, options.kind, options, progress), progress)), created: true };
+      return { ...(await this.fillNewProject(() => this.scaffoldNewProject(projectName, options.kind, options, progress), progress)), created: true };
     }
     const owned = await openOwnedDocumentsProject(this.storage, projectName);
     if (await this.storage.exists(PROJECT_FILE) && !owned.createdHere) {
@@ -1079,7 +1077,7 @@ export class ProjectService {
     await assertEmptyProjectFolder(this.storage);
     progress?.advance();
     const result = await scaffoldOwnedProject(this.storage, owned, () =>
-      this.fillNewProject(owned.createdHere, () => this.scaffoldNewProject(projectName, options?.kind, options, progress), progress),
+      this.fillNewProject(() => this.scaffoldNewProject(projectName, options?.kind, options, progress), progress),
     );
     return { ...result, created: true };
   }
@@ -1349,7 +1347,7 @@ export class ProjectService {
     const hasProject = await this.storage.exists(PROJECT_FILE);
     if (!hasProject) {
       await assertEmptyProjectFolder(this.storage);
-      return this.fillNewProject(false, () => this.scaffoldNewProject(folder.name));
+      return this.fillNewProject(() => this.scaffoldNewProject(folder.name));
     }
 
     const { document, guid } = readProjectManifest(await this.storage.readText(PROJECT_FILE), this.migrations);

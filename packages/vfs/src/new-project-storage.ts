@@ -1,4 +1,4 @@
-import { mapWithConcurrency } from "@haptic/core";
+import { isStorageWriteConflict, mapWithConcurrency } from "@haptic/core";
 import type {
   DirEntry,
   FileStat,
@@ -26,8 +26,13 @@ export interface StoredFile {
   written: StorageWriteResult;
 }
 
-/** What a filling put in the inner storage. */
-type Created = { files: Set<string>; folders: Set<string> };
+/**
+ * What a filling put in the inner storage. `unsure`: the bytes of files whose write failed, which the host may have
+ * stored all the same (it wrote the file, then could not answer for it).
+ */
+type Created = { files: Set<string>; folders: Set<string>; unsure: Map<string, Uint8Array> };
+
+const nothingCreated = (): Created => ({ files: new Set(), folders: new Set(), unsure: new Map() });
 
 /**
  * A `ProjectStorage` over another that can fill a new, empty project folder in memory and store it in one go. A starter
@@ -40,7 +45,7 @@ export class NewProjectStorage implements ProjectStorage {
   private held: MemoryStorageAdapter | null = null;
   /** Folders of the project root that are not held (`holdWrites`). */
   private through: readonly string[] = [];
-  private created: Created = { files: new Set(), folders: new Set() };
+  private created: Created = nothingCreated();
   /** Ends once the held files are stored: a change made meanwhile waits for it, and goes to the inner storage. */
   private storing: Promise<void> | null = null;
   private readonly inner: ProjectStorage;
@@ -91,17 +96,16 @@ export class NewProjectStorage implements ProjectStorage {
     await held.openDocumentsProject("held");
     this.held = held;
     this.through = through;
-    this.created = { files: new Set(), folders: new Set() };
+    this.created = nothingCreated();
   }
 
   /**
    * Stores the held files: the folders, then the files, with `manifest` after every other, so a project that has it is
-   * complete, or before them where nothing else tells a folder cut short from any other (`order`). A file some other
-   * program put there meanwhile is not replaced. Returns what each write answered, since a file has another revision in
-   * the inner storage than it had in memory. Rejects when one could not be stored; the rest are still held then, until
-   * `dropHeld`.
+   * complete and one cut short is no project. A file some other program put there meanwhile is not replaced. Returns
+   * what each write answered, since a file has another revision in the inner storage than it had in memory. Rejects when
+   * one could not be stored; the rest are still held then, until `dropHeld`.
    */
-  async storeHeld(manifest: string, order: "first" | "last"): Promise<StoredFile[]> {
+  async storeHeld(manifest: string): Promise<StoredFile[]> {
     const { held, created } = this;
     if (!held) return [];
     let finished!: () => void;
@@ -125,12 +129,16 @@ export class NewProjectStorage implements ProjectStorage {
         const [bytes, { revision }] = await Promise.all([held.readBinary(path), held.readBinaryRange(path, 0, 0)]);
         // Another folder was bound meanwhile (`bind`): none of these files is for it.
         if (this.held !== held) throw new Error("Another project folder was opened before the new project was stored.");
-        const written = await this.inner.writeBinary(path, bytes, { expectedRevision: null });
+        let written: StorageWriteResult;
+        try {
+          written = await this.inner.writeBinary(path, bytes, { expectedRevision: null });
+        } catch (error) {
+          if (!isStorageWriteConflict(error)) created.unsure.set(path, bytes);
+          throw error;
+        }
         created.files.add(path);
         stored.push({ path, bytes: path.endsWith(".hasset") ? bytes : null, heldRevision: revision, written });
       };
-      const storeManifest = async () => { if (await held.exists(manifest)) await store(manifest); };
-      if (order === "first") await storeManifest();
       // One after another: some hosts create a second folder of one name for two writes that need it at once.
       for (const folder of folders) {
         if (this.held !== held) break;
@@ -138,7 +146,7 @@ export class NewProjectStorage implements ProjectStorage {
         created.folders.add(folder);
       }
       await mapWithConcurrency(paths, STORE_CONCURRENCY, store);
-      if (order === "last") await storeManifest();
+      if (await held.exists(manifest)) await store(manifest);
       this.release();
       return stored;
     } finally {
@@ -150,16 +158,22 @@ export class NewProjectStorage implements ProjectStorage {
   /** Forgets the held files; what is in the inner storage stays. */
   dropHeld(): void {
     this.release();
-    this.created = { files: new Set(), folders: new Set() };
+    this.created = nothingCreated();
   }
 
   /**
    * Removes the files this filling put in the inner storage and the folders that leaves empty, as far as it can: a
-   * creation that failed leaves the folder as it found it, for the next one.
+   * creation that failed leaves the folder as it found it, for the next one. The last file stored goes first, so
+   * the manifest never outlives another file.
    */
   async undo(): Promise<void> {
-    const { files, folders } = this.created;
-    for (const path of files) await this.inner.remove(path).catch(() => undefined);
+    const { files, folders, unsure } = this.created;
+    for (const [path, bytes] of [...unsure].reverse()) {
+      const stored = await this.inner.readBinary(path).catch(() => null);
+      // Another program's file, put there meanwhile, stays.
+      if (stored && sameBytes(stored, bytes)) files.add(path);
+    }
+    for (const path of [...files].reverse()) await this.inner.remove(path).catch(() => undefined);
     const all = new Set<string>();
     for (const path of [...files, ...[...folders].map((folder) => `${folder}/`)]) {
       const parts = path.split("/").slice(0, -1);
@@ -230,3 +244,7 @@ export class NewProjectStorage implements ProjectStorage {
 
 const noteFile = (created: Created, path: string) => { created.files.add(path); };
 const noteFolder = (created: Created, path: string) => { created.folders.add(path); };
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
