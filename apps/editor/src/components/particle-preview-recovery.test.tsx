@@ -334,11 +334,11 @@ describe("Particle preview recovery", () => {
     fireEvent.click(screen.getByTestId("particle-preview-restart"));
     expect(presenter.present).toHaveBeenCalledWith({ force: true });
 
-    // A running preview already draws every interval.
+    // A running preview draws by itself, but at half its rate while nobody touched it: an edit draws at once.
     harness.needsFrames = true;
     presenter.present.mockClear();
     view.rerender(preview(withRate(61)));
-    expect(presenter.present).not.toHaveBeenCalled();
+    expect(presenter.present).toHaveBeenCalledWith({ force: true });
   });
 
   it("draws an idle preview again after the WebGL context is restored", async () => {

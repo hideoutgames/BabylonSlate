@@ -20,7 +20,6 @@ import {
   ParticleService,
   acquireMaterialTexture,
   materialTextureSampling,
-  createMaterialPreviewPresenter,
   createParticleMaterialResolver,
   createParticlePreviewScene,
   installTextureBytes,
@@ -33,6 +32,7 @@ import {
 import { updateAppSettings, useParticlePreviewLoop } from "../context/app-settings-context";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { useOptionalPlay } from "../context/play-context";
+import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import { textureUploadSignature } from "../lib/texture-upload-signature";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
 import { createPreviewFrameLoop, type PreviewFrameLoop } from "../lib/preview-loop";
@@ -317,11 +317,9 @@ export function ParticlePreviewCanvas({
   /**
    * The presenter idles once a frame is drawn and no system needs frames (paused, or a
    * finished Once run). A change that alters the picture without a Scene signal asks for
-   * one more frame; a preview that is running already draws every interval, and one that
-   * resumes wakes through `needsFrames`.
+   * one more frame, and returns a running preview that was idle to its full rate.
    */
   const redraw = useCallback(() => {
-    if (serviceRef.current?.needsFrames()) return;
     presenterRef.current?.present({ force: true });
   }, []);
 
@@ -455,7 +453,7 @@ export function ParticlePreviewCanvas({
       const cache = resourceCacheForEngine(engine);
       host = createParticlePreviewScene(engine, { skybox: showSkybox });
       // Particle systems are not Babylon animatables: the service says when frames are needed.
-      presenter = createMaterialPreviewPresenter(host, canvas, {
+      presenter = createEditorPreviewPresenter(host, canvas, {
         suspended: overlay.isOpen,
         staticContent: true,
         animating: () => serviceRef.current?.needsFrames() ?? true,

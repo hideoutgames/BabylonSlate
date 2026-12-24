@@ -9,7 +9,6 @@ import {
   attachMaterialPreviewGestures,
   attachSkeletonPreview,
   bindPoseClip,
-  createMaterialPreviewPresenter,
   createModelPreviewScene,
   installPreviewEnvironment,
   setSceneRenderSettings,
@@ -22,6 +21,7 @@ import {
 } from "@haptic/render";
 import { useOptionalPlay } from "../context/play-context";
 import { useProjectState } from "../context/document-context";
+import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import type { AnimationPreviewClock } from "../lib/animation-preview-clock";
 import { useModelSlotMaterials } from "../lib/use-model-slot-materials";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
@@ -166,7 +166,7 @@ export function AnimationPreviewCanvas({
         // Bound before anything poses the Model, so the clip's channels rest at its bind pose.
         const clip = group ? bindPoseClip(group, undefined) : null;
         const rig = clip ? poseRigFor([clip]) : null;
-        presenter = createMaterialPreviewPresenter(host, canvas, {
+        presenter = createEditorPreviewPresenter(host, canvas, {
           maxFps: 30,
           staticContent: true,
           suspended: overlay.isOpen,
@@ -190,15 +190,19 @@ export function AnimationPreviewCanvas({
         // Each frame poses the clip at the clock's playhead when it moved, then redraws. The clock
         // owns time, so a paused loop resumes at the playhead it holds.
         let applied = Number.NaN;
+        let changes = clockRef.current.changes;
         const view = presenter;
         loop = loopRef.current = createPreviewFrameLoop(() => {
-          const at = clockRef.current.normalised();
+          const current = clockRef.current;
+          const at = current.normalised();
+          const force = current.changes !== changes;
+          changes = current.changes;
           if (clip && rig && at !== applied) {
             applied = at;
             applyPoseClip(rig, clip, clip.from + at * (clip.to - clip.from));
-            view.present({ force: true });
+            view.present({ motion: true, force });
           } else {
-            view.present();
+            view.present({ force });
           }
         }, () => view.present({ force: true }));
         loop.setActive(activeRef.current);

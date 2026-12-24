@@ -16,7 +16,6 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import {
   MaterialLibrary,
   attachMaterialPreviewGestures,
-  createMaterialPreviewPresenter,
   createMaterialPreviewScene,
   setSceneRenderSettings,
   acquireMaterialTexture,
@@ -64,6 +63,7 @@ import {
 import { usePlay } from "./play-context";
 import { useMaterialRenderControl } from "./material-render-control-context";
 import { useMaterialInstanceSources } from "./material-instance-sources";
+import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { textureUploadSignature } from "../lib/texture-upload-signature";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
@@ -406,7 +406,7 @@ export function MaterialEditingProvider({
         mesh: document?.preview.mesh ?? "cube",
       });
       installPreviewEnvironment(host.scene);
-      presenter = createMaterialPreviewPresenter(host, canvas, {
+      presenter = createEditorPreviewPresenter(host, canvas, {
         suspended: overlay.isOpen,
         onError: (message) => {
           dispatch({ type: "previewError", error: message });

@@ -39,7 +39,8 @@ import { resolveSceneRenderingQuality } from "./render-settings";
 import { DriverCompileWatch } from "./driver-compile";
 import { createDepthTextureTarget } from "./depth-texture-target";
 import { MAX_CAMERA_RADIUS, MIN_CAMERA_RADIUS } from "./editor-camera-state";
-import type { RenderScheduler } from "./render-scheduler";
+import { IDLE_HALF_RATE_DELAY_MS, type RenderScheduler } from "./render-scheduler";
+import { observeViewInput } from "./view-activity";
 import { createViewportZoomDrive, type ViewportZoomDirection, type ViewportZoomDrive } from "./viewport-zoom-drive";
 import type { HeldThreadBudget } from "./stall-deadline";
 import { refreshDecalMaterials, removeDecals, sceneDecalsPending, setDecalMaterialSource, upsertDecals } from "./decal-pass";
@@ -738,7 +739,12 @@ export function attachMaterialPreviewGestures(
 }
 
 export interface MaterialPreviewPresenter {
-  present: (options?: { force?: boolean }) => void;
+  /**
+   * Draws a frame that is due. `force` draws at once for something the person did (an edit, a camera move) or that
+   * loaded, and counts as activity; `motion` draws the next step of content that plays by itself, which does not: past
+   * the frame cap while the preview is watched over, at the cap once it is idle (`idleHalfRate`).
+   */
+  present: (options?: { force?: boolean; motion?: boolean }) => void;
   setFrozen: (frozen: boolean) => void;
   /**
    * Static content stops drawing once a complete frame has been read back and
@@ -778,6 +784,11 @@ function previewBufferSize(
  * forced present, a canvas resize, a Scene membership or material change
  * (the renderer's readiness-dirty signal, which covers models and textures
  * that finish loading), a running animation or `animating` content wakes it.
+ *
+ * With `idleHalfRate`, a preview that still draws after `IDLE_HALF_RATE_DELAY_MS`
+ * without activity (input over its canvas, a forced present, a Scene or size
+ * change, a frame that is not ready) does so at half its rate, as an editor
+ * viewport does.
  */
 /**
  * What a preview presenter draws: a Scene, its renderer and camera (whose output target it owns), and the mesh it
@@ -807,6 +818,8 @@ export function createMaterialPreviewPresenter(
     animating?: () => boolean;
     /** Polled by `present`: while true nothing draws and a forced redraw waits for it to clear. */
     suspended?: () => boolean;
+    /** Engine Settings Half Rate When Idle, polled by `present`. */
+    idleHalfRate?: () => boolean;
   } = {},
 ): MaterialPreviewPresenter {
   const maxSize = options.maxSize ?? MATERIAL_PREVIEW_MAX_SIZE;
@@ -819,6 +832,10 @@ export function createMaterialPreviewPresenter(
   let blitInFlight = false;
   let lastPresentMs = Number.NEGATIVE_INFINITY;
   let pendingForce = false;
+  // Activity since the last `present` that could draw, which timestamps it.
+  let activity = true;
+  let lastActivityMs = Number.NEGATIVE_INFINITY;
+  const stopInputWatch = observeViewInput(canvas, () => { activity = true; });
   let disposed = false;
   let staticContent = options.staticContent === true;
   // Counts `setStaticContent`, which tells the presenter that its content is another.
@@ -912,6 +929,17 @@ export function createMaterialPreviewPresenter(
     );
   };
 
+  /**
+   * How long after the last drawn frame the next is due at `at`. A little early is due too: animation frames jitter, and
+   * one that just misses its slot would wait for another (20 frames a second instead of 30 on a 60 Hz display).
+   */
+  const frameInterval = (at: number): number => {
+    const idle = at - lastActivityMs >= IDLE_HALF_RATE_DELAY_MS && options.idleHalfRate?.() === true;
+    // Playing content draws every display frame, so its half is the cap.
+    if (pendingForce) return idle ? minIntervalMs * 7 / 8 : 0;
+    return minIntervalMs * (idle ? 2 : 1) - minIntervalMs / 8;
+  };
+
   const blit = (texture: RenderTargetTexture, size: { width: number; height: number }) => {
     if (blitInFlight) return;
     blitInFlight = true;
@@ -954,14 +982,19 @@ export function createMaterialPreviewPresenter(
   return {
     present: (presentOptions) => {
       if (disposed) return;
-      pendingForce ||= presentOptions?.force === true;
+      if (presentOptions?.force) activity = true;
+      if (presentOptions?.force || presentOptions?.motion) pendingForce = true;
       if (frozen || blitInFlight || options.suspended?.()) return;
       if (settled) {
         if (!changedSinceSettled()) return;
         settled = false;
       }
       const at = now();
-      if (!pendingForce && at - lastPresentMs < minIntervalMs) return;
+      if (activity || host.renderer.readinessDirty) {
+        activity = false;
+        lastActivityMs = at;
+      }
+      if (at - lastPresentMs < frameInterval(at)) return;
       // e2e telemetry: refreshed per presentation attempt, not per requested frame.
       if (host.camera.radius !== undefined) canvas.dataset.cameraRadius = String(host.camera.radius);
       const size = bufferSize();
@@ -998,9 +1031,11 @@ export function createMaterialPreviewPresenter(
       staticContent = value;
       contentRevision += 1;
       settled = false;
+      activity = true;
     },
     dispose: () => {
       disposed = true;
+      stopInputWatch();
       resizes?.disconnect();
       releaseRtt();
     },
