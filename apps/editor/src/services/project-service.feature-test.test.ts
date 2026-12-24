@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { projectPathDiagnostics, projectRootFilePaths } from "../lib/project-path-diagnostics";
 import {
   documentKindForAssetType,
@@ -95,6 +95,7 @@ import { createEditorUtilityObjects, EDITOR_UTILITY_EVENTS, fireEditorUtilityEve
 import { loadOptionalEngineContent } from "../lib/engine-content";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
 import { FEATURE_TEST_CODE_CLASSES } from "../lib/feature-test/code";
+import { FEATURE_TEST_STARTER_FILES } from "../lib/feature-test/imports";
 import { FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME, FEATURE_TEST_PHYSICS_RATE } from "../lib/feature-test/physics";
 import { FEATURE_TEST_COLOR_PALETTE, FEATURE_TEST_EXPORT_SCALABILITY } from "../lib/feature-test/settings";
 import { JournalBuffer } from "../lib/journal-buffer";
@@ -115,6 +116,13 @@ import { runProjectScene } from "../testing/run-project-scene";
 
 /** Three seconds of Play: past every probe's Delay, the Game Instance's spawn and console command, and the streamed room. */
 const PLAY_TICKS = 180;
+
+/** The repository files the starter loaded, in order. */
+const { loadedContent } = vi.hoisted(() => ({ loadedContent: [] as string[] }));
+vi.mock("../lib/engine-content", async (original) => {
+  const content = await original<typeof import("../lib/engine-content")>();
+  return { ...content, loadEngineContentBytes: (path: string) => { loadedContent.push(path); return content.loadEngineContentBytes(path); } };
+});
 
 /** Source types FeatureTest imports from repository content. */
 const IMPORTED_ASSET_TYPES = ["Texture", "Model", "Skeleton", "Animation", "Material", "Font"] as const;
@@ -154,6 +162,10 @@ describe("FeatureTest starter", () => {
       ),
     );
   }
+
+  it("loads every repository file once, ahead of the import that takes it", () => {
+    expect(loadedContent.slice().sort()).toEqual([...new Set(FEATURE_TEST_STARTER_FILES)].sort());
+  });
 
   it("reopens cleanly with every asset resolved", () => {
     const assets = reopened.registry!.list();

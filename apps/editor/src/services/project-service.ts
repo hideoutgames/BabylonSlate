@@ -2,7 +2,7 @@ import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isS
 import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, codeSourcePathFor, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
-import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, PendingWriteStorage, pickImportFiles, saveFile, type PendingFlushResult } from "@haptic/vfs";
+import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, NewProjectStorage, PendingWriteStorage, pickImportFiles, saveFile, type PendingFlushResult } from "@haptic/vfs";
 import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
 import { clearDownsampledTextureCache } from "../lib/texture-downsample-client";
 import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunctionDocument, validateMaterialParameterNames } from "@haptic/shader-graph";
@@ -235,6 +235,8 @@ export class ProjectService {
   private readonly storage: ProjectStorage;
   /** Unsaved new assets: the pending writes of `storage`. */
   private readonly pendingWrites: PendingWriteStorage;
+  /** Under `storage`: holds a new project's files in memory while its starter fills it. */
+  private readonly newProject: NewProjectStorage;
   /** The files on disk only, for source control and other outside views of the folder. */
   private readonly publicStorage: ProjectStorage;
   /** The storage behind the admission guards, handed only to `withExclusiveWrites` work. */
@@ -298,6 +300,7 @@ export class ProjectService {
     } = {},
   ) {
     this.migrations = options.migrations ?? createDefaultMigrationRegistry();
+    storage = this.newProject = new NewProjectStorage(storage);
     this.unguardedStorage = storage;
     const guarded = guardProjectStorage(storage, this.writeAdmission, true);
     // Over the guard, so flushing pending files is admitted like any other write.
@@ -834,13 +837,7 @@ export class ProjectService {
     const write = async () => {
       const heldAt = new Map(this.pendingWrites.pendingPaths().map((path) => [path, registry?.getByPath(path)?.mtime ?? null]));
       const result = await this.pendingWrites.flush();
-      // A Code document opened while its asset was unsaved read its `.ts` at the pending revision: it now has the
-      // file's, or the next save would take the flush for an outside edit and write nothing.
-      const flushed = new Map(result.revisions.map((entry) => [entry.pending, entry.revision]));
-      for (const [key, known] of this.codeSourceRevisions) {
-        const revision = known === null ? undefined : flushed.get(known);
-        if (revision !== undefined) this.codeSourceRevisions.set(key, revision);
-      }
+      this.adoptCodeSourceRevisions(new Map(result.revisions.map((entry) => [entry.pending, entry.revision])));
       for (const path of result.written) {
         const indexed = await registry?.reindexPath(path);
         if (indexed) this.reportOwnAssetWrite({ path, previousMtime: heldAt.get(path) ?? null, mtime: indexed.mtime ?? null });
@@ -850,6 +847,38 @@ export class ProjectService {
     const result = registry ? await registry.withFolderWrite(write) : await write();
     if (result.written.length > 0) this.emitRegistryChange();
     return result;
+  }
+
+  /**
+   * A Code document read or saved while its `.ts` was held in memory knows it by that revision: it now has the file's
+   * (`revisions`), or the next save would take the write for an outside edit and write nothing.
+   */
+  private adoptCodeSourceRevisions(revisions: ReadonlyMap<string, string>): void {
+    for (const [key, known] of this.codeSourceRevisions) {
+      const revision = known === null ? undefined : revisions.get(known);
+      if (revision !== undefined) this.codeSourceRevisions.set(key, revision);
+    }
+  }
+
+  /**
+   * Fills the empty project folder with `fill` in memory and then stores it (`NewProjectStorage`): each file is written
+   * once, several at a time, and `project.json` last, so a creation cut short leaves no project that looks complete.
+   */
+  private async fillNewProject<T>(fill: () => Promise<T>): Promise<T> {
+    await this.newProject.holdWrites();
+    try {
+      const filled = await fill();
+      const registry = this.assetRegistry;
+      const store = async () => {
+        const stored = await this.newProject.storeHeld(PROJECT_FILE);
+        this.adoptCodeSourceRevisions(new Map(stored.map((file) => [file.heldRevision, file.written.revision])));
+        for (const file of stored) await registry?.indexWrittenPath(file.path, file.bytes, file.written);
+      };
+      await (registry ? registry.withFolderWrite(store) : store());
+      return filled;
+    } finally {
+      this.newProject.dropHeld();
+    }
   }
 
   /** Drops every unsaved new asset (Discard when closing the project): out of memory and out of the catalog. */
@@ -1026,7 +1055,7 @@ export class ProjectService {
       }
       await assertEmptyProjectFolder(this.storage);
       progress?.advance();
-      return { ...(await this.scaffoldNewProject(projectName, options.kind, options, progress)), created: true };
+      return { ...(await this.fillNewProject(() => this.scaffoldNewProject(projectName, options.kind, options, progress))), created: true };
     }
     const owned = await openOwnedDocumentsProject(this.storage, projectName);
     if (await this.storage.exists(PROJECT_FILE) && !owned.createdHere) {
@@ -1035,7 +1064,7 @@ export class ProjectService {
     await assertEmptyProjectFolder(this.storage);
     progress?.advance();
     const result = await scaffoldOwnedProject(this.storage, owned, () =>
-      this.scaffoldNewProject(projectName, options?.kind, options, progress),
+      this.fillNewProject(() => this.scaffoldNewProject(projectName, options?.kind, options, progress)),
     );
     return { ...result, created: true };
   }

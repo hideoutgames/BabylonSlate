@@ -1084,6 +1084,46 @@ describe("project round-trip", () => {
     expect(storage.getCurrentFolder()?.name).toBe("Broken");
   });
 
+  it.each(["blank", "empty", "2d"] as const)("writes each file of a new %s project once, its project.json last, and indexes it as stored", async (kind) => {
+    const storage = new MemoryStorageAdapter("documents");
+    const written: string[] = [];
+    let reads = 0;
+    const write = storage.writeBinary.bind(storage), readRange = storage.readBinaryRange.bind(storage);
+    vi.spyOn(storage, "writeBinary").mockImplementation((path, ...args) => { written.push(path); return write(path, ...args); });
+    vi.spyOn(storage, "readBinaryRange").mockImplementation((...args) => { reads += 1; return readRange(...args); });
+    const service = new ProjectService(storage);
+    await service.createEmptyProject("Once", { kind });
+    expect(written.filter((path) => path.endsWith(".hasset")).length).toBeGreaterThan(0);
+    // The creation marker comes first.
+    expect(written.slice(1)).toEqual([...new Set(written.slice(1))]);
+    expect(written.at(-1)).toBe(PROJECT_FILE);
+    expect(reads).toBe(0);
+    // The index names each stored file, so a read needs no other look at its header.
+    for (const { path, header, locator, mtime } of service.registry!.list().filter((asset) => asset.rootId === "project")) {
+      expect(locator?.storageRevision).toBe((await readRange(path, 0, 0)).revision);
+      expect(mtime).toBe((await storage.stat(path)).mtime);
+      expect(await service.registry!.getAssetLocator(header.guid)).toBe(locator);
+    }
+    const reopened = await new ProjectService(storage).loadCurrentProject();
+    expect(reopened.document.metadata.name).toBe("Once");
+  });
+
+  it("removes a project whose files could not all be stored, and creates it again under the same name", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const write = storage.writeBinary.bind(storage);
+    const full = vi.spyOn(storage, "writeBinary").mockImplementation((path, ...args) =>
+      path === MAIN_SCENE_FILE ? Promise.reject(new Error("The disk is full.")) : write(path, ...args));
+    const service = new ProjectService(storage);
+    await expect(service.createEmptyProject("Full", { kind: "blank" })).rejects.toThrow("The disk is full.");
+    expect(await storage.listProjects()).toEqual([]);
+    full.mockRestore();
+    await service.createEmptyProject("Full", { kind: "blank" });
+    expect(await storage.exists(MAIN_SCENE_FILE)).toBe(true);
+    // Everything goes to the disk again.
+    await service.storagePort.writeText("notes.txt", "kept");
+    expect(await storage.readText("notes.txt")).toBe("kept");
+  });
+
   it.each([true, false])("allows retrying an interrupted app-owned project (deleteProject supported: %s)", async (supportsDeleteProject) => {
     const storage = new MemoryStorageAdapter("documents");
     if (!supportsDeleteProject) Object.defineProperty(storage, "deleteProject", { value: undefined });
