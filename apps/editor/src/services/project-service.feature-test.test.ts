@@ -93,7 +93,7 @@ import {
 } from "../lib/content-browser-helpers";
 import { createEditorUtilityObjects, EDITOR_UTILITY_EVENTS, fireEditorUtilityEvent } from "../lib/editor-utility-scripts";
 import { loadOptionalEngineContent } from "../lib/engine-content";
-import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
+import { FEATURE_TEST_OPTIONAL_SLOTS, QUATERNIUS_VELOCIRAPTOR_PATH } from "../lib/feature-test/engine-content-files";
 import { FEATURE_TEST_CODE_CLASSES } from "../lib/feature-test/code";
 import { FEATURE_TEST_STARTER_FILES } from "../lib/feature-test/imports";
 import { FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME, FEATURE_TEST_PHYSICS_RATE } from "../lib/feature-test/physics";
@@ -172,8 +172,9 @@ describe("FeatureTest starter", () => {
     );
   }
 
-  it("loads every repository file once, ahead of the import that takes it", () => {
-    expect([...askedContent].sort()).toEqual([...FEATURE_TEST_STARTER_FILES].sort());
+  it("loads every repository file once, in the order the imports take them, the FBX first so it converts meanwhile", () => {
+    expect([...askedContent]).toEqual(FEATURE_TEST_STARTER_FILES);
+    expect(FEATURE_TEST_STARTER_FILES[0]).toBe(QUATERNIUS_VELOCIRAPTOR_PATH);
     expect(loadedContent.slice().sort()).toEqual([...FEATURE_TEST_STARTER_FILES].sort());
   });
 

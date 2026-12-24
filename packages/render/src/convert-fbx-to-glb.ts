@@ -79,6 +79,16 @@ function createFbxConverter(sidecars: readonly ModelImportFile[], signal?: Abort
   };
 }
 
+/** One FBX without texture files, on a worker of its own. Its bytes move there as `convertFbxImportBatch`'s do. */
+export async function convertFbxOnWorker(file: ModelImportFile): Promise<Uint8Array> {
+  const converter = createFbxConverter([]);
+  try {
+    return (await converter.convert(file)).bytes;
+  } finally {
+    converter.dispose();
+  }
+}
+
 /**
  * Converted models enter the existing canonical GLB asset importer. An FBX
  * file's bytes move to the converter when nothing else views their buffer, so

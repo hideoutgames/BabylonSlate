@@ -24,6 +24,25 @@ type Owner = {
 };
 const owners = new WeakMap<AbstractEngine, Owner>();
 
+/**
+ * Babylon 9.40.0's frame-time query, kept until its result is read: the one begun in a frame (a pair of timestamps where
+ * the context has them), and the one still running.
+ */
+type FrameQueryEngine = AbstractEngine & {
+  _gl?: WebGL2RenderingContext;
+  _gpuFrameTimeToken?: Record<"_startTimeQuery" | "_endTimeQuery" | "_timeElapsedQuery", WebGLQuery | null> | null;
+  _currentNonTimestampToken?: object | null;
+};
+
+/**
+ * Forgets a frame-time query of a graphics context since lost. Babylon keeps asking for its result, which never comes,
+ * and begins no other: each frame is an error (the query belongs to no live context), and frame times never resume.
+ */
+function forgetLostFrameQuery(engine: FrameQueryEngine): void {
+  engine._gpuFrameTimeToken = null;
+  engine._currentNonTimestampToken = null;
+}
+
 export function engineGpuTimingUnavailableReason(engine: AbstractEngine): string | null {
   if (!engine.getCaps().timerQuery) return "The active graphics context does not support GPU timer queries.";
   if (engine.isDisposed) return "The graphics engine has been disposed.";
@@ -40,6 +59,10 @@ export function acquireEngineGpuTiming(engine: AbstractEngine): EngineGpuTimingL
     const priorCapture = (engine as AbstractEngine & { _captureGPUFrameTime?: boolean })._captureGPUFrameTime === true;
     const instrument = new EngineInstrumentation(engine);
     owner = { instrument, priorCapture, leases: 0, disposed: false, detach: () => {} };
+    // A query left by an earlier owner, whose context was lost since.
+    const native: FrameQueryEngine = engine, token = native._gpuFrameTimeToken;
+    const left = token?._timeElapsedQuery ?? token?._startTimeQuery ?? token?._endTimeQuery;
+    if (left && native._gl && !native._gl.isQuery(left)) forgetLostFrameQuery(native);
     try { instrument.captureGPUFrameTime = true; }
     catch (error) {
       try { engine.captureGPUFrameTime(priorCapture); }
@@ -53,7 +76,11 @@ export function acquireEngineGpuTiming(engine: AbstractEngine): EngineGpuTimingL
       owners.delete(engine);
       owned.instrument.dispose();
     });
-    owner.detach = () => { engine.onDisposeObservable.remove(disposal); };
+    const restored = engine.onContextRestoredObservable.add(() => forgetLostFrameQuery(engine));
+    owner.detach = () => {
+      engine.onDisposeObservable.remove(disposal);
+      engine.onContextRestoredObservable.remove(restored);
+    };
   }
   const owned = owner;
   owned.leases++;

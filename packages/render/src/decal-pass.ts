@@ -2,6 +2,7 @@ import { Buffer, type VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import type { Engine } from "@babylonjs/core/Engines/engine";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 import type { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGraphRenderContext";
@@ -105,6 +106,8 @@ type DecalBatch = {
 /** Where each instance attribute starts in a decal's row, and the row's length, in floats. */
 const ROW = Object.fromEntries(DECAL_INSTANCE_ATTRIBUTES.map((name, index) => [name, index * 4])) as Record<(typeof DECAL_INSTANCE_ATTRIBUTES)[number], number>;
 const ROW_FLOATS = DECAL_INSTANCE_ATTRIBUTES.length * 4;
+/** Vertex array objects a slot keeps, one per Effect it drew with. */
+const MAX_SLOT_ARRAYS = 8;
 
 /**
  * The box one Material's decals draw: a unit cube outside `scene.meshes` (picking, culling, shadows and readiness
@@ -119,6 +122,8 @@ type DecalDrawSlot = {
   buffer: Buffer | null;
   /** The cube's vertex buffers and the instance rows' attributes, as one binding. */
   binding: Record<string, VertexBuffer> | null;
+  /** `binding` recorded for each Effect that drew it (each has its own attribute locations), so a draw binds it at once. */
+  arrays: Map<Effect, WebGLVertexArrayObject>;
   /** The rows of the draw being prepared, and their bits. */
   rows: Float32Array;
   bits: Uint32Array;
@@ -319,6 +324,7 @@ export class SceneDecalHost {
     onContextRestored(scene, () => {
       for (const slot of this.slots.values()) {
         slot.buffer = null;
+        slot.arrays.clear();
         slot.capacity = 0;
       }
     });
@@ -703,7 +709,7 @@ export class SceneDecalHost {
       // A decal receives the shadows the surface under it receives (the light block's receiver term).
       cube.receiveShadows = true;
       slot = {
-        material, cube, capacity: 0, awaited: null, buffer: null, binding: null,
+        material, cube, capacity: 0, awaited: null, buffer: null, binding: null, arrays: new Map(),
         rows: new Float32Array(0), bits: new Uint32Array(0), held: new Uint32Array(0),
       };
       this.slots.set(material, slot);
@@ -716,6 +722,7 @@ export class SceneDecalHost {
       slot.bits = new Uint32Array(slot.rows.buffer);
       slot.held = new Uint32Array(slot.rows.length);
       slot.buffer?.dispose();
+      this.releaseArrays(slot);
       // Instanced (divisor 1) and updatable: the pass writes a draw's rows in place.
       const buffer = slot.buffer = new Buffer(this.scene.getEngine(), slot.rows, true, ROW_FLOATS, false, true);
       slot.binding = {
@@ -733,7 +740,29 @@ export class SceneDecalHost {
     this.slots.delete(material);
     this.firstDraws.delete(material);
     slot.buffer?.dispose();
+    this.releaseArrays(slot);
     slot.cube.dispose();
+  }
+
+  private releaseArrays(slot: DecalDrawSlot): void {
+    for (const array of slot.arrays.values()) (this.scene.getEngine() as Engine).releaseVertexArrayObject(array);
+    slot.arrays.clear();
+  }
+
+  /** Binds the cube's vertices and the instance rows as `effect` reads them. */
+  private bindRows(slot: DecalDrawSlot, effect: Effect): void {
+    const engine = this.scene.getEngine() as Engine, indices = slot.cube.geometry!.getIndexBuffer()!;
+    if (!engine.getCaps().vertexArrayObject) {
+      engine.bindBuffers(slot.binding!, indices, effect);
+      return;
+    }
+    let array = slot.arrays.get(effect);
+    if (!array) {
+      // A Material's changed variants leave Effects behind: few are ever drawn in turn.
+      if (slot.arrays.size >= MAX_SLOT_ARRAYS) this.releaseArrays(slot);
+      slot.arrays.set(effect, array = engine.recordVertexArrayObject(slot.binding!, indices, effect));
+    }
+    engine.bindVertexArrayObject(array, indices);
   }
 
   /**
@@ -878,9 +907,7 @@ export class SceneDecalHost {
       // Front-face culling draws the OBB's far faces, so entering a decal volume never near-clips it. A mirrored
       // world (negative determinant) flips the cube's winding, so its batch culls the other side.
       engine.setState(true, 0, false, mirrored, false);
-      // The cube's vertices and the instance rows, bound as one set without a cached vertex array object: the rows are
-      // the pass's own instanced buffers, which a mesh's thin-instance binding left unbound for this program.
-      engine.bindBuffers(slot.binding!, slot.cube.geometry!.getIndexBuffer(), effect);
+      this.bindRows(slot, effect);
       // Every batch binds in full: a frozen Material skips its bindings when the previous draw used the same Effect.
       this.scene.resetCachedMaterial();
       slot.material.bindForSubMesh(IDENTITY, slot.cube, subMesh);
@@ -899,8 +926,8 @@ export class SceneDecalHost {
       context.bindTextureHandle(effect, DECAL_SCENE_DEPTH_SAMPLER, depthHandle);
       engine.setAlphaMode(slot.material.alphaMode);
       engine.drawElementsType(Material.TriangleFillMode, subMesh.indexStart, subMesh.indexCount, count);
-      // As Babylon after an instanced draw: the divisors go, so the next draw's attributes at these locations are not
-      // instanced.
+      // As Babylon after an instanced draw: the divisors set outside a vertex array object go, so the next draw's
+      // attributes at these locations are not instanced.
       engine.unbindInstanceAttributes();
       return true;
     };

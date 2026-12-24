@@ -142,6 +142,8 @@ test("the main pass's and the captures' GPU savings change no pixel", async ({ p
   expect(geometry.length).toBe(referenceGeometry.length);
   expect(geometry.every((pass) => / c@\S+ cd@\S+ x\d+ inv1$/.test(pass)), geometry.join("\n")).toBe(true);
   expect(current.glFrame.invalidates - reference.glFrame.invalidates).toBe(geometry.length);
+  // Every instanced draw binds vertex arrays recorded before, the Decals' too: a still frame describes no instanced buffer.
+  expect(current.glFrame.calls.vertexAttribDivisor ?? 0).toBe(0);
   // The Decals split the view's objects into three passes over one multisampled colour. Only the last one's resolve is
   // read, so only it resolves; the reference resolves after each.
   const colorResolves = (run: Run) => run.glFrame.passes.filter((pass) => / b\d+x\d+cd?$/.test(pass)).length;
