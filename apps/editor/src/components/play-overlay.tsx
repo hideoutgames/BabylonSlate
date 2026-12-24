@@ -85,7 +85,7 @@ import { useBreakpointStore } from "../context/breakpoints-context";
 import { playConsoleCommands } from "../lib/play-console";
 import { profileDefaultsFromSettings } from "../lib/play-debugger-defaults";
 import { runProfilerConsoleCommand, withProfilerHelp } from "../lib/profiler-console";
-import { BREAKPOINT_PAUSE_CODE, type ScriptBundleEntry, type SessionPauseCause } from "@haptic/bridge";
+import type { ScriptBundleEntry, SessionPauseCause } from "@haptic/bridge";
 import { applyPlayPreviewCanvasLayout, playOverlayContainer } from "../lib/play-preview-aspect";
 import type { PlayPhysicsSettings } from "../services/play-physics";
 import type {
@@ -163,6 +163,9 @@ export interface PlayOverlayProps {
   loopCount?: number;
   inputAssets?: import("@haptic/core").InputAssetDefinition[];
   dataAssets?: import("@haptic/core").DataAssetCatalogEntry[];
+  curveAssets?: import("@haptic/core").CurveAssetCatalogEntry[];
+  cameraShakeAssets?: import("@haptic/core").CameraShakeCatalogEntry[];
+  timelineClipAssets?: import("@haptic/core").TimelineClipAssetCatalogEntry[];
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   assetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
   /** Project assets the packaged set leaves out; Asset Registry queries that miss them warn. */
@@ -302,7 +305,7 @@ function patchHudReadout(hud: LiveValue<PlayHudReadout>, patch: Partial<PlayHudR
  * The Stats HUD fed from live values: stats ticks and polls render it alone,
  * not the Play overlay around it.
  */
-function LiveStatsHud({ hud, rendering, ...card }: {
+function LiveStatsHud({ hud, rendering, ...props }: {
   hud: LiveValue<PlayHudReadout>;
   rendering: LiveValue<RenderDiagnostics | undefined>;
   groups: readonly StatGroup[];
@@ -310,7 +313,7 @@ function LiveStatsHud({ hud, rendering, ...card }: {
   visible: boolean;
 }) {
   const { statsExpanded } = usePlayTools();
-  return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} expanded={statsExpanded} onExpandedChange={playTools.setStatsExpanded} {...card} />;
+  return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} expanded={statsExpanded} onExpandedChange={playTools.setStatsExpanded} {...props} />;
 }
 
 function LightsDebugReadout({ rendering }: { rendering: LiveValue<RenderDiagnostics | undefined> }) {
@@ -368,7 +371,7 @@ function AudioDebugReadout({ running }: { running: boolean }) {
   );
 }
 
-/** The e2e readouts of a test build; the Play session's stats ticks render them alone. */
+/** The e2e readouts of a test build, out of the layout; the Play session's stats ticks render them alone. */
 function PlayTestReadouts({ moveX, actorGuids, actorYs }: {
   moveX: LiveValue<number | null>;
   actorGuids: LiveValue<readonly string[]>;
@@ -391,8 +394,9 @@ function PlayTestReadouts({ moveX, actorGuids, actorYs }: {
       <span
         data-testid="play-actor-guids"
         data-guids={guids.join(",")}
+        className="sr-only"
       />
-      <span data-testid="play-actor-y" data-ys={ys.join(",")} />
+      <span data-testid="play-actor-y" data-ys={ys.join(",")} className="sr-only" />
     </>
   );
 }
@@ -450,6 +454,9 @@ function PlayOverlayView({
   loopCount,
   inputAssets,
   dataAssets,
+  curveAssets,
+  cameraShakeAssets,
+  timelineClipAssets,
   globalParameterCatalog,
   assetCatalog,
   unpackagedAssetCatalog,
@@ -577,7 +584,7 @@ function PlayOverlayView({
   });
   const consoleOpen = tool === "console";
   const inspectorOpen = tool === "inspector";
-  /** The breakpoint the session stopped at, until it resumes or stops elsewhere. */
+  /** The breakpoint or error the session stopped at, until it resumes or stops elsewhere. */
   const [stoppedAt, setStoppedAt] = useState<SessionPauseCause | null>(null);
   /** Editor Play stopped at a breakpoint or an error: its view hides until Resume. */
   const [playBreak, setPlayBreak] = useState<SessionPauseCause | null>(null);
@@ -1010,7 +1017,7 @@ function PlayOverlayView({
   const initialInfiniteLoopDetectionRef = useRef(infiniteLoopDetection);
   const initialLoopCountRef = useRef(loopCount);
   const initialInputAssetsRef = useRef(inputAssets);
-  const initialDataAssetsRef = useRef(dataAssets);
+  const initialDataAssetsRef = useRef({ dataAssets, curveAssets, cameraShakeAssets, timelineClipAssets });
   const initialGlobalParameterCatalogRef = useRef(globalParameterCatalog);
   const initialAssetCatalogRef = useRef({ assetCatalog, unpackagedAssetCatalog });
   const initialFocusNavigationRef = useRef(focusNavigation);
@@ -1141,7 +1148,7 @@ function PlayOverlayView({
           infiniteLoopDetection: initialInfiniteLoopDetectionRef.current,
           loopCount: initialLoopCountRef.current,
           inputAssets: initialInputAssetsRef.current,
-          dataAssets: initialDataAssetsRef.current,
+          ...initialDataAssetsRef.current,
           globalParameterCatalog: initialGlobalParameterCatalogRef.current,
           assetCatalog: initialAssetCatalogRef.current.assetCatalog,
           unpackagedAssetCatalog: initialAssetCatalogRef.current.unpackagedAssetCatalog,
@@ -1218,11 +1225,9 @@ function PlayOverlayView({
             // A stop while resuming from the last one replaces it; the view never shows in between.
             breakResume.stopped();
             setResumingFromBreak(false);
-            if (cause.code === BREAKPOINT_PAUSE_CODE) {
-              setStoppedAt(cause);
-              // The graph shows the object that stopped, from the frame it stopped in (the runtime sends that frame).
-              if (cause.instanceId) graphDebug?.follow(cause.instanceId);
-            } else setStoppedAt(null);
+            setStoppedAt(cause);
+            // The graph shows the object a breakpoint stopped on, from the frame it stopped in (the runtime sends that frame).
+            if (cause.instanceId) graphDebug?.follow(cause.instanceId);
             // Play hides its view and shows the editor at the stop; the session stays, paused.
             if (!simulating) setPlayBreak(cause);
             // The debug tools' panel goes with the view, and never covers the graph the editor opens.
@@ -1341,10 +1346,7 @@ function PlayOverlayView({
       if (simulating && inspectionStore) {
         inspectionDetachRef.current = inspectionStore.attach((action, options) => session.requestRuntimeInspection(action, options));
         const tools = session.handle.attachRuntimeTransformTools({
-          onPick: target => {
-            if (!target) inspectionStore.select(null);
-            else void inspectionStore.pick(target.actorGuid, target.slotId).catch(error => setControlError(String(error)));
-          },
+          onPick: tapped => { void inspectionStore.pick(tapped).catch(error => setControlError(String(error))); },
           onTransform: ({ target, transform, space, phase }) => inspectionStore.request({ kind: "setTransform", target, transform, space },
             phase === "commit" ? { final: true } : { continuous: true }),
           onSelectionLost: (target, reason) => inspectionStore.selectionUnavailable(target, reason),
@@ -1434,23 +1436,23 @@ function PlayOverlayView({
         // `audiodebug` is on while the audio service publishes voices; its readout then refreshes per frame.
         update("audioDebug", audioStats.debugVoices !== undefined, setAudioDebugShown);
         if (current) {
-          // The plain frame rate measures nothing else: only Stats opened to its card shows the numbers read here.
-          const statsCard = statsOpenRef.current && (playTools.getSnapshot().statsExpanded || statGroupsRef.current.length > 0);
+          // The plain frame rate measures nothing else: only Stats opened to its panel shows the numbers read here.
+          const statsPanel = statsOpenRef.current && (playTools.getSnapshot().statsExpanded || statGroupsRef.current.length > 0);
           // Rendering diagnostics scan the Scene's meshes and lights, and the first read keeps
-          // frame-phase timing on. Only that card and the debug overlays show them.
+          // frame-phase timing on. Only that panel and the debug overlays show them.
           const lights = current.handle.lightsDebugEnabled();
           update("lights", lights, setLightsDebug);
           // `showocclusion`: a 2D canvas of the occlusion buffer over the view; it compiles nothing.
           const occlusion = current.handle.occlusionOverlay();
           update("occlusion", occlusion !== null, setOcclusionShown);
           if (occlusion?.buffer && occlusionCanvasRef.current) drawOcclusionOverlay(occlusionCanvasRef.current, occlusion.buffer);
-          if (statsCard || lights || occlusion) renderingReadout.set(current.handle.renderDiagnostics());
+          if (statsPanel || lights || occlusion) renderingReadout.set(current.handle.renderDiagnostics());
           if (testMode) {
             update("passes", current.handle.postProcessPassCount(), setPostProcessPasses);
             update("materials", current.handle.assignedMaterialGuids().join(","), setAssignedMaterials);
           }
           update("freeCam", current.handle.isFreeCamEnabled(), setFreeCamEnabled);
-          if (statsCard) {
+          if (statsPanel) {
             if (!hostMemoryInFlight.current) {
               hostMemoryInFlight.current = true;
               void getHostMemoryStats()

@@ -39,7 +39,8 @@ export function ProjectTrustBanner() {
       <AlertDescription>
         This project's {held.length > 1 ? `${held.slice(0, -1).join(", ")} and ${held.at(-1)}` : held[0]} would run on this computer {trustedCodeAccess(getHostPlatform())} Trust the project only if you trust where it came from.
       </AlertDescription>
-      <AlertAction className="flex gap-2">
+      {/* On a phone the two buttons go under the text, which would have no width left beside them. */}
+      <AlertAction className="flex gap-2 max-md:col-start-(--alert-title-column) max-md:row-auto max-md:ms-0 max-md:mt-1.5">
         <Button variant="outline" size="sm" data-testid="project-trust-dismiss" onClick={() => setDismissed(dismissKey)}>
           Not Now
         </Button>

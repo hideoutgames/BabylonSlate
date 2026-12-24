@@ -66,6 +66,17 @@ describe("PlayBlockedDialog", () => {
     expect(onNavigate).toHaveBeenCalledWith(rows[1]);
   });
 
+  it("names the line of an error in code once: in a Code asset's message, or beside an Execute Script node", () => {
+    const at = (assetGuid: string, message: string): Diagnostic =>
+      ({ severity: "error", code: "code.syntax", message, assetGuid, graphId: assetGuid, bodyLine: 12, bodyColumn: 5 });
+    render(<PlayBlockedDialog open diagnostics={[at("Tools", "Line 12: Unexpected token."), at("Hero", "Unexpected token.")]}
+      title="Compile Errors" description="Fix errors before Play." onOpenChange={() => {}} onNavigate={() => {}} />);
+    const dialog = screen.getByRole("alertdialog", { name: "Compile Errors" });
+    expect(within(dialog).getAllByTestId("play-blocked-row").map((row) => row.textContent)).toEqual([
+      "ErrorLine 12: Unexpected token.code.syntax Tools", "ErrorUnexpected token.code.syntax Hero › Line 12:5",
+    ]);
+  });
+
   it("offers only Close when Play cannot run", () => {
     const onOpenChange = vi.fn();
     render(<PlayBlockedDialog open diagnostics={diagnostics} title="Play Could Not Start" description="Required assets are missing."

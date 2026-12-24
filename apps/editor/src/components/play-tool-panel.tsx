@@ -127,10 +127,11 @@ export function PlayToolPanel({ tool, open, onOpenChange, status, wrapStatus = f
             {actions ? <Separator orientation="vertical" className="mx-1 h-4 data-vertical:self-center" /> : null}
             {/* The whole screen covers the Play toolbar, and values are read with the game paused. */}
             {fullScreen && paused !== null ? <>
+              {/* First: the row grows to the left, so Resume stands where Pause was pressed. */}
+              {paused ? <PanelButton label="Step One Tick" data-testid="play-panel-step" onClick={() => playTools.step()}><SkipForwardIcon /></PanelButton> : null}
               <PanelButton label={paused ? "Resume" : "Pause"} data-testid="play-panel-pause" onClick={() => playTools.togglePause()}>
                 {paused ? <PlayIcon fill="currentColor" /> : <PauseIcon fill="currentColor" />}
               </PanelButton>
-              {paused ? <PanelButton label="Step One Tick" data-testid="play-panel-step" onClick={() => playTools.step()}><SkipForwardIcon /></PanelButton> : null}
             </> : null}
             <PanelButton label={fullScreen ? "Half Height" : "Full Screen"} data-testid="play-panel-full-screen" onClick={() => playTools.toggleFullScreen()}>
               {fullScreen ? <PanelBottomIcon /> : <Maximize2Icon />}

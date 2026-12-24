@@ -27,6 +27,7 @@ import {
   registerSharedOutlineShaders, SHARED_OUTLINE_COMPOSE_SHADER, SHARED_OUTLINE_DEPTH_SEED_SHADER, SHARED_OUTLINE_TILES_SHADER,
 } from "./shared-outline-shaders";
 import { SHARED_OUTLINE_STROKE_SAMPLERS, SHARED_OUTLINE_STROKE_UNIFORMS, SHARED_OUTLINE_TILE, strokeTileReach } from "./shared-outline-stroke";
+import { outsideReadinessProbeScope } from "./readiness-scope";
 import { SharedOutlineMaskRenderer } from "./shared-outline-mask";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { LightNeutralObjectRendererTask } from "./light-neutral-tasks";
@@ -42,8 +43,8 @@ type MaskRecord = {
   /** The strict group's, when the mask is seeded from the scene's depth. */
   seedPass?: FrameGraphRenderPass;
   drawPass?: FrameGraphRenderPass;
-  /** Mesh list whose programs were last probed ready, while the group stayed active. */
-  probed?: readonly unknown[];
+  /** Meshes whose programs were last probed ready, while the group stayed active: the group's list itself when it was all of it. */
+  probed?: readonly AbstractMesh[];
   /** The list an inactive group holds. */
   inactive: AbstractMesh[];
 };
@@ -401,13 +402,16 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   }
   override isReady(): boolean { return this.probe(false); }
   /**
-   * Readiness after only outline membership or style changed. A group whose mesh
-   * list is the one already probed ready is not probed again: its programs
-   * cannot have changed, since any scene or material change reaches the owner
-   * as a full probe. A selection change thus costs the newly selected meshes.
+   * Readiness after only outline membership or style changed. Only a group's
+   * meshes that its last ready probe did not cover are probed: the others'
+   * programs cannot have changed, since any scene or material change reaches the
+   * owner as a full probe. A selection change or a spawn thus costs the new
+   * meshes, and a despawn none.
    */
   isReadyAfterOutlineChange(): boolean { return this.probe(true); }
-  private probe(skipProbedGroups: boolean): boolean {
+  /** Each mask probes its meshes ahead of its scan again: after a readiness invalidation. */
+  forgetCompilesAhead(): void { for (const record of this.masks) record.renderer.forgetCompilesAhead(); }
+  private probe(onlyNew: boolean): boolean {
     if (this.disposed) return false;
     this.sync();
     if (!this.view.active) return true;
@@ -417,11 +421,20 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     if (this.seeds && !this.seed.isReady()) ready = false;
     for (const record of this.masks) {
       if (!this.view.groupActive(record.group)) { record.probed = undefined; continue; }
-      const meshes = record.objects.objectList.meshes ?? undefined;
-      if (skipProbedGroups && record.probed === meshes) continue;
-      const groupReady = record.objects.isReady();
-      record.probed = groupReady ? meshes : undefined;
-      if (!groupReady) ready = false;
+      const list = record.objects.objectList, meshes = list.meshes!;
+      if (onlyNew && record.probed === meshes) continue;
+      if (onlyNew && record.probed) {
+        const probed = new Set(record.probed);
+        list.meshes = meshes.filter((mesh) => !probed.has(mesh));
+      }
+      const groupReady = list.meshes!.length === 0 || record.objects.isReady();
+      list.meshes = meshes;
+      if (groupReady) {
+        record.renderer.forgetCompilesAhead();
+        // A probe of the whole graph limited to some meshes passes the others unasked: those stay to be probed.
+        const limited = !onlyNew && meshes.some((mesh) => outsideReadinessProbeScope(mesh)), covered = new Set(limited ? record.probed : []);
+        record.probed = limited ? meshes.filter((mesh) => covered.has(mesh) || !outsideReadinessProbeScope(mesh)) : meshes;
+      } else { ready = false; if (!onlyNew) record.probed = undefined; }
     }
     return ready;
   }

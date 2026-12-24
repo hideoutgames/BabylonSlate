@@ -568,6 +568,22 @@ describe("State Machine canvas", () => {
     expect(animTransitionEdgeId(mirrored.transitions, "run", "idle")).toBe("idle-to-run");
   });
 
+  it("keeps the order transitions of equal priority are tried in when a state moves", () => {
+    const machine = {
+      ...twoStates(),
+      transitions: [
+        transition("idle-to-run", "idle", "run", { sourceHandle: "right-out", targetHandle: "left-in" }),
+        // Mirrored, so it has no wire of its own on the canvas.
+        transition("run-to-idle", "run", "idle", { sourceHandle: "left-out", targetHandle: "right-in" }),
+        transition("run-to-run", "run", "run", { sourceHandle: "top-out", targetHandle: "bottom-in" }),
+      ],
+    };
+    const canvas = stateMachineToSerialized(machine);
+    canvas.nodes = canvas.nodes.map((node) => node.id === "run" ? { ...node, position: { x: 900, y: 40 } } : node);
+    canvas.edges = [{ id: "new", source: "idle", target: "idle", sourceHandle: "top-out", targetHandle: "bottom-in" }, ...canvas.edges];
+    expect(serializedToStateMachine(canvas, machine, "3d").transitions.map((row) => row.id))
+      .toEqual(["idle-to-run", "run-to-idle", "run-to-run", "new"]);
+  });
   it("gives a mirrored pair's hidden reverse its own wire when it is drawn on other sides, without a duplicate", () => {
     const forward = transition("idle-to-run", "idle", "run", { sourceHandle: "right-out", targetHandle: "left-in" });
     const reverse = transition("run-to-idle", "run", "idle", { sourceHandle: "left-out", targetHandle: "right-in", priority: 2 });

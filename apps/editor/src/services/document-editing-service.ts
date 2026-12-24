@@ -232,7 +232,8 @@ export class DocumentEditingService {
   /**
    * Replace an asset tab's payload; `mergeKey` folds a continuous gesture into
    * one Undo step. Without one, edits changing the same fields share a key, so a
-   * slider drag or scrub is one step on every asset editor.
+   * slider drag or scrub is one step on every asset editor. Returns whether the document holds `next`, also when it
+   * already did; false when the edit was refused (closed, read-only or locked).
    */
   async applyAssetDocumentChange(
     id: string,
@@ -259,16 +260,14 @@ export class DocumentEditingService {
       // Tilemap payloads are never changed in place: a delta found by identity
       // records only the chunks the edit touched, with nothing cloned.
       const delta = diffTilemapDocument(previous, next);
-      if (delta === "unchanged") return false;
+      if (delta === "unchanged") return true;
       // As on every asset editor, edits changing the same fields share a key, so a scrub is one step.
       const key = mergeKey ?? changedPathsMergeKey("asset", previous, next);
       command = delta === "unsupported"
         ? new SetAssetDocumentCommand(previous, next, key)
         : new PatchTilemapDocumentCommand(delta, key);
     } else {
-      if (!shouldApplyAssetDocumentChange(previous, next)) {
-        return false;
-      }
+      if (!shouldApplyAssetDocumentChange(previous, next)) return true;
       command = new SetAssetDocumentCommand(previous, next, mergeKey ?? changedPathsMergeKey("asset", previous, next));
     }
     const result = this.editSession.apply(id, previous, command);

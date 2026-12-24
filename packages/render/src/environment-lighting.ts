@@ -5,6 +5,7 @@ import { Matrix, Quaternion } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { MeshAssetContext } from "./mesh-assets";
+import { onContextRestored } from "./context-restore";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { sceneRenderingSettings } from "./render-settings";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -140,6 +141,15 @@ class EnvironmentLighting {
     scene.onBeforeRenderObservable.add(() => {
       if (this.skybox) this.followSky();
       if (this.view) this.refresh();
+    });
+    // An uploaded source comes back by itself; a Skybox's light was filtered from it on the GPU, and is again once the
+    // sky's own cube is back.
+    onContextRestored(scene, () => {
+      if (!this.skybox) return;
+      this.releaseSkyFilter();
+      this.skySource = null;
+      this.litBy = null;
+      markSceneReadinessDirty(scene, "environmentLighting");
     });
     scene.onDisposeObservable.addOnce(() => {
       this.disposed = true;

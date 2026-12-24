@@ -13,6 +13,7 @@ import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureAssetThumbnailPng } from "./asset-thumbnail";
 import { createEditorBillboard } from "./editor-billboard";
+import { CAPTURE_EFFECT_LINGER_MS } from "./effect-bridge";
 import { unlitBinding } from "./unlit-material-blocks";
 import { createTestEngine as createNullTestEngine } from "./test-support/test-engine";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
@@ -90,6 +91,31 @@ describe("asset thumbnail capture", () => {
     expect(read).toHaveBeenCalledOnce();
     expect(engine.scenes).toEqual([scene]);
     expect(scene.meshes).toHaveLength(0);
+  });
+
+  // A new project queues every asset: with no view open each capture's programs went with its Scene, and the next one
+  // linked the default Material, the environment decode and the frame graph's copies again.
+  it("links no program again for the capture after it, and lets them all go once captures stop", async () => {
+    const { engine } = fixture();
+    vi.spyOn(RenderTargetTexture.prototype, "readPixels").mockImplementation(() => Promise.resolve(new Uint8Array(32 * 32 * 4)));
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    /** The frame graph's copies, which every capture's graph makes and nothing else here holds. */
+    const copies = () => Object.keys((engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects)
+      .filter((key) => key.includes("copyTextureToTexture")).length;
+    const capture = (value: number[]) => {
+      const document = createDefaultMaterialDocument();
+      document.nodes[0]!.properties.value = value;
+      return captureAssetThumbnailPng(engine, { kind: "Material", materialGuid: "paint", materials: new Map([["paint", document]]) }, undefined, 32);
+    };
+    const links = vi.spyOn(engine, "createPipelineContext");
+    expect((await capture([0.1, 0.2, 0.3])).outcome).toBe("captured");
+    expect(links.mock.calls.length).toBeGreaterThan(1);
+    links.mockClear();
+    expect((await capture([0.4, 0.5, 0.6])).outcome).toBe("captured");
+    expect(links).not.toHaveBeenCalled();
+    expect(copies()).toBe(2);
+    timers.mock.calls.filter(([, delay]) => delay === CAPTURE_EFFECT_LINGER_MS).forEach(([release]) => (release as () => void)());
+    expect(copies()).toBe(0);
   });
 
   it("captures a User Interface Material on the flat quad filling the frame, not on the sphere", async () => {
@@ -203,7 +229,9 @@ describe("asset thumbnail capture", () => {
     expect(captured?.radius).toBeLessThan(1000);
     // An angled perspective view, not the 2D view's front-on one.
     expect(captured?.pose.mode).toBe(Camera.PERSPECTIVE_CAMERA);
-    expect(captured?.pose.beta).not.toBeCloseTo(Math.PI / 2);
+    // The preview's own angle, though the content is off the origin.
+    expect(captured?.pose.alpha).toBeCloseTo(-Math.PI / 3);
+    expect(captured?.pose.beta).toBeCloseTo(Math.PI / 2.6);
     expect(engine.scenes).toEqual([scene]);
   });
 

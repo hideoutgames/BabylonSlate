@@ -84,6 +84,21 @@ describe("Electron userData app settings", () => {
     expect(JSON.parse(bridge.writeSettings.mock.lastCall![0]).viewportFrameCap).toBe(60);
   });
 
+  it("never writes defaults over settings it could not read, and updates them once it can", async () => {
+    const stored = defaultEngineSettings();
+    stored.viewportFrameCap = 60;
+    const bridge = fakeBridge(JSON.stringify(stored));
+    bridge.readSettings.mockRejectedValueOnce(new Error("EBUSY")).mockRejectedValueOnce(new Error("EBUSY"));
+    const store = new ElectronAppSettingsStore(bridge);
+
+    expect((await store.load()).viewportFrameCap).toBe(defaultEngineSettings().viewportFrameCap);
+    await expect(store.update((settings) => { settings.undoHistoryLength = 75; })).rejects.toThrow("EBUSY");
+    expect(bridge.writeSettings).not.toHaveBeenCalled();
+
+    const next = await store.update((settings) => { settings.undoHistoryLength = 75; });
+    expect([next.viewportFrameCap, next.undoHistoryLength]).toEqual([60, 75]);
+  });
+
   it("detects the Electron host from the injected bridge", () => {
     expect(isElectronHost()).toBe(false);
     expect(getHostPlatform()).toBe("web");

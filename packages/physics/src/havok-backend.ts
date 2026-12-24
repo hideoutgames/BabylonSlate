@@ -28,6 +28,7 @@ import type {
   RigidBodyDesc,
   RigidBodyTuning,
   TeleportOptions,
+  BodyPlacement,
   Vec3,
 } from "./types";
 import { NO_AXIS_LOCKS, sameAxisLocks } from "./types";
@@ -40,6 +41,7 @@ import {
   sameColliderPose,
 } from "./collider-validation";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
+import { PlacedBodies } from "./placed-bodies";
 import { loadHavokModule } from "./havok-loader";
 import { multiplyQuat, rotateQuatVec } from "./collider-bake";
 import { copyConstraintDesc } from "./constraint-validation";
@@ -99,8 +101,6 @@ const SOLID_DENSITY = 1000;
 const NEGLIGIBLE_DENSITY = 1e-12;
 /** How deep (world units) an overlap Havok missed must be to open: faces that touch do not overlap, and what is barely inside is leaving. */
 const MISSED_OVERLAP_DEPTH = 1;
-/** A body with its place and reach at hand, for the many distance checks of `holdMissedOverlaps`. */
-type PlacedBody = Vec3 & { record: BodyRecord; reach: number };
 
 function havokMotionType(havok: HavokPhysicsWithBindings, motion: MotionType): HavokMotionType {
   switch (motion) {
@@ -149,6 +149,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     position: { x: 0, y: 0, z: 0 },
     rotation: { x: 0, y: 0, z: 0, w: 1 },
   };
+  /** The pose last written to a native body (`setBodyPoseBeforeStep`): the call reads it and keeps nothing. */
+  private readonly nativePose: [HavokVec3, HavokQuat] = [[0, 0, 0], [0, 0, 0, 1]];
   private readonly targetQTransform: [HavokVec3, HavokQuat] = [
     [0, 0, 0],
     [0, 0, 0, 1],
@@ -408,6 +410,12 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const record = this.bodies.get(bodyId);
     if (!record) return;
     this.assertHealthy(record);
+    // A static body has no velocity to keep and nothing to wake.
+    if (record.desc.motionType === "static" && !record.axisLock) {
+      this.placeRecord(record, transform);
+      this.contacts.refreshTriggerPairs([record]);
+      return;
+    }
     const previousPose: PhysicsTransform = {
       position: { ...record.pose.position },
       rotation: { ...record.pose.rotation },
@@ -472,7 +480,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (record.axisLock) this.applyAxisLocks(record);
     this.markBodyAwake(record);
     // World membership refresh drops native pairs without emitting exits.
-    this.contacts.refreshTriggerPairs(record);
+    this.contacts.refreshTriggerPairs([record]);
     this.characterControllers.bodyTeleported(bodyId, pose.position);
   }
 
@@ -699,7 +707,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (tuning.motionType) this.applyMotionType(record);
     if (motionTypeChanged) {
       this.restoreWorldMembership(record);
-      this.contacts.refreshTriggerPairs(record);
+      this.contacts.refreshTriggerPairs([record]);
     }
     this.applyBodyTuning(record);
     if (locksChanged || tuning.motionType) this.applyAxisLocks(record);
@@ -898,7 +906,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (changedContactPolicy || (topologyChanged && !sameColliderIds)) {
       this.contacts.retireTriggerPairs(record);
     } else if (topologyChanged) {
-      this.contacts.refreshTriggerPairs(record);
+      this.contacts.refreshTriggerPairs([record]);
     }
     if (topologyChanged && oldContainer) {
       releaseHavokShape(this.havok, oldContainer);
@@ -1063,13 +1071,15 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (this.overlapBodies.size > 0) {
       // Of an overlapping pair one body is a trigger and one is not static. A trigger that entered finds its pairs
       // itself, so another body looks only among those that did not.
-      const triggers = this.place([...this.overlapBodies].filter((record) => !entered.has(record)));
-      const looseTriggers = triggers.filter(({ record }) => record.desc.motionType !== "static");
-      let loose: PlacedBody[] | undefined;
+      const triggers = [...this.overlapBodies].filter((record) => !entered.has(record));
+      let near: PlacedBodies<BodyRecord> | undefined, looseNear: typeof near, loose: typeof near;
       for (const record of entered) {
         const fixed = record.desc.motionType === "static";
-        if (!this.overlapBodies.has(record)) this.holdMissedNear(record, fixed ? looseTriggers : triggers);
-        else if (fixed) this.holdMissedNear(record, loose ??= this.place([...this.activeMotionBodies]));
+        if (!this.overlapBodies.has(record)) {
+          this.holdMissedNear(record, fixed
+            ? looseNear ??= this.placed(triggers.filter(({ desc }) => desc.motionType !== "static"))
+            : near ??= this.placed(triggers));
+        } else if (fixed) this.holdMissedNear(record, loose ??= this.placed([...this.activeMotionBodies]));
         else this.queries.overlapping(record, MISSED_OVERLAP_DEPTH, (other) => {
           if (!this.contacts.overlapOpen(record, other)) this.contacts.holdOverlap(record, other);
         });
@@ -1078,25 +1088,78 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     entered.clear();
   }
 
-  private place(records: BodyRecord[]): PlacedBody[] {
-    return records.map((record) => ({ record, ...record.pose.position, reach: this.queries.reach(record) }));
+  /** `records` as they stand now, for up to every body that entered to look among. */
+  private placed(records: BodyRecord[]): PlacedBodies<BodyRecord> {
+    return new PlacedBodies(
+      records.map((record) => ({ record, position: record.pose.position, reach: this.queries.reach(record) })),
+      this.enteredBodies.size,
+    );
   }
 
-  private holdMissedNear(record: BodyRecord, others: readonly PlacedBody[]): void {
-    if (others.length === 0) return;
-    const { x, y, z } = record.pose.position;
-    const reach = this.queries.reach(record);
-    for (const other of others) {
-      const near = reach + other.reach;
-      if (Math.abs(other.x - x) > near || Math.abs(other.y - y) > near || Math.abs(other.z - z) > near) continue;
-      if (!this.contacts.overlapOpen(record, other.record) && this.queries.overlap(record, other.record, MISSED_OVERLAP_DEPTH))
-        this.contacts.holdOverlap(record, other.record);
-    }
+  private holdMissedNear(record: BodyRecord, others: PlacedBodies<BodyRecord>): void {
+    others.forEachNear(record.pose.position, this.queries.reach(record), (other) => {
+      if (!this.contacts.overlapOpen(record, other) && this.queries.overlap(record, other, MISSED_OVERLAP_DEPTH))
+        this.contacts.holdOverlap(record, other);
+    });
   }
 
   private markBodyAwake(record: BodyRecord): void {
     record.lastBufferMatrix = null;
     record.movedLastStep = record.desc.motionType !== "static";
+  }
+
+  placeBodies(placements: readonly BodyPlacement[]): void {
+    const placed: BodyRecord[] = [], failures: unknown[] = [];
+    for (const { bodyId, transform } of placements) {
+      const record = this.bodies.get(bodyId);
+      if (!record) continue;
+      // One that cannot be placed does not keep the others where they were.
+      try {
+        if (record.desc.motionType === "dynamic" || record.axisLock) {
+          this.teleportBody(bodyId, transform);
+          if (record.desc.motionType === "kinematic") this.setBodyTargetTransform(bodyId, transform);
+          continue;
+        }
+        this.assertHealthy(record);
+        this.placeRecord(record, transform);
+        placed.push(record);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    this.contacts.refreshTriggerPairs(placed);
+    if (failures.length > 0) throw failures.length === 1 ? failures[0] : new AggregateError(failures, `Havok could not place ${failures.length} bodies`);
+  }
+
+  /**
+   * A kinematic or static body at `transform`, at rest: a target at the pose it stands at replaces whatever velocity a
+   * kinematic one had, and its return to the world wakes it, so neither is read, restored or asked for. The caller
+   * refreshes its trigger pairs.
+   */
+  private placeRecord(record: BodyRecord, transform: PhysicsTransform): void {
+    const { pose } = record, { position: p, rotation: r } = pose;
+    const px = p.x, py = p.y, pz = p.z, rx = r.x, ry = r.y, rz = r.z, rw = r.w;
+    normalizePhysicsPoseInto(transform, pose);
+    try {
+      this.teleportNativeBody(record);
+      if (record.desc.motionType === "kinematic") {
+        checked(this.havok, this.havok.HP_Body_SetTargetQTransform(record.hpBodyId, this.nativePose), "kinematic target transform");
+      }
+    } catch (error) {
+      p.x = px; p.y = py; p.z = pz;
+      r.x = rx; r.y = ry; r.z = rz; r.w = rw;
+      try {
+        this.teleportNativeBody(record);
+      } catch (rollbackError) {
+        throw this.failMutation(record, new AggregateError([error, rollbackError], `Havok placement rollback failed for ${record.desc.id}`));
+      }
+      this.contacts.retireTriggerPairs(record);
+      throw error;
+    }
+    const at = record.desc.transform;
+    at.position.x = p.x; at.position.y = p.y; at.position.z = p.z;
+    at.rotation.x = r.x; at.rotation.y = r.y; at.rotation.z = r.z; at.rotation.w = r.w;
+    this.characterControllers.bodyTeleported(record.desc.id, p);
   }
 
   /**
@@ -1201,14 +1264,15 @@ export class HavokPhysicsBackend implements PhysicsBackend {
 
   /** Write `record.pose` into Havok without removing world membership (preserves active contacts). */
   private setBodyPoseBeforeStep(record: BodyRecord): void {
-    checked(
-      this.havok,
-      this.havok.HP_Body_SetQTransform(record.hpBodyId, [
-        toHavokPoint(record.pose.position),
-        toHavokQuat(record.pose.rotation),
-      ]),
-      "native body teleport",
-    );
+    const { position, rotation } = record.pose, [at, turn] = this.nativePose;
+    at[0] = toHavokLength(position.x);
+    at[1] = toHavokLength(position.y);
+    at[2] = toHavokLength(position.z);
+    turn[0] = rotation.x;
+    turn[1] = rotation.y;
+    turn[2] = rotation.z;
+    turn[3] = rotation.w;
+    checked(this.havok, this.havok.HP_Body_SetQTransform(record.hpBodyId, this.nativePose), "native body teleport");
     this.markBodyAwake(record);
   }
 

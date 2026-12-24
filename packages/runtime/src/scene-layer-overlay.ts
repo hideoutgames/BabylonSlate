@@ -43,6 +43,8 @@ import { SceneLayerFocusNavigation } from "./scene-layer-focus";
 import { focusLayoutEntry, revealFocusedElement } from "./scene-layer-focus-layout";
 import { SceneLayerLayout } from "./scene-layer-layout";
 import { SceneLayerTextLayout, type SceneLayerTextReveals } from "./scene-layer-text-layout";
+import { SceneLayerStructureChanges } from "./scene-layer-structure-changes";
+import { SceneLayerWrites } from "./scene-layer-writes";
 import { SceneLayerVirtualization } from "./scene-layer-virtualization";
 import { SceneLayerPostProcessPanels } from "./scene-layer-post-process-panels";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
@@ -112,9 +114,11 @@ const CENTRED_STICKS: Joystick2DAxisSource = { touchAxis: () => 0 };
  * actors for `SceneLayers` and forgets a removed layer's layout state.
  */
 export class SceneLayerOverlay {
-  private readonly layout = new SceneLayerLayout();
+  private readonly layout: SceneLayerLayout;
   private readonly textLayout: SceneLayerTextLayout;
   private readonly virtualization = new SceneLayerVirtualization();
+  /** Layers whose virtualized items are those of their last layout: nothing to spawn or retire until the next one. */
+  private readonly virtualized = new Set<string>();
   private readonly postProcessPanels: SceneLayerPostProcessPanels;
   private readonly renderTransforms: SceneLayerRenderTransforms;
   private readonly paintOrder: SceneLayerPaintOrder;
@@ -126,6 +130,8 @@ export class SceneLayerOverlay {
   /** The 2D Buttons' Hovered and Pressed, and the state Material they draw. */
   private readonly buttons: SceneLayerButtonStates;
   private readonly buttonHelpers: SceneLayerButtonHelpers;
+  /** What the button helpers, paint order and inherited Opacity have yet to hear of the layers' structure. */
+  private readonly structure: SceneLayerStructureChanges;
   private readonly joysticks: Joystick2DVectors;
   private readonly switchers: SceneLayerActorSwitchers;
   private applyingLayouts = false;
@@ -155,6 +161,8 @@ export class SceneLayerOverlay {
       requestGlyphs: (requests) => host.emit({ type: "requestText2DGlyphs", requests }),
     }, () => deps.textReveals?.());
     const { world, admission, uiControls } = deps;
+    this.layout = new SceneLayerLayout(new SceneLayerWrites(world));
+    this.structure = new SceneLayerStructureChanges(world);
     this.joysticks = new Joystick2DVectors(world, admission);
     this.postProcessPanels = new SceneLayerPostProcessPanels({
       world,
@@ -333,6 +341,17 @@ export class SceneLayerOverlay {
     if (actor) this.renderTransforms.note(actor);
   }
 
+  /**
+   * A layer actor got its render slot, which is no structure change: what is sent per slot, and left it out until now,
+   * is sent on it.
+   */
+  noteSlot(actor: Actor): void {
+    this.layout.resend(actor);
+    this.paintOrder.noteSlot(actor);
+    this.opacity.noteSlot(actor);
+    this.buttonHelpers.noteSlot(actor);
+  }
+
   /** A write changed the Opacity of a layer actor's component: the next publish sends what its subtree inherits. */
   noteOpacity(actor: Actor): void {
     this.opacity.noteOpacity(actor);
@@ -355,7 +374,20 @@ export class SceneLayerOverlay {
     if (this.layoutRequested && !this.host.stopped()) this.applyLayouts();
   }
 
-  /** Lay out every Scene Layer, creating or retiring virtualized actors, and emit each layer's layout. */
+  /** Sends the entries a layer laid out since it last did (by slot; an actor without one waits for it, `noteSlot`) and those it lost. */
+  private sendLayout(layerId: string): void {
+    const { laid, removed } = this.layout.takeChanges(layerId);
+    const entries: Extract<CommandMessage, { type: "sceneLayerLayout" }>["entries"] = [];
+    for (const [key, { entry, transform, scrollOrder }] of laid) {
+      const slotId = this.host.guidSlot(entry.actorId);
+      if (slotId !== undefined) entries.push({ ...entry, slotId, transform, ...(scrollOrder ? { scrollOrder } : {}) });
+      // Laid out once more between losing its slot and its destruction (`retireActor`).
+      else if (this.deps.world.findActor(entry.actorId)?.destroyQueued) removed.push(key);
+    }
+    this.host.emit({ type: "sceneLayerLayout", layerId, entries, ...(removed.length > 0 ? { removed } : {}) });
+  }
+
+  /** Lay out every Scene Layer, creating or retiring virtualized actors, and send what each laid out. */
   applyLayouts(): void {
     this.layoutRequested = false;
     // Virtual layout creates and retires ordinary UI actors. Their lifecycle
@@ -376,25 +408,22 @@ export class SceneLayerOverlay {
         };
         const text = this.textLayout.layout();
         const canvas = this.layoutCanvas(layer);
-        let result = this.layout.update(layer.guid, this.layerActors(layer.guid), texturePixelSizes, safeAreaInsets, text, canvas);
-        // Only this layer's actors own its virtual items; the index holds them without scanning the World.
-        if (this.virtualization.sync(layer.guid, this.layerActors(layer.guid), result?.entries ?? this.layout.entries(layer.guid),
-          (owner, classId, defaults) => this.spawnActor(owner, classId, defaults),
-          (actor) => this.removeActorSubtree(actor), () => this.actorGuidIndex())) {
-          // Syncing spawned or retired actors; layerActors re-reads the index they invalidated.
-          result = this.layout.update(layer.guid, this.layerActors(layer.guid), texturePixelSizes, safeAreaInsets, text, canvas) ?? result;
+        const update = () => this.layout.update(layer.guid, this.layerActors(layer.guid), texturePixelSizes, safeAreaInsets, text, canvas) !== null;
+        let laidOut = update();
+        if (!this.layout.unchanged || !this.virtualized.has(layer.guid) || !this.virtualization.settled(layer.guid)) {
+          this.virtualized.delete(layer.guid);
+          // Only this layer's actors own its virtual items; the index holds them without scanning the World.
+          if (this.virtualization.sync(layer.guid, this.layerActors(layer.guid), this.layout.entries(layer.guid),
+            (owner, classId, defaults) => this.spawnActor(owner, classId, defaults),
+            (actor) => this.removeActorSubtree(actor), () => this.actorGuidIndex())) {
+            // Syncing spawned or retired actors; layerActors re-reads the index they invalidated.
+            if (update()) laidOut = true;
+          } else this.virtualized.add(layer.guid);
         }
-        if (!result || layer.destroyed) continue;
+        if (layer.destroyed) continue;
         // Box sizes and poses are what box render transforms turn about.
-        this.renderTransforms.noteLayout();
-        // A re-parent is a layout input, and it moves the actor in its layer's paint order.
-        this.paintOrder.noteLayout();
-        this.opacity.noteLayout();
-        const transforms = new Map(result.actors.flatMap(actor => actor.components.map(component => [overlayLayoutKey(actor.id, component.id), component.transform] as const)));
-        this.host.emit({ type: "sceneLayerLayout", layerId: layer.guid, entries: [...result.entries].flatMap(([key, entry]) => {
-          const slotId = this.host.guidSlot(entry.actorId);
-          return slotId === undefined ? [] : [{ ...entry, slotId, transform: transforms.get(key) }];
-        }) });
+        if (laidOut) this.renderTransforms.noteLayout();
+        if (this.layout.hasChanges(layer.guid)) this.sendLayout(layer.guid);
       }
       // Glyphs this pass estimated: the host measures them once and the layouts run again.
       this.textLayout.flushGlyphRequests();
@@ -406,13 +435,19 @@ export class SceneLayerOverlay {
         if (slotId !== undefined) this.deps.render.emitMeshAssignment(actor, slotId);
       }
       this.deps.render.flushComponentTransforms(true);
-      this.buttonHelpers.sync();
+      const structure = this.structure.take();
+      if (this.layout.takeVisibilityChange()) this.buttonHelpers.note();
+      this.buttonHelpers.sync(structure);
       // After layout: virtualization may have spawned or retired panel content.
       this.postProcessPanels.sync();
       // Drawn only: never an input of the layout above.
       this.renderTransforms.sync();
-      this.paintOrder.sync();
-      this.opacity.sync();
+      this.paintOrder.sync(structure);
+      this.opacity.sync(structure);
+    } catch (error) {
+      // What was taken may not have been sent.
+      this.structure.reset();
+      throw error;
     } finally { this.applyingLayouts = false; }
   }
 
@@ -639,13 +674,15 @@ export class SceneLayerOverlay {
     this.measuredViews.delete(layerGuid);
     this.layout.remove(layerGuid);
     this.virtualization.remove(layerGuid);
+    this.virtualized.delete(layerGuid);
     this.postProcessPanels.forget(layerGuid);
     this.focus.refresh();
   }
 
-  /** The driver begins removing this actor, or it was destroyed: release its switcher selection. */
-  retireSwitcher(actor: Actor): void {
+  /** The driver begins removing this actor, or it was destroyed: release its switcher selection and what it was laid out at. */
+  retireActor(actor: Actor): void {
     this.switchers.retire(actor);
+    this.layout.retire(actor);
   }
 
   /** Stop: clear focus, then every layer's layout and virtualization. */
@@ -653,6 +690,7 @@ export class SceneLayerOverlay {
     this.focus.clearFocus();
     this.layout.clear();
     this.virtualization.clear();
+    this.virtualized.clear();
     this.actorGuids = null;
   }
 

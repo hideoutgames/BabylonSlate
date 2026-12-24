@@ -1,4 +1,5 @@
 import { patchComponentProperties, updateDeformerProperties, variableOverrideMemberId, type SerializedComponent } from "@haptic/core";
+import { MESH_MATERIAL_KEYS } from "./component-overrides";
 import { retargetCableProperties } from "./cable-property-rows";
 
 /** Picker-only value; persisted components store a source and an optional guid. */
@@ -10,6 +11,7 @@ export const MODEL_MATERIALS_PICKER_ENTRY = {
   type: "Material",
 };
 
+/** The properties with one Details field written; `undefined` leaves a Mesh's Material to its Model or its Class. */
 export function patchInspectorComponentProperty(
   component: SerializedComponent,
   property: string,
@@ -21,6 +23,11 @@ export function patchInspectorComponentProperty(
     return retargetCableProperties(component.properties, property, value);
   }
   if (component.classId === "MeshComponent" && property === "materialGuid") {
+    if (value === undefined) {
+      const properties = { ...component.properties };
+      for (const key of MESH_MATERIAL_KEYS) delete properties[key];
+      return properties;
+    }
     const inherit = value === MODEL_MATERIALS_PICKER_VALUE;
     const properties: Record<string, unknown> = {
       ...component.properties,

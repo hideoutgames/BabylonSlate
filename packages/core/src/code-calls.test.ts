@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCodeCalls, findCodeMemberModifiers, findCodeNames, namesCodeClass, renameCodeClassName } from "./code-calls";
+import { codeNameFinder, findCodeCalls, findCodeMemberModifiers, findCodeNames, namesCodeClass, renameCodeClassName } from "./code-calls";
 
 describe("renameCodeClassName", () => {
   it.each([
@@ -88,6 +88,18 @@ describe("findCodeMemberModifiers", () => {
       { modifiers: ["get", "override"], line: 10, column: 26 },
       null,
     ]);
+  });
+});
+
+describe("codeNameFinder", () => {
+  it("finds a name as code on its line, past comments, strings and columns before it", () => {
+    const line = '/* size */ hint = "size"; #size = 1; size = this.#size;';
+    const find = codeNameFinder(`\n${line}\n`);
+    expect(find("size", 2, 1)).toBe(1 + line.indexOf(" size = this") + 1);
+    expect(find("#size", 2, 1)).toBe(1 + line.indexOf("#size"));
+    expect(find("#size", 2, 40)).toBe(1 + line.lastIndexOf("#size"));
+    expect(find("size", 1, 1)).toBe(-1);
+    expect(find("missing", 2, 1)).toBe(-1);
   });
 });
 

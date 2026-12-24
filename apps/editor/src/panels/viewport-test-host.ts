@@ -441,7 +441,10 @@ export function installViewportTestHost({
     presentationDiagnostics: () => {
       const diagnostics = engineRef.current?.renderDiagnostics() as Record<string, unknown> | undefined;
       return diagnostics
-        ? { presentation: diagnostics.presentation, rendererWork: diagnostics.rendererWork, frameAdmission: diagnostics.frameAdmission }
+        ? {
+          presentation: diagnostics.presentation, rendererWork: diagnostics.rendererWork, frameAdmission: diagnostics.frameAdmission,
+          repeatedFrames: diagnostics.repeatedFrames,
+        }
         : null;
     },
     editorCameraZoom: () => {

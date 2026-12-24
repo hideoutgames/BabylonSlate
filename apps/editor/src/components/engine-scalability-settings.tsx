@@ -1,12 +1,13 @@
-import { normalizeShadowScalabilitySettings, type AntiAliasingMethod, type ScalabilitySettings } from "@haptic/core";
+import { DEFAULT_QUALITY_LEVEL, normalizeShadowScalabilitySettings, type AntiAliasingMethod, type ScalabilitySettings } from "@haptic/core";
+import { withoutQualityGroups } from "../lib/setting-reset";
 import { RenderQualityFields } from "./render-quality-fields";
 import { SettingsSection } from "./settings-section";
 import { ShadowSettingsFields } from "./shadow-settings-fields";
 
 /**
  * Engine Settings → Scalability: this device's quality presets, every group's fields and its Shadows. The editor's
- * viewports and previews, Play and Preview Build use them, and packaging bakes them into the game as its starting
- * values. Edits save at once, as every Engine Setting does. What the project decides (its Anti-Aliasing Method, shadow
+ * viewports and previews and Play use them, and packaging and Preview Build bake them into the game as its starting
+ * values, unless the project sets its own (`PackagedScalabilitySettings`). Edits save at once, as every Engine Setting does. What the project decides (its Anti-Aliasing Method, shadow
  * look and Occlusion Culling) is in Project Settings → Rendering.
  */
 export function EngineScalabilitySettings({
@@ -29,7 +30,10 @@ export function EngineScalabilitySettings({
       </SettingsSection>
       <SettingsSection id="shadows" title="Shadows">
         <ShadowSettingsFields hideTitle device={scalability.shadows}
-          onChange={(shadows) => onChange({ ...scalability, shadows: normalizeShadowScalabilitySettings(shadows) })} />
+          onChange={(shadows) => onChange(shadows.preset === DEFAULT_QUALITY_LEVEL
+            // Its last changed field was reset.
+            ? withoutQualityGroups(scalability, ["shadows"])
+            : { ...scalability, shadows: normalizeShadowScalabilitySettings(shadows) })} />
       </SettingsSection>
     </>
   );

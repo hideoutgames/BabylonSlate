@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { AnimGraphDimension } from "@haptic/anim-graph";
-import { normalizeSpriteBlendSpacePayload } from "@haptic/assets";
 import { PanelFrame, ToolbarStrip } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { PauseIcon, PlayIcon } from "lucide-react";
 import { useRegistryState } from "../context/document-context";
 import { useBlendSpaceEditing } from "../context/blend-space-editing-context";
-import { blendSpaceNodeDataOf, blendSpacePreviewPoint, spriteBlendSpaceNodeDataOf } from "../lib/blend-space-editing";
+import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
+import { blendSpaceNodeDataOf, blendSpacePreviewPoint } from "../lib/blend-space-editing";
 import { BlendSpacePreviewSession } from "../lib/blend-space-preview-session";
 import { useAnimPreviewModel } from "../lib/use-anim-preview-model";
 import { usePreviewLoopActive } from "../lib/preview-loop";
@@ -56,16 +56,12 @@ function usePreviewSession(dimension: AnimGraphDimension, payload: BlendSpaceEdi
   const { previewPoint } = useBlendSpaceEditing();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const [session] = useState(() => new BlendSpacePreviewSession(dimension));
-  const nodeData = useMemo(() => {
+  const clips = useMemo(() => {
     void registryEpoch;
-    const lookup = (type: string) => (guid: string) => {
-      const asset = assetRegistry?.getByGuid(guid);
-      return asset?.header.type === type ? { payload: asset.header.payload } : undefined;
-    };
-    return dimension === "2d"
-      ? spriteBlendSpaceNodeDataOf(normalizeSpriteBlendSpacePayload(payload), lookup("SpriteAnimation"))
-      : blendSpaceNodeDataOf(payload, lookup("Animation"));
-  }, [assetRegistry, dimension, payload, registryEpoch]);
+    return new Map(animClipCatalogFromAssets(assetRegistry?.list({ type: dimension === "2d" ? "SpriteAnimation" : "Animation" }) ?? [])
+      .map((entry) => [entry.guid, entry] as const));
+  }, [assetRegistry, dimension, registryEpoch]);
+  const nodeData = useMemo(() => blendSpaceNodeDataOf(payload, dimension, clips), [clips, dimension, payload]);
   const point = blendSpacePreviewPoint(payload, previewPoint);
   useEffect(() => session.setBlendSpace(nodeData), [nodeData, session]);
   useEffect(() => session.setPoint({ x: point.x, y: point.y }), [point.x, point.y, session]);
@@ -81,16 +77,18 @@ function usePreviewSession(dimension: AnimGraphDimension, payload: BlendSpaceEdi
     id = window.requestAnimationFrame(frame);
     return () => window.cancelAnimationFrame(id);
   }, [session, shown]);
-  return session;
+  // The samples' clips, with the base clips the additive ones are read against.
+  const animationGuids = useMemo(() => [...new Set(nodeData.samples.flatMap((sample) =>
+    [sample.animationGuid, ...(sample.additive?.base === "clip" ? [sample.additive.clipAssetGuid] : [])]))], [nodeData]);
+  return { session, animationGuids };
 }
 
 function BlendSpacePreview3D({ api }: { api: IDockviewPanelProps["api"] }) {
   const { payload, commit } = useBlendSpaceDocument();
   const active = usePreviewLoopActive(api);
-  const session = usePreviewSession("3d", payload, active);
+  const { session, animationGuids } = usePreviewSession("3d", payload, active);
   const flashes = useFiredEventFlashes(session.subscribe, session.firedEvents);
   const [showBones, setShowBones] = useState(false);
-  const animationGuids = useMemo(() => [...new Set(payload.samples.map((sample) => sample.animationGuid))], [payload.samples]);
   const preview = useAnimPreviewModel({
     skeletonGuid: payload.skeletonGuid ?? null,
     animationGuids,
@@ -125,8 +123,7 @@ function BlendSpacePreview3D({ api }: { api: IDockviewPanelProps["api"] }) {
 
 function BlendSpacePreview2D({ api }: { api: IDockviewPanelProps["api"] }) {
   const { payload } = useBlendSpaceDocument();
-  const session = usePreviewSession("2d", payload, usePreviewLoopActive(api));
-  const spriteAnimationGuids = useMemo(() => payload.samples.map((sample) => sample.animationGuid), [payload.samples]);
+  const { session, animationGuids: spriteAnimationGuids } = usePreviewSession("2d", payload, usePreviewLoopActive(api));
   const flashes = useFiredEventFlashes(session.subscribe, session.firedEvents);
   return (
     <div className="flex h-full min-h-0 flex-col">

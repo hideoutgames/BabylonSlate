@@ -86,6 +86,51 @@ it("edits particle parameters as a number, a vector and a color through the runt
   view.unmount();
 });
 
+it("edits a running object's vectors and colors in place, and shows a list of them read-only", async () => {
+  vi.useFakeTimers();
+  const writes: Array<{ property: string; value: unknown }> = [];
+  const store = new SimulationInspectionStore();
+  store.attach(async action => {
+    if (action.kind === "identities") return reply({ kind: "identities", unchanged: true, rows: [] });
+    if (action.kind === "setProperty") {
+      writes.push({ property: action.property, value: action.value });
+      return reply({ kind: "mutation", target, sequence: 1, effectiveValue: action.value }, 1);
+    }
+    return reply({ kind: "selection", target, classId: "Hero", transform: identitySerializedTransform(), transformCapability: "live",
+      properties: [
+        { key: "spawn", name: "Spawn", typeId: "vec3", capability: "live", value: { x: 1, y: 2, z: 3 } },
+        { key: "aim", name: "Aim", typeId: "vec2", capability: "live", value: { x: 5, y: 6 } },
+        { key: "facing", name: "Facing", typeId: "quat", capability: "live", value: { x: 0, y: 0, z: 0, w: 1 } },
+        { key: "glow", name: "Glow", typeId: "color", capability: "live", value: { x: 0, y: 0, z: 1, w: 1 } },
+        { key: "color", name: "Color", typeId: "color", capability: "live", value: { x: 1, y: 1, z: 1 } },
+        { key: "path", name: "Path", typeId: "vec3", container: "array", capability: "live", value: { $runtime: "array", length: 2 } },
+      ] });
+  });
+  store.select(target);
+  const view = render(<DocumentWorkspaceProvider documentId="scene"><SimulationInspector store={store} panel={{} as IDockviewPanelProps} /></DocumentWorkspaceProvider>);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const type = async (testId: string, value: string) => {
+    const field = screen.getByTestId(testId) as HTMLInputElement;
+    fireEvent.change(field, { target: { value } });
+    await act(async () => { fireEvent.blur(field); await vi.advanceTimersByTimeAsync(200); });
+  };
+  await type("property-simulation-spawn-y", "9");
+  expect(writes.at(-1)).toEqual({ property: "spawn", value: { x: 1, y: 9, z: 3 } });
+  await type("property-simulation-aim-x", "7");
+  expect(writes.at(-1)).toEqual({ property: "aim", value: { x: 7, y: 6 } });
+  expect(screen.queryByTestId("property-simulation-aim-z")).toBeNull();
+  expect(screen.getByTestId("property-simulation-facing-w")).toBeTruthy();
+  // A color with alpha keeps it; a Light's has none to edit.
+  await type("property-simulation-glow-hex", "#ff0000");
+  expect(writes.at(-1)).toEqual({ property: "glow", value: { x: 1, y: 0, z: 0, w: 1 } });
+  await type("property-simulation-color-hex", "#00ff00");
+  expect(writes.at(-1)).toEqual({ property: "color", value: { x: 0, y: 1, z: 0 } });
+  expect([screen.queryByTestId("property-simulation-glow-alpha"), screen.queryByTestId("property-simulation-color-alpha")].map(Boolean)).toEqual([true, false]);
+  expect(screen.queryByTestId("property-simulation-path-x")).toBeNull();
+  expect(screen.getByDisplayValue("Array of 2 Items")).toBeTruthy();
+  view.unmount();
+});
+
 // As every Inspector Material field: a running component's Material lists, pastes and accepts only its domain's
 // Materials, an Instance by its root's domain and a Material with no recorded domain on Surface fields alone.
 it.each([

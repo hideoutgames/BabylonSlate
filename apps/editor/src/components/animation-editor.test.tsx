@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { AnimationEditingProvider, useOptionalAnimationEditing } from "../context/animation-editing-context";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { AnimationEditor, AnimationPreview, AnimationPreviewPanel } from "./animation-editor";
 
@@ -82,6 +83,25 @@ describe("AnimationEditor events", () => {
     expect(lastPayload(onChange).events).toEqual([
       { id: "event-1", name: "Event", timeMs: 0, durationMs: 0, triggerWeight: 0.5, action: null },
     ]);
+  });
+
+  it("adds an event at the playhead as it stands on the tap", () => {
+    const onChange = vi.fn();
+    let seek: (timeMs: number) => void = () => {};
+    const Playhead = () => {
+      const clock = useOptionalAnimationEditing()!.clock;
+      seek = (timeMs) => clock.seek(timeMs);
+      return null;
+    };
+    render(
+      <AnimationEditingProvider>
+        <Playhead />
+        <AnimationEditor payload={walk} onChange={onChange} />
+      </AnimationEditingProvider>,
+    );
+    act(() => seek(420));
+    fireEvent.click(screen.getByTestId("animation-events-add"));
+    expect(lastPayload(onChange).events).toEqual([expect.objectContaining({ id: "event-1", timeMs: 420 })]);
   });
 
   it("edits an event's name, time and window length, each field one undo step", () => {
@@ -267,17 +287,21 @@ describe("AnimationEditor additive", () => {
 
 describe("AnimationEditor root motion", () => {
   const fall = { clipName: "Death_A", modelGuid: "general", skeletonGuid: "rig", durationMs: 800 };
-
-  it("samples the first bone that travels from the Animation's Model file, shows how far it moves, and turns it off", async () => {
-    const onChange = vi.fn();
+  const glb = new Uint8Array(readFileSync("engine-content/kaykit-assets/Adventurers/Rig_Medium_General.glb"));
+  const toggle = () =>
+    fireEvent.click(within(screen.getByTestId("property-row-rootMotion")).getByRole("checkbox").parentElement!.querySelector("input")!);
+  beforeEach(() => {
     documents.assets = [
       { path: "assets/General.model.hasset", header: { guid: "general", name: "General", type: "Model", payload: {} } },
       { path: "assets/Rig.skeleton.hasset", header: { guid: "rig", name: "Rig", type: "Skeleton", payload: { bones: [{ name: "root", parent: -1 }, { name: "hips", parent: 0 }] } } },
     ];
-    const glb = new Uint8Array(readFileSync("engine-content/kaykit-assets/Adventurers/Rig_Medium_General.glb"));
+  });
+
+  it("samples the first bone that travels from the Animation's Model file, shows how far it moves, and turns it off", async () => {
+    const onChange = vi.fn();
     documents.readAssetChunk.mockResolvedValue(glb);
     const { rerender } = render(<AnimationEditor payload={fall} onChange={onChange} />);
-    fireEvent.click(within(screen.getByTestId("property-row-rootMotion")).getByRole("checkbox").parentElement!.querySelector("input")!);
+    toggle();
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(documents.readAssetChunk).toHaveBeenCalledWith("assets/General.model.hasset", "source");
     const written = onChange.mock.calls.at(-1)![0] as { rootMotion: { bone: string; track: { z: number[] } } };
@@ -285,7 +309,38 @@ describe("AnimationEditor root motion", () => {
     expect(written.rootMotion.bone).toBe("hips");
     rerender(<AnimationEditor payload={{ ...fall, rootMotion: written.rootMotion }} onChange={onChange} />);
     expect(screen.getByTestId("property-row-rootMotionBone").textContent).toContain("Moves 0.45 m and turns 0° each pass");
-    fireEvent.click(within(screen.getByTestId("property-row-rootMotion")).getByRole("checkbox").parentElement!.querySelector("input")!);
+    toggle();
     await waitFor(() => expect(onChange.mock.calls.at(-1)![0]).not.toHaveProperty("rootMotion"));
+  });
+
+  it("keeps an edit made while the Model file loads", async () => {
+    const loads: ((bytes: Uint8Array) => void)[] = [];
+    documents.readAssetChunk.mockImplementation(() => new Promise((resolve) => loads.push(resolve)));
+    const onChange = vi.fn();
+    const { rerender } = render(<AnimationEditor payload={fall} onChange={onChange} />);
+    toggle();
+    rerender(<AnimationEditor payload={{ ...fall, durationMs: 1200 }} onChange={onChange} />);
+    await act(async () => loads[0]!(glb));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.lastCall![0]).toMatchObject({ durationMs: 1200, rootMotion: { bone: "hips" } });
+  });
+
+  it("follows the last Root Bone chosen, whichever load ends last", async () => {
+    const loads: ((bytes: Uint8Array) => void)[] = [];
+    documents.readAssetChunk.mockImplementation(() => new Promise((resolve) => loads.push(resolve)));
+    const onChange = vi.fn();
+    const rootMotion = { bone: "chest", track: { durationMs: 800, stepMs: 800, x: [0, 0], z: [0, 1], yaw: [0, 0] } };
+    render(<AnimationEditor payload={{ ...fall, rootMotion }} onChange={onChange} />);
+    const choose = (name: string) => {
+      fireEvent.click(screen.getByRole("combobox", { name: "Root Bone" }));
+      const option = screen.getByRole("option", { name });
+      fireEvent.pointerDown(option);
+      fireEvent.click(option);
+    };
+    choose("root");
+    choose("hips");
+    await act(async () => loads[1]!(glb));
+    await act(async () => loads[0]!(glb));
+    expect(onChange.mock.lastCall![0]).toMatchObject({ rootMotion: { bone: "hips" } });
   });
 });

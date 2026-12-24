@@ -478,9 +478,10 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
               owner: path ? { path, content: stored } : null,
               targets: [{ kind: "saveField", fieldId: selectedField.id }],
               label: selectedField.name,
-              perform: () => {
-                const fields = stored.fields.filter((field) => field.id !== selectedField.id);
-                void commit({ ...stored, fields }).then((applied) => { if (applied) select(fields[0]?.id ?? null); });
+              perform: (content) => {
+                const current = path ? validateSaveGameDefinition(content) : stored;
+                const fields = current.fields.filter((field) => field.id !== selectedField.id);
+                void commit({ ...current, fields }).then((applied) => { if (applied) select(fields[0]?.id ?? null); });
               },
             });
           }}>Remove Field</Button></div>}

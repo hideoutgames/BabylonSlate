@@ -1508,8 +1508,11 @@ describe("Tilemap editor views", () => {
     for (const [x, y, gid] of [[0, 0, 1], [5, 1, 2], [9, 7, 1]] as const) initial = setTile(initial, "layer-1", x, y, gid);
     const onChange = vi.fn();
     render(<TilemapDetails payload={initial as unknown as Record<string, unknown>} onChange={onChange} />);
-    fireEvent.change(screen.getByTestId("property-chunkSize"), { target: { value: "3" } });
+    // Each value on the way (1, then 13) would cut the whole map again: only the finished one does.
+    for (const typed of ["1", "13", "3"]) fireEvent.change(screen.getByTestId("property-chunkSize"), { target: { value: typed } });
+    expect(onChange).not.toHaveBeenCalled();
     fireEvent.blur(screen.getByTestId("property-chunkSize"));
+    expect(onChange).toHaveBeenCalledOnce();
     const next = normalizeTilemapPayload(onChange.mock.lastCall![0]);
     expect(onChange.mock.lastCall![1]).toBe("tilemap:chunkSize");
     expect(next.chunkSize).toBe(3);

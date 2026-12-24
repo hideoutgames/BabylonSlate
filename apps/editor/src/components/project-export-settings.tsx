@@ -17,6 +17,7 @@ import type { DocumentActions, RegistryState } from "../context/document-context
 import { appIconTextureHint, appIconTextureProblem } from "../lib/app-icon";
 import { AppIconPlatformPreviews, useAppIconPreviewUrl } from "./app-icon-preview";
 import { AlwaysPackageFoldersField } from "./always-package-folders-field";
+import { PackagedScalabilitySettings } from "./packaged-scalability-settings";
 import { projectSettingDefaults, settingReset } from "../lib/setting-reset";
 import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
@@ -250,6 +251,7 @@ export function ProjectExportSettings({
           />
         </SettingsField>
       </SettingsSection>
+      <PackagedScalabilitySettings projectDocument={projectDocument} updateProjectSettings={updateProjectSettings} />
       <AppIdentitySection projectDocument={projectDocument} updateProjectSettings={updateProjectSettings}
         updateProjectVersion={updateProjectVersion} assetRegistry={assetRegistry} setAppIconPickerOpen={setAppIconPickerOpen} />
       <SettingsSection id="alwaysPackageFolders" title="Always Package Folders">

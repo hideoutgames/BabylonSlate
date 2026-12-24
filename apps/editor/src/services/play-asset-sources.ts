@@ -39,7 +39,6 @@ import { extensionNodesFingerprint } from "./extension-nodes";
 export interface PlayDocumentOverride {
   readonly payload: Record<string, unknown>;
   readonly cacheKey: string;
-  readonly requiredDependencies: readonly string[];
   /** The working document's whole dependency metadata (references and Asset Registry package queries). */
   readonly metadata: AssetDependencyMetadata;
 }
@@ -88,7 +87,6 @@ export function playDocumentOverrides(registry: AssetRegistry, documents: readon
       get payload() { return payload ??= persistableDocumentContent(kind, content) as Record<string, unknown>; },
       cacheKey: `working-document:${identity}`,
       get metadata() { return metadata ??= assetHeaderDependencyMetadata(type, this.payload, schemaCatalog(), parentClass); },
-      get requiredDependencies() { return this.metadata.requiredDependencies; },
     });
   }
   return overrides;
@@ -203,6 +201,8 @@ export interface PlayAssetSourceHost {
    * for a Scene whose file holds no reverb chunk yet: opening a Scene bakes without writing its file.
    */
   stagedSceneReverb?: (guid: string, payload: Record<string, unknown>) => Uint8Array | null;
+  /** Names an extension that is off for what it would have brought, so a missing Class says why (`PlayAssetProblemContext`). */
+  offExtensionWith?: PlayAssetProblemContext["offExtensionWith"];
 }
 
 /** Refuses an acquisition's scripts that carry trust-gated nodes unless the host's Workspace Trust allows them. */
@@ -227,7 +227,7 @@ const assetFormats = createDefaultMigrationRegistry();
  * not open as a working document must be at its type's current version.
  *
  * `referrers` records, for each id the walk discovers, the first asset that named it (roots have none), so a
- * failure can say what uses an asset Play cannot resolve. An id that does not exist, or a stored format Play
+ * failure can say what uses an asset Play cannot resolve. An id or Class that does not exist, or a stored format Play
  * cannot read, is collected and the walk goes on, so one failure reports all of them; an unreadable or changed
  * asset fails at once. Either way the failure is a `PlayRequiredAssetError`, built only then.
  */
@@ -310,7 +310,13 @@ async function currentRequiredPlayAssets(host: PlayAssetSourceHost, roots: reado
       }
       revisions.set(guid, locator.revision);
       host.verifiedRevisions?.set(guid, locator.revision);
-      const dependencies = host.documentOverrides?.get(guid)?.requiredDependencies ?? registry.requiredDependenciesFor(guid, asset!.header);
+      // An open document's references are those of its working copy.
+      const dependencies = registry.requiredDependenciesFor(guid, { ...asset!.header, ...host.documentOverrides?.get(guid)?.metadata }, (classId, ambiguous) => {
+        if (failed.has(classId)) return;
+        failed.add(classId);
+        if (!rootSet.has(classId)) referrers.set(classId, guid);
+        failures.push({ guid: classId, code: PLAY_MISSING_ASSET_CODE, unresolvedClass: ambiguous ? "ambiguous" : "missing" });
+      });
       for (const dependency of dependencies) if (!referrers.has(dependency) && !rootSet.has(dependency)) referrers.set(dependency, guid);
       pending.push(...dependencies);
       prefetch(dependencies);
@@ -324,7 +330,7 @@ async function currentRequiredPlayAssets(host: PlayAssetSourceHost, roots: reado
 }
 
 function problemContext(host: PlayAssetSourceHost, referrers: ReadonlyMap<string, string>, signal: AbortSignal): PlayAssetProblemContext {
-  return { registry: host.registry, project: host.project, referrers, signal,
+  return { registry: host.registry, project: host.project, referrers, signal, offExtensionWith: host.offExtensionWith,
     workingPayload: (guid) => host.documentOverrides?.get(guid)?.payload };
 }
 
@@ -1267,7 +1273,9 @@ export function mergePreparedPlaySources(entries: Iterable<PreparedPlaySources>)
  * Merged source controls for the live preparations, rebuilt only when the set of
  * preparations changes. Append-only additions merge incrementally in O(delta) and
  * reuse the existing controls array reference when the new preparation adds no
- * unseen or changed entries, avoiding O(N^2) rebuilds during Play startup.
+ * unseen or changed entries, avoiding O(N^2) rebuilds during Play startup. Such a
+ * preparation also leaves without a rebuild: a sound the Scene already holds plays
+ * and ends on the same union.
  * `reset` drops the retained union at session end.
  */
 export function createMergedPlaySourceControls(entries: () => Iterable<PreparedPlaySources>): {
@@ -1275,6 +1283,8 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
   reset(): void;
 } {
   let members: PreparedPlaySources[] = [];
+  /** Members that added nothing to the ones before them; the union holds without them while those others stay. */
+  let redundant = new Set<PreparedPlaySources>();
   let state: {
     game: PreparedPlaySources["game"];
     content: PreparedPlaySources["content"];
@@ -1287,8 +1297,18 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
     }
     if (!current.length) {
       members = [];
+      redundant.clear();
       state = null;
       return emptyPlaySourceControls();
+    }
+    if (state && redundant.size) {
+      const live = new Set(current);
+      const kept = members.filter((entry) => live.has(entry) || !redundant.has(entry));
+      if (kept.length < members.length) {
+        for (const entry of redundant) if (!live.has(entry)) redundant.delete(entry);
+        members = kept;
+        if (current.length === members.length && current.every((entry, index) => entry === members[index])) return state.controls;
+      }
     }
     if (
       state &&
@@ -1296,8 +1316,9 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
       members.every((entry, index) => current[index] === entry)
     ) {
       const added = current.slice(members.length);
-      let changed = false;
+      let anyChanged = false;
       for (const next of added) {
+        let changed = false;
         if (mergeContainersDetectingChange(state.game, next.game)) changed = true;
         if (mergeContainersDetectingChange(state.game.manifest, next.game.manifest)) changed = true;
         if (mergeContainersDetectingChange(state.content, next.content)) changed = true;
@@ -1308,16 +1329,19 @@ export function createMergedPlaySourceControls(entries: () => Iterable<PreparedP
           state.content.globalParameterCatalog = collections;
           changed = true;
         }
+        if (changed) anyChanged = true;
+        else redundant.add(next);
       }
       members = current;
-      if (changed) state.controls = packedSourceControls(state.game, state.content);
+      if (anyChanged) state.controls = packedSourceControls(state.game, state.content);
       return state.controls;
     }
     members = current;
+    redundant = new Set();
     state = mergePreparedPlaySources(current);
     return state?.controls ?? emptyPlaySourceControls();
   };
-  get.reset = () => { members = []; state = null; };
+  get.reset = () => { members = []; redundant.clear(); state = null; };
   return get;
 }
 

@@ -20,7 +20,7 @@ export const PROJECT_CATEGORIES: Array<CatalogCategory & { keywords: string }> =
     id: "export",
     label: "Export",
     keywords:
-      "export project backup zip download packaging debugger file count always package folders folder include unreferenced app identity app id bundle identifier package name display name build number",
+      "export project backup zip download packaging scalability quality resolution scale debugger file count always package folders folder include unreferenced app identity app id bundle identifier package name display name build number",
   },
   {
     id: "game",

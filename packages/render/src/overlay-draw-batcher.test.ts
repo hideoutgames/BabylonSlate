@@ -6,7 +6,8 @@ import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Scene } from "@babylonjs/core/scene";
-import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneDrawBatcher } from "./draw-batching";
@@ -1273,6 +1274,89 @@ describe("Scene Layer draw batching", () => {
     const work = sceneDrawBatchWork(scene)!;
     expect({ heals: work.heals, mismatches: work.mismatches, kinds: work.missedKinds }).toEqual({ heals: 1, mismatches: 0, kinds: ["style"] });
     expect(held()).toContain(0.25);
+  });
+
+  /** The Feature Test HUD on a layer, prepared, with every icon loaded. */
+  async function featureTestHud() {
+    const context = host({ webgl2: true, canvas: SCENE_LAYER_HUD_CANVAS });
+    const textures = new Map<string, RawTexture>();
+    buildSceneLayerHud(context.scene, {
+      texture: (guid) => {
+        let found = textures.get(guid);
+        if (!found) textures.set(guid, (found = layerImage(context.scene, 64)));
+        return found;
+      },
+    });
+    await context.compositor.prepare("hud", () => {});
+    layerDraws(context.engine, context.compositor);
+    return context;
+  }
+
+  /** How often Babylon's readiness gate works a Material's defines out anew for a draw while `run` runs, by mesh. */
+  function gateWork(run: () => void): Map<string, number> {
+    const worked = new Map<string, number>();
+    type Internals = { _processDefines(defines: unknown, mesh?: AbstractMesh, useInstances?: boolean, subMesh?: unknown): unknown };
+    const prototype = NodeMaterial.prototype as unknown as Internals;
+    const process = prototype._processDefines;
+    const spy = vi.spyOn(prototype, "_processDefines").mockImplementation(function (this: Internals, defines, mesh, useInstances, subMesh) {
+      if (mesh) worked.set(mesh.name, (worked.get(mesh.name) ?? 0) + 1);
+      return process.call(this, defines, mesh, useInstances, subMesh);
+    });
+    try {
+      run();
+    } finally {
+      spy.mockRestore();
+    }
+    return worked;
+  }
+
+  it("asks Babylon's readiness gate again only for draws something changed, batched or not", async () => {
+    const { engine, compositor, scene } = await featureTestHud();
+    const frame = () => layerDraws(engine, compositor, 1);
+    const draws = frame();
+    const batches = drawnMeshes(frame);
+    expect(batches.filter((mesh) => mesh.name.startsWith("drawBatch")).length).toBeGreaterThan(3);
+    expect(batches.filter((mesh) => !mesh.name.startsWith("drawBatch")).length).toBeGreaterThan(0);
+    // While nothing changes a draw is asked once a round of the check, of 32 frames: here one or two times.
+    const still = gateWork(() => expect(layerDraws(engine, compositor, 32)).toBe(draws));
+    expect(Math.max(...still.values())).toBeLessThanOrEqual(2);
+    // A change of the whole Scene's readiness asks for every draw that frame.
+    markSceneReadinessDirty(scene, "other");
+    const asked = gateWork(() => expect(frame()).toBe(draws));
+    expect([...asked.keys()].filter((name) => name.startsWith("drawBatch")).length).toBeGreaterThan(3);
+    expect(asked.size).toBeGreaterThan(150);
+    expect(sceneDrawBatchWork(scene)!.heals).toBe(0);
+  });
+
+  it("checks a few draws of a retained pass at a time, and all of them in 32 passes", async () => {
+    const { engine, compositor, scene } = await featureTestHud();
+    // From the pass that groups anew on: the frame after it asks for every draw, as the Scene's image page now holds
+    // the icons.
+    setSceneDrawBatching(scene, false);
+    setSceneDrawBatching(scene, true);
+    layerDraws(engine, compositor, 2);
+    const perFrame = Array.from({ length: 31 }, () => {
+      let members = 0;
+      for (const [name, count] of gateWork(() => layerDraws(engine, compositor, 1))) if (!name.startsWith("drawBatch")) members += count;
+      return members;
+    });
+    const all = perFrame.reduce((sum, members) => sum + members, 0);
+    expect(all).toBeGreaterThan(150);
+    // The largest batch is checked whole, in one of them.
+    expect(Math.max(...perFrame)).toBeLessThan(all / 4);
+    const work = sceneDrawBatchWork(scene)!;
+    expect({ heals: work.heals, mismatches: work.mismatches }).toEqual({ heals: 0, mismatches: 0 });
+    // Each pass of the frame went through its draws once.
+    expect(work.checkedPasses).toBe(work.fullPasses);
+    // And finds what no writer reported wherever it is: a batch mesh whose readiness answer no longer stands.
+    const batch = drawnMeshes(() => layerDraws(engine, compositor, 1)).find((mesh) => mesh.name.startsWith("drawBatch"))!;
+    const material = batch.material!, gate = material.isReadyForSubMesh;
+    vi.spyOn(material, "isReadyForSubMesh").mockImplementation(function (this: typeof material, mesh, subMesh, instances) {
+      return mesh !== batch && gate.call(this, mesh, subMesh, instances);
+    });
+    // `Mesh.render` asks the Material too, and draws nothing for a no.
+    layerDraws(engine, compositor, 33);
+    expect(sceneDrawBatchWork(scene)!.missedKinds).toEqual(["batchReadiness"]);
   });
 
   it("draws the Feature Test HUD in fewer draws when its icons share a page", async () => {

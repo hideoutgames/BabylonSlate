@@ -366,12 +366,8 @@ export function TilesetEditor({
   };
 
   const terrains = tileset.terrains ?? [];
-  const { activateDockPanel, isDockWindowOpen, toggleDockWindow } = useDocumentActions();
-  /** Open the Autotiles window (it may be closed) and bring it to the front. */
-  const editAutotiles = () => {
-    if (!isDockWindowOpen(AUTOTILES_WINDOW)) toggleDockWindow(AUTOTILES_WINDOW);
-    activateDockPanel(AUTOTILES_WINDOW);
-  };
+  const { activateDockPanel } = useDocumentActions();
+  const editAutotiles = () => activateDockPanel(AUTOTILES_WINDOW);
 
   const tileTerrain = selected?.terrain ? tilesetTerrainById(tileset, selected.terrain.id) : null;
 
@@ -561,12 +557,12 @@ export function TilesetEditor({
         >
           <TileSwatch tileset={tileset} tileId={selected?.id ?? 1} imageUrl={preview.url} className="absolute inset-0 size-full rounded-none" testId="tileset-collision-swatch" />
           <Collision2DOverlay
+            key={selected?.id}
             shapes={selected?.collision ?? []}
             selected={selectedShape}
             onSelect={selectShape}
             pixels={{ width: tileset.tileWidth, height: tileset.tileHeight }}
-            mergeKey={`tileset:tiles:${selectedIds.join(",")}:collision`}
-            onChange={(collision, mergeKey) => patchTileCollision(collision, mergeKey)}
+            onChange={(collision) => patchTileCollision(collision)}
             data-testid="tileset-collision"
           />
         </div>

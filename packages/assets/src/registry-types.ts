@@ -1,4 +1,4 @@
-import type { PendingWrites, ProjectStorage } from "@haptic/core";
+import type { PendingWrites, ProjectStorage, StorageWriteResult } from "@haptic/core";
 import type { AreaEmissionProgress } from "./area-emission";
 import type { BlobStore } from "./blob-store";
 import type { StoredValueTypes } from "./class-asset-refs";
@@ -133,6 +133,11 @@ export interface AssetRegistryOptions {
    * catalog; without one only Data Definitions and Structures type values.
    */
   storedValueTypes?: StoredValueTypesOf;
+  /**
+   * Why the file of an asset the project has must not be written now (a teammate's lock), or null. Asked before an
+   * import adds to one (a Font's representation, the bones a rig adds to its Skeleton) or removes what it added.
+   */
+  writeRefusal?: (path: string) => string | null;
 }
 
 /** See `AssetRegistryOptions.storedValueTypes`. */
@@ -213,7 +218,7 @@ export interface RegistryHost extends Pick<
     mtime?: number | null,
     locator?: AssetSourceLocator,
   ): IndexedAsset;
-  indexCreatedHeader(rootId: string, path: string, header: HassetHeader, mtime?: number | null): IndexedAsset;
+  indexCreatedHeader(rootId: string, path: string, header: HassetHeader, mtime?: number | null, locator?: AssetSourceLocator): IndexedAsset;
   /** Index a file a root scan found: what is on disk already, so never reported as the registry's own change. */
   indexScannedHeader(
     rootId: string,
@@ -227,6 +232,8 @@ export interface RegistryHost extends Pick<
   deleteAssetUnlocked(guid: string): Promise<void>;
   getRootOrThrow(rootId: string): ContentRoot;
   assertWritable(root: ContentRoot): void;
+  /** Rejects changing an asset's own file: its root is read-only, or `AssetRegistryOptions.writeRefusal` refuses it. */
+  assertAssetWritable(asset: IndexedAsset): void;
   storageOf(root: ContentRoot): ProjectStorage;
   /** The pending writes of a root on the registry's own storage, else null. */
   pendingOf(root: ContentRoot): PendingWrites | null;
@@ -235,9 +242,10 @@ export interface RegistryHost extends Pick<
   blobsForAsset(asset: IndexedAsset): BlobStore;
   /**
    * An asset file's mtime; for a Code asset the later of its `.code.hasset` and its `.ts` source,
-   * whose presence it records (`noteCompanion`), so an edit to either counts as a change.
+   * whose presence it records (`noteCompanion`), so an edit to either counts as a change. `written`: the write that just
+   * stored the file, whose own mtime is taken without asking storage again.
    */
-  statMtime(storage: ProjectStorage, path: string): Promise<number | null>;
+  statMtime(storage: ProjectStorage, path: string, written?: StorageWriteResult): Promise<number | null>;
   /** Record that a companion file (a Code asset's `.ts`) exists at `path` now, or no longer does. */
   noteCompanion(path: string, present: boolean): void;
 }

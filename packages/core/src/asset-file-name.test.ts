@@ -1,9 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { classIdForAssetPath } from "./asset-catalog";
 import {
-  caseOnlyNameMessage, foldNameCase, nextAssetCopyName, portableNameProblem, portablePathError, portablePathProblem,
+  caseOnlyNameMessage, exportFileStem, foldNameCase, nextAssetCopyName, portableNameProblem, portablePathError, portablePathProblem,
   safeAssetFileStem, safeFolderName, uniqueAssetFileStem,
 } from "./asset-file-name";
+
+describe("exportFileStem", () => {
+  it.each([
+    ["Sum Sprint", "Sum_Sprint"],
+    ["Doom: Remake", "Doom_Remake"],
+    ["What Now?", "What_Now"],
+    ["AC/DC \\ <Live> | \"Loud\" *", "ACDC_Live_Loud"],
+    ["Line\nBreak\tTab", "LineBreakTab"],
+    ["Café 日本", "Café_日本"],
+    ["To Be Continued...", "To_Be_Continued"],
+    ["???", "Game"],
+    ["..", "Game"],
+  ])("starts the file exported from %j with %j", (name, stem) => {
+    expect(exportFileStem(name, "-Web.zip")).toBe(stem);
+  });
+
+  it("leaves room for the suffix in a file name of at most 255 bytes, never cutting a character", () => {
+    expect(exportFileStem("x".repeat(400), "-Web.zip")).toBe("x".repeat(247));
+    expect(exportFileStem("日".repeat(400), "-Web.zip")).toBe("日".repeat(82));
+  });
+});
 
 describe("asset file-name rule", () => {
   it.each([
@@ -65,6 +86,25 @@ describe("asset file-name rule", () => {
     const wide = safeAssetFileStem("𠀀".repeat(100), { suffix: ".class.hasset" });
     expect(wide).toBe("𠀀".repeat(58));
     expect(new TextEncoder().encode(`${wide}_9999999.class.hasset`).length).toBeLessThanOrEqual(255);
+  });
+
+  // A class id is read off every Class's path on each catalog walk (Play preparation, pickers, the Scene Viewport's
+  // asset key), thousands of times per Play start.
+  it("reads the class id of a stem the editor wrote without running the naming rule", () => {
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    const encode = vi.spyOn(TextEncoder.prototype, "encode");
+    try {
+      expect(classIdForAssetPath("assets/FeatureTest/Scripting/FT_ScriptSpinner.class.hasset")).toBe("FT_ScriptSpinner");
+      expect(normalize).not.toHaveBeenCalled();
+      expect(encode).not.toHaveBeenCalled();
+    } finally {
+      normalize.mockRestore();
+      encode.mockRestore();
+    }
+    // The shortcut keeps the limits: a reserved name, one past the cap, and one a long suffix leaves no room for.
+    expect(safeAssetFileStem("CON")).toBe("CON_");
+    expect(safeAssetFileStem("y".repeat(65))).toBe("y".repeat(64));
+    expect(safeAssetFileStem("abcdefgh", { suffix: "s".repeat(243) })).toBe("abcd");
   });
 
   it("names a folder by the same rule, falling back to Folder", () => {

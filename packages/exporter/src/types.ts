@@ -172,7 +172,7 @@ export type GameManifest = {
   reverbDecayScale?: number;
   reverbDampingScale?: number;
   bundleDebugger: boolean;
-  /** The project's rendering settings with the packaging device's Scalability: the game's starting values. */
+  /** The project's rendering settings with the packaged Scalability (`packagedScalability`): the game's starting values. */
   render: RenderSettings;
   /** Play frame cap in fps; 0 follows the display's refresh rate. */
   playFrameCap: number;
@@ -227,7 +227,7 @@ export type ExportGameOptions = {
   reverbDecayScale?: number;
   reverbDampingScale?: number;
   /**
-   * The project's rendering settings with the Scalability the game starts with (the packaging device's, from the
+   * The project's rendering settings with the Scalability the game starts with (`packagedScalability`, from the
    * caller), serialized as game.json `render`. The exporter never reads Engine Settings itself.
    */
   renderSettings: RenderSettings;

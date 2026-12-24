@@ -3,7 +3,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { quaternionToEulerDegrees, type SerializedComponent } from "@haptic/core";
 import { PropertyGrid } from "@haptic/editor-kit";
-import { applyPrefabPropertyDefaults, componentPropertyRows } from "./component-property-rows";
+import { componentPropertySections } from "./component-property-rows";
 import { defaultPropertiesFor } from "../panels/add-component-catalog";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
@@ -24,13 +24,13 @@ function physicsEditor(classId: string, properties: Record<string, unknown>, wor
   };
   function Editor() {
     const [component, setComponent] = useState(committed);
-    return <PropertyGrid rows={applyPrefabPropertyDefaults(componentPropertyRows("actor", component, (property, value) => {
+    return <PropertyGrid rows={componentPropertySections("actor", component, (property, value) => {
       committed = { ...component, properties: { ...component.properties, [property]: value } };
       setComponent(committed);
     }, {
       sortingLayers: ["Default"], collisionLayers: ["Default"], physicsWorld: world,
       assetLabel: () => undefined, onPickAsset: () => {},
-    }), prefab)} />;
+    }, prefab).own} />;
   }
   const view = render(<Editor />);
   return {

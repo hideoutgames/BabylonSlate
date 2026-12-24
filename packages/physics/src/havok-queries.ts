@@ -4,6 +4,7 @@ import type {
   HP_CollectorId,
   HP_ShapeId,
   HP_WorldId,
+  PointProximityInput,
 } from "@babylonjs/havok";
 import type { SphereSweepQuery } from "./backend";
 import type {
@@ -124,6 +125,8 @@ function cylinderSideNormal(record: BodyRecord, collider: ColliderRecord, locati
 
 /** At most this many shapes a kinematic body touches are reported per step. */
 const TOUCH_HITS = 16;
+/** Shapes one query of `sphereOverlap` finds; one with more around it asks again for the rest. */
+const OVERLAP_HITS = 32;
 
 /** Whether one of the body's solid colliders and `other` block each other (each layer in the other's Block mask). */
 function blocksAnySolid(record: BodyRecord, other: ColliderRecord): boolean {
@@ -169,6 +172,8 @@ export class HavokQueries {
   private readonly collector: HP_CollectorId;
   /** Collects every shape a kinematic body touches (`kinematicTouches`), up to `TOUCH_HITS` a step. */
   private readonly touchCollector: HP_CollectorId;
+  /** Collects the shapes a `sphereOverlap` query finds, up to `OVERLAP_HITS` at a time. */
+  private readonly overlapCollector: HP_CollectorId;
   private readonly touchPoint: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly touchNormal: Vec3 = { x: 0, y: 0, z: 0 };
   /** Shapes a running query filter masked and their cached `[membership, collide]` masks; empty between queries. */
@@ -203,6 +208,11 @@ export class HavokQueries {
       host.havok.HP_QueryCollector_Create(TOUCH_HITS),
       "touch collector creation",
     );
+    this.overlapCollector = checkedValue(
+      host.havok,
+      host.havok.HP_QueryCollector_Create(OVERLAP_HITS),
+      "overlap collector creation",
+    );
   }
 
   /** Releases the collector, sphere sweeps, and cached query shapes. */
@@ -215,6 +225,9 @@ export class HavokQueries {
     }
     if (this.touchCollector[0] !== 0n) {
       this.host.havok.HP_QueryCollector_Release(this.touchCollector);
+    }
+    if (this.overlapCollector[0] !== 0n) {
+      this.host.havok.HP_QueryCollector_Release(this.overlapCollector);
     }
   }
 
@@ -478,6 +491,13 @@ export class HavokQueries {
     }
   }
 
+  /** Whether a running query's filter lets the shape it met count: `peelHit`'s answer, without masking anything. */
+  private admits(options: LineTraceOptions | undefined, owner: string, collider: ColliderRecord | undefined, shapeHpId: bigint): boolean {
+    if (this.peelingIgnores && (this.queryIgnoredOwn?.has(owner) === true || this.queryIgnoredSet?.has(owner) === true)) return false;
+    if (options?.onlyTriggers) return collider?.desc.isTrigger === true;
+    return queryHitsTriggers(options) || !collider || !(collider.desc.isTrigger || collider.proxy?.[0] === shapeHpId);
+  }
+
   private ignoredShapeCount(own: readonly string[] | undefined, kept: ReadonlySet<string> | undefined): number {
     let count = 0;
     if (own) for (const actorId of own) {
@@ -528,59 +548,33 @@ export class HavokQueries {
     const found = new Map<BodyRecord, Set<string>>();
     if (!this.host.isDisposed() && [center.x, center.y, center.z, radius].every(Number.isFinite) && radius >= 0) {
       const havok = this.host.havok;
-      const worldId = this.host.worldId;
-      const centerVec = toHavokPoint(center);
-      const shouldHitTriggers = queryHitsTriggers(options);
+      const query: PointProximityInput = [toHavokPoint(center), toHavokLength(radius), ALL_FILTER, queryHitsTriggers(options), NULL_BODY_ID];
       this.withQueryFilter(options, () => {
-        const memberships = new Map<HP_ShapeId, { membership: number; collide: number }>();
-        try {
-          for (;;) {
-            checked(
-              havok,
-              havok.HP_World_PointProximityWithCollector(worldId, this.collector, [
-                centerVec,
-                toHavokLength(radius),
-                ALL_FILTER,
-                shouldHitTriggers,
-                NULL_BODY_ID,
-              ]),
-              "point proximity",
-            );
-            const numHits = checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.collector), "proximity hit count");
-            if (numHits <= 0) break;
-            const [, cp] = checkedValue(
-              havok,
-              havok.HP_QueryCollector_GetPointProximityResult(this.collector, 0),
-              "point proximity result",
-            );
+        // One query finds every shape near enough. Only when the collector is full may more be left: the shapes it
+        // holds are then masked, and the next query finds others.
+        for (;;) {
+          checked(havok, havok.HP_World_PointProximityWithCollector(this.host.worldId, this.overlapCollector, query), "point proximity");
+          const hits = checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.overlapCollector), "proximity hit count");
+          const full = hits >= OVERLAP_HITS, masked = this.maskedShapes.size;
+          for (let i = 0; i < hits; i++) {
+            const [, cp] = checkedValue(havok, havok.HP_QueryCollector_GetPointProximityResult(this.overlapCollector, i), "point proximity result");
             const bodyId = this.host.bodyIdByHpId.get(Number(cp[0][0]));
             const record = bodyId ? this.host.bodies.get(bodyId) : undefined;
-            if (!record) break;
-            const hitShapeId = cp[1][0];
-            const peeled = this.peelHit(options, record, hitShapeId);
-            if (peeled === "stop") break;
-            if (peeled === "peeled") continue;
-            const owner = shapeOwner(record, hitShapeId);
-            const owners = found.get(record) ?? new Set<string>();
-            if (owners.has(owner)) break;
-            owners.add(owner);
-            found.set(record, owners);
-            for (const collider of record.colliders.values()) {
-              if ((collider.desc.actorId ?? record.desc.actorId) !== owner) continue;
-              if (!memberships.has(collider.shape)) {
-                setShapeFilterMasks(havok, collider.shape, 0, collider.collideMask);
-                memberships.set(collider.shape, { membership: collider.membershipMask, collide: collider.collideMask });
-              }
-              if (collider.proxy && !memberships.has(collider.proxy)) {
-                setShapeFilterMasks(havok, collider.proxy, 0, collider.proxyCollideMask);
-                memberships.set(collider.proxy, { membership: collider.membershipMask, collide: collider.proxyCollideMask });
-              }
+            if (!record) continue;
+            const collider = shapeCollider(record, cp[1][0]);
+            const owner = collider?.desc.actorId ?? record.desc.actorId;
+            const admitted = this.admits(options, owner, collider, cp[1][0]);
+            if (admitted) {
+              const owners = found.get(record);
+              if (owners) owners.add(owner);
+              else found.set(record, new Set([owner]));
             }
+            if (!full) continue;
+            // An owner found needs no other shape of its own found; of one that is not, another shape still may be.
+            if (collider && !admitted) this.maskColliderShapes(collider);
+            else for (const other of record.colliders.values()) if ((other.desc.actorId ?? record.desc.actorId) === owner) this.maskColliderShapes(other);
           }
-        } finally {
-          for (const [shape, saved] of memberships) {
-            setShapeFilterMasks(havok, shape, saved.membership, saved.collide);
-          }
+          if (!full || this.maskedShapes.size === masked) break;
         }
       });
     }

@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AssetOpenProvider } from "@haptic/editor-kit";
 import { tapAtlasTile } from "@haptic/editor-kit/test-support/atlas-tile-grid";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import {
   AssetRegistry,
   createDefaultSpriteAnimationPayload,
@@ -71,6 +72,26 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   readAssetChunk,
   loadAssetDocument,
 })));
+
+/** Playback's clock and animation frames under the test's control: each call advances the time and runs one frame. */
+function stubPlaybackClock() {
+  let now = 0;
+  const raf = new Map<number, FrameRequestCallback>();
+  let nextId = 1;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const id = nextId++;
+    raf.set(id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { raf.delete(id); });
+  return (advanceMs: number) => act(() => {
+    now += advanceMs;
+    const queued = [...raf.values()];
+    raf.clear();
+    for (const callback of queued) callback(now);
+  });
+}
 
 afterEach(() => {
   cleanup();
@@ -285,6 +306,53 @@ describe("SpriteAnimation editor", () => {
     });
     expect(preview.getAttribute("data-frame-index")).toBe("0");
     expect(listAssets).not.toHaveBeenCalled();
+  });
+
+  it("plays again from the start after a clip without Loop has ended", () => {
+    const flush = stubPlaybackClock();
+    const frame = { textureGuid: "a", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [] };
+    render(<SpriteAnimationPreview payload={{ frames: [frame, frame] } as unknown as Record<string, unknown>} />);
+    const preview = screen.getByTestId("sprite-animation-preview");
+    fireEvent.click(screen.getByTestId("sprite-animation-loop"));
+    fireEvent.click(screen.getByTestId("sprite-animation-play"));
+    flush(250);
+    expect(preview.getAttribute("data-playing")).toBe("false");
+    expect(screen.getByTestId("sprite-animation-position").textContent).toBe("Frame 2/2, 200/200 ms");
+
+    fireEvent.click(screen.getByTestId("sprite-animation-play"));
+    flush(50);
+    expect(preview.getAttribute("data-playing")).toBe("true");
+    expect(screen.getByTestId("sprite-animation-position").textContent).toBe("Frame 1/2, 50/200 ms");
+    flush(100);
+    expect(preview.getAttribute("data-frame-index")).toBe("1");
+  });
+
+  it("drops a collision drag when playback moves on to another frame", () => {
+    const flush = stubPlaybackClock();
+    const onChange = vi.fn();
+    const frame = (x: number) => ({ textureGuid: "a", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [{ kind: "box", x, y: 0.25, width: 0.5, height: 0.5, blocks: "physics" }] });
+    render(<SpriteAnimationPreview payload={{ frames: [frame(0.25), frame(0.25)] } as unknown as Record<string, unknown>} onChange={onChange} />);
+    const overlay = () => {
+      const host = screen.getByTestId("sprite-animation-collision");
+      host.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect;
+      return host;
+    };
+    const press = () => act(() => {
+      const host = overlay();
+      dispatchPointerEvent(screen.getByTestId("sprite-animation-collision-shape-0"), "pointerdown", { clientX: 50, clientY: 50 });
+      dispatchPointerEvent(host, "pointermove", { clientX: 60, clientY: 50 });
+    });
+    const release = () => act(() => dispatchPointerEvent(overlay(), "pointerup", { clientX: 60, clientY: 50 }));
+    fireEvent.click(screen.getByTestId("sprite-animation-play"));
+    press();
+    flush(150);
+    expect(screen.getByTestId("sprite-animation-preview").getAttribute("data-frame-index")).toBe("1");
+    release();
+    expect(onChange).not.toHaveBeenCalled();
+    press();
+    release();
+    const frames = onChange.mock.lastCall![0].frames as Array<{ collision: Array<{ x: number }> }>;
+    expect(frames.map((entry) => entry.collision[0]!.x.toFixed(2))).toEqual(["0.25", "0.35"]);
   });
 
   it("keeps the playback position on one line", () => {

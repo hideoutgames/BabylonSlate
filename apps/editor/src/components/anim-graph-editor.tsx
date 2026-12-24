@@ -70,6 +70,7 @@ import { parseDocumentId, type SerializedGraph } from "@haptic/core";
 import type { Diagnostic } from "@haptic/scripting";
 import {
   useActiveDocumentState,
+  useDocumentActions,
   useRegistryState,
 } from "../context/document-context";
 import { useSharedAnimGraphDocument } from "../context/anim-graph-document-context";
@@ -293,7 +294,8 @@ function TransitionBreakpointButton({
   );
 }
 
-function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanelProps["containerApi"] | undefined }) {
+function AnimGraphVariablesList() {
+  const { activateDockPanel } = useDocumentActions();
   const { doc, latestDoc, commit, machine, dimension, documentId, assetName } = useAnimGraphDocument();
   const { selectedIds, setSelectedId, setCanvas } = useAnimGraphEditing();
   const deleteCheck = useDeleteWithReferenceCheck();
@@ -447,7 +449,7 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
                 data-testid={`anim-graph-state-${state.id}`}
                 onClick={() => {
                   // A state picked while another canvas has the Inspector selects it on the State Machine.
-                  containerApi?.getPanel(ANIM_STATE_MACHINE_PANEL_ID)?.api.setActive();
+                  activateDockPanel(ANIM_STATE_MACHINE_PANEL_ID);
                   setCanvas("stateMachine");
                   setSelectedId(state.id);
                 }}
@@ -467,8 +469,9 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
   );
 }
 
-export function AnimGraphVariablesPanel(props: IDockviewPanelProps) {
-  return <AnimGraphVariablesList containerApi={props.containerApi} />;
+export function AnimGraphVariablesPanel(_props: IDockviewPanelProps) {
+  void _props;
+  return <AnimGraphVariablesList />;
 }
 
 /**
@@ -821,7 +824,9 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
       refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
     [dataAssets, typeCatalog.schemas],
   );
-  const rulePinActions = useScriptGraphPinActions({ graph: ruleGraph, commit: commitRuleGraph, hierarchy, refreshNodes: refreshRuleNodes });
+  const rulePinActions = useScriptGraphPinActions({
+    graph: ruleGraph, storedEdges: openTransition?.ruleGraph?.edges, commit: commitRuleGraph, hierarchy, refreshNodes: refreshRuleNodes,
+  });
 
   if (openTransition && ruleGraph) {
     return (
@@ -1070,7 +1075,9 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
       refreshScriptGraphNodes(current, nodeIds, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
     [dataAssets, typeCatalog.schemas],
   );
-  const posePinActions = useScriptGraphPinActions({ graph: poseGraph, commit: commitPoseGraph, hierarchy, refreshNodes: refreshPoseNodes });
+  const posePinActions = useScriptGraphPinActions({
+    graph: poseGraph, storedEdges: stateGraph?.edges, commit: commitPoseGraph, hierarchy, refreshNodes: refreshPoseNodes,
+  });
   return (
     <PanelFrame className="flex-1">
       <div className="flex h-full min-h-0 flex-col" data-testid="anim-pose-graph" data-state-id={stateId} onPointerDownCapture={claimCanvas}>

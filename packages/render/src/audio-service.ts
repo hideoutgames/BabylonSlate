@@ -1606,7 +1606,7 @@ export class AudioService {
       const profile =
         !anySend || isDryAudioReverbFallback(this.reverbField)
           ? { wet: 0, decay: 0.4, damping: 0.5 }
-          : interpolateAudioReverb(listener, this.reverbField?.probes ?? []);
+          : interpolateAudioReverb(listener, this.reverbField?.probes ?? [], this.reverbField?.occupancy);
       resolved.valid = true;
       resolved.anySend = anySend;
       resolved.field = this.reverbField;

@@ -96,15 +96,16 @@ type Keep = {
   budget: number;
   observers: { disposed: Observer<AbstractEngine>; lost: Observer<AbstractEngine> } | null;
 };
-const keeps = new WeakMap<AbstractEngine, Keep>();
+type Keeps = WeakMap<AbstractEngine, Keep>;
+const keeps: Keeps = new WeakMap();
 
 const failed = (effect: Effect) => Boolean(effect.getCompilationError()) && effect.allFallbacksProcessed();
 
-function keepFor(engine: AbstractEngine): Keep {
-  const existing = keeps.get(engine);
+function keepFor(engine: AbstractEngine, into: Keeps = keeps, budget = PLAY_EFFECT_KEEP_BUDGET): Keep {
+  const existing = into.get(engine);
   if (existing) return existing;
-  const keep: Keep = { engine, effects: new Set(), compiling: new WeakSet(), budget: PLAY_EFFECT_KEEP_BUDGET, observers: null };
-  keeps.set(engine, keep);
+  const keep: Keep = { engine, effects: new Set(), compiling: new WeakSet(), budget, observers: null };
+  into.set(engine, keep);
   return keep;
 }
 
@@ -193,6 +194,52 @@ export function keepPlayEffects(engine: AbstractEngine, budget = PLAY_EFFECT_KEE
     }
     for (const effect of keep.effects) forgetCreator(effect);
   };
+}
+
+/** How long a one-shot capture's programs wait for the next capture. */
+export const CAPTURE_EFFECT_LINGER_MS = 15_000;
+/** Most programs captures keep: what every capture draws with, and the Materials of the last dozens. */
+const CAPTURE_EFFECT_KEEP_BUDGET = 64;
+const captureKeeps: Keeps = new WeakMap();
+/** An Engine's captures under way, and what ends their keep once none follows. */
+const captures = new WeakMap<AbstractEngine, { running: number; linger: ReturnType<typeof setTimeout> | undefined }>();
+
+/**
+ * Keeps the programs of a one-shot capture (a Content Browser thumbnail) for the captures that follow it, until the
+ * returned end and `CAPTURE_EFFECT_LINGER_MS` past it. Each capture draws in a Scene of its own, so with no view open its
+ * programs would go with it, and the next capture would link the default Material, the environment table's decode and
+ * the frame graph's copies again. Kept apart from Play's programs, which captures of a large project's Materials
+ * would otherwise push out. One reference each, as `keepPlayEffects` takes them; the Engine's disposal and a lost
+ * context end it.
+ */
+function keepCaptureEffects(engine: AbstractEngine): () => void {
+  if (engine.isDisposed) return () => {};
+  const keep = keepFor(engine, captureKeeps, CAPTURE_EFFECT_KEEP_BUDGET);
+  let state = captures.get(engine);
+  if (!state) captures.set(engine, state = { running: 0, linger: undefined });
+  const shared = state;
+  clearTimeout(shared.linger);
+  shared.running += 1;
+  const session: Session = { taken: new Set(), stopped: false, discarded: false };
+  const stopWatching = watchEngineEffects(engine, (effect) => take(keep, effect, session));
+  return () => {
+    if (session.stopped) return;
+    session.stopped = true;
+    stopWatching();
+    for (const effect of keep.effects) forgetCreator(effect);
+    shared.running -= 1;
+    if (shared.running === 0) shared.linger = setTimeout(() => releaseKept(keep), CAPTURE_EFFECT_LINGER_MS);
+  };
+}
+
+/** Runs `capture` with its programs kept for the captures that follow (`keepCaptureEffects`), however it ends. */
+export async function withCaptureEffects<T>(engine: AbstractEngine, capture: () => Promise<T>): Promise<T> {
+  const end = keepCaptureEffects(engine);
+  try {
+    return await capture();
+  } finally {
+    end();
+  }
 }
 
 function forgetCreator(effect: Effect): void {

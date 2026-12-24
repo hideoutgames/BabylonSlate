@@ -764,7 +764,7 @@ function paletteActors(actors: readonly SerializedActor[]): PaletteActors {
   return projected;
 }
 
-/** Closed Scene headers in registry order; they depend on the registry alone. */
+/** Closed Scenes in registry order, named by their asset; they depend on the registry alone. */
 export function collectSceneHeadersForPalette(
   assets: ReadonlyArray<{
     header: {
@@ -780,10 +780,8 @@ export function collectSceneHeadersForPalette(
     if (asset.header.type !== "Scene") continue;
     const guid = asset.header.guid?.trim();
     if (!guid) continue;
-    byGuid.set(
-      guid,
-      paletteSceneFromContent(guid, asset.header.payload ?? {}, asset.header.name),
-    );
+    // The header has no Scene name of its own: a Scene without one normalises to "Untitled".
+    byGuid.set(guid, { ...paletteSceneFromContent(guid, asset.header.payload ?? {}, asset.header.name), name: asset.header.name });
   }
   return [...byGuid.values()];
 }
@@ -792,7 +790,7 @@ export function collectSceneHeadersForPalette(
  * Header Scenes with the open Scene documents in their place. A loaded
  * document's content is already a normalised `SerializedScene`, so it is
  * projected as it is, reusing the projection of every actor list it kept; a
- * restored tab not loaded yet (null content) normalises to an empty Scene.
+ * restored tab not loaded yet (null content) keeps its header's.
  */
 export function withOpenScenesForPalette(
   headers: readonly PaletteSceneDocument[],
@@ -804,15 +802,11 @@ export function withOpenScenesForPalette(
 ): PaletteSceneDocument[] {
   const byGuid = new Map(headers.map((scene) => [scene.guid, scene]));
   for (const doc of openDocuments) {
-    if (doc.ref.kind !== "scene") continue;
+    if (doc.ref.kind !== "scene" || !doc.content) continue;
     const guid = guidForPath(doc.ref.path);
     if (!guid) continue;
-    if (!doc.content) {
-      byGuid.set(guid, paletteSceneFromContent(guid, doc.content, guid));
-      continue;
-    }
     const scene = doc.content as SerializedScene;
-    byGuid.set(guid, { guid, name: scene.name || guid, actors: paletteActors(scene.actors) });
+    byGuid.set(guid, { guid, name: byGuid.get(guid)?.name ?? (scene.name || guid), actors: paletteActors(scene.actors) });
   }
   return [...byGuid.values()];
 }

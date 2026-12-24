@@ -244,7 +244,10 @@ export class SceneShadowController {
         entry.failedKey = "";
         entry.recovery = null;
         entry.resetAllocation = true;
+        // The atlas is empty again: a map its casters leave alone would never draw into it.
+        if (entry.generator) neutralUntilRendered(entry.generator);
       }
+      this.views.awaitDraws();
     });
     // What the frame's walk prepared of the casters holds until the Scene's render ends (the Scene drops the observer).
     scene.onAfterRenderObservable.add(() => this.spatial.release());
@@ -438,7 +441,7 @@ export class SceneShadowController {
     this.views.forEachMapOf(camera, ({ generator }) => {
       const map = generator.getShadowMap();
       if (!map) return;
-      this.refresh.apply(generator);
+      this.refresh.apply(generator, false);
       if (awaitsFirstDraw(generator) || refreshDue(map) || !shadowMapChanges(map).region.empty) due = true;
     });
     return due;
@@ -463,7 +466,7 @@ export class SceneShadowController {
       const map = generator.getShadowMap();
       const light = generator.getLight();
       if (!map || !light.isEnabled() || !light.shadowEnabled) return;
-      this.refresh.apply(generator);
+      this.refresh.apply(generator, false);
       if (awaitsFirstDraw(generator) && !withSceneReadinessState(scene, () => map.isReadyForRendering())) return;
       if (!map._shouldRender()) return;
       drawBorrowedTarget(scene, map, () => withSceneReadinessState(scene, () => {
@@ -1113,6 +1116,8 @@ export class SceneShadowController {
       parkEmptyShadowAtlas(this.scene);
       released = true;
     }
+    // Play's Scene admits lights against what the Engine's other Scenes hold: a paused view holds none.
+    reserveSceneShadows(this.scene, { bytes: 0, passes: 0 });
     if (released) {
       markSceneReadinessDirty(this.scene, "shadowMap");
       invalidateShadowReceiverHandoffs(this.scene);

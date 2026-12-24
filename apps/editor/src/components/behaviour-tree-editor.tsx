@@ -160,6 +160,8 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     setAttachmentCatalog,
   } = useBehaviourTreeEditingActions();
   const knownNodeIds = useRef<Set<string> | null>(null);
+  /** The node added last, which the canvas selects too, so the Delete key acts on what the Inspector shows. */
+  const [addedId, setAddedId] = useState<string>();
   /** The node the canvas last reported as selected, if any. */
   const canvasSelectedId = useRef<string | null>(null);
   /** Every node the canvas last reported as selected. */
@@ -174,15 +176,19 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     const added = [...current].filter((id) => !knownNodeIds.current!.has(id));
     knownNodeIds.current = current;
     if (added.length === 0) return;
-    setSelectedId(added[added.length - 1]!);
+    // The last one that is not inside another: a copied group's own node, not its last child.
+    const inside = new Set(doc.nodes.flatMap((node) => (current.has(node.id) && added.includes(node.id) ? node.children : [])));
+    const chosen = added.findLast((id) => !inside.has(id)) ?? added[added.length - 1]!;
+    setAddedId(chosen);
+    setSelectedId(chosen);
     setAttachmentId(null);
   }, [doc.nodes, nodeIdKey, setAttachmentId, setSelectedId]);
 
   // GraphEditor puts these callbacks in the context every node reads, so they keep one
   // identity and read the latest tree and selection when they are called.
-  const latest = useRef({ doc, selectedId, commit, openClass });
+  const latest = useRef({ doc, selectedId, attachmentId, commit, openClass });
   useLayoutEffect(() => {
-    latest.current = { doc, selectedId, commit, openClass };
+    latest.current = { doc, selectedId, attachmentId, commit, openClass };
   });
   const rootId = doc.rootId;
 
@@ -233,6 +239,7 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
       {
         id: "duplicate",
         label: "Duplicate",
+        shortcut: graphKeybinds.duplicate[0],
         testId: "bt-menu-duplicate",
         disabled: nodeId === rootId,
         onSelect: () => {
@@ -267,6 +274,38 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     [breakpoints, graphKeybinds, rootId, setAttachmentCatalog, setSelectedId],
   );
 
+  const duplicateRow = useCallback((nodeId: string, id: string) => {
+    const { doc, commit } = latest.current;
+    const duplicated = duplicateAttachment(doc, nodeId, id);
+    if (!duplicated) return;
+    commit(duplicated.doc);
+    setSelectedId(nodeId);
+    setAttachmentId(duplicated.id);
+  }, [setAttachmentId, setSelectedId]);
+  const removeRow = useCallback((nodeId: string, id: string) => {
+    const { doc, commit } = latest.current;
+    commit(removeAttachment(doc, nodeId, id));
+    setAttachmentId(null);
+  }, [setAttachmentId]);
+
+  // The Duplicate and Delete keys act on the selected decorator or service, else on the nodes: Duplicate copies them
+  // with their children, as the menu does, and Delete is the graph's own, as the toolbar's (the root stays).
+  const onSelectionCommand = useCallback((command: "duplicate" | "delete", nodeIds: string[]): boolean => {
+    const { doc, attachmentId, commit } = latest.current;
+    const owner = attachmentId
+      ? doc.nodes.find((node) => [...node.decorators, ...node.services].some((row) => row.id === attachmentId))
+      : undefined;
+    if (attachmentId && owner) {
+      if (command === "duplicate") duplicateRow(owner.id, attachmentId);
+      else removeRow(owner.id, attachmentId);
+      return true;
+    }
+    if (command === "delete") return false;
+    const next = duplicateSubtrees(doc, nodeIds);
+    if (next !== doc) commit(next);
+    return true;
+  }, [duplicateRow, removeRow]);
+
   const attachmentMenu = useCallback(
     (nodeId: string, id: string): NestedMenuItem[] => [
       {
@@ -284,29 +323,20 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
       {
         id: "duplicate",
         label: "Duplicate",
+        shortcut: graphKeybinds.duplicate[0],
         testId: "bt-menu-duplicate-attachment",
-        onSelect: () => {
-          const { doc, commit } = latest.current;
-          const duplicated = duplicateAttachment(doc, nodeId, id);
-          if (!duplicated) return;
-          commit(duplicated.doc);
-          setSelectedId(nodeId);
-          setAttachmentId(duplicated.id);
-        },
+        onSelect: () => duplicateRow(nodeId, id),
       },
       {
         id: "remove",
         label: "Remove",
         variant: "destructive",
+        shortcut: graphKeybinds.delete[0],
         testId: "bt-menu-remove-attachment",
-        onSelect: () => {
-          const { doc, commit } = latest.current;
-          commit(removeAttachment(doc, nodeId, id));
-          setAttachmentId(null);
-        },
+        onSelect: () => removeRow(nodeId, id),
       },
     ],
-    [setAttachmentId, setSelectedId],
+    [duplicateRow, graphKeybinds, removeRow],
   );
 
   const canConnect = useCallback(
@@ -392,6 +422,14 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     [setAttachmentId, setSelectedId, setSelectedIds],
   );
 
+  // A wire chosen after a decorator or service is what Delete removes.
+  const onEdgeSelectionChange = useCallback((edgeIds: string[]) => {
+    if (edgeIds.length > 0) setAttachmentId(null);
+  }, [setAttachmentId]);
+
+  // A decorator or service can be selected while no node of the canvas is, when an empty click changes no selection.
+  const onEmptyCanvasClick = useCallback(() => setAttachmentId(null), [setAttachmentId]);
+
   // Format lays the tree out top-down in its stored child order, so the order it runs in never changes.
   const formatLayout = useCallback<GraphFormatLayout>((input) => {
     const { doc } = latest.current;
@@ -430,7 +468,7 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
           nodeDragHandle=".bt-node-drag-handle"
           connectEndMode="add-node"
           replaceIncomingOnConnect
-          deleteKeyCode={null}
+          onSelectionCommand={onSelectionCommand}
           nodesFocusable={false}
           sessionViewport={sessionViewport}
           onSessionViewportChange={onSessionViewportChange}
@@ -451,7 +489,10 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
           contextMenuItemsForNode={nodeMenu}
           contextMenuItemsForAttachment={attachmentMenu}
           hiddenToolbarActions={BT_HIDDEN_TOOLBAR_ACTIONS}
+          selectedNodeId={addedId}
           onSelectionChange={onSelectionChange}
+          onEdgeSelectionChange={onEdgeSelectionChange}
+          onEmptyCanvasClick={onEmptyCanvasClick}
           formatLayout={formatLayout}
           onChange={onChange}
         />

@@ -195,6 +195,12 @@ function PlayDiagnosticsProvider({ children }: { children: ReactNode }) {
         frame.cancel();
         commit();
       },
+      /** Empties the log, with the lines not shown yet. */
+      clear() {
+        frame.cancel();
+        pending = [];
+        setLogLines([]);
+      },
     };
   });
   useEffect(() => () => logFeed.flush(), [logFeed]);
@@ -210,7 +216,7 @@ function PlayDiagnosticsProvider({ children }: { children: ReactNode }) {
     }),
     [appendLog],
   );
-  const outputLog = useMemo(() => ({ lines: logLines }), [logLines]);
+  const outputLog = useMemo(() => ({ lines: logLines, clear: logFeed.clear }), [logLines, logFeed]);
   return (
     <PlayDiagnosticsActionsContext.Provider value={actions}>
       <OutputLogContext.Provider value={outputLog}>
@@ -574,7 +580,6 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       return next;
     });
   }, []);
-  const sceneViewportLoading = loadingSceneViewports.size > 0;
 
   useEffect(() => {
     return attachLifecyclePause((paused) => {
@@ -645,6 +650,9 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     sessionState,
     appendLog,
   });
+  // Also while the project's Engine starts again, under its own Updating Rendering: the views load right after it.
+  const sceneViewportLoading = loadingSceneViewports.size > 0 ||
+    (projectOpen && (projectEngineState.phase === "preparing" || projectEngineState.phase === "initializing"));
 
   // Nearest Texture Filtering is the shared Engine's: every editor view and overlay Play draws with it.
   const nearestTextures = projectDocument ? nearestTextureFiltering(projectDocument.settings.twoD) : false;
@@ -724,6 +732,15 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     };
   }, [sessionOwner]);
 
+  /** Play or Simulation ended because a Scene viewport did not release: nothing can run until a reload, so say why. */
+  const showViewportNotReleased = useCallback((mode: GameSessionTicket["mode"], error: unknown) => {
+    const title = mode === "simulate" ? "Simulation Failed" : "Play Failed";
+    const reason = `A Scene Viewport was not released. Reload the editor before starting another session. ${error instanceof Error ? error.message : String(error)}`;
+    appendLog(`${title}: ${reason}`);
+    setPrepareState(null);
+    setPlayFailure({ title, reason });
+  }, [appendLog]);
+
   /**
    * Preview Build always, and Play when it does not keep them (`keepEditorViewsForPlay`: Drop Editor World During
    * Simulation and Play, a lost context), release every open Scene viewport's authoring Scene, as such a Simulation
@@ -744,10 +761,14 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       await sessionOwner.awaitCurrent(ticket, release);
       return true;
     } catch (error) {
-      if (sessionOwner.isCurrent(ticket)) sessionOwner.fail(ticket, error, true);
+      if (sessionOwner.isCurrent(ticket)) {
+        sessionOwner.fail(ticket, error, true);
+        // Preview Build says so in its own dialog.
+        if (ticket.mode === "play") showViewportNotReleased(ticket.mode, error);
+      }
       return false;
     }
-  }, [sessionOwner]);
+  }, [sessionOwner, showViewportNotReleased]);
   /** The release a Play preparation started beside its content (`requestPlay`), which its launch then awaits. */
   const playViewportReleaseRef = useRef<{ ticket: GameSessionTicket; released: Promise<boolean> } | null>(null);
 
@@ -1015,6 +1036,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           checkContent: checkPlayContent,
           // Workspace Trust, read at each acquisition: Play, Simulate and every Scene, Class or preload slot of the session.
           assertTrustGatedNodesAllowed: (findings) => extensionService.assertTrustGatedNodesAllowed(findings),
+          offExtensionWith: (ref) => extensionService.offExtensionWith(ref),
           // An opened Scene's reverb is baked in memory until a Save writes it to the file.
           stagedSceneReverb: stagedSceneAudioReverb,
         };
@@ -1115,7 +1137,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         markPlayBootPhase("contentPreparedMs");
         launchPlay({ injectFixtureThrow: inject, scripts: nextScripts });
       } catch (error) {
-        if (!sessionOwner.isCurrent(ticket)) return;
+        if (!sessionOwner.isCurrent(ticket)) {
+          // `suspendAuthoring` ended the Simulation itself, where Play's release has already said why.
+          if (simulating && sessionOwner.owns(ticket) && sessionOwner.getSnapshot().quarantined) showViewportNotReleased(ticket.mode, error);
+          return;
+        }
         const failure = `${simulating ? "Simulation" : "Play"} preparation failed`;
         const assets = playRequiredAssetErrorOf(error);
         if (assets) {
@@ -1153,6 +1179,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       appSettings.dropEditorWorldDuringPlay,
       releasePlaySources,
       releaseSceneViewports,
+      showViewportNotReleased,
       engineRef,
       setDiagnostics,
       loadSaveGameDefinition,

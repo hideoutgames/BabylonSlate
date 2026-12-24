@@ -12,6 +12,7 @@ import { loadModelContainer, modelMaterialIndexOf, parentContainerRoots } from "
 import { DEFAULT_MODEL_IMPORT_SCALE, normalizeModelImportScale, type ModelMaterialSlot } from "@haptic/assets";
 import {
   createMaterialPreviewScene,
+  retargetPreviewCamera,
   type MaterialPreviewScene,
 } from "./material-preview";
 import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
@@ -134,7 +135,7 @@ export async function loadModelPreviewSource(
       ? wrapper.getHierarchyBoundingVectors(true, (mesh) => mesh instanceof AbstractMesh && mesh.getTotalVertices() > 0)
       : nodeExtent(wrapper);
     const center = extent.min.add(extent.max).scale(0.5);
-    if ([center.x, center.y, center.z].every(Number.isFinite)) host.camera.setTarget(center);
+    if ([center.x, center.y, center.z].every(Number.isFinite)) retargetPreviewCamera(host.camera, center);
     const size = extent.max.subtract(extent.min).length();
     if (Number.isFinite(size) && size > 0) {
       const lower = host.camera.lowerRadiusLimit ?? MODEL_PREVIEW_MIN_RADIUS;
@@ -155,7 +156,7 @@ export async function loadModelPreviewSource(
       hasMesh,
     };
   } catch (error) {
-    host.camera.setTarget(priorTarget);
+    retargetPreviewCamera(host.camera, priorTarget);
     host.camera.radius = priorRadius;
     bundle.dispose();
     throw error;

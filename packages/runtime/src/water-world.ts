@@ -10,6 +10,7 @@ import {
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { PhysicsBackend } from "@haptic/physics";
 import { actorParentGuid, actorWorldTransforms, composeActorWorldTransformsInto, composeParentChildTransform } from "./actor-world-transform";
+import { componentActorTransform, componentChain } from "./component-actor-transform";
 import { worldComponentIndex, type WorldComponentIndex } from "./world-component-index";
 
 /**
@@ -164,34 +165,9 @@ const NO_ACTORS: readonly Actor[] = [];
 /** A buoyancy box's support corners on each horizontal axis, as fractions of its width and length. */
 const SUPPORT_CORNERS = [-0.5, 0.5] as const;
 
-/** The actors owning a component of a class the walk reacts to, destroyed ones included, in order. */
-function collectReactiveActors(actors: readonly Actor[]): Actor[] {
-  const reactive: Actor[] = [];
-  for (const actor of actors) {
-    for (const component of actor.components) {
-      if (reactsToClass(component.classId)) { reactive.push(actor); break; }
-    }
-  }
-  return reactive;
-}
-
-/** Component attachments have the same transform meaning in physics and rendering. */
-function componentWorldTransform(component: ActorComponent, actor: Actor, world: Transform): Transform {
-  // An unattached component composes its own transform alone; only a parent chain needs the walk.
-  if (!component.parentId) return composeParentChildTransform(world, component.transform);
-  const chain = [component.transform];
-  const seen = new Set([component.guid]);
-  let parentId: string | null = component.parentId;
-  while (parentId && !seen.has(parentId)) {
-    seen.add(parentId);
-    const parent = actor.components.find((c) => c.guid === parentId && !c.destroyed);
-    if (!parent) break;
-    chain.push(parent.transform);
-    parentId = parent.parentId;
-  }
-  let result = world;
-  for (let i = chain.length - 1; i >= 0; i--) result = composeParentChildTransform(result, chain[i]!);
-  return result;
+/** Where a component is in the world, attached as its actor's colliders are (`componentActorTransform`). */
+function componentWorldTransform(component: ActorComponent, world: Transform): Transform {
+  return composeParentChildTransform(world, componentActorTransform(component));
 }
 
 export class WaterWorld {
@@ -237,9 +213,6 @@ export class WaterWorld {
     this.lookupWorld ? this.lookupWorld.findActor(guid) : this.byGuid.get(guid);
   private readonly defaultWater = createDefaultWaterDefinition();
   private readonly worldOf: (actors: readonly Actor[]) => World | null;
-  /** The world structure last scanned for components water reacts to, and the actors that own one. */
-  private scannedIndex: WorldComponentIndex | null = null;
-  private scannedActors: readonly Actor[] = NO_ACTORS;
   /** Per buoyancy component: each support's recent peak submersion, which weights its horizontal drag. */
   private readonly wetness = new WeakMap<ActorComponent, Float64Array>();
   private readonly drift = { x: 0, z: 0 };
@@ -247,8 +220,10 @@ export class WaterWorld {
   /** Water Blend Distance (project setting): bodies this close blend, for the step and script queries alike. */
   private blendDistance = DEFAULT_WATER_BLEND_DISTANCE;
   get hasBodies(): boolean { return this.stepState.bodies.length > 0; }
-  /** The world structure last scanned for water surface components, and whether it held any. */
-  private surfaceIndex: WorldComponentIndex | null = null;
+  /** The component classes last looked through for those water reacts to, those found, and whether one is a surface. */
+  private classIndex: WorldComponentIndex | null = null;
+  private classRevision = -1;
+  private reactiveClasses: readonly string[] = [];
   private surfacesPresent = false;
 
   /**
@@ -256,13 +231,12 @@ export class WaterWorld {
    * also where the step does not evaluate water (a 2D world has no buoyancy). The answer follows the world structure.
    */
   hasSurfaces(world: World): boolean {
-    const index = worldComponentIndex(world);
-    if (index !== this.surfaceIndex) {
-      this.surfaceIndex = index;
-      this.surfacesPresent = false;
-      for (const classId of index.classIds()) {
-        if (waterKindForClass(classId) !== null) { this.surfacesPresent = true; break; }
-      }
+    const index = worldComponentIndex(world), revision = index.classIdsRevision;
+    if (index !== this.classIndex || revision !== this.classRevision) {
+      this.classIndex = index;
+      this.classRevision = revision;
+      this.reactiveClasses = [...index.classIds()].filter(reactsToClass).sort();
+      this.surfacesPresent = this.reactiveClasses.some((classId) => waterKindForClass(classId) !== null);
     }
     return this.surfacesPresent;
   }
@@ -378,7 +352,7 @@ export class WaterWorld {
       for (let index = 0; index < sourceActors.length; index++) {
         const actor = sourceActors[index]!, component = sourceComponents[index]!, body = sourceBodies[index];
         if (inputs) this.recordChain(inputs, component, actor);
-        const transform = componentWorldTransform(component, actor, transforms.get(actor.guid)!);
+        const transform = componentWorldTransform(component, transforms.get(actor.guid)!);
         if (body) {
           const definition = body.assetGuid ? (this.definitions.get(body.assetGuid) ?? this.defaultWater) : this.defaultWater;
           bodies.push({ actorId: actor.guid, definition, body, transform });
@@ -413,12 +387,7 @@ export class WaterWorld {
   private reactiveActors(actors: readonly Actor[]): readonly Actor[] {
     const world = this.worldOf(actors);
     if (!world) return actors;
-    const index = worldComponentIndex(world);
-    if (index !== this.scannedIndex) {
-      this.scannedIndex = index;
-      this.scannedActors = this.hasSurfaces(world) ? collectReactiveActors(world.getActors()) : NO_ACTORS;
-    }
-    return this.scannedActors;
+    return this.hasSurfaces(world) ? worldComponentIndex(world).ownersOfAny("water", this.reactiveClasses) : NO_ACTORS;
   }
 
   /**
@@ -426,12 +395,7 @@ export class WaterWorld {
    * up in the guid index `composeSources` filled), so `query` can confirm cheaply that none of them changed.
    */
   private recordChain(inputs: RefreshInputs, component: ActorComponent, actor: Actor): void {
-    inputs.record(component);
-    for (let parentId = component.parentId; parentId;) {
-      const parent = actor.components.find((c) => c.guid === parentId);
-      if (!parent || inputs.has(parent)) break;
-      inputs.record(parent); parentId = parent.parentId;
-    }
+    for (const link of componentChain(component)) if (!inputs.has(link)) inputs.record(link);
     for (let owner: Actor | undefined = actor; owner && !inputs.has(owner);) {
       inputs.record(owner);
       const parentId = actorParentGuid(owner);
@@ -474,7 +438,7 @@ export class WaterWorld {
     const actorTransform = this.stepState.transforms.get(actor.guid);
     const pose = backend.getBodyTransform(bodyId), velocity = backend.getBodyVelocity(bodyId);
     if (!actorTransform || !pose || !velocity) return;
-    const transform = componentWorldTransform(component, actor, { ...actorTransform, ...pose });
+    const transform = componentWorldTransform(component, { ...actorTransform, ...pose });
     const height = props.height * Math.abs(transform.scale.y);
     if (height < 1e-6) return;
     const supports: Array<{

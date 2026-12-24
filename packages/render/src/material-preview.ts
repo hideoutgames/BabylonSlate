@@ -18,6 +18,7 @@ import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { Scene } from "@babylonjs/core/scene";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import type { MaterialDocument, MaterialPreviewMesh } from "@haptic/shader-graph";
+import { isEngineContextLost } from "./context-lost-error";
 import { createRttCanvasBlitter } from "./flip-read-pixels";
 import { adoptLoadedHierarchy } from "./glb-anim";
 import { loadModelContainer } from "./model-container";
@@ -89,6 +90,11 @@ export const MATERIAL_PREVIEW_MESH_NAME = "materialPreviewMesh";
 /** The quad a flat preview draws on, filling the view (`MaterialPreviewScene.flat`). */
 export const MATERIAL_PREVIEW_USER_INTERFACE_NAME = "materialPreviewUserInterface";
 
+/** Turns a preview's orbit to `target` as it is seen now: on its own, `setTarget` recomputes the angles and distance from the old position. */
+export function retargetPreviewCamera(camera: ArcRotateCamera, target: Vector3): void {
+  camera.setTarget(target, false, false, true);
+}
+
 /** Keep orbit/pinch pivoted on the mesh, including custom Models that are off-origin. */
 export function aimPreviewCameraAtMesh(
   camera: ArcRotateCamera,
@@ -102,7 +108,7 @@ export function aimPreviewCameraAtMesh(
     Number.isFinite(center.y) &&
     Number.isFinite(center.z)
   ) {
-    camera.setTarget(center);
+    retargetPreviewCamera(camera, center);
   }
 }
 
@@ -390,7 +396,7 @@ export function createMaterialPreviewScene(
           camera.alpha = -Math.PI / 3;
           camera.beta = 0.95;
           camera.radius = 4.2 * M;
-          camera.setTarget(new Vector3(0, 0.2 * M, 0));
+          retargetPreviewCamera(camera, new Vector3(0, 0.2 * M, 0));
         }
         decalMaterial = material;
         refreshDecalMaterials(scene);
@@ -443,7 +449,7 @@ export function createMaterialPreviewScene(
       syncMeshEnabled();
       camera.alpha = -Math.PI / 2;
       camera.beta = Math.PI / 2;
-      camera.setTarget(Vector3.Zero());
+      retargetPreviewCamera(camera, Vector3.Zero());
     },
     decalStageMeshes: () => decalStage?.meshes ?? [],
     dispose: () => {
@@ -746,12 +752,12 @@ export interface MaterialPreviewPresenter {
 }
 
 function previewBufferSize(
-  canvas: HTMLCanvasElement,
+  css: { width: number; height: number },
   maxSize: number,
   pixelRatio = 1,
 ): { width: number; height: number } | null {
-  const width = Math.floor((canvas.clientWidth || 0) * pixelRatio);
-  const height = Math.floor((canvas.clientHeight || 0) * pixelRatio);
+  const width = Math.floor(css.width * pixelRatio);
+  const height = Math.floor(css.height * pixelRatio);
   if (width <= 0 || height <= 0) return null;
   const longest = Math.max(width, height);
   const scale = longest > maxSize ? maxSize / longest : 1;
@@ -816,6 +822,8 @@ export function createMaterialPreviewPresenter(
   let pendingForce = false;
   let disposed = false;
   let staticContent = options.staticContent === true;
+  // Counts `setStaticContent`, which tells the presenter that its content is another.
+  let contentRevision = 0;
   // True once a ready frame's pixels reached the canvas; only a static preview settles.
   let settled = false;
   let settledSize = { width: 0, height: 0 };
@@ -833,10 +841,20 @@ export function createMaterialPreviewPresenter(
     options.onError?.(message);
   };
   const blitter = createRttCanvasBlitter();
+  // Reading the canvas's size lays out whatever the editor changed since the last layout (a playhead moves every
+  // frame), so it is read again only once a layout has changed it.
+  let cssSize: { width: number; height: number } | null = null;
+  const resizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { cssSize = null; });
+  resizes?.observe(canvas);
+  const canvasSize = () => {
+    const size = cssSize ?? { width: canvas.clientWidth || 0, height: canvas.clientHeight || 0 };
+    if (resizes) cssSize = size;
+    return size;
+  };
   // A flat preview draws at the canvas's device pixels (up to MATERIAL_PREVIEW_FLAT_MAX_SIZE), any other at CSS pixels.
   const bufferSize = () => host.flat === true
-    ? previewBufferSize(canvas, MATERIAL_PREVIEW_FLAT_MAX_SIZE, canvas.ownerDocument?.defaultView?.devicePixelRatio || 1)
-    : previewBufferSize(canvas, maxSize);
+    ? previewBufferSize(canvasSize(), MATERIAL_PREVIEW_FLAT_MAX_SIZE, canvas.ownerDocument?.defaultView?.devicePixelRatio || 1)
+    : previewBufferSize(canvasSize(), maxSize);
 
   const releaseRtt = () => {
     rttGeneration += 1;
@@ -866,10 +884,19 @@ export function createMaterialPreviewPresenter(
     return rtt;
   };
 
-  const settle = (size: { width: number; height: number }) => {
-    if (!staticContent || pendingForce || options.settleWhen?.() === false) return;
-    settledSize = size;
-    settledGlobalParameters = globalParameterDefaults.revision;
+  /**
+   * What the frame just drawn settles a static preview on. Taken as it is drawn: its pixels reach the canvas frames
+   * later, and whatever changed meanwhile is not in them.
+   */
+  const drawnFrame = (size: { width: number; height: number }) => ({
+    size, contentRevision, globalParameters: globalParameterDefaults.revision,
+    settles: staticContent && options.settleWhen?.() !== false,
+  });
+
+  const settle = (frame: ReturnType<typeof drawnFrame>) => {
+    if (!frame.settles || pendingForce || frame.contentRevision !== contentRevision) return;
+    settledSize = frame.size;
+    settledGlobalParameters = frame.globalParameters;
     settled = true;
   };
 
@@ -889,6 +916,7 @@ export function createMaterialPreviewPresenter(
   const blit = (texture: RenderTargetTexture, size: { width: number; height: number }) => {
     if (blitInFlight) return;
     blitInFlight = true;
+    const frame = drawnFrame(size);
     const generation = rttGeneration;
     void (async () => {
       try {
@@ -902,8 +930,10 @@ export function createMaterialPreviewPresenter(
         const { width, height } = texture.getSize();
         if (!buffer || buffer.byteLength < width * height * 4) {
           // NullEngine has no GPU readback; its null result is expected.
-          if (host.scene.getEngine() instanceof NullEngine) { reportFailure(); settle(size); }
-          else reportReadback("The material preview readback returned no pixels.");
+          const engine = host.scene.getEngine();
+          if (engine instanceof NullEngine) { reportFailure(); settle(frame); }
+          // A lost context has no pixels to read: the canvas keeps its image, and the frame is drawn again.
+          else if (!isEngineContextLost(engine)) reportReadback("The material preview readback returned no pixels.");
           return;
         }
         if (canvas.width !== width) canvas.width = width;
@@ -911,7 +941,7 @@ export function createMaterialPreviewPresenter(
         blitter.put(ctx, buffer, width, height);
         readbackError = null;
         reportFailure();
-        settle(size);
+        settle(frame);
       } catch (error) {
         reportReadback(
           error instanceof Error ? error.message : String(error),
@@ -967,10 +997,12 @@ export function createMaterialPreviewPresenter(
     },
     setStaticContent: (value) => {
       staticContent = value;
+      contentRevision += 1;
       settled = false;
     },
     dispose: () => {
       disposed = true;
+      resizes?.disconnect();
       releaseRtt();
     },
   };

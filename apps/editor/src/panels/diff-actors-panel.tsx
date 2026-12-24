@@ -19,7 +19,7 @@ import { StatusMarker } from "../components/source-control-markers";
 import { useRegistryState } from "../context/document-context";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { DiffCountBadges, useDiffWindowShown } from "./diff-common";
-import { ASSET_ITEM, GROUP_PREFIX, hasDiff, nodeSummary, STATUS_TONE } from "./diff-status";
+import { ASSET_ITEM, GROUP_PREFIX, hasDiff, nodeSummary, SCRIPT_ITEM, sceneScriptSelection, STATUS_TONE } from "./diff-status";
 import { ListedFileIcon, useAssetVisuals, type AssetVisualLookup } from "./source-control-list";
 
 /** One row of the tree before collapse and search: its parent and whether it changed. */
@@ -69,7 +69,10 @@ function sceneRows(view: SceneDiff): ItemRow[] {
     icon: kind,
     ...(classId ? { actor: { classId, components } } : {}),
   }));
-  if (view.script) rows.push({ id: "script", label: "Scene Script", depth: 0, parent: null, status: "changed", changedBelow: false, hasChildren: false, icon: "graph" });
+  if (view.script) {
+    const members = memberRows(view.script, SCRIPT_ITEM);
+    rows.push({ id: SCRIPT_ITEM, label: "Scene Script", depth: 0, parent: null, status: "changed", changedBelow: false, hasChildren: members.length > 0, icon: "graph" }, ...members);
+  }
   return rows;
 }
 
@@ -83,6 +86,19 @@ const MEMBER_ICON: Record<GraphMemberGroupId, ItemRow["icon"]> = {
   others: "function",
 };
 
+/** The members a graph document declares that changed, by group; under the row `parent`, whose id leads theirs, for a Scene's script. */
+function memberRows(view: GraphDiff, parent: string | null = null): ItemRow[] {
+  const prefix = parent === null ? "" : `${parent}/`;
+  const depth = parent === null ? 0 : 1;
+  return view.memberGroups.flatMap((group) => [
+    { id: `${prefix}group:${group.id}`, label: group.title, depth, parent, status: "unchanged", changedBelow: true, hasChildren: true, icon: "group" } as ItemRow,
+    ...group.members.map((member): ItemRow => ({
+      id: `${prefix}member:${member.id}`, label: member.name, depth: depth + 1, parent: `${prefix}group:${group.id}`, status: member.status,
+      changedBelow: false, hasChildren: false, icon: MEMBER_ICON[group.id], preview: member.summary,
+    })),
+  ]);
+}
+
 /** Each graph that changed with its nodes, then the members the document declares (Variables, Parameters, Functions…). */
 function graphRows(view: GraphDiff): ItemRow[] {
   const rows: ItemRow[] = [];
@@ -93,10 +109,7 @@ function graphRows(view: GraphDiff): ItemRow[] {
       rows.push({ id: `${section.id}/${node.id}`, label: node.title, depth: 1, parent: section.id, status: node.status, changedBelow: false, hasChildren: false, icon: "node", preview: nodeSummary(node) });
     }
   }
-  for (const group of view.memberGroups) {
-    rows.push({ id: `group:${group.id}`, label: group.title, depth: 0, parent: null, status: "unchanged", changedBelow: true, hasChildren: true, icon: "group" });
-    for (const member of group.members) rows.push({ id: `member:${member.id}`, label: member.name, depth: 1, parent: `group:${group.id}`, status: member.status, changedBelow: false, hasChildren: false, icon: MEMBER_ICON[group.id], preview: member.summary });
-  }
+  rows.push(...memberRows(view));
   return rows;
 }
 
@@ -142,7 +155,7 @@ function visibleRows(rows: readonly ItemRow[], query: string, collapsed: Readonl
  * The Source Control tab's Items window: the chosen asset's items, each
  * marked and tinted by what changed, unchanged ones muted, with search and
  * the Added, Removed and Changed counts. Scenes list their folders and
- * actors; graphs their changed graphs and nodes, then their members by
+ * actors, then the Scene Script with its changed members; graphs their changed graphs and nodes, then their members by
  * group (Variables, Parameters, Inputs, Outputs, Functions);
  * other assets their groups of fields. Choosing one shows it in Diff.
  */
@@ -206,7 +219,8 @@ export function DiffActorsContents({ api }: { api?: DockviewPanelApi } = {}) {
         <div className="flex min-h-0 flex-1 flex-col">
           <TreeView
             nodes={nodes}
-            selectedId={state.selection}
+            // A graph chosen on the canvas of a Scene Script has no row of its own: the script's is selected.
+            selectedId={view.kind === "scene" && sceneScriptSelection(state.selection) !== undefined && !rows.some((row) => row.id === state.selection) ? SCRIPT_ITEM : state.selection}
             onSelect={select}
             onToggleExpanded={toggle}
             emptyLabel={query.trim() ? "No Matches." : "Nothing Changed."}

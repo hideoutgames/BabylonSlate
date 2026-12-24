@@ -224,6 +224,8 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   const drag = useRef<{ base: SerializedTimelineClip; snapshot: Map<string, TimelineKey[]>; events: Map<string, TimelineEventKey[]> } | null>(null);
   const clipRef = useRef(clip);
   clipRef.current = clip;
+  const rowIdRef = useRef(rowId);
+  rowIdRef.current = rowId;
 
   const actorNames = useMemo(() => sceneActorDisplayNames(scene), [scene]);
   const actorName = useCallback((actor: SerializedActor) => actorNames.get(actor.id) ?? actor.name, [actorNames]);
@@ -378,6 +380,17 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
     if (target !== undefined) playhead.set(target);
   };
 
+  /** Deletes an event track, asking first when something uses the dispatcher it declares on the clip's class: its Call, Bind and Unbind nodes break. */
+  const deleteEventTrack = (track: SerializedTimelineClip["eventTracks"][number]) => deleteCheck.requestDelete({
+    owner: ownerDocument?.ref.path ? { path: ownerDocument.ref.path, content: ownerDocument.content } : null,
+    targets: [{ kind: "timelineTrack", clipId: clip.id, name: track.name }],
+    label: track.name,
+    perform: () => {
+      commitRef.current(removeTimelineEventTrack(clipRef.current, track.id));
+      if (rowIdRef.current === track.id) setRowId(null);
+    },
+  });
+
   const deleteSelection = () => {
     if (selection.size > 0) {
       const refs = selectedTrackRefs();
@@ -386,9 +399,9 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
       return;
     }
     if (!rowId || rowId === TIMELINE_EVENTS_ROW_ID) return;
-    if (findTimelineEventTrack(clip, rowId)) {
-      commitClip(removeTimelineEventTrack(clip, rowId));
-      setRowId(null);
+    const eventTrack = findTimelineEventTrack(clip, rowId);
+    if (eventTrack) {
+      deleteEventTrack(eventTrack);
       return;
     }
     const object = clip.objects.find((entry) => entry.id === rowId);
@@ -530,13 +543,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
         onSelect: () => commitClip(moveTimelineEventTrack(clip, row.id, 1)) },
       { type: "separator", id: "delete-separator" },
       { id: "delete-track", label: "Delete Track", icon: <Trash2Icon />, variant: "destructive", testId: "timeline-row-menu-delete",
-        // The track declares a dispatcher on the clip's class, so its Call, Bind and Unbind nodes break.
-        onSelect: () => deleteCheck.requestDelete({
-          owner: ownerDocument?.ref.path ? { path: ownerDocument.ref.path, content: ownerDocument.content } : null,
-          targets: row.eventTrack ? [{ kind: "timelineTrack", clipId: clip.id, name: row.eventTrack.name }] : [],
-          label: row.eventTrack?.name ?? "Track",
-          perform: () => commitRef.current(removeTimelineEventTrack(clipRef.current, row.id)),
-        }) },
+        onSelect: () => { if (row.eventTrack) deleteEventTrack(row.eventTrack); } },
     ];
   };
   const rowMenuItems = (row: TimelineRowModel): ContextMenuItem[] => {

@@ -78,13 +78,11 @@ import {
 } from "../lib/content-browser-helpers";
 import { revealAssetFromTarget } from "../lib/search-navigation";
 import { writeRetargetedAnimations } from "../lib/animation-retarget";
-import { assignableSkeletons, planAssignSkeleton } from "../lib/assign-skeleton";
+import { assignableSkeletons, planAssignSkeleton, withOpenDocumentPayloads } from "../lib/assign-skeleton";
 import { asRecord } from "../lib/as-record";
 import {
-  CONTENT_BROWSER_GRID_GAP_PX,
-  CONTENT_BROWSER_GRID_PAD_PX,
-  CONTENT_BROWSER_TILE_HEIGHT_PX,
   contentBrowserColumnCount,
+  scrollContentBrowserTileIntoView,
 } from "../lib/content-browser-grid";
 import type { ContentBrowserChangeStatuses, ContentBrowserGridActions, ContentBrowserTileLock } from "./content-browser-grid-tiles";
 import { contentBrowserSourceControlMenu } from "./content-browser-source-control-menu";
@@ -215,6 +213,8 @@ function ContentBrowserWorkspaceBody({
   const [selectedFolderPaths, setSelectedFolderPaths] = useState<Set<string>>(
     () => new Set(),
   );
+  /** The asset Find or New Asset just selected, until the grid has scrolled to its tile. */
+  const revealGuidRef = useRef<string | null>(null);
   const [tileAnchorKey, setTileAnchorKey] = useState<string | null>(null);
   // Select mode, as in the Project Browser: a tap toggles a tile and nothing opens.
   const [selecting, setSelecting] = useState(false);
@@ -276,6 +276,7 @@ function ContentBrowserWorkspaceBody({
     setTypeFilters([]);
     setSearch("");
     setSelectedGuids(new Set([reveal.guid]));
+    revealGuidRef.current = reveal.guid;
     setSelectedFolderPaths(new Set());
     clearPendingTarget();
   }, [clearPendingTarget, pendingTarget]);
@@ -394,11 +395,12 @@ function ContentBrowserWorkspaceBody({
       const modelGuid = menuTargetGuidsRef.current[0];
       if (!skeletonGuid || !modelGuid || !assetRegistry) return;
       const plan = planAssignSkeleton(
-        assetRegistry.list().map((asset) => ({
+        // An earlier Assign Skeleton that is not saved yet lives in these documents only.
+        withOpenDocumentPayloads(assetRegistry.list().map((asset) => ({
           path: asset.path,
           readOnly: assetRegistry.getRoot(asset.rootId)?.readOnly === true,
           header: asset.header,
-        })),
+        })), getOpenDocuments()),
         modelGuid,
         skeletonGuid,
       );
@@ -497,6 +499,7 @@ function ContentBrowserWorkspaceBody({
   );
 
   const { scrollerRef, attachScroller, slice, spacerHeight, thumbnailUrls, tileLocks } = useContentBrowserMountedTiles({
+    view: JSON.stringify([selectedFolderPath, gridSearch, typeFilters]),
     gridItems,
     hidden,
     classParentOf,
@@ -639,6 +642,7 @@ function ContentBrowserWorkspaceBody({
     answerExecuteScriptReview,
   } = useContentBrowserImportFlow({
     assetRegistry,
+    sourceControl,
     selectedRoot,
     existingFolderPaths,
     play,
@@ -695,6 +699,7 @@ function ContentBrowserWorkspaceBody({
       setSearch("");
     }
     setSelectedGuids(new Set([asset.header.guid]));
+    revealGuidRef.current = asset.header.guid;
     setSelectedFolderPaths(new Set());
   }, [search, typeFilters]);
 
@@ -749,15 +754,24 @@ function ContentBrowserWorkspaceBody({
         ? item.kind === "folder" && item.path === gridRenamingTarget.path
         : item.kind === "asset" && item.asset.header.guid === gridRenamingTarget.guid,
     );
-    if (index < 0) return;
-    const row = Math.floor(index / contentBrowserColumnCount(scroller.clientWidth));
-    const top = CONTENT_BROWSER_GRID_PAD_PX + row * (CONTENT_BROWSER_TILE_HEIGHT_PX + CONTENT_BROWSER_GRID_GAP_PX);
-    const bottom = top + CONTENT_BROWSER_TILE_HEIGHT_PX;
-    if (top < scroller.scrollTop) scroller.scrollTop = top - CONTENT_BROWSER_GRID_PAD_PX;
-    else if (bottom > scroller.scrollTop + scroller.clientHeight) {
-      scroller.scrollTop = bottom + CONTENT_BROWSER_GRID_PAD_PX - scroller.clientHeight;
-    }
+    if (index >= 0) scrollContentBrowserTileIntoView(scroller, index);
   }, [gridItems, gridRenamingTarget, scrollerRef]);
+
+  // Then to the asset Find or New Asset selected, once the grid shows, lists it and is measured (`slice.columnCount`).
+  useLayoutEffect(() => {
+    const guid = revealGuidRef.current;
+    const scroller = scrollerRef.current;
+    if (!guid || hidden || !scroller) return;
+    if (!selectedGuids.has(guid)) {
+      revealGuidRef.current = null;
+      return;
+    }
+    if (slice.columnCount !== contentBrowserColumnCount(scroller.clientWidth)) return;
+    const index = gridItems.findIndex((item) => item.kind === "asset" && item.asset.header.guid === guid);
+    if (index < 0) return;
+    revealGuidRef.current = null;
+    scrollContentBrowserTileIntoView(scroller, index);
+  }, [gridItems, hidden, scrollerRef, selectedGuids, slice.columnCount]);
 
   // A lock action reports its failure through the service, as the Locks window shows it.
   const runLockAction = useCallback(async (action: () => Promise<void>) => {
@@ -785,7 +799,7 @@ function ContentBrowserWorkspaceBody({
   }, [assetRegistry, browserRoots, integratedSync, runLockAction, sourceControl, sourceControlActions]);
 
   const keybinds = useKeybindings();
-  const { request: requestMsdf, dialogs: msdfDialogs } = useMsdfAtlasGeneration({ assetRegistry, onGenerated: () => refreshAssetRegistry() });
+  const { request: requestMsdf, dialogs: msdfDialogs } = useMsdfAtlasGeneration({ assetRegistry, sourceControl, onGenerated: () => refreshAssetRegistry() });
   const requestMsdfGeneration = useCallback((guid: string) => {
     const asset = assetRegistry?.getByGuid(guid);
     if (!asset || asset.header.type !== "Font") return;
@@ -805,6 +819,7 @@ function ContentBrowserWorkspaceBody({
     menuTargetGuidsRef,
     menuTargetFoldersRef,
     assetRegistry,
+    sourceControl,
     projectGuid,
     projectDocument,
     thumbnailsEnabled,
@@ -1241,7 +1256,7 @@ function ContentBrowserWorkspaceBody({
         open={assignSkeletonPickerOpen}
         onOpenChange={setAssignSkeletonPickerOpen}
         assets={assignSkeletonPickerOpen && menuTargetGuidsRef.current[0]
-          ? assignableSkeletons(allAssets, menuTargetGuidsRef.current[0]).map((asset) => ({
+          ? assignableSkeletons(withOpenDocumentPayloads(allAssets, getOpenDocuments()), menuTargetGuidsRef.current[0]).map((asset) => ({
               guid: asset.header.guid,
               name: asset.header.name,
               type: asset.header.type,

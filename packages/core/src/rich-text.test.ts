@@ -180,6 +180,16 @@ describe("richTextImageGuids", () => {
     expect(image).toMatchObject({ guid: "coin-guid", size: 24 });
   });
 
+  it("ends an Asset Reference where the tag's keywords start, whatever their values hold", () => {
+    expect(richTextImageGuids("[img=assets/My Icons/Coin.texture.hasset#coin-guid tint=#fff]")).toEqual(["coin-guid"]);
+    expect(richTextImageGuids("[img=assets/HUD a=b/Coin.texture.hasset#coin-guid size=24]")).toEqual(["coin-guid"]);
+    const effect = (text: string) => parseRichText(`[fx=${text}]x[/fx]`, defaults)[0]!.effects.custom;
+    expect(effect("Glow color=#f00 speed=2")).toEqual([{ name: "Glow", strength: 1, attrs: { color: "#f00", speed: "2" } }]);
+    expect(effect("Glow icon=assets/Coin.texture.hasset#coin-guid")).toEqual([
+      { name: "Glow", strength: 1, attrs: { icon: "assets/Coin.texture.hasset#coin-guid" } },
+    ]);
+  });
+
   it("finds no asset in the text a new 2D Rich Text starts with, which still shows tags and effects", () => {
     // A placeholder [img] id here made every Scene, Scene Layer or Class holding a new 2D Rich Text fail Play.
     expect(richTextImageGuids(DEFAULT_RICH_TEXT_EXAMPLE)).toEqual([]);

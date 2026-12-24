@@ -9,7 +9,7 @@ export function guardProjectAssetRegistry(registry: AssetRegistry, admission: Pr
     "renameAsset", "duplicateAsset", "copyAsset", "copyFolder", "duplicateFolder",
     "moveFolder", "importFile", "linkImportedAssets", "setCompressionState", "commitCompressedTexture",
     "prepareAreaEmission", "reconvertHdrEnvironment", "retryTextureEncoding", "requeueUncompressedTextures",
-    "reconcileTextureAlignment", "withAssetWrite", "withFolderWrite", "mountRoot", "reindexPath",
+    "reconcileTextureAlignment", "withAssetWrite", "withFolderWrite", "mountRoot", "reindexPath", "indexWrittenPath",
   ]);
   const storageViews = new WeakMap<ProjectStorage, ProjectStorage>();
   const blobViews = new WeakMap<BlobStore, BlobStore>();

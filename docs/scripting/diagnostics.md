@@ -19,7 +19,7 @@
 | `exec.cycle` | Execution wires form a loop that may never end. Add a Branch that leaves the loop, or a Delay inside it. |
 | `pure.cycle` | Data wires form a loop, so a value depends on itself. Remove a wire to break the loop. |
 | `ref.missing_node` | A wire leads to a node that no longer exists. Delete the wire. |
-| `ref.missing_pin` | A wire names a pin its node no longer has, so it carries nothing. It is an error for an execution wire, since the node after it never runs from there, and for a wire into a required input; otherwise a warning, and the input reads its default. Neither stops Play or Simulation: the graph runs without the wire, and the **Compile Errors** dialog does not list it. Reconnect the wire to an existing pin, or delete it. |
+| `ref.missing_pin` | A wire names a pin its node no longer has, so it carries nothing. It is an error for an execution wire, since the node after it never runs from there, and for a wire into a required input; otherwise a warning, and the input reads its default. Neither stops Play or Simulation: the graph runs without the wire, and the **Compile Errors** dialog does not list it. The graph does not draw such a wire: choose **Refresh Node** on either node to remove it, then connect the pins you want. |
 
 ## Nodes
 
@@ -58,7 +58,7 @@
 
 | Code | What it means and what to do |
 | --- | --- |
-| `member.missing_variable` | The node's variable no longer exists, or a stored value was set for a variable its Class no longer has (the game ignores that value). Choose another variable or delete the node; remove a stored value with **Remove Value** in the **Inspector**. |
+| `member.missing_variable` | The node's variable no longer exists, the node was pasted from another Class whose variable this Class does not have, or a stored value was set for a variable its Class no longer has (the game ignores that value). Choose another variable or delete the node; remove a stored value with **Remove Value** in the **Inspector**. |
 | `member.value_type_mismatch` | A stored value no longer fits its variable, whose type changed, so the game uses the variable's default. Set the value again. |
 | `member.missing_function` | The node's function no longer exists. Choose another function, or delete the node. |
 | `member.missing_event` | The node's custom event no longer exists. Choose another one, or delete the node. |
@@ -106,9 +106,9 @@
 
 | Code | What it means and what to do |
 | --- | --- |
-| `type.unbound_struct` | No Structure is chosen. Choose one in the **Inspector**. |
-| `type.unbound_enum` | No Enum is chosen. Choose one in the **Inspector**. |
-| `ref.unknown_guid` | The Structure or Enum used is no longer in the project. Choose another one, or delete what uses it. |
+| `type.unbound_struct` | No Structure is chosen. Choose one in the **Inspector**. When a variable has none, the message names it and choosing the row selects it. |
+| `type.unbound_enum` | No Enum is chosen. Choose one in the **Inspector**. When a variable has none, the message names it and choosing the row selects it. |
+| `ref.unknown_guid` | The Structure or Enum used is no longer in the project. Choose another one, or delete what uses it. When a variable uses it, the message names the variable and choosing the row selects it. |
 | `object.create_invalid_class` | **Create Object** names a Class that is not a plain Object Class. Choose a Class whose parent is Object. |
 | `saveGame.missing_field` | A Save Game node names a field the default Save Game no longer has. Choose another field, or delete the node. |
 | `assetRegistry.missing_path` | An Asset Registry node names a folder or asset that does not exist. Choose an existing one. |

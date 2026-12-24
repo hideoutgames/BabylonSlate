@@ -103,6 +103,55 @@ it("duplicates a field with its default and rules after it, and selects the copy
   expect((within(screen.getByTestId("data-definition-details-panel")).getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Damage_1");
 });
 
+it("asks before removing a field a graph or Data Tree uses, and removes one nothing uses at once", () => {
+  const payload = { kind: "dataDefinition", fields: [
+    { id: "damage", name: "Damage", typeId: "float", defaultValue: 12 },
+    { id: "range", name: "Range", typeId: "float", defaultValue: 5 },
+    { id: "unused", name: "Unused", typeId: "float", defaultValue: 0 },
+  ] };
+  const other = (kind: OpenDocument["ref"]["kind"], label: string, content: unknown) =>
+    ({ id: `${kind}:assets/${label}`, ref: { kind, path: `assets/${label}`, label }, content, layout: null, dirty: false }) as OpenDocument;
+  state.assets[0]!.header.payload = payload;
+  state.documents = [
+    { ...state.documents[0]!, content: payload },
+    other("graph", "Hero", { nodes: [{ id: "break", type: "struct.break", position: { x: 0, y: 0 }, data: { structGuid: "weapon" } }, { id: "print", type: "debug.print", position: { x: 0, y: 0 }, data: {} }], edges: [{ id: "e", source: "break", sourceHandle: "damage", target: "print", targetHandle: "value" }], variables: [] }),
+    other("data-tree", "Weapons", { kind: "dataTree", defaultDefinitionGuid: "weapon", entries: [{ id: "bow", name: "Bow", parentId: null, values: { range: 40 } }] }),
+  ];
+  const removedIds = () => (state.apply.mock.lastCall?.[1] as typeof payload | undefined)?.fields.map((field) => field.id);
+  render(<View />);
+  for (const [field, name, asset] of [["damage", "Damage", "Hero1"], ["range", "Range", "Weapons1"]] as const) {
+    fireEvent.click(screen.getByTestId(`definition-field-${field}-remove`));
+    expect(screen.getByRole("heading", { name: `Delete ${name}?` })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe(asset);
+    fireEvent.click(screen.getByTestId("delete-references-cancel"));
+  }
+  expect(state.apply).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByTestId("definition-field-damage-remove"));
+  fireEvent.click(screen.getByTestId("delete-references-confirm"));
+  expect(removedIds()).toEqual(["range", "unused"]);
+  fireEvent.click(screen.getByTestId("definition-field-unused-remove"));
+  expect(screen.queryByTestId("delete-references-list")).toBeNull();
+  expect(state.apply).toHaveBeenCalledTimes(2);
+  expect(removedIds()).not.toContain("unused");
+});
+
+it.each([
+  ["asks before removing a field Get Save uses through a Save Game linked to the Data Definition", "weapon", true],
+  ["asks nothing for a Save Game that has the field by itself", undefined, false],
+])("%s", (_label, dataDefinitionId, asks) => {
+  const other = (kind: OpenDocument["ref"]["kind"], label: string, content: unknown) =>
+    ({ id: `${kind}:assets/${label}`, ref: { kind, path: `assets/${label}`, label }, content, layout: null, dirty: false }) as OpenDocument;
+  state.assets.push({ ...state.assets[0]!, path: "assets/Slot", header: { ...state.assets[0]!.header, guid: "slot", name: "Slot", type: "SaveGame", payload: {} } });
+  state.documents.push(
+    other("save-game", "Slot", { fields: [], dataDefinitionId }),
+    other("graph", "Hero", { nodes: [{ id: "get", type: "saveGame.getField", position: { x: 0, y: 0 }, data: { fieldId: "damage" } }], edges: [], variables: [] }),
+  );
+  render(<View />);
+  fireEvent.click(screen.getByTestId("definition-field-damage-remove"));
+  expect(screen.queryByTestId("delete-references-list")?.textContent ?? null).toBe(asks ? "Hero1" : null);
+});
+
 it("keeps locked definition fields and rules read-only", () => {
   state.readOnly = true;
   render(<View />);

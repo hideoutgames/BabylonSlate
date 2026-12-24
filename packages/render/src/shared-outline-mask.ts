@@ -5,17 +5,32 @@ import type { DrawWrapper } from "@babylonjs/core/Materials/drawWrapper";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { EffectFallbacks } from "@babylonjs/core/Materials/effectFallbacks";
 import { Material } from "@babylonjs/core/Materials/material";
+import type { MaterialDefines } from "@babylonjs/core/Materials/materialDefines";
+import { BonesBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/bonesBlock";
+import { InstancesBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/instancesBlock";
+import { MorphTargetsBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/morphTargetsBlock";
+import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
+import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import type { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import type { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Geometry } from "@babylonjs/core/Meshes/geometry";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { AddClipPlaneUniforms, BindClipPlane, PrepareStringDefinesForClipPlanes } from "@babylonjs/core/Materials/clipPlaneMaterialHelper";
 import { BindBonesParameters, BindMorphTargetParameters, PrepareDefinesAndAttributesForMorphTargets, PushAttributesForInstances } from "@babylonjs/core/Materials/materialHelper.functions";
+import { DrawBatchWorldBlock } from "./draw-batch-world-block";
+import { readinessScanMeshes, requestCompilesAhead } from "./driver-compile";
+import { LatticeDeformerBlock } from "./lattice-deformer-block";
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { outsideReadinessProbeScope } from "./readiness-scope";
+import { sceneReadinessRevision } from "./scene-readiness-signal";
 import { SHARED_OUTLINE_ATTRIBUTE, type SharedOutlineGroup, type SharedOutlineView } from "./shared-outline";
+import { SharedOutlineOutputBlock } from "./shared-outline-output-block";
 import { SHARED_OUTLINE_MASK_SHADER } from "./shared-outline-shaders";
 import type { EffectCompileFailure } from "./effect-compile-failure";
 import { acquireAuthoredOutlineVariant, type AuthoredOutlineVariant } from "./material-compiler";
@@ -43,7 +58,38 @@ type MaskProgram = {
   source: Material; wrapper?: DrawWrapper; variant?: AuthoredOutlineVariant;
   /** Render id and instancing mode of the last successful render-time validation. */
   readyRenderId?: number; readyHardware?: boolean;
+  /** What the variant's last ready answer was read from; it stands while none of it changes (`keeps`). */
+  kept?: KeptAnswer;
 };
+type KeptAnswer = {
+  effect: Effect; buildId: number; readiness: number; hardware: boolean; thin: boolean; lattice: boolean;
+  geometry: Geometry | null; cameraMode: number | undefined;
+};
+
+/**
+ * Blocks whose defines read only what `keeps` compares or what Babylon marks the mesh's defines dirty for (its vertex
+ * kinds, skeleton and influencers).
+ */
+const FOLLOWED_BLOCKS = new Set<unknown>([
+  MorphTargetsBlock, InstancesBlock, DrawBatchWorldBlock, BonesBlock, TransformBlock, LatticeDeformerBlock, SharedOutlineOutputBlock,
+]);
+/** Per variant, for the build it was read from: whether every block that decides a mesh's program is followed. */
+const followed = new WeakMap<NodeMaterial, { buildId: number; answer: boolean }>();
+/**
+ * Whether a variant's program for a mesh changes only with what `keeps` watches. One that samples a texture, moves
+ * vertices or animates an input is asked every frame.
+ */
+function followsMesh(material: NodeMaterial): boolean {
+  const known = followed.get(material);
+  if (known?.buildId === material.buildId) return known.answer;
+  const shared = Reflect.get(material, "_sharedData") as {
+    blocksWithDefines: readonly NodeMaterialBlock[]; blockingBlocks: readonly NodeMaterialBlock[]; animatedInputs?: readonly unknown[];
+  };
+  const answer = !shared.blockingBlocks.length && !shared.animatedInputs?.length &&
+    shared.blocksWithDefines.every((block) => FOLLOWED_BLOCKS.has(block.constructor));
+  followed.set(material, { buildId: material.buildId, answer });
+  return answer;
+}
 
 /** The polygon offset of a mask draw over a depth seeded from the scene's (`SharedOutlineMaskRenderer.overSceneDepth`). */
 const SCENE_DEPTH_BIAS = { slope: 1, units: 4 } as const;
@@ -65,6 +111,8 @@ export class SharedOutlineMaskRenderer {
    */
   overSceneDepth = false;
   private currentEffect: Effect | undefined;
+  /** Meshes probed ahead of the readiness scan since the mask was last ready (`requestCompilesAhead`). */
+  private readonly requestedAhead = new Set<AbstractMesh>();
   // One callback for every submission; _processRendering invokes it synchronously.
   private readonly setInstanceWorld = (_instance: boolean, world: Matrix) => this.currentEffect!.setMatrix("world", world);
   private readonly compileFailure: EffectCompileFailure | undefined;
@@ -76,7 +124,17 @@ export class SharedOutlineMaskRenderer {
       // The renderer performs LOD selection after this callback. Check both the
       // source here and the actual LOD again before submission. Readiness
       // probes (preWarm) always revalidate and never let a draw skip its check.
-      return (mesh.subMeshes ?? []).every((subMesh) => this.ready(subMesh, !preWarm));
+      if (preWarm) {
+        const ready = this.probeMesh(mesh);
+        // The scan stops here, so the meshes after this one start their programs now, not one per probe of the Scene.
+        if (!ready) this.requestRest(mesh);
+        return ready;
+      }
+      // An instance draws in its source's batch, whose sub-meshes answer once a pass for all its instances. One that
+      // draws by itself (a mirrored transform) is asked for its own as it is submitted.
+      const drawn = mesh.isAnInstance ? (mesh as InstancedMesh).sourceMesh : mesh;
+      for (const subMesh of drawn.subMeshes ?? []) if (!this.answered(subMesh) && !this.ready(subMesh, true)) return false;
+      return true;
     };
     renderer.customRenderFunction = (opaque, tested, transparent, depthOnly) => {
       const engine = view.scene.getEngine();
@@ -94,6 +152,28 @@ export class SharedOutlineMaskRenderer {
         engine.setDepthBuffer(depth); engine.setDepthWrite(write);
       }
     };
+  }
+  /** Forget the meshes probed ahead, so the next scan probes them ahead again: once ready, or after an invalidation. */
+  forgetCompilesAhead(): void { this.requestedAhead.clear(); }
+  private probeMesh(mesh: AbstractMesh): boolean {
+    return (mesh.subMeshes ?? []).every((subMesh) => this.ready(subMesh, false));
+  }
+  /**
+   * What the scan leaves behind the unready `head`: every outline variant (`acquireAuthoredOutlineVariant`), which the
+   * CPU builds asynchronously whatever the driver, and as many links as a parallel-compile driver takes ahead.
+   */
+  private requestRest(head: AbstractMesh): void {
+    const scene = this.view.scene, meshes = readinessScanMeshes(this.renderer, scene);
+    for (let index = meshes.indexOf(head); index < meshes.length; index++) {
+      const mesh = meshes[index]!;
+      if (mesh.isDisposed() || !mesh.isEnabled() || mesh.isBlocked || !mesh.isVisible || outsideReadinessProbeScope(mesh)) continue;
+      for (const subMesh of mesh.subMeshes ?? []) {
+        const source = this.source(subMesh);
+        if (source) this.program(subMesh, source);
+      }
+    }
+    requestCompilesAhead(scene.getEngine(), meshes, head, this.requestedAhead,
+      (mesh) => outsideReadinessProbeScope(mesh) || this.probeMesh(mesh));
   }
   /** Drop removed geometry without recompiling or rebuilding unchanged programs. */
   prune(): void {
@@ -128,14 +208,22 @@ export class SharedOutlineMaskRenderer {
       mesh.instancedBuffers?.[SHARED_OUTLINE_ATTRIBUTE] !== undefined);
     return batch;
   }
-  /** `render` marks render-time validation, which the same pass's draw may reuse. */
-  private ready(subMesh: SubMesh, render: boolean): boolean {
-    const source = this.source(subMesh);
-    if (!source) return true;
-    const mesh = subMesh.getRenderingMesh();
-    this.view.owner.prepareRenderSource(mesh);
-    this.instances(subMesh);
-    const hardware = this.hardware;
+  /** Whether this pass validated the sub-mesh already. */
+  private answered(subMesh: SubMesh): boolean {
+    const program = this.programs.get(subMesh);
+    return program?.readyRenderId === this.view.scene.getRenderId() && program.source === this.source(subMesh);
+  }
+  /** Whether a variant's last answer still holds (`KeptAnswer`), so its defines need no reading. */
+  private keeps(program: MaskProgram, subMesh: SubMesh, mesh: Mesh, hardware: boolean): boolean {
+    const kept = program.kept, wrapper = program.wrapper;
+    return !!kept && wrapper?.effect === kept.effect && kept.effect.isReady() &&
+      subMesh._getDrawWrapper(this.renderer.renderPassId) === wrapper && !(wrapper.defines as MaterialDefines).isDirty &&
+      kept.buildId === program.variant!.compiled.material.buildId && kept.readiness === sceneReadinessRevision(this.view.scene) &&
+      kept.hardware === hardware && kept.thin === mesh.hasThinInstances && kept.geometry === mesh.geometry &&
+      kept.lattice === hasMeshLatticeDeformer(mesh) && !mesh.morphTargetManager && kept.cameraMode === this.view.scene.activeCamera?.mode;
+  }
+  /** The program record of `subMesh` drawing with `source`; a first one starts building the Material's outline variant. */
+  private program(subMesh: SubMesh, source: Material): MaskProgram {
     let program = this.programs.get(subMesh);
     if (program && program.source !== source) {
       this.retire(subMesh, program); this.programs.delete(subMesh); program = undefined;
@@ -146,8 +234,24 @@ export class SharedOutlineMaskRenderer {
       if (!variant && !reproducesOutlineCoverage(source)) warnGeometryCoverage(source);
       program = { source, variant }; this.programs.set(subMesh, program);
     }
+    return program;
+  }
+  /** `render` marks render-time validation, which the same pass's draw may reuse. */
+  private ready(subMesh: SubMesh, render: boolean): boolean {
+    const source = this.source(subMesh);
+    if (!source) return true;
+    const mesh = subMesh.getRenderingMesh();
+    this.view.owner.prepareRenderSource(mesh);
+    this.instances(subMesh);
+    const hardware = this.hardware;
+    const program = this.program(subMesh, source);
+    if (render && this.keeps(program, subMesh, mesh, hardware)) {
+      program.readyRenderId = this.view.scene.getRenderId(); program.readyHardware = hardware;
+      return true;
+    }
     // Any other validation, including a probe, invalidates the draw shortcut.
     program.readyRenderId = undefined;
+    program.kept = undefined;
     if (program.variant) {
       const compiled = program.variant.compiled;
       if (compiled.buildState !== "ready") return false;
@@ -158,7 +262,13 @@ export class SharedOutlineMaskRenderer {
       // texture/deformation define edit. That replaced reference is ours too.
       if (before && wrapper?.effect !== before) this.retirements.push(retireOwnedEffect(before, () => before.dispose()));
       program.wrapper = wrapper;
-      if (ready && render) { program.readyRenderId = this.view.scene.getRenderId(); program.readyHardware = hardware; }
+      if (ready && render) {
+        program.readyRenderId = this.view.scene.getRenderId(); program.readyHardware = hardware;
+        if (wrapper?.effect && followsMesh(compiled.material)) program.kept = {
+          effect: wrapper.effect, buildId: compiled.material.buildId, readiness: sceneReadinessRevision(this.view.scene), hardware,
+          thin: mesh.hasThinInstances, lattice: hasMeshLatticeDeformer(mesh), geometry: mesh.geometry, cameraMode: this.view.scene.activeCamera?.mode,
+        };
+      }
       return ready;
     }
     const coverage = source as Material & { opacityFresnelParameters?: { isEnabled: boolean }; useAlphaFresnel?: boolean; _useAlphaFresnel?: boolean };
@@ -316,6 +426,7 @@ export class SharedOutlineMaskRenderer {
   }
   dispose(): void {
     if (this.disposed) return; this.disposed = true;
+    this.requestedAhead.clear();
     const variants: AuthoredOutlineVariant[] = [];
     for (const [subMesh, program] of this.programs) {
       this.retireWrapper(subMesh, program);

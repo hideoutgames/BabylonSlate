@@ -40,7 +40,7 @@ describe("asset settings payloads", () => {
     asset = patchEnumMember(asset, 1, { name: "Red" });
     asset = moveEnumMember(asset, 1, -1);
     expect(asset.members.map((member) => member.name)).toEqual(["Red", "None"]);
-    asset = removeEnumMember(asset, 1);
+    asset = removeEnumMember(asset, "None");
     expect(asset.members).toEqual([{ id, name: "Red", value: 1 }]);
   });
 
@@ -110,7 +110,7 @@ describe("asset settings payloads", () => {
       typeId: "int",
       defaultValue: "100",
     });
-    asset = removeStructureField(asset, 0);
+    asset = removeStructureField(asset, id!);
     expect(asset.fields).toEqual([]);
   });
 
@@ -151,7 +151,7 @@ describe("asset settings payloads", () => {
       { id: expect.any(String), name: "NewMethod", pins: [] },
       { id: expect.any(String), name: "Interact", pins: [hit] },
     ]);
-    asset = removeScriptInterfaceMethod(asset, 0);
+    asset = removeScriptInterfaceMethod(asset, asset.methods[0]!.id);
     expect(asset.methods).toEqual([{ id: expect.any(String), name: "Interact", pins: [hit] }]);
   });
 

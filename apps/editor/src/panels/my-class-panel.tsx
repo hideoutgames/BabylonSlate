@@ -96,7 +96,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import { useValidation } from "../context/validation-context";
-import { useGraphEditing } from "../context/graph-editing-context";
+import { useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { useWatchStore } from "../context/watch-store-context";
 import { defaultNodeRegistry, editorLatentFunctions } from "../services/graph-validation";
 import { embeddedScriptHost, logicGraphHostClass } from "../lib/embedded-script";
@@ -689,7 +689,10 @@ function ClassMembersView({
     const ids = new Set<string>();
     if (!graph) return ids;
     for (const member of graph.members ?? []) {
-      if (member.kind === "variable" || member.kind === "function" || member.kind === "dispatcher") ids.add(member.id);
+      // An override and an interface implementation are named after what they override or implement.
+      if (member.kind === "function" ? !member.overrides && !member.implementsInterface : member.kind === "variable" || member.kind === "dispatcher") {
+        ids.add(member.id);
+      }
     }
     // Every locally declared custom event, with or without a member (Add Node places none).
     for (const node of graph.nodes) {
@@ -1601,14 +1604,13 @@ export function MyClassPanel(props: MyClassPanelProps) {
   const interfaceDocuments = useOpenDocumentsOfKinds(INTERFACE_KINDS);
   const { setFocusDiagnostic } = useValidation();
   const {
-    selectedMemberId,
-    selectedNodeIds,
     canvasDropApi,
     setSelectedMemberId,
     setSelectedNodeIds,
     activeFunctionId,
     setActiveFunctionId,
   } = useGraphEditing();
+  const { selectedMemberId, selectedNodeIds } = useGraphSelection();
   const selectedId = selectedMemberId ?? selectedNodeIds[0] ?? null;
 
   const doc = useOpenDocument(documentId);
@@ -1679,7 +1681,7 @@ export function MyClassPanel(props: MyClassPanelProps) {
   );
 
   const focusEvent = (nodeId: string, name: string) => {
-    dockApi?.getPanel(EVENT_GRAPH_PANEL_ID)?.api.setActive();
+    documentActions.activateDockPanel(EVENT_GRAPH_PANEL_ID);
     setActiveFunctionId(null);
     setSelectedNodeIds([nodeId]);
     setFocusDiagnostic({

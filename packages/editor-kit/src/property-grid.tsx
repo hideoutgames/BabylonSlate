@@ -12,7 +12,7 @@ import {
 import { flushSync } from "react-dom";
 import { ClipboardPasteIcon, CopyIcon, Link2Icon, Link2OffIcon } from "lucide-react";
 import { useEditorReadOnly } from "./editor-read-only";
-import type { CustomEasingCurveRef, PaletteColorValue, Tag, TagContainer } from "@haptic/core";
+import type { CollisionResponse, CustomEasingCurveRef, PaletteColorValue, Tag, TagContainer } from "@haptic/core";
 import { TagPicker } from "./tag-picker";
 import { PaletteColorField } from "./palette-color-field";
 import { Button } from "@haptic/ui/components/button";
@@ -305,6 +305,8 @@ export type PropertyRow =
       bitCount?: number;
       labels?: readonly string[];
       onChange: (value: number) => void;
+      /** A multi-selection's edit: sets and clears only these bits on each item. */
+      onBitsChange?: (set: number, clear: number) => void;
     })
   | (PropertyRowBase & {
       /** Ignore / Overlap / Block per collision layer; full width. */
@@ -313,6 +315,10 @@ export type PropertyRow =
       defaultValue?: CollisionResponsesValue;
       labels: readonly string[];
       onChange: (value: CollisionResponsesValue) => void;
+      /** A multi-selection's edit: sets only `layers` (by index) on each item. */
+      onLayersChange?: (layers: readonly number[], response: CollisionResponse) => void;
+      /** Layers whose response differs between a multi-selection's items. */
+      mixedLayers?: readonly boolean[];
     })
   | (PropertyRowBase & {
       kind: "asset";
@@ -1072,6 +1078,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           value={row.value}
           disabled={row.disabled}
           onChange={row.onChange}
+          onLayersChange={row.onLayersChange}
+          mixedLayers={row.mixedLayers}
           data-testid={`property-${row.id}`}
         />
       );
@@ -1083,7 +1091,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           bitCount={row.bitCount}
           labels={row.labels}
           disabled={row.disabled}
-          onChange={row.onChange}
+          onChange={row.onBitsChange ? (next) => row.onBitsChange!(next & ~row.value, row.value & ~next) : row.onChange}
           data-testid={`property-${row.id}`}
         />
       );
@@ -1243,6 +1251,8 @@ function readOnlyPropertyRow(row: PropertyRow): PropertyRow {
   const next = { ...row, disabled: true, onChange: () => {} };
   if ("onCommit" in next) next.onCommit = undefined;
   if ("onAxisChange" in next) next.onAxisChange = undefined;
+  if ("onLayersChange" in next) next.onLayersChange = undefined;
+  if ("onBitsChange" in next) next.onBitsChange = undefined;
   if ("onItemValuesChange" in next) next.onItemValuesChange = undefined;
   if ("onPick" in next) next.onPick = () => {};
   return next;

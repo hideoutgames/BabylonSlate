@@ -134,12 +134,14 @@ interface Incoming {
 
 type StatusRow = [string, 0 | 1, 0 | 1 | 2, 0 | 1 | 2 | 3];
 
-/** What a failed pull puts back (`GitRepository.pullCheckpoint`). */
-interface PullCheckpoint {
+/** What a failed pull or branch switch puts back (`GitRepository.checkoutCheckpoint`). */
+interface CheckoutCheckpoint {
   /** `.git/index` as it was; null when there was none. */
   index: Uint8Array | null;
-  /** Each working file the pull may write: its version then (null when absent) and the blob id the pull writes (null: it removes it). */
+  /** Each working file the checkout may write: its version then (null when absent) and the blob id the checkout writes (null: it removes it). */
   files: Array<{ path: string; theirs: string | null; was: null | { oid: string } | { bytes: Uint8Array } }>;
+  /** Folders the files the checkout adds need and that were not there, deepest first. */
+  folders: string[];
 }
 
 /** A committed link checkout left out (`StorageFs`): an index link with no working file. */
@@ -198,6 +200,9 @@ export function stagedElsewhereMessage(paths: readonly string[], action: "commit
     : "Unstage or commit them in that app, then pull again.";
   return `Another Git app staged changes to ${named} that differ from both the last commit and the files on disk, and setting them aside would lose them. ${what}. ${next}`;
 }
+
+/** Commits without the asset that its History reads past the one that made it, before the user asks for older ones. */
+const LOG_PATIENCE = 200;
 
 /** At most this many bytes of packs stay in isomorphic-git's cache after an operation that reads history or the network. */
 export const MAX_PACK_CACHE_BYTES = 32 * 1024 * 1024;
@@ -532,7 +537,7 @@ export class GitRepository implements SyncPort {
       const staged = fastForward ? [] : await this.stagedOutside(op, local, (path) => pulled.has(path), "pull");
 
       await this.downloadMissing(op, remote, new Set(writes));
-      const checkpoint = await this.pullCheckpoint(op, writes.map((path) => byPath.get(path)!), mine, links);
+      const checkpoint = await this.checkoutCheckpoint(op, writes.map((path) => byPath.get(path)!), mine, links);
       try {
         await this.resetIndexEntries(op, local, staged);
         if (writes.length > 0) await git.checkout({ ...op.git, ref: remote, filepaths: writes, force: true, noUpdateHead: true });
@@ -562,26 +567,27 @@ export class GitRepository implements SyncPort {
         return { kind: "merged", head, changedPaths };
       } catch (error) {
         // HEAD moves last: one that moved means the pull finished, so nothing is undone.
-        if ((await this.resolve(op, this.localRef).catch(() => local)) === local) await this.rollBack(checkpoint);
+        if ((await this.resolve(op, this.localRef).catch(() => local)) === local) await this.rollBack(op, checkpoint);
         throw error;
       }
     }, signal, true);
   }
 
   /**
-   * What a pull's rollback restores, recorded before it changes anything: the
-   * index file's bytes, and for each working file it may write (LFS objects
-   * excepted: one is never rewritten, and a new one is only untracked) the
-   * version there now. A file at a committed version is recorded by its blob
-   * id, which the object store keeps; only an uncommitted edit the pull
-   * replaces (a "theirs" choice) is held as bytes.
+   * What a pull's or switch's rollback restores, recorded before it changes
+   * anything: the index file's bytes, and for each working file it may write
+   * (LFS objects excepted: one is never rewritten, and a new one is only
+   * untracked) the version there now. A file at a committed version is recorded
+   * by its blob id, which the object store keeps; only an uncommitted edit a
+   * pull replaces (a "theirs" choice) is held as bytes. Folders the new files
+   * need are recorded too.
    */
-  private async pullCheckpoint(op: Op, writes: readonly Incoming[], mine: ReadonlyMap<string, string | null>, links: ReadonlySet<string>): Promise<PullCheckpoint> {
+  private async checkoutCheckpoint(op: Op, writes: readonly Incoming[], mine: ReadonlyMap<string, string | null>, links: ReadonlySet<string>): Promise<CheckoutCheckpoint> {
     const index = await this.storage.readBinary(".git/index").catch((error: unknown) => {
       if (isStorageNotFound(error)) return null;
       throw error;
     });
-    const files: PullCheckpoint["files"] = [];
+    const files: CheckoutCheckpoint["files"] = [];
     for (const entry of writes) {
       if (lfsObjectId(entry.path)) continue;
       // A skipped link has no working file: there was none to put back.
@@ -590,28 +596,41 @@ export class GitRepository implements SyncPort {
       else if (current === entry.head || current === entry.base) files.push({ path: entry.path, theirs: entry.theirs, was: { oid: current } });
       else files.push({ path: entry.path, theirs: entry.theirs, was: { bytes: (await op.fs.promises.readFile(entry.path)) as Uint8Array } });
     }
-    return { index, files };
+    const folders = new Set<string>();
+    for (const { path, theirs, was } of files) {
+      if (theirs === null || was !== null) continue;
+      for (let folder = parentOf(path); folder && !folders.has(folder); folder = parentOf(folder)) {
+        // Not there, or a file that a folder of its name replaces.
+        if ((await this.storage.stat(folder).catch(() => null))?.isDir) break;
+        folders.add(folder);
+      }
+    }
+    return { index, files, folders: [...folders].sort((a, b) => b.length - a.length) };
   }
 
   /**
-   * Puts back what `pullCheckpoint` recorded, through storage directly (a
+   * Puts back what `checkoutCheckpoint` recorded, through storage directly (a
    * cancelled operation's own writes are refused). Only a file that holds
-   * what the pull wrote, or that the pull may have made, is put back: one
-   * changed since by anything else is left as it is. Every file is tried;
-   * the first failure is rethrown after the rest.
+   * what the checkout wrote, or that it may have made, is put back: one
+   * changed since by anything else is left as it is. The files it made go
+   * first: where a disk ignores letter case, one may be a file to put back
+   * under another spelling, and a folder it made may stand where a file was.
+   * The checkout's own writes and removals still under way end first. Every
+   * file is tried; the first failure is rethrown after the rest.
    */
-  private async rollBack(checkpoint: PullCheckpoint): Promise<void> {
+  private async rollBack(op: Op, checkpoint: CheckoutCheckpoint): Promise<void> {
+    await op.fs.settled();
     const failures: unknown[] = [];
     const fs = new StorageFs(this.storage);
-    for (const { path, theirs, was } of checkpoint.files) {
+    const restore = async ({ path, theirs, was }: CheckoutCheckpoint["files"][number]) => {
       try {
         if (await this.storage.exists(path)) {
           const now = await gitBlobSha1((await fs.promises.readFile(path)) as Uint8Array);
-          // Still as recorded (the pull never reached it), or changed by something else since: left as it is.
-          if (was && "oid" in was && now === was.oid) continue;
-          if (now !== theirs) continue;
+          // Still as recorded (the checkout never reached it), or changed by something else since: left as it is.
+          if (was && "oid" in was && now === was.oid) return;
+          if (now !== theirs) return;
         } else if (was === null) {
-          continue;
+          return;
         }
         if (was === null) await this.storage.remove(path);
         else if ("bytes" in was) await this.storage.writeBinary(path, was.bytes);
@@ -619,7 +638,11 @@ export class GitRepository implements SyncPort {
       } catch (error) {
         failures.push(error);
       }
-    }
+    };
+    for (const file of checkpoint.files) if (file.was === null) await restore(file);
+    // Only an empty one goes: anything else in it came from elsewhere since.
+    for (const folder of checkpoint.folders) await fs.promises.rmdir(folder).catch(() => {});
+    for (const file of checkpoint.files) if (file.was !== null) await restore(file);
     try {
       if (checkpoint.index) await this.storage.writeBinary(".git/index", checkpoint.index);
       else if (await this.storage.exists(".git/index")) await this.storage.remove(".git/index");
@@ -857,37 +880,103 @@ export class GitRepository implements SyncPort {
   }
 
   /**
-   * The newest `depth` commits of the local branch that change any of
-   * `paths`, in the order the branch's own log has them. isomorphic-git
-   * follows one path at a time, so each is read on its own. Follows no renames.
+   * The newest `count` commits of the local branch that changed any of
+   * `paths`, in the order the branch's own log has them: those whose files
+   * differ from every parent's. Both sides of a merge are read, so the version
+   * a merge did not keep is listed, as is a deletion, and the merge itself only
+   * when it made a version neither side had. A root counts when it has one of the files, and so does a commit whose
+   * parents this copy lacks, unless the change next to it already shows the same version (every side branch a shallow
+   * copy cuts off ends in such a commit). Follows no renames. Not
+   * isomorphic-git's `filepath` log: it compares commits that are neighbours
+   * in time, which mixes a merge's two sides, and ends at the first one
+   * without the file.
+   *
+   * `patience`: how many commits in a row without any of the files it reads before it stops (`stopped`), while no commit
+   * still to come has one. Older ones could only hold a file that was deleted and made again.
    */
-  private async logOfPaths(op: Op, paths: readonly string[], depth: number): Promise<git.ReadCommitResult[]> {
-    const found = new Map<string, git.ReadCommitResult>();
-    for (const path of paths) {
-      try {
-        // A path's log that stops at `depth` adds the commit it stopped at, which need not change the path.
-        for (const entry of (await git.log({ ...op.git, ref: this.localRef, depth, filepath: storagePath(path) })).slice(0, depth)) found.set(entry.oid, entry);
-      } catch (error) {
-        // The branch no longer has this path (or has no commit).
-        if ((error as { code?: unknown }).code !== "NotFoundError") throw error;
+  private async logOfPaths(op: Op, paths: readonly string[], count: number, patience: number, signal?: AbortSignal): Promise<{ entries: { oid: string; commit: CommitObject }[]; stopped: boolean }> {
+    const wanted = paths.map((path) => storagePath(path).split("/"));
+    const names = new Set(wanted.flat());
+    // Each tree on the way to a path is read once: most commits leave the asset's folder as it was.
+    const trees = new Map<string, Map<string, { oid: string; type: string }>>();
+    const entriesOf = async (tree: string) => {
+      let entries = trees.get(tree);
+      if (!entries) {
+        entries = new Map((await git.readTree({ ...op.git, oid: tree })).tree.filter(({ path }) => names.has(path)).map(({ path, oid, type }) => [path, { oid, type }]));
+        trees.set(tree, entries);
+      }
+      return entries;
+    };
+    /** Each path's blob id in `commit`, null when it has no such file. */
+    const versionsAt = async (commit: CommitObject) => {
+      const versions: (string | null)[] = [];
+      for (const segments of wanted) {
+        let entry: { oid: string; type: string } | undefined = { oid: commit.tree, type: "tree" };
+        for (const name of segments) entry = entry?.type === "tree" ? (await entriesOf(entry.oid)).get(name) : undefined;
+        versions.push(entry?.type === "blob" ? entry.oid : null);
+      }
+      return versions;
+    };
+    const shallow = await this.shallowCommits();
+    const found: { oid: string; commit: CommitObject; cut: boolean; versions: (string | null)[] }[] = [];
+    let without = 0;
+    const seen = new Set<string>();
+    // Newest first, commits of one second in the order the walk reached them, as `git.log` walks.
+    const queue: { oid: string; commit: CommitObject; order: number }[] = [];
+    const reach = async (oid: string): Promise<CommitObject | null> => {
+      const commit = await this.readCommit(op, oid);
+      if (commit && !seen.has(oid)) {
+        seen.add(oid);
+        queue.push({ oid, commit, order: seen.size });
+      }
+      return commit;
+    };
+    const head = await this.resolve(op, this.localRef);
+    if (head) await reach(head);
+    while (queue.length > 0 && found.length < count) {
+      throwIfCancelled(signal);
+      queue.sort((a, b) => b.commit.committer.timestamp - a.commit.committer.timestamp || a.order - b.order);
+      const { oid, commit } = queue.shift()!;
+      const parents: CommitObject[] = [];
+      for (const id of shallow.has(oid) ? [] : commit.parent) {
+        const parent = await reach(id);
+        if (parent) parents.push(parent);
+      }
+      const versions = await versionsAt(commit);
+      let changed = parents.length > 0 || versions.some((version) => version !== null);
+      for (const parent of parents) {
+        if (!changed) break;
+        const before = await versionsAt(parent);
+        changed = versions.some((version, index) => version !== before[index]);
+      }
+      if (changed) {
+        const cut = parents.length === 0 && commit.parent.length > 0;
+        const last = found.at(-1);
+        const same = last !== undefined && last.versions.every((version, index) => version === versions[index]);
+        // Of two that show one version, the older made it, unless only this copy's end makes it look like a change.
+        if (same && last.cut) found.pop();
+        if (!same || last.cut || !cut) found.push({ oid, commit, cut, versions });
+      }
+      without = versions.some((version) => version !== null) ? 0 : without + 1;
+      if (without >= patience) {
+        const ahead = await Promise.all(queue.map((next) => versionsAt(next.commit)));
+        if (ahead.every((next) => next.every((version) => version === null))) return { entries: found, stopped: queue.length > 0 };
       }
     }
-    if (paths.length < 2 || found.size < 2) return [...found.values()];
-    // The same walk without a path, no further back than the commits found (all in the object cache), orders them,
-    // those of one second too.
-    const oldest = Math.min(...[...found.values()].map(({ commit }) => commit.committer.timestamp));
-    const order = new Map((await git.log({ ...op.git, ref: this.localRef, since: new Date((oldest - 1) * 1000) })).map(({ oid }, index) => [oid, index]));
-    const place = (entry: git.ReadCommitResult) => order.get(entry.oid) ?? order.size;
-    return [...found.values()].sort((a, b) => place(a) - place(b));
+    return { entries: found, stopped: false };
   }
 
   log({ limit, skip = 0, paths, deepen = false, signal }: LogOptions): Promise<LogPage> {
     return this.run(async (op) => {
-      // isomorphic-git walks from HEAD each time; the pages before are read again (from its object cache) and left out.
+      // Each read walks from HEAD; the pages before are read again (from isomorphic-git's object cache) and left out.
+      let stopped = false;
       const read = async (): Promise<CommitInfo[]> => {
         try {
           const depth = skip + limit;
-          const entries = await (paths ? this.logOfPaths(op, paths, depth) : git.log({ ...op.git, ref: this.localRef, depth }));
+          let entries: { oid: string; commit: CommitObject }[];
+          // Every other operation waits for this one, so only a page the user asked for (`deepen`) reads a long history to its end.
+          if (paths) ({ entries, stopped } = await this.logOfPaths(op, paths, depth, deepen ? Infinity : LOG_PATIENCE, signal));
+          else entries = await git.log({ ...op.git, ref: this.localRef, depth });
           return entries.slice(skip, skip + limit).map(({ oid, commit }) => ({
             id: oid,
             message: commit.message,
@@ -901,7 +990,15 @@ export class GitRepository implements SyncPort {
         }
       };
       // Older history exists only past a boundary this branch's walk reached, not wherever the copy is shallow (another branch fetched one deep).
-      const atBoundary = async (page: readonly CommitInfo[]) => page.length < limit && (await this.reachesShallow(op));
+      // A commit at the boundary is listed for its whole files, so a page of an asset's history that has one, full or not,
+      // changes once its parent is here: it is read again after deepening.
+      const atBoundary = async (page: readonly CommitInfo[]) => {
+        if (stopped) return false;
+        if (page.length < limit) return this.reachesShallow(op);
+        if (!paths) return false;
+        const boundary = await this.shallowCommits();
+        return page.some((commit) => boundary.has(commit.id));
+      };
       let commits = await read();
       let shallow = await atBoundary(commits);
       if (deepen && shallow) {
@@ -909,7 +1006,7 @@ export class GitRepository implements SyncPort {
         commits = await read();
         shallow = await atBoundary(commits);
       }
-      return { commits, hasMore: commits.length === limit || shallow, shallow };
+      return { commits, hasMore: commits.length === limit || shallow || stopped, shallow };
     }, signal, true);
   }
 
@@ -991,7 +1088,9 @@ export class GitRepository implements SyncPort {
       if (!target) throw new SyncError("not-found", `There is no branch ${name}.`);
 
       const differing = await this.differing(op, head, target);
-      const working = await this.workingOids(op, differing.map(({ path, from, to }) => ({ path, base: null, theirs: to, head: from })), await this.indexLinks(op));
+      const links = await this.indexLinks(op);
+      const incoming = differing.map(({ path, from, to }): Incoming => ({ path, base: null, theirs: to, head: from }));
+      const working = await this.workingOids(op, incoming, links);
       const mine = (path: string) => working.get(path) ?? null;
       // A file the switch replaces must hold what one of the branches holds; anything else is work it would lose.
       const blocked = differing.filter(({ path, from, to }) => mine(path) !== from && mine(path) !== to).map(({ path }) => path);
@@ -1000,20 +1099,29 @@ export class GitRepository implements SyncPort {
       // An LFS object's file the target lacks stays, untracked: it may be the only copy of an unpushed commit's object.
       // One already there is the object the target names (by name and size), so it is taken as it is.
       const writes = differing.filter(({ path, to }) => mine(path) !== to).map(({ path }) => path);
-      await this.refuseCaseCollisions(differing.filter(({ path, to }) => to !== null && mine(path) === null).map(({ path }) => path), new Set(writes), "switch");
-      await this.downloadMissing(op, target, new Set(writes));
-      if (writes.length > 0) await git.checkout({ ...op.git, ref: target, filepaths: writes, force: true, noUpdateHead: true });
-      // A file that already holds the other branch's version keeps it; only its index entry moves.
-      for (const { path, to } of differing) {
-        if (mine(path) !== to) continue;
-        if (to) await git.updateIndex({ ...op.git, filepath: path, oid: to, add: true });
-        else await git.updateIndex({ ...op.git, filepath: path, remove: true, force: true });
+      const replaced = new Set(writes);
+      await this.refuseCaseCollisions(differing.filter(({ path, to }) => to !== null && mine(path) === null).map(({ path }) => path), replaced, "switch");
+      await this.downloadMissing(op, target, replaced);
+      const checkpoint = await this.checkoutCheckpoint(op, incoming.filter(({ path }) => replaced.has(path)), working, links);
+      try {
+        if (writes.length > 0) await git.checkout({ ...op.git, ref: target, filepaths: writes, force: true, noUpdateHead: true });
+        // A file that already holds the other branch's version keeps it; only its index entry moves.
+        for (const { path, to } of differing) {
+          if (mine(path) !== to) continue;
+          if (to) await git.updateIndex({ ...op.git, filepath: path, oid: to, add: true });
+          else await git.updateIndex({ ...op.git, filepath: path, remove: true, force: true });
+        }
+        if (!local) {
+          await git.writeRef({ ...op.git, ref: `refs/heads/${name}`, value: target });
+          await this.setUpstream(op, name);
+        }
+        await git.writeRef({ ...op.git, ref: "HEAD", value: `refs/heads/${name}`, symbolic: true, force: true });
+      } catch (error) {
+        // HEAD moves last: one that moved means the switch finished, so nothing is undone.
+        const branch = await git.currentBranch({ ...op.git }).catch(() => this.current);
+        if (branch !== name) await this.rollBack(op, checkpoint);
+        throw error;
       }
-      if (!local) {
-        await git.writeRef({ ...op.git, ref: `refs/heads/${name}`, value: target });
-        await this.setUpstream(op, name);
-      }
-      await git.writeRef({ ...op.git, ref: "HEAD", value: `refs/heads/${name}`, symbolic: true, force: true });
       this.current = name;
       const changedPaths = writtenPaths(writes, new Map(differing.map(({ path, to }) => [path, to]))).filter((path) => !op.fs.skippedLinks.has(path));
       return { head: target, changedPaths };

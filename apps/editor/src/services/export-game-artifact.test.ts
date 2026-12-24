@@ -35,6 +35,43 @@ function indexedAsset(
   };
 }
 
+describe("exportProjectGameArtifact Scalability", () => {
+  const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
+  const own = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra"));
+
+  /** The Scalability the game's manifest starts it with. */
+  async function startsWith(exportScalability: ProjectSettings["exportScalability"], previewBuild = false) {
+    const project = createEmptyProject("Quality");
+    project.settings.startupSceneGuid = "scene";
+    project.settings.exportScalability = exportScalability;
+    const scene = createDefaultScene("3d");
+    const assets = [indexedAsset("scene", "Scene", "Start", "assets/Start.scene.hasset")];
+    const projectService = {
+      guid: "project-guid", plugins: [],
+      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      listExportAssets: async () => assets,
+      loadDocument: async () => scene,
+      loadDocumentWithChunks: async () => ({ document: scene, header: assets[0]!.header, chunks: new Map() }),
+      readAssetChunk: async () => null,
+    } as unknown as ProjectService;
+    const result = await exportProjectGameArtifact(projectService, project, {
+      platform: "web", scalability: device, previewBuild,
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    if (!result.ok) throw new Error(result.error);
+    const { quality, shadows } = result.value.manifest.render;
+    return { quality, shadows };
+  }
+
+  it.each([["a package", false], ["a Preview Build", true]])("starts %s with the project's own values while they are on, else with this device's", async (_name, previewBuild) => {
+    const deviceStart = { quality: device.quality, shadows: device.shadows };
+    expect(await startsWith(null, previewBuild)).toMatchObject(deviceStart);
+    expect(await startsWith({ enabled: false, ...own }, previewBuild)).toMatchObject(deviceStart);
+    expect(await startsWith({ enabled: true, ...own }, previewBuild)).toMatchObject({ quality: own.quality, shadows: own.shadows });
+  });
+});
+
 describe("exportProjectGameArtifact reachability-first loading", () => {
   it("skips loading unreached binary assets and unreached scenes while discovering JSON references", async () => {
     const project = createEmptyProject("Reachability Test");
@@ -113,6 +150,7 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
       extensions: {
         gameLibraries: async () => [],
         assertTrustGatedNodesAllowed: () => {},
+        offExtensionWith: () => null,
       },
       listExportAssets: async () => assets,
       loadDocument,
@@ -178,7 +216,7 @@ describe("exportProjectGameArtifact content checks", () => {
     const projectService = {
       guid: "project-guid", plugins: [],
       registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
-      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: () => null },
       listExportAssets: async () => assets,
       loadDocument: read,
       loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets[0]!.header, chunks: new Map(navmesh ? [["navmesh", navmesh]] : []) }),
@@ -316,7 +354,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       guid: "project-guid",
       plugins: [{ pluginGuid: "tools", source: "project", settings: createDefaultPluginSettings({ pluginGuid: "tools", displayName: "Tools" }) }],
       registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
-      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: (ref: string) => ref === "Talker" ? { name: "Dialogue", on: false } : null },
       listExportAssets: async (enabled: ReadonlySet<string>) => enabled.has("tools") ? [...assets, ...tools] : assets,
       loadDocument: async () => document,
       loadDocumentWithChunks: async () => ({ document, header: assets[0]!.header, chunks: new Map() }),
@@ -340,6 +378,8 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       'Scene "Arena" requires Class "Lever" (plugins/tools/assets/Lever.class.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
     ["a placed actor's Class that is gone", { classReferences: ["Goblin"], requiredClassReferences: ["Goblin"] }, () => {},
       'Scene "Arena" requires Class Goblin, which is not in the project.'],
+    ["a Class of an extension that is off", { classReferences: ["Talker"], requiredClassReferences: ["Talker"] }, () => {},
+      'Scene "Arena" requires Class Talker, which is not in the project. It belongs to the extension "Dialogue", which is off. Turn it on in Project Settings > Project Extensions.'],
     ["a Hard asset", { dependencies: ["wood"], requiredDependencies: ["wood"] }, () => {},
       'Scene "Arena" requires Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
   ])("fails, naming %s", async (_case, scene, edit, message) => {
@@ -366,7 +406,7 @@ describe("exportProjectGameArtifact physics engines", () => {
     const projectService = {
       guid: "project-guid", plugins: [],
       registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
-      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: () => null },
       listExportAssets: async () => assets,
       loadDocument: read,
       loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets.find((asset) => asset.path === path)!.header, chunks: new Map() }),

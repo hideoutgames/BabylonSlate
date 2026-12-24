@@ -4,13 +4,14 @@ import { EditorLayerPreviews, type EditorLayerPreviewMaterials } from "./editor-
 import type { MeshAssetContext } from "./mesh-assets";
 import { EditorSceneSync, type EditorSceneSyncOptions } from "./editor-scene-sync";
 import { createEditorViewportTools, type EditorViewportToolsContext } from "./editor-viewport-tools";
+import { pickActorMeshName } from "./picking";
 import type { RenderScheduler } from "./render-scheduler";
 import { createRuntimeTransformTools } from "./runtime-transform-tools";
 import { ViewportShadingOverlay } from "./viewport-shading-mode";
 
 /**
  * The editor-only subsystems a scene view constructs: document sync, viewport shading, the viewport's camera, gizmos
- * and gestures, and Play's runtime transform tools. `createSceneEngine` reaches them only through this object, so the
+ * and gestures, and Play's runtime transform tools with their GPU pick. `createSceneEngine` reaches them only through this object, so the
  * exported game (`createGameEngine`, which passes none) never bundles them.
  */
 export interface EditorEngineFeatures {
@@ -18,6 +19,7 @@ export interface EditorEngineFeatures {
   createViewportShading(scene: Scene): ViewportShadingOverlay;
   createViewportTools(context: EditorViewportToolsContext): ReturnType<typeof createEditorViewportTools>;
   createRuntimeTransformTools: typeof createRuntimeTransformTools;
+  pickActorMeshName: typeof pickActorMeshName;
   createLayerPreviews(engine: AbstractEngine, assets: () => MeshAssetContext | undefined, onDrawn: () => void, materials?: EditorLayerPreviewMaterials): EditorLayerPreviews;
 }
 
@@ -26,5 +28,6 @@ export const editorEngineFeatures: EditorEngineFeatures = {
   createViewportShading: (scene) => new ViewportShadingOverlay(scene),
   createViewportTools: createEditorViewportTools,
   createRuntimeTransformTools,
+  pickActorMeshName,
   createLayerPreviews: (engine, assets, onDrawn, materials) => new EditorLayerPreviews(engine, assets, onDrawn, materials),
 };

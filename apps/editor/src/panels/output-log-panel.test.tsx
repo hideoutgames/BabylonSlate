@@ -4,10 +4,10 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { TREE_ROW_HEIGHT, WINDOWED_SLICE_OVERSCAN } from "@haptic/editor-kit";
 import { OutputLogPanel } from "./output-log-panel";
 
-const lines = Array.from({ length: 500 }, (_, i) => `log line ${i}`);
+const log = vi.hoisted(() => ({ lines: Array.from({ length: 500 }, (_, i) => `log line ${i}`), clear: vi.fn() }));
 
 vi.mock("../context/play-context", () => ({
-  useOutputLog: () => ({ lines }),
+  useOutputLog: () => ({ lines: log.lines, clear: log.clear }),
   useOutputLogWindow: () => {},
 }));
 vi.mock("../lib/use-dock-panel-shown", () => ({ useDockPanelShown: () => true }));
@@ -45,6 +45,55 @@ describe("OutputLogPanel", () => {
   });
   afterEach(() => {
     cleanup();
+  });
+
+  it("opens on the newest line, and its rows scroll in their own area above the details", () => {
+    const restore = stubScrollViewportHeight(280);
+    const height = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+    Object.defineProperty(Element.prototype, "scrollHeight", {
+      configurable: true, get(this: Element) { return this.matches(VIEWPORT) ? log.lines.length * TREE_ROW_HEIGHT : 0; },
+    });
+    try {
+      const panel = () => <OutputLogPanel {...({} as IDockviewPanelProps)} />;
+      const view = render(panel());
+      const viewport = document.querySelector<HTMLElement>(VIEWPORT)!;
+      expect(viewport.scrollTop).toBe(500 * TREE_ROW_HEIGHT);
+      fireEvent.scroll(viewport);
+      expect(screen.queryByText("log line 499")).toBeTruthy();
+      expect(screen.queryByText("log line 0")).toBeNull();
+      // A new error is in view as it arrives.
+      log.lines = [...log.lines, "Error: boom"];
+      view.rerender(panel());
+      expect(viewport.scrollTop).toBe(501 * TREE_ROW_HEIGHT);
+      // Without a bounded height of its own the area would grow with the log and mount every row.
+      expect(viewport.closest('[data-slot="scroll-area"]')!.parentElement!.className).toContain("flex h-full");
+    } finally {
+      log.lines = log.lines.slice(0, 500);
+      Object.defineProperty(Element.prototype, "scrollHeight", height);
+      restore();
+    }
+  });
+
+  it("empties the log from Clear, and the message that was open does not open again when it recurs", () => {
+    const lines = log.lines;
+    const panel = () => <OutputLogPanel {...({} as IDockviewPanelProps)} />;
+    try {
+      const view = render(panel());
+      fireEvent.click(screen.getAllByTestId("output-log-line")[0]!);
+      log.clear.mockImplementation(() => { log.lines = []; });
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      expect(log.clear).toHaveBeenCalledTimes(1);
+      view.rerender(panel());
+      expect(screen.getByText("No Log Output")).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Clear" }) as HTMLButtonElement).disabled).toBe(true);
+      log.lines = ["log line 0"];
+      view.rerender(panel());
+      expect(screen.getAllByTestId("output-log-line")).toHaveLength(1);
+      expect(screen.queryByRole("region", { name: "Log Details" })).toBeNull();
+    } finally {
+      log.lines = lines;
+      log.clear.mockReset();
+    }
   });
 
   it("windows 500 log lines to the viewport plus overscan", () => {

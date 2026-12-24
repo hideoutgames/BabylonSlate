@@ -1,7 +1,8 @@
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createDefaultScene, createEmptyProject, ok } from "@haptic/core";
-import { PlayProvider, usePlay } from "./play-context";
+import { PlayProvider, useOutputLog, usePlay } from "./play-context";
 import type { TracePayload } from "@haptic/debugger";
 import type { PlaySessionResult } from "../services/play-session";
 import type { GameSessionOwner, GameSessionTicket } from "../services/game-session-owner";
@@ -32,6 +33,8 @@ const host = vi.hoisted(() => {
     /** Content preparation, released by the test. */
     acquired: null as null | { resolve: () => void; reject: (error: Error) => void },
     events: [] as string[],
+    /** Further document state a test needs, as an open Scene to simulate. */
+    documents: {} as Record<string, unknown>,
     traces: { save: vi.fn(async () => null), open: vi.fn(async () => {}) },
     overlay: null as null | {
       sessionOwner: GameSessionOwner<PlaySessionResult>;
@@ -54,6 +57,7 @@ vi.mock("./document-context", async () => {
     saveRecordedTrace: host.traces.save,
     openRecordedTrace: host.traces.open,
     exportGameArtifact: async () => ok({ files: new Map<string, Uint8Array>(), warnings: [] }) as never,
+    ...host.documents,
   }));
 });
 vi.mock("../services/load-player-files", () => ({ loadPlayerDistFiles: async () => new Map() }));
@@ -126,6 +130,7 @@ beforeEach(() => {
   host.settings.settings.dropEditorWorldDuringPlay = false;
   host.acquired = null;
   host.events = [];
+  host.documents = {};
   host.overlay = null;
   host.traces.save.mockClear();
   host.traces.open.mockClear();
@@ -148,13 +153,13 @@ function sceneViewport(): SimulationViewport & { suspend: ReturnType<typeof vi.f
   };
 }
 
-async function renderPlay() {
+async function renderPlay(children?: ReactNode) {
   const controls = { current: null as unknown as ReturnType<typeof usePlay> };
   function Consumer() {
     controls.current = usePlay();
     return null;
   }
-  const view = render(<PlayProvider><Consumer /></PlayProvider>);
+  const view = render(<PlayProvider><Consumer />{children}</PlayProvider>);
   const viewport = sceneViewport();
   act(() => { controls.current.registerSimulationViewport(viewport); });
   return { controls, view, viewport };
@@ -276,6 +281,29 @@ it("saves each trace as its recording ends, and opens the last one once the game
   expect(host.traces.open.mock.calls.map(([opened]: unknown[]) => opened)).toEqual([last]);
 });
 
+it("keeps the Output Log's lines from one Play to the next until it is cleared, with those still on their way", async () => {
+  const log = { current: null as unknown as ReturnType<typeof useOutputLog> };
+  function LogConsumer() {
+    log.current = useOutputLog();
+    return null;
+  }
+  const { controls, view } = await renderPlay(<LogConsumer />);
+  for (const line of ["First Play", "Second Play"]) {
+    host.acquired = null;
+    await presentPlay(controls, view, playResult(Promise.resolve(true), Promise.resolve()));
+    act(() => controls.current.appendLog(line));
+    await act(async () => { await controls.current.sessionOwner.stop(); });
+    await waitFor(() => expect(controls.current.sessionState.lifecycle).toBe("idle"));
+  }
+  await waitFor(() => expect(log.current.lines).toEqual(expect.arrayContaining(["First Play", "Second Play"])));
+
+  // A line logged in the same frame, before the press, has not shown yet: it goes too.
+  act(() => { controls.current.appendLog("Just Before"); log.current.clear(); });
+  expect(log.current.lines).toEqual([]);
+  act(() => controls.current.appendLog("Just After"));
+  await waitFor(() => expect(log.current.lines).toEqual(["Just After"]));
+});
+
 it("opens the Session Report with the errors End Play raised after Play closed", async () => {
   const { controls, view } = await renderPlay();
   const late = deferred<Awaited<NonNullable<PlaySessionResult["lateDiagnostics"]>>>();
@@ -303,4 +331,49 @@ it("shows why Preview Build failed when a Scene viewport does not release, inste
   // Its Close button dismisses it.
   act(() => { view.getByTestId("preparing-preview-cancel").click(); });
   await waitFor(() => expect(view.queryByTestId("preparing-preview-dialog")).toBeNull());
+});
+
+it.each([
+  ["while its content is prepared", false],
+  ["after its content is prepared", true],
+])("shows why Play failed when a Scene viewport does not release %s", async (_when, contentFirst) => {
+  host.settings.settings.dropEditorWorldDuringPlay = true;
+  const { controls, view, viewport } = await renderPlay();
+  let failRelease!: (error: Error) => void;
+  viewport.suspend.mockImplementation(() => new Promise<void>((_resolve, reject) => { failRelease = reject; }));
+  let requested!: Promise<void>;
+  act(() => { requested = controls.current.requestPlay(); });
+  await waitFor(() => expect(host.acquired).not.toBeNull());
+  if (contentFirst) await act(async () => { host.acquired!.resolve(); await requested; });
+  await act(async () => { failRelease(new Error("The rendering device was lost.")); });
+  if (!contentFirst) await act(async () => { host.acquired!.resolve(); await requested; });
+  const dialog = await view.findByTestId("play-failed-dialog");
+  expect(dialog.textContent).toContain("Play Failed");
+  expect(dialog.textContent).toContain("A Scene Viewport was not released. Reload the editor before starting another session. The rendering device was lost.");
+  expect(view.queryByTestId("play-overlay-probe")).toBeNull();
+  expect(view.queryByTestId("play-prepare-dialog")).toBeNull();
+  expect([controls.current.preparing, controls.current.canPlay]).toEqual([false, false]);
+});
+
+it("shows why Simulation failed when its Scene viewport does not release", async () => {
+  host.settings.settings.dropEditorWorldDuringPlay = true;
+  const scene = {
+    id: "scene:main", ref: { kind: "scene", path: "assets/Main.scene.hasset", label: "Main" },
+    content: createDefaultScene(), layout: null, dirty: false,
+  };
+  host.documents = {
+    openDocuments: [scene], activeDocumentId: scene.id,
+    lockAuthoringWrites: () => ({ ready: Promise.resolve(true), release() {} }),
+    beginSimulationDocument: () => ({ baseline: scene, release() {} }),
+  };
+  const { controls, view, viewport } = await renderPlay();
+  viewport.suspend.mockRejectedValue(new Error("The rendering device was lost."));
+  let requested!: Promise<void>;
+  act(() => { requested = controls.current.requestSimulate(); });
+  await waitFor(() => expect(host.acquired).not.toBeNull());
+  await act(async () => { host.acquired!.resolve(); await requested; });
+  const dialog = await view.findByTestId("play-failed-dialog");
+  expect(dialog.textContent).toContain("Simulation Failed");
+  expect(dialog.textContent).toContain("A Scene Viewport was not released. Reload the editor before starting another session. The rendering device was lost.");
+  expect(view.queryByTestId("play-prepare-dialog")).toBeNull();
 });

@@ -123,7 +123,9 @@ function storedValueText(value: unknown): string {
  * Rows for `stored` values of `variables`: every variable when `showAll`, else only those with a stored value, then
  * one row per stored value whose id names none of them. `update(memberId, value)` writes a value; `undefined` removes
  * it, so the Class's value applies, and is what a value equal to the variable's default writes (Reset included). A
- * Structure is one row per field, each with its field's own default.
+ * Structure is one row per field, each with its field's own default. A component stamped from a Prefab or inherited
+ * from a parent Class holds a copy of that component's values, `inherited`: a variable with one resets to it, writing
+ * it back, and a value equal to it is no change to the copy.
  */
 export function classVariableValueRows(input: {
   idPrefix: string;
@@ -131,6 +133,8 @@ export function classVariableValueRows(input: {
   className: string;
   variables: readonly LineageVariable[];
   stored: Readonly<Record<string, unknown>> | undefined;
+  /** The values the component's Prefab or parent Class gives it, by member id. */
+  inherited?: Readonly<Record<string, unknown>>;
   showAll: boolean;
   update: (memberId: string, value: unknown) => void;
   editors: ValueRowEditors;
@@ -150,12 +154,18 @@ export function classVariableValueRows(input: {
       ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}),
       ...(variable.container ? { container: variable.container } : {}),
     });
-    // What each row shows, and an edit back to it writes, while the default applies.
-    const defaults = new Map(rowsOf(variable.defaultValue, () => undefined).map((row) => [row.id, row.value]));
-    const unset = writtenDefault(variable, defaults.get(variable.id), input.editors.schemas);
+    // What each row shows, and whether an edit goes back to it, while a default applies.
+    const defaultOf = (defaultValue: unknown) => {
+      const shown = new Map(rowsOf(defaultValue, () => undefined).map((row) => [row.id, row.value]));
+      const unset = writtenDefault({ ...variable, defaultValue }, shown.get(variable.id), input.editors.schemas);
+      return { shown, isBack: (next: unknown) => sameValue(next, defaultValue) || sameValue(next, unset) };
+    };
+    const ofClass = defaultOf(variable.defaultValue);
+    const copied = input.inherited?.[variable.id];
+    const ofPrefab = copied !== undefined && valueFitsVariable(variable, copied) ? defaultOf(copied) : null;
     // A value equal to what the object would get anyway is not stored, so it keeps following the Class.
-    const write = (next: unknown) =>
-      input.update(variable.id, sameValue(next, variable.defaultValue) || sameValue(next, unset) ? undefined : next);
+    const write = (next: unknown) => input.update(variable.id, ofPrefab?.isBack(next) ? copied : ofClass.isBack(next) ? undefined : next);
+    const defaults = (ofPrefab ?? ofClass).shown;
     const built = rowsOf(value, write);
     built.forEach((row, index) => rows.push({
       ...row,

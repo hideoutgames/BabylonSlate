@@ -492,7 +492,7 @@ function beginAssignMesh(
   binding.meshKinds.set(command.slotId, meshKind);
   binding.meshSorting.set(command.slotId, {
     actorGuid: command.actorGuid, sortingLayer: command.sortingLayer, orderInLayer: command.orderInLayer,
-    castShadows: command.castShadows, receiveShadows: command.receiveShadows, shadingMode: command.shadingMode,
+    castShadows: command.castShadows, receiveShadows: command.receiveShadows, occluder: command.occluder, shadingMode: command.shadingMode,
   });
   binding.meshAssetGuids.set(command.slotId, command.meshAssetGuid);
   if (command.parts && command.parts.length > 0) {
@@ -911,10 +911,12 @@ function sameComponentVisuals(previous: readonly AssignMeshPart[], next: readonl
   if (previous.length !== next.length) return false;
   // Illumination and visibility writes must not replace an actor's working meshes
   // or reset its spring-arm lag. Every other part field still requires assignment.
-  return previous.every((part, index) => sameJsonObject(part, next[index]!, illuminationFields));
+  return previous.every((part, index) => sameJsonObject(part, next[index]!, part.light && next[index]!.light ? lightFields : illuminationFields));
 }
 
 const illuminationFields: ReadonlySet<string> = new Set(["light", "camera", "hidden"]);
+/** A light draws nothing itself, and its Cast Shadows is one of its light's properties. */
+const lightFields: ReadonlySet<string> = new Set([...illuminationFields, "castShadows"]);
 
 const jsonOmitted = (value: unknown): boolean => value === undefined || typeof value === "function" || typeof value === "symbol";
 const jsonNull = (value: unknown): boolean => value === null || typeof value === "number" && !Number.isFinite(value);

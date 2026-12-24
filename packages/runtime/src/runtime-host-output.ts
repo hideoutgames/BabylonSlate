@@ -2,6 +2,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import type { RuntimeDiagnostic } from "./diagnostics";
 import type { ScriptHostServices } from "./script-host";
 import { mapStackToAnchor, type AnchorEntry } from "./stack-map";
+import { cloneCommandValue } from "./plain-data";
 import { DESTROYED_ACCESS_DIAGNOSTIC_CODE, NULL_ACCESS_DIAGNOSTIC_CODE, destroyedAccessMessage } from "./destroyed-access";
 
 interface OutputHostDeps {
@@ -128,7 +129,7 @@ export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostS
         key,
         duration,
         // Copied at emit: a queued command must not see later edits to the script's color.
-        color: structuredClone(color),
+        color: cloneCommandValue(color),
         frameId: deps.frameId(),
       });
     },
@@ -136,7 +137,7 @@ export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostS
       deps.emit({
         type: "debugDraw",
         // Vectors can alias live Actor transforms that the same pump keeps moving in place.
-        ...(structuredClone(payload) as Record<string, unknown>),
+        ...(cloneCommandValue(payload) as Record<string, unknown>),
         frameId: deps.frameId(),
       } as CommandMessage);
     },

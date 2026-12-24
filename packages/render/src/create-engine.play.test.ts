@@ -5604,7 +5604,9 @@ describe("Play createEngine view", () => {
     });
     expect(handle.scene.getMeshByName("actor-1")!.isVisible).toBe(true);
     const picks: unknown[] = [];
-    const tools = handle.attachRuntimeTransformTools({ onPick: (picked) => picks.push(picked), onTransform: async () => {} });
+    // A tap that no longer counts answers undefined.
+    const onPick = (tapped: Promise<unknown>) => { void tapped.then((picked) => { if (picked !== undefined) picks.push(picked); }); };
+    const tools = handle.attachRuntimeTransformTools({ onPick, onTransform: async () => {} });
     tools.setEnabled(true);
     const tap = (x: number, y: number, pointerId: number) => {
       canvas.emit("pointerdown", pointerAt(x, y, { pointerId }));
@@ -5621,13 +5623,23 @@ describe("Play createEngine view", () => {
     camera.minZ = 1;
     camera.maxZ = 1000;
     tap(128, 128, 2);
+    await vi.waitFor(() => expect(picks).toEqual([{ actorGuid: "actor-guid-2", slotId: 2 }]));
     // Beside the boxes only the sky is drawn, which is no actor to select.
     tap(4, 4, 3);
-    expect(picks).toEqual([{ actorGuid: "actor-guid-2", slotId: 2 }, null]);
+    await vi.waitFor(() => expect(picks).toEqual([{ actorGuid: "actor-guid-2", slotId: 2 }, null]));
 
+    // The pick waits for the pass that draws it: a later tap's answer is the one that selects.
+    tap(4, 4, 4);
+    tap(128, 128, 5);
+    await vi.waitFor(() => expect(picks).toHaveLength(3));
+    expect(picks[2]).toEqual({ actorGuid: "actor-guid-2", slotId: 2 });
+
+    // Back in Game before it answers, a tap selects nothing.
+    tap(128, 128, 6);
     handle.setSimulationEditMode(false);
-    tap(128, 128, 4);
-    expect(picks).toHaveLength(2);
+    tap(128, 128, 7);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(picks).toHaveLength(3);
     expect(handle.scene.meshes.filter((mesh) => /^actor-\d/.test(mesh.name) && mesh.isPickable)).toEqual([]);
     tools.dispose();
   });
@@ -7473,9 +7485,10 @@ describe("Play createEngine view", () => {
       vi.spyOn(DisplayConversion.prototype, "ready").mockReturnValue(true), vi.spyOn(DisplayConversion.prototype, "draw").mockImplementation(() => {})];
     try {
       // Frames 1 to 4: the first image, then the capture's phase falls on the even frames.
-      (engine as unknown as { _frameId: number })._frameId = 0;
+      const counter = handle.scene as unknown as { _frameId: number };
+      counter._frameId = 0;
       for (let i = 0; i < 4; i++) {
-        (engine as unknown as { _frameId: number })._frameId += 1;
+        counter._frameId += 1;
         captures.render();
       }
       expect(captures.diagnostics()[0]).toMatchObject({ draws: 4 - skipped, rateSkips: skipped });

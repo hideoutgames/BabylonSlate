@@ -19,12 +19,13 @@ import {
   type ReflectionProbeProperties,
   type SerializedScene,
 } from "@haptic/core";
+import { onContextRestored } from "./context-restore";
 import { DisplayConversion } from "./display-conversion";
 import { drawBorrowedTarget } from "./framegraph-borrowed-draw";
 import { environmentPolynomial } from "./environment-irradiance";
 import { createFilteredEnvironmentTarget, filterEnvironment, type FilteredEnvironmentTarget } from "./environment-prefilter";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
-import { markMeshEnvironmentChanged, setMeshEnvironmentResolver } from "./mesh-environment";
+import { markMeshEnvironmentChanged, noteMeshEnvironmentDrawn, setMeshEnvironmentResolver } from "./mesh-environment";
 import { drawOutsideSceneView } from "./render-target-capture";
 import { withDrawPass } from "./draw-passes";
 import { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
@@ -38,6 +39,8 @@ import { drawingMesh, isInstanceSource } from "./instance-source";
 
 /** Edits and mesh changes settle this long before probes recapture, so a drag recaptures once. */
 export const REFLECTION_PROBE_RECAPTURE_DELAY_MS = 750;
+/** The longest a run of mesh changes holds a capture back: a game that keeps spawning never lets them settle. */
+export const REFLECTION_PROBE_MESH_WAIT_MS = 3_000;
 const NEAR = 0.05 * UNITS_PER_METRE;
 
 /**
@@ -74,6 +77,8 @@ type Probe = {
   published: boolean;
   /** Static-mesh set of the last capture drawn; an unchanged set skips a recapture, and a forced one clears it. */
   captured: string;
+  /** When that set was last asked for (`REFLECTION_PROBE_MESH_WAIT_MS`). */
+  askedAt: number;
   /** A capture or filter is in flight; another waits for it. */
   busy: boolean;
   failed: boolean;
@@ -130,6 +135,10 @@ export class ReflectionProbes {
   /** The pass that stores a drawn face in the cube; made at the first capture. */
   private conversion: DisplayConversion | null = null;
   private dirtyAt = -1;
+  /** When the wait for the mesh changes under way began (`REFLECTION_PROBE_MESH_WAIT_MS`). */
+  private dirtySince = -1;
+  /** Bumped when the graphics context is restored: a capture of the lost one publishes nothing. */
+  private context = 0;
   private disposed = false;
   private authored: SerializedScene | null = null;
   private readonly world = Matrix.Identity();
@@ -145,13 +154,30 @@ export class ReflectionProbes {
   private readonly viewProjection = Matrix.Identity();
   private readonly planes = Frustum.GetPlanes(Matrix.Identity());
   private readonly beforeRender = () => this.update();
-  private readonly meshesChanged = () => this.markDirty();
+  /**
+   * Any mesh, a projectile too: whether it is one a capture records is known only once it is placed and filled. The
+   * capture then asks whether the recorded set changed.
+   */
+  private readonly meshesChanged = () => {
+    const since = this.dirtySince;
+    this.markDirty();
+    if (since >= 0) this.dirtySince = since;
+  };
 
   constructor(scene: Scene) {
     this.scene = scene;
     scene.onBeforeRenderObservable.add(this.beforeRender);
     scene.onNewMeshAddedObservable.add(this.meshesChanged);
     scene.onMeshRemovedObservable.add(this.meshesChanged);
+    // The restored context's cubes are empty: the meshes reflect the scene's environment until each probe captured
+    // again. Nothing is settling, so the captures start with the next frame.
+    onContextRestored(scene, () => {
+      this.context++;
+      for (const probes of this.probes.values()) for (const probe of probes) probe.published = false;
+      this.republish();
+      this.markDirty(true);
+      this.dirtySince -= REFLECTION_PROBE_MESH_WAIT_MS;
+    });
     scene.onDisposeObservable.addOnce(() => this.dispose());
   }
 
@@ -185,7 +211,7 @@ export class ReflectionProbes {
       }
       next.push({
         actorId, id: binding.id, properties: binding.properties, local, root,
-        min: new Vector3(), max: new Vector3(), volume: 0, published: false, captured: "", busy: false, failed: false,
+        min: new Vector3(), max: new Vector3(), volume: 0, published: false, captured: "", askedAt: -Infinity, busy: false, failed: false,
       });
     }
     for (const probe of previous.values()) this.retire(probe);
@@ -227,7 +253,7 @@ export class ReflectionProbes {
   markDirty(force = false): void {
     if (this.disposed) return;
     if (force) for (const probes of this.probes.values()) for (const probe of probes) { probe.captured = ""; probe.failed = false; }
-    this.dirtyAt = performance.now();
+    this.dirtyAt = this.dirtySince = performance.now();
   }
 
   /** Probe states, in registration order. */
@@ -312,7 +338,10 @@ export class ReflectionProbes {
   private update(): void {
     if (this.disposed || this.capturing || !this.probes.size) return;
     for (const probes of this.probes.values()) for (const probe of probes) this.place(probe);
-    if (this.dirtyAt < 0 || performance.now() - this.dirtyAt < REFLECTION_PROBE_RECAPTURE_DELAY_MS) return;
+    if (this.dirtyAt < 0) return;
+    const now = performance.now();
+    const settled = now - this.dirtyAt >= REFLECTION_PROBE_RECAPTURE_DELAY_MS;
+    if (!settled && now - this.dirtySince < REFLECTION_PROBE_MESH_WAIT_MS) return;
     // One capture per frame: six draws of the static scene are the CPU cost.
     // The signature is built once, for the first probe that can take a capture: none while every probe is busy.
     let signature: string | undefined;
@@ -321,15 +350,22 @@ export class ReflectionProbes {
     for (const probes of this.probes.values()) for (const probe of probes) {
       if (probe.busy) { pending = true; continue; }
       if (probe.failed) continue;
+      // While the static set itself keeps changing, each probe follows it once per wait.
+      if (!settled && probe.captured && now - probe.askedAt < REFLECTION_PROBE_MESH_WAIT_MS) { pending = true; continue; }
       signature ??= this.staticSignature();
-      if (probe.captured === signature) continue;
+      if (probe.captured === signature) {
+        // Asked while meshes still change: one of the last ones may only now get its geometry, so ask again once they settle.
+        probe.askedAt = now;
+        pending ||= !settled;
+        continue;
+      }
       if (this.capture(probe, signature)) return;
       // The ledger refused a published probe's new capture cube: let the next probe take this frame's capture.
       refused = true;
     }
     // A refused recapture tries again once the delay passes again, when the ledger may have room.
-    if (refused) this.dirtyAt = performance.now();
-    else if (!pending) this.dirtyAt = -1;
+    if (refused) this.markDirty();
+    else if (!pending) this.dirtyAt = this.dirtySince = -1;
   }
 
   /** The probe's world box from its actor's current pose. */
@@ -352,7 +388,7 @@ export class ReflectionProbes {
     view.boundingBoxPosition = center.clone();
     view.boundingBoxSize = size.clone();
     // Frozen materials keep the old box in their uniform buffers until forced to rebind.
-    markMeshEnvironmentChanged(view);
+    markMeshEnvironmentChanged(this.scene, view);
     if (probe.published) this.generation++;
   }
 
@@ -506,13 +542,13 @@ export class ReflectionProbes {
 
   /**
    * Takes this frame's capture for `probe`: draws it and starts its filtering. Returns false, taking nothing, when the
-   * ledger refuses a published probe's new capture cube: the probe keeps its last filtered cube and stays dirty, to
+   * ledger refuses a new capture cube to a probe that has its filtered one: it keeps what it shows and stays dirty, to
    * retry. A refused first capture has nothing to show and fails.
    */
   private capture(probe: Probe, signature: string): boolean {
     const target = this.ensureTarget(probe);
     if (!target) {
-      if (probe.published) return false;
+      if (probe.target) return false;
       probe.failed = true;
       return true;
     }
@@ -585,8 +621,10 @@ export class ReflectionProbes {
     probe.busy = true;
     // Noted before the filter runs: an edit made meanwhile clears it, and the probe captures again.
     probe.captured = signature;
+    probe.askedAt = performance.now();
     const engine = this.scene.getEngine();
-    const current = () => !this.disposed && probe.target === target;
+    const { context } = this;
+    const current = () => !this.disposed && probe.target === target && context === this.context;
     void filterEnvironment(engine, texture, target.filtered)
       .then(() => current() ? environmentPolynomial(target.filtered.cube, current, { rgbd: false, gamma: false, exactSrgb: false }) : null)
       .then((polynomial) => {
@@ -595,9 +633,13 @@ export class ReflectionProbes {
         const first = !probe.published;
         probe.published = true;
         if (first) this.republish();
-        else markSceneReadinessDirty(this.scene, "reflectionProbes");
+        else {
+          noteMeshEnvironmentDrawn(this.scene);
+          markSceneReadinessDirty(this.scene, "reflectionProbes");
+        }
       }, (error: unknown) => {
-        if (!current()) return;
+        // One an edit made meanwhile superseded captures again.
+        if (!current() || probe.captured !== signature) return;
         probe.failed = true;
         console.warn(`[render] Reflection probe ${probe.id} filtering failed: ${String(error)}`);
       })

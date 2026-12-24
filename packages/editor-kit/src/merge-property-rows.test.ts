@@ -70,9 +70,17 @@ describe("mergePropertyRows", () => {
     ], { batch: (apply) => apply() }) as Array<Extract<PropertyRow, { kind: "flags" }>>;
     expect(flags!.value).toBe(0b0001);
     // Set bit 3 and clear bit 0: bits 1 and 2 stay each item's own.
-    flags!.onChange(0b1000);
-    expect(onChange[0]).toHaveBeenCalledWith(0b1010);
-    expect(onChange[1]).toHaveBeenCalledWith(0b1100);
+    flags!.onBitsChange!(0b1000, 0b0001);
+    expect(onChange[0]).toHaveBeenLastCalledWith(0b1010);
+    expect(onChange[1]).toHaveBeenLastCalledWith(0b1100);
+    // Reset and Paste write the whole value, bits only one item has included.
+    flags!.onChange(0b0001);
+    expect(onChange.map((change) => change.mock.lastCall)).toEqual([[0b0001], [0b0001]]);
+  });
+
+  it("leaves out custom rows, whose control writes only the item that rendered it", () => {
+    const custom = (): PropertyRow => ({ kind: "custom", id: "gone", label: "Unknown Variable", value: "v", render: () => null });
+    expect(mergePropertyRows([[custom(), numberRow("a", 1)], [custom(), numberRow("a", 1)]], { batch: (apply) => apply() }).map((row) => row.id)).toEqual(["a"]);
   });
 
   it("marks each differing margin side, and edits a side on every item while keeping each item's others", () => {

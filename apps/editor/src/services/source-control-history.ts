@@ -84,7 +84,7 @@ export class CommitHistory {
 
   /**
    * The next page of `path`'s list (History's **Load Older History**, the
-   * pickers' **Load Older**). After a page that ended at a shallow copy's
+   * pickers' **Load Older**). After a page that reached a shallow copy's
    * oldest commit the pages are read again, longer: older history may show
    * that commit did not change the asset.
    */

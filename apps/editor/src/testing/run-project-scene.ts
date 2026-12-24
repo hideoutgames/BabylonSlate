@@ -55,6 +55,11 @@ export async function runProjectScene(options: {
   extensions?: boolean;
   /** Input events pushed before a tick (0-based), as Play's frame signal carries what capture saw since the last frame. */
   input?: (tick: number) => readonly RawInputEvent[];
+  /**
+   * Follows the session: `command` sees each command the runtime emits, `ticked` runs after each tick (0-based) with the
+   * tick's own milliseconds, before the frame boundary that follows it. Commands are then only passed on, not kept, so `logs` stays empty.
+   */
+  observe?: { command?: (command: CommandMessage) => void; ticked: (tick: number, elapsedMs: number, runtime: RuntimeDriver) => void };
 }): Promise<ProjectSceneRun> {
   const { project, document } = options;
   const registry = project.registry!;
@@ -173,7 +178,8 @@ export async function runProjectScene(options: {
       }
     };
     runtime = createRuntimeFromLoad(load, (command) => {
-      commands.push(command);
+      if (!options.observe || command.type === "diagnostic" || command.type.endsWith("LoadFailed")) commands.push(command);
+      options.observe?.command?.(command);
       // After the command returns, as a host's reply would arrive.
       queueMicrotask(() => answer(command));
     }, createSessionSaveStorage(emptySaveStorage), {
@@ -193,7 +199,9 @@ export async function runProjectScene(options: {
       for (let tick = 0; tick < options.ticks; tick++) {
         const events = options.input?.(tick) ?? [];
         if (events.length) runtime.pushInput(events);
+        const started = performance.now();
         runtime.tick();
+        options.observe?.ticked(tick, performance.now() - started, runtime);
         // A frame boundary: latent work that waits on storage, console commands or sources settles between ticks, as between
         // Play frames. A source load gets the time it takes, so what a run does by which tick never depends on the machine.
         do {

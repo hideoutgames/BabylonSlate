@@ -111,22 +111,28 @@ describe("ScriptInterface methods and preview", () => {
     harness.content = original;
   });
 
-  it("asks before removing a method that is called and implemented, then removes it", () => {
-    render(
+  it("asks before removing a method that is called and implemented, then removes it from the Interface as edited meanwhile", () => {
+    const original = harness.content;
+    const panel = () => (
       <TypeAssetEditingProvider>
         <InterfaceMethodsPanel {...({} as IDockviewPanelProps)} />
-      </TypeAssetEditingProvider>,
+      </TypeAssetEditingProvider>
     );
+    const { rerender } = render(panel());
     fireEvent.click(screen.getByTestId("interface-method-0"));
     fireEvent.click(screen.getByTestId("interface-remove-method"));
     expect(screen.getByRole("heading", { name: "Delete OnHit?" })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Door2");
     expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    const added = { id: "m-heal", name: "OnHeal", pins: [] };
+    harness.content = { ...original, methods: [added, ...original.methods as object[]] };
+    rerender(panel());
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
     expect(applyAssetDocumentChange).toHaveBeenCalledWith(
       "script-interface:assets/IHit.hasset",
-      expect.objectContaining({ methods: [] }),
+      expect.objectContaining({ methods: [added] }),
     );
+    harness.content = original;
   });
 
   describe("names", () => {

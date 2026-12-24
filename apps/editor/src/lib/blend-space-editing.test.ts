@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createDefaultBlendSpacePayload, createDefaultSpriteBlendSpacePayload, type BlendSpacePayload } from "@haptic/assets";
+import { createDefaultBlendSpacePayload, createDefaultSpriteBlendSpacePayload, type BlendSpacePayload, type SpriteBlendSpacePayload } from "@haptic/assets";
+import { animClipCatalogFromAssets } from "./anim-clip-catalog";
+import { BlendSpacePreviewSession } from "./blend-space-preview-session";
 import {
   addBlendSpaceSample,
   blendSpaceAxisCentre,
@@ -10,7 +12,6 @@ import {
   removeBlendSpaceSample,
   setBlendSpaceAxisCount,
   snapToBlendSpaceGrid,
-  spriteBlendSpaceNodeDataOf,
 } from "./blend-space-editing";
 
 const speedAxis = { name: "Speed", min: 0, max: 6, gridDivisions: 6, smoothingSeconds: 0, wrap: false };
@@ -108,35 +109,61 @@ describe("blendSpacePreviewPoint", () => {
 });
 
 describe("blendSpaceNodeDataOf", () => {
-  it("fills each sample's clip and Duration from its Animation, leaving out samples whose Animation is missing", () => {
-    const payload = {
+  const clips = (type: string, payloads: Record<string, unknown>) => new Map(animClipCatalogFromAssets(
+    Object.entries(payloads).map(([guid, payload]) => ({ header: { guid, type, name: guid, payload } })),
+  ).map((entry) => [entry.guid, entry]));
+  const step = { id: "e", name: "Step", timeMs: 300, durationMs: 0, triggerWeight: 0.5, action: null };
+
+  it("plays each sample as a game does: its clip and Duration, events, root motion bone and additive base", () => {
+    const payload: BlendSpacePayload = {
       ...twoAxes(),
+      eventMode: "all",
       samples: [
         { animationGuid: "walk", x: 2, y: 0, rateScale: 1 },
         { animationGuid: "gone", x: 4, y: 0, rateScale: 1 },
         { animationGuid: "run", x: 6, y: 90, rateScale: 0.5 },
       ],
     };
-    const animations: Record<string, { payload: unknown }> = {
-      walk: { payload: { clipName: "Walk", durationMs: 1200 } },
-      run: { payload: { clipName: "Run" } },
-    };
-    expect(blendSpaceNodeDataOf(payload, (guid) => animations[guid])).toEqual({
+    expect(blendSpaceNodeDataOf(payload, "3d", clips("Animation", {
+      // A stored header names the root motion's bone only.
+      walk: { clipName: "Walk", durationMs: 1200, events: [step], rootMotionBone: "hips" },
+      run: { clipName: "Run", additive: { base: "firstFrame" } },
+    }))).toEqual({
       axes: [
         { min: 0, max: 6, wrap: false, smoothingSeconds: 0 },
         { min: -180, max: 180, wrap: true, smoothingSeconds: 0 },
       ],
       samples: [
-        { animationGuid: "walk", clipName: "Walk", durationMs: 1200, x: 2, y: 0, rateScale: 1 },
-        { animationGuid: "run", clipName: "Run", durationMs: 1000, x: 6, y: 90, rateScale: 0.5 },
+        {
+          animationGuid: "walk", clipName: "Walk", durationMs: 1200, x: 2, y: 0, rateScale: 1,
+          events: [expect.objectContaining({ name: "Step", timeMs: 300 })], rootMotion: { bone: "hips" },
+        },
+        {
+          animationGuid: "run", clipName: "Run", durationMs: 1000, x: 6, y: 90, rateScale: 0.5,
+          additive: { base: "clip", clipAssetGuid: "run", clipName: "Run", normalisedTime: 0 },
+        },
       ],
+      eventMode: "all",
     });
   });
 
-describe("spriteBlendSpaceNodeDataOf", () => {
-  it("fills each sample's Sprite Animation length and carries the hysteresis and Keep Time", () => {
-    const frames = (frameDurationMs: number) => ({ payload: { frameDurationMs, frames: [{ textureGuid: "t" }] } });
-    const data = spriteBlendSpaceNodeDataOf(
+  it("fires the samples' events in the Preview, as Event Mode chooses", () => {
+    const play = (eventMode: BlendSpacePayload["eventMode"]) => {
+      const session = new BlendSpacePreviewSession("3d");
+      session.setBlendSpace(blendSpaceNodeDataOf(
+        { ...createDefaultBlendSpacePayload("rig"), eventMode, samples: [{ animationGuid: "walk", x: 0, y: 0, rateScale: 1 }] },
+        "3d",
+        clips("Animation", { walk: { clipName: "Walk", durationMs: 1000, events: [{ ...step, timeMs: 50 }] } }),
+      ));
+      session.advanceRealTime(0.08);
+      return session.firedEvents()?.map((event) => event.name) ?? [];
+    };
+    expect(play("highestWeight")).toEqual(["Step"]);
+    expect(play("none")).toEqual([]);
+  });
+
+  it("fills a Sprite Animation's length and frame events, and carries the hysteresis and Keep Time", () => {
+    const data = blendSpaceNodeDataOf(
       {
         axes: [{ name: "Speed", min: 0, max: 1, gridDivisions: 2, smoothingSeconds: 0, wrap: false }],
         samples: [
@@ -145,11 +172,13 @@ describe("spriteBlendSpaceNodeDataOf", () => {
         ],
         hysteresis: 0.1,
         keepTime: false,
-      },
-      (guid) => (guid === "idle" ? frames(250) : undefined),
+      } as SpriteBlendSpacePayload,
+      "2d",
+      clips("SpriteAnimation", { idle: { frameDurationMs: 250, frames: [{ textureGuid: "t", events: [{ id: "e", name: "Blink", triggerWeight: 0, action: null }] }] } }),
     );
-    expect(data.samples).toEqual([{ animationGuid: "idle", clipName: "", durationMs: 250, x: 0, y: 0, rateScale: 1 }]);
+    expect(data.samples).toEqual([{
+      animationGuid: "idle", clipName: "", durationMs: 250, x: 0, y: 0, rateScale: 1, events: [expect.objectContaining({ name: "Blink", timeMs: 0 })],
+    }]);
     expect(data).toMatchObject({ hysteresis: 0.1, keepTime: false });
   });
-});
 });

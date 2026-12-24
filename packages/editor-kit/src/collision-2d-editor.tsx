@@ -70,11 +70,32 @@ const handleAt = (box: Collision2DBox, handle: (typeof BOX_HANDLES)[number]): Co
   y: handle.includes("n") ? box.y : handle.includes("s") ? box.y + box.height : box.y + box.height / 2,
 });
 
+/** Movement below these leaves a press a click: a mouse's jitter, a finger's roll. */
+const MOUSE_SLOP_PX = 3;
+const TOUCH_SLOP_PX = 6;
+
 type Drag =
-  | { kind: "move"; start: Collision2DShape; origin: Collision2DPoint }
-  | { kind: "box"; handle: Collision2DBoxHandle; start: Collision2DBox; origin: Collision2DPoint }
+  | { kind: "move"; start: Collision2DShape }
+  | { kind: "box"; handle: Collision2DBoxHandle; start: Collision2DBox }
   | { kind: "radius"; start: Extract<Collision2DShape, { kind: "circle" }> }
   | { kind: "point"; start: Extract<Collision2DShape, { kind: "polygon" | "chain" }>; point: number };
+
+/** The one press that owns the overlay until it ends. */
+type DragSession = {
+  pointerId: number;
+  pointerType: string;
+  index: number;
+  /** The shape as the press found it: one an undo or another edit changed meanwhile is not written over. */
+  pressed: string;
+  drag: Drag;
+  /** Where the press landed, on screen and in the host: the shape follows the pointer's movement from there. */
+  clientX: number;
+  clientY: number;
+  origin: Collision2DPoint;
+  moved: boolean;
+  /** The shape as the press leaves it, once it edits; the end of the press writes it, a cancelled one drops it. */
+  next: Collision2DShape | null;
+};
 
 function readout(shape: Collision2DShape, pixels: Collision2DPixels | null | undefined): string {
   const px = (value: number, count: number | undefined) => (count ? `${Math.round(value * count)}` : `${Math.round(value * 100)}%`);
@@ -93,11 +114,9 @@ export interface Collision2DOverlayProps {
   shapes: Collision2D;
   selected: number | null;
   onSelect?: (index: number | null) => void;
-  /** Absent shows the shapes read-only. A drag's edits share one `mergeKey`, so a drag is one undo step. */
-  onChange?: (next: Collision2D, mergeKey?: string) => void;
+  /** Absent shows the shapes read-only. A drag writes once, as it ends, so it is one undo step and a cancelled one none. */
+  onChange?: (next: Collision2D) => void;
   pixels?: Collision2DPixels | null;
-  /** Prefix of the merge key every drag edit passes. */
-  mergeKey?: string;
   "data-testid"?: string;
 }
 
@@ -113,14 +132,14 @@ export function Collision2DOverlay({
   onSelect,
   onChange,
   pixels,
-  mergeKey = "collision2d",
   "data-testid": testId = "collision-2d-overlay",
 }: Collision2DOverlayProps) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ index: number; drag: Drag; moved: boolean } | null>(null);
-  const [live, setLive] = useState<Collision2D | null>(null);
+  const drag = useRef<DragSession | null>(null);
+  /** The dragged shape as drawn until the drag ends. */
+  const [live, setLive] = useState<{ index: number; shape: Collision2DShape } | null>(null);
   const [hostSize, setHostSize] = useState<{ width: number; height: number } | null>(null);
-  const shown = live ?? shapes;
+  const shown = live ? shapes.map((shape, index) => (index === live.index ? live.shape : shape)) : shapes;
   const active = validCollision2DSelection(shown, selected);
   const editable = !!onChange;
 
@@ -144,51 +163,84 @@ export function Collision2DOverlay({
   };
 
   const apply = (next: Collision2DShape, index: number) => {
-    const list = shapes.slice();
-    list[index] = next;
-    setLive(list);
-    onChange?.(list, `${mergeKey}:shape`);
+    if (drag.current) drag.current.next = next;
+    setLive({ index, shape: next });
   };
 
   const update = (clientX: number, clientY: number) => {
     const session = drag.current;
     const pointer = pointerAt(clientX, clientY);
     if (!session || !pointer) return;
-    const { index, drag: d } = session;
+    const { index, drag: d, origin } = session;
+    const moveX = pointer.x - origin.x, moveY = pointer.y - origin.y;
     switch (d.kind) {
-      case "move": {
-        const dx = snap(pointer.x - d.origin.x, pixels?.width), dy = snap(pointer.y - d.origin.y, pixels?.height);
-        apply(moveCollision2DShape(d.start, dx, dy), index);
+      case "move":
+        apply(moveCollision2DShape(d.start, snap(moveX, pixels?.width), snap(moveY, pixels?.height)), index);
         return;
-      }
       case "box":
-        apply(snapBox(resizeCollision2DBox(d.start, d.handle, pointer, d.origin), pixels), index);
+        apply(snapBox(resizeCollision2DBox(d.start, d.handle, pointer, origin), pixels), index);
         return;
       case "radius": {
-        const dx = pointer.x - d.start.x, dy = (pointer.y - d.start.y) / aspect;
-        const radius = Math.max(0.001, snap(Math.hypot(dx, dy), pixels?.width));
+        // The handle sits at the circle's right; it moves as far as the pointer did.
+        const radius = Math.max(0.001, snap(Math.hypot(d.start.radius + moveX, moveY / aspect), pixels?.width));
         apply({ ...d.start, radius: Math.min(1, radius) }, index);
         return;
       }
-      case "point":
-        apply(setCollision2DPoint(d.start, d.point, snapPoint(pointer, pixels)), index);
+      case "point": {
+        // The pointer plus where the press landed beside the point: a press on its centre lands it exactly under the pointer.
+        const point = d.start.points[d.point]!;
+        apply(setCollision2DPoint(d.start, d.point, snapPoint({ x: pointer.x + (point.x - origin.x), y: pointer.y + (point.y - origin.y) }, pixels)), index);
+      }
     }
   };
 
-  const begin = (index: number, next: Drag, event: PointerEvent) => {
+  /**
+   * Whether `event` starts a drag: the main button or a first finger, never beside a drag under way. A new primary
+   * pointer of the same type means that drag's pointer is gone, though its end was never heard.
+   */
+  const begin = (index: number, next: Drag, event: PointerEvent): boolean => {
+    if (event.button !== 0 || (drag.current && !(event.isPrimary && event.pointerType === drag.current.pointerType))) return false;
+    const origin = pointerAt(event.clientX, event.clientY);
+    if (!origin) return false;
     onSelect?.(index);
-    if (!editable) return;
+    if (!editable) return false;
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { index, drag: next, moved: false };
-    setLive(shapes);
+    drag.current = {
+      pointerId: event.pointerId, pointerType: event.pointerType, index, pressed: JSON.stringify(shapes[index]), drag: next,
+      clientX: event.clientX, clientY: event.clientY, origin, moved: false, next: null,
+    };
+    setLive({ index, shape: next.start });
+    return true;
+  };
+
+  /** The session `event` belongs to, if any. */
+  const sessionOf = (event: PointerEvent) => (drag.current?.pointerId === event.pointerId ? drag.current : null);
+
+  const move = (event: PointerEvent) => {
+    const session = sessionOf(event);
+    if (!session) return;
+    const slop = event.pointerType === "mouse" ? MOUSE_SLOP_PX : TOUCH_SLOP_PX;
+    if (!session.moved && Math.hypot(event.clientX - session.clientX, event.clientY - session.clientY) < slop) return;
+    session.moved = true;
+    update(event.clientX, event.clientY);
   };
 
   const end = (event: PointerEvent) => {
-    if (!drag.current) return;
+    const session = sessionOf(event);
+    if (!session) return;
     // A press that never moved only selected; it edits nothing.
-    if (drag.current.moved) update(event.clientX, event.clientY);
+    if (session.moved) update(event.clientX, event.clientY);
+    drag.current = null;
+    setLive(null);
+    const { index, next, pressed } = session;
+    if (next && JSON.stringify(shapes[index]) === pressed) onChange?.(shapes.map((shape, at) => (at === index ? next : shape)));
+  };
+
+  const cancel = (event: PointerEvent) => {
+    const session = sessionOf(event);
+    if (!session) return;
     drag.current = null;
     setLive(null);
   };
@@ -221,13 +273,9 @@ export function Collision2DOverlay({
       data-read-only={editable ? undefined : "true"}
       // Only shapes and handles take pointers, so the preview still pans (and an Inspector scrolls) around them.
       className="pointer-events-none absolute inset-0 z-20 touch-none"
-      onPointerMove={(event) => {
-        if (!drag.current) return;
-        drag.current.moved = true;
-        update(event.clientX, event.clientY);
-      }}
+      onPointerMove={move}
       onPointerUp={end}
-      onPointerCancel={end}
+      onPointerCancel={cancel}
     >
       <svg className="absolute inset-0 size-full overflow-visible" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
         {shown.map((shape, index) => {
@@ -244,10 +292,7 @@ export function Collision2DOverlay({
             fill: shape.kind === "chain" && !shape.loop ? "none" : color,
             fillOpacity: isSelected && dragging ? 0.25 : isSelected ? 0.18 : 0.08,
             className: cn(onSelect ? "pointer-events-auto" : "pointer-events-none", editable && isSelected ? "cursor-move" : onSelect && "cursor-pointer"),
-            onPointerDown: (event: PointerEvent) => {
-              const origin = pointerAt(event.clientX, event.clientY);
-              if (origin) begin(index, { kind: "move", start: shapes[index]!, origin }, event);
-            },
+            onPointerDown: (event: PointerEvent) => { begin(index, { kind: "move", start: shapes[index]! }, event); },
           };
           switch (shape.kind) {
             case "box":
@@ -281,10 +326,7 @@ export function Collision2DOverlay({
                 aria-label={`Resize ${collision2DShapeName(shown, active)} ${HANDLE_LABEL[handle]}`}
                 className={cn(handleClass, HANDLE_CURSOR[handle])}
                 style={at(handleAt(selectedShape, handle))}
-                onPointerDown={(event) => {
-                  const origin = pointerAt(event.clientX, event.clientY);
-                  if (origin) begin(active, { kind: "box", handle, start: shapes[active] as Collision2DBox, origin }, event);
-                }}
+                onPointerDown={(event) => { begin(active, { kind: "box", handle, start: shapes[active] as Collision2DBox }, event); }}
               >
                 {dot(true)}
               </button>
@@ -297,8 +339,7 @@ export function Collision2DOverlay({
               aria-label={`Resize ${collision2DShapeName(shown, active)} Radius`}
               className={cn(handleClass, "cursor-ew-resize")}
               style={at({ x: Math.min(1, selectedShape.x + selectedShape.radius), y: selectedShape.y })}
-              onPointerDown={(event) =>
-                begin(active, { kind: "radius", start: shapes[active] as Extract<Collision2DShape, { kind: "circle" }> }, event)}
+              onPointerDown={(event) => { begin(active, { kind: "radius", start: shapes[active] as Extract<Collision2DShape, { kind: "circle" }> }, event); }}
             >
               {dot(true)}
             </button>
@@ -313,8 +354,9 @@ export function Collision2DOverlay({
                   aria-label={`${collision2DShapeName(shown, active)} Point ${index + 1}`}
                   className={cn(handleClass, "cursor-grab")}
                   style={at(point)}
-                  onPointerDown={(event) =>
-                    begin(active, { kind: "point", start: shapes[active] as Extract<Collision2DShape, { kind: "polygon" | "chain" }>, point: index }, event)}
+                  onPointerDown={(event) => {
+                    begin(active, { kind: "point", start: shapes[active] as Extract<Collision2DShape, { kind: "polygon" | "chain" }>, point: index }, event);
+                  }}
                   onDoubleClick={() => removePoint(active, index)}
                   onKeyDown={(event) => {
                     if (event.key === "Delete" || event.key === "Backspace") {
@@ -338,8 +380,7 @@ export function Collision2DOverlay({
                     const shape = shapes[active] as Extract<Collision2DShape, { kind: "polygon" | "chain" }>;
                     const inserted = insertCollision2DPoint(shape, after, snapPoint(point, pixels));
                     if (inserted === shape) return;
-                    begin(active, { kind: "point", start: inserted, point: after + 1 }, event);
-                    apply(inserted, active);
+                    if (begin(active, { kind: "point", start: inserted, point: after + 1 }, event)) apply(inserted, active);
                   }}
                 >
                   <span className="absolute left-1/2 top-1/2 flex size-2.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-background bg-background/80 opacity-70">

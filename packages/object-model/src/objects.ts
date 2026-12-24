@@ -66,7 +66,7 @@ export type TransformChangeSource = "script" | "physics";
 export type ComponentChangeKind = "attached" | "destroyed" | "variable" | "transform" | "meta";
 
 export interface WorldLike {
-  markStructureChanged?(): void;
+  markStructureChanged?(actor?: Actor | null): void;
   noteActorParentChanged?(actor: Actor, previousParentGuid: Guid | null, nextParentGuid: Guid | null): void;
   noteActorTransformChanged?(actor: Actor, source: TransformChangeSource): void;
   noteActorVariableChanged?(actor: Actor, name: string | null): void;
@@ -245,7 +245,7 @@ class ActorVariables extends VersionedVariables {
   }
 
   private markStructureChanged(): void {
-    this.actor?.world?.markStructureChanged?.();
+    this.actor?.world?.markStructureChanged?.(this.actor);
   }
 }
 
@@ -573,7 +573,7 @@ export class Actor extends EngineObject {
     }
     component.owner = this;
     this.components.push(component);
-    this.world?.markStructureChanged?.();
+    this.world?.markStructureChanged?.(this);
     this.world?.noteActorComponentChanged?.(this, component, "attached");
     if (this.world) component.callOnCreation();
   }
@@ -626,7 +626,7 @@ export class SceneStreamingActor extends Actor {}
 
 export class ActorComponent extends EngineObject {
   override callOnDestroyed(): void {
-    this.owner?.world?.markStructureChanged?.();
+    this.owner?.world?.markStructureChanged?.(this.owner);
     super.callOnDestroyed();
     // A script holding the component's Material object sees it destroyed, and the component lets go of it.
     if (this.materialObject) this.materialObject.destroyed = true;

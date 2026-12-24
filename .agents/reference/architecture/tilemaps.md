@@ -111,7 +111,7 @@ Tileset and Tilemap assets, chunked geometry, merged chain collision, animated t
 ## Tileset collision editing
 
 - The Preview toolbar's **None** / **Full** presets write `[]` / one full Physics and Light box to the selected tiles; **Paint Collision** copies the selected tile's whole shape list (merge key `tileset:paintCollision`).
-- The Inspector's **Collision** section draws the selected tile large (`TileSwatch`) under `Collision2DOverlay` with the tile's pixel size, and a `Collision2DShapeList`; edits write every selected tile (merge keys `tileset:tiles:<ids>:collision:shape` for drags, `…:collision:<index>:<field>` for fields). Selection is per tile id (`useCollision2DSelection("<doc>:tileset:<id>")`).
+- The Inspector's **Collision** section draws the selected tile large (`TileSwatch`) under `Collision2DOverlay` with the tile's pixel size, and a `Collision2DShapeList`; edits write every selected tile (a drag once, as it ends; fields merge as `tileset:tiles:<ids>:collision:<index>:<field>`). Selection is per tile id (`useCollision2DSelection("<doc>:tileset:<id>")`).
 
 ## Editor rules
 

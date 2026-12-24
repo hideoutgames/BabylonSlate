@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedGraph } from "@haptic/core";
-import { createMeshComponent } from "@haptic/core";
+import { createMeshComponent, createText2DComponent } from "@haptic/core";
 import { AssetCreateProvider, DocumentationContext, type DocumentationHost } from "@haptic/editor-kit";
 import docsIndex from "virtual:haptic-docs-index";
 import { documentationHost } from "../lib/documentation-index";
@@ -364,6 +364,20 @@ describe("Inspector prefab component details", () => {
     renderInspector({ selectedComponentId: "prefab-sprite" });
     expect(screen.getByTestId("property-prefab-sprite-scale-x")).toBeTruthy();
     expect(screen.queryByTestId("property-prefab-sprite-size-w")).toBeNull();
+  });
+
+  it("resets a scaled 2D Text's Size in one change: its wrap and its scale", () => {
+    sceneEditing.viewportMode = "2d";
+    sceneEditing.overlayLayoutOptions = {};
+    classState.parentClass = "SceneLayerActor";
+    classState.heroComponents = [{ ...createText2DComponent("title"), transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 1] } }];
+    classState.heroComponents[0]!.properties.wrapWidth = 300;
+    renderInspector({ selectedComponentId: "title" });
+    fireEvent.click(within(screen.getByTestId("prefab-component-transform-grid")).getByRole("button", { name: "Reset Size" }));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const text = applyGraphChange.mock.calls[0]![1].components!.find((component) => component.id === "title")!;
+    expect(text.transform?.scale).toEqual([1, 1, 1]);
+    expect(text.properties).toMatchObject({ wrapWidth: 0, wrapHeight: 0 });
   });
 
   it("shows a slotted 2D component's Layout section first, then its own rows under its type label, then Render Transform", () => {

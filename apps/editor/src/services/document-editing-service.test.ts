@@ -199,8 +199,9 @@ describe("DocumentEditingService", () => {
     expect(content.layers[0]!.chunks[0]).toBe(layer.chunks[0]);
     expect(editSession.getStack(id).historyBytes).toBeLessThan(400);
     expect(await journaled()).toEqual([{ docId: id, type: "asset.patchTilemap" }]);
-    // A commit equal to the document, as the panels send after a refresh, adds nothing.
-    expect(await editing.applyAssetDocumentChange(id, { ...content })).toBe(false);
+    // A commit equal to the document, as the panels send after a refresh, adds nothing and is no refusal.
+    expect(await editing.applyAssetDocumentChange(id, { ...content })).toBe(true);
+    expect(editSession.getStack(id).undoDepth).toBe(1);
 
     editing.stepHistory("undo", id);
     expect(documents.getDocument(id)!.content).toEqual(saved);

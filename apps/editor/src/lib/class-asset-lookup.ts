@@ -97,6 +97,12 @@ export function classIdFromClassAsset(asset: ClassAssetRef): string {
   return classIdForGraphPath(asset.path ?? newAssetFileName(asset.header.type === CODE_ASSET_TYPE ? CODE_ASSET_TYPE : "Class", asset.header.name));
 }
 
+/** The name other Code writes a Code asset's class by: the one its source declares (its saved `codeClassName`), else its class id. */
+export function codeClassNameFromAsset(asset: ClassAssetRef): string {
+  const saved = asset.header.payload?.codeClassName;
+  return typeof saved === "string" && saved ? saved : classIdFromClassAsset(asset);
+}
+
 /** Each Class or Code asset's guid by its class id (the first file of a shared id wins), for rows that open the Class. */
 export function classAssetGuidLookup(assets: ReadonlyArray<ClassAssetRef>): (classId: string) => string | undefined {
   const byId = new Map<string, string>();

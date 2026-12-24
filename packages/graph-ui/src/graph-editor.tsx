@@ -56,7 +56,6 @@ import {
   AssetOpenProvider,
   documentationMenuItem,
   doubleTapWindowMs,
-  normalizeChord,
   useDocumentation,
   useDocumentationGesture,
   useEditorReadOnly,
@@ -200,6 +199,7 @@ import {
   nodesIntersectingMarquee,
 } from "./graph-marquee";
 import { attachGraphDragClickRelease } from "./graph-drag-click";
+import { attachNodeTouchSlop, NODE_DRAG_THRESHOLD_PX } from "./graph-node-press";
 import { attachGraphPanDrag } from "./graph-pan-drag";
 import { startConnectAutoPan, type ConnectAutoPanHandle } from "./graph-connect-auto-pan";
 import { panForSmallerView } from "./graph-selection-view";
@@ -225,7 +225,6 @@ import {
   GraphKeybindsContext,
   graphCommandForEvent,
   type GraphCommand,
-  type GraphKeybinds,
 } from "./graph-keybinds";
 import {
   breakpointMenuItems,
@@ -448,11 +447,10 @@ export interface GraphEditorProps {
   /** React Flow connection mode. Animation Graph uses Loose for side handles. */
   connectionMode?: "strict" | "loose";
   /**
-   * Keys that delete the selection (default: the Delete keybind, Delete and
-   * Backspace unless rebound) while this graph was the last surface pressed or
-   * focused. Behaviour trees pass null to avoid Delete trapping chrome.
+   * The host's own Duplicate and Delete keys, tried first with the selected nodes (maybe none). Returns whether it handled the
+   * command; the graph runs its own for one it did not (Duplicate only where Copy and Paste are not hidden).
    */
-  deleteKeyCode?: string | string[] | null;
+  onSelectionCommand?: (command: "duplicate" | "delete", nodeIds: string[]) => boolean;
   /** Forwarded to React Flow. Default true; BT passes false to avoid focus traps. */
   nodesFocusable?: boolean;
   /**
@@ -1563,7 +1561,7 @@ function GraphEditorCanvas({
   normalizeConnection,
   connectDraggedToNode,
   connectionMode,
-  deleteKeyCode,
+  onSelectionCommand,
   nodesFocusable = true,
   contextMenuItemsForNode: hostContextMenuItemsForNode,
   contextMenuItemsForPin: hostContextMenuItemsForPin,
@@ -1999,7 +1997,9 @@ function GraphEditorCanvas({
     );
     setEdges(
       next.edges.map((edge) =>
-        localItems.has(edge) ? revealed(edge as Edge) : toFlowEdges([edge as GraphDocument["edges"][number]])[0]!,
+        localItems.has(edge)
+          ? revealed(edge as Edge)
+          : { ...toFlowEdges([edge as GraphDocument["edges"][number]])[0]!, ...(edge.selected ? { selected: true } : {}) },
       ),
     );
   }, [initialGraph, knownTypes, nodeDragHandle, signatureOf]);
@@ -3240,6 +3240,34 @@ function GraphEditorCanvas({
     ],
   );
 
+  /** The wire `connectDraggedToNode` builds from one node's handle onto another node, or null for none. */
+  const hostConnection = useCallback(
+    (fromNodeId: string, fromHandleId: string, toNodeId: string, toHandleId: string | null, released: { x: number; y: number } | null) => {
+      const lookup = storeApi.getState().nodeLookup;
+      const rectOf = (nodeId: string): GraphNodeRect | null => {
+        const internal = lookup.get(nodeId);
+        const width = internal?.measured.width;
+        const height = internal?.measured.height;
+        if (!internal || width === undefined || height === undefined) return null;
+        return { ...internal.internals.positionAbsolute, width, height };
+      };
+      const next = connectDraggedToNode?.({
+        fromNodeId,
+        fromHandleId,
+        toNodeId,
+        toHandleId,
+        point: released ? screenToFlowPosition(released) : null,
+        fromRect: rectOf(fromNodeId),
+        toRect: rectOf(toNodeId),
+      });
+      const { source, target, sourceHandle, targetHandle } = next ?? {};
+      if (!source || !target || !sourceHandle || !targetHandle) return null;
+      const built = { source, target, sourceHandle, targetHandle };
+      return isValidConnection(built) ? built : null;
+    },
+    [connectDraggedToNode, isValidConnection, screenToFlowPosition, storeApi],
+  );
+
   const onPinTap = useCallback(
     (nodeId: string, pinId: string, direction: "in" | "out") => {
       if (readOnly) {
@@ -3255,13 +3283,23 @@ function GraphEditorCanvas({
       };
       const activePin = pendingPinRef.current;
       // Either side starts a connection. Tapping the chosen pin again cancels
-      // it; another pin on the same side replaces it.
-      if (!activePin || activePin.direction === direction) {
+      // it; another pin on the same side (of the same node, where the host builds the wire) replaces it.
+      const sameSide = connectDraggedToNode ? activePin?.nodeId === nodeId : activePin?.direction === direction;
+      if (!activePin || sameSide) {
         choose(
           activePin?.nodeId === nodeId && activePin.pinId === pinId
             ? null
             : { nodeId, pinId, direction },
         );
+        return;
+      }
+
+      // The host builds the wire from the node chosen first, as it does for a drag.
+      if (connectDraggedToNode) {
+        const built = hostConnection(activePin.nodeId, activePin.pinId, nodeId, pinId, null);
+        if (!built) return;
+        addEdge(built.source, built.sourceHandle, built.target, built.targetHandle);
+        choose(null);
         return;
       }
 
@@ -3286,7 +3324,7 @@ function GraphEditorCanvas({
       addEdge(from.nodeId, from.pinId, to.nodeId, to.pinId);
       choose(null);
     },
-    [addEdge, isValidConnection, onPinSelect, readOnly, tapToConnect],
+    [addEdge, connectDraggedToNode, hostConnection, isValidConnection, onPinSelect, readOnly, tapToConnect],
   );
 
   // Turning the setting off drops a pin chosen while it was on.
@@ -3527,26 +3565,8 @@ function GraphEditorCanvas({
       // The host builds the wire onto another node: from the dragged handle, onto the handle or body released on.
       const commitDraggedToNode = (toNodeId: string, toHandleId: string | null) => {
         if (!connectDraggedToNode || toNodeId === fromNode.id) return false;
-        const lookup = storeApi.getState().nodeLookup;
-        const rectOf = (nodeId: string): GraphNodeRect | null => {
-          const internal = lookup.get(nodeId);
-          const width = internal?.measured.width;
-          const height = internal?.measured.height;
-          if (!internal || width === undefined || height === undefined) return null;
-          return { ...internal.internals.positionAbsolute, width, height };
-        };
-        const released = clientPoint(event);
-        const next = connectDraggedToNode({
-          fromNodeId: fromNode.id,
-          fromHandleId: pinId,
-          toNodeId,
-          toHandleId,
-          point: released ? screenToFlowPosition(released) : null,
-          fromRect: rectOf(fromNode.id),
-          toRect: rectOf(toNodeId),
-        });
-        if (!next?.sourceHandle || !next.targetHandle || !isValidConnection(next)) return true;
-        addEdge(next.source, next.sourceHandle, next.target, next.targetHandle);
+        const built = hostConnection(fromNode.id, pinId, toNodeId, toHandleId, clientPoint(event));
+        if (built) addEdge(built.source, built.sourceHandle, built.target, built.targetHandle);
         return true;
       };
       if (connectDraggedToNode && !connectCommitted) {
@@ -3666,6 +3686,7 @@ function GraphEditorCanvas({
       connectEndMode,
       edgeBreaksAtPin,
       flushEmissions,
+      hostConnection,
       isValidConnection,
       normalizeConnection,
       pinCompatibility,
@@ -4496,17 +4517,6 @@ function GraphEditorCanvas({
     formatNodes([]);
   }, [formatNodes]);
 
-  // The effective chords: the editor's keybinds, except a host that passes
-  // `deleteKeyCode` (null turns key deletion off) names its own delete keys.
-  const commandBindings = useMemo((): GraphKeybinds => {
-    if (deleteKeyCode === undefined) return keybinds;
-    const keys = deleteKeyCode === null ? [] : [deleteKeyCode].flat();
-    return {
-      ...keybinds,
-      delete: keys.flatMap((key) => normalizeChord(key) ?? []),
-    };
-  }, [deleteKeyCode, keybinds]);
-
   // Refresh Node: the host re-derives the nodes from their definitions (`onRefreshNodes`), then, once that
   // has rendered, the canvas rebuilds its own copies of them from the host's graph, as a host refresh
   // does (`refreshCanvasNodes`), so a node that stopped following its data renders again from it.
@@ -4538,10 +4548,10 @@ function GraphEditorCanvas({
     (nodeIds: string[]): NestedMenuItem => ({
       id: "refresh-node",
       label: "Refresh Node",
-      shortcut: commandBindings.refreshNodes[0],
+      shortcut: keybinds.refreshNodes[0],
       onSelect: () => { refreshNodes(nodeIds); },
     }),
-    [commandBindings, refreshNodes],
+    [keybinds, refreshNodes],
   );
   // A Behaviour Tree node's own menu (`tree-node.tsx`): the selection when it opened on a selected node.
   const refreshNodeMenuItems = useCallback((nodeId: string): NestedMenuItem[] => {
@@ -4549,10 +4559,14 @@ function GraphEditorCanvas({
     return [refreshMenuItem(selected.includes(nodeId) ? selected : [nodeId])];
   }, [refreshMenuItem]);
 
-  // A toolbar action a host hides has no key either; Duplicate needs both
-  // halves. Returns whether the graph handled the command.
+  // A toolbar action a host hides has no key either (Duplicate needs both
+  // halves), unless the host runs it. Returns whether the command was handled.
   const runGraphCommand = useCallback(
     (command: GraphCommand): boolean => {
+      if (command === "duplicate" || command === "delete") {
+        const selected = graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id);
+        if (onSelectionCommand?.(command, selected)) return true;
+      }
       switch (command) {
         case "copy":
           return !hiddenToolbar.has("copy") && copySelection();
@@ -4604,7 +4618,7 @@ function GraphEditorCanvas({
           return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateHidden, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateHidden, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, onSelectionCommand, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
   /**
    * Open Documentation for Selection (F1 by default): the first selected node's page. Returns null when the key is
@@ -4619,9 +4633,9 @@ function GraphEditorCanvas({
     docsHost.open(target, options);
     return true;
   }, [docsHost, docsTargetOfNode]);
-  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation });
+  const commandRef = useRef({ readOnly, bindings: keybinds, run: runGraphCommand, docs: openSelectionDocumentation });
   useLayoutEffect(() => {
-    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation };
+    commandRef.current = { readOnly, bindings: keybinds, run: runGraphCommand, docs: openSelectionDocumentation };
   });
 
   // React Flow's own delete key listens on the whole document, so hidden tabs
@@ -4694,7 +4708,7 @@ function GraphEditorCanvas({
         items.push({
           id: "copy",
           label: "Copy",
-          shortcut: commandBindings.copy[0],
+          shortcut: keybinds.copy[0],
           disabled: !editable,
           onSelect: () => { copySelection(); },
         });
@@ -4703,7 +4717,7 @@ function GraphEditorCanvas({
         items.push({
           id: "paste",
           label: "Paste",
-          shortcut: commandBindings.paste[0],
+          shortcut: keybinds.paste[0],
           disabled: !canPaste,
           // Where a mouse opened the menu; a touch or pen hold pastes at the view centre.
           onSelect: () => { pasteClipboard(openedBy); },
@@ -4713,7 +4727,7 @@ function GraphEditorCanvas({
         items.push({
           id: "duplicate",
           label: "Duplicate",
-          shortcut: commandBindings.duplicate[0],
+          shortcut: keybinds.duplicate[0],
           disabled: !editable,
           onSelect: () => { duplicateSelection(); },
         });
@@ -4722,7 +4736,7 @@ function GraphEditorCanvas({
         items.push({
           id: "delete",
           label: "Delete",
-          shortcut: commandBindings.delete[0],
+          shortcut: keybinds.delete[0],
           variant: "destructive",
           disabled: !editable,
           onSelect: deleteSelection,
@@ -4733,7 +4747,7 @@ function GraphEditorCanvas({
         items.push({
           id: "break-links",
           label: "Break Links",
-          shortcut: commandBindings.breakLinks[0],
+          shortcut: keybinds.breakLinks[0],
           disabled: !hasLinks,
           onSelect: () => { breakSelectionLinks(); },
         });
@@ -4746,7 +4760,7 @@ function GraphEditorCanvas({
     [
       breakSelectionLinks,
       clipboard,
-      commandBindings,
+      keybinds,
       copySelection,
       deleteSelection,
       duplicateHidden,
@@ -4784,7 +4798,7 @@ function GraphEditorCanvas({
           breakpoints,
           currentNodes.filter((node) => node.selected && nodeCanBreak(breakpoints, node.id, node.data)).map((node) => node.id),
           nodeId,
-          commandBindings,
+          keybinds,
         )
         : [];
       const docsItem = documentationMenuItem(docsHost, docsTargetOfNode(nodeId));
@@ -4794,7 +4808,7 @@ function GraphEditorCanvas({
     },
     [
       breakpoints,
-      commandBindings,
+      keybinds,
       contextMenuItemsForNode,
       docsHost,
       docsTargetOfNode,
@@ -5090,6 +5104,7 @@ function GraphEditorCanvas({
   }, []);
 
   useEffect(attachGraphDragClickRelease, []);
+  useEffect(() => (wrapperRef.current ? attachNodeTouchSlop(wrapperRef.current) : undefined), []);
 
   // Pan: a drag that starts on a node, a pin, a wire or a knot pans too (empty pane pans in every mode).
   useEffect(() => {
@@ -5174,20 +5189,24 @@ function GraphEditorCanvas({
       if (point) session.pointer = point;
     };
 
-    // XYFlow drags pins with touch events and never sees `touchcancel`.
+    // XYFlow drags pins with touch events and never sees `touchcancel`: from the press on, moved or not, it would hold
+    // the drag until some later release, and draw it again beside a wire started before one. Once the system has taken
+    // every touch, a release of its own ends it here; the session has ended, so nothing connects.
+    let pinTouched = false;
+    const onPinTouchStart = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".react-flow__handle") && wrapperRef.current?.contains(event.target)) pinTouched = true;
+    };
+    const onTouchEnd = (event: Event) => {
+      if ((event as TouchEvent).touches.length === 0) pinTouched = false;
+    };
     const onTouchCancel = (event: Event) => {
+      const { changedTouches, touches } = event as TouchEvent;
       const session = connectDragRef.current;
-      if (!session || session.connectEndHandled) return;
-      const touches = (event as TouchEvent).changedTouches;
-      if (
-        !touches ||
-        !Array.from(touches).some(
-          (touch) => touch.identifier === session.pointerId,
-        )
-      ) {
-        return;
-      }
-      endConnectSession(session);
+      const taken = touches.length === 0 || Array.from(changedTouches).some((touch) => touch.identifier === session?.pointerId);
+      if (session && !session.connectEndHandled && taken) endConnectSession(session);
+      if (!pinTouched || touches.length > 0) return;
+      pinTouched = false;
+      document.dispatchEvent(new MouseEvent("mouseup"));
     };
 
     const onSecondaryPointerDown = (event: Event) => {
@@ -5273,6 +5292,8 @@ function GraphEditorCanvas({
       capture: true,
       passive: false,
     });
+    document.addEventListener("touchstart", onPinTouchStart, { capture: true, passive: true });
+    document.addEventListener("touchend", onTouchEnd, true);
     document.addEventListener("touchcancel", onTouchCancel, true);
     return () => {
       document.removeEventListener("pointermove", onMove, true);
@@ -5280,6 +5301,8 @@ function GraphEditorCanvas({
       document.removeEventListener("touchmove", onMove, true);
       document.removeEventListener("pointerdown", onSecondaryPointerDown, true);
       document.removeEventListener("touchstart", onSecondaryPointerDown, true);
+      document.removeEventListener("touchstart", onPinTouchStart, true);
+      document.removeEventListener("touchend", onTouchEnd, true);
       document.removeEventListener("touchcancel", onTouchCancel, true);
     };
   }, [endConnectSession, storeApi]);
@@ -5493,6 +5516,7 @@ function GraphEditorCanvas({
     () => ({
       nodeState,
       onPinTap,
+      tapToConnect: tapToConnect && !readOnly,
       onPinDefaultChange: pinDefaultsDisabled ? undefined : onPinDefaultChange,
       onFormulaCommit: readOnly ? undefined : onFormulaCommit,
       renderPinDefaultEditor,
@@ -5533,6 +5557,7 @@ function GraphEditorCanvas({
       onPinDefaultChange,
       onFormulaCommit,
       readOnly,
+      tapToConnect,
       pinDefaultsDisabled,
       renderPinDefaultEditor,
       pinDisplayType,
@@ -5635,7 +5660,7 @@ function GraphEditorCanvas({
           id: "format-whole",
           label: "Format Whole Graph",
           icon: <WaypointsIcon />,
-          shortcut: commandBindings.format[0],
+          shortcut: keybinds.format[0],
           onSelect: formatWholeGraph,
           testId: "graph-format-whole",
         },
@@ -5694,10 +5719,11 @@ function GraphEditorCanvas({
           edgeTypes={edgeTypes}
           // Pan never moves a node: `attachGraphPanDrag` pans from it instead.
           nodesDraggable={nodesDraggable && toolMode !== "pan"}
+          nodeDragThreshold={NODE_DRAG_THRESHOLD_PX}
+          nodeClickDistance={NODE_DRAG_THRESHOLD_PX}
           nodesConnectable={!readOnly}
-          // Pin handles route taps through onPinTap; this covers handles
-          // without one (Animation Graph state sides).
-          connectOnClick={tapToConnect && !readOnly}
+          // Every handle routes its taps through onPinTap.
+          connectOnClick={false}
           elementsSelectable
           edgesReconnectable={false}
           onlyRenderVisibleElements={false}

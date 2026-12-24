@@ -175,7 +175,7 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
         const index = owner.components.indexOf(component);
         if (index >= 0) owner.components.splice(index, 1);
         component.owner = null;
-        deps.world().markStructureChanged();
+        deps.world().markStructureChanged(owner);
         deps.componentRemoved(owner, component);
         deps.tweens.cancelInvalid();
         component.releaseState();

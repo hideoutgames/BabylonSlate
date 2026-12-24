@@ -35,6 +35,7 @@ import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import {
   changedTextureEncodings,
   sceneViewportAssetKey,
+  sceneViewportFonts,
   sceneViewportRequiredAssets,
   sceneViewportTextureEncodings,
   stableViewportPayloadRevisions,
@@ -45,7 +46,6 @@ import {
   viewportPayloadRevisions,
 } from "../lib/scene-viewport-assets";
 import { savedAreaEmissionKey } from "../lib/collect-area-emissions";
-import { prepareReferencedAreaEmissions } from "../lib/area-emission-preparation";
 import {
   isSceneViewportRemountLoad,
   runSceneViewportBlockingLoad,
@@ -86,8 +86,8 @@ export interface ViewportSceneLoadDeps {
   /** Receives the layout inputs of each installed asset set, for the Inspector's laid-out sizes. */
   setOverlayLayoutOptions: (options: OverlayLayoutOptions) => void;
   /**
-   * `scene` with the actors only the viewport shows (a Scene Layer's nested preview content), whose assets it collects
-   * too; `scene` when there are none.
+   * `scene` with the actors only the viewport shows (a Scene Layer's nested preview content) and stand-ins for the
+   * assets its Timeline Clips key, whose assets it collects too; `scene` when there are none.
    */
   contentScene?: SerializedScene | null;
   /** `scene` as the viewport realizes it, with Scene Streaming labels. */
@@ -96,6 +96,8 @@ export interface ViewportSceneLoadDeps {
   scenePath: string | undefined;
   requestedRenderSettingsKey: string;
   renderSettingsKey: string;
+  /** A settings window holds rendering updates, so `renderSettingsKey` stays behind the requested key until it closes. */
+  renderingUpdatesHeld: boolean;
   engineEpoch: number;
   dropReady: ViewportDropReady;
   editorTextureLodEnabled: boolean;
@@ -170,6 +172,7 @@ export function useViewportSceneLoad({
   scenePath,
   requestedRenderSettingsKey,
   renderSettingsKey,
+  renderingUpdatesHeld,
   engineEpoch,
   dropReady,
   editorTextureLodEnabled,
@@ -186,7 +189,7 @@ export function useViewportSceneLoad({
   setDropReady,
   setSceneReady,
   setSceneLoad,
-}: ViewportSceneLoadDeps): void {
+}: ViewportSceneLoadDeps): { areaTextureGuids: readonly string[] } {
   const {
     collectPlaySpritePayloads,
     collectPlayWaterContent,
@@ -196,7 +199,6 @@ export function useViewportSceneLoad({
     collectPlayTexturePixelSizes,
     collectPlayFontFacetypeBytes,
     collectPlayAreaEmissions,
-    prepareAreaEmission,
     collectPlayFontMsdfPair,
     collectPlayFontFaceEntries,
     collectPlayFontCssStacks,
@@ -254,6 +256,7 @@ export function useViewportSceneLoad({
   const workingDocuments = useOpenDocumentsOfKinds(VIEWPORT_WORKING_DOCUMENT_KINDS);
   const defaultFontGuid = projectDocument?.settings.fonts.defaultFontGuid;
   const assetRoots = useMemo(() => sceneViewportRootGuids(assetScanScene, defaultFontGuid), [assetScanScene, defaultFontGuid]);
+  const fontsKey = useMemo(() => JSON.stringify(sceneViewportFonts(assetScanScene, defaultFontGuid)), [assetScanScene, defaultFontGuid]);
   const workingDocumentKey = useMemo(() => {
     void registryEpoch;
     return viewportWorkingDocumentKey(assetRoots, assetRegistry?.list() ?? [], workingDocuments);
@@ -262,6 +265,7 @@ export function useViewportSceneLoad({
     void registryEpoch;
     return JSON.stringify([
       sceneViewportAssetKey(assetRoots, assetRegistry?.list() ?? []),
+      fontsKey,
       workingDocumentKey,
       textureLodKey,
       effectsAssetGuidsKey,
@@ -272,6 +276,7 @@ export function useViewportSceneLoad({
   }, [
     assetRegistry,
     assetRoots,
+    fontsKey,
     discardedTilemaps,
     registryEpoch,
     textureLodKey,
@@ -282,10 +287,6 @@ export function useViewportSceneLoad({
   ]);
   const areaTextureGuids = useMemo(() => areaEmissionTextureGuids(assetScanScene), [assetScanScene]);
   const areaEmissionKey = savedAreaEmissionKey(areaTextureGuids, (guid) => assetRegistry?.getByGuid(guid));
-  // An assigned emission Texture without prepared data would leave its light off.
-  useEffect(() => {
-    if (assetRegistry) prepareReferencedAreaEmissions(areaTextureGuids, (guid) => assetRegistry.getByGuid(guid), (guid) => prepareAreaEmission(guid));
-  }, [areaTextureGuids, areaEmissionKey, assetRegistry, prepareAreaEmission]);
   // How each Texture is stored. An encode commit changes this and not `viewportAssetsKey`.
   const textureEncodings = useMemo(() => {
     void registryEpoch;
@@ -294,23 +295,27 @@ export function useViewportSceneLoad({
   const textureEncodingsRef = useRef(textureEncodings);
   textureEncodingsRef.current = textureEncodings;
   const textureEncodingsKey = useMemo(() => JSON.stringify([...textureEncodings]), [textureEncodings]);
+  const renderSettingsPending = requestedRenderSettingsKey !== renderSettingsKey;
+  const renderSettingsHeld = renderSettingsPending && renderingUpdatesHeld;
 
   useEffect(() => {
     const handle = engineRef.current;
     if (!scene || !contentScene || !editorScene || !handle || simulationDetachedRef.current) return;
-    // Scene overrides arrive before the coalesced settings transaction. Do not
-    // apply them through incremental loadScene while its blocking UI is pending.
-    if (requestedRenderSettingsKey !== renderSettingsKey) return;
-    const controller = new AbortController();
-    assetLoadRef.current = controller;
-    const transitionId = ++loadTransitionRef.current;
-    const isCurrent = () => !controller.signal.aborted &&
-      transitionId === loadTransitionRef.current && engineRef.current === handle;
     const generation = engineGenerationRef.current;
     const remount = isSceneViewportRemountLoad(
       generation,
       completedLoadGenerationRef.current,
     );
+    // Scene overrides arrive before the coalesced settings transaction. Do not
+    // apply them through incremental loadScene while its blocking UI is pending.
+    // A rebuilt view (a restored GPU context) loads with the settings it has while a settings window holds
+    // the transaction: waiting would keep the loading dialog over the window that has to close first.
+    if (renderSettingsPending && !(remount && renderSettingsHeld)) return;
+    const controller = new AbortController();
+    assetLoadRef.current = controller;
+    const transitionId = ++loadTransitionRef.current;
+    const isCurrent = () => !controller.signal.aborted &&
+      transitionId === loadTransitionRef.current && engineRef.current === handle;
     const rendering = !remount && completedRenderSettingsRef.current !== renderSettingsKey;
     const blocking = remount || rendering;
     if (blocking) {
@@ -724,8 +729,9 @@ export function useViewportSceneLoad({
     contentScene,
     editorScene,
     viewportAssetsKey,
-    requestedRenderSettingsKey,
     renderSettingsKey,
+    renderSettingsPending,
+    renderSettingsHeld,
     materialLibraryKey,
     areaEmissionKey,
     textureLodKey,
@@ -817,4 +823,6 @@ export function useViewportSceneLoad({
       }
     })();
   }, [textureEncodingsKey, viewportAssetsKey, dropReady, engineEpoch, collectPlayTextureBytes, engineRef]);
+
+  return { areaTextureGuids };
 }

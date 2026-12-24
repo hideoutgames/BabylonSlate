@@ -1,3 +1,5 @@
+import type { Diagnostic } from "@haptic/scripting";
+
 export function shouldPublishGraphDiagnostics(options: {
   documentId: string;
   activeDocumentId: string | null | undefined;
@@ -13,4 +15,12 @@ export function shouldPublishGraphDiagnostics(options: {
     return false;
   }
   return true;
+}
+
+/**
+ * Whether a row is about this document: its own graph, functions, script or
+ * Actors, rather than another asset Play or Compile reported here.
+ */
+export function belongsToDocument(d: Diagnostic, documentId: string | undefined, path: string | undefined): boolean {
+  return d.graphId === documentId || (!!path && d.assetGuid === path) || d.assetGuid === documentId;
 }

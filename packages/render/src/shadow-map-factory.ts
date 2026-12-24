@@ -14,7 +14,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { SHADOW_FAR_CASTER_MIN_TEXELS, SHADOW_HALF_TILE_CASCADES, UNITS_PER_METRE, type ShadowSettings } from "@haptic/core";
 import {
-  AtlasCascadedShadowGenerator, AtlasShadowGenerator, createAtlasCascadedShadowGenerator, createAtlasShadowGenerator, shadowAtlasRenderTarget,
+  AtlasCascadedShadowGenerator, AtlasShadowGenerator, createAtlasCascadedShadowGenerator, createAtlasShadowGenerator, isAtlasShadow, shadowAtlasRenderTarget,
   shadowTileSize, type CascadeArea,
 } from "./shadow-atlas";
 import { readinessProbeListScope } from "./readiness-scope";
@@ -329,13 +329,15 @@ export function createShadowGenerator(
       // cascade whose tile this pass keeps (`keepsCascade`).
       if (generator instanceof AtlasCascadedShadowGenerator && (generator.takesKeptPass(layer) || generator.defersCascade(layer)))
         return NO_CASTERS;
+      // Nor does a local light's face that keeps its tile (`keepsFace`).
+      if (generator instanceof AtlasShadowGenerator && generator.takesKeptPass(layer)) return NO_CASTERS;
       const transform =
         generator instanceof CascadedShadowGenerator
           ? generator.getCascadeTransformMatrix(layer)
           : generator.getTransformMatrix();
       if (!transform) return null;
       Frustum.GetPlanesToRef(transform, planes);
-      const area = generator instanceof AtlasCascadedShadowGenerator ? generator.takePassArea() : null;
+      const area = isAtlasShadow(generator) ? generator.takePassArea() : null;
       if (area) narrowToArea(planes, transform.m, area);
       activePlanes =
         directionalLight && slot.entry.settings!.filter === "pcf"
@@ -417,13 +419,23 @@ export function createShadowGenerator(
   return generator;
 }
 
-/** Moves the side planes of a cascade's view (`Frustum.GetPlanesToRef` of its orthographic `transform`) in to `area` of it. */
+/**
+ * Moves the side planes of a tile's view (`Frustum.GetPlanesToRef` of its view-projection `transform`, orthographic or
+ * perspective) in to `area` of it: `clip x >= minX * clip w`, and so on.
+ */
 function narrowToArea(planes: readonly Plane[], transform: ArrayLike<number>, area: CascadeArea): void {
-  const x = Math.hypot(transform[0]!, transform[4]!, transform[8]!), y = Math.hypot(transform[1]!, transform[5]!, transform[9]!);
-  planes[2]!.d = (transform[12]! - area.minX) / x;
-  planes[3]!.d = (area.maxX - transform[12]!) / x;
-  planes[4]!.d = (area.maxY - transform[13]!) / y;
-  planes[5]!.d = (transform[13]! - area.minY) / y;
+  sidePlane(planes[2]!, transform, 0, 1, area.minX);
+  sidePlane(planes[3]!, transform, 0, -1, area.maxX);
+  sidePlane(planes[4]!, transform, 1, -1, area.maxY);
+  sidePlane(planes[5]!, transform, 1, 1, area.minY);
+}
+
+/** `plane` as the half-space where clip `axis` (0 for x, 1 for y) lies on the `side` (1 above, -1 below) of `limit` times w. */
+function sidePlane(plane: Plane, m: ArrayLike<number>, axis: number, side: 1 | -1, limit: number): void {
+  const x = side * (m[axis]! - limit * m[3]!), y = side * (m[axis + 4]! - limit * m[7]!), z = side * (m[axis + 8]! - limit * m[11]!);
+  const length = Math.hypot(x, y, z) || 1;
+  plane.normal.set(x / length, y / length, z / length);
+  plane.d = side * (m[axis + 12]! - limit * m[15]!) / length;
 }
 
 /** Whether `box` lies wholly behind one of `planes`: nothing of it is in the volume they bound. */

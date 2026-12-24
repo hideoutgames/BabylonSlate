@@ -91,8 +91,8 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
                 owner: { path: doc.ref.path, content: doc.content },
                 targets: [{ kind: "interfaceMethod", interfaceGuid, methodId: method.id }],
                 label: method.name,
-                perform: () => {
-                  commit(removeScriptInterfaceMethod(asset, selectedIndex));
+                perform: (content) => {
+                  commit(removeScriptInterfaceMethod(asScriptInterfaceAsset(content as Record<string, unknown>), method.id));
                   setSelectedMemberId(null);
                 },
               });

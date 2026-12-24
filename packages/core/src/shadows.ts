@@ -332,8 +332,9 @@ export function componentCastsShadows(classId: string, castShadows: unknown): bo
  * cascades after the first two are cleared and drawn only in every second Engine frame and keep their depth and the
  * view they were drawn with in between, so a moving caster's far shadow may lag a frame), and the map passes of the
  * sun alone (`sunpasses`) or of the spot and point lights alone (`localpasses`), each as `passes` is for its maps, and
- * every tile at its full size (`fulltiles`: off, every map is drawn again at half its edge, a quarter of its texels,
+ * the pages of the atlas a tile-based GPU draws whole, from a clear, where only parts of them changed (`wholepages`: off,
+ * it draws the parts, as other GPUs do, and loads the pages for it; the shadows are the same), and every tile at its full size (`fulltiles`: off, every map is drawn again at half its edge, a quarter of its texels,
  * with the same cascades, lights and casters, into the same atlas: the level's edge and pages do not change).
  */
-export const SHADOW_DEBUG_PARTS = ["casters", "passes", "sunpasses", "localpasses", "atlasfit", "fulltiles", "depthclamp", "farcascades"] as const;
+export const SHADOW_DEBUG_PARTS = ["casters", "passes", "sunpasses", "localpasses", "atlasfit", "fulltiles", "depthclamp", "farcascades", "wholepages"] as const;
 export type ShadowDebugPart = (typeof SHADOW_DEBUG_PARTS)[number];

@@ -59,10 +59,30 @@ async function previewing(content: SerializedActor, assets: (cache: MeshAssetCon
 }
 
 describe("a Layer Component's preview", () => {
+  it("goes with the view that shows it, leaving the shared Engine no Scene or render target", async () => {
+    const engine = adaptNullEngineFrameGraph(new NullEngine());
+    cleanups.push(() => engine.dispose());
+    const held = () => ({ scenes: engine.scenes.length, targets: engine._renderTargetWrapperCache.length });
+    const open = async () => {
+      const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+      handle.editor!.setLayerPreviews([entryOf(image("photo", "2DTextureComponent", {}))]);
+      handle.loadScene({ ...createDefaultScene(), actors: [createActor("screen", "Screen", { components: [{ id: "layer", classId: "LayerComponent", properties: component }] })] });
+      await vi.waitFor(() => expect(engine.scenes.some((scene) => scene !== handle.scene && scene.getMeshByName("editorActor:photo"))).toBe(true));
+      handle.dispose();
+      // A view on a shared Engine gives its Scene back once its native work is released.
+      await vi.waitFor(() => { engine.beginFrame(); engine.endFrame(); expect(engine.scenes).not.toContain(handle.scene); });
+    };
+    await open();
+    await vi.waitFor(() => expect(engine.scenes).toHaveLength(0));
+    const first = held();
+    await open();
+    await vi.waitFor(() => expect(held()).toEqual(first));
+  });
+
   it("draws as Play draws the layer: in hierarchy order, also after an edit reorders it, its text's edges smooth", async () => {
     const engine = adaptNullEngineFrameGraph(new NullEngine());
     const previews = new EditorLayerPreviews(engine, () => undefined, () => {});
-    cleanups.push(() => { previews.dispose(); engine.dispose(); });
+    cleanups.push(() => { void previews.dispose(); engine.dispose(); });
     const settled = () => vi.waitFor(() => { previews.renderPending(); expect(previews.pending).toBe(false); });
     const scene = previews.texture(component)!.getScene()!;
     const text = (id: string) => image(id, "2DTextComponent", { ...createText2DComponent("c").properties, text: "Gate" });
@@ -106,7 +126,7 @@ describe("a Layer Component's preview", () => {
     const resourceCache = new ResourceCache();
     let photo = { width: 4, height: 4 };
     const previews = new EditorLayerPreviews(engine, () => ({ resourceCache, textureBytes: new Map([["photo", pixels(200)]]), texturePixelSizes: new Map([["photo", photo]]) }), () => {});
-    cleanups.push(() => { previews.dispose(); engine.dispose(); });
+    cleanups.push(() => { void previews.dispose(); engine.dispose(); });
     const settled = () => vi.waitFor(() => { previews.renderPending(); expect(previews.pending).toBe(false); });
     // The same component at two Draw Sizes, as scrubbing the row leaves them: a preview each.
     const drawnAt = (drawSize: [number, number]): PreviewCase => {
@@ -129,6 +149,23 @@ describe("a Layer Component's preview", () => {
     expect(width(before)).toBe(64);
   });
 
+  it("draws again in a restored graphics context, whose targets are empty", async () => {
+    const engine = adaptNullEngineFrameGraph(new NullEngine());
+    const onDrawn = vi.fn();
+    const previews = new EditorLayerPreviews(engine, () => undefined, onDrawn);
+    cleanups.push(() => { void previews.dispose(); engine.dispose(); });
+    const settled = () => vi.waitFor(() => { previews.renderPending(); expect(previews.pending).toBe(false); });
+    previews.texture(component);
+    previews.set([entryOf(image("picture", "2DTextureComponent", {}))]);
+    await settled();
+    onDrawn.mockClear();
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    expect(previews.pending).toBe(true);
+    // The view that shows it is asked for a frame.
+    expect(onDrawn).toHaveBeenCalled();
+    await settled();
+  });
+
   it("draws again once a Texture its new content waited for has loaded", async () => {
     const engine = adaptNullEngineFrameGraph(new NullEngine());
     const resourceCache = new ResourceCache();
@@ -140,7 +177,7 @@ describe("a Layer Component's preview", () => {
       return args[0] === "night" ? Object.create(lease, { ready: { value: loaded.then(() => lease.ready) } }) as typeof lease : lease;
     });
     const previews = new EditorLayerPreviews(engine, () => ({ resourceCache, textureBytes: new Map([["day", pixels(200)], ["night", pixels(20)]]) }), () => {});
-    cleanups.push(() => { previews.dispose(); engine.dispose(); });
+    cleanups.push(() => { void previews.dispose(); engine.dispose(); });
     const settled = () => vi.waitFor(() => { previews.renderPending(); expect(previews.pending).toBe(false); });
     const scene = previews.texture(component)!.getScene()!;
     previews.set([entryOf(image("picture", "2DTextureComponent", { textureGuid: "day" }))]);

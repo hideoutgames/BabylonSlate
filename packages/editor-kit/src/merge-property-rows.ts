@@ -1,3 +1,5 @@
+import { collisionResponseTo, type CollisionResponse } from "@haptic/core";
+import { setCollisionResponses, type CollisionResponsesValue } from "./collision-responses-field";
 import { MIXED_VALUES_LABEL } from "./numeric-expression";
 import type { PropertyRow, Vector3Value } from "./property-grid";
 import type { MarginValue } from "./margin-values";
@@ -25,6 +27,8 @@ function compatible(rows: readonly PropertyRow[]): boolean {
   const kind = rows[0]!.kind;
   if (!rows.every((row) => row.kind === kind)) return false;
   switch (kind) {
+    case "custom":
+      return false;
     case "enum":
       return same(rows.map((row) => (row as Row<"enum">).options.map((option) => option.value)));
     case "alignment":
@@ -55,8 +59,10 @@ function compatible(rows: readonly PropertyRow[]): boolean {
  * edit runs each item's own `onChange` inside `batch`. Number, slider, vector,
  * margin, range and `color4` rows carry each item's value, so typed math and
  * scrubs change each from its own (`Mixed Values+4`) and Escape puts each
- * back; a flags edit sets or clears only the bits
- * it changed, on each item. One item's rows come back unchanged.
+ * back; a flags edit sets or clears only the bits, and a Collision Responses
+ * edit only the layers, it changed, on each item. A custom row stays with a
+ * single item: its rendered control writes only its own. One item's rows come
+ * back unchanged.
  */
 export function mergePropertyRows(
   items: readonly (readonly PropertyRow[])[],
@@ -177,14 +183,27 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
       return {
         ...(base as Row<"flags">),
         value: common,
-        onChange: (next: number) => {
-          const set = next & ~common;
-          const clear = common & ~next;
-          each((_, index) => {
-            const row = typed[index]!;
-            row.onChange((row.value | set) & ~clear);
-          });
-        },
+        // A whole value: Paste and Reset.
+        onChange: (value: number) => each((_, index) => typed[index]!.onChange(value)),
+        onBitsChange: (set: number, clear: number) => each((_, index) => {
+          const row = typed[index]!;
+          row.onChange((row.value | set) & ~clear);
+        }),
+      };
+    }
+    case "collision-responses": {
+      const typed = rows as Row<"collision-responses">[];
+      const mixedLayers = (first as Row<"collision-responses">).labels.map((_, layer) =>
+        !same(typed.map((row) => collisionResponseTo(row.value, (1 << layer) >>> 0))) || typed.some((row) => row.mixedLayers?.[layer] === true));
+      return {
+        ...(base as Row<"collision-responses">),
+        mixedLayers,
+        // A whole table: Paste and Reset.
+        onChange: (value: CollisionResponsesValue) => each((_, index) => typed[index]!.onChange(value)),
+        onLayersChange: (layers: readonly number[], response: CollisionResponse) => each((_, index) => {
+          const row = typed[index]!;
+          row.onChange(setCollisionResponses(row.value, layers, response));
+        }),
       };
     }
     case "asset": {

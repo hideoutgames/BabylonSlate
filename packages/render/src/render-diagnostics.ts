@@ -1,3 +1,4 @@
+import type { RepeatedFrameStats } from "./repeated-frames";
 import { readEngineDrawCalls } from "./draw-calls";
 import { managedRenderReservations } from "./managed-render-resources";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -94,10 +95,14 @@ export type RenderDiagnostics = {
   gpuProbe?: GpuProbeSnapshot | null;
   /** The Engine frame loop's GPU backpressure (`frame-backpressure.ts`): its `framesinflight` mode, frames queued, renders skipped. */
   frameBackpressure?: FrameBackpressureStats | null;
+  /** Play's and an idle editor view's frames that repeated the one before and so submitted nothing (`repeated-frames.ts`); null in other views. */
+  repeatedFrames?: RepeatedFrameStats | null;
   /** View-owned draw/copy counts. A held draw never replaces the visible bitmap.
    * Phase timing is enabled by requesting diagnostics, independently of GPU timers. */
   presentation?: {
     attempted: number; drawn: number; copied: number; held: number;
+    /** Of the drawn frames, those that repeated the one before, so nothing was submitted for them (`repeated-frames.ts`). */
+    repeated: number;
     /**
      * `held` by why the world view held each frame (`held-frames.ts`): its draw's `reason` ("Scene is not ready to
      * render.", a FrameGraph reason) or a `HELD_FRAME_LABELS` label; at most

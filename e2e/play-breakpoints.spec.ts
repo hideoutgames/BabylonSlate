@@ -30,6 +30,16 @@ const CLASS_GRAPH = {
   components: mainClassComponents(),
 } as unknown as SerializedGraph;
 
+/** The same graph with a Log node that writes an Error in place of the Print. */
+const ERROR_GRAPH = {
+  ...CLASS_GRAPH,
+  nodes: [
+    CLASS_GRAPH.nodes[0],
+    node("report", "debug.log", { severity: "error", "default:message": "Health is missing" }, 420, 0),
+  ],
+  edges: [{ id: "tick.execOut>report.execIn", source: "tick", sourceHandle: "execOut", target: "report", targetHandle: "execIn" }],
+} as unknown as SerializedGraph;
+
 const graphPanel = (page: Page) => page.getByTestId("graph-panel");
 const printNode = (page: Page) => graphPanel(page).locator('.react-flow__node[data-id="print"]');
 const tickIndex = (page: Page) => page.evaluate(() => (globalThis as TestHost).__hapticPlayTest.tickIndex());
@@ -100,5 +110,40 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
   await expect(page.getByTestId("play-break-resume")).toHaveCount(0);
 
   await page.getByTestId("play-overlay-close").click();
+  await expect(overlay).toHaveCount(0, { timeout: 30_000 });
+});
+
+test("Play stopped by an error says what it is and where until it resumes", async ({ page }) => {
+  test.setTimeout(240_000);
+  await openMinimalTestProject(page);
+  await openMainScene(page);
+  expect(await page.evaluate((graph) => (globalThis as TestHost).__hapticTest.setMainGraphContent(graph), ERROR_GRAPH)).toBe(true);
+
+  await acceptUnsavedPlayPrompts(page);
+  await page.getByTestId("play-preview").click();
+  const overlay = page.getByTestId("play-overlay");
+  await expect(overlay).toHaveAttribute("data-play-break", "", { timeout: 60_000 });
+  await expect(page.getByTestId("focused-graph-node")).toHaveAttribute("data-node-id", "report");
+  const error = page.getByTestId("debug-step-island").getByTestId("simulation-error-stop");
+  await expect(error).toHaveText("Health is missing");
+  await expect(error).toHaveAttribute("aria-label", "Stopped on an error in Main: Health is missing");
+
+  // From the Scene, choosing it goes back to the node.
+  await page.locator('[data-testid="document-tab"][data-document-kind="scene"]').getByTestId("document-tab-select").click();
+  await expect(graphPanel(page).locator('.react-flow__node[data-id="report"]')).toBeHidden();
+  await error.click();
+  await expect(graphPanel(page).locator('.react-flow__node[data-id="report"]')).toBeVisible();
+
+  // The same node never pauses again.
+  await page.getByTestId("play-break-resume").click();
+  await expect(overlay).toBeVisible();
+  await expect(error).toHaveCount(0);
+  await page.getByTestId("play-overlay-close").click();
+  await expect(overlay).toHaveCount(0, { timeout: 30_000 });
+
+  // A new session stops there again; Stop ends it from the editor.
+  await page.getByTestId("play-preview").click();
+  await expect(overlay).toHaveAttribute("data-play-break", "", { timeout: 60_000 });
+  await page.getByTestId("play-break-stop").click();
   await expect(overlay).toHaveCount(0, { timeout: 30_000 });
 });

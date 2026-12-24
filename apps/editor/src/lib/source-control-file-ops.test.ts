@@ -100,4 +100,17 @@ describe("applyLockTransfers", () => {
     );
     expect(transferred).toEqual(["assets/a.hasset->assets/b.hasset"]);
   });
+
+  it("moves the other locks when one cannot move, then reports every failure", async () => {
+    const pairs = ["a", "b", "c", "d", "e", "f"].map((name) => ({ from: `assets/${name}.hasset`, to: `assets/Moved/${name}.hasset` }));
+    const moved: string[] = [];
+    const transfer = (...failing: string[]) => applyLockTransfers(pairs, () => "mine", async (from) => {
+      if (failing.some((name) => from === `assets/${name}.hasset`)) throw new Error(`No lock for ${from}.`);
+      moved.push(from);
+    });
+    await expect(transfer("b")).rejects.toThrow(/^No lock for assets\/b\.hasset\.$/);
+    expect(moved).toEqual(["a", "c", "d", "e", "f"].map((name) => `assets/${name}.hasset`));
+    await expect(transfer("a", "b")).rejects.toThrow(/^No lock for assets\/a\.hasset; No lock for assets\/b\.hasset$/);
+    await expect(transfer("a", "b", "c", "d", "e")).rejects.toThrow(/assets\/c\.hasset; and 2 more$/);
+  });
 });

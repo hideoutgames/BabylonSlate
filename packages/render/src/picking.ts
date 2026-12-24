@@ -66,24 +66,33 @@ export function pickAtCanvas(
     return null;
   }
   const meshName = actorMeshName(pick.pickedMesh);
-  const match = /^actor-(\d+)$/.exec(meshName);
   return {
     meshName,
-    slotId: match ? Number(match[1]) : null,
+    slotId: actorMeshSlot(meshName),
     hit: pick,
   };
 }
 
 /**
- * Editor tap pick: GPU object-ID pass (matches deformed geometry), falling
- * back to the CPU ray when the GPU pass is unavailable or not ready.
+ * Tap pick of the editor viewport and Simulation Edit: GPU object-ID pass
+ * (matches deformed geometry), falling back to the CPU ray when the GPU pass is
+ * unavailable or not ready. `eligible` as `pickAtCanvas` takes it.
  */
 export async function pickActorMeshName(
   scene: Scene,
   canvasX: number,
   canvasY: number,
+  eligible?: (mesh: AbstractMesh) => boolean,
 ): Promise<string | null> {
-  const mesh = await gpuPickMesh(scene, canvasX, canvasY);
+  const mesh = await gpuPickMesh(scene, canvasX, canvasY, eligible);
   if (mesh !== undefined) return mesh ? actorMeshName(mesh) : null;
-  return pickAtCanvas(scene, canvasX, canvasY)?.meshName ?? null;
+  // The view closed while the pass waited.
+  if (scene.isDisposed) return null;
+  return pickAtCanvas(scene, canvasX, canvasY, eligible)?.meshName ?? null;
+}
+
+/** The slot of a Play actor's mesh name (`actor-<slot>`), or null for any other mesh. */
+export function actorMeshSlot(meshName: string | null): number | null {
+  const match = meshName === null ? null : /^actor-(\d+)$/.exec(meshName);
+  return match ? Number(match[1]) : null;
 }

@@ -59,6 +59,8 @@ export function treeAssetLocksKey(
 
 /** What the mounted grid window, its thumbnails and its tile locks read. */
 export interface ContentBrowserMountedTilesDeps {
+  /** What the grid lists: the open folder, the search and the filters. */
+  view: string;
   gridItems: readonly ContentBrowserGridItem[];
   hidden: boolean;
   classParentOf: (id: string) => string | null;
@@ -74,6 +76,7 @@ export interface ContentBrowserMountedTilesDeps {
  */
 export function useContentBrowserMountedTiles(deps: ContentBrowserMountedTilesDeps) {
   const {
+    view,
     gridItems,
     hidden,
     classParentOf,
@@ -92,6 +95,7 @@ export function useContentBrowserMountedTiles(deps: ContentBrowserMountedTilesDe
   const { scrollerRef, attachScroller, slice, spacerHeight } = useContentBrowserGridWindow(
     gridItems.length,
     hidden,
+    view,
   );
 
   const mountedTextureGuids = useMemo(() => {

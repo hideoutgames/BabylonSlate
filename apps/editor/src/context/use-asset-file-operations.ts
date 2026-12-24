@@ -355,22 +355,24 @@ export function useAssetFileOperations({
         if (error !== NOTHING_TO_REWRITE) throw error;
         // No document holds the member now, but a step recorded earlier can.
         dropMemberHistory();
+        if (change.kind === "removeEnumMember") await retireRewrittenHistory(new Set([request.typeDocumentId]));
         bump();
         return { assets: 0, keptMapKeys: 0 };
       }
       // The rewrite is the editor's own write, not an external change.
       await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
       for (const open of loaded()) keptMapKeys += rewriter(open.content, open.ref.path).keptMapKeys;
-      // Open tabs follow, as after a rename. The type's own tab made this edit: only its saved content changes, and the
-      // edit stays its own Undo step.
+      // Open tabs follow, as after a rename. The type's own tab made this edit: only its saved content changes.
       const rewritten = followFileRewrite((content, doc) => ((doc.id === request.typeDocumentId
         ? changedTypePayload(content, request)
         : rewriter(content, doc.ref.path).content) ?? content) as DocumentContent);
-      // Not undoable, as an asset rename: old edit commands must not bring the old values back.
-      rewritten.delete(request.typeDocumentId);
+      // Not undoable, as an asset rename: old edit commands must not bring the old values back, nor an Enum's tab the
+      // member without them. A Structure field's delete stays its tab's own Undo step.
+      if (change.kind === "removeEnumMember") rewritten.add(request.typeDocumentId);
+      else rewritten.delete(request.typeDocumentId);
       await retireRewrittenHistory(rewritten);
       dropMemberHistory();
-      await journalRewritten(new Set([request.typeDocumentId]));
+      if (change.kind === "removeStructField") await journalRewritten(new Set([request.typeDocumentId]));
       bump();
       const users = new Set([...written.filter((path) => path !== typePath), ...openChanges.map((doc) => doc.ref.path)]);
       return { assets: users.size, keptMapKeys };

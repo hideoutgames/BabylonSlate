@@ -252,6 +252,37 @@ describe("ParticleEmitterEditor", () => {
     expect(screen.queryByTestId("particle-bound-rate")).toBeNull();
   });
 
+  it("keeps both bindings when a rename or a new target would give one name two types", async () => {
+    const history = renderWithHistory(normalizeParticleEmitterPayload({
+      ...createDefaultParticleEmitterPayload(),
+      bindings: [
+        { target: "spawn.rateScale", parameterName: "Intensity", defaultValue: [2] },
+        { target: "init.colorTint", parameterName: "Glow", defaultValue: [1, 0, 0, 1] },
+        { target: "init.sizeScale", parameterName: "Intensity", defaultValue: [3] },
+      ],
+    }));
+    const rename = (target: string, text: string) => {
+      const name = screen.getByTestId(`property-binding-${target}-name`);
+      fireEvent.change(name, { target: { value: text } });
+      fireEvent.blur(name);
+    };
+    const names = () => history.read().bindings.map((binding) => [binding.target, binding.parameterName]);
+
+    // A Color cannot take a Float's name.
+    rename("init.colorTint", "Intensity");
+    expect(names()).toEqual([["spawn.rateScale", "Intensity"], ["init.colorTint", "Intensity_1"], ["init.sizeScale", "Intensity"]]);
+    expect(history.read().bindings[1]!.defaultValue).toEqual([1, 0, 0, 1]);
+
+    // Neither can a Float whose target becomes a Vector3, while another Float keeps the name.
+    fireEvent.click(screen.getByTestId("property-binding-init.sizeScale-target"));
+    const gravity = await screen.findByRole("option", { name: "Gravity" });
+    fireEvent.pointerDown(gravity);
+    fireEvent.click(gravity);
+    await waitFor(() => expect(names()).toEqual([
+      ["spawn.rateScale", "Intensity"], ["init.colorTint", "Intensity_1"], ["forces.gravity", "Intensity_2"],
+    ]));
+  });
+
   it("opens a P17-shaped document with the new module defaults", () => {
     renderWithHistory({
       textureGuid: "tex-1",

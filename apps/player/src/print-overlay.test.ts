@@ -8,7 +8,7 @@ type FakeNode = {
   textContent: string;
   children: FakeNode[];
   appendChild: (child: FakeNode) => FakeNode;
-  replaceChildren: (...nodes: FakeNode[]) => void;
+  insertBefore: (child: FakeNode, before: FakeNode | null) => FakeNode;
   remove: () => void;
 };
 
@@ -19,12 +19,15 @@ function fakeNode(): FakeNode {
     hidden: false,
     textContent: "",
     children: [],
-    appendChild(child) {
-      node.children.push(child);
+    appendChild: (child) => node.insertBefore(child, null),
+    insertBefore(child, before) {
+      child.remove();
+      node.children.splice(before ? node.children.indexOf(before) : node.children.length, 0, child);
+      child.remove = () => {
+        node.children = node.children.filter((entry) => entry !== child);
+        child.remove = () => {};
+      };
       return child;
-    },
-    replaceChildren(...nodes) {
-      node.children = nodes;
     },
     remove() {},
   };
@@ -58,6 +61,43 @@ describe("mountPlayerPrintOverlay", () => {
     vi.advanceTimersByTime(16);
     expect(host.children).toHaveLength(0);
     expect(host.hidden).toBe(true);
+    overlay.dispose();
+  });
+
+  it("lists the newest print first, as editor Play does", () => {
+    vi.useFakeTimers();
+    const parent = fakeNode();
+    vi.stubGlobal("document", { createElement: () => fakeNode() });
+
+    const overlay = mountPlayerPrintOverlay(parent as unknown as HTMLElement);
+    for (const message of ["first", "second"]) overlay.applyPrint({ message, key: message, duration: 5 });
+    expect(parent.children[0]!.children.map((row) => row.textContent)).toEqual(["second", "first"]);
+    overlay.dispose();
+  });
+
+  it("keeps the rows of earlier prints, writing only the new one or the one whose key prints again", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const parent = fakeNode();
+    const createElement = vi.fn(() => fakeNode());
+    vi.stubGlobal("document", { createElement });
+
+    const overlay = mountPlayerPrintOverlay(parent as unknown as HTMLElement);
+    const rows = () => [...parent.children[0]!.children];
+    for (const message of ["one", "two", "three"]) overlay.applyPrint({ message, key: message, duration: message === "two" ? 1 : 5 });
+    const [three, two, one] = rows();
+    createElement.mockClear();
+    overlay.applyPrint({ message: "one again", key: "one", duration: 5, color: { x: 1, y: 0, z: 0, w: 1 } });
+    expect(createElement).not.toHaveBeenCalled();
+    expect(rows()).toEqual([three, two, one]);
+    expect([one!.textContent, one!.style.color]).toEqual(["one again", "rgba(255, 0, 0, 1)"]);
+    overlay.applyPrint({ message: "four", key: "", duration: 5 });
+    expect(createElement).toHaveBeenCalledOnce();
+    expect(rows().map((row) => row.textContent)).toEqual(["four", "three", "two", "one again"]);
+    expect(rows()[3]).toBe(one);
+    vi.advanceTimersByTime(1_000);
+    expect(rows().map((row) => row.textContent)).toEqual(["four", "three", "one again"]);
+    expect(rows()[1]).toBe(three);
     overlay.dispose();
   });
 

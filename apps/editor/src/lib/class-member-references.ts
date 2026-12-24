@@ -1,5 +1,5 @@
 import type { SerializedGraph } from "@haptic/core";
-import type { ClassMemberEditContext } from "./class-members";
+import { implementsInterface, type ClassMemberEditContext } from "./class-members";
 import type { MemberReferenceTarget } from "./member-references";
 
 /** The Class tree row fields that say what a member is. */
@@ -58,7 +58,10 @@ export function classMemberReferenceTargets(
         break;
       case "interface": {
         const interfaceGuid = declared?.assetGuid ?? row.assetGuid;
-        if (interfaceGuid) targets.push({ kind: "interface", classId, interfaceGuid });
+        // Its calls stay valid while another row or a parent implements it.
+        const deleted = new Set(rows.map((deletedRow) => deletedRow?.detail));
+        const kept = (graph.members ?? []).filter((member) => !deleted.has(member.id));
+        if (interfaceGuid && !implementsInterface(kept, interfaceGuid, context)) targets.push({ kind: "interface", classId, interfaceGuid });
         break;
       }
     }

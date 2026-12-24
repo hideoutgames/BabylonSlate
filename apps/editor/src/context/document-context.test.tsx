@@ -381,6 +381,39 @@ describe("DocumentProvider actions and route", () => {
     expect(seen.actions!.rememberedEditorCamera(MAIN_SCENE_ID)).toEqual(pose);
   });
 
+  it("remembers a closed tab without a Save All, so the project reopens without it", async () => {
+    const actions = await openProject();
+    const classRef = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.openDocument(classRef));
+    await act(() => actions.saveAll());
+    const activity = vi.fn();
+    const writes = vi.spyOn(ProjectService.prototype, "saveLayouts");
+    const unsubscribe = actions.subscribeLayoutActivity(activity);
+    try {
+      // Going to another tab changes nothing a reopened project restores.
+      act(() => actions.setActiveDocument(MAIN_SCENE_ID));
+      await act(() => actions.writeLayout());
+      expect(writes).not.toHaveBeenCalled();
+      expect(activity).not.toHaveBeenCalled();
+      act(() => actions.closeDocument(documentId(classRef)));
+      expect(activity).toHaveBeenCalledExactlyOnceWith("changed");
+      await act(() => actions.writeLayout());
+      expect(writes).toHaveBeenCalledOnce();
+      await act(() => actions.writeLayout());
+      expect(writes).toHaveBeenCalledOnce();
+    } finally {
+      unsubscribe();
+      writes.mockRestore();
+    }
+    // A forced close writes no layout, as a reload does not.
+    const listed = documents().listedProjects.find((project) => project.label === "Stable")!;
+    await act(() => actions.forceCloseProject());
+    await act(() => actions.openListedProject(listed));
+    expect(documents().openDocuments.map((doc) => doc.id)).toContain(MAIN_SCENE_ID);
+    expect(documents().openDocuments.map((doc) => doc.id)).not.toContain(documentId(classRef));
+  });
+
   it("writes a camera-only change to layout.json without a Save All, only when it changed and only while writes are allowed", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
@@ -394,23 +427,23 @@ describe("DocumentProvider actions and route", () => {
     const storedCameras = async () =>
       (JSON.parse(await storage.readText("layout.json")) as { editorCameras?: Record<string, unknown> }).editorCameras;
     try {
-      await act(() => actions.writeEditorCameras());
+      await act(() => actions.writeLayout());
       expect(await storedCameras()).toEqual({ [guid]: pose });
       expect(documents().dirtyDocuments).toEqual([]);
       expect(documents().projectDirty).toBe(false);
       // Unchanged: nothing to write.
-      await act(() => actions.writeEditorCameras());
+      await act(() => actions.writeLayout());
       expect(writes).toHaveBeenCalledOnce();
       // Requests made while one waits in the queue share it.
       pose = { ...pose, pose3d: { ...pose.pose3d, radius: 30 } };
-      await act(() => Promise.all([actions.writeEditorCameras(), actions.writeEditorCameras()]));
+      await act(() => Promise.all([actions.writeLayout(), actions.writeLayout()]));
       expect(writes).toHaveBeenCalledTimes(2);
       expect(await storedCameras()).toEqual({ [guid]: pose });
       // Blocked project writes (as in a Simulation) write nothing.
       const release = actions.lockAuthoring("Read-only for this test");
       pose = { ...pose, pose3d: { ...pose.pose3d, radius: 40 } };
       try {
-        await act(() => actions.writeEditorCameras());
+        await act(() => actions.writeLayout());
       } finally { release(); }
       expect(writes).toHaveBeenCalledTimes(2);
     } finally {
@@ -548,6 +581,21 @@ describe("DocumentProvider actions and route", () => {
     await act(() => actions.renameAsset(asset.header.guid, "Hero"));
     await act(() => new Promise((resolve) => setTimeout(resolve, JOURNAL_FLUSH_DELAY_MS * 2)));
     expect(resolveJournalLines(await readJournalLines(derived, guid)).map((line) => line.docId)).toContain(MAIN_SCENE_ID);
+  });
+
+  it("counts an asset edit that changes nothing as held, and leaves the tab clean", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    for (const type of ["Material", "Tilemap"] as const) {
+      const asset = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type, name: `Same ${type}` }));
+      const ref = { kind: type === "Material" ? "material" : "tilemap", path: asset.path, label: type } as const;
+      await act(() => actions.openDocument(ref));
+      const open = () => documents().openDocuments.find((doc) => doc.id === documentId(ref))!;
+      expect(await act(() => actions.applyAssetDocumentChange(documentId(ref), { ...open().content as Record<string, unknown> })), type).toBe(true);
+      expect(open().dirty, type).toBe(false);
+    }
+    // A closed tab holds nothing.
+    expect(await act(() => actions.applyAssetDocumentChange("material:assets/Gone.material.hasset", {}))).toBe(false);
   });
 
   it("queues thumbnails for a saved Tileset and the Tilemaps that draw it, keyed by their saved revisions", async () => {
@@ -1168,6 +1216,33 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().tabOrder).not.toContain(SOURCE_CONTROL_ID);
   });
 
+  it("refuses a Parent Class change of a Class someone else has locked, also after Edit Anyway", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const bytes = await storage.readBinary(MAIN_CLASS_FILE);
+    const fake = new FakeLockProvider();
+    fake.addTheirs(MAIN_CLASS_FILE, "Teammate");
+    const hosts = await signedInHosts();
+    await act(() => documents().sourceControl.configure({
+      settings: MANUAL_SOURCE_CONTROL, projectKey: documents().projectGuid, platform: "electron", testMode: true, hosts, fake,
+    }));
+    await act(() => documents().sourceControl.refresh());
+    act(() => documents().sourceControl.setEditAnyway(MAIN_CLASS_FILE));
+    // The tab itself can be edited now; the file cannot be written.
+    const graph = actions.getOpenDocuments().find((doc) => doc.id === id)!.content as SerializedGraph;
+    expect(await act(() => actions.applyGraphChange(id, { ...graph, members: [{ id: "speed", kind: "variable", name: "Speed", typeId: "float" }] }))).toBe(true);
+    expect(await act(() => actions.reparentClassDocument(id, "Hero"))).toBe("Locked by Teammate. You can't save it until they release the lock.");
+    expect(await storage.readBinary(MAIN_CLASS_FILE)).toEqual(bytes);
+    expect(documents().assetRegistry!.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Actor");
+  });
+
   it("refuses to rewrite a Scene someone else has locked when a Class or Material it uses is deleted", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
@@ -1379,6 +1454,23 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().externalChangePrompt).toBeNull();
   });
 
+  it("keeps asking about a changed document when a lock that came and went kept it from being reloaded", async () => {
+    const { actions, sceneOutside, rescan } = await openSceneAndStats();
+    const moved = await sceneOutside(5);
+    await rescan();
+    const asked = documents().externalChangePrompt;
+    expect(asked).toMatchObject({ kind: "reload-clean", cleanChangedPaths: [MAIN_SCENE_FILE] });
+    await act(async () => {
+      const reload = actions.confirmExternalChangeReloadDocs([MAIN_SCENE_FILE]);
+      actions.lockAuthoring("Read-only during a session.")();
+      expect(await reload).toBeNull();
+    });
+    expect(documents().externalChangePrompt).toEqual(asked);
+    await act(() => actions.confirmExternalChangeReloadDocs([MAIN_SCENE_FILE]));
+    expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(moved.actors[0]!.transform.position);
+    expect(documents().externalChangePrompt).toBeNull();
+  });
+
   it.each(["Reload From Disk", "Keep Edits"])("still asks about a changed document a later rescan did not find again, answered with %s", async (answer) => {
     const { actions, stats, statsId, hp, sceneOutside, statsOutside, rescan } = await openSceneAndStats();
     await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));
@@ -1436,7 +1528,9 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project" });
     const before = documents().projectDocument;
 
-    await act(() => actions.confirmExternalChangeReloadProject());
+    await act(async () => {
+      expect(await actions.confirmExternalChangeReloadProject()).toMatch(/^The project could not be read: .*JSON/);
+    });
     expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-project", error: expect.stringMatching(/^The project could not be read: .*JSON/) });
     expect(documents().projectDocument).toBe(before);
     expect(actions.getOpenDocuments().find((doc) => doc.id === statsId)).toMatchObject({ content: hp(10), dirty: true });
@@ -1517,14 +1611,17 @@ describe("DocumentProvider actions and route", () => {
       return original.call(this, kind, path);
     });
     try {
-      let pending!: Promise<void>;
+      let pending!: Promise<string[] | null>;
       act(() => { pending = actions.confirmExternalChangeReloadDocs([MAIN_SCENE_FILE]); });
       await waitFor(() => expect(finishRead).toBeTypeOf("function"));
       act(() => {
         const release = actions.lockAuthoring("Read-only during a session.");
         release();
       });
-      await act(async () => { finishRead(stored); await pending; });
+      await act(async () => {
+        finishRead(stored);
+        expect(await pending).toBeNull();
+      });
       expect(openScene(MAIN_SCENE_ID)).toBe(authored);
       expect(documents().canUndoActiveDocument).toBe(true);
       act(() => actions.undoActiveDocument());
@@ -2945,6 +3042,34 @@ describe("DocumentProvider Save All and files someone else has locked", () => {
     act(() => actions.dismissSaveFailed());
     expect(await act(() => actions.saveAll("play"))).toBe("locked");
     expect(documents().saveFailed?.purpose).toBe("play");
+  });
+
+  it("refuses an import that would add bones to a Skeleton a teammate has locked, and imports nothing", async () => {
+    await openProject();
+    const registry = documents().assetRegistry!;
+    const rig = (joints: string[]) => new TextEncoder().encode(JSON.stringify({
+      asset: { version: "2.0" },
+      nodes: [
+        ...joints.map((name, index) => ({ name, translation: [0, 0.5, 0], ...(index + 1 < joints.length ? { children: [index + 1] } : {}) })),
+        { name: "Body", mesh: 0, skin: 0 },
+      ],
+      meshes: [{ primitives: [] }],
+      skins: [{ joints: joints.map((_, index) => index) }],
+    }));
+    const knight = await act(() => registry.importFile("project", "", "knight.gltf", rig(["Hips", "Spine"])));
+    const skeleton = knight.find((asset) => asset.header.type === "Skeleton")!;
+    const fake = new FakeLockProvider();
+    fake.addTheirs(skeleton.path, "Teammate");
+    const hosts = await signedInHosts();
+    await act(() => documents().sourceControl.configure({
+      settings: MANUAL_SOURCE_CONTROL, projectKey: documents().projectGuid, platform: "electron", testMode: true, hosts, fake,
+    }));
+    await act(() => documents().sourceControl.refresh());
+
+    await expect(act(() => registry.importFile("project", "", "rogue.gltf", rig(["Hips", "Spine", "Head"]))))
+      .rejects.toThrow(/^Can't change the Skeleton knight_Skeleton\. Locked by Teammate\./);
+    expect(registry.getByGuid(skeleton.header.guid)!.header.payload.bones).toHaveLength(2);
+    expect(registry.list().filter((asset) => asset.header.name.startsWith("rogue"))).toEqual([]);
   });
 
   it("settles each document it wrote when a later one fails on a full disk, and names the full disk", async () => {

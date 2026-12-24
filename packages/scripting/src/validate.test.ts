@@ -1149,6 +1149,30 @@ describe("validateGraphs", () => {
     expect(uses.every((d) => d.nodeId === "set")).toBe(true);
   });
 
+  it.each(["variables.get", "variables.set", "variables.getValidated"])("reports a pasted %s of another Class's variable, and not of a parent's or a wired object's", (typeId) => {
+    const members: ClassMemberSymbol[] = [{ id: "health", name: "Health", kind: "variable", classId: "Hero", typeId: "float" }];
+    const parents: Record<string, string> = { Hero: "Actor", Boss: "Hero", Door: "Actor", Actor: "Object" };
+    const isSubclassOf = (child: string, parent: string): boolean =>
+      child === parent || (parents[child] !== undefined && isSubclassOf(parents[child], parent));
+    const missing = (classId: string, implicitSelf: boolean) =>
+      validateGraphs([{
+        id: "main",
+        kind: "event",
+        nodes: [flowEntry(), {
+          id: "use", typeId, position: { x: 0, y: 0 },
+          pins: [pin("execIn", "exec", "in", EXEC), pin("value", "Health", typeId === "variables.set" ? "in" : "out", FLOAT)],
+          properties: { variableId: "health", variableName: "Health", classId: "Hero", implicitSelf },
+        }],
+        edges: [execThen("entry", "use")],
+      }], { assetGuid: classId, classId, members, hierarchy: { isSubclassOf } })
+        .filter((entry) => entry.code === "member.missing_variable").map((entry) => entry.message);
+
+    expect(missing("Door", true)).toEqual(["Door does not have the variable Health of Hero. Choose another variable or delete the node"]);
+    expect(missing("Hero", true)).toEqual([]);
+    expect(missing("Boss", true)).toEqual([]);
+    expect(missing("Door", false)).toEqual([]);
+  });
+
   it("errors when two locals of one function compile to the same identifier", () => {
     const local = (id: string, name: string, functionId: string) =>
       ({ id, name, kind: "variable" as const, classId: "Hero", functionId });
@@ -1795,7 +1819,11 @@ describe("validateGraphs", () => {
         },
       ],
     });
-    expect(diags.some((d) => d.code === "type.unbound_struct")).toBe(true);
+    // The declaration names its variable, which the row selects; the nodes that use the type name themselves.
+    expect(diags.filter((d) => d.code === "type.unbound_struct" && !d.nodeId).map(({ message, memberId }) => [message, memberId])).toEqual([
+      ['"Stats" has no Structure chosen. Choose one in the Inspector.', "var-1"],
+    ]);
+    expect(diags.some((d) => d.code === "type.unbound_struct" && d.nodeId === "get")).toBe(true);
     expect(diags.some((d) => d.code === "type.unbound_enum")).toBe(true);
   });
 
@@ -2884,18 +2912,38 @@ describe("wire diagnostics name nodes, pins and types as the editor shows them",
     exec.edges = exec.edges.filter((edge) => edge.targetNodeId !== "dst" || edge.targetPinId !== "execIn");
     exec.droppedEdges = [{ id: "x", sourceNodeId: "entry", sourcePinId: "execOut", targetNodeId: "dst", targetPinId: "exec" }];
     expect(report(exec)).toEqual([["error",
-      "The execution wire from Event Begin Play to Set Actor Location names pin \"exec\", which Set Actor Location does not have, so Set Actor Location never runs from it. Reconnect the wire to an existing pin, or delete it.",
+      "The execution wire from Event Begin Play to Set Actor Location names pin \"exec\", which Set Actor Location does not have, so Set Actor Location never runs from it. Choose Refresh Node on either node to remove the wire, then connect the pins you want.",
       "dst", undefined, "entry"]]);
     // A data wire from a pin the source lacks into an optional input: it reads its default.
     const data = wire(pin("out", "Out", "out", VEC3), pin("location", "Location", "in", VEC3, "data", true));
     data.droppedEdges = [{ id: "d", sourceNodeId: "src", sourcePinId: "removed", targetNodeId: "dst", targetPinId: "location" }];
     expect(report(data)).toEqual([["warning",
-      "The wire from Make Vector2 to Set Actor Location input \"Location\" names pin \"removed\", which Make Vector2 does not have, so Set Actor Location reads its default there. Reconnect the wire to an existing pin, or delete it.",
+      "The wire from Make Vector2 to Set Actor Location input \"Location\" names pin \"removed\", which Make Vector2 does not have, so Set Actor Location reads its default there. Choose Refresh Node on either node to remove the wire, then connect the pins you want.",
       "dst", "location", "src"]]);
     // Into a required input it is an error.
     const required = wire(pin("out", "Out", "out", VEC3), { ...pin("location", "Location", "in", VEC3), mustBeSet: true });
     required.droppedEdges = data.droppedEdges;
     expect(report(required).map(([severity]) => severity)).toEqual(["error"]);
+  });
+
+  it("says whose member a dropped wire's pin was, not the member's id", () => {
+    const full = new NodeRegistry();
+    for (const [id, title] of [["flow.entry", "Event Begin Play"], ["enum.switch", "Switch on Enum"], ["test.target", "Set Actor Location"], ["struct.make", "Make Struct"]] as const) {
+      full.register({ id, title, category: "test", pins: () => [], codegen: () => {} });
+    }
+    const typed = (id: string, typeId: string, title: string): GraphNode =>
+      ({ id, typeId, position: { x: 0, y: 0 }, properties: { title }, pins: [pin("execIn", "Exec", "in", EXEC), pin("out", "Out", "out", VEC3)] });
+    const graph = wire(pin("out", "Out", "out", VEC3), pin("location", "Location", "in", VEC3, "data", true));
+    graph.nodes.push(typed("switch", "enum.switch", "Switch on Forge State"), typed("make", "struct.make", "Make Stats"));
+    graph.edges = [execThen("entry", "dst"), { id: "made", sourceNodeId: "make", sourcePinId: "out", targetNodeId: "dst", targetPinId: "location" }];
+    graph.droppedEdges = [
+      { id: "case", sourceNodeId: "switch", sourcePinId: "case:0bfbb1fe", targetNodeId: "dst", targetPinId: "execIn" },
+      { id: "field", sourceNodeId: "entry", sourcePinId: "value", targetNodeId: "make", targetPinId: "0c1d" },
+    ];
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry: full }).filter((entry) => entry.code === "ref.missing_pin").map((entry) => entry.message)).toEqual([
+      "The execution wire from Switch on Forge State to Set Actor Location is of a case Switch on Forge State no longer has, so Set Actor Location never runs from it. Choose Refresh Node on either node to remove the wire, then connect the pins you want.",
+      "The wire from Event Begin Play to Make Stats is of a field Make Stats no longer has, so Make Stats reads its default there. Choose Refresh Node on either node to remove the wire, then connect the pins you want.",
+    ]);
   });
 
   it("reports a node of a type nothing registers, unless it is disabled", () => {

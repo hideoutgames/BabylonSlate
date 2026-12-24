@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { AssetRegistry, projectContentRoot } from "@haptic/assets";
+import { createActor, createDefaultScene, identitySerializedTransform } from "@haptic/core";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { DocumentWorkspace } from "./document-workspace";
 import type { OpenDocument } from "../services/document-service";
@@ -11,6 +12,7 @@ const state = vi.hoisted(() => ({
   mountedIds: new Set<string>(),
   tabs: [] as string[],
   documents: null as OpenDocument[] | null,
+  simulationDocumentId: null as string | null,
   passthrough: ({ children }: { children: ReactNode }) => children,
 }));
 
@@ -61,6 +63,11 @@ vi.mock("../context/prefab-editing-context", () => ({
 }));
 vi.mock("../context/graph-editing-context", () => ({
   GraphEditingProvider: state.passthrough,
+  useGraphEditing: () => ({ setSelectedMemberId: () => {} }),
+  useGraphSelection: () => ({ selectedNodeIds: [], selectedMemberId: null }),
+}));
+vi.mock("../context/project-search-context", () => ({
+  useProjectSearch: () => ({ pendingTarget: null, clearPendingTarget: () => {} }),
 }));
 vi.mock("../context/scene-editing-context", () => ({
   SceneEditingProvider: (props: {
@@ -84,6 +91,11 @@ vi.mock("../shell/dockview-shell", () => ({
     <div data-testid="prefab-docks" data-prefab={String(actorPrefab)} data-kind={documentKind} />
   ),
 }));
+vi.mock("../context/play-context", () => ({ useOptionalPlay: () => ({ simulationDocumentId: state.simulationDocumentId }) }));
+vi.mock("./tab-registry-state", () => ({
+  TabRegistryState: ({ live, children }: { live: boolean; children: ReactNode }) => <div data-live={String(live)}>{children}</div>,
+}));
+vi.mock("./text-editor-workspace", () => ({ TextEditorWorkspace: () => null }));
 vi.mock("./document-lock-banner", () => ({ DocumentLockBanner: () => null }));
 vi.mock("./code-asset-editor", () => ({
   CodeAssetEditor: ({ active }: { active: boolean }) => <div data-testid="code-editor-stub" data-active={String(active)} />,
@@ -163,6 +175,34 @@ describe("Code tab", () => {
     const workspace = screen.getByTestId("document-workspace-code");
     expect((await screen.findByTestId("code-editor-stub")).getAttribute("data-active")).toBe("true");
     expect(workspace.querySelector("[data-testid='prefab-docks']")).toBeNull();
+  });
+});
+
+describe("tabs behind another", () => {
+  it("follow no saves, except a running Simulation's, the pinned tabs and a text tab", () => {
+    state.tabs = ["front", "behind", "simulated", "source-control", "text-editor:note"];
+    state.mountedIds = new Set(state.tabs);
+    state.simulationDocumentId = "simulated";
+    const kinds: Record<string, string> = { "source-control": "source-control", "text-editor:note": "text-editor" };
+    state.documents = state.tabs.map((id) => ({ id, ref: { kind: kinds[id] ?? "graph", path: `assets/${id}.class.hasset`, label: id }, content: { nodes: [], edges: [] }, layout: null, dirty: false }) as OpenDocument);
+    try {
+      const { container } = render(<DocumentWorkspace />);
+      expect([...container.querySelectorAll("[data-live]")].map((tab) => tab.getAttribute("data-live"))).toEqual(["true", "false", "true", "true", "true"]);
+    } finally { state.simulationDocumentId = null; }
+  });
+
+  it.each([true, false])("a Scene follows them there while its NavMesh bakes at every save (Auto Bake on Save: %s)", (autoBakeOnSave) => {
+    state.tabs = ["front", "level"];
+    state.mountedIds = new Set(state.tabs);
+    const navMesh = createActor("nav", "NavMesh", {
+      components: [{ id: "navmesh", classId: "NavMeshComponent", properties: { autoBakeOnSave }, transform: identitySerializedTransform() }],
+    });
+    state.documents = [
+      { id: "front", ref: { kind: "graph", path: "assets/front.class.hasset", label: "front" }, content: { nodes: [], edges: [] }, layout: null, dirty: false },
+      { id: "level", ref: { kind: "scene", path: "assets/level.scene.hasset", label: "level" }, content: { ...createDefaultScene(), actors: [navMesh] }, layout: null, dirty: false },
+    ];
+    const { container } = render(<DocumentWorkspace />);
+    expect([...container.querySelectorAll("[data-live]")].map((tab) => tab.getAttribute("data-live"))).toEqual(["true", String(autoBakeOnSave)]);
   });
 });
 

@@ -4,9 +4,9 @@ import { encodeAssetDocument } from "./asset-document";
 import { encodeHasset, MAX_HASSET_HEADER_BYTES } from "./hasset";
 import { createVfsBlobStore } from "./blob-store";
 import { projectContentRoot } from "./content-root";
-import { AccountedPayloadLoader, readAssetCatalog, SPECULATIVE_CATALOG_READ_BYTES } from "./payload-loader";
+import { AccountedPayloadLoader, readAssetCatalog, SPECULATIVE_CATALOG_READ_BYTES, writtenAssetCatalog } from "./payload-loader";
 import { AssetRegistry } from "./registry";
-import type { StorageReadOptions } from "@haptic/core";
+import { isStorageNotFound, type StorageReadOptions } from "@haptic/core";
 
 async function fixture() {
   const storage = new MemoryStorageAdapter("documents");
@@ -317,6 +317,26 @@ describe("bounded catalog and payload loading", () => {
     // Grown since it was listed: the hinted read is short of the header, and the rest is read after it.
     expect(await readAssetCatalog(storage, path, {}, 20)).toEqual(exact);
     await expect(readAssetCatalog(storage, "assets/missing.hasset", {}, 4096)).rejects.toThrow("File not found");
+  });
+
+  it.each([["strong", MemoryStorageAdapter], ["weak", WeakRevisionStorage]] as const)(
+    "takes the catalog of a write on %s storage from its bytes, as a read of the file would find it", async (_, Adapter) => {
+      const storage = new Adapter("documents");
+      await storage.openDocumentsProject("written");
+      const bytes = await encodeHasset({ header, chunks: [chunk("a", new Uint8Array(40)), chunk("b", new Uint8Array(7))] });
+      const written = await storage.writeBinary("assets/new.hasset", bytes);
+      const revision = Adapter === WeakRevisionStorage ? "same-timestamp-and-size" : written.revision;
+      const reads = vi.spyOn(storage, "readBinaryRange");
+      const catalog = await writtenAssetCatalog(storage, "assets/new.hasset", bytes, { revision });
+      expect(reads).not.toHaveBeenCalled();
+      expect(catalog).toEqual(await readAssetCatalog(storage, "assets/new.hasset"));
+    });
+
+  it("asks once for a file that is missing", async () => {
+    const storage = await fixture();
+    const reads = vi.spyOn(storage, "readBinaryRange");
+    await expect(readAssetCatalog(storage, "assets/none.hasset", {}, 400)).rejects.toSatisfy(isStorageNotFound);
+    expect(reads).toHaveBeenCalledOnce();
   });
 
   it("rejects a revision change between a speculative read and the rest of its header", async () => {

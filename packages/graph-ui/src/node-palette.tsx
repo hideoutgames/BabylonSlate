@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { CatalogMenu, useDocumentation, type DocumentationNodeGraph, type DocumentationTarget } from "@haptic/editor-kit";
+import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { cn } from "@haptic/ui/lib/utils";
 import type { PaletteNode, SerializedPin } from "./graph-types";
@@ -254,6 +255,36 @@ export function NodePalette({
     [learnedScores, suggestedCopies],
   );
 
+  /** A search that finds nothing here but would without Context Sensitive says so, and offers to turn it off. */
+  const renderEmpty = ({ query, category, focusSearch }: { query: string; category: string | null; focusSearch: () => void }) => {
+    if (!contextSensitive || !query.trim()) return undefined;
+    // A chosen category hides nodes too: only those that would show without Context Sensitive count.
+    const hidden = searchPaletteNodes(paletteNodes ?? [], query, learnedScores)
+      .filter((node) => !allNodes.includes(node) && (category === null || node.category === category));
+    if (hidden.length === 0) return undefined;
+    const others = hidden.length === 1 ? "" : hidden.length === 2 ? " and 1 other node" : ` and ${hidden.length - 1} other nodes`;
+    return (
+      <div className="flex flex-col items-start gap-2 px-2 py-3 text-sm text-muted-foreground" data-testid="node-palette-hidden">
+        <p>
+          Context Sensitive hides <span className="text-foreground">{hidden[0]!.title}</span>{others}.
+        </p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          // A press keeps the focus where it is, so a touch opens no keyboard; the button goes away with the hint.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            setContextSensitive(false);
+            if (event.detail === 0) focusSearch();
+          }}
+        >
+          Turn Off Context Sensitive
+        </Button>
+      </div>
+    );
+  };
+
   if (!paletteNodes?.length) return null;
 
   return (
@@ -288,6 +319,7 @@ export function NodePalette({
           Context Sensitive
         </label>
       }
+      renderEmpty={renderEmpty}
       searchLabel="Search Nodes"
       searchPlaceholder="Search nodes"
       treeLabel={pinFiltered ? "Suggested Nodes" : "Nodes"}

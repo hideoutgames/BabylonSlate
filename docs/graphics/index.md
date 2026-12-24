@@ -32,7 +32,7 @@ Play keeps the shaders it compiled when you stop it, so the next Play in the sam
 
 **Scalability** sets quality per group: **Shadows**, **Resolution**, **Textures**, **Geometry**, **Water**, **Post-Processing** and **Lighting**. Pick a level for all groups with **Overall Quality**, or set groups individually. When groups differ, Overall Quality shows **Custom**.
 
-Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. Every device starts at Medium. The editor, Play and Preview Build use this device's Scalability, and a game you package starts with the Scalability of the device that packaged it, on every device that runs it: see [Quality in the packaged game](../publishing/index.md#quality-in-the-packaged-game). The project decides methods and values that depend on its content (its **Anti-Aliasing Method**, shadow look and **Occlusion Culling**, in **Project Settings > Rendering**); the device decides quality and cost. See [Scalability](../editor/settings.md#scalability) in Settings.
+Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. Every device starts at Medium. The editor and Play use this device's Scalability. A game you package, and a Preview Build, starts with the Scalability of the device that made it, or with the project's own **Packaged Scalability**, on every device that runs it: see [Quality in the packaged game](../publishing/index.md#quality-in-the-packaged-game). The project decides methods and values that depend on its content (its **Anti-Aliasing Method**, shadow look and **Occlusion Culling**, in **Project Settings > Rendering**); the device decides quality and cost. See [Scalability](../editor/settings.md#scalability) in Settings.
 
 | Level | Target device | Resolution Scale | Texture Budget | Local lights | Shadow Distance (m) | Screen-Space Shadows | Reflection Shadows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ With **Occlusion Culling** on (**Project Settings > Rendering > Pipeline**, on b
 - A Mesh component's **Occluder** chooses per object: **Auto**, **Always** (even when small on screen) or **Never**.
 - A shape hides things only while it is opaque, fills enough of the screen, and is not see-through or animated by its material.
 - Objects are only skipped when no part of them could be in view. Shadows, reflections, captures and picking still include them.
-- When a view keeps finding nothing to skip, occlusion culling checks less often, up to once every 33 frames, and draws everything in view in between. It goes back to every frame as soon as it skips something. The picture is the same either way; `stat draws` then shows the occlusion row as **idle**.
+- When a view keeps finding nothing to skip, occlusion culling checks less often, up to once every 33 frames, and draws everything in view in between. It goes back to every frame as soon as it skips something. The picture is the same either way; `stat draws` then shows **Occlusion** as **Idle**.
 - Scene viewports in the editor always cull, whatever the project says. To turn that off, clear **Occlusion Culling** under **Engine Settings** > **Viewport**. That setting does not change the project's.
 - In Play, `quality geometry occlusion on` or `off` switches it for the session (`quality reset` returns to the project's), and [Set Occlusion Culling](../scripting/class/set-occlusion-culling.md) does the same from a script; and `stat draws` shows how many objects it skipped and what that cost. `showocclusion on` shows the solid shapes it uses, and `freezeocclusion on` keeps the current view's result while you move with `freecam`, so you can see what it skipped.
 
@@ -99,6 +99,8 @@ A cap is paced in whole refreshes of the display, so every frame is the same len
 | 30 | 30 | 30 | 30 | 28.8 |
 | 60 | 60 | 45 | 60 | 48 |
 | 72 | 60 | 45 | 60 | 72 |
+
+While nothing on screen changes, such as in a menu or a puzzle waiting for a tap, the game keeps running every frame, but frames that would show the same picture again are not sent to the graphics chip, which saves battery and heat. The next frame that differs shows at once. A character's idle animation, a particle effect or a Material that uses Time keeps the picture changing.
 
 Haptic measures the display while the game runs, so the first frames after Play starts run at the cap itself until the measurement settles. A cap at or above the display's refresh rate runs once per refresh, like Display Refresh Rate. [Set Frame Cap](../scripting/class/set-frame-cap.md) changes the cap for the session.
 

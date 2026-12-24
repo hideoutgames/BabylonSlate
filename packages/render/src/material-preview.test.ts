@@ -31,6 +31,7 @@ import { encodeTriangleGlb, encodeUvHierarchyGlb } from "./glb-test-fixtures";
 import { SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
 import { installVirtualClock, POLL_MS } from "./virtual-clock-test-fixtures";
 import { visualMeshes } from "./visual-meshes";
+import { setGlobalParameterCatalog } from "./global-parameter-values";
 
 type Listener = (event: Event) => void;
 
@@ -267,6 +268,8 @@ describe("material preview scene", () => {
     host.applyMaterial(library.resolve(host.scene, "decal", createDefaultMaterialDocument("Stamp", "decal"))!);
     expect(host.flat).toBe(false);
     expect(host.decalStageMeshes().length).toBeGreaterThan(0);
+    // The stage's own pose, not one worked out again from where the camera was.
+    expect([host.camera.alpha, host.camera.beta, host.camera.radius].map((value) => Math.round(value * 1000) / 1000)).toEqual([-1.047, 0.95, 420]);
     host.applyMaterial(new StandardMaterial("surface", host.scene));
     expect(host.flat).toBe(true);
     expect(host.decalStageMeshes()).toHaveLength(0);
@@ -472,6 +475,8 @@ describe("material preview scene", () => {
     expect(camera.target.x).toBeCloseTo(2);
     expect(camera.target.y).toBeCloseTo(3);
     expect(camera.target.z).toBeCloseTo(4);
+    // Seen from the same angle and distance.
+    expect([camera.alpha, camera.beta, camera.radius]).toEqual([0, Math.PI / 2, 4]);
   });
 
   it("aims at visible glTF parts, not the hidden placeholder cube", () => {
@@ -921,6 +926,31 @@ describe("material preview presenter", () => {
     expect(buffer()).toEqual([2048, 1152]);
   });
 
+  it("reads the canvas's size once per layout change, since a read lays out the editor's own changes", async () => {
+    let resized = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(notify: () => void) { resized = notify; }
+      observe() {}
+      disconnect() { disconnect(); }
+    });
+    disposers.push(() => vi.unstubAllGlobals());
+    const host = await previewHost();
+    const canvas = new FakeCanvas();
+    let reads = 0, width = 320;
+    Object.defineProperty(canvas, "clientWidth", { get: () => { reads++; return width; } });
+    const presenter = createMaterialPreviewPresenter(host, canvas as unknown as HTMLCanvasElement);
+    const present = () => { presenter.present({ force: true }); return host.camera.outputRenderTarget!.getSize().width; };
+    expect([present(), present(), present()]).toEqual([320, 320, 320]);
+    expect(reads).toBe(1);
+    width = 200;
+    resized();
+    expect(present()).toBe(200);
+    expect(reads).toBe(2);
+    presenter.dispose();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
   it("clears the preview RTT on every scene render", async () => {
     const host = await previewHost();
     expect(host.scene.autoClear).toBe(true);
@@ -1058,7 +1088,7 @@ describe("material preview presenter", () => {
     async function staticPresenter(
       host: MaterialPreviewScene,
       canvas: FakeCanvas,
-      extra: { suspended?: () => boolean; animating?: () => boolean } = {},
+      extra: { suspended?: () => boolean; animating?: () => boolean; settleWhen?: () => boolean } = {},
     ) {
       let now = 0;
       const presenter = createMaterialPreviewPresenter(
@@ -1135,6 +1165,32 @@ describe("material preview presenter", () => {
       MeshBuilder.CreateBox("late-arrival", { size: 1 }, host.scene);
       presenter.present();
       expect(render).toHaveBeenCalledTimes(2);
+    });
+
+    it("draws again for a change made while a frame's pixels were still being read", async () => {
+      const host = await previewHost();
+      const render = vi.spyOn(host.scene, "render");
+      let loading = true;
+      const presenter = await staticPresenter(host, new FakeCanvas(), { settleWhen: () => !loading });
+      // Neither change is in the frame being read, so that frame settles nothing.
+      presenter.present();
+      loading = false;
+      await readbackDone();
+      presenter.present();
+      expect(render).toHaveBeenCalledTimes(2);
+      setGlobalParameterCatalog({ "11111111-1111-4111-8111-111111111111": [{ id: "tint", name: "Tint", type: "float", defaultValue: [0.5] }] });
+      disposers.push(() => setGlobalParameterCatalog({}));
+      await readbackDone();
+      presenter.present();
+      expect(render).toHaveBeenCalledTimes(3);
+      presenter.setStaticContent(true);
+      await readbackDone();
+      presenter.present();
+      expect(render).toHaveBeenCalledTimes(4);
+
+      await readbackDone();
+      presenter.present();
+      expect(render).toHaveBeenCalledTimes(4);
     });
 
     it("keeps drawing while an animation is running and idles once it ends", async () => {

@@ -6,7 +6,7 @@ import { createInProcessRuntime } from "./driver";
 type PaintOrder = Extract<CommandMessage, { type: "setOverlayPaintOrder" }>;
 
 describe("Scene Layer paint order", () => {
-  it("sends each slot's hierarchy rank and component order, and again only for a slot whose place changed", () => {
+  it("sends each slot's place in the hierarchy and component order, and again only for a slot whose place changed", () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [
       // A child listed before its parent, and a component attached under one listed before it.
@@ -30,22 +30,26 @@ describe("Scene Layer paint order", () => {
         command.type === "spawn" && command.actorGuid === actorGuid)!.slotId;
       const sent = () => commands.filter((command): command is PaintOrder => command.type === "setOverlayPaintOrder");
       const lastFor = (id: string) => sent().filter((command) => command.slotId === slotOf(guid(id))).at(-1);
-      expect(lastFor("panel")).toEqual({ type: "setOverlayPaintOrder", slotId: slotOf(guid("panel")), rank: 0, components: ["background", "icon"] });
-      expect(lastFor("label")).toMatchObject({ rank: 1, components: ["text"] });
-      expect(lastFor("score")).toMatchObject({ rank: 2, components: ["text"] });
+      /** The actors by the ranks last sent for them. */
+      const painted = (...ids: string[]) => ids.sort((a, b) => lastFor(a)!.rank - lastFor(b)!.rank);
+      expect(lastFor("panel")).toEqual({ type: "setOverlayPaintOrder", slotId: slotOf(guid("panel")), rank: expect.any(Number), components: ["background", "icon"] });
+      expect([lastFor("label")!.components, lastFor("score")!.components]).toEqual([["text"], ["text"]]);
+      expect(painted("label", "panel", "score")).toEqual(["panel", "label", "score"]);
 
       // Unchanged: nothing more is sent.
       const count = sent().length;
       runtime.tick();
       expect(sent()).toHaveLength(count);
 
-      // Re-parented under Score: the label moves after it; the panel keeps its place and is not sent again.
+      // Re-parented under Score: the label moves after it; the others keep their places and are not sent again.
       world.findActor(guid("label"))!.setVariable("parentId", guid("score"));
       runtime.tick();
-      const moved = sent().slice(count);
-      expect(moved.map((command) => command.slotId).sort()).toEqual([slotOf(guid("label")), slotOf(guid("score"))].sort());
-      expect(lastFor("score")).toMatchObject({ rank: 1 });
-      expect(lastFor("label")).toMatchObject({ rank: 2 });
+      expect(sent().slice(count).map((command) => command.slotId)).toEqual([slotOf(guid("label"))]);
+      expect(painted("label", "panel", "score")).toEqual(["panel", "score", "label"]);
+      // One that goes moves no other.
+      world.destroyActorInstance(world.findActor(guid("panel"))!);
+      runtime.tick();
+      expect(sent()).toHaveLength(count + 1);
     } finally { runtime.stop(); }
   });
 });

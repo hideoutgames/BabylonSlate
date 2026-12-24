@@ -29,6 +29,7 @@ export function ActionFeedbackButton({
   showSuccessIcon = true,
   command,
   commandEnabled,
+  commandWaits = false,
   disabled,
   className,
   children,
@@ -47,6 +48,11 @@ export function ActionFeedbackButton({
    * runs while its button is disabled: text still being typed is not an unsaved change yet.
    */
   commandEnabled?: boolean;
+  /**
+   * The chord is kept, even under a modal, and runs the action once this is false: a dialog that closes by itself
+   * covers the app, and a key pressed meanwhile must not be lost.
+   */
+  commandWaits?: boolean;
 }) {
   const [localFeedback, setLocalFeedback] = useState<ActionFeedback>(IDLE);
   const pending = useRef(false);
@@ -111,7 +117,18 @@ export function ActionFeedbackButton({
     }
   };
 
-  useKeybindCommand(command, () => void run(true), { enabled: chordEnabled && !busy });
+  const kept = useRef(false);
+  useKeybindCommand(command, () => {
+    if (commandWaits) kept.current = true;
+    else void run(true);
+  }, { enabled: chordEnabled && !busy, allowInModal: commandWaits });
+  useEffect(() => {
+    if (commandWaits || !kept.current) return;
+    kept.current = false;
+    void run(true);
+    // `run` is new each render; only the end of the wait runs the kept press.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commandWaits]);
 
   return (
     <>

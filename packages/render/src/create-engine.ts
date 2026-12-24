@@ -163,6 +163,7 @@ import {
 import { setupDefaultViewport } from "./viewport";
 import { createWorldLayerCamera } from "./world-layer-camera";
 import { RenderScheduler } from "./render-scheduler";
+import { RepeatedFrames, type RepeatedFramesEngine } from "./repeated-frames";
 import { frameClockMs, frameEpochMs } from "./frame-clock";
 import type { LayerCameraState } from "@haptic/core";
 import { createCameraMotionProbe, observeViewInput } from "./view-activity";
@@ -220,7 +221,9 @@ import {
   applyText2DAppearCommand,
   applyText2DLetterPosesCommand,
   applyOverlayVisualStyleCommand,
+  applyLightCommand,
   applySpriteLookCommand,
+  firstLightOf,
   applyTilemapCellsCommand,
   applyBackgroundBlurCommand,
   applyComponentTransformsCommand,
@@ -249,7 +252,7 @@ import { AnimVisibilityGate } from "./anim-visibility";
 import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
 import { applyBoneAttachmentAudioPoses } from "./bone-attachment";
-import { isWorldSurface, pickAtCanvas } from "./picking";
+import { actorMeshSlot, isWorldSurface } from "./picking";
 import { mapCanvasPointer } from "./pick-coords";
 import { refreshJoystick2DMaterials } from "./joystick2d-mesh";
 import { Joystick2DInput } from "./joystick2d-input";
@@ -757,7 +760,7 @@ function initializeEngine(
   let frameCopyReady = false;
   let frameWasLoading = false;
   const presentationStats = {
-    attempted: 0, drawn: 0, copied: 0, held: 0,
+    attempted: 0, drawn: 0, repeated: 0, copied: 0, held: 0,
     preparationMs: 0, copyMs: 0,
     contextLosses: 0, contextRestorations: 0,
   };
@@ -905,6 +908,18 @@ function initializeEngine(
     if (worldLoading || pendingPresentations.size > 0 || hasPendingOwners() || performanceFeed.active || frameReportFeed.active ||
       presentedImageRequests.length > 0) scheduler.noteActivity();
   };
+  /** Frames of Play and of an idle editor view that repeat the last one, which submit nothing (`repeated-frames.ts`); null without WebGL2. */
+  const followedContext = (options.playMode || options.editor) && !presentRtt && "webGLVersion" in engine && engine.webGLVersion === 2
+    ? (engine as unknown as { _gl?: object })._gl ?? null : null;
+  const repeatedFrames = followedContext ? new RepeatedFrames(followedContext, engine as unknown as RepeatedFramesEngine) : null;
+  /** Whether the view's frames may be followed: Play's always, an editor's while it idles, so an edit never pays for it. */
+  const mayRepeat = (now: number) => repeatedFrames !== null && (options.playMode === true || scheduler.isIdle(now));
+  onRollback(() => repeatedFrames?.release());
+  // A resize empties the drawing buffer, also one to the size it has, so the next frame must reach it.
+  const repeatedFramesResize = repeatedFrames ? engine.onResizeObservable.add(() => repeatedFrames.release()) : null;
+  onRollback(() => engine.onResizeObservable.remove(repeatedFramesResize));
+  /** Whether the current view step's frame repeated the last one: its canvas already shows it. */
+  let stepRepeated = false;
   /** Debug (`renderreset idle`): until then the view renders nothing, so the GPU idles with no resource changed. */
   let idleUntil = 0;
   const shouldRenderFrame = (now: number, loadingFrame?: boolean) => {
@@ -966,15 +981,16 @@ function initializeEngine(
       if (performanceFeed.active) admissionPreparationMs = performance.now() - preparationStart;
       return admitted;
     }, {
-      begin: () => { frameCopyReady = false; attemptedAtStep = presentationStats.attempted; },
+      begin: () => { frameCopyReady = false; stepRepeated = false; attemptedAtStep = presentationStats.attempted; },
       canCopy: () => frameCopyReady && !disposed && !contextLost,
       // renderLoop counts an attempt once it passes shouldRenderFrame, before it touches the framebuffer.
-      dirty: () => presentationStats.attempted !== attemptedAtStep,
+      dirty: () => presentationStats.attempted !== attemptedAtStep && !stepRepeated,
       // A session created with `presentViewsDirectly` presents directly (the editor's project Engine, the exported
       // player's and Preview Build's); an Engine this view created for itself keeps copying into its view canvas.
       allowDirect: () => directViewPresentationAllowed(engine),
       // Play, which draws every frame, holds its image only before a frame it holds back (`holdPresentedImage` below).
-      holdsLazily: () => options.playMode === true,
+      // So does an idle editor view: a copy after each frame would be a frame of its own to the GPU.
+      holdsLazily: () => options.playMode === true || mayRepeat(frameClockMs()),
       copied: (milliseconds) => {
         presentationStats.copyMs = milliseconds;
         acknowledgeFrameCopy(undefined, pendingPerformanceReceipt, milliseconds);
@@ -2507,7 +2523,7 @@ function initializeEngine(
       cpuMeanMs: renderCpuMean.mean(),
       backbuffer: { width: engine.getRenderWidth(true), height: engine.getRenderHeight(true) }, firstDraws: firstDraws?.stats() ?? null, programs: programInventory(engine), settings: breakdownSettings(),
       drawPasses: { ...drawPasses.last }, drawPassMs: { ...drawPasses.lastMs }, layerBatches: copyOverlayBatchStats(layerBatches.last), layerFrame: copyLayerFrameStats(layerFrame),
-      gpuBusy: existingGpuBusyProbe(engine)?.stats() ?? null, gpuProbe: existingGpuProbe(engine)?.snapshot() ?? null, frameBackpressure: engineFrameBackpressure(engine).stats(), presentation: { ...presentationStats, heldReasons: heldFrames.snapshot(), direct: registeredView ? viewPresentedDirectly(engine, registeredView) : false }, rendererWork: worldRenderer.diagnostics(),
+      gpuBusy: existingGpuBusyProbe(engine)?.stats() ?? null, gpuProbe: existingGpuProbe(engine)?.snapshot() ?? null, frameBackpressure: engineFrameBackpressure(engine).stats(), repeatedFrames: repeatedFrames?.stats() ?? null, presentation: { ...presentationStats, heldReasons: heldFrames.snapshot(), direct: registeredView ? viewPresentedDirectly(engine, registeredView) : false }, rendererWork: worldRenderer.diagnostics(),
       layerWork: sceneLayerCompositor?.diagnostics() ?? [],
       frameAdmission: { ...scheduler.gateState(), worldLoading,
         pendingPresentations: pendingPresentations.size,
@@ -2978,6 +2994,12 @@ function initializeEngine(
     const engineClock = engine as unknown as { _deltaTime: number };
     const engineDelta = engineClock._deltaTime;
     engineClock._deltaTime = scheduler.takeFrameDelta(engineDelta);
+    // An editor view that idled holds its image from the first frame it is active again, which may fail or be held back.
+    if (repeatedFrames && registeredView && !mayRepeat(frameStart)) holdPresentedImage(engine, registeredView);
+    // Loads, first presentations, captures, recordings, read-backs and GPU probes need the frame on the GPU.
+    repeatedFrames?.begin(frameStart, mayRepeat(frameStart) && !loadingFrame && !worldLoading && !pendingPresentations.size && !frameScope && !profileReceipt &&
+      !presentedImageRequests.length && !existingGpuProbe(engine)?.active && !existingGpuBusyProbe(engine)?.measuring && !webGlCallsTimed(engine) && !webGlDrawsStubbed(engine));
+    let repeated: boolean;
     try {
       let presentingLayers = NO_PRESENTING_LAYERS;
       if (pendingPresentations.size) {
@@ -3178,6 +3200,7 @@ function initializeEngine(
       cancelPresentation(error instanceof Error ? error : new Error(String(error)));
       return;
     } finally {
+      repeated = repeatedFrames?.end() === true;
       engineClock._deltaTime = engineDelta;
       endDrawPassFrame(drawPasses);
       frameScope?.dispose();
@@ -3186,8 +3209,14 @@ function initializeEngine(
     }
     pendingFrameReportReceipt = frameReportReceipt;
     if (sampled) lastRenderedSnapshotFrame = sampled.frameId;
-    frameCopyReady = true;
     presentationStats.drawn += 1;
+    if (repeated) {
+      // Nothing was submitted: the canvas already shows this frame, so there is nothing to copy or to wait for.
+      presentationStats.repeated += 1;
+      stepRepeated = true;
+      frameBackpressure.withdraw();
+      framePresented = true;
+    } else frameCopyReady = true;
     lastDrawCalls = readEngineDrawCalls(engine);
     publishDrawPassFrame(drawPasses);
     existingGpuProbe(engine)?.frameDrawn();
@@ -3294,6 +3323,8 @@ function initializeEngine(
     const hidden = document.visibilityState === "hidden";
     // Shown again: the first game frame carries no elapsed time (the game did not run while hidden).
     if (!hidden && !scheduler.gateState().documentVisible) gameFrames?.resetClock();
+    // The system may drop a hidden page's canvas: the first frame shown again is submitted whatever it repeats.
+    repeatedFrames?.release();
     scheduler.setDocumentVisible(!hidden);
   };
   if (typeof document !== "undefined") {
@@ -3303,6 +3334,7 @@ function initializeEngine(
   }
 
   const contextLostObserver = engine.onContextLostObservable.add(() => {
+    repeatedFrames?.release();
     if (disposed) return;
     contextLost = true;
     stubWebGlDraws(engine, false);
@@ -3330,9 +3362,7 @@ function initializeEngine(
       type: "log",
       message: "WebGL context restored",
     });
-    // A preparation that ran while the context was lost failed (Babylon throws creating GPU resources then) and
-    // latched its failure, which holds every later frame: restart the world's and the layers' preparation.
-    worldRenderer.invalidate();
+    // Every view prepares its graph again by itself (`SceneRenderCoordinator`); the layers forget what they drew too.
     sceneLayerCompositor?.invalidate();
     syncCompileHold(false);
     // Babylon rebuilds retained textures/material effects before notifying.
@@ -3452,7 +3482,9 @@ function initializeEngine(
       runtimeTransformTools?.dispose();
       runtimeTransformTools = null;
       disposed = true;
-      // A measurement this view left running must not outlive it on the shared Engine.
+      // A measurement this view left running, or the frames it follows, must not outlive it on the shared Engine.
+      repeatedFrames?.release();
+      engine.onResizeObservable.remove(repeatedFramesResize);
       stubWebGlDraws(engine, false);
       timeWebGlCalls(engine, false);
       finalAuthoringDrain?.abort(new Error("The game view stopped during final scene capture."));
@@ -3514,6 +3546,8 @@ function initializeEngine(
       track(actual, () => renderTargetCaptures.whenReleased());
       track(actual, () => outlineHost.whenReleased());
       track(actual, () => sceneLayerCompositor?.whenReleased());
+      // Their Scenes draw with this view's Materials.
+      track(actual, () => layerPreviews?.dispose());
       const retired = Promise.all(bounded);
       const released = Promise.all(actual).then(() => {});
       releasedHandle = released;
@@ -3768,6 +3802,14 @@ function initializeEngine(
         if (part) part.spriteLook = command.look;
         if (pending?.primaryComponentId === command.componentId) pending.spriteLook = command.look;
         applySpriteLookCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
+      if (command.type === "setLight") {
+        const pending = pendingOverlayAssign.get(command.slotId);
+        if (pending && firstLightOf(pending) === command.componentId) pending.light = command.light;
+        const part = pending?.parts?.find((entry) => entry.componentId === command.componentId);
+        if (part?.light) part.light = command.light;
+        applyLightCommand(binding, command);
         scheduler.invalidate("asset");
       }
       if (command.type === "setOverlayVisualStyle") {
@@ -4129,6 +4171,7 @@ function initializeEngine(
       if (command.type === "setPreserveDrawingBufferDebug") setPreserveDrawingBufferSetting(command.enabled);
       if (command.type === "setFramesInFlightDebug") engineFrameBackpressure(engine).setMode(command.mode);
       if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) scheduler.invalidate("asset");
+      if (command.type === "setHoldFramesDebug") repeatedFrames?.setEnabled(command.enabled);
       if (command.type === "resetRenderingDebug") {
         if (command.what === "graph") worldRenderer.rebuildGraph();
         else if (command.what === "shadows") findSceneShadowController(scene)?.resetAllocations();
@@ -4383,13 +4426,15 @@ function initializeEngine(
               (!identity.componentGuid || meshForPlayComponent(binding, slot, identity.componentGuid) === mesh),
           };
         },
-        pick: (x, y) => {
+        pick: async (x, y) => {
           const mapped = mapCanvasPointer(scene, x, y, pointerCanvas());
+          // Whose actors these are: a slot another actor takes while the pick waits is not the one tapped.
+          const tapped = new Map(captureActorSlots);
           // Play creates its meshes unpickable (`performancePriority`), so a tap tests what is drawn instead. A Text2D's
           // pick plane is undrawn and says itself that it is pickable.
-          const picked = pickAtCanvas(scene, mapped.x, mapped.y, (mesh) => mesh.isPickable || isWorldSurface(mesh));
-          const actorGuid = picked?.slotId != null ? captureActorSlots.get(picked.slotId) : undefined;
-          return actorGuid && picked?.slotId != null ? { actorGuid, slotId: picked.slotId } : null;
+          const slotId = actorMeshSlot(await editorFeatures.pickActorMeshName(scene, mapped.x, mapped.y, (mesh) => mesh.isPickable || isWorldSurface(mesh)));
+          const actorGuid = slotId === null ? undefined : captureActorSlots.get(slotId);
+          return slotId !== null && actorGuid && tapped.get(slotId) === actorGuid ? { actorGuid, slotId } : null;
         },
       }, callbacks);
       runtimeTransformTools = owner;

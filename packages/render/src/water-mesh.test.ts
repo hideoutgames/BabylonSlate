@@ -1406,6 +1406,53 @@ describe("Water rendering", () => {
       } finally { scene.dispose(); engine.dispose(); vi.restoreAllMocks(); }
     });
 
+    it("widens a River's rows for the neighbours it has now, as one arrives, moves and leaves", () => {
+      // The break: a River kept its grid while its reach stayed the same, though its rows widen where its neighbours are.
+      const riverBody = () => normalizeWaterBody({ width: 6 * M, points: [[0, 0, 0], [0, 0, 20 * M], [0, 0, 40 * M], [0, 0, 60 * M], [0, 0, 80 * M]], resolution: 24 }, "river");
+      const world = () => {
+        const engine = new NullEngine(), scene = new Scene(engine);
+        new FreeCamera("camera", new Vector3(0, 30 * M, -40 * M), scene);
+        const river = createWaterMesh(scene, "river", riverBody(), undefined, builtInWaterMaterial(scene));
+        const lake = (name: string, z: number) => {
+          const mesh = createWaterMesh(scene, name, normalizeWaterBody({ width: 10 * M, length: 10 * M, resolution: 24 }), undefined, builtInWaterMaterial(scene));
+          mesh.position.set(6 * M, 0, z * M);
+          return mesh;
+        };
+        lake("first", 0);
+        return { scene, river, lake, end: () => { scene.dispose(); engine.dispose(); } };
+      };
+      const grid = (mesh: Mesh) => Array.from(mesh.getVerticesData(VertexBuffer.PositionKind)!);
+      /** The River's grid built at once with its second lake at `z`, or without one. */
+      const built = (z?: number) => {
+        const { scene, river, lake, end } = world();
+        if (z !== undefined) lake("second", z);
+        updateSceneWater(scene);
+        const positions = grid(river);
+        end();
+        return positions;
+      };
+      const [alone, middle, far] = [built(), built(40), built(80)];
+      expect(middle).not.toEqual(alone);
+      expect(far).not.toEqual(middle);
+      const { scene, river, lake, end } = world();
+      const clock = { now: 1000 };
+      vi.spyOn(performance, "now").mockImplementation(() => (clock.now += 0.5));
+      const settle = () => { clock.now += WATER_BLEND_REFRESH_MS + 100; for (let i = 0; i < 40; i++) { clock.now += 4; updateSceneWater(scene); } };
+      try {
+        settle();
+        expect(grid(river)).toEqual(alone);
+        const second = lake("second", 40);
+        settle();
+        expect(grid(river)).toEqual(middle);
+        second.position.z = 80 * M;
+        settle();
+        expect(grid(river)).toEqual(far);
+        second.setEnabled(false);
+        settle();
+        expect(grid(river)).toEqual(alone);
+      } finally { end(); vi.restoreAllMocks(); }
+    });
+
     it("refreshes a Global grid's rows near a moved lake over frames and lands what a fresh build computes", () => {
       const engine = new NullEngine(), scene = new Scene(engine);
       new FreeCamera("camera", new Vector3(0 * M, 10 * M, -30 * M), scene);

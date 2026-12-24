@@ -374,6 +374,19 @@ function treeWithMisorderedSiblings(): BehaviourTreeDocument {
   return doc;
 }
 
+// jsdom measures nothing: nodes get a size, so React Flow finds the pins and draws the wires.
+class SizedObserver implements ResizeObserver {
+  private readonly callback: ResizeObserverCallback;
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
+  }
+  observe(target: Element): void {
+    this.callback([{ target, contentRect: { width: 180, height: 80 } } as ResizeObserverEntry], this);
+  }
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
 describe("BehaviourTreeEditor", () => {
   it("leaves the graph context and validation alone when only the selection changes", async () => {
     renderTree(treeWithWait());
@@ -738,18 +751,6 @@ describe("BehaviourTreeEditor", () => {
   });
 
   describe("a composite added from an existing node's parent pin", () => {
-    // jsdom measures nothing: nodes get a size, so React Flow finds the pin the wire starts at.
-    class SizedObserver implements ResizeObserver {
-      private readonly callback: ResizeObserverCallback;
-      constructor(callback: ResizeObserverCallback) {
-        this.callback = callback;
-      }
-      observe(target: Element): void {
-        this.callback([{ target, contentRect: { width: 180, height: 80 } } as ResizeObserverEntry], this);
-      }
-      unobserve(): void {}
-      disconnect(): void {}
-    }
     let elementFromPoint: PropertyDescriptor | undefined;
     beforeEach(() => {
       vi.stubGlobal("ResizeObserver", SizedObserver);
@@ -960,6 +961,90 @@ describe("BehaviourTreeEditor", () => {
     const fromMenu = lastCommit().nodes.find((node) => node.id === "root")!.decorators;
     expect(fromMenu.map((row) => row.id)).toEqual([decoratorId, fromMenu[1]!.id, fromInspector[1]!.id]);
     expect(new Set(fromMenu.map((row) => row.id)).size).toBe(3);
+  });
+
+  describe("Duplicate and Delete keys", () => {
+    const press = (key: string, code: string, ctrlKey = false) => fireEvent.keyDown(document.body, { key, code, ctrlKey });
+    const nodes = () => (store.getSnapshot() as unknown as BehaviourTreeDocument).nodes;
+    const select = (testId: string) => {
+      fireEvent.pointerDown(screen.getByTestId(testId));
+      fireEvent.click(screen.getByTestId(testId));
+    };
+
+    it("duplicates and deletes the selected node, and leaves the root", () => {
+      renderTree(treeWithWait());
+      select("bt-node-task");
+      press("d", "KeyD", true);
+      const children = () => nodes().find((node) => node.id === "sequence")!.children;
+      expect(children()).toEqual(["task", expect.any(String)]);
+      expect(nodes().find((node) => node.id === children()[1])).toMatchObject({ classId: "bt.task.wait", properties: { durationMs: 500 } });
+
+      // The copy is selected on the canvas too, so Delete takes it and never the original.
+      press("Delete", "Delete");
+      expect(children()).toEqual(["task"]);
+      // A parent leaves its children in the graph, as the toolbar's Delete does.
+      select("bt-node-sequence");
+      press("Backspace", "Backspace");
+      expect(nodes().map((node) => [node.id, node.children])).toEqual([["root", []], ["task", []]]);
+
+      const before = nodes();
+      select("bt-node-root");
+      press("d", "KeyD", true);
+      press("Delete", "Delete");
+      expect(nodes()).toBe(before);
+    });
+
+    it("act on the selected decorator, never on its node", () => {
+      const doc = addDecorator(createDefaultBehaviourTree(), "task", "bt.decorator.blackboardIsSet");
+      const decoratorId = doc.nodes.find((node) => node.id === "task")!.decorators[0]!.id;
+      renderTree(doc);
+      const rows = () => nodes().find((node) => node.id === "task")!.decorators.map((row) => row.id);
+      select(`bt-decorator-${decoratorId}`);
+      press("d", "KeyD", true);
+      expect(rows()).toEqual([decoratorId, expect.any(String)]);
+      expect(nodes()).toHaveLength(3);
+      // The copy is selected, so Delete removes it.
+      press("Delete", "Delete");
+      expect(rows()).toEqual([decoratorId]);
+      expect(nodes()).toHaveLength(3);
+    });
+
+    it("removes the wire chosen after a decorator, never the decorator", async () => {
+      vi.stubGlobal("ResizeObserver", SizedObserver);
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(180);
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(80);
+      try {
+        const doc = addDecorator(createDefaultBehaviourTree(), "task", "bt.decorator.blackboardIsSet");
+        const { container } = renderTree(doc);
+        select(`bt-decorator-${doc.nodes.find((node) => node.id === "task")!.decorators[0]!.id}`);
+        fireEvent.click(await waitFor(() => {
+          const wire = container.querySelector('.react-flow__edge[data-id*="task"]');
+          expect(wire).not.toBeNull();
+          return wire!;
+        }));
+        press("Delete", "Delete");
+        expect(nodes().find((node) => node.id === "task")!.decorators).toHaveLength(1);
+        expect(nodes().find((node) => node.id === "sequence")!.children).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+      }
+    });
+
+    it("act on the node once it or the empty canvas is clicked after its decorator", () => {
+      const doc = addDecorator(createDefaultBehaviourTree(), "task", "bt.decorator.blackboardIsSet");
+      const decoratorId = doc.nodes.find((node) => node.id === "task")!.decorators[0]!.id;
+      const { container } = renderTree(doc);
+      const rows = () => nodes().find((node) => node.id === "task")?.decorators.map((row) => row.id);
+      select(`bt-decorator-${decoratorId}`);
+      fireEvent.click(container.querySelector(".react-flow__pane")!);
+      press("Delete", "Delete");
+      expect(rows()).toEqual([decoratorId]);
+      select(`bt-decorator-${decoratorId}`);
+      select("bt-node-task");
+      press("Delete", "Delete");
+      expect(rows()).toBeUndefined();
+    });
   });
 
   it("uses blackboard keys for Blackboard Is Set", () => {

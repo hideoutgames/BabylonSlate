@@ -97,13 +97,20 @@ describe("Global Event tab", () => {
     expect(committed()).toEqual({ name: "Score Changed", fields: [{ id: "f-tags", name: "Tags", typeId: "string", container: "array" }] });
   });
 
-  it("asks before removing a field a graph uses, as removing a Structure field does, then removes it", () => {
-    render(<GlobalEventDetailsPanel {...({} as IDockviewPanelProps)} />);
+  it("asks before removing a field a graph uses, as removing a Structure field does, then removes it from the event as edited meanwhile", () => {
+    const original = harness.content;
+    const { rerender } = render(<GlobalEventDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.click(screen.getByTestId("global-event-field-f-tags-remove"));
     expect(screen.getByRole("heading", { name: "Delete Tags?" })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Door1");
     expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    harness.content = { ...original, name: "Score Updated", fields: [...original.fields as object[], { id: "f-combo", name: "Combo", typeId: "int" }] };
+    rerender(<GlobalEventDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
-    expect(committed()).toEqual({ name: "Score Changed", fields: [{ id: "f-points", name: "Points", typeId: "int" }] });
+    expect(committed()).toEqual({ name: "Score Updated", fields: [
+      { id: "f-points", name: "Points", typeId: "int" },
+      { id: "f-combo", name: "Combo", typeId: "int" },
+    ] });
+    harness.content = original;
   });
 });

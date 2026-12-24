@@ -57,7 +57,7 @@ export function AnimationEventsEditor({
   timed,
   bones,
   attachPoints,
-  newEventTimeMs = 0,
+  newEventTimeMs,
   selectedIds,
   onChange,
   mergeKeyPrefix,
@@ -68,8 +68,8 @@ export function AnimationEventsEditor({
   bones: boolean;
   /** The Animation's Skeleton's sockets and bones, which the Bone row offers; typed when absent. */
   attachPoints?: { bones: readonly string[]; sockets: readonly string[] };
-  /** Where Add Event places a new event (an Animation's). */
-  newEventTimeMs?: number;
+  /** Reads where Add Event places a new event (an Animation's playhead), on the tap: the playhead moves without a render. */
+  newEventTimeMs?: () => number;
   /** Events selected elsewhere (the Timeline): their cards open and are marked. */
   selectedIds?: ReadonlySet<string>;
   onChange?: (events: EditableAnimationEvent[], mergeKey?: string) => void;
@@ -292,7 +292,7 @@ export function AnimationEventsEditor({
                   name: "Event",
                   triggerWeight: DEFAULT_ANIMATION_EVENT_TRIGGER_WEIGHT,
                   action: null,
-                  ...(timed ? { timeMs: Math.max(0, Math.round(newEventTimeMs)), durationMs: 0 } : {}),
+                  ...(timed ? { timeMs: Math.max(0, Math.round(newEventTimeMs?.() ?? 0)), durationMs: 0 } : {}),
                 },
               ])
             }

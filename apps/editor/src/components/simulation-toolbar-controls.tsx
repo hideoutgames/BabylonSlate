@@ -1,7 +1,9 @@
 import { ToolbarOverflowItem, TablerPointer2Icon } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
+import { cn } from "@haptic/ui/lib/utils";
 import {
+  CircleAlertIcon,
   GamepadIcon,
   LocateFixedIcon,
   OctagonPauseIcon,
@@ -12,7 +14,7 @@ import {
   StepBackIcon,
   StepForwardIcon,
 } from "lucide-react";
-import { breakpointStopText, type BreakpointStop } from "../lib/breakpoint-stop";
+import { breakpointStopText, type BreakpointStop, type ErrorStop } from "../lib/breakpoint-stop";
 import { TOOLBAR_OVERFLOW_PRIORITY } from "../lib/toolbar-overflow-priority";
 import type { SimulationControls } from "../context/simulation-controls-context";
 import type { GraphDebugStepPosition, GraphDebugStore } from "../services/graph-debug-store";
@@ -22,8 +24,9 @@ import { GraphSteppingBar } from "./graph-stepping-bar";
 
 /**
  * The debugging island left of the session controls while the game is paused: the asset a breakpoint
- * stopped in, named (choosing it opens the node again), the stepping control over the followed object's
- * recorded visits, and Next Frame, which runs one frame and stays paused.
+ * stopped in, named, or the text of the error it stopped on (choosing either opens the node again), the
+ * stepping control over the followed object's recorded visits, and Next Frame, which runs one frame and
+ * stays paused.
  */
 export function DebugStepToolbarControls({
   controls,
@@ -35,8 +38,8 @@ export function DebugStepToolbarControls({
 }: {
   controls: SimulationControls;
   stopping: boolean;
-  /** Where a breakpoint stopped the session; it stays named until the session resumes. */
-  stop?: BreakpointStop | null;
+  /** Where a breakpoint stopped the session, or the error it stopped on; shown until the session resumes. */
+  stop?: BreakpointStop | ErrorStop | null;
   onOpenStop?: () => void;
   /** The graph debugger, whose recorded visits the stepping control walks; absent without one. */
   graphDebug?: GraphDebugStore | null;
@@ -46,7 +49,7 @@ export function DebugStepToolbarControls({
   const stepDisabled = controls.stepPending || controls.pausePending || stopping;
   return (
     <>
-      {stop ? <BreakpointStopButton stop={stop} onOpenStop={onOpenStop} /> : null}
+      {stop ? <SessionStopButton stop={stop} onOpenStop={onOpenStop} /> : null}
       {graphDebug ? <SteppingItem store={graphDebug} controls={controls} onFocus={onFocusStep} /> : null}
       <Tooltip>
         <TooltipTrigger
@@ -70,35 +73,45 @@ export function DebugStepToolbarControls({
   );
 }
 
-/** The asset a breakpoint stopped in, by name and cut short with an ellipsis; choosing it opens the node. */
-function BreakpointStopButton({ stop, onOpenStop }: { stop: BreakpointStop; onOpenStop?: () => void }) {
-  const where = `Stopped at ${breakpointStopText(stop)}`;
+/** The asset a breakpoint stopped in, or the error's text, cut short with an ellipsis; choosing it opens the node. */
+function SessionStopButton({ stop, onOpenStop }: { stop: BreakpointStop | ErrorStop; onOpenStop?: () => void }) {
+  const isError = "error" in stop;
+  const text = isError ? stop.error : stop.className;
+  const where = isError
+    ? `Stopped on an error${stop.assetName ? ` in ${stop.assetName}` : ""}: ${stop.error}`
+    : `Stopped at ${breakpointStopText(stop)}`;
+  const Icon = isError ? CircleAlertIcon : OctagonPauseIcon;
+  // An error that names no asset has nothing to open.
+  const opens = onOpenStop !== undefined;
   return (
     <ToolbarOverflowItem
       id="breakpoint-stop"
       priority={TOOLBAR_OVERFLOW_PRIORITY.breakpointStop}
       items={[{
         id: "breakpoint-stop",
-        label: `Open ${stop.className}`,
-        icon: <OctagonPauseIcon />,
+        label: isError ? text : `Open ${text}`,
+        icon: <Icon />,
+        disabled: !opens,
         onSelect: () => onOpenStop?.(),
       }]}
     >
+      {isError ? <span role="status" className="sr-only">{where}</span> : null}
       <Tooltip>
         <TooltipTrigger
           render={
             <Button
               size="sm"
               variant="outline"
-              className="chrome-action-button min-w-0 max-w-40"
+              className={cn("chrome-action-button min-w-0", isError ? "max-w-72" : "max-w-40")}
               aria-label={where}
+              aria-disabled={!opens || undefined}
               onClick={() => onOpenStop?.()}
-              data-testid="simulation-breakpoint-stop"
+              data-testid={isError ? "simulation-error-stop" : "simulation-breakpoint-stop"}
             />
           }
         >
-          <OctagonPauseIcon data-icon="inline-start" className="text-destructive" />
-          <span className="truncate">{stop.className}</span>
+          <Icon data-icon="inline-start" className="text-destructive" />
+          <span className="truncate">{text}</span>
         </TooltipTrigger>
         <TooltipContent>{where}</TooltipContent>
       </Tooltip>

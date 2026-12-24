@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { Profiler } from "react";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
@@ -208,6 +208,38 @@ describe("WindowedList scrolling", () => {
       scrollTo(0);
       expect(mountedRange()).toEqual([0, 13]);
     } finally {
+      restore();
+    }
+  });
+
+  it("windows from its own top when other content comes before it in the scroll region", () => {
+    const restore = stubNativeScrollerHeight("native-scroller", 280);
+    const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      // A 300px header, then the 500 rows, scrolled inside a region at the page's top.
+      const scroller = this.closest('[data-testid="native-scroller"]')!;
+      return this === scroller ? new DOMRect(0, 0, 200, 280) : new DOMRect(0, 300 - scroller.scrollTop, 200, 14_000);
+    });
+    try {
+      const { getByTestId } = render(
+        <div data-testid="native-scroller" style={{ overflowY: "auto" }}>
+          <p>Header</p>
+          <WindowedList itemCount={500} rowHeight={28}>
+            {(index) => <div data-testid={`windowed-row-${index}`}>{index}</div>}
+          </WindowedList>
+        </div>,
+      );
+      const scroller = getByTestId("native-scroller");
+      const scrollTo = (top: number) => {
+        scroller.scrollTop = top;
+        fireEvent.scroll(scroller);
+      };
+      // At 300px the first row is at the region's top; ten fill it, plus four overscan rows.
+      scrollTo(300);
+      expect(mountedRange()).toEqual([0, 13]);
+      scrollTo(300 + 20 * 28);
+      expect(mountedRange()).toEqual([16, 33]);
+    } finally {
+      rects.mockRestore();
       restore();
     }
   });

@@ -11,6 +11,7 @@ import {
 } from "./glb-parse";
 import { importModel } from "./model";
 import { buildMinimalGlbFixture, ONE_BY_ONE_PNG } from "../test-support/glb-fixtures";
+import { webpHeader } from "../test-support/image-headers";
 
 function kenneyStyleSidecarGlb(uri = "Textures/colormap.png"): Uint8Array {
   return encodeGlbJsonBin(
@@ -651,6 +652,37 @@ describe("parseGlbForBrowse", () => {
     expect(nodes.find((node) => node.type === "texture.sample")?.properties).toMatchObject({ textureGuid: texture.guid, filter: "nearest" });
     expect(results.find((result) => result.type === "Model")!.payload.materialSlots)
       .toEqual([expect.objectContaining({ materialGuid: material.guid })]);
+  });
+
+  it("wires a texture whose image only EXT_texture_webp names into its Material, and keeps a texture's own image first", async () => {
+    // Header only: the import reads its size and stores its bytes, and never decodes it.
+    const webp = webpHeader("VP8L", 4, 4);
+    const image = { mimeType: "image/webp", bufferView: 0 };
+    const glb = encodeGlbJsonBin(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: webp.byteLength }],
+        bufferViews: [{ buffer: 0, byteLength: webp.byteLength }],
+        extensionsUsed: ["EXT_texture_webp"],
+        images: [{ ...image, name: "fallback" }, { ...image, name: "leaf" }, { ...image, name: "palette" }],
+        samplers: [{ magFilter: 9728 }],
+        textures: [
+          { extensions: { EXT_texture_webp: { source: 1 } } },
+          { source: 0, extensions: { EXT_texture_webp: { source: 1 } } },
+          { sampler: 0, extensions: { EXT_texture_webp: { source: 2 } } },
+        ],
+        materials: [{ name: "leaf", pbrMetallicRoughness: { baseColorTexture: { index: 0 } }, emissiveTexture: { index: 1 }, occlusionTexture: { index: 2 } }],
+      },
+      webp,
+    );
+    expect(parseGlbForBrowse(glb)!.materials[0]).toMatchObject({ albedoImageIndex: 1, textureImages: [1, 0, 2] });
+    const results = await importModel(glb, { fileName: "leaf.glb", existingGuids: new Set() });
+    const [fallback, leaf, palette] = results.filter((result) => result.type === "Texture");
+    const nodes = results.find((result) => result.type === "Material")!.payload.nodes as Array<{ id: string; properties: Record<string, unknown> }>;
+    const sampled = (id: string) => nodes.find((node) => node.id === id)?.properties.textureGuid;
+    expect([sampled("albedo"), sampled("emission"), sampled("occlusion")]).toEqual([leaf!.guid, fallback!.guid, palette!.guid]);
+    // Read only through a nearest sampler, the palette keeps its exact texels.
+    expect([fallback, leaf, palette].map((texture) => texture!.payload.usage)).toEqual(["albedo", "albedo", "pixelArt"]);
   });
 
   it("importModel copies omitted-offset GLB pixels onto a Texture with no Skeleton", async () => {

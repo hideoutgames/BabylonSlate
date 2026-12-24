@@ -122,7 +122,11 @@ export function GlobalEventDetailsPanel(_props: IDockviewPanelProps) {
               targets: removed.map((field) => ({ kind: "globalEventField" as const, globalEventGuid: guid, fieldId: field.id })),
               label: removed.length === 1 ? removed[0]!.name : `${removed.length} Fields`,
               plural: removed.length > 1,
-              perform: () => commit({ ...payload, fields }),
+              perform: (content) => {
+                if (removed.length === 0) return commit({ ...payload, fields });
+                const current = normalizeGlobalEventPayload(content, payload.name);
+                commit({ ...current, fields: current.fields.filter((field) => !removed.some((gone) => gone.id === field.id)) });
+              },
             });
           }}
         />

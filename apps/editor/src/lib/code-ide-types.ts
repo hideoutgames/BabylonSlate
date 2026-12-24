@@ -9,7 +9,7 @@ import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
 import { engineClassIds, engineParentOf } from "@haptic/editor-kit";
 import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, engineScriptApiFor } from "@haptic/object-model";
 import { camelCaseName, pinFieldName } from "@haptic/scripting";
-import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
+import { classIdFromClassAsset, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
 import { codeInterfaceCatalog, codeInterfaceFunctions, codeInterfaceIdentifier } from "./code-interfaces";
 
@@ -35,12 +35,17 @@ export interface CodeIdeMember {
   description?: string;
 }
 
-/** A Code class `haptic.d.ts` declares as a global, so another class can extend it. */
-export type CodeIdeClass =
-  /** A Code asset in the project folder (its own or a project plugin's): typed from its `.ts`, `assets/Code/Mover.ts`. */
-  | { classId: string; sourcePath: string }
-  /** A Code asset outside the folder (an engine plugin's): declared loosely, its source is not there to read. */
-  | { classId: string; sourcePath?: undefined };
+/** A Code class `haptic.d.ts` declares as a global, by the name its source declares, so another class can extend it. */
+export interface CodeIdeClass {
+  classId: string;
+  /** The name its source declares (`codeClassNameFromAsset`), which other Code writes. */
+  name: string;
+  /**
+   * The `.ts` of a Code asset in the project folder (its own or a project plugin's), which types it:
+   * `assets/Code/Mover.ts`. Without it (an engine plugin's) it is declared loosely, its source not there to read.
+   */
+  sourcePath?: string;
+}
 
 /**
  * The engine functions' declarations (`code-api-declarations.ts`, from the node API): `Engine` with `Engine.Assets` and
@@ -287,6 +292,19 @@ function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonl
   return base.id === "DebugCommand" ? [...DEBUG_COMMAND_INFO, ...declaration] : declaration;
 }
 
+/**
+ * The Code classes with a name of their own. One that is no identifier (a saved file stem before its source declares a
+ * class), an ES global or an engine base, or that a second class declares too, names nothing in Code either
+ * (`resolveCodeParent`).
+ */
+function declaredCodeClasses(input: CodeIdeTypesInput): CodeIdeClass[] {
+  const bases = new Set(input.bases.map((base) => base.id));
+  const counts = new Map<string, number>();
+  for (const { name } of input.codeClasses) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return input.codeClasses.filter(({ name }) =>
+    /^[A-Za-z_$][\w$]*$/.test(name) && !LIBRARY_GLOBALS.has(name) && !bases.has(name) && counts.get(name) === 1);
+}
+
 /** A named part of `haptic.d.ts`; sections render in this order, each under its name. */
 export interface CodeIdeSection {
   name: string;
@@ -321,22 +339,21 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
   {
     name: "Project Code classes",
     // A Code class is its file's default export; as a global it can be a parent (`extends Mover`).
-    render: (input) => [...input.codeClasses]
-      .filter((entry) => !LIBRARY_GLOBALS.has(entry.classId))
-      .sort((a, b) => a.classId.localeCompare(b.classId))
+    render: (input) => declaredCodeClasses(input)
+      .sort((a, b) => a.name.localeCompare(b.name))
       .flatMap((entry) => {
-        if (!entry.sourcePath) return [`declare const ${entry.classId}: any;`, `type ${entry.classId} = any;`];
+        if (!entry.sourcePath) return [`declare const ${entry.name}: any;`, `type ${entry.name} = any;`];
         const module = `./${entry.sourcePath.replace(/\.ts$/, "")}`;
         // A Function Library is never made: as a value its name is the library, with its methods (`Helpers.clamp01(x)`).
         if (input.libraries?.includes(entry.classId)) {
           return [
-            `declare const ${entry.classId}: InstanceType<typeof import(${JSON.stringify(module)}).default>;`,
-            `type ${entry.classId} = typeof ${entry.classId};`,
+            `declare const ${entry.name}: InstanceType<typeof import(${JSON.stringify(module)}).default>;`,
+            `type ${entry.name} = typeof ${entry.name};`,
           ];
         }
         return [
-          `declare const ${entry.classId}: typeof import(${JSON.stringify(module)}).default;`,
-          `type ${entry.classId} = InstanceType<typeof ${entry.classId}>;`,
+          `declare const ${entry.name}: typeof import(${JSON.stringify(module)}).default;`,
+          `type ${entry.name} = InstanceType<typeof ${entry.name}>;`,
         ];
       }),
   },
@@ -362,7 +379,7 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
  */
 function enumStructureDeclarations(input: CodeIdeTypesInput): string[] {
   const taken = new Set([...KNOWN_TYPE_NAMES, ...LIBRARY_GLOBALS, ...input.bases.map((base) => base.id),
-    ...input.codeClasses.map((entry) => entry.classId), ...(input.graphClasses ?? []).map((entry) => entry.classId),
+    ...input.codeClasses.map((entry) => entry.name), ...(input.graphClasses ?? []).map((entry) => entry.classId),
     ...(input.interfaces ?? []).map((entry) => entry.name), ...input.engineApi?.typeNames ?? [],
     ...engineTypeAliases(input).map((line) => /^type (\S+)/.exec(line)![1]!)]);
   const counts = new Map<string, number>();
@@ -398,7 +415,7 @@ function functionSignature(fn: { inputs: readonly CodeIdeGraphValue[]; outputs: 
  * methods), and its name as a value of `HapticInterface<…>`, which `Engine.Interfaces` takes.
  */
 function interfaceDeclarations(input: CodeIdeTypesInput): string[] {
-  const taken = new Set([...input.bases.map((base) => base.id), ...input.codeClasses.map((entry) => entry.classId),
+  const taken = new Set([...input.bases.map((base) => base.id), ...input.codeClasses.map((entry) => entry.name),
     ...(input.graphClasses ?? []).map((entry) => entry.classId), ...LIBRARY_GLOBALS]);
   const counts = new Map<string, number>();
   for (const iface of input.interfaces ?? []) counts.set(iface.name, (counts.get(iface.name) ?? 0) + 1);
@@ -433,11 +450,14 @@ function graphValueType(value: Pick<CodeIdeGraphValue, "typeId" | "container">):
 /** Each graph Class whose class id is a free identifier, under its nearest declared parent. */
 function graphClassDeclarations(input: CodeIdeTypesInput): string[] {
   const graphClasses = [...input.graphClasses ?? []];
-  const taken = new Set([...input.bases.map((base) => base.id), ...input.codeClasses.map((entry) => entry.classId), ...LIBRARY_GLOBALS]);
+  const taken = new Set([...input.bases.map((base) => base.id), ...input.codeClasses.map((entry) => entry.name), ...LIBRARY_GLOBALS]);
   const declared = graphClasses.filter((entry) => /^[A-Za-z_$][\w$]*$/.test(entry.classId) && !taken.has(entry.classId));
-  const names = new Set([...taken, ...declared.map((entry) => entry.classId)]);
+  // What a parent class id is declared as here: a Code class by its own name.
+  const names = new Map([...[...input.bases.map((base) => base.id), ...declared.map((entry) => entry.classId)].map((id) => [id, id] as const),
+    ...declaredCodeClasses(input).map((entry) => [entry.classId, entry.name] as const)]);
   return declared.sort((a, b) => a.classId.localeCompare(b.classId)).flatMap((entry) => {
-    const heritage = entry.parent && names.has(entry.parent) && !LIBRARY_GLOBALS.has(entry.parent) ? ` extends ${entry.parent}` : "";
+    const parent = entry.parent ? names.get(entry.parent) : undefined;
+    const heritage = parent && !LIBRARY_GLOBALS.has(parent) ? ` extends ${parent}` : "";
     const functions = entry.functions.flatMap((fn) => {
       const name = camelCaseName(fn.name);
       return /^[A-Za-z_$][\w$]*$/.test(name) ? [`${name}${functionSignature(fn)};`] : [];
@@ -525,9 +545,10 @@ export function codeIdeClasses(
 ): CodeIdeClass[] {
   return assets
     .filter((asset) => asset.header.type === "Code")
-    .map((asset) => inProjectFolder(asset)
-      ? { classId: classIdFromClassAsset(asset), sourcePath: codeSourcePathFor(asset.path) }
-      : { classId: classIdFromClassAsset(asset) });
+    .map((asset) => ({
+      classId: classIdFromClassAsset(asset), name: codeClassNameFromAsset(asset),
+      ...(inProjectFolder(asset) ? { sourcePath: codeSourcePathFor(asset.path) } : {}),
+    }));
 }
 
 /** The graph Classes of `assets`, from their saved headers (`classHeaderMeta`: functions with pins, variables). */

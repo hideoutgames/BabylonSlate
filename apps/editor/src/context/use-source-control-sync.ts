@@ -102,6 +102,7 @@ export function useSourceControlSync({
       platform: getHostPlatform(),
       testMode: isTestModeEnabled(),
       storage: projectService.storagePort,
+      openPaths: () => documentService.getOpenDocumentsOrdered().map((doc) => doc.ref.path),
       isPathDirty: (path) => documentService.getOpenDocumentsOrdered().some((doc) => doc.dirty && doc.ref.path === path),
     });
   }, [documentService, projectDocument, projectService, projectService.guid, settings, sourceControlRef]);
@@ -155,7 +156,7 @@ export function useSourceControlSync({
           ? { ...recent, sourceControl: sourceControlActive }
           : recent,
       );
-    });
+    }).catch((error: unknown) => console.warn("[editor] could not note source control in the Homepage's list", error));
   }, [projectService, settingsStore, sourceControlActive]);
 
   // Lock polling and the foreground rescan wait while the app is hidden or a game covers the editor.

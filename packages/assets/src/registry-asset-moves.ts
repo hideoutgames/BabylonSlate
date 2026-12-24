@@ -1,5 +1,5 @@
 import { CODE_ASSET_TYPE, foldNameCase, isClassAssetType, SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
-import { stampDocumentChunkName } from "./asset-document";
+import { renamedAssetHeader } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { contentEntryNameError, joinRootPath, parentPath } from "./registry-paths";
@@ -84,8 +84,6 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
       throw new SourceRevisionChangedError(`"${asset.header.name}" changed on disk before it could be moved. Try the move again.`);
     }
     await assertCompanionFree(targetStorage, newPath, (path) => takenPath(asset, path));
-    const dir = parentPath(newPath);
-    if (dir) await targetStorage.mkdir(dir, true);
     const sourcePending = host.pendingOf(source);
     const targetPending = host.pendingOf(target);
     const companion = await readCompanion(sourceStorage, asset.path);
@@ -157,12 +155,12 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
   }
   const { chunks, ...headerRest } = decoded.header;
   void chunks;
-  stampDocumentChunkName(chunksById, safe);
+  const renamed = renamedAssetHeader(chunksById, headerRest, safe);
   // A Code asset's `.ts`, read once: what moves with it and what its dependencies come from.
   const companion = await readCompanion(storage, asset.path);
   const source = companionSource(companion);
   const encoded = await encodeHasset({
-    header: withStoredCodeReferences({ ...headerRest, name: safe }, source),
+    header: withStoredCodeReferences(renamed, source),
     chunks: [...chunksById.values()],
     writeBlob: (sha256, data) => blobs.writeBlob(sha256, data),
   });

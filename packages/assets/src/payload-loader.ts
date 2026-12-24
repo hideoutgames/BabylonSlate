@@ -1,5 +1,5 @@
-import type { ProjectStorage, ProjectStorageReader, StorageRangeRead, StorageReadOptions } from "@haptic/core";
-import { SourceRevisionChangedError } from "@haptic/core";
+import type { ProjectStorage, ProjectStorageReader, StorageRangeRead, StorageReadOptions, StorageWriteResult } from "@haptic/core";
+import { isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
 import {
   HASSET_PREFIX_BYTES,
   readHassetHeader,
@@ -65,7 +65,7 @@ export async function readAssetCatalog(
       // Not every bridge keeps the range error's class, so any failure is
       // retried as the exact reads below, which fail as they always have.
       options.signal?.throwIfAborted();
-      if (error instanceof SourceRevisionChangedError) throw error;
+      if (error instanceof SourceRevisionChangedError || isStorageNotFound(error)) throw error;
     }
   }
   prefix ??= await readCatalogPrefix(storage, path, options);
@@ -85,19 +85,35 @@ export async function readAssetCatalog(
     headerBytes = concatBytes([prefix.bytes, body.bytes]);
   }
   const header = await unreadableUnless(storage, path, prefix, options, () => readHassetHeader(headerBytes));
+  const catalog = await catalogOf(storage, path, header, headerBytes, prefix);
+  options.signal?.throwIfAborted();
+  return catalog;
+}
+
+/**
+ * What `readAssetCatalog` would read of the `.hasset` a write just stored: its own `bytes`, at the revision the write
+ * returned. Anything that writes the file afterwards has another revision, so this never passes for its content.
+ */
+export function writtenAssetCatalog(storage: ProjectStorageReader, path: string, bytes: Uint8Array, written: StorageWriteResult): Promise<AssetCatalogRead> {
+  const headerBytes = bytes.subarray(0, HASSET_PREFIX_BYTES + readHassetHeaderLength(bytes));
+  return catalogOf(storage, path, readHassetHeader(headerBytes), headerBytes, { revision: written.revision, totalSize: bytes.byteLength });
+}
+
+/** The catalog of a file whose header (`headerBytes`) was read at `source`'s revision. */
+async function catalogOf(storage: ProjectStorageReader, path: string, header: AssetCatalogRead["header"], headerBytes: Uint8Array,
+  source: Pick<StorageRangeRead, "revision" | "totalSize">): Promise<AssetCatalogRead> {
   // Strong-revision storage guarantees distinct storage revisions on every write, so
   // the adapter token itself uniquely identifies the catalog without hashing the header.
   const revision = storage.hasStrongSourceRevisions
-    ? prefix.revision
-    : JSON.stringify([prefix.revision, await sha256Hex(headerBytes)]);
+    ? source.revision
+    : JSON.stringify([source.revision, await sha256Hex(headerBytes)]);
   const locator = {
     path,
     revision,
-    storageRevision: prefix.revision,
-    totalSize: prefix.totalSize,
-    payloadOffset,
+    storageRevision: source.revision,
+    totalSize: source.totalSize,
+    payloadOffset: headerBytes.byteLength,
   };
-  options.signal?.throwIfAborted();
   for (const entry of header.chunks) validateChunkBounds(locator, entry);
   return { header, locator };
 }
@@ -128,7 +144,7 @@ async function readCatalogPrefix(storage: ProjectStorageReader, path: string, op
     return await storage.readBinaryRange(path, 0, HASSET_PREFIX_BYTES, undefined, options);
   } catch (error) {
     options.signal?.throwIfAborted();
-    if (error instanceof SourceRevisionChangedError) throw error;
+    if (error instanceof SourceRevisionChangedError || isStorageNotFound(error)) throw error;
     const { totalSize } = await storage.readBinaryRange(path, 0, 0, undefined, options);
     if (totalSize === 0) throw new UnreadableAssetError(path, "the file is empty", { cause: error });
     if (totalSize < HASSET_PREFIX_BYTES) throw new UnreadableAssetError(path, CUT_SHORT_HEADER, { cause: error });

@@ -10,7 +10,7 @@ import { documentId } from "@haptic/core";
 import { derivedDataRoot, type AssetLoadScopeOptions, type AssetLoadState } from "@haptic/assets";
 import type { ExportArtifact } from "@haptic/exporter";
 import { requeueWithEditLock } from "../lib/document-lock-apply";
-import { assertWritableUnderLock } from "../lib/locked-writes";
+import { assertWritableUnderLock, lockedWriteRefusal } from "../lib/locked-writes";
 import {
   createProjectPluginAndRevealContent,
   isPluginDocumentReadOnly,
@@ -197,7 +197,7 @@ export function useProjectAssetActions({
     async (options: Omit<ExportGameArtifactOptions, "scalability">) => {
       const current = projectDocumentRef.current;
       const { exportProjectGameArtifact } = await import("../services/export-game-artifact");
-      // Packaging and Preview Build start the game with this device's Scalability.
+      // Packaging and Preview Build start the game with this device's Scalability, unless the project sets its own.
       return exportProjectGameArtifact(projectService, current, { ...options, scalability: deviceScalability() });
     },
     [projectService, projectDocumentRef],
@@ -244,6 +244,13 @@ export function useProjectAssetActions({
     });
     return () => projectService.setOpenTexturePayload(null);
   }, [documentService, projectService]);
+
+  // An import that adds to an asset the project has (a Font's representation, the bones a rig adds to its Skeleton)
+  // writes that asset's file at once, so someone else's lock refuses it.
+  useEffect(() => {
+    projectService.setAssetWriteRefusal((path) => lockedWriteRefusal(sourceControlRef.current, path));
+    return () => projectService.setAssetWriteRefusal(null);
+  }, [projectService, sourceControlRef]);
 
   const createAssetLoadScope = useCallback(
     (owner: string, options?: AssetLoadScopeOptions) => projectService.createAssetLoadScope(owner, options),

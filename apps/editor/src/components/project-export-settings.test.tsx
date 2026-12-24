@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createEmptyProject } from "@haptic/core";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { applyScalabilityPatch, createEmptyProject, defaultScalabilitySettings, overallQualityLabel, qualityPresetPatch, qualitySettingPatch, resolveRenderingQuality, type ProjectSettings } from "@haptic/core";
+import { defaultEngineSettings } from "@haptic/vfs";
 import type { IndexedAsset } from "@haptic/assets";
+import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { ProjectExportSettings } from "./project-export-settings";
 
 // Base UI dispatches PointerEvent when activating its native switch input.
@@ -156,5 +159,83 @@ describe("App Identity", () => {
     renderSettings();
     expect(screen.queryByTestId("app-icon-previews")).toBeNull();
     expect(screen.queryByTestId("setting-app-icon-hint")).toBeNull();
+  });
+});
+
+describe("Packaged Scalability", () => {
+  const device = applyScalabilityPatch(defaultScalabilitySettings(), qualitySettingPatch("resolution", { scale: 0.4 }));
+  beforeEach(() => receiveActiveAppSettingsUpdate({ scalability: device }));
+  afterEach(() => receiveActiveAppSettingsUpdate({ scalability: defaultEngineSettings().scalability }));
+
+  /** The page over a project that keeps what the page saves. */
+  function Page({ initial = null, pixelated = false, saved }: {
+    initial?: ProjectSettings["exportScalability"]; pixelated?: boolean; saved: (value: ProjectSettings["exportScalability"]) => void;
+  }) {
+    const [projectDocument, setProjectDocument] = useState(() => {
+      const document = createEmptyProject("Harbour Run");
+      document.settings.exportScalability = initial;
+      if (pixelated) document.settings.render = { ...document.settings.render, customResolution: true, upscaling: "pixelated" };
+      return document;
+    });
+    return <ProjectExportSettings projectDocument={projectDocument} updateProjectVersion={() => {}} assetRegistry={null} setAppIconPickerOpen={() => {}}
+      updateProjectSettings={(patch) => {
+        setProjectDocument((current) => ({ ...current, settings: { ...current.settings, ...patch } }));
+        if ("exportScalability" in patch) saved(patch.exportScalability!);
+      }}
+      exportProjectBusy={false} exportProjectError={null} exportNotice={null} handleExport={async () => {}} />;
+  }
+  const section = () => within(screen.getByTestId("settings-section-packagedScalability"));
+  const override = () => screen.getByTestId("setting-export-scalability");
+  const status = () => screen.getByTestId("setting-export-scalability-status").textContent;
+
+  it("is off by default, says what packages take from this device, and starts from that when turned on", () => {
+    const saved = vi.fn();
+    render(<Page saved={saved} />);
+    expect(override().getAttribute("aria-checked")).toBe("false");
+    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40%.");
+    expect(section().queryByLabelText("Overall Quality")).toBeNull();
+
+    fireEvent.click(override());
+    // Turning it on changes nothing about the package until a value is edited.
+    expect(saved).toHaveBeenLastCalledWith({ enabled: true, ...device });
+    expect(status()).toBe("Packages start with this project's Scalability, whichever device makes them: Overall Quality Custom, Resolution Scale 40%.");
+    expect((section().getByLabelText("Resolution Scale") as HTMLInputElement).value).toBe("0.4");
+    expect(section().getByLabelText("Shadow Distance")).toBeTruthy();
+  });
+
+  it("edits the project's values, never this device's, and keeps them while it is off", async () => {
+    const saved = vi.fn();
+    render(<Page initial={{ enabled: true, ...device }} saved={saved} />);
+    fireEvent.click(section().getByLabelText("Overall Quality"));
+    const option = await screen.findByRole("option", { name: "High" });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+    const high = saved.mock.lastCall![0] as NonNullable<ProjectSettings["exportScalability"]>;
+    expect([high.enabled, overallQualityLabel(resolveRenderingQuality(high))]).toEqual([true, "high"]);
+    expect(status()).toContain("Overall Quality High, Resolution Scale 100%.");
+    const distance = section().getByLabelText("Shadow Distance") as HTMLInputElement;
+    fireEvent.change(distance, { target: { value: "7700" } });
+    fireEvent.blur(distance);
+    expect(saved.mock.lastCall![0]).toMatchObject({ enabled: true, quality: high.quality, shadows: { distance: 7700, preset: "custom" } });
+    const edited = saved.mock.lastCall![0];
+
+    fireEvent.click(override());
+    expect(saved).toHaveBeenLastCalledWith({ ...edited, enabled: false });
+    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40%. This project's own values are kept but not used.");
+    fireEvent.click(override());
+    expect(saved).toHaveBeenLastCalledWith(edited);
+  });
+
+  it("says a Pixelated project packages at full resolution, whatever the Resolution Scale", () => {
+    render(<Page saved={vi.fn()} pixelated />);
+    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, full resolution with Pixelated Upscaling.");
+  });
+
+  it.each([true, false])("goes back to no values of its own on Reset (on: %s)", (enabled) => {
+    const saved = vi.fn();
+    render(<Page initial={{ enabled, ...applyScalabilityPatch(device, qualityPresetPatch("high")) }} saved={saved} />);
+    fireEvent.click(section().getByRole("button", { name: "Reset Override Device Scalability" }));
+    expect(saved).toHaveBeenLastCalledWith(null);
+    expect(override().getAttribute("aria-checked")).toBe("false");
   });
 });

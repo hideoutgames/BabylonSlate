@@ -47,6 +47,7 @@ export const DEBUG_COMMAND_NAMES = [
   "worlddebug",
   "shadowdebug",
   "discardsamples",
+  "holdframes",
   "scenelayers",
   "fsrdebug",
   "layerdebug",
@@ -274,7 +275,7 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "shadowdebug",
       tier: "debug",
       category: "engine",
-      description: "Switch one part of shadow drawing off or back on, to measure what it costs: the casters drawn into every map layer (casters), the map passes themselves (passes), the sun's map passes alone (sunpasses), the spot and point lights' alone (localpasses), the atlas sized to its tiles (atlasfit; off, it is one size larger with the same tiles), every tile at its full size (fulltiles; off, every map is drawn at half its edge in the same atlas), the sun cascades' depth clamp, in the rasteriser where the GPU can and else per pixel (depthclamp; off, casters are clamped in the vertex stage instead), or the sun's far cascades drawn every frame (farcascades; off, they draw in every second frame)",
+      description: "Switch one part of shadow drawing off or back on, to measure what it costs: the casters drawn into every map layer (casters), the map passes themselves (passes), the sun's map passes alone (sunpasses), the spot and point lights' alone (localpasses), the atlas sized to its tiles (atlasfit; off, it is one size larger with the same tiles), every tile at its full size (fulltiles; off, every map is drawn at half its edge in the same atlas), the sun cascades' depth clamp, in the rasteriser where the GPU can and else per pixel (depthclamp; off, casters are clamped in the vertex stage instead), the sun's far cascades drawn every frame (farcascades; off, they draw in every second frame), or the parts of the atlas a phone, tablet or Apple GPU draws whole where only something in them moved (wholepages; off, only what moved is drawn, as other GPUs do)",
       parameters: [{ name: "part", type: "enum", enumValues: [...SHADOW_DEBUG_PARTS] }, FLAG],
       run(args, host) {
         const part = args.part as ShadowDebugPart, enabled = Boolean(args.enabled);
@@ -285,6 +286,8 @@ export function builtinCommands(): RegisteredCommand[] {
     },
     flagCommand("discardsamples", (host, enabled) => host.setDiscardSamples?.(enabled),
       "Discard multisampled colour and depth samples after a frame's last resolve of them (on), or keep them (off), to measure what storing them costs"),
+    flagCommand("holdframes", (host, enabled) => host.setHoldFrames?.(enabled),
+      "Keep a frame that repeats the last one from the GPU (on), or submit every frame (off), to tell whether a picture that looks stale comes from it"),
     flagCommand("scenelayers", (host, enabled) => host.setSceneLayers?.(enabled),
       "Composite Play's Scene Layers (on) or hide them all (off), so the frame is drawn at the world's resolution alone, to measure what the layers and the device-resolution output cost"),
     {

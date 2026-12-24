@@ -39,7 +39,7 @@ A scene opens with these windows:
 | Viewport | The 3D or 2D view of the scene. Select, move and frame actors here. |
 | Outliner | Every actor in the scene, in folders and parent–child order. |
 | Inspector | Settings for the selected actor and its components. |
-| Output Log | Messages from the editor and from Play. |
+| Output Log | Messages from the editor and from Play. **Clear** empties it. |
 | Compiler Results | Errors and warnings from compiling scripts. While there are none it shows only its tab; the first one opens it, after you finish a drag that is under way. When the last one is fixed it closes again, unless you have used the window in the meantime. |
 
 The arrow at the end of the **Output Log** and **Compiler Results** tabs collapses and opens their window. Tapping one of the tabs opens it too. A window you opened this way, or have pressed, scrolled or resized since it opened by itself, stays open until you collapse it, and so does one that already listed problems when its tab opened. When a window opens beside or under a graph, the graph moves just enough to keep the selected node in view.
@@ -48,13 +48,13 @@ Tap a result in **Compiler Results** to select its node or actor, and double-tap
 
 ### When Play cannot start
 
-Play needs every asset the game loads at the start. When one does not exist, is saved in a format Haptic cannot read, or cannot be read, Play does not start:
+Play needs every asset and class the game loads at the start. When one does not exist, is saved in a format Haptic cannot read, or cannot be read, Play does not start:
 
 - The **Play Could Not Start** dialog (**Simulation Could Not Start** for a Simulation) lists each problem. Each row names the asset and the actor, component and setting that use it, such as `2D Rich Text on "Dialogue" in Scene Layer "HUD" uses an asset that does not exist: … (Text).` Tap a row to open that Scene, Scene Layer or class with the actor or component selected.
 - **Compiler Results** lists the same problems; double-tap one to go to it the same way.
 - The **Output Log** shows each problem in full.
 
-When a project setting names the missing asset, such as **Startup Scene** or **Game Instance**, the row names the setting in **Project Settings** instead. Fix the reference, or remove it, and press Play again. Other preparation failures show in the **Output Log**, or in a **Play Failed** dialog when no Output Log is open.
+When a project setting names the missing asset, such as **Startup Scene** or **Game Instance**, the row names the setting in **Project Settings** instead. When a missing class belongs to an [extension](../projects/extensions.md) that is off, the row names the extension. Fix the reference, remove it, or turn the extension on, and press Play again. Other preparation failures show in the **Output Log**, or in a **Play Failed** dialog when no Output Log is open.
 
 Play, Simulate and Preview Build also say why they did not start where you pressed them, as well as in the **Output Log**:
 
@@ -89,7 +89,7 @@ To edit with more room, tap the button next to the property name (**Open … in 
 ## Windows and Focus
 
 - **Windows** lists the windows the active document can show. Tick or untick one to show or hide it.
-- **Focus** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) hides every window except the main one, such as the viewport or the graph. Choose it again to restore the layout.
+- **Focus** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) hides every window except the main one, such as the viewport or the graph, and the tab in front of it, such as a function's graph or the Prefab. Choose it again to restore the layout.
 
 Drag a window's tab to dock it somewhere else. See [Windows and Layout](../editor/index.md).
 

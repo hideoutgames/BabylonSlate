@@ -19,13 +19,15 @@ With a project open, turning **Enable *Extension Name* By Default** on or off in
 | Project Only | The open project. An extension the project has no copy of is copied in. |
 | Project & Engine | Both. |
 
-Haptic asks only when the open project would change too. Without a project open, or when the project is already in that state, the switch changes only the default.
+Haptic asks only when the open project would change too, and when you turn an extension off it lists the project's assets that still use it. Without a project open, or when the project is already in that state, the switch changes only the default.
 
 ## Use an extension
 
 1. Open **Project Settings > Project Extensions**.
 2. Turn on **Enable** for the extension. Haptic asks you to confirm, because its code can change your project's assets and code, and a gameplay extension's code also runs in your game. Enable only code you trust.
 3. The extension's commands appear as buttons in its row, and in the editor menus the extension adds them to. Choose one, fill in the fields and run it.
+
+To turn an extension off, use the same switch. When assets outside the extension still use its content, Classes, enums or asset types, **Disable Extension** lists them and asks first. A game that needs a Class of an extension that is off does not start or export. When the Class is one the extension [declares](#classes), the message names the extension.
 
 Rows also show **Experimental**, **Beta** and **Gameplay** badges, the version, dependencies and any errors. An extension whose dependency is missing, disabled or circular does not start.
 
@@ -152,6 +154,8 @@ Files import each other with relative paths, such as `import { clamp } from "./c
 ### Writing the code
 
 The editor entry exports an `activate(api)` function. It can be `async` and can return a cleanup function that runs when the extension stops. Dynamic `import()` is not supported.
+
+`activate` and the cleanup function each have 10 seconds. An extension that has not finished starting by then is stopped, and Project Settings says so; turn it off and on again to retry. Do slow work, such as asking a server, in a command, or start it without waiting for it.
 
 TypeScript is accepted without type checking: Haptic removes the types and keeps your code on the same lines, so errors point at the line you wrote. A few TypeScript features work differently:
 
@@ -851,7 +855,7 @@ Errors stop the graph from compiling. Haptic compiles every graph when you play,
 ## Share extensions
 
 - **Export** offers **Export to File** (a `.hextension` file, saved as in [Saving exported files](index.md#saving-exported-files)) and **Export to Engine Extensions**. Both include every file in the extension's folder, except hidden files and folders, whose names start with a dot (such as `.git` and `.env`), and private key files (such as `id_rsa`, `.pem`, `.key`, `.p12`, `.pfx` and `.mobileprovision`). Keep passwords and keys out of the folder.
-- **Import Extension** adds a `.hextension` file. Imported extensions stay disabled until you enable them, and run only in a [trusted project](#trust-project-extensions). Replacing an installed extension asks first. It replaces the code and settings and keeps the assets you added to the content folder; assets with the same name take the imported version, also when they are open, and an asset the new version moved moves with it. **Assets Kept** then lists the assets the imported version does not have, yours and ones it dropped, so you can delete what you no longer need. Deleting an extension closes them.
+- **Import Extension** adds a `.hextension` file. Imported extensions stay disabled until you enable them, and run only in a [trusted project](#trust-project-extensions). Replacing an installed extension asks first. It replaces the code and settings and keeps the assets you added to the content folder; assets with the same name take the imported version, also when they are open, and an asset the new version moved moves with it. **Assets Kept** then lists the assets the imported version does not have, yours and ones it dropped, so you can delete what you no longer need. If an import fails partway, the installed extension is put back as it was, and a Git repository of its own (`.git`) is never touched. Deleting an extension closes its open assets.
 - Packages are limited to 64 MiB compressed, 256 MiB expanded and 4,096 files, and each code file to 1 MiB.
 
 Extensions are saved in the project folder, so project backups include them. Assets an extension creates are ordinary project assets.

@@ -39,11 +39,12 @@ function rows(
   values: readonly RenderTransform2D[],
   write: (patch: (transform: RenderTransform2D, index: number) => Partial<RenderTransform2D>) => void,
   scaleLink?: ScaleLink,
+  defaults: RenderTransform2D = DEFAULT_RENDER_TRANSFORM,
 ): PropertyRow[] {
   const first = values[0];
   if (!first) return [];
   const pairRow = ({ key, label, unit }: (typeof PAIRS)[number]): PropertyRow => {
-    const fallback = DEFAULT_RENDER_TRANSFORM[key];
+    const fallback = defaults[key];
     const mixedAxes = [0, 1].map((axis) => values.some((entry) => entry[key][axis] !== first[key][axis]));
     return {
       kind: "vector3",
@@ -74,7 +75,7 @@ function rows(
       label: `${labelPrefix}Rotation`,
       unit: "deg",
       value: first.rotation,
-      defaultValue: 0,
+      defaultValue: defaults.rotation,
       mixed: values.some((entry) => entry.rotation !== first.rotation),
       itemValues: values.map((entry) => entry.rotation),
       onChange: (rotation) => write(() => ({ rotation })),
@@ -113,15 +114,19 @@ const OVERLAY_CLASSES: ReadonlySet<string> = new Set(SCENE_LAYER_EXCLUSIVE_COMPO
 export const hasComponentRenderTransform = (classId: string): boolean =>
   OVERLAY_CLASSES.has(classId) && !NON_DRAWING_CLASSES.has(classId) && (!isOverlayLayoutClass(classId) || isOverlaySlotBoxClass(classId));
 
-/** A 2D component's Render Transform rows, edited as its `renderTransform` property: its card's **Render Transform** grid. */
+/**
+ * A 2D component's Render Transform rows, edited as its `renderTransform` property: its card's **Render Transform**
+ * grid. `template` is the Class's component a placed or inherited one follows, whose values the rows Reset to.
+ */
 export function componentRenderTransformPropertyRows(
   actorId: string,
   component: SerializedComponent,
   update: (property: string, value: unknown) => void,
-  options: { scaleLink?: ScaleLink } = {},
+  options: { scaleLink?: ScaleLink; template?: SerializedComponent } = {},
 ): PropertyRow[] {
   if (!hasComponentRenderTransform(component.classId)) return [];
   const current = renderTransformOf(component.properties.renderTransform);
   return rows(`${actorId}-${component.id}`, "", [current], (patch) =>
-    update("renderTransform", normalizeRenderTransform({ ...current, ...patch(current, 0) })), options.scaleLink);
+    update("renderTransform", normalizeRenderTransform({ ...current, ...patch(current, 0) })), options.scaleLink,
+    renderTransformOf(options.template?.properties.renderTransform));
 }

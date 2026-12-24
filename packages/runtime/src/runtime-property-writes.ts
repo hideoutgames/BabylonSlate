@@ -41,13 +41,18 @@ interface RuntimePropertyWritesOptions {
   validateLegacyMeshParameters: boolean;
 }
 
+/** What `setLight` carries: every property of a light but its kind and Visibility, which its actor's assignment does. */
+const LIGHT_PROPERTIES: ReadonlySet<string> = new Set([
+  "color", "intensity", "enabled", "range", "innerAngle", "outerAngle", "castShadows", "shadowPriority", "groundColor",
+]);
+
 interface RuntimePropertyWritesHost {
   world(): World;
   simulation(): Pick<SimulationSession, "canEditActor">;
   materialParameters(): Pick<RuntimeMaterialParameters, "accepts" | "set" | "unchanged">;
   renderSlots(): Pick<RenderSlots, "recordedSlot">;
   renderEmitter(): Pick<RenderCommandEmitter,
-    "rendersComponent" | "queueDeformers" | "emitActorDeformers" | "emitMaterialAssignments" |
+    "rendersComponent" | "queueLight" | "emitLight" | "queueDeformers" | "emitActorDeformers" | "emitMaterialAssignments" |
     "emitRenderTargetCapture" | "emitActorOutlines" | "emitActorFogVolumes" | "emitActorDecals" | "emitActorReflectionProbes" | "queueComponentTransforms" | "emitComponentTransforms" |
     "emitMeshAssignment">;
   uiControls(): Pick<UIControls2DRuntime, "refresh">;
@@ -176,6 +181,13 @@ export class RuntimePropertyWrites {
     if (component.classId === "SpriteComponent" && (propertyName === "tint" || propertyName === "flipX" || propertyName === "flipY")) {
       const slotId = this.host.renderSlots().recordedSlot(owner);
       if (slotId !== undefined) this.host.emit({ type: "setSpriteLook", slotId, componentId: component.guid, look: spriteLookOfComponent(component) });
+      return;
+    }
+    // A light's properties change only how it shines (its kind is another light): nothing its actor draws is sent again.
+    if ((component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent") && propertyName !== undefined && LIGHT_PROPERTIES.has(propertyName)) {
+      const renderEmitter = this.host.renderEmitter();
+      if (this.host.ticks().processing) renderEmitter.queueLight(component);
+      else renderEmitter.emitLight(component);
       return;
     }
     // Blur Strength and Corner Radius change only how the quad draws: no layout, no rebuild.

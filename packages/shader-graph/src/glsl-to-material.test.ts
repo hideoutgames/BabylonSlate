@@ -46,6 +46,11 @@ function rgba(document: MaterialDocument): number[] {
         if (operation.nodeType === "math.multiply") return left * right;
         return left / right;
       }) };
+    } else if (operation.nodeType === "math.floor") {
+      outputs = { out: input("value").map(Math.floor) };
+    } else if (operation.nodeType === "math.mod") {
+      // Modulo's remainder takes the sign of A, as JavaScript's does.
+      outputs = { out: input("a").map((left, index) => left % input("b")[index]!) };
     } else throw new Error(`Unexpected arithmetic fixture node ${operation.nodeType}`);
     values.set(operation.id, outputs);
   }
@@ -74,6 +79,16 @@ describe("experimental GLSL to ordinary Material nodes", () => {
     expect(edited.shadingModel).toBe("unlit");
     expect(edited.blendMode).toBe("translucent");
     expect(validateMaterialDocument(edited)).toEqual([]);
+  });
+
+  it("converts mod() with GLSL's result, which takes the divisor's sign, for scalars, vectors and a scalar divisor", () => {
+    const result = rgba(converted(`
+      void main() {
+        vec2 scrolled = mod(vec2(0.25, -0.25) - 1.0, 1.0);
+        gl_FragColor = vec4(scrolled, mod(5.5, 2.0), mod(0.25, -1.0));
+      }
+    `));
+    for (const [index, value] of [0.25, 0.75, 1.5, -0.75].entries()) expect(result[index]).toBeCloseTo(value);
   });
 
   it("creates editable numeric uniform components without color-space conversion", () => {

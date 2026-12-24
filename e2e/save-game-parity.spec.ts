@@ -10,7 +10,7 @@ import { exportGame } from "../packages/exporter/src/index";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot } from "./play";
-import { expectPlayRefusedUntilTrusted, trustProject } from "./project-trust";
+import { expectPlayRefusedUntilTrusted, expectTrustBannerReadable, trustProject } from "./project-trust";
 import { serveExportFiles } from "./export-static-server";
 
 const definition: SaveGameDefinition = {
@@ -60,6 +60,7 @@ test("editor Play and Preview Build share persistent preview progress", async ({
   await openMainScene(page);
   // Opened from files, the project is not trusted here, and its Game Instance runs Execute Script.
   await expectPlayRefusedUntilTrusted(page, ["SaveFlow"]);
+  await expectTrustBannerReadable(page);
   await trustProject(page);
   await clickPlayAndWaitForOverlay(page);
   await expect(page.getByTestId("print-overlay")).toContainText("Saved Visits: 1", { timeout: 30_000 });

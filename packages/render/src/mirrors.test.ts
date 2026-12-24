@@ -14,7 +14,10 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_RENDER_EFFECTS, normalizeRenderingQuality, normalizeShadowSettings, parseMirrorProperties } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { GlobalParameterSession } from "./global-parameter-values";
+import { setMeshInstanceParameters } from "./instance-parameters";
 import { compileMaterialPlan } from "./material-compiler";
+import { noteMeshEnvironmentDrawn } from "./mesh-environment";
 import {
   createMirrorSurfaceMesh, mirrorDiagnostics, redrawMirrorReflections, verifyMirrorContentPolls, verifyMirrorFootprintCrops, verifyMirrorSharedCulls,
   walkMirrorCullsUnshared,
@@ -439,6 +442,59 @@ it("crops a Mirror whose Offset a graph drives by the bound on that graph, and c
   const divided = await use(doc);
   expect(reflected()).toEqual(expect.arrayContaining(["box", "side"]));
   ripple.dispose(); strong.dispose(); divided.dispose();
+});
+
+it("redraws once when a Global Parameter or a per-instance value that what it reflects draws with is set, and for no other", async () => {
+  const { scene, box, drawsOver } = settledMirror();
+  scene.getEngine().getCaps().instancedArrays = true;
+  const globals = new GlobalParameterSession();
+  const doc = createDefaultMaterialDocument("door");
+  const tint = doc.nodes.find((node) => node.id === "baseColor")!;
+  tint.type = "param.color";
+  tint.properties = { name: "Tint", value: [1, 1, 1, 1], perInstance: true };
+  doc.edges.find((edge) => edge.sourceNodeId === "baseColor")!.sourcePinId = "rgb";
+  doc.nodes.push({ id: "glow", type: "global.parameter", position: { x: 0, y: 0 }, properties: { collectionGuid: "fx", parameterId: "glow", valueType: "color" } });
+  doc.edges.push({ id: "glow-output", sourceNodeId: "glow", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "emissive" });
+  const lowered = lowerMaterialDocument(doc);
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "door", globalParameters: globals });
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+  expect(await compiled.ready).toEqual([]);
+  box.material = compiled.material;
+  await compiled.material.forceCompilationAsync(box);
+  drawsOver(4);
+  expect(drawsOver(10)).toBe(0);
+  globals.set("fx", "glow", [1, 0, 0, 1]);
+  expect(drawsOver(10)).toBe(1);
+  globals.set("fx", "weather", [1]);
+  expect(drawsOver(10)).toBe(0);
+  const own = (value: [number, number, number, number]) => setMeshInstanceParameters(box, compiled.material, new Map([["Tint", { kind: "color" as const, value }]]));
+  own([0, 1, 0, 1]);
+  expect(drawsOver(10)).toBe(1);
+  // The value it already draws with.
+  own([0, 1, 0, 1]);
+  expect(drawsOver(10)).toBe(0);
+  globals.dispose();
+  compiled.dispose();
+});
+
+it("tries a mirror whose draw failed on a lost graphics context again once it is restored", () => {
+  const { engine, scene, frame } = host();
+  MeshBuilder.CreateBox("box", { size: 0.5 }, scene).position.set(0, 1, 1.5);
+  mirror(scene, "glass", new Vector3(0, 1, 3));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.mocked(engine.createRenderTargetTexture).mockImplementationOnce(() => { throw new Error("Unable to create texture"); });
+  expect(frame()).toEqual([]);
+  expect(frame()).toEqual([]);
+  expect(warn).toHaveBeenCalledTimes(1);
+  engine.onContextRestoredObservable.notifyObservers(engine);
+  expect(frame()).toHaveLength(1);
+});
+
+it("redraws once when a cube that lights what it reflects (a Reflection Probe's) is drawn again", () => {
+  const { scene, drawsOver } = settledMirror();
+  noteMeshEnvironmentDrawn(scene);
+  expect(drawsOver(10)).toBe(1);
 });
 
 it("redraws a reflection on every render while a time-driven Material it reflects animates", async () => {
@@ -894,9 +950,9 @@ describe("Update Rate", () => {
     return { ...view, surfaces, moving };
   }
 
-  /** Settles eight renders (Engine frames 0 to 7) with a still view: the next render is frame 8. */
+  /** Settles seven renders (the Scene's frames 1 to 7) with a still view: the next render is frame 8. */
   function settle(frame: () => string[]) {
-    for (let i = 0; i < 7; i++) frame();
+    for (let i = 0; i < 6; i++) frame();
     expect(frame()).toEqual([]);
   }
 
@@ -967,13 +1023,29 @@ describe("Update Rate", () => {
     expect(frame()).toEqual(["mirror:mirror"]);
   });
 
+  it("keeps every Mirror's turn while a frame cap renders only some of the Engine's frames", () => {
+    // The break: turns counted by the Engine's frames, whose skipped ones always fell on the same Mirror.
+    const { engine, frame, moving } = ratedHost("every2ndFrame", { left: new Vector3(-1.5, 1, 3), right: new Vector3(1.5, 1, 3) });
+    settle(frame);
+    const capped = () => {
+      // 30 frames a second on a 60 Hz display: the render loop sits out every other Engine frame.
+      engine.beginFrame();
+      engine.endFrame();
+      return moving();
+    };
+    for (let i = 0; i < 3; i++) {
+      expect(capped()).toEqual(["mirror:left"]);
+      expect(capped()).toEqual(["mirror:right"]);
+    }
+  });
+
   it("leaves the budget to choose among due Mirrors, and keeps one it passed over due on the renders after", () => {
     const { scene, frame, moving } = ratedHost("every2ndFrame", {
       // Phases by registration: a, c and e on the even frames, b and d on the odd ones.
       a: new Vector3(0, 1, 3), b: new Vector3(-3, 1, 9), c: new Vector3(-2, 1, 4), d: new Vector3(3, 1, 10), e: new Vector3(2, 1, 6),
     });
-    // Frames 0 to 10; the view starts moving on frame 11.
-    for (let i = 0; i < 10; i++) frame();
+    // Frames 1 to 10; the view starts moving on frame 11.
+    for (let i = 0; i < 9; i++) frame();
     expect(frame()).toEqual([]);
     expect(moving()).toEqual(["mirror:b", "mirror:d"]);
     // Three are due and two may draw: the nearest two do, the third keeps its image and stays due.

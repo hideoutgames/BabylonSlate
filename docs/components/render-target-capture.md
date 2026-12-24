@@ -43,6 +43,7 @@ Select an actor, then choose **Add Component > Camera > Render Target Capture**.
 - A Render Target Texture asset lets a Material show the captured image.
 - For a flat mirror that reflects from the player's own view, use a [Mirror](mirror.md) instead.
 - Capturing every frame draws the scene a second time each frame. A capture skips the frames in which nothing shows its image: no mesh that uses its Render Target Texture is in the camera view, in a reflection or in another shown capture. It keeps its last image meanwhile and draws again in the frame the image comes into view. For images that rarely change, turn Capture Every Frame off and call [Capture Render Target](../scripting/class/capture-render-target.md).
+- A device can take the graphics away from the app and give them back, as an iPad does under memory pressure. Every image is then captured again and shows the scene as it is at that moment. In a paused game, that happens when it resumes.
 - High and Full Quality also draw their own sun shadow maps, water and effects for the capture and keep their own GPU images: keep their Render Target at 512 × 512 or smaller. See [Render targets](../graphics/render-targets.md#quality) for what each quality draws and which to choose.
 
 ## Related

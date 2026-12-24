@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProjectStorage } from "@haptic/core";
@@ -61,6 +62,22 @@ async function clone(storage?: ProjectStorage, options: { depth?: number; token?
 /** The project folder the storage is bound to, for reading it back with the system `git`. */
 function folder(storage: ProjectStorage): string {
   return storage.getCurrentFolder()!.id.replace(/^node:/, "");
+}
+
+/** `base`, whose write of the file `disk.failOn` names fails as a full disk's does. */
+function failingDisk(base: ProjectStorage, disk: { failOn: string | null }): ProjectStorage {
+  return new Proxy(base, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver) as unknown;
+      if (property === "writeBinary") {
+        return async (path: string, bytes: Uint8Array) => {
+          if (path === disk.failOn) throw new Error("No space left on device");
+          return (value as ProjectStorage["writeBinary"]).call(target, path, bytes);
+        };
+      }
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  }) as ProjectStorage;
 }
 
 async function rejection(promise: Promise<unknown>): Promise<SyncError> {
@@ -409,6 +426,27 @@ describe("GitRepository", { timeout: 60_000 }, () => {
       return { storage, repository: await clone(storage) };
     };
 
+    it.each([
+      { content: "the same content", theirs: "R" },
+      { content: "new content", theirs: "R-art" },
+    ])("keeps a file the other branch renames by case only, with $content, when a switch fails part way", async ({ theirs }) => {
+      server.seed({ "assets/Rock.hasset": "R", "assets/a.hasset": "A" });
+      const disk = { failOn: null as string | null };
+      const storage = failingDisk(caseInsensitiveStorage(await server.storage()), disk);
+      const repository = await clone(storage);
+      const teammate = server.teammate();
+      teammate.checkout("art");
+      teammate.remove("assets/Rock.hasset");
+      teammate.write({ "assets/rock.hasset": theirs, "assets/zz.hasset": "Z" });
+      teammate.commitAndPush("Rename", "art");
+
+      disk.failOn = "assets/zz.hasset";
+      await expect(repository.switchBranch("art")).rejects.toThrow();
+      expect((await storage.readdir("assets")).map((entry) => entry.name).sort()).toEqual(["Rock.hasset", "a.hasset"]);
+      expect(text(await storage.readBinary("assets/Rock.hasset"))).toBe("R");
+      expect(await repository.status()).toMatchObject({ branch: "main", changes: [] });
+    });
+
     it("refuses a pull that adds a file whose name differs only by case from a file only this copy has", async () => {
       server.seed({ "assets/a.hasset": "A" });
       const { storage, repository } = await foldingClone();
@@ -475,20 +513,8 @@ describe("GitRepository", { timeout: 60_000 }, () => {
 
   it("puts the working files and index back when a pull fails part way, and pulls once the failure is gone", async () => {
     server.seed({ "assets/a.hasset": "A", "assets/b.hasset": "B", "assets/c.hasset": "C" });
-    const base = await server.storage();
-    let failOn: string | null = null;
-    const storage = new Proxy(base, {
-      get(target, property, receiver) {
-        const value = Reflect.get(target, property, receiver) as unknown;
-        if (property === "writeBinary") {
-          return async (path: string, bytes: Uint8Array) => {
-            if (path === failOn) throw new Error("No space left on device");
-            return (value as ProjectStorage["writeBinary"]).call(target, path, bytes);
-          };
-        }
-        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
-      },
-    }) as ProjectStorage;
+    const disk = { failOn: null as string | null };
+    const storage = failingDisk(await server.storage(), disk);
     const repository = await clone(storage);
     const dir = folder(storage);
     const teammate = server.teammate();
@@ -500,7 +526,7 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     const head = server.git(dir, "rev-parse", "HEAD").trim();
     const index = server.git(dir, "ls-files", "--stage");
 
-    failOn = "assets/e.hasset";
+    disk.failOn = "assets/e.hasset";
     await expect(repository.pull({ author: AUTHOR, choices: { "assets/a.hasset": "theirs" } })).rejects.toThrow();
     expect(server.git(dir, "rev-parse", "HEAD").trim()).toBe(head);
     expect(server.git(dir, "ls-files", "--stage")).toBe(index);
@@ -510,11 +536,91 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect(await storage.exists("assets/e.hasset")).toBe(false);
     expect((await repository.status()).changes).toEqual([{ path: "assets/a.hasset", kind: "modified" }]);
 
-    failOn = null;
+    disk.failOn = null;
     expect(await repository.pull({ author: AUTHOR, choices: { "assets/a.hasset": "theirs" } })).toMatchObject({ kind: "fast-forward", head: remote });
     expect(text(await storage.readBinary("assets/a.hasset"))).toBe("A-theirs");
     expect(await storage.exists("assets/c.hasset")).toBe(false);
     expect((await repository.status()).changes).toEqual([]);
+  });
+
+  it("stays on its branch with its files and index when a switch fails part way, and switches once the failure is gone", async () => {
+    server.seed({ "assets/a.hasset": "A", "assets/b.hasset": "B", "assets/c.hasset": "C", "assets/d.hasset": "D" });
+    const disk = { failOn: null as string | null };
+    const storage = failingDisk(await server.storage(), disk);
+    const repository = await clone(storage);
+    const dir = folder(storage);
+    const teammate = server.teammate();
+    teammate.checkout("art");
+    teammate.write({ "assets/a.hasset": "A-art", "assets/b.hasset": "B-art", "assets/e.hasset": "E" });
+    teammate.remove("assets/c.hasset");
+    const art = teammate.commitAndPush("Art", "art");
+    // An uncommitted edit of a file both branches hold alike.
+    await storage.writeBinary("assets/d.hasset", encode("D-mine"));
+    const head = server.git(dir, "rev-parse", "HEAD").trim();
+    const index = server.git(dir, "ls-files", "--stage");
+
+    disk.failOn = "assets/e.hasset";
+    await expect(repository.switchBranch("art")).rejects.toThrow();
+    expect(server.git(dir, "symbolic-ref", "HEAD").trim()).toBe("refs/heads/main");
+    expect(server.git(dir, "rev-parse", "HEAD").trim()).toBe(head);
+    expect(server.git(dir, "ls-files", "--stage")).toBe(index);
+    expect(text(await storage.readBinary("assets/a.hasset"))).toBe("A");
+    expect(text(await storage.readBinary("assets/b.hasset"))).toBe("B");
+    expect(text(await storage.readBinary("assets/c.hasset"))).toBe("C");
+    expect(await storage.exists("assets/e.hasset")).toBe(false);
+    expect(await repository.status()).toMatchObject({ branch: "main", changes: [{ path: "assets/d.hasset", kind: "modified" }] });
+
+    disk.failOn = null;
+    expect(await repository.switchBranch("art")).toEqual({ head: art, changedPaths: ["assets/a.hasset", "assets/b.hasset", "assets/c.hasset", "assets/e.hasset"] });
+    expect(text(await storage.readBinary("assets/a.hasset"))).toBe("A-art");
+    expect(await repository.status()).toMatchObject({ branch: "art", changes: [{ path: "assets/d.hasset", kind: "modified" }] });
+  });
+
+  it("puts every file back when the disk refuses one removal of a switch while the others are still running", async () => {
+    server.seed({ "assets/a.hasset": "A", "assets/b.hasset": "B", "assets/c.hasset": "C" });
+    const storage = await server.storage();
+    const remove = storage.remove.bind(storage);
+    let refuse = false;
+    // Another program holds a.hasset open; the other files take a while.
+    storage.remove = async (path, ...rest) => {
+      if (refuse && path === "assets/a.hasset") throw new Error("EBUSY: resource busy or locked");
+      if (refuse) await new Promise((resolve) => setTimeout(resolve, 30));
+      return remove(path, ...rest);
+    };
+    const repository = await clone(storage);
+    const teammate = server.teammate();
+    teammate.checkout("art");
+    for (const name of ["a", "b", "c"]) teammate.remove(`assets/${name}.hasset`);
+    teammate.write({ "assets/d.hasset": "D" });
+    teammate.commitAndPush("Art", "art");
+
+    refuse = true;
+    await expect(repository.switchBranch("art")).rejects.toThrow("EBUSY");
+    refuse = false;
+    expect((await storage.readdir("assets")).map((entry) => entry.name).sort()).toEqual(["a.hasset", "b.hasset", "c.hasset"]);
+    expect(await repository.status()).toMatchObject({ branch: "main", changes: [] });
+  });
+
+  it("leaves no folder of the other branch behind when a switch fails, and puts back a file a folder of its name replaced", async () => {
+    server.seed({ "assets/a.hasset": "A", "assets/Rock": "a file" });
+    const disk = { failOn: null as string | null };
+    const storage = failingDisk(await server.storage(), disk);
+    const repository = await clone(storage);
+    const teammate = server.teammate();
+    teammate.checkout("art");
+    teammate.remove("assets/Rock");
+    teammate.write({ "assets/New/Deep/b.hasset": "B", "assets/Rock/c.hasset": "C", "assets/zz.hasset": "Z" });
+    teammate.commitAndPush("Art", "art");
+
+    disk.failOn = "assets/zz.hasset";
+    await expect(repository.switchBranch("art")).rejects.toThrow();
+    expect((await storage.readdir("assets")).map((entry) => entry.name).sort()).toEqual(["Rock", "a.hasset"]);
+    expect(text(await storage.readBinary("assets/Rock"))).toBe("a file");
+    expect(await repository.status()).toMatchObject({ branch: "main", changes: [] });
+
+    disk.failOn = null;
+    await repository.switchBranch("art");
+    expect(text(await storage.readBinary("assets/Rock/c.hasset"))).toBe("C");
   });
 
   it("reads each commit once when a fetch counts and lists the incoming ones", async () => {
@@ -545,6 +651,79 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect(older.commits.map((commit) => commit.message)).toEqual(["Two\n", "One\n"]);
     expect(older).toMatchObject({ hasMore: false, shallow: false });
     expect(await repository.commitChanges(shallow.commits[0]!.id)).toEqual([{ path: "assets/a.hasset", kind: "modified" }]);
+  });
+
+  it("reads a full page of an asset's history again after deepening when it lists the boundary commit", async () => {
+    server.seed({ "assets/a.hasset": "1" }, "One");
+    server.seed({ "assets/b.hasset": "1" }, "Two");
+    const repository = await clone();
+    const paths = ["assets/a.hasset"];
+    // Without its parent here, Two counts as having added the asset, and it fills the page.
+    expect(await repository.log({ limit: 1, paths })).toMatchObject({ commits: [{ message: "Two\n" }], hasMore: true, shallow: true });
+    expect(await repository.log({ limit: 2, paths, deepen: true })).toMatchObject({ commits: [{ message: "One\n" }], hasMore: false, shallow: false });
+    // The branch's own list is right either way: its next page only goes on.
+    expect(await repository.log({ limit: 1 })).toMatchObject({ commits: [{ message: "Two\n" }], hasMore: true, shallow: false });
+  });
+
+  it("lists an asset untouched since before a shallow copy's end once, however many merged branches end there", async () => {
+    server.seed({ "assets/a.hasset": "1" }, "One");
+    const teammate = server.teammate();
+    for (const branch of ["b", "c", "d"]) {
+      teammate.checkout(branch);
+      for (const step of ["1", "2", "3"]) {
+        teammate.write({ [`assets/${branch}.hasset`]: step });
+        server.git(teammate.dir, "add", "--all");
+        server.git(teammate.dir, "commit", "--quiet", "-m", `${branch}${step}`);
+      }
+      server.git(teammate.dir, "checkout", "--quiet", "main");
+      server.git(teammate.dir, "merge", "--quiet", "--no-ff", "-m", `Merge ${branch}`, branch);
+    }
+    server.git(teammate.dir, "push", "--quiet", "origin", "main");
+    const paths = ["assets/a.hasset"];
+    const shallow = await (await clone(undefined, { depth: 3 })).log({ limit: 10, paths });
+    expect(shallow.commits).toHaveLength(1);
+    expect(shallow).toMatchObject({ hasMore: true, shallow: true });
+    const full = await (await clone(undefined, { depth: 50 })).log({ limit: 10, paths });
+    expect(full).toMatchObject({ commits: [{ message: "One\n" }], hasMore: false, shallow: false });
+  });
+
+  it("answers an asset's history without reading a long branch to its end, which only a request for older history does", async () => {
+    const file = (path: string, content: string) => `M 100644 inline ${path}\ndata ${content.length}\n${content}\n`;
+    const commit = (index: number, message: string, change: string) =>
+      `commit refs/heads/main\ncommitter T <t@example.com> ${1_700_000_000 + index} +0000\ndata ${message.length}\n${message}\n${change}\n`;
+    // A little more than a request reads before it stops.
+    const commits = Array.from({ length: 230 }, (_, index) => {
+      if (index === 5) return commit(index, "Old", file("assets/old.hasset", "1"));
+      return index === 220 ? commit(index, "New", file("assets/new.hasset", "1")) : commit(index, `Step ${index}`, file("project.json", `${index}`));
+    });
+    execFileSync("git", ["fast-import", "--quiet"], { cwd: server.bare, input: commits.join("") });
+    const repository = await clone(undefined, { depth: 1000 });
+    const read = async (path: string, deepen = false) => {
+      vi.mocked(git.readCommit).mockClear();
+      const { commits: found, hasMore, shallow } = await repository.log({ limit: 50, paths: [path], ...(deepen ? { deepen } : {}) });
+      return { found: found.map((entry) => entry.message.trim()), hasMore, shallow, all: vi.mocked(git.readCommit).mock.calls.length >= 230 };
+    };
+    expect(await read("assets/new.hasset")).toEqual({ found: ["New"], hasMore: true, shallow: false, all: false });
+    expect(await read("assets/new.hasset", true)).toEqual({ found: ["New"], hasMore: false, shallow: false, all: true });
+    // One the branch does not have yet, and one it has had nearly from the start.
+    expect(await read("assets/none.hasset")).toEqual({ found: [], hasMore: true, shallow: false, all: false });
+    expect(await read("assets/old.hasset")).toEqual({ found: ["Old"], hasMore: false, shallow: false, all: true });
+    // Four walks of a long branch, whose every commit is read from storage.
+  }, 20_000);
+
+  it("stops reading an asset's history when it is cancelled", async () => {
+    for (const message of ["One", "Two", "Three"]) server.seed({ "assets/a.hasset": message }, message);
+    const repository = await clone(undefined, { depth: 10 });
+    const controller = new AbortController();
+    const readCommit = vi.mocked(git.readCommit);
+    const actual = readCommit.getMockImplementation()!;
+    readCommit.mockClear();
+    readCommit.mockImplementationOnce((options) => {
+      controller.abort();
+      return actual(options);
+    });
+    expect((await rejection(repository.log({ limit: 5, paths: ["assets/a.hasset"], signal: controller.signal }))).kind).toBe("cancelled");
+    expect(readCommit).toHaveBeenCalledOnce();
   });
 
   it("leaves the history as it was when a deepen is cancelled mid-fetch, so the next one deepens it", async () => {
@@ -624,7 +803,7 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect((await storage.readText(".git/shallow")).trim()).toBe(art);
 
     server.requests.length = 0;
-    for (const options of [{ limit: 50 }, { limit: 50, deepen: true }, { limit: 50, path: "assets/a.hasset", deepen: true }]) {
+    for (const options of [{ limit: 50 }, { limit: 50, deepen: true }, { limit: 50, paths: ["assets/a.hasset"], deepen: true }]) {
       const page = await repository.log(options);
       expect(page.commits.map((commit) => commit.message.trim())).toEqual(["Two", "One"]);
       expect(page).toMatchObject({ hasMore: false, shallow: false });

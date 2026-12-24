@@ -11,8 +11,9 @@
  */
 import { walkAncestry } from "@haptic/editor-kit";
 import { isTimelineClipClassId } from "@haptic/object-model";
-import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
-import { DOCUMENT_FIELD_KEYS, STRUCT_FIELD_NODE_IDS, structFieldKey, type PinType } from "@haptic/scripting";
+import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId, SPAWN_VARIABLE_CLASS_PINS, spawnVariablePinId } from "@haptic/scripting-nodes";
+import { DOCUMENT_FIELD_KEYS, pinDefaultPropertyKey, STRUCT_FIELD_NODE_IDS, structFieldKey, type PinType } from "@haptic/scripting";
+import { isCustomEventReferenceTo, isFunctionReferenceTo, isSelfInterfaceCallOf } from "./class-member-nodes";
 import { mapDocumentTypedValues, type StoredValueWalkContext } from "./runtime-document-values";
 
 export type MemberReferenceTarget =
@@ -139,7 +140,6 @@ const SAVE_FIELD_TYPES = new Set([
   "saveGame.migrationSetField",
 ]);
 const DISPATCHER_PREFIX = "flow.dispatcher.";
-const CREATE_EVENT_TYPE = "flow.delegate.create";
 /** Fixed pin ids that a Make / Break Structure field named the same moves aside (see `struct.ts`). */
 const MAKE_FIXED_PINS: ReadonlySet<string> = new Set(["out"]);
 const BREAK_FIXED_PINS: ReadonlySet<string> = new Set(["in"]);
@@ -227,6 +227,30 @@ function hasPinDefault(node: GraphNode, pinId: string): boolean {
   return node.data[`default:${pinId}`] !== undefined;
 }
 
+/**
+ * The pin a Switch or Select node has for an Enum member, or a Make, Break or Set Members node for a Structure field, and
+ * the end its wires have there; undefined for any other node.
+ */
+function memberPin(node: GraphNode, target: ValueTarget): { pinId: string; side: "source" | "target" } | undefined {
+  if (target.kind === "enumMember") {
+    if (node.data.enumGuid !== target.enumGuid) return undefined;
+    if (node.type === "enum.switch") return { pinId: enumSwitchCasePinId(target.memberId), side: "source" };
+    if (node.type === "enum.select") return { pinId: selectOptionPinId(target.memberId), side: "target" };
+    return undefined;
+  }
+  if (node.data.structGuid !== target.structGuid) return undefined;
+  if (node.type === "struct.make") return { pinId: memberArgPinId(target.fieldId, MAKE_FIXED_PINS), side: "target" };
+  if (node.type === "struct.break") return { pinId: memberArgPinId(target.fieldId, BREAK_FIXED_PINS), side: "source" };
+  if (node.type === "struct.setMembers") return { pinId: memberArgPinId(target.fieldId, SET_MEMBERS_FIXED_PINS), side: "target" };
+  return undefined;
+}
+
+/** Whether a node wires the pin it has for the member or field, or holds a typed value for it. */
+function usesMemberPin(node: GraphNode, target: ValueTarget, slice: GraphSlice): boolean {
+  const pin = memberPin(node, target);
+  return pin !== undefined && (edgeTouches(slice, node.id, pin.pinId, pin.side) || (pin.side === "target" && hasPinDefault(node, pin.pinId)));
+}
+
 /** Input pins whose stored default holds the Enum member or sets the Structure field, at any depth. */
 function holdsTypedDefault(node: GraphNode, pins: readonly MemberReferencePin[], target: ValueTarget, fieldsOf: FieldsOf): boolean {
   return pins.some((pin) => {
@@ -240,18 +264,18 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
   const { doc } = ctx;
   switch (target.kind) {
     case "variable":
+      if (!target.functionId && setsSpawnVariable(node, target.variableId, ctx.slice)) {
+        return ctx.inHierarchy(text(node.data[pinDefaultPropertyKey(SPAWN_VARIABLE_CLASS_PINS.get(node.type)!)]), target.classId);
+      }
       if (!VARIABLE_ACCESS_TYPES.has(node.type) || text(node.data.componentId)) return false;
       if (node.data.variableId !== target.variableId) return false;
       return Boolean(target.functionId) || ctx.inHierarchy(nodeClassId(node, doc), target.classId);
     // Calls, Call Custom Event, dispatcher nodes, Create Event, inherited overrides and Call Parent Event name the
     // member by id, wherever they are.
     case "function":
-      return (node.type === "functions.call" || node.type === CREATE_EVENT_TYPE) && node.data.memberId === target.functionId &&
-        !(node.type === CREATE_EVENT_TYPE && node.data.memberKind !== "function");
+      return isFunctionReferenceTo(node, target.functionId);
     case "event":
-      if (node.type === "flow.event.call" || (node.type === CREATE_EVENT_TYPE && node.data.memberKind !== "function")) {
-        return node.data.memberId === target.eventId;
-      }
+      if (isCustomEventReferenceTo(node, target.eventId)) return true;
       // This Class's own Call Parent sits in the event it overrides; a subclass's overrides and calls up to it.
       if ((node.type === "flow.event.callParent" || node.type === "flow.event.custom") && !doc.isThisAsset) {
         return node.data.eventId === target.eventId;
@@ -260,8 +284,7 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     case "dispatcher":
       return node.type.startsWith(DISPATCHER_PREFIX) && node.data.memberId === target.dispatcherId;
     case "interface":
-      return node.type === "interface.call" && node.data.interfaceGuid === target.interfaceGuid &&
-        node.data.implicitSelf === true && ctx.inHierarchy(doc.selfClassId, target.classId);
+      return isSelfInterfaceCallOf(node, target.interfaceGuid) && ctx.inHierarchy(doc.selfClassId, target.classId);
     case "component":
       if (node.data.componentId !== target.componentId) return false;
       return ctx.inHierarchy(nodeClassId(node, doc), target.classId);
@@ -278,32 +301,12 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
       // Sort Array by Field and Find Array Item by Field store only the field they work on, by its id (unique to its
       // Structure): the Structure is their wire's, which documents do not store.
       if (STRUCT_FIELD_NODE_IDS.has(node.type)) return node.data.fieldId === target.fieldId;
-      if (node.data.structGuid !== target.structGuid) return false;
-      if (node.type === "struct.make") {
-        const pinId = memberArgPinId(target.fieldId, MAKE_FIXED_PINS);
-        return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
-      }
-      if (node.type === "struct.break") {
-        return edgeTouches(ctx.slice, node.id, memberArgPinId(target.fieldId, BREAK_FIXED_PINS), "source");
-      }
-      if (node.type === "struct.setMembers") {
-        const pinId = memberArgPinId(target.fieldId, SET_MEMBERS_FIXED_PINS);
-        return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
-      }
-      return false;
+      return usesMemberPin(node, target, ctx.slice);
     }
     case "enumMember": {
       if (holdsTypedDefault(node, ctx.pinsOf(node), target, ctx.fieldsOf)) return true;
-      if (node.data.enumGuid !== target.enumGuid) return false;
-      if (node.type === "enum.make") return node.data.value === target.memberId;
-      if (node.type === "enum.switch") {
-        return edgeTouches(ctx.slice, node.id, enumSwitchCasePinId(target.memberId), "source");
-      }
-      if (node.type === "enum.select") {
-        const pinId = selectOptionPinId(target.memberId);
-        return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
-      }
-      return false;
+      if (node.type === "enum.make") return node.data.enumGuid === target.enumGuid && node.data.value === target.memberId;
+      return usesMemberPin(node, target, ctx.slice);
     }
     case "interfaceMethod":
       return node.type === "interface.call" && node.data.interfaceGuid === target.interfaceGuid &&
@@ -327,6 +330,17 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
       return isTimelineClipClassId(classId) && classId.endsWith(`:${target.clipId}`);
     }
   }
+}
+
+/**
+ * Whether a spawn or create node wires or sets the input of the Expose on Spawn variable `variableId` on the Class
+ * picked on it. With its Class wired it has no such inputs, whatever values it still holds.
+ */
+function setsSpawnVariable(node: GraphNode, variableId: string, slice: GraphSlice): boolean {
+  const classPin = SPAWN_VARIABLE_CLASS_PINS.get(node.type);
+  if (!classPin || edgeTouches(slice, node.id, classPin, "target")) return false;
+  const pinId = spawnVariablePinId(variableId);
+  return edgeTouches(slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
 }
 
 /** The class a lookup node asks Self for, when it looks a component up by a class literal on Self. */
@@ -692,9 +706,8 @@ export type TypeMemberRemoval =
  * and event-track values, node pin defaults and Make Enum, at any depth inside Arrays, Maps and Structures. An Enum
  * member's values take `replacement` (the id of the member values fall back to); a Map key is kept when the Map already
  * has `replacement` as a key, so no entry is lost. A Structure field's key is removed from every record of its
- * Structure, and a Make or Set Members node's typed value for it. A rename rewrites nothing, since values hold ids.
- * Switch and Select, and Make and Break wires, are left: hydration drops the member's pin, and validation reports a
- * wire left on it. Returns the documents that changed (or kept a key, with `includeUnchanged`).
+ * Structure. The pin a node has for the member or field (`memberPin`) loses its wires and typed value. A rename rewrites
+ * nothing, since values hold ids. Returns the documents that changed (or kept a key, with `includeUnchanged`).
  */
 export function rewriteTypeMemberValues(
   removal: TypeMemberRemoval,
@@ -747,12 +760,14 @@ export function rewriteTypeMemberValues(
           node.data.value = replacement;
           changed.add(node);
         }
-        if (target.kind === "structField" && (node.type === "struct.make" || node.type === "struct.setMembers") && node.data.structGuid === target.structGuid) {
-          const key = `default:${memberArgPinId(target.fieldId, node.type === "struct.make" ? MAKE_FIXED_PINS : SET_MEMBERS_FIXED_PINS)}`;
-          if (Object.hasOwn(node.data, key)) {
-            delete node.data[key];
-            changed.add(node);
-          }
+        // The pin goes with its member: hydration drops it, and a wire left on it would show nowhere.
+        const pin = memberPin(node, target);
+        if (pin && usesMemberPin(node, target, slice)) {
+          slice.edges = slice.edges.filter((edge) => pin.side === "source"
+            ? edge.source !== node.id || edge.sourceHandle !== pin.pinId
+            : edge.target !== node.id || edge.targetHandle !== pin.pinId);
+          delete node.data[`default:${pin.pinId}`];
+          changed.add(node);
         }
       }
     });

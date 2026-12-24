@@ -144,8 +144,12 @@ it("pauses and steps the game from the whole screen, where it covers the toolbar
   fireEvent.click(screen.getByRole("button", { name: "Pause" }));
   expect(pause.toggle).toHaveBeenCalledOnce();
   expect(screen.queryByRole("button", { name: "Step One Tick" })).toBeNull();
+  /** What stands between Pause and the row's fixed right end: it must not change, or Pause moves under the pointer. */
+  const afterPause = () => { const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label")); return names.slice(names.findIndex((name) => name === "Pause" || name === "Resume") + 1); };
+  const running = afterPause();
   act(() => playTools.setPaused(true));
   expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(afterPause()).toEqual(running);
   fireEvent.click(screen.getByRole("button", { name: "Step One Tick" }));
   expect(pause.step).toHaveBeenCalledOnce();
   act(() => playTools.toggleFullScreen());

@@ -21,6 +21,7 @@ import { useViewportFocus } from "../lib/use-viewport-focus";
 import { editorDracoPublicBase, editorKtx2PublicBase, editorMeshoptPublicBase } from "../lib/public-engine-assets";
 import { createCanvasResizeGuard } from "../lib/canvas-resize-guard";
 import { modelSlotMaterialGuidsFromPayloads, overlayTextureGuidsFromScene } from "../lib/play-content";
+import { timelineKeyedAssetActors } from "../lib/timeline-keyed-assets";
 import { composeTimelineProxyPreview, timelineProxyGizmoEdit, timelineProxyPreviewScene } from "../lib/timeline-proxy-scene";
 import { useRenderSettings } from "../lib/device-render-settings";
 
@@ -90,18 +91,31 @@ function ClipPreview(_props: IDockviewPanelProps) {
 
   // The proxies as drawn, before the clip moves them.
   const base = useMemo(() => (scene ? timelineProxyPreviewScene(scene, payload, twoD) : null), [payload, scene, twoD]);
-  const loadKey = useMemo(() => (base ? previewLoadKey(base) : ""), [base]);
+  // What the proxies draw, with every asset the clip keys on them.
+  const content = useMemo(() => base && { ...base, actors: [...base.actors, ...timelineKeyedAssetActors(base, tools.timelineUnkeyed)] },
+    [base, tools.timelineUnkeyed]);
+  const loadKey = useMemo(() => (content ? previewLoadKey(content) : ""), [content]);
   const shown = (time: number) => (base && clip
     ? composeTimelineProxyPreview(applyTimelineClipToScene(base, clip, Math.min(clip.length, Math.max(0, time)), tools.timelineUnkeyed), payload)
     : base);
   const shownRef = useRef(shown);
   shownRef.current = shown;
+  // A gizmo drag holds the proxies it moves: the clip playing on, or an edit, would put them back under it.
+  const gizmoDraggingRef = useRef(false);
+  const showAtPlayhead = useCallback(() => {
+    const next = gizmoDraggingRef.current ? null : shownRef.current(tools.timelinePlayhead.get());
+    if (next) engineRef.current?.loadScene(next);
+  }, [tools.timelinePlayhead]);
 
   // A released gizmo: keys, unkeyed values or a moved placement, in one undo step.
   const commitGizmo = () => {
     const handle = engineRef.current;
     const lives = handle?.editor?.selectedActorTransforms() ?? [];
-    if (!handle || !scene || !clip || lives.length === 0) return;
+    if (!handle || !scene || !clip) return;
+    if (lives.length === 0) {
+      showAtPlayhead();
+      return;
+    }
     const time = Math.min(clip.length, Math.max(0, tools.timelinePlayhead.get()));
     const edit = timelineProxyGizmoEdit(payload, scene, time, lives, {
       autoKey: tools.timelineAutoKey, unkeyed: tools.timelineUnkeyed, newId: () => crypto.randomUUID(),
@@ -153,7 +167,11 @@ function ClipPreview(_props: IDockviewPanelProps) {
         setDragSelectActiveRef.current(false);
         setMarqueeRect(null);
       },
-      onGizmoDragEnd: () => commitGizmoRef.current(),
+      onGizmoDragStart: () => { gizmoDraggingRef.current = true; },
+      onGizmoDragEnd: () => {
+        gizmoDraggingRef.current = false;
+        commitGizmoRef.current();
+      },
       editorFlySpeed: () => flySpeedRef.current,
       editorZoomInstant: prefersReducedMotion,
     });
@@ -193,6 +211,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
       if (handle.editor) saveEditorCameraPose(handle.editor.camera.exportSessionState());
       handle.dispose();
       engineRef.current = null;
+      gizmoDraggingRef.current = false;
     };
     // Mode, grid and selection are pushed below; remount when the app Engine swaps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,27 +228,23 @@ function ClipPreview(_props: IDockviewPanelProps) {
 
   // The document or an unkeyed change: the proxies at the playhead.
   useEffect(() => {
-    const next = shownRef.current(tools.timelinePlayhead.get());
-    if (next) engineRef.current?.loadScene(next);
-  }, [base, clip, tools.timelinePlayhead, tools.timelineUnkeyed, engineEpoch]);
+    showAtPlayhead();
+  }, [base, clip, showAtPlayhead, tools.timelineUnkeyed, engineEpoch]);
 
   // Scrubbing and playback move the proxies without React state.
-  useEffect(() => tools.timelinePlayhead.subscribe(() => {
-    const next = shownRef.current(tools.timelinePlayhead.get());
-    if (next) engineRef.current?.loadScene(next);
-  }), [tools.timelinePlayhead]);
+  useEffect(() => tools.timelinePlayhead.subscribe(showAtPlayhead), [showAtPlayhead, tools.timelinePlayhead]);
 
-  // The Models, Materials and Textures the representations draw.
+  // The Models, Materials and Textures the representations draw and the clip's keys set.
   useEffect(() => {
     const handle = engineRef.current;
-    if (!handle || !base) return;
+    if (!handle || !content) return;
     let cancelled = false;
     void (async () => {
       try {
-        const modelBytes = await collectPlayModelBytes(base);
-        const modelPayloads = await collectPlayModelPayloads(base);
-        const materials = await collectPlayMaterialLibrary(base, [], modelSlotMaterialGuidsFromPayloads(modelPayloads));
-        const textureGuids = [...materials.textureGuids, ...overlayTextureGuidsFromScene(base)];
+        const modelBytes = await collectPlayModelBytes(content);
+        const modelPayloads = await collectPlayModelPayloads(content);
+        const materials = await collectPlayMaterialLibrary(content, [], modelSlotMaterialGuidsFromPayloads(modelPayloads));
+        const textureGuids = [...materials.textureGuids, ...overlayTextureGuidsFromScene(content)];
         const textureBytes = await collectPlayTextureBytes(new Map(), new Map(), textureGuids);
         const texturePixelSizes = collectPlayTexturePixelSizes(new Map(), new Map(), textureGuids);
         if (cancelled || engineRef.current !== handle) return;

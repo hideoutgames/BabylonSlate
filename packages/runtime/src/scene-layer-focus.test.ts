@@ -147,13 +147,54 @@ describe("SceneLayer focus navigation", () => {
     tick();
     expect(f.events.slice(-1)).toEqual(["c-focus:onFocusLeave"]);
     expect(navigation.getFocused()).toBeNull();
-    // A layer drawn above takes navigation on the first idle tick it has a target.
+    // A layer drawn above without a target (a fade) changes nothing: idle ticks still read the focused target alone.
     c.actor.setVariable("visible", true);
     navigation.setFocus(b.component);
     const dialog = f.world.createSceneLayer({ assetGuid: "dialog", zOrder: 9 });
+    tick();
+    measured = [];
+    tick();
+    tick();
+    expect(measured).toEqual(["b", "b"]);
+    expect(navigation.getFocused()).toBe(b.component);
+    // It takes navigation on the first idle tick it has a target.
     const ok = f.add("ok", 0, 0, { focusInitial: true }, dialog.guid);
     tick();
     expect(navigation.getFocused()).toBe(ok.component);
+  });
+
+  it("settles an idle tick without a focus from the first candidate, also while a hidden menu waits for its first value", () => {
+    // The breaks: a touch HUD whose every control is collected on every tick, because nothing has the focus or because
+    // one control never could take it; and an idle tick that misses the layer or the control that now can.
+    const f = fixture();
+    const menu = f.world.createSceneLayer({ assetGuid: "pause", zOrder: 5 });
+    f.add("hud-1", 0, 0);
+    f.add("hud-2", 3, 0);
+    f.add("hud-3", 6, 0);
+    const resume = f.add("resume", 0, 0, { focusInitial: true }, menu.guid);
+    const quit = f.add("quit", 3, 0, { focusEnabled: false }, menu.guid);
+    resume.actor.setVariable("visible", false);
+    f.tick();
+    expect(f.navigation.getFocused()).toBeNull();
+    expect(f.navigation.hasTargets).toBe(true);
+    f.canRunCalls.length = 0;
+    f.tick();
+    // The menu's one shown control is asked and takes no focus; then the HUD's first settles it.
+    expect(f.canRunCalls).toEqual(["quit", "hud-1", "quit"]);
+    expect(resume.component.getVariable("focused")).toBeUndefined();
+    // Shown, the menu takes navigation and its Initial Focus on the next tick, without input.
+    resume.actor.setVariable("visible", true);
+    f.tick();
+    expect(f.navigation.getFocused()).toBe(resume.component);
+    // Enabled while another control has the focus, a target gets its first value on an idle tick.
+    quit.component.setVariable("focusEnabled", true);
+    f.tick();
+    expect(quit.component.getVariable("focused")).toBe(false);
+    // The last target gone, the navigation says so.
+    for (const id of ["hud-1", "hud-2", "hud-3", "resume", "quit"]) f.world.findActor(id)!.setVariable("visible", false);
+    f.tick();
+    f.tick();
+    expect(f.navigation.hasTargets).toBe(false);
   });
 
   it("gives a target under the owning layer its first focused value once, when it can first take focus", () => {

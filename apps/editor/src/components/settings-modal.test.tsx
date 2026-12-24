@@ -507,6 +507,28 @@ it("follows the display by default and stages a Play Frame Cap in frames per sec
   expect(updateProjectSettings).toHaveBeenLastCalledWith(expect.objectContaining({ playFrameCap: 30 }));
 });
 
+it("says why an Engine Settings change was not saved, until one is", async () => {
+  const store = createAppSettingsStore();
+  const previous = await store.load();
+  const onEngineSaved = vi.fn();
+  render(<SettingsModal open onOpenChange={() => {}} scope="engine" onEngineSaved={onEngineSaved} />);
+  const failing = vi.spyOn(Object.getPrototypeOf(store) as typeof store, "update").mockRejectedValueOnce(new Error("The settings file could not be read."));
+  try {
+    const toggle = screen.getByRole("switch", { name: "Auto-Save" });
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe(String(previous.autoSave)));
+    fireEvent.click(toggle);
+    expect((await screen.findByTestId("settings-save-error")).textContent).toBe("The change could not be saved: The settings file could not be read.");
+    expect(onEngineSaved).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(onEngineSaved).toHaveBeenCalled());
+    expect(screen.queryByTestId("settings-save-error")).toBeNull();
+  } finally {
+    failing.mockRestore();
+    cleanup();
+    await store.save(previous);
+  }
+});
+
 it("finds the trace budget and persists MiB edits as bytes", async () => {
   const store = createAppSettingsStore();
   const previous = await store.load();
@@ -781,6 +803,13 @@ describe("SettingsModal project authoring", () => {
     const field = await screen.findByLabelText("Environment Rotation");
     await waitFor(() => expect(document.activeElement).toBe(field));
     expect(screen.getByRole("button", { name: "Environment Lighting" }).getAttribute("aria-expanded")).toBe("true");
+  });
+  it("shows Override Device Scalability for a packaged level that is not shown until it is on", async () => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "texture anisotropy" } });
+    fireEvent.click(screen.getByRole("button", { name: /Texture Anisotropy/ }));
+    const override = await screen.findByTestId("setting-export-scalability");
+    await waitFor(() => expect(document.activeElement).toBe(override));
   });
   it.each([
     ["render width", /Render Size/, "Resolution", "setting-render-width"],
@@ -1183,7 +1212,7 @@ describe("SettingsModal project authoring", () => {
     expect(screen.queryByTestId("quality-antialiasing-method")).toBeNull();
   });
 
-  it("keeps Scalability and the device's Shadows out of Project Settings and its search", () => {
+  it("keeps Scalability and the device's Shadows out of Rendering, and finds them under the project's Packaged Scalability", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" initialCategoryId="rendering" />);
     expect(screen.queryByRole("button", { name: "Scalability" })).toBeNull();
     expect(screen.queryByLabelText("Overall Quality")).toBeNull();
@@ -1193,6 +1222,7 @@ describe("SettingsModal project authoring", () => {
     for (const query of ["overall quality", "shadow cascades", "texture anisotropy", "anti-aliasing quality"]) {
       fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: query } });
       expect(screen.queryAllByRole("button", { name: /Rendering › (Scalability|Shadows|Quality)/ }), query).toEqual([]);
+      expect(screen.getAllByRole("button", { name: /Export › Packaged Scalability/ }), query).toHaveLength(1);
     }
   });
 

@@ -195,8 +195,8 @@ function applyOverlayBoxResize(
     nextSx = Math.max(OVERLAY_BOX_MIN_SCALE, nextSx);
     nextSy = Math.max(OVERLAY_BOX_MIN_SCALE, nextSy);
   } else if (snap?.enabled) {
-    nextSx = Math.max(OVERLAY_BOX_MIN_SCALE, snapValue(nextSx, snap.scale));
-    nextSy = Math.max(OVERLAY_BOX_MIN_SCALE, snapValue(nextSy, snap.scale));
+    if (moveE || moveW) nextSx = Math.max(OVERLAY_BOX_MIN_SCALE, snapValue(nextSx, snap.scale));
+    if (moveN || moveS) nextSy = Math.max(OVERLAY_BOX_MIN_SCALE, snapValue(nextSy, snap.scale));
   }
 
   // Only the west/south edges feed the new position; the east/north edges
@@ -312,9 +312,10 @@ function skipOverlayBoxVisual(mesh: AbstractMesh): boolean {
   const meta = mesh.metadata as {
     editorPickProxy?: boolean;
     editorColliderVisual?: boolean;
-    text2d?: boolean;
+    uiControl2DDecoration?: boolean;
   } | null;
-  return Boolean(meta?.editorPickProxy || meta?.editorColliderVisual);
+  // A control is framed by its own Width and Height, not by a thumb past its end, which does not grow with them.
+  return Boolean(meta?.editorPickProxy || meta?.editorColliderVisual || meta?.uiControl2DDecoration);
 }
 
 export function isText2DOverlayMesh(mesh: AbstractMesh): boolean {

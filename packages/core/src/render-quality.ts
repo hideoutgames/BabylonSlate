@@ -32,6 +32,15 @@ export const QUALITY_GROUPS: readonly QualityGroup[] = [
   "postprocessing",
   "lighting",
 ];
+export const QUALITY_GROUP_LABELS: Record<QualityGroup, string> = {
+  shadows: "Shadows",
+  resolution: "Resolution",
+  textures: "Textures",
+  geometry: "Geometry",
+  water: "Water",
+  postprocessing: "Post-Processing",
+  lighting: "Lighting",
+};
 export interface QualitySelection {
   /** Last target tier; preserved independently from a Custom selection. */
   profile?: QualityLevel;

@@ -56,6 +56,8 @@ export class HavokContacts {
   /** The reporting bodies that are not dynamic: with none of them solid, no touch of a silent kinematic body is wanted. */
   private readonly fixedReporters = new Set<BodyRecord>();
   private readonly resetTriggerActors = new Set<string>();
+  /** The actors one `refreshTriggerPairs` is about. */
+  private readonly refreshedActors = new Set<string>();
   private pendingContacts: PhysicsContactEvent[] = [];
   /**
    * `KIND_BIT`s of the kinds pending per ordered actor pair (`actorAId` → `actorBId`): within one poll window the
@@ -604,23 +606,28 @@ export class HavokContacts {
   }
 
   /**
-   * A successful teleport refreshes native world membership, which drops the
+   * A successful teleport refreshes native world membership, which drops each
    * actor's native pairs without exit callbacks. Its actor-pair overlaps stay
    * open until the next native step: a pair still overlapping re-enters there
    * without a repeated Begin Overlap, and any other pair ends after that step.
    */
-  refreshTriggerPairs(record: BodyRecord): void {
-    const actorId = record.desc.actorId;
-    this.retainPendingContacts(
-      (event) => event.kind !== "hit" || !this.pendingHitInvolves(event, record),
-    );
+  refreshTriggerPairs(records: readonly BodyRecord[]): void {
+    if (records.length === 0) return;
+    if (this.pendingContacts.length > 0) {
+      this.retainPendingContacts((event) => event.kind !== "hit" || !records.some((record) => this.pendingHitInvolves(event, record)));
+    }
+    const moved = this.refreshedActors;
+    moved.clear();
+    for (const { desc } of records) {
+      moved.add(desc.actorId);
+      this.resetTriggerActors.add(desc.actorId);
+    }
     for (const [key, pair] of this.activeTriggerPairs) {
-      if (pair.actorAId !== actorId && pair.actorBId !== actorId) continue;
+      if (!moved.has(pair.actorAId) && !moved.has(pair.actorBId)) continue;
       pair.contacts = 0;
       pair.refreshing = true;
       this.heldOverlaps.delete(key);
     }
-    this.resetTriggerActors.add(actorId);
   }
 
   /** Whether a pending hit came from `record`'s body, including hits naming actors it hosts. */

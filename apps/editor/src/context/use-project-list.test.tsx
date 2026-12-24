@@ -20,6 +20,18 @@ const PROJECTS: ProjectFolderHandle[] = [
   { id: "node:/picked/Picked", name: "Picked", tier: "external" },
 ];
 
+describe("useProjectList recordRecent", () => {
+  it("lets the project open when this device's settings could not be read, and so are not written", async () => {
+    const settingsStore = new MemoryAppSettingsStore();
+    vi.spyOn(settingsStore, "update").mockRejectedValue(new Error("EBUSY"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result } = renderHook(() => useProjectList({ projectService: {} as ProjectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+    await expect(result.current.recordRecent(PROJECTS[2]!, createEmptyProject("Picked").metadata, false)).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+});
+
 describe("useProjectList removeListedProject", () => {
   it.each([
     [PROJECTS[0]!, 1, ["documents:Local", "node:/picked/Picked"]],
@@ -50,6 +62,34 @@ describe("useProjectList removeListedProject", () => {
     expect(deleteListedProject).toHaveBeenCalledTimes(deletes);
     if (deletes) expect(deleteListedProject).toHaveBeenCalledWith(handle);
     expect((await settingsStore.load()).recents.map((recent) => recent.id)).toEqual(remaining);
+  });
+
+  it("reads the list again without a deleted project when this device's settings could not be read", async () => {
+    const settingsStore = new MemoryAppSettingsStore();
+    vi.spyOn(settingsStore, "update").mockRejectedValue(new Error("EBUSY"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const listProjects = vi.fn(async () => []);
+    const projectService = { listProjects, needsReconnect: vi.fn(async () => false), deleteListedProject: vi.fn(async () => {}) } as unknown as ProjectService;
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+
+    await act(() => result.current.actions.removeListedProject(PROJECTS[1]!));
+    expect(listProjects).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledOnce();
+    // Remove From List changes nothing but the settings, so there it fails.
+    await expect(result.current.actions.removeListedProject(PROJECTS[2]!)).rejects.toThrow("EBUSY");
+    warn.mockRestore();
+  });
+
+  it("reads the list again with an edited project when this device's settings could not be read, and says so", async () => {
+    const settingsStore = new MemoryAppSettingsStore();
+    vi.spyOn(settingsStore, "update").mockRejectedValue(new Error("EBUSY"));
+    const listProjects = vi.fn(async () => []);
+    const projectService = { listProjects, needsReconnect: vi.fn(async () => false), updateListedProject: vi.fn(async () => undefined) } as unknown as ProjectService;
+    const { result } = renderHook(() => useProjectList({ projectService, settingsStore, route: "home", ensureDerived: async () => derived }));
+    await act(async () => {
+      await expect(result.current.actions.updateListedProject(PROJECTS[1]!, { name: "Renamed" })).rejects.toThrow("EBUSY");
+    });
+    expect(listProjects).toHaveBeenCalledOnce();
   });
 
   it("lists every project in app storage, one never opened from here by its project.json, but no folder that is not a project", async () => {

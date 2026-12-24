@@ -385,7 +385,12 @@ export class RenderScheduler {
 
   /** Whether the view is drawing at half its frame cap: Half Rate When Idle is on and it has been idle long enough. */
   isHalfRate(now: number = nowMs()): boolean {
-    if (!this.idleHalfRate || this.continuous > 0 || this.activityPending || this.pausedFrameRequested) return false;
+    return this.idleHalfRate && this.isIdle(now);
+  }
+
+  /** Whether nothing has asked for the view for a second (see the class comment for what does), whatever Half Rate When Idle says. */
+  isIdle(now: number = nowMs()): boolean {
+    if (this.continuous > 0 || this.activityPending || this.pausedFrameRequested) return false;
     return this.lastActivityAt !== null && now - this.lastActivityAt >= IDLE_HALF_RATE_DELAY_MS;
   }
 

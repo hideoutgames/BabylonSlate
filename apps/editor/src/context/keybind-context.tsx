@@ -31,7 +31,7 @@ import { useAppSettings } from "./app-settings-context";
 interface Registration {
   run: () => void;
   enabled?: () => boolean;
-  /** Runs while a modal is open (the modal is this command's own surface). */
+  /** Runs while a modal is open: the modal is this command's own surface, or the command keeps the press for later. */
   allowInModal?: boolean;
 }
 
@@ -245,7 +245,8 @@ function visible(element: Element | null | undefined): boolean {
  * hidden documents do not react, and `focusWithinRef` additionally requires
  * keyboard focus inside that surface (used by selection-destructive edits).
  * An open modal suspends every command unless its registration sets
- * `allowInModal` (a toggle that closes its own modal).
+ * `allowInModal` (a toggle that closes its own modal, or Save All kept until a
+ * loading dialog closes).
  */
 export function useKeybindCommand(
   commandId: EditorCommandId | undefined,

@@ -479,12 +479,24 @@ describe("collectClassGraphsForPalette", () => {
 });
 
 describe("collectSceneDocumentsForPalette", () => {
-  it("does not fail on a restored Scene tab that has not loaded (null content)", () => {
+  it("reads a restored Scene tab that has not loaded (null content) from its header", () => {
     const scenes = collectSceneDocumentsForPalette({
-      assets: [{ path: "assets/Hall.scene.hasset", header: { guid: "scene-1", type: "Scene", name: "Hall", payload: { name: "Main Hall", actors: [] } } }],
+      assets: [{ path: "assets/Hall.scene.hasset", header: { guid: "scene-1", type: "Scene", name: "Hall", payload: {
+        name: "Main Hall", actors: [{ id: "door", name: "Door", classId: "Actor", components: [{ id: "box", classId: "BoxTriggerComponent", properties: {} }] }],
+      } } }],
       openDocuments: [{ ref: { kind: "scene", path: "assets/Hall.scene.hasset" }, content: null }],
     });
-    expect(scenes).toEqual([{ guid: "scene-1", name: "Untitled", actors: [] }]);
+    expect(scenes).toMatchObject([{ guid: "scene-1", name: "Hall", actors: [{ name: "Door", components: [{ id: "box", classId: "BoxTriggerComponent" }] }] }]);
+  });
+
+  it("names a closed Scene, and an open one, by its asset", () => {
+    const hall = { path: "assets/Hall.scene.hasset", header: { guid: "scene-1", type: "Scene", name: "Hall" } };
+    // A saved Scene's header holds no name of its own.
+    expect(collectSceneDocumentsForPalette({ assets: [hall], openDocuments: [] })).toEqual([{ guid: "scene-1", name: "Hall", actors: [] }]);
+    expect(collectSceneDocumentsForPalette({
+      assets: [hall],
+      openDocuments: [{ ref: { kind: "scene", path: hall.path }, content: createDefaultScene() }],
+    })[0]!.name).toBe("Hall");
   });
 
   it("indexes Scene assets by guid and prefers open document actors", () => {
@@ -534,7 +546,7 @@ describe("collectSceneDocumentsForPalette", () => {
     expect(scenes).toEqual([
       {
         guid: "scene-1",
-        name: "Main Hall Live",
+        name: "Hall",
         actors: [
           {
             name: "Hero",
@@ -558,15 +570,6 @@ describe("withOpenScenesForPalette", () => {
     const [after] = withOpenScenesForPalette([], open({ ...scene, name: "Renamed" }), guidForPath);
     expect(after!.name).toBe("Renamed");
     expect(after!.actors).toBe(before!.actors);
-  });
-
-  it("takes a restored Scene tab that has not loaded (null content) as an empty Scene", () => {
-    const header = { guid: "scene-1", name: "Hall", actors: [{ name: "Hero", components: [] }] };
-    expect(withOpenScenesForPalette(
-      [header],
-      [{ ref: { kind: "scene", path: "assets/Hall.scene.hasset" }, content: null }],
-      () => "scene-1",
-    )).toEqual([{ guid: "scene-1", name: "Untitled", actors: [] }]);
   });
 });
 

@@ -162,7 +162,7 @@ describe("createCommandRegistry", () => {
     host.setShadowDebug = (part, enabled) => host.calls.push(`${part}:${enabled}`);
     const debug = createCommandRegistry({ includeDebug: true });
     const release = createCommandRegistry({ includeDebug: false });
-    const parts = ["casters", "passes", "sunpasses", "localpasses", "atlasfit", "fulltiles", "depthclamp", "farcascades"];
+    const parts = ["casters", "passes", "sunpasses", "localpasses", "atlasfit", "fulltiles", "depthclamp", "farcascades", "wholepages"];
     for (const part of parts) {
       expect(debug.execute(`shadowdebug ${part} off`, host)).toEqual({ success: true, output: `shadowdebug ${part} off` });
       expect(debug.execute(`shadowdebug ${part} on`, host)).toEqual({ success: true, output: `shadowdebug ${part} on` });
@@ -183,6 +183,18 @@ describe("createCommandRegistry", () => {
     expect(debug.execute("discardsamples maybe", host).success).toBe(false);
     expect(release.execute("discardsamples on", host).success).toBe(false);
     expect(host.calls).toEqual(["discard:true", "discard:false"]);
+  });
+
+  it("submits every frame and holds repeated ones again, in debug registries only", () => {
+    const host = recordingHost();
+    host.setHoldFrames = (enabled) => host.calls.push(`hold:${enabled}`);
+    const debug = createCommandRegistry({ includeDebug: true });
+    const release = createCommandRegistry({ includeDebug: false });
+    expect(debug.execute("holdframes off", host)).toEqual({ success: true, output: "holdframes off" });
+    expect(debug.execute("holdframes on", host)).toEqual({ success: true, output: "holdframes on" });
+    expect(debug.execute("holdframes maybe", host).success).toBe(false);
+    expect(release.execute("holdframes off", host).success).toBe(false);
+    expect(host.calls).toEqual(["hold:false", "hold:true"]);
   });
 
   it("ends Play's upscale at the output or at the view's size, in debug registries only", () => {

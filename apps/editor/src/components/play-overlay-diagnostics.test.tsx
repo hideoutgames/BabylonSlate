@@ -114,7 +114,7 @@ const stepFrames = () => act(() => {
   for (const callback of pending) callback(performance.now());
 });
 
-it("reads rendering diagnostics only for Stats opened to its card, while keeping the other poll outputs live", async () => {
+it("reads rendering diagnostics only for Stats opened to its panel, while keeping the other poll outputs live", async () => {
   const { state, renderDiagnostics, callbacks } = await openPlay();
   state.guids = ["actor-a", "actor-b"];
   state.ys = [1, 2];

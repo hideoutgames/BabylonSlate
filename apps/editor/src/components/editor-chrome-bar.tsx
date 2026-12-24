@@ -1,4 +1,5 @@
-import { useBreakpointStop } from "../lib/breakpoint-stop";
+import { BREAKPOINT_PAUSE_CODE } from "@haptic/bridge";
+import { useBreakpointStop, useErrorStop } from "../lib/breakpoint-stop";
 import type { GraphDebugStepPosition } from "../services/graph-debug-store";
 import { SceneModeSelect } from "./scene-mode-select";
 import { SourceControlDiffPickers } from "./source-control-diff-pickers";
@@ -224,6 +225,7 @@ function SortableDocumentTab({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -247,6 +249,8 @@ function SortableDocumentTab({
       ref={(node) => {
         tabRef.current = node;
         setNodeRef(node);
+        // Enter and Space move the tab only on the tab itself; on its label and close button they press the button.
+        setActivatorNodeRef(node);
       }}
       style={style}
       data-testid="document-tab"
@@ -358,6 +362,7 @@ export function EditorChromeBar({
     toggleLayoutFocus,
     collectPlayPreviewScripts,
     activateDockPanel,
+    isDockWindowOpen,
     getOpenDocuments,
     listRecentTraces,
     openTraceDocument,
@@ -406,14 +411,15 @@ export function EditorChromeBar({
   // Editor Play stopped at a breakpoint or an error shows the editor with Resume and Stop.
   const playBreakControls = sessionState.mode === "play" && simulationControls?.mode === "play" ? simulationControls : null;
   const breakpointStop = useBreakpointStop(simulationControls?.stoppedAt);
+  const errorStop = useErrorStop(simulationControls?.stoppedAt);
   const graphDebug = useGraphDebugStore();
   // A paused Simulation, or stopped Play, steps in its own island left of the session controls.
   const debugStepControls = simulationRunning && simulationControls?.paused
     ? simulationControls
     : playBreakControls?.paused ? playBreakControls : null;
-  const openBreakpointStop = () => {
+  const openStop = () => {
     const cause = simulationControls?.stoppedAt;
-    if (cause) void openSessionSource({ severity: "info", ...cause });
+    if (cause) void openSessionSource({ severity: cause.code === BREAKPOINT_PAUSE_CODE ? "info" : "error", ...cause });
   };
   const focusStep = useCallback((position: GraphDebugStepPosition) => {
     void openSessionSource({
@@ -483,15 +489,16 @@ export function EditorChromeBar({
   const activeRef = visibleDocuments.find((doc) => doc.id === activeDocumentId)?.ref;
   const activeRefKind = activeRef?.kind;
   const activeRefPath = activeRef?.path;
+  const graphDebugging = simulationRunning || playBreakControls !== null;
   const debugTarget = useMemo(() => {
     void registryEpoch;
-    return (simulationRunning || playBreakControls) && activeRefKind !== undefined && activeRefPath !== undefined
+    return graphDebugging && activeRefKind !== undefined && activeRefPath !== undefined
       ? documentGraphDebugTarget({ kind: activeRefKind, path: activeRefPath }, assetRegistry)
       : null;
-  }, [simulationRunning, playBreakControls, activeRefKind, activeRefPath, assetRegistry, registryEpoch]);
+  }, [graphDebugging, activeRefKind, activeRefPath, assetRegistry, registryEpoch]);
   useEffect(() => {
-    graphDebug?.setTarget(debugTarget);
-  }, [graphDebug, debugTarget]);
+    graphDebug?.setTarget(debugTarget, graphDebugging ? activeRefPath : null);
+  }, [graphDebug, debugTarget, graphDebugging, activeRefPath]);
   const canFocus = canFocusLayout(activeKind);
 
   const sensors = useSensors(
@@ -645,7 +652,8 @@ export function EditorChromeBar({
     </DropdownMenu>
   );
   const compileFocusedGraph = async () => {
-    activateDockPanel("compiler-results");
+    // A closed Compiler Results stays closed: the error indicator opens it.
+    if (isDockWindowOpen("compiler-results")) activateDockPanel("compiler-results");
     // The project compiles, but Compiler Results shows only this class, as live
     // validation does. Play validates the classes it needs when it starts.
     const focused = getOpenDocuments().find(
@@ -926,6 +934,7 @@ export function EditorChromeBar({
               // The key also runs with nothing unsaved: text still being typed (a Code tab's last words, a field
               // that commits on blur) becomes an edit only now. With none of it there is nothing to save or to show.
               commandEnabled={Boolean(projectName)}
+              commandWaits={sceneViewportLoading}
               // Only a complete save shows success; Save Failed or the migration prompt explains the rest.
               onAction={async () => {
                 if (!unsaved && !flushTextDrafts()) return false;
@@ -1085,8 +1094,8 @@ export function EditorChromeBar({
               <DebugStepToolbarControls
                 controls={debugStepControls}
                 stopping={sessionState.lifecycle === "stopping"}
-                stop={breakpointStop}
-                onOpenStop={openBreakpointStop}
+                stop={breakpointStop ?? errorStop}
+                onOpenStop={simulationControls?.stoppedAt?.assetGuid ? openStop : undefined}
                 graphDebug={graphDebug}
                 onFocusStep={focusStep}
               />

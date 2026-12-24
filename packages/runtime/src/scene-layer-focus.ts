@@ -6,8 +6,9 @@ import {
 import { Actor, ActorComponent, type SceneLayer, type World } from "@haptic/object-model";
 import { InputResolver, type AxisBinding, type RawInputEvent } from "@haptic/input";
 import { actorParentGuid, actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
-
+import { isInWorld, SceneLayerStructureChanges } from "./scene-layer-structure-changes";
 import { layerVisibilityOf } from "./scene-layer-visibility";
+import { sceneLayerActors } from "./world-layer-index";
 
 /** x/y are the rectangle center in the owning layer's design coordinates. */
 export interface FocusBounds { x: number; y: number; width: number; height: number }
@@ -32,12 +33,12 @@ interface Candidate {
 }
 /** A Scene Layer actor and its focus-target components. */
 interface FocusEntry { actor: Actor; components: ActorComponent[] }
-/** Scene Layer actors with focus-target components, for one world structure revision. */
+/** Scene Layer actors with focus-target components, as of the layers' last structure change read (`focusTargets`). */
 interface FocusTargets {
-  revision: number;
-  /** Each Scene Layer id's entries, in world order (an actor's layer never changes). */
+  byActor: Map<Actor, FocusEntry>;
+  /** Each Scene Layer id's entries, in world order. */
   byLayer: Map<string, FocusEntry[]>;
-  /** The components whose `focused` variable held no value when last looked at, in world order. */
+  /** The components whose `focused` variable held no value when last looked at. */
   unset: FocusEntry[];
 }
 
@@ -102,7 +103,9 @@ export class SceneLayerFocusNavigation {
   private initialLayer: string | null = null;
   /** Whether the last tick that took input found something focus can move to: Tab is the navigation's key then, else the game's. */
   hasTargets = false;
-  private targets: FocusTargets | null = null;
+  private targets: FocusTargets = { byActor: new Map(), byLayer: new Map(), unset: [] };
+  private readonly structure: SceneLayerStructureChanges;
+  private readonly layerScratch: SceneLayer[] = [];
   /** The layers the current `candidates` call walked, reused between calls. */
   private readonly walkedLayers = new Set<string>();
   private readonly parsed = new WeakMap<ActorComponent, ParsedFocusProperties>();
@@ -114,32 +117,55 @@ export class SceneLayerFocusNavigation {
 
   constructor(world: World, settings: Partial<FocusNavigationSettings> | undefined, host: FocusNavigationHost) {
     this.world = world;
+    this.structure = new SceneLayerStructureChanges(world);
     this.host = host;
     this.settings = normalizeFocusNavigationSettings(settings);
   }
 
   /**
-   * Which actors and components can be focus targets changes only with the
-   * world structure (spawn, destroy, attach, reparent), so the full actor walk
-   * reruns only after a structural change. Availability, admission, transforms
-   * and bounds are read live on every call.
+   * Which actors and components can be focus targets changes only with the layers' structure (spawn, destroy, attach,
+   * reparent of a layer's actors), so each actor is read again when a structure change names it, and a layer's list is
+   * made again only when one of its focus targets came, went or changed. Availability, admission, transforms and bounds
+   * are read live on every call.
    */
   private focusTargets(): FocusTargets {
-    const revision = this.world.structuralRevision;
-    if (this.targets?.revision === revision) return this.targets;
-    const byLayer: FocusTargets["byLayer"] = new Map();
-    const unset: FocusEntry[] = [];
-    for (const actor of this.world.getActors()) {
-      if (!actor.sceneLayerId) continue;
-      const components = actor.components.filter((component) => isFocusTargetClass(component.classId));
-      if (components.length === 0) continue;
-      let entries = byLayer.get(actor.sceneLayerId);
-      if (!entries) byLayer.set(actor.sceneLayerId, entries = []);
-      entries.push({ actor, components });
-      const pending = components.filter((component) => component.getVariable("focused") === undefined);
-      if (pending.length > 0) unset.push({ actor, components: pending });
+    const change = this.structure.take();
+    if (change === null) return this.targets;
+    const { byActor, byLayer } = this.targets;
+    let unset = this.targets.unset;
+    /** Reads what an actor offers; whether that is, or was, anything. */
+    const read = (actor: Actor): boolean => {
+      const components = !isInWorld(this.world, actor) || !actor.sceneLayerId ? [] : actor.components.filter((component) => !component.destroyed && isFocusTargetClass(component.classId));
+      const had = byActor.delete(actor);
+      if (components.length > 0) byActor.set(actor, { actor, components });
+      return had || components.length > 0;
+    };
+    if (change === "all") {
+      byActor.clear();
+      unset = [];
+      for (const actor of this.world.getActors()) if (actor.sceneLayerId) read(actor);
+    } else {
+      const changed = new Set<Actor>();
+      for (const actor of change.actors) if (read(actor)) changed.add(actor);
+      if (changed.size === 0) return this.targets;
+      unset = unset.filter((entry) => !changed.has(entry.actor));
     }
-    this.targets = { revision, byLayer, unset };
+    byLayer.clear();
+    const layerIds = new Set<string>();
+    for (const actor of byActor.keys()) layerIds.add(actor.sceneLayerId!);
+    for (const layerId of layerIds) {
+      const entries: FocusEntry[] = [];
+      for (const actor of sceneLayerActors(this.world, layerId)) {
+        const entry = byActor.get(actor);
+        if (!entry) continue;
+        entries.push(entry);
+        if (change !== "all" && !change.actors.has(actor)) continue;
+        const pending = entry.components.filter((component) => component.getVariable("focused") === undefined);
+        if (pending.length > 0) unset.push({ actor, components: pending });
+      }
+      byLayer.set(layerId, entries);
+    }
+    this.targets = { byActor, byLayer, unset };
     return this.targets;
   }
 
@@ -160,6 +186,18 @@ export class SceneLayerFocusNavigation {
   }
 
   /**
+   * The live layers navigation walks, in the compositor's order (Z-Order, then the later created on top), in an array
+   * reused between calls. A Layer Component's hosted layer takes no focus navigation: it shows content in the world or
+   * beside it.
+   */
+  private navigableLayers(): readonly SceneLayer[] {
+    const layers = this.layerScratch;
+    layers.length = 0;
+    for (const layer of this.world.getSceneLayers()) if (!layer.destroyed && !layer.ownerComponent) layers.push(layer);
+    return layers.length > 1 ? layers.sort(compareSceneLayerStacking) : layers;
+  }
+
+  /**
    * The live candidates of the topmost layer that has any, in world order.
    *
    * Layers are walked from the top and the walk stops at the first with a
@@ -173,13 +211,11 @@ export class SceneLayerFocusNavigation {
   private candidates(): Candidate[] {
     if (!this.settings.enabled) return [];
     // Focus targets live only on Scene Layer actors; a world without a live layer has none to walk.
-    // A Layer Component's hosted layer takes no focus navigation: it shows content in the world or beside it.
-    const liveLayers = this.world.getSceneLayers().filter((layer) => !layer.destroyed && !layer.ownerComponent);
-    if (liveLayers.length === 0) return [];
+    const layers = this.navigableLayers();
+    if (layers.length === 0) return [];
     const targets = this.focusTargets();
     const result: Candidate[] = [];
-    // The compositor's order (Z-Order, then the later created on top): the last drawn eligible layer owns navigation.
-    const layers = liveLayers.sort(compareSceneLayerStacking);
+    // The last drawn eligible layer owns navigation.
     const walked = this.walkedLayers;
     walked.clear();
     for (let at = layers.length - 1; at >= 0 && result.length === 0; at--) {
@@ -187,21 +223,27 @@ export class SceneLayerFocusNavigation {
       walked.add(layer.guid);
       for (const entry of targets.byLayer.get(layer.guid) ?? []) this.collect(entry, result);
     }
-    const unset = targets.unset;
-    if (unset.length > 0) {
-      let kept = 0;
-      for (const entry of unset) {
-        if (!walked.has(entry.actor.sceneLayerId!)) this.collect(entry, null);
-        let pending = 0;
-        for (const component of entry.components) {
-          if (component.getVariable("focused") === undefined) entry.components[pending++] = component;
-        }
-        entry.components.length = pending;
-        if (pending > 0) unset[kept++] = entry;
-      }
-      unset.length = kept;
-    }
+    this.giveFirstValues(targets.unset, walked);
     return result;
+  }
+
+  /**
+   * Gives the targets still without a `focused` value theirs once they can take focus, but for those of the layers in
+   * `walked`, which their own walk gave one; `unset` keeps those that cannot yet, such as a hidden menu's.
+   */
+  private giveFirstValues(unset: FocusEntry[], walked: ReadonlySet<string> | null): void {
+    if (unset.length === 0) return;
+    let kept = 0;
+    for (const entry of unset) {
+      if (!walked?.has(entry.actor.sceneLayerId!)) this.collect(entry, null);
+      let pending = 0;
+      for (const component of entry.components) {
+        if (component.getVariable("focused") === undefined) entry.components[pending++] = component;
+      }
+      entry.components.length = pending;
+      if (pending > 0) unset[kept++] = entry;
+    }
+    unset.length = kept;
   }
 
   /**
@@ -400,6 +442,7 @@ export class SceneLayerFocusNavigation {
     const idle = this.direction === null && !navigate?.held && !navigate?.started && !navigate?.released &&
       !activate?.started && !activate?.released;
     if (idle && this.revalidateFocusedAlone()) { this.hasTargets = true; return; }
+    if (idle && this.unfocusedOwnerHolds()) { this.hasTargets = this.initialLayer !== null; return; }
     const candidates = this.refreshed();
     this.hasTargets = candidates.length > 0;
     const layer = candidates[0]?.actor.sceneLayerId ?? null;
@@ -449,26 +492,22 @@ export class SceneLayerFocusNavigation {
 
   /**
    * An idle tick's `refreshed()` when its answer is known from the focused target alone, which it then refreshes; false
-   * (nothing done) otherwise. That holds while the focus targets and their first `focused` values are those of the
-   * world's structure (`targets` current, `unset` empty: `candidates` would write nothing), the focused target's layer
-   * is the topmost live layer and the one navigation last started in (`initialLayer`), and the target is still a
-   * candidate: the walk would stop at that layer with it among its candidates, so the focus and the owning layer stay as
-   * they are. Any other case (the focus lost, a layer above it, no focus) takes the full walk.
+   * otherwise (those that can take focus for the first time get their `focused` value here, as `candidates` gives it).
+   * That holds while no layer above the focused target's has a candidate (a picture or a fade over a menu has none), its
+   * layer is the one navigation last started in (`initialLayer`), and the target is still a candidate: the walk would
+   * stop at that layer with it among its candidates, so the focus and the owning layer stay as they are. Any other case
+   * (the focus lost, a menu opened above it, no focus) takes the full walk.
    */
   private revalidateFocusedAlone(): boolean {
     const focused = this.focused;
-    const targets = this.targets;
-    if (!focused || !targets || targets.revision !== this.world.structuralRevision || targets.unset.length > 0) return false;
+    if (!focused) return false;
+    const targets = this.focusTargets();
     const layerId = focused.actor.sceneLayerId;
     if (!layerId || layerId !== this.initialLayer) return false;
-    // The last live layer in the walk's order (`compareSceneLayerStacking`).
-    let top: SceneLayer | null = null;
-    for (const layer of this.world.getSceneLayers()) {
-      if (layer.destroyed || layer.ownerComponent) continue;
-      if (!Number.isFinite(layer.zOrder)) return false;
-      if (!top || compareSceneLayerStacking(layer, top) > 0) top = layer;
-    }
-    if (top?.guid !== layerId) return false;
+    const layers = this.navigableLayers();
+    let at = layers.length - 1;
+    while (at >= 0 && layers[at]!.guid !== layerId) if (this.hasCandidate(layers[at--]!.guid)) return false;
+    if (at < 0) return false;
     const entry = targets.byLayer.get(layerId)?.find((candidate) => candidate.actor === focused.actor);
     if (!entry) return false;
     const found = this.focusedScratch;
@@ -476,11 +515,28 @@ export class SceneLayerFocusNavigation {
     const current = found.find((candidate) => candidate.component === focused.component);
     found.length = 0;
     if (!current) return false;
+    this.giveFirstValues(targets.unset, null);
     this.focused = current;
     return true;
   }
 
-  /** One actor's candidates, collected by an idle tick (`revalidateFocusedAlone`) or in Scene Only (`hasCandidate`). */
+  /**
+   * An idle tick's answer while nothing has the focus, as in every touch HUD: there is no focus to revalidate, so the
+   * walk settles only which layer owns navigation, and the first candidate from the top names it without the others
+   * being collected. False when the owner changed: the full walk then gives its Initial Focus.
+   */
+  private unfocusedOwnerHolds(): boolean {
+    if (this.focused) return false;
+    const layers = this.navigableLayers(), targets = this.focusTargets();
+    let owner: string | null = null;
+    for (let at = layers.length - 1; at >= 0 && owner === null; at--) if (this.hasCandidate(layers[at]!.guid)) owner = layers[at]!.guid;
+    if (owner !== this.initialLayer) return false;
+    // With no layer left, `candidates` gives none either.
+    if (layers.length > 0) this.giveFirstValues(targets.unset, null);
+    return true;
+  }
+
+  /** One actor's candidates, collected by an idle tick (`revalidateFocusedAlone`, `unfocusedOwnerHolds`) or in Scene Only (`hasCandidate`). */
   private readonly focusedScratch: Candidate[] = [];
 
   private releaseActivation(): void {

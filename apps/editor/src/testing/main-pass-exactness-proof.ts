@@ -12,8 +12,8 @@
  * loads its colour target instead of starting from a clear (`fullTargetClear`), and an instanced batch uploads its rows
  * and per-instance values at every draw (no `Scene._instanceUploads`). `chain` adds bloom, volumetric lighting, FXAA in
  * place of multisampling and an FSR upscale, and draws the world at half the backbuffer's size, so the chain ends at the view's size and an output copy
- * fills the backbuffer. Both draw instances of one box with a per-instance colour, a translucent caster (which draws no
- * shadow depth) and a lattice-caged box (whose cage the maps track). The spec compares
+ * fills the backbuffer, and redraws shadow maps as on a tile-based GPU (`isTileBasedGpu`). Both draw instances of one box with a
+ * per-instance colour, a translucent caster (which draws no shadow depth) and a lattice-caged box (whose cage the maps track). The spec compares
  * the two runs' frames, capture images and shadow atlas pages (every texel's depth bits) byte for byte, after a still
  * stretch and after casters move and the cage bends and turns, and each run's GL calls and pass structure in one still frame
  * (`GlSignatureRecorder`).
@@ -69,7 +69,9 @@ import { findSceneShadowController, SceneShadowController } from "@haptic/render
 import { readShadowAtlasPages, type ShadowAtlasPageDigest } from "./shadow-atlas-readback";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile } from "@haptic/assets";
-import { AtlasCascadedShadowGenerator } from "@haptic/render/editor-proofs";
+import { AtlasCascadedShadowGenerator, AtlasShadowGenerator } from "@haptic/render/editor-proofs";
+import { setTileBasedGpu } from "@haptic/render/editor-proofs";
+import { followPose, skinnedRig, skinnedStrip } from "@haptic/render/editor-proofs";
 import { ShadowMapRefresh } from "@haptic/render/editor-proofs";
 import { hasOwnerNotifiedGeometry } from "@haptic/render/editor-proofs";
 import { createSpriteQuad, setSpriteQuadSize } from "@haptic/render/editor-proofs";
@@ -77,7 +79,8 @@ import { createTilemapMeshes } from "@haptic/render/editor-proofs";
 
 /**
  * The shadow maps' savings as before them, from the current; returns the restore. Every cascade of a sun's atlas map
- * redraws whenever the map does (`AtlasCascadedShadowGenerator.keepsCascade`) and whole (`redrawArea`), a mesh whose owner notifies its writes
+ * redraws whenever the map does (`AtlasCascadedShadowGenerator.keepsCascade`) and whole (`redrawArea`), as every face of
+ * a local light's map does (`AtlasShadowGenerator`), a mesh whose owner notifies its writes
  * (a sprite quad, a tilemap chunk) changes on its own, and a spot light's casters are tested against its range alone.
  */
 function referenceShadowRefresh(): () => void {
@@ -86,6 +89,10 @@ function referenceShadowRefresh(): () => void {
   cascades.keepsCascade = () => false;
   const redrawArea = cascades.redrawArea;
   cascades.redrawArea = () => null;
+  const faces = AtlasShadowGenerator.prototype;
+  const keepsFace = faces.keepsFace, redrawFaceArea = faces.redrawArea;
+  faces.keepsFace = () => false;
+  faces.redrawArea = () => null;
   const refresh = ShadowMapRefresh.prototype as unknown as {
     tracksGeometryWrites(mesh: Mesh): boolean;
     shadowCone(...args: unknown[]): unknown;
@@ -99,6 +106,8 @@ function referenceShadowRefresh(): () => void {
   return () => {
     cascades.keepsCascade = keepsCascade;
     cascades.redrawArea = redrawArea;
+    faces.keepsFace = keepsFace;
+    faces.redrawArea = redrawFaceArea;
     refresh.tracksGeometryWrites = tracksGeometryWrites;
     refresh.shadowCone = shadowCone;
   };
@@ -321,6 +330,8 @@ export async function runMainPassExactnessProof(options: {
   document.getElementById("root")!.append(canvas);
   const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, ...largeWorldEngineOptions(options.largeWorld === true) });
   engine.setSize(SIZE, SIZE);
+  // The two ways a shadow map redraws where casters changed: a page whole, as a tile-based GPU does, or only the parts.
+  setTileBasedGpu(engine, options.chain === true);
   const scene = new Scene(engine);
   try {
     scene.clearColor = new Color4(0.05, 0.06, 0.09, 1);
@@ -337,7 +348,7 @@ export async function runMainPassExactnessProof(options: {
       // The chain antialiases with FXAA, a post-process stage, instead of multisampling.
       ...(options.chain ? { antiAliasing: { method: "fxaa" as const } } : {}),
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
-      shadows: normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 3000, screenShadows: "high" }),
+      shadows: normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 3000, screenShadows: "high", maxLocalLights: 3 }),
     });
     // The world at half the backbuffer: the chain ends at the view's size and its output copy fills the backbuffer.
     if (options.chain) setSceneOutputScale(scene, 0.5);
@@ -585,11 +596,36 @@ export async function runMainPassExactnessProof(options: {
     setSpriteQuadSize(sprite, 160, 70, { x: 0.3, y: 0.6 });
     const positions = Float32Array.from(chunk.getVerticesData(VertexBuffer.PositionKind)!);
     for (let at = 1; at < positions.length; at += 3) positions[at] = positions[at]! * 1.5;
-    chunk.updateVerticesData(VertexBuffer.PositionKind, positions);
+    // Its bounds follow, as the owners of such writes keep them.
+    chunk.updateVerticesData(VertexBuffer.PositionKind, positions, true);
+    chunk.refreshBoundingInfo();
     const tilesBefore = counts.tiles;
     await settledFrame();
     const rewrittenTiles = counts.tiles - tilesBefore;
     const rewritten = await read();
+    // The box walks round the bulb, under it and past the spot lights, and a skinned strip bends beside it: each frame
+    // redraws only the faces and the parts of tiles they cover, so a texel one frame missed would stay wrong to the end.
+    const rig = skinnedRig(scene);
+    const strip = skinnedStrip(scene, rig.skeleton, "strip", [0, 0, 0, 60, 0, 0, 0, 120, 0, 60, 120, 0]);
+    strip.position.set(120, 60, 330);
+    strip.material = rough;
+    followPose(strip);
+    for (let index = 0; index < 4; index++) await settledFrame();
+    const walkTexels = counts.texels, walkTiles = counts.tiles;
+    drawn = 0;
+    for (let step = 0; step < 10; step++) {
+      const angle = step * 0.7, radius = step === 5 ? 10 : 110;
+      box.position.set(40 + radius * Math.cos(angle), step === 5 ? 60 : 120 + 12 * step, 280 + radius * Math.sin(angle));
+      // Above every other caster for a step: the depth range the sun's cascades are fitted to moves, and moves back.
+      if (step === 7) box.position.y = 900;
+      box.rotation.y += 0.25;
+      rig.arm.position = new Vector3(9 * step, 2, 5 * step);
+      await settledFrame();
+    }
+    const walked = await read();
+    const walk = { texelsPerFrame: (counts.texels - walkTexels) / drawn, tilesPerFrame: (counts.tiles - walkTiles) / drawn };
+    strip.dispose();
+    rig.skeleton.dispose();
     // A cutout whose holes move without notice (a Per Instance parameter shifts them), standing among the other casters:
     // every map it reaches draws in each frame, a sun cascade only where it stands. The holes move, and the images follow.
     const cutDocument = createDefaultMaterialDocument("cutout");
@@ -632,7 +668,7 @@ export async function runMainPassExactnessProof(options: {
       await new Promise<void>((resolve) => setTimeout(resolve, 16));
     }
     await released;
-    return { still, moved, rewritten, cut, rewrittenTiles, stillTexelsPerFrame, cutTexelsPerFrame, glFrame, movedCounters, renderer: engine.getGlInfo().renderer };
+    return { still, moved, rewritten, walked, walk, cut, rewrittenTiles, stillTexelsPerFrame, cutTexelsPerFrame, glFrame, movedCounters, renderer: engine.getGlInfo().renderer };
   } finally {
     block._buildBlock = build;
     controller.applyViewRefresh = applyViewRefresh;

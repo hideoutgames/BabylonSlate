@@ -5,7 +5,7 @@ import { BlackboardEditingProvider } from "../context/blackboard-editing-context
 import { SaveGameEditingProvider } from "../context/save-game-editing-context";
 import { DataAssetEditingProvider } from "../context/data-asset-editing-context";
 import { SceneToolsProvider } from "../context/scene-tools-context";
-import { CONTENT_BROWSER_ID, isAssetDocumentKind, isSceneWorkspaceKind, isTransientDocumentKind, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
+import { CONTENT_BROWSER_ID, isAssetDocumentKind, isChromeDocumentId, isSceneWorkspaceKind, isTransientDocumentId, isTransientDocumentKind, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import type { DockviewApi } from "dockview-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -29,7 +29,7 @@ import { NavBakeProvider } from "../context/nav-bake-context";
 import { AudioReverbBakeProvider } from "../context/audio-reverb-bake-context";
 import { PrefabEditingProvider, usePrefabEditing } from "../context/prefab-editing-context";
 import { useOptionalValidation } from "../context/validation-context";
-import { GraphEditingProvider } from "../context/graph-editing-context";
+import { GraphEditingProvider, useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { MaterialEditingProvider } from "../context/material-editing-context";
 import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-context";
 import { ExtensionGraphEditingProvider } from "../context/extension-graph-editing-context";
@@ -47,7 +47,10 @@ import { AnimationEditingProvider } from "../context/animation-editing-context";
 import { SkeletonEditingProvider } from "../context/skeleton-editing-context";
 import { TracePlaybackProvider } from "../context/trace-playback-context";
 import { ModelColliderSessionProvider } from "../context/model-collider-session";
-import { sceneFocusActorId } from "../lib/search-navigation";
+import { opensScriptMode, sceneFocusActorId } from "../lib/search-navigation";
+import type { OpenDocument } from "../services/document-service";
+import { navMeshAutoBakeProperties } from "../lib/nav-bake-save";
+import { useEndFocusOnDeselect } from "../lib/use-end-focus-on-deselect";
 import { useDocumentFocusRequest } from "../lib/document-focus-request";
 import {
   useDocumentWorkingSet,
@@ -58,6 +61,7 @@ import { SourceControlLockPrompt } from "./source-control-lock-prompt";
 import { SourceControlSignInBanner } from "./source-control-sign-in-banner";
 import { ProjectTrustBanner } from "./project-trust-banner";
 import { SourceControlPublishNotice } from "./source-control-publish-notice";
+import { TabRegistryState } from "./tab-registry-state";
 import { UndoHistoryNotice } from "./undo-history-notice";
 import { WorkspaceErrorBoundary } from "./workspace-error-boundary";
 import { DockviewShell } from "../shell/dockview-shell";
@@ -85,9 +89,14 @@ const DocumentationWorkspace = lazy(() =>
   import("./documentation-workspace").then((module) => ({ default: module.DocumentationWorkspace })),
 );
 
-function PendingSceneSearchFocus({ scenePath }: { scenePath: string }) {
+const bakesNavMeshOnSave = (doc: OpenDocument | undefined) =>
+  doc?.ref.kind === "scene" && navMeshAutoBakeProperties(doc.content as SerializedScene | null).length > 0;
+
+/** Selects the actor a project search result names; Script mode, which shows no actors, gives way to Design. */
+function PendingSceneSearchFocus({ id, scenePath, scriptMode }: { id: string; scenePath: string; scriptMode: boolean }) {
   const { pendingTarget, clearPendingTarget } = useProjectSearch();
   const { selectActor } = useSceneEditing();
+  const { setSceneMode } = useDocumentActions();
 
   useEffect(() => {
     const actorId = pendingTarget ? sceneFocusActorId(pendingTarget) : null;
@@ -99,29 +108,61 @@ function PendingSceneSearchFocus({ scenePath }: { scenePath: string }) {
       return;
     }
     if (pendingTarget.scenePath !== scenePath) return;
+    if (scriptMode) setSceneMode(id, "design");
     selectActor(actorId);
     clearPendingTarget();
-  }, [clearPendingTarget, pendingTarget, scenePath, selectActor]);
+  }, [clearPendingTarget, id, pendingTarget, scenePath, scriptMode, selectActor, setSceneMode]);
 
   return null;
 }
 
 /**
- * Selects the Actor (Scene, Scene Layer) or component (Class, Prefab) that a diagnostic focused on this
- * document names, when it names no node: a Play preparation row that opened this document for a
- * missing asset lands on what uses it.
+ * Shows a project search result in the script of the document at `path` once its tab is there, which may be after the
+ * open Scene's unsaved changes were asked about: a Scene's or Scene Layer's in Script mode, and a variable or Event
+ * Dispatcher selected (a result with a node opens at it through the focused diagnostic).
  */
-function DiagnosticSelection({ documentId, kind }: { documentId: string; kind: string }) {
-  const focus = useOptionalValidation()?.focusDiagnostic;
+function PendingScriptSearchFocus({ id, path }: { id: string; path: string }) {
+  const { pendingTarget, clearPendingTarget } = useProjectSearch();
+  const { setSelectedMemberId } = useGraphEditing();
+  const { setSceneMode } = useDocumentActions();
+
+  useEffect(() => {
+    if (pendingTarget?.kind !== "script-member" && pendingTarget?.kind !== "graph-node") return;
+    if (pendingTarget.graphPath !== path) return;
+    if (opensScriptMode(pendingTarget)) setSceneMode(id, "script");
+    if (pendingTarget.kind === "script-member" && !pendingTarget.nodeId) setSelectedMemberId(pendingTarget.memberId);
+    clearPendingTarget();
+  }, [clearPendingTarget, id, path, pendingTarget, setSceneMode, setSelectedMemberId]);
+
+  return null;
+}
+
+/**
+ * Selects the Actor (Scene, Scene Layer), component (Class, Prefab) or Class member that a diagnostic focused on
+ * this document names, when it names no node: a Play preparation row that opened this document for a
+ * missing asset lands on what uses it, and an error in a variable's declaration on the variable. Choosing
+ * something else ends a member's focus, so its row can be chosen again.
+ */
+function DiagnosticSelection({ documentId, path, kind }: { documentId: string; path: string; kind: string }) {
+  const validation = useOptionalValidation();
+  const focus = validation?.focusDiagnostic;
+  const setFocusDiagnostic = validation?.setFocusDiagnostic;
+  const { setSelectedMemberId } = useGraphEditing();
+  const { selectedMemberId } = useGraphSelection();
+  const memberId = focus && !focus.nodeId && (focus.assetGuid === path || focus.assetGuid === documentId) ? focus.memberId : undefined;
   const sceneEditing = useOptionalSceneEditing();
   const prefabEditing = usePrefabEditing();
   const selectActor = sceneEditing?.selectActor;
   const setSelectedComponent = prefabEditing.setSelectedId;
   useEffect(() => {
+    if (memberId) setSelectedMemberId(memberId);
     if (!focus || focus.nodeId || focus.graphId !== documentId) return;
     if ((kind === "scene" || kind === "scene-layer") && focus.actorId) selectActor?.(focus.actorId);
     else if ((kind === "graph" || kind === "prefab") && focus.componentId) setSelectedComponent(focus.componentId);
-  }, [documentId, focus, kind, selectActor, setSelectedComponent]);
+  }, [documentId, focus, kind, memberId, selectActor, setSelectedComponent, setSelectedMemberId]);
+  const selectedMembers = useMemo(() => (selectedMemberId ? [selectedMemberId] : []), [selectedMemberId]);
+  const endFocus = useCallback(() => setFocusDiagnostic?.(null), [setFocusDiagnostic]);
+  useEndFocusOnDeselect(memberId, selectedMembers, endFocus);
   return null;
 }
 
@@ -356,7 +397,7 @@ export function DocumentWorkspace() {
         if (isTransientDocumentKind(doc.ref.kind)) {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <div
                 className={active ? "flex min-h-0 flex-1 flex-col" : "hidden"}
                 data-testid={`document-workspace-${doc.ref.kind}`}
@@ -374,7 +415,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "source-control") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <div
                 className={active ? "flex min-h-0 flex-1 flex-col" : "hidden"}
                 data-testid="document-workspace-source-control"
@@ -397,7 +438,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "content-browser") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <div
                 className={active ? "flex min-h-0 flex-1 flex-col" : "hidden"}
                 data-testid="document-workspace-content-browser"
@@ -411,7 +452,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "code") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-code" active={active}>
                   <Suspense fallback={null}>
@@ -431,7 +472,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "data-definition") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <DataDefinitionEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-data-definition" active={active}>
@@ -446,7 +487,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "data-tree") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <DataAssetEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId={`document-workspace-${doc.ref.kind}`} active={active}>
@@ -465,7 +506,7 @@ export function DocumentWorkspace() {
         ) {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <MaterialEditingProvider documentId={id} active={active}>
                   <DocumentShell
@@ -489,7 +530,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "particle-graph") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <ParticleGraphEditingProvider documentId={id}>
                   <DocumentShell
@@ -513,7 +554,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "extension-graph") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <ExtensionGraphEditingProvider documentId={id}>
                   <DocumentShell
@@ -537,7 +578,7 @@ export function DocumentWorkspace() {
         if (isAnimGraphDocumentKind(doc.ref.kind)) {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <AnimGraphEditingProvider>
                   <AnimGraphDocumentProvider>
@@ -565,7 +606,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "blend-space" || doc.ref.kind === "sprite-blend-space") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <BlendSpaceEditingProvider>
                   <DocumentShell
@@ -585,7 +626,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "behaviour-tree") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <BehaviourTreeEditingProvider>
                   <BehaviourTreeDocumentProvider>
@@ -611,7 +652,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "sprite-animation") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <SpriteAnimationEditingProvider>
                   <DocumentShell
@@ -635,7 +676,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "tileset") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <TilesetEditingProvider>
                   <DocumentShell
@@ -659,7 +700,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "tilemap") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <TilemapEditingProvider>
                   <DocumentShell
@@ -683,7 +724,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "trace") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <TracePlaybackProvider documentId={id}>
                   <DocumentShell
@@ -707,7 +748,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "model") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <ModelColliderSessionProvider>
                   <DocumentShell
@@ -731,7 +772,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "blackboard") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <BlackboardEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-blackboard" active={active}>
@@ -746,7 +787,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "input-action" || doc.ref.kind === "input-axis") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <InputAssetEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId={`document-workspace-${doc.ref.kind}`} active={active}>
@@ -761,7 +802,7 @@ export function DocumentWorkspace() {
         if (doc.ref.kind === "save-game") {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <SaveGameEditingProvider>
                   <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-save-game" active={active}>
@@ -817,7 +858,7 @@ export function DocumentWorkspace() {
             </DocumentShell>
           );
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 {/* A clip asset's Timeline windows share a playhead and key selection, as a Scene's do. */}
                 {doc.ref.kind === "timeline-clip-2d" || doc.ref.kind === "timeline-clip-3d"
@@ -837,7 +878,7 @@ export function DocumentWorkspace() {
         if (isTypeAsset) {
           if (!shouldMount) return null;
           return (
-            <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+            <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
                 <TypeAssetEditingProvider>
                   <DocumentShell
@@ -878,7 +919,7 @@ export function DocumentWorkspace() {
           doc.ref.kind === "scene-layer" || overlayPrefab;
 
         return (
-          <WorkspaceErrorBoundary key={id} renderProfileId={`document:${id}`}>
+          <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
             <DocumentWorkspaceProvider documentId={id}>
               <SceneWorkspaceEditing
                 documentId={id}
@@ -889,9 +930,10 @@ export function DocumentWorkspace() {
               <PrefabEditingProvider>
               <GraphEditingProvider>
               {doc.ref.kind === "scene" || doc.ref.kind === "scene-layer" ? (
-                <PendingSceneSearchFocus scenePath={doc.ref.path} />
+                <PendingSceneSearchFocus id={id} scenePath={doc.ref.path} scriptMode={parseSceneDocumentLayout(doc.layout, doc.ref.kind).sceneMode === "script"} />
               ) : null}
-              <DiagnosticSelection documentId={id} kind={doc.ref.kind} />
+              <PendingScriptSearchFocus id={id} path={doc.ref.path} />
+              <DiagnosticSelection documentId={id} path={doc.ref.path} kind={doc.ref.kind} />
               <DocumentShell
                 id={id}
                 path={doc.ref.path}
@@ -913,6 +955,13 @@ export function DocumentWorkspace() {
             </DocumentWorkspaceProvider>
           </WorkspaceErrorBoundary>
         );
+      }).map((workspace, index) => {
+        const id = visibleTabOrder[index]!;
+        // An asset tab behind another follows no saves; a Simulation keeps its document running there, and a Scene with
+        // Auto Bake on Save bakes from its viewport at every save, so that one draws the assets as they are.
+        const live = id === resolvedActiveId || id === simulationDocumentId || isChromeDocumentId(id) || isTransientDocumentId(id) ||
+          bakesNavMeshOnSave(openDocuments.find((entry) => entry.id === id));
+        return workspace && <TabRegistryState key={id} live={live}>{workspace}</TabRegistryState>;
       })}
     </div>
     </AudioReverbBakeProvider>

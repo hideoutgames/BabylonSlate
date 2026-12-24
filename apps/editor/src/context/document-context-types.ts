@@ -45,7 +45,7 @@ import type { CreateProjectOptions } from "../lib/create-project";
 import type { UnsavedAsset } from "../lib/dirty-document-prompts";
 import type { ListedProject, UpdateListedProjectOptions } from "../lib/listed-projects";
 import type { AssetThumbnailWriteIdentity } from "../lib/asset-thumbnail-revision";
-import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, EditorCameraActivity, OpenDocument } from "../services/document-service";
+import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, LayoutActivity, OpenDocument } from "../services/document-service";
 import type { DocumentTransitionGate } from "../services/document-transition-gate";
 import type { PlayScriptCompileOptions } from "../services/play-content-service";
 import type { PlayContentDocument } from "../services/play-asset-sources";
@@ -265,13 +265,14 @@ export interface DocumentContextValue {
   registerEditorCameraSource: (documentId: string, read: () => EditorCameraSessionState | null) => () => void;
   /** A viewport's editor camera moved (its view matrix changed). */
   noteEditorCameraMoved: () => void;
-  /** Camera moves and releases (`DocumentService.onEditorCameraActivity`), for `EditorCameraLayoutWriter`. */
-  subscribeEditorCameraActivity: (listener: (activity: EditorCameraActivity) => void) => () => void;
+  /** Tab changes and camera moves and releases (`DocumentService.onLayoutActivity`), for `useLayoutWrites`. */
+  subscribeLayoutActivity: (listener: (activity: LayoutActivity) => void) => () => void;
   /**
-   * Writes `layout.json` if a remembered editor camera changed since its last write, queued behind any Save All;
-   * nothing when the project's writes are blocked. Never marks anything unsaved.
+   * Writes `layout.json` if the open tabs or a remembered editor camera changed since its last write, queued behind any Save All;
+   * nothing when the project's writes are blocked. Never marks anything unsaved. Resolves false when it was blocked, to
+   * be asked again.
    */
-  writeEditorCameras: () => Promise<void>;
+  writeLayout: () => Promise<boolean>;
   /**
    * A file of a project's editor state in app-private derived storage (outside the project folder,
    * never exported), or null when there is none.
@@ -453,10 +454,11 @@ export interface DocumentContextValue {
    * held it (in assets that use the Enum, open or not) to its replacement, and
    * writes the change into the Enum's file too, as one file operation like an
    * asset rename. It cannot be undone; open tabs follow in place, keeping
-   * their unsaved edits, and lose their Undo history. The Enum tab keeps its
-   * own. Resolves with how many assets changed (0: nothing was
-   * written) and how many Map entries kept the member as their key because
-   * their Map already had the replacement.
+   * their unsaved edits, and lose their Undo history, as does the Enum tab
+   * (also when nothing was written); a Structure tab keeps its own. Resolves
+   * with how many assets changed (0: nothing was written) and how many Map
+   * entries kept the member as their key because their Map already had the
+   * replacement.
    */
   rewriteTypeMemberValues: (request: TypeMemberValuesRewrite) => Promise<{ assets: number; keptMapKeys: number }>;
   replaceClassReferencesBeforeDelete: (
@@ -493,6 +495,7 @@ export interface DocumentContextValue {
     next: SerializedScene,
     options?: { mergeKey?: string },
   ) => Promise<boolean>;
+  /** Whether the document holds `next`, also when it already did; false when the edit was refused (closed, read-only or locked). */
   applyAssetDocumentChange: (
     id: string,
     next: Record<string, unknown>,
@@ -587,8 +590,10 @@ export interface DocumentContextValue {
    */
   applyPulledChanges: (paths: readonly string[], hold: AuthoringHold) => Promise<PulledReloadFailure | null>;
   externalChangePrompt: ExternalChangePrompt | null;
-  confirmExternalChangeReloadProject: () => Promise<void>;
-  confirmExternalChangeReloadDocs: (paths: string[]) => Promise<void>;
+  /** Resolves to why nothing was reloaded, or null. */
+  confirmExternalChangeReloadProject: () => Promise<string | null>;
+  /** Resolves to the paths that could not be read; null when documents were read-only, so none was reloaded. */
+  confirmExternalChangeReloadDocs: (paths: string[]) => Promise<string[] | null>;
   dismissExternalChange: () => void;
   undoActiveDocument: () => void;
   redoActiveDocument: () => void;
@@ -610,6 +615,7 @@ export interface DocumentContextValue {
   captureLayoutForId: (id: string) => void;
   sceneMode: SceneMode;
   setSceneMode: (id: string, mode: SceneMode) => void;
+  /** Brings a window of the active document to the front, opening it when it is closed. */
   activateDockPanel: (panelId: string) => void;
   toggleDockWindow: (panelId: string) => void;
   /** Lays the active document's dock (its Scene mode's, for a Scene) out as a new document's, ending Focus. */

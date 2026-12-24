@@ -176,7 +176,8 @@ export interface OpfsFileOps {
   readRange(
     dirName: string, path: string, offset: number, length: number, counter: number, expectedRevision?: string,
   ): Promise<OpfsRangeRead>;
-  writeBinary(dirName: string, path: string, data: Uint8Array): Promise<void>;
+  /** What `stat` reports of the written file, in the same call; null when it cannot be read although the write succeeded. */
+  writeBinary(dirName: string, path: string, data: Uint8Array): Promise<OpfsFileStat | null>;
   stat(dirName: string, path: string): Promise<OpfsFileStat>;
   exists(dirName: string, path: string): Promise<boolean>;
   readdir(dirName: string, path: string): Promise<OpfsDirEntry[]>;
@@ -635,6 +636,12 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
           }
         } else {
           await stagedWrite(target.parent, name, path, data, target.staged);
+        }
+        try {
+          const file = await (target.handle ?? await target.parent.getFileHandle(name)).getFile();
+          return { isDir: false, size: file.size, mtime: file.lastModified };
+        } catch {
+          return null;
         }
       } catch (error) {
         throw asFailure(error, (raw) => own(raw, path));

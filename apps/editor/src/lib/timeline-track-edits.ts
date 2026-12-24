@@ -168,18 +168,19 @@ export function snapshotTimelineKeys(clip: SerializedTimelineClip, refs: readonl
   return snapshot;
 }
 
+/**
+ * `delta`, as far as keys at these times stay inside a clip of `length`. Keys already past the end (of a clip made
+ * shorter) move no further out, and never pull the others with them.
+ */
+export function clampKeyTimesShift(times: readonly number[], delta: number, length: number): number {
+  if (times.length === 0) return 0;
+  const furthest = Math.max(0, length - Math.max(...times));
+  return Math.max(-Math.min(...times), Math.min(furthest, delta));
+}
+
 /** The shift that keeps every snapshot key inside the clip. */
 export function clampTimelineKeyShift(snapshot: ReadonlyMap<string, readonly TimelineKey[]>, delta: number, length: number): number {
-  let earliest = Number.POSITIVE_INFINITY;
-  let latest = Number.NEGATIVE_INFINITY;
-  for (const keys of snapshot.values()) {
-    for (const key of keys) {
-      earliest = Math.min(earliest, key.Time);
-      latest = Math.max(latest, key.Time);
-    }
-  }
-  if (!Number.isFinite(earliest)) return 0;
-  return Math.min(length - latest, Math.max(-earliest, delta));
+  return clampKeyTimesShift([...snapshot.values()].flat().map((key) => key.Time), delta, length);
 }
 
 /**
@@ -274,12 +275,15 @@ export function timelineKeyTimes(clip: SerializedTimelineClip, trackIds?: Readon
   return times.filter((value, index) => index === 0 || !sameFrame(value, times[index - 1]!, clip.frameRate));
 }
 
-/** The next key time after `time` (or before it, going back), if any. */
+/** The nearest key time after `time` (or before it, going back), if any. `times` may be in any order. */
 export function adjacentTimelineKeyTime(times: readonly number[], time: number, direction: 1 | -1, frameRate: number): number | undefined {
   const epsilon = 0.5 / Math.max(1, frameRate);
-  if (direction > 0) return times.find((value) => value > time + epsilon);
-  for (let index = times.length - 1; index >= 0; index--) if (times[index]! < time - epsilon) return times[index];
-  return undefined;
+  let nearest: number | undefined;
+  for (const value of times) {
+    const ahead = (value - time) * direction;
+    if (ahead > epsilon && (nearest === undefined || ahead < (nearest - time) * direction)) nearest = value;
+  }
+  return nearest;
 }
 
 /** The key on `time`'s frame, if the track has one. */

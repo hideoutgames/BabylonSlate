@@ -18,11 +18,13 @@ const UNMEASURED_WINDOW: WindowedGridSlice = {
  * Windowed tile range for the Content Browser grid. State holds the
  * row-quantized window rather than `scrollTop`, so scrolling inside a row does
  * not re-render the grid. A hidden browser mounts no tiles and keeps its last
- * column count (stable spacer height); it re-measures when shown.
+ * column count (stable spacer height); it re-measures when shown. Another
+ * `view` (folder, search or filter) starts at its first tile.
  */
 export function useContentBrowserGridWindow(
   itemCount: number,
   hidden: boolean,
+  view: string,
 ): {
   scrollerRef: RefObject<HTMLDivElement | null>;
   /** The scroller's `ref`; fills `scrollerRef`. */
@@ -38,10 +40,16 @@ export function useContentBrowserGridWindow(
     setScroller(element);
   }, []);
   const [gridWindow, setGridWindow] = useState<WindowedGridSlice>(UNMEASURED_WINDOW);
+  /** The view last shown; one that changes while hidden scrolls back once shown, since a hidden element cannot scroll. */
+  const shownView = useRef(view);
 
   useLayoutEffect(() => {
     const element = scrollerRef.current;
     if (!element || hidden) return;
+    if (shownView.current !== view) {
+      shownView.current = view;
+      element.scrollTop = 0;
+    }
     let viewportWidth = 0;
     let viewportHeight = 0;
     const publish = () => {
@@ -66,7 +74,7 @@ export function useContentBrowserGridWindow(
       element.removeEventListener("scroll", publish);
       observer?.disconnect();
     };
-  }, [hidden, itemCount, scroller]);
+  }, [hidden, itemCount, scroller, view]);
 
   const slice = hidden
     ? { firstIndex: 0, lastIndex: 0, columnCount: gridWindow.columnCount }

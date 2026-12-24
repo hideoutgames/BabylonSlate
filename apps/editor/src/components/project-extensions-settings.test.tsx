@@ -16,6 +16,7 @@ const harness = vi.hoisted(() => ({
   closeDocumentsForPaths: vi.fn(),
   followReplacedFolder: vi.fn(async () => {}),
   lock: { readOnly: false, reason: null } as { readOnly: boolean; reason: string | null },
+  registry: null as unknown,
 }));
 
 vi.mock("../context/app-settings-context", async () => {
@@ -49,6 +50,7 @@ vi.mock("../context/document-context", async () => {
     const [project, setProject] = projectState.use();
     return {
       extensionService: harness.service,
+      assetRegistry: harness.registry,
       projectGuid: "project-guid",
       projectDocument: project,
       getAuthoringLock: () => harness.lock,
@@ -78,6 +80,7 @@ beforeEach(async () => {
   harness.pick.mockReset();
   harness.overrides = {};
   harness.lock = { readOnly: false, reason: null };
+  harness.registry = null;
   storage = new MemoryStorageAdapter("opfs");
   await storage.openDocumentsProject("extension-ui");
   await storage.mkdir("scripts", true);
@@ -142,6 +145,38 @@ describe("ProjectExtensionsSettings", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Enable Tools" }));
     await waitFor(() => expect(harness.overrides).toEqual({ tools: { enabled: false } }));
     expect(harness.service!.getOverrides()).toEqual({ tools: { enabled: false } });
+  });
+
+  it("names the assets that use an extension before it goes off, and turns off an unused one at once", async () => {
+    harness.overrides = { tools: { enabled: true } };
+    await harness.service!.refresh(harness.overrides);
+    const generated = { rootId: "extension-generated:tools", header: { guid: "talker", name: "Talker", type: "Class" } };
+    const layer = { rootId: "project", header: { guid: "layer", name: "TutorLayer", type: "Class" } };
+    let users = ["layer"];
+    harness.registry = { list: () => [generated, layer], showReferences: (guid: string) => ({ inbound: guid === "talker" ? users : [], outbound: [] }) };
+    render(<ProjectExtensionsSettings />);
+
+    const toggle = () => screen.getByRole("switch", { name: "Enable Tools" });
+    fireEvent.click(toggle());
+    let dialog = await screen.findByRole("alertdialog", { name: "Disable Extension" });
+    expect(dialog.textContent).toContain("Other assets still use Tools: TutorLayer.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(harness.overrides).toEqual({ tools: { enabled: true } });
+
+    fireEvent.click(toggle());
+    dialog = await screen.findByRole("alertdialog", { name: "Disable Extension" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Disable" }));
+    await waitFor(() => expect(harness.overrides).toEqual({ tools: { enabled: false } }));
+    cleanup();
+
+    users = [];
+    harness.overrides = { tools: { enabled: true } };
+    await harness.service!.refresh(harness.overrides);
+    render(<ProjectExtensionsSettings />);
+    fireEvent.click(toggle());
+    await waitFor(() => expect(harness.overrides).toEqual({ tools: { enabled: false } }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("keeps healthy commands usable and lets users delete a malformed package, whose open assets close", async () => {

@@ -75,18 +75,19 @@ function importPlaybackMode(mime: string, byteLength: number): "decoded" | "stre
   return byteLength >= threshold ? "streamed" : "decoded";
 }
 
+/** The media type of a file added as audio (an import or an Audio asset's clip): its bytes decide, and bytes that are none of the formats Audio plays are refused. */
+export function addedAudioMime(bytes: Uint8Array): string {
+  const sniffed = mimeForAudioBytes(bytes);
+  if (sniffed !== "application/octet-stream") return sniffed;
+  if (isPaddedMp3(bytes)) return "audio/mpeg";
+  throw new Error("The file is not MP3, WAV or Ogg audio: its contents do not start with an audio signature.");
+}
+
 export async function importAudio(
   bytes: Uint8Array,
   options: ImportOptions,
 ): Promise<ImportResult[]> {
-  // The bytes decide, as for an added clip; bytes that are none of the formats Audio plays are refused.
-  const sniffed = mimeForAudioBytes(bytes);
-  const mime = sniffed !== "application/octet-stream"
-    ? sniffed
-    : isPaddedMp3(bytes) ? "audio/mpeg" : null;
-  if (!mime) {
-    throw new Error("The file is not MP3, WAV or Ogg audio: its contents do not start with an audio signature.");
-  }
+  const mime = addedAudioMime(bytes);
 
   return [
     {

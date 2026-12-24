@@ -1,4 +1,5 @@
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
+import { parseMeshCollisionMode } from "@haptic/assets";
 import type { Transform } from "@haptic/core";
 import {
   actorParentGuid,
@@ -20,6 +21,7 @@ import {
   type PhysicsTransform,
   type Vec3,
 } from "@haptic/physics";
+import { WorldActorLists } from "./world-actor-lists";
 
 export function sameDescriptor(
   a: readonly unknown[] | undefined,
@@ -186,32 +188,25 @@ const PARTICIPANT_CLASSES = new Set([
   "TilemapComponent",
 ]);
 
-const participants = new WeakMap<World, { revision: number; actors: readonly Actor[] }>();
+const PARTICIPANT = "participant";
+const PARTICIPATES: readonly string[] = Object.freeze([PARTICIPANT]);
+const NO_PART: readonly string[] = Object.freeze([]);
+const participants = new WeakMap<World, WorldActorLists>();
 
 /**
  * The World's actors that own a component of a physics participant class, in World order: the only actors a
  * physics pass can find a body or a transform source on. Ownership changes only with the world structure (spawn,
- * destroy, attach), so one filter of the actor list serves every pass until the next structural change. The list
+ * destroy, attach), whose changes keep the list (`WorldActorLists`). The list
  * is a superset of the live participants (a destroyed or disabled component keeps its owner listed); eligibility
  * and `hasParticipantComponent` still decide each actor on every pass. A list is never mutated once built.
  */
 export function physicsParticipantActors(world: World): readonly Actor[] {
-  const revision = world.structuralRevision;
-  let entry = participants.get(world);
-  if (entry?.revision !== revision) {
-    const actors: Actor[] = [];
-    for (const actor of world.getActors()) {
-      for (const component of actor.components) {
-        if (PARTICIPANT_CLASSES.has(component.classId)) {
-          actors.push(actor);
-          break;
-        }
-      }
-    }
-    entry = { revision, actors };
-    participants.set(world, entry);
+  let lists = participants.get(world);
+  if (!lists) {
+    participants.set(world, lists = new WorldActorLists(world, (actor) =>
+      actor.components.some((component) => PARTICIPANT_CLASSES.has(component.classId)) ? PARTICIPATES : NO_PART));
   }
-  return entry.actors;
+  return lists.read(PARTICIPANT);
 }
 
 /**
@@ -423,6 +418,9 @@ export function hasParticipantComponent(actor: Actor, kind: "2d" | "3d"): boolea
         (kind === "3d" && component.getVariable("collisionsEnabled") === true)) &&
       (component.classId !== "DynamicRuntimeMeshComponent" ||
         (kind === "3d" && component.getVariable("enableCollision") === true)) &&
+      // Most of what moves in a game is drawn alone: a mesh with no collision has nothing here to follow it.
+      (component.classId !== "MeshComponent" ||
+        (kind === "3d" && parseMeshCollisionMode(component.getVariable("collisionMode")) !== "none")) &&
       PARTICIPANT_CLASSES.has(component.classId)
     )
       return true;

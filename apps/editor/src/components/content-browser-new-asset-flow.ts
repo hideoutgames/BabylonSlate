@@ -150,8 +150,10 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     setNewAssetType(type);
     setNewExtensionType(null);
     setNewAssetName("");
+    // The last dialog's choices stay while they still exist: a Class or Data Definition deleted since is not offered again.
     // A Code asset extends only engine bases with a Code lifecycle and other Code assets.
-    if (type === "Code") setNewAssetParent((parent) => isNewClassParentAllowed(parent, referenceAssets, "Code") ? parent : "Actor");
+    if (isClassAssetType(type)) setNewAssetParent((parent) => isNewClassParentAllowed(parent, referenceAssets, type) ? parent : type === "Code" ? "Actor" : "Object");
+    setNewDataDefinition((guid) => guid && allAssets.some((asset) => asset.header.guid === guid) ? guid : null);
     setNewTimelineAsset(allAssets.find((asset) => asset.header.type === "Timeline")?.header.guid ?? null);
     setNewSkeleton(null);
     setNewAssetFolder(selectedFolderPath);

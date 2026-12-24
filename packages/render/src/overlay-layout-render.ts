@@ -6,11 +6,12 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
-import { overlayRectContains, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
+import { overlayLayoutKey, overlayRectContains, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { noteRenderChange } from "./render-change-journal";
 
 type LayoutCommand = Extract<CommandMessage, { type: "sceneLayerLayout" }>;
+type LayoutEntry = LayoutCommand["entries"][number];
 /** A scrolling box's offset and range, as its layout says. */
 export type OverlayScroll = NonNullable<OverlayLayoutEntry["scroll"]>;
 /** Room (pixels) a scroll at its end may keep from rounding. */
@@ -251,92 +252,158 @@ export function applyEditorLayoutClips(scene: Scene, entries: ReadonlyMap<string
   setSceneClipOwner(scene, editorClipOwner, [...entries.values()].some((entry) => entry.clip !== null));
 }
 
-/** Retains layout independently from asynchronous visual replacement. */
+/** A layer's layout on the Scene that draws it. */
+interface LayoutBinding {
+  scene: Scene;
+  beforeRender: Observer<Scene> | null;
+  onDispose: Observer<Scene> | null;
+  addedMesh: Observer<AbstractMesh> | null;
+  removedMesh: Observer<AbstractMesh> | null;
+  /** The Scene's meshes changed since they were last looked up: every entry finds its mesh again. */
+  dirty: boolean;
+  meshCount: number;
+  /** The first mesh of each name, as last looked up. */
+  meshesByName: Map<string, AbstractMesh>;
+  /** Whether the layer clips anything (`setSceneClipOwner`). */
+  clips: boolean;
+}
+
+const meshOf = (binding: LayoutBinding, entry: LayoutEntry): AbstractMesh | undefined =>
+  binding.meshesByName.get(`actor-${entry.slotId}${entry.componentId ? `|${entry.componentId}` : ""}`);
+
+/** Layout order: entries are kept in the order they first came, which is another once a tree gains an element. */
+const compareScrollOrder = ({ scrollOrder: a }: LayoutEntry, { scrollOrder: b }: LayoutEntry): number => a && b ? a[0] - b[0] || a[1] - b[1] : 0;
+
+/** Whether two entries' clips cut the same: both none, or equal rectangles. */
+const sameClip = (a: OverlayLayoutRect | null | undefined, b: OverlayLayoutRect | null): boolean => a === b || !!a && !!b && sameRect(a, b);
+
+/**
+ * Retains layout independently from asynchronous visual replacement: each layer's entries by `overlayLayoutKey`, which
+ * a command replaces one by one, so an element that moves costs its own entries and not the layer's.
+ */
 export class OverlayLayoutRenderer {
-  private readonly layers = new Map<string, LayoutCommand>();
-  private readonly layerMeshes = new Map<string, Set<AbstractMesh>>();
-  private readonly bindings = new Map<string, {
-    scene: Scene;
-    beforeRender: Observer<Scene> | null;
-    onDispose: Observer<Scene> | null;
-    addedMesh: Observer<AbstractMesh> | null;
-    removedMesh: Observer<AbstractMesh> | null;
-    dirty: boolean;
-    meshCount: number;
-  }>();
+  private readonly layers = new Map<string, Map<string, LayoutEntry>>();
+  /** Per layer, the mesh each entry was last applied to. */
+  private readonly layerMeshes = new Map<string, Map<string, AbstractMesh>>();
+  /**
+   * The entry each mesh was last applied for. A render slot can pass to a new actor before the entry of the one that
+   * had it goes: letting go of that one then leaves the mesh to its new holder.
+   */
+  private readonly holders = new WeakMap<AbstractMesh, string>();
+  private readonly bindings = new Map<string, LayoutBinding>();
   private readonly sceneForLayer: (id: string) => Scene | undefined;
   constructor(sceneForLayer: (id: string) => Scene | undefined) { this.sceneForLayer = sceneForLayer; }
-  apply(command: LayoutCommand): void {
-    this.layers.set(command.layerId, command);
-    const scene = this.sceneForLayer(command.layerId);
-    let binding = this.bindings.get(command.layerId);
-    if (binding && (binding.scene !== scene || command.entries.length === 0)) {
-      this.releaseBinding(command.layerId);
+  apply({ layerId, entries, removed = [] }: LayoutCommand): void {
+    let kept = this.layers.get(layerId);
+    if (!kept) this.layers.set(layerId, kept = new Map());
+    /** Whether a mesh gained, lost or changed a clip. */
+    let clipsChanged = false;
+    for (const key of removed) {
+      if (kept.get(key)?.clip) clipsChanged = true;
+      kept.delete(key);
+    }
+    for (const entry of entries) {
+      const key = overlayLayoutKey(entry.actorId, entry.componentId), before = kept.get(key);
+      if (!before || before.slotId !== entry.slotId || !sameClip(before.clip, entry.clip)) clipsChanged = true;
+      // The latest on a slot comes last, and so holds its mesh wherever two entries still name it (`sync`).
+      if (before && before.slotId !== entry.slotId) kept.delete(key);
+      kept.set(key, entry);
+    }
+    const scene = this.sceneForLayer(layerId);
+    let binding = this.bindings.get(layerId);
+    if (binding && (binding.scene !== scene || kept.size === 0)) {
+      this.releaseBinding(layerId);
       binding = undefined;
     }
-    if (!scene) return;
-    if (command.entries.length === 0) return;
+    if (!scene || kept.size === 0) return;
     if (!binding) {
-      binding = { scene, beforeRender: null, onDispose: null, addedMesh: null, removedMesh: null, dirty: true, meshCount: -1 };
-      this.bindings.set(command.layerId, binding);
+      clipsChanged = true;
+      binding = { scene, beforeRender: null, onDispose: null, addedMesh: null, removedMesh: null, dirty: true, meshCount: -1, meshesByName: new Map(), clips: false };
+      this.bindings.set(layerId, binding);
       const current = binding;
       binding.addedMesh = scene.onNewMeshAddedObservable.add(() => { current.dirty = true; });
       binding.removedMesh = scene.onMeshRemovedObservable.add(() => { current.dirty = true; });
       binding.beforeRender = scene.onBeforeRenderObservable.add(() => {
         // Babylon defers mesh-added notifications; the count also catches a
         // visual created immediately before this scene's first draw.
-        if (current.dirty || current.meshCount !== scene.meshes.length) this.sync(command.layerId);
+        if (current.dirty || current.meshCount !== scene.meshes.length) this.sync(layerId, current);
       });
-      binding.onDispose = scene.onDisposeObservable.addOnce(() => this.remove(command.layerId));
+      binding.onDispose = scene.onDisposeObservable.addOnce(() => this.remove(layerId));
     }
-    this.sync(command.layerId);
-    setSceneClipOwner(scene, binding, command.entries.some((entry) => entry.clip !== null));
-  }
-  private sync(layerId: string): void {
-    const scene = this.sceneForLayer(layerId), command = this.layers.get(layerId);
-    if (!scene || !command) return;
-    const binding = this.bindings.get(layerId);
-    if (binding) {
-      binding.dirty = false;
-      binding.meshCount = scene.meshes.length;
-    }
-    // A reparented child may no longer occur in the new layout command.
-    for (const mesh of this.layerMeshes.get(layerId) ?? []) { clips.delete(mesh); restoreVirtualMesh(mesh); }
-    const currentMeshes = new Set<AbstractMesh>();
-    this.layerMeshes.set(layerId, currentMeshes);
-    const meshesByName = new Map<string, AbstractMesh>();
-    for (const mesh of scene.meshes) if (!meshesByName.has(mesh.name)) meshesByName.set(mesh.name, mesh);
-    for (const entry of command.entries) {
-      const mesh = meshesByName.get(`actor-${entry.slotId}${entry.componentId ? `|${entry.componentId}` : ""}`);
-      if (!mesh) continue;
-      clips.set(mesh, entry.clip);
-      setVirtualRealized(mesh, entry.realized !== false);
-      currentMeshes.add(mesh);
-      if (entry.componentId && entry.transform) {
-        if (mesh.position.equalsToFloats(...entry.transform.position) &&
-          mesh.rotationQuaternion?.equalsToFloats(...entry.transform.rotation) &&
-          mesh.scaling.equalsToFloats(...entry.transform.scale)) continue;
-        mesh.unfreezeWorldMatrix();
-        mesh.position.copyFromFloats(...entry.transform.position);
-        mesh.rotationQuaternion ??= Quaternion.Identity();
-        mesh.rotationQuaternion.copyFromFloats(...entry.transform.rotation);
-        mesh.scaling.copyFromFloats(...entry.transform.scale);
+    if (binding.dirty || binding.meshCount !== scene.meshes.length) this.sync(layerId, binding);
+    else {
+      const meshes = this.layerMeshes.get(layerId)!;
+      for (const key of removed) this.release(meshes, key);
+      // Meshes that changed hands are let go before any is taken: two actors may have swapped slots.
+      for (const entry of entries) {
+        const key = overlayLayoutKey(entry.actorId, entry.componentId);
+        if (meshes.has(key) && meshes.get(key) !== meshOf(binding, entry)) this.release(meshes, key);
       }
+      for (const entry of entries) this.place(binding, meshes, overlayLayoutKey(entry.actorId, entry.componentId), entry);
+      if (clipsChanged) sceneClips.get(scene)?.refresh();
     }
+    if (!clipsChanged) return;
+    let clipping = false;
+    for (const entry of kept.values()) if (entry.clip !== null) { clipping = true; break; }
+    if (clipping === binding.clips) return;
+    binding.clips = clipping;
+    setSceneClipOwner(scene, binding, clipping);
+  }
+  /** Finds every entry's mesh again and applies it: the Scene's meshes changed. */
+  private sync(layerId: string, binding: LayoutBinding): void {
+    const { scene, meshesByName } = binding, entries = this.layers.get(layerId);
+    if (!entries) return;
+    binding.dirty = false;
+    binding.meshCount = scene.meshes.length;
+    meshesByName.clear();
+    for (const mesh of scene.meshes) if (!meshesByName.has(mesh.name)) meshesByName.set(mesh.name, mesh);
+    const before = this.layerMeshes.get(layerId);
+    if (before) for (const key of [...before.keys()]) this.release(before, key);
+    const meshes = before ?? new Map<string, AbstractMesh>();
+    this.layerMeshes.set(layerId, meshes);
+    for (const [key, entry] of entries) this.place(binding, meshes, key, entry);
     sceneClips.get(scene)?.refresh();
   }
-  /** The scrolling box at a layer point that takes a scroll best (`fit`, the higher the better), the innermost of equals. */
+  /** Takes an entry's clip and virtual state off the mesh it was applied to, unless another has taken that over. */
+  private release(meshes: Map<string, AbstractMesh>, key: string): void {
+    const mesh = meshes.get(key);
+    if (!mesh) return;
+    meshes.delete(key);
+    if (this.holders.get(mesh) !== key) return;
+    this.holders.delete(mesh);
+    clips.delete(mesh);
+    restoreVirtualMesh(mesh);
+  }
+  private place(binding: LayoutBinding, meshes: Map<string, AbstractMesh>, key: string, entry: LayoutEntry): void {
+    const mesh = meshOf(binding, entry);
+    if (!mesh) return;
+    clips.set(mesh, entry.clip);
+    setVirtualRealized(mesh, entry.realized !== false);
+    meshes.set(key, mesh);
+    this.holders.set(mesh, key);
+    if (!entry.componentId || !entry.transform) return;
+    if (mesh.position.equalsToFloats(...entry.transform.position) &&
+      mesh.rotationQuaternion?.equalsToFloats(...entry.transform.rotation) &&
+      mesh.scaling.equalsToFloats(...entry.transform.scale)) return;
+    mesh.unfreezeWorldMatrix();
+    mesh.position.copyFromFloats(...entry.transform.position);
+    mesh.rotationQuaternion ??= Quaternion.Identity();
+    mesh.rotationQuaternion.copyFromFloats(...entry.transform.rotation);
+    mesh.scaling.copyFromFloats(...entry.transform.scale);
+  }
+  /** The scrolling box at a layer point that takes a scroll best (`fit`, the higher the better), the innermost of equals, then the first in layout order. */
   scrollAt(layerId: string, x: number, y: number, fit: (scroll: OverlayScroll) => number = () => 0): OverlayLayoutEntry | undefined {
-    const entries = this.layers.get(layerId)?.entries ?? [];
-    return entries.filter(e => e.interactive !== false && e.scroll && overlayRectContains(e.rect, x, y) && (!e.clip || overlayRectContains(e.clip, x, y)))
-      .sort((a, b) => fit(b.scroll!) - fit(a.scroll!) || b.scrollAncestors.length - a.scrollAncestors.length)[0];
+    const entries = this.layers.get(layerId)?.values() ?? [];
+    return [...entries].filter(e => e.interactive !== false && e.scroll && overlayRectContains(e.rect, x, y) && (!e.clip || overlayRectContains(e.clip, x, y)))
+      .sort((a, b) => fit(b.scroll!) - fit(a.scroll!) || b.scrollAncestors.length - a.scrollAncestors.length || compareScrollOrder(a, b))[0];
   }
   remove(layerId: string): void {
     this.layers.delete(layerId);
     this.releaseBinding(layerId);
   }
   private releaseBinding(layerId: string): void {
-    for (const mesh of this.layerMeshes.get(layerId) ?? []) { clips.delete(mesh); restoreVirtualMesh(mesh); }
+    const meshes = this.layerMeshes.get(layerId);
+    if (meshes) for (const key of [...meshes.keys()]) this.release(meshes, key);
     this.layerMeshes.delete(layerId);
     const binding = this.bindings.get(layerId);
     if (!binding) return;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeProjectSettings } from "@haptic/core";
+import { applyScalabilityPatch, defaultScalabilitySettings, normalizeProjectSettings, qualityPresetPatch, qualitySettingPatch } from "@haptic/core";
 import type { AssetDiff } from "./asset-diff";
 import { normalizeExtensionFields } from "./extension-fields";
 import {
@@ -103,6 +103,37 @@ describe("diffProjectVersions", () => {
     expect(changes(result)).toEqual([]);
     const ids = PROJECT_SETTING_ROWS.map((spec) => (spec.kind === "value" ? spec.id : spec.key));
     expect(ids.filter((id) => /^(quality\.|render\.quality)/.test(id))).toEqual([]);
+  });
+
+  it("shows the project's packaged Scalability: whether it is on, its levels, and the fields that differ", () => {
+    const low = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
+    const edited = applyScalabilityPatch(low, { ...qualitySettingPatch("resolution", { scale: 1 }), ...qualitySettingPatch("textures", { byteBudget: 512 * 1024 ** 2 }), ...qualitySettingPatch("shadows", { reflections: true }) });
+    const at = (exportScalability: unknown) => manifest({ settings: { exportScalability } });
+    const label = (name: string) => `Packaged Scalability › ${name}`;
+    expect(changes(diff(at(null), at({ enabled: true, ...low })))).toEqual([
+      ["export", "Override Device Scalability", "Off", "On"],
+      ...["Overall", "Shadows", "Resolution", "Textures", "Geometry", "Water", "Post-Processing", "Lighting"].map((group) => ["export", label(`${group} Quality`), "Not Set", "Low"]),
+    ]);
+    expect(changes(diff(at({ enabled: true, ...low }), at({ enabled: false, ...edited })))).toEqual([
+      ["export", "Override Device Scalability", "On", "Off"],
+      ["export", label("Overall Quality"), "Low", "Custom"],
+      ["export", label("Shadows Quality"), "Low", "Custom"],
+      ["export", label("Resolution Quality"), "Low", "Custom"],
+      ["export", label("Textures Quality"), "Low", "Custom"],
+      ["export", label("Reflection Shadows"), "Off", "On"],
+      ["export", label("Resolution Scale"), "0.75", "1"],
+      ["export", label("Texture Budget (MiB)"), "384", "512"],
+    ]);
+    // Turned on with a value of its own, or dropped again: the value shows, not only that the group is Custom.
+    const scaled = { enabled: true, ...applyScalabilityPatch(low, qualitySettingPatch("resolution", { scale: 0.4 })) };
+    expect(changes(diff(at(null), at(scaled)))).toContainEqual(["export", label("Resolution Scale"), "Not Set", "0.4"]);
+    expect(changes(diff(at(scaled), at(null)))).toContainEqual(["export", label("Resolution Scale"), "0.4", "Not Set"]);
+    // Two Custom groups in Auto differ by the level their budget follows.
+    const lit = (profile: "low" | "ultra") => ({ enabled: true, ...applyScalabilityPatch(low, { lighting: { profile, preset: "custom", localLightMode: "auto", maxLocalLights: 10 } }) });
+    expect(changes(diff(at(lit("low")), at(lit("ultra"))))).toEqual([["export", label("Local Light Budget"), "Auto (6)", "Auto (256)"]]);
+    // Without any, there is only the switch.
+    const rows = groupsOf(diff(manifest(), manifest())).find((group) => group.id === "export")!.rows.map((row) => row.label);
+    expect(rows.filter((label) => /Packaged Scalability|Override Device/.test(label))).toEqual(["Override Device Scalability"]);
   });
 
   it("shows the project's Anti-Aliasing Method, Occlusion Culling and shadow defaults as the dialog shows them", () => {
@@ -292,8 +323,47 @@ describe("diffProjectVersions", () => {
       ["extension:ext-dialogue", "Start Scene", "None", "Forest"],
       ["extension:ext-dialogue", "Box Offset", "0, 0 px", "4, 0.5 px"],
       ["extension:ext-dialogue", "Box Tint", "1, 1, 1, 1", "1, 0, 0, 1"],
-      ["extension:ext-dialogue", "Lines", "0 Items", "3 Items"],
+      ["extension:ext-dialogue", "Lines › Item 1", null, "Hi"],
+      ["extension:ext-dialogue", "Lines › Item 2", null, "Bye"],
+      ["extension:ext-dialogue", "Lines › Item 3", null, "Again"],
       ["extension:ext-dialogue", "Layout", "None", "{\"columns\":2}"],
+    ]);
+  });
+
+  it("shows which items of an extension's list changed, objects by their id and single values by position", () => {
+    const lookup: ProjectDiffLookup = {
+      ...LOOKUP,
+      extension: () => ({
+        name: "Dialogue",
+        enabledByDefault: true,
+        settings: { title: "Dialogue", sections: [{ id: "main", title: "Main", fields: normalizeExtensionFields([
+          { id: "lines", label: "Lines", type: "list", item: { type: "text" } },
+          { id: "speakers", label: "Speakers", type: "list", labelField: "name", fields: [
+            { id: "name", label: "Name", type: "text" }, { id: "portrait", label: "Portrait", type: "asset" },
+          ] },
+        ]) }] },
+      }),
+    };
+    const speaker = (id: string, name: string, portrait: string | null = null) => ({ id, name, portrait });
+    const version = (lines: string[], speakers: unknown[]) => manifest({ settings: { extensionSettings: { "ext-dialogue": { lines, speakers } } } });
+    const rows = (base: ReturnType<typeof version>, compare: ReturnType<typeof version>) =>
+      changes(diff(base, compare, lookup)).map(([, ...row]) => row);
+    expect(rows(
+      version(["Hi", "Bye"], [speaker("a", "Ann"), speaker("b", "Bo"), speaker("c", "Cy")]),
+      version(["Hi", "Later"], [speaker("a", "Ann", "scene-forest"), speaker("c", "Cy"), speaker("d", "Di")]),
+    )).toEqual([
+      ["Lines › Item 2", "Bye", "Later"],
+      ["Speakers › Ann › Portrait", "None", "Forest"],
+      ["Speakers › Di › Name", null, "Di"],
+      ["Speakers › Di › Portrait", null, "None"],
+      ["Speakers › Bo › Name", "Bo", null],
+      ["Speakers › Bo › Portrait", "None", null],
+    ]);
+    expect(rows(version([], [speaker("a", "Ann"), speaker("b", "Bo")]), version([], [speaker("b", "Bo"), speaker("a", "Ann")])))
+      .toEqual([["Speakers Order", "Ann, Bo", "Bo, Ann"]]);
+    // Without names, each item is told apart by one number.
+    expect(rows(version([], [speaker("a", ""), speaker("b", "", "scene-forest")]), version([], [speaker("b", ""), speaker("a", "")]))).toEqual([
+      ["Speakers › Item 1 › Portrait", "Forest", "None"], ["Speakers Order", "Item 2, Item 1", "Item 1, Item 2"],
     ]);
   });
 

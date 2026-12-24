@@ -33,7 +33,7 @@ export interface SceneLayerTextLayoutOptions {
  *
  * A glyph, face or variant the table lacks (a script wrote a character no load measured) is estimated for that layout
  * and asked of the host once per session (`flushGlyphRequests`); its answer merges into the table and moves
- * `fontsRevision`, so the layout gate runs that layout once more, exactly. The table lives as long as the session's runtime.
+ * `fontsRevision`, so that layout runs once more, exactly. The table lives as long as the session's runtime.
  */
 export class SceneLayerTextLayout implements SceneLayerTextInputs {
   private fonts: Text2DLayoutFonts | undefined;

@@ -24,12 +24,14 @@ import { codeParentMembers, headerCodeMethods, headerDispatcherNames } from "../
 import { codeTemplateSource } from "../lib/code-template";
 import type { CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
+import { useGlobalEventCatalog } from "../lib/use-global-event-catalog";
 import { CODE_OVERRIDE_KEYWORD, codeOverrideFix } from "../lib/code-validation";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
 import { codeParentCatalog, resolveCodeParent } from "../lib/code-header";
 import { defaultNodeRegistry } from "../services/graph-validation";
 import { KeyboardAwareEditorArea } from "./keyboard-aware-editor-area";
 import { LazyCodeBodyEditor } from "./lazy-code-editors";
+import type { CodeEditorMark } from "./js-body-editor";
 
 /** Edits wait this long after the last keystroke before they commit as one Undo step. */
 const IDLE_COMMIT_MS = 800;
@@ -79,6 +81,8 @@ function describeMember(member: { eventType?: string }): string | undefined {
 /** The source's analysis and its diagnostics against its Parent, as Play reports them. */
 function useCodeDiagnostics(source: string, path: string, parentClass: string, payload: CodeAssetPayload, assets: RegistryAssets) {
   const tools = useCodeTools();
+  const globalEvents = useGlobalEventCatalog();
+  const assetTypes = useMemo(() => new Map(assets.map((entry) => [entry.header.guid, { type: entry.header.type }])), [assets]);
   return useMemo(() => {
     if (!tools || !path) return { analysis: null as CodeSourceAnalysis | null, diagnostics: [] as Diagnostic[], liveParent: parentClass };
     const codeAssets = new Map(assets.filter((entry) => entry.header.type === CODE_ASSET_TYPE).map((entry) => [classIdFromClassAsset(entry), entry]));
@@ -89,13 +93,15 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
       headerMethods: (classId) => headerCodeMethods(codeAssets.get(classId)),
       headerDispatchers: (classId) => headerDispatcherNames(codeAssets.get(classId)),
       parentCatalog: codeParentCatalog(assets),
+      assetOf: (guid) => assetTypes.get(guid),
+      globalEvents,
     });
     const analysis = tools.analyze(source, parentClass);
     // The parent the source names, for completion: the saved one while `extends` names nothing it resolves to.
     const named = analysis.extendsName ? resolveCodeParent(analysis.extendsName, codeParentCatalog(assets), classIdFromClassAsset({ path, header: { type: CODE_ASSET_TYPE, name: "" } })) : null;
     const liveParent = named && "parentClassId" in named ? named.parentClassId : parentClass;
     return { analysis, diagnostics, liveParent };
-  }, [assets, parentClass, path, payload, source, tools]);
+  }, [assets, assetTypes, globalEvents, parentClass, path, payload, source, tools]);
 }
 
 /**
@@ -138,16 +144,29 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
   const [parsed, setParsed] = useState<CodeSourceAnalysis | null>(null);
   if (analysis && analysis !== parsed && !analysis.diagnostics.some((entry) => entry.code === "code.syntax")) setParsed(analysis);
   const completions = useMemo(() => codeCompletionSource(parsed ?? analysis, parents, describeMember), [analysis, parents, parsed]);
-  // Problems that name one token are underlined there too.
-  const marks = useMemo(() => diagnostics.flatMap((entry) => entry.bodyLine && entry.bodyColumn && entry.bodyLength
-    ? [{ line: entry.bodyLine, column: entry.bodyColumn, length: entry.bodyLength, severity: entry.severity === "warning" ? "warning" as const : "error" as const }]
-    : []), [diagnostics]);
-  // A Session Report or Compiler Results row for this asset opens it at the row's line, and column when it names one.
+  // A Session Report or Compiler Results row for this asset, or an error the game paused on, opens it at its line, and
+  // column when it names one. An error's line stays underlined until the source changes.
   const focusLine = validation?.focusDiagnostic?.bodyLine;
   const focusColumn = validation?.focusDiagnostic?.bodyColumn;
+  const focusError = validation?.focusDiagnostic?.severity === "error";
+  const [stopped, setStopped] = useState<{ line: number; source: string } | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   useEffect(() => {
-    if (focusLine) setJump({ line: focusLine, column: focusColumn });
-  }, [focusLine, focusColumn]);
+    // Choosing the same place again clears the focus first: the jump goes with it, or it would not move back there.
+    setJump(focusLine ? { line: focusLine, column: focusColumn } : undefined);
+    setStopped(focusLine && focusError ? { line: focusLine, source: draftRef.current } : null);
+  }, [focusLine, focusColumn, focusError]);
+  // Problems that name one token are underlined there too.
+  const marks = useMemo(() => {
+    const found: CodeEditorMark[] = diagnostics.flatMap((entry) => entry.bodyLine && entry.bodyColumn && entry.bodyLength
+      ? [{ line: entry.bodyLine, column: entry.bodyColumn, length: entry.bodyLength, severity: entry.severity === "warning" ? "warning" : "error" }]
+      : []);
+    if (!stopped || stopped.source !== draft || found.some((mark) => mark.line === stopped.line)) return found;
+    const text = draft.split("\n")[stopped.line - 1] ?? "";
+    const start = text.length - text.trimStart().length;
+    return [...found, { line: stopped.line, column: start + 1, length: text.trimEnd().length - start, severity: "error" as const }];
+  }, [diagnostics, draft, stopped]);
   // A hidden tab may not fire blur, so leaving the tab commits; coming back focuses the editor.
   const areaRef = useRef<HTMLDivElement>(null);
   const wasActive = useRef(active);

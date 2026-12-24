@@ -29,9 +29,14 @@ type FontRegistryWarning = {
 /** How long an unloaded view's document FontFaces stay parked for a following view (Editor <-> Play). */
 const PARKED_FONT_FACE_MS = 5_000;
 
-interface ParkedFontFace {
+/** One font content in the document, whichever registries hold it: the browser parses its file once. */
+interface DocumentFace {
+  key: string;
   face: FontFaceLike;
-  timer: ReturnType<typeof setTimeout>;
+  /** Settles once this exact face has loaded: a family-wide document load would mark a bold or italic face early. */
+  loaded: Promise<unknown>;
+  holders: number;
+  parked: ReturnType<typeof setTimeout> | undefined;
 }
 
 export interface FontRegistryOptions {
@@ -39,7 +44,7 @@ export interface FontRegistryOptions {
   parkOnDispose?: boolean;
 }
 
-const parkedDocumentFaces = new Map<string, ParkedFontFace>();
+const documentFaces = new WeakMap<FontFaceHost, Map<string, DocumentFace>>();
 
 let sharedDefaultHost: FontFaceHost | undefined;
 
@@ -66,29 +71,43 @@ function defaultHost(): FontFaceHost | null {
   return sharedDefaultHost;
 }
 
-function adoptParkedDocumentFace(key: string): FontFaceLike | null {
-  const parked = parkedDocumentFaces.get(key);
-  if (!parked) return null;
-  parkedDocumentFaces.delete(key);
-  clearTimeout(parked.timer);
-  return parked.face;
+/** Takes a hold on the document's face for `key`, adding it with `create` when no registry holds one. */
+function holdDocumentFace(host: FontFaceHost, key: string, create: () => FontFaceLike): DocumentFace {
+  let faces = documentFaces.get(host);
+  if (!faces) documentFaces.set(host, faces = new Map());
+  let entry = faces.get(key);
+  if (entry) {
+    clearTimeout(entry.parked);
+    entry.parked = undefined;
+  } else {
+    const face = create();
+    host.add(face);
+    // Glyphs drawn before this face could draw them came from another font.
+    entry = { key, face, loaded: face.load().then(forgetRasterizedGlyphs), holders: 0, parked: undefined };
+    faces.set(key, entry);
+  }
+  entry.holders += 1;
+  return entry;
 }
 
-function parkDocumentFace(host: FontFaceHost, key: string, face: FontFaceLike): void {
-  const existing = parkedDocumentFaces.get(key);
-  if (existing) {
-    clearTimeout(existing.timer);
-    if (existing.face !== face) host.delete?.(existing.face);
+function removeDocumentFace(host: FontFaceHost, entry: DocumentFace): void {
+  const faces = documentFaces.get(host);
+  if (faces?.get(entry.key) === entry) faces.delete(entry.key);
+  host.delete?.(entry.face);
+  // Glyphs this face drew now fall to another font.
+  forgetRasterizedGlyphs();
+}
+
+/** Ends a hold: the last one takes the face out of the document, at once or (`park`) after a following view's chance to take it. */
+function releaseDocumentFace(host: FontFaceHost, entry: DocumentFace, park: boolean): void {
+  entry.holders -= 1;
+  if (entry.holders > 0) return;
+  if (!park) {
+    removeDocumentFace(host, entry);
+    return;
   }
-  const timer = setTimeout(() => {
-    const current = parkedDocumentFaces.get(key);
-    if (!current || current.face !== face) return;
-    parkedDocumentFaces.delete(key);
-    host.delete?.(face);
-    forgetRasterizedGlyphs();
-  }, PARKED_FONT_FACE_MS);
-  (timer as { unref?: () => void }).unref?.();
-  parkedDocumentFaces.set(key, { face, timer });
+  entry.parked = setTimeout(() => removeDocumentFace(host, entry), PARKED_FONT_FACE_MS);
+  (entry.parked as { unref?: () => void }).unref?.();
 }
 
 type FontRegistration = { key: string; result: Promise<boolean> };
@@ -104,20 +123,16 @@ function fontBytesDigest(bytes: BufferSource): string {
 /**
  * Main-thread FontFace registry. Await `ready` before the first UI draw.
  * Failed loads become warnings — never a silent Arial substitution.
- * The document keeps one face per registered font content; `dispose` removes
- * only this registry's faces, so sibling views keep their own.
+ * The document keeps one face per font content, which every registry of it shares; `dispose` ends only this
+ * registry's holds, so a face leaves the document with the last view that needs it.
  */
 export class FontRegistry {
   private readonly host: FontFaceHost | null;
   private readonly loaded = new Set<string>();
   /** Latest requested content per guid; identical requests share its result. */
   private readonly registrations = new Map<string, FontRegistration>();
-  /** The loaded face currently serving each guid. */
-  private readonly faces = new Map<string, FontFaceLike>();
-  /** Faces this registry added to the document and has not removed. */
-  private readonly added = new Set<FontFaceLike>();
-  /** Content key per loaded face (for default-host handover parking). */
-  private readonly faceKeys = new Map<FontFaceLike, string>();
+  /** The loaded face currently serving each guid, one hold each. */
+  private readonly faces = new Map<string, DocumentFace>();
   private readonly warnings: FontRegistryWarning[] = [];
   private dirty = false;
   private disposed = false;
@@ -178,40 +193,26 @@ export class FontRegistry {
     descriptors: FontFaceDescriptors,
     registration: FontRegistration,
   ): Promise<boolean> {
-    let face: FontFaceLike | undefined;
+    let face: DocumentFace | undefined;
     try {
-      const adopted = this.parksOnDispose ? adoptParkedDocumentFace(registration.key) : null;
-      if (adopted) {
-        face = adopted;
-        this.added.add(face);
-        this.faceKeys.set(face, registration.key);
-      } else {
-        face = host.create(family, entry.bytes, descriptors);
-        host.add(face);
-        this.added.add(face);
-        this.faceKeys.set(face, registration.key);
-        // Wait for this exact face: a family-wide document load matches only the
-        // regular face and would mark a bold or italic face ready before it loads.
-        await face.load();
-        // Glyphs drawn before this face could draw them came from another font.
-        forgetRasterizedGlyphs();
-      }
+      face = holdDocumentFace(host, registration.key, () => host.create(family, entry.bytes, descriptors));
+      await face.loaded;
       // Disposal or newer pending content for this guid supersedes this face.
       const latest = this.registrations.get(entry.guid);
       if (this.disposed || latest !== registration) {
-        this.remove(face);
+        releaseDocumentFace(host, face, false);
         return false;
       }
       const previous = this.faces.get(entry.guid);
       this.faces.set(entry.guid, face);
       // The replacement is live before the previous face leaves the document.
-      if (previous) this.remove(previous);
+      if (previous) releaseDocumentFace(host, previous, false);
       this.loaded.add(entry.guid);
       this.dirty = true;
       return true;
     } catch (error) {
       // A failed face never serves the family; the previous face stays.
-      if (face) this.remove(face);
+      if (face) releaseDocumentFace(host, face, false);
       if (this.registrations.get(entry.guid) === registration) {
         this.registrations.delete(entry.guid);
       }
@@ -246,37 +247,18 @@ export class FontRegistry {
     this.registrations.delete(guid);
     this.loaded.delete(guid);
     const face = this.faces.get(guid);
-    if (face) this.remove(face);
+    if (face && this.host) releaseDocumentFace(this.host, face, false);
     this.faces.delete(guid);
   }
 
-  /** Remove this registry's faces from the document; later registrations are ignored. */
+  /** End this registry's holds on its faces, those still loading as they settle; later registrations are ignored. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    const loadedFaces = new Set(this.faces.values());
-    for (const face of [...this.added]) {
-      const key = this.faceKeys.get(face);
-      if (this.parksOnDispose && this.host && loadedFaces.has(face) && key) {
-        this.added.delete(face);
-        this.faceKeys.delete(face);
-        parkDocumentFace(this.host, key, face);
-      } else {
-        this.remove(face);
-      }
-    }
+    if (this.host) for (const face of this.faces.values()) releaseDocumentFace(this.host, face, this.parksOnDispose);
     this.faces.clear();
-    this.faceKeys.clear();
     this.registrations.clear();
     this.loaded.clear();
-  }
-
-  private remove(face: FontFaceLike): void {
-    this.faceKeys.delete(face);
-    if (!this.added.delete(face)) return;
-    this.host?.delete?.(face);
-    // Glyphs this face drew now fall to another font.
-    forgetRasterizedGlyphs();
   }
 
   /** Await every face before the first UI draw (engineplan §11.4). */

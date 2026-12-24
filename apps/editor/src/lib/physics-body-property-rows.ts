@@ -25,6 +25,7 @@ import {
   guidValue,
   rowId,
   sliderRow,
+  updateProperties,
   type ComponentPropertyContext,
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
@@ -278,10 +279,10 @@ function axisLockRows(
   const mask = (prefix: string, axes: readonly string[]) =>
     axes.reduce((value, axis, bit) => (flag(`${prefix}${axis}`) ? value | (1 << bit) : value), 0);
   const write = (prefix: string, axes: readonly string[], value: number) =>
-    axes.forEach((axis, bit) => {
+    updateProperties(update, axes.flatMap((axis, bit) => {
       const on = (value & (1 << bit)) !== 0;
-      if (on !== flag(`${prefix}${axis}`)) update(`${prefix}${axis}`, on);
-    });
+      return on !== flag(`${prefix}${axis}`) ? [[`${prefix}${axis}`, on] as const] : [];
+    }));
   const positionAxes = physicsWorld === "2d" ? ["X", "Y"] : ["X", "Y", "Z"];
   const rows: PropertyRow[] = [{
     kind: "flags",

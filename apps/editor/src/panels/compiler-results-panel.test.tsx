@@ -25,6 +25,7 @@ const pairingWarning: Diagnostic = {
   graphId: "scene:assets/Main.scene.hasset",
   actorId: "hero",
   componentId: "rb",
+  source: "content",
 };
 const diagnostics = vi.hoisted(() => ({
   current: [] as Diagnostic[],
@@ -69,7 +70,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
           },
         },
         // The Scene's own script, shown in Script mode.
-        script: { nodes: [{ id: "say", type: "debug.log", position: { x: 0, y: 0 }, data: {} }], edges: [] },
+        script: { nodes: [{ id: "say", type: "debug.log", position: { x: 0, y: 0 }, data: {} }], edges: [], members: [{ id: "stats", name: "Stats", kind: "variable" }] },
         actors: [
           {
             id: "hero",
@@ -339,7 +340,21 @@ describe("CompilerResultsPanel", () => {
     const update = setDiagnostics.mock.lastCall![1] as { replaces: (d: Diagnostic) => boolean };
     expect(update.replaces(pairingWarning)).toBe(true);
     expect(update.replaces(graphDiagnostic)).toBe(false);
-    expect(update.replaces({ ...pairingWarning, actorId: undefined, componentId: undefined, nodeId: "say" })).toBe(false);
+    // The Scene's own rows of another check: a node of its script, a variable of it, and an asset only Play misses.
+    const row = { ...pairingWarning, source: undefined, actorId: undefined, componentId: undefined };
+    expect(update.replaces({ ...row, nodeId: "say" })).toBe(false);
+    expect(update.replaces(row)).toBe(false);
+    expect(update.replaces({ ...pairingWarning, source: "play" })).toBe(false);
+  });
+
+  it("switches the Scene to Script mode to open a variable its script declares", () => {
+    diagnostics.current = [{ ...pairingWarning, actorId: undefined, componentId: undefined, code: "struct.missing", memberId: "stats" }];
+    render(<CompilerResultsPanel {...({} as IDockviewPanelProps)} />);
+    const row = screen.getByTestId("compiler-result-row");
+    fireEvent.click(row, { detail: 0 });
+    expect(setSceneMode).not.toHaveBeenCalled();
+    fireEvent.click(row, { detail: 2 });
+    expect(setSceneMode).toHaveBeenCalledWith("scene:assets/Main.scene.hasset", "script");
   });
 
   it("switches the Scene to Script mode to open a node of its script", async () => {

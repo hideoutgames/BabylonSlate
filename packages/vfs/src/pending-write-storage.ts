@@ -138,8 +138,6 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
       if (!entry) continue;
       let written: StorageWriteResult;
       try {
-        const slash = path.lastIndexOf("/");
-        if (slash > 0) await this.inner.mkdir(path.slice(0, slash), true);
         written = await this.inner.writeBinary(path, entry.bytes);
       } catch (error) {
         result.failed.push({ path, error });
@@ -318,7 +316,7 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
       checkWriteRevision(path, pending.revision, options);
       const entry = this.entry(data);
       this.entries.set(key, entry);
-      return { revision: entry.revision };
+      return { revision: entry.revision, mtime: entry.mtime };
     }
     return this.inner.writeBinary(path, data, options);
   }

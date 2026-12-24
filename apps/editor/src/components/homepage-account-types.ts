@@ -84,6 +84,8 @@ export interface BillingPlanOption {
  */
 export interface BillingController {
   unavailableReason: string | null;
+  /** Why the last purchase or restore failed. Billing still works, so the person can try again. */
+  actionError?: string | null;
   currentPlan: HapticPlanId;
   /** Provider status for the current paid plan, such as "Active" or "Past Due". */
   status?: string;
@@ -96,7 +98,7 @@ export interface BillingController {
   /** The plan Subscribe buys: Monthly unless the person picked another. */
   selectedPlan?: string;
   onSelectPlan?: (id: string) => void;
-  /** Called when the Subscription page shows; retries a load that failed. */
+  /** Called when the Subscription page shows; retries a load that failed and drops an old `actionError`. */
   onShow?: () => void;
   /** Wraps the Haptic Pro button so it opens the provider's checkout for the selected plan. */
   renderSubscribe?: (button: BillingButton) => ReactElement;

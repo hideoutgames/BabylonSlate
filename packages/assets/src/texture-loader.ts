@@ -11,7 +11,7 @@ export interface TextureChunkSelection {
 export interface SelectTextureChunkOptions {
   /** When false, force source bytes (transcoder unavailable). */
   transcoderAvailable?: boolean;
-  /** Prefer this `ktx2:<hash>` chunk (authored encode settings). */
+  /** Prefer this `ktx2:<hash>` chunk (authored encode settings), else the one the header commits to (`ktx2ChunkId`). */
   preferredChunkId?: string;
 }
 
@@ -33,18 +33,14 @@ export function selectTextureChunk(
   const source = header.chunks.find(
     (chunk) => chunk.id === "pixels" || chunk.kind === "pixels",
   );
-  const preferredId =
-    options.preferredChunkId ??
-    (typeof header.payload.ktx2ChunkId === "string"
-      ? header.payload.ktx2ChunkId
-      : undefined);
   const ktx2Chunks = header.chunks.filter(
     (chunk) => chunk.id.startsWith("ktx2:") || chunk.kind === "ktx2",
   );
+  // The committed encode before the others kept beside it, which are older: another Downsample's, Quality's or Usage's.
   const ktx2 =
-    (preferredId
-      ? ktx2Chunks.find((chunk) => chunk.id === preferredId)
-      : undefined) ?? ktx2Chunks[0];
+    ktx2Chunks.find((chunk) => chunk.id === options.preferredChunkId) ??
+    ktx2Chunks.find((chunk) => chunk.id === header.payload.ktx2ChunkId) ??
+    ktx2Chunks[0];
 
   if (!source && !ktx2) {
     throw new Error(`Texture ${header.guid} has neither source nor KTX2 chunks`);

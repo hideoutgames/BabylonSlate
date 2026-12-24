@@ -1,6 +1,6 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useDataCatalog } from "../lib/use-data-catalog";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDockviewDocumentKind, primaryDockPanel } from "../shell/window-catalog";
 import {
   EVENT_GRAPH_PANEL_ID,
@@ -33,7 +33,6 @@ import {
   useActiveDocumentState,
   useOpenDocumentTabs,
   useOpenDocument,
-  useDocumentSceneMode,
   useRegistryState,
 } from "../context/document-context";
 import { useOptionalDocumentWorkspace } from "../context/document-workspace-context";
@@ -51,12 +50,15 @@ import {
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { actorTransformDiagnostics } from "../lib/actor-transform-diagnostics";
-import { contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
+import { asRecord } from "../lib/as-record";
+import { asContentRow, contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
+import { belongsToDocument } from "../lib/graph-diagnostics-scope";
 import { PROJECT_FILES_GRAPH_ID, projectPathDiagnostics, projectRootFilePaths } from "../lib/project-path-diagnostics";
 import { runtimeValueContext } from "../lib/runtime-document-values";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
+import { useOpenSceneClips } from "../lib/use-open-scene-clips";
 import { MessageDetails } from "../components/message-details";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
 import { diagnosticRowDetails } from "../lib/diagnostic-details";
@@ -133,20 +135,22 @@ function useDiagnosticLocations(
 }
 
 /**
- * The rows a Scene's or Clip's live checks own: this document's rows that name
- * no node (Actors, components, clips, tracks). Its script's rows and the rows
- * Play or Compile reported for other assets stay.
+ * The document as the content checks read it: the same object while an edit replaced only its script (a Scene's, in
+ * Script mode), which the graph's validation reads.
  */
-function ownLiveCheckRow(documentId: string, path: string) {
-  return (d: Diagnostic) => !d.nodeId && (d.graphId === documentId || d.assetGuid === path);
+function useContentWithoutScript(content: unknown): unknown {
+  const checked = useRef(content);
+  const [before, after] = [asRecord(checked.current), asRecord(content)];
+  if (Object.keys({ ...before, ...after }).some((key) => key !== "script" && before[key] !== after[key])) checked.current = content;
+  return checked.current;
 }
 
 /**
- * Whether a row is about this document: its own graph, functions, script or
- * Actors, rather than another asset Play or Compile reported here.
+ * The rows a Scene's or Clip's live checks own: this document's content rows (Actors, components, clips, tracks). Its
+ * script's rows, and the rows Play or Compile reported for other assets, stay.
  */
-function belongsToDocument(d: Diagnostic, documentId: string | undefined, path: string | undefined): boolean {
-  return d.graphId === documentId || (!!path && d.assetGuid === path) || d.assetGuid === documentId;
+function ownLiveCheckRow(documentId: string, path: string) {
+  return (d: Diagnostic) => d.source === "content" && belongsToDocument(d, documentId, path);
 }
 
 /** Document kinds whose Actor rows point at the primary viewport. */
@@ -202,17 +206,15 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   // The list is the active document's; behind another tab this window has none of its own to show.
   useResultsDrawer(props, diagnostics.length === 0 || (documentId !== undefined && documentId !== activeDocumentId));
   const doc = useOpenDocument(documentId);
-  const documentMode = useDocumentSceneMode(documentId);
-  // In Script mode the graph publishes its own diagnostics into this list.
-  const sceneKind = (doc?.ref.kind === "scene" || doc?.ref.kind === "scene-layer") &&
-    documentMode !== "script";
+  // In Script mode the graph publishes its own rows into this list beside these.
+  const sceneKind = doc?.ref.kind === "scene" || doc?.ref.kind === "scene-layer";
   const mainScene = doc?.ref.kind === "scene";
   const scenePath = doc?.ref.path;
-  const sceneContent = doc?.content;
+  const sceneContent = useContentWithoutScript(doc?.content);
   // A Model's simple collision shapes come from its open tab first, then the registry.
   const { assetRegistry, registryEpoch } = useRegistryState();
   const modelDocuments = useOpenDocumentsOfKinds(MODEL_DOCUMENT_KINDS);
-  const sceneDocuments = useOpenDocumentsOfKinds(SCENE_DOCUMENT_KINDS);
+  const sceneClips = useOpenSceneClips(useOpenDocumentsOfKinds(SCENE_DOCUMENT_KINDS));
   // Class graphs for the Timeline track checks: a track whose Class variable or component is gone.
   const { graphs: classGraphs, parentOf: classParentOf, classLabel } = useTimelinePropertyContext();
   // With the project's Enums, a stored value naming a deleted member is reported too.
@@ -224,7 +226,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     return {
       classes: { graphs: classGraphs, parentOf: classParentOf, schemas: typeSchemas, classLabel },
       values: runtimeValueContext({ schemas: typeSchemas, classGraph: (classId) => classGraphs[classId], parentOf: classParentOf }),
-      timelineClips: projectTimelineClips(assetRegistry?.list() ?? [], sceneDocuments),
+      timelineClips: projectTimelineClips(assetRegistry?.list() ?? [], sceneClips),
       assetName: (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,
       timelineAssetName: (guid) => {
         const asset = assetRegistry?.getByGuid?.(guid);
@@ -232,7 +234,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
       },
       classExists: (classId) => parentOf(classId) !== null,
     };
-  }, [assetRegistry, classGraphs, classLabel, classParentOf, registryEpoch, sceneDocuments, typeSchemas]);
+  }, [assetRegistry, classGraphs, classLabel, classParentOf, registryEpoch, sceneClips, typeSchemas]);
 
   useEffect(() => {
     if (!documentId || documentId !== activeDocumentId) return;
@@ -243,12 +245,14 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     const options = { assetGuid: scenePath!, graphId: documentId };
     const replaces = ownLiveCheckRow(documentId, scenePath!);
     setDiagnostics([
-      ...(mainScene ? physicsPairingDiagnostics(actors, {
-        ...options,
-        physicsWorld: scene?.settings.physicsWorld,
-        modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
-      }) : []),
-      ...(mainScene ? actorTransformDiagnostics(actors, options) : []),
+      ...(mainScene ? [
+        ...physicsPairingDiagnostics(actors, {
+          ...options,
+          physicsWorld: scene?.settings.physicsWorld,
+          modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
+        }),
+        ...actorTransformDiagnostics(actors, options),
+      ].map(asContentRow) : []),
       // Timeline Clips and tracks, placed actors' Class variable values and stored Enum values, as Play checks them.
       ...contentDiagnostics({
         type: mainScene ? "Scene" : "SceneLayer", path: scenePath!, graphId: documentId,
@@ -316,10 +320,11 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     if (!kind || !isDockviewDocumentKind(kind)) return true;
     const dock = props.containerApi as IDockviewPanelProps["containerApi"] | undefined;
     const resultsGroupId = props.api?.group?.id;
-    const graph = d.nodeId ? serializedGraphFromDocument(kind, doc?.content) : null;
+    const graph = d.nodeId || d.memberId ? serializedGraphFromDocument(kind, doc?.content) : null;
     const owner = graph && d.nodeId ? graphOwningNode(graph, d.nodeId) : null;
-    if ((kind === "scene" || kind === "scene-layer") && owner && sceneMode !== "script") {
-      // A Scene's script shows in Script mode: Open switches to it, and its graph routes the focus.
+    const declared = !d.nodeId && graph?.members?.some((member) => member.id === d.memberId) === true;
+    if ((kind === "scene" || kind === "scene-layer") && (owner || declared) && sceneMode !== "script") {
+      // A Scene's script and its members show in Script mode: Open switches to it, and its graph routes the focus.
       if (open && documentId) setSceneMode(documentId, "script");
       return false;
     }
@@ -368,6 +373,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
           bodyLine: d.bodyLine,
           actorId: d.actorId,
           componentId: d.componentId,
+          memberId: d.memberId,
         });
       } else {
         void focusDiagnosticNode(focusHost, d);

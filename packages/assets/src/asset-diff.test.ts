@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AssetVersionCache, diffAssetVersions, type AssetDiff, type AssetVersionSource, type SceneDiff, type GraphDiff, type TextureDiff } from "./asset-diff";
+import { AssetVersionCache, diffAssetVersions, type AssetDiff, type AssetVersionSource, type PropertiesDiff, type SceneDiff, type GraphDiff, type TextureDiff } from "./asset-diff";
 import { AssetDiffClient, type AssetDiffWorkerHandle } from "./asset-diff-client";
 import { createAssetDiffHandler, type AssetDiffReplyMessage, type AssetDiffRequestMessage } from "./asset-diff-protocol";
 import { encodeHasset, type ChunkInput } from "./hasset";
@@ -331,6 +331,37 @@ describe("asset diffs", () => {
     expect(view.groups.flatMap((group) => group.rows).filter((row) => row.changed)).toEqual([]);
   });
 
+  it("lists the first changes of a graph node's long list, as its card on the canvas shows them, and counts the rest", async () => {
+    const tree = (offset: number) => ({
+      name: "Guard", rootId: "root", blackboardGuid: null, editorPositions: {},
+      nodes: [{ id: "root", kind: "task", classId: "Patrol", children: [], decorators: [], services: [], properties: { waits: Array.from({ length: 100 }, (_, index) => index + offset) } }],
+    });
+    const { view } = await diff(await asset("BehaviourTree", { document: tree(0) }), await asset("BehaviourTree", { document: tree(1) }));
+    const { fields } = (view as GraphDiff).sections[0]!.nodes[0]!;
+    expect(fields).toHaveLength(12);
+    expect(fields[0]).toMatchObject({ label: "Waits › Item 1", base: "0", compare: "1" });
+    expect(fields.at(-1)).toMatchObject({ label: "Waits › More", compare: "89 More Changes" });
+  });
+
+  it("shows a Behaviour Tree's changed run order on the parent, and no change of order where a child is only added", async () => {
+    const node = (id: string, classId: string, children: string[] = []) => ({ id, kind: "task", classId, children, decorators: [], services: [], properties: {} });
+    const tree = (children: string[]) => ({
+      name: "Guard",
+      rootId: "root",
+      blackboardGuid: null,
+      nodes: [{ ...node("root", "bt.composite.sequence", children), kind: "sequence" }, ...[...children].sort().map((id) => node(id, id === "fail" ? "bt.task.fail" : "bt.task.wait"))],
+      editorPositions: Object.fromEntries([["root", { x: 0, y: 0 }], ...children.map((id, index) => [id, { x: 248 * index, y: 180 }])]),
+    });
+    const nodesOf = async (compare: string[]) =>
+      ((await diff(await asset("BehaviourTree", { document: tree(["a", "b", "fail"]) }), await asset("BehaviourTree", { document: tree(compare) }))).view as GraphDiff).sections[0]!.nodes;
+    const swapped = await nodesOf(["b", "a", "fail"]);
+    expect(swapped.map((entry) => [entry.id, entry.status, entry.moved])).toEqual([["root", "changed", false], ["a", "changed", true], ["b", "changed", true]]);
+    expect(swapped[0]!.fields).toEqual([
+      { id: "runOrder", label: "Run Order", base: "1 Wait, 2 Wait, 3 Fail", compare: "2 Wait, 1 Wait, 3 Fail", changed: true },
+    ]);
+    expect((await nodesOf(["a", "new", "b", "fail"])).find((entry) => entry.id === "root")!.fields).toEqual([]);
+  });
+
   it("compares an Animation Graph's State Machine, each state's and rule's graph, its Variables and the transitions' settings", async () => {
     const script = (value: number) => ({ nodes: [{ id: "play", type: "pinNode", position: { x: 0, y: 0 }, data: { __nodeType: "anim.pose.play", title: "Play Animation", "default:rate": value } }], edges: [] });
     const state = (id: string, name: string, x: number, rate = 1) => ({ id, name, position: { x, y: 0 }, stateGraph: script(rate) });
@@ -525,6 +556,63 @@ describe("asset diffs", () => {
       ],
     });
     expect(result.chunks).toEqual([expect.objectContaining({ id: "document", status: "added", base: null })]);
+  });
+
+  it("names the entries of a list that differ, with a row for each changed field, instead of the same count on both sides", async () => {
+    const entries = (list: unknown[]) => asset("Enum", { document: { entries: list } });
+    const rows = async (base: unknown[], compare: unknown[]) => {
+      const { view } = await diff(await entries(base), await entries(compare));
+      return (view as PropertiesDiff).groups.flatMap((group) => group.rows.filter((row) => row.changed).map((row) => [row.label, row.base, row.compare]));
+    };
+    const red = { id: "a", name: "Red", value: 0 };
+    const green = { id: "b", name: "Green", value: 1 };
+    const blue = { id: "c", name: "Blue", value: 2 };
+    expect(await rows([red, green, blue], [red, { ...green, name: "Lime", value: 7 }, blue])).toEqual([
+      ["Entries › Lime › Name", "Green", "Lime"],
+      ["Entries › Lime › Value", "1", "7"],
+    ]);
+    // One added and one removed: three items on both sides.
+    expect(await rows([red, green], [green, blue])).toEqual([["Entries › Blue", null, "Blue"], ["Entries › Red", "Red", null]]);
+    expect(await rows([red, green, blue], [red, blue, green])).toEqual([["Entries › Order", "Green, Blue", "Blue, Green"]]);
+    // Without ids or names, by place; a list inside an entry the same way.
+    expect(await rows([{ time: 0 }, { time: 1, points: [{ x: 1, on: true }] }], [{ time: 0 }, { time: 1, points: [{ x: 1, on: false }] }, { time: 2, on: true }])).toEqual([
+      ["Entries › Item 2 › Points › Item 1 › On", "On", "Off"],
+      ["Entries › Item 3", null, '{"time":2,"on":true}'],
+    ]);
+    // A color in an entry keeps its swatch.
+    const tinted = (color: number[]) => entries([{ id: "a", name: "Red", color }]);
+    const { view } = await diff(await tinted([1, 0, 0]), await tinted([0, 0, 1]));
+    expect((view as PropertiesDiff).groups[0]!.rows).toEqual([
+      { id: "entries:a:color", label: "Entries › Red › Color", base: "#FF0000", compare: "#0000FF", baseColor: "#FF0000", compareColor: "#0000FF", changed: true },
+    ]);
+  });
+
+  it("shows a long list's first changes and counts the rest, and the part of a long object that differs", async () => {
+    const list = (offset: number) => Array.from({ length: 1000 }, (_, index) => ({ id: `r${index}`, name: `Row ${index}`, value: index + offset }));
+    const settings = (last: number) => ({ "a long setting name": "with a long value beside it", "another long setting name": "with its own value", last });
+    const { view } = await diff(
+      await asset("DataTable", { document: { rows: list(0), columns: { layout: settings(1) } } }),
+      await asset("DataTable", { document: { rows: list(1), columns: { layout: settings(2) } } }),
+    );
+    const [rows, columns] = (view as PropertiesDiff).groups;
+    expect(rows!.rows).toHaveLength(200);
+    expect(rows!.rows[0]).toMatchObject({ label: "Rows › Row 0 › Value", base: "0", compare: "1" });
+    expect(rows!.rows.at(-1)).toMatchObject({ label: "Rows › More", base: null, compare: "801 More Changes", changed: true });
+    expect(columns!.rows).toEqual([{ id: "columns.layout:last", label: "Layout › Last", base: "1", compare: "2", changed: true }]);
+  });
+
+  it("counts the changes of a painted map too large to list, and shows long texts from where they part", async () => {
+    // Every tile of a 512 × 512 map moved to the next tile of its Tileset.
+    const layers = (offset: number) => [{ id: "ground", name: "Ground", tiles: Array.from({ length: 512 * 512 }, (_, index) => index + offset) }];
+    const notes = (end: string) => `${"The same long introduction to both versions of this note. ".repeat(3)}${end}`;
+    const { view } = await diff(
+      await asset("DataTable", { document: { layers: layers(0), notes: notes("Goes left.") } }),
+      await asset("DataTable", { document: { layers: layers(1), notes: notes("Turns right.") } }),
+    );
+    const { rows } = (view as PropertiesDiff).groups[0]!;
+    expect(rows.filter((row) => row.id.startsWith("layers"))).toHaveLength(200);
+    expect(rows.find((row) => row.id === "layers:more")).toMatchObject({ compare: `${512 * 512 - 199} More Changes` });
+    expect(rows.find((row) => row.id === "notes")).toMatchObject({ base: "…sions of this note. Goes left.", compare: "…sions of this note. Turns right." });
   });
 
   it("rejects a version that is not an asset, and a blob neither copy nor server has", async () => {

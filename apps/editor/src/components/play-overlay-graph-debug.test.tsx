@@ -172,6 +172,8 @@ describe("Graph debugging in the Play overlay", () => {
     store!.subscribeHold((value) => held.push(value));
     const lit: string[] = [];
     store!.subscribeTrace((run) => lit.push(`${run.tickIndex}:${run.graphs[0]!.nodes.join()}`));
+    // A canvas that opens during the review lights the path under review.
+    expect(lit.splice(0)).toEqual(["5:open"]);
     await act(async () => { controls!.togglePause(); });
     // Still held while the game runs its tick behind the editor; the review is over.
     expect(store!.stepPosition()).toBeNull();

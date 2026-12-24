@@ -6,7 +6,7 @@ import { OWNED_ACTOR_GET_NODE_ID } from "@haptic/scripting-nodes";
 import { useEffect } from "react";
 import { MyClassPanel } from "./my-class-panel";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
-import { GraphEditingProvider, useGraphEditing } from "../context/graph-editing-context";
+import { GraphEditingProvider, useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { addClassMember } from "../lib/class-members";
 
@@ -73,7 +73,7 @@ function Canvas() {
   return null;
 }
 function Probe() {
-  const { selectedMemberId, selectedNodeIds } = useGraphEditing();
+  const { selectedMemberId, selectedNodeIds } = useGraphSelection();
   return <output data-testid="probe">{JSON.stringify({ member: selectedMemberId, nodes: selectedNodeIds })}</output>;
 }
 

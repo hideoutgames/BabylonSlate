@@ -90,6 +90,19 @@ describe("shared outline admission", () => {
     expect(view.contributions.get("global")?.color).toEqual([1, 0, 0]);
     expect(view.revision).toBe(revision + 2);
   });
+  it("keeps a contribution's targets sorted by key, in input order where one repeats, as targets come and go", () => {
+    const { scene, view } = setup();
+    const target = (key: string, name = key) => ({ key, meshes: [scene.getMeshByName(name) ?? MeshBuilder.CreateBox(name, {}, scene)] });
+    const publish = (...targets: ReturnType<typeof target>[]) => {
+      setOutlineContribution(view, "component", { ...style, targets });
+      return view.contributions.get("component")!.targets.map(({ key, meshes }) => (key === meshes[0]!.name ? key : `${key}:${meshes[0]!.name}`));
+    };
+    expect(publish(target("d"), target("b"), target("f"))).toEqual(["b", "d", "f"]);
+    expect(publish(target("f"), target("e"), target("a"), target("b"))).toEqual(["a", "b", "e", "f"]);
+    expect(publish(target("e", "e2"), target("f"), target("c"), target("e"), target("a"))).toEqual(["a", "c", "e:e2", "e", "f"]);
+    expect(publish(target("e"), target("a"), target("e", "e2"))).toEqual(["a", "e", "e:e2"]);
+  });
+
   it("rejects identity overflow without replacing the accepted contribution", () => {
     const { owner, view } = setup();
     const accepted: SharedOutlineContribution = {

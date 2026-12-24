@@ -5,7 +5,7 @@
  * keyword, so it is read from the authored source's tokens, `findCodeMemberModifiers`). Pure: the caller passes Sucrase's transform and acorn's parser
  * (`code-tools.ts` loads both lazily), so nothing here type checks or transpiles beyond the strip.
  */
-import { findCodeMemberModifiers, formatMemberName, isCodeIdentifier, type CodeMemberName } from "@haptic/core";
+import { codeNameFinder, findCodeMemberModifiers, formatMemberName, isCodeIdentifier, type CodeMemberName } from "@haptic/core";
 
 type AcornParse = (input: string, options: Record<string, unknown>) => unknown;
 type SucraseTransform = (code: string, options: Record<string, unknown>) => { code: string };
@@ -217,20 +217,6 @@ function lineStarts(text: string): number[] {
 
 function at(node: Node): { line: number; column: number } {
   return { line: node.loc?.start.line ?? 1, column: (node.loc?.start.column ?? 0) + 1 };
-}
-
-/**
- * The offset in `source` where `name` is written as a whole word on `line` (1-based), at or after
- * `fromColumn` (0-based), or -1.
- */
-function findOnLine(source: string, starts: readonly number[], line: number, name: string, fromColumn = 0): number {
-  const lineStart = starts[line - 1] ?? 0;
-  const lineEnd = starts[line] ?? source.length;
-  const text = source.slice(lineStart, lineEnd);
-  const pattern = new RegExp(`(?<![\\p{ID_Continue}$#])${name.replace(/[$]/g, "\\$")}(?![\\p{ID_Continue}$])`, "gu");
-  pattern.lastIndex = Math.min(fromColumn, text.length);
-  const match = pattern.exec(text);
-  return match ? lineStart + match.index : -1;
 }
 
 const STRING_OR_COMMENT = /(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1|\/\*[\s\S]*?\*\/|\/\/[^\n]*/y;
@@ -501,14 +487,20 @@ export function analyzeCodeSource(
   }
   const diagnostics: CodeSourceDiagnostic[] = [];
   const sourceStarts = lineStarts(source);
-  // Lines match the authored source; a column moves where a stripped type stood before it on its line,
-  // so a named node's column is read from the authored line.
+  // Lines match the authored source; a column moves where a stripped type stood before it on its line, so a name is
+  // read from the authored line's code, at or after its stripped column (the strip only removes text).
+  const findName = codeNameFinder(source);
+  const authoredOffset = (node: Node): number => {
+    if (node.type !== "Identifier" && node.type !== "PrivateIdentifier") return -1;
+    const position = at(node);
+    return findName(`${node.type === "PrivateIdentifier" ? "#" : ""}${String(node.name)}`, position.line, position.column);
+  };
   const authoredAt = (node: Node): { line: number; column: number } => {
     const position = at(node);
-    const name = node.type === "Identifier" || node.type === "PrivateIdentifier" ? String(node.name) : "";
-    const offset = name ? findOnLine(source, sourceStarts, position.line, node.type === "PrivateIdentifier" ? `#${name}` : name) : -1;
+    const name = node.type === "Identifier" || node.type === "PrivateIdentifier";
+    const offset = authoredOffset(node);
     if (offset >= 0) return { line: position.line, column: offset - sourceStarts[position.line - 1]! + 1 };
-    // Any other node: its text, on the authored line at or after its stripped column (the strip only removes text).
+    // Any other node: its text, on the authored line at or after its stripped column.
     const text = name ? "" : stripped.slice(node.start, node.end).split("\n")[0]!.slice(0, 40);
     const lineStart = sourceStarts[position.line - 1] ?? 0;
     const found = text ? source.slice(lineStart, sourceStarts[position.line] ?? source.length).indexOf(text, position.column - 1) : -1;
@@ -548,7 +540,7 @@ export function analyzeCodeSource(
   const id = declaration.id as Node | null;
   const className = id ? String(id.name) : "";
   if (!id) report("code.class_name", "Name the default class: export default class Name extends Parent { … }.", declaration);
-  const classNameOffset = id ? findOnLine(source, sourceStarts, at(id).line, className) : -1;
+  const classNameOffset = id ? authoredOffset(id) : -1;
   const superClass = declaration.superClass as Node | null;
   let extendsName = "";
   let extendsRange: CodeSourceRange | null = null;
@@ -558,7 +550,7 @@ export function analyzeCodeSource(
     report("code.extends_expression", `The class must extend its Parent by name: extends ${options.expectedParent}.`, superClass);
   } else {
     extendsName = String(superClass.name);
-    const offset = findOnLine(source, sourceStarts, at(superClass).line, extendsName);
+    const offset = authoredOffset(superClass);
     if (offset >= 0) extendsRange = { start: offset, end: offset + extendsName.length };
   }
   const implementsNames = extendsRange ? readImplements(source, extendsRange.end) : [];
@@ -584,7 +576,6 @@ export function analyzeCodeSource(
     const key = memberName(member.key as Node);
     if (!key) continue;
     const position = authoredAt(member.key as Node);
-    // The strip only removes text, so the authored name is at or after its stripped column.
     const keyAt = at(member.key as Node);
     memberNames.push({ name: key.name, line: keyAt.line, fromColumn: keyAt.column });
     members.push({
@@ -609,7 +600,7 @@ export function analyzeCodeSource(
         continue;
       }
       if (member.static === true || member.kind !== "method" || key.private) continue;
-      const offset = findOnLine(source, sourceStarts, position.line, key.name);
+      const offset = authoredOffset(member.key as Node);
       const signature = offset >= 0 ? authoredSignature(source, offset, key.name) : { params: [], returnAnnotation: "" };
       const strippedParams = (value.params as Node[]).map((param): CodeMethodParam => {
         const target = param.type === "AssignmentPattern" ? param.left as Node : param.type === "RestElement" ? param.argument as Node : param;
@@ -643,7 +634,7 @@ export function analyzeCodeSource(
     const value = member.value as Node | null;
     const isDispatcher = value?.type === "NewExpression" && (value.callee as Node).type === "Identifier" && (value.callee as Node).name === CODE_EVENT_DISPATCHER;
     if (isDispatcher) declaredDispatchers.add(value!);
-    const fieldOffset = findOnLine(source, sourceStarts, position.line, key.name);
+    const fieldOffset = authoredOffset(member.key as Node);
     if (isDispatcher && (member.static === true || key.private)) {
       report("code.dispatcher_field", `${key.name} is ${member.static === true ? "static" : "private"}: an Event Dispatcher is a public field of each object, name = new EventDispatcher<[…]>().`, member.key as Node);
       continue;
@@ -695,7 +686,7 @@ export function analyzeCodeSource(
       continue;
     }
     variables.set(variable, key.name);
-    const offset = findOnLine(source, sourceStarts, position.line, key.name);
+    const offset = fieldOffset;
     const literal = fieldLiteral(member.value as Node);
     const initialiserType = offset >= 0 ? authoredInitialiserType(source, offset, key.name) : undefined;
     fields.push({

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   AssetPicker,
@@ -388,6 +388,12 @@ export function AnimationEditor({
   const { readAssetChunk } = useDocumentActions();
   const [pickingBase, setPickingBase] = useState(false);
   const [rootMotionError, setRootMotionError] = useState<string | null>(null);
+  const latest = useRef({ content: { ...payload, ...animation }, onChange });
+  useLayoutEffect(() => {
+    latest.current = { content: { ...payload, ...animation }, onChange };
+  });
+  const rootMotionRequest = useRef(0);
+  useEffect(() => () => { rootMotionRequest.current += 1; }, []);
   // In the Animation editor, events selected on the Timeline open here and Add Event uses its playhead.
   const editing = useOptionalAnimationEditing();
   const model = useMemo(() => {
@@ -483,22 +489,26 @@ export function AnimationEditor({
   const skeletonBones = attachPoints?.bones ?? [];
   const setRootMotion = onChange
     ? async (enabled: boolean, bone?: string) => {
-        const { rootMotion: _previous, ...rest } = { ...payload, ...animation };
-        void _previous;
+        const request = ++rootMotionRequest.current;
         if (!enabled) {
+          const { rootMotion: _previous, ...rest } = { ...payload, ...animation };
+          void _previous;
           setRootMotionError(null);
           onChange(rest);
           return;
         }
         const path = model?.path;
         const bytes = path ? await readAssetChunk(path, "source").catch(() => null) : null;
+        // A newer choice, or closing the panel, ends this one.
+        if (request !== rootMotionRequest.current) return;
         const motion = bytes ? animationRootMotionFrom(bytes, animation.clipName, skeletonBones, bone) : null;
         if (!motion) {
           setRootMotionError(bytes ? "The clip has no keys on that bone." : "The Animation's Model file could not be read.");
           return;
         }
         setRootMotionError(null);
-        onChange({ ...rest, rootMotion: motion });
+        // Into the Animation as it is now: other rows may have changed while the file loaded.
+        latest.current.onChange?.({ ...latest.current.content, rootMotion: motion });
       }
     : undefined;
   rows.push({
@@ -548,7 +558,7 @@ export function AnimationEditor({
         timed
         bones
         attachPoints={attachPoints}
-        newEventTimeMs={editing?.clock.get() ?? 0}
+        newEventTimeMs={editing?.clock.get}
         selectedIds={editing?.selectedEventIds}
         mergeKeyPrefix="animation:event"
         onChange={

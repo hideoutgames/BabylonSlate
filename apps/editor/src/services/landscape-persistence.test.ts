@@ -19,6 +19,7 @@ import {
   LANDSCAPE_CHUNK_KIND,
   LANDSCAPE_CHUNK_MIME,
   readAssetCatalog,
+  SPECULATIVE_CATALOG_READ_BYTES,
   readAssetDocumentHeader,
 } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
@@ -164,8 +165,10 @@ describe("Landscape binary .hasset persistence and export sidecars", () => {
         return start < offset + length && offset < start + span.length ? [entry.id] : [];
       });
     };
+    // A header read asks for a few kilobytes from the file's start, which in a file this small reach its chunks too.
+    const readsHeader = (offset: number, length: number) => offset === 0 && length <= SPECULATIVE_CATALOG_READ_BYTES;
     vi.spyOn(storage, "readBinaryRange").mockImplementation(async (path, offset, length, revision, options) => {
-      if (path === MAIN_SCENE_FILE && length > 0) chunkReads.push(...await chunksAt(offset, length));
+      if (path === MAIN_SCENE_FILE && length > 0 && !readsHeader(offset, length)) chunkReads.push(...await chunksAt(offset, length));
       return read(path, offset, length, revision, options);
     });
     vi.spyOn(storage, "readBinary").mockImplementation(async (path, options) => {

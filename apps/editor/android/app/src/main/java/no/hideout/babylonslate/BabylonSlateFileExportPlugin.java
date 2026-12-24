@@ -132,7 +132,8 @@ public class BabylonSlateFileExportPlugin extends Plugin {
         execute(() -> {
             try (
                 InputStream input = new FileInputStream(pending.file);
-                OutputStream output = getContext().getContentResolver().openOutputStream(target, "w")
+                // "wt": the person may choose an existing, longer document, and "w" need not truncate it.
+                OutputStream output = getContext().getContentResolver().openOutputStream(target, "wt")
             ) {
                 if (output == null) throw new IOException("The chosen document cannot be written");
                 byte[] buffer = new byte[64 * 1024];

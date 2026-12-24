@@ -73,6 +73,7 @@ While the Simulation is paused, a separate group of debugging controls sits to t
 | Control | Does |
 | --- | --- |
 | Asset name | Appears after a breakpoint stopped the Simulation, naming the Class, Behaviour Tree or Animation Graph it stopped in. A long name is cut short with an ellipsis; its tooltip names the event or function, the node and the object. Choose it to open the node again. |
+| Error text | Appears in the same place after an error stopped the Simulation. Its tooltip names the asset and shows the whole text. Choose it to open the node or asset again. |
 | **Step Back** / **Step Forward** | Walk through the nodes the watched object ran, one at a time ([Step through a run](#step-through-a-run)). |
 | **Next Frame** | Advances the Simulation by one tick and pauses again. The view shows the new tick. |
 
@@ -83,13 +84,16 @@ The editor camera you move in **Edit** does not change the game camera. Authored
 While a Simulation runs, the simulated scene's **Inspector** shows the runtime object you select in the **Outliner** or, in **Edit**, in the viewport: its **Local Transform**, then its properties and variables, and for a component the parameters of its Material or particle system. **Search Runtime Properties** filters them; a long list shows one page at a time.
 
 - An edit changes the running game at once. The line under the field reads **Pending…**, then **Applied**, or says why it failed.
+- Numbers, text, checkboxes, vectors and colors can be edited. Lists, maps and objects only show their value.
 - A property marked **Restart Required** only takes a new value in a new session, and a **Read-only** one cannot be changed.
 - Pause before placing a moving actor, so gameplay does not overwrite its pose.
 - **Inspect Value** shows the items of an array or map as they were when you chose it.
 
 ### Pause on errors
 
-When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
+When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it; in a Code asset the line is underlined until you change the code. The toolbar shows the error's text until you resume or stop; choose it to open that place again. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
+
+When a Class cannot be loaded at all, no script runs. The error names that Class, and the editor opens it.
 
 Each node pauses the game only the first time: later errors from the same node add to its count in the **Preview Session Report** without pausing again. In a Code asset, each place that throws counts on its own (its line and column), so a different error in the same Code asset pauses again and gets its own entry; the same error thrown again only adds to its count. Turn this off with **Pause on Errors** in **Engine Settings > Debugger**.
 
@@ -133,7 +137,7 @@ When Play reaches a breakpoint or an error, the game pauses (its time, physics a
 | **Resume** | Returns to the game and carries on. The game runs one tick before it shows again, so if that tick stops at another breakpoint or error, the editor simply moves to the new stop without the game appearing in between. |
 | **Stop** | Ends Play. |
 
-To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
+To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in or the text of the error, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
 
 The **Debug** menu stays available. Documents are read-only until you choose **Resume** or **Stop**, and the **Content Browser** renames, moves and deletes nothing until then. **Project Settings** can't be changed either. You can still import assets, and add, remove and disable breakpoints. The Scene view does not redraw until Play ends.
 
@@ -199,7 +203,7 @@ While a Simulation, or Play stopped in the editor, is paused, the toolbar's debu
 - **Step Back** goes to the node that ran before. From the live view it starts at the last node of the latest tick, and it crosses into earlier ticks, as far back as the last 8.
 - **Step Forward** goes to the node that ran next. At the newest one it runs the game for one more tick and stops at that tick's first node.
 
-Between the two buttons the toolbar names the tick and the step, such as **Tick 120, Step 4 of 17**, and shows **Past** while you look at an earlier step. At each step the graph opens at the node, a function's graph too, and lights the path that tick took up to it. Pin tips and pin watches show the values they had at that step. Stepping back only reviews what was recorded; it never rewinds the game.
+Between the two buttons the toolbar names the tick and the step, such as **Tick 120, Step 4 of 17**, and shows **Past** while you look at an earlier step. At each step the graph opens at the node, a function's graph too, and lights the path that tick took up to it. When the node is in a Class the object inherits from, that Class opens and **Debug Instance** stays on the object, until you resume or open another document yourself. Pin tips and pin watches show the values they had at that step. Stepping back only reviews what was recorded; it never rewinds the game.
 
 A tick keeps its first 200 steps. When it ran more, its last recorded step says **Later Steps Not Recorded**. The toolbar says **Nothing Recorded Yet** until the object has run a tick while being watched. After a breakpoint stop, the tick it stopped in is already recorded, even for an object **Debug Instance** was not following; that recording covers the graphs of the asset the breakpoint is in. Resuming, or a tick that runs some other way, returns to the live view.
 
@@ -209,9 +213,9 @@ The graphs stay read-only: watching never changes your assets or the running gam
 
 ## Stats
 
-Stats is one line in the corner of the game: the frame rate, with the time between frames beside it. The rate turns yellow when the game runs slower than the rate it is paced at, and red when it falls well below it. Play, Simulate, Preview Build and exported games that include the debugger show the same line, and it updates five times a second.
+Stats is one line of plain text in the corner of the game: the frame rate, with the time between frames beside it. The rate is green while the game keeps the rate it is paced at, yellow when it runs slower and red when it falls well below it. Play, Simulate, Preview Build and exported games that include the debugger show the same line, and it updates five times a second.
 
-In Play and Simulate, the arrow on the line opens it into a card with the timings, and closes it again. Stats opens the way you left it, also after you restart the editor. The card has:
+In Play and Simulate, the arrow on the line opens it into a panel with the timings, and closes it again. Stats opens the way you left it, also after you restart the editor. The panel has:
 
 - A graph of the last ticks, with **Script** and **Physics** stacked, against a dashed line for the [frame budget](#frame-budget). A tick over the budget is red.
 - Six numbers that say where the time goes:
@@ -224,7 +228,7 @@ In Play and Simulate, the arrow on the line opens it into a card with the timing
 | **Draws** | The last frame's draw calls. |
 | **Memory** | What the game's textures and geometry take. |
 
-**Details** under the numbers shows and hides the rest, one card for each part. The `stat unit`, `stat memory`, `stat draws` and `stat threads` [console commands](console.md) open the card with one part each, in Preview Build and exported games too.
+**Details** under the numbers shows and hides the rest, a section for each part. The `stat unit`, `stat memory`, `stat draws` and `stat threads` [console commands](console.md) open the panel with one section each, in Preview Build and exported games too. A panel taller than the game goes on in columns beside it. On a small screen that has no room for another column the last sections are left out: show the one you need with its command.
 
 ### Frame budget
 
@@ -245,11 +249,17 @@ All times are averages over the ticks since Stats last updated. That keeps the f
 
 ### Rendering
 
-**Rendering** (`stat draws`) shows draw calls, meshes, textures, the CPU and GPU time of a frame, the draw calls into shadow maps and the resolution the game world draws at.
+**Rendering** (`stat draws`) shows draw calls, meshes, textures, the CPU and GPU time of a frame, the draw calls into shadow maps and the resolution the game world draws at. **Frames in Flight** counts the drawn frames that wait for the GPU against how many may, and **Frames Skipped** those that did not draw because of it.
 
 **Passes** splits the last frame's draw calls by what drew them, listing only the parts that drew. **Objects** is the main scene pass, **Geometry** the extra scene pass ambient occlusion, reflections, volumetric lighting and screen-space shadows read, **Shadows** the shadow maps, **Captures** Render Target Captures, **Mirrors** Mirror surfaces, **Probes** Reflection Probes, **Water** the water's own passes (its scene copy, reflections and waves), **Outlines** the outline effect, **Post** post-processing, **Layers** Scene Layers and **Other** everything else. A capture, mirror, probe, water reflection or Scene Layer counts everything it draws, its own shadow maps included. The parts add up to the draw calls.
 
-**First Draws** counts the shaders the game drew for the first time after the scene appeared, how many of those were prepared while the scene loaded, and the longest frame that drew one. Drawing a shader for the first time can make that frame much longer on some devices, so the row is highlighted once such a frame took more than 100 ms. Frames drawn while a scene loads are not counted.
+**Occlusion** shows while [occlusion culling](../graphics/index.md#occlusion-culling) works: **Culled** counts the objects it left out of those it tested, **Triangles** what it drew to test them and **Time** what that took. It says **Idle** while it finds nothing to leave out and runs only now and then, and **Runs** says how often.
+
+**First Draws** counts the shaders the game drew for the first time after the scene appeared, **Prepared at Load** how many of those were prepared while the scene loaded, **Load Programs** the shader programs there were when the load ended, and **Worst Frame** the longest frame that drew one. Drawing a shader for the first time can make that frame much longer on some devices, so the row is red once such a frame took more than 100 ms. Frames drawn while a scene loads are not counted.
+
+**Programs** counts the shader programs there are now. **Material Builds** counts the materials in use, with each instance and variant, and **Material Programs** the different programs those share.
+
+**Reduced Quality** lists the quality settings this device draws below what you asked for.
 
 ### Threads
 
@@ -277,9 +287,10 @@ Print, Assert and Draw Debug nodes are **Development Only** by default: release 
 
 ## After Play
 
-Errors and warnings from the session appear in the **Output Log** window. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
+Errors and warnings from the session appear in the **Output Log** window, which stays on its newest line until you scroll up; scroll back to the end to follow it again. It keeps its newest 500 lines, those of earlier sessions too, until you press **Clear**. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
 
-- Select an entry to open the asset that caused it. A Class opens at the node, including a node inside a function, and a behaviour tree opens at the node.
+- Select an entry to open the asset that caused it. A Class opens at the node, including a node inside a function, a behaviour tree opens at the node, and a Code asset opens at the line.
+- Under its message an entry names the asset, then the node. An error in code adds the line and column, such as **WordTools › Line 12:5**; one in an [Execute Script](../scripting/class/execute-script.md) node adds the line.
 - When something a script loads while the game runs cannot be prepared, such as a Scene Layer it creates or a Class it spawns, the entry names what was loaded and why, for example `Scene Layer "HUD" could not be created: Class "Widget" does not compile. Widget no longer has the function Appear.` It sits under the asset that does not compile and opens at the node with the error. Each further compile error in that load gets its own entry at its own node.
 - A Material that does not compile never stops the game: its objects draw a [pink and black checkerboard](../graphics/materials.md#materials-that-do-not-compile). Its entry names the Material, the node and the shader error, and opens the Material, for example `Material "Rock", node "Custom GLSL": Fragment GLSL, line 2: 'Tint' : undeclared identifier`.
 - A long message wraps onto up to three lines, so its cause stays visible. Right-click or long-press an entry for **Copy Error** (the message) and **Copy Details** (the message, its location and the error stack).

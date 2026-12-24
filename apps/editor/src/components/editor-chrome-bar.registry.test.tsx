@@ -27,6 +27,7 @@ import { MaterialRenderControlProvider } from "../context/material-render-contro
 import type { OpenDocument } from "../services/document-service";
 import { getDocumentationSession, removeDocumentationSession } from "../services/documentation-sessions";
 import type { GraphDebugStore } from "../services/graph-debug-store";
+import type { ComponentProps } from "react";
 import { EditorChromeBar } from "./editor-chrome-bar";
 import { SourceControlActionsProvider } from "./source-control-actions";
 import { SourceControlStateContext } from "../context/document-context-hooks";
@@ -50,6 +51,8 @@ const state = vi.hoisted(() => ({
   setActiveDocument: vi.fn(),
   closeDocument: vi.fn(),
   openTransientDocument: vi.fn((ref: { kind: string; path: string }) => `${ref.kind}:${ref.path}`),
+  activateDockPanel: vi.fn(),
+  compilerResultsOpen: true,
   /** iOS or Android; false is what jsdom (the web) answers. */
   mobile: false,
   /** Locks by path for the source control state, when a test provides one. */
@@ -74,6 +77,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   setActiveDocument: state.setActiveDocument,
   closeDocument: state.closeDocument,
   openTransientDocument: state.openTransientDocument,
+  activateDockPanel: state.activateDockPanel,
+  isDockWindowOpen: () => state.compilerResultsOpen,
 })));
 vi.mock("../context/play-context", () => ({
   usePlay: () => ({
@@ -104,13 +109,13 @@ function sourceControlState(locks: Record<string, { ours: boolean; ownerName: st
   return { sourceControl } as unknown as SourceControlState;
 }
 
-function Chrome({ onCloseAllDocuments }: { onCloseAllDocuments?: () => void }) {
+function Chrome({ onCloseAllDocuments, onSaveProject }: Pick<ComponentProps<typeof EditorChromeBar>, "onCloseAllDocuments" | "onSaveProject">) {
   const chrome = (
     <MaterialRenderControlProvider>
       <TooltipProvider>
         {/* As in the editor route: Source Control's actions and open diff (the toolbar's version pickers). */}
         <SourceControlActionsProvider>
-          <EditorChromeBar onCloseAllDocuments={onCloseAllDocuments} />
+          <EditorChromeBar onCloseAllDocuments={onCloseAllDocuments} onSaveProject={onSaveProject} />
         </SourceControlActionsProvider>
       </TooltipProvider>
     </MaterialRenderControlProvider>
@@ -163,6 +168,8 @@ afterEach(() => {
   state.stopSession.mockClear();
   state.setActiveDocument.mockClear();
   state.closeDocument.mockClear();
+  state.activateDockPanel.mockClear();
+  state.compilerResultsOpen = true;
   state.mobile = false;
   state.locks = null;
   receiveActiveAppSettingsUpdate({ debugMode: false });
@@ -228,6 +235,26 @@ describe("chrome Play", () => {
     state.sceneViewportLoading = false;
     rerender(<Chrome />);
     expect(screen.getByTestId("play-preview").hasAttribute("disabled")).toBe(false);
+  });
+});
+
+describe("chrome Save All", () => {
+  it("saves once a Scene viewport's loading dialog closes when its shortcut was pressed under it", async () => {
+    state.documents = [{ ...openDocument("scene", createDocumentRef("scene", "assets/main.scene.hasset")), dirty: true }];
+    state.sceneViewportLoading = true;
+    const onSaveProject = vi.fn(async () => "saved" as const);
+    const chrome = (loading: boolean) => (
+      <KeybindProvider>
+        <Chrome onSaveProject={onSaveProject} />
+        {loading ? <div role="dialog" aria-modal="true" /> : null}
+      </KeybindProvider>
+    );
+    const { rerender } = render(chrome(true));
+    fireEvent.keyDown(document.body, { key: "s", code: "KeyS", ctrlKey: true });
+    expect(onSaveProject).not.toHaveBeenCalled();
+    state.sceneViewportLoading = false;
+    rerender(chrome(false));
+    await waitFor(() => expect(onSaveProject).toHaveBeenCalledOnce());
   });
 });
 
@@ -470,6 +497,19 @@ describe("chrome Compile", () => {
     expect(state.setDiagnostics.mock.calls[0]![0]).toEqual([issue("assets/Hero.class.hasset", "hero problem")]);
   });
 
+  it("brings Compiler Results forward, and leaves it closed when it is closed", async () => {
+    state.activeId = "hero";
+    state.documents = [openDocument("hero", createDocumentRef("graph", "assets/Hero.class.hasset"))];
+    render(<Chrome />);
+    for (const open of [false, true]) {
+      state.compilerResultsOpen = open;
+      state.setDiagnostics.mockClear();
+      fireEvent.click(screen.getByTestId("compile-graph"));
+      await waitFor(() => expect(state.setDiagnostics).toHaveBeenCalledOnce());
+      expect(state.activateDockPanel.mock.calls).toEqual(open ? [["compiler-results"]] : []);
+    }
+  });
+
   it("reports no errors for a clean focused class while another class has some", async () => {
     state.activeId = "hero";
     state.documents = [
@@ -671,6 +711,26 @@ describe("document tab titles", () => {
   function tab(name: string) {
     return within(screen.getByTestId("document-tab-bar")).getByText(name).closest<HTMLElement>('[data-testid="document-tab"]')!;
   }
+
+  it("presses the label and close button of a tab with Enter and Space, which move the tab only on the tab itself", async () => {
+    state.documents = [
+      openDocument("hero", createDocumentRef("graph", "assets/Hero.class.hasset", { name: "Hero" })),
+      openDocument("rock", createDocumentRef("material", "assets/Rock.material.hasset", { name: "Rock" })),
+    ];
+    render(<Chrome />);
+    const rock = tab("Rock");
+    // The browser turns an unprevented key press into the button's click.
+    for (const testId of ["document-tab-select", "document-tab-close"]) {
+      for (const code of ["Enter", "Space"]) {
+        expect(fireEvent.keyDown(within(rock).getByTestId(testId), { code }), `${code} on ${testId}`).toBe(true);
+        expect(rock.className).not.toContain("chrome-tab-dragging");
+      }
+    }
+    // jsdom has no scrollIntoView, which the drag calls on the tab.
+    rock.scrollIntoView = () => {};
+    fireEvent.keyDown(rock, { code: "Enter" });
+    await waitFor(() => expect(tab("Rock").className).toContain("chrome-tab-dragging"));
+  });
 
   it("names each tab by its asset exactly as named, the unsaved star right after it, then its lock, then the close button", () => {
     state.locks = {

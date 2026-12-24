@@ -110,6 +110,20 @@ describe("Animation Events from players", () => {
     expect(run(quick, [0, 0.5]).map((tick) => tick.fired)).toEqual([[], ["Hit:begin", "Hit:end"]]);
   });
 
+  it("keeps a window as long as its looping clip open for the whole pass, ending it as the next pass begins it again", () => {
+    const doc = machine([state("walk", 1000, [footstep("Guard", 0, { durationMs: 1000 })])]);
+    const ticks = run(doc, [0, 0.5, 0.6, 0.5]);
+    expect(ticks.map((tick) => tick.fired)).toEqual([["Guard:begin"], [], ["Guard:end", "Guard:begin"], []]);
+    for (const tick of ticks) expect(Object.keys(tick.state.openWindows ?? {})).toEqual(["walk#player#0"]);
+  });
+
+  it("begins and ends a window that starts at the very end of its clip in one tick", () => {
+    const doc = machine([state("walk", 1000, [footstep("Late", 1000, { durationMs: 200 })])]);
+    const ticks = run(doc, [0.5, 0.6]);
+    expect(ticks[1]!.fired).toEqual(["Late:begin", "Late:end"]);
+    expect(ticks[1]!.state.openWindows).toBeUndefined();
+  });
+
   it("ends a window when its state is left, so its begin and end always pair", () => {
     const doc = machine(
       [state("swing", 1000, [footstep("Hit", 400, { durationMs: 400 })]), state("idle", 1000, [])],

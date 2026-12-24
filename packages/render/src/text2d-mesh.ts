@@ -68,6 +68,8 @@ export type Text2DMeshOptions = {
   metrics?: GlyphMetricsProvider;
   isPaused?: () => boolean;
   bitmapLimits?: Partial<BitmapAllocationLimits>;
+  /** What the text is a part of (a control's label): its style takes the Opacity this inherits (`applyOverlayVisualStyle`). */
+  parent?: Mesh;
 };
 
 export type Text2DAssetContext = MeshAssetContext & {
@@ -983,6 +985,8 @@ export function createText2DMesh(
         options.isPaused ?? (() => assets?.paused === true),
       );
     }
+    // A style is bound under the names of its ancestors, so the text has them by then.
+    if (options.parent) parent.parent = options.parent;
     applyOverlayVisualStyle(parent, properties);
     textLayouts.set(parent, layout);
     text2DBuilds.set(parent, {

@@ -312,7 +312,11 @@ class Converter {
       count(2);
       const target = args[0]!.width;
       if (args[1]!.width !== 1 && args[1]!.width !== target) this.fail(`${token.text} requires matching widths or a scalar second argument.`, token);
-      return this.operation(`math.${token.text}`, target, [args[0]!, this.splat(args[1]!, target)], ["a", "b"]);
+      const [a, b] = [args[0]!, this.splat(args[1]!, target)];
+      if (token.text !== "mod") return this.operation(`math.${token.text}`, target, [a, b], ["a", "b"]);
+      // GLSL's own definition, a - b * floor(a / b): the Modulo node's result takes the sign of A instead.
+      const floor = this.operation("math.floor", target, [this.binary("/", a, b, token)], ["value"]);
+      return this.binary("-", a, this.binary("*", b, floor, token), token);
     }
     if (["clamp", "mix", "smoothstep"].includes(token.text)) {
       count(3);

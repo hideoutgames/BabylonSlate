@@ -11,6 +11,8 @@ import {
   type MsdfAtlasReport,
 } from "@haptic/assets/msdf-atlas-options";
 
+import { lockedWriteRefusal, type LockLookup } from "./locked-writes";
+
 /** Why a Font cannot have a generated atlas, or null when it can. */
 export function msdfGenerationBlocker(font: Pick<FontPayload, "pixelSize" | "representations">): string | null {
   if (font.pixelSize > 0) return "Pixel fonts draw their own bitmap glyphs, so they have no MSDF atlas.";
@@ -20,14 +22,21 @@ export function msdfGenerationBlocker(font: Pick<FontPayload, "pixelSize" | "rep
 
 /**
  * Why the Font's MSDF atlas cannot be generated, imported or removed where it lives, or null when it can: a Font in a
- * read-only content root (Engine Content, an engine plugin or extension) never takes a write. Names the root as the
- * Content Browser does.
+ * read-only content root (Engine Content, an engine plugin or extension) never takes a write, nor does one someone else
+ * has locked: an atlas goes into the Font's file at once, not with Save All. Names the root as the Content Browser does.
  */
-export function msdfAtlasWriteBlocker(assetRegistry: Pick<AssetRegistry, "getByGuid" | "getRoot">, fontGuid: string): string | null {
+export function msdfAtlasWriteBlocker(assetRegistry: Pick<AssetRegistry, "getByGuid" | "getRoot">, fontGuid: string, sourceControl: LockLookup): string | null {
   const asset = assetRegistry.getByGuid(fontGuid);
-  const root = asset ? assetRegistry.getRoot(asset.rootId) : undefined;
-  if (!root?.readOnly) return null;
-  return `${root.label ?? "This Font's content"} is read-only, so this Font's MSDF atlas cannot change.`;
+  if (!asset) return null;
+  const root = assetRegistry.getRoot(asset.rootId);
+  if (root?.readOnly) return `${root.label ?? "This Font's content"} is read-only, so this Font's MSDF atlas cannot change.`;
+  return lockedWriteRefusal(sourceControl, asset.path);
+}
+
+/** Rejects a write of the Font's atlas that `msdfAtlasWriteBlocker` refuses now: a lock can arrive after it was offered. */
+export function assertMsdfAtlasWritable(...args: Parameters<typeof msdfAtlasWriteBlocker>): void {
+  const blocker = msdfAtlasWriteBlocker(...args);
+  if (blocker) throw new Error(blocker);
 }
 
 /** The names a generated atlas attaches under: `<Family>-msdf.json`, whose page is `<Family>-msdf.png`. */
@@ -45,7 +54,7 @@ export async function generateAndAttachMsdfAtlas(
   assetRegistry: AssetRegistry,
   fontGuid: string,
   options: MsdfAtlasOptions,
-  context: { payload?: unknown; signal?: AbortSignal; onProgress?: (progress: MsdfAtlasProgress) => void } = {},
+  context: { sourceControl: LockLookup; payload?: unknown; signal?: AbortSignal; onProgress?: (progress: MsdfAtlasProgress) => void },
 ): Promise<MsdfAtlasReport> {
   const asset = assetRegistry.getByGuid(fontGuid);
   if (!asset || asset.header.type !== "Font") throw new Error("The Font no longer exists.");
@@ -67,6 +76,7 @@ export async function generateAndAttachMsdfAtlas(
   const prefix = `${assetRegistry.getRoot(asset.rootId)?.pathPrefix ?? ""}/`;
   const relative = asset.path.startsWith(prefix) ? asset.path.slice(prefix.length) : asset.path;
   const folder = relative.includes("/") ? relative.slice(0, relative.lastIndexOf("/")) : "";
+  assertMsdfAtlasWritable(assetRegistry, fontGuid, context.sourceControl);
   await assetRegistry.importFile(asset.rootId, folder, names.json, result.json, {
     sidecars: { [names.png]: result.png },
     attachToGuid: fontGuid,

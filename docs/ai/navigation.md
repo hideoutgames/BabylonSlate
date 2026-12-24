@@ -10,7 +10,7 @@ A navigation mesh (NavMesh) marks where AI characters can walk, so they can find
 4. Turn on **Show Navmesh** in the viewport's **View** menu (<kbd>Shift</kbd>+<kbd>N</kbd>) to see the walkable area in green. If it cannot be drawn, the **Output Log** says why.
 5. Save the scene. The NavMesh is stored with it.
 
-Bake again after you change level geometry or a NavMesh setting. Turn on **Auto Bake on Save** to rebake every time you save the scene. Play and Packaging never bake: they use the NavMesh saved with the scene.
+Bake again after you change level geometry or a NavMesh setting. Turn on **Auto Bake on Save** to rebake every time you save the scene. A bake reads the geometry in the scene's **Viewport**, so a save while that is closed, or before you have shown it (as when a scene opens in **Script** mode), keeps the last NavMesh, and the **Output Log** says so. Play and Packaging never bake: they use the NavMesh saved with the scene.
 
 ## Ground or 2D
 

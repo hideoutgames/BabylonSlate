@@ -20,7 +20,7 @@ import {
   flattenTraceSnapshot,
   parseTraceFrame,
   traceSnapshotRoots,
-  traceTrail,
+  traceTrails,
   traceValuePreview,
 } from "../lib/trace-snapshot";
 import { TraceCopyButton, TraceEmptyState } from "./trace-inspection-controls";
@@ -83,9 +83,10 @@ export function TraceSnapshotView({
   const changes = useMemo(() => {
     if (!frame || !previousFrame || previous?.status !== "ready" || parsed.status !== "ready") return [];
     const previousRoots = traceSnapshotRoots(previousFrame, previous);
+    const trailNow = traceTrails(roots), trailBefore = traceTrails(previousRoots);
     return compareTraceFrames({ frame: previousFrame, snapshot: previous.value }, { frame, snapshot: parsed.value })
       .map((change) => {
-        const names = traceTrail(roots, change.id) ?? traceTrail(previousRoots, change.id) ?? [change.path];
+        const names = trailNow(change.id) ?? trailBefore(change.id) ?? [change.path];
         const trail = names.join(" › ");
         // An object itself, added or removed, belongs to its list.
         const owner = names.slice(0, -1).join(" › ") || [...roots, ...previousRoots].find((root) => change.id.startsWith(`${root.id}/`))?.label || "World";

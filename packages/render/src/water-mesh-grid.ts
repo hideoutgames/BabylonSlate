@@ -91,9 +91,9 @@ type RiverRow = { x: number; z: number; tx: number; tz: number; halfWidth: numbe
  * Rows across the sampled centreline, including rounded end caps that match the query footprint. `extend` (local units
  * per centreline sample) widens rows and caps that face a blending neighbour.
  */
-function riverRows(body: WaterBodyProperties, sx: number, sz: number, step: number, extend: ((index: number) => number) | null = null): RiverRow[] {
+function riverRows(body: WaterBodyProperties, sx: number, sz: number, step: number, widening: readonly number[] | null): RiverRow[] {
   const line = waterRiverCentreline(body);
-  const half = (i: number) => line[i]!.halfWidth + (extend ? extend(i) : 0);
+  const half = (i: number) => line[i]!.halfWidth + (widening?.[i] ?? 0);
   const rows: RiverRow[] = [];
   const tangent = (i: number) => {
     const a = line[Math.max(0, i - 1)]!, b = line[Math.min(line.length - 1, i + 1)]!;
@@ -231,7 +231,9 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
     s.gridZ = Float64Array.from(axis(-extent / sz, extent / sz, step / sz, 0, budget));
     xs = s.gridX.map((x) => cx + x); zs = s.gridZ.map((z) => cz + z);
   } else if (body.kind === "river") {
-    strip = riverRows(body, sx, sz, step, reach > 0 ? riverExtension(s, world, reach / Math.max(1e-6, (sx + sz) / 2)) : null);
+    const widening = riverWidening(s, world);
+    if (s.blend) s.blend.widening = widening;
+    strip = riverRows(body, sx, sz, step, widening);
     const widest = Math.max(...strip.map((row) => row.halfWidth)) * 2 * Math.max(sx, sz);
     const columns = Math.min(WATER_RIVER_COLUMN_BUDGET, Math.max(4, Math.ceil(widest / step / 2) * 2));
     xs = Array.from({ length: columns + 1 }, (_, i) => i / columns * 2 - 1);
@@ -312,22 +314,34 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
 const riverPoint = new Vector3();
 /**
  * Per centreline sample, local units a blending river's rows widen by: the full reach where a finite neighbour's bounds
- * come within the river's half width plus the distance, fading out over one more distance.
+ * come within the river's half width plus the distance, fading out over one more distance. Null when none widens.
  */
-function riverExtension(s: Surface, world: Matrix, reach: number): (index: number) => number {
+function riverWidening(s: Surface, world: Matrix): number[] | null {
   const state = sceneBlends.get(s.mesh.getScene()), blend = s.blend;
-  if (!state || !blend) return () => 0;
+  if (!state || !blend?.reach) return null;
   const line = waterRiverCentreline(s.body), distance = state.distance, index = state.index;
   const bounds = index.neighbours(blend.self).map((j) => index.bodies[j]!.bounds).filter((b) => Number.isFinite(b[0]!));
   const m = world.m, scale = Math.hypot(m[0]!, m[1]!, m[2]!);
-  const widths = line.map((p) => {
+  const reach = blend.reach / Math.max(1e-6, (scale + Math.hypot(m[8]!, m[9]!, m[10]!)) / 2);
+  return line.map((p) => {
     Vector3.TransformCoordinatesFromFloatsToRef(p.x, p.y, p.z, world, riverPoint);
     let gap = Infinity;
     for (const b of bounds) gap = Math.min(gap, Math.hypot(Math.max(0, b[0]! - riverPoint.x, riverPoint.x - b[1]!), Math.max(0, b[4]! - riverPoint.z, riverPoint.z - b[5]!)));
     const half = p.halfWidth * scale, t = Math.max(0, Math.min(1, (half + 2 * distance - gap) / distance));
     return reach * t * t * (3 - 2 * t);
   });
-  return (i) => widths[i] ?? 0;
+}
+
+/** A row may miss this share of its widest widening before the river's grid is built again: it changes far from any seam. */
+const RIVER_WIDENING_TOLERANCE = 1 / 16;
+
+/** Whether a blending surface's grid still fits its neighbours: a river's rows widen where they are, any other's never do. */
+export function gridFitsNeighbours(s: Surface): boolean {
+  if (s.body.kind !== "river" || !s.blend) return true;
+  const built = s.blend.widening, wanted = riverWidening(s, s.mesh.getWorldMatrix());
+  if (!built || !wanted) return built === wanted;
+  const tolerance = Math.max(...built, ...wanted) * RIVER_WIDENING_TOLERANCE;
+  return built.length === wanted.length && built.every((width, i) => Math.abs(width - wanted[i]!) <= tolerance);
 }
 
 /** Two triangles per cell of a full grid (a river's the other way round). */

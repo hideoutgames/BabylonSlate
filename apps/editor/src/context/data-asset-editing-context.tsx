@@ -203,8 +203,24 @@ function useDataTreeState() {
     });
     setSelectedId(parentId); setBranchId(parentId);
   };
-  const setDefaultDefinition = (guid: string | null) => changeTree((current) => current.defaultDefinitionGuid === guid ? current : { ...current, defaultDefinitionGuid: guid });
-  const setEntryDefinition = (id: string, guid: string | null | undefined) => changeTree((current, currentIndex) => {
+  /**
+   * Changes which Definition entries have. An entry that only gains fields by it holds nothing to review, so the same
+   * edit fills those in; one with stored values keeps them until its Definition changes are applied.
+   */
+  const changeDefinition = (update: (current: DataTreeAsset, currentIndex: DataTreeIndex) => DataTreeAsset) => changeTree((current, currentIndex) => {
+    const next = update(current, currentIndex);
+    const reached = next === current ? undefined : buildDataTreeIndex(next).index?.effectiveDefinitionById;
+    if (!reached) return next;
+    return { ...next, entries: next.entries.map((entry) => {
+      const guid = reached.get(entry.id) ?? null;
+      const definition = guid && guid !== currentIndex.effectiveDefinitionById.get(entry.id) ? definitions.get(guid) : undefined;
+      if (!definition) return entry;
+      const migration = reconcileDataEntry(entry, guid, definition.fields, schemas);
+      return dataEntryStructuralIssue(migration) || migration.changes.some((change) => change.kind !== "added") ? entry : migration.entry;
+    }) };
+  });
+  const setDefaultDefinition = (guid: string | null) => changeDefinition((current) => current.defaultDefinitionGuid === guid ? current : { ...current, defaultDefinitionGuid: guid });
+  const setEntryDefinition = (id: string, guid: string | null | undefined) => changeDefinition((current, currentIndex) => {
     if (!currentIndex.byId.has(id)) throw new Error("This entry is no longer available.");
     if (currentIndex.byId.get(id)!.definitionGuid === guid) return current;
     return { ...current, entries: current.entries.map((entry) => {

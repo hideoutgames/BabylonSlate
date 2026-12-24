@@ -237,6 +237,10 @@ export class ShadowViewMaps {
     }
     return false;
   }
+  /** The atlas was emptied (a restored graphics context): each view's map samples neutrally until it draws again. */
+  awaitDraws(): void {
+    for (const view of this.views.values()) for (const { generator } of view.maps.values()) neutralUntilRendered(generator);
+  }
   /**
    * When a scene view's map finds no room in the shadow atlas, the views' maps give way: it is built again with their
    * tiles free, and they take the room it leaves at the sync's end. Whether any gave way.

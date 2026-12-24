@@ -133,6 +133,18 @@ export function deformsWithinBounds(mesh: AbstractMesh): boolean {
 }
 
 /**
+ * Whether `mesh` draws its shadow inside bounds that follow it although its skeleton poses it: the skeleton alone moves
+ * its vertices, its bounds hold them (`followsPose`), and nothing hooks its draws. Its Material is asked apart
+ * (`canCacheShadowMaterialFor`).
+ */
+export function posesWithinBounds(mesh: AbstractMesh): boolean {
+  const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
+  return source instanceof Mesh && !!source.skeleton && !source.morphTargetManager && !source.bakedVertexAnimationManager &&
+    !source.hasThinInstances && !hasMeshLatticeDeformer(mesh) && !source.onBeforeRenderObservable.hasObservers() &&
+    !source.onBeforeBindObservable.hasObservers() && source.visibility === 1 && followsPose(mesh);
+}
+
+/**
  * Whether a caster can reach a local light's range. Skinned, morphed and
  * lattice-deformed geometry can leave its bind-pose bounds, so it gets twice
  * its bounding radius, unless its bounds follow it (`deformsWithinBounds`). The deforming test walks the parent chain

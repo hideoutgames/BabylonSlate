@@ -253,9 +253,14 @@ export interface LogOptions extends TransferOptions {
   limit: number;
   /** Commits to leave out first: the ones earlier pages listed. */
   skip?: number;
-  /** Only commits that change any of these paths. */
+  /**
+   * Only commits that changed any of these paths: their files differ from every
+   * parent's. So the version a merge did not keep and a deletion are listed, and
+   * a merge that took one side's files is not. Past the commit that made them the page may stop early, with
+   * `hasMore`: only `deepen` reads on to the branch's first commit.
+   */
   paths?: readonly string[];
-  /** Fetch older history once when the page ends at this shallow copy's boundary (writes `.git`). */
+  /** The user asks for older history: read all of it, and fetch more once when the page ends at this shallow copy's boundary (writes `.git`). */
   deepen?: boolean;
 }
 
@@ -270,9 +275,12 @@ export interface CommitInfo {
 
 export interface LogPage {
   commits: CommitInfo[];
-  /** False only when the branch's first commit was reached. */
+  /** False only when the branch's first commit was reached: with `paths`, a page may be short and still have more. */
   hasMore: boolean;
-  /** The page ended where the branch's history reaches this shallow copy's boundary: older commits come with `deepen`. */
+  /**
+   * The page reached this shallow copy's boundary: it ended there, or (with `paths`) lists a commit there, which may
+   * not have changed them. Older commits come with `deepen`, and the pages so far are then read again.
+   */
   shallow: boolean;
 }
 
@@ -373,11 +381,12 @@ export function throwIfCancelled(signal: AbortSignal | undefined): void {
 export const GITATTRIBUTES_LFS_RULE = "**/.blobs/** filter=lfs diff=lfs merge=lfs -text";
 
 /**
- * `.gitignore` entries Publish writes: one person's dock layout, storage's temporary files, and the files
+ * `.gitignore` entries Publish writes: one person's dock layout, storage's temporary files (a plugin or
+ * extension import's recovery copy among them), and the files
  * Finder and Explorer leave in folders they show (as a new project's scaffold ignores them), which Publish
  * would otherwise commit with everything else.
  */
-export const GITIGNORE_ENTRIES = ["layout.json", ".haptic-*.tmp", ".haptic-move-*", ".DS_Store", "Thumbs.db", "desktop.ini"] as const;
+export const GITIGNORE_ENTRIES = ["layout.json", ".haptic-*.tmp", ".haptic-move-*", ".haptic-*-import-*", ".DS_Store", "Thumbs.db", "desktop.ini"] as const;
 
 /** Whether `.gitattributes` text stores `.blobs` files through LFS. */
 export function hasLfsRule(gitattributes: string): boolean {

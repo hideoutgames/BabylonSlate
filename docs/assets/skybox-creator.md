@@ -17,7 +17,7 @@ Double-tap the asset to open it. The window has **Preview**, **Cubemap** and an 
 1. In **Preview**, choose **Pick Texture** and pick the source Texture.
 2. Line up the Texture with the **Up**, **Left**, **Front**, **Right**, **Back** and **Down** cells of the net: drag it to move it, drag a corner or edge handle to resize it, drag the round handle above it to rotate it (hold <kbd>Shift</kbd> for 15° steps) or pinch it with two fingers to scale it. The part outside the net stays visible at half strength.
 3. Drag the empty space around the net to move the view; pinch or use the mouse wheel to zoom. **Fit** returns to the whole net.
-4. Check the result in **Cubemap**: drag to look around.
+4. Check the result in **Cubemap**: drag to look around. It shows the faces at up to 1024×1024 pixels; the created Textures keep the full size.
 5. Choose **Create Skybox Textures**. The status shows how many of the 6 faces are created.
 6. Set a [Skybox](../components/skybox.md) component's **Sky** to **Cubemap** and assign the new Textures to its face slots.
 

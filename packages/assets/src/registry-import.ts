@@ -1,5 +1,5 @@
 import { CODE_REFERENCES_META, codeAssetReferences, codeHeaderWithSourceReferences } from "./code-asset-references";
-import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, safeAssetFileStem, type PendingWrites } from "@haptic/core";
+import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, safeAssetFileStem, type PendingWrites, type StorageWriteResult } from "@haptic/core";
 import { encodeCodeSource } from "./code-asset-files";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
@@ -14,6 +14,7 @@ import { modelHeaderSummary } from "./model-payload";
 import { remapImportResultGuids, type ImportOptions, type ImportResult } from "./importers";
 import { remapFolderCopyReferences, renewMemberIds, type AssetCopy } from "./registry-copy";
 import { joinRelative, joinRootPath, parentPath } from "./registry-paths";
+import { writtenAssetCatalog } from "./payload-loader";
 import { alignCreatedTextures, maybeEnqueueTextureEncode } from "./registry-texture-encoding";
 import type { AssetImportControl, IndexedAsset, RegistryHost } from "./registry-types";
 import { DEFAULT_THUMBNAIL_MAX_EDGE, generateThumbnailBytes } from "./thumbnails";
@@ -41,7 +42,8 @@ export async function createAssetUnlocked(host: RegistryHost, rootId: string, re
 /**
  * With `pending`, the file is held there instead of written, and a folder it
  * needs is not created either: the pending file implies it until the flush
- * writes both, so a discarded asset leaves no empty folder.
+ * writes both, so a discarded asset leaves no empty folder. Indexed from the
+ * bytes written, which are not read back.
  */
 async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: string, result: ImportResult, conflict: string, pending: PendingWrites | null = null, importedClassIds?: ReadonlySet<string>): Promise<IndexedAsset> {
   const storage = host.storageOf(root);
@@ -51,10 +53,6 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
   if (code) {
     result = code.result;
     if (await storage.exists(codeSourcePathFor(path))) throw new Error(`Asset already exists: ${codeSourcePathFor(path)}`);
-  }
-  const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-  if (dir && !pending) {
-    await storage.mkdir(dir, true);
   }
 
   const body = result.chunks.find((chunk) => chunk.id === DOCUMENT_CHUNK_ID);
@@ -113,12 +111,16 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
     if (pending) pending.stage(sourcePath, encodeCodeSource(code.source));
     else await storage.writeBinary(sourcePath, encodeCodeSource(code.source));
   }
+  // The write creates the folder too.
+  let written: StorageWriteResult | undefined;
   if (pending) pending.stage(path, bytes);
-  else await storage.writeBinary(path, bytes);
+  else written = await storage.writeBinary(path, bytes);
+  // Located by what the write left only where it says so: the `stat` below may already be of another program's write.
+  const catalog = written?.mtime !== undefined ? await writtenAssetCatalog(storage, path, bytes, written) : null;
   // Indexed from the source just written as its `.ts`.
-  const header = codeHeaderWithSourceReferences(readHassetHeader(bytes), code?.source ?? null);
-  const mtime = await host.statMtime(storage, path);
-  return host.indexCreatedHeader(root.id, path, header, mtime);
+  const header = codeHeaderWithSourceReferences(catalog?.header ?? readHassetHeader(bytes), code?.source ?? null);
+  const mtime = await host.statMtime(storage, path, written);
+  return host.indexCreatedHeader(root.id, path, header, mtime, catalog?.locator);
 }
 
 /**
@@ -337,8 +339,8 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
   if (!asset || asset.placeholder) {
     throw new Error("The asset this import adds to (a Font or Skeleton) is no longer in the project. Import it again on its own.");
   }
-  // The target's own root decides, whatever root the import was started in.
-  host.assertWritable(host.getRootOrThrow(asset.rootId));
+  // The target's own root and lock decide, whatever root the import was started in.
+  host.assertAssetWritable(asset);
   const storage = host.storageForAsset(asset);
   const blobs = host.blobsForAsset(asset);
   const previousMtime = await host.statMtime(storage, asset.path);
@@ -399,7 +401,7 @@ export async function detachFromExistingAsset(
   return host.withAssetWrite(guid, async () => {
     const asset = host.byGuid.get(guid);
     if (!asset || asset.placeholder) throw new Error("The asset to remove the imported data from is no longer in the project.");
-    host.assertWritable(host.getRootOrThrow(asset.rootId));
+    host.assertAssetWritable(asset);
     const storage = host.storageForAsset(asset);
     const blobs = host.blobsForAsset(asset);
     const previousMtime = await host.statMtime(storage, asset.path);

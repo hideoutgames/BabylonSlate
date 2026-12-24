@@ -70,14 +70,17 @@ export function timelineTransformEdit(
   const actors = scene.actors.map((actor): SerializedActor => {
     const live = byId.get(actor.id);
     if (!live) return actor;
-    const edited = applyLiveGizmoToActor(actor, live);
     const tracks = new Map<Channel, TimelinePropertyTrack>();
+    let sizeAnimated = false;
     for (const track of clip.objects.find((object) => object.actorId === actor.id)?.tracks ?? []) {
       if (options.keyedTracksOnly && track.keys.length === 0) continue;
       if (!track.muted && track.target.kind === "transform" && CHANNELS.includes(track.target.property as Channel)) {
         tracks.set(track.target.property as Channel, track);
       }
+      if (!track.muted && track.target.componentId && ["width", "height"].includes(track.target.property)) sizeAnimated = true;
     }
+    // A resize the clip's Scale takes, or one of a size the clip animates, stays a scale: the element's own Width and Height keep their authored value.
+    const edited = applyLiveGizmoToActor(actor, live, { keepOwnSize: tracks.has("scale") || sizeAnimated });
     if (tracks.size === 0) return edited;
     const transform = { ...edited.transform };
     for (const [channel, track] of tracks) {

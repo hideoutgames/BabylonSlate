@@ -433,7 +433,8 @@ export function TilemapDetails({
       label: "Chunk Size",
       value: tilemap.chunkSize,
       min: 1,
-      // Every painted cell keeps its place on the new chunk grid.
+      // Every painted cell keeps its place on the new chunk grid, so the whole map is cut again: once, not per digit.
+      commitOnEnd: true,
       onChange: (value) => commit(rechunkTilemap(tilemap, value), "chunkSize"),
     },
   ];

@@ -483,10 +483,14 @@ export class FakeSync implements SyncPort {
       if (seen.has(commit.id)) continue;
       seen.add(commit.id);
       queue.push(...commit.parents);
-      const parent = commit.parents[0] ? this.files(commit.parents[0]) : new Map<string, Uint8Array>();
       if (paths) {
-        let changed = false;
-        for (const path of paths) changed ||= (await contentId(commit.files.get(path))) !== (await contentId(parent.get(path)));
+        // As the Git core: the commit's files differ from every parent's, so a merge that took one side's is not listed.
+        let changed = true;
+        for (const parent of commit.parents.length > 0 ? commit.parents.map((id) => this.files(id)) : [new Map<string, Uint8Array>()]) {
+          let differs = false;
+          for (const path of paths) differs ||= (await contentId(commit.files.get(path))) !== (await contentId(parent.get(path)));
+          changed &&= differs;
+        }
         if (!changed) continue;
       }
       if (skipped < skip) {

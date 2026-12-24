@@ -42,7 +42,7 @@ A **tick** here is one game frame in the worker: the game logic once (Event Tick
 | --- | --- |
 | **Frame Rate** | The rate at the median frame time: half of the frames came at least this fast. |
 | **1% Low** | The rate of the slowest hundredth of the frames. It shows the stutter an even frame rate hides. |
-| **Slow Frames** | How many frames took longer than the time between the game's frames when you recorded. |
+| **Slow Frames** | How many frames took longer than the time between the game's frames when you recorded, by more than frames that keep their pace vary: over a quarter of that time or 3 ms, whichever is less. |
 | **Script and Physics** | What they took in the median tick, beside what one frame leaves for them ([Frame budget](index.md#frame-budget)). |
 | **GPU** | The median GPU time, when **GPU Timing** was on and the browser can measure it. |
 
@@ -64,7 +64,7 @@ The **Profiler Actions** menu (three dots) has the rest:
 
 ### Timeline
 
-- The chart has a row for **Frames**, one for **Ticks**, one for **GPU** when GPU timing was on, and one for **Memory**, each with its own scale. **Memory** is the textures and geometry the engine has loaded, in MiB, sampled five times a second. Each tick sits under the frame that showed it. **Ticks** stack each tick's phases. A dashed line marks the budget: for **Frames**, the time between the game's frames when you recorded; for **Ticks**, that time less 1 ms.
+- The chart has a row for **Frames**, one for **Ticks**, one for **GPU** when GPU timing was on, and one for **Memory**, each with its own scale. **Memory** is the textures and geometry the engine has loaded, in MiB, sampled five times a second. Each tick sits under the frame that showed it. **Ticks** stack each tick's phases. A dashed line marks the budget: for **Frames**, the longest a frame may take without counting as slow; for **Ticks**, the time between the game's frames less 1 ms.
 - **Markers** shows loading screens, scene changes and **Long Tasks**: stretches of 50 ms or more when the browser's main thread was busy, which can stall input and frames. Safari does not report long tasks.
 - **Metric** picks what **Frames** shows: **Frame Time**, **Preparation**, **Submission** or **Draw Calls**. **Script** or **Physics** shows that part of each tick instead of its phases.
 - Hover a bar to read its sample. Tap or click it to select it: the table switches to its frames or ticks, and the details show the sample with the tick its frame presents, or the first frame that presented the tick. The arrow keys move to the previous or next sample.

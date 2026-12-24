@@ -1,6 +1,7 @@
 import { assetTypeLabel, type ProjectStorage } from "@haptic/core";
 import { readStoredAssetDocument, type AssetDocument } from "./asset-document";
 import type { BlobStore } from "./blob-store";
+import { isExtensionGeneratedRootId } from "./content-root";
 import type { AssetRegistry, IndexedAsset } from "./registry";
 
 export const DEFAULT_SEARCH_LIMIT = 80;
@@ -8,20 +9,21 @@ const MAX_INDEXED_STRING = 200;
 /** Document reads a rebuild keeps in flight ahead of the asset it is indexing. */
 const REBUILD_READ_CONCURRENCY = 4;
 const SKIP_PAYLOAD_KEYS = new Set(["body", "code", "source", "__pins"]);
-const DOCUMENT_TYPES = new Set(["Scene", "SceneLayer", "Class"]);
-const VARIABLE_NODE_TYPES = new Set([
-  "variables.get",
-  "variables.set",
-  "variables.getValidated",
-]);
+/** The node a function's graph starts at. */
+const FUNCTION_INPUT_NODE_TYPE = "flow.function.input";
+const DOCUMENT_TYPES = new Set(["Scene", "SceneLayer", "Class", "ScriptInterface"]);
 
 export type SearchEntryKind =
   | "asset"
   | "actor"
   | "component"
+  | "function"
   | "graph-node"
   | "class"
   | "variable";
+
+/** The asset types that hold a script: a Class, or a Scene's or Scene Layer's own (its `script`). */
+export type SearchScriptHost = "Class" | "Scene" | "SceneLayer";
 
 export type SearchOpenTarget =
   | { kind: "asset"; path: string; guid: string; assetType: string }
@@ -33,10 +35,15 @@ export type SearchOpenTarget =
       sceneType: "Scene" | "SceneLayer";
       actorId: string;
       componentId: string;
+      componentClass: string;
     }
-  | { kind: "graph-node"; graphPath: string; nodeId: string }
-  | { kind: "class"; classId: string; path?: string; guid?: string }
-  | { kind: "variable"; name: string; graphPath: string; nodeId: string };
+  | { kind: "graph-node"; graphPath: string; host: SearchScriptHost; nodeId: string }
+  /**
+   * A function, variable or Event Dispatcher a script declares. `nodeId`: the Input node of the function, or of the one
+   * a local variable belongs to, which that graph opens at.
+   */
+  | { kind: "script-member"; graphPath: string; host: SearchScriptHost; memberId: string; nodeId?: string }
+  | { kind: "class"; classId: string; path?: string; guid?: string };
 
 export interface SearchEntry {
   id: string;
@@ -52,7 +59,12 @@ export interface SearchEntry {
 export interface ProjectSearchIndexOptions {
   blobs?: BlobStore;
   catalogClassIds?: readonly string[];
-  nodeTitles?: Readonly<Record<string, string>>;
+  /** A graph node's title as its canvas shows it, from its type and stored data; its type id without this. */
+  nodeTitle?: (typeId: string, data: Record<string, unknown>) => string;
+  /** A node type's own title, such as `Get Variable`, which also finds the nodes whose canvas title names something else. */
+  nodeTypeTitle?: (typeId: string) => string;
+  /** A component class's name, such as `2D Text`; its id without this. */
+  componentLabel?: (classId: string) => string;
   /** The title an enabled extension declares for its asset type, so a row names it as the editor does. */
   extensionAssetTypeTitle?: (type: string) => string | undefined;
   limit?: number;
@@ -70,14 +82,16 @@ export interface ProjectSearchRebuildOptions {
 
 /**
  * Project-wide text index layered on the header-only asset registry.
- * Reads only the header and document chunk of Scene/Class files; never
- * loads binary payloads.
+ * Reads only the header and document chunk of Scene, Scene Layer, Class and
+ * Script Interface files; never loads binary payloads.
  */
 export class ProjectSearchIndex {
   private readonly storage: ProjectStorage;
   private readonly blobs: BlobStore | undefined;
   private readonly catalogClassIds: readonly string[];
-  private readonly nodeTitles: Readonly<Record<string, string>>;
+  private readonly nodeTitle: (typeId: string, data: Record<string, unknown>) => string;
+  private readonly nodeTypeTitle: (typeId: string) => string;
+  private readonly componentLabel: (classId: string) => string;
   private readonly extensionAssetTypeTitle: ((type: string) => string | undefined) | undefined;
   private readonly limit: number;
   private records: SearchRecord[] = [];
@@ -87,7 +101,9 @@ export class ProjectSearchIndex {
     this.storage = storage;
     this.blobs = options.blobs;
     this.catalogClassIds = options.catalogClassIds ?? [];
-    this.nodeTitles = options.nodeTitles ?? {};
+    this.nodeTitle = options.nodeTitle ?? ((typeId) => typeId);
+    this.nodeTypeTitle = options.nodeTypeTitle ?? (() => "");
+    this.componentLabel = options.componentLabel ?? ((classId) => classId);
     this.extensionAssetTypeTitle = options.extensionAssetTypeTitle;
     this.limit = options.limit ?? DEFAULT_SEARCH_LIMIT;
   }
@@ -110,7 +126,9 @@ export class ProjectSearchIndex {
     const snapshot = new ProjectSearchIndex(this.storage, {
       blobs: this.blobs,
       catalogClassIds: this.catalogClassIds,
-      nodeTitles: this.nodeTitles,
+      nodeTitle: this.nodeTitle,
+      nodeTypeTitle: this.nodeTypeTitle,
+      componentLabel: this.componentLabel,
       extensionAssetTypeTitle: this.extensionAssetTypeTitle,
       limit: this.limit,
     });
@@ -194,8 +212,9 @@ export class ProjectSearchIndex {
     return hits;
   }
 
-  private add(entry: SearchEntry): void {
-    this.records.push(searchRecord(entry));
+  /** `matched`: the part of the description a query finds, where some of it only says where the row is. */
+  private add(entry: SearchEntry, matched = entry.description): void {
+    this.records.push(searchRecord(entry, matched));
   }
 
   private async indexAsset(
@@ -272,10 +291,28 @@ export class ProjectSearchIndex {
   ): void {
     if (asset.header.type === "Scene" || asset.header.type === "SceneLayer") {
       this.addSceneEntries(asset, asset.header.type, payload);
+      if (isRecord(payload.script)) this.addScriptEntries(asset, asset.header.type, payload.script);
       return;
     }
-    if (asset.header.type === "Class") {
-      this.addGraphEntries(asset, payload);
+    if (asset.header.type === "Class") this.addScriptEntries(asset, "Class", payload);
+    else if (asset.header.type === "ScriptInterface") this.addInterfaceEntries(asset, payload);
+  }
+
+  /** A Script Interface's functions, which open the interface. */
+  private addInterfaceEntries(asset: IndexedAsset, payload: Record<string, unknown>): void {
+    for (const method of records(payload.methods)) {
+      const name = stringField(method.name);
+      if (!name) continue;
+      this.add({
+        id: `function:${asset.header.guid}:${stringField(method.id) || name}`,
+        kind: "function",
+        label: name,
+        description: `${asset.header.name}, ${asset.path}`,
+        keywords: [],
+        target: { kind: "asset", path: asset.path, guid: asset.header.guid, assetType: asset.header.type },
+        sourceGuid: asset.header.guid,
+        sourcePath: asset.path,
+      });
     }
   }
 
@@ -315,19 +352,22 @@ export class ProjectSearchIndex {
         const componentId = stringField(component.id);
         if (!componentId) continue;
         const componentClass = stringField(component.classId);
+        const typeLabel = componentClass ? this.componentLabel(componentClass) : componentId;
+        const label = stringField(component.name).trim() || typeLabel;
         const propertyStrings = collectStringLeaves(component.properties);
         this.add({
           id: `component:${asset.header.guid}:${actorId}:${componentId}`,
           kind: "component",
-          label: componentClass || componentId,
-          description: `${name}, ${asset.path}`,
-          keywords: [componentId, actorId, name, ...propertyStrings],
+          label,
+          description: `${label === typeLabel ? name : `${typeLabel} on ${name}`}, ${asset.path}`,
+          keywords: [componentId, componentClass, actorId, name, ...propertyStrings],
           target: {
             kind: "scene-component",
             scenePath: asset.path,
             sceneType,
             actorId,
             componentId,
+            componentClass,
           },
           sourceGuid: asset.header.guid,
           sourcePath: asset.path,
@@ -336,67 +376,65 @@ export class ProjectSearchIndex {
     }
   }
 
-  /** The Event Graph's nodes and every function graph's (`functionGraphs`); the editor opens a node's own tab. */
-  private addGraphEntries(
-    asset: IndexedAsset,
-    payload: Record<string, unknown>,
-  ): void {
-    const functionGraphs = payload.functionGraphs && typeof payload.functionGraphs === "object"
-      ? Object.values(payload.functionGraphs as Record<string, unknown>)
-      : [];
-    const nodes = [payload, ...functionGraphs].flatMap((graph) =>
-      graph && typeof graph === "object" && Array.isArray((graph as Record<string, unknown>).nodes)
-        ? (graph as { nodes: unknown[] }).nodes
-        : [],
-    );
-    for (const raw of nodes) {
-      if (!raw || typeof raw !== "object") continue;
-      const node = raw as Record<string, unknown>;
+  /**
+   * A script's members, the nodes of its Event Graph and those of every function graph (`functionGraphs`), each
+   * naming the graph it is in; the editor opens a node's own tab.
+   */
+  private addScriptEntries(asset: IndexedAsset, host: SearchScriptHost, script: Record<string, unknown>): void {
+    const { header: { guid }, path } = asset;
+    const functionGraphs = isRecord(script.functionGraphs) ? script.functionGraphs : {};
+    const nodesOf = (graph: unknown) => (isRecord(graph) ? records(graph.nodes) : []);
+    const names = new Map<string, string>();
+    for (const member of records(script.members)) names.set(stringField(member.id), stringField(member.name));
+
+    for (const member of records(script.members)) {
+      const memberId = stringField(member.id);
+      const name = stringField(member.name);
+      if (!memberId || !name) continue;
+      const kind = stringField(member.kind);
+      if (kind !== "function" && kind !== "variable" && kind !== "dispatcher") continue;
+      const ownerId = stringField(member.functionId);
+      const owner = names.get(ownerId);
+      const what = kind === "function" ? "Function" : kind === "dispatcher" ? "Event Dispatcher" : owner ? `Variable of ${owner}` : "Variable";
+      const graph = functionGraphs[kind === "function" ? memberId : ownerId];
+      const nodeId = stringField(nodesOf(graph).find((node) => nodeTypeId(node) === FUNCTION_INPUT_NODE_TYPE)?.id);
+      this.add({
+        id: `${kind}:${guid}:${memberId}`,
+        kind: kind === "function" ? "function" : "variable",
+        label: name,
+        description: `${what}, ${path}`,
+        keywords: [memberId],
+        target: { kind: "script-member", graphPath: path, host, memberId, ...(nodeId ? { nodeId } : {}) },
+        sourceGuid: guid,
+        sourcePath: path,
+      }, path);
+    }
+
+    this.addNodeEntries(asset, host, "Event Graph", nodesOf(script));
+    for (const [functionId, graph] of Object.entries(functionGraphs)) {
+      this.addNodeEntries(asset, host, names.get(functionId) || "Function", nodesOf(graph));
+    }
+  }
+
+  private addNodeEntries(asset: IndexedAsset, host: SearchScriptHost, graphName: string, nodes: Record<string, unknown>[]): void {
+    for (const node of nodes) {
       const nodeId = stringField(node.id);
       if (!nodeId) continue;
-      const typeId = stringField(node.type);
-      const data =
-        node.data && typeof node.data === "object"
-          ? (node.data as Record<string, unknown>)
-          : {};
+      const typeId = nodeTypeId(node);
+      const data = isRecord(node.data) ? node.data : {};
       // A Reroute knot (the editor's `__reroute` marker, saved with the node) has nothing to find.
       if (data.__reroute === true) continue;
-      const propertyStrings = collectStringLeaves(data);
-      const title = this.nodeTitles[typeId] ?? typeId;
       this.add({
         id: `graph-node:${asset.header.guid}:${nodeId}`,
         kind: "graph-node",
-        label: title || nodeId,
-        description: `${typeId}, ${asset.path}`,
-        keywords: [nodeId, typeId, asset.path, ...propertyStrings],
-        target: {
-          kind: "graph-node",
-          graphPath: asset.path,
-          nodeId,
-        },
+        label: this.nodeTitle(typeId, data) || nodeId,
+        description: `${graphName}, ${asset.path}`,
+        keywords: [nodeId, typeId, this.nodeTypeTitle(typeId), ...collectStringLeaves(data)],
+        target: { kind: "graph-node", graphPath: asset.path, host, nodeId },
         sourceGuid: asset.header.guid,
         sourcePath: asset.path,
-      });
-
-      if (!VARIABLE_NODE_TYPES.has(typeId)) continue;
-      const variableName =
-        stringField(data.variableName) || stringField(data.name);
-      if (!variableName) continue;
-      this.add({
-        id: `variable:${asset.header.guid}:${nodeId}:${variableName}`,
-        kind: "variable",
-        label: variableName,
-        description: `${title}, ${asset.path}`,
-        keywords: [typeId, nodeId, asset.path],
-        target: {
-          kind: "variable",
-          name: variableName,
-          graphPath: asset.path,
-          nodeId,
-        },
-        sourceGuid: asset.header.guid,
-        sourcePath: asset.path,
-      });
+        // A function's name finds the function and its Calls, not every node in it.
+      }, asset.path);
     }
   }
 
@@ -415,7 +453,8 @@ export class ProjectSearchIndex {
         kind: "class",
         label: classId,
         description: "Engine class",
-        keywords: ["engine"],
+        // The name its component goes by (`2D Text`), for the ones that are components.
+        keywords: ["engine", this.componentLabel(classId)],
         target: { kind: "class", classId },
       });
       existing.add(classId);
@@ -423,9 +462,12 @@ export class ProjectSearchIndex {
   }
 }
 
-/** Header-only assets (placeholders, unresolved, non-document types) have no chunk to read. */
+/**
+ * Header-only assets (placeholders, unresolved, non-document types) have no chunk to read, and an extension's generated
+ * Classes no graph to open.
+ */
 function readsDocument(asset: IndexedAsset): boolean {
-  if (asset.placeholder || asset.header.type === "Unresolved") return false;
+  if (asset.placeholder || asset.header.type === "Unresolved" || isExtensionGeneratedRootId(asset.rootId)) return false;
   return DOCUMENT_TYPES.has(asset.header.type);
 }
 
@@ -440,6 +482,19 @@ function throwIfAborted(signal?: AbortSignal): void {
   const error = new Error("Aborted");
   error.name = "AbortError";
   throw error;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function records(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+/** A node's catalog type: an open graph's nodes keep it beside the canvas type they draw as. */
+function nodeTypeId(node: Record<string, unknown>): string {
+  return (isRecord(node.data) ? stringField(node.data.__nodeType) : "") || stringField(node.type);
 }
 
 function stringField(value: unknown): string {
@@ -473,11 +528,11 @@ interface SearchRecord {
   keywords: string[];
 }
 
-function searchRecord(entry: SearchEntry): SearchRecord {
+function searchRecord(entry: SearchEntry, description = ""): SearchRecord {
   return {
     entry,
     label: entry.label.toLowerCase(),
-    description: (entry.description ?? "").toLowerCase(),
+    description: description.toLowerCase(),
     keywords: entry.keywords.map((keyword) => keyword.toLowerCase()),
   };
 }

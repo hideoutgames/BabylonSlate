@@ -9,7 +9,7 @@ import type {
   StorageWriteOptions,
   StorageWriteResult,
 } from "@haptic/core";
-import { createOpfsFileOps, navigatorOpfsRoot, OpfsFailure, opfsRevision, type OpfsFileOps, type OpfsRangeRead } from "./opfs-file-ops";
+import { createOpfsFileOps, navigatorOpfsRoot, OpfsFailure, opfsRevision, type OpfsFileOps, type OpfsFileStat, type OpfsRangeRead } from "./opfs-file-ops";
 import { opfsWorkerSupported, sharedOpfsWorkerOps } from "./opfs-worker-client";
 import { isTestModeEnabled, TEST_PROJECT_NAME } from "./test-mode";
 import { byName, projectRelativePath } from "./project-path";
@@ -438,8 +438,9 @@ export class OpfsStorageAdapter implements ProjectStorage {
       const before = writeRevisions.get(key);
       const staged = ++writeSequence;
       writeRevisions.set(key, staged);
+      let file: OpfsFileStat | null;
       try {
-        await this.files.writeBinary(dirName, path, data);
+        file = await this.files.writeBinary(dirName, path, data);
       } catch (error) {
         if (error instanceof OpfsFailure && error.kind === "interrupted") {
           // The bytes may have changed, so no revision read before or during the write may match them.
@@ -453,8 +454,8 @@ export class OpfsStorageAdapter implements ProjectStorage {
       }
       const written = ++writeSequence;
       writeRevisions.set(key, written);
-      const file = await this.files.stat(dirName, path);
-      return { revision: opfsRevision(file.mtime ?? 0, file.size ?? 0, written) };
+      file ??= await this.files.stat(dirName, path);
+      return { revision: opfsRevision(file.mtime ?? 0, file.size ?? 0, written), mtime: file.mtime };
     });
   }
 

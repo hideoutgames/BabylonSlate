@@ -22,7 +22,7 @@ import { NodeStorageAdapter } from "@haptic/vfs/node";
 import { NodeSaveGameStorage } from "@haptic/vfs/save-game-node";
 import { DesktopSaveGames } from "./desktop-save-games";
 import type { ProjectFolderHandle } from "@haptic/core";
-import { DesktopSecretStore, isMissingFile } from "./desktop-secret-store";
+import { DesktopSecretStore, ifPresent, isMissingFile } from "./desktop-secret-store";
 import { DesktopAccountSecretStore } from "./desktop-account-secrets";
 import { fetchDesktopHttp, type DesktopHttpRequest } from "./desktop-http";
 import { DesktopFileTransfers, type DesktopTransferRequest } from "./desktop-file-transfer";
@@ -281,13 +281,7 @@ async function registerIpc(): Promise<void> {
     if (process.platform !== "darwin") throw new Error("iOS games are packaged in the Haptic desktop app on a Mac.");
     return packageIosGame({ request: request as IosGamePackageRequest, templateRoot: join(rootDir, "ios-game") });
   });
-  handle("settings:read", async () => {
-    try {
-      return await readFile(settingsPath, "utf8");
-    } catch {
-      return null;
-    }
-  });
+  handle("settings:read", () => ifPresent(readFile(settingsPath, "utf8")));
   const settingsWrites = serialized();
   handle("settings:write", (_event, json) => settingsWrites(async () => {
     await replaceFile(settingsPath, String(json));

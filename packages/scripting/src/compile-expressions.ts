@@ -146,6 +146,11 @@ function boxComponentsLiteral(vec: UnboxedVector): string {
   return `{ x: ${vec.x}, y: ${vec.y}, z: ${vec.z}, w: ${vec.w} }`;
 }
 
+/** `vec` as one boxed value: its setup, then the object literal. */
+function boxedVector(vec: UnboxedVector): string {
+  return vec.setup ? `(${vec.setup}, ${boxComponentsLiteral(vec)})` : `(${boxComponentsLiteral(vec)})`;
+}
+
 /**
  * Unboxed scalar representation for `dataPin` on `node` when available:
  * - Disconnected vector/quat/color pins return numeric literals directly.
@@ -326,10 +331,15 @@ export function inputExpression(s: CodegenState, node: GraphNode, p: GraphPin): 
   const expression = pinExpr(s, node, p);
   if (!s.sharedInputNodes.has(node.id)) return expression;
   const source = liveSource(s, node, p.id)?.node;
-  if (!source || !isPureNode(s.options.registry.get(source.typeId), source)) {
+  const sourceDef = source && s.options.registry.get(source.typeId);
+  if (!source || !isPureNode(sourceDef, source)) {
     return expression;
   }
-  return memoExpression(s, `in:${node.id}:${p.id}`, expression);
+  const key = `in:${node.id}:${p.id}`;
+  // Another output of the node may read the input unboxed (`inputUnboxedExpr`): both read that one evaluation.
+  if (sourceDef?.codegenUnboxed) inputUnboxedExpr(s, node, p);
+  const vec = s.memoUnboxedByKey.get(key);
+  return memoExpression(s, key, vec ? boxedVector(vec) : expression);
 }
 
 /**
@@ -525,8 +535,12 @@ export function ensurePure(s: CodegenState, node: GraphNode) {
       // neither does a plain read (`ctx.deltaSeconds`, an output slot), which costs less.
       const memoized = s.sharedOutputs.has(`${node.id}:${outPin.id}`) &&
         !PLAIN_READ.test(guarded) && !s.pureExpressions.isConstant(node, outPin);
-      const value = s.keptOutputs.has(`${node.id}:${outPin.id}`) ? cowCopied(s, outPin.type, guarded)
-        : s.fannedOutContainers.has(`${node.id}:${outPin.id}`) ? cowShared(s, guarded) : guarded;
+      // A reader of the unboxed components shares that evaluation, so a Random behind it draws once for both.
+      if (memoized && def.codegenUnboxed) ensurePureUnboxed(s, node, outPin.id);
+      const vec = memoized ? s.memoUnboxedByKey.get(`out:${node.id}:${outPin.id}`) : undefined;
+      const read = vec ? boxedVector(vec) : guarded;
+      const value = s.keptOutputs.has(`${node.id}:${outPin.id}`) ? cowCopied(s, outPin.type, read)
+        : s.fannedOutContainers.has(`${node.id}:${outPin.id}`) ? cowShared(s, read) : read;
       const expression = memoized
         ? memoExpression(s, `out:${node.id}:${outPin.id}`, value)
         : s.pureExpressions.expression(node, outPin, value);

@@ -72,7 +72,7 @@ When you start **Play** with unsaved changes, **Play Without Saving** runs your 
 
 Closing a tab, closing the project or opening another scene while something is unsaved opens **Unsaved Documents**. When you close the project or open another one, it also lists new assets you have not saved:
 
-- **Save All** saves, then continues.
+- **Save All** saves, then continues. If the save fails, the window stays open and says why.
 - **Discard** drops the unsaved changes and continues. Discarding when the project closes removes unsaved new assets entirely.
 - **Cancel** keeps everything open.
 

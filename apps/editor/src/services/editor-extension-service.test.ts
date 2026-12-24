@@ -3,12 +3,13 @@ import {
   createExtensionSettings,
   decodeAssetDocument,
   encodeAssetDocument,
+  encodeExtensionSettings,
   exportExtensionZip,
   normalizeExtensionContributions,
   writeProjectExtension,
   type ExtensionSettings,
 } from "@haptic/assets";
-import { loadExtensionGameLibraries, type ExtensionGameLibrary } from "@haptic/core";
+import { extensionGeneratedGuid, loadExtensionGameLibraries, type ExtensionGameLibrary } from "@haptic/core";
 import { convertGlslToMaterial } from "@haptic/shader-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { EditorExtensionService, type EditorExtensionWriteOptions } from "./editor-extension-service";
@@ -186,6 +187,65 @@ describe("EditorExtensionService lifecycle", () => {
     waiting.pop()!();
     await stopped;
     expect(await project.exists("code/imported.js")).toBe(false);
+  });
+
+  it("closes the project at once while an extension is still starting, and lets it start nothing afterwards", async () => {
+    const { project, service } = await fixture();
+    vi.stubGlobal("__starting", [] as string[]);
+    const hanging = `
+      export async function activate(api) {
+        globalThis.__starting.push("started");
+        await new Promise(() => {});
+      }
+    `;
+    await writeProjectExtension(project, "a-hangs", enabledSettings("a-hangs"), hanging);
+    await writeProjectExtension(project, "b-hangs", enabledSettings("b-hangs"), hanging);
+    const refresh = service.refresh();
+    const starting = (globalThis as unknown as { __starting: string[] }).__starting;
+    await vi.waitFor(() => expect(starting).toHaveLength(1));
+    await service.close();
+    await refresh;
+    expect(starting).toHaveLength(1);
+    expect(service.getSnapshot().entries).toEqual([]);
+  });
+
+  it("stops an extension that does not finish starting or cleaning up in time, so Play goes on", async () => {
+    const { project, service, messages } = await fixture();
+    await writeProjectExtension(project, "hangs", { ...enabledSettings("hangs"), displayName: "Slow Tools" }, `
+      export async function activate(api) {
+        api.registerCommand({ id: "late", title: "Late", execute() {} });
+        await new Promise(() => {});
+      }
+    `);
+    await writeProjectExtension(project, "stuck", enabledSettings("stuck"), `
+      export function activate() { return () => new Promise(() => {}); }
+    `);
+    await writeProjectExtension(project, "tools", enabledSettings("tools"), originalModule);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    /** Awaits `work` while the faked clock runs; loading the extensions' modules takes real turns. */
+    const elapse = async <T,>(work: Promise<T>): Promise<T> => {
+      let settled = false;
+      void work.finally(() => { settled = true; });
+      while (!settled) {
+        await vi.advanceTimersByTimeAsync(100);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return work;
+    };
+    try {
+      const refresh = service.refresh();
+      expect(await elapse(service.gameLibraries(WEB_PLAY))).toEqual([]);
+      await refresh;
+      expect(service.getSnapshot().commands).toMatchObject([{ extensionId: "tools", id: "run" }]);
+      expect(service.getSnapshot().diagnostics).toEqual([
+        "\"Slow Tools\" did not finish starting within 10 seconds, so it was stopped. Turn it off and on again to retry.",
+      ]);
+
+      await elapse(service.close());
+      expect(messages).toContain("\"stuck\" did not clean up when it stopped: its cleanup did not finish within 10 seconds. Reload the project if it misbehaves.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reports cleanup failures when disabling an extension and keeps independent commands usable", async () => {
@@ -568,6 +628,27 @@ describe("EditorExtensionService code files and gameplay packages", () => {
         settingsPath: "extensions/talk/extension.json", contentPath: "extensions/talk/assets", source: "project", readOnly: false, settings }]))
         .toEqual(["\"Talk\" declares asset type \"Dialogue\" with graph type \"quest\", which it does not declare, so those assets cannot open. Declare the graph type, or change the asset type's graph."]);
     });
+  });
+
+  it("names an extension that does not run for the Classes and Enums it would bring, and says whether it is turned on", async () => {
+    const { project, service } = await fixture();
+    await gameplayPackage(project, "talk", "export const ready = true;", {
+      displayName: "Dialogue",
+      contributes: normalizeExtensionContributions({
+        classes: [{ id: "Talker", displayName: "Talker", parent: "Actor" }], enums: [{ id: "Mood", displayName: "Mood", members: [{ name: "Calm" }] }],
+      }),
+    });
+    const refs = ["Talker", extensionGeneratedGuid("talk", "class", "Talker"), extensionGeneratedGuid("talk", "enum", "Mood"), "Goblin"];
+    await service.refresh({ talk: { enabled: false } });
+    const off = { name: "Dialogue", on: false };
+    expect(refs.map((ref) => service.offExtensionWith(ref))).toEqual([off, off, off, null]);
+    await service.refresh({ talk: { enabled: true } });
+    expect(refs.map((ref) => service.offExtensionWith(ref))).toEqual([null, null, null, null]);
+    // Turned on, but a dependency it needs is not there.
+    const settings = service.getSnapshot().entries[0]!.settings;
+    await project.writeBinary("extensions/talk/extension.json", encodeExtensionSettings({ ...settings, extensionDependencies: [{ guid: "voices", version: "" }] }));
+    await service.refresh({ talk: { enabled: true } });
+    expect(service.offExtensionWith("Talker")).toEqual({ name: "Dialogue", on: true });
   });
 
   it("rejects two enabled gameplay packages that claim one Library Name", async () => {

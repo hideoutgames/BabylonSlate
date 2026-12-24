@@ -1,6 +1,7 @@
 import type { SceneMode } from "../shell/scene-document-layout";
 import type { TimelinePlayhead } from "../lib/timeline-playhead";
 import { timelineTransformEdit } from "../lib/timeline-transform-edit";
+import { timelineKeyedAssetActors } from "../lib/timeline-keyed-assets";
 import { useSceneTools } from "../context/scene-tools-context";
 import { attachSceneBrushInput, type SceneBrushState } from "@haptic/render";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -41,6 +42,7 @@ import {
   useSceneEditing,
 } from "../context/scene-editing-context";
 import { usePlay } from "../context/play-context";
+import { AreaEmissionPreparer } from "../components/area-emission-preparer";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { SceneLayerPreviewSizeControls } from "../components/scene-layer-preview-size-controls";
 import { useEditorSessionState, useLayerPreviewSize } from "../context/editor-session-state-context";
@@ -323,12 +325,16 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const openNestedClass = useOpenClassAsset();
   const openNestedClassRef = useRef(openNestedClass);
   openNestedClassRef.current = openNestedClass;
-  // Layer Components preview their sources' content on their quads; its actors join the asset collection only.
+  // Layer Components preview their sources' content on their quads; its actors join the asset collection only, as do
+  // the assets Timeline Clips key.
   const layerPreviews = useLayerComponentPreviews(overlayTransformBox ? null : scene?.actors);
   const contentScene = useMemo(() => {
-    const extra = [...(nestedPreview?.generated ?? []), ...(layerPreviews?.contentActors ?? [])];
-    return scene && extra.length > 0 ? { ...scene, actors: [...scene.actors, ...extra] } : scene;
-  }, [scene, nestedPreview, layerPreviews]);
+    if (!scene) return scene;
+    const extra = [
+      ...(nestedPreview?.generated ?? []), ...(layerPreviews?.contentActors ?? []), ...timelineKeyedAssetActors(scene, timelineUnkeyed),
+    ];
+    return extra.length > 0 ? { ...scene, actors: [...scene.actors, ...extra] } : scene;
+  }, [scene, nestedPreview, layerPreviews, timelineUnkeyed]);
   const brushStateRef = useRef<SceneBrushState | null>(null);
   const group = scene?.settings.foliageGroups?.find((entry) => entry.id === sceneTools.groupId);
   brushStateRef.current = {
@@ -596,7 +602,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     }
   }, [editorViewsPaused, sceneReady, engineEpoch]);
 
-  useViewportSceneLoad({
+  const { areaTextureGuids } = useViewportSceneLoad({
     scene,
     setOverlayLayoutOptions,
     contentScene,
@@ -604,6 +610,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     scenePath: doc?.ref.path,
     requestedRenderSettingsKey,
     renderSettingsKey,
+    renderingUpdatesHeld,
     engineEpoch,
     dropReady,
     editorTextureLodEnabled,
@@ -722,6 +729,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       data-scene-ready={sceneReady ? "true" : "false"}
       {...bind}
     >
+      <AreaEmissionPreparer guids={areaTextureGuids} />
       <ViewportToolbar
         onDrop={dropSelection}
         dropDisabled={dropDisabled}

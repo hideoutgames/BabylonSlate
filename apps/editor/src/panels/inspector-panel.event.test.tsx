@@ -32,7 +32,7 @@ const applyGraphChange = vi.hoisted(() =>
   ),
 );
 const eventState = vi.hoisted(() => ({ qualifier: "" }));
-const toggleDockWindow = vi.hoisted(() => vi.fn<(panelId: string) => void>());
+const activateDockPanel = vi.hoisted(() => vi.fn<(panelId: string) => void>());
 
 vi.mock("../context/document-workspace-context", () => ({
   useDocumentWorkspace: () => ({
@@ -88,7 +88,7 @@ vi.mock("../context/document-context", async () => {
     },
   ],
   applyGraphChange,
-  toggleDockWindow,
+  activateDockPanel,
   projectDocument,
   assetRegistry: { list: () => [], getByPath: () => undefined },
 }));
@@ -126,7 +126,7 @@ afterEach(() => {
   restorePaletteHeight?.();
   restorePaletteHeight = undefined;
   applyGraphChange.mockClear();
-  toggleDockWindow.mockClear();
+  activateDockPanel.mockClear();
   docState.content = null;
   eventState.qualifier = "";
 });
@@ -221,8 +221,7 @@ describe("Inspector custom event details", () => {
     );
     const { rerender } = render(view(false));
     fireEvent.click(screen.getByRole("button", { name: "Rename Event" }));
-    // The mock reports no open windows, so the Event Graph is opened.
-    expect(toggleDockWindow).toHaveBeenCalledWith("graph");
+    expect(activateDockPanel).toHaveBeenCalledExactlyOnceWith("graph");
     rerender(view(true));
     const input = await headerRename("On Hit");
     fireEvent.change(input, { target: { value: "On Damage" } });

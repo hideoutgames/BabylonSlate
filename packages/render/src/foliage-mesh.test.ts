@@ -9,7 +9,7 @@ import { EditorSceneSync } from "./editor-scene-sync";
 import { createTestEngine } from "./test-support/test-engine";
 import { fragmentCanDiscard, preprocessedFragment } from "./test-support/preprocessed-glsl";
 import { encodeTranslatedTetrahedronGlb, encodeTriangleGlb } from "./glb-test-fixtures";
-import { createFoliageMesh, foliagePreparation, refreshFoliageMaterials } from "./foliage-mesh";
+import { createFoliageMesh, foliagePreparation, foliageSourceFingerprint, refreshFoliageMaterials } from "./foliage-mesh";
 import { glbContainerLoadCount } from "./glb-anim";
 import { keepsDrawingOutsideView } from "./play-view-culling";
 import type { ModelLodSet } from "./model-lod";
@@ -574,6 +574,21 @@ it.each([
   });
   material.bindForSubMesh(mesh.getWorldMatrix(), mesh, mesh.subMeshes[0]!);
   expect(eyes).toEqual([eye]);
+});
+
+it("never asks for the levels of detail of a Model whose Auto LOD is off, and rebuilds when the switch changes", async () => {
+  const asked: string[] = [];
+  lodOverride.current = async () => { asked.push("tree"); return null; };
+  const { engine, scene } = createTestEngine();
+  disposers.push(() => { scene.dispose(); engine.dispose(); });
+  const properties = { batches: [{ modelGuid: "tree", transforms: packFoliageTransforms([identitySerializedTransform()]) }] };
+  const modelSources = new Map([["tree", installAssetBytes(encodeTriangleGlb(), "model/gltf-binary")]]);
+  const assets = (autoLod: boolean) => ({ modelSources, modelPayloads: new Map([["tree", normalizeModelPayload({ autoLod })]]) });
+  await foliagePreparation(createFoliageMesh(scene, "off", properties, assets(false)));
+  expect(asked).toEqual([]);
+  await foliagePreparation(createFoliageMesh(scene, "on", properties, assets(true)));
+  expect(asked).toEqual(["tree"]);
+  expect(foliageSourceFingerprint(properties, assets(true))).not.toBe(foliageSourceFingerprint(properties, assets(false)));
 });
 
 it("reports once per Model when its levels of detail cannot attach to the foliage, which keeps full detail", async () => {

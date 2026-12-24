@@ -670,6 +670,28 @@ describe("shared actor Details", () => {
     expect(["x", "y", "z"].map((axis) => Number.parseFloat((screen.getByTestId(field.replace(/x$/, axis)) as HTMLInputElement).value))).toEqual([120, 0, 0]);
   });
 
+  it("edits the Save Game settings of every selected actor", () => {
+    harness.scene = { ...scene(), actors: ["a", "b"].map((id) =>
+      createActor(id, id, { components: [{ id: `${id}-save`, classId: "SaveGameComponent", properties: { actorVariables: ["gone"] } }] })) };
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByTestId("property-a-a-save-save-transform"));
+    const next = harness.applySceneChange.mock.calls.at(-1)![1];
+    expect(next.actors.map((actor) => actor.components[0]!.properties.saveTransform)).toEqual([false, false]);
+    // Remove takes a lost selection off one actor, so only a single actor shows it.
+    expect(screen.queryByTestId("save-game-remove-gone")).toBeNull();
+  });
+
+  it("unlocks every axis with Lock Position's Reset", () => {
+    harness.scene = { ...scene(), actors: [createActor("a", "a", { components: [{ id: "body", classId: "RigidBodyComponent",
+      properties: { motionType: "dynamic", lockPositionX: true, lockPositionY: true, lockPositionZ: true } }] })] };
+    harness.selectedActorIds = ["a"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByTestId("property-a-body-lockPosition-reset"));
+    expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
+    expect(harness.applySceneChange.mock.calls[0]![1].actors[0]!.components[0]!.properties)
+      .toMatchObject({ lockPositionX: false, lockPositionY: false, lockPositionZ: false });
+  });
+
   it("shows differing axes as Mixed Values and resets the whole selected property", () => {
     scene().actors[0]!.transform.position = [0, 0, 0];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
@@ -2215,6 +2237,23 @@ describe("SceneDetailsPanel authoring", () => {
     expect((screen.getByTestId("text2d-text-rich-editor") as HTMLTextAreaElement).value).toContain(
       "[color=green]",
     );
+  });
+
+  it("moves up only the components an actor has of its own, since those of its Class keep the Class's order", () => {
+    const own = (id: string) => createMeshComponent(id, "box");
+    harness.prefabComponents = [own("tpl-a"), own("tpl-b")];
+    scene().actors = [createActor("hud", "Rich", {
+      classId: "RichLabel",
+      components: [
+        { ...own("a"), sourceId: "tpl-a" }, { ...own("b"), sourceId: "tpl-b" }, own("mine-1"), own("mine-2"),
+      ],
+    })];
+    harness.selectedActorIds = ["hud"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const up = (id: string) => screen.getByTestId(`component-up-${id}`) as HTMLButtonElement;
+    expect(["a", "b", "mine-1", "mine-2"].map((id) => up(id).disabled)).toEqual([true, true, true, false]);
+    fireEvent.click(up("mine-2"));
+    expect(harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.components.map((component) => component.id)).toEqual(["a", "b", "mine-2", "mine-1"]);
   });
 
   it("resets a rich-text mode override to its prefab's modes", () => {

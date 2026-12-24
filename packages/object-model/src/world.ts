@@ -137,7 +137,22 @@ function ticksNow(component: ActorComponent): boolean {
 export class World {
   /** Identity/hierarchy revision; no properties or world snapshots are collected. */
   structuralRevision = 0;
-  markStructureChanged(): void { this.structuralRevision++; }
+  /**
+   * `structuralRevision` for Scene Layers alone: it advances with the changes a layer's actors can see, those of an
+   * actor in a layer or of one that has children. What spawns and ends in the world leaves it as it was, so what is
+   * derived from the layers' actors stays valid through a game's bullets and enemies.
+   */
+  layerStructureRevision = 0;
+  /**
+   * The world structure changed: `actor` spawned or was destroyed, or its components, parent or layer changed. Without
+   * one, anything may have (code that edits `actor.components` in place): every reader starts over.
+   */
+  markStructureChanged(actor: Actor | null = null): void {
+    this.structuralRevision++;
+    if (actor === null || actor.sceneLayerId !== null || this.childrenByParentGuid.has(actor.guid)) this.layerStructureRevision++;
+    const observers = this.structureObservers;
+    for (let i = 0; i < observers.length; i++) observers[i]!(actor);
+  }
   /**
    * Advances when a live actor's `name` variable changes (written, deleted or
    * cleared). Names are not structure: caches of what the World holds stay valid.
@@ -206,6 +221,8 @@ export class World {
   private readonly childrenByParentGuid = new Map<Guid, Set<Actor>>();
   /** Multi-consumer change observers (each PhysicsWorldSync, SnapshotPublisher, etc.). */
   private readonly changeObservers: WorldChangeObserver[] = [];
+  /** Told of every `markStructureChanged`, with its actor. */
+  private readonly structureObservers: Array<(actor: Actor | null) => void> = [];
   /** Observers that receive all actor variable writes (those omitting `variableKeys`). */
   private readonly wildcardVariableObservers: WorldChangeObserver[] = [];
   /** Observers filtered by specific actor variable keys (`variableKeys`). */
@@ -837,6 +854,19 @@ export class World {
     };
   }
 
+  /**
+   * Register a callback told of every structure change with the actor it is about (null: anything may have changed).
+   * It runs while the change is being made, so it only notes the actor and reads the World later. Returns an
+   * unsubscribe callback.
+   */
+  addStructureObserver(observer: (actor: Actor | null) => void): () => void {
+    this.structureObservers.push(observer);
+    return () => {
+      const index = this.structureObservers.indexOf(observer);
+      if (index >= 0) this.structureObservers.splice(index, 1);
+    };
+  }
+
   private parentGuidOf(actor: Actor): Guid | null {
     const raw = actor.variables.get("parentId");
     return typeof raw === "string" && raw.length > 0 ? raw : null;
@@ -865,7 +895,7 @@ export class World {
   ): void {
     if (previousParentGuid !== null) this.unlinkChild(previousParentGuid, actor);
     if (nextParentGuid !== null) this.linkChild(nextParentGuid, actor);
-    this.markStructureChanged();
+    this.markStructureChanged(actor);
     for (let i = 0; i < this.changeObservers.length; i++) {
       this.changeObservers[i]!.onActorParentChanged?.(actor, previousParentGuid, nextParentGuid);
     }
@@ -916,7 +946,9 @@ export class World {
     previousLayerId: Guid | null,
     nextLayerId: Guid | null,
   ): void {
-    this.markStructureChanged();
+    // Also when it left its layer, which its own `sceneLayerId` no longer shows.
+    this.layerStructureRevision++;
+    this.markStructureChanged(actor);
     for (let i = 0; i < this.changeObservers.length; i++) {
       this.changeObservers[i]!.onActorLayerChanged?.(actor, previousLayerId, nextLayerId);
     }
@@ -942,7 +974,7 @@ export class World {
         break;
       }
     }
-    this.markStructureChanged();
+    this.markStructureChanged(actor);
     this.actorsByGuid.set(actor.guid, actor);
     const parentGuid = this.parentGuidOf(actor);
     if (parentGuid !== null) this.linkChild(parentGuid, actor);
@@ -998,7 +1030,7 @@ export class World {
     if (index < this.firstRemovedIndex) this.firstRemovedIndex = index;
     if (actor.hasTickHook) this.tickHookActorsDirty = true;
     if (this.tickHookComponentActorSet.delete(actor)) this.tickHookComponentActorsDirty = true;
-    this.markStructureChanged();
+    this.markStructureChanged(actor);
     this.actorsByGuid.delete(actor.guid);
     const parentGuid = this.parentGuidOf(actor);
     if (parentGuid !== null) this.unlinkChild(parentGuid, actor);

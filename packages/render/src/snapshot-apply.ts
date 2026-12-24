@@ -103,6 +103,8 @@ export {
   applyComponentTransformsCommand,
   applyOverlayVisualStyleCommand,
   applySpriteLookCommand,
+  applyLightCommand,
+  firstLightOf,
   applyBackgroundBlurCommand,
   applyText2DAppearCommand,
   applyText2DLetterPosesCommand,

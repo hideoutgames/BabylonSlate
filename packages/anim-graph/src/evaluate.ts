@@ -258,11 +258,13 @@ function sweepEvents(
     if (endCount > 0) {
       crossed ??= [];
       windowKey ??= `${source}#${index}`;
+      // An end at the begin's own position: a window as long as the pass ends the one the last pass opened, before the
+      // next begins; one clamped to the clip's end closes right after it opens.
+      const order = span.end - span.begin >= 1 ? index * 2 - 1 : index * 2 + 1;
       for (let i = 0; i < endCount; i++) {
-        // An end at the begin's own position (a window as long as the pass) closes after it opens.
         crossed.push({
           position: scratchCrossings[i]!,
-          order: index * 2 + 1,
+          order,
           event: {
             name: event.name,
             phase: "end",

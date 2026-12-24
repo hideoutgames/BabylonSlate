@@ -25,9 +25,7 @@ import {
   parseSkyboxFaces,
   sceneEnvironmentTextureGuid,
   skyboxFaceGuids,
-  text2dFontGuidsFromScene,
   text2dImageGuidsFromScene,
-  text3DFontGuidsFromScene,
   waterKindForClass,
   type CollisionTriangleMesh,
   type SerializedGraph,
@@ -143,26 +141,6 @@ export function renderTargetAndWaterGuidsFromScene(
   return (scene?.actors ?? []).flatMap((actor) => actor.components.flatMap(({ classId, properties }) =>
     stringGuid(classId === "RenderTargetCaptureComponent" ? properties.renderTargetGuid
       : waterKindForClass(classId) ? properties.assetGuid : null) ?? []));
-}
-
-/** Font guids on 3D Text and overlay 2D Text / 2D Rich Text, where an empty Font is `defaultFontGuid`. */
-export function playFontGuidsFromScenes(
-  scenes: readonly (SerializedScene | null | undefined)[],
-  defaultFontGuid?: string | null,
-): string[] {
-  const found: string[] = [];
-  const seen = new Set<string>();
-  for (const scene of scenes) {
-    for (const guid of [
-      ...text3DFontGuidsFromScene(scene),
-      ...text2dFontGuidsFromScene(scene, defaultFontGuid),
-    ]) {
-      if (seen.has(guid)) continue;
-      seen.add(guid);
-      found.push(guid);
-    }
-  }
-  return found;
 }
 
 /** Tilemap asset guids referenced by scene TilemapComponents. */

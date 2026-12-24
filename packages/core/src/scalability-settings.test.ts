@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeRenderProjectSettings } from "./project";
-import { QUALITY_GROUPS, QUALITY_LEVELS, qualityGroupLabel, qualityPresetPatch, resolveRenderingQuality, RENDER_QUALITY_PROFILES } from "./render-quality";
+import { QUALITY_GROUPS, QUALITY_LEVELS, qualityGroupLabel, qualityPresetPatch, qualitySettingPatch, resolveRenderingQuality, RENDER_QUALITY_PROFILES } from "./render-quality";
 import { SHADOW_PROFILES } from "./shadows";
 import {
   applyScalabilityPatch,
   defaultScalabilitySettings,
+  normalizeExportScalability,
   normalizeRenderSettings,
   normalizeScalabilitySettings,
+  packagedScalability,
   resolveRenderSettings,
+  storedExportScalability,
+  storedScalabilitySettings,
 } from "./scalability-settings";
 
 const labels = (settings: Parameters<typeof resolveRenderingQuality>[0]) => {
@@ -74,6 +78,20 @@ describe("device Scalability settings", () => {
     expect(roundTrip).toEqual(low);
   });
 
+  it("stores a level by its name and a Custom group by what differs from its level, and reads both back", () => {
+    let settings = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra", "geometry"));
+    settings = applyScalabilityPatch(settings, qualitySettingPatch("postprocessing", { resolutionScale: 0.5 }));
+    // Back to Auto after a Manual count: the count alone would read as Manual.
+    settings = applyScalabilityPatch(settings, qualitySettingPatch("shadows", { localLightMode: "auto", maxLocalLights: 7 }));
+    const stored = storedScalabilitySettings(settings, ["geometry", "postprocessing", "shadows"]);
+    expect(stored).toEqual({
+      quality: { geometry: { profile: "ultra", preset: "ultra" }, postprocessing: { profile: "medium", preset: "custom", resolutionScale: 0.5 } },
+      shadows: { profile: "medium", preset: "custom", localLightMode: "auto", maxLocalLights: 7 },
+    });
+    expect(normalizeScalabilitySettings(JSON.parse(JSON.stringify(stored)))).toEqual(settings);
+    expect(storedScalabilitySettings(settings, [])).toEqual({});
+  });
+
   it("builds what renders from the project's authored settings and the device's Scalability", () => {
     const project = normalizeRenderProjectSettings({ mode: "cel", width: 640, height: 360, customResolution: true });
     const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
@@ -138,5 +156,35 @@ describe("device Scalability settings", () => {
     expect(bare).not.toHaveProperty("unknown");
     expect(bare.mode).toBe("cel");
     expect(labels(bare)).toEqual(QUALITY_GROUPS.map(() => "medium"));
+  });
+});
+
+describe("the project's packaged Scalability", () => {
+  const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
+  const project = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high"));
+
+  it("is not set by default, and off unless it says it is on", () => {
+    for (const value of [undefined, null, [], "high", true]) expect(normalizeExportScalability(value), String(value)).toBeNull();
+    expect(normalizeExportScalability({})).toEqual({ enabled: false, ...defaultScalabilitySettings() });
+    expect(normalizeExportScalability({ enabled: "yes", ...project })).toEqual({ enabled: false, ...project });
+    const stored = { enabled: true, ...project };
+    expect(normalizeExportScalability(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+  });
+
+  it("stores a level alone, which follows its later tuning, and a Custom group with the values that differ from its level", () => {
+    const custom = applyScalabilityPatch(project, qualitySettingPatch("water", { meshDensity: 0.7 }));
+    const stored = storedExportScalability({ enabled: true, ...custom })!;
+    expect(stored.quality!.textures).toEqual({ profile: "high", preset: "high" });
+    expect(stored.shadows).toEqual({ profile: "high", preset: "high" });
+    expect(stored.quality!.water).toEqual({ profile: "high", preset: "custom", meshDensity: 0.7 });
+    expect(normalizeExportScalability(JSON.parse(JSON.stringify(stored)))).toEqual({ enabled: true, ...custom });
+    expect(storedExportScalability(null)).toBeNull();
+  });
+
+  it("starts a package with the project's values only while it is on, and else with the packaging device's", () => {
+    expect(packagedScalability(null, device)).toBe(device);
+    expect(packagedScalability(undefined, device)).toBe(device);
+    expect(packagedScalability({ enabled: false, ...project }, device)).toBe(device);
+    expect(packagedScalability({ enabled: true, ...project }, device)).toEqual(project);
   });
 });

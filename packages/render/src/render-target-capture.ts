@@ -33,6 +33,7 @@ import { dueAtUpdateRate, sceneHonoursUpdateRates, takeUpdateRatePhase, updateRa
 import { authoredActorMatrices, authoredComponentActorTransform, authoredTransformMatrix } from "./authored-transform-matrices";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
+import { onContextRestored } from "./context-restore";
 import { DisplayConversion } from "./display-conversion";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
@@ -336,7 +337,18 @@ export class RenderTargetCaptures {
     this.releasePassLists = onPassListed(scene, (meshes, capture) => this.noteListed(meshes, capture));
     this.addedMesh = scene.onNewMeshAddedObservable.add(() => { this.rootsDirty = true; })!;
     this.removedMesh = scene.onMeshRemovedObservable.add(() => { this.rootsDirty = true; })!;
+    // After the first render from the restored context, which draws the shadow maps the captures sample.
+    onContextRestored(scene, () => { scene.onAfterRenderObservable.addOnce(() => this.drawAgain()); });
     scene.onDisposeObservable.addOnce(() => this.dispose());
+  }
+  /** The restored context's outputs are empty: every capture draws at the next render, a manual one that has drawn too. */
+  private drawAgain(): void {
+    for (const [actorId, capture] of this.captures) {
+      capture.due = true;
+      const guid = capture.settings.renderTargetGuid;
+      const target = guid ? this.targets.get(guid) : undefined;
+      if (target?.owner === actorId && target.published && !capture.settings.captureEveryFrame) capture.requested = true;
+    }
   }
   setAssets(targets: ReadonlyMap<string, RenderTargetPayload> = new Map(), textures: ReadonlyMap<string, RenderTargetTexturePayload> = new Map()): void {
     if (this.definitions === targets && this.textureDefinitions === textures) return;
@@ -683,7 +695,7 @@ export class RenderTargetCaptures {
       textures.push(texture);
       targets.push(this.textureDefinitions.get(guid)?.renderTargetGuid ?? undefined);
     }
-    const frame = this.scene.getEngine().frameId;
+    const frame = updateRateTick(this.scene);
     const camera = this.scene.activeCamera;
     // The camera's pose as it is now, not the matrices its last render left: this runs before the view's own update.
     if (camera) {
@@ -798,14 +810,14 @@ export class RenderTargetCaptures {
     return undefined;
   }
   /**
-   * A reflection or a capture is about to draw `meshes`: the outputs they sample are shown in the next frame too (a
+   * A reflection or a capture is about to draw `meshes`: the outputs they sample are shown in the next render too (a
    * reflection lists after this frame's captures drew). An output seen only through another capture's image is one
    * image further from a view; past `SHOWN_THROUGH_CAPTURES` it no longer counts, so captures that only show each
    * other stop once no view or reflection shows either.
    */
   private noteListed(meshes: readonly AbstractMesh[], capture?: string): void {
     if (!this.consumers.size) return;
-    const frame = this.scene.getEngine().frameId + 1;
+    const frame = updateRateTick(this.scene) + 1;
     const depth = capture === undefined ? 0 : (this.shown.get(capture)?.depth ?? 0) + 1;
     if (depth > SHOWN_THROUGH_CAPTURES) return;
     for (const mesh of meshes) {
@@ -824,7 +836,7 @@ export class RenderTargetCaptures {
     if (this.unplaced.has(guid)) return "unplaced Material";
     for (const [texture, definition] of this.textureDefinitions) if (definition.renderTargetGuid === guid && this.heldElsewhere.has(texture)) return "another Scene";
     const entry = this.shown.get(guid);
-    if (!entry || entry.frame < this.scene.getEngine().frameId) return null;
+    if (!entry || entry.frame < updateRateTick(this.scene)) return null;
     return entry.by;
   }
   /** Rebuilds the actor roots after any registration or mesh change; true when it did. */

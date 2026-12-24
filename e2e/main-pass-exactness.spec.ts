@@ -43,11 +43,12 @@ type Run = Awaited<ReturnType<typeof run>>;
 /**
  * Each run's frames, capture images and atlas pages are the same bytes: still, after the casters moved and a lattice
  * cage bent and turned (the reference redraws every sun cascade, the savings only those the changes reach), and
- * (`rewritten`) one frame after a sprite quad's and a tilemap chunk's notified geometry writes, which the maps follow, and
+ * (`rewritten`) one frame after a sprite quad's and a tilemap chunk's notified geometry writes, which the maps follow,
+ * (`walked`) after a box walked round a point light and a skinned strip bent, each frame redrawing only what they cover, and
  * (`cut`) while a cutout's holes move without notice, which redraws only the part of each sun cascade it covers.
  */
 function expectSameImages(current: Run, reference: Run) {
-  for (const stage of ["still", "moved", "rewritten", "cut"] as const) {
+  for (const stage of ["still", "moved", "rewritten", "walked", "cut"] as const) {
     const images = current[stage];
     const before = reference[stage];
     // Not blank: the view and each capture show the lit scene.
@@ -91,7 +92,7 @@ test("the main pass's and the captures' GPU savings change no pixel", async ({ p
   const summary = {
     renderer: current.renderer, stillTexelsPerFrame: { current: current.stillTexelsPerFrame, reference: reference.stillTexelsPerFrame },
     cutTexelsPerFrame: { current: current.cutTexelsPerFrame, reference: reference.cutTexelsPerFrame },
-    movedCounters: { current: current.movedCounters, reference: reference.movedCounters },
+    movedCounters: { current: current.movedCounters, reference: reference.movedCounters }, walk: { current: current.walk, reference: reference.walk },
     passes: { current: current.glFrame.passes, reference: reference.glFrame.passes }, calls,
     current: { still: digest(current.still), moved: digest(current.moved), rewritten: digest(current.rewritten), cut: digest(current.cut) },
     reference: { still: digest(reference.still), moved: digest(reference.moved), rewritten: digest(reference.rewritten), cut: digest(reference.cut) },
@@ -106,6 +107,10 @@ test("the main pass's and the captures' GPU savings change no pixel", async ({ p
   // reference, which redraws every cascade of every map that draws.
   expect(current.rewrittenTiles).toBeGreaterThan(0);
   expect(current.rewrittenTiles).toBeLessThan(reference.rewrittenTiles);
+  console.log(`a box walking round a point light, per frame, current vs reference: ${JSON.stringify(current.walk)} vs ${JSON.stringify(reference.walk)}`);
+  expect(current.walk.tilesPerFrame).toBeGreaterThan(0);
+  expect(current.walk.tilesPerFrame).toBeLessThan(reference.walk.tilesPerFrame);
+  expect(current.walk.texelsPerFrame).toBeLessThan(0.6 * reference.walk.texelsPerFrame);
   expect(current.cutTexelsPerFrame).toBeGreaterThan(0);
   expect(current.cutTexelsPerFrame).toBeLessThan(reference.cutTexelsPerFrame);
   // The reference redraws the High Quality capture's own sun map in every still frame; the savings draw none, the
@@ -160,6 +165,9 @@ test("the post chain's full-screen clears and the output copy's change no pixel"
   }
   console.log(`chain still frame passes, reference:\n${reference.glFrame.passes.join("\n")}\ncurrent:\n${current.glFrame.passes.join("\n")}`);
   expectSameImages(current, reference);
+  // A tile-based GPU's maps: most of the point light's faces stand on pages of their own, which are drawn whole or kept.
+  expect(current.walk.tilesPerFrame).toBeLessThan(reference.walk.tilesPerFrame);
+  expect(current.walk.texelsPerFrame).toBeLessThan(0.75 * reference.walk.texelsPerFrame);
   expectFullScreenClears(current, reference);
   // The chain ends at the view's half size: an output copy fills the backbuffer, starting from its clear.
   expect(current.glFrame.passes.filter((pass) => /^D v(0,0,128x128) c@\1 x1$/.test(pass)), current.glFrame.passes.join("\n")).toHaveLength(1);

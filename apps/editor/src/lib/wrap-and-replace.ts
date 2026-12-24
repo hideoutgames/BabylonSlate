@@ -4,14 +4,16 @@
  * and write the result as one change, so each is one Undo step.
  *
  * - Wrap With puts a new container where the first selected element (in hierarchy order) was: same parent, same order,
- *   that element's slot and, for an actor, its position. The selection moves into it in its order, each with the new
- *   parent's default slot (a grid gives each the next free cell). Boxes are created sized by their content where they
- *   can be (`wrapContainerProperties`), so wrapping changes the look as little as it can.
+ *   that element's slot and position. The selection moves into it in its order, each with the new parent's default
+ *   slot (a grid gives each the next free cell) and the Z-Order it drew at, which now counts from the container's.
+ *   Boxes are created sized by their content where they can be (`wrapContainerProperties`), so wrapping changes the
+ *   look as little as it can.
  * - Replace With changes a container's class in place: same id, name, parent, order, slot, Visibility, Size Limits,
  *   Render Transform and children. What both types have (Padding, Gap, Width and Height and their modes, Clipping)
  *   carries over; the rest takes the new type's defaults. Each child keeps the slot fields the new parent's schema has.
  */
 import {
+  identitySerializedTransform,
   isOverlayGridClass,
   isOverlaySlotBoxClass,
   normalizeOverlayLayoutContainer,
@@ -190,7 +192,7 @@ export function wrapSceneActors(scene: SerializedScene, actorIds: readonly strin
       ...wrapped,
       parentId: containerId,
       folderId: container.folderId,
-      transform: { ...actor.transform, position: [0, 0, actor.transform.position[2]] },
+      transform: { ...actor.transform, position: [0, 0, actor.transform.position[2] - first.transform.position[2]] },
     }, box ? slots[joined++] : undefined));
   });
   return { ...scene, actors };
@@ -279,8 +281,13 @@ export function wrapComponents<C extends ComponentRow>(components: readonly C[],
   components.forEach((component, index) => {
     if (index === indices[0]) next.push(container);
     if (!selected.has(component.id)) { next.push(component); return; }
-    const transform = component.transform ? { ...component.transform, position: [0, 0, component.transform.position[2]] as [number, number, number] } : component.transform;
-    next.push(withPropertySlot({ ...component, parentId: containerId, ...(transform ? { transform } : {}) }, slots[joined++]));
+    const depth = (component.transform?.position[2] ?? 0) - position[2]!;
+    const transform = component.transform ?? (depth === 0 ? undefined : identitySerializedTransform());
+    next.push(withPropertySlot({
+      ...component,
+      parentId: containerId,
+      ...(transform ? { transform: { ...transform, position: [0, 0, depth] } } : {}),
+    }, slots[joined++]));
   });
   return next;
 }

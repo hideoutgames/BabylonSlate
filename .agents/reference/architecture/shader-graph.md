@@ -144,6 +144,6 @@ Material, Material Function and Material Instance documents: the Babylon-free IR
 
 ## GLSL to Material
 
-- `convertGlslToMaterial(source, { name?, bindings? })` returns `{ ok, document, diagnostics }` or `{ ok: false, diagnostics }`; it validates and lowers but never saves or GPU-compiles. Output is an unlit translucent surface Material of ordinary nodes, no Custom GLSL.
+- `convertGlslToMaterial(source, { name?, bindings? })` returns `{ ok, document, diagnostics }` or `{ ok: false, diagnostics }`; it validates and lowers but never saves or GPU-compiles. Output is an unlit translucent surface Material of ordinary nodes, no Custom GLSL. `mod` becomes `a - b * floor(a / b)`, GLSL's definition: the Modulo node's result takes the sign of A.
 - Subset: one `main`, float/vector locals, arithmetic, swizzles, numeric uniforms, explicit `uv`/`time` bindings and listed builtins. Control flow, helper functions, samplers, arrays, matrices, booleans, integer math and macros fail with a source-line diagnostic and no partial output. Limits: 32768 characters, 4096 tokens, 64 nesting, 2048 nodes.
 - Exposed through the bundled GLSL to Material extension ([editor-extensions.md](editor-extensions.md)).

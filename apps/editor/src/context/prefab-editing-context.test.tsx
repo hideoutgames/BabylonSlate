@@ -53,7 +53,7 @@ function SelectionProbe() {
     setSelectedId,
     setSelectedIds,
     addComponent,
-    removeSelected,
+    removeComponents,
     components,
   } = usePrefabEditing();
   return (
@@ -101,9 +101,16 @@ function SelectionProbe() {
       <button
         type="button"
         data-testid="remove-selected"
-        onClick={removeSelected}
+        onClick={() => removeComponents(selectedIds)}
       >
         Remove
+      </button>
+      <button
+        type="button"
+        data-testid="remove-others"
+        onClick={() => removeComponents(components.map((component) => component.id).filter((id) => !selectedIds.includes(id)))}
+      >
+        Remove Others
       </button>
     </>
   );
@@ -591,6 +598,23 @@ describe("PrefabEditingContext batch transforms", () => {
     );
   });
 
+  it("stores a dropped child of a Spring Arm without the arm's offset, which the preview shows it at", () => {
+    const arm = { id: "arm", classId: "SpringArmComponent", parentId: null, properties: { armLength: 4 },
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } };
+    documentOverrides.value = { openDocuments: [{
+      id: "graph:assets/Hero.class.hasset",
+      ref: { kind: "graph", path: "assets/Hero.class.hasset" },
+      content: { nodes: [], edges: [], members: [], components: [arm, { ...createMeshComponent("box", "box"), parentId: "arm" }] },
+    }] };
+    // The preview places the box at the arm's end, 4 behind it; the drop lowered it by 2 from there.
+    render(<PrefabEditingProvider><BatchTransformProbe changes={[
+      { componentId: "box", transform: { position: [1, -2, -4], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } },
+    ]} /></PrefabEditingProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Commit Transforms" }));
+    const stored = applyGraphChange.mock.lastCall![1].components!.find((component) => component.id === "box")!;
+    expect(stored.transform!.position).toEqual([1, -2, 0]);
+  });
+
   it("leaves the document clean when no component can move", () => {
     render(
       <PrefabEditingProvider>
@@ -707,7 +731,7 @@ describe("PrefabEditingContext selection", () => {
     expect(ids.endsWith(primary)).toBe(true);
   });
 
-  it("removeSelected deletes every selected local component", () => {
+  it("removeComponents deletes every selected local component", () => {
     render(
       <PrefabEditingProvider>
         <SelectionProbe />
@@ -726,6 +750,37 @@ describe("PrefabEditingContext selection", () => {
     expect(screen.getByTestId("prefab-primary-id").textContent).toBe(
       PREFAB_ROOT_ID,
     );
+  });
+
+  it("removeComponents keeps a selection it does not delete", () => {
+    documentOverrides.value = {
+      openDocuments: [{
+        id: "graph:assets/Hero.class.hasset",
+        ref: { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero Class" },
+        content: {
+          nodes: [], edges: [], members: [],
+          components: [
+            { id: "prefab-mesh", classId: "MeshComponent", properties: {}, parentId: null },
+            { id: "light", classId: "PointLightComponent", properties: {}, parentId: null },
+          ],
+        },
+        layout: null,
+        dirty: false,
+      }],
+    };
+    render(
+      <PrefabEditingProvider>
+        <SelectionProbe />
+      </PrefabEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("select-mesh-exclusive"));
+    applyGraphChange.mockClear();
+    fireEvent.click(screen.getByTestId("remove-others"));
+    expect(applyGraphChange).toHaveBeenCalledExactlyOnceWith(
+      "graph:assets/Hero.class.hasset",
+      expect.objectContaining({ components: [expect.objectContaining({ id: "prefab-mesh" })] }),
+    );
+    expect(screen.getByTestId("prefab-selected-ids").textContent).toBe("prefab-mesh");
   });
 
   it("merges assetGuid onto MeshComponent defaults and parents under the selected row", () => {

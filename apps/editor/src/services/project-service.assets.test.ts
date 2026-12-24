@@ -19,6 +19,8 @@ import {
   serializeFoliageProperties,
   type SerializedGraph,
   type SerializedScene,
+  StorageNotFoundError,
+  StorageWriteConflictError,
 } from "@haptic/core";
 import {
   decodeAssetDocument,
@@ -148,6 +150,74 @@ async function scaffolded(authentic = false) {
 }
 
 describe("project documents as .hasset", () => {
+  it("saves a document with one lookup and one write", async () => {
+    const { service, storage } = await scaffolded();
+    const calls: string[] = [];
+    for (const name of ["exists", "stat", "mkdir", "readdir", "readBinary", "readBinaryRange", "writeBinary", "remove"] as const) {
+      const call = (storage[name] as (...args: unknown[]) => Promise<unknown>).bind(storage);
+      vi.spyOn(storage, name).mockImplementation(((path: string, ...args: unknown[]) => { calls.push(`${name} ${path}`); return call(path, ...args); }) as never);
+    }
+    const path = "assets/Fresh/Speed.floatcurve.hasset";
+    const curve = (value: number) => ({ keys: [{ time: 0, value }] });
+    await service.saveDocument("float-curve", path, curve(1));
+    expect(calls).toEqual([`exists ${path}`, `writeBinary ${path}`]);
+    // A save over a file reads its header, checks the chunk it replaces, and takes its time, which says whether something
+    // else changed it.
+    calls.length = 0;
+    await service.saveDocument("float-curve", path, curve(2));
+    expect(calls).toEqual([`readBinaryRange ${path}`, `readBinaryRange ${path}`, `stat ${path}`, `writeBinary ${path}`]);
+    expect(service.registry!.getByPath(path)?.mtime).toBe((await storage.stat(path)).mtime);
+  });
+
+  // Android reports any file it cannot open as not found.
+  it.each([["indexed", true], ["unindexed", false]])("never overwrites an %s file that storage has but says it cannot find", async (_, indexed) => {
+    const { service, storage } = await scaffolded();
+    const path = "assets/Speed.floatcurve.hasset";
+    if (indexed) await service.saveDocument("float-curve", path, { keys: [{ time: 0, value: 1 }] });
+    else await storage.writeBinary(path, new Uint8Array([1, 2, 3]));
+    const before = await storage.readBinary(path);
+    const refuse = (name: "readBinary" | "readBinaryRange") => vi.spyOn(storage, name).mockImplementation((file: string) => Promise.reject(new StorageNotFoundError(file)));
+    const refusals = [refuse("readBinary"), refuse("readBinaryRange")];
+    await expect(service.saveDocument("float-curve", path, { keys: [{ time: 0, value: 2 }] })).rejects.toThrow("could not be read, so it was not overwritten");
+    for (const refusal of refusals) refusal.mockRestore();
+    expect(await storage.readBinary(path)).toEqual(before);
+  });
+
+  it("refuses a save whose first read of the file fails, which would lose the Class's parent", async () => {
+    const { service, storage } = await scaffolded();
+    const path = "assets/Hero.class.hasset";
+    await service.saveDocument("graph", path, { nodes: [], edges: [] }, { parentClass: "Character" });
+    const before = await storage.readBinary(path);
+    // In use until the save has tried the header and then the whole file.
+    let busy = true;
+    const range = storage.readBinaryRange.bind(storage), whole = storage.readBinary.bind(storage);
+    vi.spyOn(storage, "readBinaryRange").mockImplementation((...args) => busy ? Promise.reject(new Error("The file is in use.")) : range(...args));
+    vi.spyOn(storage, "readBinary").mockImplementation((...args) => {
+      if (!busy) return whole(...args);
+      busy = false;
+      return Promise.reject(new Error("The file is in use."));
+    });
+    const edited = { nodes: [{ id: "begin", type: "event.beginPlay", position: { x: 0, y: 0 }, data: {} }], edges: [] };
+    await expect(service.saveDocument("graph", path, edited)).rejects.toThrow("could not be read, so it was not overwritten");
+    expect(await storage.readBinary(path)).toEqual(before);
+    await service.saveDocument("graph", path, edited);
+    expect(service.registry!.getByPath(path)?.header.parentClass).toBe("Character");
+  });
+
+  it("leaves a file that another program made at a new document's path after the save looked for one", async () => {
+    const { service, storage } = await scaffolded();
+    const path = "assets/Speed.floatcurve.hasset";
+    const theirs = new Uint8Array([1, 2, 3]);
+    const exists = storage.exists.bind(storage);
+    vi.spyOn(storage, "exists").mockImplementationOnce(async (asked) => {
+      const found = await exists(asked);
+      await storage.writeBinary(path, theirs);
+      return found;
+    });
+    await expect(service.saveDocument("float-curve", path, { keys: [{ time: 0, value: 1 }] })).rejects.toThrow(StorageWriteConflictError);
+    expect(await storage.readBinary(path)).toEqual(theirs);
+  });
+
   it.each(["rename", "move"])("restores saved Scene and Class tabs by GUID after a %s", async (operation) => {
     const { service, storage, loaded } = await scaffolded();
     const documents = new DocumentService();

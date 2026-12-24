@@ -33,6 +33,7 @@ import {
   type MaterialParameterValue,
 } from "@haptic/core";
 import { DECAL_INSTANCE_ATTRIBUTES, DECAL_PASS_UNIFORMS, DECAL_SCENE_DEPTH_SAMPLER } from "./decal-projection-block";
+import { onContextRestored } from "./context-restore";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { resolveSceneRenderingQuality, sceneRenderingSettings } from "./render-settings";
 import { ManagedShadowObjectRendererTask } from "./framegraph-managed-shadows";
@@ -305,6 +306,14 @@ export class SceneDecalHost {
   constructor(scene: Scene) {
     this.scene = scene;
     scene.onDisposeObservable.addOnce(() => this.dispose());
+    // The instance rows' buffers belong to no geometry: each slot makes its own again with its next draw. The lost
+    // context's are not deleted, which the restored one refuses.
+    onContextRestored(scene, () => {
+      for (const slot of this.slots.values()) {
+        slot.buffers = {};
+        slot.capacity = 0;
+      }
+    });
   }
 
   get revision(): number {
@@ -904,9 +913,8 @@ export class SceneDecalHost {
         this.totalDraws += 1;
       }
       for (const material of [...this.firstDraws]) {
-        const slot = this.slots.get(material);
-        if (!slot || isDisposedNodeMaterial(material, this.scene)) { this.firstDraws.delete(material); continue; }
-        if (draw(slot, [], false)) this.firstDraws.delete(material);
+        if (!this.slots.has(material) || isDisposedNodeMaterial(material, this.scene)) { this.firstDraws.delete(material); continue; }
+        if (draw(this.slotFor(material, 1), [], false)) this.firstDraws.delete(material);
       }
     } finally {
       engine.setAlphaMode(Constants.ALPHA_DISABLE);
@@ -923,8 +931,7 @@ export class SceneDecalHost {
     this.dynamicPool.length = 0;
     this.batches.length = 0;
     this.releaseEntries();
-    for (const slot of this.slots.values()) slot.cube.dispose();
-    this.slots.clear();
+    for (const material of [...this.slots.keys()]) this.dropSlot(material);
     this.firstDraws.clear();
   }
 }

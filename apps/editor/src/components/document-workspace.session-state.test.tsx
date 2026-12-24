@@ -7,6 +7,7 @@ import { EditorSessionStateProvider } from "../context/editor-session-state-cont
 import { useValidation, ValidationProvider } from "../context/validation-context";
 import type { Diagnostic } from "@haptic/scripting";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { useSceneEditing } from "../context/scene-editing-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import {
@@ -22,6 +23,9 @@ const state = vi.hoisted(() => ({
   mounted: null as Set<string> | null,
   passthrough: ({ children }: { children: ReactNode }) => children,
   selectComponent: vi.fn(),
+  setSceneMode: vi.fn(),
+  /** What a project search result still has to show. */
+  search: { pendingTarget: null as import("@haptic/assets").SearchOpenTarget | null, clearPendingTarget: vi.fn() },
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => {
@@ -36,6 +40,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     registerDockviewApi: () => {},
     captureLayoutForId: () => {},
     unregisterDockviewApi: () => {},
+    setSceneMode: state.setSceneMode,
   };
 }));
 vi.mock("../lib/document-working-set", () => ({
@@ -55,12 +60,10 @@ vi.mock("../context/nav-bake-context", () => ({
 vi.mock("../context/prefab-editing-context", () => ({
   PrefabEditingProvider: state.passthrough,
   usePrefabEditing: () => ({ setSelectedId: state.selectComponent }),
-}));
-vi.mock("../context/graph-editing-context", () => ({
-  GraphEditingProvider: state.passthrough,
+  useOptionalPrefabEditing: () => null,
 }));
 vi.mock("../context/project-search-context", () => ({
-  useProjectSearch: () => ({ pendingTarget: null, clearPendingTarget: () => {} }),
+  useProjectSearch: () => state.search,
 }));
 vi.mock("../shell/dockview-shell", () => ({
   DockviewShell: () => <ViewProbe />,
@@ -85,6 +88,8 @@ function ViewProbe() {
   const { documentId: id } = useDocumentWorkspace();
   const { saveEditorCameraPose, loadEditorCameraPose, selectedActorIds } = useSceneEditing();
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(id);
+  const { setSelectedMemberId } = useGraphEditing();
+  const { selectedMemberId } = useGraphSelection();
   const liveCamera = useRef<EditorCameraSessionState | null>(null);
   const [restored, setRestored] = useState<EditorCameraSessionState | null>(null);
   useEffect(() => {
@@ -97,6 +102,7 @@ function ViewProbe() {
   return (
     <div data-testid={`view:${id}`}>
       <span data-testid="selected">{selectedActorIds.join(",")}</span>
+      <button type="button" data-testid="member" onClick={() => setSelectedMemberId("health")}>{selectedMemberId}</button>
       <span data-testid="camera">
         {restored ? `radius ${restored.pose3d?.radius}` : "default"}
       </span>
@@ -152,6 +158,8 @@ const heroId = documentId({ kind: "graph", path: HERO });
 beforeEach(() => {
   state.service = new DocumentService();
   state.mounted = null;
+  state.search.pendingTarget = null;
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
@@ -271,5 +279,64 @@ describe("selection from a focused diagnostic", () => {
     render(<ValidationProvider scopeKey={heroId}>{editor()}<Focus diagnostic={problem(heroId, { componentId: "label" })} /></ValidationProvider>);
     fireEvent.click(screen.getByText("Focus"));
     expect(state.selectComponent).toHaveBeenCalledWith("label");
+  });
+
+  it("selects the Class member a focused row is about, and again once something else was selected", async () => {
+    await open("graph", HERO);
+    const row = problem("event", { assetGuid: HERO, memberId: "stats" });
+    render(<ValidationProvider scopeKey={heroId}>{editor()}<Focus diagnostic={row} /></ValidationProvider>);
+    const member = () => view(heroId).getByTestId("member");
+    fireEvent.click(screen.getByText("Focus"));
+    expect(member().textContent).toBe("stats");
+    fireEvent.click(member());
+    expect(member().textContent).toBe("health");
+    fireEvent.click(screen.getByText("Focus"));
+    expect(member().textContent).toBe("stats");
+  });
+});
+
+describe("a project search result", () => {
+  const level = "assets/Level.scene.hasset";
+  const levelId = documentId({ kind: "scene", path: level });
+  const selectedMembers = () => screen.getAllByTestId("member").map((element) => element.textContent);
+
+  it("waits for its Scene's tab, then shows a script's variable in Script mode and an actor in Design", async () => {
+    // The open Scene asks about its unsaved changes before this one opens.
+    state.search.pendingTarget = { kind: "script-member", graphPath: level, host: "Scene", memberId: "speed" };
+    const { rerender } = render(editor());
+    expect(state.setSceneMode).not.toHaveBeenCalled();
+    await open("scene", level);
+    rerender(editor());
+    expect(state.setSceneMode.mock.calls).toEqual([[levelId, "script"]]);
+    expect(selectedMembers()).toEqual(["speed"]);
+    expect(state.search.clearPendingTarget).toHaveBeenCalledTimes(1);
+
+    state.setSceneMode.mockClear();
+    state.service.setLayout(levelId, { sceneMode: "script" });
+    state.search.pendingTarget = { kind: "scene-actor", scenePath: level, sceneType: "Scene", actorId: "guard" };
+    rerender(editor());
+    expect(state.setSceneMode.mock.calls).toEqual([[levelId, "design"]]);
+    // Script mode keeps the viewport's docks mounted behind its own.
+    expect(screen.getAllByTestId("selected").map((element) => element.textContent)).toEqual(["guard", "guard"]);
+  });
+
+  it("opens a function at its node, selecting no member, and leaves another Scene mode alone for an actor", async () => {
+    await open("scene", level);
+    state.service.setLayout(levelId, { sceneMode: "landscape" });
+    state.search.pendingTarget = { kind: "scene-actor", scenePath: level, sceneType: "Scene", actorId: "guard" };
+    const { rerender } = render(editor());
+    expect(state.setSceneMode).not.toHaveBeenCalled();
+    state.search.pendingTarget = { kind: "script-member", graphPath: level, host: "Scene", memberId: "open", nodeId: "open-input" };
+    rerender(editor());
+    expect(state.setSceneMode.mock.calls).toEqual([[levelId, "script"]]);
+    expect(selectedMembers()).toEqual([""]);
+  });
+
+  it("selects a Class's variable without changing a Scene mode", async () => {
+    await open("graph", HERO);
+    state.search.pendingTarget = { kind: "script-member", graphPath: HERO, host: "Class", memberId: "lives" };
+    render(editor());
+    expect(selectedMembers()).toEqual(["lives"]);
+    expect(state.setSceneMode).not.toHaveBeenCalled();
   });
 });

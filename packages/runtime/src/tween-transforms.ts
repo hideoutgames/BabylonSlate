@@ -2,12 +2,12 @@ import {
   cloneTweenValue, identityTransform, normalizeQuat, rotatorToQuat,
   type Transform, type TweenTransformSpace,
 } from "@haptic/core";
-import { Actor, ActorComponent } from "@haptic/object-model";
+import { Actor, ActorComponent, writeObservedTransform } from "@haptic/object-model";
 import {
   actorChainWorldTransform, actorParentGuid, composeParentChildTransform, copyTransform,
   inverseQuaternion, multiplyQuaternion, relativeTransform, rotateVector,
 } from "./actor-world-transform";
-import { springArmSocketOffset } from "./spring-arm-socket";
+import { componentChildFrame } from "./spring-arm-socket";
 
 export type TweenTransformTarget = Actor | ActorComponent;
 export type TweenTransformChannel = "position" | "rotation" | "scale" | "transform";
@@ -82,14 +82,7 @@ function parentFrame(target: TweenTransformTarget, findActor: ActorLookup): Tran
   let frame = actorChainWorldTransform(target.owner!, findActor);
   const chain = componentParents(target);
   if (!frame || !chain) return null;
-  for (let index = chain.length - 1; index >= 0; index--) {
-    const parent = chain[index]!;
-    frame = composeParentChildTransform(frame, parent.transform);
-    const socket = springArmSocketOffset(parent);
-    if (socket) frame = composeParentChildTransform(frame, {
-      ...identityTransform(), position: { x: socket[0], y: socket[1], z: socket[2] },
-    });
-  }
+  for (let index = chain.length - 1; index >= 0; index--) frame = componentChildFrame(frame, chain[index]!);
   return frame;
 }
 
@@ -169,9 +162,7 @@ export function applyTweenTransform(
     if (sample.scale) next.scale = sample.scale;
   }
   if (!cloneTweenValue("transform", next)) return false;
-  // Preserve transform and untouched-channel identity for existing readers.
-  if (sample.position) Object.assign(target.transform.position, next.position);
-  if (sample.rotation) Object.assign(target.transform.rotation, next.rotation);
-  if (sample.scale) Object.assign(target.transform.scale, next.scale);
+  // In place, with one notification for the whole sample; readers keep the transform and its channels.
+  writeObservedTransform(target.transform, next);
   return true;
 }

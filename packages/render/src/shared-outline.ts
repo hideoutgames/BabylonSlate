@@ -87,7 +87,7 @@ export class SharedOutlineOwner {
   identityRevision = 0;
   /** Bumps whenever an instance source gains or loses its identity stream, which dirties that source's attributes. */
   sourceRevision = 0;
-  private readonly stopWatchingMeshes: () => void;
+  private readonly stopWatching: () => void;
 
   private constructor(scene: Scene) {
     this.scene = scene;
@@ -97,8 +97,18 @@ export class SharedOutlineOwner {
       const record = this.sources.get(mesh as Mesh);
       if (record) this.releaseSource(mesh as Mesh, record);
     });
-    this.stopWatchingMeshes = () => {
+    // The passes' buffers are this owner's alone, so no rebuild after a lost context reaches them, and unchanged
+    // identities would never upload again: every pass makes its buffer anew.
+    const engine = scene.getEngine();
+    const restored = engine.onContextRestoredObservable.add(() => {
+      for (const record of this.sources.values()) {
+        for (const buffer of record.buffers.values()) this.releaseBuffer(buffer);
+        record.buffers.clear();
+      }
+    });
+    this.stopWatching = () => {
       scene.onNewMeshAddedObservable.remove(added); scene.onMeshRemovedObservable.remove(removed);
+      engine.onContextRestoredObservable.remove(restored);
     };
     scene.onDisposeObservable.addOnce(() => this.dispose());
   }
@@ -175,7 +185,6 @@ export class SharedOutlineOwner {
     const newKeys = [...keys].filter((key) => !this.identities.has(key));
     if (newKeys.length > this.identityRoom)
       throw new Error("Shared outline identity capacity (65,535 actor keys) exceeded.");
-    const next = new Map<AbstractMesh, number>();
     const requiredSources = new Set<Mesh>();
     for (const mesh of requested.keys()) {
       if (!mesh.hasThinInstances && (mesh.isAnInstance || mesh.hasInstances)) {
@@ -194,7 +203,6 @@ export class SharedOutlineOwner {
       throw error;
     }
     for (const key of newKeys.sort()) this.identities.set(key, this.identities.size + 1);
-    for (const [mesh, key] of requested) next.set(mesh, this.identities.get(key)!);
     // A source admitted by a mask draw (an occluder's, or a LOD level's) is not
     // a requested target. Releasing it here would register it again on the next
     // draw and dirty its attributes, so a membership change would churn them.
@@ -207,7 +215,7 @@ export class SharedOutlineOwner {
       else this.releaseSource(source, record);
     }
     this.meshIdentity.clear();
-    for (const [mesh, id] of next) this.meshIdentity.set(mesh, id);
+    for (const [mesh, key] of requested) this.meshIdentity.set(mesh, this.identities.get(key)!);
     this.liveKeys = keys;
     this.publishIdentities(kept);
   }
@@ -304,7 +312,12 @@ export class SharedOutlineOwner {
     if (replacement) this.invalidateBindings(source, pass);
   }
   private retireBuffer(record: BufferRecord): void {
-    record.buffer.dispose(); this.bufferBytes -= record.data.byteLength;
+    record.buffer.dispose();
+    this.releaseBuffer(record);
+  }
+  /** Gives up a buffer's reservation: its handle is disposed, or belonged to a lost context (which deletes nothing). */
+  private releaseBuffer(record: BufferRecord): void {
+    this.bufferBytes -= record.data.byteLength;
     this.trackRelease(releaseManagedRenderLeaseAfterDisposal(this.scene.getEngine(), record.lease));
   }
   private releaseSource(source: Mesh, record: SourceRecord): void {
@@ -365,7 +378,7 @@ export class SharedOutlineOwner {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.stopWatchingMeshes();
+    this.stopWatching();
     for (const view of [...this.views]) view.dispose();
     for (const [source, record] of this.sources) this.releaseSource(source, record);
     this.meshIdentity.clear(); owners.delete(this.scene);
@@ -427,7 +440,7 @@ export class SharedOutlineView {
     if (this.isDisposed) throw new Error("Shared outline view is disposed.");
     // An unchanged snapshot, the common case, validates and normalizes nothing.
     const next = this.matchesContributions(entries) ? null
-      : new Map([...entries].map(([key, entry]) => [key, normalizedContribution(key, entry)]));
+      : new Map([...entries].map(([key, entry]) => [key, normalizedContribution(key, entry, this.contributions.get(key))]));
     const nextOccluders = occluders ? [...new Set(occluders)] : null;
     const contributionsChanged = !!next && (next.size !== this.contributions.size || [...next].some(([key, value]) => {
       const previous = this.contributions.get(key); return !previous || !sameContribution(previous, value);
@@ -531,7 +544,7 @@ export class SharedOutlineView {
         this.styles.set(group, replacement); this.styleUploads++;
       } else if (previous) {
         const data = arrays.get(group)!;
-        if (data.some((value, index) => value !== previous.data[index])) {
+        if (!sameValues(data, previous.data)) {
           previous.texture.update(data); previous.data = data; this.styleUploads++;
         }
       }
@@ -675,6 +688,11 @@ export class SharedOutlineView {
     this.membersInView.clear();
   }
 }
+/** Equal lengths are the caller's; a plain loop, since these tables hold thousands of values. */
+function sameValues(a: Float32Array, b: Float32Array): boolean {
+  for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false;
+  return true;
+}
 const lacksSceneDepth = (mesh: AbstractMesh) => !writesSceneDepth(mesh);
 function sameContribution(a: SharedOutlineContribution, b: SharedOutlineContribution): boolean {
   return a.kind === b.kind && a.width === b.width && !!a.throughMeshes === !!b.throughMeshes &&
@@ -699,7 +717,21 @@ function matchesStored(stored: SharedOutlineContribution, input: SharedOutlineCo
   }
   return true;
 }
-function normalizedContribution(key: string, input: SharedOutlineContribution): SharedOutlineContribution {
+/**
+ * `copies` in the order `previous` (the last publish's sorted targets) has them, then the rest in input order: a
+ * snapshot that gained or lost a few targets is then one sorted run and a short tail, which sorts in linear time.
+ */
+function likePrevious<T extends { target: SharedOutlineTarget }>(copies: readonly T[], previous: readonly SharedOutlineTarget[]): T[] {
+  const places = new Map(previous.map((target, index) => [target.key, index]));
+  const kept: (T | undefined)[] = new Array(previous.length).fill(undefined), rest: T[] = [];
+  for (const copy of copies) {
+    const place = places.get(copy.target.key);
+    if (place === undefined || kept[place]) rest.push(copy);
+    else kept[place] = copy;
+  }
+  return [...kept.filter((copy) => copy !== undefined), ...rest];
+}
+function normalizedContribution(key: string, input: SharedOutlineContribution, previous?: SharedOutlineContribution): SharedOutlineContribution {
   if (!key || !["global", "component", "selection"].includes(input.kind) ||
     !Number.isFinite(input.width) || input.width < 0.25 || input.width > SHARED_OUTLINE_MAX_WIDTH ||
     input.color.length !== 3 || input.color.some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
@@ -710,7 +742,8 @@ function normalizedContribution(key: string, input: SharedOutlineContribution): 
     input.distanceFade.start < 0 || !Number.isFinite(Math.fround(input.distanceFade.end)) ||
     Math.fround(input.distanceFade.end) <= Math.fround(input.distanceFade.start)))
     throw new Error("Only global outlines accept a finite increasing distance fade range.");
-  const copies = input.targets.map((target, index) => ({ target: { key: target.key, meshes: [...target.meshes] }, index }));
+  const unsorted = input.targets.map((target, index) => ({ target: { key: target.key, meshes: [...target.meshes] }, index }));
+  const copies = previous ? likePrevious(unsorted, previous.targets) : unsorted;
   copies.sort((a, b) => a.target.key.localeCompare(b.target.key));
   const normalized: SharedOutlineContribution = { ...input, distanceFade: input.distanceFade ? { ...input.distanceFade } : undefined,
     color: [...input.color], targets: copies.map((copy) => copy.target) };
@@ -721,15 +754,16 @@ function sameTargets(a: SharedOutlineContribution, b: SharedOutlineContribution)
   return a.targets.length === b.targets.length &&
     a.targets.every((target, index) => target.key === b.targets[index]!.key && sameMeshes(target.meshes, b.targets[index]!.meshes));
 }
-/** Equal length and membership; a Set keeps unchanged whole-scene snapshots linear. */
 /** The same meshes in the same order. */
 function sameOrder(a: readonly AbstractMesh[], b: readonly AbstractMesh[]): boolean {
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false;
   return true;
 }
+/** Equal length and membership: in the same order, the common case, without a Set, which keeps any other order linear. */
 function sameMeshes(a: readonly AbstractMesh[], b: readonly AbstractMesh[]): boolean {
   if (a.length !== b.length) return false;
+  if (sameOrder(a, b)) return true;
   const members = new Set(b);
   return a.every((mesh) => members.has(mesh));
 }

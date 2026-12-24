@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, createDefaultSceneLayer } from "@haptic/core";
 import { compileGraph, ENGINE_SEED_STRUCT_ID, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry, localVariablePreamble } from "@haptic/scripting-nodes";
+import { ownValue } from "./code-values";
 import type { CompiledScript } from "./script-host";
 import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
@@ -130,6 +131,27 @@ describe("Array, Map and Tag nodes change the variable wired to their Target", (
     expect(scenario.logs("A")).toEqual(["5"]);
     expect(actor("hero").getVariable("Lookup")).toEqual(new Map());
     expect(scenario.diagnostics()).toEqual([]);
+  });
+
+  it("Set Map Value finds the Vector key a Code class put in the Map in place", async () => {
+    const lookup = { variableName: "Lookup", typeId: "int", container: "map", keyTypeId: "vec3", implicitSelf: true };
+    const g = graph([
+      n("tick", "flow.event.tick"),
+      n("set", "map.set", { "default:key": { x: 2, y: 0, z: 0 }, "default:value": 9 }), n("target", "variables.get", lookup),
+    ], [wire("tick", "execOut", "set", "execIn"), wire("target", "value", "set", "target")]);
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Hero", graph: g })], actors: [createActor("hero", "hero", { classId: "Hero" })],
+    });
+    const hero = scenario.runtime.getWorld().getActors().find((entry) => entry.guid === "hero")!;
+    const own = ownValue(hero, new Map(), (value) => hero.setVariable("Lookup", value)) as Map<unknown, unknown>;
+    await scenario.tick();
+    expect([...own]).toEqual([[{ x: 2, y: 0, z: 0 }, 9]]);
+
+    own.clear();
+    own.set({ x: 2, y: 0, z: 0 }, 5);
+    await scenario.tick();
+    expect([...own]).toEqual([[{ x: 2, y: 0, z: 0 }, 9]]);
+    scenario.stop();
   });
 
   it("changes an inherited variable and another object's variable through its Get", async () => {

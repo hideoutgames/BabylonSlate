@@ -7,6 +7,7 @@ import {
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import type { runTriplanarProof } from "../apps/editor/src/testing/triplanar-proof";
 import { createDefaultMaterialDocument, type MaterialDocument, type MaterialPreviewMesh } from "../packages/shader-graph/src/document";
 import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, openContentBrowser, openMainScene, selectContentBrowserAssetsFolder } from "./open-test-project";
@@ -306,4 +307,14 @@ test("an image sampled through a Material with plain UVs is upright on every eng
   }
   writeFileSync(testInfo.outputPath("uv-orientation.json"), JSON.stringify(matrix, null, 2));
   if (SHOT_DIR) writeFileSync(`${SHOT_DIR}/uv-orientation.json`, JSON.stringify(matrix, null, 2));
+});
+
+test("Triplanar shows an image upright and the right way round on every side of a box", async ({ page }) => {
+  await page.goto("/?test=1&triplanarProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __triplanarProof?: unknown }).__triplanarProof === "function");
+  const sides = await page.evaluate(() => (window as unknown as { __triplanarProof: typeof runTriplanarProof }).__triplanarProof());
+  const image = { TL: "green", TR: "blue", BL: "red", BR: "yellow" };
+  expect(Object.fromEntries(sides.map(({ side, topLeft, topRight, bottomLeft, bottomRight }) =>
+    [side, { TL: colourName(topLeft), TR: colourName(topRight), BL: colourName(bottomLeft), BR: colourName(bottomRight) }])))
+    .toEqual({ "front (-Z)": image, "back (+Z)": image, "left (-X)": image, "right (+X)": image, "top (+Y)": image, "bottom (-Y)": image });
 });

@@ -34,6 +34,9 @@ function fitToolbar(root: HTMLElement, registry: OverflowRegistry): void {
   for (const wrapper of wrappers) wrapper.style.display = "";
   if (trigger) trigger.style.display = "none";
   const tracks = Array.from(root.querySelectorAll<HTMLElement>("[data-overflow-track]"));
+  // Content packed to a track's end or centre overflows past its start, which `scrollWidth` leaves out: every track is
+  // measured packed to its start.
+  for (const track of tracks) track.style.justifyContent = "flex-start";
   const priorityOf = (wrapper: HTMLElement) => registry.entries.get(wrapper.dataset.overflowId ?? "")?.priority;
   const tiers = [
     ...new Set(
@@ -51,6 +54,7 @@ function fitToolbar(root: HTMLElement, registry: OverflowRegistry): void {
     }
     if (hidden.size > 0 && trigger) trigger.style.display = "";
   }
+  for (const track of tracks) track.style.justifyContent = "";
   registry.setCollapsed(
     wrappers.filter((wrapper) => hidden.has(wrapper)).map((wrapper) => wrapper.dataset.overflowId ?? ""),
   );

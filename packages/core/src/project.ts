@@ -11,6 +11,7 @@ import { normalizeEnvironmentLightingSettings, type EnvironmentLightingSettings 
 import { DEFAULT_RENDER_EFFECTS, normalizeRenderEffectsSettings, type RenderEffectsSettings } from "./render-effects";
 import { normalizeWaterProjectSettings, type WaterProjectSettings } from "./water-settings";
 import { DEFAULT_ANTI_ALIASING_METHOD, isAntiAliasingMethod, type AntiAliasingMethod } from "./render-quality";
+import { normalizeExportScalability, type ExportScalability } from "./scalability-settings";
 import { normalizeShadowProjectSettings, type ShadowProjectSettings } from "./shadows";
 import type { ExtensionJsonValue } from "./extension-library";
 import type { ProjectAppearance } from "./project-appearance";
@@ -114,7 +115,8 @@ export interface AudioProjectSettings {
 
 /**
  * The project's authored rendering settings. Scalability (quality groups and Shadows) is not here: it belongs to the
- * device (`ScalabilitySettings`), and what renders is the two together (`RenderSettings`).
+ * device (`ScalabilitySettings`), and what renders is the two together (`RenderSettings`). A project may fix what its
+ * packages start with (`ProjectSettings.exportScalability`).
  */
 export interface RenderProjectSettings {
   mode?: RenderMode;
@@ -286,6 +288,11 @@ export interface ProjectSettings {
   extensionSettings: Record<string, Record<string, ExtensionJsonValue>>;
   /** Named export presets; each may override plugin enablement (layer 3). */
   exportPresets: ExportPreset[];
+  /**
+   * The Scalability this project's packages start with instead of the packaging device's
+   * (`packagedScalability`); null until first turned on.
+   */
+  exportScalability: ExportScalability | null;
   /**
    * Storage folders (`assets/Weapons`) whose assets always ship, with their
    * subfolders, even when nothing references them. Editor-only assets and
@@ -1083,6 +1090,7 @@ export function normalizeProjectSettings(
     extensionOverrides: normalizePluginOverrides(settings?.extensionOverrides),
     extensionSettings: normalizeExtensionSettingValues(settings?.extensionSettings),
     exportPresets: normalizeExportPresets(settings?.exportPresets),
+    exportScalability: normalizeExportScalability(settings?.exportScalability),
     alwaysPackageFolders: normalizeAlwaysPackageFolders(settings?.alwaysPackageFolders),
     appIdentity: normalizeAppIdentity(settings?.appIdentity),
     sourceControl: normalizeSourceControl(settings?.sourceControl),

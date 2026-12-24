@@ -409,6 +409,43 @@ describe("Water contact field", () => {
       field.dispose();
     });
 
+    it.each([["nothing else moves", 0], ["some objects move every frame", 4]])(
+      "keeps the contacts of more objects than one interval slices up with a surface that never stops, while %s", (_name, movers) => {
+        // Starting a re-cut while the last one still slices throws its windows away, so only the nearest would ever be built.
+        setup();
+        // Every window is seen: an unseen one waits longer than the interval on purpose.
+        const camera = new FreeCamera("camera", new Vector3(0, 40 * M, -40 * M), scene);
+        camera.setTarget(Vector3.Zero()); scene.activeCamera = camera;
+        const cones = Array.from({ length: 24 }, (_, i) => {
+          const cone = MeshBuilder.CreateCylinder(`cone ${i}`, { diameterTop: 0, diameterBottom: 2 * M, height: 4 * M, tessellation: 16 }, scene);
+          cone.position.x = (-17 + i * 1.5) * M;
+          return cone;
+        });
+        frame();
+        let level = 0;
+        // A 6 m range: 25 cm cells, whose few windows are built well within the interval.
+        const surface = { ...flatSurface(scene, 0.3, () => 0, 6), surfaceY: () => level };
+        const field = new WaterContactField(scene, surface, { raster: null });
+        field.settle(0);
+        // Each clock read is a millisecond: an update slices two objects, so a re-cut slices for twelve frames (400 ms).
+        let clock = 0;
+        vi.spyOn(performance, "now").mockImplementation(() => clock++);
+        const still = cones.slice(movers).map((cone) => cone.position.x / M + 0.6);
+        const before = still.map((x) => contactAt(field, x, 0, 0));
+        // The water rises a metre in four seconds, up cones whose radius there shrinks from 0.5 to 0.25 m.
+        const frames = 120;
+        for (let i = 1; i <= frames; i++) {
+          level = i / frames * M;
+          surface.mesh.position.y = level; surface.mesh.computeWorldMatrix(true);
+          for (const cone of cones.slice(0, movers)) cone.position.z = (i % 2) * 0.2 * M;
+          frame();
+          field.update(i * 1000 / 30);
+        }
+        const gained = still.map((x, i) => contactAt(field, x, 0, 0) - before[i]!);
+        expect(Math.min(...gained)).toBeGreaterThan(0.12);
+        field.dispose();
+      });
+
     it("rebuilds the cells along the old allocation's edges when a move grows it, so carried cells end as a whole build does", () => {
       setup();
       // A 3 m range: 12.5 cm cells and a 2-cell smoothing radius, whose rounding reaches 4 cells past the distances.
@@ -845,6 +882,43 @@ describe("Water contact field", () => {
     expect(field.update(now)).toBe(true);
     frame();
     expect(field.update(now + 150)).toBe(false);
+    field.dispose();
+  });
+
+  it.each([
+    ["an object under water another body draws waits for that water", true],
+    ["another object moves every frame", false],
+  ])("re-cuts a moved surface's contacts within its interval while %s", (_name, parked) => {
+    // The break: each look at a waiting or moving object restarted the surface's interval, so its own move never landed.
+    setup();
+    MeshBuilder.CreateCylinder("post", { diameterTop: 0, diameterBottom: 2 * M, height: 4 * M }, scene);
+    const other = MeshBuilder.CreateBox("other", { width: 1 * M, height: 4 * M, depth: 1 * M }, scene);
+    other.position.x = 10 * M;
+    frame();
+    // Beyond x = 5 a neighbour draws the water.
+    const surface = { ...flatSurface(scene, 0.3), draws: (x: number) => !parked || x < 5 * M };
+    let level = 0;
+    surface.surfaceY = () => level;
+    const field = new WaterContactField(scene, surface);
+    field.settle(0);
+    expect(contactAt(field, 0.55, 0, 0)).toBeCloseTo(0.05, 0);
+    other.position.x += 1 * M;
+    let now = 0;
+    const run = (frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        now += 1000 / 60;
+        if (!parked) other.position.x += 0.2 * M * (i % 2 ? 1 : -1);
+        frame();
+        field.update(now);
+      }
+    };
+    run(4);
+    // The water rises a metre up the cone, whose radius there is a quarter of a metre.
+    level = 1 * M;
+    surface.mesh.position.y = level; surface.mesh.computeWorldMatrix(true);
+    const before = contactAt(field, 0.55, 0, 0);
+    run(20);
+    expect(contactAt(field, 0.55, 0, 0) - before).toBeGreaterThan(0.15);
     field.dispose();
   });
 

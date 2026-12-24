@@ -3,13 +3,14 @@ import { doubleTapWindowMs, InlineRenameInput } from "@haptic/editor-kit";
 import { useGraphEditorContext } from "./graph-editor-context";
 import { useNodeRename } from "./graph-node-state";
 
-/** How long a new rename field keeps claiming focus from a closing dialog (Add Node) that hands it back. */
+/** How long a new rename field keeps claiming focus from a closed dialog (Add Node) that hands it back. */
 const RENAME_FOCUS_CLAIM_MS = 1500;
 
 /**
  * A node title's inline rename field. A host may open it while a modal dialog still holds focus
  * (a node just added from Add Node, whose dialog then returns focus to its opener), so until the
- * person presses elsewhere it takes focus, with its text selected, once no other dialog is open.
+ * person presses elsewhere it takes focus, with its text selected, once no other modal dialog is open and
+ * the node shows. The time it has for that starts there: a busy editor can hold the closing dialog for seconds.
  */
 export function NodeRenameField({
   title,
@@ -26,20 +27,29 @@ export function NodeRenameField({
     if (!input) return undefined;
     let pressedElsewhere = false;
     let frame = 0;
+    let stop: ReturnType<typeof setTimeout> | undefined;
     const blocked = () =>
-      Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).some((dialog) => !dialog.contains(input));
+      Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"]')).some((dialog) => !dialog.contains(input));
     const claim = () => {
       frame = 0;
-      if (pressedElsewhere || !input.isConnected || document.activeElement === input) return;
+      if (pressedElsewhere || !input.isConnected) return;
       if (blocked()) {
         frame = requestAnimationFrame(claim);
         return;
       }
+      stop ??= setTimeout(() => {
+        pressedElsewhere = true;
+        document.removeEventListener("focusin", onFocusIn, true);
+      }, RENAME_FOCUS_CLAIM_MS);
+      if (document.activeElement === input) return;
       input.focus({ preventScroll: true });
       input.select();
+      // React Flow keeps a new node hidden until it has measured it, and a hidden field takes no focus.
+      if (document.activeElement !== input) frame = requestAnimationFrame(claim);
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (event.target !== input) pressedElsewhere = true;
+      // The second press of a double-click on the row that added the node still meets the closing dialog.
+      if (event.target !== input && !blocked()) pressedElsewhere = true;
     };
     const onFocusIn = (event: FocusEvent) => {
       if (event.target !== input && !frame) frame = requestAnimationFrame(claim);
@@ -47,10 +57,6 @@ export function NodeRenameField({
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusin", onFocusIn, true);
     claim();
-    const stop = setTimeout(() => {
-      pressedElsewhere = true;
-      document.removeEventListener("focusin", onFocusIn, true);
-    }, RENAME_FOCUS_CLAIM_MS);
     return () => {
       clearTimeout(stop);
       if (frame) cancelAnimationFrame(frame);

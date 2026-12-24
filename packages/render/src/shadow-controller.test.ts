@@ -296,6 +296,8 @@ describe("shared shadow lifecycle", () => {
     controller.register(spot, true);
     controller.sync();
     expect((spot.getShadowGenerator() as AtlasShadowGenerator).tile.layer).toBe(1);
+    // Nothing the faces show changed since they drew: a reset has them all drawn again.
+    generator.getShadowMap()!.resetRefreshCounter();
     expect(render().clears).toEqual(["0 page", "4 tile", "5 tile"]);
   });
 
@@ -530,6 +532,26 @@ describe("shared shadow lifecycle", () => {
       const resumed = editor.controller.generator(editor.sun)!;
       expect(resumed).not.toBe(editorMap);
       expect([shadowAtlasTexture(editor.scene).renderTarget, allocations.made]).toEqual([wrapper, 1]);
+    });
+
+    it("gives a paused Scene's shadow budget to the next Scene, which admits the lights it would admit alone", () => {
+      // The break: the released maps stayed reserved, so Play admitted fewer lights than the exported game.
+      const lit = (engine: NullEngine) => {
+        const made = nextScene(engine, "medium", false);
+        updateSceneRenderingSettings(made.scene, { shadows: normalizeShadowSettings({ profile: "ultra", maxLocalLights: 8 }) });
+        for (let i = 0; i < 8; i++) made.controller.register(new PointLight(`point ${i}`, new Vector3(i, 2, 0), made.scene), true);
+        made.controller.sync();
+        return made;
+      };
+      const shadowed = ({ controller }: ReturnType<typeof lit>) =>
+        controller.diagnostics().filter((light) => light.status === "active").length;
+      const engine = shadowEngine();
+      // A desktop texture limit: Ultra's 8192 atlas has room for every light's six faces.
+      Object.assign(engine.getCaps(), { maxTextureSize: 16384 });
+      const editor = lit(engine);
+      expect(shadowed(editor)).toBe(8);
+      editor.controller.releaseMaps();
+      expect(shadowed(lit(engine))).toBe(8);
     });
 
     it("frees a parked atlas no Scene takes within PARKED_SHADOW_ATLAS_MS, and the next Scene makes its own", () => {

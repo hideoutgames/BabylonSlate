@@ -92,11 +92,18 @@ describe("performance timeline model", () => {
 describe("recorded budgets", () => {
   const recordedAt = (frameIntervalMs: number | null, frameCap: number | null) =>
     ({ identity: { frameIntervalMs, frameCap } }) as unknown as PerformanceProfile;
-  it("uses the recorded frame interval, else the frame cap's, else 60 Hz", () => {
-    expect(frameBudget(recordedAt(1000 / 144, 60))).toBeCloseTo(6.944, 3);
+  it("uses the recorded frame interval, else the frame cap's, else 60 Hz, and lets a frame run a little over it", () => {
+    expect(frameBudget(recordedAt(1000 / 144, 60))).toBeCloseTo(8.681, 3);
     expect(tickBudget(recordedAt(1000 / 144, 60))).toBeCloseTo(5.944, 3);
-    expect(frameBudget(recordedAt(null, 30))).toBeCloseTo(33.333, 3);
+    expect(frameBudget(recordedAt(null, 30))).toBeCloseTo(36.333, 3);
     expect(tickBudget(recordedAt(null, 30))).toBeCloseTo(32.333, 3);
     expect(tickBudget(recordedAt(null, null))).toBeCloseTo(15.667, 3);
+  });
+
+  it("counts a frame that misses its slot by one refresh, however many refreshes the game is paced over", () => {
+    for (const [refreshHz, refreshes] of [[60, 1], [120, 1], [120, 2], [120, 4], [120, 5], [144, 5], [240, 1], [240, 4], [240, 8]] as const) {
+      const refresh = 1000 / refreshHz;
+      expect(frameBudget(recordedAt(refresh * refreshes, null))).toBeLessThan(refresh * (refreshes + 1) - 1);
+    }
   });
 });

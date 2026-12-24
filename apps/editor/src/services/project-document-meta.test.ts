@@ -6,7 +6,7 @@ import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
 import { animGraphEventEntries } from "../lib/anim-graph-events";
 import { animationGraphPropertyRows } from "../lib/asset-component-property-rows";
-import { spriteBlendSpaceNodeDataOf } from "../lib/blend-space-editing";
+import { blendSpaceNodeDataOf } from "../lib/blend-space-editing";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { classMemberSymbolsFromGraphs } from "./graph-class-symbols";
 import { headerMetaForSave } from "./project-document-meta";
@@ -106,7 +106,8 @@ describe("headerMetaForSave", () => {
     expect(animGraphEventEntries(createDefaultAnimGraph("Robot", { dimension: "2d" }), "2d", [{ header: { type: "SpriteAnimation", payload } }]))
       .toEqual([{ name: "Step", window: false }]);
     const space = normalizeSpriteBlendSpacePayload({ samples: [{ animationGuid: "walk", x: 0 }] });
-    expect(spriteBlendSpaceNodeDataOf(space, () => ({ payload })).samples).toMatchObject([{ animationGuid: "walk", durationMs: 450 }]);
+    const [clip] = animClipCatalogFromAssets([{ header: { guid: "walk", type: "SpriteAnimation", name: "Walk", payload } }]);
+    expect(blendSpaceNodeDataOf(space, "2d", new Map([["walk", clip!]])).samples).toMatchObject([{ animationGuid: "walk", durationMs: 450 }]);
   });
 
   it("gives the Inspector no Skeleton warning for a saved 3D Animation Graph on its own Skeleton's Model", () => {

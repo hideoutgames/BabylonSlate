@@ -21,7 +21,8 @@ const projectViewport = new Viewport(0, 0, 1, 1);
 const projectedScratch = new Vector3();
 
 /**
- * Project a world point to canvas pixels through the active camera.
+ * Project a world point to canvas pixels through the active camera; null for a point at or behind a perspective
+ * camera's eye, which the divide by w would mirror into the view.
  *
  * This is the function the 2D handedness golden pins: Babylon stays
  * left-handed and the 2D camera sits at negative Z looking toward +Z, so a
@@ -36,12 +37,15 @@ export function projectToCanvas(
 ): CanvasPoint | null {
   const camera = scene.activeCamera;
   if (!camera || width <= 0 || height <= 0) return null;
+  const transform = scene.getTransformMatrix();
+  const m = transform.m;
+  if (point.x * m[3]! + point.y * m[7]! + point.z * m[11]! + m[15]! <= 0) return null;
   projectViewport.width = width;
   projectViewport.height = height;
   const projected = Vector3.ProjectToRef(
     point,
     Matrix.IdentityReadOnly,
-    scene.getTransformMatrix(),
+    transform,
     projectViewport,
     projectedScratch,
   );

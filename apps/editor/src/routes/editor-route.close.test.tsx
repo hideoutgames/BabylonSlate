@@ -50,6 +50,7 @@ const state = vi.hoisted(() => ({
   }),
   openDocument: vi.fn<(ref: DocumentRef) => Promise<void>>(async () => {}),
   confirmExclusiveSceneOpen: vi.fn<(mode: "save" | "discard") => Promise<void>>(async () => {}),
+  dropSearchResult: vi.fn(),
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
@@ -117,6 +118,7 @@ vi.mock("../context/material-render-control-context", () => ({
 }));
 vi.mock("../context/project-search-context", () => ({
   ProjectSearchProvider: ({ children }: { children: ReactNode }) => children,
+  useProjectSearch: () => ({ dropSearchResult: state.dropSearchResult }),
 }));
 vi.mock("../components/component-gallery", () => ({
   ComponentGallery: () => null,
@@ -359,6 +361,18 @@ describe("document tab close requests", () => {
       expect(error).toHaveBeenCalled();
       expect(state.closeDocument).not.toHaveBeenCalled();
       expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main", "Hero"]);
+      // The prompt says why, until the next try or the next prompt.
+      expect(within(screen.getByTestId("dirty-close-dialog")).getByRole("alert").textContent).toContain("Storage unavailable");
+      state.saveAll.mockImplementationOnce(() => new Promise(() => {}));
+      fireEvent.click(screen.getByTestId("dirty-save"));
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.click(screen.getByTestId("dirty-cancel"));
+      requestBulkClose();
+      fireEvent.click(screen.getByTestId("dirty-save"));
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("dirty-cancel"));
+      requestBulkClose();
+      expect(screen.queryByRole("alert")).toBeNull();
     } finally {
       error.mockRestore();
     }
@@ -560,6 +574,17 @@ describe("exclusive Scene open", () => {
     rerender(<EditorRoute />);
     await waitFor(() => expect(screen.queryByTestId("dirty-close-dialog")).toBeNull());
     expect(state.setAutoSavePaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it("forgets the search result it was opened for when it is cancelled, but not when changes are discarded", () => {
+    state.dropSearchResult.mockClear();
+    state.pendingExclusiveScene = createDocumentRef("scene", "assets/Level.scene.hasset");
+    render(<EditorRoute />);
+    fireEvent.click(screen.getByTestId("dirty-discard"));
+    expect(state.confirmExclusiveSceneOpen).toHaveBeenCalledWith("discard");
+    expect(state.dropSearchResult).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("dirty-cancel"));
+    expect(state.dropSearchResult).toHaveBeenCalledOnce();
   });
 });
 

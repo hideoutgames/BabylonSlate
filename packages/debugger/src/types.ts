@@ -70,6 +70,8 @@ export type ConsoleCommandHost = {
   setShadowDebug?(part: ShadowDebugPart, enabled: boolean): void;
   /** `discardsamples`: discard multisampled samples after a frame's last resolve of them, to measure what storing them costs. */
   setDiscardSamples?(enabled: boolean): void;
+  /** `holdframes`: keep Play's frames that repeat the last one from the GPU (on), or submit every one for the session (off). */
+  setHoldFrames?(enabled: boolean): void;
   /** `scenelayers`: composite Play's Scene Layers (on) or hide them all (off), to measure what drawing at the device's resolution for them costs. */
   setSceneLayers?(enabled: boolean): void;
   /** `fsrdebug output`: end Play's upscale at the output (device) or at the view's own size (view). */

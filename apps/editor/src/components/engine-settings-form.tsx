@@ -17,7 +17,7 @@ import type { AntiAliasingMethod } from "@haptic/core";
 import { LabelHint, NumberField, ResetButton, SelectableText } from "@haptic/editor-kit";
 import { getBuildIdentity } from "../lib/build-identity";
 import { jsonEqual } from "../lib/component-overrides";
-import { engineSettingDefaults, engineSettingReset, settingReset } from "../lib/setting-reset";
+import { engineSettingDefaults, engineSettingReset, settingReset, withoutField } from "../lib/setting-reset";
 import {
   AUTO_SAVE_INTERVAL_MINUTES,
   getHostPlatform,
@@ -1031,6 +1031,7 @@ export function EngineSettingsForm({
                       },
                     })
                   }
+                  onReset={() => void onChange({ focusKeepPanels: withoutField(settings.focusKeepPanels, row.keepKey) })}
                 />
               ))}
             </SettingsSection>
@@ -1071,6 +1072,7 @@ function FocusKeepPanelList({
   ids,
   defaultIds,
   onChange,
+  onReset,
   options,
 }: {
   kind: FocusDocumentKind;
@@ -1079,6 +1081,7 @@ function FocusKeepPanelList({
   ids: string[];
   defaultIds: string[];
   onChange: (ids: string[]) => void;
+  onReset: () => void;
   options?: DockWindowOptions;
 }) {
   const remaining = focusKeepCandidates(kind, options).filter(
@@ -1147,7 +1150,7 @@ function FocusKeepPanelList({
           </DropdownMenu>
         ) : null}
         {jsonEqual(ids, defaultIds) ? null : (
-          <ResetButton name={label} className="ml-auto" onClick={() => onChange([...defaultIds])} />
+          <ResetButton name={label} className="ml-auto" onClick={onReset} />
         )}
       </div>
     </div>

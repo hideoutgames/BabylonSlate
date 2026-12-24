@@ -1,5 +1,5 @@
 import {
-  classIdForAssetPath, ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, isClassAssetType, isExtensionGraphAssetType, platformSymbols,
+  classIdForAssetPath, ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, extensionGeneratedGuid, isClassAssetType, isExtensionGraphAssetType, platformSymbols,
   type BuildPlatform, type ExtensionCompiledGraph, type ExtensionGameLibrary, type ExtensionLibraryAsset, type ProjectStorage,
 } from "@haptic/core";
 import {
@@ -106,6 +106,9 @@ function extensionClassDiagnostics(
 
 export type ExtensionOverrides = Record<string, { enabled: boolean }>;
 
+/** An extension that does not run (`EditorExtensionService.offExtensionWith`); `on` when its dependencies are why. */
+export type OffExtension = { name: string; on: boolean };
+
 export interface ExtensionSnapshot {
   entries: ExtensionDescriptor[];
   commands: EditorExtensionCommandDescriptor[];
@@ -190,6 +193,8 @@ export class EditorExtensionService {
   /** Extensions active in the current host, which the fingerprint describes. */
   private started = new Set<string>();
   private mutation: Promise<unknown> = Promise.resolve();
+  /** Closes the queue has not reached yet: a refresh ahead of one starts no further extension. */
+  private closing = 0;
   private writeGuard: (path: string) => void = () => {};
   private paletteStore: ExtensionPaletteStore | null = null;
   private readonly services: EditorExtensionServices;
@@ -431,6 +436,7 @@ export class EditorExtensionService {
       const untrusted: string[] = [];
       // Unchanged packages keep running; only those that did not start are retried.
       for (const { entry, files } of modules) {
+        if (this.closing > 0) break;
         if (this.started.has(entry.extensionGuid)) continue;
         if (entry.source === "project" && !trusted) {
           untrusted.push(entry.settings.displayName);
@@ -467,7 +473,11 @@ export class EditorExtensionService {
     // At once, not when the queue reaches it: a closed project's trust never passes another check.
     this.trusted = false;
     this.revoked = false;
+    // At once too: a refresh ahead in the queue may be waiting for an extension to start.
+    this.closing += 1;
+    void this.host.dispose();
     return this.serialize(async () => {
+      this.closing -= 1;
       await this.resetHost();
       this.fingerprint = "";
       this.trusted = false;
@@ -716,6 +726,19 @@ export class EditorExtensionService {
   }
 
   getOverrides(): ExtensionOverrides { return { ...this.overrides }; }
+
+  /**
+   * An installed extension that is not running and whose settings declare the Class `ref` names (by id or its generated
+   * asset's guid) or the Enum with that guid; null when none does. `on`: it is turned on, but its dependencies keep it
+   * from starting.
+   */
+  offExtensionWith(ref: string): OffExtension | null {
+    const entry = this.state.entries.find(({ extensionGuid, settings: { contributes } }) =>
+      !this.order.some((entry) => entry.extensionGuid === extensionGuid)
+      && (contributes.classes?.some(({ id }) => id === ref || extensionGeneratedGuid(extensionGuid, "class", id) === ref)
+        || contributes.enums?.some(({ id }) => extensionGeneratedGuid(extensionGuid, "enum", id) === ref)));
+    return entry ? { name: entry.settings.displayName, on: this.overrides[entry.extensionGuid]?.enabled ?? entry.settings.enabledByDefault } : null;
+  }
 
   /**
    * The project's stored settings values. Running extensions see their

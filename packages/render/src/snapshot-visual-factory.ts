@@ -169,6 +169,7 @@ export function applyPlayVisualSorting(root: Mesh, slotId: number, binding: Snap
   } else if (primary?.castShadows !== undefined) {
     // The optimized actor mesh draws its one component: an unlit visual's class default casts none.
     shadows.setParticipation(root, { castShadows: primary.castShadows, receiveShadows: primary.receiveShadows });
+    applyOccluderProperty(root, primary.occluder);
     sortSprite(root, primary.castShadows, primary.receiveShadows !== false, primary.shadingMode ?? "2d");
   } else {
     // No participation: a mesh casts by default.

@@ -10,7 +10,7 @@ import { buildMinimalGlbFixture } from "./test-support/glb-fixtures";
 import { EncodeQueue } from "./encode-queue";
 import { AssetRegistry, createImportLinks, RegistryGenerationClock } from "./registry";
 import { ThumbnailDecodeLru } from "./thumbnails";
-import { SourceRevisionChangedError, type ProjectStorageReader, type StorageReadOptions } from "@haptic/core";
+import { SourceRevisionChangedError, StorageNotFoundError, type ProjectStorageReader, type StorageReadOptions } from "@haptic/core";
 import { createFontPayload } from "./font-payload";
 
 async function createStorage(): Promise<MemoryStorageAdapter> {
@@ -39,6 +39,21 @@ class CaseInsensitiveStorage extends MemoryStorageAdapter {
   override async remove(path: string) { return super.remove(await this.diskPath(path)); }
   override async stat(path: string) { return super.stat(await this.diskPath(path)); }
 }
+
+/** Every storage call from now on, by name: each costs milliseconds on disk, and more over a native bridge. */
+function storageCalls(storage: MemoryStorageAdapter): string[] {
+  const calls: string[] = [];
+  for (const name of ["exists", "stat", "mkdir", "readdir", "readBinary", "readBinaryRange", "writeBinary", "remove"] as const) {
+    const call = (storage[name] as (...args: unknown[]) => Promise<unknown>).bind(storage);
+    vi.spyOn(storage, name).mockImplementation(((...args: unknown[]) => { calls.push(name); return call(...args); }) as never);
+  }
+  return calls;
+}
+
+const readHeader = {
+  dependencyMetadataVersion: 1, requiredDependencies: [], requiredVariableNames: [], engineVersion: "0.0.0", version: 1,
+  mode: "thin" as const, dependencies: [], parentClass: null, payload: {},
+};
 
 async function writeAsset(
   storage: MemoryStorageAdapter,
@@ -276,6 +291,75 @@ describe("AssetRegistry", () => {
     expect(registry.getByGuid("new")?.path).toBe("assets/moved/new.hasset");
     expect(await storage.exists("assets/moved/new.hasset")).toBe(true);
     expect(await storage.exists("assets/source")).toBe(false);
+  });
+
+  it("creates an asset with one lookup and one write, and indexes it as a read of the file would", async () => {
+    const storage = await createStorage();
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const calls = storageCalls(storage);
+    const created = await registry.createAsset("project", "Fresh/Rock.hasset", {
+      guid: "rock", type: "Material", name: "Rock", version: 1, dependencies: [], payload: { roughness: 0.5 }, chunks: [],
+    });
+    expect(calls).toEqual(["exists", "writeBinary"]);
+    const read = new AssetRegistry(storage);
+    await read.mountRoot(projectContentRoot());
+    expect(created).toEqual(read.getByGuid("rock"));
+  });
+
+  it("indexes a save from its own bytes, never another program's write that followed it", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Rock.hasset", { guid: "rock", name: "Rock", type: "Material" });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const encoded = (name: string) => encodeHasset({
+      header: { ...readHeader, guid: "rock", type: "Material", name }, chunks: [],
+    });
+    const saved = await encoded("Saved");
+    const written = await storage.writeBinary("assets/Rock.hasset", saved);
+    await storage.writeBinary("assets/Rock.hasset", await encoded("Outside"));
+    const calls = storageCalls(storage);
+    const indexed = await registry.indexWrittenPath("assets/Rock.hasset", saved, written);
+    expect(calls).toEqual([]);
+    expect(indexed?.header.name).toBe("Saved");
+    // The index names the write it is of, so a read finds that the file is not it any more.
+    expect(indexed?.locator?.storageRevision).toBe(written.revision);
+    expect((await registry.reindexPath("assets/Rock.hasset"))?.header.name).toBe("Outside");
+    await storage.remove("assets/Rock.hasset");
+    expect(await registry.reindexPath("assets/Rock.hasset")).toBeNull();
+  });
+
+  it("reads a save back where storage does not say what the write left, and never locates a new asset by a later stat", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Rock.hasset", { guid: "rock", name: "Rock", type: "Material" });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const encoded = (name: string) => encodeHasset({
+      header: { ...readHeader, guid: "rock", type: "Material", name }, chunks: [],
+    });
+    const saved = await encoded("Saved");
+    const { revision } = await storage.writeBinary("assets/Rock.hasset", saved);
+    await storage.writeBinary("assets/Rock.hasset", await encoded("Outside"));
+    const indexed = await registry.indexWrittenPath("assets/Rock.hasset", saved, { revision });
+    expect(indexed?.header.name).toBe("Outside");
+    expect(indexed?.mtime).toBe((await storage.stat("assets/Rock.hasset")).mtime);
+
+    const write = storage.writeBinary.bind(storage);
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (path, data, options) => ({ revision: (await write(path, data, options)).revision }));
+    const created = await registry.createAsset("project", "Pebble.hasset", {
+      guid: "pebble", type: "Material", name: "Pebble", version: 1, dependencies: [], payload: {}, chunks: [],
+    });
+    expect(created.locator).toBeUndefined();
+    expect(created.mtime).toBe((await storage.stat("assets/Pebble.hasset")).mtime);
+  });
+
+  it("reports a file storage has but cannot open, rather than dropping it as deleted", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Rock.hasset", { guid: "rock", name: "Rock", type: "Material" });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    vi.spyOn(storage, "readBinaryRange").mockImplementation((path) => Promise.reject(new StorageNotFoundError(path)));
+    await expect(registry.reindexPath("assets/Rock.hasset")).rejects.toThrow("File not found");
   });
 
   describe("unsaved new assets (pending creation)", () => {
@@ -714,6 +798,40 @@ describe("AssetRegistry", () => {
     const updated = registry.getByGuid(skeleton.header.guid)!;
     expect((updated.header.payload.bones as Array<{ name: string }>).map((bone) => bone.name)).toEqual(["Hips", "Spine", "Head"]);
     expect(registry.list({ type: "Skeleton" })).toHaveLength(1);
+  });
+
+  it("imports nothing from a file that would add to an asset whose file must not be written, such as one a teammate locked", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets", true);
+    const locked = new Set<string>();
+    const registry = new AssetRegistry(storage, { writeRefusal: (path) => (locked.has(path) ? "Locked by Kari." : null) });
+    await registry.mountRoot(projectContentRoot());
+    const rig = (joints: string[]) => new TextEncoder().encode(JSON.stringify({
+      asset: { version: "2.0" },
+      nodes: [
+        ...joints.map((name, index) => ({ name, translation: [0, 0.5, 0], ...(index + 1 < joints.length ? { children: [index + 1] } : {}) })),
+        { name: "Body", mesh: 0, skin: 0 },
+      ],
+      meshes: [{ primitives: [] }],
+      skins: [{ joints: joints.map((_, index) => index) }],
+    }));
+    const skeleton = (await registry.importFile("project", "", "knight.gltf", rig(["Hips", "Spine"])))
+      .find((asset) => asset.header.type === "Skeleton")!;
+    locked.add(skeleton.path);
+    const before = { files: registry.list().map((asset) => asset.path), bytes: await storage.readBinary(skeleton.path) };
+
+    await expect(registry.importFile("project", "", "rogue.gltf", rig(["Hips", "Spine", "Head"])))
+      .rejects.toThrow("Can't change the Skeleton knight_Skeleton. Locked by Kari.");
+    expect(await storage.readBinary(skeleton.path)).toEqual(before.bytes);
+    expect(registry.list().map((asset) => asset.path)).toEqual(before.files);
+
+    // The same bones leave the Skeleton's file alone, so its lock does not matter.
+    const squire = await registry.importFile("project", "", "squire.gltf", rig(["Hips", "Spine"]));
+    expect(squire.find((asset) => asset.header.type === "Model")!.header.payload.skeletonGuid).toBe(skeleton.header.guid);
+
+    locked.clear();
+    await registry.importFile("project", "", "rogue.gltf", rig(["Hips", "Spine", "Head"]));
+    expect((registry.getByGuid(skeleton.header.guid)!.header.payload.bones as unknown[]).length).toBe(3);
   });
 
   it("removes a file's assets already written when its import is cancelled partway", async () => {
@@ -1400,7 +1518,31 @@ describe("AssetRegistry", () => {
     await expect(copying).rejects.toThrow();
     expect(progress).toEqual([0, 1]);
     expect(registry.list().map((asset) => asset.path).sort()).toEqual(["assets/fx/smoke.hasset", "assets/fx/spark.hasset"]);
-    expect(await storage.exists("assets/fx_1")).toBe(false);
+    expect(await storage.exists("assets/fx_2")).toBe(false);
+  });
+
+  it.each(["a file", "the references"] as const)("deletes the partial copy when writing %s of a folder copy fails", async (stage) => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/fx/smoke.hasset", { guid: "smoke", type: "Material", name: "smoke" });
+    await writeAsset(storage, "assets/fx/spark.hasset", { guid: "spark", type: "Material", name: "spark", dependencies: ["smoke"] });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const write = storage.writeBinary.bind(storage);
+    let copies = 0;
+    // The two copies are written, then the one that names the other again with its new reference.
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (path, data) => {
+      if (path.startsWith("assets/fx_2/") && (copies += 1) === (stage === "a file" ? 2 : 3)) throw new Error("The disk is full.");
+      return write(path, data);
+    });
+
+    await expect(registry.copyFolder("project", "fx", "")).rejects.toThrow("The disk is full.");
+    expect(copies).toBe(stage === "a file" ? 2 : 3);
+    expect(registry.list().map((asset) => asset.path).sort()).toEqual(["assets/fx/smoke.hasset", "assets/fx/spark.hasset"]);
+    expect(await storage.exists("assets/fx_2")).toBe(false);
+    // The name is free again, and the next copy uses its own assets.
+    expect(await registry.copyFolder("project", "fx", "")).toBe("fx_2");
+    const copied = (name: string) => registry.getByPath(`assets/fx_2/${name}.hasset`)!.header;
+    expect(copied("spark").dependencies).toEqual([copied("smoke").guid]);
   });
 
   it("writes nothing for an asset copy canceled before it starts", async () => {
@@ -1903,14 +2045,16 @@ describe("AssetRegistry", () => {
   });
 
   it.each([
-    ["Material", ".material.hasset"],
-    ["Tileset", ".tileset.hasset"],
-  ])("rewrites the payload name when renaming and duplicating a %s", async (type, suffix) => {
+    ["Material", ".material.hasset", undefined],
+    // Pickers and catalogs read these closed: a save keeps what they need, the name included, in the header's payload.
+    ["GlobalEvent", ".event.hasset", { name: "Old", fields: [] }],
+    ["Enum", ".enum.hasset", { name: "Old", members: [] }],
+  ])("rewrites the payload name when renaming and duplicating a %s", async (type, suffix, headerPayload) => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);
     await storage.writeBinary(
       `assets/Old${suffix}`,
-      await encodeAssetDocument({ type, name: "Old", guid: "doc-1", version: 1, payload: { name: "Old", nodes: [] } }),
+      await encodeAssetDocument({ type, name: "Old", guid: "doc-1", version: 1, payload: { name: "Old", nodes: [] } }, { headerMeta: headerPayload }),
     );
     await storage.writeBinary(
       `assets/Plain${suffix}`,
@@ -1920,12 +2064,15 @@ describe("AssetRegistry", () => {
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const renamed = await registry.renameAsset("doc-1", "Fresh");
-    const renamedDoc = await decodeAssetDocument(await storage.readBinary(renamed.path));
-    expect(renamedDoc.payload).toEqual({ name: "Fresh", nodes: [] });
+    const renamedBytes = await storage.readBinary(renamed.path);
+    expect((await decodeAssetDocument(renamedBytes)).payload).toEqual({ name: "Fresh", nodes: [] });
+    const named = (name: string) => headerPayload ? { ...headerPayload, name } : {};
+    expect([renamed.header.payload, readHassetHeader(renamedBytes).payload]).toEqual([named("Fresh"), named("Fresh")]);
     const copy = await registry.duplicateAsset("doc-1", "project", "");
-    const copyDoc = await decodeAssetDocument(await storage.readBinary(copy.path));
-    expect(copyDoc.payload).toEqual({ name: copy.header.name, nodes: [] });
+    const copyBytes = await storage.readBinary(copy.path);
+    expect((await decodeAssetDocument(copyBytes)).payload).toEqual({ name: copy.header.name, nodes: [] });
     expect(copy.header.name).not.toBe("Fresh");
+    expect([copy.header.payload, readHassetHeader(copyBytes).payload]).toEqual([named(copy.header.name), named(copy.header.name)]);
 
     // A payload without a name keeps none: the header holds the asset's name.
     const plain = await registry.renameAsset("doc-2", "Smooth");

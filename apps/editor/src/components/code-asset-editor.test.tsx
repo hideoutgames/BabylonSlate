@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
-import { ValidationProvider } from "../context/validation-context";
+import { ValidationProvider, useValidation } from "../context/validation-context";
 import { CodeAssetEditor } from "./code-asset-editor";
 
 const harness = vi.hoisted(() => ({
@@ -23,8 +23,8 @@ vi.mock("../services/code-compiler", async (importOriginal) => {
 });
 // CodeMirror needs a laid-out page; the tab only reads its text.
 vi.mock("./lazy-code-editors", () => ({
-  LazyCodeBodyEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
-    <textarea aria-label="Code" value={value} onChange={(event) => onChange(event.target.value)} />
+  LazyCodeBodyEditor: ({ value, onChange, marks, bodyLine }: { value: string; onChange: (value: string) => void; marks: unknown; bodyLine?: number }) => (
+    <textarea aria-label="Code" value={value} data-marks={JSON.stringify(marks)} data-line={bodyLine} onChange={(event) => onChange(event.target.value)} />
   ),
 }));
 vi.mock("../context/document-context", async () =>
@@ -35,10 +35,16 @@ vi.mock("../context/document-context", async () =>
   })),
 );
 
+const validation = { current: null as ReturnType<typeof useValidation> | null };
+function Validation() {
+  validation.current = useValidation();
+  return null;
+}
 const tab = () => (
   <DocumentWorkspaceProvider documentId="code:H">
     <ValidationProvider scopeKey="code:H">
       <CodeAssetEditor active />
+      <Validation />
     </ValidationProvider>
   </DocumentWorkspaceProvider>
 );
@@ -80,4 +86,40 @@ it("compiles again when the class it extends joins the project", async () => {
   view.rerender(tab());
   await settle();
   expect(screen.queryByTestId("code-problems")).toBeNull();
+});
+
+it.each([
+  ["Global Event", 'Engine.GlobalEvents.call("Scored#00000000-0000-4000-8000-000000000001", { score: 1 });', "is not a Global Event of this project",
+    { type: "GlobalEvent", payload: { name: "Scored", fields: [{ id: "points", name: "score", typeId: "int" }] } }],
+  ["asset", 'void Engine.Assets.loadAsset<Texture>("Rock#00000000-0000-4000-8000-000000000001");', "No asset has the reference", { type: "Texture", payload: {} }],
+])("reports a reference to a %s the project does not have, as Play does, until it does", async (_kind, line, problem, header) => {
+  const view = await openTab(`export default class Hero extends Actor {\n  override beginPlay(): void {\n    ${line}\n  }\n}\n`);
+  expect(screen.getByTestId("code-problems").textContent).toContain(problem);
+  harness.registry = { list: () => [{ path: "assets/Named.hasset", header: { name: "Named", guid: "00000000-0000-4000-8000-000000000001", ...header } }] };
+  harness.epoch += 1;
+  view.rerender(tab());
+  await settle();
+  expect(screen.queryByTestId("code-problems")).toBeNull();
+});
+
+it("marks the line of an error the game threw there, until the source changes", async () => {
+  const source = "export default class Hero extends Actor {\n  override beginPlay(): void {\n    this.boom();  \n  }\n}\n";
+  await openTab(source);
+  const marks = () => JSON.parse(screen.getByLabelText("Code").dataset.marks!) as unknown[];
+  const focus = (severity: "error" | "info") => act(() => validation.current!.setFocusDiagnostic({
+    severity, code: "runtime.uncaught", message: "this.boom is not a function",
+    assetGuid: "assets/Hero.code.hasset", graphId: "code:assets/Hero.code.hasset", nodeId: "source", bodyLine: 3, bodyColumn: 10,
+  }));
+  const compiled = marks();
+  focus("error");
+  expect(marks()).toEqual([...compiled, { line: 3, column: 5, length: "this.boom();".length, severity: "error" }]);
+  // Show Source clears the focus and sets it again, which must move the caret back: the editor follows a changed line.
+  const line = () => screen.getByLabelText("Code").dataset.line;
+  expect(line()).toBe("3");
+  act(() => validation.current!.setFocusDiagnostic(null));
+  expect(line()).toBeUndefined();
+  focus("error");
+  expect(line()).toBe("3");
+  await type(`// Hero\n${source}`);
+  expect(marks().filter((mark) => (mark as { length: number }).length === "this.boom();".length)).toEqual([]);
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { enumSwitchCasePinId, selectOptionPinId } from "@haptic/scripting-nodes";
 import {
   countMemberReferences,
   rewriteTypeMemberValues,
@@ -155,6 +156,28 @@ describe("countMemberReferences for Class members", () => {
         tracks: [{ id: "t", target: { kind: "variable", property: "var-health" }, valueType: "float", keys: [] }] }] } };
     expect(countMemberReferences([{ kind: "variable", classId: "Hero", variableId: "var-health" }], [level, cutscene], { parentOf }).byAsset
       .map((entry) => [entry.assetName, entry.count])).toEqual([["Cutscene", 1], ["Level", 2]]);
+  });
+
+  it("counts the Spawn Actor and Create Object nodes that set or wire a variable of the Class or a subclass picked on them", () => {
+    const spawner: MemberReferenceDocument = { assetGuid: "spawner", assetName: "Spawner", isThisAsset: false, selfClassId: "Spawner", content: {
+      nodes: [
+        node("set", "actor.spawn", { "default:classId": "Hero", "default:var-health": 5 }),
+        node("wired", "actor.deferredSpawn", { "default:classId": "Boss" }),
+        node("created", "object.create", { "default:class": "Hero", "default:var-health": 5 }),
+        // Another variable, an unrelated Class with a value left from Hero, a Class that is wired, and an input left alone.
+        node("mana", "actor.spawn", { "default:classId": "Hero", "default:var-mana": 5 }),
+        node("enemy", "actor.spawn", { "default:classId": "Enemy", "default:var-health": 5 }),
+        node("any", "actor.spawn", { "default:classId": "Hero", "default:var-health": 5 }),
+        node("plain", "actor.spawn", { "default:classId": "Hero" }),
+      ],
+      edges: [
+        { id: "e1", source: "get", sourceHandle: "out", target: "wired", targetHandle: "var-health" },
+        { id: "e2", source: "pick", sourceHandle: "out", target: "any", targetHandle: "classId" },
+      ],
+    } };
+    expect(countMemberReferences([{ kind: "variable", classId: "Hero", variableId: "var-health" }], [spawner], { parentOf }).total).toBe(3);
+    // A function's Local Variable is never an input of a spawn node.
+    expect(countMemberReferences([{ kind: "variable", classId: "Hero", variableId: "var-health", functionId: "fn-jump" }], [spawner], { parentOf }).total).toBe(0);
   });
 
   it("returns nothing for a member no node names", () => {
@@ -498,9 +521,8 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
         node("make", "enum.make", { enumGuid: "mode", value: "B" }),
         node("make-other", "enum.make", { enumGuid: "other", value: "B" }),
         node("pin", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "B" } } }),
-        node("switch", "enum.switch", { enumGuid: "mode" }),
       ],
-      edges: [{ id: "e", source: "switch", target: "make", sourceHandle: "case:B", targetHandle: "execIn" }],
+      edges: [],
       actors: [{ id: "a", classId: "Hero", properties: {}, components: [], variables: { "v-loadouts": [{ Mode: "B" }] } }],
       entries: [{ id: "row", values: { s: "B" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
       fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "B" } }],
@@ -518,14 +540,34 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
           node("make", "enum.make", { enumGuid: "mode", value: "C" }),
           node("make-other", "enum.make", { enumGuid: "other", value: "B" }),
           node("pin", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "C" } } }),
-          // Switch and Select lose the member's pin through hydration, as before.
-          node("switch", "enum.switch", { enumGuid: "mode" }),
         ],
         actors: [{ id: "a", classId: "Hero", properties: {}, components: [], variables: { "v-loadouts": [{ Mode: "C" }] } }],
         entries: [{ id: "row", values: { s: "C" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
         fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "C" } }],
       },
     });
+  });
+
+  it("takes the member's pin off Switch and Select nodes of the Enum: its wires and its typed value, and no others", () => {
+    const wire = (id: string, source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id, source, sourceHandle, target, targetHandle });
+    const content = {
+      nodes: [
+        node("switch", "enum.switch", { enumGuid: "mode" }), node("other", "enum.switch", { enumGuid: "other" }),
+        node("select", "enum.select", { enumGuid: "mode", [`default:${selectOptionPinId("B")}`]: 5, [`default:${selectOptionPinId("C")}`]: 6 }),
+        node("wired", "enum.select", { enumGuid: "mode" }), node("log", "debug.log", {}),
+      ],
+      edges: [
+        wire("gone-case", "switch", enumSwitchCasePinId("B"), "log", "execIn"), wire("case-c", "switch", enumSwitchCasePinId("C"), "log", "execIn"),
+        wire("other-b", "other", enumSwitchCasePinId("B"), "log", "execIn"),
+        wire("gone-option", "log", "message", "wired", selectOptionPinId("B")), wire("option-c", "log", "message", "wired", selectOptionPinId("C")),
+      ],
+    };
+    const [result] = rewrite(content);
+    expect(result!.next).toEqual({
+      nodes: [content.nodes[0], content.nodes[1], node("select", "enum.select", { enumGuid: "mode", [`default:${selectOptionPinId("C")}`]: 6 }), content.nodes[3], content.nodes[4]],
+      edges: [content.edges[1], content.edges[2], content.edges[4]],
+    });
+    expect(result!.count).toBe(countMemberReferences([B], [doc("User", content)], options).total);
   });
 
   it("delete an Enum member: resets Timeline keys, Behaviour Tree values and Save Game defaults by id, which the name rewrite missed", () => {
@@ -603,6 +645,20 @@ describe("rewriteTypeMemberValues for a Structure field", () => {
       entries: [{ ...before.entries[0], values: { "d-stats": { "f-power": 8 } } }],
     });
     expect(countMemberReferences([SPEED], [doc("User", content)], options).total).toBe(5);
+  });
+
+  it("delete a field: Make, Break and Set Members nodes of the Structure lose the wires on its pin", () => {
+    const wire = (id: string, source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id, source, sourceHandle, target, targetHandle });
+    const nodes = [
+      node("make", "struct.make", { structGuid: "stats" }), node("break", "struct.break", { structGuid: "stats" }),
+      node("set", "struct.setMembers", { structGuid: "stats" }), node("other", "struct.make", { structGuid: "kit" }), node("log", "debug.log", {}),
+    ];
+    const kept = [wire("power", "break", "f-power", "make", "f-power"), wire("other", "log", "out", "other", "f-speed")];
+    const content = { nodes, edges: [
+      wire("in", "log", "out", "make", "f-speed"), wire("out", "break", "f-speed", "log", "message"), wire("member", "log", "out", "set", "f-speed"), ...kept,
+    ] };
+    const [result] = rewriteTypeMemberValues({ target: SPEED }, [doc("User", content)], options);
+    expect(result).toMatchObject({ content: { nodes, edges: kept }, count: 3 });
   });
 
   it("rename a field: nothing to rewrite, since values hold its id", () => {

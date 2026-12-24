@@ -2,6 +2,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import { overlayInheritedOpacity, supportsOverlayVisualStyle, type OverlayOpacityActor } from "@haptic/core";
 import type { Actor, World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
+import { isInWorld, type SceneLayerStructureChange } from "./scene-layer-structure-changes";
 import { sceneLayerActors } from "./world-layer-index";
 
 export interface SceneLayerOpacityHost {
@@ -14,31 +15,33 @@ export interface SceneLayerOpacityHost {
  * Scene Layer inherited Opacity, sent as `setOverlayInheritedOpacity` per actor slot: what each visual component's
  * ancestors multiply its own Opacity by (`overlayInheritedOpacity`). Only slots whose values changed are sent.
  *
- * Nothing runs on a tick that changed nothing. A spawn, destroy or component change (the World's structural revision)
- * or a re-parent (a layout that moved an actor under another) resolves every layer again; an Opacity write (a script,
- * a Tween 2D Opacity tick) resolves only the written actor's subtree, from its ancestors' values.
+ * Nothing runs on a tick that changed nothing. An Opacity write (a script, a Tween 2D Opacity tick) or a structure
+ * change in a layer (a spawn, destroy, re-parent or component change) resolves only the written or changed actor's
+ * subtree, from its ancestors' values; the first sync, a new render slot and a change that names no actor resolve
+ * every layer again.
  */
 export class SceneLayerOpacity {
   private readonly host: SceneLayerOpacityHost;
-  private structureRevision = -1;
   private full = true;
-  private layoutMoved = false;
   /** Actors an Opacity write touched since the last sync. */
   private readonly written = new Set<Actor>();
   /** Per layer actor, its parent guid as last resolved; and the layer actors by guid and their children. */
   private parents = new Map<Actor, string | null>();
   private byGuid = new Map<string, Actor>();
   private children = new Map<string, Actor[]>();
-  /** Per slot, the actor and values last sent. */
+  /** Per slot, the actor and values last sent; and the slot each actor was last sent on. */
   private readonly sent = new Map<number, { actor: Actor; key: string }>();
+  private readonly slots = new Map<Actor, number>();
 
   constructor(host: SceneLayerOpacityHost) {
     this.host = host;
   }
 
-  /** A layer was laid out again: an actor may have changed parent. */
-  noteLayout(): void {
-    this.layoutMoved = true;
+  /** A layer actor got its render slot: its values are sent there. */
+  noteSlot(actor: Actor): void {
+    if (!actor.sceneLayerId) return;
+    this.forget(actor);
+    this.written.add(actor);
   }
 
   /** A component of `actor` had its Opacity written. */
@@ -46,32 +49,24 @@ export class SceneLayerOpacity {
     if (actor.sceneLayerId) this.written.add(actor);
   }
 
-  sync(): void {
-    const world = this.host.world;
-    if (world.structuralRevision !== this.structureRevision) {
-      this.structureRevision = world.structuralRevision;
-      this.full = true;
-    }
-    if (!this.full && this.layoutMoved) {
-      // A re-parent is rare next to the layouts a scroll or a resize runs: only a changed parent resolves again.
-      for (const [actor, parentId] of this.parents) if (!actor.destroyed && actorParentGuid(actor) !== parentId) { this.full = true; break; }
-    }
-    this.layoutMoved = false;
+  sync(change: SceneLayerStructureChange | "all" | null): void {
+    if (change === "all") this.full = true;
     if (this.full) {
       this.full = false;
       this.written.clear();
       this.index();
       const live = new Set<number>();
-      for (const layer of world.getSceneLayers()) {
-        const actors = sceneLayerActors(world, layer.guid).filter((actor) => !actor.destroyed);
+      for (const layer of this.host.world.getSceneLayers()) {
+        const actors = sceneLayerActors(this.host.world, layer.guid).filter((actor) => !actor.destroyed);
         this.send(actors, overlayInheritedOpacity(actors.map(opacityActor)), live);
       }
       // A despawned actor's slot forgets its values with it (and may hold another actor next).
-      for (const slotId of this.sent.keys()) if (!live.has(slotId)) this.sent.delete(slotId);
+      for (const [slotId, { actor }] of this.sent) if (!live.has(slotId)) { this.sent.delete(slotId); this.slots.delete(actor); }
       return;
     }
+    if (change !== null && change !== "all") for (const actor of change.actors) this.follow(actor);
     if (this.written.size === 0) return;
-    const roots = [...this.written].filter((actor) => !actor.destroyed);
+    const roots = [...this.written].filter((actor) => this.parents.has(actor));
     this.written.clear();
     const done = new Set<Actor>();
     for (const root of roots) {
@@ -82,7 +77,8 @@ export class SceneLayerOpacity {
       const seen = new Set<Actor>([root]);
       for (let parentId = this.parents.get(root) ?? null; parentId;) {
         const parent = this.byGuid.get(parentId);
-        if (!parent || seen.has(parent)) break;
+        // A parent in another layer passes nothing on, as every layer resolved by itself says (`full`).
+        if (!parent || seen.has(parent) || parent.sceneLayerId !== root.sceneLayerId) break;
         seen.add(parent);
         ancestors.push(parent);
         parentId = this.parents.get(parent) ?? null;
@@ -91,22 +87,49 @@ export class SceneLayerOpacity {
     }
   }
 
+  /** Keeps the index of the layers' actors with one that changed, and has its subtree resolved again. */
+  private follow(actor: Actor): void {
+    const inLayer = isInWorld(this.host.world, actor) && actor.sceneLayerId !== null, before = this.parents.get(actor);
+    if (before) {
+      const siblings = this.children.get(before)?.filter((entry) => entry !== actor);
+      if (siblings?.length) this.children.set(before, siblings); else this.children.delete(before);
+    }
+    if (!inLayer) {
+      if (!this.parents.delete(actor)) return;
+      if (this.byGuid.get(actor.guid) === actor) this.byGuid.delete(actor.guid);
+      this.forget(actor);
+      // Its children inherit nothing from it any more.
+      for (const child of this.children.get(actor.guid) ?? []) this.written.add(child);
+      return;
+    }
+    this.add(actor);
+    this.written.add(actor);
+  }
+
+  /** The slot an actor was sent on forgets its values with it (and may hold another actor already). */
+  private forget(actor: Actor): void {
+    const slotId = this.slots.get(actor);
+    this.slots.delete(actor);
+    if (slotId !== undefined && this.sent.get(slotId)?.actor === actor) this.sent.delete(slotId);
+  }
+
   private index(): void {
     this.parents = new Map();
     this.byGuid = new Map();
     this.children = new Map();
     for (const layer of this.host.world.getSceneLayers()) {
-      for (const actor of sceneLayerActors(this.host.world, layer.guid)) {
-        if (actor.destroyed) continue;
-        const parentId = actorParentGuid(actor);
-        this.parents.set(actor, parentId);
-        this.byGuid.set(actor.guid, actor);
-        if (!parentId) continue;
-        const list = this.children.get(parentId);
-        if (list) list.push(actor);
-        else this.children.set(parentId, [actor]);
-      }
+      for (const actor of sceneLayerActors(this.host.world, layer.guid)) if (!actor.destroyed) this.add(actor);
     }
+  }
+
+  private add(actor: Actor): void {
+    const parentId = actorParentGuid(actor);
+    this.parents.set(actor, parentId);
+    this.byGuid.set(actor.guid, actor);
+    if (!parentId) return;
+    const list = this.children.get(parentId);
+    if (list) list.push(actor);
+    else this.children.set(parentId, [actor]);
   }
 
   private subtree(root: Actor): Actor[] {
@@ -118,7 +141,7 @@ export class SceneLayerOpacity {
       if (seen.has(actor) || actor.destroyed) continue;
       seen.add(actor);
       result.push(actor);
-      for (const child of this.children.get(actor.guid) ?? []) stack.push(child);
+      for (const child of this.children.get(actor.guid) ?? []) if (child.sceneLayerId === root.sceneLayerId) stack.push(child);
     }
     return result;
   }
@@ -142,6 +165,7 @@ export class SceneLayerOpacity {
       if (last?.actor === actor && last.key === key) continue;
       this.host.emit({ type: "setOverlayInheritedOpacity", slotId, components });
       this.sent.set(slotId, { actor, key });
+      this.slots.set(actor, slotId);
     }
   }
 }

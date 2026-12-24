@@ -128,8 +128,9 @@ export function formatRotation(value: unknown): string {
   return quaternionToEulerDegrees(value as [number, number, number, number]).map((degrees) => `${formatNumber(degrees)}°`).join(", ");
 }
 
-/** A row comparing one value; `format` turns a present value into its display. */
-export function valueRow(id: string, label: string, base: unknown, compare: unknown, format: (value: unknown) => string = (value) => formatDiffValue(value, id)): PropertyDiffRow {
+/** A row comparing one value; `format` turns a present value into its display, and `key` names the field it is stored under (a color's). */
+export function valueRow(id: string, label: string, base: unknown, compare: unknown, format?: (value: unknown) => string, key = id): PropertyDiffRow {
+  format ??= (value) => formatDiffValue(value, key);
   const row: PropertyDiffRow = {
     id,
     label,
@@ -137,11 +138,116 @@ export function valueRow(id: string, label: string, base: unknown, compare: unkn
     compare: compare === undefined ? null : format(compare),
     changed: !sameValue(base, compare),
   };
-  const baseColor = base === undefined ? null : colorHex(id, base);
-  const compareColor = compare === undefined ? null : colorHex(id, compare);
+  const baseColor = base === undefined ? null : colorHex(key, base);
+  const compareColor = compare === undefined ? null : colorHex(key, compare);
   if (baseColor) row.baseColor = baseColor;
   if (compareColor) row.compareColor = compareColor;
   return row;
+}
+
+/** The most rows one changed list or object shows; the last then counts the rest, since the Diff window mounts every row. */
+export const MAX_LIST_ROWS = 200;
+
+/** Rows as they are found: the first `limit` kept, the rest only counted, as a repainted map has one for every tile. */
+interface FoundRows {
+  kept: PropertyDiffRow[];
+  total: number;
+  limit: number;
+}
+
+function addRow(found: FoundRows, row: PropertyDiffRow): void {
+  found.total += 1;
+  if (found.kept.length < found.limit) found.kept.push(row);
+}
+
+const ENTRY_KEYS = ["id", "guid", "key", "name"];
+const ENTRY_NAMES = ["name", "displayName", "label", "title"];
+
+/** An object's own name, clipped to a line, or null. */
+function ownName(entry: unknown): string | null {
+  if (!isPlainObject(entry)) return null;
+  const key = ENTRY_NAMES.find((name) => typeof entry[name] === "string" && entry[name] !== "");
+  return key ? clip(entry[key] as string) : null;
+}
+
+/** What an entry of a list is called: its own name, else its place in the list (`Item 3`). */
+function entryName(entry: unknown, index: number): string {
+  return ownName(entry) ?? `Item ${index + 1}`;
+}
+
+/** The field that tells every entry of both lists apart, or null: entries are then paired by their place. */
+function entryKey(lists: readonly (readonly unknown[])[]): string | null {
+  return ENTRY_KEYS.find((key) => lists.every((list) => {
+    const ids = list.map((entry) => (isPlainObject(entry) ? entry[key] : undefined));
+    return ids.every((id) => typeof id === "string" && id !== "") && new Set(ids).size === ids.length;
+  })) ?? null;
+}
+
+/** The entries of two versions of a list that differ: a row for one added or removed, the changed fields of one in both, then their order when it moved. */
+function listRows(found: FoundRows, id: string, label: string, base: readonly unknown[], compare: readonly unknown[]): void {
+  const field = entryKey([base, compare]);
+  const byId = (list: readonly unknown[]) => new Map(list.map((entry, index) => [field ? String((entry as Plain)[field]) : String(index), { entry, index }]));
+  const before = byId(base);
+  const after = byId(compare);
+  for (const entryId of new Set([...after.keys(), ...before.keys()])) {
+    const from = before.get(entryId);
+    const to = after.get(entryId);
+    const shown = (to ?? from)!;
+    const title = `${label} › ${entryName(shown.entry, shown.index)}`;
+    if (from && to) changedRows(found, `${id}:${entryId}`, title, from.entry, to.entry, "", true);
+    else addRow(found, valueRow(`${id}:${entryId}`, title, from?.entry, to?.entry, (entry) => ownName(entry) ?? formatDiffValue(entry)));
+  }
+  if (!field) return;
+  const stayed = [...before.keys()].filter((entryId) => after.has(entryId));
+  const now = [...after.keys()].filter((entryId) => before.has(entryId));
+  const moved = stayed.findIndex((entryId, index) => entryId !== now[index]);
+  if (moved >= 0) {
+    // From the first entry that moved, so a long list's rows never read the same.
+    const names = (ids: string[], side: typeof before) => clip(ids.slice(moved, moved + MAX_TEXT).map((entryId) => entryName(side.get(entryId)!.entry, side.get(entryId)!.index)).join(", "));
+    addRow(found, { id: `${id}:order`, label: `${label} › Order`, base: names(stayed, before), compare: names(now, after), changed: true });
+  }
+}
+
+const holdsObjects = (list: readonly unknown[]) => list.some((entry) => typeof entry === "object" && entry !== null);
+/** A vector or color: one line shows all of it, so two that read the same differ only past the shown digits. */
+const isTuple = (value: object) => Object.keys(value).length <= 4 && Object.values(value).every((entry) => typeof entry === "number");
+
+/** Two texts that clip to the same line, from a few words before the first letter they differ in. */
+function partingTexts(base: string, compare: string): [string, string] {
+  let at = 0;
+  while (at < base.length && base[at] === compare[at]) at += 1;
+  const from = (text: string) => clip(`…${text.slice(Math.max(0, at - 20))}`);
+  return [from(base), from(compare)];
+}
+
+/**
+ * Finds what changed between two values, nothing when they are the same: one row where a line of text tells
+ * them apart, else a row for each part that differs, since a list of objects reads `3 Items` on both
+ * sides and a long object clips to the same text. `entry`: a list's entry, whose fields always get rows.
+ */
+function changedRows(found: FoundRows, id: string, label: string, base: unknown, compare: unknown, key: string, entry = false): void {
+  if (sameValue(base, compare)) return;
+  const row = valueRow(id, label, base, compare, undefined, key);
+  const sameText = row.base === row.compare && !isTuple(Object(compare));
+  if (Array.isArray(base) && Array.isArray(compare) && (sameText || holdsObjects(base) || holdsObjects(compare))) return listRows(found, id, label, base, compare);
+  if (isPlainObject(base) && isPlainObject(compare) && (sameText || entry)) {
+    for (const name of unionKeys(base, compare)) changedRows(found, `${id}:${name}`, `${label} › ${humanizePropertyLabel(name)}`, base[name], compare[name], name);
+    return;
+  }
+  if (sameText && typeof base === "string" && typeof compare === "string") [row.base, row.compare] = partingTexts(base, compare);
+  addRow(found, row);
+}
+
+/**
+ * A field's row (`valueRow`), or, where both versions have it and one line does not tell them apart, a row for each
+ * part that differs, `limit` at most.
+ */
+export function detailRows(id: string, label: string, base: unknown, compare: unknown, limit = MAX_LIST_ROWS): PropertyDiffRow[] {
+  const found: FoundRows = { kept: [], total: 0, limit };
+  changedRows(found, id, label, base, compare, id);
+  if (found.total === 0) return [valueRow(id, label, base, compare)];
+  if (found.total <= limit) return found.kept;
+  return [...found.kept.slice(0, limit - 1), { id: `${id}:more`, label: `${label} › More`, base: null, compare: `${found.total - (limit - 1)} More Changes`, changed: true }];
 }
 
 /** Keys of both objects: the compare version's order, then keys only the base has. */
@@ -152,9 +258,9 @@ export function unionKeys(base: Plain | undefined, compare: Plain | undefined, s
   return [...keys];
 }
 
-/** A row per key of two property bags, labelled as the Inspector names keys. */
+/** Each key's rows (`detailRows`) of two property bags, labelled as the Inspector names keys. */
 export function propertyRows(base: Plain | undefined, compare: Plain | undefined, prefix = "", skip?: ReadonlySet<string>): PropertyDiffRow[] {
-  return unionKeys(base, compare, skip).map((key) => valueRow(`${prefix}${key}`, humanizePropertyLabel(key), base?.[key], compare?.[key]));
+  return unionKeys(base, compare, skip).flatMap((key) => detailRows(`${prefix}${key}`, humanizePropertyLabel(key), base?.[key], compare?.[key]));
 }
 
 /** The group's status from its rows, unless the whole item was added or removed. */
@@ -174,7 +280,7 @@ export function documentGroups(base: Plain | undefined, compare: Plain | undefin
       const rows = propertyRows(before as Plain | undefined, after as Plain | undefined, `${key}.`);
       groups.push({ id: key, title: humanizePropertyLabel(key), status: groupStatus(rows, statusOf(before, after)), rows });
     } else {
-      loose.push(valueRow(key, humanizePropertyLabel(key), before, after));
+      loose.push(...detailRows(key, humanizePropertyLabel(key), before, after));
     }
   }
   return loose.length > 0 ? [{ id: "", title, status: groupStatus(loose), rows: loose }, ...groups] : groups;

@@ -182,11 +182,18 @@ describe("the shadow caster walk of the change journal", () => {
     expect(f.sync()).toMatchObject({ visited: 1, bumped: ["instance"], mismatches: 0 });
   });
 
-  it("follows a billboard mode, whose world matrix Babylon then recomputes every frame", () => {
+  it("follows a billboard mode, and then the billboard's world matrix whenever the camera it faces turns", () => {
     const f = fixture();
     f.own.billboardMode = 7;
     expect(f.sync()).toMatchObject({ visited: 1, bumped: ["own"], mismatches: 0 });
-    expect(f.sync()).toMatchObject({ visited: 0, moved: 1, bumped: [], mismatches: 0 });
+    // It keeps its world matrix while the camera's turn does (`keepBillboardsInSync`): its shadow stays as it is.
+    expect(f.sync()).toMatchObject({ visited: 0, moved: 0, bumped: [], mismatches: 0 });
+    const camera = f.scene.activeCamera as UniversalCamera;
+    for (const turn of [0.3, 0.6]) {
+      camera.rotation.y = turn;
+      expect(f.sync()).toMatchObject({ visited: 0, moved: 1, bumped: ["own"], mismatches: 0 });
+      expect(f.sync()).toMatchObject({ visited: 0, moved: 0, bumped: [], mismatches: 0 });
+    }
   });
 
   it("follows visibility inherited through inheritVisibility", () => {

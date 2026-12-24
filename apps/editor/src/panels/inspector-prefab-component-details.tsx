@@ -51,7 +51,6 @@ import { usePrefabOverlayLaidOut, type OverlayLaidOut } from "../lib/overlay-lai
 import { componentRenderTransformPropertyRows, hasComponentRenderTransform } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
-  applyPrefabPropertyDefaults,
   componentPropertySections,
   type AssetPickRequest,
   type ComponentPropertyContext,
@@ -59,7 +58,7 @@ import {
 } from "../lib/component-property-rows";
 import { materialDomainsFromAssets } from "../lib/content-browser-helpers";
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
-import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
+import { pickRequestAssets, pickRequestTakes, updateProperties } from "../lib/component-property-row-helpers";
 import { classAssetGuidLookup, classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
@@ -212,8 +211,7 @@ function prefabComponentLaidOut(laidOut: OverlayLaidOut): OverlayLaidOut {
 function applyComponentSizeEdit(edit: OverlaySizeEdit, transform: SerializedTransform,
   onUpdateTransform: (transform: SerializedTransform) => void, onUpdate: ComponentPropertyUpdate): void {
   if (edit.scale) onUpdateTransform({ ...transform, scale: edit.scale });
-  const [first, ...rest] = Object.entries({ ...edit.wrap, ...edit.size });
-  if (first) onUpdate(first[0], first[1], rest.length > 0 ? Object.fromEntries(rest) : undefined);
+  updateProperties(onUpdate, Object.entries({ ...edit.wrap, ...edit.size }));
 }
 
 /** Coupled properties an asset pick writes with the asset: a Font without an MSDF pair stores Bitmap in the same edit. */
@@ -275,12 +273,15 @@ function PrefabAssetPicker({
 
 export function PrefabComponentDetails({
   component,
+  batch,
   onUpdate,
   onUpdateTransform,
   onPaste,
   ...shared
 }: PrefabDetailsSharedProps & {
   component: SerializedComponent;
+  /** Runs one edit's writes as one change: a Size edit can set the scale and a property. */
+  batch: (apply: () => void) => void;
   onUpdate: ComponentPropertyUpdate;
   onUpdateTransform: (transform: SerializedTransform) => void;
   /** Applies a copied component of this class to this one, as one edit (the header menu's Paste). */
@@ -295,12 +296,10 @@ export function PrefabComponentDetails({
   const particleParameters = useParticleSystemParameters(particleSystemGuidsOf({ components: [component] }));
   const parameterRows = component.classId === "ParticleComponent"
     ? particleParameterOverrideRows(PREFAB_ROOT_ID, component,
-      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], onUpdate)
+      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], onUpdate, inherited)
     : [];
-  const renderTransformRows = componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, onUpdate);
-  const sections = componentPropertySections(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick });
-  sections.layout = applyPrefabPropertyDefaults(sections.layout, inherited);
-  sections.own = applyPrefabPropertyDefaults(sections.own, inherited);
+  const renderTransformRows = componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, onUpdate, { template: inherited });
+  const sections = componentPropertySections(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick }, inherited);
   // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
   const classGraphs = useClassGraphs();
   const { editors: valueRowEditors, picks: valuePicks } = useValueRowEditors();
@@ -313,6 +312,7 @@ export function PrefabComponentDetails({
     editors: valueRowEditors,
     variables: classVariables,
     stored: component.variables,
+    inherited: inherited?.variables,
     showAll: classVariables.length > 0,
     update: (memberId, value) => onUpdate(variableOverrideKey(memberId), value),
   })];
@@ -333,7 +333,7 @@ export function PrefabComponentDetails({
           onUpdateTransform,
           { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inherited?.transform, pixelUnits: layer },
         ), component, components, laidOut,
-        (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate), { layer })}
+        (edit) => batch(() => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate)), { layer })}
         data-testid="prefab-component-transform-grid"
       />}
       <div className="overflow-hidden border-t border-border pt-1">
@@ -501,19 +501,19 @@ export function PrefabComponentsDetails({
           rotation: { field: selectionKey, item: component.id } },
       ), component, shared.components, laidOut, (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform), update), { layer }));
-  const sectionRows = (section: "layout" | "own") => merge((component, update) => applyPrefabPropertyDefaults(
-    componentPropertySections(PREFAB_ROOT_ID, component, update,
-      { ...context, onPickAsset: setAssetPick, rotation: { field: selectionKey, item: component.id } })[section],
-    shared.inheritedComponents?.get(component.id)));
+  const sectionRows = (section: "layout" | "own") => merge((component, update) => componentPropertySections(PREFAB_ROOT_ID, component, update,
+    { ...context, onPickAsset: setAssetPick, rotation: { field: selectionKey, item: component.id } },
+    shared.inheritedComponents?.get(component.id))[section]);
   const layoutRows = sectionRows("layout");
   const rows = sectionRows("own");
   const sameClass = selected.every((component) => component.classId === selected[0]!.classId);
   const renderTransformRows = selected.every((component) => hasComponentRenderTransform(component.classId))
-    ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update))
+    ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update,
+      { template: shared.inheritedComponents?.get(component.id) }))
     : [];
   const parameterRows = selected.every((component) => component.classId === "ParticleComponent")
     ? merge((component, update) => particleParameterOverrideRows(PREFAB_ROOT_ID, component,
-      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], update))
+      particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], update, shared.inheritedComponents?.get(component.id)))
     : [];
   // Components of one class share its page, as several actors' cards of that class do.
   const classId = selected[0]?.classId;

@@ -22,7 +22,8 @@ import { waitForPreviewMeshesReady } from "./preview-readiness";
 import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS } from "./stall-deadline";
 import { DriverCompileWatch } from "./driver-compile";
-import { flipReadPixelsRgba } from "./flip-read-pixels";
+import { withCaptureEffects } from "./effect-bridge";
+import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { nativePreparationForEngine } from "./native-preparation";
 import { thumbnailMiss, type ThumbnailCaptureResult } from "./thumbnail-capture";
@@ -77,7 +78,7 @@ export async function captureModelThumbnailPng(
     return await nativePreparationForEngine(engine).schedule({
       label: "Model Thumbnail", priority: "background", signal: options.signal,
       temporaryBytes: Math.max(1024, (bytes.byteLength + sourceClipBytes) * 4 + size * size * 16),
-    }, () => captureAdmittedModelThumbnail(engine, bytes, slots, sources, size, options));
+    }, () => withCaptureEffects(engine, () => captureAdmittedModelThumbnail(engine, bytes, slots, sources, size, options)));
   } catch {
     // Refused or dropped before the capture started: not a capture that ran out of time.
     return { outcome: options.signal?.aborted ? "cancelled" : "failed" };
@@ -163,7 +164,7 @@ async function captureAdmittedModelThumbnail(
       timedOut = true;
       return ranOut();
     }
-    const buffer = await rtt.readPixels();
+    const buffer = await readDrawnTarget(rtt);
     if (!buffer || !wanted()) return thumbnailMiss(wanted());
     const pixels = rgbaBytesFromReadback(buffer, size * size * 4);
     if (!pixels) return thumbnailMiss(wanted());

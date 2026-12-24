@@ -16,6 +16,8 @@ import { SettingsModal } from "../components/settings-modal";
 import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, textureSpriteId, type AssetRegistry, type AreaEmissionPixels } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { playAudioLibraryFromAssets } from "../lib/play-audio";
+import { holdRenderingUpdates } from "../lib/rendering-update-holds";
+import { materialGuidsFromScenes } from "../lib/play-content";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 import type { SimulationViewport } from "../services/simulation-viewport";
 
@@ -760,6 +762,29 @@ describe("ViewportPanel engine", () => {
     expect(handle.presentFirstFrame).toHaveBeenCalledTimes(2);
   });
 
+  it("applies a value of the Scene's Post-Processing overrides live, with no dialog over the Inspector", async () => {
+    const scene = createDefaultScene();
+    const open = (weight: number) => {
+      documents.openDocuments = [{
+        id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+        content: { ...scene, settings: { ...scene.settings, effectsOverrides: { bloom: { enabled: true, weight } } } },
+      }];
+    };
+    open(0.25);
+    const view = renderViewport();
+    await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    const presented = handle.presentFirstFrame.mock.calls.length;
+    handle.loadScene.mockClear();
+    open(0.3);
+    view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
+    await waitFor(() => expect(handle.loadScene.mock.calls.at(-1)?.[0].settings.effectsOverrides).toEqual({ bloom: { enabled: true, weight: 0.3 } }));
+    // Longer than a rendering update's coalescing delay.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    expect(screen.queryByTestId("scene-loading-dialog")).toBeNull();
+    expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true");
+    expect(handle.presentFirstFrame).toHaveBeenCalledTimes(presented);
+  });
+
   it("recreates compiled material ownership when shading changes while keeping the project Engine", async () => {
     documents.projectDocument = createEmptyProject("Rendering");
     documents.openDocuments = [{
@@ -1310,6 +1335,34 @@ describe("ViewportPanel engine", () => {
     }
   });
 
+  it("finishes loading a view rebuilt while a settings window holds a rendering change, then applies the change once it closes", async () => {
+    const scene = createDefaultScene();
+    const open = (content: typeof scene) => {
+      documents.openDocuments = [{ id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" }, content }];
+    };
+    open(scene);
+    const { rerender } = renderViewport();
+    const ready = () => waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    await ready();
+    const distances = () => handle.setRenderSettings.mock.calls.map(([settings]) => (settings as { shadows: { distance: number } }).shadows.distance);
+    const release = holdRenderingUpdates();
+    try {
+      open({ ...scene, settings: { ...scene.settings, shadowOverrides: { distance: 8000 } } });
+      rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
+      // The GPU context comes back: the loading dialog must not wait for the window it covers to close.
+      const restored = handle.engine.onContextRestoredObservable.add.mock.calls.at(-1)![0] as () => void;
+      act(() => restored());
+      await waitFor(() => expect(createEngineMock).toHaveBeenCalledTimes(2));
+      await ready();
+      await waitFor(() => expect(screen.queryByTestId("scene-loading-dialog")).toBeNull());
+      expect(distances()).not.toContain(8000);
+    } finally {
+      act(() => release());
+    }
+    await waitFor(() => expect(distances()).toContain(8000));
+    await ready();
+  });
+
   it("reloads after a context restore that came while a game held it paused only once it may draw again", async () => {
     documents.openDocuments = [{
       id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
@@ -1722,7 +1775,9 @@ describe("ViewportPanel engine", () => {
       return () => rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
     };
 
-    it.each(["scene", "scene-layer"])("registers the Default Font for a 2D Text without a Font added to an open %s, and the next one chosen", async (kind) => {
+    it.each([
+      ["2DTextComponent", "scene"], ["2DTextComponent", "scene-layer"], ["2DDropdownComponent", "scene-layer"],
+    ])("registers the Default Font for a %s without a Font added to an open %s, and the next one chosen", async (classId, kind) => {
       useAssets(["default-font", "next-font"].map((guid) => asset("Font", guid, { family: guid, fallbackGuids: [] })));
       const project = createEmptyProject("Fonts");
       project.settings.fonts.defaultFontGuid = "default-font";
@@ -1734,7 +1789,7 @@ describe("ViewportPanel engine", () => {
       const refresh = await renderReady();
       expect(handle.registerFonts).toHaveBeenLastCalledWith([]);
 
-      open([{ id: "text", classId: "2DTextComponent", properties: { text: "Hello", fontAssetGuid: null } }], kind);
+      open([{ id: "text", classId, properties: { text: "Hello", fontAssetGuid: null } }], kind);
       refresh();
       await waitFor(() => expect(handle.registerFonts).toHaveBeenLastCalledWith([expect.objectContaining({ guid: "default-font" })]));
 
@@ -1763,6 +1818,29 @@ describe("ViewportPanel engine", () => {
       refresh();
       await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
       expect([...handle.setMeshAssets.mock.calls.at(-1)![0][installed].keys()]).toEqual(["chosen"]);
+    });
+
+    it("loads a Material that only a Timeline Clip's key sets on a Mesh", async () => {
+      useAssets([asset("Material", "keyed", {})]);
+      const collect = documents.collectPlayMaterialLibrary as unknown as ReturnType<typeof vi.fn<(scene: SerializedScene) => Promise<unknown>>>;
+      collect.mockImplementation(async (scene) => ({
+        documents: new Map(materialGuidsFromScenes([scene]).map((guid) => [guid, {}])), functions: new Map(), textureGuids: [],
+      }));
+      const actors = [createActor("actor", "Actor", { components: [createMeshComponent("mesh", "box")] })];
+      const edit = (keys: string[]) => {
+        documents.openDocuments = [{
+          id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+          content: { ...unedited, actors, timelineClips: [{ ...createTimelineClip("clip", "Intro"), objects: [{ id: "o", actorId: "actor", tracks: [{
+            id: "look", target: { kind: "component", componentId: "mesh", property: "materialGuid" }, valueType: "asset",
+            keys: keys.map((Value, Time) => ({ id: Value, Time, Value, Interpolation: "constant", ArriveTangent: 0, LeaveTangent: 0 })),
+          }] }] }] },
+        }];
+      };
+      edit([]);
+      const refresh = await renderReady();
+      edit(["keyed"]);
+      refresh();
+      await waitFor(() => expect([...handle.setMaterialDocuments.mock.calls.at(-1)?.[0]?.keys() ?? []]).toEqual(["keyed"]));
     });
 
     it("reads a scene no more for a scrubbed component value than for a scrubbed transform", async () => {
@@ -1806,6 +1884,7 @@ describe("ViewportPanel engine", () => {
         { properties: { batches: [{ modelGuid: "tree", materialGuid: "bark", cullDistance: 1 }] } }],
       ["a skybox face", "SkyboxComponent", { properties: { faces: { px: "a" } } }, { properties: { faces: { px: "b" } } }],
       ["a Sprite made from a Texture", "SpriteComponent", { properties: { assetGuid: "sprite" } }, { properties: { assetGuid: textureSpriteId("sprite") } }],
+      ["a 2D Text's MSDF renderer", "2DTextComponent", { properties: { fontAssetGuid: "font", renderer: "bitmap" } }, { properties: { fontAssetGuid: "font", renderer: "msdf" } }],
       ["an image in a Rich Text", "2DRichTextComponent", { properties: { text: "[img=11111111-1111-4111-8111-111111111111]" } }, { properties: { text: "[img=22222222-2222-4222-8222-222222222222]" } }],
       // A number that appears where there was no value is not a scrub: the emission reader takes the first value present.
       ["a number that takes the place of an emission Texture", "AreaRectLightComponent",

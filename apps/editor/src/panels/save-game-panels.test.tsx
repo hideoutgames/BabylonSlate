@@ -225,16 +225,19 @@ describe("Save Game authoring", () => {
     expect(screen.getByTestId("property-name-score-id")).toHaveProperty("value", "Score");
   });
 
-  it("asks before removing a field a Get Save Field node reads, then removes it", async () => {
+  it("asks before removing a field a Get Save Field node reads, then removes it from the Save Game as edited meanwhile", async () => {
     harness.defaultGuid = "definition";
     harness.user = { nodes: [{ id: "get", type: "saveGame.getField", position: { x: 0, y: 0 }, data: { fieldId: "score-id", fieldName: "Score" } }], edges: [] };
-    render(editor());
+    const view = render(editor());
     fireEvent.click(screen.getByRole("button", { name: "Remove Score" }));
     expect(screen.getByRole("heading", { name: "Delete Score?" })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero1");
     expect(harness.apply).not.toHaveBeenCalled();
+    const added = { id: "level-id", name: "Level", type: "int" as const, defaultValue: 1 };
+    harness.definition = { ...harness.definition, fields: [added, ...harness.definition.fields] };
+    view.rerender(editor());
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
-    await waitFor(() => expect(harness.definition.fields).toEqual([]));
+    await waitFor(() => expect(harness.definition.fields).toEqual([added]));
   });
 
   it("shows the Missing Member issue on a field's default naming a deleted Enum member", () => {

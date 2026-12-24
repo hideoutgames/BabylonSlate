@@ -182,7 +182,7 @@ export { createSplineHandles, dragSplineHandle, insertSplinePoint, removeSplineP
 export type { ComponentShapeEdit, ShapeHandlesOptions, ShapeHandleTarget } from "./shape-handles";
 export { attachSceneBrushInput, type SceneBrushState } from "./scene-brush-input";
 
-export type { RuntimeTransformTools, RuntimeTransformToolsOptions, RuntimeTransformChange } from "./runtime-transform-tools";
+export type { RuntimeTapTarget, RuntimeTransformTools, RuntimeTransformToolsOptions, RuntimeTransformChange } from "./runtime-transform-tools";
 
 export { observeEngineGpuTiming, type EngineGpuTimingSample, type EngineGpuTimingObservation } from "./engine-gpu-timing";
 export {

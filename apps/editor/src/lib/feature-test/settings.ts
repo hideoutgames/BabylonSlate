@@ -1,7 +1,9 @@
 import {
   createTag,
+  defaultScalabilitySettings,
   normalizeProjectSettings,
   type ColorPalette,
+  type ExportScalability,
   type ProjectSettings,
 } from "@haptic/core";
 import { FEATURE_TEST_ROOT, type FeatureTestContext } from "./context";
@@ -31,6 +33,12 @@ export const FEATURE_TEST_COLOR_PALETTE: ColorPalette = {
   ],
 };
 
+/**
+ * The starter's own packaged Scalability (Project Settings > Export > Packaged Scalability): Medium in every group, the
+ * level a device starts at, so a package or Preview Build measures the same whichever device makes it.
+ */
+export const FEATURE_TEST_EXPORT_SCALABILITY: ExportScalability = { enabled: true, ...defaultScalabilitySettings() };
+
 /** Base FeatureTest project settings, then every area's queued patch. */
 export function applyFeatureTestProjectSettings(
   ctx: FeatureTestContext,
@@ -43,6 +51,7 @@ export function applyFeatureTestProjectSettings(
     tags,
     colorPalettes: [FEATURE_TEST_COLOR_PALETTE],
     alwaysPackageFolders: [...new Set([...(base.alwaysPackageFolders ?? []), `assets/${FEATURE_TEST_ROOT}`])],
+    exportScalability: FEATURE_TEST_EXPORT_SCALABILITY,
     fonts: { ...base.fonts, defaultFontGuid: ctx.assets.fonts.onest || null },
   };
   for (const patch of ctx.settingsPatches) settings = patch(settings);

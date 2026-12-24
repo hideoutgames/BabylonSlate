@@ -164,6 +164,7 @@ function flushComponentCommands(rt: RuntimeComposition): void {
   flushPainters(rt);
   flushTextAppear(rt);
   rt.renderEmitter.flushDeformers();
+  rt.renderEmitter.flushLights();
   rt.renderEmitter.flushComponentTransforms();
   rt.renderEmitter.flushTilemapCells();
 }

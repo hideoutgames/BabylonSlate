@@ -57,6 +57,8 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
     unsavedAssets: [] as { path: string; label: string }[],
     setActiveDocument: vi.fn(),
     tabOrder: [] as string[],
+    ensureAssetDocument: vi.fn(async (ref: { path: string }) => ref.path),
+    applyAssetDocumentChange: vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>().mockResolvedValue(true),
     loadAssetThumbnail,
     thumbnailsEnabled: true,
     // Set below: hoisted code runs before the imports it would need.
@@ -69,6 +71,7 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
       lockStateForPath: vi.fn<() => "mine" | null>().mockReturnValue(null),
       transferLock: vi.fn(async () => {}),
       lockForPath: () => null,
+      lockedByOther: () => null,
       refuseIfTheirs: () => null,
     },
     activeDocumentId: "content-browser",
@@ -97,12 +100,33 @@ vi.mock("@haptic/assets/msdf-atlas-client", () => ({
   generateMsdfAtlasInWorker: (...args: unknown[]) => msdf.generate(...args),
 }));
 
-vi.mock("../context/project-search-context", () => ({
-  useProjectSearch: () => ({
-    pendingTarget: null,
-    clearPendingTarget: vi.fn(),
-  }),
-}));
+/** The provider's pending target, which its consumers follow. */
+const projectSearch = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  let pendingTarget: unknown = null;
+  const set = (target: unknown) => {
+    pendingTarget = target;
+    for (const listener of listeners) listener();
+  };
+  return {
+    set,
+    get: () => pendingTarget,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    clearPendingTarget: () => set(null),
+  };
+});
+vi.mock("../context/project-search-context", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useProjectSearch: () => ({
+      pendingTarget: useSyncExternalStore(projectSearch.subscribe, projectSearch.get),
+      clearPendingTarget: projectSearch.clearPendingTarget,
+    }),
+  };
+});
 
 vi.mock("../context/validation-context", () => ({
   useValidation: () => ({ diagnostics: [] }),
@@ -260,6 +284,7 @@ afterEach(async () => {
   docs.sourceControl.enabled = false;
   docs.sourceControl.lockStateForPath.mockReset().mockReturnValue(null);
   docs.sourceControl.transferLock.mockReset().mockResolvedValue(undefined);
+  projectSearch.set(null);
   docs.openDocuments = [];
   docs.dirtyDocuments = [];
   docs.unsavedAssets = [];
@@ -286,6 +311,43 @@ afterEach(async () => {
       clientHeightDescriptor,
     );
   }
+});
+
+describe("Assign Skeleton", () => {
+  const bone = (name: string, parent: string | null) => ({ name, parent, position: [0, parent ? 1 : 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+  const BODY = [bone("root", null), bone("hips", "root")];
+  const ARM = [...BODY, bone("arm", "hips")];
+  const HAND = [...ARM, bone("hand", "arm")];
+  const entry = (guid: string, type: string, payload: Record<string, unknown>): IndexedAsset => {
+    const asset = texture(0);
+    return { ...asset, path: `assets/${guid}.hasset`, header: { ...asset.header, guid, type, name: guid, payload } };
+  };
+
+  it("keeps the bones another Model added to the Skeleton while they are unsaved", async () => {
+    docs.thumbnailsEnabled = false;
+    installRegistry([
+      entry("shared-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: BODY }),
+      entry("other-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: BODY }),
+      entry("rogue-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: ARM }),
+      entry("rogue", "Model", { materialSlots: [], skeletonGuid: "rogue-rig" }),
+    ]);
+    // Knight went onto the shared Skeleton first, and that is not saved yet.
+    docs.openDocuments = [{ id: "assets/shared-rig.hasset", ref: { path: "assets/shared-rig.hasset" }, content: { modelGuid: "", kind: "skin", bones: HAND } }];
+    render(<ContentBrowserWorkspace />);
+    const assign = async (skeletonGuid: string) => {
+      docs.applyAssetDocumentChange.mockClear();
+      fireEvent.contextMenu(screen.getByTestId("content-item-assets/rogue.hasset"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Assign Skeleton…" }));
+      fireEvent.click(await screen.findByTestId(`search-item-${skeletonGuid}`));
+      await waitFor(() => expect(docs.applyAssetDocumentChange).toHaveBeenCalledWith("assets/rogue.hasset", { skeletonGuid }));
+      await waitFor(() => expect(screen.queryByTestId("content-browser-assign-skeleton-picker")).toBeNull());
+      return docs.applyAssetDocumentChange.mock.calls.map(([id]) => id);
+    };
+    // Rogue's bones are all there already; written from the saved Skeleton they would replace the unsaved ones.
+    expect(await assign("shared-rig")).toEqual(["assets/rogue.hasset"]);
+    expect(await assign("other-rig")).toEqual(["assets/rogue.hasset", "assets/other-rig.hasset"]);
+    expect(docs.applyAssetDocumentChange).toHaveBeenLastCalledWith("assets/other-rig.hasset", expect.objectContaining({ bones: ARM.map((entry) => expect.objectContaining({ name: entry.name })) }));
+  });
 });
 
 describe("ContentBrowserWorkspace referenced Class deletion", () => {
@@ -441,18 +503,39 @@ describe("ContentBrowserWorkspace referenced Class deletion", () => {
     await waitFor(() => expect(deleteAsset).toHaveBeenCalledWith(scene.header.guid));
   });
 
-  it("lists Project Settings when deleting the App Icon Texture", () => {
-    const icon = texture(0);
+  // Every setting the deletion clears, wherever it is kept: the dialog must say so first.
+  it.each([
+    ["the App Icon", { appIdentity: { iconTextureGuid: "tex-0" } }],
+    ["the Save Game definition", { saveGame: { definitionGuid: "tex-0" } }],
+    ["a Scene Layer post-process pass", { sceneLayerPostProcessStack: [{ materialGuid: "tex-0" }] }],
+    ["a Color Grading lookup", { render: { effects: { colorGrading: { lutTextureGuid: "tex-0" } } } }],
+    ["an extension's setting", { extensionSettings: { extension: { backdrop: "tex-0" } } }],
+  ])("lists Project Settings when deleting %s", (_name, extra) => {
+    const asset = texture(0);
     const settings = docs.projectDocument.settings as Record<string, unknown>;
-    settings.appIdentity = { iconTextureGuid: icon.header.guid };
+    Object.assign(settings, extra);
     try {
-      installRegistry([icon]);
+      installRegistry([asset, texture(1)]);
       render(<ContentBrowserWorkspace />);
-      fireEvent.click(screen.getByTestId(`content-item-${icon.path}`));
+      fireEvent.click(screen.getByTestId(`content-item-${asset.path}`));
       fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
-      expect(screen.getByTestId("content-browser-delete-dialog").textContent).toContain("Project Settings");
+      expect(within(screen.getByRole("region", { name: "Referenced by" })).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Project Settingsproject.json"]);
     } finally {
-      delete settings.appIdentity;
+      for (const key of Object.keys(extra)) delete settings[key];
+    }
+  });
+
+  it("lists Project Settings when deleting a folder Always Package names", () => {
+    const settings = docs.projectDocument.settings as Record<string, unknown>;
+    settings.alwaysPackageFolders = ["assets/Props/Rocks"];
+    try {
+      installRegistry([{ ...texture(0), path: "assets/Props/tex-0.hasset" }, texture(1)], ["Props"]);
+      render(<ContentBrowserWorkspace />);
+      fireEvent.click(screen.getByTestId("content-folder-assets/Props"));
+      fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
+      expect(within(screen.getByRole("region", { name: "Referenced by" })).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Project Settingsproject.json"]);
+    } finally {
+      delete settings.alwaysPackageFolders;
     }
   });
 });
@@ -768,6 +851,48 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
     await waitFor(() => expect(screen.queryByTestId("content-browser-move-dialog")).toBeNull());
     expect(asset.path).toBe("assets/Characters/tex-0.hasset");
+  });
+
+  it("moves every selected item when one's lock cannot follow it, then says which", async () => {
+    installRegistry([texture(0), texture(1)], ["Characters"]);
+    const moveAsset = vi.fn(async (guid: string) => ({ ...texture(Number(guid.slice(-1))), path: `assets/Characters/${guid}.hasset` }));
+    docs.assetRegistry = { ...(docs.assetRegistry as object), moveAsset };
+    docs.sourceControl.enabled = true;
+    docs.sourceControl.lockStateForPath.mockReturnValue("mine");
+    docs.sourceControl.transferLock.mockRejectedValueOnce(new Error("Could not transfer the lock to assets/Characters/tex-0.hasset: Offline"));
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-1.hasset"), { ctrlKey: true });
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-1.hasset"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move…" }));
+    tapTreeRow(within(screen.getByTestId("content-browser-move-dialog")).getByTestId("tree-row-assets/Characters"));
+    fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
+    expect(await screen.findByText("2 items moved. Could not transfer the lock to assets/Characters/tex-0.hasset: Offline. The file operation completed; the follow-up step failed.")).toBeTruthy();
+    expect(moveAsset.mock.calls.map(([guid]) => guid)).toEqual(["tex-0", "tex-1"]);
+    expect(docs.sourceControl.transferLock.mock.calls).toEqual([
+      ["assets/tex-0.hasset", "assets/Characters/tex-0.hasset"],
+      ["assets/tex-1.hasset", "assets/Characters/tex-1.hasset"],
+    ]);
+  });
+
+  it("names a lock left behind also when a later item cannot move", async () => {
+    installRegistry([texture(0), texture(1)], ["Characters"]);
+    const moveAsset = vi.fn(async (guid: string) => {
+      if (guid === "tex-1") throw new Error("The disk is full.");
+      return { ...texture(0), path: "assets/Characters/tex-0.hasset" };
+    });
+    docs.assetRegistry = { ...(docs.assetRegistry as object), moveAsset };
+    docs.sourceControl.enabled = true;
+    docs.sourceControl.lockStateForPath.mockReturnValue("mine");
+    docs.sourceControl.transferLock.mockRejectedValueOnce(new Error("Could not transfer the lock to assets/Characters/tex-0.hasset: Offline"));
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-1.hasset"), { ctrlKey: true });
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-1.hasset"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move…" }));
+    tapTreeRow(within(screen.getByTestId("content-browser-move-dialog")).getByTestId("tree-row-assets/Characters"));
+    fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
+    expect(await screen.findByText(/The disk is full; Could not transfer the lock to assets\/Characters\/tex-0\.hasset: Offline/)).toBeTruthy();
   });
 
   it("renames, moves and deletes nothing while Play is stopped, when an open document could not follow, and says why", async () => {
@@ -2660,6 +2785,66 @@ describe("ContentBrowserWorkspace Select mode", () => {
   });
 });
 
+describe("ContentBrowserWorkspace reveals what it selects", () => {
+  const COLUMNS = 4;
+  const stride = CONTENT_BROWSER_TILE_HEIGHT_PX + CONTENT_BROWSER_GRID_GAP_PX;
+  const gridWidth = CONTENT_BROWSER_GRID_PAD_PX * 2 + COLUMNS * (CONTENT_BROWSER_TILE_WIDTH_PX + CONTENT_BROWSER_GRID_GAP_PX);
+  const grid = () => screen.getByTestId("content-browser-asset-grid");
+  const many = () => Array.from({ length: 100 }, (_, index) => {
+    const asset = texture(index);
+    return { ...asset, header: { ...asset.header, name: `tex-${String(index).padStart(3, "0")}` } };
+  });
+  /** The tile's row is inside the 400 px the grid shows. */
+  function expectShown(path: string, index: number) {
+    // jsdom sends no scroll event for a scroll the grid makes itself.
+    fireEvent.scroll(grid());
+    const tile = screen.getByTestId(`content-item-${path}`);
+    expect(tile.getAttribute("data-selected")).toBe("true");
+    const top = CONTENT_BROWSER_GRID_PAD_PX + Math.floor(index / COLUMNS) * stride;
+    expect(grid().scrollTop).toBeLessThanOrEqual(top);
+    expect(grid().scrollTop + 400).toBeGreaterThanOrEqual(top + CONTENT_BROWSER_TILE_HEIGHT_PX);
+  }
+
+  it("scrolls to the asset Find selects, also when its tab was hidden, and to the same one again", async () => {
+    stubGridSize(gridWidth, 400);
+    installRegistry(many());
+    const view = render(<ContentBrowserWorkspace hidden />);
+    const find = () => act(() => projectSearch.set({ kind: "class", classId: "", guid: "tex-90", path: "assets/tex-90.hasset" }));
+    find();
+    view.rerender(<ContentBrowserWorkspace hidden={false} />);
+    await waitFor(() => expectShown("assets/tex-90.hasset", 90));
+
+    // Scrolled away, then found again: the selection is the same, the grid still goes there.
+    grid().scrollTop = 0;
+    fireEvent.scroll(grid());
+    await waitFor(() => expect(screen.queryByTestId("content-item-assets/tex-90.hasset")).toBeNull());
+    find();
+    await waitFor(() => expectShown("assets/tex-90.hasset", 90));
+  });
+
+  it("scrolls to a new asset, and leaves the scroll alone once it has", async () => {
+    stubGridSize(gridWidth, 400);
+    const assets = many();
+    installRegistry(assets);
+    const created = { ...texture(0), path: "assets/zebra.mat.hasset", header: { ...texture(0).header, type: "Material", name: "zebra", guid: "zebra" } };
+    docs.assetRegistry = { ...(docs.assetRegistry as object), createAsset: vi.fn(async () => { assets.push(created); return created; }) };
+    docs.noteAssetsCreated.mockImplementation(() => { docs.registryEpoch += 1; });
+    const view = render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+    fireEvent.click(screen.getByTestId("search-item-Material"));
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "zebra" } });
+    fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+    await waitFor(() => expectShown("assets/zebra.mat.hasset", 100));
+
+    grid().scrollTop = 0;
+    fireEvent.scroll(grid());
+    assets.push(texture(500));
+    docs.registryEpoch += 1;
+    view.rerender(<ContentBrowserWorkspace />);
+    expect(grid().scrollTop).toBe(0);
+  });
+});
+
 describe("ContentBrowserWorkspace creating assets", () => {
   /**
    * A real registry over memory storage with the editor's pending writes, so
@@ -2706,6 +2891,56 @@ describe("ContentBrowserWorkspace creating assets", () => {
     expect(docs.noteAssetsCreated).toHaveBeenCalledTimes(1);
     expect(docs.refreshAssetRegistry).not.toHaveBeenCalled();
   });
+
+  it("starts a Data Tree without the Data Definition chosen last once that is deleted, and keeps one that still exists", async () => {
+    const registry = await mountProject();
+    const named = (name: string) => registry.list().find((asset) => asset.header.name === name)!;
+    const definitionOf = async (name: string) => {
+      await waitFor(() => expect(named(name)).toBeTruthy());
+      return (await registry.readAssetDocument(named(name).header.guid)).payload.defaultDefinitionGuid;
+    };
+    await createAsset("DataDefinition", "Stats");
+    const stats = named("Stats").header.guid;
+    fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+    fireEvent.click(screen.getByTestId("search-item-DataTree"));
+    fireEvent.click(screen.getByTestId("new-asset-definition"));
+    fireEvent.click(await screen.findByTestId(`search-item-${stats}`));
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Loot" } });
+    fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+    expect(await definitionOf("Loot")).toBe(stats);
+    await createAsset("DataTree", "Kept");
+    expect(await definitionOf("Kept")).toBe(stats);
+
+    for (const name of ["Loot", "Kept", "Stats"]) await registry.deleteAsset(named(name).header.guid);
+    act(() => docs.noteAssetsCreated());
+    await createAsset("DataTree", "Empty");
+    expect(await definitionOf("Empty")).toBeNull();
+  });
+
+  it("offers no deleted Parent Class again, and keeps the last choice that still exists", async () => {
+    const registry = await mountProject();
+    const pickParent = (id: string) => tapTreeRow(screen.getByTestId(`tree-row-${id}`));
+    const openClassDialog = () => {
+      fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+      fireEvent.click(screen.getByTestId("search-item-Class"));
+    };
+    await createAsset("Class", "Hero");
+    openClassDialog();
+    pickParent("Hero");
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Knight" } });
+    fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+    await waitFor(() => expect(registry.list().find((asset) => asset.header.name === "Knight")?.header.parentClass).toBe("Hero"));
+
+    openClassDialog();
+    expect(screen.getByTestId("tree-row-Hero").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    for (const name of ["Knight", "Hero"]) await registry.deleteAsset(registry.list().find((asset) => asset.header.name === name)!.header.guid);
+    act(() => docs.noteAssetsCreated());
+    await createAsset("Class", "Loner");
+    expect(registry.list().find((asset) => asset.header.name === "Loner")?.header.parentClass).toBe("Object");
+    // Four passes through the New Asset dialog, each over the whole Parent Class tree.
+  }, 20_000);
 
   it("picks the type from a menu opened by double-tapping empty grid space", async () => {
     await mountProject();

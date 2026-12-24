@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { createActor, createDefaultScene, createText2DComponent } from "@haptic/core";
 import { encodeAssetDocument, readAssetDocumentHeader, type ChunkEntry, type IndexedAsset } from "@haptic/assets";
 import {
   changedTextureEncodings,
   sceneViewportAssetKey,
+  sceneViewportFonts,
   sceneViewportTextureEncodings,
   stableViewportPayloadRevisions,
   viewportPayloadRevisions,
@@ -44,6 +46,16 @@ describe("viewport Texture keys", () => {
     const material = (compressionState: string) => indexed("Material", "mat", { compressionState }, []);
     const key = (asset: IndexedAsset) => sceneViewportAssetKey([], [asset]);
     expect(key(await material("a"))).not.toBe(key(await material("b")));
+  });
+});
+
+describe("sceneViewportFonts", () => {
+  it("lists each Font once per representation, in the same order whatever the actors' is", () => {
+    const text = (id: string, fontAssetGuid: string, renderer: string) => createActor(id, id, { components: [{ ...createText2DComponent("text"), properties: { fontAssetGuid, renderer } }] });
+    const actors = [text("a", "font-b", "msdf"), text("b", "font-a", "bitmap"), text("c", "font-b", "bitmap"), text("d", "font-b", "msdf")];
+    const fonts = (order: typeof actors) => sceneViewportFonts({ ...createDefaultScene(), actors: order });
+    expect(fonts(actors)).toEqual([["font-a", "bitmap"], ["font-b", "bitmap"], ["font-b", "msdf"]]);
+    expect(fonts([...actors].reverse())).toEqual(fonts(actors));
   });
 });
 

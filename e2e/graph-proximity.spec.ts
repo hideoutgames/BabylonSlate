@@ -161,4 +161,16 @@ test("nearby unused graph pins preview during a node drag and connect only on dr
       targetHandle: "target",
     }),
   ]);
+
+  // A click whose pointer slips a few pixels is no drag: beside the pins it could reach, the node stays unwired.
+  await editor.getByTestId("graph-break-links").click();
+  await expect(edges).toHaveCount(0);
+  const resting = await center(title);
+  await page.mouse.move(resting.x, resting.y);
+  await page.mouse.down();
+  await page.mouse.move(resting.x + 3, resting.y + 1, { steps: 3 });
+  await expect(preview).toHaveCount(0);
+  await page.mouse.up();
+  await expect(edges).toHaveCount(0);
+  expect(await center(title)).toEqual(resting);
 });

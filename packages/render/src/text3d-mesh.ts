@@ -1,11 +1,10 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Vector2 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
-import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
-import { CreatePolygon } from "@babylonjs/core/Meshes/Builders/polygonBuilder";
+import { PolygonMeshBuilder } from "@babylonjs/core/Meshes/polygonMesh";
 import {
   CreateTextShapePaths,
   type IFontData,
@@ -32,9 +31,9 @@ const parsedTypeFaces = new WeakMap<Uint8Array, IFontData | null>();
 
 interface CachedText3DGeometry {
   positions: Float32Array;
-  normals: Float32Array | null;
-  uvs: Float32Array | null;
-  indices: Uint16Array | Uint32Array | null;
+  normals: Float32Array;
+  uvs: Float32Array;
+  indices: Uint16Array | Uint32Array;
 }
 
 const text3DGeometryCache = new WeakMap<IFontData, Map<string, CachedText3DGeometry | null>>();
@@ -64,37 +63,14 @@ function putCachedText3DGeometry(font: IFontData, key: string, value: CachedText
   }
 }
 
-function captureText3DGeometry(mesh: Mesh): CachedText3DGeometry | null {
-  const rawPositions = mesh.getVerticesData(VertexBuffer.PositionKind);
-  if (!rawPositions || rawPositions.length === 0) return null;
-  const positions = rawPositions instanceof Float32Array ? rawPositions.slice() : Float32Array.from(rawPositions);
-  const rawNormals = mesh.getVerticesData(VertexBuffer.NormalKind);
-  const normals = rawNormals && rawNormals.length > 0
-    ? (rawNormals instanceof Float32Array ? rawNormals.slice() : Float32Array.from(rawNormals))
-    : null;
-  const rawUvs = mesh.getVerticesData(VertexBuffer.UVKind);
-  const uvs = rawUvs && rawUvs.length > 0
-    ? (rawUvs instanceof Float32Array ? rawUvs.slice() : Float32Array.from(rawUvs))
-    : null;
-  const rawIndices = mesh.getIndices();
-  let indices: Uint16Array | Uint32Array | null = null;
-  if (rawIndices && rawIndices.length > 0) {
-    const is32 = positions.length / 3 > 0xffff;
-    indices = is32
-      ? (rawIndices instanceof Uint32Array ? rawIndices.slice() : Uint32Array.from(rawIndices))
-      : (rawIndices instanceof Uint16Array ? rawIndices.slice() : Uint16Array.from(rawIndices));
-  }
-  return { positions, normals, uvs, indices };
-}
-
 function materializeText3DGeometry(scene: Scene, name: string, cached: CachedText3DGeometry): Mesh {
   const mesh = new Mesh(name, scene);
   const vd = new VertexData();
   // Slice defensively so in-place mesh edits or baking cannot mutate the shared CPU cache entry.
   vd.positions = cached.positions.slice();
-  if (cached.normals) vd.normals = cached.normals.slice();
-  if (cached.uvs) vd.uvs = cached.uvs.slice();
-  if (cached.indices) vd.indices = cached.indices.slice();
+  vd.normals = cached.normals.slice();
+  vd.uvs = cached.uvs.slice();
+  vd.indices = cached.indices.slice();
   vd.applyToMesh(mesh);
   return mesh;
 }
@@ -135,38 +111,123 @@ function applyText3DVisual(mesh: Mesh, binding: UnlitBinding): Mesh {
   return mesh;
 }
 
-function pathPointsToShape(points: Array<{ x: number; y: number }>): Vector3[] {
-  const shape: Vector3[] = [];
-  for (const point of points) {
-    shape.push(new Vector3(point.x, 0, point.y));
-  }
-  return shape;
+/** One character's flat triangles in font units, its origin at the pen, built once per font. */
+interface Text3DGlyph {
+  advance: number;
+  /** x and y per vertex. */
+  points: number[];
+  uvs: number[];
+  indices: number[];
 }
 
-function bakeCreateTextOrientation(
-  mesh: Mesh,
-  scene: Scene,
-  alignment: Text3DAlignment,
-): void {
-  mesh.computeWorldMatrix(true);
-  mesh.refreshBoundingInfo();
-  const bbox = mesh.getBoundingInfo().boundingBox;
-  if (alignment === "left") {
-    mesh.position.x += -bbox.minimumWorld.x;
-  } else if (alignment === "right") {
-    mesh.position.x += -bbox.maximumWorld.x;
-  } else {
-    mesh.position.x += -(bbox.minimumWorld.x + bbox.maximumWorld.x) / 2;
+/** Characters kept per font: more than any alphabet, and a bound for text that walks a whole CJK font. */
+const TEXT3D_GLYPH_CACHE_MAX = 2048;
+/** Null for a character the font draws nothing for, without even an advance. */
+const text3DGlyphs = new WeakMap<IFontData, Map<string, Text3DGlyph | null>>();
+
+function buildText3DGlyph(font: IFontData, char: string, scene: Scene): Text3DGlyph | null {
+  const source = font.glyphs[char] || font.glyphs["?"];
+  if (!source) return null;
+  const glyph: Text3DGlyph = { advance: source.ha, points: [], uvs: [], indices: [] };
+  // At the font's own resolution the shape's scale is one: font units.
+  for (const shapePath of CreateTextShapePaths(char, font.resolution, TEXT3D_RESOLUTION, font)) {
+    // Each hole belongs to the contour that contains it; a hole inside no
+    // contour is never punched into an unrelated one.
+    const holes = shapePath.holes.slice();
+    for (const path of shapePath.paths) {
+      const contour = path.getPoints().map((point) => new Vector2(point.x, point.y));
+      if (contour.length < 3) continue;
+      if (contour[0]!.equalsWithEpsilon(contour[contour.length - 1]!, 1e-8)) contour.pop();
+      const builder = new PolygonMeshBuilder("text3d-glyph", contour, scene, earcut);
+      for (const hole of holes.slice()) {
+        const points = hole.getPoints();
+        if (!points.some((point) => path.isPointInside(point))) continue;
+        builder.addHole(points.map((point) => new Vector2(point.x, point.y)));
+        holes.splice(holes.indexOf(hole), 1);
+      }
+      const polygon = builder.buildVertexData();
+      const first = glyph.points.length / 2;
+      const positions = polygon.positions!;
+      for (let i = 0; i < positions.length; i += 3) glyph.points.push(positions[i]!, positions[i + 2]!);
+      for (const uv of polygon.uvs!) glyph.uvs.push(uv);
+      for (const index of polygon.indices!) glyph.indices.push(first + index);
+    }
   }
-  mesh.position.y += -(bbox.minimumWorld.y + bbox.maximumWorld.y) / 2;
-  mesh.position.z +=
-    -(bbox.minimumWorld.z + bbox.maximumWorld.z) / 2 + bbox.extendSize.z;
-  const pivot = new TransformNode("text3d-pivot", scene);
-  pivot.rotation.x = -Math.PI / 2;
-  mesh.parent = pivot;
-  mesh.bakeCurrentTransformIntoVertices();
-  mesh.parent = null;
-  pivot.dispose();
+  return glyph;
+}
+
+function text3DGlyph(font: IFontData, char: string, scene: Scene): Text3DGlyph | null {
+  let glyphs = text3DGlyphs.get(font);
+  if (!glyphs) text3DGlyphs.set(font, glyphs = new Map());
+  let glyph = glyphs.get(char);
+  if (glyph === undefined) {
+    if (glyphs.size >= TEXT3D_GLYPH_CACHE_MAX) glyphs.clear();
+    glyphs.set(char, glyph = buildText3DGlyph(font, char, scene));
+  }
+  return glyph;
+}
+
+/**
+ * The text's triangles standing in the XY plane, facing the way Babylon's own text does: aligned along X, centred on Y
+ * and Z. Null for a text that draws nothing.
+ */
+function layOutText3D(scene: Scene, text: string, size: number, font: IFontData, alignment: Text3DAlignment): CachedText3DGeometry | null {
+  const scale = size / font.resolution;
+  const lineHeight = (font.boundingBox.yMax - font.boundingBox.yMin + font.underlineThickness) * scale;
+  const placed: { glyph: Text3DGlyph; x: number; y: number }[] = [];
+  let penX = 0;
+  let penY = 0;
+  let vertices = 0;
+  let indexCount = 0;
+  for (const char of text) {
+    if (char === "\n") {
+      penX = 0;
+      penY -= lineHeight;
+      continue;
+    }
+    const glyph = text3DGlyph(font, char, scene);
+    if (!glyph) continue;
+    if (glyph.points.length > 0) {
+      placed.push({ glyph, x: penX, y: penY });
+      vertices += glyph.points.length / 2;
+      indexCount += glyph.indices.length;
+    }
+    penX += glyph.advance * scale;
+  }
+  if (vertices === 0) return null;
+  const positions = new Float32Array(vertices * 3);
+  const normals = new Float32Array(vertices * 3);
+  const uvs = new Float32Array(vertices * 2);
+  const indices = vertices > 0xffff ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let vertex = 0;
+  let index = 0;
+  for (const { glyph, x, y } of placed) {
+    for (const local of glyph.indices) indices[index++] = vertex + local;
+    uvs.set(glyph.uvs, vertex * 2);
+    for (let i = 0; i < glyph.points.length; i += 2, vertex += 1) {
+      const px = glyph.points[i]! * scale + x;
+      const py = glyph.points[i + 1]! * scale + y;
+      positions[vertex * 3] = px;
+      positions[vertex * 3 + 1] = py;
+      normals[vertex * 3 + 2] = -1;
+      minX = Math.min(minX, px);
+      maxX = Math.max(maxX, px);
+      minY = Math.min(minY, py);
+      maxY = Math.max(maxY, py);
+    }
+  }
+  const alignX = alignment === "left" ? -minX : alignment === "right" ? -maxX : -(minX + maxX) / 2;
+  // Babylon's own text keeps its middle half its height above the origin; Haptic's text always has.
+  const alignY = -(minY + maxY) / 2 + (maxY - minY) / 2;
+  for (let i = 0; i < positions.length; i += 3) {
+    positions[i]! += alignX;
+    positions[i + 1]! += alignY;
+  }
+  return { positions, normals, uvs, indices };
 }
 
 function normalizeText3DNewlines(text: string): string {
@@ -187,59 +248,9 @@ function createFlatTextMesh(
   if (cached !== undefined) {
     return cached ? materializeText3DGeometry(scene, name, cached) : null;
   }
-  const shapePaths = CreateTextShapePaths(
-    normalized,
-    size,
-    TEXT3D_RESOLUTION,
-    font,
-  );
-  const meshes: Mesh[] = [];
-  for (const shapePath of shapePaths) {
-    if (!shapePath.paths.length) continue;
-    // Each hole belongs to the contour that contains it; a hole inside no
-    // contour is never punched into an unrelated one.
-    const holes = shapePath.holes.slice();
-    for (const path of shapePath.paths) {
-      const shape = pathPointsToShape(path.getPoints());
-      if (shape.length < 3) continue;
-      const holeVectors: Vector3[][] = [];
-      const leftover = holes.slice();
-      for (const hole of leftover) {
-        const points = hole.getPoints();
-        const inside = points.some((point) => path.isPointInside(point));
-        if (!inside) continue;
-        holeVectors.push(pathPointsToShape(points));
-        holes.splice(holes.indexOf(hole), 1);
-      }
-      meshes.push(
-        CreatePolygon(
-          `${name}:poly`,
-          {
-            shape,
-            holes: holeVectors.length ? holeVectors : undefined,
-            sideOrientation: Mesh.FRONTSIDE,
-          },
-          scene,
-          earcut,
-        ),
-      );
-    }
-  }
-  if (meshes.length === 0) {
-    putCachedText3DGeometry(font, cacheKey, null);
-    return null;
-  }
-  const merged =
-    meshes.length === 1 ? meshes[0]! : Mesh.MergeMeshes(meshes, true, true);
-  if (!merged) {
-    for (const mesh of meshes) mesh.dispose();
-    putCachedText3DGeometry(font, cacheKey, null);
-    return null;
-  }
-  bakeCreateTextOrientation(merged, scene, alignment);
-  merged.name = name;
-  putCachedText3DGeometry(font, cacheKey, captureText3DGeometry(merged));
-  return merged;
+  const geometry = layOutText3D(scene, normalized, size, font, alignment);
+  putCachedText3DGeometry(font, cacheKey, geometry);
+  return geometry ? materializeText3DGeometry(scene, name, geometry) : null;
 }
 
 function createFallbackPlane(

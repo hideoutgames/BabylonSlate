@@ -92,8 +92,8 @@ export type ComponentPropertyContext = {
   viewportMode?: import("@haptic/core").ViewportMode;
   /** The project's pixel-matched camera framing (`projectPixelMatchedLens`): Orthographic Size says what it resolves to. */
   pixelMatchedCamera?: import("./pixel-matched-camera-status").PixelMatchedCameraLens | null;
-  /** Several components edited together: the selection a rotation row edits and this one of it (`rotationField`). */
-  rotation?: { field: string; item: string };
+  /** Several components edited together: the selection a rotation row edits and this one of it (`rotationField`). Null for rows only read (`READ_ROTATION`). */
+  rotation?: { field: string; item: string } | null;
 };
 
 export function rowId(actorId: string, componentId: string, key: string): string {
@@ -259,9 +259,7 @@ export function marginRow(
     value,
     ...limits,
     onChange: (next) => {
-      const changed = keys.flatMap((property, side) => (next[side] !== value[side] ? [[property, next[side]] as const] : []));
-      const [first, ...rest] = changed;
-      if (first) update(first[0], first[1], rest.length > 0 ? Object.fromEntries(rest) : undefined);
+      updateProperties(update, keys.flatMap((property, side) => (next[side] !== value[side] ? [[property, next[side]] as const] : [])));
     },
   };
 }
@@ -351,6 +349,12 @@ export type ComponentPropertyUpdate = (
   value: unknown,
   alsoSet?: Readonly<Record<string, unknown>>,
 ) => void;
+
+/** Writes `changed` (property and value pairs) as one edit; nothing when it is empty. */
+export function updateProperties(update: ComponentPropertyUpdate, changed: ReadonlyArray<readonly [property: string, value: unknown]>): void {
+  const [first, ...rest] = changed;
+  if (first) update(first[0], first[1], rest.length > 0 ? Object.fromEntries(rest) : undefined);
+}
 
 /** Details rows for one component class; componentPropertyRows picks one per class id. */
 export type ComponentRowBuilder = (

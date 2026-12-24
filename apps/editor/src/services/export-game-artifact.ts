@@ -8,6 +8,7 @@ import {
   documentKindForAssetType,
   isErr,
   nearestTextureFiltering,
+  packagedScalability,
   resolveRenderSettings,
   type BuildPlatform,
   type ExtensionGameLibrary,
@@ -56,8 +57,8 @@ export interface ExportGameArtifactOptions {
   /** The platform the game is packaged for; Preview Build packs the web game. */
   platform: BuildPlatform;
   /**
-   * The packaging device's Scalability (Engine Settings), baked into the game as its starting values; Preview Build
-   * passes the same device's.
+   * The packaging device's Scalability (Engine Settings), baked into the game as its starting values unless the project
+   * sets its own (`exportScalability`); Preview Build starts as a package does.
    */
   scalability: ScalabilitySettings;
   projectSnapshot?: ProjectDocument;
@@ -119,7 +120,7 @@ export async function exportProjectGameArtifact(
       : (exportDocument?.settings.startupSceneGuid ?? null);
   const renderSettings = resolveRenderSettings(
     exportDocument?.settings.render ?? DEFAULT_RENDER_PROJECT_SETTINGS,
-    options.scalability,
+    packagedScalability(exportDocument?.settings.exportScalability, options.scalability),
   );
   const rootSettings = exportRootSettings({
     saveGameDefinitionGuid: exportDocument?.settings.saveGame.definitionGuid,
@@ -226,6 +227,7 @@ export async function exportProjectGameArtifact(
     plugins,
     parentOf: classParentLookup(everyPlugin),
     setting: (ref) => exportDocument && !isLockedEngineClassId(ref) ? projectSettingNaming(exportDocument, ref) : null,
+    offExtensionWith: (ref) => projectService.extensions.offExtensionWith(ref),
   });
   if (references.errors.length > 0) return { ok: false as const, error: references.errors.join("\n") };
 

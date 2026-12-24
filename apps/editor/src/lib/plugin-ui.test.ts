@@ -7,6 +7,7 @@ import {
   contentRootMoveWarnings,
   createProjectPluginAndRevealContent,
   filterHpluginFiles,
+  assetsUsingExtension,
   inboundRefsFromOtherRoots,
   isHpluginFile,
   isPluginContentFolderPath,
@@ -199,6 +200,23 @@ describe("plugin enablement UI", () => {
       "plugin:pack",
     );
     expect(refs).toEqual([{ guid: "scene-1", name: "Main" }]);
+  });
+
+  it("lists the assets that use an extension's content, its generated Classes, or its asset types", () => {
+    const asset = (guid: string, name: string, rootId = "project", type = "Class") => ({ rootId, header: { guid, name, type } });
+    const inbound: Record<string, string[]> = { player: ["tutor", "portrait"], portrait: ["scene"], other: ["scene-2"] };
+    const registry = {
+      list: () => [
+        asset("tutor", "TutorLayer"), asset("scene", "Main", "project", "Scene"), asset("scene-2", "Arena", "project", "Scene"),
+        asset("talk", "Intro Talk", "project", "extension.dialogue.conversation.graph"), asset("near", "Near", "project", "extension.dialogue-2.note"),
+        asset("own", "Sample Talk", "extension:dialogue", "extension.dialogue.conversation.graph"),
+        asset("portrait", "Portrait", "extension:dialogue", "Texture"), asset("player", "DialoguePlayer", "extension-generated:dialogue"),
+        asset("other", "Other", "extension-generated:other"),
+      ],
+      showReferences: (guid: string) => ({ inbound: inbound[guid] ?? [], outbound: [] }),
+    } as unknown as Parameters<typeof assetsUsingExtension>[0];
+    expect(assetsUsingExtension(registry, "dialogue")).toEqual(["Intro Talk", "Main", "TutorLayer"]);
+    expect(assetsUsingExtension(registry, "unused")).toEqual([]);
   });
 
   describe("content root move warnings", () => {

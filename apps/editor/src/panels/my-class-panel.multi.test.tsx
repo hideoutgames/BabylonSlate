@@ -5,7 +5,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { createText3DComponent, type SerializedGraph } from "@haptic/core";
 import { MyClassPanel } from "./my-class-panel";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
-import { GraphEditingProvider, useGraphEditing } from "../context/graph-editing-context";
+import { GraphEditingProvider, useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { addClassMember, addVariableAccessNode, ensureEventNodeOnGraph } from "../lib/class-members";
 
@@ -121,7 +121,8 @@ function enemyGraph(): SerializedGraph {
 }
 
 function Probe() {
-  const { selectedMemberId, selectedNodeIds, activeFunctionId } = useGraphEditing();
+  const { activeFunctionId } = useGraphEditing();
+  const { selectedMemberId, selectedNodeIds } = useGraphSelection();
   return (
     <output data-testid="probe">
       {JSON.stringify({ member: selectedMemberId, nodes: selectedNodeIds, fn: activeFunctionId })}
@@ -344,6 +345,21 @@ describe("Class tree context menu", () => {
     openMenu("var-pawn");
     expect(selected()).toEqual(["var-pawn"]);
     expect(menuLabels()).toEqual(["Get", "Set", "Select", "Rename", "Copy", "Paste", "Duplicate", "Delete"]);
+  });
+
+  it("never renames an override or an interface implementation, whose names are their declarations'", () => {
+    let graph = addClassMember(heroGraph(), "function", "Open", () => "fn-open", { overrides: { classId: "Base", memberId: "base-open" } });
+    graph = addClassMember(graph, "function", "Damage", () => "fn-damage", { implementsInterface: { assetGuid: "guid-1", methodId: "damage" } });
+    renderPanel(graph);
+    openMenu("fn-jump");
+    expect(menuLabels()).toContain("Rename");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    for (const id of ["fn-open", "fn-damage"]) {
+      openMenu(id);
+      expect(menuLabels()).toContain("Copy");
+      expect(menuLabels()).not.toContain("Rename");
+      fireEvent.keyDown(document.body, { key: "Escape" });
+    }
   });
 
   it("offers Copy and Duplicate but no Delete when a component variable is selected", () => {

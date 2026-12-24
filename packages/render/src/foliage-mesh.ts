@@ -412,7 +412,8 @@ export function isFoliageDistanceOnlySceneEdit(previous: SerializedScene | null,
 export function foliageSourceFingerprint(properties: unknown, assets?: MeshAssetContext): string {
   return foliageSummary(properties).models.map((guid) => {
     const source = assets?.modelSources?.get(guid) ?? assets?.modelBytes?.get(guid);
-    return `${guid}:${source ? assetByteFingerprint(source) : "missing"}:${assets?.modelPayloads?.get(guid)?.importScale ?? DEFAULT_MODEL_IMPORT_SCALE}`;
+    const payload = assets?.modelPayloads?.get(guid);
+    return `${guid}:${source ? assetByteFingerprint(source) : "missing"}:${payload?.importScale ?? DEFAULT_MODEL_IMPORT_SCALE}:${payload?.autoLod !== false}`;
   }).join("|");
 }
 
@@ -555,7 +556,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
           });
         }
       }
-      if (batchCellRecords.length > 0) {
+      if (batchCellRecords.length > 0 && assets?.modelPayloads?.get(batch.modelGuid)?.autoLod !== false) {
         lodPending.push({ modelGuid: batch.modelGuid, loadLods: () => lease.lods(), cells: batchCellRecords });
       }
     }

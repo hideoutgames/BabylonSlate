@@ -8,6 +8,7 @@ import type {
 } from "@haptic/core";
 import { normalizeAnimFootPlacement, normalizeTag, normalizeTagContainer } from "@haptic/core";
 import {
+  type BlendSpaceNodeData,
   type ResolvedClipAdditive,
   ANIM_CONTROL_LOOK_AT_TYPE,
   ANIM_CONTROL_TWO_BONE_IK_TYPE,
@@ -1198,7 +1199,8 @@ function resolvePoseGraphClips(
   let changed = false;
   const nodes = graph.nodes.map((node) => {
     if (isBlendSpacePlayerType(node.type)) {
-      const blendSpace = resolvedBlendSpace(node.type, node.data.assetGuid, byGuid);
+      const entry = typeof node.data.assetGuid === "string" ? byGuid.get(node.data.assetGuid) : undefined;
+      const blendSpace = entry?.type === blendSpaceAssetType(node.type) ? resolvedBlendSpace(entry, byGuid) : null;
       if (sameJsonValue(node.data.blendSpace ?? null, blendSpace)) return node;
       changed = true;
       const data: Record<string, unknown> = { ...node.data };
@@ -1263,15 +1265,16 @@ function blendSpaceAssetType(nodeType: string): "BlendSpace" | "SpriteBlendSpace
 }
 
 /**
- * A Blend Space Player's Blend Space with each sample's clip name and length (a Sprite Blend Space's with its
- * hysteresis and Keep Time), or null when it names none.
+ * A Blend Space or Sprite Blend Space as its player plays it: each sample with its clip name, length, Animation Events,
+ * additive base and root motion (a Sprite Blend Space's with its hysteresis and Keep Time). Null for any other entry.
  */
-function resolvedBlendSpace(nodeType: string, assetGuid: unknown, byGuid: ReadonlyMap<string, AnimClipCatalogEntry>) {
-  const entry = typeof assetGuid === "string" ? byGuid.get(assetGuid) : undefined;
-  const assetType = blendSpaceAssetType(nodeType);
-  if (!entry || entry.type !== assetType || !entry.blendSpace) return null;
+export function resolvedBlendSpace(
+  entry: AnimClipCatalogEntry,
+  byGuid: ReadonlyMap<string, AnimClipCatalogEntry>,
+): BlendSpaceNodeData | null {
+  if (!entry.blendSpace || (entry.type !== "BlendSpace" && entry.type !== "SpriteBlendSpace")) return null;
   // A sample plays only an Animation (3D) or a Sprite Animation (2D); anything else is dropped.
-  const clipType = assetType === "BlendSpace" ? "Animation" : "SpriteAnimation";
+  const clipType = entry.type === "BlendSpace" ? "Animation" : "SpriteAnimation";
   const resolved = {
     axes: entry.blendSpace.axes.map((axis) => ({ min: axis.min, max: axis.max, wrap: axis.wrap, smoothingSeconds: axis.smoothingSeconds })),
     samples: entry.blendSpace.samples.flatMap((sample) => {
@@ -1291,7 +1294,7 @@ function resolvedBlendSpace(nodeType: string, assetGuid: unknown, byGuid: Readon
       }];
     }),
   };
-  return assetType === "BlendSpace"
+  return entry.type === "BlendSpace"
     ? { ...resolved, eventMode: entry.blendSpace.eventMode ?? "highestWeight" }
     : { ...resolved, hysteresis: entry.blendSpace.hysteresis ?? 0, keepTime: entry.blendSpace.keepTime !== false };
 }

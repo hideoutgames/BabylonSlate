@@ -37,3 +37,17 @@ export function copyPlainData<T>(value: T): T {
   if (prototype !== Object.prototype && prototype !== null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, copyPlainData(entry)])) as T;
 }
+
+/**
+ * `structuredClone` for what a queued command holds of a script's values, which are nearly always a few numbers and
+ * vectors: those are copied here, for a fraction of its cost, and anything else (a typed array, a Map) by it. The
+ * vectors of a live transform are plain objects whose accessors read as values. Not for cyclic data.
+ */
+export function cloneCommandValue<T>(value: T): T {
+  if (typeof value !== "object" && typeof value !== "function" || value === null) return value;
+  if (Array.isArray(value)) return value.map(cloneCommandValue) as T;
+  if (typeof value === "function" || Object.getPrototypeOf(value) !== Object.prototype) return structuredClone(value);
+  const copy: Record<string, unknown> = {};
+  for (const key in value) copy[key] = cloneCommandValue((value as Record<string, unknown>)[key]);
+  return copy as T;
+}

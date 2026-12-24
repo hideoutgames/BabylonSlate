@@ -242,8 +242,13 @@ it("takes a Simulation's pause on an error as the user's pause and opens the err
   const owner = new GameSessionOwner<PlaySessionResult>();
   const ticket = owner.begin("simulate")!;
   const onPausedAt = vi.fn();
-  render(<PlayOverlay sharedEngine={{} as Engine} sessionOwner={owner} sessionTicket={ticket}
-    pauseOnErrors onPausedAt={onPausedAt} onClose={() => {}} />);
+  const controls: { current: SimulationControls | null } = { current: null };
+  const Controls = () => { controls.current = useSimulationControls(); return null; };
+  render(<SimulationControlsProvider>
+    <PlayOverlay sharedEngine={{} as Engine} sessionOwner={owner} sessionTicket={ticket}
+      pauseOnErrors onPausedAt={onPausedAt} onClose={() => {}} />
+    <Controls />
+  </SimulationControlsProvider>);
   await act(async () => {});
   const options = vi.mocked(startPlaySession).mock.lastCall![0];
   expect(options.pauseOnErrors).toBe(true);
@@ -252,6 +257,10 @@ it("takes a Simulation's pause on an error as the user's pause and opens the err
   await act(async () => { options.onSessionPaused?.(true, cause); });
   expect(setPauseReason).toHaveBeenCalledWith("user", true);
   expect(onPausedAt).toHaveBeenCalledWith(cause);
+  // The toolbar says what the error is until the session resumes.
+  expect(controls.current!.stoppedAt).toBe(cause);
+  await act(async () => { options.onSessionPaused?.(false); });
+  expect(controls.current!.stoppedAt).toBeNull();
 });
 
 it("starts a Simulation with the enabled breakpoints and sends it each change", async () => {
@@ -421,6 +430,17 @@ it("stops editor Play at a breakpoint behind the editor, and Resume returns to t
   expect(focusCanvas).toHaveBeenCalledTimes(1);
   expect(controls.current).toBeNull();
   expect(await play.shown()).toEqual(["hidden+break", "shown"]);
+});
+
+it("tells the toolbar the error Play stopped on, until it resumes", async () => {
+  const play = await startStoppablePlay();
+  const { options, controls } = play;
+  const cause = { code: "runtime.uncaught", message: "Front Door could not be loaded", assetGuid: "assets/Door.class.hasset" };
+  await act(async () => { options.onSessionPaused?.(true, cause); });
+  expect(controls.current).toMatchObject({ mode: "play", paused: true, stoppedAt: cause });
+  await act(async () => { controls.current!.togglePause(); });
+  await play.tick();
+  expect(controls.current).toBeNull();
 });
 
 it("moves a Play stop to the breakpoint the tick after Resume hits, never showing the game in between", async () => {

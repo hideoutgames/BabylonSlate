@@ -47,6 +47,7 @@ import {
   useDocumentActions,
   useOpenDocument,
   useRegistryState,
+  useSourceControl,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
@@ -63,6 +64,8 @@ import { ViewportZoomControls } from "./viewport-zoom-controls";
 import { usePanZoomDrive } from "../lib/use-pan-zoom-drive";
 
 const SOURCE_DECODE_MAX = 16384;
+/** Longest side the previews decode, for 1024-pixel faces: each placement change cuts and encodes all six on the main thread. */
+const PREVIEW_DECODE_MAX = 4096;
 const SKYBOX_CREATOR_SOURCE_MERGE_KEY = "skybox-creator-source";
 
 type DecodedSkyboxSource = {
@@ -115,7 +118,7 @@ function useSkyboxCreatorDecodedSource(sourceTextureGuid: string | null) {
         setUrl(objectUrl);
         const result = await decodeSourceToRgba(
           image.bytes,
-          SOURCE_DECODE_MAX,
+          PREVIEW_DECODE_MAX,
           image.mime ?? undefined,
         );
         if (!cancelled) {
@@ -273,6 +276,7 @@ function useSkyboxCreatorCreate(
   const [busy, setBusy] = useState(false);
   const { readAssetChunk, refreshAssetRegistry } = useDocumentActions();
   const { assetRegistry } = useRegistryState();
+  const { sourceControl } = useSourceControl();
   // Create awaits the image read and the face writes; its commit must start
   // from the document as it is then, not from the render that was clicked.
   const payloadRef = useRef(payload);
@@ -332,6 +336,7 @@ function useSkyboxCreatorCreate(
         createAsset: (id, relativePath, result) =>
           assetRegistry.createAsset(id, relativePath, result),
         deleteAsset: (guid) => assetRegistry.deleteAsset(guid),
+        sourceControl,
       });
       onChange({ ...normalizeSkyboxCreatorPayload(payloadRef.current), generatedFaces });
       await refreshAssetRegistry?.();

@@ -1,5 +1,7 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { Material } from "@babylonjs/core/Materials/material";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import {
@@ -102,6 +104,8 @@ export function collectNavBakeGeometry(
     parts.push(...walls);
   } else {
     let actorsById: Map<string, SerializedActor> | undefined;
+    // An actor parented to another sits under its mesh, and bakes, or not, for itself.
+    const roots = new Set(sceneData.actors.map((actor) => sync.meshForActor(actor.id)));
     for (const actor of sceneData.actors) {
       const meshes = actor.components.filter((component) => component.classId === "MeshComponent");
       if (meshes.length === 0) continue;
@@ -112,7 +116,7 @@ export function collectNavBakeGeometry(
       const root = sync.meshForActor(actor.id);
       if (!root) continue;
       const leftRoots = left.flatMap((component) => sync.meshForComponent?.(actor.id, component.id) ?? []);
-      for (const mesh of bakeVisualMeshes(root)) {
+      for (const mesh of bakeVisualMeshes(root, roots)) {
         if (leftRoots.some((leftRoot) => mesh === leftRoot || mesh.isDescendantOf(leftRoot))) continue;
         if (bounds && !meshAabbIntersects(mesh, bounds)) continue;
         const part = meshPart(mesh, scratch);
@@ -125,9 +129,12 @@ export function collectNavBakeGeometry(
   return mergeNavBakeMeshes(parts);
 }
 
-/** The meshes whose triangles bake: a root's drawn parts, a pooled primitive's instance among them (its source's). */
-function bakeVisualMeshes(root: Mesh): Array<Mesh | InstancedMesh> {
-  return visualMeshes(root).filter((mesh): mesh is Mesh | InstancedMesh => {
+/**
+ * The meshes whose triangles bake: a root's drawn parts without those under another actor's root (`roots`), a pooled
+ * primitive's instance among them (its source's).
+ */
+function bakeVisualMeshes(root: Mesh, roots: ReadonlySet<AbstractMesh | null>): Array<Mesh | InstancedMesh> {
+  return visualMeshes(root, roots).filter((mesh): mesh is Mesh | InstancedMesh => {
     if (!(mesh instanceof Mesh) && !(mesh instanceof InstancedMesh)) return false;
     const meta = mesh.metadata as { editorPickProxy?: boolean } | null;
     return !meta?.editorPickProxy && !isEditorCameraModel(mesh);
@@ -348,13 +355,22 @@ function meshPart(
   const world = mesh.getWorldMatrix();
   return {
     positions,
-    indices: reversedTriangles(indices),
+    indices: windsForRecast(mesh) ? indices : reversedTriangles(indices),
     transform: (x, y, z) => {
       scratch.set(x, y, z);
       Vector3.TransformCoordinatesToRef(scratch, world, scratch);
       return { x: scratch.x, y: scratch.y, z: scratch.z };
     },
   };
+}
+
+/**
+ * Whether a mesh's outward triangles already wind as Recast wants once placed: its `sideOrientation` (glTF parts wind
+ * the other way, under the loader's mirrored root), turned over by each mirroring (negative scale) above it.
+ */
+function windsForRecast(mesh: Mesh | InstancedMesh): boolean {
+  const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
+  return (source.sideOrientation === Material.ClockWiseSideOrientation) !== (mesh.getWorldMatrix().determinant() < 0);
 }
 
 /** Babylon is left-handed; Recast wants CCW triangles with +Y normals. */

@@ -11,8 +11,8 @@ import { actorLayoutParentId, overlaySlotActor } from "./scene-layer-layout-inpu
  * or a 2D component alike, and a top-level layer actor's Canvas slot (Get Canvas Slot, Set Canvas Anchors and Set Canvas
  * Alignment: anchors and alignment as Vector 2s of 0–1 fractions, X from the left, Y from the top). Values are the stored blocks (`layoutSlot`, `layoutContainer`, `layoutSize`); a slot reads
  * with its parent's defaults for what it does not store. Margins and padding are a Vector 4 in the order Left (x),
- * Top (y), Right (z), Bottom (w), in layer units. A write stores the block variable, so the layout gate lays the layer
- * out again on its next pass; a layout box's padding is its own Padding properties.
+ * Top (y), Right (z), Bottom (w), in layer units. A write stores the block variable, so the element's tree
+ * lays out again on the next pass; a layout box's padding is its own Padding properties.
  */
 export type LayoutBlockName = "slot" | "container" | "size" | "canvas";
 type Vec4 = { x: number; y: number; z: number; w: number };

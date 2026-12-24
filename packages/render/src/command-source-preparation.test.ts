@@ -53,6 +53,32 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  it("never ends a load with a light write older than its assignment, whatever else holds the slot", async () => {
+    const light = (intensity: number) => ({ color: [1, 1, 1] as [number, number, number], intensity, enabled: true });
+    const write = (intensity: number): CommandMessage => ({ type: "setLight", slotId: 7, componentId: "glow", light: light(intensity) });
+    const model = deferred<() => void>(), material = deferred<() => void>();
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(async ([guid]) => guid === "model" ? model.promise : material.promise);
+    const shone: number[] = [];
+    const apply = (command: CommandMessage) => { if ((command.type === "assignMesh" || command.type === "setLight") && command.light) shone.push(command.light.intensity); };
+    preparation.receive({ ...mesh("model"), light: light(1) }, apply);
+    preparation.receive(write(5), apply);
+    // The assignment replaces the one that loads, in place; a write after it still counts.
+    preparation.receive({ ...mesh("model"), light: light(2) }, apply);
+    preparation.receive(write(3), apply);
+    model.resolve(() => undefined);
+    await preparation.whenReady([7]);
+    expect(shone).toEqual([2, 3]);
+    // The same while a Material holds the slot of a visual that is there.
+    preparation.receive({ type: "assignMaterial", slotId: 7, materialAssetGuid: "material" }, apply);
+    preparation.receive(write(6), apply);
+    preparation.receive({ ...mesh("model"), light: light(4) }, apply);
+    material.resolve(() => undefined);
+    await preparation.whenReady([7]);
+    expect(shone).toEqual([2, 3, 4]);
+    preparation.dispose();
+  });
+
   it("retains failed readiness for observers while leaving the previous visual valid and permits retry", async () => {
     let fail = false;
     const released: string[] = [];

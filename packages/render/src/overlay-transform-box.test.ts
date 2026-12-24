@@ -12,6 +12,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createTestEngine } from "./test-support/test-engine";
 import { createGizmoHost } from "./gizmo-host";
 import { renderTransformOf } from "@haptic/core";
+import { createUIControl2DMesh } from "./ui-controls2d-mesh";
 import { setNodeRenderTransform, syncSceneRenderTransforms } from "./render-transform";
 import {
   applyOverlayBoxDrag,
@@ -212,6 +213,21 @@ describe("applyOverlayBoxDrag resize", () => {
       { enabled: true, translate: 1, rotateDeg: 15, scale: 0.5 },
     );
     expect(next.scale[0]).toBeCloseTo(1.5);
+  });
+
+  it.each([
+    { edge: "e", from: { x: 0.5, y: 0.3 }, to: { x: 0.9, y: 0.35 }, before: { position: [0, 0.3, 5], scale: [1, 1.1, 1] }, position: [0.25, 0.3], scale: [1.5, 1.1] },
+    { edge: "s", from: { x: 0.2, y: -0.5 }, to: { x: 0.25, y: -0.9 }, before: { position: [0.2, 0, 5], scale: [1.1, 1, 1] }, position: [0.2, -0.25], scale: [1.1, 1.5] },
+  ] as const)("snaps only the axis the $edge edge moves, leaving the other's size and place", ({ edge, from, to, before, position, scale }) => {
+    const next = applyOverlayBoxDrag(
+      start(edge, from, { position: [...before.position], scale: [...before.scale] }),
+      to,
+      { enabled: true, translate: 1, rotateDeg: 15, scale: 0.5 },
+    );
+    for (const axis of [0, 1] as const) {
+      expect(next.scale[axis]).toBeCloseTo(scale[axis]);
+      expect(next.position[axis]).toBeCloseTo(position[axis]);
+    }
   });
 
   it("keeps the opposite local edge fixed when the box is already rotated", () => {
@@ -928,6 +944,15 @@ describe("overlayBoxLocalBounds", () => {
     origin.metadata = { editorPickProxy: true };
     const bounds = overlayBoxLocalBounds(origin, [origin]);
     expect(bounds).toEqual({ minX: -50, maxX: 50, minY: -50, maxY: 50 });
+  });
+
+  it.each(["2DSliderComponent", "2DRangeSliderComponent"])("frames a %s by its Width and Height, not by the thumbs past its ends", (classId) => {
+    const { scene } = createHandle();
+    const origin = createUIControl2DMesh(scene, "slider", { classId, properties: { width: 400, height: 60, value: 0, lowerValue: 0, upperValue: 1 } });
+    const parts = origin.getChildMeshes().filter((mesh) => mesh.isEnabled());
+    for (const mesh of [origin, ...parts]) mesh.computeWorldMatrix(true);
+    expect(Math.min(...parts.map((mesh) => mesh.getBoundingInfo().boundingBox.minimumWorld.x))).toBeLessThan(-200);
+    expect(overlayBoxLocalBounds(origin, [origin, ...parts])).toEqual({ minX: -200, maxX: 200, minY: -30, maxY: 30 });
   });
 
   it("uses only the wrap plane for 2D text, ignoring overflowing glyphs", () => {

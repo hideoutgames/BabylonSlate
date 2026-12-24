@@ -30,6 +30,7 @@ import { createCameraHostBindings } from "./runtime-host-camera";
 import { createScenePostProcessHostBindings } from "./scene-post-process";
 import { createSceneStreamHostBindings } from "./scene-streams";
 import { ScriptHost } from "./script-host";
+import { RuntimeContinuationCancelled } from "./simulation-waits";
 import { ticksWhilePaused } from "./runtime-game-pause";
 import { componentAssetGuid } from "./physics-preparation";
 import { componentTilemap, writeTilemapCell } from "./runtime-tilemap-cells";
@@ -303,7 +304,12 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       setWorldGravity(rt, gravity);
     },
     executeConsoleCommand: (command) => rt.console.execute(command),
-    executeConsoleCommandAsync: (command) => rt.console.executeAsync(command),
+    // Stop settles a command that still loads its Class or runs, as failed: a debug console shows that, while the graph
+    // that waits for the command ends here, as it does after any other wait.
+    executeConsoleCommandAsync: (command) => rt.console.executeAsync(command).then((result) => {
+      if (rt.stopped) throw new RuntimeContinuationCancelled("sessionStopped");
+      return result;
+    }),
     reportError: (error) => {
       rt.reportError(error);
     },

@@ -1,4 +1,5 @@
 import {
+  QUALITY_GROUP_LABELS,
   QUALITY_GROUPS,
   QUALITY_LEVELS,
   DEFAULT_QUALITY_LEVEL,
@@ -61,18 +62,9 @@ import {
   SelectValue,
 } from "@haptic/ui/components/select";
 import { Switch } from "@haptic/ui/components/switch";
-import { settingReset, type SettingReset } from "../lib/setting-reset";
+import { settingReset, withoutQualityGroups, type SettingReset } from "../lib/setting-reset";
 import { SettingsField } from "./settings-field";
 
-const labels = {
-  shadows: "Shadows",
-  lighting: "Lighting",
-  resolution: "Resolution",
-  textures: "Textures",
-  geometry: "Geometry",
-  water: "Water",
-  postprocessing: "Post-Processing",
-};
 /** Each runs only when the project's Effects also enable it. */
 const postProcessingEffects: { field: PostProcessingEffectField; label: string; hint: string }[] = [
   { field: "ambientOcclusion", label: "Allow Ambient Occlusion", hint: "Runs the project's Ambient Occlusion when it is enabled." },
@@ -104,7 +96,7 @@ const reflectionLabels: Record<WaterReflectionMode, string> = {
   planar: "Planar",
 };
 
-/** This device's Scalability presets and quality fields (Engine Settings → Scalability). */
+/** Scalability presets and quality fields: this device's (Engine Settings → Scalability) or a project's for its packages. */
 export function RenderQualityFields({
   settings,
   onChange,
@@ -136,10 +128,14 @@ export function RenderQualityFields({
   const displayLabel = (value: string) =>
     value[0]!.toUpperCase() + value.slice(1);
   const overall = overallQualityLabel(effective);
-  /** A quality level goes back to the one every device starts at. */
+  /** A quality level goes back to the one every device starts at, which the group then follows. */
+  const restoreLevel = (group: QualityGroup, level: QualityLevel) => {
+    if (level === DEFAULT_QUALITY_LEVEL) onChange(withoutQualityGroups(settings, [group]));
+    else apply(level, group);
+  };
   const levelReset = (group?: QualityGroup): SettingReset => ({
     changed: (group ? qualityGroupLabel(effective, group) : overall) !== DEFAULT_QUALITY_LEVEL,
-    restore: () => apply(DEFAULT_QUALITY_LEVEL, group),
+    restore: () => onChange(withoutQualityGroups(settings, group ? [group] : QUALITY_GROUPS)),
   });
   /** A field goes back to its group's level, and the group with it once its last changed field is back. */
   const fieldReset = <G extends Exclude<QualityGroup, "shadows">>(group: G, key: keyof RenderingQuality[G]): SettingReset => {
@@ -147,7 +143,7 @@ export function RenderQualityFields({
     const expected = qualityPresetPatch(level, group)[group] as unknown as Record<PropertyKey, unknown>;
     const own = effective[group] as unknown as Record<PropertyKey, unknown>;
     return settingReset(own[key], expected[key], (value) => {
-      if (Object.keys(expected).every((field) => field === key || field === "preset" || own[field] === expected[field])) apply(level, group);
+      if (Object.keys(expected).every((field) => field === key || field === "preset" || own[field] === expected[field])) restoreLevel(group, level);
       else edit(group, { [key]: value } as Parameters<typeof qualitySettingPatch<G>>[1]);
     });
   };
@@ -163,11 +159,11 @@ export function RenderQualityFields({
           (group) => {
             const label = (
               <FieldLabel htmlFor={`quality-${group ?? "all"}`}>
-                {group ? `${labels[group]} Quality` : "Overall Quality"}
+                {group ? `${QUALITY_GROUP_LABELS[group]} Quality` : "Overall Quality"}
               </FieldLabel>
             );
             return (
-              <SettingsField key={group ?? "all"} name={group ? `${labels[group]} Quality` : "Overall Quality"} reset={levelReset(group)}>
+              <SettingsField key={group ?? "all"} name={group ? `${QUALITY_GROUP_LABELS[group]} Quality` : "Overall Quality"} reset={levelReset(group)}>
                 {group ? label : (
                   <LabelHint hint="Low targets a budget Android phone, Medium an Apple A16, and Ultra a high-end gaming PC.">
                     {label}

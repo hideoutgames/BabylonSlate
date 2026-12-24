@@ -117,7 +117,7 @@ export function useDocumentDockLayouts({
   const dockviewApisRef = useRef(new Map<string, DockviewApi>());
   const dockSubscriptionsRef = useRef(new Map<string, Array<{ dispose: () => void }>>());
   const preFocusLayoutsRef = useRef(new Map<string, PreFocusSnapshot>());
-  const sceneFocusedLayoutsRef = useRef(new Map<string, Record<string, unknown>>());
+  const focusedLayoutsRef = useRef(new Map<string, Record<string, unknown>>());
   const [focusedLayoutIds, setFocusedLayoutIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -154,19 +154,20 @@ export function useDocumentDockLayouts({
           const live = api ? captureLaidOutLayout(api) : null;
           if (api && live) {
             layout[mode] = beforeFocus?.layout ?? live;
-            if (beforeFocus) sceneFocusedLayoutsRef.current.set(key, api.toJSON() as unknown as Record<string, unknown>);
+            if (beforeFocus) focusedLayoutsRef.current.set(key, api.toJSON() as unknown as Record<string, unknown>);
           } else if (beforeFocus) layout[mode] = beforeFocus.layout;
         }
         documentService.setLayout(id, layout);
         return;
       }
+      const api = dockviewApisRef.current.get(id);
+      const live = api ? captureLaidOutLayout(api) : null;
       const preFocus = preFocusLayoutsRef.current.get(id);
       if (preFocus) {
         documentService.setLayout(id, preFocus.layout);
+        if (api && live) focusedLayoutsRef.current.set(id, api.toJSON() as unknown as Record<string, unknown>);
         return;
       }
-      const api = dockviewApisRef.current.get(id);
-      const live = api ? captureLaidOutLayout(api) : null;
       if (live) documentService.setLayout(id, live);
     },
     [documentService],
@@ -184,7 +185,7 @@ export function useDocumentDockLayouts({
     dockviewApisRef.current.clear();
     disposeDockSubscriptions();
     preFocusLayoutsRef.current.clear();
-    sceneFocusedLayoutsRef.current.clear();
+    focusedLayoutsRef.current.clear();
     setFocusedLayoutIds(new Set());
   }, [disposeDockSubscriptions]);
 
@@ -200,7 +201,7 @@ export function useDocumentDockLayouts({
     const pairs = dockviewApiKeyPairs(oldId, newId);
     for (const [from, to] of pairs) {
       moveKeyedEntry(preFocusLayoutsRef.current, from, to);
-      moveKeyedEntry(sceneFocusedLayoutsRef.current, from, to);
+      moveKeyedEntry(focusedLayoutsRef.current, from, to);
     }
     setFocusedLayoutIds((current) => {
       if (!pairs.some(([from, to]) => current.has(from) || current.has(to))) {
@@ -223,7 +224,7 @@ export function useDocumentDockLayouts({
     for (const key of dockviewApiKeysForDocument(id)) {
       dockviewApisRef.current.delete(key);
       preFocusLayoutsRef.current.delete(key);
-      sceneFocusedLayoutsRef.current.delete(key);
+      focusedLayoutsRef.current.delete(key);
     }
     disposeDockSubscriptions(id);
     preFocusLayoutsRef.current.delete(id);
@@ -241,11 +242,12 @@ export function useDocumentDockLayouts({
   ) => {
     const key = dockviewApiKey(id, surface);
     dockviewApisRef.current.set(key, api);
-    const sceneFocusedLayout = sceneFocusedLayoutsRef.current.get(key);
-    // A Scene mode returns to its Focus layout. The dock is relaid in place on
-    // a mode change, so windows Focus kept, the Viewport among them, stay mounted.
-    if (preFocusLayoutsRef.current.has(key) && sceneFocusedLayout) {
-      api.fromJSON(withDockGaps(sceneFocusedLayout as never), { reuseExistingPanels: true });
+    const focusedLayout = focusedLayoutsRef.current.get(key);
+    // A tab mounted again (the working set unmounts idle ones) and a Scene mode
+    // return to their Focus layout. The dock is relaid in place on a mode change,
+    // so windows Focus kept, the Viewport among them, stay mounted.
+    if (preFocusLayoutsRef.current.has(key) && focusedLayout) {
+      api.fromJSON(withDockGaps(focusedLayout as never), { reuseExistingPanels: true });
     }
     for (const sub of dockSubscriptionsRef.current.get(key) ?? []) {
       sub.dispose();
@@ -330,10 +332,6 @@ export function useDocumentDockLayouts({
     bumpDockWindows();
   }, [bump, bumpDockWindows, captureLayoutForId, documentService]);
 
-  const activateDockPanel = useCallback((panelId: string) => {
-    activeDockApi()?.getPanel(panelId)?.api.setActive();
-  }, [activeDockApi]);
-
   const toggleDockWindow = useCallback((panelId: string) => {
     const { activeDocumentId } = documentService.getState();
     if (!activeDocumentId) return;
@@ -372,6 +370,15 @@ export function useDocumentDockLayouts({
     bumpDockWindows();
   }, [activeDockApi, bumpDockWindows, documentService, projectService]);
 
+  /** Brings a window of the active document to the front, opening it when it is closed. */
+  const activateDockPanel = useCallback((panelId: string) => {
+    const api = activeDockApi();
+    if (!api) return;
+    const panel = api.getPanel(panelId);
+    if (panel) panel.api.setActive();
+    else toggleDockWindow(panelId);
+  }, [activeDockApi, toggleDockWindow]);
+
   const resetDockLayout = useCallback(() => {
     const { activeDocumentId } = documentService.getState();
     if (!activeDocumentId) return;
@@ -383,7 +390,7 @@ export function useDocumentDockLayouts({
     const focusKey = sceneMode ? dockviewApiKey(activeDocumentId, sceneMode) : activeDocumentId;
     // Reset ends Focus: the default layout replaces the one Focus would restore.
     preFocusLayoutsRef.current.delete(focusKey);
-    sceneFocusedLayoutsRef.current.delete(focusKey);
+    focusedLayoutsRef.current.delete(focusKey);
     setFocusedLayoutIds((current) => {
       if (!current.has(focusKey)) return current;
       const next = new Set(current);
@@ -430,7 +437,7 @@ export function useDocumentDockLayouts({
     if (preFocusLayoutsRef.current.has(focusKey)) {
       const snapshot = preFocusLayoutsRef.current.get(focusKey);
       preFocusLayoutsRef.current.delete(focusKey);
-      sceneFocusedLayoutsRef.current.delete(focusKey);
+      focusedLayoutsRef.current.delete(focusKey);
       if (snapshot) {
         restorePreFocusSnapshot(
           activeDocumentId,

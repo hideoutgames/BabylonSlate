@@ -13,6 +13,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { normalizeShadowSettings } from "@haptic/core";
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
 import { afterEach, expect, it, vi } from "vitest";
+import { setTileBasedGpu } from "./device-profile";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { sceneShadowController } from "./shadow-controller";
 import { ShadowMapRefresh } from "./shadow-map-refresh";
@@ -215,6 +216,8 @@ it("lists each of a map's layers, frame after frame, into that layer's own list"
   // The break: one list shared by every face (or emptied before each query) gives up its storage and grows it again
   // for every layer of every frame.
   const { camera, mesh, map, graph, render } = await fixture("point");
+  // Whose page is drawn whole, every face, when a caster moves.
+  setTileBasedGpu(mesh.getEngine(), true);
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
   expect(render()).toBe(6);
   // Each face's list as the face's own render asked for it (a face's planes are set only while it renders).

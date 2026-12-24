@@ -14,7 +14,7 @@ import {
 } from "./overlay-visibility";
 import { parseJoystick2DProperties } from "./joystick2d";
 import { parsePainter2DProperties } from "./painter2d";
-import { parseText2DProperties, TEXT2D_LINE_WRAP_KEY } from "./text2d";
+import { parseText2DProperties, TEXT2D_LINE_WRAP_KEY, type Text2DProperties } from "./text2d";
 import { layoutText2DComponent, resolveText2DFontFace, text2DRevealedExtent, type Text2DFontCatalog, type Text2DFontSource, type Text2DLayout } from "./text2d-layout";
 import { isUIControl2DClass, parseUIControl2DProperties, UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d";
 import { OVERLAY_CONTAINER_CLASSES, isVirtualizedOverlayClass, isOverlayScrollClass, parseOverlayContainerProperties, serializedVirtualizedItem, virtualizedOverlayWindow, type OverlaySafeAreaInsets, type VirtualizedItem, type VirtualizedOverlayWindow } from "./overlay-containers";
@@ -111,7 +111,14 @@ export type OverlayLayoutResult = {
    * asks with nothing to hold keeps its own size and is not here. An actor and its root visual are one element, keyed by the actor.
    */
   contentSized: ReadonlySet<string>;
+  /** The wraps each text was measured at, by `overlayLayoutKey` (`overlayTextMeasuresAlike`). */
+  textWraps: ReadonlyMap<string, OverlayTextWraps>;
 };
+/**
+ * The wrap widths (0: none) a layout measured a text at, NaN for the revealed part of one. A text's words reach the
+ * layout through these sizes alone.
+ */
+export type OverlayTextWraps = ReadonlySet<number>;
 /** How texts measure their glyphs: the fonts' faces and the host's raw glyph measurements. Without a source, glyphs take the bundled face's cells, as a host without a 2D canvas draws them. */
 export type OverlayLayoutText = { fonts?: Text2DFontCatalog; source?: Text2DFontSource | null };
 export type OverlayLayoutOptions = {
@@ -137,6 +144,23 @@ export type OverlayLayoutOptions = {
    * their Canvas slots (`overlay-canvas-slot.ts`). Without it, or with equal rectangles, nothing moves for the view.
    */
   canvas?: OverlayLayoutCanvas;
+  /**
+   * What the whole document's elements decide for all of them (`overlayLayoutTraits`), when `source` is only some of its
+   * trees. A top-level actor and what is under it never read or move another's, so the trees laid out apart with the
+   * document's traits are laid out as in it.
+   */
+  traits?: OverlayLayoutTraits;
+};
+/** What any element of a document switches on for the whole of it. */
+export type OverlayLayoutTraits = {
+  /** Something is slotted, sizes to its content or is a layout box. */
+  readonly layout: boolean;
+  /** A Visibility other than Visible, which is laid out too, so what draws follows from it (`drawn`). */
+  readonly visibility: boolean;
+  /** A text that clips itself (Overflow Policy Clip) and so bounds its own drawing: its layout entry carries the clip. */
+  readonly textClips: boolean;
+  /** Top-level elements follow the view by their Canvas slots, and a sized one is placed by its Alignment point. */
+  readonly canvas: boolean;
 };
 /**
  * A Rich Text's revealed portion while a Size to Revealed reveal plays: the count of its started reveal characters. The
@@ -212,28 +236,89 @@ const TEXT_CACHE_LIMIT = 4096;
 const TEXT_LAYOUT_CACHE_LIMIT = 64;
 const msdfIds = new WeakMap<object, number>();
 let nextMsdfId = 0;
-/** The text's measured size, or that of the letters `started` has revealed. */
-function measuredTextExtent(properties: Record<string, unknown>, rich: boolean, text: OverlayLayoutText | undefined, wrapWidth: number | undefined, started?: number): TextExtent {
-  const parsed = parseText2DProperties(properties, { rich });
-  const face = resolveText2DFontFace(parsed, text?.fonts);
-  let msdf = 0;
-  if (face.msdf) { msdf = msdfIds.get(face.msdf) ?? ++nextMsdfId; msdfIds.set(face.msdf, msdf); }
-  const size = face.pixelSize > 0 ? face.pixelSize * parsed.pixelScale : parsed.size;
-  const key = [face.stack, face.pixelSize, msdf, rich ? 1 : 0, size, parsed.bold ? 1 : 0, parsed.italic ? 1 : 0, parsed.outline, wrapWidth ?? parsed.wrapWidth, parsed.wrapHeight, parsed.text].join("\u0000");
-  const owner = text?.source ?? NO_SOURCE;
-  let cache = textMeasureCache.get(owner);
-  if (!cache) { cache = { sizes: new Map(), layouts: new Map() }; textMeasureCache.set(owner, cache); }
-  const hit = started === undefined ? cache.sizes.get(key) : undefined;
-  if (hit) return hit;
-  const known = cache.layouts.get(key);
-  const layout = known ?? layoutText2DComponent(properties, { rich, fonts: text?.fonts, source: text?.source, wrapWidth, measure: true });
-  if (started !== undefined) {
-    if (!known) remember(cache.layouts, key, layout, TEXT_LAYOUT_CACHE_LIMIT);
-    return text2DRevealedExtent(layout, started);
+/** How far a text's unwrapped lines may run past its Wrap Width before the Wrap Width counts as breaking them. */
+const TEXT_CAP_TOLERANCE = 1e-6;
+
+/** A text's properties as laying it out reads them, parsed and named once however often its size is asked. */
+class MeasuredText {
+  readonly properties: Record<string, unknown>;
+  readonly rich: boolean;
+  readonly parsed: Text2DProperties;
+  private readonly text: OverlayLayoutText | undefined;
+  /** Every wrap it is measured at is added here. */
+  private readonly wraps: Set<number> | undefined;
+  /** What `textMeasureCache` names it by, before and after the width it wraps at. */
+  private name: readonly [before: string, after: string] | null = null;
+
+  constructor(properties: Record<string, unknown>, classId: string, options: { text?: OverlayLayoutText }, wraps?: Set<number>) {
+    this.properties = properties;
+    this.rich = classId === "2DRichTextComponent";
+    this.parsed = parseText2DProperties(properties, { rich: this.rich });
+    this.text = options.text;
+    this.wraps = wraps;
   }
-  const extent = { width: layout.width, height: layout.height };
-  remember(cache.sizes, key, extent, TEXT_CACHE_LIMIT);
-  return extent;
+
+  /** Its measured size wrapped at `wrapWidth` (its own Wrap Width when undefined), or that of the letters `started` has revealed. */
+  extent(wrapWidth: number | undefined, started?: number): TextExtent {
+    const { properties, rich, parsed, text } = this, wrap = wrapWidth ?? parsed.wrapWidth;
+    this.wraps?.add(started === undefined ? wrap : NaN);
+    const [before, after] = this.name ??= this.names();
+    const key = `${before}${wrap}${after}`;
+    const owner = text?.source ?? NO_SOURCE;
+    let cache = textMeasureCache.get(owner);
+    if (!cache) { cache = { sizes: new Map(), layouts: new Map() }; textMeasureCache.set(owner, cache); }
+    const hit = started === undefined ? cache.sizes.get(key) : undefined;
+    if (hit) return hit;
+    const known = cache.layouts.get(key);
+    const layout = known ?? layoutText2DComponent(properties, { rich, fonts: text?.fonts, source: text?.source, wrapWidth, measure: true });
+    if (started !== undefined) {
+      if (!known) remember(cache.layouts, key, layout, TEXT_LAYOUT_CACHE_LIMIT);
+      return text2DRevealedExtent(layout, started);
+    }
+    const extent = { width: layout.width, height: layout.height };
+    remember(cache.sizes, key, extent, TEXT_CACHE_LIMIT);
+    return extent;
+  }
+
+  private names(): [before: string, after: string] {
+    const { rich, parsed } = this;
+    const face = resolveText2DFontFace(parsed, this.text?.fonts);
+    let msdf = 0;
+    if (face.msdf) { msdf = msdfIds.get(face.msdf) ?? ++nextMsdfId; msdfIds.set(face.msdf, msdf); }
+    const size = face.pixelSize > 0 ? face.pixelSize * parsed.pixelScale : parsed.size;
+    return [
+      `${[face.stack, face.pixelSize, msdf, rich ? 1 : 0, size, parsed.bold ? 1 : 0, parsed.italic ? 1 : 0, parsed.outline].join("\u0000")}\u0000`,
+      `\u0000${parsed.wrapHeight}\u0000${parsed.text}`,
+    ];
+  }
+
+  /**
+   * The Wrap Width (pixels) a text laid out by its slot draws at its own desired size: its Wrap Width when that breaks
+   * its lines (the maximum line width), else 0 (its unwrapped lines).
+   */
+  slottedWrap(): number {
+    const { wrapWidth } = this.parsed;
+    if (!(wrapWidth > 0)) return 0;
+    return this.extent(0).width > wrapWidth + TEXT_CAP_TOLERANCE ? wrapWidth : 0;
+  }
+
+  /** `overlayTextSize` without Min Desired Width: the size of the text's lines (or its wrap box, free). */
+  linesSize(width?: number, slotted = false): Size {
+    const { parsed, rich } = this;
+    const wrap = width !== undefined ? width : slotted ? this.slottedWrap() : parsed.wrapWidth;
+    const started = this.properties[OVERLAY_LAYOUT_REVEALED_KEY];
+    // The runtime sets the key only while a Size to Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
+    const extent = this.extent(width !== undefined || slotted ? wrap : undefined, rich && typeof started === "number" ? started : undefined);
+    return [wrap > 0 ? wrap : extent.width, !slotted && parsed.wrapHeight > 0 ? parsed.wrapHeight : extent.height];
+  }
+
+  size(width?: number, slotted = false): Size {
+    const lines = this.linesSize(width, slotted);
+    if (!slotted || width !== undefined) return lines;
+    // Min Desired Width only raises what a text its slot lays out asks for.
+    const least = this.parsed.minDesiredWidth;
+    return least > lines[0] ? [least, lines[1]] : lines;
+  }
 }
 
 /** Adds an entry, dropping the oldest one past `limit`. */
@@ -242,42 +327,29 @@ function remember<T>(cache: Map<string, T>, key: string, value: T, limit: number
   cache.set(key, value);
 }
 
-/** How far a text's unwrapped lines may run past its Wrap Width before the Wrap Width counts as breaking them. */
-const TEXT_CAP_TOLERANCE = 1e-6;
-/**
- * The Wrap Width (pixels) a text laid out by its slot draws at its own desired size: its Wrap Width when that breaks
- * its lines (the maximum line width), else 0 (its unwrapped lines).
- */
-function slottedTextWrap(properties: Record<string, unknown>, classId: string, options: { text?: OverlayLayoutText }): number {
-  const rich = classId === "2DRichTextComponent";
-  const parsed = parseText2DProperties(properties, { rich });
-  if (!(parsed.wrapWidth > 0)) return 0;
-  const open = measuredTextExtent(properties, rich, options.text, 0);
-  return open.width > parsed.wrapWidth + TEXT_CAP_TOLERANCE ? parsed.wrapWidth : 0;
-}
-
 /**
  * A 2D Text or Rich Text component's size in layer units; `width` is a width its slot gives it, at which its lines wrap.
  * Free, it is its wrap box (Wrap Width and Wrap Height) or its measured lines. `slotted` (its slot lays it out): its
  * lines' size, unwrapped unless its Wrap Width breaks them (then that width), and never its Wrap Height.
  */
 export function overlayTextSize(properties: Record<string, unknown>, classId: string, options: { text?: OverlayLayoutText }, width?: number, slotted = false): Size {
-  const lines = overlayTextLinesSize(properties, classId, options, width, slotted);
-  if (!slotted || width !== undefined) return lines;
-  // Min Desired Width only raises what a text its slot lays out asks for.
-  const least = parseText2DProperties(properties, { rich: classId === "2DRichTextComponent" }).minDesiredWidth;
-  return least > lines[0] ? [least, lines[1]] : lines;
+  return new MeasuredText(properties, classId, options).size(width, slotted);
 }
 
-/** `overlayTextSize` without Min Desired Width: the size of the text's lines (or its wrap box, free). */
-function overlayTextLinesSize(properties: Record<string, unknown>, classId: string, options: { text?: OverlayLayoutText }, width?: number, slotted = false): Size {
-  const rich = classId === "2DRichTextComponent";
-  const parsed = parseText2DProperties(properties, { rich });
-  const wrap = width !== undefined ? width : slotted ? slottedTextWrap(properties, classId, options) : parsed.wrapWidth;
-  const started = properties[OVERLAY_LAYOUT_REVEALED_KEY];
-  // The runtime sets the key only while a Size to Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
-  const extent = measuredTextExtent(properties, rich, options.text, width !== undefined || slotted ? wrap : undefined, rich && typeof started === "number" ? started : undefined);
-  return [wrap > 0 ? wrap : extent.width, !slotted && parsed.wrapHeight > 0 ? parsed.wrapHeight : extent.height];
+/**
+ * Whether a text whose words changed from `before`'s to `after`'s, and nothing else, lays out as before: it measures the
+ * same at every wrap the layout measured it at (`OverlayLayoutResult.textWraps`), as a score or a clock does whose new
+ * digits are as wide as the old. The layout asked nothing else of it, so it would ask the same again and get the same.
+ */
+export function overlayTextMeasuresAlike(before: Record<string, unknown>, after: Record<string, unknown>, classId: string, wraps: OverlayTextWraps | undefined, options: { text?: OverlayLayoutText }): boolean {
+  if (!wraps) return true;
+  if (wraps.has(NaN)) return false;
+  const was = new MeasuredText(before, classId, options), is = new MeasuredText(after, classId, options);
+  for (const wrap of wraps) {
+    const a = was.extent(wrap), b = is.extent(wrap);
+    if (a.width !== b.width || a.height !== b.height) return false;
+  }
+  return true;
 }
 
 /**
@@ -315,35 +387,53 @@ function serializedVirtualItems(source: readonly SerializedActor[]): Record<stri
   }
   return items;
 }
-export function resolveOverlayLayout(source: readonly SerializedActor[], options: OverlayLayoutOptions = {}): OverlayLayoutResult {
-  const sourceById = new Map<string, SerializedActor>();
-  for (const actor of source) if (!sourceById.has(actor.id)) sourceById.set(actor.id, actor);
-  // Slotted actors by id, slotted components by layout key.
+/** The first actor of each id. */
+function actorsById(source: readonly SerializedActor[]): Map<string, SerializedActor> {
+  const byId = new Map<string, SerializedActor>();
+  for (const actor of source) if (!byId.has(actor.id)) byId.set(actor.id, actor);
+  return byId;
+}
+/** Slotted actors by id, slotted components by layout key. */
+function slottedElements(source: readonly SerializedActor[], sourceById: ReadonlyMap<string, SerializedActor>): Set<string> {
   const slotted = new Set<string>();
-  const sizesToContent = (blocks: { layoutContainer?: unknown }) => normalizeOverlayLayoutContainer(blocks.layoutContainer)?.sizeToContent === true;
-  let containerLayout = false;
   for (const actor of source) {
     if (overlaySlotParent(actor, id => sourceById.get(id))) slotted.add(actor.id);
-    if (sizesToContent(actor)) containerLayout = true;
+    if (actor.components.length === 0) continue;
     const componentById = new Map(actor.components.map(c => [c.id, c]));
     for (const component of actor.components) {
       if (overlaySlotParentComponent(component, id => componentById.get(id))) slotted.add(overlayLayoutKey(actor.id, component.id));
-      if (sizesToContent(component.properties)) containerLayout = true;
     }
   }
-  const hasLayout = slotted.size > 0 || containerLayout || source.some(a => a.components.some(c => isOverlayLayoutClass(c.classId)));
-  // A Visibility other than Visible is laid out too, so what draws follows from it (`drawn`).
-  // A 2D component's stored `visible` is not read: a laid-out copy drops it.
-  const visibilityStates = source.some(a => overlayActorVisibility(a) !== "visible" || a.components.some(c => overlayComponentVisibility(c) !== "visible"
-    || isOverlayVisibilityComponentClass(c.classId) && c.properties.visible === false));
-  // A text that clips itself (Overflow Policy Clip) bounds its own drawing: its layout entry carries the clip.
-  const textClips = source.some(a => a.components.some(c => TEXT_CLASSES.has(c.classId) && c.properties.overflowPolicy === "clip"));
-  // Top-level elements follow the view by their Canvas slots, and a sized one is placed by its Alignment point.
-  const canvas = options.canvas && !sameSceneLayerRect(options.canvas.design, options.canvas.view) ? options.canvas : undefined;
+  return slotted;
+}
+/** The canvas when its view differs from its design: only then do Canvas slots move anything for it. */
+const movingCanvas = (canvas: OverlayLayoutCanvas | undefined): OverlayLayoutCanvas | undefined =>
+  canvas && !sameSceneLayerRect(canvas.design, canvas.view) ? canvas : undefined;
+function traitsOf(source: readonly SerializedActor[], sourceById: ReadonlyMap<string, SerializedActor>, slotted: ReadonlySet<string>, canvas: OverlayLayoutCanvas | undefined): OverlayLayoutTraits {
+  const sizesToContent = (blocks: { layoutContainer?: unknown }) => normalizeOverlayLayoutContainer(blocks.layoutContainer)?.sizeToContent === true;
   const topLevel = (a: SerializedActor) => !a.parentId || a.parentId === a.id || !sourceById.has(a.parentId);
-  const canvasPlaced = source.some(a => topLevel(a) && (canvas !== undefined || (normalizeOverlayCanvasSlot(a.canvasSlot)?.alignmentX ?? 0.5) !== 0.5
-    || (normalizeOverlayCanvasSlot(a.canvasSlot)?.alignmentY ?? 0.5) !== 0.5));
-  if (!hasLayout && !visibilityStates && !textClips && !canvasPlaced && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set() };
+  const offCentre = (a: SerializedActor) => { const slot = normalizeOverlayCanvasSlot(a.canvasSlot); return (slot?.alignmentX ?? 0.5) !== 0.5 || (slot?.alignmentY ?? 0.5) !== 0.5; };
+  return {
+    layout: slotted.size > 0 || source.some(a => sizesToContent(a) || a.components.some(c => sizesToContent(c.properties) || isOverlayLayoutClass(c.classId))),
+    // A 2D component's stored `visible` is not read: a laid-out copy drops it.
+    visibility: source.some(a => overlayActorVisibility(a) !== "visible" || a.components.some(c => overlayComponentVisibility(c) !== "visible"
+      || isOverlayVisibilityComponentClass(c.classId) && c.properties.visible === false)),
+    textClips: source.some(a => a.components.some(c => TEXT_CLASSES.has(c.classId) && c.properties.overflowPolicy === "clip")),
+    canvas: source.some(a => topLevel(a) && (canvas !== undefined || offCentre(a))),
+  };
+}
+/** What `source`'s elements switch on for a whole document (`OverlayLayoutOptions.traits`): a document's are any of its trees'. */
+export function overlayLayoutTraits(source: readonly SerializedActor[], canvas?: OverlayLayoutCanvas): OverlayLayoutTraits {
+  const sourceById = actorsById(source);
+  return traitsOf(source, sourceById, slottedElements(source, sourceById), movingCanvas(canvas));
+}
+export function resolveOverlayLayout(source: readonly SerializedActor[], options: OverlayLayoutOptions = {}): OverlayLayoutResult {
+  const sourceById = actorsById(source);
+  const slotted = slottedElements(source, sourceById);
+  // Top-level elements follow the view by their Canvas slots, and a sized one is placed by its Alignment point.
+  const canvas = movingCanvas(options.canvas);
+  const { layout: hasLayout, visibility: visibilityStates, textClips, canvas: canvasPlaced } = options.traits ?? traitsOf(source, sourceById, slotted, canvas);
+  if (!hasLayout && !visibilityStates && !textClips && !canvasPlaced && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set(), textWraps: new Map() };
   const actors = source.map(a => ({ ...a, transform: copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();
   for (const actor of actors) {
@@ -787,6 +877,17 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   }
 
   const natural = new Map<Node, Size>(), atWidth = new Map<Node, Map<number, Size>>();
+  /** Each text as its properties say now (`resizeComponent` writes them). */
+  const texts = new Map<Node, MeasuredText>(), textWraps = new Map<string, Set<number>>();
+  const textOf = (n: Node): MeasuredText => {
+    let text = texts.get(n);
+    if (!text) {
+      let wraps = textWraps.get(n.key);
+      if (!wraps) textWraps.set(n.key, wraps = new Set());
+      texts.set(n, text = new MeasuredText(n.component!.properties, n.classId, options, wraps));
+    }
+    return text;
+  };
   /** A node's desired size in layer units, as a slotted element: no scale of its own. With `width`, its height at that width (height-for-width). */
   function measure(n: Node, width?: number): Size {
     const own = natural.get(n) ?? (() => { const value = desired(n, undefined); natural.set(n, value); return value; })();
@@ -861,7 +962,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
         const content = contentSize(n, w);
         return [w ?? content[0], fixedH ? n.props.height : content[1]];
       }
-      if (TEXT_CLASSES.has(n.classId)) return overlayTextSize(p, n.classId, options, width, layoutText(n));
+      if (TEXT_CLASSES.has(n.classId)) return textOf(n).size(width, layoutText(n));
       if (isUIControl2DClass(n.classId)) { const control = parseUIControl2DProperties(n.classId, p); return [width ?? control.width, control.height]; }
       if (n.classId === "2DJoystickComponent") { const diameter = parseJoystick2DProperties(p).radius * 2; return [width ?? diameter, diameter]; }
       if (n.classId === "2DPainterComponent") { const painter = parsePainter2DProperties(p); return [width ?? painter.width, painter.height]; }
@@ -895,9 +996,9 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       // desired width), in a box as high as its lines unless a Fill gives it more: its authored Wrap Height is not read.
       // With Auto Wrap Text off its box is that width but its lines break where they would at its desired size
       // (`TEXT2D_LINE_WRAP_KEY` when the two differ), so Clip and Ellipsis cut them at its box.
-      const parsed = parseText2DProperties(p, { rich: n.classId === "2DRichTextComponent" });
-      const own = slottedTextWrap(p, n.classId, options);
-      const linesWidth = overlayTextLinesSize(p, n.classId, options, undefined, true)[0];
+      const text = textOf(n), { parsed } = text;
+      const own = text.slottedWrap();
+      const linesWidth = text.linesSize(undefined, true)[0];
       const wrap = Math.abs(size[0] - linesWidth) > SAME ? Math.max(0, size[0]) : own;
       if (parsed.autoWrap === false && Math.abs(wrap - own) > SAME) p[TEXT2D_LINE_WRAP_KEY] = own;
       else delete p[TEXT2D_LINE_WRAP_KEY];
@@ -905,6 +1006,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       const height = Math.abs(size[1] - lines) > SAME ? Math.max(0, size[1]) : 0;
       if (Math.abs(wrap - parsed.wrapWidth) > SAME) p.wrapWidth = wrap;
       if (Math.abs(height - parsed.wrapHeight) > SAME) p.wrapHeight = height;
+      // Its properties are the laid-out ones now: asked again, it is read again.
+      texts.delete(n);
       return size;
     }
     if (n.classId === "2DJoystickComponent") {
@@ -1226,5 +1329,5 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     node.local.scale[0] = local.sx; node.local.scale[1] = local.sy;
     node.local.rotation = [0, 0, Math.sin(local.angle / 2), Math.cos(local.angle / 2)];
   }
-  return { actors: hasLayout || visibilityStates || canvasPlaced ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized };
+  return { actors: hasLayout || visibilityStates || canvasPlaced ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized, textWraps };
 }
