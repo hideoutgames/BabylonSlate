@@ -27,6 +27,7 @@ function changeLog() {
     },
     stageCheck: () => check,
     noteStageMiss: (_kind, count = 1) => { counted.misses += count; },
+    noteStale: (_kind, count) => { counted.misses += count; },
     noteStage: (counter, count = 1) => { counted[counter] += count; },
   };
   return { log, counted, changes, visitors, checkNext: (mode: "verify" | "heal" | null) => { check = mode; } };

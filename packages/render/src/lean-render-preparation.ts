@@ -50,6 +50,13 @@ import { journalFollows, openRenderChangeReader, RenderChange, type RenderChange
  * otherwise (a custom render list, `winterIsComing`, no render list, frozen meshes, several render passes,
  * `maintainStateBetweenFrames`, no LOD camera) runs Babylon's function.
  *
+ * An instance is the exception. Once one of its source's instances took that path in a pass, the source is ready,
+ * activated and queued, and all Babylon would still do for another is list it in the source's record for the pass
+ * (`_registerInstanceForRenderId`) and among the active meshes. So the others whose entry says they are shown go straight
+ * there (`Batch`), read live only for what sets one apart: its layer mask, sub-mesh array, bounding box, edges, and the
+ * sign of its world matrix, which makes Babylon draw it as a mesh of its own. In a pass with a readiness callback other
+ * than the renderer's own, or while verifying, every instance takes the full path.
+ *
  * Each prepare recomputes one in `SELF_CHECK_STRIDE` of its kept entries and heals any that differ, counting the field
  * (`heals`, `healedFields`). While `verifyLeanPreparation` is on, every pass runs Babylon's own preparation, which
  * draws, and then the lean one into a scratch rendering manager, and compares their queues element by element.
@@ -71,6 +78,8 @@ export interface LeanPreparationWork {
   fallbacks: number;
   /** Meshes those passes visited, those that took Babylon's path for the mesh, and entries made afresh. */
   meshes: number;
+  /** Of those, instances added to a batch an earlier instance of the pass had queued. */
+  batchedMeshes: number;
   liveMeshes: number;
   refreshes: number;
   /** Journal overflows, each a refresh of every entry. */
@@ -112,6 +121,14 @@ type MeshPrivate = {
   _internalMeshDataInfo?: { _LODLevels?: Array<{ mesh: Nullable<Mesh> }> };
   _currentLOD?: Nullable<AbstractMesh>;
 };
+/** The instance lists of a source, by render id (the mono storage a frame graph's passes share). */
+type Instanced = {
+  _instanceDataStorage: {
+    useMonoDataStorageRenderPass: boolean;
+    dataStorageRenderPass?: { visibleInstances?: Nullable<Record<number, AbstractMesh[] | undefined>> };
+  };
+};
+type Determined = { _getWorldMatrixDeterminant(): number };
 const hidden = (mesh: AbstractMesh) => mesh as unknown as MeshPrivate;
 const renderingMeshOf = (subMesh: SubMesh) => (subMesh as unknown as { _renderingMesh: AbstractMesh })._renderingMesh;
 type SubMeshInternals = SubMesh & { _wasDispatched: boolean };
@@ -275,7 +292,30 @@ interface Entry {
   /** `isEnabled() && isVisible`. */
   shows: boolean;
   dispatch: Nullable<Dispatch>;
+  /** The renderer it was made for (`RendererLean.id`): a later one may hold the same `slot`. */
+  owner: number;
+  /** An instance's batch in this renderer's passes, once a pass registered it there; null for any other mesh. */
+  batch: Nullable<Batch>;
+  /** The sub-mesh array the instance had then. */
+  subMeshes: Nullable<SubMesh[]>;
 }
+
+/**
+ * An instanced source as one renderer's passes draw it. Once an instance of it went through a pass's full path (its
+ * source ready, activated and queued), what is left for each further instance is its place in that pass's list.
+ */
+interface Batch {
+  /** The prepare (`serial`) that queued it, and the instance list of that pass's render id. */
+  serial: number;
+  list: AbstractMesh[];
+  source: MeshInternals;
+  /** The sign of the source's world matrix: an instance of the other one draws as a mesh of its own. */
+  positive: boolean;
+}
+
+/** A mesh's entries, by renderer `slot`: one own field, where a WeakMap would hash each mesh of each pass. */
+type Prepared = { _hapticPrepared?: (Entry | undefined)[] };
+const entriesOf = (mesh: object) => (mesh as Prepared)._hapticPrepared;
 
 /** Whether the journal hears every write that decides `mesh`'s kept answers: its own, its ancestors', its source's. */
 function followed(mesh: AbstractMesh): boolean {
@@ -302,10 +342,10 @@ function fixedLod(mesh: AbstractMesh, scene: Scene): Nullable<AbstractMesh> {
   return mesh.getLOD === AbstractMesh.prototype.getLOD ? mesh : null;
 }
 
-function makeEntry(mesh: AbstractMesh, scene: Scene, epoch: number): Entry {
+function makeEntry(mesh: AbstractMesh, scene: Scene, epoch: number, owner: number): Entry {
   const lod = fixedLod(mesh, scene);
   const live = lod === null || mesh.isEnabled !== STOCK_IS_ENABLED || !followed(mesh);
-  return { valid: true, epoch, live, lod, shows: live ? false : mesh.isEnabled() && mesh.isVisible, dispatch: null };
+  return { valid: true, epoch, live, lod, shows: live ? false : mesh.isEnabled() && mesh.isVisible, dispatch: null, owner, batch: null, subMeshes: null };
 }
 
 /** `mesh.isReady(completeCheck)` without the call where it is Babylon's own and cheap (`Mesh.isReady(false)`). */
@@ -338,7 +378,7 @@ class SceneLean {
   epoch = 0;
   selector: unknown;
   readonly work: LeanPreparationWork = {
-    passes: 0, fallbacks: 0, meshes: 0, liveMeshes: 0, refreshes: 0, overflows: 0, selfChecks: 0, heals: 0,
+    passes: 0, fallbacks: 0, meshes: 0, batchedMeshes: 0, liveMeshes: 0, refreshes: 0, overflows: 0, selfChecks: 0, heals: 0,
     healedFields: [], verifiedPasses: 0, unverifiedPasses: 0, mismatches: 0, mismatchExamples: [], babylonQueued: 0,
     leanQueued: 0,
   };
@@ -351,10 +391,8 @@ class SceneLean {
   }
 
   private readonly visit = (node: Node): void => {
-    for (const renderer of this.renderers) {
-      const entry = renderer.cache.get(node as AbstractMesh);
-      if (entry) entry.valid = false;
-    }
+    const entries = entriesOf(node);
+    if (entries) for (const entry of entries) if (entry) entry.valid = false;
   };
 
   /** Reads what changed since the last prepare of any of the Scene's lean passes. */
@@ -371,9 +409,16 @@ class SceneLean {
 
 const scenes = new WeakMap<Scene, SceneLean>();
 
-/** One lean renderer: its entries and Babylon's own function. */
+let renderers = 0;
+
+/** One lean renderer: where its entries are and Babylon's own function. */
 class RendererLean {
-  readonly cache = new WeakMap<AbstractMesh, Entry>();
+  readonly id = ++renderers;
+  /** Its entries' place on each mesh, the lowest no other renderer of the Scene holds. */
+  readonly slot: number;
+  readonly batches = new WeakMap<AbstractMesh, Batch>();
+  /** The readiness callback it was made with (the geometry pass's), which asks an instance's source alone. */
+  readonly ownReadiness: RendererInternals["customIsReadyFunction"];
   readonly renderer: RendererInternals;
   readonly scene: SceneLean;
   readonly original: Prepare;
@@ -387,6 +432,21 @@ class RendererLean {
     this.scene = scene;
     this.original = original;
     this.pass = pass;
+    this.ownReadiness = renderer.customIsReadyFunction;
+    let slot = 0;
+    while ([...scene.renderers].some((other) => other.slot === slot)) slot++;
+    this.slot = slot;
+  }
+
+  keep(mesh: AbstractMesh, entry: Entry): void {
+    const entries = entriesOf(mesh);
+    if (entries) entries[this.slot] = entry;
+    else {
+      const made: (Entry | undefined)[] = [];
+      for (let slot = 0; slot < this.slot; slot++) made.push(undefined);
+      made.push(entry);
+      (mesh as Prepared)._hapticPrepared = made;
+    }
   }
 }
 
@@ -415,6 +475,11 @@ export function attachLeanPreparation(objectRenderer: ObjectRenderer, pass: stri
   const dispose = renderer.dispose;
   renderer.dispose = function (this: RendererInternals) {
     sceneLean!.renderers.delete(lean);
+    // Its entries hold Materials and sub-meshes, and a mesh no later pass visits would keep them.
+    for (const mesh of scene.meshes) {
+      const entries = entriesOf(mesh);
+      if (entries?.[lean.slot]?.owner === lean.id) entries[lean.slot] = undefined;
+    }
     if (sceneLean!.renderers.size === 0 && scenes.get(scene) === sceneLean) {
       sceneLean!.reader.dispose();
       scenes.delete(scene);
@@ -474,12 +539,12 @@ function dispatchParticles(renderer: RendererInternals, scene: Scene): void {
 
 /** The mesh loop of `_prepareRenderingManager`, with the kept answers. */
 function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask: boolean, camera: Nullable<Camera>,
-  cameraForLOD: Camera): void {
+  cameraForLOD: Camera, scratch = false): void {
   const renderer = lean.renderer;
   const scene = renderer._scene as SceneInternals;
   const sceneLean = lean.scene;
   const work = sceneLean.work;
-  const cache = lean.cache;
+  const { id, slot } = lean;
   const active = renderer._activeMeshes;
   const renderId = scene.getRenderId();
   const completeCheck = renderer.refreshRate === 0;
@@ -490,21 +555,44 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
   const refreshRate = renderer.refreshRate;
   const boxes = renderer.enableBoundingBoxRendering ? scene.getBoundingBoxRenderer?.() : undefined;
   const length = list.length;
+  const showsBoxes = scene.forceShowBoundingBoxes;
+  // An instance's readiness is its source's, which the batch's first instance asked this pass.
+  const batches = !scratch && (!custom || custom === lean.ownReadiness);
+  let batched = 0;
   for (let index = 0; index < length; index++) {
     const mesh = list[index] as MeshInternals;
-    if (!mesh || mesh.isBlocked) continue;
+    if (!mesh) continue;
+    let entry = entriesOf(mesh)?.[slot];
+    if (entry?.owner !== id) entry = undefined;
+    const kept = entry !== undefined && entry.valid && entry.epoch === epoch;
+    if (kept && batches && entry!.batch && entry!.batch.serial === serial && index % SELF_CHECK_STRIDE !== phase) {
+      const batch = entry!.batch;
+      const source = batch.source;
+      // Babylon draws an instance mirrored apart from its source as a mesh of its own: the full path below.
+      if (mesh.subMeshes === entry!.subMeshes && !mesh._edgesRenderer && !(boxes && (showsBoxes || mesh.showBoundingBox)) &&
+        (mesh as unknown as Determined)._getWorldMatrixDeterminant() >= 0 === batch.positive) {
+        batched++;
+        if (!entry!.shows || (checkLayerMask && camera && (mesh.layerMask & camera.layerMask) === 0)) continue;
+        hidden(mesh)._currentLOD = source;
+        mesh._renderId = renderId;
+        active.push(mesh);
+        batch.list.push(mesh);
+        continue;
+      }
+    }
+    if (mesh.isBlocked) continue;
     work.meshes++;
     // A readiness callback (the geometry pass's leaves out meshes that write no depth) is asked every frame.
     if (custom ? !custom(mesh, refreshRate, false) : !readyNow(mesh, completeCheck)) {
       renderer.resetRefreshCounter();
       continue;
     }
-    let entry = cache.get(mesh);
-    if (!entry || !entry.valid || entry.epoch !== epoch) {
-      entry = makeEntry(mesh, scene, epoch);
-      cache.set(mesh, entry);
+    if (!kept) {
+      entry = makeEntry(mesh, scene, epoch, id);
+      lean.keep(mesh, entry);
       work.refreshes++;
-    } else if (index % SELF_CHECK_STRIDE === phase) entry = selfCheck(lean, mesh, entry, scene, epoch);
+    } else if (index % SELF_CHECK_STRIDE === phase) entry = selfCheck(lean, mesh, entry!, scene, epoch);
+    entry = entry!;
     if (entry.live) {
       work.liveMeshes++;
       prepareMeshLive(renderer, mesh, renderId, camera, cameraForLOD, checkLayerMask, boxes);
@@ -531,7 +619,33 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
       dispatchKept(renderer, entry, owner, mesh, boxes);
     }
     mesh._postActivate();
+    if (lod !== mesh && batches) openBatch(lean, mesh as unknown as InstancedMesh, entry, renderId);
   }
+  work.meshes += batched;
+  work.batchedMeshes += batched;
+}
+
+/**
+ * After `mesh`, an instance, went through the full path: lets the rest of the pass add its batch's other instances to the
+ * list it registered in (`Batch`), where that is all Babylon's path would still do for them.
+ */
+function openBatch(lean: RendererLean, mesh: InstancedMesh, entry: Entry, renderId: number): void {
+  if (mesh.isReady !== INSTANCE_IS_READY) return;
+  const source = mesh.sourceMesh as unknown as MeshInternals;
+  let batch = lean.batches.get(mesh.sourceMesh);
+  if (!batch) lean.batches.set(mesh.sourceMesh, (batch = { serial: -1, list: [], source, positive: true }));
+  entry.batch = batch;
+  entry.subMeshes = mesh.subMeshes;
+  if (batch.serial === serial) return;
+  const info = mesh as unknown as MeshInternals;
+  const storage = (source as unknown as Instanced)._instanceDataStorage;
+  const list = storage.useMonoDataStorageRenderPass ? storage.dataStorageRenderPass?.visibleInstances?.[renderId] : undefined;
+  // Drawn as a mesh of its own, listed elsewhere, hidden from a queue or with edges to collect: each takes the full path.
+  if (!list || info._internalAbstractMeshDataInfo._actAsRegularMesh || !source._internalAbstractMeshDataInfo._isActiveIntermediate ||
+    !mesh.subMeshes.length || source._edgesRenderer) return;
+  batch.list = list;
+  batch.positive = (source as unknown as Determined)._getWorldMatrixDeterminant() >= 0;
+  batch.serial = serial;
 }
 
 /** `RenderingManager.dispatch` and `RenderingGroup.dispatch` of `owner`'s sub-meshes, with the kept answers. */
@@ -608,7 +722,7 @@ function prepareMeshLive(renderer: RendererInternals, mesh: MeshInternals, rende
 function selfCheck(lean: RendererLean, mesh: AbstractMesh, entry: Entry, scene: Scene, epoch: number): Entry {
   const work = lean.scene.work;
   work.selfChecks++;
-  const fresh = makeEntry(mesh, scene, epoch);
+  const fresh = makeEntry(mesh, scene, epoch, entry.owner);
   const fields: string[] = [];
   if (fresh.live !== entry.live) fields.push("live");
   if (fresh.lod !== entry.lod) fields.push("lod");
@@ -621,7 +735,7 @@ function selfCheck(lean: RendererLean, mesh: AbstractMesh, entry: Entry, scene: 
   }
   if (fields.length === 0) return entry;
   lean.scene.heal(fields);
-  lean.cache.set(mesh, fresh);
+  lean.keep(mesh, fresh);
   return fresh;
 }
 
@@ -724,7 +838,7 @@ function verifyPass(lean: RendererLean, passIndex: number, list: AbstractMesh[],
   try {
     scratch.manager.reset();
     scratch.active.reset();
-    prepareMeshes(lean, list, checkLayerMask, camera, cameraForLOD);
+    prepareMeshes(lean, list, checkLayerMask, camera, cameraForLOD, true);
   } finally {
     meshPrototype._registerInstanceForRenderId = register;
     renderer._renderingManager = manager;

@@ -62,14 +62,16 @@ function host(install = true) {
     const subMesh = box.subMeshes[0]!;
     internals._renderWithInstances(subMesh, Material.TriangleFillMode, internals._getInstancesRenderList(subMesh._id), undefined, engine);
   };
+  /** What a frame's mesh loop does before its passes: it computes the world matrix of every mesh that moved. */
+  const evaluate = () => { scene.incrementRenderId(); for (const mesh of scene.meshes) mesh.computeWorldMatrix(); };
   const nextFrame = () => { engine.endFrame(); engine.beginFrame(); };
-  return { engine, scene, box, instances, uploads, draw, nextFrame, storage };
+  return { evaluate, engine, scene, box, instances, uploads, draw, nextFrame, storage };
 }
 
 describe("instance uploads", () => {
   it("uploads nothing for a batch that stands still, in the same frame or a later one, and every draw without the record", () => {
     for (const install of [true, false]) {
-      const { uploads, draw, nextFrame, instances } = host(install);
+      const { uploads, draw, nextFrame, instances, evaluate } = host(install);
       draw();
       draw();
       uploads.rows = uploads.tints = 0;
@@ -81,6 +83,7 @@ describe("instance uploads", () => {
       // One that moves in a later frame, or whose value changes, uploads that once.
       nextFrame();
       instances[0]!.position.x += 1;
+      evaluate();
       draw();
       draw();
       expect(uploads, `installed ${install}`).toEqual(install ? { rows: 1, tints: 0 } : { rows: 5, tints: 5 });
@@ -112,12 +115,13 @@ describe("instance uploads", () => {
   });
 
   it("uploads the rows again when an instance moves between two draws of a frame, and only the rows", () => {
-    const { uploads, draw, nextFrame, instances } = host();
+    const { uploads, draw, nextFrame, instances, evaluate } = host();
     draw();
     nextFrame();
     draw();
     uploads.rows = uploads.tints = 0;
     instances[1]!.position.y += 1;
+    evaluate();
     draw();
     expect(uploads).toEqual({ rows: 1, tints: 0 });
   });
@@ -140,12 +144,13 @@ describe("instance uploads", () => {
   });
 
   it("uploads the rows again when the source moves, an instance hides, or the instances come in another order", () => {
-    const { uploads, draw, nextFrame, box, instances, storage } = host();
+    const { uploads, draw, nextFrame, box, instances, storage, evaluate } = host();
     draw();
     nextFrame();
     draw();
     uploads.rows = 0;
     box.position.z += 1;
+    evaluate();
     draw();
     expect(uploads.rows).toBe(1);
     instances[0]!.isVisible = false;

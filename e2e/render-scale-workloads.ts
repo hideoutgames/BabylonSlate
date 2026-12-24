@@ -10,7 +10,7 @@ import type { FeatureTestSceneName } from "./feature-test-project";
 
 /**
  * Scenes far larger than the starter's, for `feature-test-perf-route.spec.ts` (`HAPTIC_PERF_WORKLOADS`, a comma list of
- * `name:count`): each replaces the content of a Feature Test scene with `count` copies of one thing, taking what needs
+ * `name:count`, or `name:count:orbit` for a camera that never stands still): each replaces the content of a Feature Test scene with `count` copies of one thing, taking what needs
  * assets (a Class, a Particle System, a decal Material, a sprite) from an actor of that scene.
  */
 type Workload = {
@@ -162,14 +162,27 @@ const WORKLOADS: Record<string, Omit<Workload, "count"> & { count: number }> = {
   landscapes: { source: "world", count: 9, build: copies("Scale Landscapes", "ft-world-landscape", 12_000, 0) },
 };
 
+/** `scene` with its camera attached to a Spinner at the origin, so every frame draws another view of it. */
+function orbiting(scene: SerializedScene, source: SerializedScene): SerializedScene {
+  const pivot = copyOf(template(source, "ft-scripting-spinner-1-1"), "scale-orbit", [0, 0, 0]);
+  return {
+    ...scene,
+    actors: [
+      { ...pivot, components: pivot.components.filter((component) => component.classId !== "MeshComponent") },
+      ...scene.actors.map((actor) => (actor.id === scene.settings.defaultCameraActorId ? { ...actor, parentId: pivot.id } : actor)),
+    ],
+  };
+}
+
 /** The workloads `spec` names (`static:20000,crowd`), an unknown name or count failing the run rather than measuring less. */
 export function renderScaleWorkloads(spec: string): Array<Workload & { label: string }> {
   return spec.split(",").map((entry) => entry.trim()).filter(Boolean).map((entry) => {
-    const [name = "", count] = entry.split(":");
+    const [name = "", count, orbit] = entry.split(":");
     const workload = WORKLOADS[name];
     const size = count === undefined ? workload?.count : Number(count);
-    if (!workload || !size || !Number.isInteger(size) || size < 1)
-      throw new Error(`HAPTIC_PERF_WORKLOADS has no "${entry}": use ${Object.keys(WORKLOADS).join(", ")}, each with an optional :count.`);
-    return { ...workload, count: size, label: `${name}-${size}` };
+    if (!workload || !size || !Number.isInteger(size) || size < 1 || (orbit !== undefined && (orbit !== "orbit" || workload.source !== "main")))
+      throw new Error(`HAPTIC_PERF_WORKLOADS has no "${entry}": use ${Object.keys(WORKLOADS).join(", ")}, each with an optional :count, and :count:orbit for one of the main scene's.`);
+    if (!orbit) return { ...workload, count: size, label: `${name}-${size}` };
+    return { ...workload, count: size, label: `${name}-${size}-orbit`, build: (total, source) => orbiting(workload.build(total, source), source) };
   });
 }
