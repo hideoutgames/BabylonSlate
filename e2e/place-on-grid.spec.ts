@@ -17,9 +17,8 @@ test("a Box placed or dropped where a Scene has no floor stands on the grid", as
   await page.setViewportSize({ width: 1280, height: 800 });
   await openMinimalTestProject(page);
   await openMainScene(page);
-  const scene = createDefaultScene();
-  scene.actors = scene.actors.filter((actor) => !actor.components.some(({ type }) => type === "mesh"));
-  await setPreviewScene(page, scene);
+  // Nothing in it has a surface: an empty Actor, a Skybox, a light and a camera.
+  await setPreviewScene(page, createDefaultScene());
 
   // Dropped at the lower middle of the view, where the grid is about 7 m from the camera.
   await page.getByTestId("outliner-add-actor").click();

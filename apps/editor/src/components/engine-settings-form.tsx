@@ -627,7 +627,7 @@ export function EngineSettingsForm({
             />
           </SettingsField>
           <SettingsField name="Place on Surfaces" orientation="horizontal" reset={reset("viewportPlaceOnSurfaces")}>
-            <LabelHint hint="New actors placed or dragged into a 3D viewport land on the surface in front of the camera.">
+            <LabelHint hint="New actors placed or dragged into a 3D viewport land on the surface in front of the camera, or on the grid where there is none.">
               <FieldLabel htmlFor="setting-place-on-surfaces">Place on Surfaces</FieldLabel>
             </LabelHint>
             <Switch
