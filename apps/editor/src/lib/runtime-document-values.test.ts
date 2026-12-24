@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { capturedDocumentValues, documentValuesForDocument, documentValuesForRuntime, missingEnumMembersInDocument, runtimeValueContextFromAssets } from "./runtime-document-values";
+import { describe, expect, it, vi } from "vitest";
+import { capturedDocumentValues, documentValuesForDocument, documentValuesForRuntime, missingEnumMembersInDocument, runtimeValueContextFromAssets, structValueProblemsInDocument } from "./runtime-document-values";
 import { classGraphFromHeaderPayload } from "./logic-graph-document";
 
 /** Team (Red `m-red`, Navy `m-blue`), Hero (Side, Team) and a Blackboard with a Team key. */
@@ -74,6 +74,19 @@ describe("Timeline Clip assets", () => {
     const translated = documentValuesForRuntime("TimelineClip3D", clip, context) as typeof clip;
     expect(translated.proxies[0]!.tracks[0]!.keys.map((key) => key.Value)).toEqual(["Navy", "Red"]);
     expect(translated.eventTracks[0]!.keys[0]!.values).toEqual({ To: "Red" });
+  });
+
+  it("reads the document without copying or changing it, since an open Scene is checked on every edit", () => {
+    const before = JSON.stringify(clip);
+    const copies = vi.spyOn(globalThis, "structuredClone");
+    try {
+      expect(missingEnumMembersInDocument(clip, context)).toHaveLength(1);
+      expect(structValueProblemsInDocument(clip, context)).toEqual([]);
+      expect(copies).not.toHaveBeenCalled();
+    } finally {
+      copies.mockRestore();
+    }
+    expect(JSON.stringify(clip)).toBe(before);
   });
 
   it("finds the key whose member is gone, with where it is", () => {
