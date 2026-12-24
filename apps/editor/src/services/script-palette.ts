@@ -5,7 +5,7 @@
  */
 import { isEditorGraphHost, type SerializedGraph } from "@haptic/core";
 import { engineParentOf, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
-import { isInjectedScriptNode, isOwnedGetNode, isPureAnimGraphHost } from "../lib/class-event-catalog";
+import { isInjectedScriptNode, isOwnedGetNode, isPureAnimGraphHost, offersActorNodesFromActorsOnly } from "../lib/class-event-catalog";
 import {
   ANIM_NOTIFY_EVENT_TYPE,
   EXTENSION_NODE_TYPE_PREFIX,
@@ -734,12 +734,14 @@ function scriptPaletteInjectorNodes(
  * A required subject wins over one reading Self (Attach to Bone's `target`
  * over its `actor`). A Target reading Self in a graph whose class is not of
  * the Target's class (an Actor node in an Object, Game Instance or Function
- * Library graph) must be wired there, so the row lists it as such.
+ * Library graph) must be wired there, so the row lists it as such; the graphs
+ * of `offersActorNodesFromActorsOnly` also hide the row until one is dragged.
  */
 function withTargetPins(nodes: PaletteNode[], options?: ScriptPaletteOptions): PaletteNode[] {
   const selfFits = new Map<string, boolean>();
   // A class whose ancestry does not reach Object is not judged.
   const known = classLineageIncludesAny(["Object"], options);
+  const fromActorsOnly = offersActorNodesFromActorsOnly(options);
   const fits = (pin: SerializedPin): boolean => {
     if (!known) return true;
     const classIds = [pin.type, ...((pin as SerializedPin & { accepts?: SerializedPin["type"][] }).accepts ?? [])]
@@ -762,7 +764,12 @@ function withTargetPins(nodes: PaletteNode[], options?: ScriptPaletteOptions): P
     if (target.selfWhenUnwired === true && !fits(target)) {
       const required: SerializedPin = { ...target };
       delete required.selfWhenUnwired;
-      return { ...node, targetPinId: target.id, pins: node.pins!.map((pin) => (pin === target ? required : pin)) };
+      return {
+        ...node,
+        ...(fromActorsOnly ? { outOfContext: true } : {}),
+        targetPinId: target.id,
+        pins: node.pins!.map((pin) => (pin === target ? required : pin)),
+      };
     }
     return { ...node, targetPinId: target.id };
   });

@@ -25,6 +25,7 @@ import {
   scriptPinCompatibility,
   validateSerializedGraph,
 } from "./graph-validation";
+import type { ScriptPaletteOptions } from "./script-palette-members";
 
 const registry = createDefaultNodeRegistry();
 
@@ -1848,6 +1849,32 @@ describe("scriptPaletteNodes", () => {
     expect(actor.some((node) => node.id === "gameInstance.getSceneReference")).toBe(
       false,
     );
+  });
+
+  it("offers actor nodes only from a dragged actor in the five graphs that run on none, and as they are everywhere else", () => {
+    const parentOf = (id: string) => ({ Quest: "Object", Match: "GameInstance", Patrol: "BTTask", "SceneLayer:hud": "SceneLayer", "Scene:main": "Scene" })[id] ?? engineParentOf(id) ?? null;
+    const hidden = (options: ScriptPaletteOptions) => new Set(scriptPaletteNodes(registry, { parentOf, ...options })
+      .filter((node) => node.outOfContext === true).map((node) => node.id));
+    const actorNodes = ["transform.setLocation", "actor.destroy", "actor.getOwner", "component.get"];
+    for (const parentClass of [
+      "Object", "Quest", "GameInstance", "Match", "FunctionLibrary", "EditorFunctionLibrary", "EditorUtilityObject",
+      "BTTask", "Patrol", "BTDecorator", "BTService", "BTComposite",
+    ]) {
+      const rows = hidden({ parentClass });
+      expect([parentClass, actorNodes.filter((id) => !rows.has(id))]).toEqual([parentClass, []]);
+      expect([parentClass, ["debug.print", "actor.spawn"].filter((id) => rows.has(id))]).toEqual([parentClass, []]);
+    }
+    // A Scene Layer's script and a subsystem are no actors either, but offer them; an Animation Graph's rule and pose
+    // graphs name Object as their parent and run for an actor.
+    for (const options of [
+      { parentClass: "Actor" }, { parentClass: "SceneLayer" }, { parentClass: "SceneLayer:hud" }, { parentClass: "Scene" }, { parentClass: "Scene:main" }, { parentClass: "GameSubsystem" },
+      { parentClass: "SceneSubsystem" }, { parentClass: "ActorComponent" }, { parentClass: "DebugCommand" },
+      { parentClass: "Object", animationGraphHost: "rule" as const }, { parentClass: "Object", animationGraphHost: "pose" as const },
+      { parentClass: "Object", animationGraphHost: "object" as const },
+    ]) {
+      const rows = hidden(options);
+      expect([options, actorNodes.filter((id) => rows.has(id))]).toEqual([options, []]);
+    }
   });
 
   it("injects Cast to scene display names and Get-only placed components", () => {
