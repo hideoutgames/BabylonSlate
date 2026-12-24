@@ -878,6 +878,26 @@ describe("shared actor Details", () => {
     expect(shadows).toEqual([[undefined, true], [true, false]]);
   });
 
+  it("passes an unselected actor a few times for an edit of many selected ones, not once for each", () => {
+    let reads = 0;
+    const bystander = createActor("bystander", "Bystander");
+    Object.defineProperty(bystander, "id", { enumerable: true, get: () => { reads += 1; return "bystander"; } });
+    const lamps = Array.from({ length: 60 }, (_, index) => createActor(`lamp-${index}`, `Lamp ${index}`, {
+      components: [{ id: `light-${index}`, classId: "LightComponent", properties: { lightKind: "point", castShadows: false } }],
+    }));
+    scene().actors = [bystander, ...lamps];
+    harness.selectedActorIds = lamps.map((actor) => actor.id);
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    expect(reads).toBeLessThan(lamps.length);
+    reads = 0;
+    fireEvent.click(screen.getByTestId("property-lamp-0-light-0-castShadows"));
+    expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
+    const { actors } = harness.applySceneChange.mock.calls[0]![1];
+    expect(actors[0]).toBe(bystander);
+    expect(actors.slice(1).every((actor) => actor.components[0]!.properties.castShadows === true)).toBe(true);
+    expect(reads).toBeLessThan(lamps.length);
+  });
+
   it("picks an asset for a shared component on every selected actor in one Scene change", async () => {
     scene().actors[0]!.components = [createMeshComponent("mesh-a", "box")];
     scene().actors[1]!.components = [createMeshComponent("mesh-b", "sphere")];
