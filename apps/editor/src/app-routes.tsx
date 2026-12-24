@@ -8,10 +8,7 @@ import { isTestModeEnabled } from "@haptic/vfs";
 import { useAppRoute } from "./context/document-context";
 import { useOrientationScrollReset } from "./shell/use-orientation-scroll-reset";
 
-import {
-  LauncherTransitionProvider,
-  EditorRouteReady,
-} from "./components/launcher-transition";
+import { LauncherTransitionProvider } from "./components/launcher-transition";
 import { RouteErrorBoundary } from "./components/route-error-boundary";
 
 const HomeRoute = lazy(() => import("./routes/home-route"));
@@ -36,17 +33,11 @@ export function AppRoutes() {
       <LauncherTransitionProvider route={gallery ? "editor" : route}>
         <Suspense fallback={null}>
           {gallery ? (
-            <>
-              <EditorRoute gallery />
-              <EditorRouteReady />
-            </>
+            <EditorRoute gallery />
           ) : route === "home" ? (
             <HomeRoute />
           ) : (
-            <>
-              <EditorRoute />
-              <EditorRouteReady />
-            </>
+            <EditorRoute />
           )}
         </Suspense>
       </LauncherTransitionProvider>

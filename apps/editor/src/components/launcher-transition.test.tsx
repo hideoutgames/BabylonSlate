@@ -74,7 +74,7 @@ function openProjectUntilFade(launcher: ReturnType<typeof renderTransition>) {
   launcher.setRoute("editor");
   act(() => launcher.controls().ready("editor"));
   act(() => launcher.controls().settle());
-  advance(2000);
+  advance(0);
   return screen.getByRole("status");
 }
 
@@ -163,19 +163,36 @@ describe("Launcher Transition", () => {
     expect(launcher.surface().hasAttribute("inert")).toBe(false);
   });
 
-  it("keeps the editor readiness hold after a slow project settles with reduced motion", () => {
-    setReducedMotion(true);
-    const launcher = renderTransition("editor");
-    act(() => launcher.controls().begin("Test Project"));
-    advance(2200);
-    act(() => launcher.controls().ready("editor"));
-    advance(700);
-    expect(launcher.surface().hasAttribute("inert")).toBe(true);
+  it("fades the project card out as soon as the editor is ready and the open has settled, whichever comes first", () => {
+    for (const settleFirst of [false, true]) {
+      const launcher = renderTransition();
+      act(() => launcher.controls().ready("home"));
+      advance(2600);
+      act(() => launcher.controls().begin("Test Project"));
+      launcher.setRoute("editor");
+      act(() => (settleFirst ? launcher.controls().settle() : launcher.controls().ready("editor")));
+      advance(5000);
+      // However long the open takes, the card stays until both are true.
+      expect(screen.getByRole("status").dataset.leaving).toBe("false");
+      act(() => (settleFirst ? launcher.controls().ready("editor") : launcher.controls().settle()));
+      advance(0);
+      expect(screen.getByRole("status").dataset.leaving).toBe("true");
+      cleanup();
+    }
+  });
 
+  it("keeps no minimum time for the project card: with reduced motion a quick open enables the editor at once", () => {
+    setReducedMotion(true);
+    const launcher = renderTransition();
+    act(() => launcher.controls().ready("home"));
+    advance(2600);
+    act(() => launcher.controls().begin("Test Project"));
+    launcher.setRoute("editor");
     act(() => launcher.controls().settle());
-    advance(599);
-    expect(launcher.surface().hasAttribute("inert")).toBe(true);
     advance(1);
+    expect(launcher.surface().hasAttribute("inert")).toBe(true);
+    act(() => launcher.controls().ready("editor"));
+    advance(0);
     expect(screen.queryByRole("status")).toBeNull();
     expect(launcher.surface().hasAttribute("inert")).toBe(false);
   });

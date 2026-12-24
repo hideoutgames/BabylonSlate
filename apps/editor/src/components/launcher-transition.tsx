@@ -24,9 +24,7 @@ type Transition = {
   phase: LaunchPhase;
   /** The creation's whole percent while `phase` is `creating`, else null. */
   progress: number | null;
-  since: number;
   mounted: boolean;
-  readyAt: number | null;
   settled: boolean;
   leaving: boolean;
   /** The first transition continues the boot intro from index.html. */
@@ -62,8 +60,8 @@ const PHASE_STATUS: Record<LaunchPhase, string> = {
 
 /**
  * The card's status: the boot intro's and the Homepage's loading step, or a
- * project open's phase, which becomes Preparing Editor… once the editor has
- * mounted beneath the card. A later step (a Remote New Project's
+ * project open's phase, which becomes Preparing Editor… once the editor is
+ * ready beneath the card. A later step (a Remote New Project's
  * Publish) keeps its own name, whichever of the two comes first.
  */
 function statusOf(transition: Transition): string {
@@ -73,8 +71,9 @@ function statusOf(transition: Transition): string {
 }
 
 /** The boot intro (index.html) settles its letters at about 2.2 s and then
- * ends at once; the project-open card is quicker and fades out. */
-const MINIMUM_MS = { boot: 2600, open: 2000 };
+ * ends at once. The project-open card has no minimum: it fades out as soon as
+ * the editor is ready. */
+const BOOT_MINIMUM_MS = 2600;
 const OPEN_FADE_FALLBACK_MS = 650;
 
 export function LauncherTransitionProvider({
@@ -85,15 +84,14 @@ export function LauncherTransitionProvider({
   children: ReactNode;
 }) {
   const reducedMotion = useReducedMotion();
+  const [mountedAt] = useState(() => performance.now());
   const [transition, setTransition] = useState<Transition | null>(() => ({
     target: route === "home" ? "home" : "editor",
     label: "Haptic",
     status: "Loading application",
     phase: "opening",
     progress: null,
-    since: performance.now(),
     mounted: false,
-    readyAt: null,
     settled: true,
     leaving: false,
     boot: true,
@@ -106,9 +104,7 @@ export function LauncherTransitionProvider({
         status: "",
         phase,
         progress: phase === "creating" ? 0 : null,
-        since: performance.now(),
         mounted: false,
-        readyAt: null,
         settled: false,
         leaving: false,
         boot: false,
@@ -141,11 +137,7 @@ export function LauncherTransitionProvider({
     (target: Target) =>
       setTransition((current) =>
         current?.target === target && !current.mounted
-          ? {
-              ...current,
-              mounted: true,
-              readyAt: current.settled ? performance.now() : null,
-            }
+          ? { ...current, mounted: true }
           : current,
       ),
     [],
@@ -153,13 +145,7 @@ export function LauncherTransitionProvider({
   const settle = useCallback(
     () =>
       setTransition((current) =>
-        current
-          ? {
-              ...current,
-              settled: true,
-              readyAt: current.mounted ? performance.now() : null,
-            }
-          : current,
+        current ? { ...current, settled: true } : current,
       ),
     [],
   );
@@ -190,23 +176,19 @@ export function LauncherTransitionProvider({
       setTransition(null);
       return;
     }
-    // The boot intro started before the bundle ran; read its start late, as
-    // its letters may have started after the provider mounted.
-    const since =
-      (transition.boot && bootIntroStart()) || transition.since;
-    const kind = transition.boot ? "boot" : "open";
     const delay = transition.leaving
       ? // transitionend normally releases the route; this also covers browsers
         // that omit the event, such as a backgrounded webview.
         OPEN_FADE_FALLBACK_MS
-      : Math.max(
-          0,
-          MINIMUM_MS[kind] - (performance.now() - since),
-          transition.target === "editor"
-            ? 600 -
-                (performance.now() - (transition.readyAt ?? performance.now()))
-            : 0,
-        );
+      : transition.boot
+        ? // The boot intro started before the bundle ran; read its start late, as
+          // its letters may have started after the provider mounted.
+          Math.max(
+            0,
+            BOOT_MINIMUM_MS -
+              (performance.now() - (bootIntroStart() || mountedAt)),
+          )
+        : 0;
     const timer = window.setTimeout(
       () =>
         setTransition((current) =>
@@ -220,7 +202,7 @@ export function LauncherTransitionProvider({
       delay,
     );
     return () => clearTimeout(timer);
-  }, [transition, route, reducedMotion]);
+  }, [transition, route, reducedMotion, mountedAt]);
   const active = Boolean(transition);
   const label =
     transition?.target === "home"
@@ -317,6 +299,7 @@ export function LauncherTransitionProvider({
     </TransitionContext.Provider>
   );
 }
+/** Reports the editor route ready to show once it has painted; rendered only while it is. */
 export function EditorRouteReady() {
   const { ready } = useLauncherTransition();
   useEffect(() => {
