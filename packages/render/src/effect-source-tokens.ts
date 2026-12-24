@@ -10,7 +10,7 @@ type EffectOwner = {
 };
 
 /** A shader source some Effect of the Engine is made of. */
-type Source = { readonly text: string; readonly token: string; effects: number };
+type Source = { readonly text: string; readonly token: string; effects: number; digest: string | null };
 
 const engines = new WeakMap<EffectOwner, Map<string, Source>>();
 const sourcesOf = new WeakMap<Effect, Source[]>();
@@ -20,6 +20,35 @@ let tokens = 0;
 /** Shader sources the Engine holds a token for, for tests. */
 export function tokenedSourceCount(engine: object): number {
   return engines.get(engine as EffectOwner)?.size ?? 0;
+}
+
+const identities = new WeakMap<Effect, string>();
+
+/**
+ * Names the variant an Effect the Engine caches under `key` is, the same however often it is released and compiled
+ * again: a key made of tokens is not, as a source released by its last Effect has another token the next time.
+ */
+export function effectVariant(key: string, effect: Effect): string {
+  const sources = sourcesOf.get(effect);
+  if (!sources) return key;
+  let identity = identities.get(effect);
+  if (!identity) identities.set(effect, identity = `${sources.map(digestOf).join("+")}${key.slice(key.indexOf("@"))}`);
+  return identity;
+}
+
+/** The source's length and FNV-1a hashes from two offsets: enough to tell variants apart, never what a program is found by. */
+function digestOf(source: Source): string {
+  if (source.digest === null) {
+    const { text } = source;
+    let a = 0x811c9dc5, b = 0x9e3779b9;
+    for (let index = 0; index < text.length; index++) {
+      const code = text.charCodeAt(index);
+      a = Math.imul(a ^ code, 0x01000193);
+      b = Math.imul(b ^ code ^ index, 0x01000193);
+    }
+    source.digest = `${text.length.toString(36)}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+  }
+  return source.digest;
 }
 
 let installed = false;
@@ -65,6 +94,6 @@ export function nameEffectSourcesByToken(): void {
 
 function sourceIn(known: Map<string, Source>, text: string): Source {
   let source = known.get(text);
-  if (!source) known.set(text, source = { text, token: `source ${++tokens}`, effects: 0 });
+  if (!source) known.set(text, source = { text, token: `source ${++tokens}`, effects: 0, digest: null });
   return source;
 }

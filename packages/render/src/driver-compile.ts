@@ -3,6 +3,7 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import type { Scene } from "@babylonjs/core/scene";
+import { effectVariant } from "./effect-source-tokens";
 import { SCENE_DRIVER_COMPILE_TIMEOUT_MS, SCENE_PREPARATION_CEILING_MS } from "./stall-deadline";
 
 /** Babylon exposes no enumeration of the Engine's cached effects. */
@@ -103,11 +104,11 @@ export function readinessScanMeshes(renderer: ObjectRenderer, scene: Scene): rea
  * Decides whether an expired loading budget should be renewed because shaders
  * are still compiling, so a wait fails only once a whole budget passes without
  * compile progress. Progress is either:
- * - a shader variant (an Engine effect key) that finished compiling since the
+ * - a shader variant (`effectVariant`) that finished compiling since the
  *   previous renewal, or since the watch began. Where links are synchronous this
  *   is the only sign: without KHR_parallel_shader_compile (SwiftShader),
  *   Babylon's first completion check, inside the Effect constructor, already
- *   finds the program complete and nothing is ever pending. A key compiled again
+ *   finds the program complete and nothing is ever pending. A variant compiled again
  *   after its release is no progress.
  * - effects pending on a parallel-compile driver (D3D11 through ANGLE; iPad
  *   WebKit WebGL2, whose new effects stay pending until the link completes and
@@ -124,9 +125,9 @@ export function readinessScanMeshes(renderer: ObjectRenderer, scene: Scene): rea
 export class DriverCompileWatch {
   private signature = "";
   private since = 0;
-  /** Effect keys seen ready since the watch began. */
+  /** Variants (`effectVariant`) seen ready since the watch began. */
   private readonly seen = new Set<string>();
-  /** Keys that became ready after the watch began. */
+  /** Variants that became ready after the watch began. */
   private compiled = 0;
   private compiledAtRenewal = 0;
   private pending = 0;
@@ -175,11 +176,12 @@ export class DriverCompileWatch {
     return `Shaders: ${this.compiled} compiled while waiting, ${this.pending} still compiling, ${effects} on the Engine${driver}.`;
   }
 
-  /** Counts keys that became ready and returns the keys still compiling on a parallel-compile driver. */
+  /** Counts variants that became ready and returns those still compiling on a parallel-compile driver. */
   private sample(): string[] {
     const parallel = Boolean(this.engine.getCaps().parallelShaderCompile);
     const pending: string[] = [];
-    for (const [key, effect] of Object.entries((this.engine as unknown as EngineEffects)._compiledEffects ?? {})) {
+    for (const [cached, effect] of Object.entries((this.engine as unknown as EngineEffects)._compiledEffects ?? {})) {
+      const key = effectVariant(cached, effect);
       if (effect.isReady()) {
         if (!this.seen.has(key)) {
           this.seen.add(key);
