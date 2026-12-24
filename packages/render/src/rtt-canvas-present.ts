@@ -2,7 +2,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import type { Scene } from "@babylonjs/core/scene";
 import { cssCanvasPixelSize, snapCanvasDrawingBuffer } from "./canvas-drawing-buffer";
-import { isEngineContextLost, RenderingContextLostError } from "./context-lost-error";
+import { RenderingContextLostError } from "./context-lost-error";
 import { createRttCanvasBlitter } from "./flip-read-pixels";
 import { createDepthTextureTarget } from "./depth-texture-target";
 
@@ -88,8 +88,7 @@ export function createRttCanvasPresent(
         signal.throwIfAborted();
         if (!buffer) {
           if (scene.getEngine() instanceof NullEngine) return;
-          if (isEngineContextLost(scene.getEngine())) throw new RenderingContextLostError("The graphics context was lost before the RTT presentation was read.");
-          throw new Error("The RTT presentation returned no pixels.");
+          throw new RenderingContextLostError("The graphics context was lost before the RTT presentation was read.");
         }
         const ctx = canvas.getContext("2d");
         if (!ctx) throw new Error("The RTT presentation canvas is unavailable.");

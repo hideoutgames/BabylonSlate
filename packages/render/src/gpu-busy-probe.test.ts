@@ -1,32 +1,36 @@
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { Observable } from "@babylonjs/core/Misc/observable";
 import { describe, expect, it, vi } from "vitest";
-import { createFenceGpuBusyProbe, type FenceContext } from "./gpu-busy-probe";
+import { createFenceGpuBusyProbe } from "./gpu-busy-probe";
 
-/** A WebGL2 fence API whose fences signal when the test says the GPU finished them. */
+/** An Engine on a WebGL2 fence API whose fences signal when the test says the GPU finished them. */
 function fakeGl() {
   const signalled = new Set<number>();
   const failed = new Set<number>();
   const deleted: number[] = [];
   let next = 0;
   let flushes = 0;
-  const gl: FenceContext = {
+  const gl = {
     SYNC_GPU_COMMANDS_COMPLETE: 1, ALREADY_SIGNALED: 2, CONDITION_SATISFIED: 3, WAIT_FAILED: 4,
     // Fence objects numbered from 0 in creation order.
     fenceSync: () => ({ id: next++ }) as unknown as WebGLSync,
-    clientWaitSync: (sync) => {
+    isContextLost: () => false,
+    clientWaitSync: (sync: WebGLSync) => {
       const id = (sync as unknown as { id: number }).id;
       if (failed.has(id)) return 4;
       return signalled.has(id) ? 2 : 0x911B; // TIMEOUT_EXPIRED
     },
-    deleteSync: (sync) => { deleted.push((sync as unknown as { id: number }).id); },
+    deleteSync: (sync: WebGLSync) => { deleted.push((sync as unknown as { id: number }).id); },
     flush: () => { flushes++; },
   };
-  return { gl, signal: (id: number) => signalled.add(id), fail: (id: number) => failed.add(id), deleted, flushes: () => flushes };
+  const engine = { _gl: gl, onContextLostObservable: new Observable() } as unknown as AbstractEngine;
+  return { engine, signal: (id: number) => signalled.add(id), fail: (id: number) => failed.add(id), deleted, flushes: () => flushes };
 }
 
 function fixture() {
   let now = 0;
   const gl = fakeGl();
-  const probe = createFenceGpuBusyProbe(gl.gl, () => now);
+  const probe = createFenceGpuBusyProbe(gl.engine, () => now);
   return { probe, gl, at: (t: number) => { now = t; } };
 }
 
@@ -35,7 +39,7 @@ describe("GpuBusyProbe", () => {
     let now = 0;
     let rendered = false;
     const gl = fakeGl();
-    const probe = createFenceGpuBusyProbe(gl.gl, () => now, () => rendered);
+    const probe = createFenceGpuBusyProbe(gl.engine, () => now, () => rendered);
     probe.start();
     // An empty frame submits no fence; the rendered one after it is measured from its own submission.
     probe.frameEnd();
