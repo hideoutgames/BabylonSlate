@@ -39,5 +39,5 @@
       }
     ]
   },
-  "message": "The Structure used here is no longer in this project. Choose another Structure, or delete what uses it."
+  "message": "\"Loadout\" uses a Structure that is no longer in this project. Choose another Structure for it, or delete it."
 }

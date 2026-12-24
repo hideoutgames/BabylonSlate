@@ -1,0 +1,31 @@
+{
+  "code": "type.unbound_struct",
+  "id": "unbound-struct-node",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 13000,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {
+        "typeId": "struct"
+      }
+    }
+  ],
+  "edges": [],
+  "message": "No Structure is chosen here. Choose one in the Inspector."
+}
