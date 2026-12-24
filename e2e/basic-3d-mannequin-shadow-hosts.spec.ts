@@ -37,7 +37,8 @@ async function settings(canvas: Locator, host: Host, value: RenderShadingSetting
 }
 
 test("Basic 3D mannequin preserves real materials, contacts and animation in Play and packed player", async ({ page }, testInfo) => {
-  test.setTimeout(300_000);
+  // Two hosts, each settling every shadow setting under software GL: about 2 minutes on a CI runner, 5 on a slow machine.
+  test.setTimeout(480_000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => {

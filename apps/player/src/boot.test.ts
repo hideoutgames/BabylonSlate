@@ -192,7 +192,7 @@ describe("player startup and Stop ownership", () => {
     const column = document.importNode(page.getElementById("player-overlays")!, true);
     canvas.parentElement!.append(column);
     sessions.push(startPlayer({ game, canvas }));
-    TestWorker.instances[0]!.command({ channel: "command", payload: { type: "print", message: "Hello", key: "", duration: 5 } });
+    TestWorker.instances[0]!.command({ channel: "command", payload: { type: "print", message: "Hello", key: "", duration: 5, color: { x: 1, y: 1, z: 1, w: 1 }, frameId: 1 } });
     const stats = column.querySelector('[data-testid="player-hud"]')!;
     const prints = column.querySelector<HTMLElement>('[data-testid="print-overlay"]')!;
     expect(prints.textContent).toBe("Hello");

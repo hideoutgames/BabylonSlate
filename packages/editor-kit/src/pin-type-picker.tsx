@@ -25,15 +25,15 @@ export type PinTypeMenuProps = {
 
 /**
  * Other words a type is found by: the names pin menus and the docs use (Object Reference, Class Reference,
- * Asset Reference), what an Object holds (an actor or a component), the long names of Bool and Int, and
- * Structure's Data Definitions and Unreal's Struct.
+ * Asset Reference), what an Object holds (an actor, a component or a shown Scene Layer), the Scene Layer an Asset can
+ * be, the long names of Bool and Int, and Structure's Data Definitions and Unreal's Struct.
  */
 const PICKER_KEYWORDS: Readonly<Record<string, string>> = {
   bool: "Boolean",
   int: "Integer",
-  object: "Object Reference Actor Component",
+  object: "Object Reference Actor Component Scene Layer",
   class: "Class Reference",
-  asset: "Asset Reference",
+  asset: "Asset Reference Scene Layer",
   struct: "Struct Data Definition Record",
 };
 

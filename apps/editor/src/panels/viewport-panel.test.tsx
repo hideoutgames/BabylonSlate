@@ -9,7 +9,7 @@ import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-ev
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
 import { syncEditorPlayState } from "@haptic/render";
-import { createActor, createDefaultScene, createEmptyProject, createMeshComponent, createTimelineClip, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedComponent, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createEmptyProject, createMeshComponent, createTimelineClip, engineCommandBus, normalizeScalabilitySettings, normalizeShadowProjectSettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { useState } from "react";
 import { SettingsModal } from "../components/settings-modal";
@@ -751,7 +751,8 @@ describe("ViewportPanel engine", () => {
     expect(handle.editor.camera.importSessionState).toHaveBeenCalledOnce();
     expect(handle.editor.camera.exportSessionState).not.toHaveBeenCalled();
     expect(handle.setRenderSettings).toHaveBeenCalled();
-    expect(handle.loadSceneAsync.mock.calls.at(-1)?.[0].settings.shadowOverrides).toEqual({ mapSize: 4096 });
+    expect(handle.loadSceneAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ settings: expect.objectContaining({ shadowOverrides: { mapSize: 4096 } }) }), expect.anything());
     expect(screen.getByRole("dialog").textContent).toContain("Updating Rendering");
     expect(screen.getByRole("dialog").textContent).toContain("Presenting First Frame");
     expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("false");
@@ -1356,7 +1357,7 @@ describe("ViewportPanel engine", () => {
     const release = holdRenderingUpdates();
     try {
       const { render } = project.settings;
-      documents.projectDocument = { ...project, settings: { ...project.settings, render: { ...render, shadows: { ...render.shadows, fadeFraction: 0.4 } } } };
+      documents.projectDocument = { ...project, settings: { ...project.settings, render: { ...render, shadows: normalizeShadowProjectSettings({ ...render.shadows, fadeFraction: 0.4 }) } } };
       rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
       // The GPU context comes back: the loading dialog must not wait for the window it covers to close.
       const restored = handle.engine.onContextRestoredObservable.add.mock.calls.at(-1)![0] as () => void;
