@@ -1,8 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createDefaultScene } from "../packages/core/src/index";
+import { createDefaultScene, PRIMITIVE_MESH_DIMENSIONS } from "../packages/core/src/index";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
+
+const SHOT_DIR = process.env.HAPTIC_E2E_SHOT_DIR;
+
+/** The height of a Box whose bottom is on the grid. */
+const ON_GRID = PRIMITIVE_MESH_DIMENSIONS.size / 2;
 
 /** The selected actor's position, as the Inspector shows it. */
 const position = (page: Page) =>
@@ -24,16 +29,17 @@ test("a Box placed or dropped where a Scene has no floor stands on the grid", as
   await page.mouse.down();
   await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.75, { steps: 12 });
   await page.mouse.up();
-  // The 1 m Box rests its bottom on the grid, in the Undo step that placed it.
-  await expect.poll(async () => (await position(page))[1]).toBeCloseTo(50, 1);
+  // It rests in the Undo step that placed it.
+  await expect.poll(async () => (await position(page))[1]).toBeCloseTo(ON_GRID, 1);
   const [x, , z] = await position(page);
   expect(Math.abs(x!)).toBeLessThan(5);
   // In front of the origin, not 25 m from the camera behind the grid.
   expect(z!).toBeLessThan(-300);
+  if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/box-on-grid.png` });
   await page.getByTestId("undo-document").click();
   await expect(page.locator('[data-testid^="tree-row-actor:"]').filter({ hasText: /^box$/i })).toHaveCount(0);
 
   await page.getByTestId("outliner-add-actor").click();
   await page.getByTestId("place-actors-item-shape-box").first().click();
-  await expect.poll(async () => (await position(page))[1]).toBeCloseTo(50, 1);
+  await expect.poll(async () => (await position(page))[1]).toBeCloseTo(ON_GRID, 1);
 });
