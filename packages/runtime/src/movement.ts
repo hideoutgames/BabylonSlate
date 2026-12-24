@@ -54,6 +54,11 @@ interface MovementHost {
   eligible(actor: Actor): boolean;
   gravity(actor: Actor): number;
   event(component: ActorComponent, name: string, args: Record<string, unknown>): void;
+  /**
+   * Whether any script would hear the event; it is always sent without this. A step that sent none ran no scripts, so
+   * physics need not place the whole World again after it (`PhysicsWorldSync.step`).
+   */
+  hears?(component: ActorComponent, name: string): boolean;
   warn(component: ActorComponent): void;
 }
 
@@ -473,6 +478,7 @@ export class MovementWorldSync {
     if (wasMoving !== moving) events.push(moving ? "onMovementStarted" : "onMovementStopped");
     for (const event of events) {
       if (component.destroyed || !component.owner || component.owner.destroyed || !this.host.eligible(component.owner)) break;
+      if (this.host.hears?.(component, event) === false) continue;
       this.scripted = true;
       this.host.event(component, event, { velocity: { ...state.velocity }, speed: speedOf(state.velocity, state.free) });
     }
