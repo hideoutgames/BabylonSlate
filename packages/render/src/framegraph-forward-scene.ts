@@ -71,7 +71,7 @@ import { lightClusterDiagnostics } from "./haptic-lights";
 import { sceneLightingSettledWithoutLights, syncSceneLighting } from "./scene-lighting";
 import { compileAheadBudget, DriverCompileWatch } from "./driver-compile";
 import { collectEffectRequests } from "./effect-requests";
-import { probeVariantSwaps, variantSwapCount, variantSwapsTolerated, withSteadyParticleChecks } from "./variant-swaps";
+import { collectSwappingMeshes, probeVariantSwaps, variantSwapCount, variantSwapsTolerated, withSteadyParticleChecks } from "./variant-swaps";
 import { hasRevealPending, isRevealPending, revealRound } from "./reveal-pending";
 import { withFirstDrawRound } from "./variant-first-draws";
 import { LogicalGeometryTask } from "./framegraph-logical-buffers";
@@ -600,6 +600,15 @@ export class ForwardSceneFrameGraph {
   private variantSwaps = false;
   /** Whether the latest scene or graph probe found a swap, and whether it tolerated swaps (read inside its scope). */
   private probeSwapped = false;
+  /**
+   * The meshes the latest probe found swapping, and whether they are all it found. The next steady frame's probe then
+   * asks them with what was marked since, not every mesh: a spawn is hidden, probed and revealed in one round, and a
+   * game that spawns every frame would otherwise ask its whole Scene every frame.
+   */
+  private readonly swappingMeshes = new Set<AbstractMesh>();
+  private swapsNamed = false;
+  /** The last passing probe's swaps are all in `scopedMeshes`. */
+  private swapsScoped = false;
   private probeTolerated = false;
   /** The readiness revision and Engine frame of the last passing probe that tolerated a swap. */
   private swapProbe: { revision: number; frame: number } | undefined;
@@ -1033,6 +1042,13 @@ export class ForwardSceneFrameGraph {
     this.readinessDirtyFlag = false;
     this.unscopedMark = false;
     this.scopedMeshes.clear();
+    this.swapsScoped = this.probeSwapped && this.swapsNamed;
+    if (this.swapsScoped) for (const mesh of this.swappingMeshes) {
+      if (mesh.isDisposed()) continue;
+      this.scopedMeshes.add(mesh);
+      this.scopedMeshes.add(drawingMesh(mesh));
+    }
+    this.swappingMeshes.clear();
     this.markedReasons.clear();
     this.swapRecheckMarked = false;
     this.variantSwaps = this.probeSwapped;
@@ -2278,8 +2294,13 @@ export class ForwardSceneFrameGraph {
   private collectingEffects<T>(probe: () => T): T {
     const swaps = variantSwapCount();
     this.probeTolerated = variantSwapsTolerated();
+    let result!: T;
+    this.swapsNamed = false;
     try {
-      return collectEffectRequests(this.scene.getEngine(), this.requestedEffects, probe);
+      this.swapsNamed = collectSwappingMeshes(this.swappingMeshes, () => {
+        result = collectEffectRequests(this.scene.getEngine(), this.requestedEffects, probe);
+      });
+      return result;
     } finally {
       this.probeSwapped = variantSwapCount() !== swaps;
       for (const effect of this.requestedEffects) if (effect.isReady()) this.requestedEffects.delete(effect);
@@ -2345,11 +2366,11 @@ export class ForwardSceneFrameGraph {
   /**
    * The meshes the next probe may be limited to, or undefined for all of them. Only a world view's steady frame is
    * limited, or any probe of a view that asked for it (`scopedStrictProbes`: a Scene Layer); another probe that
-   * tolerates no swap asks every mesh. Only when every mark since the last passing probe named its meshes, and not
-   * while a swap is pending: a hidden mesh outside the scope would be revealed by no round.
+   * tolerates no swap asks every mesh. Only when every mark since the last passing probe named its meshes, and every
+   * swap that probe left pending is in the scope: a hidden mesh outside it would be revealed by no round.
    */
   private probeScope(): ReadonlySet<AbstractMesh> | undefined {
-    if (this.unscopedMark || this.variantSwaps) return undefined;
+    if (this.unscopedMark || (this.variantSwaps && !(this.swapsScoped && variantSwapsTolerated()))) return undefined;
     return variantSwapsTolerated() || this.scopedStrictProbes ? this.scopedMeshes : undefined;
   }
 

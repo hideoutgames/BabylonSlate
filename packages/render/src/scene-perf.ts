@@ -572,7 +572,7 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
         if (cached.failed) {
           reportFailure(cached.failed, `Mesh "${mesh.name}" stays hidden: its shader failed to compile.`);
           noteRevealFailed(mesh);
-        } else if (isRevealPending(mesh)) noteVariantSwap();
+        } else if (isRevealPending(mesh)) noteVariantSwap(mesh);
         return true;
       }
       if (!cached.meshReady) {
@@ -582,7 +582,7 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
       if (isRevealPending(mesh)) noteRevealProbe(mesh, true);
       noteDrawn(mesh);
       if (cached.hasDirtySwap) {
-        noteVariantSwap();
+        noteVariantSwap(mesh);
         if (!tolerated)
           noteReadinessBlocker(() => `mesh "${mesh.name}" (Material "${cached.dirtyMaterialName}"): its new variant is compiling (${cached.requestsDesc})`);
         return tolerated;
@@ -674,7 +674,7 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
       if (failed) {
         reportFailure(failed, `Mesh "${mesh.name}" stays hidden: its shader failed to compile.`);
         noteRevealFailed(mesh);
-      } else if (isRevealPending(mesh)) noteVariantSwap();
+      } else if (isRevealPending(mesh)) noteVariantSwap(mesh);
       return true;
     }
     if (!meshReady) {
@@ -686,7 +686,7 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
     if (isRevealPending(mesh)) noteRevealProbe(mesh, true);
     noteDrawn(mesh);
     if (hasDirtySwap) {
-      noteVariantSwap();
+      noteVariantSwap(mesh);
       if (!tolerated)
         noteReadinessBlocker(() => `mesh "${mesh.name}" (Material "${dirtyMaterialName}"): its new variant is compiling (${describeRequests()})`);
       return tolerated;

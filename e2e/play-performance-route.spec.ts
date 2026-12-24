@@ -29,8 +29,9 @@ import {
  *      HAPTIC_PERF_RENDER_MODE (cel) sets project.settings.render.mode for a CEL run,
  *      HAPTIC_PERF_MOVERS, HAPTIC_PERF_STILL and HAPTIC_PERF_SPAWNS (default 0: that many more actors whose Event Tick
  *      moves them, that never move, and that spawn every frame to live a second: the page's cost of applying a large
- *      game's frames), HAPTIC_PERF_PROFILE=1 (a CPU profile of the page's main thread) and HAPTIC_PERF_OUT (absolute
- *      path that also receives the JSON report, with the profile beside it).
+ *      game's frames), HAPTIC_PERF_PROFILE=1 (a CPU profile of the page's main thread), HAPTIC_PERF_VERIFY_SCOPED=1
+ *      (as in the Feature Test route) and HAPTIC_PERF_OUT (absolute path that also receives the JSON report, with the
+ *      profile beside it).
  */
 const ROUTE_ENABLED = process.env.HAPTIC_PERF_ROUTE === "1";
 const QUALITY = (QUALITY_LEVELS as readonly string[]).includes(process.env.HAPTIC_PERF_QUALITY ?? "")
@@ -173,6 +174,14 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
     console.log(`[play-performance-route] cpuprofile ${profilePath}`);
   }
 
+  // What the renderer's readiness checks, shadow walks and culls do, by count: some counters start at their first read.
+  const readRendererWork = () => page.evaluate(() => (globalThis as unknown as {
+    __hapticPlayTest?: { rendering(): { rendererWork?: unknown } | null };
+  }).__hapticPlayTest?.rendering()?.rendererWork ?? null);
+  if (process.env.HAPTIC_PERF_VERIFY_SCOPED === "1") await page.evaluate(() => (globalThis as unknown as {
+    __hapticPlayTest: { verifyScopedReadinessProbes(on: boolean): void };
+  }).__hapticPlayTest.verifyScopedReadinessProbes(true));
+  await readRendererWork();
   const samples = [];
   for (let index = 0; index < SAMPLES; index += 1) {
     const sample = await samplePlay(page, SAMPLE_MS);
@@ -182,6 +191,7 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
     });
     samples.push(summarize(sample));
   }
+  const rendererWork = await readRendererWork();
   await page.getByTestId("play-canvas").screenshot({ path: testInfo.outputPath("play.png") });
   await page.getByTestId("play-overlay-close").click();
 
@@ -203,6 +213,7 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
     playBootMs,
     pageErrors: errors,
     profilePath,
+    rendererWork,
     samples,
   };
   await testInfo.attach("play-performance-route", {

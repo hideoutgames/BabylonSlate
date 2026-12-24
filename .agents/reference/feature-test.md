@@ -216,6 +216,8 @@ It creates FeatureTest through the real Create dialog, waits for background text
 | `HAPTIC_PERF_OCCLUSION_PARITY` | off | `1` with `HAPTIC_PERF_VIEWS`: each held view, paused, draws a frame with occlusion backing off (idle, or running where it culls), one with it forced every frame, and a second backing-off frame; the step `occlusion parity` reports each pair's `differing` pixels, which must be 0, and the occlusion state each frame drew with |
 | `HAPTIC_PERF_VERIFY_JOURNAL` | off | `1`: Play follows each shadow caster walk of the render change journal with the full walk, which must find nothing more (`rendererWork.shadowJournal.mismatches` and `missedKinds`; the measured frames carry its cost) |
 
+`e2e/play-performance-route.spec.ts` (`HAPTIC_PERF_ROUTE=1`) plays one primitive room instead, which `HAPTIC_PERF_MOVERS`, `HAPTIC_PERF_STILL` and `HAPTIC_PERF_SPAWNS` fill with actors that move every frame, stand still, or spawn every frame and live a second: with `HAPTIC_PERF_PROFILE=1` and `HAPTIC_PERF_OUT`, how the page's own cost of applying frames grows with a game.
+
 Rules: compare runs on the same machine, browser project and build only; never assert frame rates. Resolution is the tier's fixed Resolution Scale, so the workload stays fixed. Quick smoke: `HAPTIC_PERF_SAMPLES=1 HAPTIC_PERF_SAMPLE_MS=2000 HAPTIC_PERF_WARMUP_MS=2000`. Agents wrap long runs in `pnpm --silent agent:wait local --script test:e2e -- <same arguments>`.
 
 ### Tick benchmarks
@@ -223,7 +225,7 @@ Rules: compare runs on the same machine, browser project and build only; never a
 Two opt-in unit benchmarks time the game worker's frame headless, without a renderer (`HAPTIC_TICK_BENCH=1 pnpm test <file>`; each file's header lists its variables). They report median, mean and per-phase times and never assert one: compare runs of one machine only, alternating the builds.
 
 - [`feature-test-tick-bench.test.ts`](../../apps/editor/src/services/feature-test-tick-bench.test.ts): every Feature Test scene, compiled and played as Play does.
-- [`tick-cost.bench.test.ts`](../../packages/runtime/src/tick-cost.bench.test.ts): one workload per subsystem at a scale a finished game has (moving actors, spawn and destroy churn, bodies, walkers, trigger ranges, animated characters, a HUD, a HUD under one root, a HUD beside churn, a menu that opens), where a cost that grows with the World shows long before the starter reaches it.
+- [`tick-cost.bench.test.ts`](../../packages/runtime/src/tick-cost.bench.test.ts): one workload per subsystem at a scale a finished game has (moving actors, graph and Code ticks, Delays, Global Events, spawn and destroy churn, a burst of spawns, a streamed Scene, bodies, walkers, trigger ranges, animated characters, a HUD, a HUD under one root, a HUD beside churn, a menu that opens), where a cost that grows with the World shows long before the starter reaches it. `HAPTIC_TICK_BENCH_SCALE` multiplies each workload's content at the same density: run 1, 4 and 16 and compare, since anything that grows by more than the scale is walking or pairing what did not change. Beside the times it reports `startMs` (realization to the end of the first tick), `allocatedKb` per tick and the garbage collections; `HAPTIC_TICK_BENCH_PROFILE=1` writes CPU profiles of the start and the ticks, `=heap` what the ticks allocated.
 
 ### Fly-through route
 

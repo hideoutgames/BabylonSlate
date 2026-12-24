@@ -1,3 +1,4 @@
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 
 /**
@@ -8,6 +9,8 @@ import type { Scene } from "@babylonjs/core/scene";
  */
 let tolerated = false;
 let swaps = 0;
+let unnamedSwaps = 0;
+let swapping: Set<AbstractMesh> | undefined;
 
 /** Runs `probe` with swapping meshes counted as ready (`tolerate`) or not. Nested scopes restore the outer one. */
 export function probeVariantSwaps<T>(tolerate: boolean, probe: () => T): T {
@@ -24,9 +27,28 @@ export function variantSwapsTolerated(): boolean {
   return tolerated;
 }
 
-/** A probe found a mesh drawing its previous Effect. */
-export function noteVariantSwap(): void {
+/**
+ * A probe found `mesh` drawing its previous Effect, or hidden until its first one is ready; without a mesh, something
+ * else that waits (a shadow map for its casters, a sky's light), which the next probe asks every mesh for.
+ */
+export function noteVariantSwap(mesh?: AbstractMesh): void {
   swaps += 1;
+  if (mesh && swapping) swapping.add(mesh);
+  else unnamedSwaps += 1;
+}
+
+/** Runs `probe` and leaves in `meshes` those it found swapping; false when it also found a swap no mesh names. */
+export function collectSwappingMeshes(meshes: Set<AbstractMesh>, probe: () => void): boolean {
+  const outer = swapping, unnamed = unnamedSwaps;
+  meshes.clear();
+  swapping = meshes;
+  try {
+    probe();
+  } finally {
+    swapping = outer;
+    if (outer) for (const mesh of meshes) outer.add(mesh);
+  }
+  return unnamedSwaps === unnamed;
 }
 
 /** Monotonic count of swaps probes found; a probe compares it before and after. */

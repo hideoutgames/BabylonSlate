@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -28,6 +29,7 @@ import {
   type InstanceGroupKey,
 } from "./instance-pool";
 import { noteDrawn } from "./reveal-pending";
+import { onSceneReadinessDirty } from "./scene-readiness-signal";
 import { authoredShadowParticipation, participatesInShadows } from "./shadow-mesh-policy";
 
 const engines: NullEngine[] = [];
@@ -119,6 +121,22 @@ describe("rekey", () => {
       sameNode: true, parent: true, position: [1, 2, 3], material: true, moved: true, listed: true, leftBefore: false, submeshes: true,
     });
     expect(pool.diagnostics()).toMatchObject({ groups: 1, pooled: 1, rekeys: 1 });
+  });
+
+  it("stales the readiness of the member and both groups' sources only", () => {
+    const { scene, pool, key } = fixture();
+    const [member, stays] = [pool.join(key(), "member"), pool.join(key(), "stays")];
+    const elsewhere = pool.join(key({ receiveShadows: false }), "elsewhere");
+    const scopes: Array<readonly AbstractMesh[] | undefined> = [];
+    const stop = onSceneReadinessDirty(scene, (_reason, scope) => { scopes.push(scope); });
+    pool.rekey(member, key({ receiveShadows: false }));
+    // The last member of a group that never drew takes its source with it.
+    pool.rekey(stays, key({ receiveShadows: false }));
+    stop();
+    const joined = elsewhere.sourceMesh;
+    expect(scopes.map((scope) => scope?.map(({ name }) => name))).toEqual([
+      ["member", joined.name, expect.stringMatching(/^instanceSource:primitive:box#1$/)], ["stays", joined.name],
+    ]);
   });
 
   it("keeps the other members' places in the source it left", () => {
