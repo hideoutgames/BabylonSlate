@@ -99,8 +99,10 @@ export function AssetCreateDocumentsProvider({
         return classId;
       },
       openCreated: (id) => {
-        const { assetOpen: tabs } = latest.current;
+        const { assetOpen: tabs, getOpenDocuments: documents } = latest.current;
         const guid = createdClasses.get(id) ?? id;
+        // One Scene is open at a time: a new one would close the Scene whose field just took it.
+        if (assetRegistry?.getByGuid(guid)?.header.type === "Scene" && documents().some(({ ref }) => ref.kind === "scene")) return;
         if (tabs?.canOpen(guid)) tabs.openAsset(guid);
       },
       canCreateClass: (parentClass) =>

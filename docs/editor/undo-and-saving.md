@@ -47,7 +47,7 @@ The status bar shows the state: **All Changes Saved**, **2 Unsaved Documents**, 
 
 ## New assets are unsaved until you save
 
-An asset you create in the [Content Browser](content-browser.md) (**New Asset**, a **Create** item in the asset menu) or with **Create New** in an asset picker opens in a tab at once and is not written to the project folder yet. It works everywhere in the editor straight away: edit it, pick it in other assets, play with it, rename, move, duplicate or delete it. **Save All** writes it, and so does the next auto-save.
+An asset you create in the [Content Browser](content-browser.md) (**New Asset**, a **Create** item in the asset menu) or with **Create New** in an asset picker opens in a tab at once and is not written to the project folder yet. A Scene made with **Create New** opens only when no other Scene is open, because it would close that one. It works everywhere in the editor straight away: edit it, pick it in other assets, play with it, rename, move, duplicate or delete it. **Save All** writes it, and so does the next auto-save.
 
 - An asterisk (**\***) after an asset's name in the Content Browser means it is unsaved: a new asset not saved yet, or an asset with unsaved changes in an open tab.
 - Source control and other apps see a new asset only once it is saved.

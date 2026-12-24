@@ -7,6 +7,7 @@ import { encodeHasset } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { OutputLogPanel } from "../panels/output-log-panel";
 import { enterPhoneDockLayout } from "../shell/phone-dock-layout";
+import { PlaySourceError } from "../services/play-asset-problems";
 import type { SaveAllOutcome } from "./document-context-types";
 import { DocumentWorkspaceProvider } from "./document-workspace-context";
 import {
@@ -663,6 +664,25 @@ it("links Play Failed to each node that an untrusted project may not run", async
   expect(openDocument).toHaveBeenCalledWith({ kind: "graph", path: "assets/MyGame.hasset", label: "MyGame" });
   expect(host.validation.setFocusDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ nodeId: "begin" }), "graph:assets/MyGame.hasset");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  loading.dispose();
+});
+
+it("says in a dialog when the cause of a failed Play does not open", async () => {
+  const { openDocument, loading } = await brokenGameInstanceProject();
+  const documents = host.documents as Record<string, unknown>;
+  documents.collectPlayPreviewScripts = async () => { throw new PlaySourceError("Could not load Class MyGame.", [{ assetGuid: "my-game" }]); };
+  openDocument.mockRejectedValueOnce(new Error("The file is damaged."));
+  let controls!: ReturnType<typeof usePlay>;
+  function Controls() { controls = usePlay(); return null; }
+  render(<PlayProvider><Controls /></PlayProvider>);
+  await act(async () => { await controls.requestPlay(); });
+
+  const cause = await screen.findByTestId("play-failed-source");
+  expect(screen.getByRole("dialog").textContent).toContain("Could not load Class MyGame.");
+  await act(async () => { fireEvent.click(cause); });
+  const dialog = await screen.findByRole("dialog", { name: "Play Failed" });
+  await waitFor(() => expect(dialog.textContent).toContain("Could not open MyGame: The file is damaged."));
+  expect(within(dialog).queryByTestId("play-failed-source")).toBeNull();
   loading.dispose();
 });
 

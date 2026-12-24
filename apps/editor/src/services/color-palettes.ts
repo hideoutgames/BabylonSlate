@@ -160,7 +160,7 @@ export function writeActivePaletteId(projectGuid: string | null, paletteId: stri
   try {
     localStorage.setItem(ACTIVE_PALETTE_KEY + projectGuid, paletteId);
   } catch (error) {
-    reportAppSettingsSaveFailure(error, true);
+    reportAppSettingsSaveFailure(error, false);
   }
 }
 

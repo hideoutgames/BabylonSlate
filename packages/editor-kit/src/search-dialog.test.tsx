@@ -653,8 +653,9 @@ describe("AssetPicker Create New rows", () => {
     expect(screen.queryByTestId("search-item-__create__MaterialInstance")).toBeNull();
   });
 
-  it("names the asset after the search text, then picks it and closes", async () => {
-    const api = createApi();
+  it("names the asset after the search text, then picks it, closes and opens the asset", async () => {
+    const openCreated = vi.fn();
+    const api = createApi({ openCreated });
     const onPick = vi.fn();
     const onOpenChange = vi.fn();
     render(
@@ -683,6 +684,21 @@ describe("AssetPicker Create New rows", () => {
       materialDomain: "particle",
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(openCreated).toHaveBeenCalledExactlyOnceWith("new-guid");
+    expect(openCreated.mock.invocationCallOrder[0]).toBeGreaterThan(onPick.mock.invocationCallOrder[0]!);
+  });
+
+  it("does not open the asset from a dialog the picker belongs to", async () => {
+    const openCreated = vi.fn();
+    const onPick = vi.fn();
+    render(
+      <AssetCreateProvider value={createApi({ openCreated })}>
+        <AssetPicker open onOpenChange={() => {}} assets={assets} allowedTypes={["Material"]} opensCreated={false} onPick={onPick} />
+      </AssetCreateProvider>,
+    );
+    fireEvent.click(screen.getByTestId("search-item-__create__Material"));
+    await waitFor(() => expect(onPick).toHaveBeenCalledWith("new-guid"));
+    expect(openCreated).not.toHaveBeenCalled();
   });
 
   it("picks the matching asset with type, ArrowDown, Enter instead of creating", () => {

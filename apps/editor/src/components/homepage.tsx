@@ -267,7 +267,7 @@ export function Homepage({
     try {
       localStorage.setItem("haptic:project-layout", value);
     } catch (error) {
-      reportAppSettingsSaveFailure(error, true);
+      reportAppSettingsSaveFailure(error, false);
     }
   };
 

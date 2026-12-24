@@ -189,7 +189,11 @@ export function playFailureDiagnostics(error: unknown, registry: Pick<AssetRegis
     const known = (cause as { diagnostics?: unknown }).diagnostics;
     const ref = cause instanceof AssetLoadError ? cause.assetId : cause instanceof UnreadableAssetError ? cause.path : null;
     const found = Array.isArray(known) ? known as readonly Diagnostic[] : ref ? [sourceDiagnostic(cause.message, { assetGuid: ref })] : [];
-    const places = new Map(found.filter(({ assetGuid }) => registry.getByGuid(assetGuid) ?? registry.getByPath(assetGuid))
+    const inProject = ({ assetGuid }: Diagnostic) => {
+      const asset = registry.getByGuid(assetGuid) ?? registry.getByPath(assetGuid);
+      return asset !== undefined && !asset.placeholder;
+    };
+    const places = new Map(found.filter(inProject)
       .map((entry) => [[entry.assetGuid, entry.nodeId, entry.actorId, entry.componentId, entry.memberId, entry.bodyLine].join("\n"), entry]));
     if (places.size > 0) return [...places.values()];
   }
@@ -214,7 +218,7 @@ export class PlayAssetPreparationError extends Error {
     let diagnostics: readonly Diagnostic[] = [];
     const seen = new Set<unknown>();
     for (let cause = init.cause; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
-      if (cause instanceof PlayScriptCompileError || cause instanceof PlayContentError || cause instanceof PlayRequiredAssetError || cause instanceof PlaySourceError) { diagnostics = cause.diagnostics; break; }
+      if (cause instanceof PlayScriptCompileError || cause instanceof PlayContentError || cause instanceof PlayRequiredAssetError) { diagnostics = cause.diagnostics; break; }
       seen.add(cause);
     }
     this.diagnostics = diagnostics;

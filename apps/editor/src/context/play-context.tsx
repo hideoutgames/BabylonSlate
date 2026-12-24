@@ -1275,6 +1275,16 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+  const openPlayFailureSource = useCallback(async (title: string, source: Diagnostic) => {
+    setPlayFailure(null);
+    const opening = openSessionSource(source);
+    const request = sourceOpenCount.current;
+    const result = await opening;
+    if (result.opened || request !== sourceOpenCount.current) return;
+    // A Scene or Scene Layer that does not open has a dialog of its own; anything else would fail unseen.
+    const type = sourceNavigationRef.current?.findAsset(source.assetGuid)?.type;
+    if (type !== "Scene" && type !== "SceneLayer") setPlayFailure({ title, description: "The cause could not be opened.", reason: result.message });
+  }, [openSessionSource]);
   // A paused session opens its source, if the error names one. Stable, so the memoized overlay skips this provider's renders.
   const onPausedAt = useCallback((cause: SessionPauseCause) => {
     if (!cause.assetGuid) return;
@@ -1553,10 +1563,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             reason={playFailure.reason}
             sources={playFailure.sources}
             locationSources={reportLocationSources}
-            onNavigate={(source) => {
-              setPlayFailure(null);
-              void openSessionSource(source);
-            }}
+            onNavigate={(source) => void openPlayFailureSource(playFailure.title, source)}
             onClose={() => setPlayFailure(null)}
           />
         ) : null}

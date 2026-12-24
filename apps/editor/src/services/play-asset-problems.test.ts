@@ -30,7 +30,7 @@ describe("playBlockedWording", () => {
 describe("playFailureDiagnostics", () => {
   const hero = { header: { guid: "hero" }, path: "assets/Hero.hasset" };
   const registry = {
-    getByGuid: (guid: string) => guid === "hero" ? hero : undefined,
+    getByGuid: (guid: string) => guid === "hero" ? hero : guid === "unread" ? { header: { guid }, path: "assets/Unread.hasset", placeholder: true } : undefined,
     getByPath: (path: string) => path === hero.path ? hero : undefined,
   } as never;
   const places = (error: unknown) => playFailureDiagnostics(error, registry).map(({ assetGuid, nodeId }) => [assetGuid, nodeId]);
@@ -43,9 +43,15 @@ describe("playFailureDiagnostics", () => {
     expect(places(wrapped(new Error("Reading failed.", { cause: new UnreadableAssetError(hero.path, "it is empty") })))).toEqual([[hero.path, undefined]]);
   });
 
+  it("leaves an on-demand load's report one row, however many nodes the refusal is about", () => {
+    expect(wrapped(new PlaySourceError("Not trusted.", [{ assetGuid: "hero", nodeId: "a" }, { assetGuid: "hero", nodeId: "b" }])).diagnostics).toEqual([]);
+  });
+
   it("offers nothing for a failure in no asset of the project", () => {
     expect(places(wrapped(new Error("Storage is gone.")))).toEqual([]);
     expect(places(new AssetLoadError("load", "deleted", "Play", "The file is gone."))).toEqual([]);
+    // An asset whose file the editor cannot read has no document to open.
+    expect(places(new AssetLoadError("load", "unread", "Play", "The file is damaged."))).toEqual([]);
     expect(places("stopped")).toEqual([]);
   });
 });

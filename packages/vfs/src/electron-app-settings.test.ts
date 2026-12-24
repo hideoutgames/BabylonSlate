@@ -72,6 +72,18 @@ describe("Electron userData app settings", () => {
     expect((await store.load()).viewportFrameCap).toBe(30);
   });
 
+  it("keeps a change the bridge refused for every store of the app, and saves it with the next one that works", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bridge = fakeBridge();
+    bridge.writeSettings.mockRejectedValueOnce(new Error("disk full")).mockRejectedValueOnce(new Error("disk full"));
+    await new ElectronAppSettingsStore(bridge).update((settings) => { settings.editorTheme = "light"; });
+    const other = new ElectronAppSettingsStore(bridge);
+    expect((await other.update((settings) => { settings.viewportFrameCap = 30; })).editorTheme).toBe("light");
+    await other.update((settings) => { settings.undoHistoryLength = 75; });
+    expect(JSON.parse(bridge.writeSettings.mock.lastCall![0])).toEqual({ editorTheme: "light", viewportFrameCap: 30, undoHistoryLength: 75 });
+    vi.restoreAllMocks();
+  });
+
   it("reports the first save the bridge refuses, until one works again", async () => {
     const failures: AppSettingsSaveFailure[] = [];
     vi.stubGlobal("dispatchEvent", (event: CustomEvent<AppSettingsSaveFailure>) => {

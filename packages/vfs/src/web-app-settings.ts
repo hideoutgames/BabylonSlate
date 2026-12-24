@@ -12,14 +12,15 @@ import {
 const ENGINE_SETTINGS_STORAGE_KEY = "haptic:engine-settings";
 const KEY = ENGINE_SETTINGS_STORAGE_KEY;
 
+/** The last save localStorage refused, newer than anything it holds. Shared: every store of the page builds on it. */
+let unsaved: StoredEngineSettings | null = null;
+
 /**
  * Web app-settings backend. Prefers localStorage; settings whose save fails
  * stay in memory for this session, and a failed read falls back to the
  * settings this store last saved or loaded.
  */
 export class WebAppSettingsStore implements AppSettingsStore {
-  /** The last save localStorage refused; newer than anything it holds. */
-  private unsaved: StoredEngineSettings | null = null;
   /** The settings this store last wrote to or read from localStorage. */
   private lastKnown: StoredEngineSettings | null = null;
 
@@ -28,7 +29,7 @@ export class WebAppSettingsStore implements AppSettingsStore {
   }
 
   private async loadStored(): Promise<StoredEngineSettings> {
-    if (this.unsaved) return this.unsaved;
+    if (unsaved) return unsaved;
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
@@ -45,12 +46,12 @@ export class WebAppSettingsStore implements AppSettingsStore {
     const parsed = parseStoredEngineSettings(settings);
     try {
       localStorage.setItem(KEY, JSON.stringify(parsed));
-      this.unsaved = null;
+      unsaved = null;
       this.lastKnown = parsed;
     } catch (error) {
       // Told once until a save works again: that one stores everything changed since.
-      if (!this.unsaved) reportAppSettingsSaveFailure(error, true);
-      this.unsaved = parsed;
+      if (!unsaved) reportAppSettingsSaveFailure(error, true);
+      unsaved = parsed;
     }
   }
 

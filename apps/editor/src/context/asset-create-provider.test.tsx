@@ -152,6 +152,20 @@ describe("AssetCreateDocumentsProvider", () => {
     );
   });
 
+  it("opens a new Scene only while no other Scene is open, which it would close", async () => {
+    const registry = await projectRegistry();
+    const scene = { id: "scene:main", ref: { kind: "scene", path: "assets/Levels/Main.scene.hasset", label: "Main" }, content: null };
+    docs.value = { assetRegistry: registry, noteAssetsCreated: vi.fn(), refreshAssetRegistry: vi.fn(), activeDocumentId: null, openDocuments: [scene] };
+    const tabs = { canOpen: vi.fn(() => true), openAsset: vi.fn() };
+    const api = renderApi(tabs)!;
+    const guid = await api.createAsset({ type: "Scene", name: "Level Two" });
+    api.openCreated!(guid);
+    expect(tabs.openAsset).not.toHaveBeenCalled();
+    docs.value.openDocuments = [];
+    api.openCreated!(guid);
+    expect(tabs.openAsset).toHaveBeenCalledExactlyOnceWith(guid);
+  });
+
   it("creates an enabled extension's asset type beside the owner, named after the type, as New Asset writes it", async () => {
     const registry = await projectRegistry();
     const [line] = extensionAssetTypes([{
