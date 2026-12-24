@@ -295,7 +295,7 @@ import {
 } from "./scene-perf";
 import { findSceneShadowController } from "./shadow-controller";
 import { createHeldThreadTimer, SCENE_DRIVER_COMPILE_TIMEOUT_MS, type HeldThreadTimer } from "./stall-deadline";
-import { DriverCompileWatch } from "./driver-compile";
+import { DriverCompileWatch, pendingDriverEffects } from "./driver-compile";
 
 import type { EditorEngineFeatures } from "./editor-engine-features";
 import { createPlayGameInput } from "./play-game-input";
@@ -413,6 +413,11 @@ const INITIAL_SNAPSHOT_CAPACITY = 256;
 const LAYER_CAMERA_MAX_SPAN_MS = 250;
 /** Render-loop passes (about ten seconds at 60 Hz) that frame-phase timing outlives its last `renderDiagnostics()` read. */
 const FRAME_PHASE_LEASE_FRAMES = 600;
+/**
+ * How long a paused game keeps drawing once its restored graphics context compiles no more, in milliseconds: what comes
+ * back without a compile, such as a Reflection Probe's capture and its filtering, takes a few frames.
+ */
+const RESTORED_CONTEXT_SETTLE_MS = 5000;
 /**
  * A compile hold (`onCompileHold`) pauses Play only once the view has held its image this long, so a
  * brief wait costs no stop; the release is immediate.
@@ -588,6 +593,12 @@ function initializeEngine(
   let streamAdmission: ReturnType<typeof createSceneStreamAdmission> | undefined;
   let releasedHandle: Promise<void> | null = null;
   let contextLost = false;
+  /**
+   * While what a restored graphics context lost comes back over several frames (a layer's graph, a decal's program, a
+   * Reflection Probe's capture): the frame clock at the last drawn frame that found a program compiling, Infinity
+   * before the first one. A paused game draws on until `RESTORED_CONTEXT_SETTLE_MS` after it; null otherwise.
+   */
+  let restoredSettling: number | null = null;
   let loadGeneration = 0;
   /** The generations a context loss began: a load of the generation before one ended because of that loss. */
   const contextLossGenerations = new Set<number>();
@@ -3223,6 +3234,11 @@ function initializeEngine(
     copyOverlayBatchStats(layerBatches.current, layerBatches.last);
     copyLayerFrameStats(sceneLayerCompositor && !layersHidden ? sceneLayerCompositor.frameStats : NO_LAYER_FRAME, layerFrame);
     scheduler.noteRendered(frameStart, performance.now());
+    if (restoredSettling !== null) {
+      if (restoredSettling > frameStart || pendingDriverEffects(engine).length > 0) restoredSettling = frameStart;
+      if (frameStart - restoredSettling >= RESTORED_CONTEXT_SETTLE_MS) restoredSettling = null;
+      else if (gameTimePaused) scheduler.requestPausedFrame();
+    }
     // After `noteRendered`, so camera motion counts as activity (Half Rate When Idle) though the frame drew it.
     if (cameraMoved?.(scene.frameGraph?.findMainCamera() ?? scene.activeCamera)) scheduler.noteActivity();
     lastRenderCpuMs = performance.now() - renderStart;
@@ -3369,6 +3385,7 @@ function initializeEngine(
     // Releasing the shared cache here destroys those newly restored resources
     // and leaves other live clients holding disposed wrappers.
     // The restored canvas is empty, and a paused game draws only what is asked for.
+    restoredSettling = Infinity;
     if (gameTimePaused) scheduler.requestPausedFrame();
     else scheduler.invalidate("manual");
   });
@@ -4305,6 +4322,7 @@ function initializeEngine(
       if (disposed) return;
       gameTimePaused = paused;
       applyPause();
+      if (paused && restoredSettling !== null) scheduler.requestPausedFrame();
     },
     setGameInputEnabled: (enabled: boolean) => {
       if (disposed || gameInputEnabled === enabled) return;

@@ -4585,15 +4585,57 @@ describe("Play createEngine view", () => {
     const engine = sharedEngine();
     const { handle } = playHandle(engine);
     const requested = () => handle.renderDiagnostics().frameAdmission!.pausedFrameRequested;
-    engine.onContextLostObservable.notifyObservers(engine);
-    engine.onContextRestoredObservable.notifyObservers(engine);
-    // A running game draws its next frame anyway.
-    expect(requested()).toBe(false);
     handle.setGameTimePaused(true);
     engine.onContextLostObservable.notifyObservers(engine);
     expect(requested()).toBe(false);
     engine.onContextRestoredObservable.notifyObservers(engine);
     expect(requested()).toBe(true);
+  });
+
+  it("keeps drawing a paused game after a context restore until what comes back over several frames is shown", async () => {
+    const engine = sharedEngine();
+    const { handle } = playHandle(engine);
+    await handle.prewarmSceneMaterials();
+    let now = performance.now();
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const drawn = () => handle.renderDiagnostics().presentation!.drawn;
+    /** The frames drawn while `ms` pass, 100 ms apart. */
+    const frames = async (ms: number) => {
+      const before = drawn();
+      for (let passed = 0; passed < ms; passed += 100) {
+        now += 100;
+        engine.beginFrame(); renderViews(engine); engine.endFrame();
+        // The restored world prepares its graph between frames.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      return drawn() - before;
+    };
+    const restore = async () => {
+      engine.onContextLostObservable.notifyObservers(engine);
+      engine.onContextRestoredObservable.notifyObservers(engine);
+      for (let index = 0; index < 50 && !(await frames(100)); index++);
+    };
+    await frames(300);
+    handle.setGameTimePaused(true);
+    expect(await frames(1000)).toBe(0);
+    await restore();
+    // A layer's graph or a probe's capture may not be back in the first frame: the paused game draws on, then rests again.
+    expect(await frames(4000)).toBe(40);
+    // A program still links, so what it draws is still missing: the wait starts again from it.
+    const caps = vi.spyOn(engine, "getCaps").mockReturnValue({ ...engine.getCaps(), parallelShaderCompile: {} as never });
+    const effects = (engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects;
+    effects.linking = { isReady: () => false, getCompilationError: () => "", dispose() {} };
+    expect(await frames(3000)).toBe(30);
+    delete effects.linking;
+    expect(await frames(4000)).toBe(40);
+    await frames(1500);
+    expect(await frames(1000)).toBe(0);
+    caps.mockRestore();
+    // A game paused while a restored context still settles draws on too.
+    handle.setGameTimePaused(false);
+    await restore();
+    handle.setGameTimePaused(true);
+    expect(await frames(1000)).toBe(10);
   });
 
   it("keeps the scaling level across a WebGL context restore", () => {

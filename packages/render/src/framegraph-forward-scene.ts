@@ -1747,7 +1747,9 @@ export class ForwardSceneFrameGraph {
         const effectsState = sceneRenderingSettings(scene);
         const effectsPlan = this.viewEffectsPlan();
         // MSAA: the objects draw into multisampled scene colour and depth, which resolve when their passes end (colour
-        // averaged, depth by sample, never blended), so every later reader samples resolved, single-sample textures.
+        // averaged, depth by sample, never blended), so every later reader samples resolved, single-sample textures. In
+        // a frame that water or decals split, the colour resolves after the last of its passes, and before that only for
+        // the water's scene copy (`resolveMSAAColors`): another reader between them must ask for its own.
         // Auxiliary views (captures, previews) stay single-sample.
         const samples = this.auxiliary ? 1 : sceneMultisampleCount(scene);
         const postProcessOwner = this.postProcessOwner;

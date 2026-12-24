@@ -659,7 +659,7 @@ const INVENTORY: Record<string, Row[]> = {
     // Read by name: which blocks decide a variant's program.
     referenced("NodeMaterial", "_sharedData"),
   ],
-  "shared-outline-task.ts": [field("FrameGraphTask", "_frameGraph", "object")],
+  "shared-outline-task.ts": [field("FrameGraphTask", "_frameGraph", "object"), method("FrameGraphObjectRendererTask", "_prepareRendering", 2)],
   "shared-outline.ts": [
     field("DrawWrapper", "_forceRebindOnNextCall", "boolean"), method("SubMesh", "_getDrawWrapper"), field("AbstractMesh", "_masterMesh", "null"),
     method("Mesh", "_processInstancedBuffers", 2), referenced("Mesh", "_userInstancedBuffersStorage"), method("Mesh", "_invalidateInstanceVertexArrayObject"),

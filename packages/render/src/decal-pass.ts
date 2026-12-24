@@ -791,7 +791,7 @@ export class SceneDecalHost {
 
   /**
    * Has `slot`'s buffer hold the instance rows of `items` (or one degenerate row when there are none) and returns the
-   * count. Decals seldom move, so the rows are uploaded only where they differ from what the buffer holds.
+   * count. Decals seldom move: the rows are uploaded, all of them, only when any differs from what the buffer holds.
    */
   private writeRows(slot: DecalDrawSlot, items: readonly PreparedDecal[], relative: boolean, eye: Vector3): number {
     const count = Math.max(1, items.length);
