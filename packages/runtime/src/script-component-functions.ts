@@ -1,5 +1,5 @@
-import { DEFORMER_MAX_COORDINATE, isUIControl2DClass, LAYER_COMPONENT_CLASS_ID, parseDeformerProperties, POST_PROCESSING_PANEL_CLASS_ID } from "@haptic/core";
-import { Actor, LayerCamera, MaterialObject, type ActorComponent, type EngineObject } from "@haptic/object-model";
+import { DEFORMER_MAX_COORDINATE, isUIControl2DClass, LAYER_COMPONENT_CLASS_ID, parseDeformerProperties } from "@haptic/core";
+import { Actor, LayerCamera, type ActorComponent, type EngineObject } from "@haptic/object-model";
 import { particleParameterArg, particleParameterResult } from "./particle-parameter-bindings";
 import { copyPlainData } from "./plain-data";
 import { asActor, asActorComponent, vec3Arg } from "./script-host-helpers";
@@ -72,11 +72,6 @@ export function callNativeComponentFunction(
       const finger = Number(args.finger);
       return host.services.projectTouchToLayerComponent?.(component, Number.isFinite(finger) ? Math.trunc(finger) : 0) ?? miss;
     }
-  }
-  if (name === "getMaterialObject" &&
-    (component.classId === "MeshComponent" || component.classId === "DynamicRuntimeMeshComponent" || component.classId === POST_PROCESSING_PANEL_CLASS_ID)) {
-    const material = component.getVariable("materialObject");
-    return { material: material instanceof MaterialObject ? material : null };
   }
   if (component.classId === "2DRichTextComponent" && isText2DAppearOperation(name)) {
     if (admitted(host, component, name, args)) host.services.text2DAppear?.(component, name);

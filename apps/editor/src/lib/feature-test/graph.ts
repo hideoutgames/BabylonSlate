@@ -4,6 +4,7 @@ import type {
   SerializedComponent,
   SerializedGraph,
 } from "@haptic/core";
+import { engineScriptApiFor } from "@haptic/object-model";
 
 /**
  * Deterministic SerializedGraph builders for FeatureTest Classes. Edge handles
@@ -134,6 +135,23 @@ export function setVar(id: string, member: GraphClassMember, x: number, y: numbe
     typeId: member.typeId ?? "float",
     ...(member.typeClassId ? { typeClassId: member.typeClassId } : {}),
     ...(value !== undefined ? { "default:value": value } : {}),
+  });
+}
+
+/** Get of an engine component's own variable on a wired component reference. */
+export function getComponentVar(id: string, classId: string, propertyKey: string, x: number, y: number): GraphNode {
+  const variable = engineScriptApiFor(classId)?.variables?.find((entry) => entry.propertyKey === propertyKey);
+  if (!variable) throw new Error(`${classId} has no "${propertyKey}" variable.`);
+  return gNode(id, "variables.get", x, y, {
+    variableName: variable.name,
+    variableId: `engine:${classId}:var:${propertyKey}`,
+    scope: "member",
+    implicitSelf: false,
+    typeId: variable.typeId,
+    ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}),
+    classId,
+    propertyKey,
+    ...(variable.getOnly ? { getOnly: true } : {}),
   });
 }
 

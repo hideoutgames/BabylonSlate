@@ -12,7 +12,6 @@ import {
   type MaterialInstanceDocument,
 } from "@haptic/shader-graph";
 import { newAssetFileName, type CreatableAssetType } from "../content-browser-helpers";
-import { engineScriptApiFor } from "@haptic/object-model";
 import {
   actor,
   instanceComponents,
@@ -23,7 +22,7 @@ import {
   type FeatureTestContext,
   type Vec3,
 } from "./context";
-import { classGraph, gExec, gNode, gWire, printString } from "./graph";
+import { classGraph, gExec, getComponentVar, gNode, gWire, printString } from "./graph";
 import { m } from "./layout";
 
 /** Folder under `assets/FeatureTest/` for every Material, Material Function and Material Instance. */
@@ -208,14 +207,12 @@ const METAL_PARAMETERS = { roughness: 0.3, inheritedBrightness: 1.15, probeRough
 const parameterProbeByContext = new WeakMap<FeatureTestContext, { ref: FeatureTestClassRef; components: SerializedComponent[] }>();
 
 /**
- * `FT_MatParameterProbe`: a sphere in `FT_MatSurfaceInstanceMetal` whose Begin Play reads its Material (Get Material)
+ * `FT_MatParameterProbe`: a sphere in `FT_MatSurfaceInstanceMetal` whose Begin Play reads its Material Object
  * with Get Material Float Parameter: its own Roughness 0.3 and the Brightness 1.15 it inherits through the chain. Set
  * Material Float Parameter then sets Roughness 0.8, which reads back, and Reset Material Float Parameter returns it to
  * 0.3. It prints a line the scene check requires.
  */
 async function saveParameterProbe(ctx: FeatureTestContext, metal: string): Promise<{ ref: FeatureTestClassRef; components: SerializedComponent[] }> {
-  const getMaterial = engineScriptApiFor("MeshComponent")?.functions?.find((entry) => entry.name === "Get Material");
-  if (!getMaterial) throw new Error("MeshComponent has no Get Material function.");
   const components = [meshComp("prefab-mesh", "sphere", { materialGuid: metal })];
   const read = (id: string, x: number, name: string) => gNode(id, "material.getFloatParameter", x, 300, { "default:name": name });
   const check = (id: string, x: number, expected: number, message: string) =>
@@ -226,11 +223,7 @@ async function saveParameterProbe(ctx: FeatureTestContext, metal: string): Promi
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
       gNode("mesh", "component.getNamed", 0, 300, { componentClassId: "MeshComponent", implicitSelf: true }),
-      // Get Material has no exec pins: a Pure Call.
-      gNode("material", "functions.call", 240, 300, {
-        functionName: getMaterial.name, classId: "MeshComponent", implicitSelf: false,
-        pins: getMaterial.pins.map((pin) => ({ ...pin })), runtime: getMaterial.runtime, pure: true,
-      }),
+      getComponentVar("material", "MeshComponent", "materialObject", 240, 300),
       read("roughness", 480, "Roughness"),
       check("assert-roughness", 480, METAL_PARAMETERS.roughness, "Get Material Float Parameter did not read FT_MatSurfaceInstanceMetal's Roughness"),
       read("brightness", 740, "Brightness"),
@@ -252,7 +245,7 @@ async function saveParameterProbe(ctx: FeatureTestContext, metal: string): Promi
       gExec("reset-roughness", "assert-roughness-reset"),
       gExec("assert-roughness-reset", "heard"),
       gWire("mesh", "out", "material", "target"),
-      ...["roughness", "brightness", "set-roughness", "roughness-set", "reset-roughness", "roughness-reset"].map((id) => gWire("material", "material", id, "material")),
+      ...["roughness", "brightness", "set-roughness", "roughness-set", "reset-roughness", "roughness-reset"].map((id) => gWire("material", "value", id, "material")),
       gWire("roughness", "value", "assert-roughness", "actual"),
       gWire("brightness", "value", "assert-brightness", "actual"),
       gWire("roughness-set", "value", "assert-roughness-set", "actual"),
