@@ -186,3 +186,4 @@ export { clearScenePropertyReferences, remapScenePropertyReferences } from "./sc
 export * from "./console-command";
 export * from "./extension-library";
 export * from "./platform-directives";
+export * from "./load-progress";

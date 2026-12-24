@@ -66,6 +66,20 @@ describe("native preparation admission", () => {
     expect(scheduler.snapshot()).toMatchObject({ active: 0, queued: 0, temporaryBytes: 0 });
   });
 
+  it("tells of each job as it completes, and not of one that failed", async () => {
+    const onCompleted = vi.fn();
+    let finish!: () => void;
+    const first = new Promise<void>((resolve) => { finish = resolve; });
+    const group = prepareTogether(undefined, [() => first, async () => {}], onCompleted);
+    await vi.waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
+    finish();
+    await group;
+    expect(onCompleted).toHaveBeenCalledTimes(2);
+    onCompleted.mockClear();
+    await expect(prepareTogether(undefined, [async () => { throw new Error("unreadable"); }], onCompleted)).rejects.toThrow("unreadable");
+    expect(onCompleted).not.toHaveBeenCalled();
+  });
+
   it("keeps job order in its results and cancels with the caller's reason", async () => {
     const shared = new NativePreparationScheduler({ maxConcurrent: 2, temporaryBytes: 10 });
     const slow = gate();

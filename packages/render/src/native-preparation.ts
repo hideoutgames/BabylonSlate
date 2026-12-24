@@ -100,11 +100,12 @@ export class NativePreparationScheduler {
  * has not admitted by then (it may admit one into the slot the failure frees),
  * and is rethrown only once the whole group has settled, so nothing the group
  * started is still acquiring. `signal` cancels the group with its reason.
- * Results keep job order.
+ * Results keep job order; `onCompleted` runs as each job completes.
  */
 export async function prepareTogether<T>(
   signal: AbortSignal | undefined,
   jobs: readonly ((signal: AbortSignal) => Promise<T>)[],
+  onCompleted?: () => void,
 ): Promise<T[]> {
   const group = new AbortController();
   const forward = () => group.abort(signal!.reason);
@@ -114,7 +115,9 @@ export async function prepareTogether<T>(
   try {
     const settled = await Promise.allSettled(jobs.map(async (job) => {
       try {
-        return await job(group.signal);
+        const result = await job(group.signal);
+        onCompleted?.();
+        return result;
       } catch (error) {
         if (!failure) {
           failure = { error };

@@ -309,7 +309,10 @@ describe("Play createEngine view", () => {
     const environment = buildFloatDdsCubeFixture();
     const albedo = encodeRgbaPng(2, 2, new Uint8Array(16).fill(255));
     const sources = { assets: { modelBytes: models, textureBytes: new Map([["shared-environment", environment], ["shared-albedo", albedo]]) } };
-    const first = await handle.acquireSceneSources(sources, { prepare: true });
+    const progress: number[] = [];
+    const first = await handle.acquireSceneSources(sources, { prepare: true, onProgress: (value) => progress.push(value) });
+    // One step for each of the two textures and the Model.
+    expect(progress).toEqual([1 / 3, 2 / 3, 1]);
     const geometry = handle.accountedGeometryBytes();
     expect(geometry).toBeGreaterThan(0);
     const textureCount = handle.resourceCache.resourceStats().wrappers;
@@ -357,7 +360,9 @@ describe("Play createEngine view", () => {
     const prepared = handle.accountedGeometryBytes();
     expect(prepared).toBeGreaterThan(empty);
     for (const slotId of [3, 4]) spawn(slotId, "box", "model");
-    await handle.whenEditorModelsReady();
+    const models: Array<{ done: number; total: number }> = [];
+    await handle.whenEditorModelsReady(undefined, (count) => models.push(count));
+    expect(models).toEqual([{ done: 1, total: 2 }, { done: 2, total: 2 }]);
     for (const slotId of [3, 4]) expect(visualMeshes(handle.scene.getMeshByName(`actor-${slotId}`)!)).not.toEqual([]);
     expect(handle.accountedGeometryBytes()).toBe(prepared);
     release();
@@ -2948,6 +2953,31 @@ describe("Play createEngine view", () => {
     await loaded;
     expect(ready).toBe(true);
     unrelated.dispose();
+  });
+
+  it("counts the textures a Scene still waits for as each becomes ready", async () => {
+    vi.useFakeTimers();
+    try {
+      const { handle } = playHandle(sharedEngine());
+      const pending = ["first", "second", "third"].map((name) => {
+        const texture = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, handle.scene, false);
+        texture.name = name;
+        texture.getInternalTexture()!.isReady = false;
+        return texture.getInternalTexture()!;
+      });
+      const counts: Array<{ done: number; total: number }> = [];
+      let ready = false;
+      const waiting = handle.whenMaterialTexturesReady(undefined, (count) => counts.push(count)).then(() => { ready = true; });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(counts.at(-1)).toEqual({ done: 0, total: 3 });
+      pending[1]!.isReady = true;
+      await vi.advanceTimersByTimeAsync(200);
+      expect(counts.at(-1)).toEqual({ done: 1, total: 3 });
+      for (const texture of pending) texture.isReady = true;
+      await vi.advanceTimersByTimeAsync(200);
+      await waiting;
+      expect(ready).toBe(true);
+    } finally { vi.useRealTimers(); }
   });
 
   it("finishes a scene load after a texture's last sprite goes, while another scope held it in the Materials' sampling", async () => {

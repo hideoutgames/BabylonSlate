@@ -4622,6 +4622,9 @@ function initializeEngine(
             if (ResourceCache.hasAnyReadyTexture(sharedCache, guid, bytes)) return [];
             return [{ guid, bytes, isCube, sampling: MATERIAL_TEXTURE_SAMPLING }];
           });
+          let done = 0;
+          const total = textures.length + (prepared.materialDocuments?.size ?? 0) + (prepared.assets?.modelSources?.size ?? 0);
+          const completed = () => preparation.onProgress?.(++done / total);
           if (textures.length) check();
           await prepareTogether(preparation.signal, textures.map(({ guid, bytes, isCube, sampling }) => (signal) => {
             const size = prepared.assets?.texturePixelSizes?.get(guid);
@@ -4641,7 +4644,7 @@ function initializeEngine(
               nativeReleases.push(() => lease.release());
               await lease.ready;
             });
-          }));
+          }), completed);
           const materials = [...prepared.materialDocuments ?? []];
           if (materials.length) check();
           const acquirePreparedMaterial = async (guid: string, document: MaterialDocument) => {
@@ -4663,7 +4666,7 @@ function initializeEngine(
               : nativePreparation.schedule(
                   { label: `Material ${guid}`, signal, priority: preparation.priority, temporaryBytes: 1024 * 1024 },
                   () => acquirePreparedMaterial(guid, document),
-                )))).flatMap((material) => material ? [material] : []);
+                )), completed)).flatMap((material) => material ? [material] : []);
           const models = [...prepared.assets?.modelSources ?? []];
           if (models.length) check();
           const spawnableContainers: AssetContainer[] = await prepareTogether(preparation.signal, models.map(([guid, source]) => (signal) => {
@@ -4674,7 +4677,7 @@ function initializeEngine(
             // Levels never gate a source: they generate on the held lease, and spawns attach them once ready.
             if (prepared.assets?.modelPayloads?.get(guid)?.autoLod !== false) void lease.lods();
             return lease.load;
-          }));
+          }), completed);
           // What a latent spawn (Spawn Actor, a Class load) prepared compiles now, against the current lighting,
           // so it resolves with the actor's variants ready; anything this misses is hidden per mesh until it compiles.
           if (options.playMode && preparation.warm) {
@@ -4829,7 +4832,8 @@ function initializeEngine(
         spawnableContainers?.release();
       }
     }),
-    whenMaterialTexturesReady: (owner) => runLoadStep(owner, async (scope) => {
+    whenMaterialTexturesReady: (owner, onProgress) => runLoadStep(owner, async (scope) => {
+      let most = 0;
       // Measure stalls of the pending set, not total load time: a slow host
       // that keeps finishing uploads stays in budget; a hung upload fails.
       let lastProgress = Date.now();
@@ -4840,6 +4844,8 @@ function initializeEngine(
       for (;;) {
         const pending = pendingSceneTextureWork(scope.target);
         if (pending.length === 0) break;
+        most = Math.max(most, pending.length);
+        onProgress?.({ done: most - pending.length, total: most });
         scope.assert();
         const key = pending.join("\n");
         const now = Date.now();
@@ -4919,7 +4925,7 @@ function initializeEngine(
     steerPlayFreeCam: (forward, right) => {
       playFreeCam?.fly(forward, right);
     },
-    whenEditorModelsReady: (owner) => runLoadStep(owner, async (scope) => {
+    whenEditorModelsReady: (owner, onProgress) => runLoadStep(owner, async (scope) => {
       if (!owner) { await initialFonts; scope.assert(); }
       await commandSources.whenReady(commandSources.pendingSlotIds().filter((slotId) =>
         (sceneLayerCompositor?.layerIdForSlot(slotId) ?? undefined) === owner?.layerId));
@@ -4928,7 +4934,11 @@ function initializeEngine(
       const playLoads = [...(binding.slotAnimLoads?.entries() ?? [])]
         .filter(([slotId]) => (sceneLayerCompositor?.layerIdForSlot(slotId) ?? undefined) === owner?.layerId)
         .map(([, pending]) => pending);
-      await Promise.all(playLoads);
+      let done = 0;
+      await Promise.all(playLoads.map(async (load) => {
+        await load;
+        onProgress?.({ done: ++done, total: playLoads.length });
+      }));
       scope.assert();
     }),
     prepareSceneStream: async (slotIds, signal, onProgress, owner) => {

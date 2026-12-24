@@ -570,9 +570,13 @@ export type ControlMessage =
   | { type: "sceneLayerLoadingPainted"; layerId: string; layerLoadId: number }
   | { type: "sceneLayerReady"; layerId: string; layerLoadId: number }
   | { type: "sceneModelsReady"; sceneAssetGuid: string; sceneLoadId: number }
+  /** The realized main Scene's models, textures, shaders and first frame, 0 to 1; `sceneModelsReady` ends them. */
+  | { type: "sceneLoadProgress"; sceneAssetGuid: string; sceneLoadId: number; progress: number }
   | { type: "sceneStreamReady"; actorGuid: string; streamLoadId: number }
   | { type: "sceneStreamProgress"; actorGuid: string; streamLoadId: number; progress: number }
   | { type: "sceneStreamFailed"; actorGuid: string; streamLoadId: number; message: string }
+  /** How much of the requested Scene's files is read and prepared, 0 to 1; `sceneSourceResponse` ends them. */
+  | { type: "sceneSourceProgress"; requestId: number; progress: number }
   | { type: "sceneSourceResponse"; requestId: number; scene?: SerializedScene; error?: string }
   | { type: "scalabilityStatus"; acknowledgement: ScalabilityAcknowledgement }
   /**

@@ -19,8 +19,16 @@ Leaves the current Scene and loads another one.
 | --- | --- |
 | Out | Exec |
 
+## Settings
+
+| Setting | Description |
+| --- | --- |
+| Preload Scene | On by default: the Scene picked on **Scene** is **Hard (Load With Owner)** and loads together with the Scene, Scene Layer or Class whose graph holds the node, as every pin's picked value does, so the change does not wait for its files. Off, the Scene is **Soft (Load on Demand)**: it ships with the game and loads only when the node runs. |
+
 ## Notes
 
+- Turn **Preload Scene** off in a Scene that shows first, such as a logo or a title screen. With it on, that Scene appears only once the next Scene's files are loaded too.
+- The current Scene stays, and keeps running, while the new Scene's files load. [**Get Scene Loading Progress**](get-scene-loading-progress.md) moves from the moment the node runs, so a Scene Layer created before the change can show it.
 - Actors in the current Scene are removed and the new Scene loads in their place.
 - What those actors spawn as they are removed, such as an explosion or loot from [**Event On Actor Destroyed**](event-on-actor-destroyed.md), is not created: **Spawn Actor** returns an empty reference there.
 - The Game Instance carries over.

@@ -59,7 +59,7 @@ export type LoadedGame = {
   getReadMetrics?: () => StorageReadMetrics;
   onSourcesChanged?: (listener: () => void) => () => void;
   acquireAssets?: (ids: string[], request: { consumer: string; signal: AbortSignal; priority?: AssetLoadPriority; fontModes?: ReadonlyMap<string, ReadonlySet<"facetype" | "msdf" | "bitmap">>; onProgress?: (progress: { completed: number; total: number }) => void }) => Promise<{ release: () => void; assetGuids?: ReadonlySet<string> }>;
-  acquireScene?: (guid: string, request: { consumer: string; signal: AbortSignal }) => Promise<{ scene: SerializedScene; release: () => void; assetGuids?: ReadonlySet<string> }>;
+  acquireScene?: (guid: string, request: { consumer: string; signal: AbortSignal; onProgress?: (progress: { completed: number; total: number }) => void }) => Promise<{ scene: SerializedScene; release: () => void; assetGuids?: ReadonlySet<string> }>;
   dispose?: () => void;
   releaseStartup?: () => void;
   systemAssetGuids?: ReadonlySet<string>;
@@ -105,6 +105,8 @@ export type LoadedGame = {
   /** Binary Landscape (`HPLD`) and Foliage (`HPFG`) component chunks keyed by `<ownerGuid>:<chunkId>`. */
   componentChunks: Map<string, Uint8Array>;
 };
+/** What a data file weighs in a load's progress besides its bytes: many small files take their requests' time. */
+const REQUEST_WEIGHT_BYTES = 4096;
 
 function textFromFiles(files: Map<string, Uint8Array>, name: string): string {
   const bytes = files.get(name);
@@ -455,7 +457,19 @@ export async function loadGameFromFiles(
       load: async () => ({ value: { decodedBytes: 0, publish() {} } }),
     } : undefined, { signal, priority, dependencies: "none" });
     const documentIds = [...closure];
-    const prepared = await Promise.all(documentIds.map(id => acquire(id, entries.get(id)?.type === "Font")));
+    // Progress counts bytes, so one large Texture weighs what it takes to fetch, and each file as a request besides.
+    // Every file of a pass is asked for before the first arrives, so `total` holds them all by then.
+    let completed = 0, total = 0;
+    const load = async (id: string, metadataOnly = false) => {
+      const entry = entries.get(id);
+      const weight = entry?.path && !metadataOnly ? REQUEST_WEIGHT_BYTES + (entry.byteLength ?? 0) : 0;
+      total += weight;
+      const asset = await acquire(id, metadataOnly);
+      completed += weight;
+      onProgress?.({ completed, total });
+      return asset;
+    };
+    const prepared = await Promise.all(documentIds.map(id => load(id, entries.get(id)?.type === "Font")));
     for (const asset of prepared) for (const [guid, mode] of documentTextFonts(asset.document)) requireFont(guid, mode);
     const inheritModes = (guid: string, selected: ReadonlySet<"facetype" | "msdf" | "bitmap">, seen = new Set<string>()) => {
       if (seen.has(guid)) return;
@@ -489,17 +503,14 @@ export async function loadGameFromFiles(
       const model = prepared[index]!.model;
       if (!model || !needsCollision.has(id)) return [];
       const baked = complexCollisionExportGuid(id);
-      if (entries.has(baked)) { closure.add(baked); return [acquire(baked)]; }
+      if (entries.has(baked)) { closure.add(baked); return [load(baked)]; }
       return [acquireCollision(scope, id, model, signal, priority)];
     });
-    const total = prepared.length + extraMetadata.length + variants.size + collisions.length;
-    let completed = prepared.length;
-    onProgress?.({ completed, total });
     const extra = await Promise.all([
-      ...extraMetadata.map(id => acquire(id, entries.get(id)?.type === "Font")),
-      ...[...variants].map(id => { closure.add(id); return acquire(id); }),
+      ...extraMetadata.map(id => load(id, entries.get(id)?.type === "Font")),
+      ...[...variants].map(id => { closure.add(id); return load(id); }),
       ...collisions,
-    ].map(async work => { const result = await work; onProgress?.({ completed: ++completed, total }); return result; }));
+    ]);
     signal?.throwIfAborted();
     for (const asset of [...prepared, ...extra]) asset.publish();
     return closure;

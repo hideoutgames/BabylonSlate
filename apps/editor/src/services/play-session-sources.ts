@@ -5,7 +5,7 @@ import {
   type AcquireRuntimeScene,
   type RuntimeDriver,
 } from "@haptic/runtime";
-import type { RuntimeAssetPreloadHostResult, SerializedScene } from "@haptic/core";
+import { risingProgress, sourceFilesProgress, sourcePreparationProgress, type RuntimeAssetPreloadHostResult, type SerializedScene } from "@haptic/core";
 import { measureText2DGlyphs, type EngineHandle } from "@haptic/render";
 import type { CommandMessage, ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import type { GameWorkerHost } from "./game-worker-host";
@@ -290,6 +290,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   const prepareSources = async (
     prepared: PlaySourcePreparation, signal: AbortSignal, prepare = false,
     priority: import("@haptic/core").RuntimeAssetSchedulerPriority = "gameplay", warm = false,
+    onProgress?: (progress: number) => void,
   ) => {
     let releaseRender: (() => void) | undefined;
     const scope = { guids: [...(prepared.required ?? [])], ready: false };
@@ -304,7 +305,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     };
     try {
       signal.throwIfAborted();
-      releaseRender = await handle.acquireSceneSources(prepared.sources, { prepare, warm, signal, priority });
+      releaseRender = await handle.acquireSceneSources(prepared.sources, { prepare, warm, signal, priority, onProgress });
       signal.throwIfAborted();
       await publishSourceBatch(() => prepared.getControls?.() ?? prepared.controls);
       signal.throwIfAborted();
@@ -333,9 +334,10 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     if (request.stream) streamSceneAssets.set(request.stream.actorGuid, { guid, loadId: request.stream.streamLoadId });
     let prepared: Awaited<ReturnType<PlaySceneSourceLoader>>;
     let release: () => void;
+    const report = risingProgress((progress) => request.onProgress?.(progress));
     try {
-      prepared = await options.acquireSceneSources!(guid, request);
-      release = await prepareSources(prepared, request.signal, true);
+      prepared = await options.acquireSceneSources!(guid, { ...request, onProgress: (progress) => report(sourceFilesProgress(progress)) });
+      release = await prepareSources(prepared, request.signal, true, undefined, undefined, (progress) => report(sourcePreparationProgress(progress)));
     } catch (error) {
       publishAssetStates([guid], request.signal.aborted ? "unloaded" : "failed");
       throw error;
@@ -396,12 +398,11 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     };
     preloads.set(preloadId, request);
     publishUnlessReady(assetGuids, "loading");
+    const report = risingProgress((progress) => { if (preloads.get(preloadId) === request) publishPreloadResult({ preloadId, success: true, progress }); });
     void options.acquireAssetSources(assetGuids, { consumer: ownerId, signal: request.controller.signal, priority,
-      onProgress: (progress) => {
-        if (preloads.get(preloadId) === request) publishPreloadResult({ preloadId, success: true, progress: Math.min(0.9, progress * 0.9) });
-      },
+      onProgress: (progress) => report(sourceFilesProgress(progress)),
     // A preload is a latent spawn's (Spawn Actor, a Class load): it resolves with the actor's variants compiled.
-    }).then((prepared) => prepareSources(prepared, request.controller.signal, true, priority, true)).then((release) => {
+    }).then((prepared) => prepareSources(prepared, request.controller.signal, true, priority, true, (progress) => report(sourcePreparationProgress(progress)))).then((release) => {
       if (preloads.get(preloadId) !== request) { release(); return; }
       request.release = release;
       publishAssetStates(assetGuids, "ready");

@@ -49,7 +49,7 @@ export function usePlayAssetSources({
       controlsAfterRelease: mergedSourceControls,
     };
   }, [mergedSourceControls]);
-  const acquireSceneSources = useCallback(async (guid: string, options: { consumer: string; signal: AbortSignal }) => {
+  const acquireSceneSources = useCallback(async (guid: string, options: { consumer: string; signal: AbortSignal; onProgress?: (progress: number) => void }) => {
     const prepared = await acquireAssetSources([guid], options);
     const scene = prepared.game.scenes.get(guid);
     if (!scene) {

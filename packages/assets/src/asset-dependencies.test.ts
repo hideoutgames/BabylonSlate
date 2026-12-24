@@ -572,6 +572,32 @@ describe("typed asset dependencies", () => {
     }
   });
 
+  it("loads the Scene picked on Change Scene with its owner, wired or not, unless Preload Scene is off", () => {
+    const graph = {
+      nodes: [
+        // Preload Scene stored nowhere is on.
+        { id: "next", type: "scene.change", data: { "default:scene": "cave" } },
+        { id: "on", type: "scene.change", data: { "default:scene": "town", preloadScene: true } },
+        { id: "off", type: "scene.change", data: { "default:scene": "main", preloadScene: false } },
+        // A wired Scene pin changes to what the wire gives, but its picked Scene still loads with the owner.
+        { id: "pick", type: "literal.makeAsset", data: {} },
+        { id: "wired", type: "scene.change", data: { "default:scene": "tower" } },
+        // Another node's setting of that name means nothing to its own pick.
+        { id: "layer", type: "scene-layer.create", data: { "default:asset": "hud", preloadScene: false } },
+      ],
+      edges: [{ source: "pick", sourceHandle: "out", target: "wired", targetHandle: "scene" }],
+    };
+    for (const [assetType, payload] of [
+      ["Class", graph],
+      ["Scene", { actors: [], settings: {}, script: graph }],
+      ["SceneLayer", { actors: [], settings: {}, script: graph }],
+    ] as const) {
+      const result = collectAssetDependencyMetadata(assetType, payload);
+      expect(result.dependencies).toEqual(["cave", "hud", "main", "tower", "town"]);
+      expect(result.requiredDependencies).toEqual(["cave", "hud", "tower", "town"]);
+    }
+  });
+
   it("loads the Classes a Scene Layer Actor Switcher or a Virtualized List or Grid creates with their owner, wherever they are set", () => {
     const classes = ["Card", "Badge", "Row", "Tile", "Frame"].map((classId) => ({ guid: `${classId.toLowerCase()}-class`, classId }));
     const list = (itemClassId: string, classId = "2DVirtualizedListComponent") => ({ id: "list", classId, properties: { itemClassId, itemCount: 3 } });

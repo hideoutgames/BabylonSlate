@@ -25,7 +25,7 @@ Use it for state that must outlive a scene, such as the score or the chosen char
 
 In Game Instance graphs, [Get Scene Loading Progress](class/get-scene-loading-progress.md) drives a loading screen and [Get Scene Reference](class/get-scene-reference.md) returns the current scene.
 
-Haptic shows no loading screen of its own, in Play, Simulate, Preview Build or an exported game: while a scene or Scene Layer loads, players see what your Scene Layers draw. To show a loading screen, create a Scene Layer in **Event On Scene Start Loading**, drive it with Get Scene Loading Progress, and remove it in **Event On Scene Finish Loading**.
+Haptic shows no loading screen of its own, in Play, Simulate, Preview Build or an exported game: while a scene or Scene Layer loads, players see what your Scene Layers draw. To show a loading screen, create a Scene Layer in **Event On Scene Start Loading**, drive it with Get Scene Loading Progress, and remove it in **Event On Scene Finish Loading**. With [Change Scene](class/change-scene.md), the new scene's files load before **Event On Scene Start Loading** runs, while the current scene still shows: create the Scene Layer before Change Scene to cover that part too.
 
 ## Reach the Game Instance
 

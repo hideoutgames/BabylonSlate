@@ -21,6 +21,7 @@ import { componentActorTransform } from "./component-actor-transform";
 import type { OwnerAdmission } from "./owner-admission";
 import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
+import { SCENE_ACTORS_PROGRESS, sceneActorsProgress, sceneFilesProgress, sceneResourcesProgress } from "./scene-load-progress";
 import { runSceneRealizationWork, sceneRealizationCancelled, waitForSceneWork, type CooperativeSceneLoadingOptions } from "./scene-realization-work";
 import type { AcquireRuntimeScene, RuntimeSceneSource } from "./scene-source";
 import type { ScriptHost, ScriptHostServices } from "./script-host";
@@ -277,7 +278,8 @@ export class SceneStreams implements RuntimeSubsystem {
       const acquireScene = this.host.acquireScene();
       if (acquireScene) {
         const acquisition = acquireScene(guid, { consumer: `actor "${actorDisplayName(actor)}"`, signal: stream.controller.signal,
-          stream: { actorGuid: actor.guid, streamLoadId: loadId } }).then((source) => {
+          stream: { actorGuid: actor.guid, streamLoadId: loadId },
+          onProgress: (progress) => { if (stream.state === "Loading") stream.progress = Math.max(stream.progress, sceneFilesProgress(progress)); } }).then((source) => {
           if (stream.controller.signal.aborted || this.streams.get(actor.guid) !== stream) {
             source.release();
             throw sceneRealizationCancelled();
@@ -304,7 +306,7 @@ export class SceneStreams implements RuntimeSubsystem {
   notifyProgress(actorGuid: string, streamLoadId: number, progress: number): void {
     const stream = this.streams.get(actorGuid);
     if (!stream || stream.loadId !== streamLoadId || stream.state !== "Loading" || !Number.isFinite(progress)) return;
-    stream.progress = Math.max(stream.progress, 0.5 + Math.min(0.999, Math.max(0, progress)) * 0.5);
+    stream.progress = Math.max(stream.progress, sceneResourcesProgress(progress));
   }
 
   notifyReady(actorGuid: string, streamLoadId: number): void {
@@ -440,7 +442,7 @@ export class SceneStreams implements RuntimeSubsystem {
       checkpoint();
       this.host.scripts().bindInterfaceHandlers(actor);
       this.host.realizeActor(actor, checkpoint);
-      stream.progress = ++realized / Math.max(1, stream.actors.size) * 0.5;
+      stream.progress = sceneActorsProgress(++realized, stream.actors.size);
       yield;
     }
     checkpoint();
@@ -453,7 +455,7 @@ export class SceneStreams implements RuntimeSubsystem {
     stream.scene.callOnCreation();
     world.flushPending();
     stream.realized = true;
-    stream.progress = 0.5;
+    stream.progress = SCENE_ACTORS_PROGRESS;
     this.publishRealized(stream);
   }
 

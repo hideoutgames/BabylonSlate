@@ -1534,6 +1534,16 @@ describe("Play source reads overlap without changing order", () => {
     loading.dispose();
   });
 
+  it("moves a load's progress with each document it reads and then with each asset's chunks, to the end", async () => {
+    const { loading, host } = await fontFleet();
+    const reported: Array<{ completed: number; total: number }> = [];
+    const prepared = await acquirePlayAssetSources(host, ["scene"], { consumer: "Labels", signal: new AbortController().signal, onProgress: (progress) => reported.push(progress) });
+    // The Scene and its six Fonts: a document and its chunks each.
+    expect(reported).toEqual(Array.from({ length: 14 }, (_, index) => ({ completed: index + 1, total: 14 })));
+    prepared.release();
+    loading.dispose();
+  });
+
   it("reports the failure first in required order, not the one that happened first, and releases every read", async () => {
     const { loading, host, delayChunkReads } = await fontFleet();
     // font-1 fails at once; font-5 (earlier in required order) fails later.

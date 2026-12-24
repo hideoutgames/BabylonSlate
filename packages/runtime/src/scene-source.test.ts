@@ -50,6 +50,39 @@ describe("Scene source ownership across the worker boundary", () => {
     client.dispose();
   });
 
+  it("carries a load's progress to the request that asked, until its source arrives or it is cancelled", async () => {
+    const loads = new Map<string, { report: (progress: number) => void; finish: (source: RuntimeSceneSource) => void }>();
+    const sent: number[] = [];
+    const client = createSceneSourceClient((command) => host.receive(command));
+    const host = createSceneSourceHost({
+      acquireScene: (guid, { onProgress }) => new Promise((resolve) => { loads.set(guid, { report: onProgress!, finish: resolve }); }),
+      send: (control) => {
+        if (control.type === "sceneSourceProgress") sent.push(control.progress);
+        if (control.type === "sceneSourceProgress" || control.type === "sceneSourceResponse") client.receive(control);
+      },
+    });
+    const left = vi.fn(), right = vi.fn();
+    const cancel = new AbortController();
+    const first = client.acquireScene("cave", { consumer: "left", signal: new AbortController().signal, onProgress: left });
+    const second = client.acquireScene("town", { consumer: "right", signal: cancel.signal, onProgress: right });
+    await vi.waitFor(() => expect(loads.size).toBe(2));
+    loads.get("cave")!.report(0.25);
+    loads.get("town")!.report(0.5);
+    loads.get("cave")!.report(0.75);
+    expect(left.mock.calls).toEqual([[0.25], [0.75]]);
+    expect(right.mock.calls).toEqual([[0.5]]);
+    cancel.abort(new Error("cancelled"));
+    await expect(second).rejects.toThrow("cancelled");
+    loads.get("cave")!.finish({ scene: createDefaultScene(), release: () => {} });
+    const source = await first;
+    loads.get("cave")!.report(0.9);
+    loads.get("town")!.report(0.9);
+    expect(sent).toEqual([0.25, 0.5, 0.75]);
+    source.release();
+    client.dispose();
+    host.dispose();
+  });
+
   it("does not publish a previous project's response into a replacement client", async () => {
     const requests: CommandMessage[] = [];
     const first = createSceneSourceClient((message) => requests.push(message));

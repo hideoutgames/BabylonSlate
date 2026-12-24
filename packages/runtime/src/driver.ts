@@ -1218,6 +1218,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     return this.renderSlots.guidSlot(guid);
   }
 
+  notifySceneLoadProgress(sceneAssetGuid: string, sceneLoadId: number, progress: number): void {
+    this.sceneRealizer.notifyProgress(sceneAssetGuid, sceneLoadId, progress);
+  }
+
   notifySceneModelsReady(sceneAssetGuid: string, sceneLoadId: number): void {
     this.sceneRealizer.notifyModelsReady(sceneAssetGuid, sceneLoadId);
   }

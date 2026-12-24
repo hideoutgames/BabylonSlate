@@ -566,6 +566,40 @@ describe("demand-driven exported sources", () => {
     } finally { game.dispose?.(); }
   });
 
+  it("counts a Scene's load by the bytes of its files as each arrives, not by how many there are", async () => {
+    const scene = encoder.encode(JSON.stringify(createDefaultScene()));
+    const small = Array.from({ length: 4 }, (_, index) => ({ guid: `small-${index}`, type: "Texture", sceneGuid: "b", bytes: new Uint8Array(1000 + index), requiredDependencies: [] }));
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
+      { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, dependencies: ["b"], requiredDependencies: [] },
+      { guid: "b", type: "Scene", sceneGuid: "b", bytes: scene, requiredDependencies: ["large", ...small.map((asset) => asset.guid)] },
+      { guid: "large", type: "Texture", sceneGuid: "b", bytes: new Uint8Array(1_000_000), requiredDependencies: [] },
+      ...small,
+    ] });
+    if (!exported.ok) throw new Error(exported.error);
+    const largePath = exported.value.manifest.assets.find((asset) => asset.guid === "large")!.path;
+    let deliver!: () => void;
+    const large = new Promise<void>((resolve) => { deliver = resolve; });
+    const game = await loadGameFromHttp("https://offline.local/", async input => {
+      const path = new URL(String(input)).pathname.slice(1);
+      if (path === largePath) await large;
+      const bytes = exported.value.files.get(path);
+      return new Response(body(bytes), { status: bytes ? 200 : 404 });
+    });
+    try {
+      const reported: Array<{ completed: number; total: number }> = [];
+      const loading = game.acquireScene!("b", { consumer: "level", signal: new AbortController().signal, onProgress: (progress) => reported.push(progress) });
+      // The Scene and its four small Textures.
+      await vi.waitFor(() => expect(reported).toHaveLength(5));
+      const share = () => reported.at(-1)!.completed / reported.at(-1)!.total;
+      expect(share()).toBeGreaterThan(0);
+      expect(share()).toBeLessThan(0.1);
+      expect(new Set(reported.map((progress) => progress.total)).size).toBe(1);
+      deliver();
+      (await loading).release();
+      expect(share()).toBe(1);
+    } finally { deliver(); game.dispose?.(); }
+  });
+
   it("reads an updated build past a browser cache that holds the last one", async () => {
     const build = async (name: string) => {
       const scene = { ...createDefaultScene(), actors: [createActor("prop", name)] };

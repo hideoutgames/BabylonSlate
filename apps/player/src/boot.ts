@@ -1,4 +1,4 @@
-import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed, text2DLayoutTexts } from "@haptic/core";
+import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed, risingProgress, sourceFilesProgress, sourcePreparationProgress, text2DLayoutTexts } from "@haptic/core";
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetLoadState } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
@@ -802,6 +802,10 @@ function initializePlayer(
       hostSceneGuid = sceneAssetGuid;
       receivedActiveScene = true;
     },
+    onProgress: ({ sceneAssetGuid, sceneLoadId }, progress) => {
+      worker?.postControl({ type: "sceneLoadProgress", sceneAssetGuid, sceneLoadId, progress });
+      runtime?.notifySceneLoadProgress(sceneAssetGuid, sceneLoadId, progress);
+    },
     onReady: ({ sceneAssetGuid, sceneLoadId }) => {
       if (startupLoading) {
         startupLoading = false;
@@ -1042,13 +1046,16 @@ function initializePlayer(
   const acquireSystemSources = () => systemSources ??= handle.acquireSceneSources(renderSources(gameSourceSubset(game, systemAssets)))
     .then(release => { if (halted) release(); else own(release); }, (error: unknown) => { systemSources = undefined; throw error; });
   if (game.acquireScene && systemAssets.size) void acquireSystemSources().catch(() => {});
-  const acquireScene = game.acquireScene ? async (guid: string, request: { consumer: string; signal: AbortSignal }) => {
-    const source = await game.acquireScene!(guid, request);
+  const acquireScene = game.acquireScene ? async (guid: string, request: { consumer: string; signal: AbortSignal; onProgress?: (progress: number) => void }) => {
+    const report = risingProgress(progress => request.onProgress?.(progress));
+    const source = await game.acquireScene!(guid, { consumer: request.consumer, signal: request.signal,
+      onProgress: ({ completed, total }) => report(sourceFilesProgress(completed / total)) });
     let releaseRender: (() => void) | undefined;
     try {
       if (systemAssets.size) await acquireSystemSources();
       request.signal.throwIfAborted();
-      releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? requiredGameAssets(manifest, [guid]))), { prepare: true, signal: request.signal });
+      releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? requiredGameAssets(manifest, [guid]))), { prepare: true, signal: request.signal,
+        onProgress: progress => report(sourcePreparationProgress(progress)) });
       request.signal.throwIfAborted();
       clearResourceFailures(requiredGameAssets(manifest, [guid]));
       await refreshSourceContent();
@@ -1113,17 +1120,19 @@ function initializePlayer(
     preparingPreloads.set(preloadId, requiredGameAssets(manifest, ids));
     clearResourceFailures(ids);
     publishAssetStates();
+    const report = risingProgress(progress => { if (preloads.get(preloadId) === request) preloadResult({ preloadId, success: true, progress }); });
     void (async () => {
       if (!game.acquireAssets) throw new Error("This player does not provide demand-driven asset loading.");
       const source = await game.acquireAssets(ids, { consumer: "the game's scripts", signal: request.controller.signal, priority,
         // Progress changes no published state: the preload's closure stays loading until it settles.
-        onProgress: ({ completed, total }) => { preloadResult({ preloadId, success: true, progress: total ? Math.min(0.9, completed / total * 0.9) : 0 }); },
+        onProgress: ({ completed, total }) => report(sourceFilesProgress(completed / total)),
       });
       let releaseRender: (() => void) | undefined;
       try {
         request.controller.signal.throwIfAborted();
         // A preload is a latent spawn's (Spawn Actor, a Class load): it resolves with the actor's variants compiled.
-        releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? requiredGameAssets(manifest, ids))), { prepare: true, warm: true, signal: request.controller.signal, priority });
+        releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? requiredGameAssets(manifest, ids))), { prepare: true, warm: true, signal: request.controller.signal, priority,
+          onProgress: progress => report(sourcePreparationProgress(progress)) });
         request.controller.signal.throwIfAborted();
         request.release = () => { releaseRender?.(); source.release(); };
         clearResourceFailures(requiredGameAssets(manifest, ids));
