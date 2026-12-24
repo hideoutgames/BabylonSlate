@@ -139,7 +139,7 @@ describe.skipIf(!ENABLED)("project cost by size", () => {
     const report: Record<string, unknown> = {};
     for (const copies of COPIES) {
       const work = await mkdtemp(join(tmpdir(), "haptic-scale-open-"));
-      await cp(await generate(copies), work, { recursive: true });
+      await cp(await generate(copies), work, { recursive: true, preserveTimestamps: true });
       const { bridge, take } = countingBridge(new NodeStorageAdapter(tmpdir()));
       const project = new ProjectService(new ElectronStorageAdapter(bridge), { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
       project.setEnginePluginStorage(engine);
