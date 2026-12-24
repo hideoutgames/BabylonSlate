@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { unlockAudioOnUserActivation } from "./audio-unlock-hint";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { audioUnlockHint, unlockAudioOnUserActivation } from "./audio-unlock-hint";
 
 /** An event target that records its listeners and dispatches plain objects to them. */
 function target() {
@@ -71,5 +71,21 @@ describe("unlockAudioOnUserActivation", () => {
     unlockAudioOnUserActivation(async () => { throw new Error("not allowed"); }, { pointer: target(), keys: page });
     expect(() => page.fire("keydown", { key: "a" })).not.toThrow();
     await settle();
+  });
+});
+
+describe("audioUnlockHint", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const waiting = { queued: 2, unlocked: false };
+
+  it("shows only while sounds wait for the browser", () => {
+    expect(audioUnlockHint({ queued: 0, unlocked: false })).toBeNull();
+    expect(audioUnlockHint({ queued: 2, unlocked: true })).toBeNull();
+    expect(audioUnlockHint(waiting)).toBe("Click or Press a Key for Sound");
+  });
+
+  it("asks for a tap where a finger is the main pointer", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
+    expect(audioUnlockHint(waiting)).toBe("Tap for Sound");
   });
 });

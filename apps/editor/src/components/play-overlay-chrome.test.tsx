@@ -30,6 +30,18 @@ function renderChrome(overrides: Partial<Parameters<typeof PlayOverlayChrome>[0]
 }
 
 describe("PlayOverlayChrome", () => {
+  it("shows the audio hint over the game, and lets clicks on it reach the game", () => {
+    const { update } = renderChrome({ audioHint: "Click or Press a Key for Sound" });
+    const hint = screen.getByTestId("play-audio-unlock-hint");
+    expect(hint.textContent).toBe("Click or Press a Key for Sound");
+    // In the area that ends above an open debug panel, as the toolbar and Stats are.
+    const area = hint.closest(".pointer-events-none")!;
+    expect(area.contains(screen.getByRole("toolbar", { name: "Play Controls" }))).toBe(true);
+    expect(hint.closest(".pointer-events-auto")).toBeNull();
+    update({ audioHint: null });
+    expect(screen.queryByTestId("play-audio-unlock-hint")).toBeNull();
+  });
+
   it("has one button for the session's debug tools, or the only tool's own", () => {
     offerTools(["console", "inspector", "profiler"]);
     const { onToolsToggle, update } = renderChrome();
