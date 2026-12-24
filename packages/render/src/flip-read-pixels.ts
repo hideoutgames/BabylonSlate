@@ -1,5 +1,5 @@
-import type { Engine } from "@babylonjs/core/Engines/engine";
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
+import { hasGpuFences, readPixelsBehindFence } from "./gpu-fence";
 
 /**
  * Copy Babylon RGBA render targets to Canvas2D / PNG. A render target's rows are read bottom-up.
@@ -31,61 +31,24 @@ export function flipReadPixelsRgba(
   return flipped;
 }
 
-/** How often a fenced read asks whether the GPU has reached it, in ms: a preview's read settles before its next frame. */
-const FENCE_POLL_MS = 2;
-
-/** Settles once the GPU has passed `sync`, or its context is lost. */
-function fencePassed(gl: WebGL2RenderingContext, sync: WebGLSync): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const check = () => {
-      const status = gl.clientWaitSync(sync, 0, 0);
-      if (status === gl.TIMEOUT_EXPIRED) setTimeout(check, FENCE_POLL_MS);
-      else if (status === gl.WAIT_FAILED && !gl.isContextLost()) reject(new Error("The GPU never reached a pixel read."));
-      else resolve();
-    };
-    setTimeout(check, FENCE_POLL_MS);
-  });
-}
-
 /**
- * The RGBA8 pixels of a `target` just drawn, bottom row first, without holding the main thread for them: WebGL2 copies
- * into a pixel buffer behind a fence, which settles once the GPU has drawn the target, where `readPixels` waits there and
- * then for every queued draw and its programs' first use. Other engines read synchronously. The target may be drawn
- * again or disposed at once: the copy is of what it held. `out` (at least the frame's bytes) receives the pixels, which
- * are the start of it; without one they are a new array. Null when the context was lost meanwhile: there are no pixels.
+ * The RGBA8 pixels of a `target` just drawn, bottom row first, read behind a fence (`readPixelsBehindFence`); other
+ * Engines than WebGL2 read synchronously. The target may be drawn again or disposed at once. `out` (at least the frame's
+ * bytes) receives the pixels, which are the start of it; without one they are a new array. Null when the context was lost
+ * meanwhile: there are no pixels.
  */
 export function readDrawnTarget(target: RenderTargetTexture, out?: Uint8Array): Promise<ArrayBuffer | ArrayBufferView | null> {
-  const engine = target.getScene()?.getEngine() as (Engine & { _lazyClearArmed?: boolean }) | undefined;
-  const gl = engine?._gl as WebGL2RenderingContext | undefined;
+  const engine = target.getScene()?.getEngine();
   const wrapper = target.renderTarget;
-  if (!engine || !gl || !wrapper || engine.webGLVersion < 2 || typeof gl.fenceSync !== "function")
-    return Promise.resolve(target.readPixels(0, 0, out ?? null));
+  if (!engine || !wrapper || !hasGpuFences(engine)) return Promise.resolve(target.readPixels(0, 0, out ?? null));
   const { width, height } = target.getSize();
   const byteLength = width * height * 4;
-  const pixels = out ? out.subarray(0, byteLength) : new Uint8Array(byteLength);
-  const pack = gl.createBuffer();
   engine.bindFramebuffer(wrapper);
   try {
-    if (engine._lazyClearArmed) engine._flushLazyClear();
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER, byteLength, gl.STREAM_READ);
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    return readPixelsBehindFence(engine, width, height, out ? out.subarray(0, byteLength) : new Uint8Array(byteLength));
   } finally {
     engine.unBindFramebuffer(wrapper, true);
   }
-  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-  gl.flush();
-  const reached = sync ? fencePassed(gl, sync) : Promise.resolve();
-  return reached.then(() => {
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
-    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    return gl.isContextLost() ? null : pixels;
-  }).finally(() => {
-    gl.deleteSync(sync);
-    gl.deleteBuffer(pack);
-  });
 }
 
 /**

@@ -1,12 +1,12 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Constants } from "@babylonjs/core/Engines/constants";
-import type { Engine } from "@babylonjs/core/Engines/engine";
 import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWrapper";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { EffectRenderer, EffectWrapper } from "@babylonjs/core/Materials/effectRenderer";
 import { retainEngineEffect } from "./effect-bridge";
 import { withDrawingState } from "./engine-drawing-state";
+import { hasGpuFences, readPixelsBehindFence } from "./gpu-fence";
 
 const shaderName = "hapticEnvironmentBaseRadiance";
 {
@@ -77,17 +77,9 @@ const axes = [
   ],
 ] as const;
 
-/**
- * Reads the bound `target` (32 × 32 RGBA float) without stalling the main thread where the device allows: WebGL2
- * copies into a pixel buffer behind a fence (Babylon's `_readPixelsAsync`), which resolves once the GPU reaches it,
- * where a plain `readPixels` waits for every queued draw and shader link first. Other engines read synchronously.
- */
+/** Reads the bound `target` (32 × 32 RGBA float) behind a fence (`readPixelsBehindFence`); other Engines than WebGL2 read synchronously. */
 function readBoundTarget(engine: AbstractEngine, target: RenderTargetWrapper): Promise<ArrayBufferView | null> {
-  const gl = (engine as Engine)._gl as WebGL2RenderingContext | undefined;
-  if ((engine as Engine).webGLVersion >= 2 && typeof gl?.fenceSync === "function") {
-    const read = (engine as Engine)._readPixelsAsync(0, 0, 32, 32, gl.RGBA, gl.FLOAT, new Float32Array(32 * 32 * 4));
-    if (read) return read;
-  }
+  if (hasGpuFences(engine)) return readPixelsBehindFence(engine, 32, 32, new Float32Array(32 * 32 * 4));
   // Pinned BaseTexture.readPixels primitive: captures a 2D target and
   // restores its framebuffer synchronously.
   return engine._readTexturePixels(target.texture!, 32, 32, -1, 0, null, true);
