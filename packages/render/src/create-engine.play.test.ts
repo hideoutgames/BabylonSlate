@@ -100,6 +100,7 @@ import { prewarmMaterial, waterVariantBase } from "./material-compiler";
 import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary, ownedMaterialPreparation } from "./material-library";
 import { OwnedPostProcess } from "./owned-post-process";
+import { latentPreparationProgress } from "./scene-resource-progress";
 import { markSceneReadinessDirty, prewarmSceneMaterials, SCENE_DRIVER_COMPILE_TIMEOUT_MS, SCENE_FIRST_FRAME_TIMEOUT_MS, SCENE_SHADER_WARM_TIMEOUT_MS } from "./scene-perf";
 import { installTimerClock } from "./virtual-clock-test-fixtures";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -336,6 +337,29 @@ describe("Play createEngine view", () => {
     handle.resourceCache.flushUnreferenced();
     expect(handle.accountedGeometryBytes()).toBe(0);
     expect(isDisposedGpuTexture(cube)).toBe(true);
+  });
+
+  it("moves a latent preparation's progress on through the shaders it compiles, which come after its sources", async () => {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
+    handles.push(handle);
+    const materialDocuments = new Map(["stone", "moss"].map((name) => [name, createDefaultMaterialDocument(name)]));
+    const compiling: number[] = [];
+    const compile = NodeMaterial.prototype.forceCompilationAsync;
+    const progress: number[] = [];
+    const spy = vi.spyOn(NodeMaterial.prototype, "forceCompilationAsync").mockImplementation(function (this: NodeMaterial, ...args) {
+      compiling.push(progress.at(-1)!);
+      return compile.apply(this, args);
+    });
+    try {
+      const release = await handle.acquireSceneSources({ materialDocuments }, { prepare: true, warm: true, onProgress: (value) => progress.push(value) });
+      // The two Materials are the sources; compiling starts where they end.
+      expect(progress.slice(0, 2)).toEqual([latentPreparationProgress("sources", 0.5), latentPreparationProgress("sources", 1)]);
+      expect(compiling.length).toBeGreaterThan(0);
+      expect(compiling[0]).toBe(latentPreparationProgress("shaders"));
+      expect(progress).toEqual([...progress].sort((left, right) => left - right));
+      expect(progress.at(-1)).toBe(latentPreparationProgress("shaders", 1));
+      release();
+    } finally { spy.mockRestore(); }
   });
 
   it("accounts the geometry of primitives, once where actors share it, and lets it go when they despawn", async () => {

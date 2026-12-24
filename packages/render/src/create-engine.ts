@@ -64,6 +64,7 @@ import { markLatticeComponentRoot } from "./lattice-deformer";
 import { isTransformOnlySceneEdit } from "./scene-transform-edit";
 import { isLightValueOnlySceneEdit } from "./light-edit";
 import type { SceneLayerLoadIdentity, SceneLoadCount } from "./scene-load-readiness";
+import { countFraction, latentPreparationProgress } from "./scene-resource-progress";
 import { prepareSceneStream } from "./scene-stream-preparation";
 import { captureMeshSourceAssets, type SceneSourceAssets } from "./scene-source-assets";
 import { SceneSourceRegistry, type SceneSourceChange } from "./scene-source-registry";
@@ -4624,7 +4625,8 @@ function initializeEngine(
           });
           let done = 0;
           const total = textures.length + (prepared.materialDocuments?.size ?? 0) + (prepared.assets?.modelSources?.size ?? 0);
-          const completed = () => preparation.onProgress?.(++done / total);
+          const warm = Boolean(options.playMode && preparation.warm);
+          const completed = () => preparation.onProgress?.(warm ? latentPreparationProgress("sources", ++done / total) : ++done / total);
           if (textures.length) check();
           await prepareTogether(preparation.signal, textures.map(({ guid, bytes, isCube, sampling }) => (signal) => {
             const size = prepared.assets?.texturePixelSizes?.get(guid);
@@ -4680,8 +4682,9 @@ function initializeEngine(
           }), completed);
           // What a latent spawn (Spawn Actor, a Class load) prepared compiles now, against the current lighting,
           // so it resolves with the actor's variants ready; anything this misses is hidden per mesh until it compiles.
-          if (options.playMode && preparation.warm) {
-            await warmSpawnables(scene, { materials: spawnableMaterials, containers: spawnableContainers }, check);
+          if (warm) {
+            await warmSpawnables(scene, { materials: spawnableMaterials, containers: spawnableContainers }, check,
+              { onProgress: (count) => preparation.onProgress?.(latentPreparationProgress("shaders", countFraction(count))) });
             // Its Particle Systems too: each the library gained with it is prepared unstarted and drawn, in steady
             // frames within the first-draw budget, so a spawn neither builds, links nor first-draws its programs. They
             // stay compiled until this scope and every other holder let go.
@@ -4690,7 +4693,8 @@ function initializeEngine(
               const warmOwner = {};
               nativeReleases.push(() => particleService.releaseWarmSystems(warmOwner));
               await particleService.warmSpawnableSystems(warmOwner, systems,
-                new Set(systems.filter((guid) => !heldParticleSystems.has(guid))));
+                new Set(systems.filter((guid) => !heldParticleSystems.has(guid))),
+                (count) => preparation.onProgress?.(latentPreparationProgress("particles", countFraction(count))));
               check();
             }
           }

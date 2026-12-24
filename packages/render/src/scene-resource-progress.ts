@@ -14,10 +14,24 @@ const PARTS: Readonly<Record<SceneResourcePart, readonly [from: number, to: numb
   firstFrame: [0.85, 1],
 };
 
+const within = ([from, to]: readonly [from: number, to: number], fraction: number): number => from + (to - from) * Math.min(1, Math.max(0, fraction));
+
 /** `fraction` of `part`, as progress through all of them (0 to 1). The main Scene's load and a streamed Scene's share this scale. */
 export function sceneResourceProgress(part: SceneResourcePart, fraction = 0): number {
-  const [from, to] = PARTS[part];
-  return from + (to - from) * Math.min(1, Math.max(0, fraction));
+  return within(PARTS[part], fraction);
+}
+
+/** What a latent preparation (a load handle, Spawn Actor's cold load) does before anything of it spawns, in order. */
+export type LatentPreparationPart = "sources" | "shaders" | "particles";
+
+const LATENT_PARTS: Readonly<Record<LatentPreparationPart, readonly [from: number, to: number]>> = {
+  sources: [0, 0.4],
+  shaders: [0.4, 0.85],
+  particles: [0.85, 1],
+};
+
+export function latentPreparationProgress(part: LatentPreparationPart, fraction = 0): number {
+  return within(LATENT_PARTS[part], fraction);
 }
 
 export function countFraction({ done, total }: SceneLoadCount): number {

@@ -70,6 +70,7 @@ import { compileMaterialPlan } from "./material-compiler";
 import { sceneMultisampleCount, sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
 import { AUTHORED_LIGHT_PREFIX } from "./scene-illumination";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
+import { latentPreparationProgress } from "./scene-resource-progress";
 import { isAtlasShadow } from "./shadow-atlas";
 import { findSceneShadowController } from "./shadow-controller";
 import { awaitsFirstDraw } from "./shadow-first-draw";
@@ -1111,12 +1112,14 @@ describe("a particle effect spawned during gameplay", () => {
     await settle(world);
     world.driver.arm();
     let release: (() => void) | undefined;
-    const preparation = world.handle.acquireSceneSources({ particleLibrary: flash, materialDocuments: documents }, { prepare: true, warm: true })
+    const progress: number[] = [];
+    const preparation = world.handle.acquireSceneSources({ particleLibrary: flash, materialDocuments: documents }, { prepare: true, warm: true, onProgress: (value) => progress.push(value) })
       .then((released) => { release = released; });
     // While its programs link (pending under the parallel driver), the world keeps drawing and the preparation waits.
     const whilePending = { rendered: 0, frames: 0 };
     for (let index = 0; index < PENDING_FRAMES; index++, whilePending.frames++) if ((await world.frame()).view?.rendered) whilePending.rendered++;
     const resolvedWhilePending = release !== undefined;
+    const progressWhilePending = progress.at(-1);
     world.driver.release();
     for (let index = 0; index < 30 && !release; index++) await world.frame();
     await preparation;
@@ -1136,6 +1139,9 @@ describe("a particle effect spawned during gameplay", () => {
     for (let index = 0; index < 2; index++) await world.frame();
     const held = programs.map((effect) => effect._refCount);
     release!();
+    // The wait for its first draw is the last part of the preparation's progress, done only as it resolves.
+    expect(model === "parallel" ? progressWhilePending : latentPreparationProgress("particles")).toBeLessThanOrEqual(latentPreparationProgress("particles"));
+    expect(progress.at(-1)).toBe(latentPreparationProgress("particles", 1));
     expect({ whilePending, resolvedWhilePending: model === "parallel" ? resolvedWhilePending : false, programs: programs.length > 0, drawn: drawn.every(Boolean),
       warmLeft, spawn, released: programs.map((effect) => effect._refCount) })
       .toEqual({ whilePending: { rendered: PENDING_FRAMES, frames: PENDING_FRAMES }, resolvedWhilePending: false, programs: true, drawn: true,

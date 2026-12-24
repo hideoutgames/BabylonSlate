@@ -4,7 +4,7 @@ import {
 import { assetRefTypeLabel } from "./asset-ref-picker-types";
 import { danglingEnumValueMessage } from "./enum-member-messages";
 import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
-import { nodePreloadSetting, nodePreloadsPick } from "@haptic/assets";
+import { isPreloadingNodeType, NODE_PRELOAD_SETTINGS, nodePreloadsPick, type PreloadingNodeType } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
 import { inputAssetLabels } from "./input-asset-catalog";
 import { projectCustomEasingCurves } from "./custom-easing-curves";
@@ -1045,7 +1045,7 @@ export function sequencePropertyRows(
   return pinListCountRows(typeId, data, "Outputs", onPatch);
 }
 
-const PRELOAD_ROWS: Readonly<Record<string, { label: string; description: string }>> = {
+const PRELOAD_ROWS: Readonly<Record<PreloadingNodeType, { label: string; description: string }>> = {
   "actor.spawn": {
     label: "Preload Class",
     description: "On, the picked Class loads with the graph's owner (Hard). Off, it is Soft (Load on Demand) and loads when it first spawns.",
@@ -1062,12 +1062,12 @@ export function nodePreloadPropertyRows(
   data: Record<string, unknown>,
   onPatch: (patch: Record<string, unknown>) => void,
 ): PropertyRow[] {
-  const setting = nodePreloadSetting(typeId);
-  if (!setting) return [];
+  if (!isPreloadingNodeType(typeId)) return [];
+  const setting = NODE_PRELOAD_SETTINGS[typeId];
   return [{
     kind: "boolean",
     id: setting.property,
-    ...PRELOAD_ROWS[typeId]!,
+    ...PRELOAD_ROWS[typeId],
     value: nodePreloadsPick(setting, data),
     defaultValue: true,
     onChange: (value) => onPatch({ [setting.property]: value }),

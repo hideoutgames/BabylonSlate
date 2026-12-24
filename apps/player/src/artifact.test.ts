@@ -4,6 +4,7 @@ import {
   createActor,
   createDefaultScene,
   createDefaultSceneLayer,
+  createText2DComponent,
   DEFAULT_RENDER_PROJECT_SETTINGS,
   normalizeScene,
   normalizeSceneLayer,
@@ -566,38 +567,79 @@ describe("demand-driven exported sources", () => {
     } finally { game.dispose?.(); }
   });
 
-  it("counts a Scene's load by the bytes of its files as each arrives, not by how many there are", async () => {
-    const scene = encoder.encode(JSON.stringify(createDefaultScene()));
-    const small = Array.from({ length: 4 }, (_, index) => ({ guid: `small-${index}`, type: "Texture", sceneGuid: "b", bytes: new Uint8Array(1000 + index), requiredDependencies: [] }));
-    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
-      { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, dependencies: ["b"], requiredDependencies: [] },
-      { guid: "b", type: "Scene", sceneGuid: "b", bytes: scene, requiredDependencies: ["large", ...small.map((asset) => asset.guid)] },
-      { guid: "large", type: "Texture", sceneGuid: "b", bytes: new Uint8Array(1_000_000), requiredDependencies: [] },
-      ...small,
-    ] });
-    if (!exported.ok) throw new Error(exported.error);
-    const largePath = exported.value.manifest.assets.find((asset) => asset.guid === "large")!.path;
-    let deliver!: () => void;
-    const large = new Promise<void>((resolve) => { deliver = resolve; });
-    const game = await loadGameFromHttp("https://offline.local/", async input => {
-      const path = new URL(String(input)).pathname.slice(1);
-      if (path === largePath) await large;
-      const bytes = exported.value.files.get(path);
-      return new Response(body(bytes), { status: bytes ? 200 : 404 });
+  describe("a Scene load's progress", () => {
+    /** Loads Scene `b` from a host that sends one of its files piece by piece, as the test asks. */
+    async function loadingScene(assets: Parameters<typeof exportGame>[0]["assets"], heldGuid: string, content: Uint8Array) {
+      const scene = encoder.encode(JSON.stringify(createDefaultScene()));
+      const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
+        { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, dependencies: ["b"], requiredDependencies: [] },
+        ...assets,
+      ] });
+      if (!exported.ok) throw new Error(exported.error);
+      const heldPath = exported.value.manifest.assets.find((asset) => asset.guid === heldGuid)!.path;
+      let pipe!: ReadableStreamDefaultController<Uint8Array>;
+      const held = new ReadableStream<Uint8Array>({ start: (controller) => { pipe = controller; } });
+      const reads: string[] = [];
+      const game = await loadGameFromHttp("https://offline.local/", async input => {
+        const path = new URL(String(input)).pathname.slice(1);
+        reads.push(path);
+        if (path === heldPath) return new Response(held, { status: 200 });
+        const bytes = exported.value.files.get(path);
+        return new Response(body(bytes), { status: bytes ? 200 : 404 });
+      });
+      const reported: number[] = [];
+      const loading = game.acquireScene!("b", { consumer: "level", signal: new AbortController().signal, onProgress: ({ completed, total }) => reported.push(completed / total) });
+      const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+      await vi.waitFor(() => expect(reads).toContain(heldPath));
+      await settled();
+      return { game, loading, reported, share: () => reported.at(-1)!, async send(from: number, to: number) {
+        pipe.enqueue(content.slice(from * content.length, to * content.length));
+        if (to === 1) pipe.close();
+        await settled();
+      } };
+    }
+
+    it("counts bytes as they arrive, so it moves within a large file and hardly for many small ones", async () => {
+      const large = new Uint8Array(1_000_000);
+      const small = Array.from({ length: 4 }, (_, index) => ({ guid: `small-${index}`, type: "Texture", sceneGuid: "b", bytes: new Uint8Array(1000 + index), requiredDependencies: [] }));
+      const { game, loading, share, send } = await loadingScene([
+        { guid: "b", type: "Scene", sceneGuid: "b", bytes: encoder.encode(JSON.stringify(createDefaultScene())), requiredDependencies: ["large", ...small.map((asset) => asset.guid)] },
+        { guid: "large", type: "Texture", sceneGuid: "b", bytes: large, requiredDependencies: [] },
+        ...small,
+      ], "large", large);
+      try {
+        // The Scene and its four small Textures are here.
+        expect(share()).toBeGreaterThan(0);
+        expect(share()).toBeLessThan(0.05);
+        await send(0, 0.5);
+        expect(share()).toBeGreaterThan(0.45);
+        expect(share()).toBeLessThan(0.55);
+        await send(0.5, 1);
+        (await loading).release();
+        expect(share()).toBe(1);
+      } finally { game.dispose?.(); }
     });
-    try {
-      const reported: Array<{ completed: number; total: number }> = [];
-      const loading = game.acquireScene!("b", { consumer: "level", signal: new AbortController().signal, onProgress: (progress) => reported.push(progress) });
-      // The Scene and its four small Textures.
-      await vi.waitFor(() => expect(reported).toHaveLength(5));
-      const share = () => reported.at(-1)!.completed / reported.at(-1)!.total;
-      expect(share()).toBeGreaterThan(0);
-      expect(share()).toBeLessThan(0.1);
-      expect(new Set(reported.map((progress) => progress.total)).size).toBe(1);
-      deliver();
-      (await loading).release();
-      expect(share()).toBe(1);
-    } finally { deliver(); game.dispose?.(); }
+
+    it("expects a Font's own file before the Scene's text shows it is needed, so finding it does not stop the load's progress", async () => {
+      const face = new Uint8Array(1_000_000).fill(7);
+      const text = createText2DComponent("label-text");
+      text.properties.fontAssetGuid = "face";
+      const { game, loading, reported, share, send } = await loadingScene([
+        { guid: "b", type: "Scene", sceneGuid: "b", bytes: encoder.encode(JSON.stringify({ ...createDefaultScene(), actors: [createActor("label", "Label", { components: [text] })] })), requiredDependencies: ["face"] },
+        { guid: "face", type: "Font", sceneGuid: "b", bytes: face, requiredDependencies: [] },
+      ], "face", face);
+      try {
+        // The documents are here, the Font is not.
+        expect(share()).toBeLessThan(0.05);
+        await send(0, 0.5);
+        expect(share()).toBeGreaterThan(0.45);
+        expect(share()).toBeLessThan(0.55);
+        await send(0.5, 1);
+        (await loading).release();
+        expect(share()).toBe(1);
+        expect(reported).toEqual([...reported].sort((left, right) => left - right));
+      } finally { game.dispose?.(); }
+    });
   });
 
   it("reads an updated build past a browser cache that holds the last one", async () => {

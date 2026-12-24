@@ -31,6 +31,7 @@ import type { ScriptBundleEntry } from "@haptic/bridge";
 import { exportedAssetName } from "./asset-names";
 import type { DecoderPrefetch } from "./decoder-prefetch";
 import { DocumentCache, type CachedDocument } from "./document-cache";
+import { createFileProgress, fileWeight, type FileProgress } from "./file-progress";
 import {
   AssetLoadingService,
   complexCollisionModelGuids,
@@ -105,8 +106,6 @@ export type LoadedGame = {
   /** Binary Landscape (`HPLD`) and Foliage (`HPFG`) component chunks keyed by `<ownerGuid>:<chunkId>`. */
   componentChunks: Map<string, Uint8Array>;
 };
-/** What a data file weighs in a load's progress besides its bytes: many small files take their requests' time. */
-const REQUEST_WEIGHT_BYTES = 4096;
 
 function textFromFiles(files: Map<string, Uint8Array>, name: string): string {
   const bytes = files.get(name);
@@ -178,6 +177,8 @@ export async function loadGameFromFiles(
   const projectId = options.baseUrl ?? `memory-export:${manifest.project?.name ?? "game"}`;
   /** `Scene "Second" (Levels/Second.hasset)`; an asset the export cannot name reads as its type and guid. */
   const named = (entry: GameAssetIndexEntry) => exportedAssetName(entry, (guid) => entries.get(guid)) ?? `${entry.type} ${entry.guid}`;
+  /** Loads that show progress, told how much of a data file is here as it downloads. */
+  const arrivals = new Set<FileProgress["arrived"]>();
   async function readResponse(entry: GameAssetIndexEntry, response: Response): Promise<Uint8Array> {
     readMetrics.operations++;
     readMetrics.fullReads++;
@@ -205,6 +206,7 @@ export async function loadGameFromFiles(
         if (offset + chunk.value.byteLength > expected) throw new Error(`${named(entry)} has a data file ${entry.path} longer than its catalog byte length (${expected}).`);
         bytes.set(chunk.value, offset);
         offset += chunk.value.byteLength;
+        for (const arrival of arrivals) arrival(entry.guid, offset);
       }
       if (offset !== expected) throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${offset}).`);
       return bytes;
@@ -434,7 +436,7 @@ export async function loadGameFromFiles(
       },
     }, { signal, priority, dependencies: "none" });
   }
-  async function prepare(scope: AssetLoadScope, roots: string[], signal?: AbortSignal, onProgress?: (progress: { completed: number; total: number }) => void, priority: AssetLoadPriority = "gameplay", requestedFonts?: ReadonlyMap<string, ReadonlySet<"facetype" | "msdf" | "bitmap">>) {
+  async function prepare(scope: AssetLoadScope, roots: string[], signal?: AbortSignal, progress = createFileProgress(), priority: AssetLoadPriority = "gameplay", requestedFonts?: ReadonlyMap<string, ReadonlySet<"facetype" | "msdf" | "bitmap">>) {
     const closure = new Set<string>();
     const visit = (id: string) => { if (closure.has(id)) return; closure.add(id); for (const dependency of entries.get(id)?.requiredDependencies ?? []) visit(dependency); };
     for (const root of roots) visit(root);
@@ -457,19 +459,14 @@ export async function loadGameFromFiles(
       load: async () => ({ value: { decodedBytes: 0, publish() {} } }),
     } : undefined, { signal, priority, dependencies: "none" });
     const documentIds = [...closure];
-    // Progress counts bytes, so one large Texture weighs what it takes to fetch, and each file as a request besides.
-    // Every file of a pass is asked for before the first arrives, so `total` holds them all by then.
-    let completed = 0, total = 0;
-    const load = async (id: string, metadataOnly = false) => {
-      const entry = entries.get(id);
-      const weight = entry?.path && !metadataOnly ? REQUEST_WEIGHT_BYTES + (entry.byteLength ?? 0) : 0;
-      total += weight;
-      const asset = await acquire(id, metadataOnly);
-      completed += weight;
-      onProgress?.({ completed, total });
-      return asset;
-    };
-    const prepared = await Promise.all(documentIds.map(id => load(id, entries.get(id)?.type === "Font")));
+    const isFont = (id: string) => entries.get(id)?.type === "Font";
+    // A Font's metadata is in the catalog, so the document pass reads no file for it.
+    const load = (id: string) => progress.track(id, fileWeight(entries.get(id)), acquire(id));
+    // Which files its Fonts and Models need shows once the documents are here: until then the load expects all of them.
+    const sidecars = documentIds.flatMap(id => isFont(id) ? [id, fontFacetypeExportGuid(id), fontMsdfExportGuid(id), fontMsdfAtlasExportGuid(id)]
+      : entries.get(id)?.type === "Model" ? [complexCollisionExportGuid(id)] : []);
+    progress.expect(sidecars.reduce((sum, id) => sum + fileWeight(entries.get(id)), 0));
+    const prepared = await Promise.all(documentIds.map(id => isFont(id) ? acquire(id, true) : load(id)));
     for (const asset of prepared) for (const [guid, mode] of documentTextFonts(asset.document)) requireFont(guid, mode);
     const inheritModes = (guid: string, selected: ReadonlySet<"facetype" | "msdf" | "bitmap">, seen = new Set<string>()) => {
       if (seen.has(guid)) return;
@@ -499,6 +496,7 @@ export async function loadGameFromFiles(
     // A Model's collision triangles are a separate cached representation, cooked
     // only when a Scene/Class in this closure uses Use Complex Collision.
     const needsCollision = complexCollisionModelGuids([...prepared.map(asset => asset.document), ...scripts]);
+    progress.expect(0);
     const collisions = documentIds.flatMap((id, index) => {
       const model = prepared[index]!.model;
       if (!model || !needsCollision.has(id)) return [];
@@ -507,7 +505,7 @@ export async function loadGameFromFiles(
       return [acquireCollision(scope, id, model, signal, priority)];
     });
     const extra = await Promise.all([
-      ...extraMetadata.map(id => load(id, entries.get(id)?.type === "Font")),
+      ...extraMetadata.map(id => isFont(id) ? acquire(id, true) : load(id)),
       ...[...variants].map(id => { closure.add(id); return load(id); }),
       ...collisions,
     ]);
@@ -523,8 +521,11 @@ export async function loadGameFromFiles(
     const scope = service.createScope(consumer);
     liveScopes.add(scope);
     const release = () => { liveScopes.delete(scope); scope.dispose(); };
-    try { const assetGuids = await prepare(scope, ids, signal, onProgress, priority, fontModes); return { release, assetGuids }; }
+    const progress = createFileProgress(onProgress);
+    if (onProgress) arrivals.add(progress.arrived);
+    try { const assetGuids = await prepare(scope, ids, signal, progress, priority, fontModes); return { release, assetGuids }; }
     catch (error) { release(); throw error; }
+    finally { arrivals.delete(progress.arrived); }
   };
   game.acquireScene = async (guid, request) => {
     const source = await game.acquireAssets!([guid], request);

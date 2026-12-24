@@ -121,6 +121,24 @@ describe("additive scene streaming", () => {
     } finally { runtime.stop(); }
   });
 
+  it("reads the next Scene's progress, not a loaded Scene's, as Change Scene removes a streamed Scene's actors", async () => {
+    const { runtime, commands, left } = await setup({
+      acquireScene: async () => ({ scene: { ...createDefaultScene(), actors: [createActor("kid", "Kid", { classId: "Leaver" })] }, release: () => {} }),
+      scripts: [{ classId: "Leaver", parentClassId: "Actor", assetGuid: "leaver-script", anchors: [],
+        source: `export function gone(ctx) { ctx.log("log", "Script", "progress " + ctx.getSceneLoadingProgress()); }`,
+        entryPoints: [{ name: "gone", event: "onDestroyed", isAsync: false }] }],
+    });
+    try {
+      const loading = runtime.loadSceneStream(left);
+      acknowledge(runtime, await realized(commands, "left"));
+      await loading;
+      const change = runtime.changeSceneAsync("next");
+      const read = () => commands.flatMap((command) => command.type === "log" && command.message.startsWith("progress ") ? [command.message] : []);
+      await vi.waitFor(() => expect(read()).toEqual(["progress 0.4"]));
+      change.catch(() => {});
+    } finally { runtime.stop(); }
+  });
+
   it("cancels cold loading before realization and releases an ignored cancellation's late source", async () => {
     let complete!: (value: { scene: SerializedScene; release: () => void }) => void;
     const release = vi.fn();

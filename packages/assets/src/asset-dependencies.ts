@@ -51,6 +51,9 @@ import { spriteValueAssetGuid } from "./texture-sprite";
 /** Header dependency metadata layout this engine writes and reads (`.hasset` headers, export catalogs). */
 export const ASSET_DEPENDENCY_METADATA_VERSION = 1;
 
+/** The nodes with a `NodePreloadSetting`. */
+export type PreloadingNodeType = "actor.spawn" | "scene.change";
+
 /** A node setting that says whether what is picked on one of the node's pins loads with the graph's owner. */
 export interface NodePreloadSetting {
   /** The pin the Class or asset is picked on. */
@@ -65,13 +68,13 @@ export interface NodePreloadSetting {
  * dependency of the graph's owner, so it is prepared before the node runs. Off, it is Soft (Load on Demand): shipped,
  * and loaded when the node runs.
  */
-const NODE_PRELOAD_SETTINGS: Readonly<Record<string, NodePreloadSetting>> = {
+export const NODE_PRELOAD_SETTINGS: Readonly<Record<PreloadingNodeType, NodePreloadSetting>> = {
   "actor.spawn": { pin: "classId", property: "preloadClass" },
   "scene.change": { pin: "scene", property: "preloadScene" },
 };
 
-export function nodePreloadSetting(nodeType: string): NodePreloadSetting | undefined {
-  return Object.hasOwn(NODE_PRELOAD_SETTINGS, nodeType) ? NODE_PRELOAD_SETTINGS[nodeType] : undefined;
+export function isPreloadingNodeType(nodeType: string): nodeType is PreloadingNodeType {
+  return Object.hasOwn(NODE_PRELOAD_SETTINGS, nodeType);
 }
 
 /** Whether a node with these properties preloads what is picked on its `setting.pin`. */
@@ -564,7 +567,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         // An asset or Class picked on an input pin, at any depth of its literal, always loads with the owner (any
         // node type, wired or not). The exceptions are the user's explicit Soft (Load on Demand) choices for one pin:
         // Spawn Actor's Class with Preload Class off and Change Scene's Scene with Preload Scene off.
-        const preload = nodePreloadSetting(nodeType);
+        const preload = isPreloadingNodeType(nodeType) ? NODE_PRELOAD_SETTINGS[nodeType] : undefined;
         const literalNeeded = (pinId: string): boolean => needed
           || !(preload?.pin === pinId && !nodePreloadsPick(preload, properties));
         for (const pin of pins) {
