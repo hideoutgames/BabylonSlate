@@ -289,8 +289,8 @@ export interface ProjectSettings {
   /** Named export presets; each may override plugin enablement (layer 3). */
   exportPresets: ExportPreset[];
   /**
-   * The Scalability this project's packages start with instead of the packaging device's
-   * (`packagedScalability`); null until first turned on.
+   * The quality groups this project's packages start with instead of the packaging device's
+   * (`packagedScalability`); null while it sets none.
    */
   exportScalability: ExportScalability | null;
   /**

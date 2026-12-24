@@ -1,5 +1,8 @@
 import type { Diagnostic } from "@haptic/scripting";
 
+/** The graph id of a problem in Project Settings (a setting that names a deleted asset), which no document holds. */
+export const PROJECT_SETTINGS_GRAPH_ID = "Project Settings";
+
 export function shouldPublishGraphDiagnostics(options: {
   documentId: string;
   activeDocumentId: string | null | undefined;

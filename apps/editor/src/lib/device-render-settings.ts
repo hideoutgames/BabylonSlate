@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import {
-  DEFAULT_QUALITY_LEVEL, RENDER_QUALITY_PROFILES, resolveRenderingQuality, resolveRenderSettings,
-  type QualityLevel, type RenderProjectSettings, type RenderSettings, type ScalabilitySettings,
+  DEFAULT_QUALITY_LEVEL, exportScalabilityGroups, QUALITY_GROUP_LABELS, QUALITY_GROUPS, RENDER_QUALITY_PROFILES, resolveRenderingQuality, resolveRenderSettings,
+  type ExportScalability, type QualityGroup, type QualityLevel, type RenderProjectSettings, type RenderSettings, type ScalabilitySettings,
 } from "@haptic/core";
 import { getAppSettingsSnapshot, useScalabilitySettings } from "../context/app-settings-context";
 
-/** This device's Scalability (Engine Settings) as it is now: what Play starts from, and a package or Preview Build unless the project sets its own. */
+/** This device's Scalability (Engine Settings) as it is now: what Play starts from, and a package or Preview Build for the groups the project does not set. */
 export function deviceScalability(): ScalabilitySettings {
   return getAppSettingsSnapshot().settings.scalability;
 }
@@ -29,6 +29,17 @@ export function useRenderSettings(project: RenderProjectSettings | undefined): R
 export function useRenderSettings(project: RenderProjectSettings | undefined): RenderSettings | undefined {
   const scalability = useScalabilitySettings();
   return useMemo(() => (project ? resolveRenderSettings(project, scalability) : undefined), [project, scalability]);
+}
+
+/** The quality groups a package takes from the device that makes it, as the project sets no value of theirs. */
+export function groupsFollowingDevice(own: ExportScalability | null | undefined): QualityGroup[] {
+  const set = exportScalabilityGroups(own);
+  return QUALITY_GROUPS.filter((group) => !set.includes(group));
+}
+
+/** `Water, Lighting`: groups as their settings name them. */
+export function qualityGroupList(groups: readonly QualityGroup[]): string {
+  return groups.map((group) => QUALITY_GROUP_LABELS[group]).join(", ");
 }
 
 /** A quality level or Custom, as the settings name it. */

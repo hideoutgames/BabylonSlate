@@ -23,8 +23,8 @@ import {
 
 /**
  * Scalability: every quality group and the Shadows settings. They belong to the device (its Engine Settings): the editor
- * and Play use the values of the device they run on, and packaging bakes the packaging device's values, or the
- * project's own for its packages (`ExportScalability`), into the game, which starts with them on every device. The
+ * and Play use the values of the device they run on, and packaging bakes the packaging device's values, with
+ * the groups the project sets for its packages (`ExportScalability`), into the game, which starts with them on every device. The
  * device decides quality and cost; the project decides methods and content-dependent values (its Anti-Aliasing Method,
  * shadow defaults and Occlusion Culling).
  */
@@ -68,8 +68,8 @@ export function defaultScalabilitySettings(): ScalabilitySettings {
 
 /**
  * What a device stores of its Scalability (`storedScalabilitySettings`): the groups someone changed there. A group at a
- * level holds only the level, and a Custom one its level and the values that differ from it. A project stores its own
- * for its packages the same way, with every group (`storedExportScalability`).
+ * level holds only the level, and a Custom one its level and the values that differ from it. A project stores the
+ * groups it sets for its packages the same way (`storedExportScalability`).
  */
 export interface StoredScalabilitySettings {
   quality?: { [K in keyof RenderingQuality]?: Partial<RenderingQuality[K]> };
@@ -123,30 +123,58 @@ export function normalizeScalabilitySettings(value: unknown): ScalabilitySetting
 }
 
 /**
- * The project's own Scalability for its packages (Project Settings → Export → Packaged Scalability): while `enabled`,
- * packages and Preview Builds start with it whichever device makes them. The values stay while it is off.
+ * The quality groups the project sets for its packages (Project Settings → Export → Packaged Scalability), each whole:
+ * packages and Preview Builds start with them whichever device makes them, and take every other group from the device
+ * that does.
  */
-export interface ExportScalability extends ScalabilitySettings {
-  enabled: boolean;
+export interface ExportScalability {
+  quality?: Partial<RenderingQuality>;
+  shadows?: ShadowScalabilitySettings;
 }
 
-/** Null until the project first turned it on. */
+/** `groups` of `from`, in the order they are listed; null without any. */
+function pickGroups(from: ExportScalability, groups: readonly QualityGroup[]): ExportScalability | null {
+  const quality = Object.fromEntries(QUALITY_GROUPS.flatMap((group) => (group !== "shadows" && groups.includes(group) ? [[group, from.quality?.[group]]] : [])));
+  const picked: ExportScalability = {
+    ...(Object.keys(quality).length > 0 ? { quality } : {}),
+    ...(groups.includes("shadows") ? { shadows: from.shadows } : {}),
+  };
+  return groups.length > 0 ? picked : null;
+}
+
+/** The groups the project sets, in the order they are listed. */
+export function exportScalabilityGroups(own: ExportScalability | null | undefined): QualityGroup[] {
+  return QUALITY_GROUPS.filter((group) => (group === "shadows" ? own?.shadows : own?.quality?.[group]) !== undefined);
+}
+
+/** `own` with `groups` as `settings` has them. */
+export function withExportGroups(own: ExportScalability | null, settings: ScalabilitySettings, groups: readonly QualityGroup[]): ExportScalability | null {
+  return pickGroups(packagedScalability(withoutExportGroups(own, groups), settings), [...exportScalabilityGroups(own), ...groups]);
+}
+
+/** `own` without `groups`, which follow the packaging device again; null once none is left. */
+export function withoutExportGroups(own: ExportScalability | null, groups: readonly QualityGroup[]): ExportScalability | null {
+  return own && pickGroups(own, exportScalabilityGroups(own).filter((group) => !groups.includes(group)));
+}
+
+/** Null while the project sets no group. */
 export function normalizeExportScalability(value: unknown): ExportScalability | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  return { enabled: (value as Partial<ExportScalability>).enabled === true, ...normalizeScalabilitySettings(value) };
+  const { quality, shadows } = isRecord(value) ? value : {};
+  const stored: Record<string, unknown> = { ...(isRecord(quality) ? quality : {}), shadows };
+  return pickGroups(normalizeScalabilitySettings(value), QUALITY_GROUPS.filter((group) => isRecord(stored[group])));
 }
 
 /**
  * What `project.json` holds of it: as on a device, a group at a level is only its level, so the project's packages
  * follow that level as later versions tune it.
  */
-export function storedExportScalability(own: ExportScalability | null): (StoredScalabilitySettings & { enabled: boolean }) | null {
-  return own && { enabled: own.enabled, ...storedScalabilitySettings(own, QUALITY_GROUPS) };
+export function storedExportScalability(own: ExportScalability | null): StoredScalabilitySettings | null {
+  return own && storedScalabilitySettings(packagedScalability(own, DEFAULT_SCALABILITY_SETTINGS), exportScalabilityGroups(own));
 }
 
-/** The Scalability a package starts with: the project's own while it is on, else the packaging device's. */
+/** The Scalability a package starts with: the project's groups, and the packaging device's others. */
 export function packagedScalability(own: ExportScalability | null | undefined, device: ScalabilitySettings): ScalabilitySettings {
-  return own?.enabled ? { quality: own.quality, shadows: own.shadows } : device;
+  return own ? { quality: { ...device.quality, ...own.quality }, shadows: own.shadows ?? device.shadows } : device;
 }
 
 /** The one place a project's rendering settings and a device's Scalability become what renders. */

@@ -23,6 +23,7 @@ import {
   MaterialRenderControlProvider,
   useMaterialRenderControl,
 } from "./material-render-control-context";
+import { ValidationProvider, useValidation } from "./validation-context";
 
 function sampledRock() {
   const doc = createDefaultMaterialDocument("Rock");
@@ -149,6 +150,7 @@ const assetRegistry = {
 };
 
 vi.mock("./document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
+  activeDocumentId: "material:assets/Rock.material.hasset",
   openDocuments: [
     {
       id: "material:assets/Rock.material.hasset",
@@ -343,6 +345,27 @@ describe("MaterialEditingProvider preview isolation", () => {
     harness.readAssetChunk.mockImplementation(async (_path, chunkId) => chunkId === "document" ? new TextEncoder().encode(JSON.stringify({ name: "Saved Wave", nodes: [], edges: [], inputs: [], outputs: [] })) : null);
     mount();
     await waitFor(() => expect(harness.libraryOptions?.functions?.()).toMatchObject({ wave: { name: "Saved Wave" } }));
+  });
+
+  it("counts a missing Material Function's error, but none while its functions still load", async () => {
+    harness.content!.nodes.push({ id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "wave" } });
+    const wave = { path: "assets/Wave.material-function.hasset", header: { guid: "wave", type: "MaterialFunction", payload: {} } };
+    harness.functionAssets = [wave];
+    harness.readAssetChunk.mockImplementation(async (_path, chunkId) => chunkId === "document" ? new TextEncoder().encode(JSON.stringify({ name: "Saved Wave", nodes: [], edges: [], inputs: [], outputs: [] })) : null);
+    const missing: boolean[] = [];
+    function Counted() {
+      const { openErrors } = useValidation();
+      missing.push(openErrors.some(({ diagnostic }) => diagnostic.code === "material.function.missing"));
+      return null;
+    }
+    const tree = () => <ValidationProvider scopeKey="material:assets/Rock.material.hasset">{materialTree(true, <><AttachCanvas /><Counted /></>)}</ValidationProvider>;
+    const view = render(tree());
+    await waitFor(() => expect(harness.libraryOptions?.functions?.()).toMatchObject({ wave: { name: "Saved Wave" } }));
+    expect(missing).not.toContain(true);
+    harness.functionAssets = [];
+    harness.registryEpoch += 1;
+    view.rerender(tree());
+    await waitFor(() => expect(missing.at(-1)).toBe(true));
   });
 
   it("does not reload saved Material Functions when the registry epoch advances without function changes", async () => {

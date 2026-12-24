@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   documents: [] as OpenDocument[],
   phone: false,
   errorCount: 0,
+  openErrors: [] as { diagnostic: Diagnostic; scopeKey: string }[],
   activeId: "first",
   canPlay: false,
   sceneViewportLoading: false,
@@ -87,11 +88,13 @@ vi.mock("../context/play-context", () => ({
     simulationUnavailableReason: state.simulationUnavailableReason,
     previewBuild: false, setPreviewBuild: vi.fn(), playFromScene: true,
     sessionState: state.sessionState, sessionOwner: { stop: state.stopSession }, simulationDocumentId: null,
+    openSessionSource: vi.fn(),
+    reportLocationSources: { findAsset: (ref: string) => ({ guid: ref, path: ref, name: `FT_${ref}`, type: "Class" }) },
   }),
   usePlayDiagnosticsActions: () => ({ appendLog: vi.fn() }),
 }));
 vi.mock("../context/validation-context", () => ({
-  useValidation: () => ({ errorCount: state.errorCount, setDiagnostics: state.setDiagnostics }),
+  useValidation: () => ({ errorCount: state.errorCount, openErrors: state.openErrors, setDiagnostics: state.setDiagnostics }),
 }));
 vi.mock("../shell/use-platform-layout", () => ({
   usePhoneLayout: () => state.phone,
@@ -156,6 +159,7 @@ afterEach(() => {
   state.documents = [];
   state.phone = false;
   state.errorCount = 0;
+  state.openErrors = [];
   state.activeId = "first";
   state.canPlay = false;
   state.sceneViewportLoading = false;
@@ -225,6 +229,32 @@ describe("chrome Source Control tab", () => {
 });
 
 describe("chrome Play", () => {
+  const openError = (assetGuid: string, nodeId: string) => ({
+    diagnostic: { severity: "error" as const, code: "graph.missing_input", message: nodeId, assetGuid, graphId: `graph:${assetGuid}`, nodeId },
+    scopeKey: `graph:${assetGuid}`,
+  });
+
+  it.each([false, true])("counts every open tab's errors on Play and names where they are, whichever tab shows (phone=%s)", (phone) => {
+    state.phone = phone;
+    state.canPlay = true;
+    // The shown tab has none of its own.
+    state.errorCount = 0;
+    state.openErrors = [openError("Hero", "a"), openError("Hero", "b"), openError("Door", "c")];
+    const { rerender } = render(<Chrome />);
+    expect(screen.getByTestId("play-error-badge").textContent).toBe("3");
+    const play = screen.getByRole("button", { name: "Play", description: "3 errors in FT_Hero (2), FT_Door (1)" });
+    expect(play).toBe(screen.getByTestId("play-preview"));
+    expect(screen.queryByTestId("compilation-error")).toBeNull();
+    state.openErrors = Array.from({ length: 12 }, (_, index) => openError("Hero", String(index)));
+    rerender(<Chrome />);
+    expect(screen.getByTestId("play-error-badge").textContent).toBe("9+");
+    expect(screen.getByTestId("play-preview").getAttribute("aria-describedby")).toBeTruthy();
+    state.openErrors = [];
+    rerender(<Chrome />);
+    expect(screen.queryByTestId("play-error-badge")).toBeNull();
+    expect(screen.getByTestId("play-preview").hasAttribute("aria-describedby")).toBe(false);
+  });
+
   it("waits for a loading Scene viewport before Play", () => {
     state.canPlay = true;
     state.sceneViewportLoading = true;

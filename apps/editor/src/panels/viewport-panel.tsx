@@ -704,7 +704,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       gpu: sceneLoad.gpu ?? viewportAdapter(),
       details: [
         `Rendering: Scalability ${clipText(JSON.stringify(render?.quality ?? "default"), 160)}, mode ${render?.mode ?? "default"}`,
-        `Engine Settings: overrides ${appSettings.renderingOverridesEnabled ? "on" : "off"}, hardware scaling ${appSettings.hardwareScalingLevel}, viewport cap ${appSettings.viewportFrameCap} fps, half rate when idle ${appSettings.viewportIdleHalfRate ? "on" : "off"}`,
+        `Engine Settings: resolution scale ${appSettings.editorResolutionScale ?? "from Scalability"}, post-processing ${appSettings.editorPostProcessing ?? true ? "on" : "off"}, viewport cap ${appSettings.viewportFrameCap} fps, half rate when idle ${appSettings.viewportIdleHalfRate ? "on" : "off"}`,
         `Scene: ${scene?.actors.length ?? 0} actors`,
       ],
     });

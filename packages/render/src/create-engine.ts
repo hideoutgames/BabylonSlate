@@ -4747,10 +4747,6 @@ function initializeEngine(
       applyRenderingQuality();
       scheduler.invalidate("asset");
     },
-    setTextureBudget: (bytes: number, enabled: boolean) => {
-      resourceCache.setByteCeiling(bytes);
-      resourceCache.setBudgetEnabled(enabled);
-    },
     setAudioBudget: (bytes: number, enabled: boolean) => {
       audioService?.setAudioBudget(bytes, enabled);
     },

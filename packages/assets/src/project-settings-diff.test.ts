@@ -105,18 +105,17 @@ describe("diffProjectVersions", () => {
     expect(ids.filter((id) => /^(quality\.|render\.quality)/.test(id))).toEqual([]);
   });
 
-  it("shows the project's packaged Scalability: whether it is on, its levels, and the fields that differ", () => {
+  it("shows the groups of the packaged Scalability the project sets, their levels, and the fields that differ", () => {
     const low = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
     const edited = applyScalabilityPatch(low, { ...qualitySettingPatch("resolution", { scale: 1 }), ...qualitySettingPatch("textures", { byteBudget: 512 * 1024 ** 2 }), ...qualitySettingPatch("shadows", { reflections: true }) });
     const at = (exportScalability: unknown) => manifest({ settings: { exportScalability } });
     const label = (name: string) => `Packaged Scalability › ${name}`;
-    expect(changes(diff(at(null), at({ enabled: true, ...low })))).toEqual([
-      ["export", "Override Device Scalability", "Off", "On"],
-      ...["Overall", "Shadows", "Resolution", "Textures", "Geometry", "Water", "Post-Processing", "Lighting"].map((group) => ["export", label(`${group} Quality`), "Not Set", "Low"]),
-    ]);
-    expect(changes(diff(at({ enabled: true, ...low }), at({ enabled: false, ...edited })))).toEqual([
-      ["export", "Override Device Scalability", "On", "Off"],
-      ["export", label("Overall Quality"), "Low", "Custom"],
+    const groups = ["Shadows", "Resolution", "Textures", "Geometry", "Water", "Post-Processing", "Lighting"];
+    expect(changes(diff(at(null), at(low)))).toEqual(groups.map((group) => ["export", label(`${group} Quality`), "This Device", "Low"]));
+    // One group alone: the rest follow the packaging device in both.
+    expect(changes(diff(at(null), at({ quality: { water: low.quality.water } })))).toEqual([["export", label("Water Quality"), "This Device", "Low"]]);
+    expect(changes(diff(at({ quality: low.quality }), at(low)))).toEqual([["export", label("Shadows Quality"), "This Device", "Low"]]);
+    expect(changes(diff(at(low), at(edited)))).toEqual([
       ["export", label("Shadows Quality"), "Low", "Custom"],
       ["export", label("Resolution Quality"), "Low", "Custom"],
       ["export", label("Textures Quality"), "Low", "Custom"],
@@ -124,16 +123,16 @@ describe("diffProjectVersions", () => {
       ["export", label("Resolution Scale"), "0.75", "1"],
       ["export", label("Texture Budget (MiB)"), "384", "512"],
     ]);
-    // Turned on with a value of its own, or dropped again: the value shows, not only that the group is Custom.
-    const scaled = { enabled: true, ...applyScalabilityPatch(low, qualitySettingPatch("resolution", { scale: 0.4 })) };
-    expect(changes(diff(at(null), at(scaled)))).toContainEqual(["export", label("Resolution Scale"), "Not Set", "0.4"]);
-    expect(changes(diff(at(scaled), at(null)))).toContainEqual(["export", label("Resolution Scale"), "0.4", "Not Set"]);
+    // A Custom group set or given up again: its values show, not only that it is Custom.
+    const scaled = { quality: { resolution: applyScalabilityPatch(low, qualitySettingPatch("resolution", { scale: 0.4 })).quality.resolution } };
+    expect(changes(diff(at(null), at(scaled)))).toContainEqual(["export", label("Resolution Scale"), "This Device", "0.4"]);
+    expect(changes(diff(at(scaled), at(null)))).toContainEqual(["export", label("Resolution Scale"), "0.4", "This Device"]);
     // Two Custom groups in Auto differ by the level their budget follows.
-    const lit = (profile: "low" | "ultra") => ({ enabled: true, ...applyScalabilityPatch(low, { lighting: { profile, preset: "custom", localLightMode: "auto", maxLocalLights: 10 } }) });
+    const lit = (profile: "low" | "ultra") => applyScalabilityPatch(low, { lighting: { profile, preset: "custom", localLightMode: "auto", maxLocalLights: 10 } });
     expect(changes(diff(at(lit("low")), at(lit("ultra"))))).toEqual([["export", label("Local Light Budget"), "Auto (6)", "Auto (256)"]]);
-    // Without any, there is only the switch.
+    // A project that sets none has nothing to list.
     const rows = groupsOf(diff(manifest(), manifest())).find((group) => group.id === "export")!.rows.map((row) => row.label);
-    expect(rows.filter((label) => /Packaged Scalability|Override Device/.test(label))).toEqual(["Override Device Scalability"]);
+    expect(rows.filter((name) => name.startsWith("Packaged Scalability"))).toEqual([]);
   });
 
   it("shows the project's Anti-Aliasing Method, Occlusion Culling and shadow defaults as the dialog shows them", () => {

@@ -67,6 +67,9 @@ import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { textureUploadSignature } from "../lib/texture-upload-signature";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
+import { useAssetGraphDiagnostics } from "../lib/document-diagnostics";
+import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
+import { materialDocumentDiagnostics, useTextureExists } from "../lib/material-diagnostics";
 import { useNodeSelection } from "../lib/node-selection";
 import { useNodeFocus } from "../lib/use-node-focus";
 import { useRenderSettings } from "../lib/device-render-settings";
@@ -116,6 +119,8 @@ export interface MaterialEditingValue {
   /** Set only for Material Instance documents. */
   instance: MaterialInstanceEditing | null;
   previewState: MaterialPreviewState;
+  /** Compiler Results: what validation finds, then the preview's compile. */
+  diagnostics: MaterialDiagnostic[];
   compileDiagnostics: MaterialDiagnostic[];
   /** Every selected node; Details shows the properties they share. */
   selectedNodeIds: readonly string[];
@@ -803,6 +808,19 @@ export function MaterialEditingProvider({
     };
   }, [document?.domain, instanceDocument, instanceResolution, instanceSources, rootLoweringError, rootParameters]);
 
+  const textureExists = useTextureExists();
+  const globalParameters = useGlobalParameterCatalog();
+  const validationDiagnostics = useMemo(
+    () => materialDocumentDiagnostics({ material: sourceDocument, materialFunction: normalizedFunctionDocument, instance }, { functions, textureExists, globalParameters }),
+    [functions, globalParameters, instance, normalizedFunctionDocument, sourceDocument, textureExists],
+  );
+  const diagnostics = useMemo(() => [...validationDiagnostics, ...compileDiagnostics], [compileDiagnostics, validationDiagnostics]);
+  useAssetGraphDiagnostics({
+    documentId, kind: isFunctionDocument ? "material-function" : isInstanceDocument ? "material-instance" : "material", path: doc?.ref.path,
+    // A function still being read would count as missing.
+    rows: functionsReady ? diagnostics : null, focusNode,
+  });
+
   const value = useMemo<MaterialEditingValue>(
     () => ({
       functions,
@@ -812,6 +830,7 @@ export function MaterialEditingProvider({
       lowering: materialLowering,
       instance,
       previewState,
+      diagnostics,
       compileDiagnostics,
       selectedNodeIds,
       selectedNodeId,
@@ -830,6 +849,7 @@ export function MaterialEditingProvider({
     }),
     [
       compileDiagnostics,
+      diagnostics,
       document?.domain,
       focusNode,
       focusRequest,

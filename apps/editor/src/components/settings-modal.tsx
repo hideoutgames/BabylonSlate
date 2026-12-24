@@ -313,7 +313,7 @@ export function SettingsModal({
   useEffect(() => {
     if (!open || !pendingFocus || searching) return;
     const frame = requestAnimationFrame(() => {
-      // A setting that shows only while another is on (Packaged Scalability's levels) opens at its sub-category's first.
+      // A setting that shows only while another is on (Local Shadow Light Budget) opens at its sub-category's first.
       const { targetId, sectionId } = pendingFocus;
       const target = !targetId ? null : document.getElementById(targetId) ?? settingsBodyRef.current?.querySelector<HTMLElement>(
         `[data-testid="settings-section-${sectionId}"] [data-slot="disclosure-section-content"]`) ?? null;

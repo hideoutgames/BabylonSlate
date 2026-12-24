@@ -197,7 +197,7 @@ export function useProjectAssetActions({
     async (options: Omit<ExportGameArtifactOptions, "scalability">) => {
       const current = projectDocumentRef.current;
       const { exportProjectGameArtifact } = await import("../services/export-game-artifact");
-      // Packaging and Preview Build start the game with this device's Scalability, unless the project sets its own.
+      // Packaging and Preview Build start the game with this device's Scalability, except the groups the project sets.
       return exportProjectGameArtifact(projectService, current, { ...options, scalability: deviceScalability() });
     },
     [projectService, projectDocumentRef],

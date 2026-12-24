@@ -440,18 +440,6 @@
   overflow: hidden;
 }
 
-.editor-status-errors {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--destructive);
-}
-
-.editor-status-errors svg {
-  width: 12px;
-  height: 12px;
-}
-
 .editor-status-project,
 .editor-status-version {
   overflow: hidden;
@@ -485,6 +473,10 @@
 .editor-statusbar .editor-status-button svg {
   width: 12px;
   height: 12px;
+}
+
+.editor-statusbar .editor-status-errors {
+  color: var(--destructive);
 }
 
 .editor-status-separator {

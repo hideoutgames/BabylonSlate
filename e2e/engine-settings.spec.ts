@@ -142,7 +142,8 @@ test("editor viewport applies hardware scaling and the post-processing gate", as
   await page.getByTestId("settings-menu").click();
   await page.getByTestId("engine-settings").click();
   await page.getByTestId("engine-settings-modal-category-viewport").click();
-  await page.getByRole("switch", { name: "Override Scalability", exact: true }).check();
+  const row = (testId: string) => page.locator('[data-slot="field"]', { has: page.getByTestId(testId) });
+  await expect(row("setting-post-processing")).toHaveAttribute("data-inherited", "true");
   await expect(page.getByTestId("setting-post-processing")).toHaveAttribute(
     "aria-checked",
     "true",
@@ -154,9 +155,22 @@ test("editor viewport applies hardware scaling and the post-processing gate", as
   );
   await expect.poll(async () => viewportPostProcessPassCount(page)).toBe(0);
 
-  const scale = page.getByTestId("setting-hardware-scale");
-  await expect(scale).toHaveValue("1");
+  // Turning it off leaves the resolution to Scalability: Medium draws at 85%.
+  const scale = page.getByTestId("setting-editor-resolution-scale");
+  await expect(scale).toHaveValue("0.85");
+  await expect(row("setting-editor-resolution-scale")).toHaveAttribute("data-inherited", "true");
+  await expect.poll(async () => viewportHardwareScalingLevel(page)).toBeCloseTo(1 / 0.85, 5);
   await scale.click();
-  await scale.fill("2");
+  await scale.fill("0.5");
+  await scale.press("Enter");
   await expect.poll(async () => viewportHardwareScalingLevel(page)).toBe(2);
+  await page.getByRole("button", { name: "Reset Resolution Scale" }).click();
+  await expect(scale).toHaveValue("0.85");
+  await expect.poll(async () => viewportHardwareScalingLevel(page)).toBeCloseTo(1 / 0.85, 5);
+  await page.getByRole("button", { name: "Reset Post-Processing" }).click();
+  await expect(row("setting-post-processing")).toHaveAttribute("data-inherited", "true");
+  // The viewport builds its passes again with its next frame, once the dialog no longer covers it.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("engine-settings-modal")).toHaveCount(0);
+  await expect.poll(async () => viewportPostProcessPassCount(page), { timeout: 30_000 }).toBe(projectPasses + 1);
 });

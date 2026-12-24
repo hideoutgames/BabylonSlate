@@ -27,8 +27,8 @@ import {
 } from "@haptic/ui/components/dropdown-menu";
 import { Progress } from "@haptic/ui/components/progress";
 import { useIntegratedSync, useIntegratedSyncState, useProjectState, useSaveState } from "../context/document-context";
-import { useValidation } from "../context/validation-context";
 import { getBuildLabel } from "../lib/build-identity";
+import { useOpenErrors } from "../lib/open-errors";
 import { branchLabel, changesLabel, commitsLabel, transferLabel } from "../lib/source-control-labels";
 import { useTransferBytes } from "../lib/transfer-bytes";
 import type { SyncSnapshot } from "../services/source-control-sync";
@@ -199,7 +199,7 @@ function SourceControlStatus({ snapshot }: { snapshot: SyncSnapshot }) {
 export function EditorStatusBar() {
   const { dirtyDocuments, unsavedAssets, projectDirty, autoSaveStatus, recoveryAvailable, journalPaused } = useSaveState();
   const { projectName } = useProjectState();
-  const { errorCount } = useValidation();
+  const openErrors = useOpenErrors();
   const sync = useIntegratedSyncState();
   const phone = usePhoneLayout();
   if (phone) return null;
@@ -208,11 +208,12 @@ export function EditorStatusBar() {
   ) : null;
   const dirtyPaths = new Set(dirtyDocuments.map((doc) => doc.ref.path));
   const assets = unsavedAssets.filter((asset) => !dirtyPaths.has(asset.path)).length;
-  const errors = errorCount > 0 ? (
-    <span className="editor-status-errors">
-      <CircleAlertIcon aria-hidden="true" />
-      {errorCount} {errorCount === 1 ? "Error" : "Errors"}
-    </span>
+  const errors = openErrors.count > 0 ? (
+    <Button variant="ghost" size="xs" className="editor-status-button editor-status-errors" title={openErrors.summary ?? undefined}
+      data-testid="editor-status-errors" onClick={() => void openErrors.openFirst()}>
+      <CircleAlertIcon data-icon="inline-start" />
+      {openErrors.count} {openErrors.count === 1 ? "Error" : "Errors"}
+    </Button>
   ) : null;
   if (sync.active) {
     const problem = saveProblemLabel(autoSaveStatus, dirtyDocuments.length, assets, projectDirty, recoveryAvailable, journalPaused);

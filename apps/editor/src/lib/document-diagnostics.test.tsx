@@ -1,10 +1,13 @@
 import { act, render } from "@testing-library/react";
 import { useEffect } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Diagnostic } from "@haptic/scripting";
 import { ValidationProvider, useValidation } from "../context/validation-context";
-import { usePublishCodeTabDiagnostics } from "./code-tab-diagnostics";
+import { useAssetGraphDiagnostics, usePublishDocumentDiagnostics } from "./document-diagnostics";
 import { PROJECT_FILES_GRAPH_ID } from "./project-path-diagnostics";
+
+const workspace = vi.hoisted(() => ({ activeDocumentId: "", activateDockPanel: vi.fn() }));
+vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => workspace));
 
 const CODE_PATH = "assets/Knocker.code.hasset";
 const CODE_DOCUMENT = `code:${CODE_PATH}`;
@@ -23,7 +26,7 @@ function Workspace({ codeActive, codeRows, seen }: { codeActive: boolean; codeRo
       replaces: (entry) => entry.assetGuid === CLASS_PATH || entry.graphId === CLASS_DOCUMENT,
     });
   }, [codeActive, setDiagnostics]);
-  usePublishCodeTabDiagnostics({ active: codeActive, documentId: CODE_DOCUMENT, path: CODE_PATH, diagnostics: codeRows });
+  usePublishDocumentDiagnostics({ active: codeActive, documentId: CODE_DOCUMENT, path: CODE_PATH, diagnostics: codeRows });
   seen(diagnostics);
   return null;
 }
@@ -42,7 +45,7 @@ describe("a Code tab's rows in Compiler Results", () => {
       return null;
     }
     function CodeTab({ rows: problems }: { rows: Diagnostic[] }) {
-      usePublishCodeTabDiagnostics({ active: true, documentId: CODE_DOCUMENT, path: CODE_PATH, diagnostics: problems });
+      usePublishDocumentDiagnostics({ active: true, documentId: CODE_DOCUMENT, path: CODE_PATH, diagnostics: problems });
       return null;
     }
     const view = (files: Diagnostic[], problems: Diagnostic[]) => (
@@ -81,5 +84,41 @@ describe("a Code tab's rows in Compiler Results", () => {
     expect(shown.map((entry) => entry.code)).toEqual(["code.syntax"]);
     act(() => rerender(view(true, [])));
     expect(shown).toEqual([]);
+  });
+});
+
+describe("the rows of an editor with its own Compiler Results", () => {
+  const TREE_PATH = "assets/Patrol.behaviourtree.hasset";
+  const TREE = `behaviour-tree:${TREE_PATH}`;
+
+  function TreeEditor({ rows, focusNode }: { rows: { severity: "error" | "warning"; code: string; message: string; nodeId?: string }[]; focusNode: (nodeId: string) => void }) {
+    useAssetGraphDiagnostics({ documentId: TREE, kind: "behaviour-tree", path: TREE_PATH, rows, focusNode });
+    return null;
+  }
+
+  it("count for the open documents, and an error opened from another tab focuses its node", () => {
+    let shown!: ReturnType<typeof useValidation>;
+    function Probe() { shown = useValidation(); return null; }
+    const focusNode = vi.fn();
+    const missingKey = { severity: "error" as const, code: "bt.missing_key", message: "Blackboard key is missing.", nodeId: "wait" };
+    const view = (scopeKey: string, rows = [missingKey]) => {
+      workspace.activeDocumentId = scopeKey;
+      return <ValidationProvider scopeKey={scopeKey} retainScopeKeys={["scene:Main", TREE]}><Probe /><TreeEditor rows={rows} focusNode={focusNode} /></ValidationProvider>;
+    };
+    const { rerender } = render(view(TREE));
+    expect(shown.openErrors.map(({ diagnostic }) => diagnostic)).toEqual([expect.objectContaining({ ...missingKey, assetGuid: TREE_PATH, graphId: TREE })]);
+    // Play from the Scene reports the same row there.
+    rerender(view("scene:Main"));
+    const played = shown.openErrors[0]!.diagnostic;
+    act(() => shown.setDiagnostics([played]));
+    expect(shown.openErrors).toHaveLength(1);
+    expect(focusNode).not.toHaveBeenCalled();
+    act(() => shown.setFocusDiagnostic(played, TREE));
+    rerender(view(TREE));
+    expect(focusNode).toHaveBeenCalledExactlyOnceWith("wait");
+    expect(workspace.activateDockPanel).toHaveBeenCalledWith("behaviour-tree-graph");
+    // Fixed in the tree, it leaves the Scene's results too.
+    rerender(view(TREE, []));
+    expect(shown.openErrors).toEqual([]);
   });
 });

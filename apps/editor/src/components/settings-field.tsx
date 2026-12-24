@@ -8,7 +8,9 @@ const CONTROL = "[role='switch'], [role='combobox'], input:not([aria-hidden='tru
 
 /**
  * One row of Project or Engine Settings: its label, then its control. While the setting differs from its default,
- * Reset stands beside the control, as on an Inspector row; it takes no room, so the row never moves.
+ * Reset stands beside the control, as on an Inspector row; it takes no room, so the row never moves. While it follows
+ * a value set elsewhere (`SettingReset.follows`), the row shows that value greyed and ready to edit, as a `PropertyRow`
+ * that `inherits` does.
  */
 export function SettingsField({
   name,
@@ -34,12 +36,13 @@ export function SettingsField({
       className={cn("settings-field", dependent && "settings-field-dependent", className)}
       data-disabled={disabled || undefined}
       data-changed={resettable || undefined}
+      data-inherited={(reset?.follows && !reset.changed) || undefined}
       {...props}
     >
       {children}
       {resettable ? (
         <ResetButton
-          name={name}
+          name={reset.name ?? name}
           data-settings-reset=""
           onClick={(event) => {
             // Reset leaves with the change: after a key press, focus continues on the row's control.

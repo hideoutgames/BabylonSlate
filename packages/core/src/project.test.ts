@@ -630,9 +630,10 @@ describe("project schema", () => {
     });
   });
 
-  it("lets packages take the packaging device's Scalability until the project sets its own", () => {
+  it("lets packages take the packaging device's Scalability but for the groups the project sets", () => {
     expect(normalizeProjectSettings(undefined).exportScalability).toBeNull();
-    const own = { enabled: true, ...applyScalabilityPatch(defaultScalabilitySettings(), qualitySettingPatch("resolution", { scale: 1 })) };
+    const { resolution } = applyScalabilityPatch(defaultScalabilitySettings(), qualitySettingPatch("resolution", { scale: 1 })).quality;
+    const own = { quality: { resolution } };
     expect(normalizeProjectSettings(JSON.parse(JSON.stringify({ exportScalability: own }))).exportScalability).toEqual(own);
   });
 

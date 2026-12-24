@@ -111,7 +111,7 @@ export const ENGINE_CATEGORIES: Array<
   {
     id: "viewport",
     label: "Viewport",
-    keywords: "frame cap camera preview frame rate fps hardware scaling post processing occlusion culling camera speed fly",
+    keywords: "frame cap camera preview frame rate fps rendering overrides resolution scale texture budget post processing occlusion culling camera speed fly",
   },
   {
     id: "scalability",
@@ -123,7 +123,7 @@ export const ENGINE_CATEGORIES: Array<
     id: "assets",
     label: "Assets",
     keywords:
-      "model import default scale glb gltf texture lod budget quality audio pcm voices",
+      "model import default scale glb gltf texture lod quality audio memory budget pcm voices",
   },
   {
     id: "graph",

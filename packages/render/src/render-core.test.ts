@@ -70,18 +70,6 @@ describe("resource cache", () => {
     cache.dispose();
   });
 
-  it("skips eviction when a view disables the budget", () => {
-    const cache = new ResourceCache();
-    const view = {};
-    cache.setClientBudget(view, 10);
-    cache.setClientBudgetEnabled(view, false);
-    accountedEntry(cache, "a", 80).release();
-    cache.evictToCeiling();
-    expect(cache.resourceStats()).toMatchObject({ generations: 1, leases: 0 });
-    expect(cache.accountedBytes()).toBe(80);
-    cache.dispose();
-  });
-
   it("evicts released accounting entries while preserving their live siblings", () => {
     const cache = new ResourceCache();
     setTestTextureBudget(cache, 100);

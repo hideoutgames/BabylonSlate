@@ -120,4 +120,4 @@ To post-process only part of a layer, add a [Post-Processing Panel](../component
 
 ## Editor preview
 
-To skip post-processing while you edit, turn on **Override Scalability** in **Engine Settings > Viewport**, then turn off **Post-Processing**. This affects only the editor and Play preview; exported games are unchanged.
+To skip post-processing while you edit, turn off **Post-Processing** in **Engine Settings > Viewport > Rendering Overrides**. This affects only the editor and Play preview; exported games are unchanged. **Reset** turns it back on.

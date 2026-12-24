@@ -17,11 +17,10 @@ import {
 import {
   audioDebugOverlayText,
   audioStats,
+  audioUnlockHint,
   drawCallCeilingWarning,
   drawOcclusionOverlay,
   geometryByteCeilingWarning,
-  PLAY_AUDIO_UNLOCK_HINT,
-  shouldShowPlayAudioUnlockHint,
 } from "@haptic/render";
 
 export type PlayerHudStats = {
@@ -348,17 +347,11 @@ export function mountPlayerDebuggerOverlays(
   occlusionCanvas.style.cssText = "display:block;width:256px;height:128px;image-rendering:pixelated;";
   const occlusionCaption = document.createElement("div");
   occlusionEl.append(occlusionCanvas, occlusionCaption);
-  const hint = document.createElement("p");
-  hint.dataset.testid = "play-audio-unlock-hint";
-  hint.style.cssText =
-    "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);margin:0;color:#fff;font:12px/1.4 ui-sans-serif,system-ui,sans-serif;pointer-events:none;display:none;";
-  parent.appendChild(hint);
   let raf = 0;
   // Sampling is cheap; the DOM changes only when an overlay's content does, so
   // empty overlays cost no layout work.
   let shownLightText: string | null = null;
   let shownDebugText: string | null = null;
-  let shownHint = false;
   const tick = () => {
     const lightText = options.lightsDebugText?.() ?? null;
     if (lightText !== shownLightText) {
@@ -385,12 +378,6 @@ export function mountPlayerDebuggerOverlays(
         if (!debugEl.parentNode) parent.appendChild(debugEl);
       }
     }
-    const showHint = shouldShowPlayAudioUnlockHint(audioStats);
-    if (showHint !== shownHint) {
-      shownHint = showHint;
-      hint.style.display = showHint ? "block" : "none";
-      hint.textContent = showHint ? PLAY_AUDIO_UNLOCK_HINT : "";
-    }
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
@@ -399,6 +386,29 @@ export function mountPlayerDebuggerOverlays(
     debugEl.remove();
     lightsEl.remove();
     occlusionEl.remove();
+  };
+}
+
+/** A Preview Build's audio hint, drawn as Play draws its own. Exported games never mount it. */
+export function mountPreviewAudioHint(parent: HTMLElement): () => void {
+  const hint = document.createElement("p");
+  hint.dataset.testid = "play-audio-unlock-hint";
+  hint.setAttribute("role", "status");
+  hint.style.cssText =
+    "position:fixed;z-index:40;bottom:calc(env(safe-area-inset-bottom) + 24px);left:50%;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - 24px);margin:0;padding:6px 12px;border:1px solid rgba(255,255,255,0.2);border-radius:8px;background:rgba(17,17,17,0.86);color:#fff;font:500 14px/20px ui-sans-serif,system-ui,sans-serif;text-align:center;pointer-events:none;";
+  let raf = 0;
+  const tick = () => {
+    const text = audioUnlockHint(audioStats);
+    if (text === null) hint.remove();
+    else {
+      if (hint.textContent !== text) hint.textContent = text;
+      if (!hint.parentNode) parent.appendChild(hint);
+    }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return () => {
+    cancelAnimationFrame(raf);
     hint.remove();
   };
 }

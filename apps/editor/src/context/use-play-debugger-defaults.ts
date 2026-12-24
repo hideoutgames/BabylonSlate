@@ -16,8 +16,6 @@ export function usePlayDebuggerDefaults({
   const [previewBuild, setPreviewBuildState] = useState(false);
   const [playFromScene, setPlayFromSceneState] = useState(true);
   const [pauseOnPlay, setPauseOnPlayState] = useState(false);
-  const [postProcessingEnabled, setPostProcessingEnabled] = useState(true);
-  const [hardwareScalingLevel, setHardwareScalingLevel] = useState(1);
 
   // Saved Debug menu defaults apply field by field: a settings write re-applies only the fields it
   // changed, so it no longer reverts another field whose own write is still queued behind it.
@@ -34,15 +32,6 @@ export function usePlayDebuggerDefaults({
   useEffect(() => playTools.onArranged((layout) => {
     void updateDebuggerDefaults({ toolsFullScreen: layout.fullScreen, toolsHeight: layout.height, statsExpanded: layout.statsExpanded });
   }), [updateDebuggerDefaults]);
-  const savedPostProcessing = typeof appSettings.postProcessingEnabled === "boolean"
-    ? appSettings.renderingOverridesEnabled !== true || appSettings.postProcessingEnabled
-    : undefined;
-  const savedScaling = typeof appSettings.hardwareScalingLevel === "number"
-    ? (appSettings.renderingOverridesEnabled === true ? appSettings.hardwareScalingLevel : 1)
-    : undefined;
-  useEffect(() => { if (savedPostProcessing !== undefined) setPostProcessingEnabled(savedPostProcessing); }, [savedPostProcessing]);
-  useEffect(() => { if (savedScaling !== undefined) setHardwareScalingLevel(savedScaling); }, [savedScaling]);
-
   const setPreviewBuild = useCallback((value: boolean) => {
     setPreviewBuildState(value);
     void updateDebuggerDefaults({ previewBuild: value });
@@ -65,7 +54,8 @@ export function usePlayDebuggerDefaults({
     setPlayFromScene,
     pauseOnPlay,
     setPauseOnPlay,
-    postProcessingEnabled,
-    hardwareScalingLevel,
+    // Following Scalability, Play starts at its resolution and with post-processing.
+    postProcessingEnabled: appSettings.editorPostProcessing ?? true,
+    hardwareScalingLevel: 1 / (appSettings.editorResolutionScale ?? 1),
   };
 }

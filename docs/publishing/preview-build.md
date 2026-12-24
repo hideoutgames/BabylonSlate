@@ -45,7 +45,7 @@ When you stop a preview that reported errors or warnings, the **Preview Session 
 | Development Only nodes | Kept | Kept | Only with **Bundle Debugger** |
 | Debug-only console commands | Yes | Yes | Only with **Bundle Debugger** |
 
-Preview Build starts at the quality a package made on this device would: this device's Scalability, or the project's [Packaged Scalability](index.md#packaged-scalability).
+Preview Build starts at the quality a package made on this device would: this device's Scalability, except the groups the project sets in its [Packaged Scalability](index.md#packaged-scalability).
 
 Preview Build packs textures uncompressed, while Packaging uses compressed textures where they exist. Texture memory and loading times can therefore differ from the exported game.
 

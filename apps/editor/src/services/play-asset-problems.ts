@@ -4,6 +4,7 @@ import {
 } from "@haptic/core";
 import { AssetLoadError, sceneLayerPostProcessAssetGuids, UnreadableAssetError, type AssetRegistry } from "@haptic/assets";
 import { diagnostic, isBlockingError, type Diagnostic } from "@haptic/scripting";
+import { PROJECT_SETTINGS_GRAPH_ID } from "../lib/graph-diagnostics-scope";
 import { componentTypeLabel } from "../panels/add-component-catalog";
 import type { OffExtension } from "./editor-extension-service";
 
@@ -400,7 +401,7 @@ export async function playRequiredAssetError(context: PlayAssetProblemContext, f
       diagnostic: diagnostic({
         code: failure.code, message,
         assetGuid: owner?.guid ?? "",
-        graphId: owner ? kind ? documentId({ kind, path: owner.path }) : owner.path : "Project Settings",
+        graphId: owner ? kind ? documentId({ kind, path: owner.path }) : owner.path : PROJECT_SETTINGS_GRAPH_ID,
         nodeId: location?.nodeId, actorId: location?.actorId, componentId: location?.componentId,
         source: "play",
       }),

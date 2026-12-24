@@ -8,7 +8,8 @@ const state = vi.hoisted(() => ({ journalPaused: false, phone: false }));
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   journalPaused: state.journalPaused,
 })));
-vi.mock("../context/validation-context", () => ({ useValidation: () => ({ errorCount: 0 }) }));
+vi.mock("../context/validation-context", () => ({ useValidation: () => ({ openErrors: [] }) }));
+vi.mock("../context/play-context", () => ({ usePlay: () => ({}) }));
 vi.mock("../shell/use-platform-layout", () => ({ usePhoneLayout: () => state.phone }));
 vi.mock("../lib/build-identity", () => ({ getBuildLabel: () => "test" }));
 

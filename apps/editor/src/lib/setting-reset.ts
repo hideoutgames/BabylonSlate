@@ -13,6 +13,10 @@ import { jsonEqual } from "./component-overrides";
 /** A setting's Reset: whether its value differs from the default, and how to restore it. */
 export interface SettingReset {
   changed: boolean;
+  /** Reset follows a value set elsewhere instead of a default: until the setting is changed, its row shows that value greyed. */
+  follows?: boolean;
+  /** What it restores, where that is more than its own row. */
+  name?: string;
   restore: () => void;
 }
 

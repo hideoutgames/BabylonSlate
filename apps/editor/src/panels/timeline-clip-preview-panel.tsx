@@ -187,10 +187,8 @@ function ClipPreview(_props: IDockviewPanelProps) {
     const detachRenderGate = attachViewportRenderGate({
       canvas,
       scheduler: handle.scheduler,
-      scaling: handle.scaling,
       setLocalQualityOverrides: (overrides) => handle.setLocalQualityOverrides(overrides),
       setPostProcessingEnabled: (enabled) => handle.setPostProcessingEnabled(enabled),
-      setTextureBudget: (bytes, enabled) => handle.setTextureBudget(bytes, enabled),
       setAudioBudget: (bytes, enabled) => handle.setAudioBudget(bytes, enabled),
       setMaxVoices: (maxVoices) => handle.setMaxVoices(maxVoices),
     });

@@ -223,6 +223,11 @@ export function primaryDockPanel(
   return DOCK_PRIMARY_PANEL[kind];
 }
 
+/** The window that lists a document's problems (Compiler Results), or undefined for a kind without one. */
+export function resultsDockPanel(kind: DockviewDocumentKind): string | undefined {
+  return listDockWindows(kind).find((entry) => entry.title === "Compiler Results")?.id;
+}
+
 export interface DockWindowDefaultPosition {
   referencePanelId: string;
   direction: DockWindowDirection;

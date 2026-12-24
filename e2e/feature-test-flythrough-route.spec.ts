@@ -61,7 +61,7 @@ import { applyScalabilityPatch, qualityPresetPatch } from "../packages/core/src/
  *      HAPTIC_FLY_PLAY (comma list of the selected scenes to fly again in overlay Play with the free camera,
  *        `freecam`; main-scene Play does not finish loading on software GL),
  *      HAPTIC_PERF_VIEWPORT_CAP (Engine Settings viewport frame cap; default 60),
- *      HAPTIC_PERF_SCALING (Engine Settings hardware scaling level, e.g. 2 to cut software fill cost),
+ *      HAPTIC_PERF_RESOLUTION_SCALE (Engine Settings Resolution Scale of the editor's views and Play, e.g. 0.5 to cut software fill cost),
  *      HAPTIC_PERF_LABEL, HAPTIC_PERF_OUT (absolute path that also receives the JSON report).
  */
 const ENABLED = process.env.HAPTIC_PERF_FLYTHROUGH === "1";
@@ -432,7 +432,7 @@ test("FeatureTest fly-through route", async ({ page }, testInfo) => {
     // The route measures the editor viewport while it sits idle; full rate keeps runs comparable.
     settings.viewportIdleHalfRate = false;
     if (process.env.HAPTIC_PERF_VIEWPORT_CAP) settings.viewportFrameCap = number("HAPTIC_PERF_VIEWPORT_CAP", 60, 10);
-    if (process.env.HAPTIC_PERF_SCALING) settings.hardwareScalingLevel = number("HAPTIC_PERF_SCALING", 1, 0.25);
+    if (process.env.HAPTIC_PERF_RESOLUTION_SCALE) settings.editorResolutionScale = number("HAPTIC_PERF_RESOLUTION_SCALE", 1, 0.25);
     // This device's Overall Quality (Engine Settings > Scalability), which the editor and Play draw with.
     if (QUALITY) settings.scalability = applyScalabilityPatch(settings.scalability, qualityPresetPatch(QUALITY));
   });
@@ -449,7 +449,7 @@ test("FeatureTest fly-through route", async ({ page }, testInfo) => {
     browserProject: testInfo.project.name,
     browserVersion: page.context().browser()?.version() ?? null,
     env: { SCENES, PLAY_SCENES, QUALITY, NATIVE_GPU, SPEED, PASSES, WARMUP_MS, SETTLE_MS, PROFILE,
-      VIEWPORT_CAP: process.env.HAPTIC_PERF_VIEWPORT_CAP ?? null, SCALING: process.env.HAPTIC_PERF_SCALING ?? null },
+      VIEWPORT_CAP: process.env.HAPTIC_PERF_VIEWPORT_CAP ?? null, RESOLUTION_SCALE: process.env.HAPTIC_PERF_RESOLUTION_SCALE ?? null },
     createToInteractiveMs,
     scenes,
     pageErrors,
