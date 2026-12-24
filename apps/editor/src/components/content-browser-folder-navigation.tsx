@@ -53,6 +53,8 @@ interface ContentBrowserFolderNavigationProps {
   onRenameDone: (id: string, name: string | null) => void;
   /** Opens an asset row's asset (double-click outside its name, or Enter), as its grid tile does. */
   onOpenAsset: (asset: IndexedAsset) => void;
+  /** Lets asset tiles dragged out of the grid drop onto the rows. */
+  dropHandle: NonNullable<TreeViewProps["dropHandle"]>;
 }
 
 /**
@@ -83,6 +85,7 @@ export function ContentBrowserFolderNavigation({
   onRenameRequest,
   onRenameDone,
   onOpenAsset,
+  dropHandle,
 }: ContentBrowserFolderNavigationProps) {
   const treeNodes = useMemo(
     () =>
@@ -166,6 +169,7 @@ export function ContentBrowserFolderNavigation({
           onSelect={onSelect}
           onToggleExpanded={onToggleExpanded}
           onReparent={onReparent}
+          dropHandle={dropHandle}
           renamingId={renamingId}
           onRenameRequest={onRenameRequest}
           onRenameDone={onRenameDone}

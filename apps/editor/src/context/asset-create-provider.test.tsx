@@ -7,7 +7,7 @@ import {
   projectContentRoot,
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
-import { useAssetCreate, type AssetCreateApi } from "@haptic/editor-kit";
+import { AssetOpenProvider, useAssetCreate, type AssetCreateApi, type AssetOpenApi } from "@haptic/editor-kit";
 import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
 import { AssetCreateDocumentsProvider } from "./asset-create-provider";
 import { dataGraphAssetCreateOptions } from "../lib/data-graph";
@@ -49,16 +49,18 @@ async function projectRegistry(): Promise<AssetRegistry> {
   return registry;
 }
 
-function renderApi(): AssetCreateApi | null {
+function renderApi(tabs: AssetOpenApi | null = null): AssetCreateApi | null {
   let api: AssetCreateApi | null = null;
   function Probe() {
     api = useAssetCreate();
     return null;
   }
   render(
-    <AssetCreateDocumentsProvider>
-      <Probe />
-    </AssetCreateDocumentsProvider>,
+    <AssetOpenProvider value={tabs}>
+      <AssetCreateDocumentsProvider>
+        <Probe />
+      </AssetCreateDocumentsProvider>
+    </AssetOpenProvider>,
   );
   return api;
 }
@@ -109,7 +111,8 @@ describe("AssetCreateDocumentsProvider", () => {
         },
       ],
     };
-    const api = renderApi()!;
+    const tabs = { canOpen: vi.fn(() => true), openAsset: vi.fn() };
+    const api = renderApi(tabs)!;
 
     expect(api.canCreate("RenderTarget")).toBe(true);
     expect(api.canCreate("Audio")).toBe(false);
@@ -136,6 +139,11 @@ describe("AssetCreateDocumentsProvider", () => {
     await expect(
       api.createClass!({ parentClass: "GameInstance", name: "My Game" }),
     ).resolves.toBe("My_Game");
+    // Nothing opens until the picker has assigned it; a Class is then opened by its id.
+    expect(tabs.openAsset).not.toHaveBeenCalled();
+    api.openCreated!(guid);
+    api.openCreated!("My_Game");
+    expect(tabs.openAsset.mock.calls).toEqual([[guid], [registry.getByPath("assets/Levels/My_Game.class.hasset")!.header.guid]]);
     expect(noteAssetsCreated).toHaveBeenCalledTimes(3);
     // The registry indexed each asset on write; no full remount blocks the pick.
     expect(refreshAssetRegistry).not.toHaveBeenCalled();

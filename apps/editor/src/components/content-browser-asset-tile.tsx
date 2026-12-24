@@ -1,3 +1,4 @@
+import type { PointerEvent } from "react";
 import { isCheckeredThumbnailType, type IndexedAsset } from "@haptic/assets";
 import { assetTypeLabel } from "@haptic/core";
 import {
@@ -31,6 +32,8 @@ export interface ContentBrowserAssetTileProps {
     shiftKey: boolean;
   }) => void;
   onLongPressMenu: (clientX: number, clientY: number) => void;
+  /** A press on the tile, which may turn into a drag. */
+  onPress?: (event: PointerEvent<HTMLElement>) => void;
   /** Select mode: the tile shows its selection mark and a tap toggles it. */
   selecting?: boolean;
   thumbnailUrl: string | null;
@@ -62,6 +65,7 @@ export function ContentBrowserAssetTile({
   onOpen,
   onSelect,
   onLongPressMenu,
+  onPress,
   selecting = false,
   thumbnailUrl,
   hasCompileError = false,
@@ -112,6 +116,10 @@ export function ContentBrowserAssetTile({
           onOpen();
         }}
         {...bind}
+        onPointerDown={(event) => {
+          bind.onPointerDown(event);
+          if (!editing) onPress?.(event);
+        }}
       >
         <div className="relative h-[116px] w-full shrink-0">
           <div className="absolute inset-0 flex items-center justify-center overflow-hidden">
@@ -119,6 +127,8 @@ export function ContentBrowserAssetTile({
               <img
                 src={thumbnailUrl}
                 alt=""
+                // The browser's own image drag would end the tile's.
+                draggable={false}
                 data-testid={`content-item-thumb-${asset.header.guid}`}
                 // A Texture fills the picture area; everything else shows whole on the card.
                 className={cn("size-full", asset.header.type === "Texture" ? "object-cover" : "object-contain")}

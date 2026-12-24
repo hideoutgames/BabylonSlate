@@ -119,8 +119,8 @@ describe("Clips", () => {
 
   it("creates a Timeline Asset beside the scene and binds the clip to it", async () => {
     harness.clips = [createTimelineClip("intro", "Intro")];
-    const createAsset = vi.fn(async () => "new-guid");
-    render(<AssetCreateProvider value={{ canCreate: () => true, typeLabel: (type) => type, createAsset }}>
+    const createAsset = vi.fn(async () => "new-guid"), openCreated = vi.fn();
+    render(<AssetCreateProvider value={{ canCreate: () => true, typeLabel: (type) => type, createAsset, openCreated }}>
       <KeybindProvider><TimelineClipsPanel {...panel} /></KeybindProvider>
     </AssetCreateProvider>);
     openMenu("Intro");
@@ -131,6 +131,7 @@ describe("Clips", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create and Bind" }));
     await vi.waitFor(() => expect(lastScene().timelineClips![0]!.timelineAsset).toBe("new-guid"));
     expect(createAsset).toHaveBeenCalledWith({ type: "Timeline", name: "Hall", ownerPath: "assets/Main.scene.hasset" });
+    expect(openCreated).toHaveBeenCalledExactlyOnceWith("new-guid");
   });
 
   it("binds the clip in the scene as it is once the asset exists", async () => {

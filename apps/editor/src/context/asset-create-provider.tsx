@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import {
   AssetCreateProvider,
+  useAssetOpen,
   type AssetCreateApi,
 } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
@@ -21,8 +22,8 @@ import { findExtensionAssetType } from "../lib/extension-asset-types";
 
 /**
  * Supplies AssetPicker / ClassPicker "Create New" rows. New assets go next to
- * the request's owner document (default: the active document) and are not
- * opened; the picker assigns them.
+ * the request's owner document (default: the active document); the picker
+ * assigns them, then opens them (`openCreated`), as New Asset does.
  */
 export function AssetCreateDocumentsProvider({
   children,
@@ -34,12 +35,15 @@ export function AssetCreateDocumentsProvider({
   const activeDocumentId = useActiveDocumentId();
   // Read at create time so tab switches do not re-render every picker; open
   // documents come from the live getter.
-  const latest = useRef({ noteAssetsCreated, getOpenDocuments, activeDocumentId });
+  const assetOpen = useAssetOpen();
+  const latest = useRef({ noteAssetsCreated, getOpenDocuments, activeDocumentId, assetOpen });
   useLayoutEffect(() => {
-    latest.current = { noteAssetsCreated, getOpenDocuments, activeDocumentId };
+    latest.current = { noteAssetsCreated, getOpenDocuments, activeDocumentId, assetOpen };
   });
 
   const value = useMemo<AssetCreateApi>(() => {
+    /** Class ids of the Classes created here: pickers know a Class by its id, tabs by its guid. */
+    const createdClasses = new Map<string, string>();
     const extensionTypeFor = (type: string) => findExtensionAssetType(extensionService.getSnapshot().assetTypes, type);
     const create = async (request: {
       type: string;
@@ -88,10 +92,17 @@ export function AssetCreateDocumentsProvider({
       canCreate: (type) => Boolean(assetRegistry) && (isPickerCreatableAssetType(type) || extensionTypeFor(type) !== undefined),
       typeLabel: (type) => assetTypeLabel(type, extensionTypeFor(type)?.title),
       createAsset: async (request) => (await create(request)).header.guid,
-      createClass: async ({ parentClass, name, ownerPath }) =>
-        classIdFromClassAsset(
-          await create({ type: "Class", name, parentClass, ownerPath }),
-        ),
+      createClass: async ({ parentClass, name, ownerPath }) => {
+        const created = await create({ type: "Class", name, parentClass, ownerPath });
+        const classId = classIdFromClassAsset(created);
+        createdClasses.set(classId, created.header.guid);
+        return classId;
+      },
+      openCreated: (id) => {
+        const { assetOpen: tabs } = latest.current;
+        const guid = createdClasses.get(id) ?? id;
+        if (tabs?.canOpen(guid)) tabs.openAsset(guid);
+      },
       canCreateClass: (parentClass) =>
         assetRegistry
           ? isNewClassParentAllowed(parentClass, assetRegistry.list())

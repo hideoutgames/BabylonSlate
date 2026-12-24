@@ -158,6 +158,7 @@ export function TimelineClipsPanel(_props: IDockviewPanelProps) {
       // Beside this document, like assets a picker creates for it.
       const guid = await assetCreate.createAsset({ type: "Timeline", name, ownerPath: documentPath });
       bind(clipId, guid);
+      assetCreate.openCreated?.(guid);
     } catch (error) {
       setBindError(error instanceof Error ? error.message : String(error));
     }

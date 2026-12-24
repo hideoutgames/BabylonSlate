@@ -424,7 +424,7 @@ export function ContentBrowserNewAssetDialog({
                     {definitionAssets.find(asset => asset.guid === definitionGuid)?.name ?? "None"}
                   </Button>
                 </AssetPickerControl>
-                <AssetPicker open={definitionPickerOpen} onOpenChange={setDefinitionPickerOpen} assets={[...definitionAssets]} allowedTypes={["DataDefinition"]} allowNone title="Choose Default Definition" onPick={guid => { onDefinitionGuidChange?.(guid); setDefinitionPickerOpen(false); }} />
+                <AssetPicker open={definitionPickerOpen} onOpenChange={setDefinitionPickerOpen} assets={[...definitionAssets]} allowedTypes={["DataDefinition"]} allowNone opensCreated={false} title="Choose Default Definition" onPick={guid => { onDefinitionGuidChange?.(guid); setDefinitionPickerOpen(false); }} />
               </Field></FieldGroup>
             ) : null}
             {isClip ? (
@@ -444,7 +444,7 @@ export function ContentBrowserNewAssetDialog({
                     New Timeline Asset Instead
                   </Button>
                 ) : null}
-                <AssetPicker open={timelinePickerOpen} onOpenChange={setTimelinePickerOpen} assets={[...timelineAssets]} allowedTypes={["Timeline"]} title="Choose Timeline Asset"
+                <AssetPicker open={timelinePickerOpen} onOpenChange={setTimelinePickerOpen} assets={[...timelineAssets]} allowedTypes={["Timeline"]} opensCreated={false} title="Choose Timeline Asset"
                   onPick={(guid) => { if (guid) onTimelineAssetGuidChange?.(guid); setTimelinePickerOpen(false); }} />
               </Field></FieldGroup>
             ) : null}

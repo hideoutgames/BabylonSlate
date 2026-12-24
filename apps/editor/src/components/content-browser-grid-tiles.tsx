@@ -1,4 +1,4 @@
-import { memo, useCallback } from "react";
+import { memo, useCallback, type PointerEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { IndexedAsset } from "@haptic/assets";
 import type { TypeVisual } from "@haptic/editor-kit";
@@ -26,6 +26,8 @@ export type ContentBrowserGridActions = {
   openAsset: (asset: IndexedAsset) => void;
   openFolderMenu: (path: string, clientX: number, clientY: number) => void;
   openAssetMenu: (guid: string, clientX: number, clientY: number) => void;
+  /** A press on an asset tile, which may turn into a drag. */
+  pressAsset?: (guid: string, event: PointerEvent<HTMLElement>) => void;
   /** Ends a tile's inline rename with the new name, or null to keep it. */
   finishRename: (hit: ContentBrowserTileHit, name: string | null) => void;
 };
@@ -245,6 +247,7 @@ const AssetGridCell = memo(function AssetGridCell({
       actions.openAssetMenu(guid, clientX, clientY),
     [actions, guid],
   );
+  const onPress = useCallback((event: PointerEvent<HTMLElement>) => actions.pressAsset?.(guid, event), [actions, guid]);
   const onRenameDone = useCallback(
     (next: string | null) => actions.finishRename({ kind: "asset", guid }, next),
     [actions, guid],
@@ -267,6 +270,7 @@ const AssetGridCell = memo(function AssetGridCell({
         lockOwnerName={lockOwnerName}
         changeStatus={changeStatus}
         onLongPressMenu={onLongPressMenu}
+        onPress={onPress}
         renaming={renaming}
         onRenameDone={onRenameDone}
       />

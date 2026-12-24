@@ -89,6 +89,7 @@ export interface ContentBrowserMoveFlowDeps extends Pick<
   selectedFolderPath: string;
   setSelectedFolderPath: Dispatch<SetStateAction<string>>;
   selectedGuids: Set<string>;
+  setSelectedGuids: Dispatch<SetStateAction<Set<string>>>;
   selectedFolderPaths: Set<string>;
   setSelectedFolderPaths: Dispatch<SetStateAction<Set<string>>>;
   /** The assets and folders the open context menu acts on. */
@@ -126,6 +127,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     selectedFolderPath,
     setSelectedFolderPath,
     selectedGuids,
+    setSelectedGuids,
     selectedFolderPaths,
     setSelectedFolderPaths,
     menuTargetGuidsRef,
@@ -341,7 +343,9 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
           }
           repathProjectFolder(fromPath, nextFolder);
           onMoved?.(move);
-          setSelectedFolderPaths((current) => remapFolderSelection(current, fromPath, nextFolder));
+          setSelectedFolderPaths((current) => destPath === selectedFolderPath
+            ? remapFolderSelection(current, fromPath, nextFolder)
+            : new Set([...current].filter((path) => path !== fromPath && !path.startsWith(`${fromPath}/`))));
           for (const asset of contained) {
             repairDocumentPath(
               asset.path,
@@ -349,7 +353,8 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
               asset.header.type,
             );
           }
-          setSelectedFolderPath(nextFolder);
+          // The open folder stays open, at its new path when it is the moved one or inside it.
+          setSelectedFolderPath((current) => remapPathAfterFolderMove(current, fromPath, nextFolder));
           await transferFolderLocks(fromPath, nextFolder).catch(noteLockError);
         } else if (move.guid) {
           const before = assetRegistry.getByGuid(move.guid);
@@ -364,8 +369,10 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
             relative,
           );
           onMoved?.(move);
+          // What left the open folder leaves the selection too.
+          const { guid } = move;
+          if (destPath !== selectedFolderPath) setSelectedGuids((current) => new Set([...current].filter((selected) => selected !== guid)));
           repairDocumentPath(before.path, moved.path, moved.header.type);
-          setSelectedFolderPath(destPath);
           await applyLockTransfers(
             [{ from: before.path, to: moved.path }],
             (path) => sourceControl.lockStateForPath(path),
@@ -391,8 +398,10 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
       getAuthoringLock,
       repairDocumentPath,
       repathProjectFolder,
+      selectedFolderPath,
       setSelectedFolderPath,
       setSelectedFolderPaths,
+      setSelectedGuids,
       sourceControl,
       transferFolderLocks,
     ],
@@ -548,24 +557,32 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     setOperationError,
   ]);
 
-  const handleTreeReparent = useCallback(
-    (
-      dragId: string,
-      targetId: string | null,
-      placement?: TreeDropPlacement,
-    ) => {
-      if (!assetRegistry || busy) return;
-      const moves = contentBrowserTreeDropMoves({
+  const treeDropMoves = useCallback(
+    (dragId: string, targetId: string | null, placement?: TreeDropPlacement, rows = browserRows) => !assetRegistry || busy ? [] :
+      contentBrowserTreeDropMoves({
         dragId,
         targetId,
-        rows: browserRows,
+        rows,
         selectedGuids,
         selectedFolderPaths,
         rootPaths: rootPrefixes,
         readOnlyRootPaths: readOnlyRootPrefixes,
         resolvePath: (guid) => assetRegistry.getByGuid(guid)?.path,
         placement,
-      });
+      }),
+    [assetRegistry, browserRows, busy, readOnlyRootPrefixes, rootPrefixes, selectedFolderPaths, selectedGuids],
+  );
+
+  /** The moves of dropping an asset's grid tile on a tree row; the tree lists the asset itself only while its folder is expanded. */
+  const tileDropMoves = useCallback((guid: string, targetId: string) => {
+    const asset = assetRegistry?.getByGuid(guid);
+    if (!asset) return [];
+    const row: ContentBrowserTreeRow = { id: asset.path, kind: "asset", label: asset.header.name, depth: 0, hasChildren: false, expanded: false, path: asset.path, guid };
+    return treeDropMoves(row.id, targetId, "into", browserRows.some(({ id }) => id === row.id) ? browserRows : [...browserRows, row]);
+  }, [assetRegistry, browserRows, treeDropMoves]);
+
+  const runDropMoves = useCallback(
+    (moves: ContentBrowserDropMove[]) => {
       if (moves.length === 0) return;
       // Refuse before moving anything, so a taken name cannot stop the drop halfway.
       const collision = moveNameCollision(moves, existingContentPaths);
@@ -602,20 +619,17 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     },
     [
       applyRegistryMoves,
-      assetRegistry,
-      browserRows,
-      busy,
       crossRootMoveWarnings,
       existingContentPaths,
       openMoveDialog,
-      readOnlyRootPrefixes,
       refreshAssetRegistry,
-      rootPrefixes,
-      selectedFolderPaths,
-      selectedGuids,
       setBusy,
       setOperationError,
     ],
+  );
+  const handleTreeReparent = useCallback(
+    (dragId: string, targetId: string | null, placement?: TreeDropPlacement) => runDropMoves(treeDropMoves(dragId, targetId, placement)),
+    [runDropMoves, treeDropMoves],
   );
 
   const dialogKey =
@@ -670,6 +684,8 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     folderAssetCount,
     openMoveForSnapshot,
     handleTreeReparent,
+    tileDropMoves,
+    runDropMoves,
     copyProgressDialogProps,
     unsavedCopy,
     dialogKey,
