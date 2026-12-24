@@ -22,20 +22,21 @@ test("a project's Packaged Scalability replaces this device's in its packages, a
   let shown = await openPackaging(page);
   expect([await shown("Scalability From"), await shown("Overall Quality")]).toEqual(["This Device", "Custom"]);
   await expect(warning).toContainText("Resolution Scale Is 40%");
+  await expect(warning).toContainText("Medium quality sets 85%");
   await expect(warning).toContainText("Engine Settings > Scalability");
   await page.getByTestId("packaging-dialog").screenshot({ path: testInfo.outputPath("this-device.png"), animations: "disabled" });
 
   await page.getByRole("button", { name: "Export Settings" }).first().click();
   const status = page.getByTestId("setting-export-scalability-status");
-  await expect(status).toHaveText("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40%.");
+  await expect(status).toHaveText("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium sets 85%).");
   const section = page.getByTestId("settings-section-packagedScalability");
   await section.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("override-off.png"), animations: "disabled" });
   await page.getByRole("switch", { name: "Override Device Scalability" }).click();
-  await expect(status).toHaveText("Packages start with this project's Scalability, whichever device makes them: Overall Quality Custom, Resolution Scale 40%.");
+  await expect(status).toHaveText("Packages start with this project's Scalability, whichever device makes them: Overall Quality Custom, Resolution Scale 40% (Medium sets 85%).");
   await section.getByRole("combobox", { name: "Overall Quality" }).click();
   await page.getByRole("option", { name: "High" }).click();
-  await expect(status).toContainText("Overall Quality High, Resolution Scale 100%.");
+  await expect(status).toHaveText("Packages start with this project's Scalability, whichever device makes them: Overall Quality High.");
   await page.screenshot({ path: testInfo.outputPath("override-on.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("settings-modal")).toHaveCount(0);
