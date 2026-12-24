@@ -455,6 +455,13 @@ const INVENTORY: Record<string, Row[]> = {
     method("NodeMaterial", "isReadyForSubMesh"), method("NodeMaterial", "bindForSubMesh", 3),
     field("Scene", "_environmentTexture", "null"), accessor("SubMesh", "_drawWrapper"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
   ],
+  "material-dirty-batch.ts": [
+    // A batch marks what these mark, over the draw wrappers it found once.
+    method("Material", "_markAllSubMeshesAsDirty", 1), method("Material", "markDirty"), method("Material", "markAsDirty", 1),
+    field("Material", "_drawCacheVersion", "number"), field("Material", "_blockDirtyMechanism", "boolean"), field("Material", "_materialContext"),
+    field("SubMesh", "_drawWrappers", "array"), field("DrawWrapper", "_wasPreviouslyReady", "boolean"),
+    field("DrawWrapper", "_wasPreviouslyUsingInstances"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
+  ],
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
   "model-lod.ts": [referenced("InstancedMesh", "_currentLOD")],

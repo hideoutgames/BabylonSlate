@@ -1,9 +1,9 @@
 import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { Material } from "@babylonjs/core/Materials/material";
 import { Matrix, Quaternion } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
+import { markMaterialsTogether } from "./material-dirty-batch";
 import type { MeshAssetContext } from "./mesh-assets";
 import { onContextRestored } from "./context-restore";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
@@ -553,11 +553,10 @@ class EnvironmentLighting {
     const blocked = this.scene.blockMaterialDirtyMechanism;
     this.scene.blockMaterialDirtyMechanism = false;
     try {
-      for (const material of this.scene.materials) {
-        material.markAsDirty(Material.TextureDirtyFlag);
-        // Also refresh a frozen PBR UBO's reflection matrix/intensity binding.
-        material.markDirty(true);
-      }
+      markMaterialsTogether(this.scene, () => {
+        // Forced: it also refreshes a frozen PBR UBO's reflection matrix/intensity binding.
+        for (const material of this.scene.materials) material.markDirty(true);
+      });
       this.scene.resetCachedMaterial();
     } finally {
       this.scene.blockMaterialDirtyMechanism = blocked;

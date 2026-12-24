@@ -28,8 +28,10 @@ import { deferDepthPeelingResources } from "./idle-depth-peeling";
 import { buildEachBlockOnce } from "./node-material-build-walk";
 import { keepBillboardsInSync } from "./billboard-sync";
 import { nameEffectSourcesByToken } from "./effect-source-tokens";
+import { markManyMaterialsInOnePass } from "./material-dirty-batch";
 
 deferDepthPeelingResources();
 buildEachBlockOnce();
 keepBillboardsInSync();
 nameEffectSourcesByToken();
+markManyMaterialsInOnePass();
