@@ -41,7 +41,7 @@ Navigation reuses existing APIs (`openDocument` / `setActiveDocument`, `setScene
 
 - No warm index: do not build on project open, keep it across edits, upsert continuously or rebuild on import.
 - Rebuild when the dialog opens, including open-document JSON so unsaved edits are searchable.
-- Rebuild is async and chunked in time-budgeted slices (no frame-per-asset waits, no WKWebView freeze). It reads up to four documents ahead but adds entries one asset at a time in registry order; a failed read leaves that asset header-only.
+- Rebuild is async and chunked in time-budgeted slices (no frame-per-asset waits, no WKWebView freeze). It reads up to four documents ahead but adds entries one asset at a time in registry order; a failed read leaves that asset header-only. A small document takes one storage call: the indexed size lets the header's read bring the document with it (`readStoredAssetChunk`).
 - Each rebuild publishes an isolated snapshot only while current. Closing the dialog or a newer open cancels it and keeps the last snapshot; Close Project clears the index and invalidates pending work.
 - Reads use the asset's root storage (`registry.storageFor(rootId)`), so enabled plugin content is searchable and disabled plugins are absent. Reads never touch the navmesh or reverb chunks and never charge the registry payload account.
 - In memory only. Not indexed: ExecuteScript bodies, Code sources, binary payloads, any on-disk cache.

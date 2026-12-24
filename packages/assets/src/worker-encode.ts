@@ -243,6 +243,50 @@ export function createWorkerEncodeFn(
   });
 }
 
+/** How long an encoder beyond the first keeps its worker, and that worker's grown wasm heap, after its last encode. */
+const SPARE_ENCODER_LINGER_MS = 5_000;
+
+/**
+ * `size` encoders behind one `EncodeFn`, each with a worker of its own: a Basis encode holds its worker's thread to the
+ * end, and a hung one is ended with its worker, which must not take other encodes along. An encoder starts when every
+ * started one is busy; those beyond the first are disposed once idle. Callers run at most `size` encodes at once
+ * (`EncodeQueueOptions.concurrency`); one more shares a busy encoder.
+ */
+export function createWorkerEncodePool(size: number, create: () => ReturnType<typeof createWorkerEncodeFn>): ReturnType<typeof createWorkerEncodeFn> {
+  interface Slot { encode: ReturnType<typeof createWorkerEncodeFn>; active: number; linger?: ReturnType<typeof setTimeout> }
+  const slots: Slot[] = [];
+  let recycled = 0;
+  const drop = (slot: Slot) => {
+    clearTimeout(slot.linger);
+    slots.splice(slots.indexOf(slot), 1);
+    recycled += slot.encode.recycleCount();
+    slot.encode.dispose();
+  };
+  const take = (): Slot => {
+    let slot = slots.find((candidate) => candidate.active === 0);
+    if (!slot && slots.length < size) slots.push(slot = { encode: create(), active: 0 });
+    slot ??= slots.reduce((least, candidate) => (candidate.active < least.active ? candidate : least));
+    clearTimeout(slot.linger);
+    return slot;
+  };
+  const encode: EncodeFn = async (...args) => {
+    const slot = take();
+    slot.active += 1;
+    try {
+      return await slot.encode(...args);
+    } finally {
+      slot.active -= 1;
+      if (slot.active === 0 && slots.includes(slot)) {
+        slot.linger = setTimeout(() => { if (slots.length > 1) drop(slot); }, SPARE_ENCODER_LINGER_MS);
+      }
+    }
+  };
+  return Object.assign(encode, {
+    dispose: () => { for (const slot of [...slots]) drop(slot); },
+    recycleCount: () => slots.reduce((sum, slot) => sum + slot.encode.recycleCount(), recycled),
+  });
+}
+
 /** True when a dedicated Worker can host encode (decode may still fall back). */
 export function canUseWorkerEncode(): boolean {
   return typeof Worker !== "undefined";

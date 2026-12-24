@@ -53,6 +53,16 @@ export async function readAssetCatalog(
   options: StorageReadOptions = {},
   sizeHint?: number | null,
 ): Promise<AssetCatalogRead> {
+  return (await readAssetCatalogStart(storage, path, options, sizeHint)).catalog;
+}
+
+/** {@link readAssetCatalog} with the file's first bytes its read already holds: the header, and what a hinted read got past it. */
+async function readAssetCatalogStart(
+  storage: ProjectStorageReader,
+  path: string,
+  options: StorageReadOptions,
+  sizeHint: number | null | undefined,
+): Promise<{ catalog: AssetCatalogRead; start: Uint8Array }> {
   options.signal?.throwIfAborted();
   const speculative = storage.speculativeRangeReads === true && typeof sizeHint === "number" && Number.isSafeInteger(sizeHint)
     ? Math.min(sizeHint, SPECULATIVE_CATALOG_READ_BYTES)
@@ -87,7 +97,31 @@ export async function readAssetCatalog(
   const header = await unreadableUnless(storage, path, prefix, options, () => readHassetHeader(headerBytes));
   const catalog = await catalogOf(storage, path, header, headerBytes, prefix);
   options.signal?.throwIfAborted();
-  return catalog;
+  return { catalog, start: prefix.bytes.byteLength > headerBytes.byteLength ? prefix.bytes : headerBytes };
+}
+
+/**
+ * A stored asset's header and its chunk `chunkId` (null when it has none), verified and from one version of the file.
+ * With `sizeHint` a small file takes one read: the chunk is mostly in what the header's read brought.
+ */
+export async function readStoredAssetChunk(
+  storage: ProjectStorage,
+  path: string,
+  chunkId: string,
+  options: { blobs?: BlobStore; sizeHint?: number | null } = {},
+): Promise<{ header: HassetHeader; data: Uint8Array | null }> {
+  const { catalog: { header, locator }, start } = await readAssetCatalogStart(storage, path, {}, options.sizeHint);
+  const entry = header.chunks.find((chunk) => chunk.id === chunkId);
+  if (!entry) return { header, data: null };
+  if ("inline" in entry.locator) {
+    const from = locator.payloadOffset + entry.locator.inline.offset;
+    const data = start.slice(from, from + entry.byteLength);
+    if (data.byteLength === entry.byteLength) {
+      if (await sha256Hex(data) !== entry.sha256) throw new Error(`Hash mismatch for chunk ${entry.id} in ${path}`);
+      return { header, data };
+    }
+  }
+  return { header, data: await new AccountedPayloadLoader(storage, { blobs: options.blobs }).loadChunk(locator, entry) };
 }
 
 /**

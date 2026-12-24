@@ -104,6 +104,7 @@ import {
   projectContentRoot,
   readAssetDocumentHeader,
   readTraceDocument,
+  readStoredAssetDocument,
   readProjectTree,
   writeThumbnail,
   ProjectSearchIndex,
@@ -1432,9 +1433,9 @@ export class ProjectService {
     this.sourceSession++;
   }
 
-  private mountAssetRegistry(): Promise<AssetRegistry> {
+  private mountAssetRegistry(previous: AssetRegistry | null = null): Promise<AssetRegistry> {
     const session = this.sourceSession;
-    const promise = this.mountAssetRegistryAttempt(session);
+    const promise = this.mountAssetRegistryAttempt(session, previous);
     const mount = { session, promise };
     this.registryMounts.add(mount);
     const finished = () => { this.registryMounts.delete(mount); };
@@ -1442,7 +1443,7 @@ export class ProjectService {
     return promise;
   }
 
-  private async mountAssetRegistryAttempt(session: number): Promise<AssetRegistry> {
+  private async mountAssetRegistryAttempt(session: number, previous: AssetRegistry | null): Promise<AssetRegistry> {
     const maxDimension =
       this.loadedTextureSettings?.maxTextureDimension ??
       DEFAULT_TEXTURE_ENCODE_SETTINGS.maxDimension;
@@ -1454,6 +1455,7 @@ export class ProjectService {
       runImport: runImportOffMainThread,
       storedValueTypes,
       writeRefusal: (path) => this.assetWriteRefusal?.(path) ?? null,
+      ...(previous ? { previous } : {}),
     });
     registry.setEncodePipeline(this.textures.queue, {
       ...DEFAULT_TEXTURE_ENCODE_SETTINGS,
@@ -1480,6 +1482,7 @@ export class ProjectService {
     await this.syncPlugins();
     // A fresh registry starts without the gameplay extension roots the service last mounted.
     await this.mountExtensionContent(registry, this.extensions.getGameplayExtensions());
+    registry.releasePrevious();
     if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.projectSearchIndex = new ProjectSearchIndex(this.storage, {
       blobs: this.blobs,
@@ -1596,9 +1599,13 @@ export class ProjectService {
     return storage === this.storage ? this.blobs : createVfsBlobStore(storage);
   }
 
-  /** Re-scan project assets after registry file operations (import, create, delete). */
-  async remountRegistry(): Promise<AssetRegistry> {
-    await this.mountAssetRegistry();
+  /**
+   * Scans the project's folders again (after file operations, or when the app comes back to the foreground). A file the
+   * listing shows with the size and mtime of the last scan keeps its catalog; `reread` reads every file, for a caller
+   * that put files back as they were (a failed rename's restore) or let another writer replace them (a pull).
+   */
+  async remountRegistry(options: { reread?: boolean } = {}): Promise<AssetRegistry> {
+    await this.mountAssetRegistry(options.reread ? null : this.encodeRegistry());
     return this.registry!;
   }
 
@@ -1611,7 +1618,7 @@ export class ProjectService {
       loadDocument: this.loadDocument.bind(this),
       saveDocument: this.saveDocument.bind(this),
       remountRegistry: this.remountRegistry.bind(this),
-      readStoredAssetDocument: (kind, path) => this.readStoredAssetDocument(kind, path),
+      readDocumentToRewrite: (kind, path) => this.readDocumentToRewrite(kind, path),
       documentContent: (kind, raw) => this.documentContent(kind, raw),
       backupCodeSource: this.backupCodeSource.bind(this),
     };
@@ -1875,6 +1882,20 @@ export class ProjectService {
   ): Promise<{ type: string; version: number; payload: Record<string, unknown> }> {
     if (!isAssetDocumentPath(path)) throw new Error(`${path} is not a .hasset document.`);
     return this.readAssetDocument(path, fallbackDocumentType(kind), options);
+  }
+
+  /**
+   * `readStoredAssetDocument` for a pass over the whole project (a rename, a delete's repair): one read for a small
+   * file, straight from the file as it is now, so the pass neither fills the source cache nor asks each file twice. A
+   * Scene goes the usual way, which puts its Landscape and Foliage chunks back into the document.
+   */
+  private async readDocumentToRewrite(kind: AssetDocumentKind, path: string): Promise<{ type: string; version: number; payload: Record<string, unknown> }> {
+    const indexed = this.assetRegistry?.getByPath(path);
+    if (!indexed || indexed.header.type === "Scene") return this.readStoredAssetDocument(kind, path);
+    const document = await this.readSourceSnapshot(`Document ${path}`, undefined, () =>
+      readStoredAssetDocument(this.storageForPath(path), path, { blobs: this.blobsForPath(path), sizeHint: indexed.locator?.totalSize }));
+    if (document.guid !== indexed.header.guid) return this.readStoredAssetDocument(kind, path);
+    return { type: document.type || fallbackDocumentType(kind), version: document.version, payload: document.payload };
   }
 
   /**

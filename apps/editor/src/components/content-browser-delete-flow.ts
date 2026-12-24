@@ -33,6 +33,9 @@ import {
 import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-ui";
 import type { ContentBrowserDeleteDialogs } from "./content-browser-delete-dialogs";
 
+/** How often the Deleting dialog names the asset a pass over every document is at. */
+const DELETE_PASS_REPORT_MS = 100;
+
 /** What Delete reads from the Content Browser and acts through. */
 export interface ContentBrowserDeleteFlowDeps extends Pick<
   ReturnType<typeof useDocumentActions>,
@@ -306,10 +309,16 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
         });
     const total = folders.length + individualGuids.length + 1;
     let done = 0;
+    let paintedAt = 0;
     const reportProgress = async (currentName: string) => {
       setDeleteProgress({ done, total, currentName });
       // Allow React and the browser to paint before the next work slice.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      paintedAt = performance.now();
+    };
+    /** Names the asset a pass over the whole project is at, a few times a second: a paint for each of thousands takes most of the delete. */
+    const reportPass = async (currentName: string) => {
+      if (performance.now() - paintedAt >= DELETE_PASS_REPORT_MS) await reportProgress(currentName);
     };
     const removedGuids = new Set<string>();
     const removedFolders: string[] = [];
@@ -328,7 +337,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
       if (classReplacements.length > 0) {
         validateClassDeletionReplacements(classReplacements, referenceAssets, deletingGuids);
         await replaceClassReferencesBeforeDelete(classReplacements, deletingGuids, (name) =>
-          reportProgress(`Updating Class References: ${name}`));
+          reportPass(`Updating Class References: ${name}`));
       }
       try {
         // Each item's tabs close just before it is deleted, so a failure keeps
@@ -377,7 +386,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
             .filter((asset) => removedGuids.has(asset.header.guid) && isClassAssetType(asset.header.type))
             .map(classIdFromClassAsset));
           await repairAfterAssetDelete(removedGuids, removedClassNames, (name) =>
-            reportProgress(`Updating References: ${name}`), removedFolders);
+            reportPass(`Updating References: ${name}`), removedFolders);
         }
       }
       setSelectedGuids(new Set());

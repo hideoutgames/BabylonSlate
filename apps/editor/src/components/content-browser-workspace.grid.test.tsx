@@ -2145,6 +2145,37 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect((screen.getByTestId("content-browser-new-asset") as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("names the asset a reference pass is at without a paint for each one, and names a later one", async () => {
+    docs.thumbnailsEnabled = false;
+    installRegistry([texture(0)]);
+    Object.assign(docs.assetRegistry as object, { deleteAsset: async () => {} });
+    const clock = vi.spyOn(performance, "now");
+    let waited = 0;
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    docs.repairAfterAssetDelete.mockImplementation(async (...args: unknown[]) => {
+      const onProgress = args[2] as (name: string) => Promise<void>;
+      const now = performance.now();
+      clock.mockImplementation(() => now);
+      const timers = vi.spyOn(globalThis, "setTimeout");
+      for (let index = 0; index < 1000; index++) await onProgress(`asset-${index}`);
+      waited = timers.mock.calls.length;
+      timers.mockRestore();
+      clock.mockImplementation(() => now + 60_000);
+      await onProgress("late-asset");
+      clock.mockRestore();
+      await held;
+    });
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
+    fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Deleting Assets" }).textContent).toContain("late-asset"));
+    expect(waited).toBeLessThanOrEqual(1);
+    await act(async () => { finish(); });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Deleting Assets" })).toBeNull());
+  });
+
   it("unblocks editing and reports a deletion failure", async () => {
     docs.thumbnailsEnabled = false;
     installRegistry([texture(0)]);

@@ -7,6 +7,7 @@ import {
   extraChunksFromDecoded,
   isAssetDocumentPath,
   readAssetDocumentHeader,
+  readStoredAssetDocument,
 } from "./asset-document";
 import { createVfsBlobStore } from "./blob-store";
 import { decodeHasset, encodeHasset } from "./hasset";
@@ -26,6 +27,24 @@ describe("asset documents", () => {
     const bytes = await encodeAssetDocument(scene);
     const decoded = await decodeAssetDocument(bytes);
     expect(decoded).toEqual(scene);
+  });
+
+  it("reads a small stored document in one read when its size is known, and refuses a damaged one", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("StoredDocument");
+    const bytes = await encodeAssetDocument(scene);
+    await storage.writeBinary("assets/main.hasset", bytes);
+    const read = vi.spyOn(storage, "readBinaryRange");
+    expect(await readStoredAssetDocument(storage, "assets/main.hasset", { sizeHint: bytes.byteLength })).toEqual(scene);
+    expect(read).toHaveBeenCalledTimes(1);
+    // A size the file no longer has costs reads, never the document.
+    expect(await readStoredAssetDocument(storage, "assets/main.hasset", { sizeHint: bytes.byteLength + 9 })).toEqual(scene);
+    expect(await readStoredAssetDocument(storage, "assets/main.hasset", { sizeHint: bytes.byteLength - 9 })).toEqual(scene);
+
+    const damaged = bytes.slice();
+    damaged[damaged.length - 5]! ^= 1;
+    await storage.writeBinary("assets/main.hasset", damaged);
+    await expect(readStoredAssetDocument(storage, "assets/main.hasset", { sizeHint: damaged.byteLength })).rejects.toThrow(/Hash mismatch for chunk document/);
   });
 
   it("reads type and version from the header without decoding chunks", async () => {

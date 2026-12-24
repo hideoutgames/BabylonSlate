@@ -4,7 +4,7 @@ import { lstat, open, mkdir, readdir, readFile, readlink, realpath, rename, rm, 
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { byName, projectFolderMissingMessage, projectFolderName, projectRelativePath } from "./project-path";
 import { isStagedWrite, stagedWriteName } from "./staged-write";
-import { isStorageNotFound, PROJECT_FILE, StorageNotFoundError } from "@haptic/core";
+import { isStorageNotFound, mapWithConcurrency, PROJECT_FILE, StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
   FileStat,
@@ -24,6 +24,9 @@ const textDecoder = new TextDecoder();
  */
 const nodeWriteRevisions = new Map<string, number>();
 let nodeWriteSequence = 0;
+
+/** Entries of one listing looked up at once. */
+const LISTING_STATS = 16;
 
 /** Staged writes are renamed over their file; listings hide one a crash left behind. */
 
@@ -350,38 +353,41 @@ export class NodeStorageAdapter implements ProjectStorage {
     } catch (error) {
       throw nodeStorageError(error, path);
     }
-    const out: DirEntry[] = [];
-    let ancestors: string[] | null = null;
-    for (const e of entries) {
-      if (isStagedWrite(e.name)) continue;
+    let ancestors: Promise<string[]> | null = null;
+    const listed = async (e: Dirent): Promise<DirEntry | null> => {
       const entryPath = join(full, e.name);
       let s: Stats;
       try {
         const target = e.isSymbolicLink() ? await realpath(entryPath) : null;
         // A link that resolves outside the project root is not part of the project.
-        if (target !== null && escapes(root.real, target)) continue;
+        if (target !== null && escapes(root.real, target)) return null;
         s = await stat(entryPath);
         // A link to a directory on the path being listed (or one containing it)
         // would lead every recursive walk back here without end.
         if (target !== null && s.isDirectory()) {
-          ancestors ??= await realAncestors(root, full);
-          if (ancestors.some((dir) => !escapes(target, dir))) continue;
+          ancestors ??= realAncestors(root, full);
+          if ((await ancestors).some((dir) => !escapes(target, dir))) return null;
         }
       } catch (error) {
         // Removed after it was listed, or a dangling link.
-        if (errorCode(error) === "ENOENT") continue;
+        if (errorCode(error) === "ENOENT") return null;
         throw error;
       }
       // Pipes, sockets and devices are not project files.
-      if (!s.isFile() && !s.isDirectory()) continue;
-      out.push({
+      if (!s.isFile() && !s.isDirectory()) return null;
+      return {
         name: e.name,
         isDir: s.isDirectory(),
         size: s.isFile() ? s.size : null,
         mtime: s.mtimeMs,
         ...(e.isSymbolicLink() ? { link: true } : {}),
-      });
-    }
+      };
+    };
+    const out: DirEntry[] = [];
+    await mapWithConcurrency(entries.filter((e) => !isStagedWrite(e.name)), LISTING_STATS, async (e) => {
+      const entry = await listed(e);
+      if (entry) out.push(entry);
+    });
     return byName(out);
   }
 

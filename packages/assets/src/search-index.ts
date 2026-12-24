@@ -244,7 +244,7 @@ export class ProjectSearchIndex {
   ): Promise<AssetDocument> {
     const storage = registry?.storageFor(asset.rootId) ?? this.storage;
     const blobs = registry?.blobsFor(asset.rootId) ?? this.blobs;
-    return readStoredAssetDocument(storage, asset.path, { blobs });
+    return readStoredAssetDocument(storage, asset.path, { blobs, sizeHint: asset.locator?.totalSize });
   }
 
   private addHeaderEntries(asset: IndexedAsset): void {

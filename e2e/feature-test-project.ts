@@ -71,6 +71,8 @@ export async function reopenFeatureTestProject(page: Page, timeout = LONG_MS): P
   await page.waitForFunction(() => window.crossOriginIsolated, undefined, { timeout: 15_000 });
   const listed = page.getByTestId(`open-listed-project-${FEATURE_TEST_PROJECT}`);
   await expect(listed).toBeVisible({ timeout: 30_000 });
+  // The boot intro holds clicks for its own 2.6 s, which is no part of opening a project.
+  await expect(page.locator(".haptic-loading")).toHaveCount(0, { timeout: 30_000 });
   const started = Date.now();
   await listed.click();
   await waitForInteractive(page, timeout);

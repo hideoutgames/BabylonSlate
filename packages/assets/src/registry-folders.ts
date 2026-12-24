@@ -157,7 +157,7 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
     const path = relocate(asset.path);
     host.byPath.delete(asset.path);
     // A locator names the old path; the next read resolves the moved file.
-    const moved = { ...asset, path, locator: undefined, mtime: mtimes.get(asset.path) ?? null };
+    const moved = { ...asset, path, locator: undefined, scanned: undefined, mtime: mtimes.get(asset.path) ?? null };
     host.byGuid.set(asset.header.guid, moved);
     host.byPath.set(path, moved);
     movedAssets.push(moved);

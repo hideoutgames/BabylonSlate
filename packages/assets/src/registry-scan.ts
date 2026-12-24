@@ -3,7 +3,7 @@ import { combinedCodeMtime, headerFollowingCodeSource } from "./registry-compani
 import { createReadAhead } from "./bounded-concurrency";
 import type { ContentRoot } from "./content-root";
 import { readAssetCatalog, UnreadableAssetError } from "./payload-loader";
-import { FOLDER_MARKER_NAME, type RegistryHost } from "./registry-types";
+import { FILE_STAMP_SETTLE_MS, FOLDER_MARKER_NAME, type FileStamp, type RegistryHost } from "./registry-types";
 import { STORAGE_MOVE_BACKUP_PREFIX } from "./storage-move";
 
 /** Header reads requested at once within a run of files while a root is scanned (a folder being walked has one such run active). */
@@ -13,6 +13,7 @@ const BLOBS_DIR_NAME = ".blobs";
 
 /** Index the asset files and folders of `root` under `dir`, walking each subfolder in turn. */
 export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: string, storage: ProjectStorageReader): Promise<void> {
+  const listedAt = Date.now();
   let entries;
   try {
     entries = await storage.readdir(dir);
@@ -59,7 +60,16 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
     }
     return combinedCodeMtime(mtime, sourceMtimes.get(source) ?? null);
   };
-  const readCatalog = createReadAhead(SCAN_CATALOG_READS, (path: string) => readScannedCatalog(storage, path, sizes.get(path)));
+  // What the listing says of each file a later scan may compare by it. A Code asset's catalog also follows its `.ts`.
+  const stamps = new Map<string, FileStamp>();
+  for (const { name, size, mtime } of entries) {
+    const path = `${dir}/${name}`;
+    if (typeof size === "number" && typeof mtime === "number" && listedAt - mtime >= FILE_STAMP_SETTLE_MS && sizes.has(path) && !isCodeAssetPath(path)) stamps.set(path, { size, mtime });
+  }
+  const readCatalog = createReadAhead(SCAN_CATALOG_READS, async (path: string) => {
+    const stamp = stamps.get(path);
+    return (stamp && host.previousCatalog(root, path, stamp)) ?? readScannedCatalog(storage, path, sizes.get(path));
+  });
   let nextSlot = 0;
   try {
     for (const entry of entries) {
@@ -99,7 +109,7 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
         host.changed();
         continue;
       }
-      host.indexScannedHeader(root.id, path, header, scannedMtime(path, entry.mtime ?? null), locator);
+      host.indexScannedHeader(root.id, path, header, scannedMtime(path, entry.mtime ?? null), locator, stamps.get(path));
     }
   } finally {
     // Reads left running must not outlive the scan: the read scope ends when it returns.

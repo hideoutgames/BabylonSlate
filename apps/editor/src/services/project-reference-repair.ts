@@ -31,8 +31,8 @@ import { storedValueTypes } from "./member-reference-scan";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import type { ProjectService } from "./project-service";
 
-/** Stored payloads requested at once by a delete repair: the document being repaired plus the three after it. */
-const DELETE_REPAIR_READS = 4;
+/** Stored payloads requested at once by a pass over every document: the one being looked at plus the seven after it. */
+const REPAIR_READS = 8;
 
 type StoredDocument = { type: string; version: number; payload: Record<string, unknown> };
 type DocumentContent = Awaited<ReturnType<ProjectService["loadDocument"]>>;
@@ -43,8 +43,8 @@ export interface ReferenceRepairHost extends Pick<ProjectService, "loadDocument"
   registry(): AssetRegistry | null;
   plugins(): readonly PluginDescriptor[];
   storageFor(path: string): ProjectStorage;
-  /** The stored payload `loadDocument` starts from, without migration bookkeeping. */
-  readStoredAssetDocument(kind: AssetDocumentKind, path: string): Promise<StoredDocument>;
+  /** The stored payload `loadDocument` starts from, read from the file as it is now. */
+  readDocumentToRewrite(kind: AssetDocumentKind, path: string): Promise<StoredDocument>;
   /** What `loadDocument` makes of a stored payload. */
   documentContent(kind: AssetDocumentKind, raw: StoredDocument): DocumentContent;
   /**
@@ -119,12 +119,17 @@ async function planClassReferenceReplacements(
     /** The text read from a Code asset's `.ts`, which its rewrite replaces. */
     rewriteOf?: string;
   }> = [];
-  for (const asset of assets) {
-    if (deletingGuids.has(asset.header.guid)) continue;
+  // Any document may hold the Class's id, so each one is read. The next few are requested while one is walked; what is
+  // refused, and in which order, stays that of one document at a time. A Code document also needs its `.ts`.
+  const documents = assets.flatMap((asset) => {
     const kind = documentKindForAssetType(asset.header.type);
-    if (!kind || kind === "trace") continue;
+    return !kind || kind === "trace" || deletingGuids.has(asset.header.guid) ? [] : [{ asset, kind }];
+  });
+  const readContent = createReadAhead(REPAIR_READS, async ({ asset, kind }: (typeof documents)[number]) =>
+    kind === "code" ? host.loadDocument(kind, asset.path) : host.documentContent(kind, await host.readDocumentToRewrite(kind, asset.path)));
+  for (const [index, { asset, kind }] of documents.entries()) {
     await onProgress?.(asset.path);
-    const content = await host.loadDocument(kind, asset.path);
+    const content = await readContent(documents, index);
     refuseUnfollowedCodeClassName(asset.path, content, replacements, typesOf(asset.path));
     const walked = replaceClassAssetReferences(content, replacements, typesOf(asset.path));
     // A Code child names its parent's class in its source, which a renamed asset file does not change: only its
@@ -209,7 +214,7 @@ async function writePlansTogether(
       catch { failures.push(backup.path); }
     }
     failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
-    try { await host.remountRegistry(); }
+    try { await host.remountRegistry({ reread: true }); }
     catch { failures.push("Asset Registry"); }
     if (failures.length) throw new Error(`${operation} failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     throw error;
@@ -317,7 +322,7 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
     }
     failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
     await restore(PROJECT_FILE, () => host.storage.writeText(PROJECT_FILE, projectText));
-    await restore("Asset Registry", () => host.remountRegistry().then(() => {}));
+    await restore("Asset Registry", () => host.remountRegistry({ reread: true }).then(() => {}));
     if (failures.length) throw new Error(`Class rename failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     throw error;
   }
@@ -352,8 +357,8 @@ export async function clearDeletedAssetReferences(
       && !registry.getRoot(asset.rootId)?.readOnly && !isPluginDocumentReadOnly(host.plugins(), asset.path);
   });
   const repairableIndex = new Map(repairable.map((asset, index) => [asset, index] as const));
-  const readStored = createReadAhead(DELETE_REPAIR_READS, (asset: IndexedAsset) =>
-    host.readStoredAssetDocument(documentKindForAssetType(asset.header.type)!, asset.path));
+  const readStored = createReadAhead(REPAIR_READS, (asset: IndexedAsset) =>
+    host.readDocumentToRewrite(documentKindForAssetType(asset.header.type)!, asset.path));
   for (const asset of assets) {
     if (deletedGuids.has(asset.header.guid)) continue;
     const root = registry.getRoot(asset.rootId);
