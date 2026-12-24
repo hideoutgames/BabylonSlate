@@ -18,7 +18,6 @@ export type DropChooserProps = {
   onOpenChange: (open: boolean) => void;
   /** The choices, as buttons. */
   children: ReactNode;
-  footerClassName?: string;
   "data-testid": string;
 };
 
@@ -33,7 +32,6 @@ export function DropChooser({
   description,
   onOpenChange,
   children,
-  footerClassName,
   "data-testid": testId,
 }: DropChooserProps) {
   // The caller forgets the drop as it closes, and the chooser fades out where it is.
@@ -60,9 +58,7 @@ export function DropChooser({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <DialogFooter showCloseButton={false} className={footerClassName}>
-          {children}
-        </DialogFooter>
+        <DialogFooter showCloseButton={false}>{children}</DialogFooter>
       </DialogContent>
     </Dialog>
   );

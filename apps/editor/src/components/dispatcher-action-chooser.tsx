@@ -45,7 +45,6 @@ export function DispatcherActionChooser({
           : "Add a node for this Event Dispatcher to the graph."
       }
       onOpenChange={onOpenChange}
-      footerClassName="flex-wrap"
       data-testid="dispatcher-action-chooser"
     >
       {ACTIONS.filter((entry) => inEventGraph || !entry.eventGraphOnly).map((entry) => (
