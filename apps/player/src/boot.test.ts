@@ -275,6 +275,25 @@ describe("player startup and Stop ownership", () => {
     expect(commands.filter(command => command.type === "log" && command.severity === "error")).toEqual([]);
   });
 
+  it("logs a frame the game answered late once, as a warning, and reports no session problem for it", async () => {
+    const { game, canvas } = await fixture();
+    const commands: Array<{ type: string } & Record<string, unknown>> = [];
+    const onDiagnostic = vi.fn();
+    const session = startPlayer({ game, canvas, onDiagnostic, onConsoleEvent: (command) => commands.push(command) });
+    sessions.push(session);
+    const clock = vi.spyOn(performance, "now");
+    const start = performance.now();
+    const stalls = () => commands.filter((command) => /did not answer frame/.test(String(command.message)));
+    // The worker answers none of them: each waits past the watchdog.
+    for (const late of [0, 300, 600, 900]) {
+      clock.mockReturnValue(start + late);
+      flushFrames(1);
+    }
+    clock.mockRestore();
+    expect(stalls()).toEqual([expect.objectContaining({ type: "log", severity: "warning" })]);
+    expect(onDiagnostic).not.toHaveBeenCalled();
+  });
+
   it("stops Preview game time for a render hold without taking input from the game", async () => {
     const { game, canvas, handle } = await fixture();
     game.manifest.bundleDebugger = true;

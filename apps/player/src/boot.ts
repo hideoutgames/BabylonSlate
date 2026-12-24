@@ -624,12 +624,11 @@ function initializePlayer(
       return drained.length > 0 ? encodeInputEvents(drained) : null;
     },
     onStall: (serial, waitedMs) => {
-      // Reported once: a worker that stays stuck is a hang the diagnostics already show.
+      // Logged once, as editor Play logs it, and no session problem: one slow frame must not open the report at Stop.
       if (frameStallReported) return;
       frameStallReported = true;
-      recordDiagnostic({ code: "player.frame.unanswered", severity: "warning",
+      options.onConsoleEvent?.({ type: "log", severity: "warning",
         message: `The game did not answer frame ${serial} within ${Math.round(waitedMs)} ms; it went on with the next frame.` });
-      options.onDiagnostic?.(diagnostics);
     },
   });
   let frameStallReported = false;
