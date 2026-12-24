@@ -2057,6 +2057,7 @@ describe("script host runs compiled graphs", () => {
         node(registry, "trace", "physics.lineTrace", {
           "default:start": { x: 0, y: 10, z: 0 },
           "default:end": { x: 0, y: -1, z: 0 },
+          "default:drawDebug": true,
         }),
         node(registry, "self", "actor.getSelf"),
         node(registry, "ignored", "array.make", { count: 1 }),

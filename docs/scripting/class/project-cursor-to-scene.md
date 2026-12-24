@@ -12,7 +12,7 @@ Casts a ray from the active camera through the cursor and returns what it hits.
 | --- | --- | --- |
 | In | Exec |  |
 | Channel | CollisionChannel | Limits the trace to this collision channel. |
-| Draw Debug | Bool | Draws the ray and the hit point. |
+| Draw Debug | Bool | Off by default. Turn it on to draw the ray and the hit point. |
 | Duration | Float | How long the debug drawing stays visible, in seconds. |
 
 ## Outputs

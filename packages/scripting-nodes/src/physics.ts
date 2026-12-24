@@ -347,7 +347,7 @@ export const physicsNodes: NodeDefinition[] = [
       pin("start", "Start", "in", VEC3),
       pin("end", "End", "in", VEC3),
       pin("channel", "Channel", "in", COLLISION_CHANNEL, "data", true),
-      pin("drawDebug", "Draw Debug", "in", BOOL, "data", true, true),
+      pin("drawDebug", "Draw Debug", "in", BOOL, "data", true, false),
       pin("actorsToIgnore", "Actors to Ignore", "in", ACTOR_ARRAY, "data", true, []),
       ignoreSelfPin(),
       pin("hitResult", "Hit Result", "out", HIT_RESULT),
