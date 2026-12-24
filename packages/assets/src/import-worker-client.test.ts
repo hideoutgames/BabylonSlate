@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import { readEnvironmentTextureInfo } from "./environment-texture";
-import { createImportWorkerClient, type ImportWorkerHandle } from "./import-worker-client";
+import { createImportWorkerClient, IMPORT_WORKER_LINGER_MS, type ImportWorkerHandle } from "./import-worker-client";
 import { runImportWorkerRequest, type ImportWorkerReply, type ImportWorkerRequest } from "./import-worker-protocol";
 import { buildMinimalGlbFixture } from "./test-support/glb-fixtures";
 import { importByExtension } from "./importers";
@@ -45,7 +45,7 @@ function client(run = true) {
 const importOptions = (fileName: string) => ({ fileName, existingGuids: new Set<string>() });
 
 describe("import worker client", () => {
-  it("imports an HDR panorama on a worker with the same result as in-process, then ends the worker", async () => {
+  it("imports an HDR panorama on a worker with the same result as in-process", async () => {
     const { runImport, workers } = client();
     const source = buildRadianceHdrFixture({ width: 64, height: 32, color: () => [0, 1, 0] });
     const progress: number[] = [];
@@ -53,7 +53,6 @@ describe("import worker client", () => {
     const [local] = await importByExtension("Sky.hdr", source, { ...importOptions("Sky.hdr"), hdrFaceSize: 128 });
 
     expect(workers).toHaveLength(1);
-    expect(workers[0]!.terminated).toBe(true);
     // The signal and progress callback stay behind; the Face Size crosses.
     expect(workers[0]!.requests[0]).toMatchObject({ type: "import", fileName: "Sky.hdr", options: { hdrFaceSize: 128 } });
     expect(workers[0]!.requests[0]).not.toHaveProperty("options.onProgress");
@@ -70,6 +69,35 @@ describe("import worker client", () => {
     const local = await importByExtension("crate.glb", glb, importOptions("crate.glb"));
     expect(results.map((result) => result.chunks.map((chunk) => [chunk.id, [...chunk.data]])))
       .toEqual(local.map((result) => result.chunks.map((chunk) => [chunk.id, [...chunk.data]])));
+  });
+
+  it("gives files imported one after another the same worker, and ends it once none follows", async () => {
+    vi.useFakeTimers();
+    try {
+      const { runImport, workers } = client();
+      const glb = buildMinimalGlbFixture();
+      const names = ["a.glb", "b.glb", "c.glb"];
+      for (const name of names) expect((await runImport(name, glb, importOptions(name)))[0]!.type).toBe("Model");
+      expect(workers).toHaveLength(1);
+      expect(workers[0]!.requests.map((request) => request.type === "import" && request.fileName)).toEqual(names);
+      vi.advanceTimersByTime(IMPORT_WORKER_LINGER_MS - 1);
+      expect(workers[0]!.terminated).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(workers[0]!.terminated).toBe(true);
+
+      // Two at once never share one; the first to finish waits for the next file, and the other ends.
+      await Promise.all(["d.glb", "e.glb"].map((name) => runImport(name, glb, importOptions(name))));
+      expect(workers).toHaveLength(3);
+      expect(workers.filter((worker) => worker.terminated)).toHaveLength(2);
+      // One that fails while it waits takes no file.
+      const waiting = workers.find((worker) => !worker.terminated)!;
+      waiting.onerror?.call(waiting as unknown as Worker, { message: "crashed" } as ErrorEvent);
+      expect(waiting.terminated).toBe(true);
+      await runImport("f.glb", glb, importOptions("f.glb"));
+      expect(workers).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("terminates the worker and rejects as aborted when the import is cancelled", async () => {
