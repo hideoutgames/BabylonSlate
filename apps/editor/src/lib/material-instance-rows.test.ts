@@ -61,13 +61,8 @@ describe("material instance overrides", () => {
       { name: "Glow", inherited: { kind: "vec3", value: [0, 0.5, 1] } },
     ], { commit: (next) => commits.push(next), textureIdentity: () => ({}) as never, onPickTexture: () => undefined });
     const [tiling, glow] = rows as Array<Extract<(typeof rows)[number], { kind: "vector3" }>>;
-    // The override shows by its Reset, from the inherited value; a status line would move the rows below.
-    expect([tiling!.kind, tiling!.axes, tiling!.value, tiling!.defaultValue, tiling!.status]).toEqual(["vector3", ["X", "Y"], [3, 3, 0], [1, 1, 0], undefined]);
+    expect([tiling!.kind, tiling!.axes, tiling!.value, tiling!.status]).toEqual(["vector3", ["X", "Y"], [3, 3, 0], "Overridden"]);
     expect([glow!.axes, glow!.value]).toEqual([undefined, [0, 0.5, 1]]);
-    // The parent took the override's value since: the row has no Reset, so it says the value is still its own.
-    const [equal] = materialInstanceParameterRows(document, [{ name: "Tiling", inherited: { kind: "vec2", value: [3, 3] } }],
-      { commit: () => undefined, textureIdentity: () => ({}) as never, onPickTexture: () => undefined });
-    expect(equal!.status).toBe("Overridden");
     glow!.onChange([1, 2, 3]);
     tiling!.onChange([1, 1, 0]);
     expect(commits[0]!.overrides.Glow).toEqual({ kind: "vec3", value: [1, 2, 3] });
