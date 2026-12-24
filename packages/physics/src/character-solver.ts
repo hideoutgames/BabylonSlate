@@ -26,9 +26,24 @@ export type CharacterSurface = CharacterFace & {
  */
 export type CharacterKnows = (where: CharacterFace, nearest?: boolean) => boolean;
 
+/** A character's capsule as its body stands: its centre from the body's origin, half its axis, and its radius. */
+export type CharacterCapsule = { x: number; y: number; z: number; ax: number; ay: number; az: number; radius: number };
+
+export const newCapsule = (): CharacterCapsule => ({ x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0, radius: 0 });
+
+/** How far a capsule reaches from its body's origin against a unit normal. */
+const reach = (capsule: CharacterCapsule, nx: number, ny: number, nz: number): number =>
+  capsule.radius + Math.abs(capsule.ax * nx + capsule.ay * ny + capsule.az * nz) - capsule.x * nx - capsule.y * ny - capsule.z * nz;
+
+/** How much further than `last` a capsule reaches against a unit normal: it grew, moved in its body or turned with it. */
+const reachesFurther = (now: CharacterCapsule, last: CharacterCapsule, nx: number, ny: number, nz: number): number =>
+  reach(now, nx, ny, nz) - reach(last, nx, ny, nz);
+
 /** The native queries behind a character's moves. Each answer lives in `surfaces` until the next query. */
 export interface CharacterQueries {
   readonly surfaces: readonly CharacterSurface[];
+  /** The character of this move. */
+  readonly capsule: CharacterCapsule;
   /** The surfaces within `reach` of the capsule at (x, y, z); returns how many. */
   near(x: number, y: number, z: number, reach: number): number;
   /**
@@ -69,6 +84,8 @@ export type CharacterFooting = {
   ground: CharacterGround;
   /** How far from that ground it ended, along the normal. */
   gap: number;
+  /** Its capsule then; read only while `grounded`. */
+  capsule: CharacterCapsule;
   /** How far the last move climbed along a slope, and how far ground that rises raised it. */
   climb: number;
   raised: number;
@@ -92,7 +109,15 @@ export function characterLimits(desc: CharacterControllerDesc, ahead = 0): Chara
 }
 
 /** What a character that has not moved yet stands on: nothing. */
-export const newFooting = (): CharacterFooting => ({ grounded: false, ground: { x: 0, y: 1, z: 0, offset: 0 }, gap: 0, climb: 0, raised: 0 });
+const newFooting = (): CharacterFooting => ({ grounded: false, ground: { x: 0, y: 1, z: 0, offset: 0 }, gap: 0, capsule: newCapsule(), climb: 0, raised: 0 });
+
+/**
+ * What a controller made again for the same body stands on: what the one it replaces did. A capsule that only changes
+ * size or place (a Collider under a turning component) must not lose the lift or the climb a jump adds.
+ */
+export function keptFooting(previous: { desc: CharacterControllerDesc; footing: CharacterFooting } | undefined, desc: CharacterControllerDesc): CharacterFooting {
+  return previous && previous.desc.bodyId === desc.bodyId && previous.desc.free === desc.free ? previous.footing : newFooting();
+}
 
 /** Casts per move; each one that meets a surface turns what is left of the move along it. */
 const MAX_CASTS = 6;
@@ -277,7 +302,8 @@ export class CharacterSolver {
     this.following = walking && footing.grounded;
     this.floor = this.rest = skin;
     // Of the ground it touches it follows the one that climbs most its way, since it has to stay above all of it.
-    // And ground that is closer than the last move left it has risen (`raised`).
+    // And ground that is closer than the last move left it has risen (`raised`), but for how much further the capsule
+    // reaches against that very ground: a corner of two grounds takes less of it on the one than on the other.
     let climb = -Infinity, raised = 0;
     for (let i = 0; i < near; i++) {
       const surface = queries.surfaces[this.contacts[i]!]!;
@@ -290,7 +316,7 @@ export class CharacterSolver {
         }
         queries.carry?.(this.contacts[i]!, this.carried);
         const before = distance - (nx * this.pushed.x + ny * this.pushed.y + nz * this.pushed.z);
-        if (footing.grounded) raised = Math.max(raised, (footing.gap - before) / ny);
+        if (footing.grounded) raised = Math.max(raised, (footing.gap - reachesFurther(queries.capsule, footing.capsule, nx, ny, nz) - before) / ny);
         this.floor = Math.min(this.floor, distance);
         floors.add(surface, distance);
       } else if (!surface.dynamic) planes.add(surface, distance);
@@ -323,7 +349,7 @@ export class CharacterSolver {
     let rise = this.grounded ? Math.max(0, -(ground.x * this.own.x + ground.z * this.own.z) / ground.y) : 0;
     if (edge) rise = Math.min(rise, footing.climb);
     // What holds it down takes that back. Ground that rises does so in every move; a single push only corrects a cast.
-    raised = Math.max(0, Math.min(raised, this.pushed.y));
+    if (raised > 0) raised = Math.max(0, Math.min(raised, this.pushed.y - reachesFurther(queries.capsule, footing.capsule, lastX, lastY, lastZ) * lastY));
     this.climb = rise;
     this.lift = this.grounded ? Math.min(raised, footing.raised) : 0;
     footing.climb = rise;
@@ -332,6 +358,7 @@ export class CharacterSolver {
     if (walking && !this.grounded) this.own.y = Math.min(0, Math.max(fall, this.own.y));
     footing.grounded = this.grounded;
     footing.gap = this.gap;
+    Object.assign(footing.capsule, queries.capsule);
 
     if (this.grounded && (this.carried.x !== 0 || this.carried.z !== 0)) {
       this.dx = this.carried.x;

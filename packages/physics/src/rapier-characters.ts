@@ -1,5 +1,5 @@
 import type { QueryFilterFlags, InteractionGroups, Shape, ShapeContact } from "@dimforge/rapier2d-deterministic-compat";
-import { GRAZING, type CharacterFace, type CharacterKnows, type CharacterQueries, type CharacterSurface } from "./character-solver";
+import { GRAZING, newCapsule, type CharacterFace, type CharacterKnows, type CharacterQueries, type CharacterSurface } from "./character-solver";
 import type { ColliderDesc, ColliderShape, Vec3 } from "./types";
 import { UNITS_PER_METRE } from "@haptic/core";
 
@@ -109,6 +109,7 @@ function runsOf(points: Chain["points"], edges: number): ChainRuns {
  */
 export class RapierCharacterQueries implements CharacterQueries {
   readonly surfaces: CharacterSurface[] = [];
+  readonly capsule = newCapsule();
   private readonly world: RapierCharacterWorld;
   private readonly round: RapierRoundShapes;
   private readonly contact: ShapeContact;
@@ -182,6 +183,13 @@ export class RapierCharacterQueries implements CharacterQueries {
     this.offset.x = c * x - s * y;
     this.offset.y = s * x + c * y;
     this.half = halfExtents(shape, this.angle);
+    // Movement only ever moves a round shape; of any other this holds the place alone.
+    const { capsule } = this, length = Math.max(0, this.halfCore);
+    capsule.x = this.offset.x;
+    capsule.y = this.offset.y;
+    capsule.ax = -Math.sin(this.angle) * length;
+    capsule.ay = Math.cos(this.angle) * length;
+    capsule.radius = 2 * this.inset;
     this.obstacle = obstacle;
     this.dt = dt;
   }

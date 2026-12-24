@@ -10,7 +10,6 @@ vi.mock("./routes/editor-route", () => ({ default: () => null }));
 vi.mock("./components/launcher-transition", () => ({
   LauncherTransitionProvider: ({ children }: { children: ReactNode }) =>
     children,
-  EditorRouteReady: () => null,
 }));
 
 afterEach(() => {

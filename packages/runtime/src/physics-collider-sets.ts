@@ -8,6 +8,7 @@ import {
 } from "@haptic/core";
 import {
   ColliderShearError,
+  colliderCapsule,
   colliderHasVolume,
   movementCapsule,
   multiplyQuat,
@@ -31,6 +32,11 @@ import { unitQuaternion, type HostedShape } from "./physics-hosting";
 import { MeshColliders, type MeshCollidersHost } from "./physics-mesh-colliders";
 import { DescriptorScratch, PreparedColliderGeometry, componentAssetGuid } from "./physics-preparation";
 import { SpriteTileColliders, type SpriteTileCollidersHost } from "./physics-sprite-tile-colliders";
+
+/** How far, in units and in scale, a Movement capsule's Collider may sit from where its capsule was worked out before it is again. */
+const CAPSULE_PLACE_SLOP = 1e-4;
+const CAPSULE_SCALE_SLOP = 1e-6;
+const sameWithin = (a: number, b: number, slop: number): boolean => Math.abs(a - b) <= slop;
 
 /**
  * Each body's collider set: the shapes its actor's own components supply,
@@ -70,7 +76,9 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
   >();
   /** Each Movement's capsule as last resolved, with what it was resolved from. */
   private readonly capsuleByMovement = new WeakMap<ActorComponent, {
-    props: unknown; collider: ActorComponent | null; shapeSource: unknown; pose: number[]; capsule: MovementCapsule;
+    props: unknown; collider: ActorComponent | null; shapeSource: unknown; pose: number[];
+    /** The Collider's, when it had one to give; else Movement's own is the `capsule`. */
+    taken: MovementCapsule | null; capsule: MovementCapsule;
   }>();
   private readonly hostedScratch = new Map<string, ColliderDesc>();
   private readonly collisionScratch = new DescriptorScratch();
@@ -240,21 +248,30 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
         if (component.sourceId === id) collider ??= component;
       }
     const shapeSource = collider?.getVariable("shape");
-    const local = collider?.transform;
+    // Where its parent components put it, as every other Collider.
+    const local = collider ? componentActorTransform(collider) : undefined;
     const cached = this.capsuleByMovement.get(movement);
     if (cached && cached.props === props && cached.collider === collider && cached.shapeSource === shapeSource) {
       const pose = cached.pose;
+      // A component that turns above the Collider places it a rounding error elsewhere each time: still the same capsule.
       if (!local || (
-        pose[0] === local.position.x && pose[1] === local.position.y && pose[2] === local.position.z &&
-        pose[3] === local.scale.x && pose[4] === local.scale.y && pose[5] === local.scale.z &&
+        sameWithin(pose[0]!, local.position.x, CAPSULE_PLACE_SLOP) && sameWithin(pose[1]!, local.position.y, CAPSULE_PLACE_SLOP) &&
+        sameWithin(pose[2]!, local.position.z, CAPSULE_PLACE_SLOP) &&
+        sameWithin(pose[3]!, local.scale.x, CAPSULE_SCALE_SLOP) && sameWithin(pose[4]!, local.scale.y, CAPSULE_SCALE_SLOP) &&
+        sameWithin(pose[5]!, local.scale.z, CAPSULE_SCALE_SLOP) &&
         pose[6] === scale.x && pose[7] === scale.y && pose[8] === scale.z)) return cached.capsule;
     }
     let shape: AuthoredColliderShape | undefined;
     // A shape the world cannot hold is no capsule: Movement keeps its own.
     try { shape = collider ? this.ordinaryShape(collider) : undefined; } catch { shape = undefined; }
-    const capsule = movementCapsule(props, shape && local ? { shape, position: local.position, scale: local.scale } : null, scale);
+    const at = (placed: Pick<Transform, "position" | "scale"> | undefined) =>
+      shape && placed ? colliderCapsule({ shape, position: placed.position, scale: placed.scale }, scale) : null;
+    // Something above the Collider scaled flat, as to hide it, leaves no capsule: Movement keeps the one it had, or
+    // before it had any the Collider's by itself, so that the character stays where it stands.
+    const taken = at(local) ?? (cached?.collider === collider && cached.shapeSource === shapeSource ? cached.taken : null) ?? at(collider?.transform);
+    const capsule = taken ?? movementCapsule(props, null, scale);
     this.capsuleByMovement.set(movement, {
-      props, collider, shapeSource, capsule,
+      props, collider, shapeSource, taken, capsule,
       pose: local ? [local.position.x, local.position.y, local.position.z, local.scale.x, local.scale.y, local.scale.z, scale.x, scale.y, scale.z] : [],
     });
     return capsule;

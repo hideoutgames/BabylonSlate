@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { applyScalabilityPatch, createEmptyProject, defaultScalabilitySettings, overallQualityLabel, qualityPresetPatch, qualitySettingPatch, resolveRenderingQuality, type ProjectSettings } from "@haptic/core";
 import { defaultEngineSettings } from "@haptic/vfs";
 import type { IndexedAsset } from "@haptic/assets";
@@ -192,13 +192,13 @@ describe("Packaged Scalability", () => {
     const saved = vi.fn();
     render(<Page saved={saved} />);
     expect(override().getAttribute("aria-checked")).toBe("false");
-    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40%.");
+    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%).");
     expect(section().queryByLabelText("Overall Quality")).toBeNull();
 
     fireEvent.click(override());
     // Turning it on changes nothing about the package until a value is edited.
     expect(saved).toHaveBeenLastCalledWith({ enabled: true, ...device });
-    expect(status()).toBe("Packages start with this project's Scalability, whichever device makes them: Overall Quality Custom, Resolution Scale 40%.");
+    expect(status()).toBe("Packages start with this project's Scalability, whichever device makes them: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%).");
     expect((section().getByLabelText("Resolution Scale") as HTMLInputElement).value).toBe("0.4");
     expect(section().getByLabelText("Shadow Distance")).toBeTruthy();
   });
@@ -212,7 +212,7 @@ describe("Packaged Scalability", () => {
     fireEvent.click(option);
     const high = saved.mock.lastCall![0] as NonNullable<ProjectSettings["exportScalability"]>;
     expect([high.enabled, overallQualityLabel(resolveRenderingQuality(high))]).toEqual([true, "high"]);
-    expect(status()).toContain("Overall Quality High, Resolution Scale 100%.");
+    expect(status()).toBe("Packages start with this project's Scalability, whichever device makes them: Overall Quality High.");
     const distance = section().getByLabelText("Shadow Distance") as HTMLInputElement;
     fireEvent.change(distance, { target: { value: "7700" } });
     fireEvent.blur(distance);
@@ -221,14 +221,18 @@ describe("Packaged Scalability", () => {
 
     fireEvent.click(override());
     expect(saved).toHaveBeenLastCalledWith({ ...edited, enabled: false });
-    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40%. This project's own values are kept but not used.");
+    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%). This project's own values are kept but not used.");
     fireEvent.click(override());
     expect(saved).toHaveBeenLastCalledWith(edited);
   });
 
-  it("says a Pixelated project packages at full resolution, whatever the Resolution Scale", () => {
+  it("names a Resolution Scale only below its level's own, and never for a Pixelated project, which draws in full", () => {
     render(<Page saved={vi.fn()} pixelated />);
-    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, full resolution with Pixelated Upscaling.");
+    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom.");
+    cleanup();
+    act(() => receiveActiveAppSettingsUpdate({ scalability: defaultScalabilitySettings() }));
+    render(<Page saved={vi.fn()} />);
+    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Medium.");
   });
 
   it.each([true, false])("goes back to no values of its own on Reset (on: %s)", (enabled) => {

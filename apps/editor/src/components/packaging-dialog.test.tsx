@@ -440,27 +440,41 @@ it.each(["android", "ios"] as const)("names the Overall Quality the game starts 
   }
 });
 
-it("warns when the game starts below full resolution, naming the Resolution Scale, unless Pixelated draws in full anyway", async () => {
+it("warns when the Resolution Scale is below what its quality level sets by itself, naming both, and not at a level's own scale", async () => {
   const store = new MemoryAppSettingsStore();
-  const settings = defaultEngineSettings();
-  await store.save({ ...settings, scalability: applyScalabilityPatch(settings.scalability, qualitySettingPatch("resolution", { scale: 0.4 })) });
   const dialog = () => <AppSettingsProvider store={store}><PackagingDialog open onOpenChange={() => {}} onOpenProjectSettings={vi.fn()} /></AppSettingsProvider>;
   let view!: ReturnType<typeof render>;
   await act(async () => { view = render(dialog()); });
-  const warning = () => screen.queryByTestId("packaging-resolution-scale");
-  expect(warning()?.textContent).toContain("Resolution Scale Is 40%");
-  expect(warning()?.textContent).toContain("Engine Settings > Scalability");
+  const warning = () => screen.queryByTestId("packaging-resolution-scale")?.textContent ?? null;
+  const patch = (...patches: Parameters<typeof applyScalabilityPatch>[1][]) => act(async () => {
+    await updateAppSettings((latest) => { latest.scalability = patches.reduce((settings, next) => applyScalabilityPatch(settings, next), defaultScalabilitySettings()); });
+  });
+  const scale = (value: number) => qualitySettingPatch("resolution", { scale: value });
+  // A device nobody changed packages at Medium, whose own scale is 85%; Low's is 75%, alone or for every group.
+  expect(warning()).toBeNull();
+  await patch(qualityPresetPatch("low"));
+  expect(warning()).toBeNull();
+  await patch(qualityPresetPatch("low", "resolution"));
+  expect(warning()).toBeNull();
+
+  await patch(scale(0.4));
+  expect(warning()).toContain("Resolution Scale Is 40%");
+  expect(warning()).toContain("Medium Resolution Quality sets 85%");
+  expect(warning()).toContain("Engine Settings > Scalability");
   // It is a warning: the game can still be packaged.
   expect((screen.getByTestId("packaging-package") as HTMLButtonElement).disabled).toBe(false);
-
-  const scale = (value: number) => act(async () => { await updateAppSettings((latest) => { latest.scalability = applyScalabilityPatch(latest.scalability, qualitySettingPatch("resolution", { scale: value })); }); });
-  // Never "100%" for a scale that is not.
-  await scale(0.999);
-  expect(warning()?.textContent).toContain("Resolution Scale Is 99%");
-  await scale(1);
-  expect(warning()).toBeNull();
-  await scale(0.85);
-  expect(warning()?.textContent).toContain("Resolution Scale Is 85%");
+  // Never the level's own number for a scale below it.
+  await patch(scale(0.849));
+  expect(warning()).toContain("Resolution Scale Is 84%");
+  for (const value of [0.85, 0.95 - 0.05 - 0.05, 0.9, 1]) {
+    await patch(scale(value));
+    expect(warning(), String(value)).toBeNull();
+  }
+  // Custom keeps the level it was edited from.
+  await patch(qualityPresetPatch("high"), scale(0.9));
+  expect(warning()).toContain("Resolution Scale Is 90%");
+  expect(warning()).toContain("High Resolution Quality sets 100%");
+  // Pixelated Upscaling draws in full whatever the scale.
   project.pixelated = true;
   await act(async () => { view.rerender(dialog()); });
   expect(warning()).toBeNull();
@@ -468,18 +482,21 @@ it("warns when the game starts below full resolution, naming the Resolution Scal
 
 it("says whether the packaged Scalability is this device's or the project's own, and warns where to change it", async () => {
   const row = (label: string) => summary().getByText(label).parentElement!.querySelector("dd")!.textContent;
-  const own = (scale: number) => applyScalabilityPatch(defaultScalabilitySettings(), { ...qualityPresetPatch("ultra"), ...qualitySettingPatch("resolution", { scale }) });
+  const own = (scale: number) => applyScalabilityPatch(applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra")), qualitySettingPatch("resolution", { scale }));
   // Kept but off: the device's.
   project.exportScalability = { enabled: false, ...own(0.6) };
   await renderDialog();
   expect([row("Scalability From"), row("Overall Quality")]).toEqual(["This Device", "Medium"]);
-  expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Engine Settings > Scalability");
+  // The kept 60% is not what this package starts with.
+  expect(screen.queryByTestId("packaging-resolution-scale")).toBeNull();
   cleanup();
 
   project.exportScalability = { enabled: true, ...own(0.6) };
   await renderDialog();
   expect([row("Scalability From"), row("Overall Quality")]).toEqual(["Project Override", "Custom"]);
   expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Resolution Scale Is 60%");
+  // Against the project's level, not this device's Medium.
+  expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Ultra Resolution Quality sets 100%");
   expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Project Settings > Export > Packaged Scalability");
   cleanup();
 

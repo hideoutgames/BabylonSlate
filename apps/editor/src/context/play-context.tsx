@@ -111,6 +111,7 @@ import { projectHasBlockingErrors } from "../services/graph-validation";
 import type { PlayPreparePhase } from "../components/play-prepare-dialog";
 import { playRegistryViews } from "../lib/play-registry-views";
 import { useAppSettings } from "./app-settings-context";
+import { EditorRouteReady } from "../components/launcher-transition";
 import { ProjectRenderingDialog } from "../components/project-rendering-dialog";
 import {
   OutputLogContext,
@@ -650,9 +651,10 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     sessionState,
     appendLog,
   });
-  // Also while the project's Engine starts again, under its own Updating Rendering: the views load right after it.
-  const sceneViewportLoading = loadingSceneViewports.size > 0 ||
-    (projectOpen && (projectEngineState.phase === "preparing" || projectEngineState.phase === "initializing"));
+  /** The project's Engine starts, on open or again, under its own Updating Rendering. */
+  const renderingStarting = projectOpen && (projectEngineState.phase === "preparing" || projectEngineState.phase === "initializing");
+  // Also while the project's Engine starts again: the views load right after it.
+  const sceneViewportLoading = loadingSceneViewports.size > 0 || renderingStarting;
 
   // Nearest Texture Filtering is the shared Engine's: every editor view and overlay Play draws with it.
   const nearestTextures = projectDocument ? nearestTextureFiltering(projectDocument.settings.twoD) : false;
@@ -1474,8 +1476,9 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         <PlayValueContexts simulationDocumentId={simulationDocumentId} focusedNodeId={focusedNodeId}>
           {children}
         </PlayValueContexts>
-        {projectOpen && (projectEngineState.phase === "preparing" || projectEngineState.phase === "initializing" ||
-          ((projectEngineState.phase === "failed" || renderingRetryFailure) && !renderingFailureDismissed)) ? (
+        {/* The project card covers the editor until its Engine has started or failed, so Updating Rendering never flashes on open. */}
+        {renderingStarting ? null : <EditorRouteReady />}
+        {renderingStarting || (projectOpen && (projectEngineState.phase === "failed" || renderingRetryFailure) && !renderingFailureDismissed) ? (
           <ProjectRenderingDialog
             state={renderingRetryFailure
               ? { ...projectEngineState, phase: "failed", error: renderingRetryFailure.error, retryable: renderingRetryFailure.retryable }

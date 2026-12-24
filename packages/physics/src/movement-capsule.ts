@@ -10,32 +10,34 @@ export interface MovementCapsule {
   center: Vec3;
 }
 
+/** A Collider as Movement reads it: its shape, and where and how large its actor has it. */
+type PlacedCollider = { shape: AuthoredColliderShape; position: Vec3; scale: Vec3 };
+
 /**
- * The capsule Movement moves. With no `collider` it is Movement's own Radius and Height, centred on the actor and
- * untouched by the actor's scale. With the capsule Collider that Movement names it is that Collider's capsule as the
- * body would hold it: sized by the Collider's and the actor's scale and centred on the Collider's position. It always
- * stands upright, so the Collider's rotation is not read. A Collider that is no capsule, or one scaled flat, gives
- * Movement's own.
+ * The capsule of a Collider as the body would hold it: sized by the Collider's and the actor's scale and centred on
+ * the Collider's position. It always stands upright, so the Collider's rotation is not read. Null for a Collider that
+ * is no capsule, or one scaled flat.
+ */
+export function colliderCapsule({ shape: authored, position, scale: own }: PlacedCollider, actorScale: Vec3): MovementCapsule | null {
+  if (authored.kind !== "capsule" && authored.kind !== "capsule2d") return null;
+  const scale = { x: own.x * actorScale.x, y: own.y * actorScale.y, z: own.z * actorScale.z };
+  const shape = scaleColliderShape(authored, scale) as { radius: number; halfHeight: number };
+  if (!colliderHasVolume(authored.kind, scale) || !(shape.radius > 0) || !Number.isFinite(shape.radius + shape.halfHeight)) return null;
+  return {
+    radius: shape.radius,
+    height: 2 * (shape.radius + Math.max(0, shape.halfHeight)),
+    center: { x: position.x * actorScale.x, y: position.y * actorScale.y, z: authored.kind === "capsule2d" ? 0 : position.z * actorScale.z },
+  };
+}
+
+/**
+ * The capsule Movement moves: that of the capsule Collider it names (`colliderCapsule`), else its own Radius and
+ * Height, centred on the actor and untouched by the actor's scale.
  */
 export function movementCapsule(
   props: Pick<MovementProperties, "radius" | "height">,
-  collider: { shape: AuthoredColliderShape; position: Vec3; scale: Vec3 } | null | undefined,
+  collider: PlacedCollider | null | undefined,
   actorScale: Vec3,
 ): MovementCapsule {
-  if (collider && (collider.shape.kind === "capsule" || collider.shape.kind === "capsule2d")) {
-    const scale = { x: collider.scale.x * actorScale.x, y: collider.scale.y * actorScale.y, z: collider.scale.z * actorScale.z };
-    const shape = scaleColliderShape(collider.shape, scale) as { radius: number; halfHeight: number };
-    if (colliderHasVolume(collider.shape.kind, scale) && shape.radius > 0 && Number.isFinite(shape.radius + shape.halfHeight)) {
-      return {
-        radius: shape.radius,
-        height: 2 * (shape.radius + Math.max(0, shape.halfHeight)),
-        center: {
-          x: collider.position.x * actorScale.x,
-          y: collider.position.y * actorScale.y,
-          z: collider.shape.kind === "capsule2d" ? 0 : collider.position.z * actorScale.z,
-        },
-      };
-    }
-  }
-  return { radius: props.radius, height: props.height, center: { x: 0, y: 0, z: 0 } };
+  return (collider && colliderCapsule(collider, actorScale)) ?? { radius: props.radius, height: props.height, center: { x: 0, y: 0, z: 0 } };
 }
