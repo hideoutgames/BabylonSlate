@@ -36,7 +36,7 @@ export function desktopChromeUserAgent(host: NodeJS.Platform = process.platform)
 export default defineConfig({
   testDir: "./e2e",
   // Performance and profiling routes run only through playwright.perf.config.ts.
-  testIgnore: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap)-route|editor-edit-profile|rendering-baseline)\.spec\.ts$/,
+  testIgnore: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap)-route|large-project-route|editor-edit-profile|rendering-baseline)\.spec\.ts$/,
   // Dirty Play saves/compiles and collects materials before the overlay mounts, and every click waits for a few frames of
   // the default project's lit, shadowed floor and sky, which a CI runner's software GPU draws a few of a second.
   timeout: 90_000,
