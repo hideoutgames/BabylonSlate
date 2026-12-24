@@ -67,21 +67,48 @@ function host(install = true) {
 }
 
 describe("instance uploads", () => {
-  it("uploads a batch's rows and per-instance values once per frame while nothing changes, and every draw without the record", () => {
+  it("uploads nothing for a batch that stands still, in the same frame or a later one, and every draw without the record", () => {
     for (const install of [true, false]) {
-      const { uploads, draw, nextFrame } = host(install);
+      const { uploads, draw, nextFrame, instances } = host(install);
       draw();
-      nextFrame();
+      draw();
       uploads.rows = uploads.tints = 0;
       draw();
-      draw();
-      draw();
-      expect(uploads, `installed ${install}`).toEqual(install ? { rows: 1, tints: 1 } : { rows: 3, tints: 3 });
-      // A new frame uploads again: the record holds within one Engine frame.
       nextFrame();
       draw();
-      expect(uploads, `installed ${install}`).toEqual(install ? { rows: 2, tints: 2 } : { rows: 4, tints: 4 });
+      draw();
+      expect(uploads, `installed ${install}`).toEqual(install ? { rows: 0, tints: 0 } : { rows: 3, tints: 3 });
+      // One that moves in a later frame, or whose value changes, uploads that once.
+      nextFrame();
+      instances[0]!.position.x += 1;
+      draw();
+      draw();
+      expect(uploads, `installed ${install}`).toEqual(install ? { rows: 1, tints: 0 } : { rows: 5, tints: 5 });
+      nextFrame();
+      instances[1]!.instancedBuffers.tint = 9;
+      draw();
+      draw();
+      expect(uploads, `installed ${install}`).toEqual(install ? { rows: 1, tints: 1 } : { rows: 7, tints: 7 });
     }
+  });
+
+  it("gives a rebuilt batch's new buffers their rows and values, whatever the old ones held", () => {
+    const { engine, uploads, draw, nextFrame, box, storage } = host();
+    draw();
+    nextFrame();
+    draw();
+    const old = storage().instancesBuffer;
+    const created = vi.spyOn(engine, "createDynamicVertexBuffer");
+    // What a restored graphics context does to every mesh.
+    (box as unknown as { _rebuild(): void })._rebuild();
+    nextFrame();
+    uploads.rows = uploads.tints = 0;
+    draw();
+    expect(storage().instancesBuffer).not.toBe(old);
+    // Each new buffer is made from the draw's data.
+    expect(created.mock.calls.map(([data]) => data)).toContain(storage().instancesData);
+    expect(created).toHaveBeenCalledTimes(2);
+    expect([...storage().instancesData.subarray(0, 48)].filter((_, index) => index % 16 === 12)).toEqual([0, 2, 4]);
   });
 
   it("uploads the rows again when an instance moves between two draws of a frame, and only the rows", () => {

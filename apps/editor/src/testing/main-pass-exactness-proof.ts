@@ -10,7 +10,9 @@
  * Babylon's clears and then its own, binding its target three times, and keeps its depth, and the light block binds its
  * inputs for geometry pass programs that compile no lighting (`HapticLightingBlock.readsBindings`), every full-screen pass
  * loads its colour target instead of starting from a clear (`fullTargetClear`), and an instanced batch uploads its rows
- * and per-instance values at every draw (no `Scene._instanceUploads`). `chain` adds bloom, volumetric lighting, FXAA in
+ * and per-instance values at every draw (no `Scene._instanceUploads`), and every pass that draws into the multisampled
+ * scene colour resolves it (`resolveMSAAColors`), read before the next or not: two Decals split the objects into opaque,
+ * decal and transparent passes. `chain` adds bloom, volumetric lighting, FXAA in
  * place of multisampling and an FSR upscale, and draws the world at half the backbuffer's size, so the chain ends at the view's size and an output copy
  * fills the backbuffer, and redraws shadow maps as on a tile-based GPU (`isTileBasedGpu`). Both draw instances of one box with a
  * per-instance colour, a translucent caster (which draws no shadow depth) and a lattice-caged box (whose cage the maps track). The spec compares
@@ -27,6 +29,7 @@ import type { Light } from "@babylonjs/core/Lights/light";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
+import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { Material } from "@babylonjs/core/Materials/material";
@@ -37,11 +40,12 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import {
-  createDefaultRenderTargetCaptureProperties, normalizeCelShadingSettings, normalizeRenderEffectsSettings, normalizeRenderingQuality,
+  createDefaultRenderTargetCaptureProperties, DECAL_CLASS_ID, decalBindings, normalizeCelShadingSettings, normalizeRenderEffectsSettings, normalizeRenderingQuality,
   normalizeShadowSettings, parseMirrorProperties, type RenderTargetCaptureQuality,
 } from "@haptic/core";
 import {
-  applyAuthoredLightProperties, compileMaterialPlan, configureEditorRenderingGroups, RenderTargetCaptures, largeWorldEngineOptions, setMeshLatticeDeformer,
+  applyAuthoredLightProperties, compileMaterialPlan, configureEditorRenderingGroups, RenderTargetCaptures, largeWorldEngineOptions, sceneDecalStats,
+  setDecalMaterialSource, setMeshLatticeDeformer, upsertDecals,
 } from "@haptic/render";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
@@ -358,10 +362,10 @@ export async function runMainPassExactnessProof(options: {
     camera.maxZ = 8000;
     scene.activeCamera = camera;
 
-    const material = async (name: string, color: number[], metallic: number, roughness: number, opacity = 1): Promise<Material> => {
-      const doc = createDefaultMaterialDocument(name);
+    const material = async (name: string, color: number[], metallic: number, roughness: number, opacity = 1, domain?: "decal"): Promise<Material> => {
+      const doc = createDefaultMaterialDocument(name, domain);
       const output = doc.nodes.find((node) => node.id === "output")!.properties;
-      output[materialPinDefaultPropertyKey("metallic")] = [metallic];
+      if (!domain) output[materialPinDefaultPropertyKey("metallic")] = [metallic];
       if (options.parameters) {
         // Tint × a Color literal into Base Color, Rough × a Float literal into Roughness.
         const tint = doc.nodes.find((node) => node.id === "baseColor")!;
@@ -385,7 +389,7 @@ export async function runMainPassExactnessProof(options: {
         );
       } else {
         doc.nodes.find((node) => node.id === "baseColor")!.properties.value = color;
-        output[materialPinDefaultPropertyKey("roughness")] = [roughness];
+        if (!domain) output[materialPinDefaultPropertyKey("roughness")] = [roughness];
       }
       if (opacity < 1) {
         doc.blendMode = "translucent";
@@ -454,6 +458,18 @@ export async function runMainPassExactnessProof(options: {
       return instance;
     })];
 
+    // Two Decals over the floor and what stands on it, a Material each: they draw after the opaque objects, whose depth
+    // they read, and before the glass.
+    const scorches = new Map<string, NodeMaterial>();
+    for (const [guid, color] of [["scorch", [0.9, 0.1, 0.1]], ["moss", [0.1, 0.7, 0.2]]] as const)
+      scorches.set(guid, await material(guid, [...color], 0, 0.5, 1, "decal") as NodeMaterial);
+    setDecalMaterialSource(scene, { resolve: (guid) => scorches.get(guid) ?? null });
+    const decalRoot = new Mesh("decal root", scene);
+    decalRoot.position.set(-60, 10, 130);
+    upsertDecals(scene, "decals", decalRoot, decalBindings([...scorches.keys()].map((materialGuid, index) => ({
+      id: materialGuid, classId: DECAL_CLASS_ID, properties: { materialGuid, size: [260 - index * 120, 200, 200 + index * 160], fadeAngle: 180, sortOrder: index },
+    })) as unknown as Parameters<typeof decalBindings>[0]));
+
     const lights: Light[] = [];
     const authored = (light: Light, color: number[], intensity: number, castShadows: boolean, outerAngle = 70, innerAngle = 40) => {
       applyAuthoredLightProperties(light, { color, intensity, castShadows, range: 1200, outerAngle, innerAngle, groundColor: [0.2, 0.18, 0.15] });
@@ -499,6 +515,14 @@ export async function runMainPassExactnessProof(options: {
     const view = new SceneRenderCoordinator(scene, { leanPreparation: !options.reference });
     // Every draw of an instanced batch fills and uploads its buffers again.
     if (options.reference) scene._instanceUploads = undefined;
+    // Every pass resolves the multisampled colour it drew into.
+    if (options.reference) {
+      const resolve = engine.resolveMultiFramebuffer;
+      engine.resolveMultiFramebuffer = function (target) {
+        target.resolveMSAAColors = true;
+        resolve.call(this, target);
+      };
+    }
     const captures = new RenderTargetCaptures(scene);
     captures.setAssets(
       new Map(QUALITIES.map((quality) => [quality, { mode: "SceneColor" as const, width: CAPTURE_SIZE, height: CAPTURE_SIZE }])),
@@ -522,7 +546,7 @@ export async function runMainPassExactnessProof(options: {
       const result = frame();
       const shadowsDrawn = lights.every((light) => !light.shadowEnabled || (light.getShadowGenerator() as ShadowGenerator | null)?.getDarkness() !== 1);
       if (result.rendered && result.readyForPresentation && shadowsDrawn && captures.diagnostics().every((entry) => entry.published) &&
-        (mirrorDiagnostics(scene)?.draws ?? 0) > 0) break;
+        (mirrorDiagnostics(scene)?.draws ?? 0) > 0 && sceneDecalStats(scene).draws > 0 && sceneDecalStats(scene).pending === 0) break;
       if (performance.now() > deadline)
         throw new Error(`The scene did not settle: ${JSON.stringify({ captures: captures.diagnostics(), mirrors: mirrorDiagnostics(scene) })}`);
       await new Promise<void>((resolve) => setTimeout(resolve, 16));

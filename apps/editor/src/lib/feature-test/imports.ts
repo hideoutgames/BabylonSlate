@@ -73,6 +73,27 @@ export function featureTestSpriteSheetPixels(): { width: number; height: number;
 /** Engine billboard PNGs (already published) reused as UI icons. */
 const UI_ICON_STEMS = ["camera", "audio", "particles", "point_light", "spot_light", "navmesh", "default"] as const;
 
+const uiIconPath = (stem: (typeof UI_ICON_STEMS)[number]) => `engine-content/billboards/${stem}.png`;
+const skyboxFacePath = (key: (typeof SKYBOX_FACE_KEYS)[number]) => `engine-content/skybox/${key}.png`;
+
+/** Every required file the starter loads, in the order it asks for them, so they are loaded ahead (`loadAhead`). */
+export const FEATURE_TEST_STARTER_FILES: readonly string[] = [
+  HOLIDAY_COLORMAP_PATH,
+  PLATFORMER_TILESHEET_PATH,
+  ...ROBOT_FRAMES.map(robotFramePath),
+  ...UI_ICON_STEMS.map(uiIconPath),
+  ...SKYBOX_FACE_KEYS.map(skyboxFacePath),
+  SKYBOX_NET_PATH,
+  ...FEATURE_TEST_HOLIDAY_MODELS.map(holidayModelPath),
+  KAYKIT_FILES.knight, KAYKIT_FILES.rogueHooded, KAYKIT_FILES.mannequinLarge,
+  KAYKIT_FILES.rigMediumGeneral, KAYKIT_FILES.rigMediumMovement, KAYKIT_FILES.rigLargeMovement,
+  QUATERNIUS_VELOCIRAPTOR_PATH,
+  ONEST_FONT_PATH,
+  ONEST_MSDF_JSON_PATH,
+  ONEST_MSDF_PNG_PATH,
+  ARK_PIXEL_FONTS[0].path,
+];
+
 /**
  * Import every source file FeatureTest needs: Textures (albedo + KTX2 encode,
  * pixel art, Kenney platformer tiles and robot frames, UI, skybox faces,
@@ -103,7 +124,7 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
     ).header.guid;
   }
   for (const stem of UI_ICON_STEMS) {
-    const bytes = await host.loadBytes(`engine-content/billboards/${stem}.png`);
+    const bytes = await host.loadBytes(uiIconPath(stem));
     assets.textures.ui[stem] = single(await ctx.importFile(TEXTURES, `ui_${stem}.png`, bytes), "Texture").header.guid;
   }
 
@@ -116,7 +137,7 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
       createSkyboxFaceTextureResult({
         name: `FT_Sky_${key}`,
         guid,
-        pngBytes: await host.loadBytes(`engine-content/skybox/${key}.png`),
+        pngBytes: await host.loadBytes(skyboxFacePath(key)),
       }),
     );
     assets.textures.skyFaces[key] = guid;

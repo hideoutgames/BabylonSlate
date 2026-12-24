@@ -19,6 +19,8 @@ export type ImportWorkerRequest =
   | { type: "convertHdr"; bytes: Uint8Array; faceSize: number };
 
 export type ImportWorkerReply =
+  /** The worker has the request and starts on it. */
+  | { type: "accepted" }
   | { type: "progress"; fraction: number }
   | { type: "imported"; results: ImportResult[] }
   | { type: "converted"; bytes: Uint8Array }

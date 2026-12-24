@@ -9,7 +9,7 @@ it("names the Material, then each failing node once, through the Material Functi
     { id: "glsl", type: "custom.glsl", position, properties: {} },
     { id: "call", type: "function.call", position, properties: { functionGuid: "blur" } },
   );
-  const functions = { blur: { name: "Blur", nodes: [{ id: "inner", type: "custom.glsl", position, properties: {} }], edges: [] } as unknown as MaterialFunctionDocument };
+  const functions = { blur: { name: "Blur", inputs: [], outputs: [], nodes: [{ id: "inner", type: "custom.glsl", position, properties: {} }], edges: [] } as unknown as MaterialFunctionDocument };
   expect(materialFailureMessage('Material "Rock"', [
     { nodeId: "glsl", message: "line 1" }, { nodeId: "glsl", message: "line 2" }, { nodeId: "call/inner", message: "line 3" },
   ], document, functions)).toBe('Material "Rock", node "Custom GLSL": line 1; line 2; node "Blur › Custom GLSL": line 3');

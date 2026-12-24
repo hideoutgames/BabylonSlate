@@ -361,19 +361,27 @@ function pinAttributeDefines(material: NodeMaterial, textured: boolean, normals 
   const scene = material.getScene();
   (material as unknown as { _prepareDefinesForAttributes: (mesh: AbstractMesh, defines: NodeMaterialDefines) => void })
     ._prepareDefinesForAttributes = (mesh, defines) => {
-      const before = ["NORMAL", "TANGENT", "VERTEXCOLOR_NME", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6"].map((name) => defines[name]);
-      defines["NORMAL"] = normals && mesh.isVerticesDataPresent(VertexBuffer.NormalKind);
-      defines["TANGENT"] = false;
-      defines["VERTEXCOLOR_NME"] = mesh.useVertexColors && mesh.isVerticesDataPresent(VertexBuffer.ColorKind);
-      defines["UV1"] = textured && mesh.isVerticesDataPresent(VertexBuffer.UVKind);
-      for (let index = 2; index <= 6; index++) defines[`UV${index}`] = false;
+      // An unlit Material is not frozen, so every draw of each frame asks this: it makes nothing.
+      let changed = pinDefine(defines, "NORMAL", normals && mesh.isVerticesDataPresent(VertexBuffer.NormalKind));
+      changed = pinDefine(defines, "TANGENT", false) || changed;
+      changed = pinDefine(defines, "VERTEXCOLOR_NME", mesh.useVertexColors && mesh.isVerticesDataPresent(VertexBuffer.ColorKind)) || changed;
+      changed = pinDefine(defines, "UV1", textured && mesh.isVerticesDataPresent(VertexBuffer.UVKind)) || changed;
+      for (const name of UNREAD_UV_DEFINES) changed = pinDefine(defines, name, false) || changed;
       // As Babylon's own: the geometry pass's defines.
       const oit = material.needAlphaBlendingForMesh(mesh) && scene.useOrderIndependentTransparency;
       PrepareDefinesForPrePass(scene, defines, !oit);
       MaterialHelperGeometryRendering.PrepareDefines(scene.getEngine().currentRenderPassId, mesh, defines);
-      if (["NORMAL", "TANGENT", "VERTEXCOLOR_NME", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6"].some((name, index) => defines[name] !== before[index]))
-        defines.markAsAttributesDirty();
+      if (changed) defines.markAsAttributesDirty();
     };
+}
+
+const UNREAD_UV_DEFINES = ["UV2", "UV3", "UV4", "UV5", "UV6"] as const;
+
+/** Sets the define; true when it had another value. */
+function pinDefine(defines: NodeMaterialDefines, name: string, value: boolean): boolean {
+  if (defines[name] === value) return false;
+  defines[name] = value;
+  return true;
 }
 
 /** A variant as the passes that acquire one hold it (`AuthoredMaterialVariant`); it has no parameters. */

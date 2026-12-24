@@ -2,6 +2,7 @@ import {
   CODE_ASSET_TYPE,
   documentKindForAssetType,
   isTimelineClipAssetType,
+  mapWithConcurrency,
   prefabTemplateComponents,
   normalizeTimelineClipAsset,
   stripTimelineClipAssetEditorData,
@@ -107,24 +108,6 @@ export const EXPORT_DATA_CATALOG_TYPES = new Set<string>([
 /** Asset types whose JSON document is loaded directly without heavy binary chunks. */
 export function isLightweightExportJsonType(type: string): boolean {
   return JSON_TYPES.has(type);
-}
-
-/** Runs `work` across `items` with at most `concurrency` promises in flight. */
-export async function mapWithConcurrency<T>(
-  items: readonly T[],
-  concurrency: number,
-  work: (item: T) => Promise<void>,
-): Promise<void> {
-  if (items.length === 0) return;
-  const limit = Math.max(1, Math.min(concurrency, items.length));
-  let cursor = 0;
-  const workers = Array.from({ length: limit }, async () => {
-    while (cursor < items.length) {
-      const index = cursor++;
-      await work(items[index]!);
-    }
-  });
-  await Promise.all(workers);
 }
 
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
