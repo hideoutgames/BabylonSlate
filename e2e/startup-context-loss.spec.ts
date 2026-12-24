@@ -100,3 +100,39 @@ test("a game that loses its graphics context as a later Scene loads stops withou
     expect(await seen(page)).toMatchObject({ pages: 1, address: "" });
   } finally { await server.close(); }
 });
+
+test("a running game shows its picture again after its graphics context is lost and restored", async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
+  const server = await serveGame(baseURL);
+  try {
+    await page.addInitScript(() => {
+      const host = globalThis as unknown as { __contexts: Set<WebGL2RenderingContext> };
+      host.__contexts = new Set();
+      const make = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, ...args: unknown[]) => unknown;
+      (HTMLCanvasElement.prototype as unknown as { getContext: typeof make }).getContext = function (...args) {
+        const context = make.apply(this, args);
+        if (context instanceof WebGL2RenderingContext) host.__contexts.add(context);
+        return context;
+      };
+    });
+    await page.goto(server.url);
+    await expect(page.getByTestId("print-overlay")).toContainText("Running", { timeout: 60_000 });
+    // The game's picture alone: the frame rate over it changes.
+    const picture = () => page.getByTestId("player-canvas").screenshot({ style: "#player-overlays { visibility: hidden !important; }" });
+    let before = await picture();
+    await expect.poll(async () => { const last = before; before = await picture(); return before.equals(last); }, { timeout: 30_000 }).toBe(true);
+    const emptied = await page.evaluate(async () => {
+      const contexts = [...(globalThis as unknown as { __contexts: Set<WebGL2RenderingContext> }).__contexts].filter((context) => !context.isContextLost());
+      await Promise.all(contexts.map(async (context) => {
+        const lost = context.getExtension("WEBGL_lose_context")!;
+        lost.loseContext();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        lost.restoreContext();
+      }));
+      return contexts.length;
+    });
+    expect(emptied).toBeGreaterThan(0);
+    await expect.poll(async () => (await picture()).equals(before), { timeout: 60_000 }).toBe(true);
+    await expect(page.getByTestId("player-error")).toBeHidden();
+  } finally { await server.close(); }
+});

@@ -554,6 +554,42 @@ describe("applyAnimStateToScene", () => {
     expect(pose.value).toBeCloseTo(6);
   });
 
+  it("poses a slot that was never posed with the clips it has while another is on its way", () => {
+    const pose = { value: 0 };
+    const walk = frameClip("Walk", 20, "walk", pose);
+    applyAnimStateToScene({ getPoseClips: () => [walk], onMissingClip: () => true }, {
+      type: "animState", slotId: 1, stateId: "s", normalisedTime: 0, blendWeights: { s: 1 },
+      layers: [
+        { stateId: "s", clipAssetGuid: "walk", clipName: "Walk", clipKind: "animation", normalisedTime: 0.5, weight: 0.5 },
+        { stateId: "s", clipAssetGuid: "wave", clipName: "Wave", clipKind: "animation", normalisedTime: 0.5, weight: 0.5 },
+      ],
+    });
+    expect(pose.value).toBeCloseTo(5);
+  });
+
+  it("plays the pose beneath on while a Layered Blend's branch or an additive layer waits for its clip", () => {
+    const pose = { name: "Spine", value: 0 };
+    const walk = frameClip("Walk", 20, "walk", pose);
+    const play = (time: number, extra: Partial<NonNullable<Parameters<typeof applyAnimStateToScene>[1]["layers"]>[number]>, layerBlends?: { filters: string[]; weights: number[] }[]) =>
+      applyAnimStateToScene({ getPoseClips: () => [walk], onMissingClip: () => true }, {
+        type: "animState", slotId: 1, stateId: "s", normalisedTime: 0, blendWeights: { s: 1 }, layerBlends,
+        layers: [
+          { stateId: "s", clipAssetGuid: "walk", clipName: "Walk", clipKind: "animation", normalisedTime: time, weight: 1, ...(layerBlends ? { masks: [{ blend: 0, input: -1 }] } : {}) },
+          { stateId: "s", clipAssetGuid: "wave", clipName: "Wave", clipKind: "animation", normalisedTime: 0.5, weight: 1, ...extra },
+        ],
+      });
+    const whole = [{ filters: [animBranchFilterKey([{ bone: "Spine", blendDepth: 0 }])], weights: [1] }];
+    play(0.5, { masks: [{ blend: 0, input: 0 }] }, whole);
+    expect(pose.value).toBeCloseTo(10);
+    play(0.6, { masks: [{ blend: 0, input: 0 }] }, whole);
+    expect(pose.value).toBeCloseTo(12);
+    play(0.7, { additive: true });
+    expect(pose.value).toBeCloseTo(14);
+    // The clip is there, but the base pose its change is from is not.
+    play(0.8, { clipAssetGuid: "walk", clipName: "Walk", additive: true, additiveBase: { clipAssetGuid: "stand", clipName: "Stand", normalisedTime: 0 } });
+    expect(pose.value).toBeCloseTo(16);
+  });
+
   it("resolves clips by name and clip asset in a slot with many clips, following clip list changes", () => {
     const seeks: string[] = [];
     const clip = (name: string, clipAssetGuid: string) =>

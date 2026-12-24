@@ -559,5 +559,12 @@ describe("ActorPrefabPanel", () => {
     harness.selectedIds = ["mesh-1"];
     render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByTestId("prefab-add-component").getAttribute("aria-label")).toBe("Add Component to Body");
+    // Of two with one name, by the number its row shows.
+    cleanup();
+    harness.components = ["mesh-1", "mesh-2"].map((id) => ({ ...createMeshComponent(id, "box"), name: "Body" }));
+    harness.selectedId = "mesh-2";
+    harness.selectedIds = ["mesh-2"];
+    render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+    expect(screen.getByTestId("prefab-add-component").getAttribute("aria-label")).toBe("Add Component to Body 2");
   });
 });

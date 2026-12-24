@@ -13,7 +13,7 @@ import type { RuntimeComposition } from "./runtime-composition";
  * applies from the next frame. What follows real time (Get Real Time in Seconds,
  * Get Frames per Second, touch gestures and voices) takes the frame's whole
  * length instead: the clamp cuts only game time. Phases, in order:
- * 1. Input: drain and resolve queued input, reset prints, log gamepad changes.
+ * 1. Input: drain and resolve queued input, log gamepad changes.
  * 2. World (timed): tweens, text reveal, painters, 2D Joystick vectors, Scene Layer focus, the
  *    World tick (actors, then the frame's fixed physics steps through `onPhysics`), deferred owner
  *    work and streamed Scenes. The tick ends here when it stopped the session.
@@ -44,8 +44,9 @@ export function runTick(rt: RuntimeComposition): void {
   rt.realTimeSeconds += realDt;
   rt.frameRate.record(realDt);
   if (!gamePaused) rt.waterClock.advance(simDt);
-  // Voices play in real time, so their age follows the frame's real length.
-  for (const command of rt.voices.advance(realDt)) rt.emit(command);
+  // Voices play in real time, so their age follows the frame's real length. The frame since a fade began holds the work
+  // of the tick that began it, which the host heard nothing of yet: a hitch there must not use the fade up.
+  for (const command of rt.voices.advance(realDt, rt.ticks.frameDeltaSeconds)) rt.emit(command);
   const pending = resolveTickInput(rt, simDt, realDt);
   rt.ticks.beginPhaseTiming();
   tickWorld(rt, simDt);
@@ -78,7 +79,6 @@ function resolveTickInput(rt: RuntimeComposition, simDt: number, realDt: number)
   // The Scene's side hears the same events through the input mode's gate.
   rt.inputMode.resolve(pending, simDt, realDt);
   rt.connectionBox.current = rt.resolvedInput.gamepadConnections;
-  rt.ticks.clearPrints();
   for (const connection of rt.resolvedInput.gamepadConnections) {
     rt.emit({
       type: "log",

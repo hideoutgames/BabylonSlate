@@ -295,8 +295,6 @@ export class TickPipeline {
   /** Snapshot publish time counted toward the tick's profile sample. */
   profilePublish(milliseconds: number): void { this.profilePublishMs += milliseconds; }
 
-  clearPrints(): void { this.prints = []; }
-
   recordPrint(print: { message: string; key: string }): void { this.prints.push(print); }
 
   /**
@@ -372,6 +370,8 @@ export class TickPipeline {
       });
       if (!this.trace.isRecording) this.finalizeTrace();
     }
+    // Recorded: a print from here to the next tick, as after a Delay, goes with that tick.
+    this.prints = [];
   }
 
   /** Console `snapshot start`: refused while a profile or frame capture records. */

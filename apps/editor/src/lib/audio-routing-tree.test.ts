@@ -18,6 +18,9 @@ describe("audioParentChannelChoices", () => {
     const choices = (name: string) => audioParentChannelChoices(entries, `assets/${name}.channel.hasset`).map((entry) => entry.header.name);
     expect(choices("World")).toEqual(["Master", "Music"]);
     expect(choices("Boots")).toEqual(["Master", "World", "Steps", "Music"]);
+    // An open tab's parent counts before it is saved: Music now sits under World.
+    const edited = new Map([["assets/Music.channel.hasset", channel("Music", "World").header.payload]]);
+    expect(audioParentChannelChoices(entries, "assets/World.channel.hasset", edited).map((entry) => entry.header.name)).toEqual(["Master"]);
     // Channels already in a loop of their own do not hide the rest, nor trap the check.
     const looped = [channel("A", "B"), channel("B", "A"), channel("C")];
     expect(audioParentChannelChoices(looped, "assets/C.channel.hasset").map((entry) => entry.header.name)).toEqual(["A", "B"]);

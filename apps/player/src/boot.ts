@@ -90,6 +90,8 @@ export type PlayerDiagnostic = {
  */
 const MAX_RETAINED_DIAGNOSTICS = 1000;
 const PINNED_DIAGNOSTICS = 100;
+/** The most often an unanswered frame signal is logged, as in Play. */
+const FRAME_STALL_LOG_INTERVAL_MS = 10_000;
 
 export type PlayerBootHandle = {
   previewDiagnostics?: PlayerPreviewDiagnosticPorts;
@@ -625,14 +627,16 @@ function initializePlayer(
       return drained.length > 0 ? encodeInputEvents(drained) : null;
     },
     onStall: (serial, waitedMs) => {
-      // Logged once, as editor Play logs it, and no session problem: one slow frame must not open the report at Stop.
-      if (frameStallReported) return;
-      frameStallReported = true;
+      // Logged as editor Play logs it, and no session problem: one slow frame must not open the report at Stop.
+      const now = performance.now();
+      if (now - frameStallLoggedAt < FRAME_STALL_LOG_INTERVAL_MS) return;
+      frameStallLoggedAt = now;
       options.onConsoleEvent?.({ type: "log", severity: "warning",
         message: `The game did not answer frame ${serial} within ${Math.round(waitedMs)} ms; it went on with the next frame.` });
     },
   });
-  let frameStallReported = false;
+  /** When an unanswered frame was last logged: a worker stuck for seconds logs once, not every 250 ms. */
+  let frameStallLoggedAt = Number.NEGATIVE_INFINITY;
   let acknowledgedPaused = false;
   let editorInputSuppressed = false;
   let inputTransition = 0;

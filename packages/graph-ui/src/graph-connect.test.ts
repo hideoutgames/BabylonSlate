@@ -1010,7 +1010,7 @@ describe("filterPaletteForPin", () => {
     });
   });
 
-  it("wires a new row by the pin named as the dragged one is, whatever its unit, among pins of the type it would take", () => {
+  it("gives a dragged input the output named as it is, whatever its unit, among outputs of the type it would take", () => {
     const vec2 = (id: string, name: string, direction: "in" | "out"): SerializedPin => ({ id, name, kind: "data", direction, type: { kind: "vec2" } });
     const elementInput: PaletteNode = {
       id: "input.ui", title: "User Interface Input", category: "ui",
@@ -1024,6 +1024,22 @@ describe("filterPaletteForPin", () => {
     // No name in common: the first pin that fits. Part of a word is no name.
     expect(from("Offset")).toBe("uv");
     expect(from("ion")).toBe("uv");
+    const channels: PaletteNode = {
+      id: "break.color", title: "Break Color", category: "math",
+      pins: ["r", "a"].map((id) => ({ id, name: id.toUpperCase(), kind: "data", direction: "out", type: { kind: "float" } })),
+    };
+    // Add's operand A asks for a number, not for alpha.
+    expect(paletteConnectPin(channels, { id: "a", name: "A", kind: "data", direction: "in", type: { kind: "float" } })?.id).toBe("r");
+  });
+
+  it("wires a dragged value to a new row's main input, whichever option or operand shares its name", () => {
+    const input = (id: string, name: string, kind: "string" | "float"): SerializedPin => ({ id, name, kind: "data", direction: "in", type: { kind } });
+    const value = (name: string, kind: "string" | "float"): SerializedPin => ({ id: "value", name, kind: "data", direction: "out", type: { kind } });
+    const print: PaletteNode = { id: "debug.printString", title: "Print String", category: "debug", pins: [input("text", "In String", "string"), input("key", "Key", "string")] };
+    const subtract: PaletteNode = { id: "math.subtract", title: "Subtract", category: "math", pins: [input("a", "A", "float"), input("b", "B", "float")] };
+    expect(paletteConnectPin(print, value("Key", "string"))?.id).toBe("text");
+    expect(paletteConnectPin(subtract, value("B", "float"))?.id).toBe("a");
+    expect(paletteConnectPin(subtract, value("Team B", "float"))?.id).toBe("a");
   });
 
   it("wires a row dragged from an Any input by the value it gives, never past it to a status Bool", () => {

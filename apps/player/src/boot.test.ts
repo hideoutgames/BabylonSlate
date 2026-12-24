@@ -6,7 +6,7 @@ import { createActor, createText2DComponent, createDefaultWaterDefinition, creat
   mergeText2DLayoutFonts, normalizeRenderSettings,
 } from "@haptic/core";
 import { encodePackedAudioAsset } from "@haptic/assets";
-import { exportGame, packedSourceControls } from "@haptic/exporter";
+import { defaultPlayerIndexHtml, exportGame, packedSourceControls } from "@haptic/exporter";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
 import type { BridgeHostMessage, BridgeWorkerMessage, GameFrameSource } from "@haptic/bridge";
@@ -185,10 +185,12 @@ describe("player startup and Stop ownership", () => {
     expect(loads(TestWorker.instances[2]!)).toBe(1);
   });
 
-  it("lists prints under Stats in the page's overlay column, so an opened Stats never stands behind them", async () => {
+  it.each([
+    ["the page an exported game and Preview Build open", () => readFileSync(path.resolve(process.cwd(), "apps/player/index.html"), "utf8")],
+    ["the page an export writes without a built player", defaultPlayerIndexHtml],
+  ])("lists prints under Stats in the overlay column of %s, so an opened Stats never stands behind them", async (_which, html) => {
     const { game, canvas } = await fixture();
-    // The page an exported game and Preview Build open.
-    const page = new DOMParser().parseFromString(readFileSync(path.resolve(process.cwd(), "apps/player/index.html"), "utf8"), "text/html");
+    const page = new DOMParser().parseFromString(html(), "text/html");
     const column = document.importNode(page.getElementById("player-overlays")!, true);
     canvas.parentElement!.append(column);
     sessions.push(startPlayer({ game, canvas }));
@@ -292,8 +294,10 @@ describe("player startup and Stop ownership", () => {
     expect(commands.filter(command => command.type === "log" && command.severity === "error")).toEqual([]);
   });
 
-  it("logs a frame the game answered late once, as a warning, and reports no session problem for it", async () => {
-    const { game, canvas } = await fixture();
+  it("logs frames the game answered late once in ten seconds, as a warning, and reports no session problem for it", async () => {
+    const { game, canvas, handle } = await fixture();
+    // The clock's jump samples Stats too.
+    Object.assign(handle, { drawCalls: () => 0, accountedGeometryBytes: () => 0 });
     const commands: Array<{ type: string } & Record<string, unknown>> = [];
     const onDiagnostic = vi.fn();
     const session = startPlayer({ game, canvas, onDiagnostic, onConsoleEvent: (command) => commands.push(command) });
@@ -306,8 +310,14 @@ describe("player startup and Stop ownership", () => {
       clock.mockReturnValue(start + late);
       flushFrames(1);
     }
-    clock.mockRestore();
     expect(stalls()).toEqual([expect.objectContaining({ type: "log", severity: "warning" })]);
+    // A later hang is news again.
+    for (const late of [12_000, 12_300]) {
+      clock.mockReturnValue(start + late);
+      flushFrames(1);
+    }
+    clock.mockRestore();
+    expect(stalls()).toHaveLength(2);
     expect(onDiagnostic).not.toHaveBeenCalled();
   });
 

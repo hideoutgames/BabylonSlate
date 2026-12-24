@@ -842,7 +842,7 @@ export function GraphPanel(
         />
       );
     },
-    [classId, commitNodeData, graphContent, hierarchy, otherClassGraphs, parentOf],
+    [classId, commitNodeData, graphContent, hierarchy, otherClassGraphs, parentOf, pinTypeNames],
   );
   const editorReadOnly = useEditorReadOnly();
   const renderNodeBody = useCallback(

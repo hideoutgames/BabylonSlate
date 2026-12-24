@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   AssetPicker,
@@ -23,7 +23,10 @@ import { audioPickerAssets } from "../lib/audio-picker-assets";
 import { audioParentChannelChoices } from "../lib/audio-routing-tree";
 import { soundAttenuationDetailRows } from "../lib/sound-attenuation-rows";
 import { asRecord } from "../lib/as-record";
+import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useSoundAttenuation } from "../lib/use-sound-attenuation";
+
+const AUDIO_CHANNEL_KINDS = ["audio-channel"] as const;
 
 export function AudioChannelDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
@@ -34,6 +37,8 @@ export function AudioChannelDetailsPanel(_props: IDockviewPanelProps) {
   const channel = normalizeAudioChannelPayload(asRecord(doc?.content));
   const [pickParent, setPickParent] = useState(false);
   const channels = assetRegistry?.list() ?? [];
+  const openChannels = useOpenDocumentsOfKinds(AUDIO_CHANNEL_KINDS);
+  const editedChannels = useMemo(() => new Map(openChannels.map((open): [string, unknown] => [open.ref.path, open.content])), [openChannels]);
   const parent = channels.find(
     (asset) => asset.header.guid === channel.parentChannelGuid,
   );
@@ -86,7 +91,7 @@ export function AudioChannelDetailsPanel(_props: IDockviewPanelProps) {
       <AssetPicker
         open={pickParent}
         onOpenChange={setPickParent}
-        assets={pickParent ? audioPickerAssets(audioParentChannelChoices(channels, doc?.ref.path), ["AudioChannel"]) : []}
+        assets={audioPickerAssets(audioParentChannelChoices(channels, doc?.ref.path, editedChannels), ["AudioChannel"])}
         allowedTypes={["AudioChannel"]}
         title="Pick Parent Channel"
         allowNone

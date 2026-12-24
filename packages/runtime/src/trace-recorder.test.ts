@@ -46,6 +46,27 @@ describe("runtime trace recorder", () => {
     } finally { runtime.stop(); }
   });
 
+  it("records a print made between two ticks, as after a Delay, with the next one", async () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60 });
+    try {
+      await runtime.loadScripts([{ assetGuid: "waiter", classId: "Waiter", anchors: [],
+        source: 'export async function onBeginPlay(ctx) { ctx.print("before"); await ctx.delay(0.05); ctx.print("after"); }',
+        entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: true }] }]);
+      runtime.spawnScriptedActor({ classId: "Waiter" });
+      runtime.start();
+      runtime.executeConsoleCommand("snapshot start");
+      for (let tick = 0; tick < 8; tick++) {
+        runtime.tick();
+        // The script goes on once the tick it waited for has returned.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      runtime.executeConsoleCommand("snapshot stop");
+      const { frames } = runtime.stopTrace()!;
+      expect(frames.flatMap((frame) => frame.prints.map((print) => print.message))).toEqual(["before", "after"]);
+      expect(frames.flatMap((frame) => frame.logs.filter((log) => log.category === "print"))).toEqual([]);
+    } finally { runtime.stop(); }
+  });
+
   it("replays the real length of a frame the clamp cut", () => {
     const options = { seed: 5, preferSoftwarePhysics: true, dt: 1 / 60 };
     const recorded = createInProcessRuntime(options);

@@ -438,4 +438,8 @@ it.each([
   say(2);
   expect(letter().text).not.toBe(before.text);
   expect(letter().y).toBeCloseTo(before.y);
+  // Rewritten again before a frame drew it, as when a script sets two of its properties in one tick.
+  say(2);
+  say(3);
+  expect(letter().y).toBeCloseTo(before.y);
 });

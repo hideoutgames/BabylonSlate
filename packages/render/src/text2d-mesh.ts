@@ -482,6 +482,8 @@ function attachEffects(
     }
   };
   let elapsed = replaces ? effectSeconds.get(replaces) ?? 0 : 0;
+  // Now, not with the first frame: this text may be replaced before one is drawn.
+  effectSeconds.set(parent, elapsed);
   appearVisuals.set(parent, applyReveal);
   letterPoseVisuals.set(parent, (next) => {
     poses = parseText2DLetterPoses(next);

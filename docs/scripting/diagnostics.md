@@ -318,7 +318,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.cycle` | Nodes form a loop. Remove a wire to break it. |
 | `material.typeMismatch` | A wire joins values of types that do not connect. Delete the wire, or convert the value. |
 | `material.genericConflict` | A node that needs numbers gets something else. Connect numbers or vectors. |
-| `material.missingInput` | A required input has no value, so the graph cannot compile. Wire a value into it. |
+| `material.missingInput` | A required input has no value, so the graph cannot compile. Wire a value into it, or pick the Texture on a node that takes one. |
 | `material.ignoredInput` | An output input is ignored by the Blend Mode or Shading Model. Disconnect it, or change the setting. |
 | `material.domainMismatch` | A node cannot be used in this Material's domain. Delete it, or change the **Domain**. |
 | `material.stageMismatch` | A node that runs per pixel feeds **World Position Offset**. Use another node for the offset. |

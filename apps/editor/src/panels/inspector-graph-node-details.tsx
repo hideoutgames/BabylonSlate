@@ -339,6 +339,10 @@ export function GraphNodeDetails({
         {isFlowSwitch ? (
           <NamedListEditor
             title="Cases"
+            itemLabel="Case"
+            uniqueNames
+            checkName={(name) => flowSwitchCaseListValues(selectedNode.type, patchFlowSwitchCases(selectedNode.type, [name])).length === 0
+              ? "Enter a whole number." : undefined}
             values={flowSwitchCases}
             addPlaceholder={
               selectedNode.type === "flow.switchInt" ? "0" : "case"

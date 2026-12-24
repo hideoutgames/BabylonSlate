@@ -62,4 +62,12 @@ describe("RuntimeVoices live voices", () => {
     expect(voices.advance(1)).toEqual([]);
     expect(voices.fade("script:9", 1, 0)).toEqual([]);
   });
+
+  it("counts no more than the usual frame of a hitch that began with the fade, and all of a later one", () => {
+    const voices = new RuntimeVoices(() => 1);
+    voices.observe({ type: "playSound", assetGuid: "a", volume: 1, frameId: 0, voiceId: "script:1" });
+    voices.fade("script:1", 1, 1, { from: 0 });
+    expect(voices.advance(0.9, 0.05)).toEqual([{ type: "setVoiceGain", voiceId: "script:1", volume: expect.closeTo(0.05, 9) }]);
+    expect(voices.advance(0.5, 0.05)).toEqual([{ type: "setVoiceGain", voiceId: "script:1", volume: expect.closeTo(0.55, 9) }]);
+  });
 });

@@ -29,6 +29,27 @@ describe("NamedListEditor", () => {
     expect(onChange.mock.calls).toEqual([[["Default", "Loot", "Loot 2"]]]);
   });
 
+  it("drops the message once the name is free again or was added, and says why a name cannot be one", () => {
+    function Host() {
+      const [values, setValues] = useState(["1", "2"]);
+      return <NamedListEditor values={values} onChange={setValues} itemLabel="Case" uniqueNames checkName={(name) => /^\d+$/.test(name) ? undefined : "Enter a whole number."} />;
+    }
+    render(<Host />);
+    const field = screen.getByTestId("named-list-add-value") as HTMLInputElement;
+    const add = (name: string) => {
+      fireEvent.change(field, { target: { value: name } });
+      fireEvent.click(screen.getByTestId("named-list-add"));
+    };
+    add("two");
+    expect([field.value, screen.getByRole("alert").textContent]).toEqual(["two", "Enter a whole number."]);
+    add("2");
+    expect(screen.getByRole("alert").textContent).toBe('Case "2" already exists.');
+    fireEvent.click(screen.getByTestId("named-list-1-remove"));
+    expect([screen.queryByRole("alert"), field.getAttribute("aria-invalid")]).toEqual([null, "false"]);
+    fireEvent.click(screen.getByTestId("named-list-add"));
+    expect([field.value, screen.queryByRole("alert")]).toEqual(["", null]);
+  });
+
   it("edits, adds, removes, and reorders string rows", () => {
     const onChange = vi.fn();
     render(
