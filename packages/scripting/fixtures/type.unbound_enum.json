@@ -35,5 +35,5 @@
       }
     ]
   },
-  "message": "No Enum is chosen here. Choose one in the Inspector."
+  "message": "\"Team\" has no Enum chosen. Choose one in the Inspector."
 }

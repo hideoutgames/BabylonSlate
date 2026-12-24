@@ -1,0 +1,31 @@
+{
+  "code": "type.unbound_enum",
+  "id": "unbound-enum-node",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 13200,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {
+        "typeId": "enum"
+      }
+    }
+  ],
+  "edges": [],
+  "message": "No Enum is chosen here. Choose one in the Inspector."
+}
