@@ -66,6 +66,8 @@ export async function writeProjectTree(
   onFileWritten?: () => void,
 ): Promise<void> {
   refuseCaseOnlyPairs(files);
+  // A path given twice has its last bytes, and is written once.
+  files = [...new Map(files.map((file) => [file.path, file])).values()];
   const folders = new Set(files.map(({ path }) => path.slice(0, Math.max(0, path.lastIndexOf("/")))));
   for (const folder of folders) if (folder) await storage.mkdir(folder, true);
   const write = async (file: ProjectTreeFile) => {

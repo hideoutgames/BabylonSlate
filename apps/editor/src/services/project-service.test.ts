@@ -1124,6 +1124,40 @@ describe("project round-trip", () => {
     expect(await storage.readText("notes.txt")).toBe("kept");
   });
 
+  it("leaves a picked folder as it was when its new project cannot be stored, writes project.json first there, and can try again", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const written: string[] = [];
+    const write = storage.writeBinary.bind(storage);
+    let full = true;
+    vi.spyOn(storage, "writeBinary").mockImplementation((path, ...args) => {
+      written.push(path);
+      return full && path === MAIN_SCENE_FILE ? Promise.reject(new Error("The disk is full.")) : write(path, ...args);
+    });
+    const service = new ProjectService(storage);
+    await expect(service.createEmptyProject("Picked", { kind: "blank", pickFolder: true })).rejects.toThrow("The disk is full.");
+    // No creation marker tells this folder: one cut short by a killed app still opens.
+    expect(written[0]).toBe(PROJECT_FILE);
+    expect(await storage.readdir("")).toEqual([]);
+    full = false;
+    const { created } = await service.createEmptyProject("Picked", { kind: "blank", pickFolder: true });
+    expect(created).toBe(true);
+    expect(await storage.exists(MAIN_SCENE_FILE)).toBe(true);
+  });
+
+  it("indexes a new project from its files where a write does not answer the time it left", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const write = storage.writeBinary.bind(storage);
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (...args) => ({ revision: (await write(...args)).revision }));
+    const service = new ProjectService(storage);
+    await service.createEmptyProject("Timeless", { kind: "2d" });
+    const assets = service.registry!.list().filter((asset) => asset.rootId === "project");
+    expect(assets.length).toBeGreaterThan(1);
+    for (const { path, mtime, locator } of assets) {
+      expect(mtime).toBe((await storage.stat(path)).mtime);
+      expect(locator?.storageRevision).toBe((await storage.readBinaryRange(path, 0, 0)).revision);
+    }
+  });
+
   it.each([true, false])("allows retrying an interrupted app-owned project (deleteProject supported: %s)", async (supportsDeleteProject) => {
     const storage = new MemoryStorageAdapter("documents");
     if (!supportsDeleteProject) Object.defineProperty(storage, "deleteProject", { value: undefined });

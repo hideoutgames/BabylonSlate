@@ -111,12 +111,12 @@ export function createStepProgress(total: number, report?: (percent: number) => 
 /**
  * The steps of creating a built-in starter, from `onProgress`'s first report to 100: attaching the
  * Engine Plugins and Extensions, preparing the folder, `scaffoldNewProject`'s steps (the scene and
- * project files, plugin defaults, the asset registry, then the starter's own assets) and the
- * create's end. Keep in step with `scaffoldNewProject`.
+ * project files, plugin defaults, the asset registry, then the starter's own assets), storing the
+ * files and the create's end. Keep in step with `scaffoldNewProject` and `fillNewProject`.
  */
 export function starterStepCount(kind: BuiltInStarterKind = "empty"): number {
   const withAssets = kind === "empty" || kind === "feature-test";
-  return 3 + 4 + (withAssets ? 2 : 0) + (kind === "2d" || kind === "feature-test" ? 1 : 0);
+  return 4 + 4 + (withAssets ? 2 : 0) + (kind === "2d" || kind === "feature-test" ? 1 : 0);
 }
 
 /**

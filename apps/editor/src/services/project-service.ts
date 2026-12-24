@@ -54,6 +54,7 @@ import {
   type RenderProjectSettings,
   isFoliageChunkId,
   isLandscapeChunkId,
+  mapWithConcurrency,
 } from "@haptic/core";
 import type { ProjectFolderHandle, ProjectStorage, SourceControlProjectSettings } from "@haptic/core";
 import {
@@ -124,6 +125,8 @@ import {
   INCOMPLETE_PROJECT_MANIFEST,
   isCompleteProjectManifest,
   readProjectManifest,
+  EXTENSIONS_DIR,
+  PLUGINS_DIR,
 } from "@haptic/assets";
 import { decodeHasset, encodeHasset, isCarriedChunk } from "@haptic/assets/hasset";
 import { runImportOffMainThread } from "@haptic/assets/import-worker-client";
@@ -225,6 +228,9 @@ const SCENE_AUDIO_REVERB_RESULTS = 4;
  * made from the header of the version being read.
  */
 export type DocumentChunkSelection = readonly string[] | ((header: HassetHeader) => readonly string[]);
+
+/** Assets of a new project indexed at once: one whose write did not answer its `mtime` is read back. */
+const STORED_INDEX_CONCURRENCY = 8;
 
 export class ProjectService {
   private readonly writeAdmission = new ProjectWriteAdmission();
@@ -862,20 +868,29 @@ export class ProjectService {
 
   /**
    * Fills the empty project folder with `fill` in memory and then stores it (`NewProjectStorage`): each file is written
-   * once, several at a time, and `project.json` last, so a creation cut short leaves no project that looks complete.
+   * once, several at a time. `marked`: the folder carries the creation marker, so a creation cut short is told by its
+   * missing `project.json`, which comes last; in any other folder that file comes first, since nothing else would open
+   * or clear what is there. The plugins and extensions copied in are written straight away. A failure takes back what it
+   * wrote.
    */
-  private async fillNewProject<T>(fill: () => Promise<T>): Promise<T> {
-    await this.newProject.holdWrites();
+  private async fillNewProject<T>(marked: boolean, fill: () => Promise<T>, progress?: StepProgress): Promise<T> {
+    await this.newProject.holdWrites([PLUGINS_DIR, EXTENSIONS_DIR]);
     try {
       const filled = await fill();
       const registry = this.assetRegistry;
       const store = async () => {
-        const stored = await this.newProject.storeHeld(PROJECT_FILE);
+        const stored = await this.newProject.storeHeld(PROJECT_FILE, marked ? "last" : "first");
         this.adoptCodeSourceRevisions(new Map(stored.map((file) => [file.heldRevision, file.written.revision])));
-        for (const file of stored) await registry?.indexWrittenPath(file.path, file.bytes, file.written);
+        await mapWithConcurrency(stored, STORED_INDEX_CONCURRENCY, async ({ path, bytes, written }) => {
+          if (bytes) await registry?.indexWrittenPath(path, bytes, written);
+        });
       };
       await (registry ? registry.withFolderWrite(store) : store());
+      progress?.advance();
       return filled;
+    } catch (error) {
+      await this.newProject.undo();
+      throw error;
     } finally {
       this.newProject.dropHeld();
     }
@@ -1055,7 +1070,7 @@ export class ProjectService {
       }
       await assertEmptyProjectFolder(this.storage);
       progress?.advance();
-      return { ...(await this.fillNewProject(() => this.scaffoldNewProject(projectName, options.kind, options, progress))), created: true };
+      return { ...(await this.fillNewProject(false, () => this.scaffoldNewProject(projectName, options.kind, options, progress), progress)), created: true };
     }
     const owned = await openOwnedDocumentsProject(this.storage, projectName);
     if (await this.storage.exists(PROJECT_FILE) && !owned.createdHere) {
@@ -1064,7 +1079,7 @@ export class ProjectService {
     await assertEmptyProjectFolder(this.storage);
     progress?.advance();
     const result = await scaffoldOwnedProject(this.storage, owned, () =>
-      this.fillNewProject(() => this.scaffoldNewProject(projectName, options?.kind, options, progress)),
+      this.fillNewProject(owned.createdHere, () => this.scaffoldNewProject(projectName, options?.kind, options, progress), progress),
     );
     return { ...result, created: true };
   }
@@ -1334,7 +1349,7 @@ export class ProjectService {
     const hasProject = await this.storage.exists(PROJECT_FILE);
     if (!hasProject) {
       await assertEmptyProjectFolder(this.storage);
-      return this.scaffoldNewProject(folder.name);
+      return this.fillNewProject(false, () => this.scaffoldNewProject(folder.name));
     }
 
     const { document, guid } = readProjectManifest(await this.storage.readText(PROJECT_FILE), this.migrations);
