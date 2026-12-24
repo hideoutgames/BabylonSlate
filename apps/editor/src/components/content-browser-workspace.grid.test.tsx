@@ -18,6 +18,7 @@ import { createThumbnailVersionStore, TREE_ROW_HEIGHT, type ThumbnailVersionStor
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { ContentBrowserWorkspace } from "./content-browser-workspace";
 import { KeybindProvider } from "../context/keybind-context";
+import { PlayContext, type PlayContextValue } from "../context/play-context-hooks";
 import { subscribeModelThumbnailJobs, type ModelThumbnailJob } from "../lib/model-thumbnail-queue";
 import {
   CONTENT_BROWSER_GRID_GAP_PX,
@@ -57,6 +58,7 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
     unsavedAssets: [] as { path: string; label: string }[],
     setActiveDocument: vi.fn(),
     tabOrder: [] as string[],
+    readAssetChunk: vi.fn(async (_path: string, _chunkId: string): Promise<Uint8Array | null> => null),
     ensureAssetDocument: vi.fn(async (ref: { path: string }) => ref.path),
     applyAssetDocumentChange: vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>().mockResolvedValue(true),
     loadAssetThumbnail,
@@ -347,6 +349,30 @@ describe("Assign Skeleton", () => {
     expect(await assign("shared-rig")).toEqual(["assets/rogue.hasset"]);
     expect(await assign("other-rig")).toEqual(["assets/rogue.hasset", "assets/other-rig.hasset"]);
     expect(docs.applyAssetDocumentChange).toHaveBeenLastCalledWith("assets/other-rig.hasset", expect.objectContaining({ bones: ARM.map((entry) => expect.objectContaining({ name: entry.name })) }));
+  });
+
+  it("retargets an Animation from its open document and the Skeleton's, saved or not", async () => {
+    docs.thumbnailsEnabled = false;
+    installRegistry([
+      entry("rig", "Skeleton", { modelGuid: "old-model", kind: "skin", bones: BODY }),
+      entry("walk", "Animation", { clipName: "Walk", modelGuid: "old-model", skeletonGuid: "walk-rig" }),
+      ...["old-model", "new-model", "walk-model"].map((guid) => entry(guid, "Model", { materialSlots: [] })),
+    ]);
+    docs.openDocuments = [
+      { id: "assets/rig.hasset", ref: { path: "assets/rig.hasset" }, content: { modelGuid: "new-model", kind: "skin", bones: BODY } },
+      { id: "assets/walk.hasset", ref: { path: "assets/walk.hasset" }, content: { clipName: "Walk", modelGuid: "walk-model", skeletonGuid: "walk-rig" } },
+    ];
+    docs.readAssetChunk.mockImplementation(async (path) => path === "assets/new-model.hasset" ? new Uint8Array([1]) : null);
+    render(
+      <PlayContext.Provider value={{ ensureSharedEngine: () => ({}) } as unknown as PlayContextValue}>
+        <ContentBrowserWorkspace />
+      </PlayContext.Provider>,
+    );
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/walk.hasset"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Retarget…" }));
+    fireEvent.click(await screen.findByTestId("search-item-rig"));
+    await screen.findByTestId("content-browser-retarget-errors");
+    expect(docs.readAssetChunk.mock.calls.map(([path]) => path)).toEqual(["assets/new-model.hasset", "assets/walk-model.hasset"]);
   });
 });
 

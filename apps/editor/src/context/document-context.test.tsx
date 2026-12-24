@@ -1892,6 +1892,25 @@ describe("DocumentProvider actions and route", () => {
       expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(pulled.actors[0]!.transform.position);
     });
 
+    it("asks Lock on Edit for a Class whose Parent Class changed, which its file has at once", async () => {
+      const actions = await openProject();
+      const registry = documents().assetRegistry!;
+      await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+      act(() => actions.noteAssetsCreated());
+      const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+      await act(() => actions.openDocument(ref));
+      const hosts = await signedInHosts();
+      await act(() => documents().sourceControl.configure({
+        settings: { ...MANUAL_SOURCE_CONTROL, lockOnEdit: "ask" }, projectKey: documents().projectGuid,
+        platform: "electron", testMode: true, hosts, fake: new FakeLockProvider(),
+      }));
+      // A refused change edits nothing.
+      expect(await act(() => actions.reparentClassDocument(documentId(ref), "Gone"))).not.toBeNull();
+      expect(documents().sourceControl.lockPrompt).toEqual([]);
+      expect(await act(() => actions.reparentClassDocument(documentId(ref), "Hero"))).toBeNull();
+      expect(documents().sourceControl.lockPrompt).toEqual([MAIN_CLASS_FILE]);
+    });
+
     it("asks Lock on Edit again for a file a pull or another app changed", async () => {
       const actions = await openProject();
       await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));

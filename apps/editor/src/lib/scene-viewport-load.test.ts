@@ -29,6 +29,10 @@ it("reloads effective CEL changes while ignoring inactive and inherited-equivale
   const initial = key(project);
   expect(key(project, { shadowBands: 3 })).toBe(initial);
   expect(key(project, { specularEnabled: false })).not.toBe(initial);
+  // The view applies the Scene's overrides itself: a number or a color reaches it live.
+  expect(key(project, { shadowBands: 5, shadowThreshold: 0.3, outlineWidth: 4, outlineColor: [1, 0, 0] })).toBe(initial);
+  expect(sceneViewportRenderSettings(key(project, { specularEnabled: false }))).toEqual(sceneViewportRenderSettings(initial));
+  expect(key({ ...project, cel: normalizeCelShadingSettings({ shadowBands: 5 }) })).not.toBe(initial);
   expect(key({ ...project, mode: "pbr" })).not.toBe(initial);
   expect(key({ mode: "pbr", cel: project.cel }, { shadowBands: 6 }))
     .toBe(key({ mode: "pbr" }));
@@ -52,7 +56,14 @@ it("reloads effective shadow changes in PBR and CEL and restores inherited value
     const project = { mode, shadows: normalizeShadowSettings({ distance: 200 }) };
     const initial = key(project);
     expect(key(project, {}, { distance: 200 })).toBe(initial);
-    expect(key(project, {}, { distance: 80 })).not.toBe(initial);
+    // Live shadow maps take these from the Scene as it changes; the others make new maps.
+    expect(key(project, {}, { distance: 80, fadeFraction: 0.3, softness: 0.2, depthBias: 0.01, normalBias: 3 })).toBe(initial);
+    for (const overrides of [{ enabled: !project.shadows.enabled }, { cascades: project.shadows.cascades === 2 ? 3 : 2 }, { filter: "pcss" }, { mapSize: project.shadows.mapSize / 2 }] as const) {
+      const overridden = key(project, {}, overrides);
+      expect(overridden).not.toBe(initial);
+      expect(sceneViewportRenderSettings(overridden)).toEqual(sceneViewportRenderSettings(initial));
+    }
+    expect(key({ ...project, shadows: normalizeShadowSettings({ distance: 80 }) })).not.toBe(initial);
     expect(key(project, {}, {})).toBe(initial);
   }
 });
