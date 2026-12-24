@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { crc32, deflateSync, gzipSync } from "node:zlib";
+import { deflateSync, crc32 } from "node:zlib";
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
 import { seedEngineSettings, waitForThumbnails } from "./feature-test-project";
 import { openAssetFromBrowser, openContentBrowser, selectContentBrowserAssetsFolder } from "./open-test-project";
@@ -18,7 +18,6 @@ import { acceptUnsavedPlayPrompts } from "./unsaved-play";
  *
  * Env: HAPTIC_RENDER_NATIVE_GPU=1 (keep the project's launch arguments: perf-gpu), HAPTIC_PERF_SCENE (the Scene opened
  *      and played, default assets/main.scene.hasset), HAPTIC_PERF_STEPS (comma list, default every step),
- *      HAPTIC_PERF_MBIT (the editor's code files arrive as over a connection this fast, default at once),
  *      HAPTIC_PERF_LABEL, HAPTIC_PERF_OUT (extra report path), HAPTIC_PERF_PROFILE=1 (with HAPTIC_PERF_OUT: a CPU
  *      profile of each step's main thread, `<HAPTIC_PERF_OUT>.<step>.cpuprofile`).
  */
@@ -227,17 +226,6 @@ test("large project route", async ({ page }, testInfo) => {
     settings.recents = [{ id: PROJECT_ID, name: "LargeProject", tier: "opfs", lastOpenedAt: "2026-01-01T00:00:00.000Z" }];
   });
   const size = await seedProject(page, FOLDER!);
-  // The local server answers at once; each code file then waits as long as it would take over this connection.
-  const mbit = Number(process.env.HAPTIC_PERF_MBIT ?? 0);
-  let line = Promise.resolve();
-  if (mbit > 0) await page.context().route("**/assets/*.js", async (route) => {
-    const response = await route.fetch();
-    const body = await response.body();
-    // One connection: files share it, one after another, at their compressed size.
-    line = line.then(() => new Promise((resolve) => setTimeout(resolve, (gzipSync(body, { level: 1 }).length * 8) / (mbit * 1000))));
-    await line;
-    await route.fulfill({ response, body });
-  });
   const cdp: CDPSession = await page.context().newCDPSession(page);
   await cdp.send("Profiler.enable");
 
