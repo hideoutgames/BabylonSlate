@@ -69,6 +69,8 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
 }
 /** Texels a draw's row holds: its world matrix's four columns, then (has normals, uneven scaling, 0, 0). */
 const TEXELS = 5;
+/** Each frame describes one retained caster in this many again, in turn, whatever the walk listed. */
+const CHECK_STRIDE = 32;
 /** Draws per row of the data texture, whose width is a whole number of them. */
 const DRAWS_PER_ROW = 204;
 const WIDTH = DRAWS_PER_ROW * TEXELS;
@@ -300,6 +302,8 @@ export class RetainedShadowCasters {
   private preparedKept = false;
   private preparedCursor = 0;
   private changes: CasterChanges | null = null;
+  /** Where the rotating share stands (`prepareFrame`). */
+  private checking: IterableIterator<AbstractMesh> | null = null;
   private readonly sourceLodCounts = new Map<Mesh, number>();
   private readonly resolveChanged = (mesh: AbstractMesh): void => {
     if (!this.casters.has(mesh)) return;
@@ -367,7 +371,8 @@ export class RetainedShadowCasters {
    * do nothing): describes every caster as its first layer would, writes the rows that changed, and uploads them, so
    * the frame's layers list without writing a row and no upload lands in a render pass. When the scheduler's
    * `CasterChanges` log is available and the floating origin/handedness stamp did not change, only casters changed
-   * since the last frame are re-resolved (with a full scan on periodic `stageCheck()` frames or source LOD changes).
+   * since the last frame are re-resolved, with a rotating share of the others (a full scan on `stageCheck()` frames or
+   * source LOD changes).
    * A caster first met inside the stage, or rows a layer writes again (a floating origin that moved between maps), are
    * uploaded by that layer's draw as before (`lateUploads`).
    */
@@ -397,6 +402,16 @@ export class RetainedShadowCasters {
       this.sourceLodCounts.clear();
       for (const [mesh, caster] of this.casters)
         if (caster.seen !== frame || (caster.listed && caster.stamp !== this.stamp)) this.resolve(mesh, frame);
+    }
+    else {
+      for (let left = Math.ceil(this.casters.size / CHECK_STRIDE); left > 0; left--) {
+        const next = (this.checking ??= this.casters.keys()).next();
+        if (next.done) {
+          this.checking = null;
+          break;
+        }
+        if (this.casters.get(next.value)!.seen !== frame) this.resolve(next.value, frame);
+      }
     }
     this.preparedStamp = this.stamp;
     this.preparedKept = !!changes;

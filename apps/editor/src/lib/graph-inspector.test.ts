@@ -108,6 +108,25 @@ describe("Tag property rows", () => {
     ]);
   });
 
+  it("resolves the graph once for all its selected nodes, and again for another version of it", () => {
+    let reads = 0;
+    const source = pin("out", "Out", "out", FLOAT);
+    const feeder = { id: "feeder", data: { get __pins() { reads += 1; return [source]; } } };
+    const nodes = [feeder, ...Array.from({ length: 20 }, (_, index) => ({
+      id: `node-${index}`,
+      data: { __pins: [pin("value", "Value", "in", { kind: "resolvingWildcard", group: "value" } as PinType), pin("other", "Other", "in", { kind: "resolvingWildcard", group: "value" } as PinType)] },
+    }))];
+    const edges = nodes.slice(1).map((node) => ({ source: "feeder", sourceHandle: "out", target: node.id, targetHandle: "value" }));
+    const listed = () => nodes.slice(1).map((node) => inspectorLiteralPinDefaults(node, edges, nodes));
+    for (const rows of listed()) expect(rows).toMatchObject([{ pinId: "other", type: FLOAT }]);
+    const once = reads;
+    listed();
+    expect(reads).toBe(once);
+    // The feeder now gives a string.
+    const changed = [{ id: "feeder", data: { __pins: [pin("out", "Out", "out", { kind: "string" })] } }, ...nodes.slice(1)];
+    expect(inspectorLiteralPinDefaults(nodes[1]!, edges, changed)).toMatchObject([{ pinId: "other", type: { kind: "string" } }]);
+  });
+
   it("keeps Tag defaults typed and patches numeric selections", () => {
     const patch = vi.fn();
     const [row] = pinDefaultPropertyRows([

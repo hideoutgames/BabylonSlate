@@ -1,5 +1,6 @@
 import { acquireTextureVariant, type ResourceLease } from "./resource-cache";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/imageSourceBlock";
 import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
 import {
   NodeMaterialBlockConnectionPointTypes,
@@ -25,6 +26,28 @@ function textureLodSamplePattern(
   return `texture2D\\((` + samplers + `),\\s*([^()]+)\\)`;
 }
 
+/**
+ * The image source of a Material's texture samples. It binds the shared source's texture, over which each connected
+ * sample then bound its Scene's anisotropy variant: two wrappers of one GL texture at two anisotropies, so every draw of
+ * a textured Material bound its texture four times and set its anisotropy twice. It binds the variant itself instead,
+ * once a sample has resolved it.
+ */
+export class QualityImageSourceBlock extends ImageSourceBlock {
+  private variant: { of: Texture; resource: Texture } | null = null;
+  /** The variant of `source` the samples draw with from now on; null to bind the source. Whether that changed. */
+  sampleAs(source: Texture, resource: Texture | null): boolean {
+    const current = this.variant?.of === source ? this.variant.resource : null;
+    if (current === resource) return false;
+    this.variant = resource ? { of: source, resource } : null;
+    return true;
+  }
+  override bind(effect: Effect, material: NodeMaterial): void {
+    const variant = this.variant;
+    if (variant && variant.of === this.texture) effect.setTexture(this.samplerName, variant.resource);
+    else super.bind(effect, material);
+  }
+}
+
 export class QualityTextureBlock extends TextureBlock {
   private qualityLease?: ResourceLease<Texture>;
   private qualitySource?: Texture;
@@ -47,7 +70,14 @@ export class QualityTextureBlock extends TextureBlock {
     }
     super.texture = texture;
   }
+  /** The connected image source, when it can bind this block's variant itself. */
+  private get imageSource(): QualityImageSourceBlock | null {
+    const owner = this.source.connectedPoint?.ownerBlock;
+    return owner instanceof QualityImageSourceBlock ? owner : null;
+  }
   override dispose(): void {
+    // The lease goes, and with it the image source's right to bind what it holds.
+    if (this.qualitySource) this.imageSource?.sampleAs(this.qualitySource, null);
     this.qualityLease?.release(); this.qualityLease = undefined;
     super.dispose();
   }
@@ -78,8 +108,12 @@ export class QualityTextureBlock extends TextureBlock {
       }
     }
     super.bind(effect);
-    // A connected image source binds the shared source first; sample this scene's variant.
-    if (this.hasImageSource && this.qualityLease) effect.setTexture(this.samplerName, this.qualityLease.resource);
+    // The image source has bound what it was last told to; from its next bind on it binds this scene's variant itself.
+    const imageSource = source ? this.imageSource : null;
+    if (imageSource) {
+      const variant = this.qualityLease?.resource ?? null;
+      if (imageSource.sampleAs(source!, variant)) effect.setTexture(this.samplerName, variant ?? source!);
+    } else if (this.hasImageSource && this.qualityLease) effect.setTexture(this.samplerName, this.qualityLease.resource);
     effect.setFloat(
       "hapticTextureLodBias",
       settings && material?.mode === 0 ? settings.textureLodBias : 0,

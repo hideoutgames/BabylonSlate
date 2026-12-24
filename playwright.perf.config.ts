@@ -26,6 +26,9 @@ export function gpuAngleBackend(host: NodeJS.Platform = process.platform): "d3d1
  * The FeatureTest heap route measures live heap growth in the editor's viewport and in Play, and Stop's time:
  *   HAPTIC_PERF_HEAP=1 pnpm run test:e2e e2e/feature-test-heap-route.spec.ts \
  *     --config playwright.perf.config.ts --project perf-gpu
+ * The large project route times what a user waits for in a generated project of realistic size:
+ *   HAPTIC_PERF_PROJECT=<absolute project folder> pnpm run test:e2e e2e/large-project-route.spec.ts \
+ *     --config playwright.perf.config.ts --project perf-gpu
  * The geometry pass lighting proof runs on the machine's GPU the same way:
  *   HAPTIC_RENDER_NATIVE_GPU=1 pnpm run test:e2e e2e/geometry-pass-lighting.spec.ts  *     --config playwright.perf.config.ts --project perf-gpu
  * HAPTIC_LARGE_WORLD=1 runs it and the main pass, shadow atlas and effects compose proofs with Large World Rendering on;
@@ -36,7 +39,7 @@ export function gpuAngleBackend(host: NodeJS.Platform = process.platform): "d3d1
  */
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap)-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|shadow-atlas-pages|effects-compose|material-records|large-world)\.spec\.ts$/,
+  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap)-route|large-project-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|shadow-atlas-pages|effects-compose|material-records|large-world)\.spec\.ts$/,
   timeout: 600_000,
   fullyParallel: false,
   retries: 0,

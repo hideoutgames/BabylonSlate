@@ -42,6 +42,10 @@ describe("wires through Reroute knots", () => {
       { ...wire("c", "k2.out", "print.value"), source: "number", sourceHandle: "out" },
     ]);
   });
+
+  it("keeps the graph's own wires for a node no knot feeds, so what is resolved from them can be shared", () => {
+    expect(edgesIntoNodeThroughKnots(graph, "number")).toBe(graph.edges);
+  });
 });
 
 describe("Reroute knots in editor checks", () => {

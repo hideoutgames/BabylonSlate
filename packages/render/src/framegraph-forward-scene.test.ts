@@ -993,6 +993,49 @@ it("counts a strict readiness check run only for a pending variant swap as a swa
   }
 });
 
+it.each([["the swapping mesh is named", true], ["something no mesh names waits too", false]])("asks a steady frame's next probe for the pending swaps alone only when %s", async (_case, named) => {
+  const { scene, camera } = host();
+  const [kept, swapping] = ["kept", "swapping"].map((name) => {
+    const mesh = MeshBuilder.CreateBox(name, {}, scene);
+    mesh.material = new StandardMaterial(name, scene);
+    return mesh;
+  });
+  const graph = new ForwardSceneFrameGraph(scene);
+  const steady = () => probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera));
+  try {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    const ready = swapping!.material!.isReadyForSubMesh.bind(swapping!.material);
+    const probed = vi.spyOn(swapping!.material!, "isReadyForSubMesh").mockImplementation((...args) => {
+      noteVariantSwap(swapping!);
+      if (!named) noteVariantSwap();
+      return ready(...args);
+    });
+    graph.markReadinessDirty("lightEnabled");
+    expect(steady()).toBe(true);
+    // The swap goes on for two more frames, then the new variant draws.
+    const others = vi.spyOn(kept!.material!, "isReadyForSubMesh");
+    for (let frame = 0; frame < 2; frame += 1) {
+      probed.mockClear();
+      others.mockClear();
+      graph.recheckVariantSwaps();
+      expect(steady()).toBe(true);
+      expect(probed).toHaveBeenCalled();
+      expect(others.mock.calls.length > 0).toBe(!named);
+    }
+    probed.mockImplementation(ready);
+    graph.recheckVariantSwaps();
+    expect(steady()).toBe(true);
+    // Nothing is pending any more: an unchanged frame probes nothing.
+    const checks = graph.strictReadinessChecks;
+    graph.recheckVariantSwaps();
+    expect(steady()).toBe(true);
+    expect(graph.strictReadinessChecks).toBe(checks);
+  } finally {
+    graph.dispose();
+  }
+});
+
 it("skips strict readiness probes on unchanged frames in CEL mode", async () => {
   const { scene, camera } = host();
   const mesh = MeshBuilder.CreateBox("box", {}, scene);
@@ -1224,11 +1267,12 @@ it("asks only the meshes a change named in a steady frame, and every mesh otherw
     expect(askedSpawned).toHaveBeenCalled();
     expect(askedKept).not.toHaveBeenCalled();
     expect(scoped()).toBe(1);
-    // It was hidden while its first variant compiles: the rechecks that reveal it ask every mesh.
+    // It was hidden while its first variant compiles: the rechecks that reveal it ask it alone too.
     expect(isRevealPending(spawned)).toBe(true);
     graph.recheckVariantSwaps();
     expect(steadyProbe()).toBe(true);
-    expect(askedKept).toHaveBeenCalled();
+    expect(askedSpawned).toHaveBeenCalled();
+    expect(askedKept).not.toHaveBeenCalled();
     expect(isRevealPending(spawned)).toBe(true);
     compiling = false;
     await vi.waitFor(() => {

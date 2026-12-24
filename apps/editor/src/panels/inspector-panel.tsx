@@ -55,6 +55,7 @@ import {
 } from "../lib/component-graph-members";
 import { classDocumentShowsPrefab, classIdFromClassAsset } from "../lib/content-browser-helpers";
 import { engineClassDisplayName } from "../lib/code-members";
+import { useRetainedValue } from "../lib/use-retained-value";
 import { reparentParentOptions } from "../lib/reparent-class-options";
 import { physicsWorldFromOpenDocuments } from "./add-component-catalog";
 import {
@@ -95,6 +96,31 @@ import { graphLocationKey, inspectorScrollMemory, sortedIdsKey } from "../lib/in
 
 const WORLD_KINDS = ["scene", "scene-layer"] as const;
 const INTERFACE_KINDS = ["script-interface"] as const;
+
+const NO_CLASSES: ClassPickerEntry[] = [];
+
+/**
+ * The Parent Class picker: the parents that keep the Class's kind, from the same tree New Asset lists. They cover
+ * every project Class, so they are listed only while it is open; closed, it keeps the last list as it fades out.
+ */
+function ReparentClassPicker({ open, classId, classAssets, classNameOf, parentOf, ...picker }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  classId: string;
+  classAssets: Parameters<typeof reparentParentOptions>[1];
+  classNameOf: (id: string) => string;
+  parentOf: (id: string) => string | null;
+  onPick: (classId: string | null) => void;
+  "data-testid": string;
+}) {
+  const classes = useRetainedValue(open ? reparentParentOptions(classId, classAssets, parentOf).map(({ id, group }): ClassPickerEntry => ({
+    id,
+    name: group === "Engine" ? engineClassDisplayName(id) : classNameOf(id),
+    group,
+    ancestry: walkAncestry(id, parentOf),
+  })) : null, NO_CLASSES);
+  return <ClassPicker {...picker} open={open} title="Parent Class" allowNone={false} classes={classes} />;
+}
 
 export function InspectorPanel(props: IDockviewPanelProps) {
   const { documentId } = useDocumentWorkspace();
@@ -176,6 +202,15 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     fontPixelSize,
     defaultFontGuid,
   } = catalogs;
+  // Each Class asset's own name by class id; the first file of a shared id wins.
+  const classAssetNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const asset of classAssets) {
+      const id = classIdFromClassAsset(asset);
+      if (!names.has(id)) names.set(id, asset.header.name);
+    }
+    return names;
+  }, [classAssets]);
   // Class Defaults are typed values, edited with the catalogs the graph's own rows use.
   const valuePicks = useValuePicks();
   const { onPick: onPickValue } = valuePicks;
@@ -530,15 +565,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
       },
     });
     // A Class asset's own name, or an engine class's display name (Game Instance, not GameInstance).
-    const parentClassName = (id: string) =>
-      classAssets.find((asset) => classIdFromClassAsset(asset) === id)?.header.name ?? engineClassDisplayName(id);
-    // The parents that keep this Class's kind, from the same tree New Asset lists.
-    const parentOptions: ClassPickerEntry[] = reparentParentOptions(selfClassId, classAssets, parentOf).map(({ id, group }) => ({
-      id,
-      name: group === "Engine" ? engineClassDisplayName(id) : parentClassName(id),
-      group,
-      ancestry: walkAncestry(id, parentOf),
-    }));
+    const parentClassName = (id: string) => classAssetNames.get(id) ?? engineClassDisplayName(id);
     return (
       <>
         <FieldGroup className="px-2 pt-1.5">
@@ -564,12 +591,13 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
             ) : null}
           </Field>
         </FieldGroup>
-        <ClassPicker
+        <ReparentClassPicker
           open={parentClassPickOpen}
           onOpenChange={setParentClassPickOpen}
-          title="Parent Class"
-          allowNone={false}
-          classes={parentOptions}
+          classId={selfClassId}
+          classAssets={classAssets}
+          classNameOf={parentClassName}
+          parentOf={parentOf}
           data-testid="inspector-parent-class-picker"
           onPick={(classId) => {
             if (!classId || classId === (parentClass ?? "Actor")) return;

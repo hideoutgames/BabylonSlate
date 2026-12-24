@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { EncodeFn } from "../encode-queue";
-import type { TextureEncodeSettings } from "../texture-compression";
+import { decodeStraightAlphaPng, resizeStraightAlpha } from "../straight-alpha-png";
+import { textureEncodeSize, type TextureEncodeSettings } from "../texture-compression";
 
 function basisDir(): string {
   // apps/editor/public/basis relative to this source file (packages/assets/src)
@@ -97,4 +98,14 @@ export function createNodeBasisEncodeFn(
       },
     );
   };
+}
+
+/** The Basis encode of a stored PNG at the size the editor encodes it; any other image fails its encode, and its Texture keeps the source. */
+export function createNodePngEncodeFn(): EncodeFn {
+  return createNodeBasisEncodeFn((source, settings) => {
+    const image = decodeStraightAlphaPng(source);
+    if (!image) throw new Error("Only a PNG is encoded here.");
+    const { width, height } = textureEncodeSize(image.width, image.height, settings);
+    return { rgba: resizeStraightAlpha(image.rgba, image.width, image.height, { width, height }), width, height };
+  });
 }

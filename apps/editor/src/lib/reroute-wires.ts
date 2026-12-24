@@ -48,13 +48,15 @@ export function isInputWired(graph: WireGraph, nodeId: string, pinId: string): b
 
 /**
  * `graph.edges` with each wire into `nodeId` read through Reroute knots: it leaves the real source
- * pin instead of a knot, and a wire from a knot nothing feeds is gone. Other wires are unchanged.
+ * pin instead of a knot, and a wire from a knot nothing feeds is gone. Other wires are unchanged;
+ * `graph.edges` itself when no knot feeds the node.
  */
 export function edgesIntoNodeThroughKnots<E extends Wire>(
   graph: { nodes: readonly WireNode[]; edges: readonly E[] },
   nodeId: string,
-): E[] {
+): readonly E[] {
   const isKnot = rerouteNodeIdLookup(graph.nodes);
+  if (!graph.edges.some((edge) => edge.target === nodeId && isKnot(edge.source))) return graph.edges;
   return graph.edges.flatMap((edge) => {
     if (edge.target !== nodeId || !isKnot(edge.source)) return [edge];
     return passThroughSources([edge, ...graph.edges.filter((entry) => entry !== edge && entry.target !== nodeId)],

@@ -3,7 +3,7 @@ import { sameSnapshot } from "../changed-paths";
 import type { EditCommand } from "../command";
 import { snapshotBytes } from "../snapshot-bytes";
 import { mergeComponentLinkage, withComponentLinkage, type ComponentLinkageChange } from "./scene";
-import { replaceActor, replaceComponent } from "./scene-actor";
+import { ACTOR_EDIT_RUN, replaceActor, replaceComponent } from "./scene-actor";
 
 export class SetActorSuppressedComponentsCommand implements EditCommand<SerializedScene> {
   readonly type = "scene.setActorSuppressedComponents";
@@ -18,6 +18,10 @@ export class SetActorSuppressedComponentsCommand implements EditCommand<Serializ
   constructor(actorId: string, from: readonly string[] | undefined, to: readonly string[] | undefined) {
     this.actorId = actorId; this.from = from; this.to = to;
   }
+  get run() {
+    return ACTOR_EDIT_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     return replaceActor(doc, this.actorId, (actor) => {
       const next = { ...actor };
@@ -49,6 +53,10 @@ export class SetComponentMaterialInstanceCommand implements EditCommand<Serializ
     this.actorId = actorId; this.componentId = componentId; this.from = from; this.to = to; this.linkage = linkage;
     this.mergeKey = `materialInstance:${actorId}:${componentId}`;
   }
+  get run() {
+    return ACTOR_EDIT_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     return replaceComponent(doc, this.actorId, this.componentId, (component) => {
       const next = { ...component };

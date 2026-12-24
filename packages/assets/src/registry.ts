@@ -49,6 +49,7 @@ import {
   type AssetCopyOptions,
   type AssetImportControl,
   type AssetRegistryOptions,
+  type FileStamp,
   type FolderNode,
   type GuidConflict,
   type IndexedAsset,
@@ -148,6 +149,7 @@ export class AssetRegistry {
   private readonly pendingWrites: PendingWrites | null;
   private readonly storedValueTypes: AssetRegistryOptions["storedValueTypes"];
   private readonly writeRefusal: AssetRegistryOptions["writeRefusal"];
+  private previous: AssetRegistry | null;
 
   constructor(storage: ProjectStorage, options: AssetRegistryOptions = {}) {
     this.storage = storage;
@@ -160,6 +162,7 @@ export class AssetRegistry {
     this.pendingWrites = options.pendingWrites ?? null;
     this.storedValueTypes = options.storedValueTypes;
     this.writeRefusal = options.writeRefusal;
+    this.previous = options.previous ?? null;
     this.host = this.createHost();
   }
 
@@ -212,7 +215,8 @@ export class AssetRegistry {
       withCreationWrite: (work) => this.withCreationWrite(work),
       indexHeader: (...args) => this.indexHeader(...args),
       indexCreatedHeader: (...args) => this.indexCreatedHeader(...args),
-      indexScannedHeader: (rootId, path, header, mtime, locator) => this.indexHeader(rootId, path, header, false, mtime, locator, false),
+      indexScannedHeader: (rootId, path, header, mtime, locator, scanned) => this.indexHeader(rootId, path, header, false, mtime, locator, false, scanned),
+      previousCatalog: (root, path, stamp) => this.previousCatalog(root, path, stamp),
       repathUnlistedFiles: (map) => this.repathUnlistedFiles(map),
       deleteAssetUnlocked: (guid) => this.deleteAssetUnlocked(guid),
       getRootOrThrow: (rootId) => this.getRootOrThrow(rootId),
@@ -493,6 +497,23 @@ export class AssetRegistry {
       throw new Error(`Asset ${guid} is missing its "${DOCUMENT_CHUNK_ID}" chunk or header payload`);
     }
     return { guid, type: header.type, name: header.name, version: header.version, payload };
+  }
+
+  /**
+   * What the replaced registry read of a file its listing still shows as `stamp`. Only on storage whose revisions tell
+   * every write apart: each payload read then checks the locator, and reads the catalog again if a write kept both.
+   */
+  private previousCatalog(root: ContentRoot, path: string, stamp: FileStamp): AssetCatalogRead | null {
+    const known = this.previous?.byPath.get(path);
+    const storage = this.storageOf(root);
+    if (!known?.locator || known.placeholder || !known.scanned || !storage.hasStrongSourceRevisions) return null;
+    if (known.scanned.size !== stamp.size || known.scanned.mtime !== stamp.mtime || this.previous!.storageForAsset(known) !== storage) return null;
+    return { header: known.header, locator: known.locator };
+  }
+
+  /** The remount is over: later scans read every file, and the replaced registry can be collected. */
+  releasePrevious(): void {
+    this.previous = null;
   }
 
   /**
@@ -1273,8 +1294,9 @@ export class AssetRegistry {
     locator?: AssetSourceLocator,
     /** False for a root scan: what it indexes is on disk already, not the registry's own change. */
     own = true,
+    scanned?: FileStamp,
   ): IndexedAsset {
-    const indexed: IndexedAsset = { rootId, path, header, placeholder, mtime, locator };
+    const indexed: IndexedAsset = { rootId, path, header, placeholder, mtime, locator, scanned };
     // A write that finishes after its root was unmounted leaves the index alone.
     if (!placeholder && !this.roots.has(rootId)) return indexed;
     // A file read (or written) whole again is no longer unreadable.
@@ -1288,6 +1310,7 @@ export class AssetRegistry {
       this.byPath.get(path) === same && same.locator && locator && sameLocator(same.locator, locator) &&
       sameList(same.header.dependencies, header.dependencies) && sameList(same.header.requiredDependencies, header.requiredDependencies)) {
       if (mtime !== null) same.mtime = mtime;
+      if (scanned) same.scanned = scanned;
       return same;
     }
     const existingAtPath = this.byPath.get(path);

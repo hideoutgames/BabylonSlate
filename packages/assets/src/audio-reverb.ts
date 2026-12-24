@@ -438,35 +438,35 @@ export function dryAudioReverbFallbackBytes(geometryHash: string): Uint8Array {
   });
 }
 
-/** Sync FNV-1a of quantized triangle verts — not SHA-256. */
+/** FNV-1a `hash` with one coordinate's four bytes added, quantized to a thousandth. */
+function hashCoordinate(hash: number, value: number): number {
+  const quantized = Math.round(value * 1000) | 0;
+  let next = Math.imul(hash ^ (quantized & 0xff), 0x01000193);
+  next = Math.imul(next ^ ((quantized >>> 8) & 0xff), 0x01000193);
+  next = Math.imul(next ^ ((quantized >>> 16) & 0xff), 0x01000193);
+  return Math.imul(next ^ (quantized >>> 24), 0x01000193);
+}
+
+/**
+ * Sync FNV-1a of quantized triangle verts, not SHA-256. A big Scene has millions of coordinates and this runs on the
+ * main thread, so the hash is a local 32-bit integer: one kept in a closure, or unsigned, is a new heap number per step.
+ */
 export function geometryHashForAudioBake(
   geometry: AudioReverbGeometry,
 ): string {
-  let hash = 0x811c9dc5;
-  const write = (value: number) => {
-    const quantized = Math.round(value * 1000);
-    hash ^= quantized & 0xff;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-    hash ^= (quantized >>> 8) & 0xff;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-    hash ^= (quantized >>> 16) & 0xff;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-    hash ^= (quantized >>> 24) & 0xff;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  };
-  write(geometry.triangles.length);
-  for (const triangle of geometry.triangles) {
-    write(triangle.ax);
-    write(triangle.ay);
-    write(triangle.az);
-    write(triangle.bx);
-    write(triangle.by);
-    write(triangle.bz);
-    write(triangle.cx);
-    write(triangle.cy);
-    write(triangle.cz);
+  let hash = hashCoordinate(0x811c9dc5 | 0, geometry.triangles.length);
+  for (const { ax, ay, az, bx, by, bz, cx, cy, cz } of geometry.triangles) {
+    hash = hashCoordinate(hash, ax);
+    hash = hashCoordinate(hash, ay);
+    hash = hashCoordinate(hash, az);
+    hash = hashCoordinate(hash, bx);
+    hash = hashCoordinate(hash, by);
+    hash = hashCoordinate(hash, bz);
+    hash = hashCoordinate(hash, cx);
+    hash = hashCoordinate(hash, cy);
+    hash = hashCoordinate(hash, cz);
   }
-  return hash.toString(16).padStart(8, "0");
+  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 /** `Matrix.Compose` of a serialized transform (row-vector layout, as authored). */
@@ -562,7 +562,8 @@ export function isStaticAudioGeometryActor(actor: SerializedActor): boolean {
  */
 export async function collectStaticAudioGeometry(options: {
   actors: readonly SerializedActor[];
-  yieldSlice?: () => Promise<void>;
+  /** Asked every few actors: a promise pauses the collection until it settles, nothing carries on at once. */
+  yieldSlice?: () => Promise<void> | void;
 }): Promise<AudioReverbGeometry> {
   const triangles: AudioReverbTriangle[] = [];
   const actorWorld = actorWorldMatrices(options.actors);
@@ -588,7 +589,8 @@ export async function collectStaticAudioGeometry(options: {
       processed % AUDIO_GEOMETRY_COLLECT_SLICE === 0 &&
       options.yieldSlice
     ) {
-      await options.yieldSlice();
+      const pause = options.yieldSlice();
+      if (pause) await pause;
     }
   }
   return { triangles };

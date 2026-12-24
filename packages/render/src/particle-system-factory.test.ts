@@ -1,3 +1,4 @@
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { Effect } from "@babylonjs/core/Materials/effect";
@@ -6,6 +7,7 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NodeMaterialModes } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialModes";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
@@ -24,6 +26,7 @@ import {
   gpuParticlesSupported,
   particleLifetimeBound,
   prewarmParticleMaterial,
+  stepGpuParticles,
 } from "./particle-system-factory";
 import { onSceneReadinessDirty } from "./scene-readiness-signal";
 import { SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
@@ -124,6 +127,57 @@ describe("particle-system-factory", () => {
     expect(update).toHaveBeenCalledTimes(3);
     expect(system.paused).toBe(false);
     system.dispose();
+  });
+
+  it("steps the GPU systems a view will draw before its passes, whose draws then only show them", () => {
+    const { scene, engine } = host();
+    vi.spyOn(engine, "getCaps").mockReturnValue({ ...engine.getCaps(), supportTransformFeedbacks: true });
+    const gpu = GPUParticleSystem.prototype as unknown as Record<"_initialize" | "_update" | "_render" | "isReady", () => unknown>;
+    vi.spyOn(gpu, "isReady").mockReturnValue(true);
+    vi.spyOn(gpu, "_initialize").mockImplementation(() => {});
+    const calls: string[] = [];
+    vi.spyOn(gpu, "_update").mockImplementation(function (this: unknown) { calls.push(`step ${(this as GPUParticleSystem).name}`); });
+    vi.spyOn(gpu, "_render").mockImplementation(function (this: unknown) { calls.push(`draw ${(this as GPUParticleSystem).name}`); return 0; });
+    const camera = new FreeCamera("camera", Vector3.Zero(), scene);
+    const system = (name: string) => {
+      const made = createBabylonParticleSystem(name, scene, 16, true) as GPUParticleSystem;
+      made.emitter = Vector3.Zero();
+      // What the paused draw of a stepped frame needs: the buffers a real step lays out.
+      Object.assign(made, { _sourceBuffer: {}, _targetBuffer: {} });
+      made.start();
+      return made;
+    };
+    const first = system("first"), second = system("second"), masked = system("masked"), culled = system("culled"), paused = system("paused");
+    masked.layerMask = 0;
+    const listed = MeshBuilder.CreateBox("listed", {}, scene), emitter = MeshBuilder.CreateBox("culled", {}, scene);
+    // Babylon draws a system in a pass that lists its emitter, or whose emitter is a point.
+    second.emitter = listed;
+    culled.emitter = emitter;
+    paused.paused = true;
+    const frame = () => {
+      calls.length = 0;
+      (scene as unknown as { _frameId: number })._frameId += 1;
+      scene.incrementRenderId();
+      // The views' passes follow under the render id the step was taken in, or a later one.
+      stepGpuParticles(scene, camera, [listed]);
+      stepGpuParticles(scene, camera, [listed]);
+      for (const drawn of [first, second]) drawn.render();
+      scene.incrementRenderId();
+      first.render();
+      return [...calls];
+    };
+    const expected = ["step first", "step second", "draw first", "draw second", "draw first"];
+    expect(frame()).toEqual(expected);
+    expect(frame()).toEqual(expected);
+    // Another view that draws the one this view left out steps it with that draw.
+    calls.length = 0;
+    culled.render();
+    expect(calls).toEqual(["step culled", "draw culled"]);
+    scene.particlesEnabled = false;
+    (scene as unknown as { _frameId: number })._frameId += 1;
+    calls.length = 0;
+    stepGpuParticles(scene, camera, [listed]);
+    expect(calls).toEqual([]);
   });
 
   it("releases every index buffer a GPU system created when it is disposed", () => {

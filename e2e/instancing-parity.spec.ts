@@ -34,15 +34,18 @@ test("pooled primitives draw the same image as meshes of their own, in fewer dra
     (window as unknown as { __instancingParityProof: Proof }).__instancingParityProof());
   const report = {
     draws: result.draws, pool: result.pool,
-    visible: compare(result.unpooled.visible, result.pooled.visible),
-    occluded: compare(result.unpooled.occluded, result.pooled.occluded),
+    ...Object.fromEntries(Object.entries(result.unpooled).map(([name, pixels]) => [name, compare(pixels, result.pooled[name]!)])),
   };
+  // Each change shows: a frame that kept the last one's image would match in both runs.
+  const steps = Object.keys(result.unpooled).slice(2);
+  const unchanged = steps.slice(1).filter((name, index) => compare(result.pooled[steps[index]!]!, result.pooled[name]!).over === 0);
   await testInfo.attach("instancing-parity", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
   console.log(JSON.stringify(report));
   expect(errors).toEqual([]);
   // Shading, shadows (casting and receiving) and occlusion culling are the same within one step of a channel.
-  expect(report.visible).toEqual({ max: expect.any(Number), over: 0 });
-  expect(report.occluded).toEqual({ max: expect.any(Number), over: 0 });
+  for (const name of Object.keys(result.unpooled)) expect(report, name).toMatchObject({ [name]: { over: 0 } });
+  expect(steps.length).toBe(11);
+  expect(unchanged).toEqual([]);
   // Three shapes and two Materials: one batch per group, so far fewer draws, in the shadow maps too.
   expect(report.pool.pooled).toBe(36);
   expect(report.pool.groups).toBeLessThanOrEqual(6);

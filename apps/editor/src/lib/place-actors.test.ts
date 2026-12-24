@@ -171,6 +171,18 @@ describe("camera names", () => {
     ]);
     expect(source.name).toBe("Camera");
   });
+
+  it("numbers the copies of a duplicated group apart, reading the rest of the Scene once for all of them", () => {
+    let reads = 0;
+    const bystander = createActor("bystander", "Crate Copy 2");
+    Object.defineProperty(bystander, "name", { enumerable: true, get: () => { reads += 1; return "Crate Copy 2"; } });
+    const crates = Array.from({ length: 30 }, (_, index) => createActor(`crate-${index}`, "Crate"));
+    const scene = { ...createDefaultScene(), actors: [bystander, ...crates] };
+    const names = duplicateSceneActors(scene, crates.map((actor) => actor.id)).map((actor) => actor.name);
+    expect(names.slice(0, 3)).toEqual(["Crate Copy", "Crate Copy 3", "Crate Copy 4"]);
+    expect(new Set(names).size).toBe(crates.length);
+    expect(reads).toBeLessThanOrEqual(3);
+  });
 });
 
 describe("ENGINE_PLACE_ACTORS", () => {

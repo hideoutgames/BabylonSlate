@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createDefaultScene } from "./project";
 import {
   actorCameraComponent,
-  actorSubtree,
+  actorSubtrees,
   createActor,
   createDefaultSceneSettings,
   createMeshComponent,
@@ -522,12 +522,19 @@ describe("scene schema", () => {
     expect(findActor(scene, "child")?.name).toBe("Child");
   });
 
-  it("collects a subtree regardless of actor ordering", () => {
+  it("collects subtrees once each, in scene order, whatever the order of actors and ids", () => {
     const scene = nestedScene();
+    const ids = (roots: string[]) => actorSubtrees(scene, roots).map((actor) => actor.id);
     scene.actors.reverse();
-    expect(actorSubtree(scene, "root").map((actor) => actor.id).sort()).toEqual(
-      ["child", "grandchild", "root"],
+    const inScene = (wanted: string[]) => scene.actors.map((actor) => actor.id).filter((id) => wanted.includes(id));
+    expect(ids(["root"])).toEqual(inScene(["child", "grandchild", "root"]));
+    expect(ids(["child", "other", "root", "missing"])).toEqual(inScene(["child", "grandchild", "root", "other"]));
+    // A loop ends the walk.
+    scene.actors.push(
+      createActor("loop-a", "Loop A", { parentId: "loop-b" }),
+      createActor("loop-b", "Loop B", { parentId: "loop-a" }),
     );
+    expect(ids(["loop-a"])).toEqual(["loop-a", "loop-b"]);
   });
 
   it("detects reparent cycles", () => {

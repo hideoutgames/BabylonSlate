@@ -32,6 +32,7 @@ interface EditCommand<TDoc = unknown> {
   readonly mergeKey?: string;          // coalesce one continuous gesture
   apply(doc: TDoc): TDoc;              // pure replacement; never mutate input
   invert(): EditCommand<TDoc>;
+  readonly run?: CommandRun<TDoc>;     // applies consecutive commands sharing it at once
   coalesce?(next: EditCommand<TDoc>): EditCommand<TDoc> | undefined; // first `from`, last `to`
   unchanged?(): boolean;               // coalesced gesture ended where it began
   readonly byteSize: number;           // retained cost, measured lazily; required
@@ -39,6 +40,7 @@ interface EditCommand<TDoc = unknown> {
 ```
 
 - Prefer deltas; snapshot a subtree only when a compact inverse is impractical. Every command reports `byteSize` (the interface requires it, so none is free history): a lazy, memoised getter, never an own field, so the journal's field spread never copies or measures it. Small fixed-field commands use `retainedFieldBytes(this)` ([`snapshot-bytes.ts`](../../../packages/edit/src/snapshot-bytes.ts)); `from`/`to` commands memoise each side and carry measured sides through `invert` and `coalesce`, so a scrub measures only each new `to`. `PatchTilemapDocumentCommand` measures each chunk patch once (a `WeakMap` keyed by patch identity), so a folded stroke measures only the chunks its newest sample touched.
+- An edit of many actors is one command per actor, so applying them one by one would walk every actor of the Scene once per edited actor. `applyCommands` ([`command.ts`](../../../packages/edit/src/command.ts)), which `CommandBatch` and `planSceneChange` apply through, hands each stretch of commands that share a `run` to it: added actors, removed actors, and commands that read and change their own actor only (`ACTOR_EDIT_RUN`) each rebuild the actor list once. A run gives exactly what applying its commands in order gives (`scene.test.ts` compares both). A new actor command that goes through `replaceActor` or `replaceComponent` returns `ACTOR_EDIT_RUN` from a `run` getter, never an own field.
 - Commands are serialisable (`type` + fields) for the journal. Every `SCENE_COMMAND_TYPES` entry needs a reviver (`journal.test.ts` enforces it).
 - Commands copy what they add or set (independent snapshots), and `apply` returning its input means no-op (`history: "unchanged"`; Redo kept). Reorders move only from the recorded `from` index.
 - `diffSceneCommands` / `diffGraphCommands` derive commands from before/after snapshots. `planSceneChange` replays the deltas and falls back to one `ReplaceSceneCommand` when they do not reproduce the target (safety net for fields without a delta: it keeps two whole Scenes, unkeyed, so a drag of such a field empties Undo history). `diffGraphCommands` has no fallback: a Class graph field without a delta loses its edits. `authored-fields.test.ts` reads the fields of `SerializedActor`, `SerializedComponent` and `SerializedGraph` from their declarations and fails for one whose edit has no delta that undoes and replays exactly.

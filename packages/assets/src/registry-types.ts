@@ -6,7 +6,7 @@ import type { ContentRoot } from "./content-root";
 import type { EncodeQueue } from "./encode-queue";
 import type { HassetHeader } from "./hasset";
 import type { ImportRunner } from "./importers";
-import type { AccountedPayloadLoader, AssetSourceLocator } from "./payload-loader";
+import type { AccountedPayloadLoader, AssetCatalogRead, AssetSourceLocator } from "./payload-loader";
 import type { AssetRegistry } from "./registry";
 import type { TextureEncodeSettings } from "./texture-compression";
 
@@ -30,7 +30,22 @@ export interface IndexedAsset {
   placeholder?: boolean;
   /** Filesystem mtime in ms, from `DirEntry` / `stat` when known. */
   mtime?: number | null;
+  /** What the folder listing said of the file before a scan read this catalog; only for a file old enough to compare by it (`FileStamp`). */
+  scanned?: FileStamp;
 }
+
+/**
+ * A listed file's size and mtime. A later scan that lists the same two takes the catalog as it is instead of reading
+ * the file, which holds only while no write can hide behind them: a scan records none for a file changed in the last
+ * `FILE_STAMP_SETTLE_MS`, since a second write inside one tick of a disk's clock leaves the mtime as it was.
+ */
+export interface FileStamp {
+  size: number;
+  mtime: number;
+}
+
+/** The coarsest mtime a disk Haptic opens projects from keeps (FAT, two seconds). */
+export const FILE_STAMP_SETTLE_MS = 2_000;
 
 export type ThumbnailWriter = (
   assetGuid: string,
@@ -137,6 +152,11 @@ export interface AssetRegistryOptions {
    * import adds to one (a Font's representation, the bones a rig adds to its Skeleton) or removes what it added.
    */
   writeRefusal?: (path: string) => string | null;
+  /**
+   * The registry this one replaces (a remount): the next scan of each root takes the catalog of a file the listing shows
+   * unchanged (`FileStamp`) from it instead of reading the file. `releasePrevious` lets it go once the roots are mounted.
+   */
+  previous?: AssetRegistry;
 }
 
 /** See `AssetRegistryOptions.storedValueTypes`. */
@@ -224,8 +244,11 @@ export interface RegistryHost extends Pick<
     path: string,
     header: HassetHeader,
     mtime: number | null,
-    locator?: AssetSourceLocator,
+    locator: AssetSourceLocator,
+    scanned?: FileStamp,
   ): IndexedAsset;
+  /** The catalog the registry this one replaces read of a file still listed as `stamp`, or null (`AssetRegistryOptions.previous`). */
+  previousCatalog(root: ContentRoot, path: string, stamp: FileStamp): AssetCatalogRead | null;
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
   repathUnlistedFiles(map: (path: string) => string): void;
   deleteAssetUnlocked(guid: string): Promise<void>;

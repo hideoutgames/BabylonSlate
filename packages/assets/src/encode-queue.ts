@@ -103,6 +103,8 @@ const DEFAULT_ENCODE_JOB_TIMEOUT_MS = 120_000;
 
 export interface EncodeQueueOptions {
   encode?: EncodeFn;
+  /** Encodes that may run at once (default 1); `encode` is then called that many times over before one settles. */
+  concurrency?: number;
   /** Recycle the worker/encoder after this many completed jobs (iOS wasm heap). */
   recycleAfter?: number;
   /** Fail the in-flight job so a hung worker cannot deadlock the queue. */
@@ -155,12 +157,14 @@ function sameEncodeRequest(existing: EncodeJob, next: EncodeJob): boolean {
 }
 
 /**
- * Main-thread encode scheduler: one job at a time, pauseable for Preview /
- * background, recycles after N jobs (engineplan §3.5).
+ * Main-thread encode scheduler: up to `concurrency` jobs at a time, started in
+ * the order they were queued, pauseable for Preview / background, recycles
+ * after N jobs (engineplan §3.5). Results are committed as they finish.
  */
 export class EncodeQueue {
   private readonly queue: Array<EncodeJob | DerivedJob> = [];
   private readonly encode: EncodeFn;
+  private readonly concurrency: number;
   private readonly recycleAfter: number;
   private readonly jobTimeoutMs: number;
   private readonly onState?: EncodeQueueOptions["onState"];
@@ -171,11 +175,14 @@ export class EncodeQueue {
   /** The end of a hold a held job waits for (`holdOn`); nothing starts until it resolves. */
   private hold: Promise<void> | null = null;
   private paused = false;
-  private running = false;
-  /** The job being encoded, until its result or error is reported or `clear()` drops it. */
-  private encoding: EncodeJob | null = null;
-  /** The job whose result or error is being reported, until its callbacks return. */
-  private settling: EncodeJob | null = null;
+  /** Jobs started and not yet done with their callbacks. */
+  private running = 0;
+  /** A derived job runs: one at a time, so it never competes with another for memory. */
+  private derivedRunning = false;
+  /** The jobs being encoded, each until its result or error is reported or `clear()` drops it. */
+  private readonly encoding = new Set<EncodeJob>();
+  /** The jobs whose result or error is being reported, each until its callbacks return. */
+  private readonly settling = new Set<EncodeJob>();
   /** Jobs a newer request for their asset replaced; a waiting one is removed at once. */
   private readonly supersededJobs = new WeakSet<EncodeJob>();
   private completedSinceRecycle = 0;
@@ -187,6 +194,7 @@ export class EncodeQueue {
 
   constructor(options: EncodeQueueOptions = {}) {
     this.encode = options.encode ?? stubEncodeKtx2;
+    this.concurrency = Math.max(1, Math.floor(options.concurrency ?? 1));
     this.recycleAfter = options.recycleAfter ?? 5;
     this.jobTimeoutMs =
       options.jobTimeoutMs ?? DEFAULT_ENCODE_JOB_TIMEOUT_MS;
@@ -198,7 +206,7 @@ export class EncodeQueue {
   }
 
   get depth(): number {
-    return this.queue.length + (this.running ? 1 : 0);
+    return this.queue.length + this.running;
   }
 
   get recycleCount(): number {
@@ -242,7 +250,7 @@ export class EncodeQueue {
    * asset again.
    */
   has(assetGuid: string): boolean {
-    if (this.encoding?.assetGuid === assetGuid) return true;
+    for (const job of this.encoding) if (job.assetGuid === assetGuid) return true;
     return this.queue.some((job) => "assetGuid" in job && job.assetGuid === assetGuid);
   }
 
@@ -270,14 +278,14 @@ export class EncodeQueue {
       outcome = "replaced";
     }
     this.queue.push(next);
-    void this.pump();
+    this.pump();
     return outcome;
   }
 
   /** The job an asset's request would meet: waiting, encoding, or (if asked) reporting. */
   private liveJobFor(assetGuid: string, includeSettling: boolean): EncodeJob | undefined {
-    const live = (job: EncodeJob | null) =>
-      job !== null && job.assetGuid === assetGuid && !this.supersededJobs.has(job) ? job : undefined;
+    const live = (jobs: ReadonlySet<EncodeJob>) =>
+      [...jobs].find((job) => job.assetGuid === assetGuid && !this.supersededJobs.has(job));
     for (const waiting of this.queue) {
       if ("assetGuid" in waiting && waiting.assetGuid === assetGuid) return waiting;
     }
@@ -290,7 +298,7 @@ export class EncodeQueue {
     if (index >= 0) this.queue.splice(index, 1);
   }
 
-  /** Derived textures share the same one-job admission and Preview pause policy. */
+  /** Derived textures share the encodes' admission and Preview pause policy, one derived job at a time. */
   enqueueDerived<T>(run: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const controller = new AbortController();
@@ -323,20 +331,20 @@ export class EncodeQueue {
       if (signal?.aborted) { cancel(); return; }
       signal?.addEventListener("abort", cancel, { once: true });
       this.queue.push(job);
-      void this.pump();
+      this.pump();
     });
   }
 
   /**
    * Drops the jobs of a closed project: every waiting job (a waiting derived
-   * job rejects) and the result of the encode running now, which reports
-   * `onDrop` instead of `onComplete` or `onError`. A new project's jobs run
-   * after that encode settles.
+   * job rejects) and the results of the encodes running now, which report
+   * `onDrop` instead of `onComplete` or `onError`. A new project's jobs take
+   * the places of those encodes as they settle.
    */
   clear(): void {
     this.generation += 1;
-    this.encoding = null;
-    this.settling = null;
+    this.encoding.clear();
+    this.settling.clear();
     this.hold = null;
     for (const job of this.queue.splice(0)) {
       if ("run" in job) job.cancel(new Error("Asset processing cancelled."));
@@ -350,7 +358,7 @@ export class EncodeQueue {
 
   resume(): void {
     this.paused = false;
-    void this.pump();
+    this.pump();
   }
 
   private encodeWithTimeout(job: EncodeJob, source: Uint8Array): Promise<{
@@ -404,47 +412,46 @@ export class EncodeQueue {
     return this.encodeWithTimeout(job, source);
   }
 
-  private async pump(): Promise<void> {
-    if (this.running) return;
-    if (this.paused || this.hold) {
-      // The job that just ended may have been the last one.
-      this.notifyIdle();
-      return;
+  /** Starts waiting jobs, in order, while there is room for one more. */
+  private pump(): void {
+    while (this.running < this.concurrency && !this.paused && !this.hold) {
+      const job = this.queue[0];
+      if (!job || ("run" in job && this.derivedRunning)) break;
+      this.queue.shift();
+      // A guarded job its guard now refuses is dropped before any work or write.
+      if ("assetGuid" in job && job.guard && !job.guard.canWrite(job.assetGuid)) {
+        this.onDrop?.(job);
+        continue;
+      }
+      this.running += 1;
+      void this.runJob(job).finally(() => {
+        this.running -= 1;
+        this.pump();
+      });
     }
-    let job = this.queue.shift();
-    // A guarded job its guard now refuses is dropped before any work or write.
-    while (job && "assetGuid" in job && job.guard && !job.guard.canWrite(job.assetGuid)) {
-      this.onDrop?.(job);
-      job = this.queue.shift();
-    }
-    if (!job) {
-      this.notifyIdle();
-      return;
-    }
+    // The job that just ended may have been the last one.
+    this.notifyIdle();
+  }
 
-    this.running = true;
+  private async runJob(job: EncodeJob | DerivedJob): Promise<void> {
     if ("run" in job) {
+      this.derivedRunning = true;
       try { await job.run(); }
-      finally { this.running = false; void this.pump(); }
+      finally { this.derivedRunning = false; }
       return;
     }
     const generation = this.generation;
-    this.encoding = job;
+    this.encoding.add(job);
     try {
       const encoded = await this.loadAndEncode(job, generation);
-      if (!encoded) {
-        this.encoding = null;
+      this.encoding.delete(job);
+      // A job a newer request replaced reports nothing: the request owns the Texture now.
+      if (!encoded || generation !== this.generation || this.supersededJobs.has(job)) {
         this.onDrop?.(job);
         return;
       }
       const { ktx2, wallMs } = encoded;
-      this.encoding = null;
-      // A job a newer request replaced reports nothing: the request owns the Texture now.
-      if (generation !== this.generation || this.supersededJobs.has(job)) {
-        this.onDrop?.(job);
-        return;
-      }
-      this.settling = job;
+      this.settling.add(job);
       this.onState?.(job.assetGuid, "compressed", job);
       await this.onComplete?.({
         assetGuid: job.assetGuid,
@@ -463,7 +470,7 @@ export class EncodeQueue {
         this.recycled += 1;
       }
     } catch (error) {
-      this.encoding = null;
+      this.encoding.delete(job);
       if (generation !== this.generation || this.supersededJobs.has(job)) {
         this.onDrop?.(job);
         return;
@@ -476,18 +483,16 @@ export class EncodeQueue {
         void hold.then(() => {
           if (this.hold !== hold) return;
           this.hold = null;
-          void this.pump();
+          this.pump();
         });
         return;
       }
-      this.settling = job;
+      this.settling.add(job);
       this.onState?.(job.assetGuid, "encode_failed", job);
       this.onError?.(job.assetGuid, error, job);
     } finally {
-      this.encoding = null;
-      this.settling = null;
-      this.running = false;
-      void this.pump();
+      this.encoding.delete(job);
+      this.settling.delete(job);
     }
   }
 }

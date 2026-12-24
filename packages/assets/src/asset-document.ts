@@ -9,7 +9,7 @@ import {
   type EncodableChunk,
 } from "./hasset";
 import type { BlobStore } from "./blob-store";
-import { AccountedPayloadLoader, readAssetCatalog } from "./payload-loader";
+import { readStoredAssetChunk } from "./payload-loader";
 import { stableStringify } from "./bytes";
 import { collectAssetDependencyMetadata, type AssetDependencyContext, type AssetDependencyMetadata } from "./asset-dependencies";
 import { ATLAS_REFERRER_TYPES, ATLAS_TEXTURES_META, atlasTextureGuids } from "./atlas-textures";
@@ -133,18 +133,16 @@ export async function decodeAssetDocument(
 /**
  * {@link decodeAssetDocument} for a file in storage, reading only its header
  * and `document` chunk, so a Scene's navmesh or reverb bake stays on disk.
- * The read is not charged to any registry's payload account.
+ * The read is not charged to any registry's payload account. `sizeHint`, the
+ * file's last known size, lets a small file take a single read.
  */
 export async function readStoredAssetDocument(
   storage: ProjectStorage,
   path: string,
-  options: { blobs?: BlobStore } = {},
+  options: { blobs?: BlobStore; sizeHint?: number | null } = {},
 ): Promise<AssetDocument> {
-  const { header, locator } = await readAssetCatalog(storage, path);
-  const entry = header.chunks.find((chunk) => chunk.id === DOCUMENT_CHUNK_ID);
-  const loader = new AccountedPayloadLoader(storage, { blobs: options.blobs });
-  const body = entry ? await loader.loadChunk(locator, entry) : null;
-  return assetDocumentFrom(header, body);
+  const { header, data } = await readStoredAssetChunk(storage, path, DOCUMENT_CHUNK_ID, options);
+  return assetDocumentFrom(header, data);
 }
 
 function assetDocumentFrom(

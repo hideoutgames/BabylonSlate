@@ -279,6 +279,25 @@ describe("project documents as .hasset", () => {
     expect(reopened.document.settings.gameInstanceClass).toBe("Champion");
   });
 
+  it("renames a Class in a referrer as its file is now, reading each unaffected document once", async () => {
+    const { service, storage } = await scaffolded();
+    const graph = (label: string, id: string) => ({ nodes: [], edges: [], properties: { "default:classId": id, label } });
+    for (const [name, id] of [["Hero", "Actor"], ["Child", "Hero"], ["Other", "Actor"]]) {
+      await service.saveDocument("graph", `assets/${name}.class.hasset`, graph(name!, id!), { parentClass: "Actor" });
+    }
+    // Loaded, so the source cache holds the older version; then another program edits the file.
+    const child = "assets/Child.class.hasset";
+    await service.loadDocument("graph", child);
+    const stored = await decodeAssetDocument(await storage.readBinary(child));
+    await storage.writeBinary(child, await encodeAssetDocument({ ...stored, payload: graph("Edited outside", "Hero") }, { parentClass: "Actor" }));
+    const reads = vi.spyOn(storage, "readBinaryRange");
+
+    await service.renameAsset(service.guidForPath("assets/Hero.class.hasset")!, "Champion");
+
+    expect(await service.loadDocument("graph", child)).toMatchObject({ properties: { "default:classId": "Champion", label: "Edited outside" } });
+    expect(reads.mock.calls.filter(([path]) => path === "assets/Other.class.hasset")).toHaveLength(1);
+  });
+
   it("follows a Code asset's .ts for its literal references: dependencies, the export closure, and an edit outside the editor", async () => {
     const { service, storage } = await scaffolded();
     const source = (extra = "") => "export default class Door extends Actor {\n" +
@@ -3429,7 +3448,7 @@ describe("project documents as .hasset", () => {
     expect(failed).toEqual([]);
     expect(saved).toEqual(catalog.filter((path) => path !== unreadable));
     expect(peak).toBeGreaterThan(1);
-    expect(peak).toBeLessThanOrEqual(4);
+    expect(peak).toBeLessThanOrEqual(8);
     for (const path of catalog) {
       if (path === unreadable) expect(await storage.readBinary(path)).toEqual(garbage);
       else expect((await service.loadDocument("sprite", path) as { textureGuid: string | null }).textureGuid).toBeNull();

@@ -563,7 +563,7 @@ export function useExternalChanges({
       sourceControlRef.current.filesChanged(paths);
       const previous = mtimeSnapshotRef.current;
       if (!projectDocumentRef.current || !previous || paths.length === 0) return null;
-      await projectService.remountRegistry();
+      await projectService.remountRegistry({ reread: true });
       // The pull already read the status after writing these files.
       noteRegistryReread();
       bump();

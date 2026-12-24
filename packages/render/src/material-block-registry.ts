@@ -1,5 +1,5 @@
 import { GameTimeInputBlock } from "./game-time-input-block";
-import { QualityTextureBlock } from "./texture-quality";
+import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { HapticVoronoiNoiseBlock } from "./voronoi-noise-block";
@@ -62,7 +62,6 @@ import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import { CustomBlock } from "@babylonjs/core/Materials/Node/Blocks/customBlock";
-import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/imageSourceBlock";
 import { SceneDepthBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/sceneDepthBlock";
 import { PrePassTextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/prePassTextureBlock";
 import { SimplexPerlin3DBlock } from "@babylonjs/core/Materials/Node/Blocks/simplexPerlin3DBlock";
@@ -1302,7 +1301,7 @@ function textureSampleAdapter(lod: boolean): BlockAdapter {
     };
     const blocks: NodeMaterialBlock[] = [block];
     if (!operation.inputs.texture) {
-      const source = new ImageSourceBlock(`${name}_texture`);
+      const source = new QualityImageSourceBlock(`${name}_texture`);
       source.source.connectTo(block.source);
       outputs.textureOut = source.source;
       blocks.push(source);

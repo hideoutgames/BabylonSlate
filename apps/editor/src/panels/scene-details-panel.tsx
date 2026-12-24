@@ -155,6 +155,11 @@ type ComponentOwner = Pick<SerializedActor, "id" | "name" | "classId" | "prefabG
 /** One selected actor's component that a component card edits. */
 type ComponentTarget = { owner: ComponentOwner; component: SerializedComponent };
 
+/** `scene` with its actors replaced by their `changed` versions; `scene` itself without any. */
+function withChangedActors(scene: SerializedScene, changed: ReadonlyMap<string, SerializedActor>): SerializedScene {
+  return changed.size === 0 ? scene : { ...scene, actors: scene.actors.map((actor) => changed.get(actor.id) ?? actor) };
+}
+
 export function SceneDetailsPanel(props: IDockviewPanelProps) {
   const { documentId } = useDocumentWorkspace();
   const simulationDocumentId = usePlaySimulationDocumentId();
@@ -394,6 +399,9 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     for (const entry of sceneActors ?? []) if (!byId.has(entry.id)) byId.set(entry.id, entry);
     return byId;
   }, [sceneActors]);
+  // Follows `sceneRef`, for callbacks that keep their identity across edits.
+  const actorsByIdRef = useRef(actorsById);
+  actorsByIdRef.current = actorsById;
   // What Scene Layer layout makes of the current document, for the sizes Fill and Size to Content decide. Only a
   // Scene Layer's component rows read the actors for it, so a world Scene's stay memoized across actor edits. The
   // nested content the viewport previews is laid out with them, so a Switcher sized to its entry shows that size.
@@ -520,12 +528,16 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   // working copy instead of the Scene this render read. Reading `sceneRef`
   // keeps edit callbacks referentially stable across transform drags so
   // memoized component cards stay untouched.
-  const workingSceneRef = useRef<SerializedScene | null>(null);
+  // Its changed actors wait in `changed` until the whole Scene is needed, so
+  // the actor list is rebuilt once for the edit and not once per actor.
+  const workingSceneRef = useRef<{ scene: SerializedScene; changed: Map<string, SerializedActor> } | null>(null);
   const changeScene = useCallback(
     (update: (current: SerializedScene) => SerializedScene) => {
       const working = workingSceneRef.current;
-      if (working) workingSceneRef.current = update(working);
-      else if (sceneRef.current) mutate(update(sceneRef.current));
+      if (working) {
+        working.scene = update(withChangedActors(working.scene, working.changed));
+        working.changed.clear();
+      } else if (sceneRef.current) mutate(update(sceneRef.current));
     },
     [mutate],
   );
@@ -537,11 +549,12 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         apply();
         return;
       }
-      workingSceneRef.current = currentScene;
+      const working = { scene: currentScene, changed: new Map<string, SerializedActor>() };
+      workingSceneRef.current = working;
       let next: SerializedScene;
       try {
         apply();
-        next = workingSceneRef.current;
+        next = withChangedActors(working.scene, working.changed);
       } finally {
         workingSceneRef.current = null;
       }
@@ -551,11 +564,20 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   );
 
   const updateActorById = useCallback(
-    (id: string, update: (actor: SerializedActor) => SerializedActor) =>
-      changeScene((current) => ({
-        ...current,
-        actors: current.actors.map((entry) => entry.id === id ? update(entry) : entry),
-      })),
+    (id: string, update: (actor: SerializedActor) => SerializedActor) => {
+      const working = workingSceneRef.current;
+      if (!working) {
+        changeScene((current) => ({
+          ...current,
+          actors: current.actors.map((entry) => entry.id === id ? update(entry) : entry),
+        }));
+        return;
+      }
+      const actor = working.changed.get(id) ?? (working.scene === sceneRef.current
+        ? actorsByIdRef.current.get(id)
+        : working.scene.actors.find((entry) => entry.id === id));
+      if (actor) working.changed.set(id, update(actor));
+    },
     [changeScene],
   );
   const updateActor = useCallback(
@@ -680,13 +702,13 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         : undefined,
       componentClipping: laidOut ? (targetId, component) => laidOut.clipping(targetId, component.id) : undefined,
       elementSizeToContent: (targetId, component) => {
-        const target = sceneRef.current?.actors.find((candidate) => candidate.id === targetId);
-        return target ? overlayElementSizeToContent(target, component, (update) => updateActorById(targetId, update), (id) => sceneRef.current?.actors.find((candidate) => candidate.id === id)) : undefined;
+        const target = actorsByIdRef.current.get(targetId);
+        return target ? overlayElementSizeToContent(target, component, (update) => updateActorById(targetId, update), (id) => actorsByIdRef.current.get(id)) : undefined;
       },
       actorComponents: (targetId) =>
         ownersById.get(targetId)?.components
           ?? cableTargetComponents.get(targetId)
-          ?? sceneRef.current?.actors.find((candidate) => candidate.id === targetId)?.components
+          ?? actorsByIdRef.current.get(targetId)?.components
           ?? [],
       actorSaveVariables: () => saveGameVariables(owner.classId, classSaveGraphs, parentOf),
       componentSaveVariables: (classId) => saveGameVariables(classId, classSaveGraphs, parentOf),

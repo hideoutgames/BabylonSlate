@@ -48,7 +48,7 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
       host.byPath.delete(asset.path);
     }
     // A locator names the old path; the next read resolves the moved file.
-    const moved: IndexedAsset = { ...asset, path: newPath, locator: undefined, mtime };
+    const moved: IndexedAsset = { ...asset, path: newPath, locator: undefined, scanned: undefined, mtime };
     host.byGuid.set(guid, moved);
     host.byPath.set(newPath, moved);
     host.changed();

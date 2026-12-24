@@ -8,7 +8,6 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { ISmartArrayLike, SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { Node } from "@babylonjs/core/node";
-import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import type { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
@@ -19,6 +18,7 @@ import { journalFollows, openRenderChangeReader, RenderChange, type RenderChange
 import { compareOverlayPaintDraws, overlayPaintRevision } from "./overlay-paint-order";
 import { isRevealPending, revealPendingRevision } from "./reveal-pending";
 import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-readiness-signal";
+import { computeUnsettledPoses } from "./settled-poses";
 import { setTransparentBlendKeys } from "./transparent-depth-pre-pass";
 
 /**
@@ -204,42 +204,6 @@ interface List {
 
 const NO_CANDIDATES: AbstractMesh[] = [];
 
-/** What Babylon's `computeWorldMatrix` and `isSynchronized` read of a node (9.40 internals). */
-type Posed = {
-  computeWorldMatrix(): unknown;
-  _isSynchronized: unknown;
-  _isDirty: boolean;
-  _isWorldMatrixFrozen: boolean;
-  _billboardMode: number;
-  _infiniteDistance: boolean;
-  _position: Dirtied; _rotation: Dirtied; _scaling: Dirtied;
-  _rotationQuaternion: Dirtied | null | undefined;
-  _cache: { billboardMode: number; pivotMatrixUpdated: boolean; worldMatrixCamera: unknown };
-  _parentNode: Posed | null | undefined;
-  _parentUpdateId: number;
-  _childUpdateId: number;
-};
-type Dirtied = { _isDirty: boolean };
-const poses = TransformNode.prototype as unknown as Pick<Posed, "_isSynchronized" | "computeWorldMatrix">;
-
-/** Babylon's test of a node's own pose (`TransformNode._isSynchronized`), false for one that asks more (a billboard's own). */
-function ownPoseSettled(node: Posed): boolean {
-  const cache = node._cache;
-  return node._isSynchronized === poses._isSynchronized && !node._position._isDirty && !node._scaling._isDirty && !node._rotation._isDirty &&
-    !node._rotationQuaternion?._isDirty && node._billboardMode === 0 && cache.billboardMode === 0 && !cache.pivotMatrixUpdated && !node._infiniteDistance;
-}
-
-/** Whether a node and all it is under hold the world matrices last computed for them (Babylon's `isSynchronized`). */
-function settled(node: Posed): boolean {
-  for (let at = node; ;) {
-    if (!ownPoseSettled(at)) return false;
-    const parent = at._parentNode;
-    if (!parent) return true;
-    if (parent._isDirty || at._parentUpdateId !== parent._childUpdateId) return false;
-    at = parent;
-  }
-}
-
 /** One Scene Layer's retained draw list (see the module comment). */
 export class LayerDrawList {
   private readonly scene: Scene;
@@ -383,20 +347,7 @@ export class LayerDrawList {
     const camera = this.camera() as CameraInternals;
     const meshes = layerDrawableMeshes(this.scene) ?? NO_CANDIDATES;
     // The moved meshes (and what they move) are recomputed, as Babylon's mesh loop would, and the journal hears them.
-    /** The last ancestor found settled, which its other children need not ask again. */
-    let holder: Posed | null = null;
-    for (let index = 0; index < meshes.length; index += 1) {
-      const node = meshes[index]! as unknown as Posed, parent = node._parentNode;
-      if (node._isWorldMatrixFrozen && !node._isDirty && node.computeWorldMatrix === poses.computeWorldMatrix) continue;
-      if (!node._isDirty && node.computeWorldMatrix === poses.computeWorldMatrix && node._cache.worldMatrixCamera === undefined && ownPoseSettled(node) &&
-        (!parent || (!parent._isDirty && node._parentUpdateId === parent._childUpdateId && (parent === holder || settled(parent))))) {
-        holder = parent ?? null;
-        continue;
-      }
-      node.computeWorldMatrix();
-      // It may have recomputed ancestors, and an observer of it moved others.
-      holder = null;
-    }
+    computeUnsettledPoses(meshes, meshes.length);
     this.update(renderer, camera, meshes);
     const blocked = this.firstBlocker();
     if (blocked) {

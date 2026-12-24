@@ -10,7 +10,9 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
-import { installInstanceUploads, instanceUploads } from "./instance-uploads";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { installInstanceUploads, instanceUploadHeals, instanceUploads } from "./instance-uploads";
+import { computeOnlyUnsettledPoses } from "./settled-poses";
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -62,14 +64,16 @@ function host(install = true) {
     const subMesh = box.subMeshes[0]!;
     internals._renderWithInstances(subMesh, Material.TriangleFillMode, internals._getInstancesRenderList(subMesh._id), undefined, engine);
   };
+  /** What a frame's mesh loop does before its passes: it computes the world matrix of every mesh that moved. */
+  const evaluate = () => { scene.incrementRenderId(); for (const mesh of scene.meshes) mesh.computeWorldMatrix(); };
   const nextFrame = () => { engine.endFrame(); engine.beginFrame(); };
-  return { engine, scene, box, instances, uploads, draw, nextFrame, storage };
+  return { evaluate, engine, scene, box, instances, uploads, draw, nextFrame, storage };
 }
 
 describe("instance uploads", () => {
   it("uploads nothing for a batch that stands still, in the same frame or a later one, and every draw without the record", () => {
     for (const install of [true, false]) {
-      const { uploads, draw, nextFrame, instances } = host(install);
+      const { uploads, draw, nextFrame, instances, evaluate } = host(install);
       draw();
       draw();
       uploads.rows = uploads.tints = 0;
@@ -81,6 +85,7 @@ describe("instance uploads", () => {
       // One that moves in a later frame, or whose value changes, uploads that once.
       nextFrame();
       instances[0]!.position.x += 1;
+      evaluate();
       draw();
       draw();
       expect(uploads, `installed ${install}`).toEqual(install ? { rows: 1, tints: 0 } : { rows: 5, tints: 5 });
@@ -112,12 +117,13 @@ describe("instance uploads", () => {
   });
 
   it("uploads the rows again when an instance moves between two draws of a frame, and only the rows", () => {
-    const { uploads, draw, nextFrame, instances } = host();
+    const { uploads, draw, nextFrame, instances, evaluate } = host();
     draw();
     nextFrame();
     draw();
     uploads.rows = uploads.tints = 0;
     instances[1]!.position.y += 1;
+    evaluate();
     draw();
     expect(uploads).toEqual({ rows: 1, tints: 0 });
   });
@@ -140,12 +146,13 @@ describe("instance uploads", () => {
   });
 
   it("uploads the rows again when the source moves, an instance hides, or the instances come in another order", () => {
-    const { uploads, draw, nextFrame, box, instances, storage } = host();
+    const { uploads, draw, nextFrame, box, instances, storage, evaluate } = host();
     draw();
     nextFrame();
     draw();
     uploads.rows = 0;
     box.position.z += 1;
+    evaluate();
     draw();
     expect(uploads.rows).toBe(1);
     instances[0]!.isVisible = false;
@@ -182,5 +189,76 @@ describe("instance uploads", () => {
     // A manual or frozen batch's upload, which this record did not fill, leaves it saying nothing.
     instanceUploads.uploaded(box, storage(), instances, true, false);
     expect(instanceUploads.kept(box, storage(), instances, true)).toBe(-1);
+  });
+
+  describe("in a frame whose mesh loop has run", () => {
+    /** The rows' translations, as Babylon's own fill writes them when `own` (no record). */
+    const run = (own: boolean) => {
+      const h = host(!own);
+      const { scene, instances, box, draw, nextFrame } = h;
+      if (!own) computeOnlyUnsettledPoses(scene);
+      const loop = () => {
+        scene.incrementRenderId();
+        if (own) for (const mesh of scene.meshes) mesh.computeWorldMatrix();
+        else scene.getActiveMeshCandidates();
+      };
+      const frames: number[][] = [];
+      const frame = (change: () => void) => {
+        nextFrame();
+        change();
+        loop();
+        draw();
+        frames.push([...h.storage().instancesData.subarray(0, 48)]);
+        scene.onAfterRenderObservable.notifyObservers(scene);
+      };
+      const parent = new TransformNode("parent", scene);
+      frame(() => undefined);
+      frame(() => { instances[0]!.position.x += 1; });
+      frame(() => { box.position.z = 4; });
+      frame(() => { instances[1]!.parent = parent; parent.position.set(7, 8, 9); });
+      frame(() => { parent.rotation.y = 0.5; });
+      frame(() => { vi.spyOn(scene, "floatingOriginOffset", "get").mockReturnValue(new Vector3(5, 6, 7)); });
+      frame(() => { instances[0]!.isVisible = false; });
+      frame(() => { instances[0]!.isVisible = true; instances[0]!.scaling.y = 3; });
+      return { ...h, frame, frames };
+    };
+
+    it("writes the rows Babylon's own fill would, whatever changed", () => {
+      expect(run(false).frames).toEqual(run(true).frames);
+    });
+
+    it("asks an instance that faces the camera for its matrix in each pass, and the others not at all", () => {
+      const { scene, instances, frame, draw, uploads } = run(false);
+      instances[0]!.billboardMode = 7;
+      frame(() => undefined);
+      const other = new FreeCamera("other", new Vector3(40, 30, 0), scene);
+      other.setTarget(Vector3.Zero());
+      const asked = vi.spyOn(instances[1]!, "getWorldMatrix");
+      uploads.rows = 0;
+      frame(() => { scene.activeCamera = other; });
+      draw();
+      expect(uploads.rows).toBe(1);
+      instances[0]!.billboardMode = 0;
+      frame(() => undefined);
+      asked.mockClear();
+      uploads.rows = 0;
+      frame(() => { instances[0]!.position.x += 1; });
+      expect(uploads.rows).toBe(1);
+      expect(asked).not.toHaveBeenCalled();
+    });
+  });
+
+  it("finds a matrix rewritten with nothing noted within its rotating check, and counts it", () => {
+    const { uploads, draw, nextFrame, instances } = host();
+    draw();
+    const heals = instanceUploadHeals();
+    uploads.rows = 0;
+    // The matrix's own array and flag, past every write the journal hears.
+    const world = (instances[0] as unknown as { _worldMatrix: { m: number[]; updateFlag: number; markAsUpdated(): void } })._worldMatrix;
+    world.m[12] = 99;
+    world.markAsUpdated();
+    for (let frame = 0; frame < 32; frame++) { nextFrame(); draw(); }
+    expect(uploads.rows).toBe(1);
+    expect(instanceUploadHeals() - heals).toBe(1);
   });
 });

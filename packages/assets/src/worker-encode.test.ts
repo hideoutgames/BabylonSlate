@@ -6,7 +6,7 @@ import type {
 import { decodeStraightAlphaInWorker } from "./straight-alpha-client";
 import type { StraightAlphaDecodeReply } from "./straight-alpha-worker";
 import { pngFixture } from "./test-support/png-fixture";
-import { canUseWorkerEncode, createWorkerEncodeFn } from "./worker-encode";
+import { canUseWorkerEncode, createWorkerEncodeFn, createWorkerEncodePool } from "./worker-encode";
 
 const decodeSourceToRgba = vi.hoisted(() =>
   vi.fn(async () => ({
@@ -451,5 +451,46 @@ describe("createWorkerEncodeFn", () => {
     vi.stubGlobal("createImageBitmap", undefined);
     delete (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
     expect(canUseWorkerEncode()).toBe(true);
+  });
+});
+
+describe("createWorkerEncodePool", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  const settings = { format: "uastc" as const, quality: 2, maxDimension: 64, generateMipmaps: true };
+
+  it("gives each encode running at once a worker of its own, so ending a hung one leaves the others, and ends spare workers once idle", async () => {
+    vi.useFakeTimers();
+    const workers: FakeWorker[] = [];
+    vi.stubGlobal("Worker", class { constructor() { const worker = new FakeWorker(); workers.push(worker); return worker; } });
+    const encoding = (worker: FakeWorker) => worker.postMessage.mock.calls.flatMap(([message]) => message.type === "encode" ? [message] : []);
+    const reply = (worker: FakeWorker) => worker.dispatchEvent(new MessageEvent("message", {
+      data: { type: "encoded", id: encoding(worker).at(-1)!.id, ktx2: new Uint8Array([7]).buffer, wallMs: 1 },
+    }));
+    const encode = createWorkerEncodePool(2, () => createWorkerEncodeFn());
+
+    const hung = new AbortController();
+    const first = encode(new Uint8Array([1]), settings, undefined, hung.signal);
+    const second = encode(new Uint8Array([2]), settings);
+    await vi.waitFor(() => expect(workers.map((worker) => encoding(worker).length)).toEqual([1, 1]));
+    hung.abort(new Error("timed out"));
+    await expect(first).rejects.toThrow("timed out");
+    expect(workers[0]!.terminate).toHaveBeenCalled();
+    reply(workers[1]!);
+    expect((await second).ktx2).toEqual(new Uint8Array([7]));
+
+    // One after another: the worker that is there is used again, and no third one starts beside it.
+    const third = encode(new Uint8Array([3]), settings);
+    const fourth = encode(new Uint8Array([4]), settings);
+    await vi.waitFor(() => expect(workers).toHaveLength(3));
+    await vi.waitFor(() => expect([encoding(workers[1]!).length, encoding(workers[2]!).length]).toEqual([2, 1]));
+    reply(workers[1]!);
+    reply(workers[2]!);
+    await Promise.all([third, fourth]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(workers.filter((worker) => worker.terminate.mock.calls.length === 0)).toHaveLength(1);
+
+    encode.dispose();
+    expect(workers.every((worker) => worker.terminate.mock.calls.length > 0)).toBe(true);
   });
 });

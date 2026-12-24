@@ -257,6 +257,92 @@ describe("EncodeQueue", () => {
     expect(dropped).toEqual(["running"]);
     expect(encoded).toEqual([1, 3]);
   });
+  it("runs up to its concurrency at once, starts waiting jobs in order as others finish, and is idle after the last", async () => {
+    const settings = { format: "uastc", quality: 2, maxDimension: 2048, generateMipmaps: true } as const;
+    const finish = new Map<number, () => void>();
+    const started: number[] = [];
+    const completed: string[] = [];
+    let idle = false;
+    const queue = new EncodeQueue({
+      concurrency: 2,
+      encode: async (source, encodeSettings) => {
+        started.push(source[0]!);
+        await new Promise<void>((resolve) => finish.set(source[0]!, resolve));
+        return stubEncodeKtx2(source, encodeSettings);
+      },
+      onComplete: (result) => { completed.push(result.assetGuid); },
+    });
+    for (const id of [1, 2, 3, 4]) queue.enqueue({ assetGuid: `t${id}`, loadSource: () => Promise.resolve(new Uint8Array([id])), settings });
+    void queue.whenIdle().then(() => { idle = true; });
+    await vi.waitFor(() => expect(started).toEqual([1, 2]));
+    expect(queue.has("t1") && queue.has("t2") && queue.has("t4")).toBe(true);
+
+    // The second finishes first: its place goes to the third, and a pause then keeps the fourth waiting.
+    finish.get(2)!();
+    await vi.waitFor(() => expect(started).toEqual([1, 2, 3]));
+    queue.pause();
+    finish.get(1)!();
+    finish.get(3)!();
+    await vi.waitFor(() => expect(completed).toEqual(["t2", "t1", "t3"]));
+    expect(started).toEqual([1, 2, 3]);
+    expect(queue.depth).toBe(1);
+    expect(idle).toBe(false);
+
+    queue.resume();
+    await vi.waitFor(() => expect(started).toEqual([1, 2, 3, 4]));
+    finish.get(4)!();
+    await vi.waitFor(() => expect(idle).toBe(true));
+    expect(completed).toEqual(["t2", "t1", "t3", "t4"]);
+  });
+
+  it("drops every running encode's result on clear and commits only the newest of two running requests for one asset", async () => {
+    const settings = { format: "uastc", quality: 2, maxDimension: 2048, generateMipmaps: true } as const;
+    const finish = new Map<number, () => void>();
+    const completed: number[] = [];
+    const dropped: string[] = [];
+    const queue = new EncodeQueue({
+      concurrency: 2,
+      encode: async (source) => {
+        await new Promise<void>((resolve) => finish.set(source[0]!, resolve));
+        return { ktx2: source, wallMs: 0 };
+      },
+      onComplete: (result) => { completed.push(result.ktx2[0]!); },
+      onDrop: (job) => { dropped.push(job.chunkId!); },
+    });
+    const enqueue = (id: number, assetGuid: string) =>
+      queue.enqueue({ assetGuid, chunkId: `c${id}`, loadSource: () => Promise.resolve(new Uint8Array([id])), settings });
+    enqueue(1, "same");
+    await vi.waitFor(() => expect(finish.has(1)).toBe(true));
+    expect(enqueue(2, "same")).toBe("replaced");
+    await vi.waitFor(() => expect(finish.has(2)).toBe(true));
+    finish.get(2)!();
+    await vi.waitFor(() => expect(completed).toEqual([2]));
+    finish.get(1)!();
+    await vi.waitFor(() => expect(dropped).toEqual(["c1"]));
+
+    enqueue(3, "a");
+    enqueue(4, "b");
+    await vi.waitFor(() => expect(finish.has(3) && finish.has(4)).toBe(true));
+    queue.clear();
+    finish.get(3)!();
+    finish.get(4)!();
+    await vi.waitFor(() => expect(dropped).toEqual(["c1", "c3", "c4"]));
+    expect(completed).toEqual([2]);
+  });
+
+  it("runs one derived job at a time, whatever its concurrency", async () => {
+    const queue = new EncodeQueue({ concurrency: 3 });
+    let running = 0;
+    let most = 0;
+    const work = async () => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+    };
+    await Promise.all([queue.enqueueDerived(work), queue.enqueueDerived(work), queue.enqueueDerived(work)]);
+    expect(most).toBe(1);
+  });
+
   it("reads each job's source only when the job starts, one at a time, and drops a job whose source is gone", async () => {
     const settings = { format: "uastc", quality: 2, maxDimension: 2048, generateMipmaps: true } as const;
     const events: string[] = [];

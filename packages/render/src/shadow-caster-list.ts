@@ -24,6 +24,9 @@ export function isShadowDistanceCulled(mesh: AbstractMesh): boolean {
   return distanceCulled.has(mesh);
 }
 
+/** Each `prepare` reads one kept box in this many again (`FULL_WALK_INTERVAL` of the walk whose changes it follows). */
+const CHECK_STRIDE = 32;
+
 type Bounds = { min: Vector3; max: Vector3 };
 
 /** The caster walk's changes (`ShadowMapRefresh`), from which `prepare` reads only the casters that changed. */
@@ -32,6 +35,7 @@ export interface CasterChanges {
   forEachChangeSince(cursor: number, visit: (mesh: AbstractMesh, removed: boolean) => void): boolean;
   stageCheck(): "verify" | "heal" | null;
   noteStageMiss(kind: string, count?: number): void;
+  noteStale(kind: string, count: number): void;
   noteStage(counter: "prepared" | "prepareScans", count?: number): void;
 }
 
@@ -47,7 +51,7 @@ export class ShadowCasterList {
   private readonly meshes: AbstractMesh[] = [];
   private readonly places = new Map<AbstractMesh, number>();
   private readonly union: Bounds = { min: Vector3.Zero(), max: Vector3.Zero() };
-  /** While `prepared`: per caster, the six numbers of its world box, and 0 (hidden), 1 (shown) or 2 (shown, always held). */
+  /** While `prepared`: per caster, the six numbers of its world box (a hidden one's too), and 0 (hidden), 1 (shown) or 2 (shown, always held). */
   private boxes = new Float64Array(0);
   private states = new Uint8Array(0);
   /** Per caster, 1 while it may draw into a map (`setDraws`): the queries list only those. Every caster counts in `bounds`. */
@@ -59,6 +63,7 @@ export class ShadowCasterList {
    */
   private kept = false;
   private cursor = 0;
+  private turn = 0;
   /**
    * The casters to read at the next `prepare` beyond those the walk changed. Only `prepare` empties it, which a Scene
    * without a shadow map never runs (a Scene Layer's), so a removed caster leaves it too: it would hold every caster the
@@ -107,13 +112,24 @@ export class ShadowCasterList {
   }
 
   /**
+   * The world box of a caster no walk reads may have changed (one that draws nothing, `setDraws`): the next `prepare`
+   * reads it again, for `bounds`.
+   */
+  touch(mesh: AbstractMesh): void {
+    const place = this.places.get(mesh);
+    if (place !== undefined && !this.draws[place]) this.added.add(mesh);
+  }
+
+  /**
    * Reads the casters for the queries that follow, until `release`: call it once nothing moves, shows or hides a
    * caster any more (after the frame's caster walk, whose findings `walked` gives), and `release` when that ends (the
    * Scene's render ends). With the walk's `changes`, it reads only the casters added since the last call and those the
    * walk changed (moved, shown, hidden, changed) since then: a caster's box and whether it is shown change only so, and
-   * whether its bounds can be trusted only with a state change the walk reads. Every caster is read again when there
+   * whether its bounds can be trusted only with a state change the walk reads. Those the walk leaves out are read when
+   * their owner names them (`touch`). Every caster is read again when there
    * is no kept read or the walk's log no longer holds what it needs, and in a frame whose walk also ran the full path
-   * (`stageCheck`), which counts each kept entry that read disagrees with and heals it.
+   * (`stageCheck`), which counts each kept entry that read disagrees with and heals it. In any other, a rotating share
+   * is read again (`noteStale`).
    */
   prepare(walked?: (mesh: AbstractMesh) => { readonly shown: boolean } | undefined, changes?: CasterChanges): void {
     const meshes = this.meshes, count = meshes.length;
@@ -140,23 +156,41 @@ export class ShadowCasterList {
       for (let index = 0; index < count; index += 1) this.read(index, walked);
       changes?.noteStage("prepareScans");
     } else if (changes!.stageCheck()) {
-      let misses = 0;
+      let misses = 0, undrawn = 0;
       const states = this.states, boxes = this.boxes, box = this.scratch;
       for (let index = 0; index < count; index += 1) {
-        // What a caster that draws nothing holds is not kept: no query reads it.
-        if (!this.draws[index]) continue;
         const state = states[index]!, at = index * 6;
         for (let value = 0; value < 6; value += 1) box[value] = boxes[at + value]!;
         this.read(index, walked);
-        if (states[index] !== state) misses++;
-        else if (state === 1)
+        // Whether a caster that draws nothing is shown is not kept: no query reads it.
+        const draws = this.draws[index] === 1;
+        if (draws && states[index] !== state) misses++;
+        else if (!draws || state === 1)
           for (let value = 0; value < 6; value += 1)
             if (box[value] !== boxes[at + value]) {
-              misses++;
+              if (draws) misses++;
+              else undrawn++;
               break;
             }
       }
       changes!.noteStageMiss("preparedCasters", misses);
+      changes!.noteStageMiss("undrawnCasters", undrawn);
+    } else {
+      // Each frame one box in `CHECK_STRIDE` is read again, in turn.
+      const boxes = this.boxes, box = this.scratch;
+      let stale = 0;
+      this.turn = (this.turn + 1) % CHECK_STRIDE;
+      for (let index = this.turn; index < count; index += CHECK_STRIDE) {
+        const at = index * 6;
+        for (let value = 0; value < 6; value += 1) box[value] = boxes[at + value]!;
+        this.read(index, walked);
+        for (let value = 0; value < 6; value += 1)
+          if (box[value] !== boxes[at + value]) {
+            stale++;
+            break;
+          }
+      }
+      changes!.noteStale("casterBoxes", stale);
     }
     // Clearing a Set makes it a new table: an empty one is left as it is.
     if (this.added.size) this.added.clear();
@@ -170,11 +204,9 @@ export class ShadowCasterList {
     const mesh = this.meshes[index]!, states = this.states, boxes = this.boxes;
     // The walk already asked whether the caster is enabled and visible; one it has not seen is asked here.
     const seen = walked?.(mesh);
-    if (seen ? !seen.shown || mesh.isDisposed() : !mesh.isVisible || mesh.isDisposed() || !mesh.isEnabled() || isShadowDistanceCulled(mesh)) {
-      states[index] = 0;
-      return;
-    }
-    states[index] = hasDeformingShadowBounds(mesh) ? 2 : 1;
+    const hidden = seen ? !seen.shown || mesh.isDisposed() : !mesh.isVisible || mesh.isDisposed() || !mesh.isEnabled() || isShadowDistanceCulled(mesh);
+    states[index] = hidden ? 0 : hasDeformingShadowBounds(mesh) ? 2 : 1;
+    // A hidden caster's box too: it counts in `bounds`.
     const box = mesh.getBoundingInfo().boundingBox, min = box.minimumWorld, max = box.maximumWorld, at = index * 6;
     boxes[at] = min.x; boxes[at + 1] = min.y; boxes[at + 2] = min.z;
     boxes[at + 3] = max.x; boxes[at + 4] = max.y; boxes[at + 5] = max.z;
@@ -219,27 +251,16 @@ export class ShadowCasterList {
     if (!count) return undefined;
     let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     if (this.prepared) {
-      const boxes = this.boxes, states = this.states;
-      for (let index = 0; index < count; index += 1) {
-        if (states[index] !== 0) {
-          const at = index * 6;
-          const x0 = boxes[at]!, y0 = boxes[at + 1]!, z0 = boxes[at + 2]!;
-          const x1 = boxes[at + 3]!, y1 = boxes[at + 4]!, z1 = boxes[at + 5]!;
-          if (x0 < minX) minX = x0;
-          if (y0 < minY) minY = y0;
-          if (z0 < minZ) minZ = z0;
-          if (x1 > maxX) maxX = x1;
-          if (y1 > maxY) maxY = y1;
-          if (z1 > maxZ) maxZ = z1;
-        } else {
-          const box = meshes[index]!.getBoundingInfo().boundingBox, min = box.minimumWorld, max = box.maximumWorld;
-          if (min.x < minX) minX = min.x;
-          if (min.y < minY) minY = min.y;
-          if (min.z < minZ) minZ = min.z;
-          if (max.x > maxX) maxX = max.x;
-          if (max.y > maxY) maxY = max.y;
-          if (max.z > maxZ) maxZ = max.z;
-        }
+      const boxes = this.boxes;
+      for (let at = 0, end = count * 6; at < end; at += 6) {
+        const x0 = boxes[at]!, y0 = boxes[at + 1]!, z0 = boxes[at + 2]!;
+        const x1 = boxes[at + 3]!, y1 = boxes[at + 4]!, z1 = boxes[at + 5]!;
+        if (x0 < minX) minX = x0;
+        if (y0 < minY) minY = y0;
+        if (z0 < minZ) minZ = z0;
+        if (x1 > maxX) maxX = x1;
+        if (y1 > maxY) maxY = y1;
+        if (z1 > maxZ) maxZ = z1;
       }
     } else {
       for (let index = 0; index < count; index += 1) {
@@ -263,6 +284,7 @@ export class ShadowCasterList {
    * compares with).
    */
   queryPlanes(planes: readonly Plane[], result: AbstractMesh[] = [], everyCaster = false): AbstractMesh[] {
+    this.rigid.known = false;
     // Written over in place and shortened after: emptied first, the list would give up its storage and make it again
     // as it grew, every layer of every frame.
     let listed = 0;
@@ -278,6 +300,9 @@ export class ShadowCasterList {
     // The planes as numbers: a caster's box is tested against each without touching an object.
     const count = planes.length, numbers = this.planeNumbers(planes);
     const boxes = this.boxes, states = this.states;
+    if (this.rigid.flags.length < meshes.length) this.rigid.flags = new Uint8Array(this.states.length);
+    this.rigid.known = true;
+    const rigid = this.rigid.flags;
     casters: for (let index = 0; index < meshes.length; index += 1) {
       const state = states[index]!;
       if (state === 0 || !draws[index]) continue;
@@ -290,11 +315,18 @@ export class ShadowCasterList {
             nz * (nz >= 0 ? boxes[at + 5]! : boxes[at + 2]!) + numbers[p + 3]! < 0) continue casters;
         }
       }
+      rigid[listed] = state === 1 ? 1 : 0;
       result[listed++] = meshes[index]!;
     }
     result.length = listed;
     return result;
   }
+
+  /**
+   * Of the last `queryPlanes`, by place in its result: 1 for a caster whose own bounds hold what it draws, as `prepare`
+   * read (`hasDeformingShadowBounds` is false). Not `known` for a query that read the casters themselves.
+   */
+  readonly rigid = { known: false, flags: new Uint8Array(0) };
 
   private numbers = new Float64Array(24);
   private planeNumbers(planes: readonly Plane[]): Float64Array {

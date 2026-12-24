@@ -240,7 +240,8 @@ export class SceneInstancePool {
     member._syncSubMeshes();
     this.rekeys += 1;
     this.emptied(previous);
-    markSceneReadinessDirty(this.scene, "instanceRekey");
+    // Both groups' batches draw through their sources, whose variants the member's arrival and departure can change.
+    markSceneReadinessDirty(this.scene, "instanceRekey", [member, next.source, ...(previous.source.isDisposed() ? [] : [previous.source])]);
   }
 
   /** `member`'s group key, or undefined for a mesh outside the pool. */

@@ -32,7 +32,7 @@ import { readEngineDrawCalls } from "./draw-calls";
 import { beginShadowAllocationValidation } from "./shadow-allocation-validation";
 import { beginEngineAllocationCheckpoint } from "./allocation-checkpoint";
 import { awaitsFirstDraw, setAwaitingFirstDraw } from "./shadow-first-draw";
-import { isRevealPending } from "./reveal-pending";
+import { hasRevealPending, isRevealPending } from "./reveal-pending";
 import { unfittedCameraPlanes } from "./ortho-depth-fit";
 import { type EffectiveShadowBias, type LocalShadowLight, type ShadowEntry as Entry } from "./shadow-entry";
 import { CASCADE_LOG_ANCHOR, CASCADE_UNIFORM_LAMBDA, cascadeSplit } from "./cascade-split";
@@ -383,14 +383,18 @@ export function createShadowGenerator(
       // A retained caster is drawn from the shared buffer (the observer below): Babylon's list leaves it out.
       const retained = context.retained?.begin(generator, activePlanes) ? context.retained : null;
       const list = (listed[layer] ??= []);
+      const hides = hasRevealPending(context.scene);
+      const rigid = !asked && context.spatial.rigid.known ? context.spatial.rigid.flags : null;
       for (let index = 0; index < casters.length; index++) {
         const mesh = casters[index]!;
-        const posed = deformsWithinBounds(mesh);
-        if (!isRevealPending(mesh) &&
+        // One that does not deform is neither posed nor out of its own bounds, which `deformsWithinBounds` would ask.
+        const still = rigid !== null && rigid[index] === 1;
+        const posed = !still && deformsWithinBounds(mesh);
+        if (!(hides && isRevealPending(mesh)) &&
           (!position || casterWithinShadowRange(mesh, position, range!)) &&
           (!posed || !boxOutside(mesh.getBoundingInfo().boundingBox, activePlanes)) &&
           (!minTexels || castsIntoCascade(scale, mesh.getBoundingInfo().boundingSphere.radiusWorld, size, minTexels) ||
-            (!posed && hasDeformingShadowBounds(mesh))) &&
+            (!posed && !still && hasDeformingShadowBounds(mesh))) &&
           !retained?.take(mesh)) list[kept++] = mesh;
       }
       list.length = kept;

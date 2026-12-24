@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
 import { encodeAssetDocument, decodeAssetDocument } from "./asset-document";
 import { encodeHasset, readHassetHeader } from "./hasset";
@@ -1438,6 +1438,67 @@ describe("AssetRegistry", () => {
     const firstStartOfB = events.findIndex((event) => event === "start assets/b1.hasset");
     const lastEndInSub = events.map((event, index) => event === "end assets/a3-sub/s1.hasset" ? index : -1).reduce((a, b) => Math.max(a, b));
     expect(firstStartOfB).toBeGreaterThan(lastEndInSub);
+  });
+
+  describe("a remount over the registry it replaces", () => {
+    const DAY = 86_400_000;
+    /** Files last written a day ago, as the clock then says, and a scan of them now. */
+    async function openedProject() {
+      vi.useFakeTimers({ toFake: ["Date"], now: DAY });
+      onTestFinished(() => { vi.useRealTimers(); });
+      const storage = await createStorage();
+      await writeAsset(storage, "assets/kept.hasset", { guid: "kept", type: "Material", name: "Kept" });
+      await writeAsset(storage, "assets/fx/edited.hasset", { guid: "edited", type: "Material", name: "Before" });
+      await writeAsset(storage, "assets/fx/removed.hasset", { guid: "removed", type: "Material", name: "Removed" });
+      vi.setSystemTime(2 * DAY);
+      const opened = new AssetRegistry(storage);
+      await opened.mountRoot(projectContentRoot());
+      const reads = vi.spyOn(storage, "readBinaryRange");
+      const remount = async (previous: AssetRegistry) => {
+        reads.mockClear();
+        const registry = new AssetRegistry(storage, { previous });
+        await registry.mountRoot(projectContentRoot());
+        registry.releasePrevious();
+        return { registry, read: [...new Set(reads.mock.calls.map(([path]) => path))].sort() };
+      };
+      return { storage, opened, remount };
+    }
+
+    it("reads only the files whose size or mtime changed, and indexes what is on disk now", async () => {
+      const { storage, opened, remount } = await openedProject();
+      // The same length as before: only the mtime tells.
+      await writeAsset(storage, "assets/fx/edited.hasset", { guid: "edited", type: "Material", name: "After!" });
+      await writeAsset(storage, "assets/fx/added.hasset", { guid: "added", type: "Material", name: "Added" });
+      await storage.remove("assets/fx/removed.hasset");
+
+      const { registry, read } = await remount(opened);
+      expect(read).toEqual(["assets/fx/added.hasset", "assets/fx/edited.hasset"]);
+      expect(registry.list().map(({ path, header }) => [path, header.name]).sort()).toEqual([
+        ["assets/fx/added.hasset", "Added"], ["assets/fx/edited.hasset", "After!"], ["assets/kept.hasset", "Kept"],
+      ]);
+      // Its payload reads check storage, as ever: the kept locator is one a chunk read accepts.
+      expect((await registry.getAssetLocator("kept")).path).toBe("assets/kept.hasset");
+    });
+
+    it("reads a file changed just before the last scan again, since a second write may share its mtime", async () => {
+      const { storage, opened, remount } = await openedProject();
+      await writeAsset(storage, "assets/kept.hasset", { guid: "kept", type: "Material", name: "One." });
+      const { registry: second } = await remount(opened);
+      // Within the clock's tick and of the same length.
+      await writeAsset(storage, "assets/kept.hasset", { guid: "kept", type: "Material", name: "Two." });
+      vi.setSystemTime(3 * DAY);
+
+      const { registry: third, read } = await remount(second);
+      expect(read).toEqual(["assets/kept.hasset"]);
+      expect(third.getByGuid("kept")?.header.name).toBe("Two.");
+      expect((await remount(third)).read).toEqual([]);
+    });
+
+    it("reads every file on storage whose revisions cannot tell writes apart", async () => {
+      const { storage, opened, remount } = await openedProject();
+      Object.defineProperty(storage, "hasStrongSourceRevisions", { value: undefined });
+      expect((await remount(opened)).read).toHaveLength(3);
+    });
   });
 
   it("lets every header read it started settle before a failed scan returns", async () => {

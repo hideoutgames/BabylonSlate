@@ -350,6 +350,27 @@ export function mapDocumentTypedValues(
 ): unknown {
   if (!isRecord(payload)) return payload;
   const document = structuredClone(payload);
+  return walkDocumentTypedValues(document, context, visit, onHolder, keys) ? document : payload;
+}
+
+/**
+ * The same walk for a reader: `visit` and `keys.visitRecord` hear every value and the document is left alone, so it is
+ * not copied first. The checks of an open Scene run on every edit, where copying it would cost most of their time.
+ */
+function readDocumentTypedValues(payload: unknown, context: StoredValueWalkContext, visit: (...args: Parameters<EnumValueVisitor>) => void, visitRecord?: FieldKeys["visitRecord"]): void {
+  if (!isRecord(payload)) return;
+  walkDocumentTypedValues(payload, context, (...args) => { visit(...args); return args[0]; }, undefined, { ...DOCUMENT_FIELD_KEYS, visitRecord }, true);
+}
+
+/** `mapDocumentTypedValues` on `document` itself, whose changed values are replaced in place unless `readOnly`; whether any was. */
+function walkDocumentTypedValues(
+  document: Record<string, unknown>,
+  context: StoredValueWalkContext,
+  visit: EnumValueVisitor,
+  onHolder: ((holder: object) => void) | undefined,
+  keys: FieldKeys,
+  readOnly = false,
+): boolean {
   const fieldsOf = context.fieldsOf;
   let changed = false;
   let holder: object = document;
@@ -360,7 +381,7 @@ export function mapDocumentTypedValues(
     if (value === undefined) return;
     context.onSlot?.(location);
     const next = mapTypedValuesInSlot(slot, value, slotFieldsOf, visit, keys);
-    if (next === value) return;
+    if (next === value || readOnly) return;
     target[key] = next;
     changed = true;
     onHolder?.(holder);
@@ -541,7 +562,7 @@ export function mapDocumentTypedValues(
     }
   };
   walk(document, 0);
-  return changed ? document : payload;
+  return changed;
 }
 
 /** A stored Enum value naming a member its project Enum no longer has, and where it is. */
@@ -562,15 +583,14 @@ export function missingEnumMembersInDocument(
   const enums = context.schemas.enums;
   let location: StoredValueLocation = { kind: "default", parts: [] };
   const where = (entry: StoredValueLocation) => `${entry.kind}\0${entry.parts.join("\0")}`;
-  mapDocumentTypedValues(payload, { ...walkContext(context), classDefaultsClassId: options.classDefaultsClassId, onSlot: (next) => { location = next; } },
+  readDocumentTypedValues(payload, { ...walkContext(context), classDefaultsClassId: options.classDefaultsClassId, onSlot: (next) => { location = next; } },
     (value, enumGuid) => {
-      if (typeof value !== "string" || value === "" || isEngineEnumGuid(enumGuid)) return value;
+      if (typeof value !== "string" || value === "" || isEngineEnumGuid(enumGuid)) return;
       const members = enums[enumGuid]?.members;
       if (members && !members.some((member) => enumMemberId(member) === value)
         && !found.some((entry) => entry.enumGuid === enumGuid && where(entry.location) === where(location))) {
         found.push({ enumGuid, value, location });
       }
-      return value;
     });
   return found;
 }
@@ -585,17 +605,14 @@ export function structValueProblemsInDocument(payload: unknown, context: Runtime
   let location: StoredValueLocation = { kind: "default", parts: [] };
   const walk = { ...walkContext(context), onSlot: (next: StoredValueLocation) => { location = next; } };
   const schemas = { structs: { ...context.schemas.structs, ...context.schemas.dataDefinitions } };
-  mapDocumentTypedValues(payload, walk, (value) => value, undefined, {
-    ...DOCUMENT_FIELD_KEYS,
-    visitRecord: (record, structGuid) => {
-      if (context.schemas.dataDefinitions?.[structGuid]) return record;
-      for (const problem of structValueProblemsIn({ typeId: "struct", typeClassId: structGuid }, record, schemas)) {
-        if (problem.structGuid === structGuid && !found.some((entry) => JSON.stringify({ ...entry, location: undefined }) === JSON.stringify(problem))) {
-          found.push({ ...problem, location });
-        }
+  readDocumentTypedValues(payload, walk, () => {}, (record, structGuid) => {
+    if (context.schemas.dataDefinitions?.[structGuid]) return record;
+    for (const problem of structValueProblemsIn({ typeId: "struct", typeClassId: structGuid }, record, schemas)) {
+      if (problem.structGuid === structGuid && !found.some((entry) => JSON.stringify({ ...entry, location: undefined }) === JSON.stringify(problem))) {
+        found.push({ ...problem, location });
       }
-      return record;
-    },
+    }
+    return record;
   });
   return found;
 }
