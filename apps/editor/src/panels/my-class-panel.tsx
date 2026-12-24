@@ -1547,6 +1547,7 @@ function ClassMembersView({
       )}
       <DispatcherActionChooser
         open={dispatcherDrop !== null}
+        anchor={dispatcherDrop?.anchor ?? null}
         dispatcherName={
           dispatcherDrop && dispatcherDrop.memberIds.length > 1
             ? `${dispatcherDrop.memberIds.length} Members`

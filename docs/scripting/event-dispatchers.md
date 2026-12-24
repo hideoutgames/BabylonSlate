@@ -25,7 +25,7 @@ Some engine objects have events of their own: a [Timeline Clip](../scenes/timeli
 
 ## Add its nodes
 
-Drag a dispatcher from the **Class** window onto the graph and choose one of:
+Drag a dispatcher from the **Class** window onto the graph, then choose one of these in the small window that opens where you let go:
 
 | Choice | Adds |
 | --- | --- |
