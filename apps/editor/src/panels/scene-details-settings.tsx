@@ -250,7 +250,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
       {overrideSections.map((section) => (
         <div key={section.id} className="px-2 pb-3">
           <DisclosureSection title={section.title} open={overrideOpen(section.id)} onOpenChange={(open) => setOverrideOpen(section.id, open)}>
-            {section.scene!.render({ ...overrideContext, ...(matches(section.title) ? {} : { filter: matches }) })}
+            {section.scene!.render(overrideContext)}
           </DisclosureSection>
         </div>
       ))}

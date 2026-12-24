@@ -53,8 +53,6 @@ export interface RenderingSceneContext {
   /** The Scene's LUT Texture picker control, and the name its status line shows. */
   lutControl: (control: { id: string; disabled: boolean; describedBy?: string }) => ReactNode;
   lutName: (guid: string | null) => string;
-  /** The Inspector's property filter, while it finds single rows of the section rather than its title. */
-  filter?: (text: string) => boolean;
 }
 
 export interface RenderingSettingsSection {
@@ -68,9 +66,7 @@ export interface RenderingSettingsSection {
   /**
    * Present when a Scene can override the section. The Scene Inspector shows
    * these sections in this list's order, with the title, and filters by
-   * `searchText`, which each fields component derives from its own rows. A
-   * section found by a row shows whole, except Post-Processing, whose many rows
-   * the filter picks from (`context.filter`).
+   * `searchText`, which each fields component derives from its own rows.
    */
   scene?: { searchText: string; render: (context: RenderingSceneContext) => ReactNode };
 }
@@ -146,12 +142,12 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     ),
     scene: {
       searchText: RENDER_EFFECTS_SEARCH_TEXT,
-      render: ({ render, settings, setSettings, lutControl, lutName, filter }) => {
+      render: ({ render, settings, setSettings, lutControl, lutName }) => {
         const project = normalizeRenderEffectsSettings(render?.effects);
         const overrides = settings.effectsOverrides ?? {};
         const scope = sceneEffectsScope(project, resolveRenderEffectsSettings(project, overrides), overrides,
           (next) => setSettings({ ...settings, effectsOverrides: normalizeRenderEffectsOverrides(next) }));
-        return <RenderEffectsFields hideTitle pixelated={pixelatedUpscaling(render)} scope={scope} lutControl={lutControl} lutName={lutName} filter={filter} />;
+        return <RenderEffectsFields hideTitle pixelated={pixelatedUpscaling(render)} scope={scope} lutControl={lutControl} lutName={lutName} />;
       },
     },
   },

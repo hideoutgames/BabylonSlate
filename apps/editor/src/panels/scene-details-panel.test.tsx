@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { RenderEffectsSettings, SerializedActor, SerializedComponent, SerializedScene, ShadowOverrides, TagDefinition } from "@haptic/core";
@@ -1305,25 +1305,6 @@ describe("SceneDetailsPanel authoring", () => {
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(scene().settings.effectsOverrides).toEqual({ bloom: { enabled: false } });
     expect(screen.queryByLabelText("Bloom Weight")).toBeNull();
-  });
-
-  it("filters the rows of Post-Processing, and finds a setting of an effect that is off at its switch", () => {
-    harness.render.effects = normalizeRenderEffectsSettings({ bloom: { enabled: true }, vignette: { enabled: false } });
-    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    const search = (value: string) => fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value } });
-    const rows = () => within(screen.getByTestId("scene-render-effects")).getAllByRole("button", { name: /^Override / }).map((button) => button.getAttribute("aria-label")!.slice("Override ".length));
-    search("vignette");
-    expect(rows()).toEqual(["Vignette"]);
-    search("bloom weight");
-    expect(rows()).toEqual(["Bloom", "Bloom Weight"]);
-    search("vignette color");
-    expect(rows()).toEqual(["Vignette"]);
-    // Only Scene Linear reads Exposure, so the setting that enables it shows with it.
-    search("exposure");
-    expect(rows()).toEqual(["Color Pipeline", "Exposure"]);
-    // The section's own title shows all of it.
-    search("post-processing");
-    expect(rows().length).toBeGreaterThan(12);
   });
 
   it("filters properties and reveals matching collapsed component fields", () => {
