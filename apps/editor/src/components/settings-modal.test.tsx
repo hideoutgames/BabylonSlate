@@ -804,12 +804,21 @@ describe("SettingsModal project authoring", () => {
     await waitFor(() => expect(document.activeElement).toBe(field));
     expect(screen.getByRole("button", { name: "Environment Lighting" }).getAttribute("aria-expanded")).toBe("true");
   });
-  it("shows Override Device Scalability for a packaged level that is not shown until it is on", async () => {
+  it("reveals a packaged Scalability value that still follows this device", async () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "texture anisotropy" } });
     fireEvent.click(screen.getByRole("button", { name: /Texture Anisotropy/ }));
-    const override = await screen.findByTestId("setting-export-scalability");
-    await waitFor(() => expect(document.activeElement).toBe(override));
+    const field = await screen.findByLabelText("Texture Anisotropy");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+  });
+  it("opens the sub-category of a setting that shows only while another is on", async () => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "local shadow light budget" } });
+    // Local Shadow Budget Mode is Auto.
+    fireEvent.click(screen.getByRole("button", { name: /Local Shadow Light Budget/ }));
+    const first = await screen.findByLabelText("Overall Quality");
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    expect(screen.queryByLabelText("Local Shadow Light Budget")).toBeNull();
   });
   it.each([
     ["render width", /Render Size/, "Resolution", "setting-render-width"],

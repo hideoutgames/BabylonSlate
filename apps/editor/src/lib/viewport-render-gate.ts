@@ -23,11 +23,9 @@ type ViewportRenderTarget = {
 };
 
 type LiveEngineSettingsTarget = {
-  scaling?: { setSettingsLevel: (level: number) => void };
   scheduler?: { setFrameCap: (fps: number) => void; setIdleHalfRate: (enabled: boolean) => void };
   setLocalQualityOverrides?: (overrides: QualityOverrides) => void;
   setPostProcessingEnabled?: (enabled: boolean) => void;
-  setTextureBudget?: (bytes: number, enabled: boolean) => void;
   setAudioBudget?: (bytes: number, enabled: boolean) => void;
   setMaxVoices?: (maxVoices: number) => void;
 };
@@ -35,25 +33,22 @@ type LiveEngineSettingsTarget = {
 export type LiveEngineSettings = {
   viewportFrameCap?: number;
   viewportIdleHalfRate?: boolean;
-  renderingOverridesEnabled?: boolean;
-  hardwareScalingLevel?: number;
-  postProcessingEnabled?: boolean;
+  /** Absent, each follows this device's Scalability. */
+  editorResolutionScale?: number;
+  editorPostProcessing?: boolean;
+  editorTextureByteBudget?: number;
   editorTextureLodEnabled?: boolean;
   editorTextureLodQuality?: number;
-  textureBudgetEnabled?: boolean;
-  textureByteCeiling?: number;
   audioBudgetEnabled?: boolean;
   audioByteCeiling?: number;
   audioMaxVoices?: number;
 };
 
-/** The same local baseline is supplied to renderer and console readback. */
-export function localRenderingQualityOverrides(settings: LiveEngineSettings): QualityOverrides {
-  if (settings.renderingOverridesEnabled !== true) return {};
-  const scale = 1 / Math.max(1, settings.hardwareScalingLevel ?? 1);
+/** This device's rendering overrides of its Scalability: the same local baseline for the renderer and console readback. */
+export function localRenderingQualityOverrides({ editorResolutionScale: scale, editorTextureByteBudget: byteBudget }: LiveEngineSettings): QualityOverrides {
   return {
-    resolution: { scale },
-    textures: { byteBudget: settings.textureBudgetEnabled === false ? Number.MAX_SAFE_INTEGER : settings.textureByteCeiling ?? 512 * 1024 * 1024 },
+    ...(scale === undefined ? {} : { resolution: { scale } }),
+    ...(byteBudget === undefined ? {} : { textures: { byteBudget } }),
   };
 }
 
@@ -77,35 +72,8 @@ export function applyLiveEngineSettings(
   ) {
     target.scheduler?.setFrameCap(settings.viewportFrameCap);
   }
-  if (target.setLocalQualityOverrides) {
-    target.setLocalQualityOverrides(localRenderingQualityOverrides(settings));
-  }
-  if (
-    !target.setLocalQualityOverrides && settings.renderingOverridesEnabled === true &&
-    typeof settings.hardwareScalingLevel === "number" &&
-    Number.isFinite(settings.hardwareScalingLevel) &&
-    settings.hardwareScalingLevel > 0
-  ) {
-    target.scaling?.setSettingsLevel(settings.hardwareScalingLevel);
-  }
-  if (typeof settings.postProcessingEnabled === "boolean") {
-    target.setPostProcessingEnabled?.(settings.renderingOverridesEnabled !== true || settings.postProcessingEnabled);
-  }
-  if (
-    !target.setLocalQualityOverrides && settings.renderingOverridesEnabled === true &&
-    (typeof settings.textureByteCeiling === "number" ||
-    typeof settings.textureBudgetEnabled === "boolean")
-  ) {
-    const bytes =
-      typeof settings.textureByteCeiling === "number"
-        ? settings.textureByteCeiling
-        : 2 * 1024 * 1024 * 1024;
-    const enabled =
-      typeof settings.textureBudgetEnabled === "boolean"
-        ? settings.textureBudgetEnabled
-        : true;
-    target.setTextureBudget?.(bytes, enabled);
-  }
+  target.setLocalQualityOverrides?.(localRenderingQualityOverrides(settings));
+  target.setPostProcessingEnabled?.(settings.editorPostProcessing ?? true);
   if (
     typeof settings.audioByteCeiling === "number" ||
     typeof settings.audioBudgetEnabled === "boolean"
@@ -244,10 +212,8 @@ export function canvasIsEditorVisible(
 export function attachViewportRenderGate(options: {
   canvas: HTMLCanvasElement;
   scheduler: ViewportRenderTarget;
-  scaling?: { setSettingsLevel: (level: number) => void };
   setLocalQualityOverrides?: (overrides: QualityOverrides) => void;
   setPostProcessingEnabled?: (enabled: boolean) => void;
-  setTextureBudget?: (bytes: number, enabled: boolean) => void;
   setAudioBudget?: (bytes: number, enabled: boolean) => void;
   setMaxVoices?: (maxVoices: number) => void;
 }): () => void {
@@ -292,10 +258,8 @@ export function attachViewportRenderGate(options: {
     applyLiveEngineSettings(
       {
         scheduler,
-        scaling: options.scaling,
         setLocalQualityOverrides: options.setLocalQualityOverrides,
         setPostProcessingEnabled: options.setPostProcessingEnabled,
-        setTextureBudget: options.setTextureBudget,
         setAudioBudget: options.setAudioBudget,
         setMaxVoices: options.setMaxVoices,
       },

@@ -12,7 +12,7 @@ async function openPackaging(page: Page): Promise<(label: string) => Promise<str
   return (label) => summary.locator("div", { has: page.locator("dt", { hasText: new RegExp(`^${label}$`) }) }).locator("dd").textContent();
 }
 
-test("a project's Packaged Scalability replaces this device's in its packages, and the Packaging summary says which is used", async ({ page }, testInfo) => {
+test("the groups a project sets in Packaged Scalability replace this device's in its packages, and the Packaging summary says which are used", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   // This device draws at 40%, as a slow machine set for editing would.
   await openMinimalTestProject(page, undefined, {
@@ -28,16 +28,31 @@ test("a project's Packaged Scalability replaces this device's in its packages, a
 
   await page.getByRole("button", { name: "Export Settings" }).first().click();
   const status = page.getByTestId("setting-export-scalability-status");
-  await expect(status).toHaveText("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%).");
+  await expect(status).toHaveText("This device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%).");
   const section = page.getByTestId("settings-section-packagedScalability");
   await section.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath("override-off.png"), animations: "disabled" });
-  await page.getByRole("switch", { name: "Override Device Scalability" }).click();
-  await expect(status).toHaveText("Packages start with this project's Scalability, whichever device makes them: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%).");
+  await page.screenshot({ path: testInfo.outputPath("all-following.png"), animations: "disabled" });
+  const row = (label: string) => section.locator('[data-slot="field"]', { has: page.getByLabel(label, { exact: true }) });
+  await expect(row("Texture Anisotropy")).toHaveAttribute("data-inherited", "true");
+  // One changed value makes its whole group the project's.
+  await section.getByLabel("Resolution Scale", { exact: true }).fill("0.5");
+  await section.getByLabel("Resolution Scale", { exact: true }).press("Enter");
+  await expect(status).toHaveText("Overall Quality Custom, Resolution Scale 50% (Medium Resolution Quality sets 85%). Follows this device: Shadows, Textures, Geometry, Water, Post-Processing, Lighting.");
+  await expect(row("Resolution Quality")).not.toHaveAttribute("data-inherited");
+  await expect(row("Texture Anisotropy")).toHaveAttribute("data-inherited", "true");
+  await page.screenshot({ path: testInfo.outputPath("resolution-own.png"), animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("settings-modal")).toHaveCount(0);
+  shown = await openPackaging(page);
+  expect([await shown("Scalability From"), await shown("Follows This Device")]).toEqual(["Project Override", "Shadows, Textures, Geometry, Water, Post-Processing, Lighting"]);
+  await expect(warning).toContainText("Project Settings > Export > Packaged Scalability");
+  await page.getByTestId("packaging-dialog").screenshot({ path: testInfo.outputPath("resolution-own-packaging.png"), animations: "disabled" });
+
+  await page.getByRole("button", { name: "Export Settings" }).first().click();
   await section.getByRole("combobox", { name: "Overall Quality" }).click();
   await page.getByRole("option", { name: "High" }).click();
-  await expect(status).toHaveText("Packages start with this project's Scalability, whichever device makes them: Overall Quality High.");
-  await page.screenshot({ path: testInfo.outputPath("override-on.png"), animations: "disabled" });
+  await expect(status).toHaveText("Overall Quality High, whichever device makes them.");
+  await page.screenshot({ path: testInfo.outputPath("all-own.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("settings-modal")).toHaveCount(0);
 

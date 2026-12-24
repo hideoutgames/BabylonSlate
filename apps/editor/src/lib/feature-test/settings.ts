@@ -34,10 +34,10 @@ export const FEATURE_TEST_COLOR_PALETTE: ColorPalette = {
 };
 
 /**
- * The starter's own packaged Scalability (Project Settings > Export > Packaged Scalability): Medium in every group, the
+ * The starter's own packaged Scalability (Project Settings > Export > Packaged Scalability): every group set, to Medium, the
  * level a device starts at, so a package or Preview Build measures the same whichever device makes it.
  */
-export const FEATURE_TEST_EXPORT_SCALABILITY: ExportScalability = { enabled: true, ...defaultScalabilitySettings() };
+export const FEATURE_TEST_EXPORT_SCALABILITY: ExportScalability = defaultScalabilitySettings();
 
 /** Base FeatureTest project settings, then every area's queued patch. */
 export function applyFeatureTestProjectSettings(

@@ -298,6 +298,11 @@
   margin: calc(var(--settings-reset-height) / -2) -0.5rem calc(var(--settings-reset-height) / -2) 0;
 }
 
+/* The value of a setting that follows another is a step quieter than its own, as on an Inspector row, and still reads as one to edit. */
+.settings-dialog .settings-field[data-inherited]:not([data-disabled]) > :not(:first-child, [data-slot="field-description"], [data-slot="field-error"]) {
+  opacity: 0.68;
+}
+
 .settings-dialog .settings-field[data-changed] > :first-child {
   padding-right: calc(var(--settings-reset-size) + 0.25rem);
 }

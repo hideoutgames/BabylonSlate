@@ -32,7 +32,7 @@ Play keeps the shaders it compiled when you stop it, so the next Play in the sam
 
 **Scalability** sets quality per group: **Shadows**, **Resolution**, **Textures**, **Geometry**, **Water**, **Post-Processing** and **Lighting**. Pick a level for all groups with **Overall Quality**, or set groups individually. When groups differ, Overall Quality shows **Custom**.
 
-Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. Every device starts at Medium. The editor and Play use this device's Scalability. A game you package, and a Preview Build, starts with the Scalability of the device that made it, or with the project's own **Packaged Scalability**, on every device that runs it: see [Quality in the packaged game](../publishing/index.md#quality-in-the-packaged-game). The project decides methods and values that depend on its content (its **Anti-Aliasing Method**, shadow look and **Occlusion Culling**, in **Project Settings > Rendering**); the device decides quality and cost. See [Scalability](../editor/settings.md#scalability) in Settings.
+Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. Every device starts at Medium. The editor and Play use this device's Scalability. A game you package, and a Preview Build, starts with the Scalability of the device that made it, except the groups the project sets in its **Packaged Scalability**, on every device that runs it: see [Quality in the packaged game](../publishing/index.md#quality-in-the-packaged-game). The project decides methods and values that depend on its content (its **Anti-Aliasing Method**, shadow look and **Occlusion Culling**, in **Project Settings > Rendering**); the device decides quality and cost. See [Scalability](../editor/settings.md#scalability) in Settings.
 
 | Level | Target device | Resolution Scale | Texture Budget | Local lights | Shadow Distance (m) | Screen-Space Shadows | Reflection Shadows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ While nothing on screen changes, such as in a menu or a puzzle waiting for a tap
 
 Haptic measures the display while the game runs, so the first frames after Play starts run at the cap itself until the measurement settles. A cap at or above the display's refresh rate runs once per refresh, like Display Refresh Rate. [Set Frame Cap](../scripting/class/set-frame-cap.md) changes the cap for the session.
 
-The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Settings > Viewport**, halved while the viewport sits idle when **Half Rate When Idle** is on. Turn on **Override Scalability** there to lower resolution or skip post-processing in editor previews only; packaged games are unchanged.
+The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Settings > Viewport**, halved while the viewport sits idle when **Half Rate When Idle** is on. Change **Resolution Scale**, **Post-Processing** or **Texture Budget (MiB)** under **Rendering Overrides** there to draw the editor's views and Play with other values than this device's Scalability; packaged games are unchanged.
 
 ## Viewport Mode
 

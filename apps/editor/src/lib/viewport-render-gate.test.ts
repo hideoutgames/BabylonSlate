@@ -7,6 +7,7 @@ import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context"
 import {
   attachViewportRenderGate,
   applyLiveEngineSettings,
+  type LiveEngineSettings,
   canvasIsEditorVisible,
   isBlockingEditorOverlayOpen,
   watchBlockingEditorOverlay,
@@ -305,8 +306,7 @@ describe("attachViewportRenderGate", () => {
     await Promise.resolve();
     receiveActiveAppSettingsUpdate({
       viewportFrameCap: 60,
-      renderingOverridesEnabled: true,
-      postProcessingEnabled: false,
+      editorPostProcessing: false,
     });
     expect(setPostProcessingEnabled).toHaveBeenCalledWith(false);
     detach();
@@ -314,75 +314,28 @@ describe("attachViewportRenderGate", () => {
 });
 
 describe("applyLiveEngineSettings", () => {
-  it("inherits Scalability until local overrides are explicitly enabled, and restores inheritance", () => {
-    const handle = { setLocalQualityOverrides: vi.fn(), scaling: { setSettingsLevel: vi.fn() }, setTextureBudget: vi.fn() };
-    const settings = { hardwareScalingLevel: 2, textureByteCeiling: 1024 * 1024 * 1024 };
-    applyLiveEngineSettings(handle, settings);
-    expect(handle.setLocalQualityOverrides).toHaveBeenLastCalledWith({});
-    expect(handle.scaling.setSettingsLevel).not.toHaveBeenCalled();
-    expect(handle.setTextureBudget).not.toHaveBeenCalled();
-    applyLiveEngineSettings(handle, { ...settings, renderingOverridesEnabled: true });
-    expect(handle.setLocalQualityOverrides).toHaveBeenLastCalledWith({ resolution: { scale: 0.5 }, textures: { byteBudget: 1024 * 1024 * 1024 } });
-    applyLiveEngineSettings(handle, { ...settings, renderingOverridesEnabled: false });
-    expect(handle.setLocalQualityOverrides).toHaveBeenLastCalledWith({});
-  });
-  it("applies hardware scaling and the post-processing gate without mutating a scene", () => {
-    const scaling = { setSettingsLevel: vi.fn() };
-    const handle = {
-      scaling,
-      scheduler: { setFrameCap: vi.fn(), setIdleHalfRate: vi.fn() },
-      setPostProcessingEnabled: vi.fn(),
+  it("follows Scalability except where this device overrides one value, and follows it again without", () => {
+    const handle = { setLocalQualityOverrides: vi.fn(), setPostProcessingEnabled: vi.fn() };
+    const applied = (settings: LiveEngineSettings) => {
+      applyLiveEngineSettings(handle, settings);
+      return [handle.setLocalQualityOverrides.mock.lastCall![0], handle.setPostProcessingEnabled.mock.lastCall![0]];
     };
-    applyLiveEngineSettings(handle, {
-      viewportFrameCap: 30,
-      viewportIdleHalfRate: false,
-      renderingOverridesEnabled: true,
-      hardwareScalingLevel: 1.5,
-      postProcessingEnabled: false,
-    });
-    expect(handle.scheduler.setFrameCap).toHaveBeenCalledWith(30);
-    expect(handle.scheduler.setIdleHalfRate).toHaveBeenCalledWith(false);
-    expect(scaling.setSettingsLevel).toHaveBeenCalledWith(1.5);
-    expect(handle.setPostProcessingEnabled).toHaveBeenCalledWith(false);
+    expect(applied({})).toEqual([{}, true]);
+    // Post-Processing off leaves the resolution and the texture budget to Scalability.
+    expect(applied({ editorPostProcessing: false })).toEqual([{}, false]);
+    expect(applied({ editorResolutionScale: 0.5 })).toEqual([{ resolution: { scale: 0.5 } }, true]);
+    expect(applied({ editorTextureByteBudget: 1024 ** 3, editorPostProcessing: true })).toEqual([{ textures: { byteBudget: 1024 ** 3 } }, true]);
+    expect(applied({})).toEqual([{}, true]);
   });
 
-  it("does not apply viewportFrameCap or Half Rate When Idle onto a Play scheduler", () => {
-    const scaling = { setSettingsLevel: vi.fn() };
-    const handle = {
-      scaling,
-      scheduler: { setFrameCap: vi.fn(), setIdleHalfRate: vi.fn() },
-      setPostProcessingEnabled: vi.fn(),
-    };
-    applyLiveEngineSettings(
-      handle,
-      {
-        viewportFrameCap: 30,
-        viewportIdleHalfRate: true,
-        renderingOverridesEnabled: true,
-      hardwareScalingLevel: 1.5,
-        postProcessingEnabled: false,
-      },
-      { applyFrameCap: false },
-    );
-    expect(handle.scheduler.setFrameCap).not.toHaveBeenCalled();
-    expect(handle.scheduler.setIdleHalfRate).not.toHaveBeenCalled();
-    expect(scaling.setSettingsLevel).toHaveBeenCalledWith(1.5);
-    expect(handle.setPostProcessingEnabled).toHaveBeenCalledWith(false);
-  });
-
-  it("applies the texture memory budget without mutating a scene", () => {
-    const handle = {
-      setTextureBudget: vi.fn(),
-    };
-    applyLiveEngineSettings(handle, {
-      renderingOverridesEnabled: true,
-      textureBudgetEnabled: true,
-      textureByteCeiling: 2 * 1024 * 1024 * 1024,
-    });
-    expect(handle.setTextureBudget).toHaveBeenCalledWith(
-      2 * 1024 * 1024 * 1024,
-      true,
-    );
+  it.each([[undefined, 1], [false, 0]] as const)("applies the Viewport Frame Cap and Half Rate When Idle, but never to a Play view (applyFrameCap: %s)", (applyFrameCap, calls) => {
+    const scheduler = { setFrameCap: vi.fn(), setIdleHalfRate: vi.fn() };
+    const setPostProcessingEnabled = vi.fn();
+    applyLiveEngineSettings({ scheduler, setPostProcessingEnabled }, { viewportFrameCap: 30, viewportIdleHalfRate: false, editorPostProcessing: false },
+      applyFrameCap === undefined ? undefined : { applyFrameCap });
+    expect(scheduler.setFrameCap.mock.calls).toEqual(calls ? [[30]] : []);
+    expect(scheduler.setIdleHalfRate.mock.calls).toEqual(calls ? [[false]] : []);
+    expect(setPostProcessingEnabled).toHaveBeenCalledWith(false);
   });
 
   it("applies the audio PCM budget and voice cap without mutating a scene", () => {

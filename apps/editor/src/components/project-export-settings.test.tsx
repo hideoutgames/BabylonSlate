@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { applyScalabilityPatch, createEmptyProject, defaultScalabilitySettings, overallQualityLabel, qualityPresetPatch, qualitySettingPatch, resolveRenderingQuality, type ProjectSettings } from "@haptic/core";
+import { applyScalabilityPatch, createEmptyProject, defaultScalabilitySettings, qualityPresetPatch, qualitySettingPatch, type ProjectSettings } from "@haptic/core";
 import { defaultEngineSettings } from "@haptic/vfs";
 import type { IndexedAsset } from "@haptic/assets";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
@@ -185,61 +185,86 @@ describe("Packaged Scalability", () => {
       exportProjectBusy={false} exportProjectError={null} exportNotice={null} handleExport={async () => {}} />;
   }
   const section = () => within(screen.getByTestId("settings-section-packagedScalability"));
-  const override = () => screen.getByTestId("setting-export-scalability");
   const status = () => screen.getByTestId("setting-export-scalability-status").textContent;
-
-  it("is off by default, says what packages take from this device, and starts from that when turned on", () => {
-    const saved = vi.fn();
-    render(<Page saved={saved} />);
-    expect(override().getAttribute("aria-checked")).toBe("false");
-    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%).");
-    expect(section().queryByLabelText("Overall Quality")).toBeNull();
-
-    fireEvent.click(override());
-    // Turning it on changes nothing about the package until a value is edited.
-    expect(saved).toHaveBeenLastCalledWith({ enabled: true, ...device });
-    expect(status()).toBe("Packages start with this project's Scalability, whichever device makes them: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%).");
-    expect((section().getByLabelText("Resolution Scale") as HTMLInputElement).value).toBe("0.4");
-    expect(section().getByLabelText("Shadow Distance")).toBeTruthy();
-  });
-
-  it("edits the project's values, never this device's, and keeps them while it is off", async () => {
-    const saved = vi.fn();
-    render(<Page initial={{ enabled: true, ...device }} saved={saved} />);
-    fireEvent.click(section().getByLabelText("Overall Quality"));
-    const option = await screen.findByRole("option", { name: "High" });
+  /** Whether a row follows this device: greyed, with nothing to reset. */
+  const follows = (label: string) => {
+    const field = section().getByLabelText(label).closest<HTMLElement>("[data-slot='field']")!;
+    const reset = within(field).queryByRole("button", { name: /^Reset / });
+    expect(reset === null, label).toBe(field.hasAttribute("data-inherited"));
+    return reset === null;
+  };
+  const choose = async (label: string, name: string) => {
+    fireEvent.click(section().getByLabelText(label));
+    const option = await screen.findByRole("option", { name });
     fireEvent.pointerDown(option);
     fireEvent.click(option);
-    const high = saved.mock.lastCall![0] as NonNullable<ProjectSettings["exportScalability"]>;
-    expect([high.enabled, overallQualityLabel(resolveRenderingQuality(high))]).toEqual([true, "high"]);
-    expect(status()).toBe("Packages start with this project's Scalability, whichever device makes them: Overall Quality High.");
-    const distance = section().getByLabelText("Shadow Distance") as HTMLInputElement;
-    fireEvent.change(distance, { target: { value: "7700" } });
-    fireEvent.blur(distance);
-    expect(saved.mock.lastCall![0]).toMatchObject({ enabled: true, quality: high.quality, shadows: { distance: 7700, preset: "custom" } });
-    const edited = saved.mock.lastCall![0];
+  };
+  const type = (label: string, value: string) => {
+    const field = section().getByLabelText(label);
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+  };
+  const lowered = "Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%)";
 
-    fireEvent.click(override());
-    expect(saved).toHaveBeenLastCalledWith({ ...edited, enabled: false });
-    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom, Resolution Scale 40% (Medium Resolution Quality sets 85%). This project's own values are kept but not used.");
-    fireEvent.click(override());
-    expect(saved).toHaveBeenLastCalledWith(edited);
+  it("shows what packages take from this device, greyed and ready to edit, with no switch", () => {
+    render(<Page saved={vi.fn()} />);
+    expect(status()).toBe(`This device's Scalability: ${lowered}.`);
+    expect((section().getByLabelText("Resolution Scale") as HTMLInputElement).value).toBe("0.4");
+    for (const label of ["Overall Quality", "Water Quality", "Resolution Scale", "Shadow Distance"]) expect(follows(label), label).toBe(true);
+    expect(section().getByLabelText("Shadow Distance").matches(":disabled")).toBe(false);
+    expect(screen.queryByRole("switch", { name: "Override Device Scalability" })).toBeNull();
+  });
+
+  it("makes a whole group the project's when one of its values changes, and says which groups still follow this device", async () => {
+    const saved = vi.fn();
+    render(<Page saved={saved} />);
+    type("Shadow Distance", "7700");
+    expect(saved).toHaveBeenLastCalledWith({ shadows: { ...device.shadows, distance: 7700, preset: "custom" } });
+    for (const label of ["Overall Quality", "Shadows Quality", "Shadow Distance", "Shadow Cascades"]) expect(follows(label), label).toBe(false);
+    for (const label of ["Resolution Scale", "Water Quality"]) expect(follows(label), label).toBe(true);
+    expect(status()).toBe(`${lowered}. Follows this device: Resolution, Textures, Geometry, Water, Post-Processing, Lighting.`);
+
+    // A level equal to this device's is a choice too: another device's packages keep it.
+    await choose("Water Quality", "Medium");
+    expect(saved).toHaveBeenLastCalledWith({ quality: { water: device.quality.water }, shadows: { ...device.shadows, distance: 7700, preset: "custom" } });
+    expect(follows("Water Mesh Density")).toBe(false);
+    // The groups that follow keep following it.
+    act(() => receiveActiveAppSettingsUpdate({ scalability: applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra")) }));
+    expect(section().getByLabelText("Textures Quality").textContent).toContain("Ultra");
+    expect(section().getByLabelText("Water Quality").textContent).toContain("Medium");
+  });
+
+  it("makes every group the project's from Overall Quality", async () => {
+    const saved = vi.fn();
+    render(<Page saved={saved} />);
+    await choose("Overall Quality", "High");
+    expect(saved).toHaveBeenLastCalledWith(applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high")));
+    expect(status()).toBe("Overall Quality High, whichever device makes them.");
+  });
+
+  it("gives a group back to this device from the Reset of any of its rows, and every group from Overall Quality's", () => {
+    const saved = vi.fn();
+    const high = applyScalabilityPatch(device, qualityPresetPatch("high"));
+    render(<Page initial={high} saved={saved} />);
+    const reset = (label: string, name: string) => fireEvent.click(within(section().getByLabelText(label).closest<HTMLElement>("[data-slot='field']")!).getByRole("button", { name: `Reset ${name}` }));
+    reset("Resolution Scale", "Resolution Quality");
+    const { resolution: _resolution, ...quality } = high.quality;
+    expect(saved).toHaveBeenLastCalledWith({ quality, shadows: high.shadows });
+    expect((section().getByLabelText("Resolution Scale") as HTMLInputElement).value).toBe("0.4");
+    reset("Shadow Distance", "Shadows Quality");
+    expect(saved).toHaveBeenLastCalledWith({ quality });
+    expect(status()).toBe(`${lowered}. Follows this device: Shadows, Resolution.`);
+    reset("Overall Quality", "Overall Quality");
+    expect(saved).toHaveBeenLastCalledWith(null);
+    expect(status()).toBe(`This device's Scalability: ${lowered}.`);
   });
 
   it("names a Resolution Scale only below its level's own, and never for a Pixelated project, which draws in full", () => {
     render(<Page saved={vi.fn()} pixelated />);
-    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Custom.");
+    expect(status()).toBe("This device's Scalability: Overall Quality Custom.");
     cleanup();
     act(() => receiveActiveAppSettingsUpdate({ scalability: defaultScalabilitySettings() }));
     render(<Page saved={vi.fn()} />);
-    expect(status()).toBe("Packages start with this device's Scalability: Overall Quality Medium.");
-  });
-
-  it.each([true, false])("goes back to no values of its own on Reset (on: %s)", (enabled) => {
-    const saved = vi.fn();
-    render(<Page initial={{ enabled, ...applyScalabilityPatch(device, qualityPresetPatch("high")) }} saved={saved} />);
-    fireEvent.click(section().getByRole("button", { name: "Reset Override Device Scalability" }));
-    expect(saved).toHaveBeenLastCalledWith(null);
-    expect(override().getAttribute("aria-checked")).toBe("false");
+    expect(status()).toBe("This device's Scalability: Overall Quality Medium.");
   });
 });

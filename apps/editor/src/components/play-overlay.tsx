@@ -1403,11 +1403,9 @@ function PlayOverlayView({
           applyLiveEngineSettings(
             session.handle,
             {
-              renderingOverridesEnabled: settings.renderingOverridesEnabled,
-              hardwareScalingLevel: settings.hardwareScalingLevel,
-              postProcessingEnabled: settings.postProcessingEnabled,
-              textureBudgetEnabled: settings.textureBudgetEnabled,
-              textureByteCeiling: settings.textureByteCeiling,
+              editorResolutionScale: settings.editorResolutionScale,
+              editorPostProcessing: settings.editorPostProcessing,
+              editorTextureByteBudget: settings.editorTextureByteBudget,
               audioBudgetEnabled: settings.audioBudgetEnabled,
               audioByteCeiling: settings.audioByteCeiling,
               audioMaxVoices: settings.audioMaxVoices,

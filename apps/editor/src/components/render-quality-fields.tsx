@@ -100,12 +100,19 @@ const reflectionLabels: Record<WaterReflectionMode, string> = {
 export function RenderQualityFields({
   settings,
   onChange,
+  groupReset,
   pixelated = false,
   antiAliasingMethod = DEFAULT_ANTI_ALIASING_METHOD,
   hideTitle = false,
 }: {
   settings: ScalabilitySettings;
-  onChange: (settings: ScalabilitySettings) => void;
+  /** `groups`: those the edit is about. */
+  onChange: (settings: ScalabilitySettings, groups: readonly QualityGroup[]) => void;
+  /**
+   * The Reset of a group, or of all of them, where groups are set whole: every row of the group has it. Without, a field
+   * goes back to its group's level, and a level to the one every device starts at.
+   */
+  groupReset?: (group?: QualityGroup) => SettingReset;
   /** The open project's Upscaling is Pixelated, which overrides Resolution Scale. */
   pixelated?: boolean;
   /** The open project's Anti-Aliasing Method: only MSAA has qualities to choose between. */
@@ -116,6 +123,7 @@ export function RenderQualityFields({
   const apply = (level: QualityLevel, group?: QualityGroup) => {
     onChange(
       applyScalabilityPatch(settings, qualityPresetPatch(level, group)),
+      group ? [group] : QUALITY_GROUPS,
     );
   };
   const edit = <G extends QualityGroup>(
@@ -124,21 +132,26 @@ export function RenderQualityFields({
   ) =>
     onChange(
       applyScalabilityPatch(settings, qualitySettingPatch(group, patch)),
+      [group],
     );
   const displayLabel = (value: string) =>
     value[0]!.toUpperCase() + value.slice(1);
   const overall = overallQualityLabel(effective);
   /** A quality level goes back to the one every device starts at, which the group then follows. */
   const restoreLevel = (group: QualityGroup, level: QualityLevel) => {
-    if (level === DEFAULT_QUALITY_LEVEL) onChange(withoutQualityGroups(settings, [group]));
+    if (level === DEFAULT_QUALITY_LEVEL) onChange(withoutQualityGroups(settings, [group]), [group]);
     else apply(level, group);
   };
-  const levelReset = (group?: QualityGroup): SettingReset => ({
-    changed: (group ? qualityGroupLabel(effective, group) : overall) !== DEFAULT_QUALITY_LEVEL,
-    restore: () => onChange(withoutQualityGroups(settings, group ? [group] : QUALITY_GROUPS)),
-  });
+  const levelReset = (group?: QualityGroup): SettingReset => {
+    const groups = group ? [group] : QUALITY_GROUPS;
+    return groupReset?.(group) ?? {
+      changed: (group ? qualityGroupLabel(effective, group) : overall) !== DEFAULT_QUALITY_LEVEL,
+      restore: () => onChange(withoutQualityGroups(settings, groups), groups),
+    };
+  };
   /** A field goes back to its group's level, and the group with it once its last changed field is back. */
   const fieldReset = <G extends Exclude<QualityGroup, "shadows">>(group: G, key: keyof RenderingQuality[G]): SettingReset => {
+    if (groupReset) return groupReset(group);
     const level = effective[group].profile ?? DEFAULT_QUALITY_LEVEL;
     const expected = qualityPresetPatch(level, group)[group] as unknown as Record<PropertyKey, unknown>;
     const own = effective[group] as unknown as Record<PropertyKey, unknown>;

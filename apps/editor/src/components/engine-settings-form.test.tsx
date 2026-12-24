@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { dispatchPointerEvent, stubPointerCapture } from "@haptic/editor-kit/test-support/pointer-events";
+import { applyScalabilityPatch, defaultScalabilitySettings, qualityPresetPatch } from "@haptic/core";
 import { defaultEngineSettings, ElectronAppSettingsStore, type EngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
 import { getAddNodeHistory, GraphEditor, type GraphDocument } from "@haptic/graph-ui";
@@ -57,6 +58,7 @@ describe("EngineSettingsForm Reset", () => {
       { scalability: { quality: { water: { profile: "low", preset: "low" }, textures: { profile: "ultra", preset: "ultra" } } } },
       { scalability: { quality: { textures: { profile: "ultra", preset: "ultra" } } } }],
     ["scalability", "Overall Quality", { scalability: { quality: { water: { profile: "low", preset: "low" } }, shadows: { profile: "low", preset: "low" } } }, {}],
+    ["viewport", "Texture Budget (MiB)", { editorTextureByteBudget: 1024 ** 3, editorPostProcessing: true }, { editorPostProcessing: true }],
     // The last changed field of a group takes the group back to its level, or to the default one.
     ["scalability", "Texture Anisotropy", { scalability: { quality: { textures: { profile: "low", preset: "custom", anisotropy: 2 } } } },
       { scalability: { quality: { textures: { profile: "low", preset: "low" } } } }],
@@ -374,31 +376,61 @@ describe("EngineSettingsForm viewport", () => {
     fireEvent.click(option);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({ viewportStackNewActors2D: "sceneLayers" }));
   });
-  it("reports a post-processing toggle when local overrides are enabled", () => {
-    const onChange = vi.fn();
-    const { getByTestId } = render(
-      <EngineSettingsForm
-        settings={{ ...defaultEngineSettings(), renderingOverridesEnabled: true }}
-        onChange={onChange}
-        categoryId="viewport"
-      />,
-    );
-    const toggle = getByTestId("setting-post-processing");
-    expect(toggle.getAttribute("data-state") ?? toggle.getAttribute("aria-checked")).toMatch(
-      /checked|true/,
-    );
-    fireEvent.click(toggle);
-    expect(onChange).toHaveBeenCalledWith({ postProcessingEnabled: false });
-    expect(toggle.className).not.toMatch(/min-h-\[var\(--touch-target/);
-    // The explanation is the label's tooltip, not text under the row.
-    const field = toggle.closest("[data-slot='field']");
-    expect(field?.querySelector("[data-slot='field-label'][data-label-hint]")?.textContent).toMatch(/Post-Processing/);
-    expect(field?.querySelector("[data-slot='field-description']")).toBeNull();
+  describe("rendering overrides", () => {
+    const controls = { "Resolution Scale": "setting-editor-resolution-scale", "Post-Processing": "setting-post-processing", "Texture Budget (MiB)": "setting-texture-budget-mb" };
+    const labels = Object.keys(controls) as (keyof typeof controls)[];
+    const row = (view: ReturnType<typeof render>, label: keyof typeof controls) => {
+      const control = view.getByTestId(controls[label]);
+      const field = control.closest<HTMLElement>("[data-slot='field']")!;
+      return {
+        control,
+        field,
+        value: () => (control instanceof HTMLInputElement ? control.value : control.getAttribute("aria-checked")),
+        follows: () => field.hasAttribute("data-inherited"),
+        reset: () => within(field).queryByRole("button", { name: `Reset ${label}` }),
+      };
+    };
+    const low = { ...defaultEngineSettings(), scalability: applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low")) };
+
+    it("show what the editor's views draw with, follow Scalability one by one, and have no switch over them", () => {
+      const view = render(<EngineSettingsForm settings={low} onChange={() => {}} categoryId="viewport" />);
+      const rows = labels.map((label) => row(view, label));
+      expect(rows.map((entry) => entry.value())).toEqual(["0.75", "true", "384"]);
+      expect(rows.map((entry) => [entry.follows(), entry.reset()])).toEqual([[true, null], [true, null], [true, null]]);
+      expect(rows.every(({ control }) => !control.matches(":disabled, [data-disabled]"))).toBe(true);
+      expect(view.queryByRole("switch", { name: "Override Scalability" })).toBeNull();
+      // The explanation is the label's tooltip, not text under the row.
+      expect(rows[1]!.field.querySelector("[data-slot='field-label'][data-label-hint]")?.textContent).toBe("Post-Processing");
+      expect(rows[1]!.field.querySelector("[data-slot='field-description']")).toBeNull();
+    });
+
+    it("take a value of their own when edited, one equal to Scalability's included, and give it up on Reset", () => {
+      const onChange = vi.fn();
+      const view = render(<EngineSettingsForm settings={low} onChange={onChange} categoryId="viewport" />);
+      fireEvent.click(row(view, "Post-Processing").control);
+      expect(onChange).toHaveBeenLastCalledWith({ editorPostProcessing: false });
+      const scale = row(view, "Resolution Scale").control;
+      fireEvent.change(scale, { target: { value: "0.5" } });
+      fireEvent.blur(scale);
+      expect(onChange).toHaveBeenLastCalledWith({ editorResolutionScale: 0.5 });
+      const budget = row(view, "Texture Budget (MiB)").control;
+      fireEvent.change(budget, { target: { value: "1024" } });
+      fireEvent.blur(budget);
+      expect(onChange).toHaveBeenLastCalledWith({ editorTextureByteBudget: 1024 ** 3 });
+
+      view.rerender(<EngineSettingsForm settings={{ ...low, editorPostProcessing: true, editorResolutionScale: 0.5 }} onChange={onChange} categoryId="viewport" />);
+      expect(labels.map((label) => row(view, label).follows())).toEqual([false, false, true]);
+      expect(row(view, "Resolution Scale").value()).toBe("0.5");
+      fireEvent.click(row(view, "Post-Processing").reset()!);
+      expect(onChange).toHaveBeenLastCalledWith({ editorPostProcessing: undefined });
+      fireEvent.click(row(view, "Resolution Scale").reset()!);
+      expect(onChange).toHaveBeenLastCalledWith({ editorResolutionScale: undefined });
+    });
   });
 });
 
 describe("EngineSettingsForm assets", () => {
-  it("defaults to source textures with optional local LOD and budget controls", () => {
+  it("defaults to source textures with optional local LOD and audio budget controls", () => {
     const { getByTestId, queryByTestId } = render(
       <EngineSettingsForm
         settings={defaultEngineSettings()}
@@ -411,7 +443,6 @@ describe("EngineSettingsForm assets", () => {
       /unchecked|false/,
     );
     expect(getByTestId("setting-editor-texture-lod-quality")).toBeTruthy();
-    expect(getByTestId("setting-texture-budget-mb")).toHaveProperty("value", "2048");
     expect(getByTestId("setting-audio-budget-mb")).toHaveProperty("value", "256");
     expect(getByTestId("setting-audio-max-voices")).toHaveProperty("value", "32");
     expect(queryByTestId("setting-geometry-budget-mb")).toBeNull();

@@ -13,10 +13,11 @@ it("names every packaged Scalability row of a project diff as its settings row d
   const custom = (["shadows", "resolution", "textures", "geometry", "water", "postprocessing", "lighting"] as const)
     .reduce((settings, group) => applyScalabilityPatch(settings, qualitySettingPatch(group, {})), applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low")));
   // Every group Custom against none: every field shows.
-  const { view } = diffProjectVersions(manifest(null), manifest({ enabled: true, ...custom }), EMPTY_PROJECT_DIFF_LOOKUP);
+  const { view } = diffProjectVersions(manifest(null), manifest(custom), EMPTY_PROJECT_DIFF_LOOKUP);
   if (view.kind !== "properties") throw new Error("Project diffs are property views.");
   const labels = view.groups.find((group) => group.id === "export")!.rows
     .filter((row) => row.id.startsWith("exportScalability:")).map((row) => row.label.replace("Packaged Scalability › ", ""));
-  const rows = PROJECT_SETTING_FIELDS.filter((field) => field.sectionId === "packagedScalability").map((field) => field.label);
+  // Overall Quality sets every group: the diff shows each group instead.
+  const rows = PROJECT_SETTING_FIELDS.filter((field) => field.sectionId === "packagedScalability" && field.label !== "Overall Quality").map((field) => field.label);
   expect(labels.toSorted()).toEqual(rows.toSorted());
 });

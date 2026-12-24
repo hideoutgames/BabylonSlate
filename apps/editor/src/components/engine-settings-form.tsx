@@ -23,11 +23,13 @@ import {
   getHostPlatform,
   MAX_CAMERA_PREVIEW_FRAME_RATE,
   MAX_UNDO_BYTE_BUDGET,
-  MAX_HARDWARE_SCALING_LEVEL,
+  MAX_EDITOR_RESOLUTION_SCALE,
+  MAX_EDITOR_TEXTURE_BYTE_BUDGET,
   MAX_UNDO_HISTORY_LENGTH,
   MAX_VIEWPORT_FRAME_CAP,
   MIN_CAMERA_PREVIEW_FRAME_RATE,
-  MIN_HARDWARE_SCALING_LEVEL,
+  MIN_EDITOR_RESOLUTION_SCALE,
+  MIN_EDITOR_TEXTURE_BYTE_BUDGET,
   MIN_UNDO_BYTE_BUDGET,
   MIN_VIEWPORT_FRAME_CAP,
   resolveCompactMode,
@@ -255,6 +257,8 @@ export type EngineSettingsCategoryId =
 // Device sign-in and the credential store load with the page, not with Engine Settings.
 const EngineSourceControlSettings = lazy(() => import("./engine-source-control-settings"));
 
+const MEBIBYTE = 1024 ** 2;
+
 export function EngineSettingsForm({
   settings,
   onChange,
@@ -272,6 +276,9 @@ export function EngineSettingsForm({
 }) {
   const identity = getBuildIdentity();
   const reset = engineSettingReset(settings, onChange);
+  // Rendering Overrides: each follows this device's Scalability until it has a value.
+  const override = (key: "editorResolutionScale" | "editorPostProcessing" | "editorTextureByteBudget") => ({ ...reset(key), follows: true });
+  const { resolution, textures } = settings.scalability.quality;
   return (
     <FieldGroup data-testid="engine-settings-sheet">
       {categoryId === "about" ? (
@@ -430,53 +437,45 @@ export function EngineSettingsForm({
       {categoryId === "viewport" ? (
         <>
         <SettingsSection id="renderingOverrides" title="Rendering Overrides">
-          <SettingsField name="Override Scalability" orientation="horizontal" reset={reset("renderingOverridesEnabled")}>
-            <LabelHint hint="Editor previews use these resolution, texture budget and post-processing values instead of Scalability's.">
-              <FieldLabel htmlFor="setting-rendering-overrides">Override Scalability</FieldLabel>
-            </LabelHint>
-            <Switch id="setting-rendering-overrides" checked={settings.renderingOverridesEnabled}
-              onCheckedChange={(renderingOverridesEnabled) => void onChange({ renderingOverridesEnabled })} />
-          </SettingsField>
-          <SettingsField name="Hardware Scaling Level" dependent disabled={!settings.renderingOverridesEnabled} reset={reset("hardwareScalingLevel")}>
-            <LabelHint hint="1 is native resolution; higher values render at a lower resolution.">
-              <FieldLabel htmlFor="setting-hardware-scale">
-                Hardware Scaling Level
-              </FieldLabel>
+          <SettingsField name="Resolution Scale" reset={override("editorResolutionScale")}>
+            <LabelHint hint="Fraction of the width and height the editor's views and Play draw. Follows Scalability until changed.">
+              <FieldLabel htmlFor="setting-editor-resolution-scale">Resolution Scale</FieldLabel>
             </LabelHint>
             <NumberField
-              id="setting-hardware-scale"
-              min={MIN_HARDWARE_SCALING_LEVEL}
-              max={MAX_HARDWARE_SCALING_LEVEL}
-              step={0.25}
+              id="setting-editor-resolution-scale"
+              data-testid="setting-editor-resolution-scale"
+              min={MIN_EDITOR_RESOLUTION_SCALE}
+              max={MAX_EDITOR_RESOLUTION_SCALE}
+              step={0.05}
               className="min-h-[var(--chrome-row,28px)]"
-              data-testid="setting-hardware-scale"
-              disabled={!settings.renderingOverridesEnabled}
-              value={settings.hardwareScalingLevel}
-              onChange={(hardwareScalingLevel) =>
-                void onChange({ hardwareScalingLevel })
-              }
+              value={settings.editorResolutionScale ?? resolution.scale}
+              onChange={(editorResolutionScale) => void onChange({ editorResolutionScale })}
             />
           </SettingsField>
-          <SettingsField
-            name="Post-Processing"
-            orientation="horizontal"
-            dependent
-            disabled={!settings.renderingOverridesEnabled}
-            reset={reset("postProcessingEnabled")}
-          >
-            <LabelHint hint="Editor and Play preview only; exported games are unchanged.">
-              <FieldLabel htmlFor="setting-post-processing">
-                Post-Processing
-              </FieldLabel>
+          <SettingsField name="Post-Processing" orientation="horizontal" reset={override("editorPostProcessing")}>
+            <LabelHint hint="Off draws the editor's views and Play without post-processing. Packages keep theirs.">
+              <FieldLabel htmlFor="setting-post-processing">Post-Processing</FieldLabel>
             </LabelHint>
             <Switch
               id="setting-post-processing"
               data-testid="setting-post-processing"
-              disabled={!settings.renderingOverridesEnabled}
-              checked={settings.postProcessingEnabled}
-              onCheckedChange={(checked) =>
-                void onChange({ postProcessingEnabled: checked === true })
-              }
+              checked={settings.editorPostProcessing ?? true}
+              onCheckedChange={(editorPostProcessing) => void onChange({ editorPostProcessing })}
+            />
+          </SettingsField>
+          <SettingsField name="Texture Budget (MiB)" reset={override("editorTextureByteBudget")}>
+            <LabelHint hint="The editor and Play release unused textures above this budget. Follows Scalability until changed.">
+              <FieldLabel htmlFor="setting-texture-budget-mb">Texture Budget (MiB)</FieldLabel>
+            </LabelHint>
+            <NumberField
+              id="setting-texture-budget-mb"
+              data-testid="setting-texture-budget-mb"
+              min={MIN_EDITOR_TEXTURE_BYTE_BUDGET / MEBIBYTE}
+              max={MAX_EDITOR_TEXTURE_BYTE_BUDGET / MEBIBYTE}
+              step={64}
+              className="min-h-[var(--chrome-row,28px)]"
+              value={Math.round((settings.editorTextureByteBudget ?? textures.byteBudget) / MEBIBYTE)}
+              onChange={(mebibytes) => void onChange({ editorTextureByteBudget: Math.round(mebibytes) * MEBIBYTE })}
             />
           </SettingsField>
         </SettingsSection>
@@ -812,52 +811,6 @@ export function EngineSettingsForm({
                 onChange={percent => void onChange({ editorTextureLodQuality: percent / 100 })}
               />
             </div>
-          </SettingsField>
-          <SettingsField
-            name="Texture Memory Budget"
-            orientation="horizontal"
-            disabled={!settings.renderingOverridesEnabled}
-            reset={reset("textureBudgetEnabled")}
-          >
-            <LabelHint hint="Releases unused textures when memory use reaches the budget.">
-              <FieldLabel htmlFor="setting-texture-budget">
-                Texture Memory Budget
-              </FieldLabel>
-            </LabelHint>
-            <Switch
-              id="setting-texture-budget"
-              data-testid="setting-texture-budget"
-              disabled={!settings.renderingOverridesEnabled}
-              checked={settings.textureBudgetEnabled}
-              onCheckedChange={(checked) =>
-                void onChange({ textureBudgetEnabled: checked === true })
-              }
-            />
-          </SettingsField>
-          <SettingsField
-            name="Texture Budget (MiB)"
-            dependent
-            disabled={!settings.renderingOverridesEnabled || !settings.textureBudgetEnabled}
-            reset={reset("textureByteCeiling")}
-          >
-            <FieldLabel htmlFor="setting-texture-budget-mb">
-              Texture Budget (MiB)
-            </FieldLabel>
-            <NumberField
-              id="setting-texture-budget-mb"
-              min={256}
-              max={8192}
-              step={64}
-              className="min-h-[var(--chrome-row,28px)]"
-              data-testid="setting-texture-budget-mb"
-              value={Math.round(settings.textureByteCeiling / (1024 * 1024))}
-              disabled={!settings.renderingOverridesEnabled || !settings.textureBudgetEnabled}
-              onChange={(megabytes) =>
-                void onChange({
-                  textureByteCeiling: Math.round(megabytes) * 1024 * 1024,
-                })
-              }
-            />
           </SettingsField>
         </SettingsSection>
         <SettingsSection id="audio" title="Audio">

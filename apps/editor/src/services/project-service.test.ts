@@ -719,10 +719,11 @@ describe("project round-trip", () => {
     const storage = new MemoryStorageAdapter("documents");
     const service = new ProjectService(storage);
     const { document, layouts } = await service.createEmptyProject("Packaged", { kind: "2d" });
-    const exportScalability = { enabled: true, ...applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high")) };
+    const { water } = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high")).quality;
+    const exportScalability = { quality: { water } };
     await service.saveProject({ ...document, settings: { ...document.settings, exportScalability } }, layouts);
     const stored = JSON.parse(await storage.readText(PROJECT_FILE)).settings.exportScalability;
-    expect(stored.quality.water).toEqual({ profile: "high", preset: "high" });
+    expect(stored).toEqual({ quality: { water: { profile: "high", preset: "high" } } });
     expect((await service.loadCurrentProject()).document.settings.exportScalability).toEqual(exportScalability);
   });
 

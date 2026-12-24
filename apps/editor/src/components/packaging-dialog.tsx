@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DownloadIcon, TriangleAlertIcon } from "lucide-react";
-import { defaultExportPreset, overallQualityLabel, packagedScalability, pixelatedUpscaling, resolveRenderingQuality } from "@haptic/core";
+import { defaultExportPreset, overallQualityLabel, packagedScalability, pixelatedUpscaling, QUALITY_GROUPS, resolveRenderingQuality } from "@haptic/core";
 import { resolvedAppIdentity } from "@haptic/core";
 import { desktopGameNames, macGameNames } from "@haptic/exporter/native-desktop";
 import { androidGameFileName, type AndroidPackageFormat } from "@haptic/exporter/native-android";
@@ -23,7 +23,7 @@ import { useAppSettings } from "../context/app-settings-context";
 import { usePlayDiagnosticsActions } from "../context/play-context";
 import { useProjectState, useRegistryState } from "../context/document-context";
 import { useAndroidPackaging } from "../lib/android-packaging";
-import { loweredResolutionScale, qualityLevelName } from "../lib/device-render-settings";
+import { groupsFollowingDevice, loweredResolutionScale, qualityGroupList, qualityLevelName } from "../lib/device-render-settings";
 import { packagingTargets, type PackagingTarget } from "../lib/packaging-targets";
 import { AppIconImage, appIconShape, useAppIconPreviewUrl } from "./app-icon-preview";
 import { PLATFORM_MARKS } from "./platform-marks";
@@ -116,8 +116,8 @@ export function PackagingDialog({
   const settings = projectDocument?.settings;
   const projectName = projectDocument?.metadata.name ?? "";
   const { macSigning, scalability } = useAppSettings().settings;
-  // What the game starts with on every device: this device's Scalability, or the project's own.
-  const projectScalability = settings?.exportScalability?.enabled === true;
+  // What the game starts with on every device: the groups the project sets, and this device's others.
+  const following = groupsFollowingDevice(settings?.exportScalability);
   const packaged = packagedScalability(settings?.exportScalability, scalability);
   const quality = overallQualityLabel(resolveRenderingQuality(packaged));
   const lowered = loweredResolutionScale(packaged, pixelatedUpscaling(settings?.render));
@@ -344,8 +344,14 @@ export function PackagingDialog({
                   </div>
                   <div className="flex items-center justify-between gap-3 px-3 py-1.5">
                     <dt className="text-muted-foreground">Scalability From</dt>
-                    <dd className="font-medium">{projectScalability ? "Project Override" : "This Device"}</dd>
+                    <dd className="font-medium">{following.length < QUALITY_GROUPS.length ? "Project Override" : "This Device"}</dd>
                   </div>
+                  {following.length > 0 && following.length < QUALITY_GROUPS.length ? (
+                    <div className="flex items-center justify-between gap-3 px-3 py-1.5">
+                      <dt className="shrink-0 text-muted-foreground">Follows This Device</dt>
+                      <dd className="text-right font-medium">{qualityGroupList(following)}</dd>
+                    </div>
+                  ) : null}
                   <div className="flex items-center justify-between gap-3 px-3 py-1.5">
                     <dt className="text-muted-foreground">Overall Quality</dt>
                     <dd className="font-medium">{qualityLevelName(quality)}</dd>
@@ -364,7 +370,7 @@ export function PackagingDialog({
                     <TriangleAlertIcon className="text-(--warning)" />
                     <AlertTitle>Resolution Scale Is {lowered.percent}%</AlertTitle>
                     <AlertDescription>
-                      {lowered.level} Resolution Quality sets {lowered.levelPercent}%, so the world looks softer than at that level. Change it in {projectScalability ? "Project Settings > Export > Packaged Scalability" : "Engine Settings > Scalability"}.
+                      {lowered.level} Resolution Quality sets {lowered.levelPercent}%, so the world looks softer than at that level. Change it in {following.includes("resolution") ? "Engine Settings > Scalability" : "Project Settings > Export > Packaged Scalability"}.
                     </AlertDescription>
                   </Alert>
                 ) : null}

@@ -169,17 +169,20 @@ const autoBudgetStatus = (key: ShadowFieldKey, settings: ShadowSettings) =>
     : undefined;
 
 /**
- * Shadows in one of two places. With `device`: this device's Shadows (Engine Settings → Scalability), without the
- * project's fields. With `project`: the project's shadow defaults (Project Settings → Rendering).
+ * Shadows in one of two places. With `device`: a device's Shadows (Engine Settings → Scalability, or a project's for its
+ * packages), without the project's fields. With `project`: the project's shadow defaults (Project Settings → Rendering).
  */
 export function ShadowSettingsFields({
   device,
   project,
+  groupReset,
   onChange,
   hideTitle = false,
 }: {
   device?: Partial<ShadowSettings>;
   project?: ShadowProjectSettings;
+  /** The Reset of the whole group, which every row then has instead of its own (`RenderQualityFields`). */
+  groupReset?: SettingReset;
   onChange: (value: ShadowOverrides) => void;
   hideTitle?: boolean;
 }) {
@@ -225,7 +228,7 @@ export function ShadowSettingsFields({
           const describedBy = [hint ? `${id}-description` : "", status ? `${id}-status` : ""].filter(Boolean).join(" ") || undefined;
           const fieldLabel = <FieldLabel htmlFor={id}>{label}</FieldLabel>;
           return (
-            <SettingsField key={key} name={label} dependent={key === "maxLocalLights"} reset={reset(key)}>
+            <SettingsField key={key} name={label} dependent={key === "maxLocalLights"} reset={groupReset ?? reset(key)}>
               {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
               {control.kind === "toggle" ? (
                 <Switch
