@@ -15,7 +15,7 @@ vi.mock("./validation-context", () => ({ useValidation: () => ({ setFocusDiagnos
 const LEVEL = "assets/Level.scene.hasset";
 const actorResult = { id: "entry", target: { kind: "scene-actor", sceneType: "Scene", scenePath: LEVEL, actorId: "hero" } } as unknown as SearchEntry;
 
-describe("a search result whose document does not open", () => {
+describe("a search result in a Scene that does not load", () => {
   afterEach(() => {
     cleanup();
     docs.sceneDocumentLoading = false;
@@ -28,7 +28,7 @@ describe("a search result whose document does not open", () => {
     const view = () => <ProjectSearchProvider><Probe /></ProjectSearchProvider>;
     const { rerender } = render(view());
     const loading = (value: boolean) => { docs.sceneDocumentLoading = value; rerender(view()); };
-    return { loading, pending: () => search.pendingTarget, open: (entry: SearchEntry) => act(() => search.openSearchResult(entry).catch((error: Error) => error.message)) };
+    return { loading, pending: () => search.pendingTarget, open: (entry: SearchEntry) => act(() => search.openSearchResult(entry)) };
   }
 
   it("waits while its Scene loads or can be retried, and is let go once the failed load is dismissed", async () => {
@@ -48,13 +48,5 @@ describe("a search result whose document does not open", () => {
     docs.openDocuments = [{ id: `scene:${LEVEL}` }];
     loading(false);
     expect(pending()).toEqual(actorResult.target);
-  });
-
-  it("is let go when another document could not be read", async () => {
-    const { pending, open } = mount();
-    docs.openDocument.mockRejectedValueOnce(new Error("Storage unavailable"));
-    const member = { id: "member", target: { kind: "script-member", host: "Class", graphPath: "assets/Hero.class.hasset", memberId: "speed" } } as unknown as SearchEntry;
-    expect(await open(member)).toBe("Storage unavailable");
-    expect(pending()).toBeNull();
   });
 });

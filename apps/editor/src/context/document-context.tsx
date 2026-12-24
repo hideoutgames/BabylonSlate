@@ -68,7 +68,6 @@ import { classParentLookup } from "../lib/class-asset-lookup";
 import { prefabAncestors, rehomeOrphanedOverrides } from "../lib/prefab-component-views";
 import { mergePrefabComponents } from "../lib/prefab-preview";
 import { ProjectSaveState } from "../lib/project-save-state";
-import { afterMutatingApply } from "../lib/document-lock-apply";
 import { lockedWriteRefusal, refusingLockedScenes } from "../lib/locked-writes";
 import {
   AssetFormatVersionError,
@@ -954,7 +953,6 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       // would otherwise keep the previous parent.
       setLastCompiledSignature(null);
       bump();
-      void afterMutatingApply(sourceControlRef.current, doc.ref.path);
       // Inherited prefab rows changed with the parent: instances of the Class and its subclasses follow.
       await editing.syncPrefabsForSources([doc.ref]);
       return null;

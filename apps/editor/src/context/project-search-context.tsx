@@ -34,7 +34,7 @@ interface ProjectSearchContextValue {
   cancelSearchRebuild: () => void;
   pendingTarget: SearchOpenTarget | null;
   clearPendingTarget: () => void;
-  /** Forgets a result whose document did not open after all (Cancel at the unsaved Scene's prompt). */
+  /** Forgets a result whose Scene did not open after all (Cancel at the unsaved Scene's prompt, a load that failed). */
   dropSearchResult: () => void;
   openSearchResult: (entry: SearchEntry) => Promise<void>;
   /** Shows the Content Browser with the asset selected in its folder, even one that opens as a document. */
@@ -161,17 +161,11 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
         if (alreadyOpen) {
           setActiveDocument(id);
         } else {
-          try {
-            await openDocument({
-              kind: dest.kind,
-              path: dest.path,
-              label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
-            });
-          } catch (error) {
-            setPendingTarget((current) => current === entry.target ? null : current);
-            if (nodeId) setFocusDiagnostic(null);
-            throw error;
-          }
+          await openDocument({
+            kind: dest.kind,
+            path: dest.path,
+            label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
+          });
         }
         return;
       }
