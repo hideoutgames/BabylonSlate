@@ -616,6 +616,9 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   if (STUB_DRAWS) await page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest!.stubWebGlDraws(false));
   const parity = LAYER_PARITY ? await layerParity(page) : null;
   const mirror = MIRROR_PARITY ? await mirrorParity(page) : null;
+  // The page's whole heap, the editor's own included: compare two counts of one workload.
+  const jsHeapMegabytes = await page.evaluate(() =>
+    Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1024 ** 2) || null);
   const liveObjects = await page.evaluate(
     () => (globalThis as unknown as PlayHost).__hapticPlayTest?.liveObjectCounts() ?? null,
   );
@@ -633,7 +636,7 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   await mark(page, "play: closed", true);
   await expect(page.getByTestId("preview-session-report")).toHaveCount(0);
   return {
-    playBootMs, overlayShownMs, sceneLoadedMs, bootTimings, settingsHoldMs, spawnableWarm, programs, windows, views, liveObjects, worldDebug, glCalls, snapshotMismatches,
+    playBootMs, overlayShownMs, sceneLoadedMs, bootTimings, settingsHoldMs, spawnableWarm, programs, windows, views, liveObjects, jsHeapMegabytes, worldDebug, glCalls, snapshotMismatches,
     ...(parity ? { layerParity: parity } : {}), ...(mirror ? { mirrorParity: mirror } : {}),
   };
 }

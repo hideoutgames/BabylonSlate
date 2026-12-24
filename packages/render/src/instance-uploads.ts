@@ -22,10 +22,9 @@ import { framePoses, heldWorldMatrix } from "./settled-poses";
  * and the same floating-origin offset, which Large World Rendering takes from each pass's camera. The Scene's render
  * change journal names the matrices that changed (`RenderChange.Transform`, which the frame's mesh loop notes as it
  * recomputes them), so a batch none of whose members it named, drawn for the same camera, compares its list alone, each
- * entry a pointer: asking
- * ten thousand instances for their matrices, twice a frame, cost more than anything else a still batch did. A batch it
- * named compares every matrix's `updateFlag`, as one holding a class of its own does, and each draw asks one instance in
- * `CHECK_STRIDE` whatever the journal says (`instanceUploadHeals`, which must stay 0). A
+ * entry a pointer: asking ten thousand instances for their matrices, twice a frame, cost more than anything else a still
+ * batch did. A batch it named compares every matrix's `updateFlag`, as one holding a class of its own does, and each draw
+ * asks one instance in `CHECK_STRIDE` whatever the journal says (`instanceUploadHeals`, which must stay 0). A
  * view-dependent order (`Mesh.INSTANCEDMESH_SORT_TRANSPARENT`) or previous-world rows always upload. The record is
  * replaced at every upload, and dropped by one it did not fill (a manual or frozen batch's), so it always says what the
  * buffer holds. A restored context's batches make new buffers (`Mesh._rebuild`), which no record names.
