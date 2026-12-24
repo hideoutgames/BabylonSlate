@@ -641,7 +641,7 @@ function openBatch(lean: RendererLean, mesh: InstancedMesh, entry: Entry, render
   const storage = (source as unknown as Instanced)._instanceDataStorage;
   let list = storage.useMonoDataStorageRenderPass ? storage.dataStorageRenderPass?.visibleInstances?.[renderId] : undefined;
   // Verifying, the source's own record holds what Babylon's preparation listed.
-  if (list && scratch) scratch.set(mesh.sourceMesh, (list = [mesh]));
+  if (list && scratch) list = scratch.get(mesh.sourceMesh);
   // Drawn as a mesh of its own, listed elsewhere, hidden from a queue or with edges to collect: each takes the full path.
   if (!list || info._internalAbstractMeshDataInfo._actAsRegularMesh || !source._internalAbstractMeshDataInfo._isActiveIntermediate ||
     !mesh.subMeshes.length || source._edgesRenderer) return;
@@ -837,8 +837,13 @@ function verifyPass(lean: RendererLean, passIndex: number, list: AbstractMesh[],
   const boxCount = boxList?.length ?? 0;
   /** Each batch's instances as the lean preparation lists them. */
   const listed = new Map<Mesh, AbstractMesh[]>();
-  // Babylon's preparation registered this pass's instances; the lean one must not register them twice.
-  meshPrototype._registerInstanceForRenderId = function (this: unknown) { return this; };
+  // Babylon's preparation registered this pass's instances; the lean one's are listed apart, not registered twice.
+  meshPrototype._registerInstanceForRenderId = function (this: Mesh, instance: AbstractMesh) {
+    const instances = listed.get(this);
+    if (instances) instances.push(instance);
+    else listed.set(this, [instance]);
+    return this;
+  } as (...args: unknown[]) => unknown;
   try {
     scratch.manager.reset();
     scratch.active.reset();

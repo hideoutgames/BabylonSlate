@@ -385,10 +385,11 @@ describe("lean render preparation", () => {
     fourth!.scaling.x = 1;
     fourth!.computeWorldMatrix(true);
     verifyLeanPreparation(true);
-    for (let frame = 0; frame < 3; frame++) w.prepare();
+    // Through a whole turn of the self-check, which sends each in turn down the full path.
+    for (let frame = 0; frame < SELF_CHECK_STRIDE; frame++) w.prepare();
     expect(w.opaque()).toEqual(["source"]);
     expect(listed()).toEqual(["first", "second", "fourth"]);
-    expect(w.work()).toMatchObject({ mismatches: 0, heals: 0, verifiedPasses: 3 });
+    expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0, verifiedPasses: SELF_CHECK_STRIDE });
   });
 
   it("keeps no entry of a disposed renderer, whose place another takes", () => {
