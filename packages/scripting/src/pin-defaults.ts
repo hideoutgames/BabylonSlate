@@ -24,13 +24,6 @@ export function pinAcceptsLiteralDefault(type: PinType): boolean {
   return LITERAL_DEFAULT_KINDS.has(type.kind);
 }
 
-const NUMBER_KINDS: ReadonlySet<string> = new Set(["int", "float", "vec2", "vec3", "vec4", "rotator", "quat"]);
-
-/** Whether an input's typed value is a number or several, whose field is blank while nothing sets it (`unset`). */
-export function pinHoldsNumbers(type: Pick<PinType, "kind">): boolean {
-  return NUMBER_KINDS.has(type.kind);
-}
-
 /** Live instance and delegate pins must not compile a stored name/guid as a JS literal. */
 export function pinRejectsStoredDefault(type: PinType): boolean {
   return type.kind === "objectRef" || type.kind === "delegate";
@@ -108,11 +101,6 @@ export type LiteralPinDefault = {
   value: unknown;
   /** The catalog pin's default, when it has one: what an unset pin reads instead of its type's default. */
   defaultValue?: unknown;
-  /**
-   * Of a number input whose node declares no default: whether nothing sets it, so its field is blank though the input
-   * reads zero.
-   */
-  unset?: boolean;
   /** Display unit of a number or vector literal. */
   unit?: string;
 };
@@ -139,7 +127,7 @@ export function listUnconnectedLiteralPinDefaults(
           : pin.defaultValue !== undefined
             ? pin.defaultValue
             : defaultJsValue(pin.type),
-      ...(pin.defaultValue !== undefined ? { defaultValue: pin.defaultValue } : pinHoldsNumbers(pin.type) ? { unset: stored === undefined } : {}),
+      ...(pin.defaultValue !== undefined ? { defaultValue: pin.defaultValue } : {}),
       ...(pin.unit ? { unit: pin.unit } : {}),
     });
   }

@@ -32,11 +32,12 @@ describe("inline default editing sessions", () => {
     ["float", "Value", 0],
     ["int", "Value", 0],
     ["vec3", "Value Y", { x: 0, y: 0, z: 0 }],
-  ] as const)("starts an unset %s blank, and stores the 0 typed into it", (kind, field, stored) => {
+  ] as const)("starts a %s the node has its own value for blank, and stores the 0 typed into it", (kind, field, stored) => {
     const onChange = vi.fn();
     const unset = (): PinDefaultEditorRequest => {
       const base = request(kind, undefined, onChange);
-      return { ...base, value: readPinDefaultValue(base.pin, {}), preview: pinDefaultPreview(base.pin, {}, false)! };
+      const pin = { ...base.pin, blankWhenUnset: true };
+      return { ...base, pin, value: readPinDefaultValue(pin, {}), preview: pinDefaultPreview(pin, {}, false)! };
     };
     render(<PinDefaultEditor {...unset()} />);
     const input = () => screen.getByRole("textbox", { name: field }) as HTMLInputElement;

@@ -1,4 +1,5 @@
 import {
+  materialInputIsBlankWhenUnset,
   materialNodeDefinition,
   type MaterialPinDefinition,
 } from "./catalog";
@@ -59,6 +60,11 @@ export type MaterialPinDefault = {
   type: MaterialValueType;
   colorHint?: boolean;
   value: number[];
+  /**
+   * Of an input that is blank while unset (`materialInputIsBlankWhenUnset`): whether nothing is typed on it. `value` is
+   * then only what typing starts from.
+   */
+  unset?: boolean;
 };
 
 export type MaterialPinDefaultContext = {
@@ -105,7 +111,8 @@ export function listUnconnectedMaterialPinDefaults(
     const kind = pin.type.kind;
     if (kind !== "generic" && !isNumericType(kind)) continue;
     const authored = readMaterialPinDefault(node.properties, pin.id);
-    if (authored === undefined && pin.defaultValue === undefined) continue;
+    const blankWhenUnset = materialInputIsBlankWhenUnset(node.type, pin.id);
+    if (authored === undefined && pin.defaultValue === undefined && !blankWhenUnset) continue;
     // A generic input edits at its own type, not its group's: the group widens it where it is read.
     const type: MaterialNumericType = kind === "generic" ? readMaterialPinType(node.properties, pin.id) : kind;
     listed.push({
@@ -114,6 +121,7 @@ export function listUnconnectedMaterialPinDefaults(
       type,
       ...(pin.colorHint ? { colorHint: true } : {}),
       value: materialDefaultComponents(type, authored ?? pin.defaultValue ?? zeroComponents(type)),
+      ...(blankWhenUnset ? { unset: authored === undefined } : {}),
     });
   }
   return listed;

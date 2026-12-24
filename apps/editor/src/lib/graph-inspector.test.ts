@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { hasOwnValue, resetRow } from "@haptic/editor-kit";
-import { COLOR, FLOAT, STRING, VEC2, VEC3, VEC4, assetRef, classRef, enumRef, mergeEngineTypeSchemas, objectRef, pin, type PinType } from "@haptic/scripting";
+import { COLOR, FLOAT, STRING, VEC2, VEC4, assetRef, classRef, enumRef, mergeEngineTypeSchemas, objectRef, pin, type PinType } from "@haptic/scripting";
 import {
   collectEnumMembers,
   commandParameterRows,
@@ -372,23 +371,11 @@ describe("inspectorLiteralPinDefaults", () => {
     expect(inspectorLiteralPinDefaults({ id: "literal", data }, [])[0]!.value).toBe(42);
     expect(data["default:in"]).toBe(42);
   });
-  it("leaves a number no default stands behind blank until it is set, and Reset blanks it again", () => {
-    const pins = [pin("a", "A", "in", FLOAT), pin("v", "V", "in", VEC3)];
-    const patches: Record<string, unknown>[] = [];
-    const rowsOf = (data: Record<string, unknown>) =>
-      pinDefaultPropertyRows(inspectorLiteralPinDefaults({ id: "add", data: { __pins: pins, ...data } }, []), (patch) => patches.push(patch));
-    expect(rowsOf({}).map((row) => [row.id, "empty" in row && row.empty, hasOwnValue(row)])).toEqual([["a", true, false], ["v", true, false]]);
-    const set = rowsOf({ "default:a": 0, "default:v": { x: 0, y: 0, z: 0 } });
-    expect(set.map((row) => [row.id, "empty" in row && row.empty, hasOwnValue(row)])).toEqual([["a", false, true], ["v", false, true]]);
-    set.forEach(resetRow);
-    expect(patches).toEqual([{ "default:a": undefined }, { "default:v": undefined }]);
-  });
-
   it("shows an unset pin's catalog default and resets to it, not to the type's", () => {
-    const pins = [pin("b", "B", "in", FLOAT, "data", false, 1)];
+    const pins = [pin("a", "A", "in", FLOAT), pin("b", "B", "in", FLOAT, "data", false, 1)];
     const rows = pinDefaultPropertyRows(inspectorLiteralPinDefaults({ id: "add", data: { __pins: pins } }, []), vi.fn());
     expect(rows.map((row) => [row.id, "value" in row ? row.value : undefined, "defaultValue" in row ? row.defaultValue : undefined]))
-      .toEqual([["b", 1, 1]]);
+      .toEqual([["a", 0, 0], ["b", 1, 1]]);
   });
 
   it("hides defaults for connected applicable inputs", () => {
@@ -405,7 +392,7 @@ describe("inspectorLiteralPinDefaults", () => {
       [{ target: "add", targetHandle: "a" }],
     );
     expect(listed).toEqual([
-      { pinId: "b", name: "b", type: FLOAT, value: 9, unset: false },
+      { pinId: "b", name: "b", type: FLOAT, value: 9 },
     ]);
   });
 

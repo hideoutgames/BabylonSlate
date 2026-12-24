@@ -424,9 +424,6 @@ function pushPinDefaultRows(
     const key = pinDefaultPropertyKey(entry.pinId);
     // A row resets to what the unset pin reads: the catalog default (Add's Float B is 1), else the type's.
     const typeDefault = entry.defaultValue !== undefined ? entry.defaultValue : defaultJsValue(entry.type);
-    // A number no node default stands behind is blank until it is set, and Reset blanks it again.
-    const blank = entry.unset === undefined ? undefined
-      : { empty: entry.unset, overridden: !entry.unset, onReset: () => onPatch({ [key]: undefined }) };
     switch (entry.type.kind) {
       case "tag":
         rows.push({
@@ -465,7 +462,7 @@ function pushPinDefaultRows(
           id: entry.pinId,
           label: entry.name,
           value: pinDefaultAsNumber(entry.value),
-          ...(blank ?? { defaultValue: pinDefaultAsNumber(typeDefault) }),
+          defaultValue: pinDefaultAsNumber(typeDefault),
           onChange: (value) => onPatch({ [key]: value }),
         });
         break;
@@ -487,7 +484,7 @@ function pushPinDefaultRows(
           id: entry.pinId,
           label: entry.name,
           value: pinDefaultAsVec3Tuple(entry.value, ["x", "y"]),
-          ...(blank ?? { defaultValue: pinDefaultAsVec3Tuple(typeDefault, ["x", "y"]) }),
+          defaultValue: pinDefaultAsVec3Tuple(typeDefault, ["x", "y"]),
           axes: ["X", "Y"],
           onChange: (value) =>
             onPatch({ [key]: vec3TupleToObject(value, ["x", "y"]) }),
@@ -499,7 +496,7 @@ function pushPinDefaultRows(
           id: entry.pinId,
           label: entry.name,
           value: pinDefaultAsVec3Tuple(entry.value, ["x", "y", "z"]),
-          ...(blank ?? { defaultValue: pinDefaultAsVec3Tuple(typeDefault, ["x", "y", "z"]) }),
+          defaultValue: pinDefaultAsVec3Tuple(typeDefault, ["x", "y", "z"]),
           axes: ["X", "Y", "Z"],
           onChange: (value) =>
             onPatch({ [key]: vec3TupleToObject(value, ["x", "y", "z"]) }),
@@ -511,7 +508,11 @@ function pushPinDefaultRows(
           id: entry.pinId,
           label: entry.name,
           value: pinDefaultAsVec3Tuple(entry.value, ["pitch", "yaw", "roll"]),
-          ...(blank ?? { defaultValue: pinDefaultAsVec3Tuple(typeDefault, ["pitch", "yaw", "roll"]) }),
+          defaultValue: pinDefaultAsVec3Tuple(typeDefault, [
+            "pitch",
+            "yaw",
+            "roll",
+          ]),
           axes: ["Pitch", "Yaw", "Roll"],
           onChange: (value) =>
             onPatch({
@@ -536,7 +537,7 @@ function pushPinDefaultRows(
           id: entry.pinId,
           label: entry.name,
           value: pinDefaultAsVec4Tuple(entry.value),
-          ...(blank ?? { defaultValue: pinDefaultAsVec4Tuple(typeDefault) }),
+          defaultValue: pinDefaultAsVec4Tuple(typeDefault),
           axes: ["X", "Y", "Z", "W"],
           onChange: (value) => onPatch({ [key]: vec4TupleToObject(value) }),
         });

@@ -3,7 +3,7 @@ import { customGlslInterface, type MaterialDocument, type MaterialFunctionDocume
 export type MaterialGraphDocument = MaterialDocument | MaterialFunctionDocument;
 
 /**
- * Merges `properties` into a Material or Material Function node, dropping the
+ * Merges `properties` into a Material or Material Function node (`undefined` removes one), dropping the
  * wires of Custom GLSL pins the change removed. Returns the new document and
  * the edit's Undo merge key, or null when the node no longer exists.
  */
@@ -21,7 +21,7 @@ export function patchMaterialNodeProperties<T extends MaterialGraphDocument>(
       ...(pins ? { edges: document.edges.filter((edge) => (edge.sourceNodeId !== node.id || pins.outputs.some((pin) => pin.id === edge.sourcePinId)) && (edge.targetNodeId !== node.id || pins.inputs.some((pin) => pin.id === edge.targetPinId))) } : {}),
       nodes: document.nodes.map((entry) =>
         entry.id === node.id
-          ? { ...entry, properties: { ...entry.properties, ...properties } }
+          ? { ...entry, properties: Object.fromEntries(Object.entries({ ...entry.properties, ...properties }).filter(([, value]) => value !== undefined)) }
           : entry,
       ),
     },

@@ -130,20 +130,26 @@ describe("material pin defaults", () => {
       type: "vec3",
       value: [0, 0, 0],
     });
-    expect(byId.normal).toBeUndefined();
+    // The two inputs the surface has its own values for are listed too, as blank until a value is typed.
+    expect([byId.normal?.unset, byId.alphaClip?.unset, byId.metallic?.unset]).toEqual([true, true, undefined]);
+    doc.nodes.find((node) => node.id === "output")!.properties = { "default:alphaClip": [0] };
+    expect(listUnconnectedMaterialPinDefaults(doc, "output").find((row) => row.pinId === "alphaClip")).toMatchObject({ value: [0], unset: false });
   });
 
-  it("lists the Vector4 and Vector2 defaults of the User Interface nodes and no element pins", () => {
+  it("lists the Vector4 and Vector2 defaults of the User Interface nodes, and their element pins as blank", () => {
     const doc = createDefaultMaterialDocument("Panel", "ui");
     doc.nodes.push(
       { id: "box", type: "ui.roundedRectangle", position: { x: 0, y: 0 }, properties: {} },
       { id: "bar", type: "ui.linearProgress", position: { x: 0, y: 0 }, properties: {} },
     );
-    expect(listUnconnectedMaterialPinDefaults(doc, "box").map((row) => [row.pinId, row.type, row.value])).toEqual([
+    expect(listUnconnectedMaterialPinDefaults(doc, "box").map((row) => [row.pinId, row.type, row.unset ? "blank" : row.value])).toEqual([
+      ["position", "vec2", "blank"],
+      ["size", "vec2", "blank"],
       ["radius", "vec4", [8, 8, 8, 8]],
       ["border", "float", [0]],
     ]);
-    expect(listUnconnectedMaterialPinDefaults(doc, "bar").map((row) => [row.pinId, row.type, row.value])).toEqual([
+    expect(listUnconnectedMaterialPinDefaults(doc, "bar").map((row) => [row.pinId, row.type, row.unset ? "blank" : row.value])).toEqual([
+      ["uv", "vec2", "blank"],
       ["progress", "float", [0.5]],
       ["direction", "vec2", [1, 0]],
     ]);

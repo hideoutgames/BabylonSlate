@@ -112,16 +112,18 @@ describe("pinDefaultPreview", () => {
     });
   });
 
-  it("leaves the field of a number nothing sets blank, whatever its type, and shows a 0 that was set or declared", () => {
-    for (const kind of ["int", "float", "vec2", "vec3", "vec4", "rotator", "quat"]) {
-      const input = pin({ id: "a", name: "A", kind: "data", direction: "in", type: { kind } });
-      expect(pinDefaultPreview(input, {}, false)).toEqual({ kind, text: "", unset: true });
-    }
-    expect(pinDefaultPreview(amount, { "default:a": 0 }, false)).toEqual({ kind: "float", text: "0" });
-    expect(pinDefaultPreview({ ...amount, defaultValue: 0 }, {}, false)).toEqual({ kind: "float", text: "0" });
+  it("leaves an input the node has its own value for blank until a value is typed, and shows the 0 of any other", () => {
+    const own = { ...amount, blankWhenUnset: true };
+    expect(pinDefaultPreview(own, {}, false)).toEqual({ kind: "float", text: "", unset: true });
+    expect(pinDefaultPreview({ ...own, type: { kind: "vec2" } }, {}, false)).toEqual({ kind: "vec2", text: "", unset: true });
+    expect(pinDefaultPreview(own, { "default:a": [0] }, false)).toEqual({ kind: "float", text: "0" });
   });
 
   it("returns a compact number field for float defaults", () => {
+    expect(pinDefaultPreview(amount, {}, false)).toEqual({
+      kind: "float",
+      text: "0",
+    });
     expect(pinDefaultPreview(amount, { "default:a": 1.5 }, false)).toEqual({
       kind: "float",
       text: "1.5",
@@ -391,7 +393,10 @@ describe("pinDefaultPreview", () => {
       direction: "in",
       type: { kind: "generic" },
     });
-    expect(pinDefaultPreview(generic, {}, false)).toEqual({ kind: "float", text: "", unset: true });
+    expect(pinDefaultPreview(generic, {}, false)).toEqual({
+      kind: "float",
+      text: "0",
+    });
     expect(
       pinDefaultPreview(generic, { "default:a": [1.5] }, false),
     ).toEqual({ kind: "float", text: "1.5" });
