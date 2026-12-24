@@ -366,17 +366,15 @@ export function dryAudioReverbFallbackBytes(geometryHash: string): Uint8Array {
 export function geometryHashForAudioBake(
   geometry: AudioReverbGeometry,
 ): string {
-  let hash = 0x811c9dc5;
+  // A big Scene has millions of coordinates and this runs on the main thread: the hash stays a signed 32-bit integer
+  // until the end, since an unsigned one is a floating-point number at every step.
+  let hash = 0x811c9dc5 | 0;
   const write = (value: number) => {
-    const quantized = Math.round(value * 1000);
-    hash ^= quantized & 0xff;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-    hash ^= (quantized >>> 8) & 0xff;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-    hash ^= (quantized >>> 16) & 0xff;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-    hash ^= (quantized >>> 24) & 0xff;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
+    const quantized = Math.round(value * 1000) | 0;
+    hash = Math.imul(hash ^ (quantized & 0xff), 0x01000193);
+    hash = Math.imul(hash ^ ((quantized >>> 8) & 0xff), 0x01000193);
+    hash = Math.imul(hash ^ ((quantized >>> 16) & 0xff), 0x01000193);
+    hash = Math.imul(hash ^ (quantized >>> 24), 0x01000193);
   };
   write(geometry.triangles.length);
   for (const triangle of geometry.triangles) {
@@ -390,7 +388,7 @@ export function geometryHashForAudioBake(
     write(triangle.cy);
     write(triangle.cz);
   }
-  return hash.toString(16).padStart(8, "0");
+  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 /** `Matrix.Compose` of a serialized transform (row-vector layout, as authored). */
@@ -486,7 +484,8 @@ export function isStaticAudioGeometryActor(actor: SerializedActor): boolean {
  */
 export async function collectStaticAudioGeometry(options: {
   actors: readonly SerializedActor[];
-  yieldSlice?: () => Promise<void>;
+  /** Asked every few actors: a promise pauses the collection until it settles, nothing carries on at once. */
+  yieldSlice?: () => Promise<void> | void;
 }): Promise<AudioReverbGeometry> {
   const triangles: AudioReverbTriangle[] = [];
   const actorWorld = actorWorldMatrices(options.actors);
@@ -512,7 +511,8 @@ export async function collectStaticAudioGeometry(options: {
       processed % AUDIO_GEOMETRY_COLLECT_SLICE === 0 &&
       options.yieldSlice
     ) {
-      await options.yieldSlice();
+      const pause = options.yieldSlice();
+      if (pause) await pause;
     }
   }
   return { triangles };
