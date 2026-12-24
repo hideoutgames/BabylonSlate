@@ -77,8 +77,8 @@ export interface AssetFileOperationDeps {
    * changes its subclasses' lineage, and a deleted Prefab leaves its instances unlinked.
    */
   syncPrefabInstances: () => Promise<void>;
-  /** Clean Code tabs take what another app had put in the `.ts` files an operation rewrote. */
-  followCodeSources: () => Promise<void>;
+  /** Clean Code tabs take what another app had put in the `.ts` files an operation rewrote or moved (`only`: that one's). */
+  followCodeSources: (only?: string) => Promise<void>;
 }
 
 /**
@@ -141,6 +141,8 @@ export function useAssetFileOperations({
           );
         }
         moveDockLayouts(oldId, newId);
+        // The move's own write hides an earlier outside edit of the `.ts` from the next rescan.
+        if (wasOpen && kind === "code") void enqueueProjectWrite(() => followCodeSources(newPath));
       }
       bump();
     },
@@ -148,6 +150,8 @@ export function useAssetFileOperations({
       bump,
       captureLayoutForId,
       documentService,
+      enqueueProjectWrite,
+      followCodeSources,
       journalBuffer,
       moveDockLayouts,
       projectService,

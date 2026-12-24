@@ -1,6 +1,6 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { documentId, normalizeCodeAsset, type CodeAssetPayload, type DocumentRef } from "@haptic/core";
+import { CONTENT_BROWSER_ID, documentId, normalizeCodeAsset, type CodeAssetPayload, type DocumentRef } from "@haptic/core";
 import { decodeAssetDocument } from "@haptic/assets";
 import { OpfsStorageAdapter } from "@haptic/vfs";
 import { createProjectAsset } from "../lib/create-project-asset";
@@ -307,6 +307,89 @@ describe("Code documents and their .ts file", () => {
     expect(openCode().source).toBe(theirs);
     expect(codeDirty()).toBe(false);
     expect(documents().externalChangePrompt).toBeNull();
+  });
+
+  describe("an outside edit of a .ts whose Class is being renamed", () => {
+    const theirs = (parent: string) => `export default class Mover extends ${parent} {} // theirs\n`;
+
+    /** Mover extends Hero, saved, its tab clean; `whileReading` runs after the rename has read the file again for the tab. */
+    async function renameHero(whileReading: (actions: DocumentActions) => void): Promise<DocumentActions> {
+      const actions = await openCodeProject();
+      const hero = await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+      act(() => actions.noteAssetsCreated());
+      await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: openCode().source.replace("extends Actor", "extends Hero") }));
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      await editOutside(theirs("Hero"));
+      const read = ProjectService.prototype.readCodeDocument;
+      const spy = vi.spyOn(ProjectService.prototype, "readCodeDocument").mockImplementation(async function (this: ProjectService, path) {
+        const document = await read.call(this, path);
+        whileReading(actions);
+        return document;
+      });
+      try {
+        await act(() => actions.renameAsset(hero.header.guid, "Champion"));
+        expect(spy).toHaveBeenCalledOnce();
+      } finally {
+        spy.mockRestore();
+      }
+      return actions;
+    }
+
+    it("never takes the place of text typed meanwhile, whose save then asks", async () => {
+      let mine = "";
+      const actions = await renameHero((current) => {
+        mine = `${openCode().source}// mine\n`;
+        void current.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: mine });
+      });
+      expect(openCode().source).toBe(mine);
+      expect(codeDirty()).toBe(true);
+      expect(await act(() => actions.saveAll())).toBe("source-changed");
+      expect(await (await outside()).readText(SOURCE)).toBe(theirs("Champion"));
+    });
+
+    it("is asked about when documents have become read-only, and no later save writes over it", async () => {
+      let unlock = () => {};
+      const actions = await renameHero((current) => { unlock = current.lockAuthoring("Read-only at a breakpoint"); });
+      const mine = openCode().source;
+      expect(mine).not.toBe(theirs("Champion"));
+      expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-clean", cleanChangedPaths: [ASSET] });
+      act(() => unlock());
+      await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${mine}// mine\n` }));
+      expect(await act(() => actions.saveAll())).toBe("source-changed");
+      expect(await (await outside()).readText(SOURCE)).toBe(theirs("Champion"));
+    });
+  });
+
+  it("shows an outside edit in the clean tab of a Code asset that is itself renamed", async () => {
+    const actions = await openCodeProject();
+    await editOutside("export default class Mover extends Actor {} // theirs\n");
+    const guid = documents().assetRegistry!.getByPath(ASSET)!.header.guid;
+    const renamed = await act(() => actions.renameAsset(guid, "Glider"));
+    await act(async () => { actions.repathDocument("code", ASSET, renamed.path); });
+    const source = () => normalizeCodeAsset(documents().openDocuments.find((doc) => doc.ref.path === renamed.path)!.content).source;
+    await waitFor(() => expect(source()).toContain("// theirs"));
+    expect(source()).toBe(await (await outside()).readText(renamed.path.replace(".code.hasset", ".ts")));
+  });
+
+  it("leaves a restored Code tab that is not loaded yet unread by a rename, so its recovery stays", async () => {
+    const actions = await openCodeProject();
+    const hero = await act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    act(() => actions.setActiveDocument(CONTENT_BROWSER_ID));
+    await act(() => actions.saveAll());
+    const listed = documents().listedProjects.find((project) => project.label === "Code")!;
+    await act(() => actions.forceCloseProject());
+    await act(() => actions.openListedProject(listed));
+    const content = () => documents().openDocuments.find((entry) => entry.id === CODE_ID)!.content;
+    expect(content()).toBeNull();
+    const read = vi.spyOn(ProjectService.prototype, "readCodeDocument");
+    try {
+      await act(() => seen.actions!.renameAsset(hero.header.guid, "Champion"));
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+    expect(content()).toBeNull();
   });
 
   it("Reload From Disk takes the file's text over unsaved edits", async () => {
