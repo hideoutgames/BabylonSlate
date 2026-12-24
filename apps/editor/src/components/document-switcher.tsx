@@ -198,7 +198,7 @@ export function DocumentSwitcher({
             aria-keyshortcuts={closeAllChord ? ariaKeyShortcuts(closeAllChord) : undefined}
           >
             <XIcon />
-            <span className="truncate">Close Open Tab(s)</span>
+            <span className="truncate">Close All Tabs</span>
             {closeAllChord ? (
               <DropdownMenuShortcut className="pl-4 tracking-normal pointer-coarse:hidden">
                 <ShortcutKeys chord={closeAllChord} decorative />

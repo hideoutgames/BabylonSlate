@@ -12,7 +12,7 @@ import { isWorldSurface } from "./picking";
 /** Where a placement trace put a new actor. */
 export interface SurfacePlacement {
   position: [number, number, number];
-  /** Normal of the surface it hit, facing the camera; null when nothing was within range. */
+  /** Normal of the surface it hit, facing the camera, or up on the grid; null when nothing was within range. */
   normal: [number, number, number] | null;
 }
 
@@ -27,7 +27,8 @@ const tuple = (v: Vector3): [number, number, number] => [v.x, v.y, v.z];
 
 /**
  * Trace from `origin` along `direction` up to `maxDistance`: the first
- * surface hit, or the point at the end of the trace with no normal.
+ * surface hit, else the grid (the Y = 0 plane, whether or not it is shown),
+ * or the point at the end of the trace with no normal.
  */
 export function traceSurfacePlacement(
   scene: Scene,
@@ -42,6 +43,11 @@ export function traceSurfacePlacement(
     // A back face (or a flipped normal) still places on the side facing the camera.
     if (Vector3.Dot(normal, forward) > 0) normal.negateInPlace();
     return { position: tuple(pick.pickedPoint), normal: tuple(normal.normalize()) };
+  }
+  const gridDistance = -origin.y / forward.y;
+  if (gridDistance > 0 && gridDistance <= maxDistance) {
+    const { x, z } = origin.add(forward.scale(gridDistance));
+    return { position: [x, 0, z], normal: [0, 1, 0] };
   }
   return { position: tuple(origin.add(forward.scale(maxDistance))), normal: null };
 }

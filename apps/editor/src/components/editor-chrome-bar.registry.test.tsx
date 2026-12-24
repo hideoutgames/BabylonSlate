@@ -201,7 +201,7 @@ describe("chrome Source Control tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
     expect(screen.getByRole("menuitemradio", { name: /Source Control/ })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: /Close Source Control/ })).toBeNull();
-    expect(screen.getByRole("menuitem", { name: "Close Open Tab(s)" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("menuitem", { name: "Close All Tabs" }).getAttribute("aria-disabled")).toBe("true");
   });
 
   it("puts a Source Control button beside the Content Browser button in the phone layout", () => {
@@ -559,7 +559,7 @@ describe("chrome document icons", () => {
     expect(screen.getAllByTestId("document-tab")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
     expect(screen.queryByRole("menuitemradio", { name: /Sword/ })).toBeNull();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Close Open Tab(s)" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Close All Tabs" }));
     expect(closeAll).toHaveBeenCalledOnce();
   });
 

@@ -28,7 +28,7 @@ With a keyboard attached, editor commands have shortcuts. You can change any of 
 | Command | Shortcut |
 | --- | --- |
 | Close Document | <kbd>Alt</kbd>+<kbd>W</kbd> |
-| Close Open Tabs | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> |
+| Close All Tabs | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> |
 | Next Document | <kbd>Alt</kbd>+<kbd>Page Down</kbd> |
 | Previous Document | <kbd>Alt</kbd>+<kbd>Page Up</kbd> |
 

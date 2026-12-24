@@ -643,7 +643,7 @@ export function EngineSettingsForm({
             disabled={!settings.viewportPlaceOnSurfaces}
             reset={reset("viewportPlacementDistance")}
           >
-            <LabelHint hint="How far from the camera, in world units, to look for a surface. With nothing in reach the actor is placed at this distance.">
+            <LabelHint hint="How far from the camera, in world units, to look for a surface, or else the grid. With neither in reach the actor is placed at this distance.">
               <FieldLabel htmlFor="setting-placement-distance">Placement Trace Distance</FieldLabel>
             </LabelHint>
             <NumberField

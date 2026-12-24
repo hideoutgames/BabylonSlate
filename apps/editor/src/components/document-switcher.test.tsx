@@ -177,7 +177,7 @@ describe("DocumentSwitcher", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
     fireEvent.click(
-      screen.getByRole("menuitem", { name: "Close Open Tab(s)" }),
+      screen.getByRole("menuitem", { name: "Close All Tabs" }),
     );
     expect(closeAll).toHaveBeenCalledOnce();
     screen.rerender(
@@ -192,7 +192,7 @@ describe("DocumentSwitcher", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
     expect(
       screen
-        .getByRole("menuitem", { name: "Close Open Tab(s)" })
+        .getByRole("menuitem", { name: "Close All Tabs" })
         .getAttribute("aria-disabled"),
     ).toBe("true");
   });
@@ -208,7 +208,7 @@ describe("DocumentSwitcher", () => {
     expect(closeAll).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Close Open Tab(s)" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Close All Tabs" }));
     expect(closeAll).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
@@ -216,7 +216,7 @@ describe("DocumentSwitcher", () => {
     fireEvent.keyDown(document.body, { key: "W", code: "KeyW", altKey: true, shiftKey: true });
     expect(closeAll).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
-    expect(screen.getByRole("menuitem", { name: "Close Open Tab(s)" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("menuitem", { name: "Close All Tabs" }).getAttribute("aria-disabled")).toBe("true");
   });
   it("shows each row's name exactly as named, with its unsaved star right after the name and its lock at the row's end", () => {
     const locked: OpenDocument[] = [

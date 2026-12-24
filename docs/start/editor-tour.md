@@ -23,7 +23,7 @@ Every asset you open becomes a document tab.
 - The **Content Browser** tab is always first and cannot be closed.
 - The open scene sits next to it. Only one scene is open at a time; opening another scene replaces it and asks you to save first if needed.
 - Other documents scroll to the right. Hold a tab, then drag it to reorder.
-- The **Open Documents** menu at the end of the strip lists every tab and has **Close** for the active document and **Close Open Tab(s)**.
+- The **Open Documents** menu at the end of the strip lists every tab and has **Close** for the active document and **Close All Tabs**.
 - A text property opened in its own tab (see [Long text and code](#long-text-and-code)) is a tab too. It is never saved with the project's layout and stays open until you close it.
 
 ## Content Browser

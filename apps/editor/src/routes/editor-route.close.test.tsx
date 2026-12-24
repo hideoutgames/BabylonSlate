@@ -194,7 +194,7 @@ afterEach(cleanup);
 
 function requestBulkClose() {
   fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Close Open Tab(s)" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Close All Tabs" }));
 }
 
 describe("document tab close requests", () => {

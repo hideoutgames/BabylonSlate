@@ -54,7 +54,7 @@ const COMMAND_LIST = [
   { id: "editor.projectBrowser", label: "Project Browser", category: "General", defaultChords: ["Mod+Alt+Shift+B"] },
   { id: "editor.contentBrowser", label: "Content Browser", category: "General", defaultChords: ["Alt+B"] },
   { id: "document.close", label: "Close Document", category: "Documents", defaultChords: ["Alt+W"] },
-  { id: "document.closeAll", label: "Close Open Tabs", category: "Documents", defaultChords: ["Alt+Shift+W"] },
+  { id: "document.closeAll", label: "Close All Tabs", category: "Documents", defaultChords: ["Alt+Shift+W"] },
   { id: "document.next", label: "Next Document", category: "Documents", defaultChords: ["Alt+PageDown"] },
   { id: "document.previous", label: "Previous Document", category: "Documents", defaultChords: ["Alt+PageUp"] },
   { id: "play.start", label: "Play", category: "Play", defaultChords: ["Alt+P"] },
