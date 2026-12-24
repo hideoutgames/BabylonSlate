@@ -9,7 +9,7 @@ import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-ev
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
 import { syncEditorPlayState } from "@haptic/render";
-import { createActor, createDefaultScene, createEmptyProject, createMeshComponent, createTimelineClip, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedComponent, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createEmptyProject, createMeshComponent, createTimelineClip, DEFAULT_SHADOW_PROJECT_SETTINGS, engineCommandBus, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { useState } from "react";
 import { SettingsModal } from "../components/settings-modal";
@@ -741,7 +741,7 @@ describe("ViewportPanel engine", () => {
     await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
     let present!: () => void;
     handle.presentFirstFrame.mockReturnValueOnce(new Promise<void>((resolve) => { present = resolve; }));
-    documents.projectDocument = { ...documents.projectDocument, settings: { ...settings, render: { ...settings.render, shadows: { ...settings.render.shadows, softness: 0.4 } } } };
+    documents.projectDocument = { ...documents.projectDocument, settings: { ...settings, render: { ...settings.render, shadows: { ...DEFAULT_SHADOW_PROJECT_SETTINGS, softness: 0.4 } } } };
     view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
     expect(handle.loadSceneAsync).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(handle.presentFirstFrame).toHaveBeenCalledTimes(2));
@@ -1346,7 +1346,7 @@ describe("ViewportPanel engine", () => {
     const softness = () => handle.setRenderSettings.mock.calls.map(([settings]) => (settings as { shadows: { softness: number } }).shadows.softness);
     const release = holdRenderingUpdates();
     try {
-      documents.projectDocument = { ...project, settings: { ...project.settings, render: { ...render, shadows: { ...render.shadows, softness: 0.4 } } } };
+      documents.projectDocument = { ...project, settings: { ...project.settings, render: { ...render, shadows: { ...DEFAULT_SHADOW_PROJECT_SETTINGS, softness: 0.4 } } } };
       rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
       // The GPU context comes back: the loading dialog must not wait for the window it covers to close.
       const restored = handle.engine.onContextRestoredObservable.add.mock.calls.at(-1)![0] as () => void;

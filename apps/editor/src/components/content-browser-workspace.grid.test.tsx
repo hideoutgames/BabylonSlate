@@ -58,7 +58,7 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
     unsavedAssets: [] as { path: string; label: string }[],
     setActiveDocument: vi.fn(),
     tabOrder: [] as string[],
-    readAssetChunk: vi.fn(async (_path: string, _chunkId: string): Promise<Uint8Array | null> => null),
+    readAssetChunk: vi.fn<(path: string, chunkId: string) => Promise<Uint8Array | null>>(),
     ensureAssetDocument: vi.fn(async (ref: { path: string }) => ref.path),
     applyAssetDocumentChange: vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>().mockResolvedValue(true),
     loadAssetThumbnail,
@@ -275,6 +275,7 @@ afterEach(async () => {
   docs.encodingTextures = new Set();
   layout.phone = false;
   docs.openDocument.mockClear();
+  docs.readAssetChunk.mockReset().mockResolvedValue(null);
   docs.setActiveDocument.mockClear();
   docs.repathDocument.mockClear();
   docs.repathProjectFolder.mockClear();
