@@ -56,6 +56,8 @@ export type AssetCreateApi = {
    * Omitted means every parent is allowed.
    */
   canCreateClass?: (parentClass: string) => boolean;
+  /** Opens what `createAsset` (its guid) or `createClass` (its class id) made; a picker calls it once it has assigned it. */
+  openCreated?: (id: string) => void;
 };
 
 const AssetCreateContext = createContext<AssetCreateApi | null>(null);

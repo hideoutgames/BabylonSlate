@@ -533,6 +533,22 @@ export const engineSettingsSchema = z.object({
 export type EngineSettings = z.infer<typeof engineSettingsSchema>;
 
 export const ENGINE_SETTINGS_CHANGED_EVENT = "haptic:engine-settings";
+/** Dispatched with an `AppSettingsSaveFailure` when a settings change does not reach storage. */
+export const ENGINE_SETTINGS_SAVE_FAILED_EVENT = "haptic:engine-settings-save-failed";
+
+export interface AppSettingsSaveFailure {
+  reason: string;
+  /** The change still applies until the app closes. */
+  kept: boolean;
+}
+
+/** Tells the user, through `ENGINE_SETTINGS_SAVE_FAILED_EVENT`, that a settings change was not stored. */
+export function reportAppSettingsSaveFailure(error: unknown, kept: boolean): void {
+  console.warn("A settings change could not be saved:", error);
+  if (typeof globalThis.dispatchEvent !== "function" || typeof globalThis.CustomEvent !== "function") return;
+  const detail: AppSettingsSaveFailure = { reason: error instanceof Error ? error.message : String(error), kept };
+  globalThis.dispatchEvent(new CustomEvent(ENGINE_SETTINGS_SAVE_FAILED_EVENT, { detail }));
+}
 export type AppSettingsMutation = (settings: EngineSettings) => void;
 
 export function defaultEngineSettings(): EngineSettings {

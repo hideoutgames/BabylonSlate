@@ -2,7 +2,7 @@ import {
   assetTypeLabel, documentId, documentKindForAssetType, humanizePropertyLabel, renderEffectsAssetGuids,
   type ProjectDocument,
 } from "@haptic/core";
-import { AssetLoadError, sceneLayerPostProcessAssetGuids, type AssetRegistry } from "@haptic/assets";
+import { AssetLoadError, sceneLayerPostProcessAssetGuids, UnreadableAssetError, type AssetRegistry } from "@haptic/assets";
 import { diagnostic, isBlockingError, type Diagnostic } from "@haptic/scripting";
 import { componentTypeLabel } from "../panels/add-component-catalog";
 import type { OffExtension } from "./editor-extension-service";
@@ -152,6 +152,52 @@ export class PlayContentError extends Error {
     super(`${diagnostics[0]!.message}${moreErrors(diagnostics.length - 1, "")}`);
     this.diagnostics = diagnostics;
   }
+}
+
+/** An asset, or a node of one, that keeps Play from starting. */
+export const PLAY_FAILURE_SOURCE_CODE = "play.failure_source";
+
+/** Where in the project a Play failure comes from: an asset by guid or path, and the node in it, if one. */
+export interface PlayFailureSource {
+  assetGuid: string;
+  nodeId?: string;
+}
+
+const sourceDiagnostic = (message: string, { assetGuid, nodeId }: PlayFailureSource): Diagnostic =>
+  diagnostic({ code: PLAY_FAILURE_SOURCE_CODE, message, assetGuid, graphId: "", ...(nodeId ? { nodeId } : {}) });
+
+/** A Play preparation failure that knows its place in the project: `diagnostics`, one for each asset or node to go to. */
+export class PlaySourceError extends Error {
+  override readonly name = "PlaySourceError";
+  readonly diagnostics: readonly Diagnostic[];
+
+  constructor(message: string, sources: readonly PlayFailureSource[], cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.diagnostics = sources.map((source) => sourceDiagnostic(message, source));
+  }
+}
+
+/**
+ * Where a failed Play preparation leads, one entry per asset or node, in the order they were found: what its first
+ * cause that names a place says (`diagnostics`), else the asset a loader could not read. Empty when the failure lies
+ * in no asset, such as a storage or a session error.
+ */
+export function playFailureDiagnostics(error: unknown, registry: Pick<AssetRegistry, "getByGuid" | "getByPath">): Diagnostic[] {
+  const seen = new Set<unknown>();
+  for (let cause = error; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
+    seen.add(cause);
+    const known = (cause as { diagnostics?: unknown }).diagnostics;
+    const ref = cause instanceof AssetLoadError ? cause.assetId : cause instanceof UnreadableAssetError ? cause.path : null;
+    const found = Array.isArray(known) ? known as readonly Diagnostic[] : ref ? [sourceDiagnostic(cause.message, { assetGuid: ref })] : [];
+    const inProject = ({ assetGuid }: Diagnostic) => {
+      const asset = registry.getByGuid(assetGuid) ?? registry.getByPath(assetGuid);
+      return asset !== undefined && !asset.placeholder;
+    };
+    const places = new Map(found.filter(inProject)
+      .map((entry) => [[entry.assetGuid, entry.nodeId, entry.actorId, entry.componentId, entry.memberId, entry.bodyLine].join("\n"), entry]));
+    if (places.size > 0) return [...places.values()];
+  }
+  return [];
 }
 
 /**

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import {
+  expectNewAssetOpened,
   openAssetFromBrowser,
   openMainScene,
   openTestProject,
@@ -38,9 +39,7 @@ async function createAsset(
   await page.getByTestId(`search-item-${type}`).click();
   await page.getByTestId("new-asset-name").fill(name);
   await page.getByTestId("content-browser-new-asset-create").click();
-  await expect(
-    page.getByTestId("content-browser-new-asset-dialog"),
-  ).toHaveCount(0);
+  await expectNewAssetOpened(page, name);
 }
 
 async function dragTreeRow(
@@ -104,9 +103,6 @@ test.describe("Type-asset editors and hierarchy chrome", () => {
   test("Enum add member appears in the Members table", async ({ page }) => {
     await openTestProject(page);
     await createAsset(page, "Enum", "Palette");
-    await page
-      .locator('[data-asset-path="assets/Palette.hasset"]')
-      .dblclick();
     await expect(page.getByTestId("document-workspace-enum")).toBeVisible();
     await expect(page.getByTestId("tree-row-member:0")).toBeVisible();
     await page.getByTestId("enum-add-member").click();

@@ -191,6 +191,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     listedProjects: [],
     needsReconnect: false,
     recoveryAvailable: false,
+    recoveryDocuments: [],
     recoveryNotice: null,
     journalPaused: false,
     dirtyDocuments: [],

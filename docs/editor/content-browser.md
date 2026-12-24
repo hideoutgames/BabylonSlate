@@ -16,7 +16,7 @@ The toolbar above the grid has:
 
 | Control | Use |
 | --- | --- |
-| New Asset | Open a menu with **Folder** first under **Structure**, **Class** and **Code** next under their own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset is selected; if **Filter** or the search would hide it, they are cleared so you can see it. The new asset is unsaved until you choose **Save All** or auto-save runs. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
+| New Asset | Open a menu with **Folder** first under **Structure**, **Class** and **Code** next under their own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset opens in a tab at once, and is selected here; if **Filter** or the search would hide it, they are cleared so you can see it. The new asset is unsaved until you choose **Save All** or auto-save runs. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
 | Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
 | Search assets… | Filter the grid by name, path or asset type, such as `scene layer`. In the top **Content** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **Content**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. It lists each type in the project by name, in alphabetical order. Folders always show. |
@@ -170,8 +170,11 @@ A heavy asset can take a long time to draw on a slow device. A thumbnail that ta
 
 ## Move assets
 
-- Hold a row in the folder tree, then drag it onto a folder.
+- Drag an asset from the grid onto a folder in the folder tree. With a mouse, just drag; with a finger, drag sideways, or hold the asset briefly first. A selected asset takes the whole selection with it. Folders in the grid take no drop. On a phone, where the tree covers the grid, use **Move…**.
+- Drag a row of the folder tree onto a folder in the tree. With a finger, hold the row first.
 - Or choose **Move…** and pick the destination.
+
+You stay in the folder you have open, whatever you move out of it.
 
 References to moved and renamed assets stay connected. [Code](../scripting/code.md#classes-as-values) that names a renamed graph Class is rewritten to the new name; a rename that code cannot follow is refused with the reason.
 

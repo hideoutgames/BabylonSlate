@@ -6,7 +6,7 @@ import { createDefaultMigrationRegistry, EXTENSION_ASSET_FORMAT_VERSION } from "
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { openMinimalTestProject } from "./minimal-project";
 import {
-  enableTapToConnect, openAssetFromBrowser, openContentBrowser, openMainScene, openTestProject,
+  enableTapToConnect, expectNewAssetOpened, openContentBrowser, openMainScene, openTestProject,
   selectContentBrowserAssetsFolder,
 } from "./open-test-project";
 import { waitForPlayLoaded, waitForPlayOverlay } from "./play";
@@ -173,8 +173,7 @@ test("a Class with parent Dialogue Player offers its events, functions and Dialo
   await page.getByPlaceholder("Search Classes").fill("Dialogue");
   await parents.getByTestId("tree-row-DialoguePlayer").click();
   await page.getByTestId("content-browser-new-asset-create").click();
-  await expect(page.getByTestId("content-browser-new-asset-dialog")).toHaveCount(0);
-  await openAssetFromBrowser(page, "assets/Innkeeper.class.hasset");
+  await expectNewAssetOpened(page, "Innkeeper");
   const editor = page.getByTestId("document-workspace-graph");
   await expect(page.getByTestId("my-class-panel")).toContainText("Start Dialogue");
 

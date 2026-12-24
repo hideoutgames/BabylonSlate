@@ -15,7 +15,7 @@ Mixers and channels are optional. With **Audio Mixer** set to None, sounds play 
 ## Set up channels and a mixer
 
 1. In the **Content Browser**, choose **New Asset > Audio > Audio Channel** for each group you need. Set a **Parent Channel** if the group belongs to another.
-2. Choose **New Asset > Audio > Audio Mixer** and open it.
+2. Choose **New Asset > Audio > Audio Mixer**. It opens at once.
 3. Tap **Add Channel** and pick a channel. Set its **Volume**. Repeat for each channel. Each channel can appear only once.
 4. Open **Project Settings > Audio** and set **Audio Mixer** to your mixer.
 5. Open each Audio asset and set **Routing > Audio Channel**.

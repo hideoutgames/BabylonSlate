@@ -1,4 +1,4 @@
-import { ToolbarOverflowItem, TablerPointer2Icon } from "@haptic/editor-kit";
+import { ToolbarOverflowItem, TablerPointer2Icon, type NestedMenuItem } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
@@ -18,8 +18,8 @@ import { breakpointStopText, type BreakpointStop, type ErrorStop } from "../lib/
 import { TOOLBAR_OVERFLOW_PRIORITY } from "../lib/toolbar-overflow-priority";
 import type { SimulationControls } from "../context/simulation-controls-context";
 import type { GraphDebugStepPosition, GraphDebugStore } from "../services/graph-debug-store";
-import { useGraphStepping } from "../lib/use-graph-stepping";
-import { GraphSteppingBar } from "./graph-stepping-bar";
+import { useGraphStepping, type GraphStepping, type SteppingControls } from "../lib/use-graph-stepping";
+import { GraphSteppingBar, STEP_POSITION_CLASS, STEPPING_BAR_CLASS } from "./graph-stepping-bar";
 
 
 /**
@@ -71,6 +71,51 @@ export function DebugStepToolbarControls({
       </Tooltip>
     </>
   );
+}
+
+const RESERVED_STEPPING_ITEMS = steppingMenuItems(
+  { canStepBack: false, forwardInRecord: false, stepBack: () => {}, stepForward: () => {} },
+  { stepPending: true },
+);
+
+/**
+ * The room `DebugStepToolbarControls` takes once the running Simulation is paused, held empty until then, so that Pause
+ * stays under the pointer that presses it. In a narrow bar the stepping part moves into More Actions as the real one
+ * does, where its rows are disabled.
+ */
+export function DebugStepToolbarReserve({ stepping }: { stepping: boolean }) {
+  const button = <Button size="icon-sm" variant="outline" className="chrome-icon-button" disabled><SkipForwardIcon /></Button>;
+  return (
+    <>
+      {stepping ? (
+        <ToolbarOverflowItem id="graph-stepping" priority={TOOLBAR_OVERFLOW_PRIORITY.stepping} items={RESERVED_STEPPING_ITEMS}>
+          <div className={STEPPING_BAR_CLASS}>
+            {button}
+            <span className={STEP_POSITION_CLASS} />
+            {button}
+          </div>
+        </ToolbarOverflowItem>
+      ) : null}
+      {button}
+    </>
+  );
+}
+
+/** The stepping control's rows in More Actions. */
+function steppingMenuItems(
+  stepping: Pick<GraphStepping, "canStepBack" | "forwardInRecord" | "stepBack" | "stepForward">,
+  controls: Pick<SteppingControls, "stepPending">,
+): NestedMenuItem[] {
+  return [
+    { id: "graph-step-back", label: "Step Back", icon: <StepBackIcon />, disabled: !stepping.canStepBack, onSelect: stepping.stepBack },
+    {
+      id: "graph-step-forward",
+      label: stepping.forwardInRecord ? "Step Forward" : "Step Forward Into the Next Tick",
+      icon: <StepForwardIcon />,
+      disabled: controls.stepPending,
+      onSelect: stepping.stepForward,
+    },
+  ];
 }
 
 /** The asset a breakpoint stopped in, or the error's text, cut short with an ellipsis; choosing it opens the node. */
@@ -129,16 +174,7 @@ function SteppingItem({ store, controls, onFocus }: {
     <ToolbarOverflowItem
       id="graph-stepping"
       priority={TOOLBAR_OVERFLOW_PRIORITY.stepping}
-      items={[
-        { id: "graph-step-back", label: "Step Back", icon: <StepBackIcon />, disabled: !stepping.canStepBack, onSelect: stepping.stepBack },
-        {
-          id: "graph-step-forward",
-          label: stepping.forwardInRecord ? "Step Forward" : "Step Forward Into the Next Tick",
-          icon: <StepForwardIcon />,
-          disabled: controls.stepPending,
-          onSelect: stepping.stepForward,
-        },
-      ]}
+      items={steppingMenuItems(stepping, controls)}
     >
       <GraphSteppingBar stepping={stepping} controls={controls} />
     </ToolbarOverflowItem>

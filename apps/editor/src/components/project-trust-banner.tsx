@@ -50,7 +50,8 @@ export function ProjectTrustBanner() {
           data-testid="project-trust-accept"
           onClick={() => {
             setBusy(true);
-            void setTrusted(true).finally(() => setBusy(false));
+            const done = () => setBusy(false);
+            void setTrusted(true).then(done, done);
           }}
         >
           Trust Project

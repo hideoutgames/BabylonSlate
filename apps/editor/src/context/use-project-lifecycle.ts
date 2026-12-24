@@ -78,6 +78,7 @@ export interface ProjectLifecycleDeps {
   setProjectDocument: (document: ProjectDocument | null) => void;
   setRoute: (route: AppRoute) => void;
   setRecoveryAvailable: (available: boolean) => void;
+  setRecoveryDocuments: (names: string[]) => void;
   setRecoveryNotice: (notice: RecoveryNotice | null) => void;
   setDocumentOpenError: (error: string | null) => void;
   /** A Remote New Project's notice belongs to the project it opened. */
@@ -137,6 +138,7 @@ export function useProjectLifecycle({
   setProjectDocument,
   setRoute,
   setRecoveryAvailable,
+  setRecoveryDocuments,
   setRecoveryNotice,
   setDocumentOpenError,
   setPublishNotice,
@@ -219,7 +221,7 @@ export function useProjectLifecycle({
           const unreplayed = resolveJournalLines(sealed);
           if (unreplayed.length === 0) await discardSealedJournal(derived, guid);
           // The saved files the offer replays onto: Recover refuses to replay onto one written since.
-          editing.noteRecoveryBase(sealed);
+          setRecoveryDocuments(editing.noteRecoveryBase(sealed));
           setRecoveryAvailable(unreplayed.length > 0);
         } catch (error) {
           // A journal that cannot be read must not keep the project closed. Its records are lost either way
@@ -261,6 +263,7 @@ export function useProjectLifecycle({
       sceneDocumentLoadRef,
       setLastCompiledSignature,
       setRecoveryAvailable,
+      setRecoveryDocuments,
       setRecoveryNotice,
       setRoute,
       setSceneDocumentLoad,

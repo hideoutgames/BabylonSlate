@@ -164,16 +164,17 @@ export function useDragOutGestures(
       const onVisibility = () => {
         if (document.hidden) finish(session);
       };
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onCancel);
+      // Captured: an item's own menu gesture (`useContextMenuGesture` `exclusive`) keeps its moves from bubbling here.
+      window.addEventListener("pointermove", onMove, true);
+      window.addEventListener("pointerup", onUp, true);
+      window.addEventListener("pointercancel", onCancel, true);
       window.addEventListener("pointerdown", onOtherDown, true);
       window.addEventListener("blur", onEnd);
       document.addEventListener("visibilitychange", onVisibility);
       session.detach = () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("pointermove", onMove, true);
+        window.removeEventListener("pointerup", onUp, true);
+        window.removeEventListener("pointercancel", onCancel, true);
         window.removeEventListener("pointerdown", onOtherDown, true);
         window.removeEventListener("blur", onEnd);
         document.removeEventListener("visibilitychange", onVisibility);

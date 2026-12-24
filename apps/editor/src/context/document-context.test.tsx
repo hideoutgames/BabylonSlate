@@ -37,7 +37,7 @@ import {
   normalizeAudioPayload, readJournalLines, sealJournalForRecovery, writeProjectPlugin,
 } from "@haptic/assets";
 import { readHassetHeader } from "@haptic/assets/hasset";
-import { SetActorTransformCommand, SetSceneNameCommand, commandToJournalPayload, replayJournalLines, resolveJournalLines, serializeJournalLine } from "@haptic/edit";
+import { SetActorTransformCommand, SetSceneNameCommand, commandToJournalPayload, journalCheckpointLine, replayJournalLines, resolveJournalLines, serializeJournalLine } from "@haptic/edit";
 import { UndoHistoryNotice } from "../components/undo-history-notice";
 import { createProjectAsset } from "../lib/create-project-asset";
 import { subscribeModelThumbnailJobs } from "../lib/model-thumbnail-queue";
@@ -2097,10 +2097,12 @@ describe("DocumentProvider actions and route", () => {
       command: commandToJournalPayload(new SetActorTransformCommand(
         original.actors[0]!.id, original.actors[0]!.transform, recovered.actors[0]!.transform,
       )),
-    })]);
+    }), serializeJournalLine(journalCheckpointLine("material:assets/Never.material.hasset", {}, new Date().toISOString()))]);
     await act(() => actions.openListedProject(listed));
     expect(documents().openDocuments.find(doc => doc.id === MAIN_SCENE_ID)?.content).toBeNull();
     expect(documents().recoveryAvailable).toBe(true);
+    // The Scene by its name; an asset that was never saved has nothing to be restored to.
+    expect(documents().recoveryDocuments).toEqual([openSceneLabel()]);
     act(() => actions.keepRecovery());
     await waitFor(() => expect(openScene(MAIN_SCENE_ID).actors[0]!.transform.position).toEqual(recovered.actors[0]!.transform.position));
     expect(documents().dirtyDocuments.map(doc => doc.id)).toContain(MAIN_SCENE_ID);

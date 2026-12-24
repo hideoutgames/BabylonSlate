@@ -54,7 +54,7 @@ Play needs every asset and class the game loads at the start. When one does not 
 - **Compiler Results** lists the same problems; double-tap one to go to it the same way.
 - The **Output Log** shows each problem in full.
 
-When a project setting names the missing asset, such as **Startup Scene** or **Game Instance**, the row names the setting in **Project Settings** instead. When a missing class belongs to an [extension](../projects/extensions.md) that is off, the row names the extension. Fix the reference, remove it, or turn the extension on, and press Play again. Other preparation failures show in the **Output Log**, or in a **Play Failed** dialog when no Output Log is open.
+When a project setting names the missing asset, such as **Startup Scene** or **Game Instance**, the row names the setting in **Project Settings** instead. When a missing class belongs to an [extension](../projects/extensions.md) that is off, the row names the extension. Fix the reference, remove it, or turn the extension on, and press Play again. Other preparation failures show in the **Output Log**, or in a **Play Failed** dialog when no Output Log is open. When the cause lies in your project, the dialog links to it: choose a link to open the asset, at the node or line that failed.
 
 Play, Simulate and Preview Build also say why they did not start where you pressed them, as well as in the **Output Log**:
 

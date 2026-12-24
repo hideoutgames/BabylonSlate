@@ -73,6 +73,7 @@ export function ClassPicker({
     open,
     onOpenChange,
     onPick,
+    onPicked: api?.openCreated,
   });
   const items = useMemo<SearchDialogItem[]>(() => {
     const rows: SearchDialogItem[] = classes.map((entry) => ({

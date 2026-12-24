@@ -32,7 +32,7 @@ export function useRecordRecentlyUsed(
         // The first id added ends up first.
         for (const id of [...ids].reverse()) next = recordRecentlyUsed(next, id, resolves);
         settings[SETTING[list]] = next;
-      }).catch((error) => console.warn("Could not remember Recently Used:", error));
+      });
     },
     [list, updateSettings],
   );

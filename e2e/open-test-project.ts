@@ -184,6 +184,17 @@ export async function selectContentBrowserAssetsFolder(
 }
 
 /**
+ * New Asset closes and the asset opens in a tab of its own. Waits until that tab is the active one, so that it cannot
+ * take the place of what a test opens next.
+ */
+export async function expectNewAssetOpened(page: Page, name: string): Promise<void> {
+  await expect(page.getByTestId("content-browser-new-asset-dialog")).toHaveCount(0);
+  await expect(
+    page.locator('[data-testid="document-tab"][data-active="true"]').filter({ hasText: name }),
+  ).toBeVisible({ timeout: 30_000 });
+}
+
+/**
  * Create an authored asset from the Content Browser New Asset dialog.
  * `parentClass` picks the Class or Code parent (default Object for a Class, Actor for Code).
  *
@@ -219,11 +230,7 @@ export async function createContentBrowserAsset(
       .click();
   }
   await page.getByTestId("content-browser-new-asset-create").click();
-  await expect(
-    page.getByTestId("content-browser-new-asset-dialog"),
-  ).toHaveCount(0);
-  // New Scene assets auto-open. Wait for that tab so we do not click Content
-  // Browser while still on it, then lose it when the scene activates.
+  await expectNewAssetOpened(page, name);
   if (type === "Scene") {
     await expect(page.getByTestId("document-workspace-scene")).toBeVisible({
       timeout: 30_000,

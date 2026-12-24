@@ -1,4 +1,6 @@
+import { useCallback, useMemo, useRef, useState } from "react";
 import { PlusIcon, UploadIcon } from "lucide-react";
+import { GraphDropHint, type GraphDropHintState } from "@haptic/graph-ui";
 import { FolderBreadcrumbs, type ContextMenuGestureBind } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyContent } from "@haptic/ui/components/empty";
@@ -6,11 +8,13 @@ import { isContentBrowserEmptyGridDoubleClickTarget } from "../lib/content-brows
 import { ASSETS_ROOT_LABEL } from "../lib/content-browser-tree";
 import { PROJECT_CONTENT_ROOT_ID, type ContentBrowserRoot } from "../lib/plugin-ui";
 import type { useContentBrowserGridWindow } from "../lib/use-content-browser-grid-window";
+import { useDragOutGestures } from "../lib/use-drag-out-gestures";
 import {
   ContentBrowserGridTiles,
   type ContentBrowserGridActions,
   type ContentBrowserGridTilesProps,
 } from "./content-browser-grid-tiles";
+import type { ContentBrowserTileDrag } from "./content-browser-tile-drag";
 
 type GridWindow = ReturnType<typeof useContentBrowserGridWindow>;
 
@@ -52,6 +56,8 @@ interface ContentBrowserAssetPaneProps {
   changeStatuses: ContentBrowserGridTilesProps["changes"];
   renaming: ContentBrowserGridTilesProps["renaming"];
   gridActions: ContentBrowserGridActions;
+  /** Asset tiles drag onto the folder tree beside the grid. */
+  tileDrag: ContentBrowserTileDrag;
 }
 
 /**
@@ -93,7 +99,32 @@ export function ContentBrowserAssetPane({
   changeStatuses,
   renaming,
   gridActions,
+  tileDrag,
 }: ContentBrowserAssetPaneProps) {
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const attachPane = useCallback((element: HTMLDivElement | null) => {
+    paneRef.current = element;
+    return attachScroller(element);
+  }, [attachScroller]);
+  const [dropHint, setDropHint] = useState<GraphDropHintState | null>(null);
+  const { pointerDown, cancelPending } = useDragOutGestures(paneRef, {
+    dragEnabled: tileDrag.enabled,
+    onDragMove: (guid, clientX, clientY) => setDropHint({ clientX, clientY, ...tileDrag.over(guid, clientX, clientY) }),
+    onDrop: tileDrag.drop,
+    onDragEnd: () => {
+      tileDrag.end();
+      setDropHint(null);
+    },
+  });
+  const tileActions = useMemo<ContentBrowserGridActions>(() => ({
+    ...gridActions,
+    pressAsset: pointerDown,
+    // The hold that opened the menu is over: the same finger drags nothing.
+    openAssetMenu: (...args) => {
+      cancelPending();
+      gridActions.openAssetMenu(...args);
+    },
+  }), [cancelPending, gridActions, pointerDown]);
   return (
     <>
       <div className="shrink-0 px-1.5 pt-1">
@@ -105,8 +136,8 @@ export function ContentBrowserAssetPane({
         />
       </div>
       <div
-        ref={attachScroller}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+        ref={attachPane}
+        className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain"
         data-testid="content-browser-asset-grid"
         aria-busy={searchPending || undefined}
         tabIndex={0}
@@ -135,6 +166,7 @@ export function ContentBrowserAssetPane({
           }
           onOpenNewAssetMenu({ x: event.clientX, y: event.clientY });
         }}
+        onScroll={cancelPending}
         onContextMenu={emptyGridBind.onContextMenu}
         onPointerDown={emptyGridBind.onPointerDown}
         onPointerMove={emptyGridBind.onPointerMove}
@@ -178,10 +210,11 @@ export function ContentBrowserAssetPane({
             changes={changeStatuses}
             renaming={renaming}
             selecting={selecting}
-            actions={gridActions}
+            actions={tileActions}
           />
         )}
       </div>
+      <GraphDropHint hint={dropHint} testId="content-browser-drop-hint" />
     </>
   );
 }

@@ -1,6 +1,7 @@
 import {
   engineSettingsSchema,
   parseStoredEngineSettings,
+  reportAppSettingsSaveFailure,
   type AppSettingsStore,
   type AppSettingsMutation,
   type EngineSettings,
@@ -8,6 +9,9 @@ import {
   runSerializedAppSettingsUpdate,
 } from "./app-settings";
 import type { ElectronUserDataBridge } from "./platform";
+
+/** The last save a bridge refused, newer than the stored file. Shared: every store of the app builds on it. */
+const unsavedSettings = new WeakMap<ElectronUserDataBridge, StoredEngineSettings>();
 
 /**
  * Desktop app-settings backend over the Electron userData bridge, so Engine
@@ -18,8 +22,6 @@ import type { ElectronUserDataBridge } from "./platform";
  */
 export class ElectronAppSettingsStore implements AppSettingsStore {
   private readonly bridge: ElectronUserDataBridge;
-  /** The last save the bridge refused; newer than the stored file. */
-  private unsaved: StoredEngineSettings | null = null;
   /** The settings this store last wrote to or read from the bridge. */
   private lastKnown: StoredEngineSettings | null = null;
 
@@ -32,7 +34,8 @@ export class ElectronAppSettingsStore implements AppSettingsStore {
   }
 
   private async loadStored(): Promise<StoredEngineSettings> {
-    if (this.unsaved) return this.unsaved;
+    const unsaved = unsavedSettings.get(this.bridge);
+    if (unsaved) return unsaved;
     let raw: string | null;
     try {
       raw = await this.bridge.readSettings();
@@ -52,10 +55,12 @@ export class ElectronAppSettingsStore implements AppSettingsStore {
     const parsed = parseStoredEngineSettings(settings);
     try {
       await this.bridge.writeSettings(JSON.stringify(parsed));
-      this.unsaved = null;
+      unsavedSettings.delete(this.bridge);
       this.lastKnown = parsed;
-    } catch {
-      this.unsaved = parsed;
+    } catch (error) {
+      // Told once until a save works again: that one stores everything changed since.
+      if (!unsavedSettings.has(this.bridge)) reportAppSettingsSaveFailure(error, true);
+      unsavedSettings.set(this.bridge, parsed);
     }
   }
 

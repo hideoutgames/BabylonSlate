@@ -139,6 +139,7 @@ describe("ClassPicker Create New Class", () => {
       typeLabel: (type) => type,
       createAsset: vi.fn(async () => "unused"),
       createClass,
+      openCreated: vi.fn(),
     };
     const onPick = vi.fn();
     const onOpenChange = vi.fn();
@@ -175,6 +176,9 @@ describe("ClassPicker Create New Class", () => {
     });
     expect(api.createAsset).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
+    // The field takes the Class before its tab comes to the front.
+    expect(api.openCreated).toHaveBeenCalledExactlyOnceWith("Arcade_Game");
+    expect(vi.mocked(api.openCreated!).mock.invocationCallOrder[0]).toBeGreaterThan(onPick.mock.invocationCallOrder[0]!);
   });
 
   it("offers no create row to type and parent choosers without createBaseClass", () => {

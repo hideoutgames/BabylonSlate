@@ -37,6 +37,8 @@ export interface AssetPickerProps {
    * that an AssetCreateProvider can create.
    */
   createOptions?: AssetCreateOptions;
+  /** False where a tab of its own would leave the dialog the picker is in (New Asset). */
+  opensCreated?: boolean;
   /**
    * Narrows Create New rows to these of the allowed types, e.g. only Material
    * when a picker also lists Material Instances but its domain applies to
@@ -61,6 +63,7 @@ export function AssetPicker({
   title = "Pick Asset",
   allowNone = true,
   createOptions,
+  opensCreated = true,
   createTypes,
   "data-testid": testId,
 }: AssetPickerProps) {
@@ -69,6 +72,7 @@ export function AssetPicker({
     open,
     onOpenChange,
     onPick,
+    onPicked: opensCreated ? api?.openCreated : undefined,
   });
   const offeredCreateTypes = useMemo(() => {
     if (

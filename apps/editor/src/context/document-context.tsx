@@ -223,6 +223,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const [projectDocument, setProjectDocument] = useRefState(projectDocumentRef);
   const projectSaveState = useRef(new ProjectSaveState());
   const [recoveryAvailable, setRecoveryAvailable] = useState(false);
+  const [recoveryDocuments, setRecoveryDocuments] = useState<string[]>([]);
   /**
    * `recoveryAvailable` for code outside render: while the recovery choice is
    * open, Save All refuses, Auto-Save waits and background Texture encodes
@@ -754,6 +755,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     setProjectDocument,
     setRoute,
     setRecoveryAvailable: setRecoveryPending,
+    setRecoveryDocuments,
     setRecoveryNotice,
     setDocumentOpenError,
     setPublishNotice,
@@ -1306,6 +1308,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       listedProjects,
       needsReconnect,
       recoveryAvailable,
+      recoveryDocuments,
       recoveryNotice,
       saveFailed,
       templates,
@@ -1317,7 +1320,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       publishNotice,
       thumbnailsEnabled,
     }),
-    [listedProjects, needsReconnect, recoveryAvailable, recoveryNotice, saveFailed, templates, homepageReady, pendingExclusiveScene, sceneDocumentLoading, externalChangePrompt, undoHistoryNotice, publishNotice, thumbnailsEnabled],
+    [listedProjects, needsReconnect, recoveryAvailable, recoveryDocuments, recoveryNotice, saveFailed, templates, homepageReady, pendingExclusiveScene, sceneDocumentLoading, externalChangePrompt, undoHistoryNotice, publishNotice, thumbnailsEnabled],
   );
 
   return (

@@ -5,12 +5,14 @@ import { EditorThemeProvider } from "./context/theme-context";
 import { AppRoutes } from "./app-routes";
 import { DiagnosticLogInstaller } from "./components/diagnostic-log-installer";
 import { GlobalParameterDefaultsSync } from "./components/global-parameter-defaults-sync";
+import { SettingsSaveNotice } from "./components/settings-save-notice";
 
 export default function App() {
   return (
     <TooltipProvider>
       <AppSettingsProvider>
         <DiagnosticLogInstaller />
+        <SettingsSaveNotice />
         <EditorThemeProvider>
           <DocumentProvider>
             <GlobalParameterDefaultsSync />

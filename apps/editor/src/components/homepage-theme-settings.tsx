@@ -76,15 +76,13 @@ export function ThemeSettingsFields() {
   const otherNames = (id: string) => themes.filter((theme) => theme.id !== id).map((theme) => theme.name);
 
   const changeColor = (key: ThemeColorKey, value: string) => {
+    let created: string | undefined;
     void updateSettings((next) => {
-      const { forkedName } = setActiveThemeColor(next, key, value);
-      if (forkedName) {
-        setNotice({
-          tone: "info",
-          text: `Created ${forkedName}. Built-in themes stay unchanged.`,
-        });
-      }
-    });
+      created = setActiveThemeColor(next, key, value).forkedName;
+    }).then(() => {
+      if (created) setNotice({ tone: "info", text: `Created ${created}. Built-in themes stay unchanged.` });
+      // The settings notice says why a change was not saved.
+    }, () => undefined);
   };
 
   const importTheme = async () => {
@@ -96,7 +94,7 @@ export function ThemeSettingsFields() {
       return;
     }
     let importedName = parsed.name;
-    await updateSettings((next) => {
+    const saved = await updateSettings((next) => {
       importedName = uniqueThemeName(
         parsed.name,
         listEditorThemes(next.customEditorThemes).map((theme) => theme.name),
@@ -104,8 +102,9 @@ export function ThemeSettingsFields() {
       const id = newCustomThemeId();
       next.customEditorThemes.push({ id, name: importedName, colors: themeColorOverrides(parsed.colors) });
       next.editorTheme = id;
-    });
-    setNotice({ tone: "info", text: `Imported ${importedName}.` });
+    }).then(() => true, () => false);
+    // The settings notice says why.
+    if (saved) setNotice({ tone: "info", text: `Imported ${importedName}.` });
   };
 
   return (

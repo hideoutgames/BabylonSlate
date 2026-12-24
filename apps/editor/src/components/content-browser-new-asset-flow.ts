@@ -245,9 +245,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
       // rescan every root while the new tile waits.
       noteAssetsCreated();
       revealCreatedAsset(created);
-      if (type === "Scene" || type === "Code" || type === "DataDefinition" || type === "DataTree" || type === "TimelineClip2D" || type === "TimelineClip3D") {
-        await openOrFocusDocument(created);
-      }
+      await openOrFocusDocument(created);
     } catch (error) {
       setOperationError(error instanceof Error ? error.message : String(error));
     } finally {
