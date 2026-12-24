@@ -1275,6 +1275,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     () => ({ graphsNeedCompile }),
     [graphsNeedCompile],
   );
+  const sceneDocumentLoading = sceneDocumentLoad !== null;
   const editorShellState = useMemo<EditorShellState>(
     () => ({
       listedProjects,
@@ -1285,12 +1286,13 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       templates,
       homepageReady,
       pendingExclusiveScene,
+      sceneDocumentLoading,
       externalChangePrompt,
       undoHistoryNotice,
       publishNotice,
       thumbnailsEnabled,
     }),
-    [listedProjects, needsReconnect, recoveryAvailable, recoveryNotice, saveFailed, templates, homepageReady, pendingExclusiveScene, externalChangePrompt, undoHistoryNotice, publishNotice, thumbnailsEnabled],
+    [listedProjects, needsReconnect, recoveryAvailable, recoveryNotice, saveFailed, templates, homepageReady, pendingExclusiveScene, sceneDocumentLoading, externalChangePrompt, undoHistoryNotice, publishNotice, thumbnailsEnabled],
   );
 
   return (
