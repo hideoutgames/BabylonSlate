@@ -2,10 +2,13 @@ import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
+import type { SerializedScene } from "../packages/core/src/index.ts";
 import { FEATURE_TEST_PROFILE_VIEWS } from "../apps/editor/src/lib/feature-test/layout";
 import { glLiveObjects, installGlMemoryLedger, readGlMemoryLedger } from "./gl-memory-ledger";
 import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
 import { distribution, graphicsAdapter } from "./play-performance-fixture";
+import { setPreviewScene } from "./preview-parity";
+import { renderScaleWorkloads } from "./render-scale-workloads";
 import {
   createFeatureTestProject,
   FEATURE_TEST_SCENES,
@@ -23,7 +26,9 @@ import {
  * frames. It records one JSON report and asserts only that the route ran
  * cleanly; it never asserts a frame rate.
  *
- * Env: HAPTIC_PERF_SCENES (comma list of main|stress|world|lights|2d, default main,stress),
+ * Env: HAPTIC_PERF_SCENES (comma list of main|stress|world|lights|2d, default main,stress, or none with workloads),
+ *      HAPTIC_PERF_WORKLOADS (comma list of `name:count`, e.g. `static:20000,crowd:200`: scenes built at that scale over a
+ *      Feature Test scene's assets, `render-scale-workloads.ts`, each measured as a scene is),
  *      HAPTIC_PERF_SAMPLE_MS (default 15000), HAPTIC_PERF_SAMPLES (default 2),
  *      HAPTIC_PERF_EDITOR_SAMPLES (default HAPTIC_PERF_SAMPLES: the editor viewport's windows),
  *      HAPTIC_PERF_WARMUP_MS (default 10000), HAPTIC_PERF_SETTLE_MS (default 5000),
@@ -198,7 +203,9 @@ async function mark(page: Page, label: string, live = false): Promise<void> {
   if (!MEMORY) return;
   marks.push({ label, epochMs: Date.now(), ...(live ? { live: await glLiveObjects(page, 4 * 1024 ** 2) } : {}) });
 }
-const SCENES = (process.env.HAPTIC_PERF_SCENES ?? "main,stress")
+/** Scenes far larger than the starter's, measured as its scenes are (`render-scale-workloads.ts`). */
+const WORKLOADS = renderScaleWorkloads(process.env.HAPTIC_PERF_WORKLOADS ?? "");
+const SCENES = (process.env.HAPTIC_PERF_SCENES ?? (WORKLOADS.length ? "" : "main,stress"))
   .split(",")
   .map((scene) => scene.trim())
   .filter((scene): scene is FeatureTestSceneName => scene in FEATURE_TEST_SCENES);
@@ -904,6 +911,19 @@ async function waitForSceneView(page: Page): Promise<void> {
   await expect(panel).toHaveAttribute("aria-busy", "false", { timeout: 180_000 });
 }
 
+/** Replaces the open scene's content with the workload's and waits for the editor to draw it. */
+async function buildWorkload(page: Page, workload: (typeof WORKLOADS)[number]): Promise<void> {
+  const source = await page.evaluate(() =>
+    (globalThis as unknown as { __hapticTest: { activeSceneContent(): SerializedScene | null } }).__hapticTest.activeSceneContent());
+  if (!source) throw new Error(`No open scene to build ${workload.label} from.`);
+  const pristine = workloadSources.get(workload.source) ?? source;
+  workloadSources.set(workload.source, pristine);
+  await setPreviewScene(page, workload.build(workload.count, pristine), 180_000);
+  await waitForSceneView(page);
+}
+/** Each source scene as the starter made it: a second workload of the same source opens the first one's content. */
+const workloadSources = new Map<FeatureTestSceneName, SerializedScene>();
+
 test.skip(!ENABLED, "FeatureTest performance route; set HAPTIC_PERF_FEATURE_TEST=1 to run it.");
 
 /** Stops the process sampler and writes the memory timeline, `<out>.memory.json`. */
@@ -953,7 +973,7 @@ async function turnOnLargeWorldRendering(page: Page): Promise<void> {
   await expect(page.getByRole("dialog", { name: "Project Settings" })).toBeHidden();
 }
 test("FeatureTest performance route", async ({ page }, testInfo) => {
-  test.setTimeout(20 * 60_000 + SCENES.length * PLAYS * (SAMPLES * SAMPLE_MS * 2 + WARMUP_MS + SETTLE_MS + 5 * 60_000));
+  test.setTimeout(20 * 60_000 + (SCENES.length + WORKLOADS.length) * PLAYS * (SAMPLES * SAMPLE_MS * 2 + WARMUP_MS + SETTLE_MS + 5 * 60_000));
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   // A failed load reports itself on the console, not as a page error: keep the last ones for the failure message.
@@ -991,11 +1011,16 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
   const adapter = await graphicsAdapter(page);
 
   const scenes: Record<string, unknown> = {};
-  for (const scene of SCENES) {
+  const targets = [
+    ...SCENES.map((scene) => ({ scene: scene as string, open: scene, workload: null })),
+    ...WORKLOADS.map((workload) => ({ scene: workload.label, open: workload.source, workload })),
+  ];
+  for (const { scene, open, workload } of targets) {
     let step = "opening it";
     try {
       await mark(page, `${scene}: open`);
-      const { readyMs: sceneReadyMs, loadRetries } = await openFeatureTestScene(page, scene);
+      const { readyMs: sceneReadyMs, loadRetries } = await openFeatureTestScene(page, open, undefined, { discardUnsaved: workload !== null });
+      if (workload) await buildWorkload(page, workload);
       await mark(page, `${scene}: ready`);
       await page.waitForTimeout(SETTLE_MS);
       await mark(page, `${scene}: editor settled`, true);
@@ -1054,7 +1079,7 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
     viewportCss: page.viewportSize(),
     adapter,
     env: {
-      SCENES, SAMPLE_MS, SAMPLES, EDITOR_SAMPLES, WARMUP_MS, SETTLE_MS, QUALITY, FRAMECAP, LARGE_WORLD, PLAYS, COMMANDS, GPU_BUSY, STUB_DRAWS, VERIFY_SCOPED, VERIFY_DRAW_LISTS,
+      SCENES, WORKLOADS: WORKLOADS.map(({ label }) => label), SAMPLE_MS, SAMPLES, EDITOR_SAMPLES, WARMUP_MS, SETTLE_MS, QUALITY, FRAMECAP, LARGE_WORLD, PLAYS, COMMANDS, GPU_BUSY, STUB_DRAWS, VERIFY_SCOPED, VERIFY_DRAW_LISTS,
       DEVICE: DEVICE?.[0] ?? null, VIEWS, GPU_PASSES, VARIANTS, VERIFY_SNAPSHOTS,
     },
     phases: { createToInteractiveMs, bootAndCreateLongTasks, encodeWaitMs, reopenToInteractiveMs },
@@ -1068,6 +1093,6 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
   await testInfo.attach("feature-test-perf", { body, contentType: "application/json" });
   console.log(`[feature-test-perf] ${JSON.stringify(report)}`);
 
-  expect(SCENES.length).toBeGreaterThan(0);
+  expect(targets.length).toBeGreaterThan(0);
   expect(pageErrors).toEqual([]);
 });
