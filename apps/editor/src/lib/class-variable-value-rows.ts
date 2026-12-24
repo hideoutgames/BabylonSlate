@@ -168,8 +168,9 @@ export function classVariableValueRows(input: {
     const defaults = (ofPrefab ?? ofClass).shown;
     const built = rowsOf(value, write);
     // Stored though it reads as the Class's: a value it no longer takes, or one the Class has come to have since. Reset removes it.
-    const pinned = has && (!fits || (!ofPrefab && sameValue(value, variable.defaultValue)))
-      ? { overridden: true, onReset: () => input.update(variable.id, ofPrefab ? copied : undefined) } : {};
+    const ownValue = has && (copied === undefined || !sameValue(stored[variable.id], copied));
+    const pinned = ownValue && (!fits || (copied === undefined && sameValue(value, variable.defaultValue)))
+      ? { overridden: true, onReset: () => input.update(variable.id, copied) } : {};
     built.forEach((row, index) => rows.push({
       ...row,
       id: `${input.idPrefix}-var-${variable.id}${index ? `-${index}` : ""}`,

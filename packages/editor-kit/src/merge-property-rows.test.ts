@@ -153,6 +153,8 @@ describe("mergePropertyRows", () => {
     own.onReset!();
     expect(writes.map((write) => write.mock.calls)).toEqual([[], [[3]], []]);
     expect(onReset).toHaveBeenCalledTimes(1);
+    // Disabled (a size its layout sets), an item's own value is not reset alone, so not here either.
+    expect(merge({ ...classRow(5, 3), disabled: true } as PropertyRow, classRow(5, 3)).onReset).toBeUndefined();
     // An item that follows nothing makes it a plain row.
     expect(merge(classRow(1, 1), { ...classRow(1, 1), inherits: undefined } as PropertyRow).inherits).toBeUndefined();
   });

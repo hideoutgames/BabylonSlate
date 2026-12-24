@@ -524,6 +524,12 @@ export function hasOwnValue(row: PropertyRow): boolean {
   return row.overridden ?? !isAtDefault(row);
 }
 
+/** Whether a row can have a Reset: not without a default, nor while disabled unless it holds an override to drop (`onReset`). */
+export function offersReset(row: PropertyRow): boolean {
+  if (row.disabled) return row.overridden === true && row.onReset !== undefined;
+  return hasDefault(row) || row.onReset !== undefined;
+}
+
 /** What the row's Reset does: back to its default, or no override any more. */
 export function resetRow(row: PropertyRow): void {
   if (row.onReset) return row.onReset();
@@ -1288,8 +1294,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
 }
 
 function rowResetButton(row: PropertyRow, name: string) {
-  const dormant = row.overridden === true && row.onReset !== undefined;
-  if (!(hasDefault(row) || row.onReset) || (row.disabled && !dormant) || (row.kind === "text" && row.readOnly) || (row.kind === "custom" && !row.onChange)) return null;
+  if (!offersReset(row) || (row.kind === "text" && row.readOnly) || (row.kind === "custom" && !row.onChange)) return null;
   return (
     <ResetButton
       name={name}

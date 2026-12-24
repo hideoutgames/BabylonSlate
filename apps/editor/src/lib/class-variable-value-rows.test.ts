@@ -75,6 +75,19 @@ describe("Class variable value rows", () => {
     expect(rowsOf(speed, 9, "fast").row("number", "Speed")).toMatchObject({ defaultValue: 1 });
   });
 
+  it("offers Reset on a stored value that reads as the Class's: an equal one, or one the variable no longer takes", () => {
+    const speed = { name: "Speed", typeId: "float", defaultValue: 1 };
+    for (const stored of [1, "fast"]) {
+      const { row, written } = rowsOf(speed, stored);
+      expect(row("number", "Speed")).toMatchObject({ value: 1, inherits: true, overridden: true });
+      row("number", "Speed").onReset!();
+      expect(written).toEqual([undefined]);
+    }
+    // One a component only holds as its Prefab's copy is not its own.
+    for (const copy of [1, "fast"]) expect(rowsOf(speed, copy, copy).row("number", "Speed").overridden).toBeUndefined();
+    expect(rowsOf(speed).row("number", "Speed").overridden).toBeUndefined();
+  });
+
   it("asks for an Asset of the field's type and writes the pick into that field alone", () => {
     const { row, written, picks } = rowsOf({ name: "Stats", typeId: "struct", typeClassId: "stats" }, { "f-speed": 7, "f-icon": "" });
     row("asset", "Stats Icon").onPick();
