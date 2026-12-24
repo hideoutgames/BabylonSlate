@@ -3,7 +3,6 @@ import {
   createActor,
   createDefaultScene,
   createDefaultSceneSettings,
-  createMeshComponent,
   deformerBindings,
   identitySerializedTransform,
   normalizeMaterialInstanceOverrides,
@@ -25,21 +24,12 @@ import {
   type SerializedComponent,
   type SerializedScene,
   type SerializedTransform,
-  type ViewportMode,
 } from "@haptic/core";
 import type { TreeDropPlacement } from "@haptic/editor-kit";
 import { moveIdsRelativeTo } from "./move-ids-relative-to";
 import { withInheritedOverrides } from "./component-overrides";
 
 export const PREFAB_ROOT_ID = "prefab-root";
-
-/**
- * What New Asset authors on a new Prefab or world Actor Class: the box in 3D, nothing in a 2D scene or Scene Layer.
- * Only creation uses it; a Class that never authored components has none anywhere, as Play spawns none.
- */
-export function defaultPrefabComponents(viewportMode: ViewportMode = "3d"): SerializedComponent[] {
-  return viewportMode === "2d" ? [] : [createMeshComponent("prefab-mesh", "box")];
-}
 
 /** The authored list, including an empty one; undefined when the graph never authored components. */
 export function authoredPrefabComponents(

@@ -31,7 +31,6 @@ import {
 import {
   PREFAB_ROOT_ID,
   authoredPrefabComponents,
-  defaultPrefabComponents,
   instantiatePrefabComponents,
   mergePrefabComponents,
   prefabComponentsFromGraph,
@@ -57,11 +56,6 @@ describe("prefabComponentsFromGraph", () => {
   it("shows no components for a class that never authored any, as Play spawns none", () => {
     expect(prefabComponentsFromGraph({})).toEqual([]);
     expect(prefabComponentsFromGraph(null)).toEqual([]);
-  });
-
-  it("creates the box in 3D and nothing in a 2D scene or Scene Layer", () => {
-    expect(defaultPrefabComponents("3d").map((component) => component.properties.meshKind)).toEqual(["box"]);
-    expect(defaultPrefabComponents("2d")).toEqual([]);
   });
 
   it("reports whether a graph authored components at all", () => {

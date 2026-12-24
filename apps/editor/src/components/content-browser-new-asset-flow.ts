@@ -19,7 +19,6 @@ import {
   ASSETS_ROOT,
   isNewAssetNameTaken,
   openScenePhysicsWorld,
-  openSceneViewportMode,
   type CreatableAssetType,
 } from "../lib/content-browser-helpers";
 import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-ui";
@@ -229,7 +228,6 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
                 classIdForPath: classIdForGraphPath,
               })
             : undefined,
-        viewportMode: type === "Prefab" || type === "Class" ? openSceneViewportMode(getOpenDocuments(), activeDocumentId) : undefined,
         physicsWorld: type === "Class" ? openScenePhysicsWorld(getOpenDocuments(), activeDocumentId) : undefined,
         timelineAsset,
         skeletonGuid: type === "AnimationGraph3D" || type === "BlendSpace" ? newSkeleton : undefined,
