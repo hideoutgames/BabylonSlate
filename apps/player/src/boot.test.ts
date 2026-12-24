@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createActor, createText2DComponent, createDefaultWaterDefinition, createDefaultScene, createDefaultRenderTargetCaptureProperties, DEFAULT_RENDER_PROJECT_SETTINGS,
   SaveGameService, createSaveStorageClient, type SaveGameConfiguration, type SaveGameStorage, type Text2DFontMetricsTable, type Text2DLayoutFonts,
@@ -181,6 +183,21 @@ describe("player startup and Stop ownership", () => {
     expect(loads(dead)).toBe(0);
     expect(TestWorker.instances).toHaveLength(3);
     expect(loads(TestWorker.instances[2]!)).toBe(1);
+  });
+
+  it("lists prints under Stats in the page's overlay column, so an opened Stats never stands behind them", async () => {
+    const { game, canvas } = await fixture();
+    // The page an exported game and Preview Build open.
+    const page = new DOMParser().parseFromString(readFileSync(path.resolve(process.cwd(), "apps/player/index.html"), "utf8"), "text/html");
+    const column = document.importNode(page.getElementById("player-overlays")!, true);
+    canvas.parentElement!.append(column);
+    sessions.push(startPlayer({ game, canvas }));
+    TestWorker.instances[0]!.command({ channel: "command", payload: { type: "print", message: "Hello", key: "", duration: 5 } });
+    const stats = column.querySelector('[data-testid="player-hud"]')!;
+    const prints = column.querySelector<HTMLElement>('[data-testid="print-overlay"]')!;
+    expect(prints.textContent).toBe("Hello");
+    expect(stats.compareDocumentPosition(prints) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(prints.style.position).toBe("");
   });
 
   it("awaits the correlated Preview pause boundary before render-only capture and neutralizes modal gamepad input", async () => {

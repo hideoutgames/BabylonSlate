@@ -30,7 +30,7 @@ export function mountPlayerPrintOverlay(parent: HTMLElement): {
   const host = document.createElement("div");
   host.dataset.testid = "print-overlay";
   host.style.cssText =
-    "position:fixed;top:3.5rem;left:12px;max-width:min(60%,40rem);max-height:50dvh;overflow:hidden;z-index:40;display:flex;flex-direction:column;align-items:flex-start;gap:2px;pointer-events:none;";
+    "max-width:min(60%,40rem);max-height:50dvh;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;gap:2px;pointer-events:none;";
   parent.appendChild(host);
 
   let entries: PrintHudEntry[] = [];

@@ -507,7 +507,8 @@ function initializePlayer(
   };
   own(releaseConsole);
   handle.scheduler.invalidate("play");
-  const printHud = mountPlayerPrintOverlay(canvas.parentElement ?? canvas);
+  // Under Stats, in the page's overlay column (`index.html`).
+  const printHud = mountPlayerPrintOverlay(document.getElementById("player-overlays") ?? canvas.parentElement ?? canvas);
   own(() => printHud.dispose());
   /**
    * Locks the framebuffer the output settings ask for (a pixelated one extended past the design size follows the root),
