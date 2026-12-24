@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import { readEnvironmentTextureInfo } from "./environment-texture";
-import { createImportWorkerClient, IMPORT_WORKER_LINGER_MS, type ImportWorkerHandle } from "./import-worker-client";
+import { createImportWorkerClient, IMPORT_WORKER_ACCEPT_MS, IMPORT_WORKER_LINGER_MS, type ImportWorkerHandle } from "./import-worker-client";
 import { runImportWorkerRequest, type ImportWorkerReply, type ImportWorkerRequest } from "./import-worker-protocol";
 import { buildMinimalGlbFixture } from "./test-support/glb-fixtures";
 import { importByExtension } from "./importers";
@@ -95,6 +95,36 @@ describe("import worker client", () => {
       expect(waiting.terminated).toBe(true);
       await runImport("f.glb", glb, importOptions("f.glb"));
       expect(workers).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts an import over on a new worker when the one that waited has ended without a word, and waits for a busy one", async () => {
+    vi.useFakeTimers();
+    try {
+      const workers: FakeWorker[] = [];
+      const { runImport } = createImportWorkerClient(() => {
+        const worker = new FakeWorker(true);
+        workers.push(worker);
+        return worker;
+      });
+      const glb = buildMinimalGlbFixture();
+      await runImport("a.glb", glb, importOptions("a.glb"));
+      workers[0]!.terminated = true;
+      const pending = runImport("b.glb", glb, importOptions("b.glb"));
+      await vi.advanceTimersByTimeAsync(IMPORT_WORKER_ACCEPT_MS);
+      expect((await pending)[0]!.name).toBe("b");
+      expect(workers).toHaveLength(2);
+      // One that accepted the request may take as long as it needs.
+      workers[1]!.postMessage = function (this: FakeWorker, message: unknown) {
+        this.reply({ type: "accepted" });
+        setTimeout(() => void runImportWorkerRequest(structuredClone(message) as ImportWorkerRequest, (reply) => this.reply(reply)), 10 * IMPORT_WORKER_ACCEPT_MS);
+      };
+      const slow = runImport("c.glb", glb, importOptions("c.glb"));
+      await vi.advanceTimersByTimeAsync(10 * IMPORT_WORKER_ACCEPT_MS);
+      expect((await slow)[0]!.name).toBe("c");
+      expect(workers).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }

@@ -16,6 +16,11 @@ function createModuleWorker(): ImportWorkerHandle {
 
 /** How long a worker that finished waits for the next request before it ends. */
 export const IMPORT_WORKER_LINGER_MS = 3_000;
+/**
+ * How long a worker that waited has to accept its next request. WebKit can end an idle worker without an error; the
+ * request then starts over on a new one.
+ */
+export const IMPORT_WORKER_ACCEPT_MS = 2_000;
 
 /**
  * A client's workers. Each request has one to itself, and one that finished takes the next: files are mostly imported
@@ -30,11 +35,12 @@ class ImportWorkers {
     this.create = create;
   }
 
-  take(): ImportWorkerHandle {
+  /** The worker for a request, and whether it waited since an earlier one. */
+  take(): { worker: ImportWorkerHandle; waited: boolean } {
     const worker = this.idle;
     clearTimeout(this.ending);
     this.idle = null;
-    return worker ?? this.create();
+    return worker ? { worker, waited: true } : { worker: this.create(), waited: false };
   }
 
   /** Takes back a worker whose request finished. One waits for the next request; another ends. */
@@ -66,10 +72,12 @@ function runOnWorker(
 ): Promise<Extract<ImportWorkerReply, { type: "imported" | "converted" }>> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const worker = workers.take();
+    const { worker, waited } = workers.take();
     let settled = false;
+    let accepting: ReturnType<typeof setTimeout> | undefined;
     const settle = () => {
       settled = true;
+      clearTimeout(accepting);
       signal?.removeEventListener("abort", cancel);
     };
     const fail = (error: unknown) => {
@@ -82,7 +90,9 @@ function runOnWorker(
     signal?.addEventListener("abort", cancel, { once: true });
     worker.onmessage = (event: MessageEvent<ImportWorkerReply>) => {
       if (settled) return;
+      clearTimeout(accepting);
       const reply = event.data;
+      if (reply.type === "accepted") return;
       if (reply.type === "progress") {
         try { onProgress?.(reply.fraction); } catch (error) { fail(error); }
       } else if (reply.type === "error") fail(new Error(reply.message));
@@ -94,6 +104,11 @@ function runOnWorker(
     };
     worker.onerror = (event) => fail(new Error(event.message || "The import worker failed."));
     worker.onmessageerror = () => fail(new Error("The import worker returned an invalid message."));
+    if (waited) accepting = setTimeout(() => {
+      settle();
+      worker.terminate();
+      void Promise.resolve().then(() => runOnWorker(workers, request, { signal, onProgress })).then(resolve, reject);
+    }, IMPORT_WORKER_ACCEPT_MS);
     // A copy moves to the worker, so the caller's bytes stay readable.
     const bytes = request.bytes.slice();
     try { worker.postMessage({ ...request, bytes }, [bytes.buffer]); }
