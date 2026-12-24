@@ -1384,10 +1384,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(createAsset).toHaveBeenCalledWith("project", "Innkeeper.class.hasset", expect.objectContaining({ parentClass: "DialoguePlayer" }), { pending: true });
   });
 
-  it.each([
-    { mode: "2d", meshKinds: [] },
-    { mode: "3d", meshKinds: ["box"] },
-  ])("starts a new Actor Class with $meshKinds mesh kinds authored while a $mode Scene is the open scene", async ({ mode, meshKinds }) => {
+  it.each(["2d", "3d"])("starts a new Actor Class with no components while a %s Scene is the open scene", async (mode) => {
     installRegistry([]);
     docs.openDocuments = [{ id: "level", ref: { kind: "scene", path: "assets/Level.scene.hasset" }, content: { viewportMode: mode } }];
     const createAsset = vi.fn(async () => ({ ...texture(0), path: "assets/Mover.class.hasset" }));
@@ -1401,10 +1398,10 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
 
     await waitFor(() => expect(createAsset).toHaveBeenCalledOnce());
-    const result = (createAsset.mock.calls[0] as unknown as [string, string, { parentClass: string; payload: { components?: Array<{ properties: { meshKind?: string } }> } }])[2];
+    const result = (createAsset.mock.calls[0] as unknown as [string, string, { parentClass: string; payload: { components?: unknown[] } }])[2];
     expect(result.parentClass).toBe("Actor");
-    // Authored, so Play spawns what the Class shows: never a box the game does not draw.
-    expect(result.payload.components?.map((component) => component.properties.meshKind)).toEqual(meshKinds);
+    // An authored, empty list, so Play spawns what the Class shows.
+    expect(result.payload.components).toEqual([]);
   });
 
   it.each([["2d", "xy"], ["3d", "xz"]])("starts a new Class of NavMesh Actor on the plane of the active Scene's %s Physics World", async (physicsWorld, plane) => {

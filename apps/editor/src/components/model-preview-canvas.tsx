@@ -13,7 +13,6 @@ import {
   attachMaterialPreviewGestures,
   createColliderVisualMesh,
   createGizmoHost,
-  createMaterialPreviewPresenter,
   createModelPreviewScene,
   setSceneRenderSettings,
   installPreviewEnvironment,
@@ -42,6 +41,7 @@ import {
 import { useProjectState } from "../context/document-context";
 import { useOptionalPlay } from "../context/play-context";
 import { useModelColliderSession } from "../context/model-collider-session";
+import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import { useModelSlotMaterials } from "../lib/use-model-slot-materials";
 import { scaleGizmoLinked, scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
@@ -158,7 +158,7 @@ export function ModelPreviewCanvas({
         host = createModelPreviewScene(engine);
         installPreviewEnvironment(host.scene);
         // Nothing here plays an animation, so the frame only changes on the redraws requested below.
-        presenter = createMaterialPreviewPresenter(host, canvas, {
+        presenter = createEditorPreviewPresenter(host, canvas, {
           maxFps: 1,
           onError: setLoadError,
           staticContent: true,

@@ -100,6 +100,7 @@ describe("audio reverb chunk", () => {
       sizeZ: 1,
       bits,
       faces: new Uint8Array(12),
+      fine: Uint8Array.from({ length: 48 }, (_, at) => at >= 12 && at < 36 ? at : 0),
     };
     const packed = encodeAudioReverbChunk({
       dryFallback: false,
@@ -148,10 +149,11 @@ describe("audio reverb chunk", () => {
       probes: [probe],
       occupancy: {
         originX: 0, originY: 0, originZ: 0, voxelX: 2, voxelY: 2, voxelZ: 2, sizeX: 4, sizeY: 1, sizeZ: 1,
-        bits: new Uint8Array([0b0110]), faces: new Uint8Array(12),
+        bits: new Uint8Array([0b0001]), faces: new Uint8Array(12), fine: new Uint8Array(48),
       },
     });
-    const decoded = decodeAudioReverbChunk(packed.subarray(0, packed.byteLength - 12));
+    // The twelve bytes of its faces, and the twelve of its slanted cell.
+    const decoded = decodeAudioReverbChunk(packed.subarray(0, packed.byteLength - 24));
     expect(decoded?.probes).toEqual([probe]);
     expect(decoded?.occupancy).toBeUndefined();
   });
@@ -319,6 +321,135 @@ describe("audio reverb bake", () => {
       const floor = [60, 180, 300, 420, 540].flatMap((x) => [60, 180, 300, 420, 540].map((z) => turn(x, z)));
       expect([degrees, floor.filter(([x, z]) => at(x, 170, z).wet === 0.5).length >= 18]).toEqual([degrees, true]);
     }
+  });
+
+  describe("under slanted roofs", () => {
+    type Triangles = ReturnType<typeof moved>;
+    /** How much of a closed room's reverb a listener hears, 0 to 1, with none in the open around it. */
+    const closedAt = (triangles: Triangles) => {
+      const { occupancy } = decodeAudioReverbChunk(bakeAudioReverb({ triangles }))!;
+      const open = { x: 0, y: 0, z: 0, volume: 1, openness: 1, wet: 0, decay: 0, damping: 0 };
+      return (x: number, y: number, z: number) => interpolateAudioReverb({ x, y, z }, [open], occupancy).wet / 0.5;
+    };
+    /** `triangles` risen by `rise` for each unit along x from `from`: a level slab becomes one half of a pitched roof. */
+    const risen = (triangles: Triangles, rise: number, from: number): Triangles => triangles.map((t) => ({
+      ...t, ay: t.ay + (t.ax - from) * rise, by: t.by + (t.bx - from) * rise, cy: t.cy + (t.cx - from) * rise,
+    }));
+    /** A pitched roof over (0, 0) to (width, length) whose underside stands at `eaves` over its long sides, with eaves of 30 cm. */
+    const pitchedRoof = (width: number, length: number, eaves: number, rise: number): Triangles => [
+      ...risen(moved(shell(width / 2 + 30, 15, length + 60), -30, eaves, -30), rise, 0),
+      ...risen(moved(shell(width / 2 + 30, 15, length + 60), width / 2, eaves, -30), -rise, width),
+    ];
+    /** Four walls of `height` and, over the short sides, the gables of a roof of that rise. */
+    const gabledWalls = (width: number, length: number, height: number, rise: number): Triangles => [
+      ...[0, width - 15].flatMap((x) => moved(shell(15, height, length), x, 0, 0)),
+      ...[0, length - 15].flatMap((z) => [...moved(shell(width, height, 15), 0, 0, z), ...[z, z + 15].map((at) =>
+        ({ ax: 0, ay: height, az: at, bx: width, by: height, bz: at, cx: width / 2, cy: height + rise * width / 2, cz: at }))]),
+    ];
+    /** `triangles` turned by `degrees` around the middle of a floor of `width` × `length`, which goes to (x, z). */
+    const placed = (triangles: Triangles, width: number, length: number, degrees: number, x: number, z: number) => {
+      const cos = Math.cos(degrees * Math.PI / 180), sin = Math.sin(degrees * Math.PI / 180);
+      const turn = (px: number, pz: number) => [x + (px - width / 2) * cos + (pz - length / 2) * sin, z - (px - width / 2) * sin + (pz - length / 2) * cos] as const;
+      return { turn, triangles: triangles.map((t) => {
+        const [ax, az] = turn(t.ax, t.az), [bx, bz] = turn(t.bx, t.bz), [cx, cz] = turn(t.cx, t.cz);
+        return { ...t, ax, az, bx, bz, cx, cz };
+      }) };
+    };
+
+    it("bakes an attic as closed wherever the listener fits, and holds as they walk through it", () => {
+      const width = 800, length = 1000, floor = 270;
+      for (const rise of [0.7, 1.2]) for (const degrees of [0, 30]) for (const [x, z] of [[1500, 1500], [1573, 1641]] as const) {
+        const eaves = floor + 40;
+        const house = placed([...gabledWalls(width, length, eaves, rise), ...pitchedRoof(width, length, eaves, rise),
+          ...moved(shell(width, 15, length), 0, floor - 15, 0)], width, length, degrees, x, z);
+        const at = closedAt([...ground(3000), ...house.triangles]);
+        const closed = (px: number, pz: number) => { const [wx, wz] = house.turn(px, pz); return at(wx, floor + 170, wz); };
+        // Up to 30 cm under the roof on both sides.
+        const reach = width / 2 - (170 + 30 - 40) / rise;
+        let spots = 0, whole = 0, jumps = 0;
+        for (let px = width / 2 - reach; px <= width / 2 + reach; px += reach / 5) for (let pz = 40; pz <= length - 50; pz += 10) {
+          spots += 1;
+          if (closed(px, pz) === 1) whole += 1;
+          if (Math.abs(closed(px, pz + 10) - closed(px, pz)) > 0.3) jumps += 1;
+        }
+        expect([rise, degrees, x, whole / spots > 0.97, jumps / spots < 0.01]).toEqual([rise, degrees, x, true, true]);
+      }
+    });
+
+    it("bakes a hall open to its slanted or vaulted roof as closed", () => {
+      const width = 900, length = 1200, walls = 300;
+      const vault = Array.from({ length: 12 }, (_, step) => [step, step + 1].map((n) => n * Math.PI / 12)
+        .map((angle) => [width / 2 - Math.cos(angle) * width / 2, walls + Math.sin(angle) * width / 2] as const)).flatMap(([a, b]) => [
+        { ax: a![0], ay: a![1], az: 0, bx: b![0], by: b![1], bz: 0, cx: b![0], cy: b![1], cz: length },
+        { ax: a![0], ay: a![1], az: 0, bx: b![0], by: b![1], bz: length, cx: a![0], cy: a![1], cz: length },
+      ]);
+      const ends = [0, length - 15].flatMap((z) => moved(shell(width, walls + width / 2, 15), 0, 0, z));
+      const halls: [string, Triangles][] = [
+        ["pitched", [...gabledWalls(width, length, walls, 0.8), ...pitchedRoof(width, length, walls, 0.8)]],
+        ["vaulted", [...gabledWalls(width, length, walls, 0), ...vault, ...ends]],
+      ];
+      for (const [name, roof] of halls) {
+        const at = closedAt([...ground(3000), ...placed(roof, width, length, 0, 1530, 1470).triangles]);
+        for (const x of [-400, -200, 0, 200, 400]) for (const z of [-540, -270, 0, 270, 540]) {
+          expect([name, x, z, at(1530 + x, 170, 1470 + z)]).toEqual([name, x, z, 1]);
+        }
+      }
+    });
+
+    it("hears a pitched roof on posts, a ramp and the ground beside a gabled house as open", () => {
+      for (const [x, z] of [[1500, 1500], [1573, 1641]] as const) {
+        for (const rise of [0.5, 1]) {
+          const posts = [[0, 0], [785, 0], [0, 985], [785, 985]].flatMap(([px, pz]) => moved(shell(15, 300, 15), px!, 0, pz!));
+          const roof = placed([...posts, ...pitchedRoof(800, 1000, 300, rise)], 800, 1000, 0, x, z);
+          const at = closedAt([...ground(3000), ...roof.triangles]);
+          for (const px of [40, 220, 400, 580, 760]) for (const pz of [60, 280, 500, 720, 940]) {
+            const [wx, wz] = roof.turn(px, pz);
+            expect([rise, x, px, pz, at(wx, 170, wz)]).toEqual([rise, x, px, pz, 0]);
+          }
+          // On top of the roof.
+          for (const px of [100, 390, 700]) {
+            const [wx, wz] = roof.turn(px, 500);
+            expect([rise, x, px, at(wx, 315 + 170 + Math.min(px, 800 - px) * rise, wz)]).toEqual([rise, x, px, 0]);
+          }
+        }
+        const house = placed([...gabledWalls(800, 1000, 270, 1), ...pitchedRoof(800, 1000, 270, 1)], 800, 1000, 0, x, z);
+        const beside = closedAt([...ground(3000), ...house.triangles]);
+        for (const px of [-200, -80, 880, 1000]) for (const pz of [100, 500, 900]) {
+          const [wx, wz] = house.turn(px, pz);
+          expect([x, px, pz, beside(wx, 170, wz)]).toEqual([x, px, pz, 0]);
+        }
+        const ramp = closedAt([...ground(3000), ...risen(moved(shell(600, 15, 300), x, 0, z), 0.7, x)]);
+        for (const along of [-60, 30, 150, 300, 450, 570]) {
+          expect([x, along, ramp(x + along, 170, z - 40)]).toEqual([x, along, 0]);
+          if (along > 0) expect([x, along, ramp(x + along, along * 0.7 + 185, z + 150)]).toEqual([x, along, 0]);
+        }
+      }
+    });
+
+    it("hears the streets of a large town turned off the axes as open", () => {
+      // 300 m across, whose cells are 12.5 × 18.75 m: boxes of 10 × 6 × 10 m, 8 m apart, around the middle.
+      for (const degrees of [15, 45]) {
+        const places = Array.from({ length: 49 }, (_, n) => [(n % 7 - 3) * 1800, (Math.floor(n / 7) - 3) * 1800] as const);
+        const cos = Math.cos(degrees * Math.PI / 180), sin = Math.sin(degrees * Math.PI / 180);
+        const turn = (px: number, pz: number) => [15000 + px * cos + pz * sin, 15000 - px * sin + pz * cos] as const;
+        const at = closedAt([...ground(30_000), ...places.flatMap(([px, pz]) => placed(shell(1000, 600, 1000).triangles, 1000, 1000, degrees, ...turn(px, pz)).triangles)]);
+        const heard = places.flatMap(([px, pz]) => [-300, 0, 300].flatMap((along) => [[px + 900, pz + along], [px + 600, pz + along], [px + along, pz + 900]]))
+          .map(([px, pz]) => { const [wx, wz] = turn(px!, pz!); return at(wx, 170, wz); });
+        expect([degrees, heard.filter((closed) => closed > 0).length]).toEqual([degrees, 0]);
+      }
+    });
+
+    it("keeps a level full of slanted walls within the chunk's budget", () => {
+      // 46 × 32 m and 46 m tall, with zigzag walls 2 m apart: more slanted cells than the chunk holds closely.
+      const walls = Array.from({ length: 21 }, (_, n) => n * 200).flatMap((x) => Array.from({ length: 8 }, (_, n) => n * 400).flatMap((z, turn) => {
+        const from = turn % 2 ? x + 400 : x, to = turn % 2 ? x : x + 400;
+        return [{ ax: from, ay: 0, az: z, bx: to, by: 0, bz: z + 400, cx: to, cy: 4600, cz: z + 400 },
+          { ax: from, ay: 0, az: z, bx: to, by: 4600, bz: z + 400, cx: from, cy: 4600, cz: z }];
+      }));
+      const bytes = bakeAudioReverb({ triangles: walls });
+      expect(bytes.byteLength).toBeLessThanOrEqual(REVERB_CHUNK_BUDGET_BYTES);
+      expect(decodeAudioReverbChunk(bytes)?.occupancy).toBeDefined();
+    });
   });
 
   it("hears a slope under the open sky as open, and rooms without a roof", () => {

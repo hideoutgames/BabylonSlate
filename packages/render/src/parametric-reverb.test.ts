@@ -2,19 +2,57 @@ import { describe, expect, it } from "vitest";
 import {
   AUDIO_REVERB_ALLPASS_COUNT,
   AUDIO_REVERB_COMB_COUNT,
+  encodeAudioReverbChunk,
+  normalizeAudioPayload,
 } from "@haptic/assets";
+import { FakeAudioPlaybackBackend } from "./audio-playback-backend";
+import { AudioService } from "./audio-service";
 import {
   connectParametricReverb,
   parametricReverbTopology,
 } from "./parametric-reverb";
 
-/** A parameter holding what it was last told to reach, and whether it glides there. */
-type MockParam = { value: number; glides: boolean; setValueAtTime: (value: number, at: number) => void; setTargetAtTime: (value: number, at: number, glide: number) => void };
-const mockParam = (): MockParam => ({
-  value: 0, glides: false,
-  setValueAtTime(value) { this.value = value; this.glides = false; },
-  setTargetAtTime(value, _at, glide) { this.value = value; this.glides = glide > 0; },
-});
+/** A parameter: `value` is what it was last told to reach, `now` where it is on its way there. */
+class MockParam {
+  now = 0;
+  private target = 0;
+  private glide = 0;
+  private later: { value: number; at: number } | null = null;
+  /** What this moment's changes started from: Web Audio's cancel at a time takes back what was set at that very time. */
+  private before: { at: number; now: number; target: number; glide: number } | null = null;
+  constructor(private readonly clock: { currentTime: number }) {}
+  get value(): number { return this.target; }
+  set value(value: number) { this.target = this.now = value; this.glide = 0; }
+  get glides(): boolean { return this.glide > 0; }
+  setValueAtTime(value: number, at: number): void {
+    if (at > this.clock.currentTime) this.later = { value, at };
+    else {
+      this.keep();
+      this.value = value;
+    }
+  }
+  setTargetAtTime(value: number, ...[, glide]: [at: number, glide: number]): void { this.keep(); this.target = value; this.glide = glide; }
+  cancelScheduledValues(at: number): void {
+    if (this.later && this.later.at >= at) this.later = null;
+    if (!this.before || this.before.at < at) return;
+    const { now, target, glide } = this.before;
+    Object.assign(this, { now, target, glide });
+    this.before = null;
+  }
+  private keep(): void {
+    const at = this.clock.currentTime;
+    if (this.before?.at !== at) this.before = { at, now: this.now, target: this.target, glide: this.glide };
+  }
+  /** Moves on by `seconds`, as Web Audio's exponential approach. */
+  step(seconds: number): number {
+    if (this.later && this.later.at <= this.clock.currentTime) {
+      this.value = this.later.value;
+      this.later = null;
+    }
+    if (this.glide > 0) this.now += (this.target - this.now) * (1 - Math.exp(-seconds / this.glide));
+    return this.now;
+  }
+}
 
 type MockNode = {
   kind: string;
@@ -29,12 +67,13 @@ type MockNode = {
 };
 
 function mockAudioGraph(): {
-  context: BaseAudioContext;
+  context: BaseAudioContext & { currentTime: number };
   input: AudioNode;
   output: AudioNode;
   nodes: MockNode[];
 } {
   const nodes: MockNode[] = [];
+  const clock = { currentTime: 12 };
   const create = (kind: string): MockNode => {
     const node: MockNode = {
       kind,
@@ -46,10 +85,10 @@ function mockAudioGraph(): {
       disconnect(dest) {
         this.connections = dest ? this.connections.filter((node) => node !== dest) : [];
       },
-      gain: mockParam(),
+      gain: new MockParam(clock),
       delayTime: { value: 0 },
       type: "",
-      frequency: mockParam(),
+      frequency: new MockParam(clock),
       // Web Audio's default.
       Q: { value: 1 },
     };
@@ -57,12 +96,11 @@ function mockAudioGraph(): {
     return node;
   };
   return {
-    context: {
-      currentTime: 12,
+    context: Object.assign(clock, {
       createGain: () => create("gain"),
       createDelay: () => create("delay"),
       createBiquadFilter: () => create("filter"),
-    } as unknown as BaseAudioContext,
+    }) as unknown as BaseAudioContext & { currentTime: number },
     input: create("input") as unknown as AudioNode,
     output: create("output") as unknown as AudioNode,
     nodes,
@@ -81,6 +119,187 @@ function lowpassPeak(frequency: number, qDb: number, sampleRate = 48_000): numbe
   }
   return peak;
 }
+
+const SAMPLE_RATE = 24_000;
+
+/**
+ * Runs a mock graph sample by sample, on from where the last call left it: what reaches the output in `seconds` while
+ * `signal` (by the time since the call) enters it. Low-passes follow Web Audio's biquad, whose Q is in dB.
+ */
+function player(graph: ReturnType<typeof mockAudioGraph>): (seconds: number, signal: (time: number) => number) => Float64Array {
+  const inputs = new Map<MockNode, MockNode[]>(graph.nodes.map((node) => [node, []]));
+  for (const node of graph.nodes) for (const next of node.connections) inputs.get(next)!.push(node);
+  const state = new Map(graph.nodes.map((node) => [node, { out: 0, at: 0, line: new Float64Array(SAMPLE_RATE / 10), x1: 0, x2: 0, y1: 0, y2: 0 }]));
+  // Every node after the ones that feed it; a delay's output is known before its input, which closes the loops.
+  const order: MockNode[] = [];
+  const visit = (node: MockNode) => {
+    if (order.includes(node)) return;
+    if (node.kind !== "delay") for (const input of inputs.get(node)!) if (input.kind !== "delay") visit(input);
+    order.push(node);
+  };
+  const delays = graph.nodes.filter((node) => node.kind === "delay");
+  for (const node of graph.nodes) if (node.kind !== "delay") visit(node);
+  const entering = (node: MockNode) => inputs.get(node)!.reduce((sum, input) => sum + state.get(input)!.out, 0);
+  const input = graph.input as unknown as MockNode, output = graph.output as unknown as MockNode;
+  return (seconds, signal) => {
+    const heard = new Float64Array(Math.round(seconds * SAMPLE_RATE));
+    for (let sample = 0; sample < heard.length; sample += 1) {
+      for (const node of delays) {
+        const held = state.get(node)!;
+        held.out = held.line[(held.at - Math.round(node.delayTime.value * SAMPLE_RATE) + held.line.length) % held.line.length]!;
+      }
+      for (const node of order) {
+        const held = state.get(node)!, x = node === input ? signal(sample / SAMPLE_RATE) : entering(node);
+        if (node.kind === "gain") held.out = x * node.gain.step(1 / SAMPLE_RATE);
+        else if (node.kind === "filter") {
+          const w0 = 2 * Math.PI * node.frequency.step(1 / SAMPLE_RATE) / SAMPLE_RATE, cos = Math.cos(w0);
+          const alpha = Math.sin(w0) / (2 * 10 ** (node.Q.value / 20)), b = (1 - cos) / 2;
+          held.out = (b * x + 2 * b * held.x1 + b * held.x2 + 2 * cos * held.y1 - (1 - alpha) * held.y2) / (1 + alpha);
+          held.x2 = held.x1; held.x1 = x; held.y2 = held.y1; held.y1 = held.out;
+        } else held.out = x;
+      }
+      for (const node of delays) {
+        const held = state.get(node)!;
+        held.line[held.at] = entering(node);
+        held.at = (held.at + 1) % held.line.length;
+      }
+      heard[sample] = state.get(output)!.out;
+      graph.context.currentTime += 1 / SAMPLE_RATE;
+    }
+    return heard;
+  };
+}
+
+/** How loud `heard` is from `from` to `to` seconds. */
+function loudness(heard: Float64Array, from: number, to: number): number {
+  const part = heard.subarray(Math.round(from * SAMPLE_RATE), Math.round(to * SAMPLE_RATE));
+  return Math.sqrt(part.reduce((sum, value) => sum + value * value, 0) / part.length);
+}
+
+const silence = () => 0;
+/** A tenth of a second of a low tone, which starts and ends softly. */
+const tone = (time: number) => time < 0.1 ? Math.sin(2 * Math.PI * 220 * time) * Math.sin(Math.PI * time / 0.1) : 0;
+
+describe("the tail of the reverb", () => {
+  /** A closed room at x = 0 and the open at x = 1000, as a listener standing there hears them. */
+  const ROOM = { x: 0, wet: 0.5, decay: 0.7, damping: 0.7 }, OPEN = { x: 1000, wet: 0.2, decay: 0.3, damping: 0.4 };
+
+  /** A service whose reverb profile drives a graph, with the listener in the room and "echo" playing into the reverb. */
+  async function session(maxVoices?: number) {
+    const graph = mockAudioGraph();
+    const reverb = connectParametricReverb(graph.context, graph.input, graph.output);
+    const backend = new class extends FakeAudioPlaybackBackend {
+      profiles = 0;
+      override setReverbProfile(profile: { wet: number; decay: number; damping: number }): boolean {
+        this.profiles += 1;
+        reverb.setProfile(profile);
+        return super.setReverbProfile(profile);
+      }
+    }();
+    const service = new AudioService({ backend, ...(maxVoices ? { maxVoices } : {}) });
+    const audio = (audioChannelGuid: string | null) => normalizeAudioPayload({ volume: 1, audioChannelGuid });
+    service.setLibrary({
+      mixerGuid: null,
+      mixers: new Map(),
+      channels: new Map([["echoes", { parentChannelGuid: null, effects: [{ kind: "environmentReverb", enabled: true }] }]]),
+      audio: new Map([["echo", audio("echoes")], ["dry", audio(null)]]),
+      attenuations: new Map(),
+    });
+    for (const guid of ["echo", "dry"]) service.setSourceBytes(guid, new Uint8Array([1]));
+    service.setReverbField(encodeAudioReverbChunk({
+      dryFallback: false, geometryHash: "rooms", probes: [ROOM, OPEN].map((place) => ({ y: 0, z: 0, volume: 1, openness: 0, ...place })),
+    }));
+    service.syncListener({ x: ROOM.x, y: 0, z: 0 });
+    await service.unlockAsync();
+    const start = async (assetGuid: string, voiceId: string) => {
+      service.handleCommand({ type: "playSound", assetGuid, voiceId, volume: 1, frameId: 1 });
+      await service.flush();
+    };
+    await start("echo", "first");
+    return { graph, backend, service, start, play: player(graph) };
+  }
+  type Session = Awaited<ReturnType<typeof session>>;
+
+  /** The reverb after 0.12 s of the tone, had the sound gone on in silence. */
+  const undisturbed = async () => {
+    const { play } = await session();
+    play(0.12, tone);
+    return play(0.8, silence);
+  };
+
+  const endings: [string, (session: Session) => void | Promise<void>][] = [
+    ["ends", ({ backend }) => backend.onVoiceEnded?.("first")],
+    ["is stopped", async ({ service }) => { service.handleCommand({ type: "stopSound", voiceId: "first" }); await service.flush(); }],
+    ["gives way to a sound without reverb at the voice limit", ({ start }) => start("dry", "second")],
+  ];
+  it.each(endings)("dies away as in the room the last sound %s in, wherever the listener goes", async (_, end) => {
+    const last = await session(1);
+    last.play(0.12, tone);
+    await end(last);
+    const sent = last.backend.profiles;
+    const tail = [last.play(0.1, silence)];
+    for (const x of [100, 500, OPEN.x]) {
+      last.service.syncListener({ x, y: 0, z: 0 });
+      tail.push(last.play(0.2, silence));
+    }
+    const whole = Float64Array.from(tail.flatMap((part) => [...part]));
+    // The room's combs keep 0.35 + 0.7 × 0.55 = 0.735 of what they hold each 30 to 44 ms, about 28 dB in 0.4 s.
+    const fall = 20 * Math.log10(loudness(whole, 0, 0.1) / loudness(whole, 0.4, 0.5));
+    expect(fall).toBeGreaterThan(24);
+    expect(fall).toBeLessThan(34);
+    const expected = await undisturbed();
+    for (const from of [0, 0.2, 0.4, 0.6]) {
+      expect(loudness(whole, from, from + 0.1) / loudness(expected, from, from + 0.1)).toBeCloseTo(1, 2);
+    }
+    // Nothing is left to do for a closed reverb, however far the listener walks.
+    expect(last.backend.profiles).toBe(sent);
+    last.service.dispose();
+  });
+
+  /** The first sound ends, and another starts once the listener is in the open: what is heard from then on. */
+  async function another(first: (time: number) => number, second: (time: number) => number) {
+    const both = await session();
+    both.play(0.12, first);
+    both.backend.onVoiceEnded?.("first");
+    const before = both.play(0.05, silence);
+    both.service.syncListener({ x: OPEN.x, y: 0, z: 0 });
+    await both.start("echo", "second");
+    return { before, after: both.play(0.6, second) };
+  }
+
+  it("takes nothing in after the last sound, though the listener had only just changed places", () => {
+    const graph = mockAudioGraph();
+    const reverb = connectParametricReverb(graph.context, graph.input, graph.output);
+    const play = player(graph);
+    reverb.setProfile(ROOM);
+    const open = loudness(play(0.2, tone), 0.05, 0.2);
+    reverb.setProfile(OPEN);
+    play(0.05, silence);
+    reverb.setProfile({ wet: 0, decay: 0, damping: 0 });
+    play(1.5, silence);
+    expect(loudness(play(0.2, tone), 0.05, 0.2) / open).toBeLessThan(1e-3);
+  });
+
+  it("carries on without a click when a new sound starts in another place", async () => {
+    const { before, after } = await another(tone, silence);
+    // How sharply the wave bends: a step in it stands far above the tone.
+    const bend = (heard: Float64Array) => heard.reduce((most, value, at) => at < 2 ? most : Math.max(most, Math.abs(value - 2 * heard[at - 1]! + heard[at - 2]!)), 0);
+    expect(loudness(after, 0, 0.05)).toBeGreaterThan(0);
+    expect(bend(Float64Array.from([...before, ...after])) / bend(before)).toBeLessThan(1.05);
+  });
+
+  it("gives a new sound the reverb of its own place from its first echo on", async () => {
+    const { after } = await another(silence, tone);
+    const graph = mockAudioGraph();
+    connectParametricReverb(graph.context, graph.input, graph.output).setProfile(OPEN);
+    const alone = player(graph);
+    alone(0.2, silence);
+    const expected = alone(0.6, tone);
+    const loudest = expected.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+    expect(loudest).toBeGreaterThan(0.01);
+    expect(after.reduce((most, value, at) => Math.max(most, Math.abs(value - expected[at]!)), 0) / loudest).toBeLessThan(0.01);
+  });
+});
 
 describe("parametric reverb topology", () => {
   it("dies away at every decay and damping a profile can hold", () => {
@@ -145,15 +364,27 @@ describe("parametric reverb topology", () => {
   });
 
   it("glides between two profiles, but opens and closes at once, so a short sound has its reverb", () => {
-    const { context, input, output, nodes } = mockAudioGraph();
+    const { context, input, output } = mockAudioGraph();
     const reverb = connectParametricReverb(context, input, output);
     const wet = (input as unknown as MockNode).connections[0]!;
     const steps = [0.5, 0.2, 0, 0.5].map((gain) => {
+      context.currentTime += 1;
       reverb.setProfile({ wet: gain, decay: gain, damping: gain });
-      const params = [wet.gain, ...nodes.filter((node) => node.kind === "filter").map((node) => node.frequency)];
-      return [wet.gain.value, ...new Set(params.map((param) => param.glides))];
+      return [wet.gain.value, wet.gain.glides];
     });
     expect(steps).toEqual([[0.5, false], [0.2, true], [0, false], [0.5, false]]);
+  });
+
+  it("gives a sound its whole reverb when the listener moves in the same step of the audio clock", () => {
+    const { context, input, output } = mockAudioGraph();
+    const reverb = connectParametricReverb(context, input, output);
+    const wet = (input as unknown as MockNode).connections[0]!;
+    for (const gain of [0.5, 0.48, 0.45]) reverb.setProfile({ wet: gain, decay: gain, damping: gain });
+    expect([wet.gain.now, wet.gain.glides]).toEqual([0.45, false]);
+    // From the next step on, moving glides.
+    context.currentTime += 0.01;
+    reverb.setProfile({ wet: 0.3, decay: 0.3, damping: 0.3 });
+    expect([wet.gain.now, wet.gain.value, wet.gain.glides]).toEqual([0.45, 0.3, true]);
   });
 
   it("adds no dry path, as the host already routes the send bus to the main mix", () => {

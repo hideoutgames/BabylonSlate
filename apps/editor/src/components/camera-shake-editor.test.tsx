@@ -112,6 +112,16 @@ describe("Camera Shake Preview", () => {
     expect(stop().hasAttribute("disabled")).toBe(true);
   });
 
+  it("draws a playing shake as content that plays by itself, and a new Play as something the person did", () => {
+    const frames = stubFrames();
+    render(<CameraShakePreviewPanel {...panel} />);
+    harness.present.mockClear();
+    fireEvent.click(screen.getByTestId("camera-shake-preview-play"));
+    expect(harness.present).toHaveBeenLastCalledWith({ force: true });
+    frames.flush(100);
+    expect(harness.present).toHaveBeenLastCalledWith({ motion: true });
+  });
+
   it("requests no frames while its window is hidden", () => {
     const frames = stubFrames();
     const listeners = new Set<(event: { isVisible: boolean }) => void>();

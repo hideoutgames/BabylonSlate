@@ -51,6 +51,7 @@ describe("EngineSettingsForm Reset", () => {
     ["interface", "Compact Mode", { compactMode: false, debugMode: true }, { debugMode: true }],
     ["focus", "Scene — Design", { focusKeepPanels: { scene: [], graph: [] } }, { focusKeepPanels: { graph: [] } }],
     ["debugger", "Pause on Play", { debuggerDefaults: { pauseOnPlay: true, keepSimulationChanges: true } }, { debuggerDefaults: { keepSimulationChanges: true } }],
+    ["debugger", "Play Toolbar", { debuggerDefaults: { playToolbar: false, pauseOnPlay: true } }, { debuggerDefaults: { pauseOnPlay: true } }],
     ["debugger", "Keep Simulation Changes", { debuggerDefaults: { keepSimulationChanges: true } }, {}],
     ["scalability", "Water Quality",
       { scalability: { quality: { water: { profile: "low", preset: "low" }, textures: { profile: "ultra", preset: "ultra" } } } },

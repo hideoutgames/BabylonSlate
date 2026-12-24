@@ -40,6 +40,12 @@ export function DebuggerSettingsFields({ settings, onChange }: {
         </LabelHint>
         <Switch id="setting-pause-on-play" checked={defaults.pauseOnPlay} onCheckedChange={(pauseOnPlay) => update({ pauseOnPlay })} />
       </SettingsField>
+      <SettingsField name="Play Toolbar" orientation="horizontal" reset={debuggerReset("playToolbar")}>
+        <LabelHint hint="Off hides the toolbar over the game during Play: stop with Esc, or on a touch device with a double tap on the game.">
+          <FieldLabel htmlFor="setting-play-toolbar">Play Toolbar</FieldLabel>
+        </LabelHint>
+        <Switch id="setting-play-toolbar" checked={defaults.playToolbar} onCheckedChange={(playToolbar) => update({ playToolbar })} />
+      </SettingsField>
     </SettingsSection>
     <SettingsSection id="profiler" title="Profiler">
       <SettingsField name="Recording Duration (Seconds)" reset={debuggerReset("profileDurationSeconds")}>

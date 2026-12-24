@@ -111,6 +111,7 @@ function BlendSpacePreview3D({ api }: { api: IDockviewPanelProps["api"] }) {
           showBones={showBones}
           getState={session.getState}
           subscribe={session.subscribe}
+          changes={() => session.changes}
           emptyText={payload.skeletonGuid ? "No Model is on the Blend Space's Skeleton." : "Set the Blend Space's Skeleton to preview it."}
           active={active}
           data-testid="blend-space-preview-3d"

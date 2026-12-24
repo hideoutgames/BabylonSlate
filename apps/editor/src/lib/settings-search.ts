@@ -329,6 +329,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
     ["session", "Session", [
       ["Pause on Errors", "setting-pause-simulation-on-errors"],
       ["Pause on Play", "setting-pause-on-play"],
+      ["Play Toolbar", "setting-play-toolbar"],
     ]],
     ["profiler", "Profiler", [
       ["Recording Duration (Seconds)", "setting-profile-duration"],

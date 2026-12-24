@@ -51,6 +51,8 @@ export interface RenderingSceneContext {
   environmentRows: PropertyRow[];
   /** The Scene's LUT Texture picker, and how its row names a Texture. */
   lut: LutRowParts;
+  /** The Inspector's property filter, while it finds single rows of the section rather than its title. */
+  filter?: (text: string) => boolean;
 }
 
 export interface RenderingSettingsSection {
@@ -66,6 +68,8 @@ export interface RenderingSettingsSection {
    * these sections in this list's order, with the title, and filters by
    * `searchText`, which each fields module derives from its own rows. The
    * rows follow the owner's values until overridden (`PropertyRow.inherits`).
+   * A section found by a row shows whole, except Post-Processing, whose many
+   * rows the filter picks from (`context.filter`).
    */
   scene?: { searchText: string; render: (context: RenderingSceneContext) => ReactNode };
 }
@@ -146,13 +150,14 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     ),
     scene: {
       searchText: RENDER_EFFECTS_SEARCH_TEXT,
-      render: ({ render, settings, setSettings, lut }) => (
+      render: ({ render, settings, setSettings, lut, filter }) => (
         <div className="flex min-w-0 flex-col" data-testid="scene-render-effects">
           {renderEffectOverrideGroups({
             project: normalizeRenderEffectsSettings(render?.effects),
             overrides: settings.effectsOverrides ?? {},
             pixelated: pixelatedUpscaling(render),
             lut,
+            filter,
             onChange: (next) => setSettings({ ...settings, effectsOverrides: normalizeRenderEffectsOverrides(next) }),
           }).map(({ title, rows }, index) => <PropertyGrid key={title ?? index} title={title} rows={rows} />)}
         </div>

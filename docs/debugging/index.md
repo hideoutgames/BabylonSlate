@@ -15,6 +15,15 @@ While the game runs, a small toolbar at the top right of the game view has these
 | A red button with a time | Shows while the [Profiler](profiler.md) records. It stops the recording or the trace and opens the result. |
 | **Stop** | Ends Play and returns to the editor, which loads its open Scenes again: Play releases them while it runs to leave the device's graphics memory to the game. |
 
+### Hide the toolbar
+
+Turn off **Play Toolbar** in **Engine Settings > Debugger** to see a game without the toolbar over it, for example over its own menus and scores. Then stop **Play** this way:
+
+- With a keyboard, press <kbd>Esc</kbd> ([Stop with Esc](#stop-with-esc)).
+- On a touch device, double-tap the game with one finger. The two taps have to be at the same place, within the **Double-Tap Time** of [Accessibility](../editor/settings.md#accessibility). The game gets them too, so keep the toolbar while you play a game that uses quick taps. While you type in a text field of the game, taps stay with it.
+
+While the game is paused, as with **Pause on Play**, the toolbar shows, so you can resume it. **Stats** and the debug tools open from the toolbar only, so turn it back on to use them; **Stats** you opened while paused stays when the game goes on. Simulate and Preview Build always keep their controls.
+
 ## The debug tools
 
 **Debug Tools** opens a panel with a tab for each tool, starting with the one you used last:

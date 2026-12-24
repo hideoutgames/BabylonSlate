@@ -1427,6 +1427,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             postProcessingEnabled={postProcessingEnabled}
             hardwareScalingLevel={hardwareScalingLevel}
             pauseOnPlay={pauseOnPlay}
+            playToolbar={appSettings.debuggerDefaults.playToolbar}
             pauseOnErrors={simulationDefaultsFromSettings(appSettings.debuggerDefaults).pauseOnErrors}
             // A breakpoint stop opens its node like an error does, but is not an error.
             onPlayBreak={setPlayBreak}

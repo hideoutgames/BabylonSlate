@@ -18,7 +18,6 @@ import {
   isSceneWorkspaceKind,
   type PhysicsWorldKind,
   type SerializedScene,
-  type ViewportMode,
 } from "@haptic/core";
 import {
   engineParentOf,
@@ -605,12 +604,6 @@ type OpenTab = { id: string; ref: { kind: string }; content: unknown };
 function sceneTab(documents: readonly OpenTab[], activeDocumentId: string | null): OpenTab | undefined {
   const scenes = documents.filter((doc) => isSceneWorkspaceKind(doc.ref.kind));
   return scenes.find((doc) => doc.id === activeDocumentId) ?? scenes[0];
-}
-
-/** The mode new authored content starts in: its scene tab's; 3D when none is open. */
-export function openSceneViewportMode(documents: readonly OpenTab[], activeDocumentId: string | null): ViewportMode {
-  const scene = sceneTab(documents, activeDocumentId)?.content as SerializedScene | null | undefined;
-  return scene?.viewportMode === "2d" ? "2d" : "3d";
 }
 
 /** The Physics World new authored content starts for: its scene tab's, always 2D in a Scene Layer; 3D when none is open. */

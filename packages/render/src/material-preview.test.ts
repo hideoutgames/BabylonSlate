@@ -31,6 +31,7 @@ import { encodeTriangleGlb, encodeUvHierarchyGlb } from "./glb-test-fixtures";
 import { SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
 import { installVirtualClock, POLL_MS } from "./virtual-clock-test-fixtures";
 import { visualMeshes } from "./visual-meshes";
+import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { setGlobalParameterCatalog } from "./global-parameter-values";
 
 type Listener = (event: Event) => void;
@@ -1060,6 +1061,92 @@ describe("material preview presenter", () => {
     now = 34;
     presenter.present();
     expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  describe("Half Rate When Idle", () => {
+    /** A preview capped at 30 fps on a 59 Hz display: a presentation every 17 ms, and the frames each stretch draws. */
+    async function idlePreview(idleHalfRate: () => boolean, content: { motion?: boolean } = {}, steps: readonly number[] = [17], primed = true) {
+      const readPixels = vi.spyOn(RenderTargetTexture.prototype, "readPixels").mockResolvedValue(new Uint8Array(4));
+      disposers.push(() => readPixels.mockRestore());
+      let now = 0;
+      const host = await previewHost();
+      const canvas = new FakeCanvas();
+      const presenter = createMaterialPreviewPresenter(host, canvas as unknown as HTMLCanvasElement, { maxFps: 30, now: () => now, idleHalfRate });
+      disposers.push(() => presenter.dispose());
+      if (primed) await prime(presenter, host);
+      const render = vi.spyOn(host.scene, "render");
+      const drawn = async (presentations: number) => {
+        const before = render.mock.calls.length;
+        for (let index = 0; index < presentations; index += 1) {
+          now += steps[index % steps.length]!;
+          presenter.present(content);
+          // The readback ends on later microtasks, and the next frame waits for it.
+          for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+        }
+        return render.mock.calls.length - before;
+      };
+      return { host, canvas, presenter, drawn };
+    }
+
+    it("draws at half the cap after a second without activity, and at the cap again from the first one", async () => {
+      const { host, canvas, presenter, drawn } = await idlePreview(() => true);
+      const second = 59;
+      expect(await drawn(second)).toBeGreaterThanOrEqual(28);
+      expect(await drawn(40)).toBeLessThanOrEqual(11);
+
+      canvas.emit("pointermove", pointer(1, 160, 90));
+      expect(await drawn(40)).toBe(20);
+      await drawn(second);
+      expect(await drawn(40)).toBe(10);
+
+      // An edit, or a camera moved from elsewhere (the zoom buttons).
+      presenter.present({ force: true });
+      expect(await drawn(40)).toBeGreaterThanOrEqual(19);
+      await drawn(second);
+      expect(await drawn(40)).toBe(10);
+
+      // Particles that start over change the Scene with every run: that alone is no activity.
+      markSceneReadinessDirty(host.scene);
+      expect(await drawn(40)).toBeLessThanOrEqual(11);
+    });
+
+    it("draws playing content past the cap while it is watched over, and at the cap once idle", async () => {
+      const { drawn, canvas } = await idlePreview(() => true, { motion: true });
+      expect(await drawn(50)).toBe(50);
+      await drawn(20);
+      expect(await drawn(40)).toBe(20);
+      canvas.emit("pointerdown", pointer(1, 160, 90));
+      expect(await drawn(40)).toBe(40);
+    });
+
+    it("keeps the cap while the setting is off, and follows it at once", async () => {
+      let on = false;
+      const { drawn } = await idlePreview(() => on);
+      await drawn(80);
+      expect(await drawn(40)).toBe(20);
+      on = true;
+      expect(await drawn(40)).toBe(10);
+    });
+
+    it("opens at the cap however long its first frame took to prepare", async () => {
+      const { host, drawn } = await idlePreview(() => true, {}, [17], false);
+      const prepared = vi.spyOn(host.renderer, "render").mockReturnValue({ rendered: false, readyForPresentation: false } as ReturnType<typeof host.renderer.render>);
+      expect(await drawn(150)).toBe(0);
+      prepared.mockRestore();
+      await host.renderer.prepare();
+      expect(await drawn(40)).toBeGreaterThanOrEqual(19);
+    });
+
+    it("reaches its cap on a 60 Hz display whose frames jitter", async () => {
+      const { drawn } = await idlePreview(() => false, {}, [16.4, 16.9]);
+      expect(await drawn(40)).toBe(20);
+    });
+
+    it("stops listening for input once disposed", async () => {
+      const { canvas, presenter } = await idlePreview(() => true);
+      presenter.dispose();
+      expect([...canvas.listeners.values()].reduce((total, set) => total + set.size, 0)).toBe(0);
+    });
   });
 
   it("skips scene.render when frozen or the preview canvas has no size", async () => {
