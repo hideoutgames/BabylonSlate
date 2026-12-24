@@ -8,6 +8,7 @@ import {
   collectClassHeaderGraphs,
   collectFunctionLibrariesForPalette,
   collectGraphTypeAssets,
+  typeAssetPickerEntries,
   typeSchemasFromGraphAssets,
   collectSceneDocumentsForPalette,
   collectSubsystemClassesForPalette,
@@ -717,6 +718,20 @@ describe("collectGraphTypeAssets", () => {
     expect(members("engine:CurveInterpolation").at(-1)?.name).toBe("class:Snap");
     expect(members("engine:Text2DAppearTransition").at(-1)?.name).toBe("class:Snap");
     expect(members("engine:Text2DAppearMode").some((member) => member.name.startsWith("class:"))).toBe(false);
+  });
+
+  it("lists the project's Structures and Enums before the engine's, and so do type pickers", () => {
+    const catalog = collectGraphTypeAssets({
+      assets: [
+        { path: "assets/Stats.hasset", header: { type: "Structure", guid: "stats", name: "Stats", payload: { fields: [] } } },
+        { path: "assets/Mood.hasset", header: { type: "Enum", guid: "mood", name: "Mood", payload: { members: [] } } },
+      ],
+      openDocuments: [],
+    });
+    expect(catalog.structures.slice(0, 2).map((entry) => entry.guid)).toEqual(["stats", expect.stringMatching(/^engine:/)]);
+    expect(catalog.enums.slice(0, 2).map((entry) => entry.guid)).toEqual(["mood", expect.stringMatching(/^engine:/)]);
+    const names = (type: string) => typeAssetPickerEntries(catalog).filter((entry) => entry.type === type).map((entry) => entry.name);
+    expect([names("Structure")[0], names("Enum")[0]]).toEqual(["Stats", "Mood"]);
   });
 
   it("merges Structure and Enum assets with open documents", () => {

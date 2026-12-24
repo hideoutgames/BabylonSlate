@@ -13,6 +13,8 @@ In the **Class** window, tap **+** next to **Events**. The **Add Event** menu li
 
 Each event can be on the graph only once. The **Events** section lists the events on the graph; tap one to jump to it. A second copy, such as two **Event Tick** nodes or two custom events with the same name, is a compile error. Keep one and use a [Sequence](class/sequence.md) to run several chains. Component events count per component, and input events per Input Action or Input Axis.
 
+**Add Event** leaves out the events the graph already has. **Add Node** lists them too: choosing one selects the event on the graph and brings it into view instead of adding a second. When you dragged a wire to open **Add Node**, the wire goes on that event, unless the event already runs something.
+
 Copying an event never breaks this rule; see [Copy and duplicate events](#copy-and-duplicate-events).
 
 ## Lifecycle events

@@ -10,7 +10,7 @@ Returns one of two Object Reference values, chosen by a Bool condition.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Index | Bool | When true, **Out** is the **True** value; otherwise it is the **False** value. |
+| Condition | Bool | When true, **Out** is the **True** value; otherwise it is the **False** value. |
 | False | Object Reference |  |
 | True | Object Reference |  |
 
