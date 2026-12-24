@@ -83,6 +83,8 @@ The **Profiler Actions** menu (three dots) has the rest:
 | Worst Tick | The most time it took in a single tick. |
 | Share | Its part of all the time scripts ran while recording. |
 
+The rows of an [Animation Graph](../assets/animation-graph.md) name its states: **Transition Rule (Idle to Run)** is the rule that takes it from Idle to Run, and **Pose Data (Idle)** the values wired into the pose nodes of Idle.
+
 Each row counts its own time. When **Event Tick** calls a function, the function's time is on the function's row and not on **Event Tick**'s, so a Class's rows add up to the Class. A latent event or function is timed until its first wait, such as a **Delay**. Very short calls are measured with the browser's clock, whose steps can be longer than the call, so trust totals over many calls more than one call's time.
 
 Search filters by Class, event or function name. Tap an event or function to open its graph at its first node, including after Play has stopped; while the game runs, the graph waits in the editor behind it. A recording made in a [Preview Build](../publishing/preview-build.md) measures scripts too. Nothing is measured while you aren't recording.
