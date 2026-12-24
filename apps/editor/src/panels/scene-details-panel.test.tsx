@@ -1245,19 +1245,22 @@ describe("SceneDetailsPanel authoring", () => {
     setDeviceShadows({ distance: 200 });
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.click(screen.getByRole("button", { name: "Shadows" }));
-    fireEvent.click(screen.getByRole("button", { name: "Override Shadow Distance" }));
+    const distance = () => screen.getByLabelText<HTMLInputElement>("Shadow Distance");
+    expect(distance().value).toBe("200");
+    fireEvent.change(distance(), { target: { value: "240" } });
+    fireEvent.blur(distance());
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
-    expect(scene().settings.shadowOverrides).toEqual({ distance: 200 });
+    expect(scene().settings.shadowOverrides).toEqual({ distance: 240 });
     fireEvent.click(screen.getByRole("button", { name: "Shadows" }));
     setDeviceShadows({ distance: 350 });
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.click(screen.getByRole("button", { name: "Shadows" }));
-    expect(screen.getByLabelText("Shadow Distance")).toHaveProperty("value", "200");
+    expect(distance().value).toBe("240");
     fireEvent.click(screen.getByRole("button", { name: "Reset Shadow Distance" }));
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(scene().settings.shadowOverrides).toEqual({});
-    expect(screen.getByLabelText("Shadow Distance")).toHaveProperty("value", "350");
+    expect(distance().value).toBe("350");
   });
 
   it("shows the overridable rendering sections in their section order, found by their labels as shown", () => {
@@ -1269,10 +1272,8 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "Screen-Space Shadows" } });
     expect(screen.getByRole("button", { name: "Shadows" }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByLabelText("Screen-Space Shadows")).toBeTruthy();
-    // Screen-Space Shadows is this device's (Engine Settings → Scalability): its status line names the device's value.
-    expect(screen.getAllByText(/^Device Setting: /).length).toBeGreaterThan(0);
-    // Shadow Filter is the project's: its status line names the project's default as its control shows it.
-    expect(screen.getByText("Project Setting: PCF.")).toBeTruthy();
+    // Shadow Filter is the project's: its row shows the project's default until the Scene has its own.
+    expect(screen.getByLabelText("Shadow Filter").textContent).toContain("PCF");
   });
 
   it("overrides Post-Processing fields for the Scene and resets them to the live project effects", () => {
@@ -1282,14 +1283,16 @@ describe("SceneDetailsPanel authoring", () => {
     expect(section().getAttribute("aria-expanded")).toBe("false");
     fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "bloom weight" } });
     expect(section().getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByLabelText("Bloom Weight")).toHaveProperty("disabled", true);
-    fireEvent.click(screen.getByRole("button", { name: "Override Bloom Weight" }));
+    const row = () => screen.getByTestId("property-row-scene-effects-bloom-weight");
+    expect(row().hasAttribute("data-inherited")).toBe(true);
+    fireEvent.change(screen.getByLabelText("Bloom Weight"), { target: { value: "0.5" } });
+    fireEvent.blur(screen.getByLabelText("Bloom Weight"));
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
-    expect(scene().settings.effectsOverrides).toEqual({ bloom: { weight: 0.4 } });
+    expect(scene().settings.effectsOverrides).toEqual({ bloom: { weight: 0.5 } });
     harness.render.effects = normalizeRenderEffectsSettings({ bloom: { enabled: true, weight: 0.8 } });
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    expect(screen.getByLabelText("Bloom Weight")).toHaveProperty("value", "0.4");
-    expect(screen.getByText("Scene Override. Project: 0.8.")).toBeTruthy();
+    expect(screen.getByLabelText("Bloom Weight")).toHaveProperty("value", "0.5");
+    expect(row().hasAttribute("data-inherited")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Reset Bloom Weight" }));
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
@@ -1297,10 +1300,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.getByLabelText("Bloom Weight")).toHaveProperty("value", "0.8");
     // Turning an effect off for the Scene hides its settings, whatever the project says.
     fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "bloom" } });
-    fireEvent.click(screen.getByRole("button", { name: "Override Bloom" }));
-    harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
-    view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    fireEvent.click(screen.getByRole("switch", { name: "Bloom" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Bloom" }));
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(scene().settings.effectsOverrides).toEqual({ bloom: { enabled: false } });
@@ -2271,6 +2271,42 @@ describe("SceneDetailsPanel authoring", () => {
     expect(harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.components.map((component) => component.id)).toEqual(["a", "b", "mine-2", "mine-1"]);
   });
 
+  it("follows the prefab's text and lists on a placed copy until edited, and again after Reset", () => {
+    const label = createRichText2DComponent("prefab-rich");
+    label.properties.text = "Ready";
+    const choice: SerializedComponent = { id: "prefab-choice", classId: "2DDropdownComponent", properties: { options: ["Low", "High"] } };
+    harness.prefabComponents = [label, choice];
+    scene().actors = [createActor("hud", "Rich", {
+      classId: "RichLabel",
+      components: [
+        { ...label, id: "rich", sourceId: "prefab-rich", overrideKeys: ["text"], properties: { ...label.properties, text: "Go" } },
+        { ...choice, id: "choice", sourceId: "prefab-choice" },
+      ],
+    })];
+    harness.selectedActorIds = ["hud"];
+    const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const apply = () => {
+      harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
+      view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+      return scene().actors[0]!.components;
+    };
+    const follows = (id: string) => screen.getByTestId(id).hasAttribute("data-inherited-editor");
+    expect(follows("text2d-text-rich")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reset Text" }));
+    expect(apply()[0]!.properties.text).toBe("Ready");
+    expect(follows("text2d-text-rich")).toBe(true);
+    const options = screen.getByRole("textbox", { name: "Name 1" });
+    const list = options.closest<HTMLElement>("[data-inherited-editor]")!;
+    expect(list.textContent).toContain("Options");
+    fireEvent.change(options, { target: { value: "Lowest" } });
+    fireEvent.blur(options);
+    expect(apply()[1]!.properties.options).toEqual(["Lowest", "High"]);
+    expect(list.hasAttribute("data-inherited-editor")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reset Options" }));
+    expect(apply()[1]!.properties.options).toEqual(["Low", "High"]);
+    expect(list.hasAttribute("data-inherited-editor")).toBe(true);
+  });
+
   it("resets a rich-text mode override to its prefab's modes", () => {
     const prefab = createRichText2DComponent("prefab-rich");
     prefab.properties.appearModes = ["fade"];
@@ -2314,12 +2350,13 @@ it("hides scene CEL overrides in PBR and persists only explicitly overridden fie
   view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
   fireEvent.click(screen.getByRole("button", { name: "CEL Shading" }));
   expect((screen.getByLabelText("Shadow Bands") as HTMLInputElement).value).toBe("4");
-  fireEvent.click(screen.getByRole("button", { name: "Override Shadow Bands" }));
+  fireEvent.change(screen.getByLabelText("Shadow Bands"), { target: { value: "6" } });
+  fireEvent.blur(screen.getByLabelText("Shadow Bands"));
   const next = harness.applySceneChange.mock.calls.at(-1)![1];
-  expect(next.settings.celShading).toEqual({ shadowBands: 4 });
+  expect(next.settings.celShading).toEqual({ shadowBands: 6 });
   harness.scene = next;
   view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-  fireEvent.click(screen.getByRole("button", { name: "Reset Shadow Bands to Project Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Shadow Bands" }));
   expect(harness.applySceneChange.mock.calls.at(-1)![1].settings.celShading).toEqual({});
   harness.render.mode = "pbr";
   view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);

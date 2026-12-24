@@ -6,6 +6,7 @@ import {
   ActorPrefabPanel,
   flattenPrefabComponents,
 } from "./actor-prefab-panel";
+import { componentGraphMembers } from "../lib/component-graph-members";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import type { ProjectAddComponentAsset } from "./add-component-catalog";
 import { KeybindProvider } from "../context/keybind-context";
@@ -175,6 +176,20 @@ describe("flattenPrefabComponents", () => {
     expect(nodes.slice(1).map((node) => [node.label, node.renameValue, node.renameSuffix])).toEqual([
       ["Mesh (mannequin)", "Mesh", "(mannequin)"],
       ["Arm (Mesh)", "Arm", "(Mesh)"],
+    ]);
+  });
+
+  it("numbers components of one name as the Class window's variables are, keeping the number out of a rename", () => {
+    const mesh = (id: string, name?: string) => ({ ...createMeshComponent(id, "box"), ...(name ? { name } : {}) });
+    const model = { ...mesh("rigged"), properties: { ...mesh("rigged").properties, assetGuid: "model-1" } };
+    const components = [mesh("a"), mesh("b"), mesh("c", "Arm"), mesh("d", "Arm"), model, { ...model, id: "rigged-2" }];
+    const assetLabel = (guid: string) => (guid === "model-1" ? "mannequin" : undefined);
+    const nodes = flattenPrefabComponents(components, new Set(), assetLabel).slice(1);
+    expect(nodes.map((node) => [node.label, node.renameValue])).toEqual([
+      ["Mesh", "Mesh"], ["Mesh 2", "Mesh"], ["Arm (Mesh)", "Arm"], ["Arm 2 (Mesh)", "Arm"], ["Mesh (mannequin)", "Mesh"], ["Mesh (mannequin) 2", "Mesh"],
+    ]);
+    expect(componentGraphMembers({ components, assetLabel }).map((member) => member.name)).toEqual([
+      "Mesh", "Mesh 2", "Arm", "Arm 2", "Mesh (mannequin)", "Mesh (mannequin) 2",
     ]);
   });
 
@@ -544,5 +559,12 @@ describe("ActorPrefabPanel", () => {
     harness.selectedIds = ["mesh-1"];
     render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByTestId("prefab-add-component").getAttribute("aria-label")).toBe("Add Component to Body");
+    // Of two with one name, by the number its row shows.
+    cleanup();
+    harness.components = ["mesh-1", "mesh-2"].map((id) => ({ ...createMeshComponent(id, "box"), name: "Body" }));
+    harness.selectedId = "mesh-2";
+    harness.selectedIds = ["mesh-2"];
+    render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+    expect(screen.getByTestId("prefab-add-component").getAttribute("aria-label")).toBe("Add Component to Body 2");
   });
 });

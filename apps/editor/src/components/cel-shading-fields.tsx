@@ -5,8 +5,7 @@ import {
   type CelShadingOverrides,
   type CelShadingSettings,
 } from "@haptic/core";
-import { ColorField, colorToHex, LabelHint, NumberField } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
+import { ColorField, LabelHint, NumberField, type PropertyRow } from "@haptic/editor-kit";
 import { Switch } from "@haptic/ui/components/switch";
 import {
   FieldDescription,
@@ -23,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@haptic/ui/components/select";
+import { settingOverrideRow, withoutOverride, type SettingControl } from "../lib/override-row";
 import { settingReset } from "../lib/setting-reset";
 import { SettingsField } from "./settings-field";
 
@@ -39,8 +39,18 @@ const switchKeys = [
   "outlineDistanceFadeEnabled",
   "specularEnabled",
 ] as const;
-type SwitchKey = (typeof switchKeys)[number];
-const isSwitch = (key: keyof CelShadingSettings): key is SwitchKey => (switchKeys as readonly string[]).includes(key);
+const isSwitch = (key: keyof CelShadingSettings): key is (typeof switchKeys)[number] => (switchKeys as readonly string[]).includes(key);
+
+function celControl(key: keyof CelShadingSettings): SettingControl {
+  if (isSwitch(key)) return { kind: "toggle" };
+  if (key === "lightMixing") return { kind: "select", options: lightMixingLabels };
+  if (key === "outlineColor") return { kind: "color" };
+  return {
+    kind: "number",
+    limits: CEL_SHADING_LIMITS[key],
+    step: key === "shadowBands" || key === "outlineFadeStart" || key === "outlineFadeEnd" ? 1 : 0.01,
+  };
+}
 
 /** `hint` is the label's tooltip and the control's screen-reader description. */
 const fields: {
@@ -128,125 +138,99 @@ export const CEL_SHADING_SEARCH_TEXT = [
 
 type Props = {
   project: CelShadingSettings;
-  /** Omit for project authoring; an empty object means scene inheritance. */
-  overrides?: CelShadingOverrides;
-  onChange: (value: CelShadingOverrides) => void;
+  onChange: (value: CelShadingSettings) => void;
   hideTitle?: boolean;
 };
 
-/** The same controls author project defaults and individual scene overrides. */
-export function CelShadingFields({ project, overrides, onChange, hideTitle = false }: Props) {
-  const scene = overrides !== undefined;
-  const effective = resolveCelShadingSettings(project, overrides);
+/** The project's CEL look (Project Settings → Rendering). */
+export function CelShadingFields({ project, onChange, hideTitle = false }: Props) {
   const patch = (key: keyof CelShadingSettings, value: CelShadingSettings[keyof CelShadingSettings]) =>
-    onChange({ ...(scene ? overrides : project), [key]: value });
+    onChange({ ...project, [key]: value });
   return (
-    <FieldSet
-      data-testid={scene ? "scene-cel-settings" : "project-cel-settings"}
-    >
+    <FieldSet data-testid="project-cel-settings">
       <FieldLegend className={hideTitle ? "sr-only" : undefined}>CEL Shading</FieldLegend>
       <FieldGroup className="gap-2">
         {fields.map(({ key, label, hint }) => {
-          const id = `${scene ? "scene" : "project"}-cel-${key}`;
-          const overridden = scene && Object.hasOwn(overrides, key);
-          // A scene row shows the project value it inherits or overrides.
-          const status = scene
-            ? `${overridden ? "Scene Override. Project" : "Project Setting"}: ${key === "lightMixing" ? lightMixingLabels[project[key]] : isSwitch(key) ? project[key] ? "On" : "Off" : key === "outlineColor" ? colorToHex(project[key]) : project[key]}.`
-            : "";
-          const describedBy = [hint ? `${id}-description` : "", status ? `${id}-status` : ""].filter(Boolean).join(" ") || undefined;
+          const id = `project-cel-${key}`;
+          const control = celControl(key);
+          const value = project[key];
+          const describedBy = hint ? `${id}-description` : undefined;
           const fieldLabel = <FieldLabel htmlFor={id}>{label}</FieldLabel>;
           return (
             <SettingsField key={key} name={label}
-              reset={scene ? undefined : settingReset<CelShadingSettings[keyof CelShadingSettings]>(project[key], CEL_SHADING_DEFAULTS[key], (value) => patch(key, value))}>
-              <div className="flex items-center justify-between gap-2">
-                {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
-                {scene ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`${overridden ? "Reset" : "Override"} ${label}${overridden ? " to Project Settings" : ""}`}
-                    onClick={() => {
-                      if (!overridden) {
-                        patch(key, effective[key]);
-                        return;
-                      }
-                      const next = { ...overrides };
-                      delete next[key];
-                      onChange(next);
-                    }}
-                  >
-                    {overridden ? "Reset to Project" : "Override"}
-                  </Button>
-                ) : null}
-              </div>
-              {isSwitch(key) ? (
+              reset={settingReset<CelShadingSettings[keyof CelShadingSettings]>(value, CEL_SHADING_DEFAULTS[key], (next) => patch(key, next))}>
+              {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
+              {control.kind === "toggle" ? (
                 <Switch
                   id={id}
                   aria-describedby={describedBy}
-                  checked={effective[key]}
-                  disabled={scene && !overridden}
-                  onCheckedChange={(value) => patch(key, value)}
+                  checked={value === true}
+                  onCheckedChange={(next) => patch(key, next)}
                 />
-              ) : key === "lightMixing" ? (
+              ) : control.kind === "select" ? (
                 <Select
-                  value={effective.lightMixing}
-                  disabled={scene && !overridden}
-                  onValueChange={(value) => {
-                    if (value === "strongest" || value === "additive" || value === "blend") patch(key, value);
+                  value={project.lightMixing}
+                  onValueChange={(next) => {
+                    if (next === "strongest" || next === "additive" || next === "blend") patch(key, next);
                   }}
                 >
                   <SelectTrigger id={id} aria-describedby={describedBy}>
                     <SelectValue>
-                      {lightMixingLabels[effective.lightMixing]}
+                      {lightMixingLabels[project.lightMixing]}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
                       {Object.entries(lightMixingLabels).map(
-                        ([value, label]) => (
-                          <SelectItem key={value} value={value}>
-                            {label}
+                        ([option, name]) => (
+                          <SelectItem key={option} value={option}>
+                            {name}
                           </SelectItem>
                         ),
                       )}
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-              ) : key === "outlineColor" ? (
+              ) : control.kind === "color" ? (
                 <ColorField
-                  key={`${key}-${overridden ? "override" : "project"}`}
                   id={id}
                   aria-label={label}
-                  value={effective.outlineColor}
-                  disabled={scene && !overridden}
-                  onChange={(value) => patch(key, value)}
+                  value={project.outlineColor}
+                  onChange={(next) => patch(key, next)}
                 />
               ) : (
                 <NumberField
-                  key={
-                    scene
-                      ? `${key}-${overridden ? "override" : "project"}`
-                      : key
-                  }
                   id={id}
                   aria-describedby={describedBy}
-                  value={effective[key]}
-                  min={CEL_SHADING_LIMITS[key][0]}
-                  max={CEL_SHADING_LIMITS[key][1]}
-                  step={key === "shadowBands" || key === "outlineFadeStart" || key === "outlineFadeEnd" ? 1 : 0.01}
-                  disabled={scene && !overridden}
-                  onChange={(value) => patch(key, value)}
+                  value={Number(value)}
+                  min={control.limits[0]}
+                  max={control.limits[1]}
+                  step={control.step}
+                  onChange={(next) => patch(key, next)}
                 />
               )}
               {hint ? (
                 <FieldDescription id={`${id}-description`} className="sr-only">{hint}</FieldDescription>
               ) : null}
-              {status ? <FieldDescription id={`${id}-status`}>{status}</FieldDescription> : null}
             </SettingsField>
           );
         })}
       </FieldGroup>
     </FieldSet>
   );
+}
+
+/** A Scene's CEL look over the project's. */
+export function celShadingOverrideRows({ project, overrides, onChange }: {
+  project: CelShadingSettings;
+  overrides: CelShadingOverrides;
+  onChange: (overrides: CelShadingOverrides) => void;
+}): PropertyRow[] {
+  const effective = resolveCelShadingSettings(project, overrides);
+  return fields.map(({ key, label, hint }) => settingOverrideRow({
+    id: `scene-cel-${key}`, label, hint, control: celControl(key),
+    value: effective[key], inherited: project[key], overridden: Object.hasOwn(overrides, key),
+    write: (value) => onChange({ ...overrides, [key]: value }),
+    reset: () => onChange(withoutOverride(overrides, key)),
+  }));
 }

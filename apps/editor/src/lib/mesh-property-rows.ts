@@ -84,7 +84,9 @@ export function meshPropertyRows(
   // A primitive's Material defaults to None (the engine material); a Model's to its own Materials.
   if (materialRow.kind === "asset") materialRow.defaultValue = null;
   if (assetGuid && materialRow.kind === "asset") {
+    // It follows the Model's own Materials until it has one.
     materialRow.defaultValue = MODEL_MATERIALS_PICKER_VALUE;
+    materialRow.inherits = true;
     // The Model's own Materials paste as they pick.
     Object.assign(materialRow, materialSlotRowState("surface", materialRow.value, context.materialDomain, [MODEL_MATERIALS_PICKER_VALUE]));
     if (

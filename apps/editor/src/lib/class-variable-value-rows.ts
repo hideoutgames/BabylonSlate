@@ -167,11 +167,15 @@ export function classVariableValueRows(input: {
     const write = (next: unknown) => input.update(variable.id, ofPrefab?.isBack(next) ? copied : ofClass.isBack(next) ? undefined : next);
     const defaults = (ofPrefab ?? ofClass).shown;
     const built = rowsOf(value, write);
+    // Stored though it reads as the Class's: a value it no longer takes, or one the Class has come to have since. Reset removes it.
+    const ownValue = has && (copied === undefined || !sameValue(stored[variable.id], copied));
+    const pinned = ownValue && (!fits || (copied === undefined && sameValue(value, variable.defaultValue)))
+      ? { overridden: true, onReset: () => input.update(variable.id, copied) } : {};
     built.forEach((row, index) => rows.push({
       ...row,
       id: `${input.idPrefix}-var-${variable.id}${index ? `-${index}` : ""}`,
       testId: `class-variable-value-${variable.name}${index ? `-${index}` : ""}`,
-      ...("value" in row ? { defaultValue: defaults.get(row.id) } : {}),
+      ...("value" in row ? { defaultValue: defaults.get(row.id), inherits: true, ...pinned } : {}),
       ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, stored[variable.id], input.editors.schemas) }),
     } as PropertyRow));
   }

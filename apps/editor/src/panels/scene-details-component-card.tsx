@@ -17,6 +17,7 @@ import {
 import {
   normalizeRenderTargetCaptureProperties,
   OVERLAY_GRID_PANEL_CLASS_ID,
+  parseOverlayGridPanelProperties,
   parseOverlayPanelProperties,
   parseText2DAppearProperties,
   parseText2DProperties,
@@ -44,6 +45,8 @@ import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 import type { NavBakeContextValue } from "../context/nav-bake-context";
 import type { classParentLookup } from "../lib/content-browser-helpers";
 import { pasteComponentData } from "../lib/component-clipboard";
+import { patchInspectorComponentField } from "../lib/mesh-material-properties";
+import { propertyInheritance } from "../lib/override-row";
 import { renamedComponentName, type prefabComponentLabelParts } from "./add-component-catalog";
 
 /** The actor with one component's `text` property set. */
@@ -165,6 +168,13 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     navBake,
   } = props;
   const startRename = () => setRenamingComponentKey(`${actorId}:${component.id}`);
+  /** Writes a property edited outside the rows; `undefined` stores nothing. */
+  const setProperty = (property: string, value: unknown) => updateActor((entry) => ({
+    ...entry,
+    components: entry.components.map((candidate) => candidate.id === component.id ? patchInspectorComponentField(candidate, property, value) : candidate),
+  }));
+  const inheritance = (property: string, read: (properties: Record<string, unknown>) => unknown) =>
+    propertyInheritance(component, template, property, read, setProperty);
   // An engine component's page documents the card and its rows; a project's own component class has none.
   const documentationOwner = useMemo<DocumentationOwner>(
     () => ({ kind: "component", classId: component.classId }),
@@ -312,19 +322,15 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
           {layoutRows.length ? <PropertyGrid title="Layout" rows={layoutRows} data-testid={`layout-grid-${component.id}`} /> : null}
           <ComponentSectionRows title={ownTitle} rows={rows} data-testid={`own-grid-${component.id}`} inserts={showExtras ? [
             ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (
-              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => updateActor(entry => ({ ...entry, components: entry.components.map(candidate => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, options } } : candidate) }))} />
+              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => setProperty("options", options)}
+                inheritance={inheritance("options", (properties) => parseUIControl2DProperties(component.classId, properties).options)} />
             ) }] : []),
             ...(component.classId === "2DRichTextComponent" ? [{ before: "appearStart", node: (
               <ProjectRichTextAppearModesField
                 key="appear-modes"
                 value={parseText2DAppearProperties(component.properties).appearModes}
-                defaultValue={parseText2DAppearProperties(template?.properties ?? {}).appearModes}
-                onChange={(appearModes) => updateActor((entry) => ({
-                  ...entry,
-                  components: entry.components.map((candidate) => candidate.id === component.id
-                    ? { ...candidate, properties: { ...candidate.properties, appearModes } }
-                    : candidate),
-                }))}
+                inheritedValue={template && parseText2DAppearProperties(template.properties).appearModes}
+                onChange={(appearModes) => setProperty("appearModes", appearModes)}
                 data-testid={`rich-text-appear-modes-${component.id}`}
               />
             ) }] : []),
@@ -333,7 +339,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             ) }] : []),
             ...(component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? [{ node: (
               <GridPanelFillFields key="grid-fill" properties={component.properties} data-testid={`grid-panel-fill-${component.id}`}
-                onChange={(key, value) => updateActor((entry) => ({ ...entry, components: entry.components.map((candidate) => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, [key]: value } } : candidate) }))} />
+                onChange={setProperty} inheritance={(key) => inheritance(key, (properties) => parseOverlayGridPanelProperties(properties)[key])} />
             ) }] : []),
             ...(component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent" ? [{ node: (
               <div key="text" className="p-2">
@@ -345,24 +351,21 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
                   value={parseText2DProperties(component.properties, {
                     rich: component.classId === "2DRichTextComponent",
                   }).text}
+                  inheritance={inheritance("text", (properties) => parseText2DProperties(properties, { rich: component.classId === "2DRichTextComponent" }).text)}
                 />
               </div>
             ) }] : []),
           ] : []} />
           {showExtras && component.classId === "RenderTargetCaptureComponent" && component.properties.captureOnlyActors === true ? (
             <RenderTargetCaptureActorsField actors={captureActors ?? []} actorIds={normalizeRenderTargetCaptureProperties(component.properties).actorIds}
-              onChange={(actorIds) => updateActor((entry) => ({ ...entry, components: entry.components.map((candidate) => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, actorIds } } : candidate) }))} />
+              onChange={(actorIds) => setProperty("actorIds", actorIds)} inheritance={inheritance("actorIds", (properties) => normalizeRenderTargetCaptureProperties(properties).actorIds)} />
           ) : null}
           {showExtras && component.classId === "RagdollComponent" ? (
             <RagdollBoneNamesEditor
               boneNames={component.properties.boneNames as string[] | undefined}
               components={actorComponents}
-              onChange={(boneNames) => updateActor((entry) => ({
-                ...entry,
-                components: entry.components.map((candidate) => candidate.id === component.id
-                  ? { ...candidate, properties: { ...candidate.properties, boneNames } }
-                  : candidate),
-              }))}
+              onChange={(boneNames) => setProperty("boneNames", boneNames)}
+              inheritance={inheritance("boneNames", (properties) => properties.boneNames ?? [])}
               data-testid={`ragdoll-bone-names-${component.id}`}
             />
           ) : null}
@@ -374,6 +377,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
                 id={`text3d-text-${component.id}`}
                 disabled={component.properties.editorOnly === true && actorComponents.some((entry) => entry.id === component.parentId && entry.classId === "SceneStreamingComponent")}
                 value={parseText3DProperties(component.properties).text}
+                inheritance={inheritance("text", (properties) => parseText3DProperties(properties).text)}
               />
             </div>
           ) : null}

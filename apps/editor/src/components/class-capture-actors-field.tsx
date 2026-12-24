@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AssetPicker, PropertyGrid, type AssetPickerEntry } from "@haptic/editor-kit";
+import { AssetPicker, PropertyGrid, type AssetPickerEntry, type ValueInheritance } from "@haptic/editor-kit";
 import type { SerializedActor, SerializedScene } from "@haptic/core";
 import { useActiveDocumentId, useDocumentActions, useRegistryState } from "../context/document-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
@@ -20,9 +20,10 @@ function sceneActors(content: unknown): readonly SerializedActor[] {
  * else the first open Scene, until the user picks one. An open Scene supplies
  * its unsaved actors; any other Scene is read without opening a tab.
  */
-export function ClassCaptureActorsField({ actorIds, onChange }: {
+export function ClassCaptureActorsField({ actorIds, onChange, inheritance }: {
   actorIds: readonly string[];
   onChange: (actorIds: string[]) => void;
+  inheritance?: ValueInheritance;
 }) {
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { loadAssetDocument } = useDocumentActions();
@@ -56,7 +57,7 @@ export function ClassCaptureActorsField({ actorIds, onChange }: {
   const actors = openContent ? sceneActors(openContent)
     : loaded && loaded.path === selectedPath ? loaded.actors : NO_ACTORS;
   return <>
-    <RenderTargetCaptureActorsField actorIds={actorIds} actors={actors} onChange={onChange}
+    <RenderTargetCaptureActorsField actorIds={actorIds} actors={actors} onChange={onChange} inheritance={inheritance}
       source={<PropertyGrid density="compact" rows={[{
         id: "capture-source-scene", kind: "asset", label: "Source Scene", value: selected?.guid ?? null,
         description: "Which Scene's actors to list. Not saved.",

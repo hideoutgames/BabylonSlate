@@ -39,6 +39,7 @@ describe("Canvas rows", () => {
     const { row, actor } = harness([panel("badge", [130, -105], [1, 0.5])], ["badge"]);
     // Unanchored: the Root Anchor (Center).
     expect(row("actor-canvas-anchors", "anchor-grid").value).toBe("center");
+    expect(row("actor-canvas-anchors", "anchor-grid")).toMatchObject({ inherits: true, overridden: false });
     row("actor-canvas-anchors", "anchor-grid").onChange("bottomRight");
     expect(actor("badge").canvasSlot).toEqual({ anchorMinX: 1, anchorMinY: 1, anchorMaxX: 1, anchorMaxY: 1 });
     expect(actor("badge").transform.position).toEqual([130, -105, 0]);
@@ -46,6 +47,11 @@ describe("Canvas rows", () => {
     // Its centre (its Alignment point) is 70 px left of and 45 px above the corner.
     expect(row("actor-canvas-offset-x", "number").value).toBeCloseTo(-70);
     expect(row("actor-canvas-offset-y", "number").value).toBeCloseTo(-45);
+    // Reset: it follows the Root Anchor again, where it is.
+    expect(row("actor-canvas-anchors", "anchor-grid").overridden).toBe(true);
+    row("actor-canvas-anchors", "anchor-grid").onReset!();
+    expect(actor("badge").canvasSlot).toBeUndefined();
+    expect(actor("badge").transform.position).toEqual([130, -105, 0]);
   });
 
   it("writes the design Position from an Offset, and the size from a stretch's inset", () => {

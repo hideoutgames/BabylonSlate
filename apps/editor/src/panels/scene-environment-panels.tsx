@@ -202,7 +202,7 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
     const nextModel = previous ? { ...previous, ...patch } : null;
     const nextGroup: FoliageGroup = { ...group, models: group.models.map((m, i) => i === index ? { ...m, ...patch } : m) };
     const nextGroups = groups.map((entry) => entry.id === nextGroup.id ? nextGroup : entry);
-    // The Material Override and distances reach the strokes already painted with this Model, in the same command.
+    // The Material and distances reach the strokes already painted with this Model, in the same command.
     const reachesStrokes = patch.materialGuid !== undefined || patch.cullDistance !== undefined || patch.fadeRange !== undefined || patch.shadowDistance !== undefined;
     if (!reachesStrokes || !previous || !nextModel) {
       setGroups(nextGroups);
@@ -246,7 +246,7 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
                 const minScale = Math.min(100, Math.max(0.01, min)); const maxScale = Math.min(100, Math.max(0.01, max));
                 updateModel(index, min !== model.minScale ? { minScale, maxScale: Math.max(minScale, maxScale) } : { maxScale, minScale: Math.min(minScale, maxScale) });
               } },
-              { id: "material", label: "Material Override", kind: "asset", value: model.materialGuid, displayLabel: assets.find((asset) => asset.guid === model.materialGuid)?.name, displayType: "Material", visual: { assetType: "Material" }, placeholder: "Model Materials", assetTypes: ["Material", "MaterialInstance"], ...materialSlotRowState("surface", model.materialGuid, domainOf), onPick: () => setPicker(index), onChange: (materialGuid) => updateModel(index, { materialGuid }) },
+              { id: "material", label: "Material", kind: "asset", value: model.materialGuid, defaultValue: null, inherits: true, displayLabel: assets.find((asset) => asset.guid === model.materialGuid)?.name, displayType: "Material", visual: { assetType: "Material" }, placeholder: "Model Materials", assetTypes: ["Material", "MaterialInstance"], ...materialSlotRowState("surface", model.materialGuid, domainOf), onPick: () => setPicker(index), onChange: (materialGuid) => updateModel(index, { materialGuid }) },
               { id: "cullDistance", label: "Cull Distance", description: "0 never culls.", ...WORLD_LENGTH_ROW, kind: "number", value: model.cullDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (cullDistance) => updateModel(index, { cullDistance }) },
               { id: "fadeRange", label: "Fade Range", ...WORLD_LENGTH_ROW, kind: "number", value: model.fadeRange, min: 0, max: MAX_FOLIAGE_FADE_RANGE, onChange: (fadeRange) => updateModel(index, { fadeRange }) },
               { id: "shadowDistance", label: "Shadow Distance", description: "0 follows Cull Distance.", ...WORLD_LENGTH_ROW, kind: "number", value: model.shadowDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (shadowDistance) => updateModel(index, { shadowDistance }) },

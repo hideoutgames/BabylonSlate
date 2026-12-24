@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
 import { createDataEntryForDefinition, customEasingCurveEnumLabel, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, structFieldKey, type StructField } from "@haptic/scripting";
 import { normalizePaletteColorValue, normalizeTag, type ColorPalette, type PaletteRgba, type TagContainer, type TagDefinition } from "@haptic/core";
-import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, MISSING_PALETTE_COLOR_LABEL, NestedMenu, NumberField, PanelFrame, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, paletteColorSummary, resolveTypeVisual, swatchHex, tagDisplayName, primeSoftKeyboard, useColorPalettes, useContextMenu, useTags, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode, useListRowHeight } from "@haptic/editor-kit";
+import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, MISSING_PALETTE_COLOR_LABEL, NestedMenu, NumberField, PanelFrame, PropertyGrid, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, paletteColorSummary, resolveTypeVisual, swatchHex, tagDisplayName, primeSoftKeyboard, useColorPalettes, useContextMenu, useTags, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode, useListRowHeight } from "@haptic/editor-kit";
 import { ArrowUpIcon, BetweenHorizontalStartIcon, ChevronDownIcon, DatabaseIcon, ListPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
@@ -538,15 +538,15 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
   </PanelFrame>;
 }
 
-function definitionSource(state: TreeState, entry: DataTreeEntry): string {
-  if (entry.definitionGuid !== undefined) return entry.definitionGuid === null ? "No Definition (This Entry Only)" : "Entry Override";
+/** Where the entry's Definition comes from while it has none of its own, and what it is there. */
+function inheritedDefinition(state: TreeState, entry: DataTreeEntry): string {
   // None on an ancestor is passed, as `inheritedDataDefinition` resolves it.
   let ancestor = entry.parentId ? state.index?.byId.get(entry.parentId) : undefined;
   while (ancestor) {
-    if (typeof ancestor.definitionGuid === "string") return `Inherited From ${state.index?.pathById.get(ancestor.id)}`;
+    if (typeof ancestor.definitionGuid === "string") return `Inherited from ${state.index?.pathById.get(ancestor.id)}.`;
     ancestor = ancestor.parentId ? state.index?.byId.get(ancestor.parentId) : undefined;
   }
-  return "Inherited From Tree Default";
+  return "Inherited from the tree's default Definition.";
 }
 
 export function DataTreeValuesPanel(_props: IDockviewPanelProps) {
@@ -591,14 +591,16 @@ export function DataTreeValuesPanel(_props: IDockviewPanelProps) {
         </div>
         <NestedMenu size="chrome" items={actions.menuItems(entry.id)} trigger={<Button variant="ghost" size="icon-xs" className={TOUCH_ICON_ACTION} aria-label="Selected Entry Menu"><MoreHorizontalIcon className="size-3.5" /></Button>} />
       </div>
-      <PropertySectionTitle>Definition</PropertySectionTitle>
-      <div className="flex flex-col gap-1 px-2 py-1.5">
-        <div className="flex items-center gap-1">
-          <DefinitionButton label="Entry Definition" assigned={Boolean(definition)} name={definition?.name ?? (effective ? "Missing Definition" : "None")} disabled={readOnly || actions.busy} onClick={() => setDefinitionPicker(true)} />
-          {entry.definitionGuid !== undefined ? <Button variant="ghost" size="sm" className={TOUCH_ACTION} disabled={readOnly || actions.busy} onClick={() => void actions.run(() => state.setEntryDefinition(entry.id, undefined))}>Use Inherited Definition</Button> : null}
-        </div>
-        <p className="text-xs text-muted-foreground">{definitionSource(state, entry)}</p>
-      </div>
+      <PropertyGrid rows={[{
+        id: "entry-definition", kind: "asset", label: "Definition", value: effective ?? null,
+        displayLabel: definition?.name ?? (effective ? "Missing Definition" : undefined), displayType: "Data Definition", visual: { assetType: "DataDefinition" }, placeholder: "None",
+        assetTypes: ["DataDefinition"], disabled: readOnly || actions.busy,
+        description: entry.definitionGuid === undefined ? inheritedDefinition(state, entry) : undefined,
+        inherits: true, overridden: entry.definitionGuid !== undefined,
+        onReset: readOnly || actions.busy ? undefined : () => void actions.run(() => state.setEntryDefinition(entry.id, undefined)),
+        onPick: () => setDefinitionPicker(true),
+        onChange: (guid) => void actions.run(() => state.setEntryDefinition(entry.id, guid)),
+      }]} />
       {actions.error || changed || retained.length || recursive ? <div className="flex flex-col gap-2 px-2 pb-2">
         <OperationError message={actions.error} />
         {changed ? <Alert><AlertTitle>Definition Changed</AlertTitle><AlertDescription>{requiresApply(migration) ? "Review the field changes before editing this entry." : "Edit or reset changed values to match the Definition."}<Button size="sm" variant="outline" className={TOUCH_ACTION} disabled={readOnly} onClick={() => setReview(true)}>Review Changes</Button></AlertDescription></Alert> : null}
@@ -608,7 +610,7 @@ export function DataTreeValuesPanel(_props: IDockviewPanelProps) {
       <PropertySectionTitle aside={issues.length ? <span className="font-normal text-destructive">{issues.length} {issues.length === 1 ? "Issue" : "Issues"}</span> : fieldCount ? <span className="font-normal tabular-nums text-muted-foreground">{fieldCount}</span> : null}>Values</PropertySectionTitle>
       {!definition ? <DataEmpty title={effective ? "Definition Missing" : "Untyped Entry"}>{effective ? "Restore or choose a Data Definition to edit these values. Stored values are preserved." : "Choose a Definition to edit typed values. This entry can still contain children; stored values are preserved."}</DataEmpty> : (recursive ? [] : definition.fields).map((field) => <DataValueEditor key={`${entry.id}:${field.id ?? field.name}`} field={field} value={shownValues(entry, migration)[structFieldKey(field)]} defaultValue={defaults[structFieldKey(field)]} onChange={(value) => void actions.run(() => state.updateValues([{ entryId: entry.id, values: { [structFieldKey(field)]: value }, expectedDefinitionGuid: definition.guid }], { mergeKey: `data:${entry.id}:${field.id ?? field.name}` }))} label={humanizePropertyLabel(field.name)} path={field.name} disabled={!editable} catalog={catalog} issues={issues} />)}
     </div>
-    <AssetPicker open={definitionPicker} onOpenChange={setDefinitionPicker} title="Override Entry Definition" allowedTypes={["DataDefinition"]} assets={catalog.types.dataDefinitions.map((item) => ({ ...item, type: "DataDefinition" }))} allowNone onPick={(guid) => { setDefinitionPicker(false); void actions.run(() => state.setEntryDefinition(entry.id, guid)); }} />
+    <AssetPicker open={definitionPicker} onOpenChange={setDefinitionPicker} title="Pick Entry Definition" allowedTypes={["DataDefinition"]} assets={catalog.types.dataDefinitions.map((item) => ({ ...item, type: "DataDefinition" }))} allowNone onPick={(guid) => { setDefinitionPicker(false); void actions.run(() => state.setEntryDefinition(entry.id, guid)); }} />
     <AlertDialog open={review} onOpenChange={setReview}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Update Entry Fields</AlertDialogTitle><AlertDialogDescription>Apply the current Data Definition to this entry. Removed fields remain stored for recovery. Values belong to this entry; changing them does not change its children. Undo restores the previous values.</AlertDialogDescription></AlertDialogHeader>
       <ul className="max-h-64 overflow-y-auto rounded-md border border-border bg-muted/30 p-2 text-sm">{migration?.changes.map((change, position) => <li key={position} className="py-1">{humanizePropertyLabel(change.kind)}: {change.previousPath ? `${change.previousPath} → ` : ""}{change.path}</li>)}</ul>
       {migrationBlocked(migration) ? <Alert variant="destructive"><AlertTitle>Resolve Definition Conflicts</AlertTitle><AlertDescription>{migration?.issues.filter((issue) => issue.severity === "error").map((issue) => issue.message).join(" ")}</AlertDescription></Alert> : null}

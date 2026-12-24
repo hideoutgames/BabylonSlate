@@ -61,12 +61,15 @@ describe("material instance overrides", () => {
       { name: "Glow", inherited: { kind: "vec3", value: [0, 0.5, 1] } },
     ], { commit: (next) => commits.push(next), textureIdentity: () => ({}) as never, onPickTexture: () => undefined });
     const [tiling, glow] = rows as Array<Extract<(typeof rows)[number], { kind: "vector3" }>>;
-    expect([tiling!.kind, tiling!.axes, tiling!.value, tiling!.status]).toEqual(["vector3", ["X", "Y"], [3, 3, 0], "Overridden"]);
-    expect([glow!.axes, glow!.value]).toEqual([undefined, [0, 0.5, 1]]);
+    expect([tiling!.kind, tiling!.axes, tiling!.value, tiling!.overridden]).toEqual(["vector3", ["X", "Y"], [3, 3, 0], true]);
+    expect([glow!.axes, glow!.value, glow!.inherits, glow!.overridden]).toEqual([undefined, [0, 0.5, 1], true, false]);
+    expect(rows.map((row) => row.status)).toEqual([undefined, undefined]);
     glow!.onChange([1, 2, 3]);
     tiling!.onChange([1, 1, 0]);
     expect(commits[0]!.overrides.Glow).toEqual({ kind: "vec3", value: [1, 2, 3] });
     // Back to the inherited value clears the override.
     expect(commits[1]!.overrides).toEqual({});
+    tiling!.onReset!();
+    expect(commits[2]!.overrides).toEqual({});
   });
 });

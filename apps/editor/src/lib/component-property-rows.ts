@@ -16,6 +16,7 @@ import {
   isEditorGraphClass,
   parseDeformerProperties,
   type EngineComponentClassId,
+  variableOverrideMemberId,
   type SerializedComponent,
 } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
@@ -343,16 +344,16 @@ function templatedPropertySections(
   context: ComponentPropertyContext,
   template: SerializedComponent,
 ): ComponentPropertySections {
-  // The component's rows with other properties, by id. Their rotations remember no angles (those typed are this
+  // The component's rows with other properties (and a Code Component's variables), by id. Their rotations remember no angles (those typed are this
   // component's, or another's of the selection), and no element Size to Content (the placed actor's), so their handlers reach nothing but `write`.
-  const rowsWith = (properties: Record<string, unknown>, write: ComponentPropertyUpdate = () => {}): Map<string, ReadRow> => {
-    const { layout, own } = componentPropertySections(actorId, { ...component, properties }, write, { ...context, rotation: null, elementSizeToContent: undefined });
+  const rowsWith = ({ properties, variables }: Pick<SerializedComponent, "properties" | "variables">, write: ComponentPropertyUpdate = () => {}): Map<string, ReadRow> => {
+    const { layout, own } = componentPropertySections(actorId, { ...component, properties, variables }, write, { ...context, rotation: null, elementSizeToContent: undefined });
     return new Map([...layout, ...own].map((row) => [row.id, row as ReadRow]));
   };
   // By property: what the Class's row of the row being edited stores for the value it shows.
   let stored = new Map<string, unknown>();
   let edited: ReadRow | null = null;
-  const shared = rowsWith(template.properties, (property, value, alsoSet) => {
+  const shared = rowsWith(template, (property, value, alsoSet) => {
     for (const [key, entry] of [[property, value] as const, ...Object.entries(alsoSet ?? {})]) stored.set(key, entry);
   });
   /** Whether `property` with `value` is as the Class has it. */
@@ -363,14 +364,14 @@ function templatedPropertySections(
     if (template.properties[property] !== undefined) return jsonEqual(value, template.properties[property]);
     // One the Class does not store: its row reads the same with it. Only numbers and switches show all that they hold.
     return (typeof value === "number" || typeof value === "boolean") &&
-      jsonEqual(rowsWith({ ...template.properties, [property]: value }).get(edited.id)?.value, edited.value);
+      jsonEqual(rowsWith({ ...template, properties: { ...template.properties, [property]: value } }).get(edited.id)?.value, edited.value);
   };
   /**
    * What this component reads after a write: every row after a plain value, which may limit another; only the edited one
    * after a choice that sets others with it (a Collider's Shape its extents), since those are the Class's then.
    */
   const reads = (property: string, value: unknown, alsoSet: Readonly<Record<string, unknown>> | undefined, choice: boolean) => {
-    const rows = rowsWith(patchInspectorComponentField(component, property, value, alsoSet).properties);
+    const rows = rowsWith(patchInspectorComponentField(component, property, value, alsoSet));
     return choice ? rows.get(edited!.id)?.value : [...rows].map(([id, row]) => [id, row.value]);
   };
   const own = componentPropertySections(actorId, component, (property, value, alsoSet) => {
@@ -388,10 +389,15 @@ function templatedPropertySections(
   const templated = (section: keyof ComponentPropertySections): PropertyRow[] =>
     withPropertyDefaults(own[section], template.classId, template.properties, false).map((row) => {
       const same = shared.get(row.id);
-      const { onChange } = row as { onChange?: (value: unknown) => void };
-      if (!onChange || same?.kind !== row.kind || same.value === undefined || !resetsToClass(component, row)) return row;
+      const { onChange, defaultValue } = row as { onChange?: (value: unknown) => void; defaultValue?: unknown };
+      if (!onChange || same?.kind !== row.kind || same.value === undefined || !resetsToClass(component, row))
+        return defaultValue === undefined ? row : { ...row, inherits: true };
       return {
         ...row,
+        inherits: true,
+        // What the row says of a component of its own does not hold for one that follows its Class.
+        overridden: undefined,
+        onReset: undefined,
         defaultValue: same.value,
         onChange: (value: unknown) => {
           stored = new Map();
@@ -417,6 +423,8 @@ function resetsToClass(component: SerializedComponent, row: PropertyRow): boolea
 
 /** What the Class stores under `property`; a Mesh's empty Material is nothing stored unless it is marked as None. */
 function storedByClass(template: SerializedComponent, property: string): unknown {
+  const memberId = variableOverrideMemberId(property);
+  if (memberId !== null) return template.variables?.[memberId];
   const value = template.properties[property];
   return template.classId === "MeshComponent" && property === "materialGuid" && !value && template.properties.materialSource !== "override"
     ? undefined : value;

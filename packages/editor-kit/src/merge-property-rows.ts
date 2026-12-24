@@ -1,7 +1,7 @@
 import { collisionResponseTo, type CollisionResponse } from "@haptic/core";
 import { setCollisionResponses, type CollisionResponsesValue } from "./collision-responses-field";
 import { MIXED_VALUES_LABEL } from "./numeric-expression";
-import type { PropertyRow, Vector3Value } from "./property-grid";
+import { hasOwnValue, offersReset, resetRow, type PropertyRow, type Vector3Value } from "./property-grid";
 import type { MarginValue } from "./margin-values";
 
 export interface MergePropertyRowsOptions {
@@ -95,8 +95,19 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
     error: rows.find((row) => row.error)?.error,
     labelAccessory: undefined,
   };
-  if ("defaultValue" in base && !same(defaults)) delete (base as { defaultValue?: unknown }).defaultValue;
   const each = (apply: (row: PropertyRow, index: number) => void) => batch(() => { rows.forEach(apply); });
+  if (rows.every((row) => row.inherits)) {
+    // Each item follows its own Class: together they follow only while every one does, and Reset gives each its own value back.
+    base.overridden = rows.some(hasOwnValue);
+    // Disabled, it offers Reset only where each item with its own value does alone.
+    base.onReset = base.disabled && rows.some((row) => hasOwnValue(row) && !offersReset(row)) ? undefined
+      : () => each((row) => { if (hasOwnValue(row) && offersReset(row)) resetRow(row); });
+  } else {
+    base.inherits = undefined;
+    base.overridden = undefined;
+    base.onReset = undefined;
+  }
+  if ("defaultValue" in base && !same(defaults)) delete (base as { defaultValue?: unknown }).defaultValue;
 
   switch (first.kind) {
     case "info":

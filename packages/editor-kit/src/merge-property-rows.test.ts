@@ -140,6 +140,24 @@ describe("mergePropertyRows", () => {
     const single = [numberRow("a", 1)];
     expect(mergePropertyRows([single], { batch: (apply) => apply() })).toEqual(single);
   });
+
+  it("follows while every item does, and Reset gives each item with its own value the one it follows", () => {
+    const classRow = (value: number, defaultValue: number, onChange = vi.fn()): PropertyRow => ({ kind: "number", id: "mass", label: "Mass", value, defaultValue, inherits: true, onChange });
+    const merge = (...rows: PropertyRow[]) => mergePropertyRows(rows.map((row) => [row]), { batch: (apply) => apply() })[0]!;
+    // Two Classes with different values: mixed, and both follow.
+    expect(merge(classRow(1, 1), classRow(3, 3))).toMatchObject({ mixed: true, inherits: true, overridden: false });
+    const writes = [vi.fn(), vi.fn(), vi.fn()];
+    const onReset = vi.fn();
+    const own = merge(classRow(1, 1, writes[0]), classRow(5, 3, writes[1]), { ...classRow(3, 3, writes[2]), overridden: true, onReset } as PropertyRow);
+    expect(own.overridden).toBe(true);
+    own.onReset!();
+    expect(writes.map((write) => write.mock.calls)).toEqual([[], [[3]], []]);
+    expect(onReset).toHaveBeenCalledTimes(1);
+    // Disabled (a size its layout sets), an item's own value is not reset alone, so not here either.
+    expect(merge({ ...classRow(5, 3), disabled: true } as PropertyRow, classRow(5, 3)).onReset).toBeUndefined();
+    // An item that follows nothing makes it a plain row.
+    expect(merge(classRow(1, 1), { ...classRow(1, 1), inherits: undefined } as PropertyRow).inherits).toBeUndefined();
+  });
 });
 
 describe("Mixed Values in numeric expressions", () => {

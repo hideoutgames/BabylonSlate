@@ -140,8 +140,8 @@ The sun's shadow map has a limited number of texels, so small objects resting on
 ## Override shadows in a scene
 
 1. Open the scene and clear the selection so the **Inspector** shows the scene's settings.
-2. Open **Shadows**. Each field shows the value the scene inherits: the project's for the project shadow settings (**Project Setting**), this device's from **Engine Settings > Scalability** for the rest (**Device Setting**).
-3. Choose **Override** on a field to change it for this scene only. **Reset to Project** or **Reset to Device** follows the inherited value again.
+2. Open **Shadows**. Each field shows the value the scene inherits, slightly greyed: the project's for the project shadow settings, this device's from **Engine Settings > Scalability** for the rest.
+3. Edit a field to change it for this scene only. It gets its full color and a **Reset** button, which makes it follow the inherited value again.
 
 A scene's overrides are saved with the scene, so they apply on every device, on top of the project's shadow settings and that device's Shadows. **Shadow Distance**, **Shadow Distance Fade**, **Contact Hardening Size**, **Shadow Depth Bias** and **Shadow Normal Bias** show in the Scene view as you change them; other fields show **Updating Rendering** for a moment.
 

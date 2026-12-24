@@ -15,6 +15,7 @@ import {
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { normalizeModelPayload } from "@haptic/assets";
+import { jsonEqual } from "./component-overrides";
 import { variableDefaultPropertyRows } from "./graph-inspector";
 import {
   asNumber,
@@ -188,7 +189,10 @@ export function codeComponentPropertyRows(
     const field = variableOverrideKey(typeof variable.id === "string" ? variable.id : `code:${name}`);
     const memberId = field.slice(4);
     const initial = defaults[name];
-    const current = component.variables && Object.hasOwn(component.variables, memberId) ? component.variables[memberId] : initial;
+    const own = component.variables !== undefined && Object.hasOwn(component.variables, memberId);
+    const current = own ? component.variables![memberId] : initial;
+    // Its value, once stored, is the component's own even when it is the code's: Reset removes it.
+    const pinned: { overridden?: true } = own && jsonEqual(current, initial) ? { overridden: true } : {};
     // Typed as the class header lists it, as a graph variable of the same type: an Array or Map has no row here.
     const options = {
       label: name, pinId: name,
@@ -200,7 +204,9 @@ export function codeComponentPropertyRows(
     built.forEach((row, index) => rows.push({
       ...row,
       id: rowId(actorId, component.id, `${name}${index ? `-${index}` : ""}`),
-      ...(resets[index] && "value" in resets[index]! ? { defaultValue: resets[index]!.value } : {}),
+      ...(resets[index] && "value" in resets[index]! ? { defaultValue: resets[index]!.value, inherits: true, ...pinned } : {}),
+      // One field of a Structure goes back alone, by its value.
+      ...(built.length === 1 || pinned.overridden ? { onReset: () => update(field, undefined) } : {}),
     } as PropertyRow));
   }
   return rows;

@@ -9,6 +9,7 @@ import {
   isOverlayLayoutClass,
   normalizeRenderTargetCaptureProperties,
   OVERLAY_GRID_PANEL_CLASS_ID,
+  parseOverlayGridPanelProperties,
   parseOverlayPanelProperties,
   parseText2DAppearProperties,
   parseText2DProperties,
@@ -50,6 +51,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { usePrefabOverlayLaidOut, type OverlayLaidOut } from "../lib/overlay-laid-out";
 import { componentRenderTransformPropertyRows, hasComponentRenderTransform } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
+import { propertyInheritance } from "../lib/override-row";
 import {
   componentPropertySections,
   type AssetPickRequest,
@@ -83,6 +85,9 @@ import { useProjectCustomEasingCurves } from "../lib/use-custom-easing-curves";
 import { useComponentHeaderMenu } from "../components/component-header-menu";
 import type { CopiedComponent } from "../lib/component-clipboard";
 import { componentTypeLabel, prefabComponentLabel } from "./add-component-catalog";
+
+/** The Transform a component of a parent Class has there, which this Class's follows until moved. */
+const inheritedTransform = (inherited: SerializedComponent | undefined) => inherited && (inherited.transform ?? identitySerializedTransform());
 
 const MODEL_KINDS = ["model"] as const;
 
@@ -290,6 +295,8 @@ export function PrefabComponentDetails({
   const { actorClassId, viewportMode, parentOf, pickerAssets, components, assetLabel } = shared;
   // An inherited row resets each field to the parent Class's value, so Reset drops this Class's override.
   const inherited = shared.inheritedComponents?.get(component.id);
+  const inheritance = (property: string, read: (properties: Record<string, unknown>) => unknown) =>
+    propertyInheritance(component, inherited, property, read, onUpdate);
   const linkedScale = useLinkedScale();
   const { context, materialDomains, laidOut, layer } = usePrefabRowContext(shared);
   const [assetPick, setAssetPick] = useState<AssetPickRequest | null>(null);
@@ -331,7 +338,7 @@ export function PrefabComponentDetails({
           viewportMode,
           component.transform ?? identitySerializedTransform(),
           onUpdateTransform,
-          { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inherited?.transform, pixelUnits: layer },
+          { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inheritedTransform(inherited), pixelUnits: layer },
         ), component, components, laidOut,
         (edit) => batch(() => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate)), { layer })}
         data-testid="prefab-component-transform-grid"
@@ -359,12 +366,14 @@ export function PrefabComponentDetails({
         <ComponentSectionRows title={sections.layout.length || renderTransformRows.length ? componentTypeLabel(component.classId) : undefined}
           rows={sections.own} data-testid={`own-grid-${component.id}`} inserts={[
             ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (
-              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)} />
+              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)}
+                inheritance={inheritance("options", (properties) => parseUIControl2DProperties(component.classId, properties).options)} />
             ) }] : []),
             ...(component.classId === "2DRichTextComponent" ? [{ before: "appearStart", node: (
               <ProjectRichTextAppearModesField
                 key="appear-modes"
                 value={parseText2DAppearProperties(component.properties).appearModes}
+                inheritedValue={inherited && parseText2DAppearProperties(inherited.properties).appearModes}
                 onChange={(appearModes) => onUpdate("appearModes", appearModes)}
                 data-testid={`rich-text-appear-modes-${component.id}`}
               />
@@ -373,7 +382,8 @@ export function PrefabComponentDetails({
               <NineSlicePreview key="nine-slice" {...parseOverlayPanelProperties(component.properties)} />
             ) }] : []),
             ...(component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? [{ node: (
-              <GridPanelFillFields key="grid-fill" properties={component.properties} onChange={onUpdate} data-testid={`grid-panel-fill-${component.id}`} />
+              <GridPanelFillFields key="grid-fill" properties={component.properties} onChange={onUpdate} data-testid={`grid-panel-fill-${component.id}`}
+                inheritance={(key) => inheritance(key, (properties) => parseOverlayGridPanelProperties(properties)[key])} />
             ) }] : []),
             ...(component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent" ? [{ node: (
               <div key="text" className="p-2">
@@ -385,6 +395,7 @@ export function PrefabComponentDetails({
                   value={parseText2DProperties(component.properties, {
                     rich: component.classId === "2DRichTextComponent",
                   }).text}
+                  inheritance={inheritance("text", (properties) => parseText2DProperties(properties, { rich: component.classId === "2DRichTextComponent" }).text)}
                 />
               </div>
             ) }] : []),
@@ -400,13 +411,15 @@ export function PrefabComponentDetails({
             boneNames={component.properties.boneNames as string[] | undefined}
             components={components}
             onChange={(boneNames) => onUpdate("boneNames", boneNames)}
+            inheritance={inheritance("boneNames", (properties) => properties.boneNames ?? [])}
             data-testid={`ragdoll-bone-names-${component.id}`}
           />
         ) : null}
         {component.classId === "RenderTargetCaptureComponent" && component.properties.captureOnlyActors === true ? (
           <ClassCaptureActorsField
             actorIds={normalizeRenderTargetCaptureProperties(component.properties).actorIds}
-            onChange={(actorIds) => onUpdate("actorIds", actorIds)} />
+            onChange={(actorIds) => onUpdate("actorIds", actorIds)}
+            inheritance={inheritance("actorIds", (properties) => normalizeRenderTargetCaptureProperties(properties).actorIds)} />
         ) : null}
       </div>
       {component.classId === "Text3DComponent" ? (
@@ -416,6 +429,7 @@ export function PrefabComponentDetails({
           id={`text3d-text-${component.id}`}
           disabled={component.properties.editorOnly === true}
           value={parseText3DProperties(component.properties).text}
+          inheritance={inheritance("text", (properties) => parseText3DProperties(properties).text)}
         />
       ) : null}
       <PrefabAssetPicker
@@ -497,7 +511,7 @@ export function PrefabComponentsDetails({
         viewportMode,
         component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform),
-        { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform, pixelUnits: layer,
+        { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inheritedTransform(shared.inheritedComponents?.get(component.id)), pixelUnits: layer,
           rotation: { field: selectionKey, item: component.id } },
       ), component, shared.components, laidOut, (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform), update), { layer }));

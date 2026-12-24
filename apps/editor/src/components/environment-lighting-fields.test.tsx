@@ -11,7 +11,8 @@ import {
   normalizeEnvironmentLightingSettings,
   type EnvironmentLightingOverrides,
 } from "@haptic/core";
-import { EnvironmentLightingFields } from "./environment-lighting-fields";
+import { PropertyGrid } from "@haptic/editor-kit";
+import { EnvironmentLightingFields, environmentLightingOverrideRows } from "./environment-lighting-fields";
 
 if (typeof window.PointerEvent === "undefined")
   window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
@@ -23,70 +24,31 @@ function SceneFields({ intensity = 2 }: { intensity?: number }) {
     rotationYDegrees: 90,
     celStrength: 0.4,
   });
-  return (
-    <EnvironmentLightingFields
-      project={normalizeEnvironmentLightingSettings({ intensity })}
-      overrides={overrides}
-      onChange={setOverrides}
-      cel
-    >
-      <button>Environment Texture</button>
-    </EnvironmentLightingFields>
-  );
+  return <PropertyGrid rows={environmentLightingOverrideRows({
+    project: normalizeEnvironmentLightingSettings({ intensity }), overrides, cel: true, onChange: setOverrides,
+  })} />;
 }
+const field = (label: string) => screen.queryByLabelText<HTMLInputElement>(label);
 
-it("retains independent authored values while disabled and resets intensity to live project inheritance", async () => {
+it("retains a scene's own values while its lighting is off and resets intensity to the project's live value", async () => {
   const view = render(<SceneFields />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Override Image-Based Lighting" }),
-  );
-  fireEvent.click(screen.getByRole("switch", { name: "Image-Based Lighting" }));
-  await waitFor(() =>
-    expect(screen.queryByLabelText("Environment Intensity")).toBeNull(),
-  );
-  expect(screen.queryByLabelText("Environment Rotation")).toBeNull();
-  expect(screen.queryByLabelText("CEL Environment Strength")).toBeNull();
-  expect(
-    screen.queryByRole("button", { name: "Environment Texture" }),
-  ).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Image-Based Lighting" }));
+  await waitFor(() => expect(field("Environment Intensity")).toBeNull());
+  expect(field("Environment Rotation")).toBeNull();
+  expect(field("CEL Environment Strength")).toBeNull();
   view.rerender(<SceneFields intensity={5} />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Reset Image-Based Lighting" }),
-  );
-  await waitFor(() =>
-    expect(screen.getByLabelText("Environment Intensity")).toHaveProperty(
-      "value",
-      "3",
-    ),
-  );
-  expect(screen.getByLabelText("Environment Rotation")).toHaveProperty(
-    "value",
-    "90",
-  );
-  expect(screen.getByLabelText("CEL Environment Strength")).toHaveProperty(
-    "value",
-    "0.4",
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Reset Environment Intensity" }),
-  );
-  expect(screen.getByLabelText("Environment Intensity")).toHaveProperty(
-    "disabled",
-    true,
-  );
-  expect(screen.getByLabelText("Environment Intensity")).toHaveProperty(
-    "value",
-    "5",
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Reset Image-Based Lighting" }));
+  await waitFor(() => expect(field("Environment Intensity")?.value).toBe("3"));
+  expect(field("Environment Rotation")?.value).toMatch(/^90/);
+  expect(field("CEL Environment Strength")?.value).toBe("0.4");
+  const intensity = screen.getByTestId("property-row-scene-environment-intensity");
+  expect(intensity.hasAttribute("data-inherited")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Reset Environment Intensity" }));
+  expect(intensity.hasAttribute("data-inherited")).toBe(true);
+  expect(field("Environment Intensity")).toMatchObject({ value: "5", disabled: false });
   view.rerender(<SceneFields intensity={6} />);
-  expect(screen.getByLabelText("Environment Intensity")).toHaveProperty(
-    "value",
-    "6",
-  );
-  expect(screen.getByLabelText("Environment Rotation")).toHaveProperty(
-    "value",
-    "90",
-  );
+  expect(field("Environment Intensity")?.value).toBe("6");
+  expect(field("Environment Rotation")?.value).toMatch(/^90/);
 });
 
 it("keeps CEL contribution controls absent from PBR project settings", () => {

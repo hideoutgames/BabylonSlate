@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import type { EnumMemberChoices } from "../lib/graph-inspector";
-import { AssetPicker, ClassPicker, DisclosureSection, DocumentationOwnerContext, EntryListEditor, PropertyGrid, classRowIdentity, humanizePropertyLabel, walkAncestry, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
+import { AssetPicker, ClassPicker, DisclosureSection, DocumentationOwnerContext, EntryListEditor, InheritanceReset, PropertyGrid, classRowIdentity, humanizePropertyLabel, walkAncestry, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
 import { isClassAssetType, normalizeOverlayVisibility, parseMapDefaultEntries, sceneLayerActorSwitcherStartIndex, storedOverlayVisibility, type GraphClassMember, type SerializedGraph } from "@haptic/core";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@haptic/ui/components/field";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { useEditorSessionState, useSwitcherPreviewEntries } from "../context/editor-session-state-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
+import { jsonEqual } from "../lib/component-overrides";
+import { withoutOverride } from "../lib/override-row";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
@@ -37,8 +39,9 @@ export type SwitcherPreviewTarget = { documentId: string; switcherId: string };
 /**
  * Shared actor and prefab switcher authoring with inherited Class variable defaults. With `preview`, a Preview Entry
  * row chooses the entry the viewport draws: editor-only session state that never reaches the document or Play.
+ * `ownDefaults`: `properties` are the Class's own (the Class window), which follow its parent Class.
  */
-export function SceneLayerSwitcherFields({ properties: authoredProperties, classId, preview, onChange }: { properties: Record<string, unknown>; classId?: string; preview?: SwitcherPreviewTarget; onChange: (properties: Record<string, unknown>) => void }) {
+export function SceneLayerSwitcherFields({ properties: authoredProperties, classId, ownDefaults = false, preview, onChange }: { properties: Record<string, unknown>; classId?: string; ownDefaults?: boolean; preview?: SwitcherPreviewTarget; onChange: (properties: Record<string, unknown>) => void }) {
   const { loadGraphDocument } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const typeDocuments = useOpenDocumentsOfKinds(TYPE_KINDS);
@@ -55,7 +58,14 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   const previewEntries = useSwitcherPreviewEntries(preview?.documentId);
   const [graphs, setGraphs] = useState<Record<string, SerializedGraph>>({});
   const [error, setError] = useState<string | null>(null);
-  const properties = Object.assign({}, ...walkAncestry(classId ?? "SceneLayerActorSwitcher", parentOf).reverse().map(id => graphs[id]?.actorDefaults?.properties ?? {}), authoredProperties);
+  const ancestry = walkAncestry(classId ?? "SceneLayerActorSwitcher", parentOf).slice(ownDefaults ? 1 : 0);
+  const inheritedProperties = Object.assign({}, ...[...ancestry].reverse().map(id => graphs[id]?.actorDefaults?.properties ?? {})) as Record<string, unknown>;
+  const properties: Record<string, unknown> = { ...inheritedProperties, ...authoredProperties };
+  /** How a property follows the project Class it comes from, until this switcher has its own; an engine Class gives none. */
+  const inheritance = (key: "initialIndex" | "sceneLayerActors") => !ancestry.some(id => classGuids.has(id)) ? undefined : ({
+    overridden: authoredProperties[key] !== undefined,
+    onReset: () => onChange(withoutOverride(authoredProperties, key)),
+  });
   const entries = entriesFrom(properties.sceneLayerActors);
   // Play starts on Initial Index (the first entry when unset); one out of range shows nothing, as -1 does.
   const startIndex = sceneLayerActorSwitcherStartIndex(properties);
@@ -79,8 +89,11 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   // `properties` shows inherited Class defaults; an edit stores only its own field.
   const changeEntries = (sceneLayerActors: SwitcherEntry[]) => onChange({ ...authoredProperties, sceneLayerActors });
   return <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerSwitcher}><Field className="p-2" data-testid="scene-layer-switcher-fields">
-    <FieldLabel>Scene Layer Actors</FieldLabel>
-    <PropertyGrid density="compact" rows={[{ kind: "number", id: "switcher-initial-index", label: "Initial Index", value: typeof properties.initialIndex === "number" ? properties.initialIndex : 0, min: -1, max: Math.max(0, entries.length - 1), precision: 0, sensitivity: 1, description: "Zero selects the first entry. Use -1 to start empty.", onChange: initialIndex => onChange({ ...authoredProperties, initialIndex: Math.trunc(initialIndex) }) },
+    <div className="flex min-w-0 items-center gap-1">
+      <FieldLabel className="min-w-0 flex-1">Scene Layer Actors</FieldLabel>
+      <InheritanceReset name="Scene Layer Actors" inheritance={inheritance("sceneLayerActors")} />
+    </div>
+    <PropertyGrid density="compact" rows={[{ kind: "number", id: "switcher-initial-index", label: "Initial Index", inherits: inheritance("initialIndex") !== undefined, ...inheritance("initialIndex"), value: typeof properties.initialIndex === "number" ? properties.initialIndex : 0, min: -1, max: Math.max(0, entries.length - 1), precision: 0, sensitivity: 1, description: "Zero selects the first entry. Use -1 to start empty.", onChange: initialIndex => onChange({ ...authoredProperties, initialIndex: Math.trunc(initialIndex) }) },
       ...(preview && entries.length > 0 ? [{
         kind: "enum" as const, id: "switcher-preview-entry", label: "Preview Entry", value: String(previewed), verbatim: true,
         description: "The entry the viewport shows. Play still starts with Initial Index.",
@@ -88,7 +101,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
         // The Play-start entry is the default, kept unstored so that it follows Initial Index.
         onChange: (value: string) => sessionState.savePreviewEntry(preview.documentId, preview.switcherId, Number(value) === playStart ? undefined : Number(value)),
       }] : [])]} />
-    <EntryListEditor items={entries} onChange={changeEntries} onAdd={() => setPicking(entries.length)} addLabel="Add Scene Layer Actor" touchAdaptive data-testid="switcher-entries"
+    <EntryListEditor items={entries} inheritance={inheritance("sceneLayerActors")} onChange={changeEntries} onAdd={() => setPicking(entries.length)} addLabel="Add Scene Layer Actor" touchAdaptive data-testid="switcher-entries"
       renderItemHeader={({ item, index }) => <PropertyGrid density="compact" rows={[{ kind: "asset", id: `switcher-class-${index}`, label: `Actor ${index + 1} Class`, value: item.classId, openGuid: classGuids.get(item.classId) ?? null, ...classRowIdentity({ id: item.classId, name: className(item.classId) }), onPick: () => setPicking(index), onChange: () => {} }]} />}
       renderItem={({ item, index, onChange: update }) => {
         const variables = new Map<string, GraphClassMember>();
@@ -121,9 +134,20 @@ function SwitcherDefaults({ index, entry, className, loaded, members, schemas, e
   const valueOf = (member: GraphClassMember) => member.propertyKey
     ? (Object.hasOwn(defaults, member.propertyKey) ? defaults[member.propertyKey] : member.defaultValue)
     : (Object.hasOwn(stored, member.id) && valueFitsVariable(member, stored[member.id]) ? stored[member.id] : member.defaultValue);
-  const write = (member: GraphClassMember) => (value: unknown) => member.propertyKey
-    ? setDefaults({ ...defaults, [member.propertyKey]: value })
-    : onChange(withEntry({ variables: { ...stored, [member.id]: value } }));
+  const write = (member: GraphClassMember) => (value: unknown) => {
+    // Its Class's default again is no value of its own.
+    const follows = jsonEqual(value, member.defaultValue);
+    if (member.propertyKey) {
+      const next = { ...defaults, [member.propertyKey]: value };
+      return setDefaults(follows ? withoutOverride(next, member.propertyKey) : next);
+    }
+    const variables = { ...stored, [member.id]: value };
+    onChange(withEntry({ variables: follows ? withoutOverride(variables, member.id) : variables }));
+  };
+  const listInheritance = (member: GraphClassMember) => ({
+    overridden: !jsonEqual(valueOf(member), member.defaultValue),
+    onReset: () => write(member)(member.defaultValue),
+  });
   const misfit = (member: GraphClassMember) => !member.propertyKey && Object.hasOwn(stored, member.id) && !valueFitsVariable(member, stored[member.id])
     ? valueTypeMismatchMessage(`Actor ${index + 1}`, member, stored[member.id], schemas) : undefined;
   const [pick, setPick] = useState<{ kind: "asset" | "class"; constraint: string; change: (value: string | null) => void } | null>(null);
@@ -152,7 +176,9 @@ function SwitcherDefaults({ index, entry, className, loaded, members, schemas, e
     }),
     ...members.filter(member => !member.container || member.container === "single").flatMap(member => {
       const error = misfit(member);
-      return scalarRows(member, valueOf(member), write(member)).map(row => ({ ...row, defaultValue: member.defaultValue, ...(error ? { error } : {}) } as PropertyRow));
+      // What each row shows of the Class's default: a Vector's axes, a Structure's own field.
+      const followed = new Map(scalarRows(member, member.defaultValue, () => undefined).map(row => [row.id, "value" in row ? row.value : undefined]));
+      return scalarRows(member, valueOf(member), write(member)).map(row => ({ ...row, defaultValue: followed.get(row.id), inherits: true, ...(error ? { error } : {}) } as PropertyRow));
     }),
     // Values of deleted variables, once the entry's Class is read (before that every id would look unknown).
     ...(loaded ? danglingVariableValueRows({ idPrefix: `switcher-${index}`, className, variables: members, stored, update: (memberId) => {
@@ -165,10 +191,10 @@ function SwitcherDefaults({ index, entry, className, loaded, members, schemas, e
     <PropertyGrid density="compact" rows={rows} />
     {members.filter(member => member.container === "array").map(member => {
       const raw = valueOf(member), items = Array.isArray(raw) ? raw : [];
-      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} items={items} onChange={write(member)} onCreate={() => member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : ""} addLabel="Add Default Item" renderItem={({ item, index: itemIndex, onChange: update }) => <PropertyGrid density="compact" rows={scalarRows(member, item, update, `-${itemIndex}`)} />} />;
+      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} inheritance={listInheritance(member)} items={items} onChange={write(member)} onCreate={() => member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : ""} addLabel="Add Default Item" renderItem={({ item, index: itemIndex, onChange: update }) => <PropertyGrid density="compact" rows={scalarRows(member, item, update, `-${itemIndex}`)} />} />;
     })}
     {members.filter(member => member.container === "map").map(member => {
-      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} items={parseMapDefaultEntries(valueOf(member))} onChange={write(member)} onCreate={() => ({ key: "", value: member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : "" })} addLabel="Add Default Entry" renderItem={({ item, index: entryIndex, onChange: update }) => <PropertyGrid density="compact" rows={[
+      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} inheritance={listInheritance(member)} items={parseMapDefaultEntries(valueOf(member))} onChange={write(member)} onCreate={() => ({ key: "", value: member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : "" })} addLabel="Add Default Entry" renderItem={({ item, index: entryIndex, onChange: update }) => <PropertyGrid density="compact" rows={[
         ...scalarRows({ ...member, name: "Key", typeId: member.keyTypeId ?? "string", typeClassId: member.keyTypeClassId }, item.key, value => update({ ...item, key: value }), `-${entryIndex}-key`),
         ...scalarRows({ ...member, name: "Value" }, item.value, value => update({ ...item, value }), `-${entryIndex}-value`),
       ]} />} />;

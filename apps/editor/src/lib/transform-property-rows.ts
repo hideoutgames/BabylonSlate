@@ -9,6 +9,7 @@ import {
 } from "@haptic/core";
 import { LAYOUT_PIXEL_ROW, WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 import type { ScaleLink } from "./linked-scale";
+import { followingRows } from "./override-row";
 import { rotationField } from "./rotation-angles";
 
 /**
@@ -29,7 +30,7 @@ export function spatialTransformPropertyRows(
   transform: SerializedTransform,
   onUpdateTransform: (next: SerializedTransform) => void,
   options: {
-    /** Reset values; identity otherwise. */
+    /** The transform of the Class's component this one follows (`PropertyRow.inherits`); without it Reset gives identity. */
     defaults?: SerializedTransform;
     /** The owner's Scale link; without one Scale has no link toggle. */
     scaleLink?: ScaleLink;
@@ -108,5 +109,5 @@ export function spatialTransformPropertyRows(
         }),
     },
   );
-  return rows;
+  return options.defaults ? followingRows(rows) : rows;
 }

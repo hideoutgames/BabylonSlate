@@ -432,17 +432,22 @@ it("rejects sibling name collisions and names containing path separators", async
   expect(state.apply).not.toHaveBeenCalled();
 });
 
+/** The entry has no Definition of its own: its row is greyed and offers no Reset. */
+const definitionFollows = () => screen.getByTestId("property-row-entry-definition").hasAttribute("data-inherited");
+
 it("gives the children of a None branch the Definition from further up", async () => {
   tree().entries[0]!.definitionGuid = null;
   const view = render(<TreeViewFixture />);
   fireEvent.keyDown(screen.getByRole("tree", { name: "Data Tree" }), { key: "Home" });
-  expect(screen.getByText("No Definition (This Entry Only)")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Definition" }).textContent).toBe("None");
+  expect(definitionFollows()).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Add Child" }));
   await waitFor(() => expect(tree().entries).toHaveLength(2));
   expect(tree().entries[1]).toMatchObject({ parentId: "sword", values: { damage: 10 } });
   expect(tree().entries[1]!.definitionGuid).toBeUndefined();
   view.rerender(<TreeViewFixture />);
-  expect(screen.getByText("Inherited From Tree Default")).toBeTruthy();
+  expect(definitionFollows()).toBe(true);
+  expect(screen.getByText("Inherited from the tree's default Definition.")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "New Entry Damage" })).toBeTruthy();
 });
 
@@ -450,15 +455,16 @@ it("preserves values while overriding a branch to None and returning to its inhe
   delete tree().entries[0]!.definitionGuid;
   const view = render(<TreeViewFixture />);
   fireEvent.keyDown(screen.getByRole("tree", { name: "Data Tree" }), { key: "Home" });
-  expect(screen.getByText("Inherited From Tree Default")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Entry Definition" }));
+  expect(definitionFollows()).toBe(true);
+  expect(screen.getByText("Inherited from the tree's default Definition.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Definition" }));
   fireEvent.click(screen.getByRole("option", { name: /None/ }));
   await waitFor(() => expect(tree().entries[0]!.definitionGuid).toBeNull());
   expect(tree().entries[0]!.values).toEqual({ damage: 25 });
   view.rerender(<TreeViewFixture />);
   expect(screen.getByText("Untyped Entry")).toBeTruthy();
   expect(screen.queryByLabelText("Damage")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Use Inherited Definition" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Definition" }));
   await waitFor(() => expect(tree().entries[0]!.definitionGuid).toBeUndefined());
   view.rerender(<TreeViewFixture />);
   expect((screen.getByLabelText("Damage") as HTMLInputElement).value).toBe("25");
@@ -475,7 +481,7 @@ it("fills in entries that only gain fields when a Definition is picked, and keep
   ] };
   const view = render(<TreeViewFixture />);
   act(() => captured.selectEntry("swords", false));
-  fireEvent.click(screen.getByRole("button", { name: "Entry Definition" }));
+  fireEvent.click(screen.getByRole("button", { name: "Definition" }));
   fireEvent.click(screen.getByRole("option", { name: /Stats/ }));
   await waitFor(() => expect(tree().entries[0]!.definitionGuid).toBe("stats"));
   // One edit fills in the entry and the child that inherits the Definition; the others keep what they hold.

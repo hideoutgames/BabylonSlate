@@ -465,35 +465,26 @@ describe("SpriteAnimation editor", () => {
     );
   });
 
-  it("hides per-frame duration until Frame Duration Override is on and seeds the global value", () => {
-    const payload = createDefaultSpriteAnimationPayload();
+  it("follows the animation's Frame Duration until the frame has its own, and again after Reset", () => {
+    let payload = createDefaultSpriteAnimationPayload();
     payload.frameDurationMs = 40;
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <SpriteAnimationDetails
-        payload={payload as unknown as Record<string, unknown>}
-        onChange={onChange}
-      />,
-    );
-    expect(screen.getByTestId("property-frame-duration-override")).toBeTruthy();
-    expect(screen.queryByTestId("property-override-frame-duration")).toBeNull();
-    fireEvent.click(screen.getByTestId("property-frame-duration-override"));
-    const next = onChange.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-    expect(next).toEqual(
-      expect.objectContaining({
-        frameDurationMs: 40,
-        frames: [
-          expect.objectContaining({
-            durationMsOverride: true,
-            durationMs: 40,
-          }),
-        ],
-      }),
-    );
-    rerender(
-      <SpriteAnimationDetails payload={next} onChange={onChange} />,
-    );
-    expect(screen.getByTestId("property-override-frame-duration")).toBeTruthy();
+    const onChange = vi.fn((next: Record<string, unknown>) => { payload = next as unknown as typeof payload; });
+    const details = () => <SpriteAnimationDetails payload={payload as unknown as Record<string, unknown>} onChange={onChange} />;
+    const { rerender } = render(details());
+    const row = () => screen.getByTestId("property-row-frame-own-duration");
+    const field = () => screen.getByTestId<HTMLInputElement>("property-frame-own-duration");
+    expect(field().value).toBe("40 ms");
+    expect(row().hasAttribute("data-inherited")).toBe(true);
+    fireEvent.change(field(), { target: { value: "120" } });
+    fireEvent.blur(field());
+    expect(payload.frames[0]).toMatchObject({ durationMsOverride: true, durationMs: 120 });
+    rerender(details());
+    expect(row().hasAttribute("data-inherited")).toBe(false);
+    fireEvent.click(screen.getByTestId("property-frame-own-duration-reset"));
+    expect(payload.frames[0]).not.toHaveProperty("durationMsOverride");
+    rerender(details());
+    expect(field().value).toBe("40 ms");
+    expect(row().hasAttribute("data-inherited")).toBe(true);
   });
 
   it("does not rewrite an overridden frame duration when the global duration changes", () => {

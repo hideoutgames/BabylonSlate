@@ -102,7 +102,7 @@ Every Material field takes Materials of one domain, and its picker lists only th
 
 | Domain | Fields |
 | --- | --- |
-| Surface | **Material** on a Mesh, Dynamic Runtime Mesh, Cable or Mirror, including a 3D mesh in a Scene Layer; a Model's material slots; a Foliage Model's **Material Override**; a Water's **Custom Material**; the **Set Material Instance** node |
+| Surface | **Material** on a Mesh, Dynamic Runtime Mesh, Cable or Mirror, including a 3D mesh in a Scene Layer; a Model's material slots; a Foliage Model's **Material**; a Water's **Custom Material**; the **Set Material Instance** node |
 | Landscape | **Landscape Material** |
 | Decal | **Material** on a Decal; the **Spawn Decal** node |
 | Text | **Text Material** on 2D Text and 2D Rich Text |

@@ -74,7 +74,7 @@ function clippingRow(id: string, stored: readonly OverlayClipping[], resolved: R
   const first = stored[0]!, mixed = stored.some((value) => value !== first);
   const inherited = !mixed && first === "inherit" && resolved[0] && resolved.every((value) => value === resolved[0]) ? resolved[0] : undefined;
   return {
-    kind: "enum", id, label: "Clipping", value: first, mixed, defaultValue: "inherit", options: CLIPPING_OPTIONS,
+    kind: "enum", id, label: "Clipping", value: first, mixed, defaultValue: "inherit", inherits: true, options: CLIPPING_OPTIONS,
     description: "Inherit follows the container that holds this one.",
     ...(inherited ? { status: `Inherits ${CLIPPING_LABELS[inherited]}` } : {}),
     onChange: (value) => write(value === "overflow" || value === "clip" ? value : undefined),

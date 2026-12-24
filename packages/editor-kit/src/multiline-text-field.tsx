@@ -8,6 +8,7 @@ import { cn } from "@haptic/ui/lib/utils";
 import { useEditorReadOnly } from "./editor-read-only";
 import { LabelHint } from "./label-hint";
 import { draftArea, useTextDraft } from "./text-draft";
+import { InheritanceReset, inheritedEditorProps, inheritedLabelProps, type ValueInheritance } from "./value-inheritance";
 
 /** The pop-out button's icon, chosen in this one place. */
 const OpenInTabIcon = PictureInPicture2Icon;
@@ -21,6 +22,8 @@ export type MultilineTextFieldProps = {
   /** Called with the committed text: when focus leaves the field, or on unmount with a pending draft. */
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** The text follows one set elsewhere (its Class's) until edited. */
+  inheritance?: ValueInheritance;
   /** Markup text (2D Rich Text): monospace inline. The tag catalog is in the Text Editor tab, not inline. */
   markup?: boolean;
   /** Code styling and the taller fixed height. */
@@ -46,6 +49,7 @@ export function MultilineTextField({
   value,
   onChange,
   disabled,
+  inheritance,
   markup,
   code,
   id,
@@ -65,9 +69,10 @@ export function MultilineTextField({
     <div
       className={cn("flex min-w-0 flex-col gap-2", className)}
       data-testid={testId}
+      {...inheritedEditorProps(inheritance)}
       {...draftArea(commit)}
     >
-      <div className="flex min-w-0 items-center gap-1" data-testid={testId ? `${testId}-label-row` : undefined}>
+      <div className="flex min-w-0 items-center gap-1" data-testid={testId ? `${testId}-label-row` : undefined} {...inheritedLabelProps}>
         {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
         {onOpenInTab ? (
           <Tooltip>
@@ -93,6 +98,8 @@ export function MultilineTextField({
             <TooltipContent>{openLabel}</TooltipContent>
           </Tooltip>
         ) : null}
+        <span className="min-w-0 flex-1" />
+        <InheritanceReset name={label} inheritance={inheritance} />
       </div>
       {renderEditor ? (
         <div className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border border-input", height)}>

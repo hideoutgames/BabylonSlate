@@ -15,7 +15,7 @@ import {
 } from "@haptic/core";
 import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
-  AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, LabelHint, PanelFrame,
+  AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, InheritanceReset, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
   classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, type PropertyRow, type Vector3Value,
 } from "@haptic/editor-kit";
@@ -47,6 +47,8 @@ import { useDataCatalog } from "../lib/use-data-catalog";
 import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
 import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
 import { rotationField } from "../lib/rotation-angles";
+import { jsonEqual } from "../lib/component-overrides";
+import { withoutOverride } from "../lib/override-row";
 
 /** Add Field and Type choices. TagContainer is a Structure field that holds `engine:TagContainer`. */
 const FIELD_PICKER_TYPES = [
@@ -129,10 +131,13 @@ function useSaveGameDocument() {
   // `stored` is the asset as saved; `definition` holds its fields, from its Data Definition when it is linked to one.
   let stored: SaveGameDefinition | null = null;
   let resolved: ResolvedSaveGame | null = null;
+  // The linked Data Definition's fields with its own defaults, which the Save Game's follow until it sets one.
+  let followed: ResolvedSaveGame | null = null;
   let invalid: string | null = null;
   try {
     stored = validateSaveGameDefinition(doc?.content);
     resolved = resolveSaveGameDefinition(stored, schemas);
+    if (stored.dataDefinitionId) followed = resolveSaveGameDefinition({ ...stored, defaults: undefined }, schemas);
   } catch (cause) { invalid = cause instanceof Error ? cause.message : String(cause); }
   const definition = resolved?.definition ?? null;
   const commit = async (next: SaveGameDefinition) => {
@@ -153,8 +158,9 @@ function useSaveGameDocument() {
   };
   const selectedField = definition?.fields.find((field) => field.id === selectedId) ?? definition?.fields[0];
   const linked = !!stored?.dataDefinitionId;
+  const followedDefault = followed?.definition.fields.find((field) => field.id === selectedField?.id)?.defaultValue;
   return {
-    stored, definition, selectedField, select, error: error ?? invalid, commit, linked,
+    stored, definition, selectedField, followedDefault, select, error: error ?? invalid, commit, linked,
     skipped: resolved?.skipped ?? [], missingDataDefinition: resolved?.missingDataDefinition ?? false,
   };
 }
@@ -172,8 +178,14 @@ type TransformValue = {
   scale: { x: number; y: number; z: number };
 };
 
-function DefaultValueEditor({ field, value, onChange, label = "Default Value" }: {
+type PinnedDefault = { overridden: true; onReset: () => void };
+
+function DefaultValueEditor({ field, value, followed, pinned, onChange, label = "Default Value" }: {
   field: SaveGameField; value: SaveGameValue; onChange(value: SaveGameValue): void; label?: string;
+  /** The linked Data Definition's default, which `value` follows until set here. */
+  followed?: SaveGameValue;
+  /** A default set here that reads the same as the Data Definition's: still this Save Game's own until Reset. */
+  pinned?: PinnedDefault;
 }) {
   const { assetRegistry } = useRegistryState();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -181,19 +193,21 @@ function DefaultValueEditor({ field, value, onChange, label = "Default Value" }:
   const id = `default-${field.id}-${label}`;
   // The field's own Default Value row explains when it applies; array items do not.
   const description = label === "Default Value" ? "Also used when an existing save is missing this field." : undefined;
-  const base = { id, label, ...(description ? { description } : {}) };
+  const inherits = followed !== undefined;
+  const follows = { inherits, ...pinned };
+  const base = { id, label, ...follows, ...(description ? { description } : {}) };
   let row: PropertyRow;
   switch (field.type) {
-    case "bool": row = { ...base, kind: "boolean", value: value === true, onChange }; break;
+    case "bool": row = { ...base, kind: "boolean", value: value === true, defaultValue: inherits ? followed === true : undefined, onChange }; break;
     case "int":
-    case "float": row = { ...base, kind: "number", value: Number(value), precision: field.type === "int" ? 0 : undefined, onChange: (next) => onChange(field.type === "int" ? Math.round(next) : next) }; break;
-    case "string": row = { ...base, kind: "text", value: String(value), onChange }; break;
+    case "float": row = { ...base, kind: "number", value: Number(value), defaultValue: inherits ? Number(followed) : undefined, precision: field.type === "int" ? 0 : undefined, onChange: (next) => onChange(field.type === "int" ? Math.round(next) : next) }; break;
+    case "string": row = { ...base, kind: "text", value: String(value), defaultValue: inherits ? String(followed) : undefined, onChange }; break;
     case "vector3": {
-      const vector = value as { x: number; y: number; z: number };
-      row = { ...base, kind: "vector3", value: [vector.x, vector.y, vector.z], onChange: ([x, y, z]) => onChange({ x, y, z }) }; break;
+      const vector = value as { x: number; y: number; z: number }, from = followed as typeof vector | undefined;
+      row = { ...base, kind: "vector3", value: [vector.x, vector.y, vector.z], defaultValue: from && [from.x, from.y, from.z], onChange: ([x, y, z]) => onChange({ x, y, z }) }; break;
     }
     case "transform": {
-      const transform = value as TransformValue;
+      const transform = value as TransformValue, from = followed as TransformValue | undefined;
       const rotation = rotationField(id);
       const { x, y, z, w } = transform.rotation;
       const change = (part: Partial<TransformValue>) => onChange({ ...transform, ...part });
@@ -204,16 +218,16 @@ function DefaultValueEditor({ field, value, onChange, label = "Default Value" }:
       return <FieldSet className="gap-1">
         <FieldLegend variant="label">{label}</FieldLegend>
         <PropertyGrid rows={[
-          { id: `${id}-location`, kind: "vector3", label: "Location", ...WORLD_LENGTH_ROW, value: [transform.position.x, transform.position.y, transform.position.z], onChange: ([x, y, z]) => change({ position: { x, y, z } }) },
-          { id: `${id}-rotation`, kind: "vector3", label: "Rotation", unit: "deg", axes: ["Pitch", "Yaw", "Roll"], value: rotation.angles([x, y, z, w]), onChange: turn },
-          { id: `${id}-scale`, kind: "vector3", label: "Scale", value: [transform.scale.x, transform.scale.y, transform.scale.z], onChange: ([x, y, z]) => change({ scale: { x, y, z } }) },
+          { id: `${id}-location`, kind: "vector3", label: "Location", ...WORLD_LENGTH_ROW, ...follows, value: [transform.position.x, transform.position.y, transform.position.z], defaultValue: from && [from.position.x, from.position.y, from.position.z], onChange: ([x, y, z]) => change({ position: { x, y, z } }) },
+          { id: `${id}-rotation`, kind: "vector3", label: "Rotation", unit: "deg", axes: ["Pitch", "Yaw", "Roll"], ...follows, value: rotation.angles([x, y, z, w]), defaultValue: from && rotationField(`${id}-followed`).angles([from.rotation.x, from.rotation.y, from.rotation.z, from.rotation.w]), onChange: turn },
+          { id: `${id}-scale`, kind: "vector3", label: "Scale", ...follows, value: [transform.scale.x, transform.scale.y, transform.scale.z], defaultValue: from && [from.scale.x, from.scale.y, from.scale.z], onChange: ([x, y, z]) => change({ scale: { x, y, z } }) },
         ]} />
       </FieldSet>;
     }
     case "asset": {
       const asset = typeof value === "string" ? assetRegistry?.getByGuid(value) : undefined;
       return <>
-        <PropertyGrid rows={[{ ...base, kind: "asset", value: typeof value === "string" ? value : null, displayLabel: asset?.header.name ?? (value ? "Missing Asset" : undefined), displayType: asset?.header.type, onChange, onPick: () => setPickerOpen(true) }]} />
+        <PropertyGrid rows={[{ ...base, kind: "asset", value: typeof value === "string" ? value : null, defaultValue: inherits ? followed as string | null : undefined, displayLabel: asset?.header.name ?? (value ? "Missing Asset" : undefined), displayType: asset?.header.type, onChange, onPick: () => setPickerOpen(true) }]} />
         <AssetPicker open={pickerOpen} onOpenChange={setPickerOpen} title="Pick Default Asset" allowNone assets={catalog.pickerAssets} onPick={(guid) => { onChange(guid); setPickerOpen(false); }} />
       </>;
     }
@@ -221,7 +235,7 @@ function DefaultValueEditor({ field, value, onChange, label = "Default Value" }:
       const current = typeof value === "string" ? value : null;
       const identity = classRowIdentity(current ? { id: current, name: catalog.classEntries.find((entry) => entry.id === current)?.name ?? current } : undefined);
       return <>
-        <PropertyGrid rows={[{ ...base, kind: "asset", value: current, ...identity, onChange: (next) => onChange(next || null), onPick: () => setPickerOpen(true) }]} />
+        <PropertyGrid rows={[{ ...base, kind: "asset", value: current, defaultValue: inherits ? followed as string | null : undefined, ...identity, onChange: (next) => onChange(next || null), onPick: () => setPickerOpen(true) }]} />
         <ClassPicker open={pickerOpen} onOpenChange={setPickerOpen} title="Pick Default Class" allowNone classes={catalog.classEntries} onPick={(classId) => { onChange(classId); setPickerOpen(false); }} />
       </>;
     }
@@ -229,10 +243,16 @@ function DefaultValueEditor({ field, value, onChange, label = "Default Value" }:
     default: {
       // Tag, Enum, Vector2 and 4, Rotator, Quaternion, Color and Structures share the Class Variable default controls.
       const structure = fieldPickerType(field) === "struct";
-      const rows = variableDefaultPropertyRows(saveFieldPinTypeId(field.type), value, (next) => onChange(cloneSaveGameValue(next)), {
+      const options = {
         typeClassId: field.structId ?? field.enumId, schemas: catalog.schemas, enumMembers: catalog.enumMembers, pinId: id,
         // A Structure's rows are its fields, named after the item they belong to.
         label: structure && label === "Default Value" ? "Default" : label,
+      };
+      const own = variableDefaultPropertyRows(saveFieldPinTypeId(field.type), value, (next) => onChange(cloneSaveGameValue(next)), options);
+      const from = inherits ? variableDefaultPropertyRows(saveFieldPinTypeId(field.type), followed, () => undefined, options) : [];
+      const rows = own.map((entry) => {
+        const same = from.find((candidate) => candidate.id === entry.id);
+        return same && "value" in same ? { ...entry, ...follows, defaultValue: same.value } as PropertyRow : entry;
       });
       return <PropertyGrid rows={structure || !description ? rows : rows.map((entry) => ({ ...entry, description }))} />;
     }
@@ -333,12 +353,15 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
 }
 
 /** The field's default value: one value, an Array of items, or a Map of key and value entries. */
-function FieldDefaultEditor({ field, onChange, onCreateKey }: {
-  field: SaveGameField; onChange(value: SaveGameValue): void; onCreateKey(entries: readonly { key: SaveGameValue }[]): SaveGameValue;
+function FieldDefaultEditor({ field, followed, overridden, onChange, onReset, onCreateKey }: {
+  field: SaveGameField; followed?: SaveGameValue; overridden: boolean; onReset(): void; onChange(value: SaveGameValue): void; onCreateKey(entries: readonly { key: SaveGameValue }[]): SaveGameValue;
 }) {
   const catalog = useDataCatalog();
   const item = () => saveTypeDefault(field.type, field.structId ?? field.enumId, catalog.schemas);
-  if (field.container === "array") return <FieldSet className="gap-2"><FieldLegend variant="label">Default Value</FieldLegend><EntryListEditor
+  const inheritance = followed === undefined ? undefined : { overridden, onReset };
+  const legend = <FieldLegend variant="label" className="flex items-center gap-1">Default Value<InheritanceReset name="Default Value" inheritance={inheritance} /></FieldLegend>;
+  if (field.container === "array") return <FieldSet className="gap-2">{legend}<EntryListEditor
+    inheritance={inheritance}
     items={field.defaultValue as SaveGameValue[]}
     onChange={onChange}
     onCreate={item}
@@ -349,7 +372,8 @@ function FieldDefaultEditor({ field, onChange, onCreateKey }: {
   /></FieldSet>;
   if (field.container === "map") {
     const entries = field.defaultValue as Array<{ key: SaveGameValue; value: SaveGameValue }>;
-    return <FieldSet className="gap-2"><FieldLegend variant="label">Default Value</FieldLegend><EntryListEditor
+    return <FieldSet className="gap-2">{legend}<EntryListEditor
+      inheritance={inheritance}
       items={entries}
       onChange={(next) => onChange(next)}
       onCreate={() => ({ key: onCreateKey(entries), value: item() })}
@@ -363,12 +387,13 @@ function FieldDefaultEditor({ field, onChange, onCreateKey }: {
       </>}
     /></FieldSet>;
   }
-  return <DefaultValueEditor field={field} value={field.defaultValue} onChange={onChange} />;
+  return <DefaultValueEditor field={field} value={field.defaultValue} followed={followed}
+    pinned={overridden && jsonEqual(field.defaultValue, followed) ? { overridden, onReset } : undefined} onChange={onChange} />;
 }
 
 export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { stored, definition, selectedField, select, error, commit, linked } = useSaveGameDocument();
+  const { stored, definition, selectedField, followedDefault, select, error, commit, linked } = useSaveGameDocument();
   const { updateProjectSettings } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { assetRegistry } = useRegistryState();
@@ -386,19 +411,16 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
   const patch = (changes: Partial<SaveGameField>) => {
     if (stored && selectedField) void commit({ ...stored, fields: stored.fields.map((field) => field.id === selectedField.id ? { ...field, ...changes } : field) });
   };
-  const overrides = stored?.defaults ?? {};
-  const overridden = !!selectedField && Object.hasOwn(overrides, selectedField.id);
-  // A linked field keeps its Data Definition's default until one is set here.
+  // A linked field follows its Data Definition's default until one is set here; that default again is none of its own.
   const setDefault = (defaultValue: SaveGameValue) => {
     if (!stored || !selectedField) return;
-    if (linked) void commit({ ...stored, defaults: { ...overrides, [selectedField.id]: defaultValue } });
-    else patch({ defaultValue });
+    if (!linked) return patch({ defaultValue });
+    const defaults = { ...stored.defaults, [selectedField.id]: defaultValue };
+    if (jsonEqual(defaultValue, followedDefault)) delete defaults[selectedField.id];
+    void commit({ ...stored, defaults });
   };
   const resetDefault = () => {
-    if (!stored || !selectedField) return;
-    const defaults = { ...overrides };
-    delete defaults[selectedField.id];
-    void commit({ ...stored, defaults });
+    if (stored && selectedField) void commit({ ...stored, defaults: withoutOverride(stored.defaults ?? {}, selectedField.id) });
   };
   const link = (target: string) => void commit({ ...stored!, fields: [], dataDefinitionId: target, defaults: undefined }).then((applied) => { if (applied) select(null); });
   // Turning the link off keeps the current fields, IDs and defaults as the Save Game's own, so saves still load.
@@ -461,9 +483,10 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
           {selectedField.keyType === "enum" ? <TypeReferenceRow fieldId={selectedField.id} kind="Enum" label="Key Enum" value={selectedField.keyEnumId} choices={enums} disabled={linked}
             onPick={(keyEnumId) => patch({ keyEnumId, defaultValue: [] })} /> : null}
         </> : null}
-        <FieldDefaultEditor field={selectedField} onChange={setDefault}
+        <FieldDefaultEditor field={selectedField} followed={followedDefault}
+          overridden={linked && Object.hasOwn(stored.defaults ?? {}, selectedField.id)} onReset={resetDefault} onChange={setDefault}
           onCreateKey={(entries) => nextMapKey(selectedField, entries, catalog.schemas, catalog.enumMembers)} />
-        {linked ? overridden ? <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" onClick={resetDefault} data-testid="save-game-reset-default">Use Data Definition Default</Button></div> : null
+        {linked ? null
           : <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" aria-label={`Duplicate ${selectedField.name}`} data-testid="save-game-duplicate-field" onClick={() => {
             const index = stored.fields.findIndex((field) => field.id === selectedField.id);
             const original = stored.fields[index];

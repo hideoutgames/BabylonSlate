@@ -109,7 +109,7 @@ describe("Foliage Groups", () => {
     expect(saved.settings.foliageGroups![0]!.models[0]).toMatchObject({ minScale: 2, maxScale: 2 });
   });
 
-  it("keeps painted strokes following a Model after its Material Override changes, so a later distance edit reaches them", async () => {
+  it("keeps painted strokes following a Model after its Material changes, so a later distance edit reaches them", async () => {
     const model = { modelGuid: MODEL, materialGuid: null, weight: 1, minScale: 0.8, maxScale: 1.2, cullDistance: 120, fadeRange: 15, shadowDistance: 45 };
     harness.groups = [{ id: "g", name: "Trees", models: [model] }];
     harness.actors = [createActor("stroke", "Trees Stroke", { components: [{ id: "foliage", classId: "FoliageComponent", properties: {

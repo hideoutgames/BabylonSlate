@@ -9,13 +9,13 @@ import {
   resolveActorTags,
   resolveGameInstanceDefaults,
   type ActorDefaults,
-  type ActorEventTickMode,
   type GameInstanceDefaults,
   type SerializedGraph,
   type TagContainer,
 } from "@haptic/core";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
+import { followingRows, withoutOverride } from "../lib/override-row";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
 
@@ -139,13 +139,26 @@ export function ActorDefaultsGrid({
   const inheritedTags = resolveActorTags(ancestors.map(id => defaultsOf[id]?.actorDefaults));
   const ownTags = defaults.properties?.[ACTOR_TAGS_PROPERTY];
 
+  const writeTags = (tags: TagContainer) => {
+    const next = { ...defaults };
+    const properties = withActorTags(defaults.properties, tags, inheritedTags);
+    if (properties) next.properties = properties;
+    else delete next.properties;
+    onChange(next);
+  };
   const writeFlag = (key: ActorDefaultFlag, value: boolean) => {
     const next = { ...defaults };
     if (value === inherited[key]) delete next[key];
     else next[key] = value;
     onChange(next);
   };
+  /** Whether this Class sets the default itself, equal to its parent's or not, and Reset removing it. */
+  const own = (key: Exclude<keyof ActorDefaults, "properties">) => ({
+    overridden: defaults[key] !== undefined,
+    onReset: () => onChange(withoutOverride(defaults, key)),
+  });
   const flagRow = (key: ActorDefaultFlag, label: string): PropertyRow => ({
+    ...own(key),
     id: key,
     kind: "boolean",
     label,
@@ -153,8 +166,7 @@ export function ActorDefaultsGrid({
     defaultValue: inherited[key],
     onChange: (value: boolean) => writeFlag(key, value),
   });
-  const eventTick = defaults.eventTick ?? "inherit";
-  const eventTickEnabled = eventTick === "inherit" ? inherited.eventTick : eventTick === "enabled";
+  const eventTick = defaults.eventTick ? defaults.eventTick === "enabled" : inherited.eventTick;
   const ownTickInterval = normalizeActorTickInterval(defaults.tickInterval);
 
   return (
@@ -162,7 +174,7 @@ export function ActorDefaultsGrid({
     <PropertyGrid
       title="Actor Defaults"
       data-testid="inspector-actor-defaults"
-      rows={[
+      rows={followingRows([
         flagRow("generateHitEvents", "Generate Hit Events"),
         flagRow("generateOverlapEvents", "Generate Overlap Events"),
         {
@@ -175,34 +187,27 @@ export function ActorDefaultsGrid({
           label: "Tags",
           value: ownTags === undefined ? inheritedTags : normalizeTagContainer(ownTags),
           defaultValue: inheritedTags,
+          overridden: ownTags !== undefined,
+          onReset: () => writeTags(inheritedTags),
           description: "Tags every actor of this Class starts with; a placed actor can change its own.",
-          onChange: (tags: TagContainer) => {
-            const next = { ...defaults };
-            const properties = withActorTags(defaults.properties, tags, inheritedTags);
-            if (properties) next.properties = properties;
-            else delete next.properties;
-            onChange(next);
-          },
+          onChange: writeTags,
         },
         {
+          ...own("eventTick"),
           id: "eventTick",
-          kind: "enum",
+          kind: "boolean",
           label: "Event Tick",
           value: eventTick,
-          defaultValue: "inherit",
-          options: [
-            { value: "inherit", label: `Inherit (${inherited.eventTick ? "Enabled" : "Disabled"})` },
-            { value: "enabled", label: "Enabled" },
-            { value: "disabled", label: "Disabled" },
-          ],
-          onChange: (value: string) => {
+          defaultValue: inherited.eventTick,
+          onChange: (value: boolean) => {
             const next = { ...defaults };
-            if (value === "inherit") delete next.eventTick;
-            else next.eventTick = value as ActorEventTickMode;
+            if (value === inherited.eventTick) delete next.eventTick;
+            else next.eventTick = value ? "enabled" : "disabled";
             onChange(next);
           },
         },
         {
+          ...own("tickInterval"),
           id: "tickInterval",
           kind: "number",
           label: "Tick Interval",
@@ -212,7 +217,7 @@ export function ActorDefaultsGrid({
           min: 0,
           max: MAX_ACTOR_TICK_INTERVAL_SECONDS,
           precision: 3,
-          disabled: !eventTickEnabled,
+          disabled: !eventTick,
           description: "Game time between this actor's Event Ticks (0 is every frame); input events still run every frame.",
           onChange: (value: number) => {
             const next = { ...defaults };
@@ -222,7 +227,7 @@ export function ActorDefaultsGrid({
             onChange(next);
           },
         },
-      ]}
+      ])}
     />
     </DocumentationOwnerContext.Provider>
   );
@@ -245,12 +250,14 @@ export function GameInstanceDefaultsGrid({
     <PropertyGrid
       title="Game Instance Defaults"
       data-testid="inspector-game-instance-defaults"
-      rows={[{
+      rows={followingRows([{
         id: "tickOnPause",
         kind: "boolean",
         label: "Tick on Pause",
         description: "Keep ticking, with the Game Instance's Delays and tweens, while the game is paused.",
         value: defaults.tickOnPause ?? inherited.tickOnPause,
+        overridden: defaults.tickOnPause !== undefined,
+        onReset: () => onChange(withoutOverride(defaults, "tickOnPause")),
         defaultValue: inherited.tickOnPause,
         onChange: (value: boolean) => {
           const next = { ...defaults };
@@ -258,7 +265,7 @@ export function GameInstanceDefaultsGrid({
           else next.tickOnPause = value;
           onChange(next);
         },
-      }]}
+      }])}
     />
     </DocumentationOwnerContext.Provider>
   );

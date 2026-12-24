@@ -261,16 +261,17 @@ export function ParticleSystemEditor({
   const parameterRows: PropertyRow[] = [
     ...parameters.map((parameter) => {
       const emitterDefault = emitterDefaults.get(parameter.name) ?? parameter.defaultValue;
-      return particleParameterValueRow({
+      const row = particleParameterValueRow({
         id: `system-parameter-${parameter.name}`,
         label: parameter.name,
         type: parameter.type,
         value: parameter.defaultValue,
         defaultValue: emitterDefault,
-        description: `Emitter slot ${slotList(parameter.slots)}.${parameter.overridden ? " The System's default." : ""}`,
+        description: `Emitter slot ${slotList(parameter.slots)}.`,
         // Back at the emitters' default drops the System's own.
         onChange: (value) => setDefault(parameter.name, JSON.stringify(value) === JSON.stringify(emitterDefault) ? null : value),
       });
+      return { ...row, inherits: true, overridden: parameter.overridden, onReset: () => setDefault(parameter.name, null) };
     }),
     ...conflicts.map((conflict): PropertyRow => ({
       id: `system-parameter-conflict-${conflict.name}`,

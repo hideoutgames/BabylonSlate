@@ -4,6 +4,7 @@ import { FieldError } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { CommitTextInput } from "./commit-text-input";
 import { ListRowActions } from "./list-row-actions";
+import { InheritanceReset, inheritedEditorProps, inheritedLabelProps, type ValueInheritance } from "./value-inheritance";
 
 export type NamedListItemRenderArgs = {
   value: string;
@@ -15,6 +16,8 @@ export interface NamedListEditorProps {
   values: readonly string[];
   onChange: (values: string[]) => void;
   title?: string;
+  /** The list follows one set elsewhere until edited; its Reset stands beside `title` (a host without one shows its own). */
+  inheritance?: ValueInheritance;
   /** Accessible row name, numbered per row. */
   itemLabel?: string;
   addPlaceholder?: string;
@@ -52,6 +55,7 @@ export function NamedListEditor({
   values,
   onChange,
   title,
+  inheritance,
   itemLabel = "Name",
   addPlaceholder = "name",
   addLabel = "Add",
@@ -88,8 +92,13 @@ export function NamedListEditor({
   };
 
   return (
-    <div className="flex flex-col gap-1" data-testid={rootId}>
-      {title ? <div className="text-sm font-medium">{title}</div> : null}
+    <div className="flex flex-col gap-1" data-testid={rootId} {...inheritedEditorProps(inheritance)}>
+      {title ? (
+        <div className="flex min-w-0 items-center gap-1 text-sm font-medium" {...inheritedLabelProps}>
+          <span className="min-w-0 flex-1">{title}</span>
+          <InheritanceReset name={title} inheritance={inheritance} />
+        </div>
+      ) : null}
       {values.map((value, index) => (
         <div key={keys[index]} className="px-1 py-0.5">
           <div className="flex flex-nowrap items-center gap-1">

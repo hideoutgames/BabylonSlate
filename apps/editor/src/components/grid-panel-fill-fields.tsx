@@ -1,4 +1,4 @@
-import { NamedListEditor, NumberField } from "@haptic/editor-kit";
+import { NamedListEditor, NumberField, type ValueInheritance } from "@haptic/editor-kit";
 import { parseOverlayGridPanelProperties } from "@haptic/core";
 
 const ROW_CONTROL = "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-control)]";
@@ -7,9 +7,11 @@ const ROW_CONTROL = "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--
  * A 2D Grid Panel's Column Fill and Row Fill: one weight per column or row, in order (0 sizes the track to its content,
  * more takes that share of the space Auto tracks leave). Each list adds a track at weight 1.
  */
-export function GridPanelFillFields({ properties, onChange, "data-testid": testId = "grid-panel-fill" }: {
+export function GridPanelFillFields({ properties, onChange, inheritance, "data-testid": testId = "grid-panel-fill" }: {
   properties: Readonly<Record<string, unknown>>;
   onChange: (key: "columnFill" | "rowFill", value: number[]) => void;
+  /** How each list follows its Class's. */
+  inheritance?: (key: "columnFill" | "rowFill") => ValueInheritance | undefined;
   "data-testid"?: string;
 }) {
   const fills = parseOverlayGridPanelProperties(properties);
@@ -18,6 +20,7 @@ export function GridPanelFillFields({ properties, onChange, "data-testid": testI
     return (
       <NamedListEditor
         title={title}
+        inheritance={inheritance?.(key)}
         itemLabel={item}
         addLabel={`Add ${item}`}
         values={values.map(String)}

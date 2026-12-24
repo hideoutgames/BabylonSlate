@@ -540,7 +540,7 @@ describe("componentPropertyRows", () => {
       assetLabel: (guid) => guid === "body-map" ? "Body Color Map" : undefined,
     }).rows.find((row) => row.id.endsWith("-materialGuid"));
     // Open Asset opens the Model's one Material, though the row's value only stands for it.
-    expect(materialRow()).toMatchObject({ displayLabel: "Body Color Map", value: MODEL_MATERIALS_PICKER_VALUE, openGuid: "body-map" });
+    expect(materialRow()).toMatchObject({ displayLabel: "Body Color Map", value: MODEL_MATERIALS_PICKER_VALUE, openGuid: "body-map", inherits: true });
 
     component = { ...component, properties: patchInspectorComponentProperty(component, "materialGuid", null) };
     expect(materialRow()).toMatchObject({ value: null, placeholder: "None", defaultValue: MODEL_MATERIALS_PICKER_VALUE });
