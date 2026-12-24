@@ -320,6 +320,8 @@ export interface DocumentContextValue {
   listedProjects: ListedProject[];
   needsReconnect: boolean;
   recoveryAvailable: boolean;
+  /** The names of the documents the recovery prompt offers to restore edits to. */
+  recoveryDocuments: string[];
   /**
    * What the recovery prompt must say besides its offer: Recover found
    * documents edited or saved since the project opened (`changed`, nothing
@@ -798,6 +800,7 @@ export type EditorShellState = Pick<
   | "listedProjects"
   | "needsReconnect"
   | "recoveryAvailable"
+  | "recoveryDocuments"
   | "recoveryNotice"
   | "saveFailed"
   | "templates"

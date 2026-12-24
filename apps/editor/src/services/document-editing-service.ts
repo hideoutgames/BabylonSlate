@@ -3,6 +3,7 @@ import {
   isAssetDocumentKind,
   isSceneWorkspaceKind,
   normalizeRootScale,
+  labelFromPath,
   parseDocumentId,
   type ProjectStorage,
   type SerializedComponent,
@@ -556,15 +557,25 @@ export class DocumentEditingService {
   /**
    * Records, for each document the sealed recovery records name, the registry
    * entry of its file now (null when none): the saved base those records
-   * replay onto. Called when the project opens, right after sealing.
+   * replay onto. Called when the project opens, right after sealing. Returns
+   * the names of those that can be recovered, for the prompt; an asset that was
+   * never saved has no file to replay onto.
    */
-  noteRecoveryBase(sealedLines: readonly string[]): void {
+  noteRecoveryBase(sealedLines: readonly string[]): string[] {
     this.recoveryBase.clear();
     const registry = this.project.registry;
     for (const docId of new Set(resolveJournalLines(resolveClassRenameRecovery([...sealedLines], registry)).map((line) => line.docId))) {
       const ref = parseDocumentId(docId);
       if (ref && isAssetDocumentKind(ref.kind)) this.recoveryBase.set(docId, registry?.getByPath(ref.path) ?? null);
     }
+    return [...this.recoveryBase].filter(([, file]) => file !== null).map(([docId]) => this.documentName(docId)).sort();
+  }
+
+  /** A document's name as its tab shows it, open or not. */
+  private documentName(docId: string): string {
+    const open = this.documents.getDocument(docId)?.ref.label;
+    const path = parseDocumentId(docId)?.path;
+    return open ?? (path === undefined ? docId : this.project.registry?.getByPath(path)?.header.name ?? labelFromPath(path));
   }
 
   /** Its file was written or replaced since the project opened: the base its sealed records were made on is gone. */
@@ -618,8 +629,7 @@ export class DocumentEditingService {
     const rewritten = new Set(targets.filter((docId) => this.rewrittenSinceOpen(docId)));
     const edited = targets.filter((docId) => !rewritten.has(docId) && this.documents.getDocument(docId)?.dirty === true);
     if ((rewritten.size > 0 || edited.length > 0) && !options.replaceChanged) {
-      const label = (docId: string) => this.documents.getDocument(docId)?.ref.label ?? parseDocumentId(docId)?.path ?? docId;
-      return { outcome: "changed", documents: [...rewritten, ...edited].map(label).sort() };
+      return { outcome: "changed", documents: [...rewritten, ...edited].map((docId) => this.documentName(docId)).sort() };
     }
     // Pre-open records never replay onto this session's edits: those documents start again from their files.
     for (const docId of edited) {

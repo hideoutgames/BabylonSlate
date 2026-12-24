@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "@haptic/scripting";
-import { playBlockedWording } from "./play-asset-problems";
+import { AssetLoadError, UnreadableAssetError } from "@haptic/assets";
+import { PlayAssetPreparationError, playBlockedWording, playFailureDiagnostics, PlaySourceError } from "./play-asset-problems";
 
 const row = (code: string): Diagnostic => ({ severity: "error", code, message: code, assetGuid: "assets/Arena.hasset", graphId: "scene:assets/Arena.hasset" });
 
@@ -23,5 +24,28 @@ describe("playBlockedWording", () => {
     const missingPin = row("ref.missing_pin");
     expect(playBlockedWording([missingPin, content], [content]).title).toBe("Content Errors");
     expect(playBlockedWording([missingPin, compile], []).title).toBe("Compile Errors");
+  });
+});
+
+describe("playFailureDiagnostics", () => {
+  const hero = { header: { guid: "hero" }, path: "assets/Hero.hasset" };
+  const registry = {
+    getByGuid: (guid: string) => guid === "hero" ? hero : undefined,
+    getByPath: (path: string) => path === hero.path ? hero : undefined,
+  } as never;
+  const places = (error: unknown) => playFailureDiagnostics(error, registry).map(({ assetGuid, nodeId }) => [assetGuid, nodeId]);
+  const wrapped = (cause: unknown) => new PlayAssetPreparationError("Asset preparation for Play failed.", { assets: "Main", reason: "It failed.", cause });
+
+  it("leads to the nodes or the asset the first cause names, each once", () => {
+    expect(places(wrapped(new PlaySourceError("Not trusted.", [{ assetGuid: "hero", nodeId: "a" }, { assetGuid: "hero", nodeId: "b" }, { assetGuid: "hero", nodeId: "a" }]))))
+      .toEqual([["hero", "a"], ["hero", "b"]]);
+    expect(places(wrapped(new AssetLoadError("load", "hero", "Play", "The file is damaged.")))).toEqual([["hero", undefined]]);
+    expect(places(wrapped(new Error("Reading failed.", { cause: new UnreadableAssetError(hero.path, "it is empty") })))).toEqual([[hero.path, undefined]]);
+  });
+
+  it("offers nothing for a failure in no asset of the project", () => {
+    expect(places(wrapped(new Error("Storage is gone.")))).toEqual([]);
+    expect(places(new AssetLoadError("load", "deleted", "Play", "The file is gone."))).toEqual([]);
+    expect(places("stopped")).toEqual([]);
   });
 });

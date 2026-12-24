@@ -117,6 +117,7 @@ import {
   uniqueMemberSymbols,
   validateSerializedGraph,
 } from "./graph-validation";
+import { PlaySourceError } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
 import { codeGraphCompileClasses, compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
 import { codeParentCatalog } from "../lib/code-header";
@@ -253,7 +254,7 @@ function openCodeSignatureSlices(openDocuments: readonly OpenDocument[]): Array<
 /** A Play session needs every asset in its closure; a whole-project pass logs and skips. */
 function reportLoadFailure(label: string, path: string, error: unknown, required: boolean): void {
   if (required) {
-    throw new Error(`Could not load ${label} ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw new PlaySourceError(`Could not load ${label} ${path}: ${error instanceof Error ? error.message : String(error)}`, [{ assetGuid: path }], error);
   }
   console.error(`[play] failed to load ${label} ${path}`, error);
 }
@@ -1196,7 +1197,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       const type = asset.header.type as InputAssetDefinition["type"];
       const content = payloads?.get(asset.header.guid) ??
         await loadPlayAssetContent(type === "InputAction" ? "input-action" : "input-axis", asset.path);
-      if (!content) throw new Error(`Unable to load input asset ${asset.header.name}`);
+      if (!content) throw new PlaySourceError(`Unable to load input asset ${asset.header.name}`, [{ assetGuid: asset.header.guid }]);
       return { ...normalizeInputAssetPayload(type, content), guid: asset.header.guid, name: asset.header.name, type };
     });
   };

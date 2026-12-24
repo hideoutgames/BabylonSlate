@@ -635,6 +635,37 @@ it("stops Play on a Game Instance Class that does not compile with Compile Error
   loading.dispose();
 });
 
+it("links Play Failed to each node that an untrusted project may not run", async () => {
+  const { openDocument, loading } = await brokenGameInstanceProject();
+  const refusal = "This project is not trusted on this computer, so the Execute Script in MyGame cannot run.";
+  const documents = host.documents as Record<string, unknown>;
+  documents.collectPlayPreviewScripts = async (required: ReadonlySet<string>) => ({
+    bundles: required.has("my-game") ? [{ assetGuid: "my-game", classId: "MyGame", source: "", anchors: [], entryPoints: [],
+      trustGatedNodes: [{ nodeId: "begin", kind: "executeScript", title: "Execute Script" }] }] : [],
+    diagnostics: [],
+  });
+  const { documentContextMock } = await import("../testing/document-context-mock");
+  documents.extensionService = { ...documentContextMock(() => ({})).useRegistryState().extensionService,
+    assertTrustGatedNodesAllowed: () => { throw new Error(refusal); } };
+  let controls!: ReturnType<typeof usePlay>;
+  function Controls() { controls = usePlay(); return null; }
+  render(<PlayProvider><Controls /></PlayProvider>);
+
+  await act(async () => { await controls.requestPlay(); });
+
+  const dialog = await screen.findByRole("dialog", { name: "Play Failed" });
+  expect(dialog.textContent).toContain(refusal);
+  const cause = within(dialog).getByTestId("play-failed-source");
+  await waitFor(() => expect(cause.textContent).toBe("MyGame › Event Begin Play"));
+  // The project is trusted in its banner or settings, never from this dialog.
+  expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["MyGame › Event Begin Play", "Close"]);
+  await act(async () => { fireEvent.click(cause); });
+  expect(openDocument).toHaveBeenCalledWith({ kind: "graph", path: "assets/MyGame.hasset", label: "MyGame" });
+  expect(host.validation.setFocusDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ nodeId: "begin" }), "graph:assets/MyGame.hasset");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  loading.dispose();
+});
+
 it("shows a Simulation that compile errors stop where Simulate was pressed, with its rows and no Play Anyway", async () => {
   const { scene, loading, problem } = await brokenGameInstanceProject();
   let controls!: ReturnType<typeof usePlay>;

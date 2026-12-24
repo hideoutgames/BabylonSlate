@@ -4,7 +4,7 @@ A Save Game stores a player's progress, such as coins or the last checkpoint, in
 
 ## Set up a Save Game
 
-1. In the **Content Browser**, choose **New Asset > Scripting > Save Game** and open it.
+1. In the **Content Browser**, choose **New Asset > Scripting > Save Game**. It opens at once.
 2. In **Fields**, choose **Add Field**, pick the field's type, then type its name.
 3. In the **Inspector**, set its **Container** (**Single**, **Array** or **Map**) and **Default Value**. You can change its **Type** there too.
 4. Under **Save Setup**, choose **Use as Project Default**. You can also pick it in **Project Settings > Save Games > Default Definition**.
