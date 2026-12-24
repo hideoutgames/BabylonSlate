@@ -53,6 +53,12 @@ describe("Range Structure rows", () => {
     expect(onChange).toHaveBeenCalledWith({ Min: 1, Max: 3 });
   });
 
+  it("shows the ends the game uses where none are stored: the Structure's defaults", () => {
+    const range = (value: unknown) => variableDefaultPropertyRows("struct", value, vi.fn(), { typeClassId: "engine:FloatRange", schemas })[0];
+    expect(range(undefined)).toMatchObject({ value: { Min: 0, Max: 1 } });
+    expect(range({ Min: 0.5 })).toMatchObject({ value: { Min: 0.5, Max: 1 } });
+  });
+
   it("gives a range field of a Structure its own row and writes it back into the Structure", () => {
     const onChange = vi.fn();
     const rows = variableDefaultPropertyRows("struct", { SpawnCount: { Min: 2, Max: 5 }, Label: "Goblin" }, onChange, { typeClassId: "tuning", schemas });

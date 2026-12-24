@@ -57,6 +57,20 @@ export const READ_ONLY_GRAPH_COMMANDS: ReadonlySet<GraphCommand> = new Set([
   "resetZoom",
 ]);
 
+/**
+ * Commands that act on a whole canvas and that no other panel has, so they still reach the canvas last pressed or
+ * focused once a panel beside it, such as the Class window, has the focus.
+ */
+export const LAST_USED_GRAPH_COMMANDS: ReadonlySet<GraphCommand> = new Set(["format", "resetZoom"]);
+
+/** The canvas last pressed or focused, whatever was used since: `LAST_USED_GRAPH_COMMANDS` act on it. */
+export const lastUsedGraph: { canvas: HTMLElement | null } = { canvas: null };
+
+/** Until a canvas is used again none is the last used: for a game that takes the keys while a graph stays mounted under it. */
+export function forgetLastUsedGraph(): void {
+  lastUsedGraph.canvas = null;
+}
+
 /** The graph command bound to a key press, or null. */
 export function graphCommandForEvent(
   event: KeybindEvent,

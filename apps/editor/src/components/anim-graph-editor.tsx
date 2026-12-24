@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   ANIM_STATE_LAYOUT_GAP_X,
+  animTransitionLabel,
   animGraphMembersFromVariables,
   animPaletteNodes,
   createStateGraph,
@@ -215,17 +216,6 @@ function stateClipLabel(
   return catalogByGuid.get(assetGuid)?.name ?? "Missing Clip";
 }
 
-function transitionLabel(machine: AnimStateMachine, transition: AnimTransition): string {
-  const from =
-    machine.states.find((state) => state.id === transition.fromStateId)?.name ??
-    machine.aliases?.find((alias) => alias.id === transition.fromStateId)?.name ??
-    transition.fromStateId;
-  const to =
-    machine.states.find((state) => state.id === transition.toStateId)?.name ??
-    transition.toStateId;
-  return `${from} to ${to}`;
-}
-
 /** The open Animation Graph: its document (clips resolved), catalog, guid and the graph on show. */
 // eslint-disable-next-line react-refresh/only-export-components -- the graph's windows share it
 export function useAnimGraphDocument() {
@@ -244,7 +234,7 @@ function stateMachineBreakpointLabel(
   return {
     className: assetName,
     graphName: "State Machine",
-    nodeTitle: state?.name ?? (transition ? transitionLabel(machine, transition) : id),
+    nodeTitle: state?.name ?? (transition ? animTransitionLabel(machine, transition) : id),
   };
 }
 
@@ -334,9 +324,10 @@ function AnimGraphVariablesList() {
               className="flex flex-col gap-1 px-1"
               data-testid={`anim-graph-variable-${variable.id}`}
             >
-              <div className="flex min-h-[var(--chrome-row,28px)] items-center gap-1">
+              {/* Too narrow for a readable name, the row's actions go under it. */}
+              <div className="flex min-h-[var(--chrome-row,28px)] flex-wrap items-center gap-1">
                 <CommitTextInput
-                  className="h-7 min-h-7"
+                  className="h-7 min-h-7 min-w-28 flex-1"
                   value={variable.name}
                   aria-label="Variable Name"
                   data-testid={`anim-graph-variable-name-${variable.id}`}
@@ -376,41 +367,43 @@ function AnimGraphVariablesList() {
                     );
                   }}
                 />
-                <IconActionButton
-                  label="Duplicate Variable"
-                  variant="ghost"
-                  data-testid={`anim-graph-variable-duplicate-${variable.id}`}
-                  onClick={() => {
-                    const duplicated = duplicateAnimGraphVariable(doc, variable.id);
-                    if (duplicated) commit(duplicated.doc);
-                  }}
-                >
-                  <CopyPlusIcon />
-                </IconActionButton>
-                <IconActionButton
-                  label="Remove Variable"
-                  variant="ghost"
-                  data-testid={`anim-graph-variable-remove-${variable.id}`}
-                  onClick={() =>
-                    // Its Get and Set nodes in the graph's own state, rule and Animation Object graphs.
-                    deleteCheck.requestDelete({
-                      owner: { path: documentId, name: assetName, content: doc },
-                      targets: [{ kind: "animVariable", variableId: variable.id }],
-                      label: variable.name,
-                      perform: () => {
-                        const current = latestDoc();
-                        commit(
-                          commitAnimGraphVariables(
-                            current,
-                            current.variables.filter((row) => row.id !== variable.id),
-                          ),
-                        );
-                      },
-                    })
-                  }
-                >
-                  <Trash2Icon />
-                </IconActionButton>
+                <div className="ml-auto flex items-center gap-1">
+                  <IconActionButton
+                    label="Duplicate Variable"
+                    variant="ghost"
+                    data-testid={`anim-graph-variable-duplicate-${variable.id}`}
+                    onClick={() => {
+                      const duplicated = duplicateAnimGraphVariable(doc, variable.id);
+                      if (duplicated) commit(duplicated.doc);
+                    }}
+                  >
+                    <CopyPlusIcon />
+                  </IconActionButton>
+                  <IconActionButton
+                    label="Remove Variable"
+                    variant="ghost"
+                    data-testid={`anim-graph-variable-remove-${variable.id}`}
+                    onClick={() =>
+                      // Its Get and Set nodes in the graph's own state, rule and Animation Object graphs.
+                      deleteCheck.requestDelete({
+                        owner: { path: documentId, name: assetName, content: doc },
+                        targets: [{ kind: "animVariable", variableId: variable.id }],
+                        label: variable.name,
+                        perform: () => {
+                          const current = latestDoc();
+                          commit(
+                            commitAnimGraphVariables(
+                              current,
+                              current.variables.filter((row) => row.id !== variable.id),
+                            ),
+                          );
+                        },
+                      })
+                    }
+                  >
+                    <Trash2Icon />
+                  </IconActionButton>
+                </div>
               </div>
               {variable.typeId === "tag" || variable.typeId === "vec3" || variable.typeId === "rotator" ||
                 (variable.typeId === "struct" && variable.typeClassId === "engine:TagContainer") ? (
@@ -433,7 +426,14 @@ function AnimGraphVariablesList() {
                 variant="outline"
                 size="sm"
                 data-testid="anim-graph-add-state"
-                onClick={() => commit(addAnimState(doc, dimension))}
+                onClick={() => {
+                  const next = addAnimState(doc, dimension);
+                  commit(next);
+                  // The new state is what the Inspector edits next, not the one chosen before it, on the canvas it is on.
+                  activateDockPanel(ANIM_STATE_MACHINE_PANEL_ID);
+                  setCanvas("stateMachine");
+                  setSelectedId(next.stateMachine.states.at(-1)?.id ?? null);
+                }}
               >
                 Add State
               </Button>
@@ -850,7 +850,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
               className="min-w-0 truncate px-1 text-sm font-medium"
               data-testid="anim-rule-title"
             >
-              {transitionLabel(machine, openTransition)}
+              {animTransitionLabel(machine, openTransition)}
             </span>
           </ToolbarStrip>
           <GraphEditor
@@ -1194,7 +1194,7 @@ function transitionPropertyRows(
   );
   return {
     title: titleFromSource
-      ? transitionLabel(machine, transition)
+      ? animTransitionLabel(machine, transition)
       : `To ${target}`,
     summary: `${transition.blendSeconds} s, ${reverse ? "Both Ways" : "One Way"}`,
     rows: [

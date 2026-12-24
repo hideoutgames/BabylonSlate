@@ -32,8 +32,8 @@ import { AssetPickerControl } from "./asset-picker-control";
 import { SearchDropdown } from "./search-dropdown";
 import {
   PickerIdentity,
-  assetRowIdentity,
   classRowIdentity,
+  typeAssetRowIdentity,
 } from "./picker-identity";
 import {
   ASSET_REF_PICKER_TYPES,
@@ -320,15 +320,10 @@ export function PinListEditor({
         const typeAsset = typeAssetList.find(
           (asset) => asset.guid === row.typeClassId,
         );
-        const typeAssetIdentity = assetRowIdentity(
-          typeAsset
-            ? { name: typeAsset.name, type: typeAsset.type }
-            : row.typeClassId
-              ? {
-                  name: row.typeClassId,
-                  type: row.type === "enum" ? "Enum" : structAssetType ?? "Record",
-                }
-              : undefined,
+        const typeAssetIdentity = typeAssetRowIdentity(
+          typeAsset,
+          row.typeClassId,
+          row.type === "enum" ? "Enum" : structAssetType ?? "Record",
         );
         const showClassType = isReferencePinType(row.type);
         const showAssetType = isAssetPinType(row.type);
@@ -353,9 +348,10 @@ export function PinListEditor({
         return (
           <div
             key={row.id}
-            className="flex flex-nowrap items-center gap-1"
+            // Too narrow for a readable name (a small panel, a large Text Size), the row's actions go under it.
+            className="flex flex-wrap items-center gap-1"
           >
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex min-w-[min(100%,8rem)] flex-1 flex-col gap-1">
             <div
               className={cn(
                 "flex min-h-[var(--chrome-row,28px)] items-center gap-1.5 rounded-sm pl-2 pr-0.5 transition-colors motion-reduce:transition-none pointer-coarse:min-h-[var(--touch-control)]",
@@ -489,7 +485,7 @@ export function PinListEditor({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-auto min-h-7 justify-start"
+                      className="h-auto min-h-7 justify-start pointer-coarse:min-h-[var(--touch-control)]"
                       data-testid={`${testIdPrefix}-${row.id}-class-type`}
                       onClick={() => setClassPickRowId(row.id)}
                     >
@@ -515,7 +511,7 @@ export function PinListEditor({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-auto min-h-7 justify-start"
+                        className="h-auto min-h-7 justify-start pointer-coarse:min-h-[var(--touch-control)]"
                         data-testid={`${testIdPrefix}-${row.id}-asset-type`}
                       >
                         {row.typeClassId?.trim()
@@ -535,16 +531,12 @@ export function PinListEditor({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-auto min-h-7 justify-start w-full"
+                        className="h-auto min-h-7 justify-start pointer-coarse:min-h-[var(--touch-control)] w-full"
                         data-testid={`${testIdPrefix}-${row.id}-type-asset`}
                         onClick={() => setTypeAssetPickRowId(row.id)}
                       >
                         <PickerIdentity
-                          label={
-                            typeAssetIdentity.displayLabel ??
-                            row.typeClassId ??
-                            "None"
-                          }
+                          label={typeAssetIdentity.displayLabel ?? "None"}
                           description={typeAssetIdentity.displayType}
                           visual={typeAssetIdentity.visual}
                         />
@@ -594,6 +586,7 @@ export function PinListEditor({
             </div>
             {readOnly ? null : (
               <ListRowActions
+                className="ml-auto"
                 index={index}
                 count={rows.length}
                 name={pinRowLabel(row)}

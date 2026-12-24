@@ -10,8 +10,8 @@ import {
   PropertyGrid,
   PropertySectionTitle,
   VariableTypeFields,
-  assetRowIdentity,
   selectedPickerIdentity,
+  typeAssetRowIdentity,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -162,13 +162,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
     const defaultFor = (typeId: string, classId: string | undefined, of: typeof container = container) =>
       of === "single" ? defaultValueForMember(typeId, classId, typeSchemas) : [];
     const typeAsset = typeAssets.find((entry) => entry.guid === typeClassId);
-    const typeAssetIdentity = assetRowIdentity(
-      typeAsset
-        ? { name: typeAsset.name, type: typeAsset.type }
-        : typeClassId
-          ? { name: typeClassId, type: isEnum ? "Enum" : "Record" }
-          : undefined,
-    );
+    const typeAssetIdentity = typeAssetRowIdentity(typeAsset, typeClassId, isEnum ? "Enum" : "Record");
     const defaultRows = variableDefaultPropertyRows(
       field.typeId,
       field.defaultValue,
@@ -249,13 +243,13 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-auto w-full justify-start"
+                  className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
                   data-testid="structure-field-type-asset"
                   onClick={() => setTypeAssetPickerOpen(true)}
                 >
                   {selectedPickerIdentity(
                     typeAssetIdentity,
-                    typeClassId || "Pick type",
+                    "Pick type",
                   )}
                 </Button>
               </AssetPickerControl>

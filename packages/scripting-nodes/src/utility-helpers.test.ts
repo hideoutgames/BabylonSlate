@@ -61,6 +61,9 @@ describe("utility helper nodes", () => {
     // The arc from 90 round to -90 passes 180: 170 is inside it, 10 is nearer its 90 end.
     ["math.clampAngle", { angle: 170, minAngle: 90, maxAngle: -90 }, 170],
     ["math.clampAngle", { angle: 10, minAngle: 90, maxAngle: -90 }, 90],
+    // A whole circle or more limits nothing.
+    ["math.clampAngle", { angle: 100, minAngle: -180, maxAngle: 180 }, 100],
+    ["math.clampAngle", { angle: 200, minAngle: 0, maxAngle: 360 }, -160],
     ["math.xor", { a: true, b: false }, true],
     ["math.xor", { a: true, b: true }, false],
     ["math.bitwiseAnd", { a: 12, b: 10 }, 8],

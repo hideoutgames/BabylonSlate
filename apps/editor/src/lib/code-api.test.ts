@@ -1207,7 +1207,7 @@ describe("loops in Code", () => {
       // The method stopped at the loop; the report names the asset, line 4 and the `while` at column 5.
       expect(logs()).toEqual([]);
       expect(diagnostics()).toEqual([{
-        code: "runtime.infinite_loop", message: "Infinite loop detected", assetGuid: "assets/Spinner.code.hasset",
+        code: "runtime.infinite_loop", message: expect.stringMatching(/^Infinite loop detected: .* 1,000 times/), assetGuid: "assets/Spinner.code.hasset",
         graphId: "code:assets/Spinner.code.hasset", nodeId: "source", bodyLine: 4, bodyColumn: 5,
       }]);
     } finally {

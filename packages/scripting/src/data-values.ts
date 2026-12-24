@@ -486,6 +486,17 @@ export function validateDataEntry(
   return inspectDataEntry(row, definitionGuid, schemas, options).issues.map((entry) => ({ ...entry, entryId: row.id }));
 }
 
+/** One of each result: a field's type and its default are checked apart, and both can find the same problem. */
+function distinctIssues(issues: readonly DataValidationIssue[]): DataValidationIssue[] {
+  const seen = new Set<string>();
+  return issues.filter(({ code, path, message, severity }) => {
+    const key = JSON.stringify([code, path, message, severity]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** Check the independent schema even before it has any tree entries. */
 export function validateDataDefinition(
   definition: DataDefinitionAsset, schemas?: TypeSchemas, definitionGuid = "__data_definition__",
@@ -535,7 +546,7 @@ export function validateDataDefinition(
     }
   };
   visit(definition.fields, "", new Set([definitionGuid]), true);
-  return issues;
+  return distinctIssues(issues);
 }
 
 export function validateDataTree(

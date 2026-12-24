@@ -61,6 +61,12 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
   presentation?: "popup" | "panel";
   /** Where `panel` mounts; required for it. */
   container?: RefObject<HTMLElement | null>;
+  /**
+   * What the menu was opened for, such as a graph canvas: it takes the focus as the menu closes when nothing a Tab
+   * reaches had it before. A press on a canvas leaves the focus on the dock panel around it, and a closing dialog
+   * would hand that panel's first button the focus, tooltip included.
+   */
+  focusHost?: RefObject<HTMLElement | null>;
   /** Defaults to a title / category / description substring match. */
   filterItems?: (items: readonly T[], query: string) => T[];
   /**
@@ -186,6 +192,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   anchorAlign = "start",
   presentation = "popup",
   container,
+  focusHost,
   filterItems,
   rankedSearch = false,
   flat = false,
@@ -213,6 +220,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   const listId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const focusesSearch = useSearchFocusOnOpen();
   const rowHeight = useListRowHeight();
 
@@ -460,20 +468,33 @@ export function CatalogMenu<T extends CatalogMenuItem>({
           />
   );
 
+  const holdsFocus = () => bodyRef.current?.closest('[role="dialog"]')?.contains(document.activeElement) === true;
+  // For a function the dialog moves the focus even when something else took it meanwhile, such as the name field of
+  // the node just added, so that is checked here.
+  const returnFocus = (): boolean => {
+    if (closedForDocumentation) return false;
+    if (document.activeElement && document.activeElement !== document.body && !holdsFocus()) return false;
+    const opener = openerRef.current;
+    if (opener?.isConnected && opener.tabIndex >= 0) return true;
+    queueMicrotask(() => focusHost?.current?.focus({ preventScroll: true }));
+    return false;
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal={panel ? "trap-focus" : true} disablePointerDismissal={panel}>
       <DialogContent
         data-testid={testId}
         data-presentation={presentation}
         data-popup-picker=""
-        finalFocus={!closedForDocumentation}
+        finalFocus={focusHost ? returnFocus : !closedForDocumentation}
         portalContainer={panel ? container : undefined}
         showOverlay={!panel}
         showCloseButton={false}
         overlayClassName="catalog-menu-overlay bg-transparent"
-        initialFocus={(interaction) =>
-          focusesSearch(interaction) ? searchRef.current : bodyRef.current
-        }
+        initialFocus={(interaction) => {
+          if (!holdsFocus()) openerRef.current = document.activeElement as HTMLElement | null;
+          return focusesSearch(interaction) ? searchRef.current : bodyRef.current;
+        }}
         className={cn(
           "catalog-menu max-w-none translate-x-0 translate-y-0 sm:max-w-none",
           panel ? "catalog-menu-panel pointer-events-auto rounded-[10px]" : "catalog-menu-popup rounded-lg",
@@ -633,7 +654,8 @@ export function CatalogMenu<T extends CatalogMenuItem>({
                       onFocus={() => setActiveKey(row.key)}
                     >
                       {renderLeading?.(item)}
-                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                      {/* A name gives way only after its description: cut names of one family all read the same. */}
+                      <span className={cn("flex-1 truncate", panel && item.description ? "min-w-[min(55%,13rem)]" : "min-w-0")}>{item.title}</span>
                       {panel && item.description ? (
                         <span className="min-w-0 flex-[2] truncate text-xs text-muted-foreground">
                           {item.description}

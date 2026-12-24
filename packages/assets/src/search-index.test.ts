@@ -368,7 +368,7 @@ describe("ProjectSearchIndex", () => {
         ],
         functionGraphs: {
           "fn-glow": { nodes: [{ id: "glow-in", type: "flow.function.input", data: {} }], edges: [] },
-          "fn-orbit": { nodes: [{ id: "orbit-in", type: "flow.function.input", data: {} }, call("call-2")], edges: [] },
+          "fn-orbit": { nodes: [{ id: "orbit-in", type: "flow.function.input", data: {} }, call("call-2"), { id: "expression", type: "math.expression", data: { formula: "lives - 1" } }], edges: [] },
         },
       },
     });
@@ -380,18 +380,20 @@ describe("ProjectSearchIndex", () => {
     await index.rebuild(registry);
     const path = "assets/PlanetBody.class.hasset";
     const rows = (needle: string) => index.query(needle).map(({ kind, label, description }) => [kind, label, description]);
+    const target = (needle: string) => index.query(needle)[0]!.target;
     expect(rows("SetGlow")).toEqual([
       ["function", "SetGlow", `Function, ${path}`],
       ["graph-node", "SetGlow", `Event Graph, ${path}`],
       ["graph-node", "SetGlow", `Orbit, ${path}`],
     ]);
+    // A Math Expression by its formula.
+    expect(target("lives - 1")).toEqual({ kind: "graph-node", graphPath: path, host: "Class", nodeId: "expression" });
     expect(rows("OrbitRadius")).toEqual([["variable", "OrbitRadius", `Variable, ${path}`]]);
     expect(rows("LocalAngle")).toEqual([["variable", "LocalAngle", `Variable of Orbit, ${path}`]]);
     expect(rows("OnEclipse")).toEqual([["variable", "OnEclipse", `Event Dispatcher, ${path}`]]);
     // A custom event is its node, listed once.
     expect(rows("Fade Flash")).toEqual([["graph-node", "Event Fade Flash", `Event Graph, ${path}`]]);
     // A function opens at the start of its graph, and so does a variable of its own; other members are selected.
-    const target = (needle: string) => index.query(needle)[0]!.target;
     const member = { kind: "script-member", graphPath: path, host: "Class" };
     expect(target("SetGlow")).toEqual({ ...member, memberId: "fn-glow", nodeId: "glow-in" });
     expect(target("LocalAngle")).toEqual({ ...member, memberId: "var-angle", nodeId: "orbit-in" });

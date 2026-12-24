@@ -18,6 +18,17 @@ import { isAnimStateGraphPanelId, isFunctionGraphPanelId } from "./function-grap
 const CLOSE_GLYPH_PATH =
   "M2.1 27.3L0 25.2L11.55 13.65L0 2.1L2.1 0L13.65 11.55L25.2 0L27.3 2.1L15.75 13.65L27.3 25.2L25.2 27.3L13.65 15.75L2.1 27.3Z";
 
+/** Scrolls only the strip `tab` is in, never the docks around it, as little as shows the whole tab (its start, when too wide). */
+function revealInStrip(tab: Element): void {
+  const strip = tab.parentElement!;
+  const box = tab.getBoundingClientRect();
+  const room = strip.getBoundingClientRect();
+  const toStart = box.left - room.left;
+  const toEnd = box.right - room.right;
+  if (toStart < 0) strip.scrollLeft += toStart;
+  else if (toEnd > 0) strip.scrollLeft += Math.min(toStart, toEnd);
+}
+
 function usePanelTitle(api: DockviewPanelApi): string | undefined {
   const [title, setTitle] = useState(api.title);
   useEffect(() => {
@@ -47,6 +58,27 @@ export function HapticDockTab({ api, containerApi }: IDockviewPanelHeaderProps) 
     [api.id, assetType],
   );
   const tab = useRef<HTMLDivElement>(null);
+  // Dockview scrolls a tab into view as it comes to the front: a new one before its title is drawn, and before the
+  // overflow button takes its room in the strip. Either growth cuts the front tab off again.
+  useEffect(() => {
+    let watched: Element | null = null;
+    const observer = new ResizeObserver(() => {
+      watch();
+      if (watched && api.isVisible) revealInStrip(watched);
+    });
+    // A tab moved to another group draws this in a new `.dv-tab`; the old one's removal resizes it, which is heard here.
+    const watch = () => {
+      const element = tab.current?.closest(".dv-tab") ?? null;
+      if (element === watched) return;
+      observer.disconnect();
+      watched = element?.parentElement ? element : null;
+      if (!watched) return;
+      observer.observe(watched);
+      observer.observe(watched.parentElement!);
+    };
+    watch();
+    return () => observer.disconnect();
+  }, [api]);
   useDocumentationGesture(tab, () => target);
   const menu = useContextMenu({
     items: (): ContextMenuItem[] => {

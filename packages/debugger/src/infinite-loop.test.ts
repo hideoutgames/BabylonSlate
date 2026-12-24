@@ -22,6 +22,14 @@ describe("createInfiniteLoopGuard", () => {
     expect(() => guard.check()).toThrow(InfiniteLoopError);
   });
 
+  it("names the limit it stopped at and the setting that holds it", () => {
+    const guard = createInfiniteLoopGuard({ enabled: true, loopCount: 1_000_000 });
+    guard.state.n = 1_000_000;
+    expect(() => guard.check()).toThrow(
+      "Infinite loop detected: loops ran more than 1,000,000 times in one tick, the Loop Count in Project Settings > General.",
+    );
+  });
+
   it("resets the count at the start of a new tick", () => {
     const guard = createInfiniteLoopGuard({ enabled: true, loopCount: 2 });
     guard.check();

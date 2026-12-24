@@ -1770,9 +1770,26 @@ export class ProjectService {
    * export, a reference repair) leaves it: the tab still holds the older text.
    */
   private async withCodeSource(path: string, content: Record<string, unknown>, { signal, forTab }: { signal?: AbortSignal; forTab?: boolean }): Promise<Record<string, unknown>> {
+    const document = await this.codeDocument(path, content, signal);
+    if (forTab) document.take();
+    return document.content;
+  }
+
+  /**
+   * A Code document as a tab would show it now. `take` keeps the source's revision and belongs with the tab taking the
+   * content: a tab that stays as it is keeps the one it knows, so its save still finds the outside edit.
+   */
+  async readCodeDocument(path: string): Promise<{ content: Record<string, unknown>; take: () => void }> {
+    const raw = await this.readStoredAssetDocument("code", path, {});
+    return this.codeDocument(path, this.documentContent("code", raw) as Record<string, unknown>);
+  }
+
+  private async codeDocument(path: string, content: Record<string, unknown>, signal?: AbortSignal) {
     const read = await readCodeSource(this.storageForPath(path), path, { signal });
-    if (forTab) this.rememberCodeSource(this.codeSourceKey(path), read?.revision ?? null, read?.source ?? null);
-    return { ...normalizeCodeAsset({ ...content, source: read?.source ?? "", ...(read ? {} : { sourceMissing: true }) }) };
+    return {
+      content: { ...normalizeCodeAsset({ ...content, source: read?.source ?? "", ...(read ? {} : { sourceMissing: true }) }) } as Record<string, unknown>,
+      take: () => this.rememberCodeSource(this.codeSourceKey(path), read?.revision ?? null, read?.source ?? null),
+    };
   }
 
   /** Code source revisions are kept by asset guid, so a rename or move keeps them. */

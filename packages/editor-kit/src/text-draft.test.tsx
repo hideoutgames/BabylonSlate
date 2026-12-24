@@ -201,6 +201,30 @@ describe("a press elsewhere, which on a canvas moves no focus by touch", () => {
     expect(onDone).toHaveBeenCalledExactlyOnceWith("Hit Points", "blur");
   });
 
+  it("ends an inline rename whose name was not changed too, but not with the press that opened it or one on a dialog over it", () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    try {
+      const onDone = vi.fn();
+      const field = (dialog: boolean) => <>
+        <InlineRenameInput value="New Event" onDone={onDone} aria-label="Rename" />
+        <canvas data-testid="canvas" />
+        {dialog ? <div role="dialog" aria-modal="true" data-testid="dialog" /> : null}
+      </>;
+      const view = render(field(true));
+      // The second press of the double-click on the row that added the node.
+      now.mockReturnValue(1200);
+      press(screen.getByTestId("canvas"));
+      now.mockReturnValue(9000);
+      press(screen.getByTestId("dialog"));
+      expect(onDone).not.toHaveBeenCalled();
+      view.rerender(field(false));
+      press(screen.getByTestId("canvas"));
+      expect(onDone).toHaveBeenCalledExactlyOnceWith(null, "blur");
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("commits once when a second finger lands while the first still rests", () => {
     const onCommit = vi.fn();
     render(<><CommitTextInput aria-label="Name" value="Warm" onCommit={onCommit} /><canvas data-testid="canvas" /></>);

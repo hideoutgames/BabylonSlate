@@ -76,6 +76,12 @@ export function MathExpressionDetails({ nodeId, data, formulaField, onPatch }: {
               aria-invalid={state.error ? true : undefined}
               className="h-full min-h-0 resize-none rounded-none border-0 font-mono text-sm field-sizing-fixed"
               onChange={(event) => onChange(event.target.value)}
+              onKeyDown={(event) => {
+                // Applies the formula and ends the edit, as it does on the node; leaving the field commits it.
+                if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.currentTarget.blur();
+              }}
               data-testid="math-expression-formula-field-editor"
             />
           )}

@@ -530,6 +530,25 @@ describe("Reroute knot connections", () => {
 });
 
 describe("Reroute knot", () => {
+  it.each([
+    { taps: "select, a tap on a knot's pin selects the knot", tapToConnectEnabled: false, selected: ["knot-a"] },
+    { taps: "connect, a tap on a knot's pin chooses the pin", tapToConnectEnabled: true, selected: ["log"] },
+  ])("while taps $taps", async ({ tapToConnectEnabled, selected }) => {
+    const restore = stubMeasuredGraphLayout();
+    try {
+      const { container } = renderGraph({ initialGraph: knotChainGraph() }, { tapToConnectEnabled });
+      const node = (id: string) => container.querySelector(`.react-flow__node[data-id="${id}"]`)!;
+      await waitFor(() => expect(node("knot-a")).not.toBeNull());
+      const selection = () => [...container.querySelectorAll(".react-flow__node.selected")].map((entry) => entry.getAttribute("data-id"));
+      fireEvent.click(node("log").querySelector("[data-node-role]")!);
+      expect(selection()).toEqual(["log"]);
+      fireEvent.click(node("knot-a").querySelector('.react-flow__handle[data-handleid="in"]')!);
+      expect(selection()).toEqual(selected);
+    } finally {
+      restore();
+    }
+  });
+
   it("draws its pins and outgoing wire in the type that reaches it through other knots", async () => {
     const restore = stubMeasuredGraphLayout();
     try {

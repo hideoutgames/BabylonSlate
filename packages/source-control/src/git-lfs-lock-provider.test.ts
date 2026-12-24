@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isErr, isOk } from "@haptic/core";
 import { credentialUsername, fixedCredential, type HostCredential } from "./credentials";
-import { GitLfsLockProvider } from "./git-lfs-lock-provider";
+import { GitLfsLockProvider, LOCK_REQUEST_TIMEOUT_MS } from "./git-lfs-lock-provider";
 import type { HttpRequest, HttpResponse } from "./http";
 import { LFS_JSON } from "./types";
 
@@ -270,6 +270,29 @@ describe("GitLfsLockProvider", () => {
     });
     const result = await provider.verify();
     expect(isErr(result) && result.error.kind).toBe("unauthorized");
+  });
+
+  it("counts a host that never answers as offline, for the sign-in's renewal too, and leaves one that answers alone", async () => {
+    vi.useFakeTimers();
+    try {
+      const never = () => new Promise<never>(() => {});
+      const provider = (options: { credential?: () => Promise<never>; http?: () => Promise<HttpResponse> }) => new GitLfsLockProvider({
+        repositoryUrl: "https://github.com/org/repo",
+        branch: () => "main",
+        credential: options.credential ? { ...fixedCredential(github("token")), current: options.credential } : fixedCredential(github("token")),
+        http: options.http ?? never,
+      });
+      for (const hung of [provider({}), provider({ credential: never })]) {
+        const refresh = hung.verify();
+        await vi.advanceTimersByTimeAsync(LOCK_REQUEST_TIMEOUT_MS);
+        expect(await refresh).toMatchObject({ error: { kind: "offline", message: "github.com did not answer." } });
+      }
+      const answered = await provider({ http: async () => jsonResponse(200, { ours: [sampleLock], theirs: [] }) }).verify();
+      expect(isOk(answered) && answered.value.ours).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("maps thrown fetch failures to offline", async () => {

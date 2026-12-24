@@ -1,6 +1,7 @@
 import { isClassAssetType } from "@haptic/core";
 import { useMemo } from "react";
 import { isEditorGraphHost } from "@haptic/core";
+import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
 import { useProjectState, useRegistryState } from "../context/document-context";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import {
@@ -105,6 +106,7 @@ export function useInspectorCatalogs(docPath: string | undefined, docKind?: stri
     [typeCatalog],
   );
   const typeAssets = typeAssetPickerEntries(typeCatalog);
+  const extensionAssetTypes = useExtensionAssetTypes();
   const assetLabel = (guid: string | null | undefined) => {
     if (!guid) return undefined;
     return (
@@ -153,6 +155,7 @@ export function useInspectorCatalogs(docPath: string | undefined, docKind?: stri
     typeCatalog,
     typeSchemas,
     typeAssets,
+    extensionAssetTypes,
     assetLabel,
     assetType,
     fontHasFacetype,

@@ -16,6 +16,7 @@ import {
   type ExternalChangeClassification,
 } from "@haptic/assets";
 import { journalDiscardLine, type EditSession } from "@haptic/edit";
+import { flushTextDrafts } from "@haptic/editor-kit";
 import { projectFolderAssetMtimes, readProjectJsonMtime } from "../lib/external-change";
 import type { JournalBuffer } from "../lib/journal-buffer";
 import type { ProjectFolderPresence } from "../lib/project-folder-presence";
@@ -322,6 +323,51 @@ export function useExternalChanges({
     }
     filesChangedOnDiskRef.current((projectService.registry?.list() ?? []).flatMap(({ path }) => within(path) ? [path] : []));
   }, [applyOpenDocuments, askAbout, documentService, filesChangedOnDiskRef, projectService, readOpenDocuments]);
+
+  /**
+   * After a rename, move or delete rewrote or moved Code files from the text on disk (`only`: the file at that path): a
+   * clean tab takes a `.ts` that another app had changed by then, as a rescan would, which cannot tell that change from
+   * the editor's own write any more. A tab being typed in keeps its text and its revision, so its save is refused and
+   * asks; one that cannot change now, while documents are read-only, is asked about. A tab not loaded yet reads the file
+   * when it is.
+   */
+  const followCodeSources = useCallback(async (only?: string) => {
+    const cleanTabs = () => documentService.getOpenDocumentsOrdered().filter(({ ref, dirty, content }) =>
+      ref.kind === "code" && !dirty && content !== null && (only === undefined || ref.path === only) &&
+      // Not the tab of a Code asset the operation itself moved, which still names the old path here.
+      projectService.registry?.getByPath(ref.path) !== undefined);
+    const paths = cleanTabs().map(({ ref }) => ref.path);
+    if (paths.length === 0) return;
+    const project = projectService.guid;
+    const known = new Set(await projectService.codeSourcesAtKnownRevision(paths));
+    const reads = new Map<string, Awaited<ReturnType<ProjectService["readCodeDocument"]>>>();
+    for (const path of paths) {
+      if (known.has(path)) continue;
+      // One that cannot be read stays as it is, and its save still asks.
+      const read = await projectService.readCodeDocument(path).catch(() => null);
+      if (read) reads.set(path, read);
+    }
+    if (reads.size === 0 || projectService.guid !== project) return;
+    // From here on in one step: text typed while the files were read is an edit now.
+    flushTextDrafts();
+    const { readOnly } = documentService.getAuthoringLock();
+    const changed = cleanTabs().flatMap(({ id, ref }) => {
+      const read = reads.get(ref.path);
+      if (!read) return [];
+      if (!documentService.isSavedContent(id, read.content)) return [{ id, path: ref.path, ...read }];
+      // Written again with the text the tab has.
+      read.take();
+      return [];
+    });
+    if (changed.length === 0) return;
+    if (readOnly) {
+      const changedPaths = changed.map(({ path }) => path);
+      askAbout({ kind: "reload-clean", changedPaths, dirtyChangedPaths: [], cleanChangedPaths: changedPaths });
+      return;
+    }
+    applyOpenDocuments({ contents: changed.map(({ id, content }) => ({ id, content })), deleted: [], failed: [] });
+    for (const { take } of changed) take();
+  }, [applyOpenDocuments, askAbout, documentService, projectService]);
 
   const restoreCodeSource = useCallback(async (documentId: string, source: string) => {
     const doc = documentService.getDocument(documentId);
@@ -631,6 +677,7 @@ export function useExternalChanges({
     resetExternalChanges,
     applyPulledChanges,
     askAboutCodeSourceConflicts,
+    followCodeSources,
     actions,
   };
 }
