@@ -17,14 +17,14 @@ import {
   isEngineClassId,
 } from "../lib/class-asset-lookup";
 import { commandHoldsId } from "../lib/command-ids";
-import { documentChanges, restoreDocumentChanges, type LinkedDocumentChanges } from "../lib/document-changes";
+import { recordLinkedChanges, restoreDocumentChanges, type LinkedDocumentChanges } from "../lib/document-changes";
 import { refreshMtimeSnapshotAfterEditorSave } from "../lib/external-change";
 import type { JournalBuffer } from "../lib/journal-buffer";
 import { assertWritableUnderLock, lockedWriteRefusal } from "../lib/locked-writes";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import type { ProjectSaveState } from "../lib/project-save-state";
 import { assertFilesChangeable } from "../lib/file-change-refusal";
-import type { DocumentContent, DocumentService, OpenDocument } from "../services/document-service";
+import type { DocumentContent, DocumentService, OpenDocument, TabOrigin } from "../services/document-service";
 import type { DocumentEditingService } from "../services/document-editing-service";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
@@ -56,6 +56,8 @@ function changedTypePayload(content: unknown, request: TypeMemberDelete): Record
 export interface TypeMemberDeletion {
   request: TypeMemberDelete;
   documents: LinkedDocumentChanges;
+  /** The tabs that were open then, by asset guid: whose content a tab or a file goes back to since (`contentSide`). */
+  tabs: Record<string, { origin: TabOrigin; saves: number }>;
 }
 
 /**
@@ -71,11 +73,19 @@ function wireFits(wire: Record<string, unknown>, slice: Record<string, unknown>)
     .some((edge) => edge.target === wire.target && edge.targetHandle === wire.targetHandle));
 }
 
-/** `content` with what the delete changed put back, except what was changed since. `of`: the side `content` is. */
-function restoredContent<T>(content: T, changes: LinkedDocumentChanges[string] | undefined, of: "file" | "tab"): T {
-  if (!changes) return content;
-  const [first, second] = of === "tab" ? [changes.tab, changes.file] : [changes.file, changes.tab];
-  return restoreDocumentChanges(restoreDocumentChanges(content, first, wireFits), second, wireFits);
+/**
+ * Which content an asset's file, or the tab with `origin`, goes back to since the delete: what the file held then, or
+ * what the tab open then did, unsaved edits included, which the file has too once that tab was saved. Each gets back
+ * only its own changes: where the two differed, the other's would overwrite an unsaved edit, or save one.
+ */
+function contentSide(tab: TypeMemberDeletion["tabs"][string] | undefined, origin?: TabOrigin): "file" | "tab" {
+  return tab && (origin === tab.origin || tab.origin.saves > tab.saves) ? "tab" : "file";
+}
+
+/** `content` with what the delete changed on its side put back, except what was changed since. */
+function restoredContent<T>(content: T, guid: string, { documents, tabs }: TypeMemberDeletion, origin?: TabOrigin): T {
+  const changes = documents[guid];
+  return changes ? restoreDocumentChanges(content, changes[contentSide(tabs[guid], origin)], wireFits) : content;
 }
 
 export interface AssetFileOperationDeps {
@@ -192,10 +202,10 @@ export function useAssetFileOperations({
   /**
    * Open tabs follow files a file operation rewrote (`DocumentService.applyFileRewrite`): `rewrite` runs on every
    * tab's content as it is now, so an edit or a first read made while the files were written follows too. Returns the
-   * tabs whose content changed.
+   * tabs whose content changed. `side`: whether the content is the tab's or its file's.
    */
   const followFileRewrite = useCallback((
-    rewrite: (content: DocumentContent, doc: OpenDocument) => DocumentContent,
+    rewrite: (content: DocumentContent, doc: OpenDocument, side: "tab" | "file") => DocumentContent,
     written: (path: string) => boolean = () => true,
     only: (doc: OpenDocument) => boolean = () => true,
   ): Set<string> => {
@@ -203,7 +213,7 @@ export function useAssetFileOperations({
     for (const doc of documentService.getOpenDocumentsOrdered()) {
       if (!only(doc)) continue;
       if (!isAssetDocumentKind(doc.ref.kind) || doc.ref.kind === "trace") continue;
-      if (documentService.applyFileRewrite(doc.id, (content) => rewrite(content, doc), written(doc.ref.path))) changed.add(doc.id);
+      if (documentService.applyFileRewrite(doc.id, (content, side) => rewrite(content, doc, side), written(doc.ref.path))) changed.add(doc.id);
     }
     return changed;
   }, [documentService]);
@@ -356,9 +366,9 @@ export function useAssetFileOperations({
 
   /**
    * The delete itself, in the project write queue. `commit` makes the type's tab lose the member as one Undo step, with
-   * what changed elsewhere (null: nothing did), once the files are written and in the same tick as the other tabs follow.
+   * what changed elsewhere, once the files are written and in the same tick as the other tabs follow.
    */
-  const runTypeMemberDelete = useCallback(async (request: TypeMemberDelete, commit: (linked: TypeMemberDeletion | null) => void) => {
+  const runTypeMemberDelete = useCallback(async (request: TypeMemberDelete, commit: (linked: TypeMemberDeletion) => void) => {
     // The type's tab would refuse the edit then, and no open tab could follow.
     assertFilesChangeable(documentService.getAuthoringLock());
     cancelDebouncedSave();
@@ -381,10 +391,7 @@ export function useAssetFileOperations({
         new Set([change.kind === "removeEnumMember" ? change.memberId : change.fieldId]),
         (id) => id !== request.typeDocumentId,
       );
-      const deletion: TypeMemberDeletion = { request, documents: {} };
-      const record = (guid: string | undefined, side: "file" | "tab", before: unknown, after: unknown) => {
-        if (guid && after !== before) (deletion.documents[guid] ??= { file: [], tab: [] })[side].push(...documentChanges(before, after));
-      };
+      const deletion: TypeMemberDeletion = { request, documents: {}, tabs: {} };
       let keptMapKeys = 0;
       let written: string[];
       try {
@@ -401,7 +408,7 @@ export function useAssetFileOperations({
               if (!openPaths.has(asset.path)) keptMapKeys += result.keptMapKeys;
               next = result.content;
             }
-            if (next !== null) record(asset.header.guid, "file", content, next);
+            if (next !== null) recordLinkedChanges(deletion.documents, asset.header.guid, "file", content, next);
             return next as typeof content | null;
           },
           {
@@ -413,9 +420,10 @@ export function useAssetFileOperations({
         );
       } catch (error) {
         if (error !== NOTHING_TO_REWRITE) throw error;
-        // No document holds the member now, but a step recorded earlier can.
+        // No document holds the member now, but a step recorded earlier can. The step stays linked with nothing to put
+        // back: other values may hold the member by the time of a Redo.
         dropMemberHistory();
-        commit(null);
+        commit({ request, documents: {}, tabs: {} });
         bump();
         return { assets: 0, keptMapKeys: 0 };
       }
@@ -423,11 +431,17 @@ export function useAssetFileOperations({
       await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
       for (const open of loaded()) keptMapKeys += rewriter(open.content, open.ref.path).keptMapKeys;
       // The other open tabs follow, as after a rename, and lose their Undo history: old steps must not bring the values back.
-      const rewritten = followFileRewrite((content, doc) => {
-        const next = (rewriter(content, doc.ref.path).content ?? content) as DocumentContent;
-        record(registry.getByPath(doc.ref.path)?.header.guid, content === doc.content ? "tab" : "file", content, next);
+      const guidOf = (doc: OpenDocument) => registry.getByPath(doc.ref.path)?.header.guid;
+      for (const doc of loaded()) {
+        const guid = guidOf(doc), origin = documentService.tabOrigin(doc.id);
+        if (guid && origin) deletion.tabs[guid] = { origin, saves: origin.saves };
+      }
+      const rewritten = followFileRewrite((content, doc, side) => {
+        const guid = guidOf(doc), next = (rewriter(content, doc.ref.path).content ?? content) as DocumentContent;
+        if (guid && next !== content) recordLinkedChanges(deletion.documents, guid, side, content, next);
         return next;
       }, undefined, (doc) => !isType(doc));
+      for (const guid of Object.keys(deletion.tabs)) if (!deletion.documents[guid]) delete deletion.tabs[guid];
       commit(deletion);
       // The type's tab made this edit: only its saved content still changes, unless it took no edit (closed meanwhile).
       for (const id of followFileRewrite((content) => (changedTypePayload(content, request) ?? content) as DocumentContent, undefined, isType)) rewritten.add(id);
@@ -456,13 +470,13 @@ export function useAssetFileOperations({
     cancelDebouncedSave();
     try {
       const isType = (doc: OpenDocument) => doc.id === id;
-      const restored = (content: DocumentContent, doc: OpenDocument) =>
-        restoredContent(content, documents[registry.getByPath(doc.ref.path)?.header.guid ?? ""], content === doc.content ? "tab" : "file");
+      const restored = (content: DocumentContent, doc: OpenDocument, side: "tab" | "file") =>
+        restoredContent(content, registry.getByPath(doc.ref.path)?.header.guid ?? "", deletion, side === "tab" ? documentService.tabOrigin(doc.id) : undefined);
       const openChanges = documentService.getOpenDocumentsOrdered().filter((doc) =>
-        doc.content && isAssetDocumentKind(doc.ref.kind) && !isType(doc) && restored(doc.content, doc) !== doc.content);
+        doc.content && isAssetDocumentKind(doc.ref.kind) && !isType(doc) && restored(doc.content, doc, "tab") !== doc.content);
       const typePath = registry.getByGuid(request.typeGuid)?.path;
       await projectService.rewriteAssetDocuments(Object.keys(documents), (content, asset) => {
-        const next = restoredContent(content, documents[asset.header.guid], "file");
+        const next = restoredContent(content, asset.header.guid, deletion);
         return next === content ? null : next;
       }, { beforeWrite: (paths) => assertUsersWritable([...paths, ...(typePath ? [typePath] : [])], openChanges, request.memberName) });
       await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
@@ -484,7 +498,7 @@ export function useAssetFileOperations({
    */
   const stepTypeMemberDelete = useCallback((direction: "undo" | "redo", id: string, step: LinkedAssetDocumentCommand<TypeMemberDeletion>) => enqueueProjectWrite(async () => {
     const deletion = step.linked;
-    if (!deletion || editing.nextAssetStep(direction, id) !== step) return;
+    if (editing.nextAssetStep(direction, id) !== step) return;
     if (direction === "undo") {
       await undoTypeMemberDelete(id, step, deletion);
       return;

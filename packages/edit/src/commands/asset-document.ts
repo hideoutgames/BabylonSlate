@@ -62,13 +62,13 @@ export class SetAssetDocumentCommand implements EditCommand<Record<string, unkno
 /**
  * An asset edit that changed other files with it, such as an Enum member's delete and the values that held it. `linked`
  * says what, so Undo and Redo can change those too: their host reads it from the step they would run
- * (`DocumentEditStack.nextUndo` / `nextRedo`), changes the files, then runs the step. Null: this step stands alone.
+ * (`DocumentEditStack.nextUndo` / `nextRedo`), changes the files, then runs the step.
  */
 export class LinkedAssetDocumentCommand<TLinked = unknown> extends SetAssetDocumentCommand {
   /** Replaced when a Redo changes the other files again: they may hold other values by then. */
-  linked: TLinked | null;
+  linked: TLinked;
 
-  constructor(from: Record<string, unknown>, to: Record<string, unknown>, linked: TLinked | null) {
+  constructor(from: Record<string, unknown>, to: Record<string, unknown>, linked: TLinked) {
     super(from, to);
     this.linked = linked;
   }

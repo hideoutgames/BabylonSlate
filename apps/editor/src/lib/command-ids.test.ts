@@ -37,7 +37,6 @@ describe("ids inside longer ids", () => {
     } });
     const holds = (id: string) => commandHoldsId(linked, new Set([id]), new WeakSet());
     expect([holds("m-blue"), holds("tint"), holds("hero"), holds("other")]).toEqual([true, true, false, false]);
-    expect(commandHoldsId(new LinkedAssetDocumentCommand({}, {}, null), new Set(["hero"]), new WeakSet())).toBe(false);
   });
 
   it.each([...MEMBER_FORMS, ...ASSET_FORMS, ...CLASS_FORMS])("finds the id %s holds in an edit's history, as a value or a key", (_what, form) => {

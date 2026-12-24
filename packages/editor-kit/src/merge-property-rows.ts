@@ -100,6 +100,14 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
     labelAccessory: undefined,
   };
   const each = (apply: (row: PropertyRow, index: number) => void) => batch(() => { rows.forEach(apply); });
+  /** A cancelled edit gives the blank items no value again, not the one it began from. */
+  const restore = blank.includes(true) ? {
+    emptyItems: blank,
+    onItemValuesRestore: (values: readonly unknown[], empty: readonly boolean[]) => each((row, index) => {
+      if (empty[index]) row.onReset?.();
+      else (row as { onChange?: (value: unknown) => void }).onChange?.(values[index]);
+    }),
+  } : {};
   if (rows.every((row) => row.inherits) || blankable) {
     // Each item follows its own Class: together they follow only while every one does, and Reset gives each its own value back.
     // Rows that can be blank are together while every one is, and Reset blanks each.
@@ -130,6 +138,7 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
         itemValues: values,
         onItemValuesChange: (next: unknown[]) => each((_, index) => typed[index]!.onChange(next[index])),
         onItemValuesCommit: (next: unknown[]) => each((_, index) => typed[index]!.onCommit?.(next[index])),
+        ...restore,
       } as PropertyRow;
     }
     case "vector3": {
@@ -165,6 +174,7 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
         itemValues: typed.map((row) => row.value),
         onItemValuesChange: (next: Vector3Value[]) => each((_, index) => typed[index]!.onChange(next[index]!)),
         onItemValuesCommit: (next: Vector3Value[]) => each((_, index) => typed[index]!.onCommit?.(next[index]!)),
+        ...restore,
       };
     }
     case "alignment": {

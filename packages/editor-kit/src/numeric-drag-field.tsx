@@ -46,6 +46,13 @@ export interface NumericDragFieldProps {
   onItemsChange?: (values: number[]) => void;
   /** Per-item end of a scrub or typed edit (see `onDragEnd`). */
   onItemsEnd?: (values: number[], source: "drag" | "typed") => void;
+  /** Which of `itemValues` stand for an item without a value (`empty`). */
+  emptyItems?: readonly boolean[];
+  /**
+   * Puts each item back as a cancelled edit began, in place of the `onItemsChange` that sends the starting values:
+   * `empty` are the items that had none. A field with `emptyItems` needs it.
+   */
+  onItemsRestore?: (values: number[], empty: readonly boolean[]) => void;
   /** World units (or degrees) per pixel of horizontal drag. */
   sensitivity?: number;
   /** Maximum displayed decimal places while idle; stored values are never rounded. */
@@ -112,6 +119,8 @@ export function NumericDragField({
   mixedLabel = MIXED_VALUES_LABEL,
   onItemsChange,
   onItemsEnd,
+  emptyItems,
+  onItemsRestore,
   sensitivity = 0.01,
   precision = 2,
   min,
@@ -172,8 +181,9 @@ export function NumericDragField({
   const errorId = useId();
   const baselineRef = useRef(value);
   const cancelledRef = useRef(false);
-  /** Whether the edit began `empty`. */
+  /** Whether the edit began `empty`, and which items did (`emptyItems`). */
   const startedEmptyRef = useRef(false);
+  const startedEmptyItemsRef = useRef<readonly boolean[]>([]);
   /** The last typed value already sent through `onChange` in this edit. */
   const liveRef = useRef<number | undefined>(undefined);
   const selectAll = useSelectAllOnActivate();
@@ -186,7 +196,11 @@ export function NumericDragField({
       return;
     }
     if (onCancel) onCancel("typed");
-    else if (itemBaselinesRef.current.length > 1 && onItemsChange) onItemsChange([...itemBaselinesRef.current]);
+    else if (itemBaselinesRef.current.length > 1 && onItemsChange) {
+      const start = [...itemBaselinesRef.current], none = startedEmptyItemsRef.current;
+      if (onItemsRestore && none.includes(true)) onItemsRestore(start, none);
+      else onItemsChange(start);
+    }
     else onChange(baselineRef.current);
   };
 
@@ -246,6 +260,7 @@ export function NumericDragField({
       setNotice(null);
       itemBaselinesRef.current = perItem ?? [];
       startedEmptyRef.current = empty;
+      startedEmptyItemsRef.current = perItem ? emptyItems ?? [] : [];
       dragRef.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -256,7 +271,7 @@ export function NumericDragField({
       setDragging(true);
       event.currentTarget.setPointerCapture?.(event.pointerId);
     },
-    [disabled, empty, perItem, value],
+    [disabled, empty, emptyItems, perItem, value],
   );
 
   const onPointerMove = useCallback(
@@ -327,7 +342,11 @@ export function NumericDragField({
         return;
       }
       if (drag.items && onItemsChange) {
-        const start = [...itemBaselinesRef.current];
+        const start = [...itemBaselinesRef.current], none = startedEmptyItemsRef.current;
+        if (onItemsRestore && none.includes(true)) {
+          onItemsRestore(start, none);
+          return;
+        }
         onItemsChange(start);
         onItemsEnd?.(start, "drag");
         return;
@@ -335,7 +354,7 @@ export function NumericDragField({
       if (drag.latest !== drag.startValue) onChange(drag.startValue);
       onDragEnd?.(drag.startValue, "drag");
     },
-    [commitOnEnd, onCancel, onChange, onDragEnd, onEmpty, onItemsChange, onItemsEnd],
+    [commitOnEnd, onCancel, onChange, onDragEnd, onEmpty, onItemsChange, onItemsEnd, onItemsRestore],
   );
 
   return (
@@ -397,6 +416,7 @@ export function NumericDragField({
             if (draft === null) {
               baselineRef.current = value;
               startedEmptyRef.current = empty;
+              startedEmptyItemsRef.current = perItem ? emptyItems ?? [] : [];
               itemBaselinesRef.current = perItem ?? [];
             }
             setDraft(raw);

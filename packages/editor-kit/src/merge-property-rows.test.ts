@@ -55,6 +55,12 @@ describe("mergePropertyRows", () => {
     resetRow(mixed);
     // The blank one has nothing to reset.
     expect(onReset.map((reset) => reset.mock.calls.length)).toEqual([0, 1]);
+    // A cancelled edit of the two gives the blank one no value, and the other its own back.
+    const onChange = vi.fn();
+    const [edited] = mergePropertyRows([[row(0, true)], [{ ...numberRow("a", 5, onChange), empty: false } as PropertyRow]], { batch: (apply) => apply() }) as [Extract<PropertyRow, { kind: "number" }>];
+    expect(edited.emptyItems).toEqual([true, false]);
+    edited.onItemValuesRestore!([0, 5], edited.emptyItems!);
+    expect([onReset[0]!.mock.calls.length, onChange.mock.calls]).toEqual([1, [[5]]]);
     // Beside a row that is never blank (its node declares a default), the same number is no Mixed Values.
     expect(merge(false, undefined).mixed).toBe(false);
   });

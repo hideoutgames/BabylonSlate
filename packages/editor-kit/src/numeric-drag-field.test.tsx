@@ -69,6 +69,22 @@ describe("NumericDragField", () => {
     expect([calls.slice(4), input.value]).toEqual([[0], "0"]);
   });
 
+  it("puts items without a value back to none when an edit of several is cancelled", () => {
+    const onItemsChange = vi.fn(), onItemsRestore = vi.fn();
+    const field = (values: number[], none: boolean[]) => <NumericDragField value={values[0]!} mixed itemValues={values} emptyItems={none}
+      onChange={() => {}} onItemsChange={onItemsChange} onItemsRestore={onItemsRestore} data-testid="field" />;
+    const { rerender } = render(field([0, 5], [true, false]));
+    const input = screen.getByTestId("field") as HTMLInputElement;
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "7" } });
+    expect(onItemsChange).toHaveBeenCalledExactlyOnceWith([7, 7]);
+    // The host shows the edit by now: neither item is blank any more.
+    rerender(field([7, 7], [false, false]));
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onItemsRestore).toHaveBeenCalledExactlyOnceWith([0, 5], [true, false]);
+    expect(onItemsChange).toHaveBeenCalledTimes(1);
+  });
+
   it("shows Mixed Values until a shared value is entered", () => {
     const onChange = vi.fn();
     render(

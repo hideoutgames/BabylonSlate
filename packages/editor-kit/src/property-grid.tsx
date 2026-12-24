@@ -183,6 +183,9 @@ export type PropertyRow =
       itemValues?: number[];
       onItemValuesChange?: (values: number[]) => void;
       onItemValuesCommit?: (values: number[]) => void;
+      /** Which items are blank (`empty`), and putting each back as a cancelled edit began: `empty` ones blank again. */
+      emptyItems?: boolean[];
+      onItemValuesRestore?: (values: number[], empty: readonly boolean[]) => void;
     })
   | (PropertyRowBase & {
       kind: "vector3";
@@ -219,6 +222,9 @@ export type PropertyRow =
       /** Per-item link state; `linked` (pressed only when all are) otherwise. */
       itemLinked?: boolean[];
       onItemValuesChange?: (values: Vector3Value[]) => void;
+      /** As a number row's. */
+      emptyItems?: boolean[];
+      onItemValuesRestore?: (values: Vector3Value[], empty: readonly boolean[]) => void;
       /** The end of a per-item edit (a mixed axis, or linked items). */
       onItemValuesCommit?: (values: Vector3Value[]) => void;
     })
@@ -654,6 +660,8 @@ function NumberRowControl({ row }: { row: Extract<PropertyRow, { kind: "number" 
       itemValues={row.itemValues}
       onItemsChange={row.onItemValuesChange}
       onItemsEnd={row.onItemValuesCommit}
+      emptyItems={row.emptyItems}
+      onItemsRestore={row.onItemValuesRestore}
       min={row.min}
       max={row.max}
       validate={row.validate}
@@ -843,6 +851,14 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
                 next[index] = values[itemIndex] ?? next[index]!;
                 return next;
               }));
+            } : undefined}
+            emptyItems={row.emptyItems}
+            onItemsRestore={!linked && items && row.onItemValuesRestore ? (values, empty) => {
+              row.onItemValuesRestore!(items.map((item, itemIndex) => {
+                const next = [...item] as Vector3Value;
+                next[index] = values[itemIndex] ?? next[index]!;
+                return next;
+              }), empty);
             } : undefined}
             accent={axis.toLowerCase() as "x" | "y" | "z"}
             sensitivity={row.sensitivity}

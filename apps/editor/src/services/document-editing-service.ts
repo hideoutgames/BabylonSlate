@@ -377,7 +377,7 @@ export class DocumentEditingService {
     }
     if (!isAssetDocumentKind(doc.ref.kind)) return;
     const step = this.nextAssetStep(direction, activeDocumentId);
-    if (step instanceof LinkedAssetDocumentCommand && step.linked !== null) this.options.stepLinkedDocument(direction, activeDocumentId, step);
+    if (step instanceof LinkedAssetDocumentCommand) this.options.stepLinkedDocument(direction, activeDocumentId, step);
     else this.stepAssetDocument(direction, activeDocumentId);
   }
 

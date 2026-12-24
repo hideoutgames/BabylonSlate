@@ -25,6 +25,6 @@ export function commandHoldsId(command: EditCommand<unknown>, ids: ReadonlySet<s
   if (holds(commandToJournalPayload(command))) return true;
   // What Undo puts back in other assets with it counts too, not the assets it is put back in. The journal, which replays
   // one document, leaves it out.
-  if (!(command instanceof LinkedAssetDocumentCommand) || !command.linked) return false;
+  if (!(command instanceof LinkedAssetDocumentCommand)) return false;
   return holds(Object.values((command.linked as { documents: LinkedDocumentChanges }).documents));
 }

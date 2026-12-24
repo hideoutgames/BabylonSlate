@@ -223,6 +223,81 @@ describe("deleteTypeMember", () => {
     expect(variable(await stored(paths.hero), "tint")).toBe(RED.id);
   });
 
+  it.each([
+    { what: "the tab had the replacement unsaved", file: BLUE.id, tab: RED.id, dirtyAfter: true },
+    { what: "the tab had the member unsaved", file: GREEN.id, tab: BLUE.id, dirtyAfter: true },
+    { what: "the tab had the member unsaved over the replacement", file: RED.id, tab: BLUE.id, dirtyAfter: true },
+    { what: "the tab was saved after the delete", file: BLUE.id, tab: RED.id, saved: true, dirtyAfter: false },
+    { what: "the tab with the member was saved after the delete", file: RED.id, tab: BLUE.id, saved: true, dirtyAfter: false },
+    { what: "the tab's edits were discarded after the delete", file: BLUE.id, tab: GREEN.id, reopened: true, dirtyAfter: false },
+  ])("gives the tab and its file each its own value back when $what", async ({ file, tab, saved = false, reopened = false, dirtyAfter }) => {
+    const { actions, ids, paths, removeBlue } = await openProject();
+    const tinted = (defaultValue: string) => act(() => actions.applyGraphChange(ids.hero, { ...content<SerializedGraph>(ids.hero),
+      members: (content<SerializedGraph>(ids.hero).members as Variable[]).map((member) => ({ ...member, defaultValue })) as never }));
+    await tinted(file);
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    await tinted(tab);
+    await act(removeBlue);
+    // The delete left the tab as its file is, so only another edit makes Save write the tab.
+    if (saved) {
+      const graph = content<SerializedGraph>(ids.hero);
+      await act(() => actions.applyGraphChange(ids.hero, { ...graph, members: [...(graph.members ?? []), { id: "extra", kind: "variable", name: "Extra", typeId: "int" } as never] }));
+      expect(await act(() => actions.saveAll())).toBe("saved");
+    }
+    if (reopened) {
+      act(() => actions.closeDocument(ids.hero));
+      await act(() => actions.openDocument(ref("graph", paths.hero)));
+    }
+    act(() => actions.setActiveDocument(ids.colors));
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    expect({ tab: variable(content<SerializedGraph>(ids.hero), "tint"), file: variable(await stored(paths.hero), "tint") })
+      .toEqual({ tab: reopened ? file : tab, file: saved ? tab : file });
+    expect(dirty(ids.hero)).toBe(dirtyAfter);
+  });
+
+  it("restores a value beside an edit in the same list, and deletes one set while nothing used the member", async () => {
+    const { actions, ids, enumGuid, removeBlue } = await openProject();
+    const registry = documents().assetRegistry!;
+    const board = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Blackboard", name: "Board" }));
+    act(() => actions.noteAssetsCreated());
+    const id = documentId({ kind: "blackboard", path: board.path });
+    await act(() => actions.openDocument(ref("blackboard", board.path)));
+    const setKeys = (side: string, ammo: number) => act(() => actions.applyAssetDocumentChange(id, { ...content<object>(id), keys: [
+      { name: "Side", type: { kind: "enumRef", guid: enumGuid }, defaultValue: side }, { name: "Ammo", type: { kind: "int" }, defaultValue: ammo },
+    ] }));
+    const values = () => content<{ keys: Array<{ defaultValue: unknown }> }>(id).keys.map((key) => key.defaultValue);
+    await setKeys(BLUE.id, 1);
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    await act(removeBlue);
+    await setKeys(RED.id, 2);
+    act(() => actions.setActiveDocument(ids.colors));
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    expect(values()).toEqual([BLUE.id, 2]);
+
+    // With every use gone, Redo writes nothing; Undo and Redo still follow a value set after that.
+    const setAll = async (color: string) => {
+      await setKeys(color, 2);
+      for (const [hero, value] of [[ids.hero, color], [ids.villain, [{ tint: color }]]] as const) {
+        if (hero === ids.villain) await act(() => actions.openDocument(ref("graph", documents().assetRegistry!.list().find((asset) => asset.header.name === "Villain")!.path)));
+        await act(() => actions.applyGraphChange(hero, { ...content<SerializedGraph>(hero),
+          members: (content<SerializedGraph>(hero).members as Variable[]).map((member) => ({ ...member, defaultValue: value })) as never }));
+      }
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      act(() => actions.setActiveDocument(ids.colors));
+    };
+    const redo = async () => {
+      act(() => actions.redoActiveDocument());
+      await waitFor(() => expect(members(ids.colors)).toEqual([RED, GREEN]));
+    };
+    await setAll(GREEN.id);
+    await redo();
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    await setAll(BLUE.id);
+    await redo();
+    expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe(RED.id);
+    expect(values()).toEqual([RED.id, 2]);
+  });
+
   it("puts back the wires of the member's pins, where they were", async () => {
     const { actions, ids, enumGuid, paths, removeBlue } = await openProject();
     const node = (id: string, type: string, data: object = {}) => ({ id, type, position: { x: 0, y: 0 }, data });
@@ -368,8 +443,7 @@ describe("deleteTypeMember", () => {
     expect(members(ids.colors)).toEqual([RED, BLUE]);
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, BLUE, GREEN] });
     expect(dirty(ids.colors)).toBe(true);
-    act(() => actions.undoActiveDocument());
-    expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]);
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
     expect(dirty(ids.colors)).toBe(false);
     act(() => actions.setActiveDocument(ids.hero));
     expect(documents().canUndoActiveDocument).toBe(false);

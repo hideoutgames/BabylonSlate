@@ -62,7 +62,7 @@ When you change a field's type, a stored value that the new type cannot hold (su
 
 Deleting an Enum member or a Structure field that is in use is one Undo step of the Enum's or Structure's tab. <kbd>Mod</kbd>+<kbd>Z</kbd> there brings the member or field back together with every value and wire the delete changed, in every asset, open or not, and saves those assets again. Redo deletes it again the same way.
 
-- A value you changed after the delete keeps its new value. A wire is not put back when one of its nodes is gone or its input has another wire by then.
+- A value you changed after the delete keeps its new value, and so does an entry of a list whose entries you rearranged so that it can no longer be told from another. A wire is not put back when one of its nodes is gone or its input has another wire by then.
 - The delete, its Undo and its Redo change everything or nothing. When an asset they need is read-only or locked by someone else, nothing changes and the editor names that asset.
 - The other open tabs they change keep their unsaved edits but start a new Undo history, as after renaming a Class.
 - As with any Undo history, the step is gone once you close the project.

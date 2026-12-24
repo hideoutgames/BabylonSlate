@@ -545,7 +545,7 @@ export interface GraphEditorProps {
   preparePaletteNode?: (node: PaletteNode) => PaletteNode;
   /**
    * An Add Node row this graph already holds its only copy of (an engine event): the host brings that node into view
-   * and returns its id, and nothing is added. A wire being dragged goes on it, unless its pin already has one.
+   * and returns its id, and nothing is added. A wire being dragged goes on it, unless its execution output has one.
    */
   revealPlacedNode?: (node: PaletteNode, current: GraphPasteElements) => string | undefined;
   /** After Add Node placed `node` as `nodeId` (a new custom event opens its rename). */
@@ -3812,7 +3812,8 @@ function GraphEditorCanvas({
         const wired = pendingConnect?.pin && pendingConnect.nodeId
           ? withDraggedWire(pendingConnect.pin, pendingConnect.nodeId, paletteNode, placedId, placed, wires)
           : undefined;
-        if (wired && !wired.replaced && wired.edges.length > wires.length) commitGraph(placed, wired.edges);
+        // Only the event's execution output keeps the wire it has; an input takes the new one in place of its old, as ever.
+        if (wired && !wired.replaced && wired.edges.some((edge) => !wires.includes(edge))) commitGraph(placed, wired.edges);
         setPendingConnect(null);
         return;
       }
