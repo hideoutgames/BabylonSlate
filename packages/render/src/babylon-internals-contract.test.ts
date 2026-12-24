@@ -317,6 +317,10 @@ const INVENTORY: Record<string, Row[]> = {
   "editor-debug-overlay.ts": [field("Scene", "_blockEntityCollection", "boolean"), field("Engine", "_currentRenderTarget", "null")],
   "effect-bridge.ts": [field("Engine", "_compiledEffects", "object"), referenced("Effect", "_refCount")],
   "effect-requests.ts": [field("Engine", "_compiledEffects", "object")],
+  "effect-source-tokens.ts": [
+    // That Babylon looks an Effect up by its shaders' tokens before their sources, its test shows by the keys it makes.
+    method("Engine", "createEffect"), method("Engine", "_releaseEffect", 1), field("Engine", "_compiledEffects", "object"),
+  ],
   "engine-drawing-state.ts": [
     method("Engine", "_bindUnboundFramebuffer"), field("Engine", "_currentFramebuffer", "null"), field("Engine", "_currentRenderTarget", "null"),
   ],
@@ -452,6 +456,13 @@ const INVENTORY: Record<string, Row[]> = {
     method("PBRBaseMaterial", "isReadyForSubMesh"), method("PBRBaseMaterial", "bindForSubMesh", 3),
     method("NodeMaterial", "isReadyForSubMesh"), method("NodeMaterial", "bindForSubMesh", 3),
     field("Scene", "_environmentTexture", "null"), accessor("SubMesh", "_drawWrapper"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
+  ],
+  "material-dirty-batch.ts": [
+    // A batch marks what these mark, over the draw wrappers it found once.
+    method("Material", "_markAllSubMeshesAsDirty", 1), method("Material", "markDirty"), method("Material", "markAsDirty", 1),
+    field("Material", "_drawCacheVersion", "number"), field("Material", "_blockDirtyMechanism", "boolean"), field("Material", "_materialContext"),
+    field("SubMesh", "_drawWrappers", "array"), field("DrawWrapper", "_wasPreviouslyReady", "boolean"),
+    field("DrawWrapper", "_wasPreviouslyUsingInstances"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
   ],
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],

@@ -14,44 +14,101 @@ function createModuleWorker(): ImportWorkerHandle {
   return new Worker(new URL("./import-worker.ts", import.meta.url), { type: "module" });
 }
 
+/** How long a worker that finished waits for the next request before it ends. */
+export const IMPORT_WORKER_LINGER_MS = 3_000;
 /**
- * Runs one request on its own worker. Abort terminates the worker at once, so
- * a cancelled conversion stops using the CPU and nothing it made is returned.
+ * How long a worker that waited has to accept its next request. WebKit can end an idle worker without an error; the
+ * request then starts over on a new one.
+ */
+export const IMPORT_WORKER_ACCEPT_MS = 2_000;
+
+/**
+ * A client's workers. Each request has one to itself, and one that finished takes the next: files are mostly imported
+ * one after another, and starting a worker takes longer than most of their imports.
+ */
+class ImportWorkers {
+  private idle: ImportWorkerHandle | null = null;
+  private ending: ReturnType<typeof setTimeout> | undefined;
+  private readonly create: () => ImportWorkerHandle;
+
+  constructor(create: () => ImportWorkerHandle) {
+    this.create = create;
+  }
+
+  /** The worker for a request, and whether it waited since an earlier one. */
+  take(): { worker: ImportWorkerHandle; waited: boolean } {
+    const worker = this.idle;
+    clearTimeout(this.ending);
+    this.idle = null;
+    return worker ? { worker, waited: true } : { worker: this.create(), waited: false };
+  }
+
+  /** Takes back a worker whose request finished. One waits for the next request; another ends. */
+  release(worker: ImportWorkerHandle): void {
+    if (this.idle) { worker.terminate(); return; }
+    this.idle = worker;
+    const end = () => {
+      if (this.idle !== worker) return;
+      clearTimeout(this.ending);
+      this.idle = null;
+      worker.terminate();
+    };
+    worker.onmessage = null;
+    // A worker that fails while it waits takes no request.
+    worker.onerror = end;
+    worker.onmessageerror = end;
+    this.ending = setTimeout(end, IMPORT_WORKER_LINGER_MS);
+  }
+}
+
+/**
+ * Runs one request on a worker of its own. Abort terminates the worker at once, so
+ * a cancelled conversion stops using the CPU and nothing it made is returned; so does an error.
  */
 function runOnWorker(
-  createWorker: () => ImportWorkerHandle,
+  workers: ImportWorkers,
   request: ImportWorkerRequest,
   { signal, onProgress }: Pick<ImportOptions, "signal" | "onProgress">,
 ): Promise<Extract<ImportWorkerReply, { type: "imported" | "converted" }>> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const worker = createWorker();
+    const { worker, waited } = workers.take();
     let settled = false;
-    const finish = () => {
+    let accepting: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
       settled = true;
-      worker.terminate();
+      clearTimeout(accepting);
       signal?.removeEventListener("abort", cancel);
     };
     const fail = (error: unknown) => {
       if (settled) return;
-      finish();
+      settle();
+      worker.terminate();
       reject(error);
     };
     const cancel = () => fail(signal?.reason ?? new DOMException("Import cancelled.", "AbortError"));
     signal?.addEventListener("abort", cancel, { once: true });
     worker.onmessage = (event: MessageEvent<ImportWorkerReply>) => {
       if (settled) return;
+      clearTimeout(accepting);
       const reply = event.data;
+      if (reply.type === "accepted") return;
       if (reply.type === "progress") {
         try { onProgress?.(reply.fraction); } catch (error) { fail(error); }
       } else if (reply.type === "error") fail(new Error(reply.message));
       else {
-        finish();
+        settle();
+        workers.release(worker);
         resolve(reply);
       }
     };
     worker.onerror = (event) => fail(new Error(event.message || "The import worker failed."));
     worker.onmessageerror = () => fail(new Error("The import worker returned an invalid message."));
+    if (waited) accepting = setTimeout(() => {
+      settle();
+      worker.terminate();
+      void Promise.resolve().then(() => runOnWorker(workers, request, { signal, onProgress })).then(resolve, reject);
+    }, IMPORT_WORKER_ACCEPT_MS);
     // A copy moves to the worker, so the caller's bytes stay readable.
     const bytes = request.bytes.slice();
     try { worker.postMessage({ ...request, bytes }, [bytes.buffer]); }
@@ -63,10 +120,11 @@ export function createImportWorkerClient(createWorker: () => ImportWorkerHandle 
   runImport: ImportRunner;
   convertHdrEnvironment: HdrEnvironmentConverter;
 } {
+  const workers = new ImportWorkers(createWorker);
   return {
     runImport: async (fileName, bytes, options): Promise<ImportResult[]> => {
       if (!importRunsInWorker(fileName)) return importByExtension(fileName, bytes, options);
-      const reply = await runOnWorker(createWorker, {
+      const reply = await runOnWorker(workers, {
         type: "import",
         fileName,
         bytes,
@@ -75,7 +133,7 @@ export function createImportWorkerClient(createWorker: () => ImportWorkerHandle 
       return reply.type === "imported" ? reply.results : [];
     },
     convertHdrEnvironment: async (bytes, options) => {
-      const reply = await runOnWorker(createWorker, { type: "convertHdr", bytes, faceSize: options.faceSize }, options);
+      const reply = await runOnWorker(workers, { type: "convertHdr", bytes, faceSize: options.faceSize }, options);
       if (reply.type !== "converted") throw new Error("The import worker returned no cube.");
       return reply.bytes;
     },

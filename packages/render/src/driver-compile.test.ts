@@ -10,7 +10,10 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 import {
   COMPILE_AHEAD_LIMIT, DriverCompileWatch, pendingDriverCompiles, readinessScanMeshes, requestCompilesAhead,
 } from "./driver-compile";
+import { nameEffectSourcesByToken } from "./effect-source-tokens";
 import { SCENE_DRIVER_COMPILE_TIMEOUT_MS, SCENE_PREPARATION_CEILING_MS } from "./stall-deadline";
+
+nameEffectSourcesByToken();
 
 function engineWith(parallel: boolean) {
   const engine = new NullEngine();
@@ -104,6 +107,27 @@ describe("driver compile watch", () => {
     add("third link", { ready: true });
     expect(watch.renew(3)).toBe(true);
     expect(watch.describe()).toContain("Shaders: 3 compiled while waiting, 0 still compiling, 4 on the Engine");
+  });
+
+  it("does not count a graph Material's released variant compiled again as progress, under its source's next token", () => {
+    const { engine } = setup(false);
+    const effects = (engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects;
+    const compile = (defines: string) => engine.createEffect(
+      { vertex: "graph", fragment: "graph", vertexSource: "void main() { v }", fragmentSource: "void main() { f }" },
+      { attributes: [], uniformsNames: [], uniformBuffersNames: [], samplers: [], defines, fallbacks: null, onCompiled: null, onError: null } as never, engine);
+    const watch = new DriverCompileWatch(engine);
+    const first = compile("#define A");
+    const key = Object.keys(effects).find((entry) => effects[entry] === first);
+    expect(watch.renew(0)).toBe(true);
+    first.dispose(true);
+    for (let round = 1; round < 4; round++) {
+      const again = compile("#define A");
+      expect(Object.keys(effects).find((entry) => effects[entry] === again)).not.toBe(key);
+      expect(watch.renew(round)).toBe(false);
+      again.dispose(true);
+    }
+    compile("#define B");
+    expect(watch.renew(9)).toBe(true);
   });
 
   it("does not count a released variant compiled again as progress", () => {

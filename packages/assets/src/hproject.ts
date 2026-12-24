@@ -1,5 +1,5 @@
 import { unzipSync, zipSync } from "fflate";
-import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, type ProjectStorage, type ProjectDocument } from "@haptic/core";
+import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, mapWithConcurrency, type ProjectStorage, type ProjectDocument } from "@haptic/core";
 import { stableStringify } from "./bytes";
 import { FOLDER_MARKER_NAME } from "./registry-types";
 
@@ -27,9 +27,9 @@ export const ASSETS_DIR = "assets";
 export const BLOBS_DIR = "assets/.blobs";
 export const PLUGINS_DIR = "plugins";
 
-/**
- * Directory backend: read/write project tree through ProjectStorage.
- */
+/** Files of a tree read or written at once: each call costs milliseconds, more over a network or a native bridge. */
+const TREE_CONCURRENCY = 8;
+
 /**
  * Refuses a tree holding two file or folder paths that differ only by case: the macOS and Windows disks keep
  * one name for both, so writing them would silently leave one file with the other's bytes.
@@ -55,6 +55,10 @@ function refuseCaseOnlyPairs(files: readonly ProjectTreeFile[]): void {
   }
 }
 
+/**
+ * Writes the files, several at a time, `project.json` after every other: a project that has it is complete. The folders
+ * are created first, one after another, as some hosts create a second one of a name for two writes that need it at once.
+ */
 export async function writeProjectTree(
   storage: ProjectStorage,
   files: ProjectTreeFile[],
@@ -62,16 +66,17 @@ export async function writeProjectTree(
   onFileWritten?: () => void,
 ): Promise<void> {
   refuseCaseOnlyPairs(files);
-  for (const file of files) {
-    const dir = file.path.includes("/")
-      ? file.path.slice(0, file.path.lastIndexOf("/"))
-      : "";
-    if (dir) {
-      await storage.mkdir(dir, true);
-    }
+  // A path given twice has its last bytes, and is written once.
+  files = [...new Map(files.map((file) => [file.path, file])).values()];
+  const folders = new Set(files.map(({ path }) => path.slice(0, Math.max(0, path.lastIndexOf("/")))));
+  for (const folder of folders) if (folder) await storage.mkdir(folder, true);
+  const write = async (file: ProjectTreeFile) => {
     await storage.writeBinary(file.path, file.data);
     onFileWritten?.();
-  }
+  };
+  const isManifest = ({ path }: ProjectTreeFile) => path === PROJECT_MANIFEST_FILE;
+  await mapWithConcurrency(files.filter((file) => !isManifest(file)), TREE_CONCURRENCY, write);
+  for (const manifest of files.filter(isManifest)) await write(manifest);
 }
 
 export async function readProjectTree(
@@ -80,7 +85,7 @@ export async function readProjectTree(
   /** Entries this holds for are left out, unread, at any depth: a folder with everything in it. */
   skip?: (path: string, isDir: boolean) => boolean,
 ): Promise<ProjectTreeFile[]> {
-  const out: ProjectTreeFile[] = [];
+  const paths: string[] = [];
 
   async function walk(dir: string): Promise<void> {
     const entries = await storage.readdir(dir || ".");
@@ -90,12 +95,14 @@ export async function readProjectTree(
       if (entry.isDir) {
         await walk(path);
       } else {
-        out.push({ path, data: await storage.readBinary(path) });
+        paths.push(path);
       }
     }
   }
 
   await walk(root);
+  const out: ProjectTreeFile[] = [];
+  await mapWithConcurrency(paths, TREE_CONCURRENCY, async (path) => { out.push({ path, data: await storage.readBinary(path) }); });
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 

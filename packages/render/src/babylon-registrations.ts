@@ -28,8 +28,12 @@ import { deferDepthPeelingResources } from "./idle-depth-peeling";
 import { buildEachBlockOnce } from "./node-material-build-walk";
 import { keepBillboardsInSync } from "./billboard-sync";
 import { coverScaledMeshesWithSpheres } from "./scaled-sphere-bounds";
+import { nameEffectSourcesByToken } from "./effect-source-tokens";
+import { markManyMaterialsInOnePass } from "./material-dirty-batch";
 
 deferDepthPeelingResources();
 buildEachBlockOnce();
 keepBillboardsInSync();
 coverScaledMeshesWithSpheres();
+nameEffectSourcesByToken();
+markManyMaterialsInOnePass();

@@ -107,6 +107,36 @@ describe("hproject codec", () => {
     await expect(exportProjectZip(storage)).rejects.toThrow("Provider is offline");
   });
 
+  it("copies a tree several files at a time, creating each folder once first and project.json last", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.openDocumentsProject("Tree");
+    const calls: string[] = [];
+    let running = 0, most = 0;
+    const track = (name: "mkdir" | "writeBinary" | "readBinary") => {
+      const call = (storage[name] as (...args: unknown[]) => Promise<unknown>).bind(storage);
+      vi.spyOn(storage, name).mockImplementation((async (path: string, ...args: unknown[]) => {
+        calls.push(`${name} ${path}`);
+        most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        try { return await call(path, ...args); } finally { running -= 1; }
+      }) as never);
+    };
+    for (const name of ["mkdir", "writeBinary", "readBinary"] as const) track(name);
+    const files = ["project.json", ...Array.from({ length: 12 }, (_, index) => `assets/${index}.hasset`), "assets/Deep/a.hasset"]
+      .map((path) => ({ path, data: new TextEncoder().encode(path) }));
+    let written = 0;
+    await writeProjectTree(storage, files, () => { written += 1; });
+    expect(written).toBe(files.length);
+    expect(calls.slice(0, 2)).toEqual(["mkdir assets", "mkdir assets/Deep"]);
+    expect(calls.filter((call) => call.startsWith("mkdir"))).toHaveLength(2);
+    expect(calls.at(-1)).toBe("writeBinary project.json");
+    expect(most).toBe(8);
+    most = 0;
+    const read = await readProjectTree(storage);
+    expect(most).toBe(8);
+    expect(read).toEqual([...files].sort((a, b) => a.path.localeCompare(b.path)));
+  });
+
   it("exports no Git repository data, at the root or inside a plugin, yet keeps the Git ignore and attributes files", async () => {
     const storage = new MemoryStorageAdapter();
     await storage.openDocumentsProject("Backup");

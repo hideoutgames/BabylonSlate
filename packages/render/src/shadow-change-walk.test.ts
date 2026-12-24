@@ -194,6 +194,8 @@ describe("the shadow caster walk of the change journal", () => {
       expect(f.sync()).toMatchObject({ visited: 0, moved: 1, bumped: ["own"], mismatches: 0 });
       expect(f.sync()).toMatchObject({ visited: 0, moved: 0, bumped: [], mismatches: 0 });
     }
+    f.own.position.x += 1;
+    expect(f.sync()).toMatchObject({ visited: 0, moved: 1, bumped: ["own"], mismatches: 0 });
   });
 
   it("follows visibility inherited through inheritVisibility", () => {

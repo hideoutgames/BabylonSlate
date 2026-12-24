@@ -115,10 +115,14 @@ export function withPlacedCustomEventMembers<T extends SerializedGraph>(graph: T
 export function classHierarchyFromParentOf(
   parentOf: (id: string) => string | null | undefined,
 ): ClassHierarchy {
+  // A validation asks of every wire and member, mostly about the same few Classes.
+  const ancestries = new Map<string, ReadonlySet<string>>();
   return {
     isSubclassOf(childClassId, parentClassId) {
       if (childClassId === parentClassId) return true;
-      return walkAncestry(childClassId, parentOf).includes(parentClassId);
+      let ancestry = ancestries.get(childClassId);
+      if (!ancestry) ancestries.set(childClassId, ancestry = new Set(walkAncestry(childClassId, parentOf)));
+      return ancestry.has(parentClassId);
     },
   };
 }

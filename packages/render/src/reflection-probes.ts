@@ -19,6 +19,7 @@ import {
   type ReflectionProbeProperties,
   type SerializedScene,
 } from "@haptic/core";
+import { markMaterialsTogether } from "./material-dirty-batch";
 import { onContextRestored } from "./context-restore";
 import { DisplayConversion } from "./display-conversion";
 import { drawBorrowedTarget } from "./framegraph-borrowed-draw";
@@ -314,10 +315,9 @@ export class ReflectionProbes {
     const blocked = this.scene.blockMaterialDirtyMechanism;
     this.scene.blockMaterialDirtyMechanism = false;
     try {
-      for (const material of this.scene.materials) {
-        material.markAsDirty(Material.TextureDirtyFlag);
-        material.markDirty(true);
-      }
+      markMaterialsTogether(this.scene, () => {
+        for (const material of this.scene.materials) material.markDirty(true);
+      });
       this.scene.resetCachedMaterial();
     } finally {
       this.scene.blockMaterialDirtyMechanism = blocked;

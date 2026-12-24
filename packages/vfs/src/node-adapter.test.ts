@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isStorageNotFound, isStorageWriteConflict } from "@haptic/core";
+import { NewProjectStorage } from "./new-project-storage";
 import { NodeStorageAdapter } from "./node-adapter";
 import { expectConditionalWrites } from "./test-support/conditional-write-contract";
 
@@ -276,6 +277,25 @@ describe("node storage adapter", () => {
     const written = await storage.writeBinary("deep/er/a.bin", new Uint8Array([1, 2]));
     expect(written.mtime).toBe((await storage.stat("deep/er/a.bin")).mtime);
     expect(written.revision).toBe((await storage.readBinaryRange("deep/er/a.bin", 0, 0)).revision);
+  });
+
+  it("stores a new project's files several at a time, each with the revision and time it is then read at", async () => {
+    dir = await mkdtemp(join(tmpdir(), "haptic-node-new-"));
+    const disk = new NodeStorageAdapter(dir);
+    const storage = new NewProjectStorage(disk);
+    await storage.openDocumentsProject("Game");
+    await storage.holdWrites();
+    const paths = Array.from({ length: 40 }, (_, index) => `assets/Folder${index % 5}/${index}.hasset`);
+    for (const path of paths) await storage.writeText(path, path);
+    await storage.writeText("project.json", "{}");
+    const stored = await storage.storeHeld("project.json", "last");
+    expect(stored.map((file) => file.path).sort()).toEqual([...paths, "project.json"].sort());
+    for (const { path, written } of stored) {
+      expect(written.revision).toBe((await disk.readBinaryRange(path, 0, 0)).revision);
+      expect(written.mtime).toBe((await disk.stat(path)).mtime);
+      if (path !== "project.json") expect(await disk.readText(path)).toBe(path);
+    }
+    expect((await disk.readdir("assets")).map((entry) => entry.name)).toEqual(["Folder0", "Folder1", "Folder2", "Folder3", "Folder4"]);
   });
 
   it("reports distinct strong source revisions across rapid back-to-back same-size writes", async () => {

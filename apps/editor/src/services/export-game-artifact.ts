@@ -7,6 +7,7 @@ import {
   documentId,
   documentKindForAssetType,
   isErr,
+  mapWithConcurrency,
   nearestTextureFiltering,
   packagedScalability,
   resolveRenderSettings,
@@ -45,7 +46,6 @@ import {
   EXPORT_LOAD_CONCURRENCY,
   isLightweightExportJsonType,
   loadExportDocuments,
-  mapWithConcurrency,
 } from "./export-game-inputs";
 import { loadPlayerDistFiles } from "./load-player-files";
 import { projectSettingNaming } from "./play-asset-problems";
