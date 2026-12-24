@@ -1,4 +1,5 @@
 export * from "./storage-port";
+export * from "./map-with-concurrency";
 export * from "./command-bus";
 export * from "./session-trail";
 export * from "./scene";

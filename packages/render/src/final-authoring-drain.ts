@@ -1,5 +1,6 @@
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
+import { assetMessageLabel } from "./asset-message-label";
 import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary, materialDoesNotCompile, ownedMaterialPreparation } from "./material-library";
 import { componentIdForPlayMesh, takesUserInterfaceMaterial, wantsOverlayUnlitMaterial, type SnapshotSceneBinding } from "./snapshot-apply";
@@ -26,7 +27,9 @@ export async function drainFinalAuthoringResources(scene: Scene, binding: Snapsh
   signal: AbortSignal;
   assertCurrent(): void;
   pendingParticles?: (slots: ReadonlySet<number>) => string[];
+  assetName?: (guid: string) => string | undefined;
 }): Promise<void> {
+  const label = (guid: string) => assetMessageLabel("Material", guid, options.assetName, `Material ${guid}`);
   if (binding.meshes.size > 250_000) throw new Error("The final scene exceeds the render-owner capture limit.");
   options.assertCurrent();
   options.signal.throwIfAborted();
@@ -47,7 +50,7 @@ export async function drainFinalAuthoringResources(scene: Scene, binding: Snapsh
       const parameters = binding.materialParameters.get(key);
       const resolveOptions = { unlit: wantsOverlayUnlitMaterial(binding, slot), ...(parameters?.materialAssetGuid === guid ? { instanceKey: key } : {}) };
       const material = library.materialFor(mesh.getScene(), guid, resolveOptions);
-      if (!material) throw new Error(`Material ${guid} on actor slot ${slot} has no complete native owner.`);
+      if (!material) throw new Error(`${label(guid)} on actor slot ${slot} has no complete native owner.`);
       // A 2D component keeps its fallback look for a Material of another domain (`applyMaterialToActorMeshes`).
       if (takesUserInterfaceMaterial(binding, slot) && !acceptsUserInterfaceMaterial(material)) continue;
       if (!prepared.has(material)) {
@@ -56,12 +59,12 @@ export async function drainFinalAuthoringResources(scene: Scene, binding: Snapsh
         options.assertCurrent();
         options.signal.throwIfAborted();
         if (diagnostics && materialDoesNotCompile(diagnostics)) continue;
-        if (diagnostics?.length) throw new Error(`Material ${guid}: ${diagnostics.map(entry => entry.message).join("; ")}`);
+        if (diagnostics?.length) throw new Error(`${label(guid)}: ${diagnostics.map(entry => entry.message).join("; ")}`);
       }
       // Composed text/tiles own their assignment through the visual preparation
       // above; ordinary Mesh materials must exactly match the admitted owner.
       if (!mesh.metadata?.text2d && !mesh.metadata?.text2dGlyph && !mesh.metadata?.tilemapChunk && mesh.material !== material)
-        throw new Error(`Material ${guid} on actor slot ${slot} has not reached its final effective visual.`);
+        throw new Error(`${label(guid)} on actor slot ${slot} has not reached its final effective visual.`);
     }
   }
   options.assertCurrent();

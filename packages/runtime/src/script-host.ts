@@ -689,7 +689,7 @@ export class ScriptHost {
         this.clearFlowState(self);
         // After its last event, which may still Call its dispatchers and Global Events.
         this.dispatchers.forget(self);
-        this.globalEvents.forget(self);
+        this.forgetGlobalEvents(self);
         this.codeInputBindings.delete(self);
       },
     };
@@ -738,7 +738,7 @@ export class ScriptHost {
   releaseObject(self: EngineObject): void {
     this.clearFlowState(self);
     this.dispatchers.forget(self);
-    this.globalEvents.forget(self);
+    this.forgetGlobalEvents(self);
     this.codeInputBindings.delete(self);
     this.physicsTickOwners.remove(self);
   }
@@ -909,8 +909,10 @@ export class ScriptHost {
     }
   }
 
-  /** Code bindings of this session (`Engine.GlobalEvents.bind`), dropped by a script reload. */
+  /** The receiver keys of this session's Code bindings (`Engine.GlobalEvents.bind`), dropped by a script reload. */
   private readonly codeGlobalEventBindings = new Set<object>();
+  /** The same keys by the object that bound them, which they go with. */
+  private readonly codeGlobalEventKeys = new WeakMap<EngineObject, Set<object>>();
 
   /**
    * `Engine.GlobalEvents.bind`: `run` receives Global Event `guid` for `self`, after the receivers registered before
@@ -919,14 +921,26 @@ export class ScriptHost {
   private bindGlobalEvent(self: EngineObject, guid: string, run: (args: Record<string, unknown>, ctx: ScriptContext) => unknown): () => void {
     const key = {};
     this.codeGlobalEventBindings.add(key);
+    let keys = this.codeGlobalEventKeys.get(self);
+    if (!keys) this.codeGlobalEventKeys.set(self, keys = new Set());
+    keys.add(key);
     this.globalEvents.register({
       key, classId: self.classId, self, exact: true,
       handler: { event: globalEventEntryName(guid), run: run as (args: Record<string, unknown>, ctx: unknown) => unknown },
     });
-    return () => {
-      this.codeGlobalEventBindings.delete(key);
-      this.globalEvents.forget(key);
-    };
+    return () => this.forgetCodeGlobalEvent(self, key);
+  }
+
+  private forgetCodeGlobalEvent(self: EngineObject, key: object): void {
+    this.codeGlobalEventBindings.delete(key);
+    this.codeGlobalEventKeys.get(self)?.delete(key);
+    this.globalEvents.forget(key);
+  }
+
+  /** `self` was destroyed or released: its own receiver and every one its Code bound go with it. */
+  private forgetGlobalEvents(self: EngineObject): void {
+    this.globalEvents.forget(self);
+    for (const key of this.codeGlobalEventKeys.get(self) ?? []) this.forgetCodeGlobalEvent(self, key);
   }
 
   private handlesGlobalEvent(receiver: GlobalEventReceiverSpec, event: string): boolean {

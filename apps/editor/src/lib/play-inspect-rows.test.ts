@@ -276,6 +276,18 @@ describe("playInspectTransformRows", () => {
 });
 
 describe("playInspectVariableRows", () => {
+  it("names the asset a value refers to, and leaves a text that reads as one and an unknown guid alone", () => {
+    const assetOf = (guid: string) => (guid === "g-rock" ? { name: "Rock", type: "Model" } : undefined);
+    const rows = playInspectVariableRows(
+      { meshAssetGuid: "g-rock", Skin: "g-rock", Pool: ["g-rock"], Note: "g-rock", Gone: "g-lost" },
+      { Skin: "asset", Pool: "array:asset", Note: "string", Gone: "asset" },
+      assetOf,
+    );
+    expect(rows.map((row) => [row.id, row.kind, row.kind === "asset" ? row.displayLabel : (row as { value: unknown }).value])).toEqual([
+      ["meshAssetGuid", "asset", "Rock"], ["Skin", "asset", "Rock"], ["Pool:0", "asset", "Rock"], ["Note", "text", "g-rock"], ["Gone", "text", "g-lost"],
+    ]);
+  });
+
   it("uses registry types when present and infers otherwise", () => {
     const rows = playInspectVariableRows(
       {

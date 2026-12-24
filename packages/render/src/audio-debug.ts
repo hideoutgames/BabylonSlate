@@ -1,5 +1,7 @@
 export type AudioDebugVoiceSnapshot = {
   assetGuid: string;
+  /** The Audio asset's name; its guid where the host knows none. */
+  name: string;
   clipName: string | null;
   gain: number;
   pitch: number;
@@ -19,7 +21,7 @@ function formatNumber(value: number): string {
 }
 
 function formatVoice(voice: AudioDebugVoiceSnapshot): string {
-  const parts = [voice.assetGuid];
+  const parts = [voice.name];
   if (voice.clipName) parts.push(voice.clipName);
   parts.push(`gain ${formatNumber(voice.gain)}`);
   parts.push(`pitch ${formatNumber(voice.pitch)}`);

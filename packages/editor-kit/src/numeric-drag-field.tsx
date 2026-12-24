@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { FieldDescription, FieldError } from "@haptic/ui/components/field";
 import { GripVerticalIcon } from "lucide-react";
 import { cn } from "@haptic/ui/lib/utils";
@@ -7,7 +7,7 @@ import {
   formatNumericDisplay,
   MIXED_VALUES_LABEL,
 } from "./numeric-expression";
-import { useSelectAllOnActivate } from "./select-all-on-activate";
+import { selectInputContents, useSelectAllOnActivate } from "./select-all-on-activate";
 import { stripNumberUnit, withNumberUnit } from "./number-units";
 import { scrubSnapStrength, scrubValue } from "./numeric-scrub";
 import { useDraftFlush } from "./text-draft";
@@ -76,6 +76,9 @@ export interface NumericDragFieldProps {
   "data-testid"?: string;
 }
 
+/** Decimal places of a value being edited: enough for any typed one, short of arithmetic noise. */
+const EDITED_PRECISION = 6;
+
 function clamp(value: number, min?: number, max?: number): number {
   let next = value;
   if (typeof min === "number") next = Math.max(min, next);
@@ -142,6 +145,13 @@ export function NumericDragField({
   /** The scrubbed value a `commitOnEnd` field shows until the scrub ends. */
   const [scrubbed, setScrubbed] = useState<number | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  // Idle fields round; a focused one shows the value itself, so an edit of one digit keeps the others.
+  const [focused, setFocused] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    // The exact text replaced what the activation selected.
+    if (focused && inputRef.current) selectInputContents(inputRef.current);
+  }, [focused]);
   const [error, setError] = useState<string | null>(null);
   // The clamping note describes the value its commit produced, so it shows only
   // while the field still shows that value (an Undo or a new selection drops it).
@@ -333,6 +343,7 @@ export function NumericDragField({
           {label || <GripVerticalIcon className="size-3" />}
         </span>
         <input
+          ref={inputRef}
           data-slot="input"
           type="text"
           inputMode="text"
@@ -349,7 +360,7 @@ export function NumericDragField({
           aria-describedby={error || noticeMessage ? errorId : undefined}
           data-testid={testId}
           disabled={disabled}
-          value={draft ?? (perItem ? mixedLabel : mixed ? "" : withNumberUnit(formatNumericDisplay(scrubbed ?? value, precision), unit))}
+          value={draft ?? (perItem ? mixedLabel : mixed ? "" : withNumberUnit(formatNumericDisplay(scrubbed ?? value, focused ? Math.max(precision, EDITED_PRECISION) : precision), unit))}
           placeholder={mixed && !perItem ? mixedLabel : undefined}
           onChange={(event) => {
             const raw = event.target.value;
@@ -372,7 +383,10 @@ export function NumericDragField({
             onChange(parsed);
             liveRef.current = parsed;
           }}
-          onFocus={selectAll.onFocus}
+          onFocus={(event) => {
+            setFocused(true);
+            selectAll.onFocus(event);
+          }}
           onPointerDown={selectAll.onPointerDown}
           onPointerUp={selectAll.onPointerUp}
           onMouseUp={selectAll.onMouseUp}
@@ -398,6 +412,7 @@ export function NumericDragField({
             }
           }}
           onBlur={() => {
+            setFocused(false);
             selectAll.onBlur();
             if (cancelledRef.current) {
               cancelledRef.current = false;

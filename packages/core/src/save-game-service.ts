@@ -362,9 +362,11 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
   private async readSlot(address: Address): Promise<SlotRead> {
     const candidates: Candidate[] = [];
     let damaged = false;
-    // Sequential reads keep adapters simple and retain a single transaction lock.
-    for (let index = 0; index < generationNames.length; index++) {
-      const text = await this.options.storage.read(`${address.prefix}/${generationNames[index]}`);
+    // Both generations are asked for at once, under the operation's one lock: every step of a read waits for the host's
+    // main thread, which a slow frame holds, so one after the other took twice the frames.
+    const texts = await Promise.all(generationNames.map((name) => this.options.storage.read(`${address.prefix}/${name}`)));
+    for (let index = 0; index < texts.length; index++) {
+      const text = texts[index]!;
       if (text === null) continue;
       try {
         const body = await this.decode(text);

@@ -198,7 +198,8 @@ export function mountPlayerHud(
   // Panel styles live on a child so the host element's `hidden` still applies.
   const panel = doc.createElement("div");
   panel.className = "stats-hud";
-  panel.style.maxHeight = "calc(100dvh - 24px)";
+  // The host's height, which the page gives it (`#player-stats`): its columns wrap where the room above the prints ends.
+  panel.style.height = "100%";
   element.replaceChildren(panel);
   let groups: readonly StatGroup[] = [];
   let latest: PlayerHudStats = { ticks: 0, fps: 0, scriptMs: 0, physicsMs: 0, draws: 0, liveActors: 0, snapshotCapacity: 0 };

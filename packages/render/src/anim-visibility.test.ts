@@ -137,6 +137,23 @@ describe("AnimVisibilityGate", () => {
     expect(gate.isHeld(2)).toBe(false);
   });
 
+  it("measures an actor again once its slot's visual changed, so a larger Model loaded into the same root is seen", () => {
+    const { gate, applied, state, place, meshes } = setup(false);
+    // A 1 m body 30 m to the side at 10 m: well outside the view.
+    place(1, new Vector3(30, 0, 10));
+    gate.offer(state(1, "walk"));
+    gate.flush();
+    expect(applied).toEqual([]);
+    const root = meshes.get(1)!;
+    for (const child of root.getChildMeshes()) child.dispose();
+    const larger = MeshBuilder.CreateBox("larger", { size: 60 }, scene);
+    larger.parent = root;
+    larger.computeWorldMatrix(true);
+    gate.visualChanged(1);
+    gate.flush();
+    expect(applied).toEqual(["1:walk"]);
+  });
+
   it("poses an Always actor wherever it is, and a waiting actor at once when something reads its pose", () => {
     const { gate, applied, state, place } = setup(false);
     place(1, new Vector3(0, 0, -10));

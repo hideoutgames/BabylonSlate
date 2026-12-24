@@ -1,7 +1,9 @@
 import {
-  assetTypeLabel, ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
+  ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
 } from "@haptic/core";
+import { assetRefTypeLabel } from "./asset-ref-picker-types";
 import { danglingEnumValueMessage } from "./enum-member-messages";
+import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
 import { SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY, spawnActorPreloadsClass } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
 import { inputAssetLabels } from "./input-asset-catalog";
@@ -19,6 +21,7 @@ import {
   normalizeRangeFieldValue,
   classRowIdentity,
   assetRowIdentity,
+  unresolvedPickerLabel,
   humanizePropertyLabel,
 } from "@haptic/editor-kit";
 import type { GraphPin, LiteralPinDefault, PinType } from "@haptic/scripting";
@@ -235,7 +238,10 @@ function inputTypeRow(
   };
 }
 
-/** A built-in range Structure as one Min – Max row (`RangeField`); crossing loaded ends read as swapped. */
+/**
+ * A built-in range Structure as one Min – Max row (`RangeField`); crossing loaded ends read as swapped, and an end that
+ * is not stored is the Structure's default, as in the game.
+ */
 function rangeStructRow(id: string, label: string, structId: string, value: unknown, onChange: (value: RangeFieldValue) => void, unit?: string): PropertyRow | undefined {
   const rangeKind = rangeKindForStruct(structId);
   if (!rangeKind) return undefined;
@@ -243,7 +249,7 @@ function rangeStructRow(id: string, label: string, structId: string, value: unkn
   const defaults = Object.fromEntries(fields.map((field) => [field.name, field.defaultValue])) as RangeFieldValue;
   return {
     kind: "value-range", id, label, rangeKind, unit,
-    value: normalizeRangeFieldValue(rangeKind, value as RangeFieldValue),
+    value: normalizeRangeFieldValue(rangeKind, { ...defaults, ...(value as RangeFieldValue | undefined) }),
     defaultValue: defaults,
     onChange,
   };
@@ -389,6 +395,8 @@ export function pinDefaultPropertyRows(
     schemas?: TypeSchemas;
     /** The Input asset types an Input pin lists ({@link inputTypeAssetTypes}); both by default. */
     inputAssetTypes?: readonly string[];
+    /** The project's extension asset types, whose titles name an asset pin of one of them. */
+    extensionAssetTypes?: readonly ExtensionAssetTypeDescriptor[];
   },
 ): PropertyRow[] {
   const rows: PropertyRow[] = [];
@@ -587,6 +595,7 @@ function pushPinDefaultRows(
       }
       case "assetRef": {
         const assetType = entry.type.assetType;
+        const typeLabel = (type: string) => assetRefTypeLabel(type, mappingNames?.extensionAssetTypes ?? []);
         const current = pinDefaultAsString(entry.value);
         const listed = mappingNames?.assetEntries?.find(
           (item) => item.id === current,
@@ -595,7 +604,7 @@ function pushPinDefaultRows(
           listed
             ? { name: listed.name, type: listed.type }
             : current
-              ? { name: current, type: assetType }
+              ? { name: unresolvedPickerLabel(current), type: assetType }
               : undefined,
         );
         rows.push({
@@ -605,9 +614,9 @@ function pushPinDefaultRows(
           value: current || null,
           defaultValue: pinDefaultAsString(typeDefault) || null,
           displayLabel: identity.displayLabel,
-          displayType: identity.displayType,
+          displayType: identity.displayType && typeLabel(identity.displayType),
           visual: identity.visual,
-          placeholder: assetType ? assetTypeLabel(assetType) : "Any Asset",
+          placeholder: assetType ? typeLabel(assetType) : "Any Asset",
           ...(assetType ? { assetTypes: [assetType] } : {}),
           onPick: () => mappingNames?.onPickAsset?.(entry.pinId, assetType),
           onChange: (value) => onPatch({ [key]: value }),
@@ -1083,6 +1092,14 @@ export function patchFlowSwitchCases(
     return { cases: normalizeStringSwitchCases(values).cases };
   }
   return {};
+}
+
+/** Why a Switch cannot take `name` as another case, as its field says it; undefined when it can. */
+export function flowSwitchCaseRefusal(typeId: string, cases: readonly string[], name: string): string | undefined {
+  const [value] = flowSwitchCaseListValues(typeId, patchFlowSwitchCases(typeId, [name]));
+  if (value === undefined) return "Enter a whole number.";
+  // By its value: 01 is the case 1 another row has.
+  return cases.includes(value) ? `Case "${value}" already exists.` : undefined;
 }
 
 export function connectedEnumGuidFromSerialized(

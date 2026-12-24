@@ -19,6 +19,7 @@ import {
   type PropertyRow,
   doubleTapWindowMs,
   useAssetOpen,
+  unresolvedPickerLabel,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
@@ -171,7 +172,7 @@ export function BlendSpaceGridPanel(_props: IDockviewPanelProps) {
     const nearest = nearestBlendSpaceSample(layout, point, null, 0);
     return layout.samples.map((_, index) => (index === nearest ? 1 : 0));
   }, [dimension, layout, point, triangles]);
-  const nameOf = (guid: string) => assetRegistry?.getByGuid(guid)?.header.name ?? guid;
+  const nameOf = (guid: string) => assetRegistry?.getByGuid(guid)?.header.name ?? unresolvedPickerLabel(guid);
   const heaviest = payload.samples
     .map((sample, index) => ({ name: nameOf(sample.animationGuid), weight: weights[index] ?? 0 }))
     .filter((entry) => entry.weight > 0.005)
@@ -554,7 +555,7 @@ export function BlendSpaceDetailsPanel(_props: IDockviewPanelProps) {
           onChange: (value) => {
             if (value) commit(patchBlendSpaceSample(payload, selectedSample, { animationGuid: value }));
           },
-          ...assetRowIdentity({ name: sampleAsset?.header.name ?? sample.animationGuid, type: kind.assetType }),
+          ...assetRowIdentity({ name: sampleAsset?.header.name ?? unresolvedPickerLabel(sample.animationGuid), type: kind.assetType }),
         },
         {
           kind: "number",

@@ -16,6 +16,7 @@ import { createActor, createDefaultSceneSettings, type Curve } from "@haptic/cor
 import { createInProcessRuntime } from "@haptic/runtime";
 import { AudioBufferCache } from "./audio-buffer-cache";
 import { FakeAudioPlaybackBackend, type AudioPlayRequest, type AudioPose } from "./audio-playback-backend";
+import { audioDebugOverlayText } from "./audio-debug";
 import { attachAudioLifecycle } from "./audio-lifecycle";
 import { AudioService } from "./audio-service";
 import { NativePreparationScheduler } from "./native-preparation";
@@ -1929,7 +1930,7 @@ describe("AudioService", () => {
 
   it("gates debug voice snapshots behind setShowAudioDebug", async () => {
     const backend = new FakeAudioPlaybackBackend();
-    const service = new AudioService({ backend });
+    const service = new AudioService({ backend, assetName: (guid) => (guid === "jump" ? "Hero Jump" : undefined) });
     service.setLibrary(
       library({
         audio: {
@@ -1962,6 +1963,7 @@ describe("AudioService", () => {
         insideRadius: null,
       }),
     ]);
+    expect(audioDebugOverlayText(service.stats())).toMatch(/^Hero Jump Jump gain /);
     service.setShowAudioDebug(false);
     expect(service.stats().debugVoices).toBeUndefined();
     service.dispose();

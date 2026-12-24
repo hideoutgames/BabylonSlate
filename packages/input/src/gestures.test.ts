@@ -54,6 +54,28 @@ describe("touch gestures", () => {
     expect(started(again)).toEqual(["tap", "double-tap"]);
   });
 
+  it("gives a touch that lands or lifts in a hitch the benefit of the doubt, and still counts a hitch it was held through", () => {
+    const { resolver, tick, idle } = gestureResolver();
+    const hitch = (seconds: number, ...events: RawInputEvent[]) => resolver.resolve(events, seconds);
+    // Where in the hitch the finger landed is unknown: it was held for no more than the ticks after say.
+    expect(started(hitch(0.6, finger(1, "down", 100, 100)))).toEqual([]);
+    expect(started(tick(finger(1, "up", 100, 100)))).toEqual(["tap"]);
+    idle(30);
+    hitch(0.6, finger(2, "down", 100, 100));
+    expect(started(tick(finger(2, "up", 200, 100)))).toEqual(["swipe-right"]);
+    // The first tap lifted, and the second landed, somewhere in a hitch each.
+    tick(finger(3, "down", 100, 100));
+    expect(started(hitch(0.35, finger(3, "up", 100, 100)))).toEqual(["tap"]);
+    hitch(0.35, finger(4, "down", 100, 100));
+    expect(started(tick(finger(4, "up", 100, 100)))).toEqual(["tap", "double-tap"]);
+    // Landed and lifted in one.
+    idle(30);
+    expect(started(hitch(0.9, finger(5, "down", 100, 100), finger(5, "up", 100, 100)))).toEqual(["tap"]);
+    // Held through one.
+    tick(finger(6, "down", 100, 100));
+    expect(started(hitch(0.6))).toEqual(["long-press"]);
+  });
+
   it("does not tap a press that moved beyond the slop or lasted half a second", () => {
     const { tick, idle } = gestureResolver();
     tick(finger(1, "down", 100, 100));

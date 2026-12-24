@@ -15,7 +15,8 @@ import {
   type FeatureTestHost,
 } from "./context";
 import { FEATURE_TEST_STRESS_CAMERA, metrePoint } from "./layout";
-import { importFeatureTestContent } from "./imports";
+import { loadAhead } from "../load-ahead";
+import { FEATURE_TEST_STARTER_FILES, importFeatureTestContent } from "./imports";
 import { applyFeatureTestProjectSettings } from "./settings";
 import { buildFeatureTestAi, featureTestNavBakeInput, placeFeatureTestAi } from "./ai";
 import { buildFeatureTestAnimation, placeFeatureTestAnimation } from "./animation";
@@ -60,7 +61,7 @@ export async function applyFeatureTestScaffold(options: {
   const mainScene = (await options.host.loadDocument("scene", options.mainScenePath)) as SerializedScene;
   const stressScene = createStressScene();
   const ctx = createFeatureTestContext({
-    host: options.host,
+    host: { ...options.host, loadBytes: loadAhead(options.host.loadBytes, FEATURE_TEST_STARTER_FILES) },
     mainScene,
     mainScenePath: options.mainScenePath,
     stressScene,

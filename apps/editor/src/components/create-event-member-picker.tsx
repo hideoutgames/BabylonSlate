@@ -15,6 +15,7 @@ export function CreateEventMemberPicker({
   nodeId,
   memberName,
   candidates,
+  classLabel,
   canCreate,
   disabled = false,
   onPick,
@@ -23,6 +24,8 @@ export function CreateEventMemberPicker({
   nodeId: string;
   memberName: string;
   candidates: readonly CreateEventCandidate[];
+  /** A Class's name as the editor shows it: a Scene Layer's script is known by the layer's guid. */
+  classLabel?: (classId: string) => string | undefined;
   /** The delegate it feeds is known, so a matching member can be made. */
   canCreate: boolean;
   disabled?: boolean;
@@ -45,7 +48,7 @@ export function CreateEventMemberPicker({
           ...candidates.map((candidate) => ({
             id: candidate.id,
             label: candidate.name,
-            description: `${candidate.kind === "event" ? "Custom Event" : "Function"} in ${candidate.classId}`,
+            description: `${candidate.kind === "event" ? "Custom Event" : "Function"} in ${classLabel?.(candidate.classId) ?? candidate.classId}`,
           })),
         ]}
         onSelect={(id) => {

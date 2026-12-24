@@ -4649,7 +4649,7 @@ describe("GraphEditor", () => {
     expect(getByTestId("node-palette-body")).toBeTruthy();
   });
 
-  it("opens the palette only for taps within the Double-Tap Time", () => {
+  it("opens the palette only for two taps within the Double-Tap Time", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const paletteNodes = [{ id: "debug.log", title: "Log", category: "Debug" }];
     const tapTwice = (container: HTMLElement, gapMs: number) => {
@@ -4668,6 +4668,15 @@ describe("GraphEditor", () => {
       vi.advanceTimersByTime(1000);
       const second = render(<GraphEditor initialGraph={{ nodes: [], edges: [] }} paletteNodes={paletteNodes} />);
       tapTwice(second.container, 600);
+      expect(second.getByTestId("node-palette-body")).toBeTruthy();
+
+      // That double-tap is over: closed again, the menu waits for two more taps.
+      fireEvent.keyDown(second.getByTestId("node-palette-search"), { key: "Escape" });
+      await waitFor(() => expect(second.queryByTestId("node-palette-body")).toBeNull());
+      const pane = second.container.querySelector(".react-flow__pane")!;
+      fireEvent.click(pane);
+      expect(second.queryByTestId("node-palette-body")).toBeNull();
+      fireEvent.click(pane);
       expect(second.getByTestId("node-palette-body")).toBeTruthy();
     } finally {
       setGestureTiming({ holdMs: 500, doubleTapMs: 350 });
@@ -4855,6 +4864,55 @@ describe("GraphEditor", () => {
       await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith(["log-a"]));
       await waitFor(() => expect(transform()).toBe(framed));
     } finally {
+      restoreLayout();
+    }
+  });
+
+  it("frames the focused node once its canvas has a size, never for the stand-in React Flow keeps before", async () => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    // A dock group's new tab: the canvas is in the page, but nothing gave it a size yet.
+    let sized = false;
+    const resized: Array<() => void> = [];
+    const isPane = (element: Element) => element.matches(".react-flow, .react-flow__renderer");
+    for (const side of ["offsetWidth", "offsetHeight"] as const) {
+      const measured = Object.getOwnPropertyDescriptor(HTMLElement.prototype, side)!.get!;
+      Object.defineProperty(HTMLElement.prototype, side, {
+        configurable: true,
+        get(this: HTMLElement) { return isPane(this) && !sized ? 0 : measured.call(this); },
+      });
+    }
+    const Observer = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class extends Observer {
+      readonly #changed: ResizeObserverCallback;
+      constructor(changed: ResizeObserverCallback) {
+        super(changed);
+        this.#changed = changed;
+      }
+      override observe(target: Element) {
+        if (!isPane(target)) return super.observe(target);
+        this.#changed([{ target, contentRect: { width: 0, height: 0 } } as ResizeObserverEntry], this);
+        resized.push(() => super.observe(target));
+      }
+    };
+    try {
+      const { container } = render(<GraphEditor initialGraph={graphWithPins()} focusedNodeId="log-a" />);
+      const transform = () => (container.querySelector(".react-flow__viewport") as HTMLElement).style.transform;
+      // The dots follow the zoom; an animation over a canvas 0 wide has none, so their attributes read NaN.
+      const dot = container.querySelector(".react-flow__background circle")!;
+      const drawn = new Set<string | null>();
+      const watch = new MutationObserver(() => drawn.add(dot.getAttribute("cx")));
+      watch.observe(dot, { attributes: true });
+      const waiting = transform();
+      await waitFor(() => expect(container.querySelector('.react-flow__node[data-id="log-a"].selected')).not.toBeNull());
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+      expect([...drawn]).not.toContain("NaN");
+      expect(transform()).toBe(waiting);
+      sized = true;
+      act(() => { for (const resize of resized) resize(); });
+      await waitFor(() => expect(transform()).not.toBe(waiting));
+      watch.disconnect();
+    } finally {
+      globalThis.ResizeObserver = Observer;
       restoreLayout();
     }
   });

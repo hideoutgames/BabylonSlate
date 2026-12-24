@@ -287,6 +287,16 @@ function isConstantTrue(
   return source?.typeId === "literal.makeBool" && isConstantTrue(graph, incoming, source, "in", seen);
 }
 
+/** Kinds a Map variable cannot have as its Key Type: a node's Key input takes any type, so a wire can bring one. */
+const CONTAINER_KINDS: ReadonlySet<PinType["kind"]> = new Set(["array", "map", "delegate"]);
+
+/** Whether a wildcard input is the key of the Map its node reads, changes or makes. */
+function isMapKeyPin(node: GraphNode, input: GraphPin): boolean {
+  if (input.type.kind !== "resolvingWildcard") return false;
+  const group = input.type.group;
+  return node.pins.some(({ type }) => type.kind === "map" && type.key.kind === "resolvingWildcard" && type.key.group === group);
+}
+
 function validatePinTyping(
   graph: LogicGraph,
   ctx: TypeContext,
@@ -396,6 +406,18 @@ function validatePinTyping(
           diagnostic({
             code: "type.mismatch",
             message: `${pinLabel(sp, source, registry)} is ${article(pinTypeDisplayName(from, typeNames(ctx)))}, which does not connect to "${humanizePropertyLabel(tp.name)}" (${pinTypeDisplayName(to, typeNames(ctx))}) on ${nodeTitle(target, registry)}.`,
+            assetGuid: ctx.assetGuid,
+            graphId: graph.id,
+            nodeId: target.id,
+            pinId: tp.id,
+            relatedNodeId: source.id,
+          }),
+        );
+      } else if (CONTAINER_KINDS.has(to.kind) && isMapKeyPin(target, tp)) {
+        out.push(
+          diagnostic({
+            code: "type.mismatch",
+            message: `${pinLabel(sp, source, registry)} is ${article(pinTypeDisplayName(from, typeNames(ctx)))}, which does not connect to ${pinPlace(tp, target, registry)}: an Array, a Map or a Delegate cannot be a Map's key.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: target.id,
@@ -840,6 +862,7 @@ function inheritedEventName(node: GraphNode): string | undefined {
 function validateComponentAndInheritedBindings(
   graph: LogicGraph,
   ctx: TypeContext,
+  registry: ValidateOptions["registry"],
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   const attachedIds = attachedComponentIds(ctx);
@@ -882,7 +905,9 @@ function validateComponentAndInheritedBindings(
         out.push(
           diagnostic({
             code: "event.missing_component",
-            message: `${eventTitle(node, undefined)} belongs to a component this Class no longer has. Add the component again, or delete the event.`,
+            message: node.typeId.startsWith("flow.event.")
+              ? `${eventTitle(node, undefined)} belongs to a component this Class no longer has. Add the component again, or delete the event.`
+              : `${nodeTitle(node, registry)} belongs to a component this Class no longer has. Add the component again, or delete the node.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
@@ -1576,10 +1601,11 @@ function reportTypeGuid(
   graphId: string,
   kind: "structRef" | "enumRef",
   guid: string | undefined,
-  /** The node (and pin) that uses the type, or the variable declared with it. */
-  at: { nodeId?: string; pinId?: string; member?: ClassMemberSymbol },
+  /** The node (and pin) that uses the type and the variable it reads or writes, or the variable declared with it. */
+  at: { nodeId?: string; pinId?: string; variableName?: string; member?: ClassMemberSymbol },
 ): void {
   const { nodeId, pinId, member } = at;
+  const variableName = member?.name ?? at.variableName;
   const unboundCode =
     kind === "structRef" ? "type.unbound_struct" : "type.unbound_enum";
   const label = kind === "structRef" ? "Structure" : "Enum";
@@ -1587,8 +1613,8 @@ function reportTypeGuid(
     out.push(
       diagnostic({
         code: unboundCode,
-        message: member
-          ? `"${member.name}" has no ${label} chosen. Choose one in the Inspector.`
+        message: variableName
+          ? `"${variableName}" has no ${label} chosen. Choose one in the Inspector.`
           : `No ${label} is chosen here. Choose one in the Inspector.`,
         assetGuid: ctx.assetGuid,
         graphId,
@@ -1603,8 +1629,8 @@ function reportTypeGuid(
     out.push(
       diagnostic({
         code: "ref.unknown_guid",
-        message: member
-          ? `"${member.name}" uses ${kind === "enumRef" ? "an" : "a"} ${label} that is no longer in this project. Choose another ${label} for it, or delete it.`
+        message: variableName
+          ? `"${variableName}" uses ${kind === "enumRef" ? "an" : "a"} ${label} that is no longer in this project. Choose another ${label} for it, or delete it.`
           : `The ${label} used here is no longer in this project. Choose another ${label}, or delete what uses it.`,
         assetGuid: ctx.assetGuid,
         graphId,
@@ -1665,36 +1691,29 @@ function validateTypeRefs(
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const node of graph.nodes) {
+    const variableName = stringProp(node.properties, "variableName");
+    const typedPins = node.pins.flatMap(({ id, type }) =>
+      type.kind === "structRef" || type.kind === "enumRef" ? [{ pinId: id, kind: type.kind, guid: type.guid.trim() || undefined }] : []);
+    // A node names one type in its settings and on several pins: one problem with it is one result, at the first of them.
+    const reported = new Set<string>();
+    const typeKey = (kind: "structRef" | "enumRef", guid: string | undefined) => `${kind}:${guid ?? ""}`;
+    const checkSetting = (kind: "structRef" | "enumRef", guid: string | undefined) => {
+      if (reported.has(typeKey(kind, guid))) return;
+      reported.add(typeKey(kind, guid));
+      const pinId = typedPins.find((pin) => pin.kind === kind && pin.guid === guid)?.pinId;
+      reportTypeGuid(out, ctx, graph.id, kind, guid, { nodeId: node.id, pinId, variableName });
+    };
     const typeId = stringProp(node.properties, "typeId");
     if (isStructOrEnumTypeId(typeId)) {
-      reportTypeGuid(
-        out,
-        ctx,
-        graph.id,
-        typeId === "struct" ? "structRef" : "enumRef",
-        stringProp(node.properties, "typeClassId"),
-        { nodeId: node.id },
-      );
+      checkSetting(typeId === "struct" ? "structRef" : "enumRef", stringProp(node.properties, "typeClassId"));
     }
-    const structGuid = stringProp(node.properties, "structGuid");
-    if (STRUCT_TYPED_NODE_IDS.has(node.typeId)) {
-      reportTypeGuid(out, ctx, graph.id, "structRef", structGuid, { nodeId: node.id });
-    }
-    const enumGuid = stringProp(node.properties, "enumGuid");
-    if (ENUM_TYPED_NODE_IDS.has(node.typeId)) {
-      reportTypeGuid(out, ctx, graph.id, "enumRef", enumGuid, { nodeId: node.id });
-    }
-    for (const pin of node.pins) {
-      if (pin.type.kind === "structRef" || pin.type.kind === "enumRef") {
-        reportTypeGuid(
-          out,
-          ctx,
-          graph.id,
-          pin.type.kind,
-          pin.type.guid.trim() || undefined,
-          { nodeId: node.id, pinId: pin.id },
-        );
-      }
+    if (STRUCT_TYPED_NODE_IDS.has(node.typeId)) checkSetting("structRef", stringProp(node.properties, "structGuid"));
+    if (ENUM_TYPED_NODE_IDS.has(node.typeId)) checkSetting("enumRef", stringProp(node.properties, "enumGuid"));
+    for (const { pinId, kind, guid } of typedPins) {
+      if (reported.has(typeKey(kind, guid))) continue;
+      // Parameters without a type are set one by one, so each is a problem of its own.
+      if (guid !== undefined) reported.add(typeKey(kind, guid));
+      reportTypeGuid(out, ctx, graph.id, kind, guid, { nodeId: node.id, pinId, variableName });
     }
   }
   return out;
@@ -2151,7 +2170,7 @@ export function validateGraphs(
     );
     diagnostics.push(...keep(validateExecuteScript(graph, ctx, options.transformScriptBody)));
     diagnostics.push(...keep(validateMemberBindings(graph, ctx)));
-    diagnostics.push(...keep(validateComponentAndInheritedBindings(graph, ctx)));
+    diagnostics.push(...keep(validateComponentAndInheritedBindings(graph, ctx, options.registry)));
     diagnostics.push(...keep(validateTypeRefs(graph, ctx)));
     diagnostics.push(...keep(validateFlowSwitchCases(graph, ctx)));
     diagnostics.push(...keep(validateExtensionNodes(graph, ctx, options.registry)));

@@ -42,6 +42,17 @@ type GeometryClearLayouts = {
 };
 
 /**
+ * Discards the depth `pass` drew with, while its target is still bound after its draws, so a tile-based GPU need not
+ * store it: only for a depth no later pass reads and every frame clears or writes whole again.
+ */
+export function discardPassDepth(passEngine: AbstractEngine, pass: FrameGraphRenderPass): void {
+  const engine = passEngine as AbstractEngine & { _gl?: WebGL2RenderingContext; _currentRenderTarget?: unknown };
+  const gl = engine._gl, target = pass.frameGraphRenderTarget?.renderTargetWrapper;
+  if (!target || engine._currentRenderTarget !== target || typeof gl?.invalidateFramebuffer !== "function") return;
+  gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+}
+
+/**
  * Pinned native task adapters; the caller's FrameGraph owns the attachments.
  * Its attachments never depend on lighting, so it skips the per-pass light
  * flag toggles ([light-neutral-tasks](./light-neutral-tasks.ts)).
@@ -112,11 +123,7 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
 
   /** Discards the depth attachment (`discardsDepth`) while the pass's target is still bound, after its draws. */
   private discardDepth(): void {
-    const engine = this._frameGraph.engine as AbstractEngine & { _gl?: WebGL2RenderingContext; _currentRenderTarget?: unknown };
-    const gl = engine._gl;
-    const target = this.pass?.frameGraphRenderTarget.renderTargetWrapper;
-    if (!this.discardsDepth || !target || engine._currentRenderTarget !== target || typeof gl?.invalidateFramebuffer !== "function") return;
-    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+    if (this.discardsDepth && this.pass) discardPassDepth(this._frameGraph.engine, this.pass);
   }
 
   /** Meshes this pass probed ahead of its readiness scan since it was last ready (`requestCompilesAhead`). */

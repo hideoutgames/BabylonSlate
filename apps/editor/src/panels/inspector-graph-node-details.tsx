@@ -40,6 +40,7 @@ import {
   commandParameterRows,
   commandParametersFromRows,
   flowSwitchCaseListValues,
+  flowSwitchCaseRefusal,
   isFlowSwitchTypeId,
   executeScriptPinRows,
   patchFlowSwitchCases,
@@ -339,6 +340,8 @@ export function GraphNodeDetails({
         {isFlowSwitch ? (
           <NamedListEditor
             title="Cases"
+            itemLabel="Case"
+            checkName={(name) => flowSwitchCaseRefusal(selectedNode.type, flowSwitchCases, name)}
             values={flowSwitchCases}
             addPlaceholder={
               selectedNode.type === "flow.switchInt" ? "0" : "case"

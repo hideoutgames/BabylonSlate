@@ -51,6 +51,7 @@ Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors shar
 | Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node, or close to the pin you started from to remove its wires instead; how close grows as you zoom in. With **Pan**, pan instead; with **Cut Links**, nothing. |
 | Hold **Format** in the graph toolbar, or right-click it | Open **Format Whole Graph**, which lays out the whole graph whatever is selected. A tap on **Format** lays out the selection. |
 | Tap empty space | Clear the selection. |
+| Hold <kbd>Mod</kbd> (Command on Apple devices, Ctrl elsewhere) and tap a node | Add it to the selection, or take it out. |
 | Hold a pin or its name, or right-click it | Open the pin menu, with the pin highlighted. Every pin has one: its header names the pin's type, then **Break Links** removes the pin's wires, plus any actions the node offers for that pin. Moving your finger before the menu opens draws a wire instead. |
 | Hold a variable in the **Class** window, then drag it onto the graph | Release on empty space to choose **Get** or **Set**; release close to an input it connects to (the input lights up and a wire follows your finger) to add its Get wired to that input. |
 | Hold a node, or right-click it | Open the node menu. Nodes in Class, Material and Particle graphs list **Copy**, **Paste**, **Duplicate**, **Delete**, **Break Links** and **Refresh Node**, and every editable graph offers **Refresh Node**; holding an unselected node selects only that node. |

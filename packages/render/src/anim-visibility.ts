@@ -176,6 +176,15 @@ export class AnimVisibilityGate {
     if (pending) this.apply(pending);
   }
 
+  /**
+   * The slot's root holds other meshes than before (a Model loaded into it, a part that arrived late): its bounds are
+   * measured again when next asked for.
+   */
+  visualChanged(slotId: number): void {
+    const root = this.binding.meshes.get(slotId);
+    if (root) spheres.delete(root);
+  }
+
   /** Whether the slot's latest state is not posed yet; after a flush, that it waits for its actor to be seen. */
   isHeld(slotId: number): boolean {
     return this.waiting.has(slotId);

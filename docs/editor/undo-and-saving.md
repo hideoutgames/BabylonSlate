@@ -24,7 +24,7 @@ Set limits in **Engine Settings > Undo and Saving**:
 | Setting | Description |
 | --- | --- |
 | Undo History Length | Maximum Undo steps per document. Default 50, up to 1000. A lower limit drops the oldest steps of open documents when you leave the field. |
-| Undo Memory Limit (MB) | Memory each document's history may use. Default 16, from 1 to 1024. |
+| Undo Memory Limit (MiB) | Memory each document's history may use. Default 16, from 1 to 1024. |
 
 An edit larger than the memory limit still applies, but a **Can't Be Undone** notice appears and that document's earlier history is cleared.
 

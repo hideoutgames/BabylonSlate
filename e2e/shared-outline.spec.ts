@@ -189,7 +189,7 @@ test("shared production outlines preserve consumers, occlusion and bounded work"
   expect(retired.reservations).toEqual(baseline.reservations);
   expect(retired.owner.instanceBufferBytes).toBe(0);
   expect(retired.owner.sourceCount).toBe(0);
-  expect(retired.outline).toEqual({ drawingPassCount: 0, renderRecordCount: 0 });
+  expect(retired.outline).toEqual({ drawingPassCount: 0, depthCopies: 0 });
   expect(steady.tasks).toEqual(retired.tasks);
   expect(steady.renderers).toEqual(retired.renderers);
   expect(steady.textures).toEqual(retired.textures);
@@ -198,10 +198,9 @@ test("shared production outlines preserve consumers, occlusion and bounded work"
   expect(styles.objectRenderers).toBe(fewerStyles.objectRenderers);
   expect(styles.outline).toEqual(fewerStyles.outline);
   // A mask for each of the three groups, one small pass that marks the blocks with a silhouette, and the composition.
-  expect(at("all-visibility-groups").outline).toEqual({ drawingPassCount: 5, renderRecordCount: 8 });
+  expect(at("all-visibility-groups").outline).toEqual({ drawingPassCount: 5, depthCopies: 0 });
   for (const snapshot of report.snapshots) {
     expect(snapshot.outline.drawingPassCount, snapshot.name).toBeLessThanOrEqual(5);
-    expect(snapshot.outline.renderRecordCount, snapshot.name).toBeLessThanOrEqual(8);
   }
   // Instanced actors keep their outlines over a lost and restored context.
   expect(at("before-context-loss").lanes).toEqual(original.lanes);
@@ -263,12 +262,11 @@ for (const antiAliasing of ["fxaa", "msaa4"] as const) {
     // shape's own parts must not hide each other's pixels from the mask for it, which dotted their seams (133 pixels
     // here): at most a few where the gap between two parts is a pixel wide.
     expect(at(seeded, "parts-of-one-shape").middleRed).toBeLessThanOrEqual(exact ? 0 : 8);
-    // The seeded runs did take the scene's depth: one depth copy joins the strict mask's passes, and it stands in for
+    // The seeded runs did take the scene's depth: the strict mask's pass draws one depth copy, which stands in for
     // the occluders' draws (two boxes here, so no fewer draws; a scene's worth in a game).
     for (const name of ["strict-full-and-partial-occlusion", "close-partial-occluder"]) {
-      expect(at(seeded, name).outline, name).toEqual({
-        drawingPassCount: at(own, name).outline.drawingPassCount + 1, renderRecordCount: at(own, name).outline.renderRecordCount + 1,
-      });
+      expect(at(own, name).outline.depthCopies, name).toBe(0);
+      expect(at(seeded, name).outline, name).toEqual({ ...at(own, name).outline, depthCopies: 1 });
       expect(at(seeded, name).draws, name).toBeLessThanOrEqual(at(own, name).draws);
     }
   });

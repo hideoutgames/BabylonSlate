@@ -244,7 +244,7 @@ const PinHandle = memo(function PinHandle({
   disabled?: boolean;
   circle?: boolean;
 }) {
-  const { onPinTap } = useGraphEditorContext();
+  const { onPinTap, tapToConnect } = useGraphEditorContext();
   const isSource = pin.direction === "out";
   const displayType = usePinDisplayType(nodeId, pin.id) ?? pin.type;
   const byReference = usePinPassesReference(nodeId, pin);
@@ -277,7 +277,8 @@ const PinHandle = memo(function PinHandle({
       }}
       isConnectable={!disabled}
       onClick={(event) => {
-        event.stopPropagation();
+        // The pins of a Reroute knot (`circle`) cover nearly all of it: while taps do not connect, one selects the knot.
+        if (!circle || tapToConnect) event.stopPropagation();
         if (disabled) return;
         onPinTap(nodeId, pin.id, pin.direction);
       }}

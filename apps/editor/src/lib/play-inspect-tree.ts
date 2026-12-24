@@ -43,9 +43,6 @@ export function flattenInspectTree(
     childrenByParent.set(key, list);
   }
 
-  const hasChildren = (id: string) =>
-    (childrenByParent.get(id) ?? []).length > 0;
-
   const trimmed = query.trim();
   const matchingIds = new Set<string>();
   const ancestorIds = new Set<string>();
@@ -64,12 +61,11 @@ export function flattenInspectTree(
   }
 
   const out: FlattenedInspectNode[] = [];
+  const listed = (node: DebugInspectNode) => !trimmed || matchingIds.has(node.id) || ancestorIds.has(node.id);
   const walk = (node: DebugInspectNode, depth: number) => {
-    if (trimmed && !matchingIds.has(node.id) && !ancestorIds.has(node.id)) {
-      return;
-    }
-    out.push({ ...node, depth, hasChildren: hasChildren(node.id) });
-    const children = childrenByParent.get(node.id) ?? [];
+    // A search lists only the matches and what leads to them, so a match whose children do not match has nothing to open.
+    const children = (childrenByParent.get(node.id) ?? []).filter(listed);
+    out.push({ ...node, depth, hasChildren: children.length > 0 });
     if (children.length === 0) {
       return;
     }
@@ -83,7 +79,7 @@ export function flattenInspectTree(
   };
 
   for (const root of childrenByParent.get(null) ?? []) {
-    walk(root, 0);
+    if (listed(root)) walk(root, 0);
   }
   return out;
 }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CascadedShadowGenerator } from "@babylonjs/core/Lights/Shadows/cascadedShadowGenerator";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Material } from "@babylonjs/core/Materials/material";
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
@@ -1726,6 +1726,60 @@ async function depthReady(sun: Awaited<ReturnType<typeof cascadedTiles>>, mesh: 
   }
   expect(ready()).toBe(true);
 }
+
+describe("a long caster, scaled and turned, whose ends Babylon's own bounding sphere leaves out", () => {
+  /** A 20-unit beam three times as long, turned so that Babylon's world radius is under 20 where its half length is 30. */
+  function beam(scene: Scene, material: StandardMaterial) {
+    const mesh = MeshBuilder.CreateBox("beam", { width: 20, height: 0.2, depth: 0.2 }, scene);
+    mesh.material = material;
+    mesh.scaling.set(3, 1, 1);
+    mesh.rotationQuaternion = Quaternion.FromUnitVectorsToRef(new Vector3(3, 1, 1).normalize(), new Vector3(1, 1, 1).normalize(), new Quaternion());
+    /** Which way the beam runs from the end `place` puts somewhere. */
+    const along = Vector3.TransformNormal(Vector3.Right(), Matrix.FromQuaternionToRef(mesh.rotationQuaternion, new Matrix()));
+    const place = (end: Vector3) => {
+      mesh.position.copyFrom(end).addInPlace(along.scale(30));
+      mesh.computeWorldMatrix(true);
+    };
+    place(Vector3.Zero());
+    // `scaled-sphere-bounds.ts` raises it to what the beam reaches.
+    expect(mesh.getBoundingInfo().boundingSphere.radiusWorld).toBeGreaterThanOrEqual(30);
+    return { mesh, along, place };
+  }
+
+  it("redraws the cascade its end stands in when it moves", async () => {
+    const sun = await cascadedTiles();
+    const { scene, material, controller, near } = sun;
+    const { mesh, along, place } = beam(scene, material);
+    // Its end a twentieth inside the first cascade's edge, the rest of it outside.
+    const clip = (sun.generator as CascadedShadowGenerator).getCascadeTransformMatrix(0)!;
+    const from = Vector3.TransformCoordinates(near.position, clip), step = Vector3.TransformNormal(along, clip);
+    const edge = Math.min(...(["x", "y"] as const).map((axis) => (0.95 * Math.sign(step[axis]) - from[axis]) / step[axis]));
+    const end = near.position.add(along.scale(edge));
+    place(end);
+    controller.setParticipation(mesh, { castShadows: true });
+    for (let index = 0; index < 5; index++) sun.tiles();
+    expect(sun.listed(mesh)[0]).toBe(true);
+    const generator = sun.generator as AtlasCascadedShadowGenerator;
+    const drawn = vi.spyOn(generator, "refreshCascades");
+    place(end.add(new Vector3(0, 0.05, 0)));
+    sun.tiles();
+    expect(drawn.mock.calls.at(-1)![0] & 1).toBe(1);
+  });
+
+  it("redraws a point light's map when its end moves within the light's range", async () => {
+    const { scene, material, controller, light, frame } = await sharedPage();
+    light.range = 8;
+    const { mesh, along, place } = beam(scene, material);
+    const end = light.position.add(along.scale(4));
+    place(end);
+    controller.setParticipation(mesh, { castShadows: true });
+    controller.sync();
+    for (let index = 0; index < 4; index++) frame();
+    expect(frame().tiles).toBe(0);
+    place(end.add(new Vector3(0, 0.1, 0)));
+    expect(frame().tiles).toBeGreaterThan(0);
+  });
+});
 
 describe("a sun's cascades where casters changed", () => {
   const SIZE = 512, TILE = SIZE ** 2;

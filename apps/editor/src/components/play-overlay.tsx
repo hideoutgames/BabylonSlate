@@ -1838,6 +1838,7 @@ function PlayOverlayView({
         open={inspectorOpen}
         onOpenChange={(open) => { if (!open) closeTool("inspector"); }}
         store={inspectStore}
+        assets={initialAssetCatalogRef.current.assetCatalog}
         onExecute={(line) => sessionRef.current?.executeConsoleCommand(line)
           ?? Promise.resolve({ success: false, output: "Not Playing" })}
         onSelectedIdChange={(id) => {

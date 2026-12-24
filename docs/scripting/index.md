@@ -113,7 +113,7 @@ Each kind keeps its own copy: copying in a Material does not replace what you co
 
 ## Reroute nodes
 
-A **Reroute** node is a small knot that bends a wire around other nodes. Double-click a wire, or double-tap it on touch, to split it with a knot at that spot, then drag the knot where you want the wire to run. You can also add **Reroute** from **Add Node** and wire it like any node.
+A **Reroute** node is a small knot that bends a wire around other nodes. Double-click a wire, or double-tap it on touch, to split it with a knot at that spot, then drag the knot where you want the wire to run. You can also add **Reroute** from **Add Node** and wire it like any node. Click or tap a knot to select it, on its pins too, unless [**Tap to Connect Pins**](../start/gestures.md) is on: then a tap on a pin picks that pin.
 
 - A knot takes the type of the wire it carries: any data type, or execution in Class graphs. Its pins show that type's color and shape.
 - Knots are available in Class, Scene, Animation Object, transition rule and state pose graphs, and in Particle Graphs. Material graphs use Named Reroutes instead ([Material](../assets/material.md#named-reroutes)).

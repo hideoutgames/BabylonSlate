@@ -95,6 +95,7 @@ import { WebGL2ParticleSystem } from "@babylonjs/core/Particles/webgl2ParticleSy
 import { PostProcess } from "@babylonjs/core/PostProcesses/postProcess";
 import { ThinBloomEffect } from "@babylonjs/core/PostProcesses/thinBloomEffect";
 import { BoundingBoxRenderer } from "@babylonjs/core/Rendering/boundingBoxRenderer";
+import { BoundingSphere } from "@babylonjs/core/Culling/boundingSphere";
 import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
@@ -134,6 +135,7 @@ const OWNERS = {
   AxisScaleGizmo: { cls: AxisScaleGizmo },
   BaseTexture: { cls: BaseTexture, make: ({ scene }) => new BaseTexture(scene) },
   BoundingBoxRenderer: { cls: BoundingBoxRenderer },
+  BoundingSphere: { cls: BoundingSphere, make: () => new BoundingSphere(Vector3.Zero(), Vector3.One()) },
   Camera: { cls: Camera, make: ({ scene }) => new TargetCamera("contract camera", Vector3.Zero(), scene) },
   CascadedShadowGenerator: { cls: CascadedShadowGenerator },
   CurrentScreenBlock: { cls: CurrentScreenBlock, make: () => new CurrentScreenBlock("contract screen") },
@@ -315,6 +317,10 @@ const INVENTORY: Record<string, Row[]> = {
   "editor-debug-overlay.ts": [field("Scene", "_blockEntityCollection", "boolean"), field("Engine", "_currentRenderTarget", "null")],
   "effect-bridge.ts": [field("Engine", "_compiledEffects", "object"), referenced("Effect", "_refCount")],
   "effect-requests.ts": [field("Engine", "_compiledEffects", "object")],
+  "effect-source-tokens.ts": [
+    // That Babylon looks an Effect up by its shaders' tokens before their sources, its test shows by the keys it makes.
+    method("Engine", "createEffect"), method("Engine", "_releaseEffect", 1), field("Engine", "_compiledEffects", "object"),
+  ],
   "engine-drawing-state.ts": [
     method("Engine", "_bindUnboundFramebuffer"), field("Engine", "_currentFramebuffer", "null"), field("Engine", "_currentRenderTarget", "null"),
   ],
@@ -451,6 +457,13 @@ const INVENTORY: Record<string, Row[]> = {
     method("NodeMaterial", "isReadyForSubMesh"), method("NodeMaterial", "bindForSubMesh", 3),
     field("Scene", "_environmentTexture", "null"), accessor("SubMesh", "_drawWrapper"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
   ],
+  "material-dirty-batch.ts": [
+    // A batch marks what these mark, over the draw wrappers it found once.
+    method("Material", "_markAllSubMeshesAsDirty", 1), method("Material", "markDirty"), method("Material", "markAsDirty", 1),
+    field("Material", "_drawCacheVersion", "number"), field("Material", "_blockDirtyMechanism", "boolean"), field("Material", "_materialContext"),
+    field("SubMesh", "_drawWrappers", "array"), field("DrawWrapper", "_wasPreviouslyReady", "boolean"),
+    field("DrawWrapper", "_wasPreviouslyUsingInstances"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
+  ],
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
   "model-lod.ts": [referenced("InstancedMesh", "_currentLOD")],
@@ -584,6 +597,8 @@ const INVENTORY: Record<string, Row[]> = {
   "sample-discard.ts": [
     referenced("WebGLRenderTargetWrapper", "_MSAAFramebuffer"), referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("Engine", "_gl"),
   ],
+  // A sphere's world radius comes from here alone; the patch only raises it.
+  "scaled-sphere-bounds.ts": [method("BoundingSphere", "_update", 1), field("BoundingSphere", "radiusWorld", "number")],
   "scene-effects-graph.ts": referencedAll("ThinBloomEffect", "_downscale", "_blurX", "_blurY", "_merge"),
   "scene-game-time.ts": [referenced("Scene", "_animationTimeLast")],
   "scene-loader.ts": [statics("Mesh", "_GetDefaultSideOrientation", "function", 1), referenced("Mesh", "_originalBuilderSideOrientation")],
@@ -659,7 +674,7 @@ const INVENTORY: Record<string, Row[]> = {
     // Read by name: which blocks decide a variant's program.
     referenced("NodeMaterial", "_sharedData"),
   ],
-  "shared-outline-task.ts": [field("FrameGraphTask", "_frameGraph", "object")],
+  "shared-outline-task.ts": [field("FrameGraphTask", "_frameGraph", "object"), method("FrameGraphObjectRendererTask", "_prepareRendering", 2)],
   "shared-outline.ts": [
     field("DrawWrapper", "_forceRebindOnNextCall", "boolean"), method("SubMesh", "_getDrawWrapper"), field("AbstractMesh", "_masterMesh", "null"),
     method("Mesh", "_processInstancedBuffers", 2), referenced("Mesh", "_userInstancedBuffersStorage"), method("Mesh", "_invalidateInstanceVertexArrayObject"),

@@ -24,6 +24,7 @@ import {
   type NodeTypes,
   type OnConnectStartParams,
   type OnNodeDrag,
+  type ReactFlowState,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./graph-editor.css";
@@ -221,6 +222,8 @@ const VALUE_DROP_MEASURE_FRAMES = 6;
 /** On a placed value drop's node until it is committed: laid out and measured but not drawn (`hidden` is not measured). */
 const UNSETTLED_NODE_STYLE = { visibility: "hidden" } as const;
 import {
+  LAST_USED_GRAPH_COMMANDS,
+  lastUsedGraph,
   READ_ONLY_GRAPH_COMMANDS,
   GraphKeybindsContext,
   graphCommandForEvent,
@@ -1419,18 +1422,32 @@ function SelectedEdgeSync({ selectedEdgeId }: { selectedEdgeId?: string }) {
   return null;
 }
 
+/** What React Flow stores for a side of its pane that measures 0. */
+const UNMEASURED_PANE_SIDE = 500;
+
 /**
- * Fits a graph that opened behind another tab once it first shows. React Flow spends its one mount fit when the
+ * Whether the pane has a size of its own. A dock group lays its tab out before it has a size, and React Flow then
+ * stores a stand-in: framing for that puts the view elsewhere once the real size comes, and an animated move divides
+ * by the pane's width, which draws NaN on every frame of it. Only a side that reads as the stand-in is measured.
+ */
+function paneHasSize({ width, height, domNode }: Pick<ReactFlowState, "width" | "height" | "domNode">): boolean {
+  if (width <= 0 || height <= 0) return false;
+  if (width !== UNMEASURED_PANE_SIDE && height !== UNMEASURED_PANE_SIDE) return true;
+  return !!domNode && domNode.offsetWidth > 0 && domNode.offsetHeight > 0;
+}
+
+/**
+ * Fits a graph that opened behind another tab, or in a window not laid out yet, once it first shows. React Flow spends its one mount fit when the
  * nodes are measured, which there is before the pane has a size, and so fits the graph to nothing.
  */
 function HiddenMountFit({ enabled, focusedNodeId, fit }: { enabled: boolean; focusedNodeId?: string; fit: () => void }) {
   const storeApi = useStoreApi();
   const pending = useRef(false);
-  const ready = useStore((state) => state.nodesInitialized && state.width > 0 && state.height > 0);
+  const ready = useStore((state) => state.nodesInitialized && paneHasSize(state));
 
   useEffect(() => {
     // React Flow's own mount effect has already measured a pane that shows.
-    pending.current = enabled && storeApi.getState().width <= 0;
+    pending.current = enabled && !paneHasSize(storeApi.getState());
     // Only the mount decides: the view saved from then on is this canvas's own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1482,7 +1499,7 @@ function FocusedNodeSync({
   const nodeExists = useStore((state) => !!focusedNodeId && state.nodeLookup.has(focusedNodeId));
   const canFrame = useStore((state) => {
     const node = focusedNodeId ? state.nodeLookup.get(focusedNodeId) : undefined;
-    return !!(node?.measured.width && node.measured.height && state.panZoom && state.width && state.height);
+    return !!(node?.measured.width && node.measured.height && state.panZoom) && paneHasSize(state);
   });
 
   useEffect(() => {
@@ -4644,17 +4661,29 @@ function GraphEditorCanvas({
   // into a text field, menu or foreign dialog keep their meaning, and protected
   // nodes stay. Deleting takes the selected nodes, their wires and the selected
   // wires in one graph change. The listener reads everything through refs, so
-  // a host re-render never un-engages the graph.
+  // a host re-render never un-engages the graph. The commands for a whole graph
+  // (`LAST_USED_GRAPH_COMMANDS`) also reach it from a panel used since.
   useEffect(() => {
     const root = wrapperRef.current;
     if (!root) return;
     let engaged = false;
     const inside = (target: EventTarget | null) => target instanceof Node && root.contains(target);
-    const onPointerDown = (event: PointerEvent) => { engaged = inside(event.target); };
-    const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engaged = true; };
+    const engage = () => {
+      engaged = true;
+      lastUsedGraph.canvas = root;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (inside(event.target)) engage();
+      else engaged = false;
+    };
+    const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engage(); };
     const onKeyDown = (event: KeyboardEvent) => {
       const { readOnly: locked, bindings, run, docs } = commandRef.current;
-      if (!engaged || event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || event.isComposing) return;
+      if (!engaged) {
+        const wide = lastUsedGraph.canvas === root ? graphCommandForEvent(event, bindings) : null;
+        if (!wide || !LAST_USED_GRAPH_COMMANDS.has(wide)) return;
+      }
       if (event.key === "Escape" && cutToolRef.current) {
         if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
         if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
@@ -4682,6 +4711,7 @@ function GraphEditorCanvas({
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("keydown", onKeyDown);
+      if (lastUsedGraph.canvas === root) lastUsedGraph.canvas = null;
     };
   }, []);
 
@@ -4919,6 +4949,9 @@ function GraphEditorCanvas({
         setPaletteAnchor(point);
         setPaletteFull(false);
         setPaletteOpenState(true);
+        // A tap soon after starts a double-tap of its own: it must not open the menu before its second press comes.
+        lastPaneTapRef.current = 0;
+        return;
       }
       lastPaneTapRef.current = now;
     },
@@ -5678,7 +5711,9 @@ function GraphEditorCanvas({
     <GraphNodeBodyContext.Provider value={renderNodeBody}>
       <div
         ref={wrapperRef}
-        className="relative h-full w-full touch-manipulation"
+        // Holds the focus after a press on the canvas and once Add Node closes, so the graph keeps its keys.
+        tabIndex={-1}
+        className="relative h-full w-full touch-manipulation outline-none"
         style={{ "--graph-pin-scale": pinScale } as CSSProperties}
         data-testid="graph-editor"
         data-connect-end-mode={connectEndMode}
@@ -5904,6 +5939,7 @@ function GraphEditorCanvas({
           anchor={paletteAnchor}
           presentation={paletteFull ? "panel" : "popup"}
           container={paletteHostRef}
+          focusHost={wrapperRef}
         />
         )}
       </div>

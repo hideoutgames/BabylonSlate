@@ -271,7 +271,8 @@ export function materialNodeTitle(
   node: { type: string; properties: Record<string, unknown> },
   context: Pick<MaterialPinContext, "functions" | "globalParameters" | "graphNodes"> = {},
   definition = createTypeResolver(
-    { nodes: [{ id: "node", position: { x: 0, y: 0 }, ...node }], edges: [] },
+    // The node's own id, which a whole node brings, would not be found under the one asked for.
+    { nodes: [{ type: node.type, properties: node.properties, id: "node", position: { x: 0, y: 0 } }], edges: [] },
     { functions: context.functions },
   ).definitionOf("node"),
 ): string {

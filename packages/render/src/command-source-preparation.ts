@@ -65,6 +65,25 @@ interface SharedLoad {
   holders: number;
 }
 
+/**
+ * Writes of a component's state that an assignment made later says anew: each component's light, sprite look, overlay
+ * style, blur, painting, text reveal, letter poses and transform as they are by then. One from before the assignment
+ * must not come after it.
+ */
+const SAID_BY_ASSIGNMENT: ReadonlySet<CommandMessage["type"]> = new Set([
+  "setLight", "setSpriteLook", "setOverlayVisualStyle", "setBackgroundBlur", "setPainter2D",
+  "setText2DAppear", "setText2DLetterPoses", "setComponentTransforms",
+]);
+
+/** What is left of `write`, sent before `assignment`, to apply after it: null when the assignment says it all. */
+function writeAfterAssignment(write: CommandMessage, assignment: Extract<CommandMessage, { type: "assignMesh" }>): CommandMessage | null {
+  if (SAID_BY_ASSIGNMENT.has(write.type)) return null;
+  // A control's write also moves the focus and answers typing, which only it does: it does so with the newer state.
+  if (write.type !== "setUIControl2D") return write;
+  const uiControl = assignment.parts?.find((part) => part.componentId === write.componentId)?.uiControl;
+  return uiControl ? { ...write, uiControl } : write;
+}
+
 /** Hold the previous visual and its sources until a cold replacement is usable. */
 export class CommandSourcePreparation {
   private loader: CommandSourceLoader | null = null;
@@ -111,8 +130,10 @@ export class CommandSourcePreparation {
     const fontModes = commandFontModes(command);
     const representationKey = JSON.stringify([guids, [...fontModes].map(([guid, modes]) => [guid, [...modes].sort()])]);
     const slot = this.slotOf(command.slotId);
-    // An assignment says how every light of its actor is: a light write from before it must not come after it.
-    if (command.type === "assignMesh") slot.followers = slot.followers.filter((follower) => follower.command.type !== "setLight");
+    if (command.type === "assignMesh") slot.followers = slot.followers.flatMap((follower) => {
+      const later = writeAfterAssignment(follower.command, command);
+      return later ? [{ ...follower, command: later }] : [];
+    });
     if (command.type === "assignParticle") {
       slot.particleActor = command.actorGuid;
       this.particleSlots.set(command.actorGuid, command.slotId);

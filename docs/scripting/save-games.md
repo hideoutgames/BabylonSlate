@@ -23,6 +23,8 @@ A typical setup, in your [Game Instance](game-instance.md) class:
 3. During play, update fields with the **Set Save** nodes and call [Save Game](class/save-game.md) at checkpoints. Save Game stores the field values as they are when the node runs: a **Set Save** after it, even in the same frame, goes into the next save. Actors' saved state is taken at the end of that frame.
 4. Read progress with the **Get Save** nodes.
 
+A load takes a few frames, and the first scene does not wait for it: a menu that reads a **Get Save** node in its Event Begin Play can still show the default value. Set what the menu shows from [Event On Game Loaded](class/event-on-game-loaded.md) in the Game Instance, or create the menu from Load Game's **Completed** and **Failed** pins.
+
 In a class written in code, use the `Engine.SaveGame` functions instead ([Save games in code](code.md#save-games-in-code)).
 
 Leave **Slot** and **Profile** empty to use the defaults. Other nodes: [List Saves](class/list-saves.md), [Delete Save](class/delete-save.md), [Get Save Data](class/get-save-data.md), [Get Save Field](class/get-save-field.md) and [Set Save Field](class/set-save-field.md).

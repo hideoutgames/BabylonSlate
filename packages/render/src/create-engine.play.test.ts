@@ -78,6 +78,7 @@ import {
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { isRenderingContextLostError } from "./context-lost-error";
 import { COMPILE_HOLD_PAUSE_DELAY_MS, syncEditorPlayState } from "./create-engine";
+import type { EngineHandle } from "./create-engine-types";
 import { createEngine } from "./editor-engine";
 import { AUTHORED_CAMERA_PREFIX } from "./scene-illumination";
 import { sceneOutputNearest, sceneOutputScale } from "./scene-output-scale";
@@ -1424,6 +1425,73 @@ describe("Play createEngine view", () => {
     handle.engine.onContextRestoredObservable.notifyObservers(handle.engine);
     for (let attempt = 0; attempt < 20 && drawn() === held; attempt++) await settle(1);
     expect(drawn()).toBeGreaterThan(held);
+  });
+
+  describe("a context restored while paused", () => {
+    /**
+     * Frames of the display, each with a turn for the view's preparation, until `atLeast` of them drew and `after` more
+     * passed; answers how many drew.
+     */
+    async function framesDrawn(view: ReturnType<typeof playViewWithCompilingEffect>, atLeast = 0, after = 12) {
+      const drawn = () => view.handle.renderDiagnostics().presentation!.drawn;
+      const before = drawn();
+      const run = async () => {
+        view.clock.advance(20);
+        view.frame();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      for (let index = 0; index < 400 && drawn() - before < atLeast; index++) await run();
+      for (let index = 0; index < after; index++) await run();
+      return drawn() - before;
+    }
+
+    it.each([
+      ["game time", (handle: EngineHandle) => handle.setGameTimePaused(true)],
+      ["the view", (handle: EngineHandle) => handle.setPaused(true)],
+    ] as const)("draws again while %s is paused, once its effects are ready again, and rests once nothing more comes back", async (_what, pause) => {
+      const view = playViewWithCompilingEffect();
+      const { handle, set } = view;
+      await view.presentFirstFrame();
+      pause(handle);
+      expect(await framesDrawn(view)).toBe(0);
+      handle.engine.onContextLostObservable.notifyObservers(handle.engine);
+      set({ ready: false, linked: false });
+      handle.engine.onContextRestoredObservable.notifyObservers(handle.engine);
+      // The restored canvas is empty: the view asks until its effects have compiled again.
+      expect(await framesDrawn(view)).toBe(0);
+      set({ ready: true, linked: true });
+      expect(await framesDrawn(view, 1)).toBeGreaterThan(1);
+      // Six seconds on nothing has compiled for five: the paused view rests.
+      await framesDrawn(view, 0, 300);
+      expect(await framesDrawn(view)).toBe(0);
+    });
+
+    it("draws again until a Scene Layer that was left out of the frame is ready", async () => {
+      const view = playViewWithCompilingEffect();
+      const { handle } = view;
+      await view.presentFirstFrame();
+      handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+      const layerScene = handle.sceneLayerScenes().find((layer) => layer.layerId === "hud")!.scene;
+      let ready = true;
+      layerScene.addIsReadyCheck({ isReady: () => ready });
+      handle.setGameTimePaused(true);
+      expect(await framesDrawn(view)).toBe(0);
+      handle.engine.onContextLostObservable.notifyObservers(handle.engine);
+      ready = false;
+      markSceneReadinessDirty(layerScene);
+      handle.engine.onContextRestoredObservable.notifyObservers(handle.engine);
+      // The world draws; the layer's own effects still compile, so the view keeps asking.
+      expect(await framesDrawn(view, 4)).toBeGreaterThan(4);
+      // However long that takes.
+      await framesDrawn(view, 0, 300);
+      expect(await framesDrawn(view)).toBe(12);
+      ready = true;
+      markSceneReadinessDirty(layerScene);
+      // Its own graph prepares again first; then a frame has everything, and the paused view rests after a while.
+      expect(await framesDrawn(view, 1, 40)).toBeGreaterThan(0);
+      await framesDrawn(view, 0, 300);
+      expect(await framesDrawn(view)).toBe(0);
+    });
   });
 
   it("pauses Play's game time but keeps drawing while an effect compiles mid-session, until a frame draws", async () => {
@@ -4579,6 +4647,63 @@ describe("Play createEngine view", () => {
     expect(handle.scene.clearColor.g).toBeCloseTo(0.4);
     expect(handle.scene.clearColor.b).toBeCloseTo(0.6);
     expect(handle.scene.clearColor.a).toBe(1);
+  });
+
+  it("asks for a frame of a paused game once its graphics context is restored: the canvas came back empty", () => {
+    const engine = sharedEngine();
+    const { handle } = playHandle(engine);
+    const requested = () => handle.renderDiagnostics().frameAdmission!.pausedFrameRequested;
+    handle.setGameTimePaused(true);
+    engine.onContextLostObservable.notifyObservers(engine);
+    expect(requested()).toBe(false);
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    expect(requested()).toBe(true);
+  });
+
+  it("keeps drawing a paused game after a context restore until what comes back over several frames is shown", async () => {
+    const engine = sharedEngine();
+    const { handle } = playHandle(engine);
+    await handle.prewarmSceneMaterials();
+    let now = performance.now();
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const drawn = () => handle.renderDiagnostics().presentation!.drawn;
+    /** The frames drawn while `ms` pass, 100 ms apart. */
+    const frames = async (ms: number) => {
+      const before = drawn();
+      for (let passed = 0; passed < ms; passed += 100) {
+        now += 100;
+        engine.beginFrame(); renderViews(engine); engine.endFrame();
+        // The restored world prepares its graph between frames.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      return drawn() - before;
+    };
+    const restore = async () => {
+      engine.onContextLostObservable.notifyObservers(engine);
+      engine.onContextRestoredObservable.notifyObservers(engine);
+      for (let index = 0; index < 50 && !(await frames(100)); index++);
+    };
+    await frames(300);
+    handle.setGameTimePaused(true);
+    expect(await frames(1000)).toBe(0);
+    await restore();
+    // A layer's graph or a probe's capture may not be back in the first frame: the paused game draws on, then rests again.
+    expect(await frames(4000)).toBe(40);
+    // A program still links, so what it draws is still missing: the wait starts again from it.
+    const caps = vi.spyOn(engine, "getCaps").mockReturnValue({ ...engine.getCaps(), parallelShaderCompile: {} as never });
+    const effects = (engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects;
+    effects.linking = { isReady: () => false, getCompilationError: () => "", dispose() {} };
+    expect(await frames(3000)).toBe(30);
+    delete effects.linking;
+    expect(await frames(4000)).toBe(40);
+    await frames(1500);
+    expect(await frames(1000)).toBe(0);
+    caps.mockRestore();
+    // A game paused while a restored context still settles draws on too.
+    handle.setGameTimePaused(false);
+    await restore();
+    handle.setGameTimePaused(true);
+    expect(await frames(1000)).toBe(10);
   });
 
   it("keeps the scaling level across a WebGL context restore", () => {

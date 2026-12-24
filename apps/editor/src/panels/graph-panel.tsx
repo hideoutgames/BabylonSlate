@@ -804,6 +804,7 @@ export function GraphPanel(
           nodeId={nodeId}
           memberName={typeof data.memberName === "string" ? data.memberName : ""}
           candidates={candidates}
+          classLabel={(id) => pinTypeNames[id]}
           canCreate={inputs !== null && objectClassId === classId}
           onPick={(candidate) => commitNodeData(graphContent, nodeId, createEventPickData(candidate))}
           onCreate={(kind) => {
@@ -841,7 +842,7 @@ export function GraphPanel(
         />
       );
     },
-    [classId, commitNodeData, graphContent, hierarchy, otherClassGraphs, parentOf],
+    [classId, commitNodeData, graphContent, hierarchy, otherClassGraphs, parentOf, pinTypeNames],
   );
   const editorReadOnly = useEditorReadOnly();
   const renderNodeBody = useCallback(

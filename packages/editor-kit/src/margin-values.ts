@@ -20,10 +20,11 @@ export type MarginEntry = [left: number | null, top: number | null, right: numbe
 /**
  * Parses the combined margin text with Unreal's FMargin rules: one value sets every side; two set Left and Right,
  * then Top and Bottom; four are Left, Top, Right, Bottom. Values are separated by commas and/or whitespace. In a
- * four-value entry a side may be the mixed mark (`MARGIN_MIXED_SIDE`), which keeps it (`null`). Any other count, or a
- * part that is not a number, gives `null` (the field keeps its previous value).
+ * four-value entry a side may be the mixed mark (`MARGIN_MIXED_SIDE`), which keeps it (`null`), and so does a side that
+ * still reads as the field shows it (`shown`): the field rounds, and editing one side must not round the others. Any
+ * other count, or a part that is not a number, gives `null` (the field keeps its previous value).
  */
-export function parseMarginInput(text: string): MarginEntry | null {
+export function parseMarginInput(text: string, shown?: readonly (number | undefined)[]): MarginEntry | null {
   const parts = text.trim().split(/[\s,]+/).filter((part) => part !== "");
   const values: Array<number | null> = [];
   for (const part of parts) {
@@ -36,7 +37,7 @@ export function parseMarginInput(text: string): MarginEntry | null {
   if (values.length !== 4 && values.includes(null)) return null;
   if (values.length === 1) return [values[0]!, values[0]!, values[0]!, values[0]!];
   if (values.length === 2) return [values[0]!, values[1]!, values[0]!, values[1]!];
-  if (values.length === 4) return [values[0]!, values[1]!, values[2]!, values[3]!];
+  if (values.length === 4) return values.map((side, index) => side === shown?.[index] ? null : side) as MarginEntry;
   return null;
 }
 
@@ -57,6 +58,11 @@ export function clampMargin(value: MarginValue, min?: number, max?: number): Mar
  */
 export function formatMarginValue(value: MarginValue, precision?: number, mixedSides?: readonly boolean[]): string {
   return value.map((side, index) => mixedSides?.[index] ? MARGIN_MIXED_SIDE : formatNumericDisplay(side, precision)).join(", ");
+}
+
+/** Each side as the number its text in the combined field reads as, `undefined` where it shows the mixed mark. */
+export function shownMarginSides(value: MarginValue, precision?: number, mixedSides?: readonly boolean[]): (number | undefined)[] {
+  return value.map((side, index) => mixedSides?.[index] ? undefined : parseNumberInput(formatNumericDisplay(side, precision)));
 }
 
 /** `value` with one side replaced. */

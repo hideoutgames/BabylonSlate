@@ -25,7 +25,7 @@ const applyGraphChange = vi.hoisted(() =>
     async () => true,
   ),
 );
-const fixture = vi.hoisted(() => ({ kind: "asset" as "asset" | "class" }));
+const fixture = vi.hoisted(() => ({ kind: "asset" as "asset" | "class" | "create" | "globalEvent" }));
 
 vi.mock("../context/document-workspace-context", () => ({
   useDocumentWorkspace: () => ({
@@ -38,6 +38,18 @@ vi.mock("../context/document-context", async () => {
   const projectDocument = createEmptyProject("Test");
   return (await import("../testing/document-context-mock")).documentContextMock(() => ({
   openDocuments: [
+    // A Class with a variable Create Object sets.
+    ...(fixture.kind === "create" ? [{
+      id: "graph:assets/Runner.class.hasset",
+      ref: { kind: "graph", path: "assets/Runner.class.hasset", label: "Runner" },
+      content: {
+        nodes: [],
+        edges: [],
+        members: [{ id: "var-label", kind: "variable", name: "Label", typeId: "string", defaultValue: "none", exposeOnSpawn: true }],
+      },
+      layout: null,
+      dirty: false,
+    }] : []),
     {
       id: "graph:assets/Hero.class.hasset",
       ref: {
@@ -47,7 +59,31 @@ vi.mock("../context/document-context", async () => {
       },
       content: {
         nodes: [
-          {
+          fixture.kind === "globalEvent" ? {
+            id: "play-1",
+            type: "globalEvent.call",
+            position: { x: 80, y: 80 },
+            data: {
+              title: "Call Global Score",
+              __nodeType: "globalEvent.call",
+              globalEventGuid: "event-1",
+              globalEventName: "Score",
+              // As placed, before the event had a field.
+              pins: [],
+              __pins: [{ id: "execIn", name: "Exec", kind: "exec", direction: "in", type: { kind: "exec" } }],
+            },
+          } : fixture.kind === "create" ? {
+            id: "play-1",
+            type: "object.create",
+            position: { x: 80, y: 80 },
+            data: {
+              title: "Create Object",
+              __nodeType: "object.create",
+              // As Add Node placed it, before a Class was picked.
+              __pins: [pin("class", "Class", "in", classRef("Object"))],
+              "default:class": "Runner",
+            },
+          } : {
             id: "play-1",
             type: fixture.kind === "asset" ? "audio.play" : "actor.getAllOfClass",
             position: { x: 80, y: 80 },
@@ -85,6 +121,16 @@ vi.mock("../context/document-context", async () => {
           parentClass: null,
         },
         path: "assets/Hit.audio.hasset",
+      },
+      {
+        header: {
+          guid: "event-1",
+          name: "Score",
+          type: "GlobalEvent",
+          parentClass: null,
+          payload: { name: "Score", fields: [{ id: "field-amount", name: "Amount", typeId: "int" }] },
+        },
+        path: "assets/Score.globalevent.hasset",
       },
     ];
     return { list: assets, getByPath: (path: string) => assets().find((asset) => asset.path === path) };
@@ -164,5 +210,23 @@ describe("Inspector node pin Defaults", () => {
     const next = applyGraphChange.mock.calls.at(-1)![1];
     expect(next.nodes[0]!.data["default:classId"]).toBe("Actor");
     expect(next.nodes[0]!.data).not.toHaveProperty("default:Class");
+  });
+
+  it("lists a field its Global Event got after the node was placed", () => {
+    fixture.kind = "globalEvent";
+    renderPlaySoundInspector();
+    expect(screen.getByTestId("property-field-amount")).toBeTruthy();
+  });
+
+  it("lists the picked Class's Expose on Spawn variables on a node that still stores the pins it was added with", async () => {
+    fixture.kind = "create";
+    renderPlaySoundInspector();
+    const row = screen.getByTestId("property-var-label");
+    const field = (row.matches("input") ? row : row.querySelector("input")) as HTMLInputElement;
+    expect(field.value).toBe("none");
+    fireEvent.change(field, { target: { value: "Gate" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(applyGraphChange).toHaveBeenCalled());
+    expect(applyGraphChange.mock.calls.at(-1)![1].nodes[0]!.data["default:var-label"]).toBe("Gate");
   });
 });

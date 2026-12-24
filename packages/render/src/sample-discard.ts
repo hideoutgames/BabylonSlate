@@ -7,9 +7,10 @@ import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGr
  * (`invalidateFramebuffer`), so a tile-based GPU need not store them; a measurement of what storing them costs, a
  * switch until it is decided as behaviour.
  *
- * Every frame graph render pass resolves its multisampled targets as it unbinds them, so a target is resolved after
- * "Forward objects" (which clears it as it starts) and after any later pass that draws into it again (water's "Forward
- * transparent" reloads the samples). Only the render pass that writes a multisampled texture last in the graph's order
+ * A frame graph render pass resolves its multisampled targets as it unbinds them: after "Forward objects" (which clears
+ * them as it starts), or in a frame that water or decals split, after the later passes that draw into them again (which
+ * reload the samples), and the colour only where something reads it before the next (`resolveMSAAColors`). Only the
+ * render pass that writes a multisampled texture last in the graph's order
  * (`lastSampleWriters`, enabled and disabled passes both counted as writers) discards it, after its own resolve; and a
  * colour it does not resolve (`resolveMSAAColors` off: `MultisamplePresentTask` reads the samples) only after that
  * task's blit. Nothing is decided when the graph is built: the switch is read at each resolve.

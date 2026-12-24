@@ -249,6 +249,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     writeAudioClipChunk: resolved,
     removeAudioClipChunk: resolved,
     followReplacedFolder: resolved,
+    onSceneLoadDismissed: () => noop,
     writeSceneNavmeshChunk: resolved,
     writeSceneAudioReverbChunk: resolved,
     stageSceneAudioReverb: noop,

@@ -35,6 +35,6 @@ export function replayTracePayload(
   for (const frame of payload.frames) {
     runtime.pushInput(rawInputFromTraceEvents(frame.inputEvents));
     runtime.setTimeDilation(frame.timeDilation);
-    runtime.frame(frame.deltaSeconds, { physicsSteps: frame.physicsSteps, physicsAlpha: frame.physicsAlpha });
+    runtime.frame(frame.realDeltaSeconds ?? frame.deltaSeconds, { physicsSteps: frame.physicsSteps, physicsAlpha: frame.physicsAlpha });
   }
 }

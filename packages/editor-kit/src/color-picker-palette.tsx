@@ -279,7 +279,7 @@ export function DeletePaletteDialog({ palette, onCancel, onConfirm }: { palette:
           </AlertDialogMedia>
           <AlertDialogTitle>Delete Palette?</AlertDialogTitle>
           <AlertDialogDescription>
-            {`${palette.name} and its ${count === 1 ? "color" : `${count} colors`} leave the project. Color fields keep the colors they already use.`}
+            {`${palette.name} and its ${count === 1 ? "color" : `${count} colors`} leave the project. Color fields keep the colors they already use. Palette Color values that use them become Missing Color and read as white.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

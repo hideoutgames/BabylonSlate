@@ -1,5 +1,6 @@
+import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CatalogMenu, type CatalogMenuItem } from "./catalog-menu";
 import { setTouchUi } from "./touch-ui";
 
@@ -204,6 +205,59 @@ describe("CatalogMenu anchor alignment", () => {
 
   it("clamps an end-aligned popup at the left viewport edge", () => {
     expect(renderAnchored({ x: 120, y: 90 }, "end").left).toBe(8);
+  });
+});
+
+describe("CatalogMenu focus on close", () => {
+  /** A canvas in a dock panel, which takes the focus of a press on the canvas and starts with a button. */
+  function Harness({ onSelect }: { onSelect?: () => void }) {
+    const canvasRef = useRef<HTMLDivElement>(null);
+    const [open, setOpen] = useState(false);
+    return (
+      <div data-testid="dock-panel" tabIndex={-1}>
+        <button type="button">First Button</button>
+        <button type="button" data-testid="opener" onClick={() => setOpen(true)}>Open</button>
+        <input data-testid="name-field" />
+        <div ref={canvasRef} data-testid="canvas" tabIndex={-1} onDoubleClick={() => setOpen(true)} />
+        <CatalogMenu
+          open={open}
+          onOpenChange={setOpen}
+          title="Pick"
+          items={items}
+          onSelect={() => { setOpen(false); onSelect?.(); }}
+          focusHost={canvasRef}
+          searchLabel="Search"
+          searchPlaceholder="Search"
+          treeLabel="Entries"
+          data-testid="menu"
+        />
+      </div>
+    );
+  }
+
+  async function openFrom(focused: string, open: () => void) {
+    act(() => screen.getByTestId(focused).focus());
+    open();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("menu-search")));
+  }
+
+  it("goes to the host when a panel had it, back to a control that had it, and stays with a field that took it", async () => {
+    render(<Harness />);
+    await openFrom("dock-panel", () => fireEvent.doubleClick(screen.getByTestId("canvas")));
+    fireEvent.keyDown(screen.getByTestId("menu-search"), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("canvas")));
+
+    await openFrom("opener", () => fireEvent.click(screen.getByTestId("opener")));
+    fireEvent.keyDown(screen.getByTestId("menu-search"), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("opener")));
+    cleanup();
+
+    render(<Harness onSelect={() => screen.getByTestId("name-field").focus()} />);
+    await openFrom("dock-panel", () => fireEvent.doubleClick(screen.getByTestId("canvas")));
+    fireEvent.keyDown(screen.getByTestId("menu-search"), { key: "Enter" });
+    await waitFor(() => expect(screen.queryByTestId("menu")).toBeNull());
+    await act(async () => {});
+    expect(document.activeElement).toBe(screen.getByTestId("name-field"));
   });
 });
 

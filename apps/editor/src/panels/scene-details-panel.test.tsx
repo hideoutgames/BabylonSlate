@@ -1572,6 +1572,10 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.click(await screen.findByTestId("search-item-__none__"));
     applyChange();
     expect(scene().settings.defaultCameraActorId).toBeNull();
+    // Its actor was deleted: an actor, not an asset, is missing.
+    harness.scene = { ...scene(), settings: { ...scene().settings, defaultCameraActorId: "0c9d1f5e-0c8b-4b5a-9b0e-3f1f6a1d2c3b" } };
+    view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    expect(screen.getByTestId("property-scene-default-camera").textContent).toContain("Missing Actor");
   });
 
   it("shows Environment Texture only for the Texture source and keeps the picked cube while lighting from the Skybox", async () => {

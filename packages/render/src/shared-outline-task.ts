@@ -1,3 +1,5 @@
+// Its FrameGraph work needs Babylon's engine extensions on any Engine, including one a caller made without createEngine.
+import "./babylon-registrations";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Constants } from "@babylonjs/core/Engines/constants";
@@ -12,7 +14,6 @@ import type { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGr
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
-import { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/clearTextureTask";
 import {
   beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal,
   type ManagedRenderLease,
@@ -30,24 +31,37 @@ import { SHARED_OUTLINE_STROKE_SAMPLERS, SHARED_OUTLINE_STROKE_UNIFORMS, SHARED_
 import { outsideReadinessProbeScope } from "./readiness-scope";
 import { SharedOutlineMaskRenderer } from "./shared-outline-mask";
 import { EffectCompileFailure } from "./effect-compile-failure";
+import { discardPassDepth } from "./framegraph-logical-buffers";
 import { LightNeutralObjectRendererTask } from "./light-neutral-tasks";
+
+/**
+ * A group's mask, whose one render pass clears its identities and depth as it starts, then takes the scene's depth where
+ * the mask is seeded: passes of their own before it would each store both targets for the next to load.
+ */
+class OutlineMaskTask extends LightNeutralObjectRendererTask {
+  /** What the pass draws before its meshes, set as it records. */
+  start: ((context: FrameGraphRenderContext) => void) | undefined;
+  protected override _prepareRendering(context: FrameGraphRenderContext, depthEnabled: boolean) {
+    this.start?.(context);
+    return super._prepareRendering(context, depthEnabled);
+  }
+}
 
 type MaskRecord = {
   group: SharedOutlineGroup;
   mask: FrameGraphTextureHandle;
   depth: FrameGraphTextureHandle;
-  clear: FrameGraphClearTextureTask;
-  objects: LightNeutralObjectRendererTask;
+  objects: OutlineMaskTask;
   renderer: SharedOutlineMaskRenderer;
-  clearPass?: FrameGraphRenderPass;
-  /** The strict group's, when the mask is seeded from the scene's depth. */
-  seedPass?: FrameGraphRenderPass;
   drawPass?: FrameGraphRenderPass;
   /** Meshes whose programs were last probed ready, while the group stayed active: the group's list itself when it was all of it. */
   probed?: readonly AbstractMesh[];
   /** The list an inactive group holds. */
   inactive: AbstractMesh[];
 };
+
+/** What a mask holds where no outlined mesh shows. */
+const NO_IDENTITY = new Color4(0, 0, 0, 0);
 
 export interface SharedOutlineTaskOptions {
   /**
@@ -157,18 +171,14 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   private drawsGroup(group: SharedOutlineGroup): boolean { return this.view.active && this.groups.includes(group) && this.view.groupActive(group); }
   /** Whether the strict mask's pass runs seeded from the scene's depth this frame. */
   private get seeds(): boolean { return this.seeded && this.drawsGroup("strict"); }
-  /** The compose (unless external), each active group's mask, where the strict mask is seeded its depth copy, and the masks' blocks. */
+  /** The render passes: the compose (unless external), each active group's mask, and the masks' blocks. */
   get drawingPassCount(): number {
     if (!this.view.active) return 0;
     const groups = this.groups.filter((group) => this.drawsGroup(group)).length;
-    return this.composePassCount + groups + (this.seeds ? 1 : 0) + (this.masks.length ? 1 : 0);
+    return (this.externalCompose ? 0 : 1) + groups + (this.masks.length ? 1 : 0);
   }
-  get renderRecordCount(): number {
-    if (!this.view.active) return 0;
-    const groups = this.groups.filter((group) => this.drawsGroup(group)).length;
-    return this.composePassCount + 2 * groups + (this.seeds ? 1 : 0) + (this.masks.length ? 1 : 0);
-  }
-  private get composePassCount(): number { return this.externalCompose ? 0 : 1; }
+  /** The copies of the scene's depth those passes draw: one where the strict mask is seeded from it. */
+  get depthCopies(): number { return this.seeds ? 1 : 0; }
   /**
    * Whether a stroke can show this frame: the view is active and a mask can hold an identity (`sync`). An external
    * composition reads no mask in a frame without one (`bindStroke` sets every group inactive).
@@ -256,13 +266,10 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
         });
         const mask = create("Identity", Constants.TEXTUREFORMAT_RGBA, Constants.TEXTURETYPE_UNSIGNED_BYTE);
         const depth = create("Depth", Constants.TEXTUREFORMAT_DEPTH32_FLOAT, Constants.TEXTURETYPE_FLOAT);
-        const clear = new FrameGraphClearTextureTask(`${this.name} ${group} Clear`, graph);
-        clear.targetTexture = mask; clear.depthTexture = depth; clear.clearDepth = true; clear.clearStencil = false;
-        clear.color = new Color4(0, 0, 0, 0);
         // Mask draws use pass-owned programs or authored outlineMask variants with
         // no lighting, so the pass skips Babylon's per-pass light flag toggles.
-        const objects = new LightNeutralObjectRendererTask(`${this.name} ${group} Mask`, graph, graph.scene, { doNotChangeAspectRatio: false });
-        objects.targetTexture = clear.outputTexture; objects.depthTexture = clear.outputDepthTexture;
+        const objects = new OutlineMaskTask(`${this.name} ${group} Mask`, graph, graph.scene, { doNotChangeAspectRatio: false });
+        objects.targetTexture = mask; objects.depthTexture = depth;
         // One list per group for the task's lifetime: `sync` swaps only its meshes.
         const inactive: AbstractMesh[] = [];
         objects.camera = this.camera; objects.objectList = { meshes: inactive, particleSystems: [] };
@@ -271,8 +278,13 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
         objects.enableBoundingBoxRendering = false; objects.enableOutlineRendering = false;
         objects.depthTest = true; objects.depthWrite = true;
         this.view.owner.registerRenderPass(objects.objectRenderer.renderPassId);
-        this.masks.push({ group, mask, depth, clear, objects, inactive,
-          renderer: new SharedOutlineMaskRenderer(objects.objectRenderer, this.view, group, this.compileFailure) });
+        const record: MaskRecord = { group, mask, depth, objects, inactive,
+          renderer: new SharedOutlineMaskRenderer(objects.objectRenderer, this.view, group, this.compileFailure) };
+        // The stroke compares depths only of the strict group: nothing reads another's after its pass, which clears it.
+        if (group !== "strict") objects.objectRenderer.onFinishRenderingObservable.add(() => {
+          if (record.drawPass) discardPassDepth(graph.engine, record.drawPass);
+        });
+        this.masks.push(record);
       }
       this.tiles = textures.createRenderTargetTexture(`${this.name} Tiles`, {
         size: tiles, sizeIsPercentage: false,
@@ -280,11 +292,18 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       });
     }
     this.sync();
+    const layout = graph.engine.buildTextureLayout([true]);
     for (const record of this.masks) {
-      record.clearPass = record.clear.record(true);
-      record.seedPass = record.group === "strict" && this.seeded ? this.recordSeed(record, sceneDepth!) : undefined;
+      const seed = record.group === "strict" && this.seeded ? sceneDepth : undefined;
       record.drawPass = record.objects.record(true);
-      record.renderer.overSceneDepth = record.seedPass !== undefined;
+      record.objects.start = (context) => {
+        // A clear honours the depth write mask, which the passes before this one may leave off.
+        graph.engine.setDepthWrite(true);
+        context.clearAttachments(NO_IDENTITY, layout, true, true, false);
+        if (seed !== undefined) this.drawSeed(context, seed);
+      };
+      if (seed !== undefined) record.drawPass.addDependencies(seed);
+      record.renderer.overSceneDepth = seed !== undefined;
     }
     // Every drawn group's mask, but only the strict group's depth: the others end with their own mask pass, so the
     // graph's allocator gives the through and selection passes one depth target in turn.
@@ -334,26 +353,18 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     });
   }
   /** The strict mask's depth, cleared, takes the scene's: one full-screen draw in place of every occluder that depth holds. */
-  private recordSeed(record: MaskRecord, sceneDepth: FrameGraphTextureHandle): FrameGraphRenderPass {
-    const graph = this._frameGraph;
-    const pass = graph.addRenderPass(`${this.name} ${record.group} Depth Seed`);
-    pass.setRenderTarget(record.clear.outputTexture);
-    pass.setRenderTargetDepth(record.clear.outputDepthTexture);
-    pass.addDependencies(sceneDepth);
-    pass.setInitializeFunc((context) => context.setTextureSamplingMode(sceneDepth, Texture.NEAREST_SAMPLINGMODE));
-    const spread = (graph.textureManager.getTextureDescription(sceneDepth).options.samples ?? 1) > 1 ? 1 : 0;
-    pass.setExecuteFunc((context) => {
-      const effect = this.seed.effect;
-      context.applyFullScreenEffect(this.seed.drawWrapper, () => {
-        // The context turns depth writes off for a full-screen draw; this one exists to write depth, whatever it holds.
-        graph.engine.setDepthWrite(true);
-        graph.engine.setDepthFunction(Constants.ALWAYS);
-        effect.setFloat2("scale", 1, 1);
-        effect.setFloat3("sampleSpread", spread / this.width, spread / this.height, graph.engine.useReverseDepthBuffer ? 1 : 0);
-        context.bindTextureHandle(effect, "sceneDepth", sceneDepth);
-      }, undefined, true, false, true);
-    });
-    return pass;
+  private drawSeed(context: FrameGraphRenderContext, sceneDepth: FrameGraphTextureHandle): void {
+    const engine = this._frameGraph.engine, effect = this.seed.effect;
+    const samples = this._frameGraph.textureManager.getTextureDescription(sceneDepth).options.samples ?? 1, spread = samples > 1 ? 1 : 0;
+    context.setTextureSamplingMode(sceneDepth, Texture.NEAREST_SAMPLINGMODE);
+    context.applyFullScreenEffect(this.seed.drawWrapper, () => {
+      // The context turns depth writes off for a full-screen draw; this one exists to write depth, whatever it holds.
+      engine.setDepthWrite(true);
+      engine.setDepthFunction(Constants.ALWAYS);
+      effect.setFloat2("scale", 1, 1);
+      effect.setFloat3("sampleSpread", spread / this.width, spread / this.height, engine.useReverseDepthBuffer ? 1 : 0);
+      context.bindTextureHandle(effect, "sceneDepth", sceneDepth);
+    }, undefined, true, false, true);
   }
   /**
    * `cull` narrows each group's members to those that can show this frame, and
@@ -393,8 +404,6 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     this.strokesDrawn = strokes;
     for (const record of this.masks) {
       const disabled = !drawn || !this.view.groupActive(record.group);
-      if (record.clearPass) record.clearPass.disabled = disabled;
-      if (record.seedPass) record.seedPass.disabled = disabled;
       if (record.drawPass) record.drawPass.disabled = disabled;
     }
     if (this.tilePass) this.tilePass.disabled = !drawn;
@@ -454,7 +463,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     for (const record of this.masks) {
       record.renderer.dispose();
       this.view.owner.retireRenderPass(record.objects.objectRenderer.renderPassId);
-      record.objects.dispose(); record.clear.dispose();
+      record.objects.dispose();
     }
     const compose = this.compose;
     if (compose) this.retirements.push(retireOwnedEffect(compose.effect, () => compose.dispose()));

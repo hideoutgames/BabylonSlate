@@ -483,6 +483,8 @@ describe("Material details panel", () => {
     expect(
       screen.getByTestId("material-cost").getAttribute("data-cost-class"),
     ).toBe("cheap");
+    // A new Material is one operation.
+    expect(screen.getByTestId("material-cost").textContent).toBe("1 operation, 0 texture samples, renders automatically");
   });
 
   it("calls a post-process material expensive so it waits for Render", () => {

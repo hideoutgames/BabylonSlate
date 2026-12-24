@@ -583,3 +583,34 @@ describe("what a container node's Target accepts", () => {
     ]);
   });
 });
+
+describe("what a Map node's Key accepts", () => {
+  const registry = createDefaultNodeRegistry();
+  const lookup = { variableName: "Lookup", typeId: "int", container: "map", keyTypeId: "string", scope: "local", implicitSelf: true };
+  /** Errors about a Key when the `container` variable is wired to `pinId` of the node, and nothing else is. */
+  function keyErrors(typeId: string, pinId: string, container: "single" | "array" | "map") {
+    const pure = registry.get(typeId)!.pure === true;
+    const graph: LogicGraph = {
+      id: "g", kind: "event",
+      nodes: [node(registry, "entry", "flow.entry"), node(registry, "get", "variables.get", { ...lookup, container }), node(registry, "map", typeId),
+        ...(pure ? [node(registry, "log", "debug.log")] : [])],
+      edges: [edge("key", "get", "value", "map", pinId),
+        ...(pure ? [edge("e1", "entry", "execOut", "log", "execIn"), edge("e2", "map", "out", "log", "message")] : [edge("e1", "entry", "execOut", "map", "execIn")])],
+    };
+    return validateGraphs([graph], { assetGuid: "a" }, { registry })
+      .filter((entry) => entry.pinId === pinId)
+      .map((entry) => `${entry.severity} ${entry.code}: ${entry.message}`);
+  }
+
+  it.each([
+    ["map.set", "key", "Set Map Value"], ["map.remove", "key", "Remove Map Key"], ["map.has", "key", "Has Map Key"],
+    ["map.get", "key", "Get Map Value"], ["map.make", "key0", "Make Map"],
+  ])("refuses a whole Map or Array on %s, which no Map variable can have as its Key Type", (typeId, pinId, title) => {
+    const name = pinId === "key" ? "Key" : "Key 0";
+    expect(keyErrors(typeId, pinId, "map")).toEqual([
+      `error type.mismatch: "Lookup" of Get Lookup is a String to Int Map, which does not connect to "${name}" on ${title}: an Array, a Map or a Delegate cannot be a Map's key.`,
+    ]);
+    expect(keyErrors(typeId, pinId, "array")).toHaveLength(1);
+    expect(keyErrors(typeId, pinId, "single")).toEqual([]);
+  });
+});
