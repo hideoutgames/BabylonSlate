@@ -89,16 +89,16 @@ export function useNodeTitleGestures(nodeId: string):
   | { onClick: (event: MouseEvent) => void; onDoubleClick: (event: MouseEvent) => void }
   | undefined {
   const { titleDoubleClick } = useGraphEditorContext();
-  const lastTap = useRef(0);
+  const lastTap = useRef(-Infinity);
   if (!titleDoubleClick) return undefined;
   const onPin = (event: MouseEvent) =>
     event.target instanceof Element && event.target.closest(".react-flow__handle, input") !== null;
   return {
     onClick: (event) => {
       if (onPin(event)) return;
-      const now = Date.now();
+      const now = event.timeStamp;
       if (now - lastTap.current < doubleTapWindowMs()) {
-        lastTap.current = 0;
+        lastTap.current = -Infinity;
         if (titleDoubleClick(nodeId, "tap")) event.stopPropagation();
         return;
       }

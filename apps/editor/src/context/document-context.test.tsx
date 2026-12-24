@@ -37,7 +37,7 @@ import {
   normalizeAudioPayload, readJournalLines, sealJournalForRecovery, writeProjectPlugin,
 } from "@haptic/assets";
 import { readHassetHeader } from "@haptic/assets/hasset";
-import { SetActorTransformCommand, SetSceneNameCommand, commandToJournalPayload, resolveJournalLines, serializeJournalLine } from "@haptic/edit";
+import { SetActorTransformCommand, SetSceneNameCommand, commandToJournalPayload, replayJournalLines, resolveJournalLines, serializeJournalLine } from "@haptic/edit";
 import { UndoHistoryNotice } from "../components/undo-history-notice";
 import { createProjectAsset } from "../lib/create-project-asset";
 import { subscribeModelThumbnailJobs } from "../lib/model-thumbnail-queue";
@@ -581,6 +581,42 @@ describe("DocumentProvider actions and route", () => {
     await act(() => actions.renameAsset(asset.header.guid, "Hero"));
     await act(() => new Promise((resolve) => setTimeout(resolve, JOURNAL_FLUSH_DELAY_MS * 2)));
     expect(resolveJournalLines(await readJournalLines(derived, guid)).map((line) => line.docId)).toContain(MAIN_SCENE_ID);
+  });
+
+  it("recovers an Undo made while the save was writing the edit it undid", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    const [x] = firstActorPosition(MAIN_SCENE_ID);
+    await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 1)));
+    let finishWrite = () => {};
+    const saveDocument = ProjectService.prototype.saveDocument;
+    const save = vi.spyOn(ProjectService.prototype, "saveDocument").mockImplementation(async function(this: ProjectService, ...args) {
+      await new Promise<void>((resolve) => { finishWrite = resolve; });
+      return saveDocument.apply(this, args);
+    });
+    try {
+      let saving: Promise<unknown> = Promise.resolve();
+      act(() => { saving = actions.saveAll(); });
+      await waitFor(() => expect(save).toHaveBeenCalled());
+      // Back at what the file held before the save, for a moment nothing is unsaved.
+      act(() => actions.undoActiveDocument());
+      expect(firstActorPosition(MAIN_SCENE_ID)[0]).toBe(x);
+      await act(async () => { finishWrite(); await saving; });
+    } finally {
+      save.mockRestore();
+    }
+    // The file holds the edit, the tab does not.
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([MAIN_SCENE_ID]);
+    await act(() => new Promise((resolve) => setTimeout(resolve, JOURNAL_FLUSH_DELAY_MS * 2)));
+    const lines = await readJournalLines(await createDerivedStorage(), documents().projectGuid!);
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const outside = new ProjectService(storage);
+    await outside.loadCurrentProject();
+    const file = await outside.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+    expect(file.actors[0]!.transform.position[0]).toBe(x + 1);
+    const { documents: recovered } = replayJournalLines(lines, new Map([[MAIN_SCENE_ID, file]]));
+    expect(recovered.get(MAIN_SCENE_ID)!.actors[0]!.transform.position[0]).toBe(x);
   });
 
   it("counts an asset edit that changes nothing as held, and leaves the tab clean", async () => {

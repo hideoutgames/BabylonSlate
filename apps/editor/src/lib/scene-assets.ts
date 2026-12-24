@@ -11,6 +11,7 @@ import {
   type TypeVisual,
 } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "./class-asset-lookup";
+import { folderPathLabel } from "./content-browser-tree";
 import {
   overlayPlaceActors,
   uiElementForPlaceItem,
@@ -233,7 +234,7 @@ export function filterSceneAssets(
     if (!filter.shownKinds.includes(entry.kind)) return false;
     if (filter.folder && entry.folder !== filter.folder) return false;
     if (!needle) return true;
-    return [entry.title, SCENE_ASSET_KIND_LABELS[entry.kind], entry.folder, entry.pluginName ?? "", entry.group ?? "", ...entry.keywords]
+    return [entry.title, SCENE_ASSET_KIND_LABELS[entry.kind], entry.folder, folderPathLabel(entry.folder), entry.pluginName ?? "", entry.group ?? "", ...entry.keywords]
       .join(" ")
       .toLowerCase()
       .includes(needle);

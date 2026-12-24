@@ -157,10 +157,13 @@ const rowSearchText = (row: EffectRowSpec): string =>
 /** Every row's search text and legend, for the Scene Inspector's property filter. */
 export const RENDER_EFFECTS_SEARCH_TEXT = EFFECT_GROUPS.flatMap((group) => [group.legend ?? "", ...group.rows.map(rowSearchText)]).filter(Boolean).join(" ");
 
-/** The rows `filter` finds, by suffix, each with the switch that shows it: a setting of an effect that is off is found at its switch. */
+/**
+ * The rows `filter` finds, by suffix, each with the switch that shows it (a setting of an effect that is off is found at
+ * its switch) and, for one that only Scene Linear reads, with the Color Pipeline that enables it.
+ */
 function filteredRows(filter: (text: string) => boolean): ReadonlySet<string> {
   const rows = EFFECT_GROUPS.flatMap((group) => (group.legend && filter(group.legend) ? group.rows : group.rows.filter((row) => filter(rowSearchText(row)))));
-  const switches = new Set(rows.flatMap((row) => row.shownWhen?.join(".") ?? []));
+  const switches = new Set(rows.flatMap((row) => [...(row.shownWhen ? [row.shownWhen.join(".")] : []), ...(row.sceneLinear ? ["colorPipeline.mode"] : [])]));
   return new Set([
     ...rows.map((row) => row.suffix),
     ...EFFECT_GROUPS.flatMap((group) => group.rows.filter((row) => switches.has(row.path.join("."))).map((row) => row.suffix)),

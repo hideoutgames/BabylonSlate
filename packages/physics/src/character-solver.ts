@@ -92,7 +92,15 @@ export function characterLimits(desc: CharacterControllerDesc, ahead = 0): Chara
 }
 
 /** What a character that has not moved yet stands on: nothing. */
-export const newFooting = (): CharacterFooting => ({ grounded: false, ground: { x: 0, y: 1, z: 0, offset: 0 }, gap: 0, climb: 0, raised: 0 });
+const newFooting = (): CharacterFooting => ({ grounded: false, ground: { x: 0, y: 1, z: 0, offset: 0 }, gap: 0, climb: 0, raised: 0 });
+
+/**
+ * What a controller made again for the same body stands on: what the one it replaces did. A capsule that only changes
+ * size or place (a Collider under a turning component) must not lose the lift or the climb a jump adds.
+ */
+export function keptFooting(previous: { desc: CharacterControllerDesc; footing: CharacterFooting } | undefined, desc: CharacterControllerDesc): CharacterFooting {
+  return previous && previous.desc.bodyId === desc.bodyId && previous.desc.free === desc.free ? previous.footing : newFooting();
+}
 
 /** Casts per move; each one that meets a surface turns what is left of the move along it. */
 const MAX_CASTS = 6;

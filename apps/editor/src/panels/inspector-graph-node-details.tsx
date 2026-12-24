@@ -341,7 +341,7 @@ export function GraphNodeDetails({
             title="Cases"
             values={flowSwitchCases}
             addPlaceholder={
-              selectedNode.type === "flow.switchInt" ? "0" : "case"
+              selectedNode.type === "flow.switchInt" ? "0" : "Case"
             }
             onChange={(values) => {
               const patch = patchFlowSwitchCases(selectedNode.type, values);

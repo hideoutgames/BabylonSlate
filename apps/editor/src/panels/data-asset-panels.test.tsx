@@ -626,7 +626,7 @@ it("shows what cells hold by name and number, never as stored ids or raw data", 
   expect(cells("axe")).toEqual(["#00000080", "Missing Member", "0.00, 0.00, 0.00", "Missing Color"]);
 });
 
-it("counts one error and one warning in the singular", () => {
+it("counts one error in the singular", () => {
   configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: "invalid" } }]);
   render(<TreeViewFixture />);
   expect(within(screen.getByTestId("data-tree-validation-panel")).getByText("1 Error, 0 Warnings")).toBeTruthy();

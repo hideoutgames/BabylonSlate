@@ -141,8 +141,10 @@ export function GraphRunOverlay({
     };
     const onPointerDown = (event: PointerEvent) => {
       pointerType = event.pointerType;
-      // A press anywhere but a pin label or a status header ends a touch tip; its own tap toggles it.
-      if (event.pointerType === "touch" && !(event.target instanceof Element && event.target.closest(`[data-pin-label], ${STATUS}`))) hide();
+      // A press anywhere but a pin label or a status header here, outside the canvas too, ends a touch tip; its own tap
+      // toggles it.
+      if (event.pointerType === "touch" && !(event.target instanceof Element && element.contains(event.target) &&
+        event.target.closest(`[data-pin-label], ${STATUS}`))) hide();
     };
     const onClick = (event: MouseEvent) => {
       if (pointerType !== "touch" || !(event.target instanceof Element)) return;
@@ -155,18 +157,23 @@ export function GraphRunOverlay({
     };
 
     const unsubscribe = trace.subscribe(scheduleRefresh);
+    // The tip is under the page's body, so it does not hide with its canvas (another document or dock tab in front).
+    const shown = typeof IntersectionObserver === "function"
+      ? new IntersectionObserver((entries) => { if (open && !entries.at(-1)!.isIntersecting) hide(); }) : null;
+    shown?.observe(element);
 
     element.addEventListener("pointerover", onPointerOver);
     element.addEventListener("pointerout", onPointerOut);
-    element.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
     element.addEventListener("click", onClick);
     element.addEventListener("wheel", hide, { passive: true });
     return () => {
       element.removeEventListener("pointerover", onPointerOver);
       element.removeEventListener("pointerout", onPointerOut);
-      element.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
       element.removeEventListener("click", onClick);
       element.removeEventListener("wheel", hide);
+      shown?.disconnect();
       unsubscribe();
       unwatchStatus?.();
       if (refresh !== null) cancelAnimationFrame(refresh);

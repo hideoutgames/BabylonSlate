@@ -711,6 +711,21 @@ it.each(["havok", "rapier", "software3d", "software2d"] as const)("%s reports ho
   }
 });
 
+it.each(["havok", "rapier"] as const)("%s still reports the lift of a rising floor while the character's capsule moves or changes size", async (kind) => {
+  const { backend, move, place } = await standing(kind);
+  try {
+    let result;
+    for (let i = 1; i <= 30; i++) {
+      place("floor", 0, -0.5 + i / 60);
+      backend.createCharacterController({ id: "motor", bodyId: "player", offset: 0.01 * M, radius: 0.4 * M, height: 1.8 * M - i * 0.01, center: { x: Math.sin(i), y: 0, z: 0 } });
+      result = move(0);
+    }
+    expect(result!.lift / M).toBeCloseTo(1, 1);
+  } finally {
+    backend.dispose();
+  }
+});
+
 /** Landscape heights over a grid of `samples` a side, in centimetres. */
 const landscapes: Array<[string, number, number, (x: number, z: number) => number]> = [
   ["smooth hills in 1 m cells", 1, 41, (x, z) => 1.2 * (Math.sin(x / 4) + Math.sin(z / 3))],

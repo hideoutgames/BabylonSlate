@@ -1318,6 +1318,9 @@ describe("SceneDetailsPanel authoring", () => {
     expect(rows()).toEqual(["Bloom", "Bloom Weight"]);
     search("vignette color");
     expect(rows()).toEqual(["Vignette"]);
+    // Only Scene Linear reads Exposure, so the setting that enables it shows with it.
+    search("exposure");
+    expect(rows()).toEqual(["Color Pipeline", "Exposure"]);
     // The section's own title shows all of it.
     search("post-processing");
     expect(rows().length).toBeGreaterThan(12);

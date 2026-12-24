@@ -16,7 +16,7 @@ import { rotateQuatVec } from "./collider-bake";
 import {
   characterLimits,
   CharacterSolver,
-  newFooting,
+  keptFooting,
   type CharacterFooting,
   type CharacterKnows,
   type CharacterLimits,
@@ -168,7 +168,8 @@ export class HavokCharacters implements CharacterQueries {
   createCharacterController(desc: CharacterControllerDesc): void {
     const record = this.host.bodies.get(desc.bodyId);
     if (!record) return;
-    if (this.characters.has(desc.id)) this.destroyCharacterController(desc.id);
+    const footing = keptFooting(this.characters.get(desc.id), desc);
+    this.destroyCharacterController(desc.id);
     const radius = desc.radius ?? DEFAULT_CHARACTER_RADIUS;
     const height = Math.max(desc.height ?? DEFAULT_CHARACTER_HEIGHT, radius * 2);
     const halfSegment = height / 2 - radius;
@@ -181,7 +182,7 @@ export class HavokCharacters implements CharacterQueries {
       desc: { ...desc },
       shape,
       limits: characterLimits(desc),
-      footing: newFooting(),
+      footing,
       position: { ...record.pose.position },
       filterLayer: -1,
       filterMask: -1,

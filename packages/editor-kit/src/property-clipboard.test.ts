@@ -5,6 +5,8 @@ import type { PropertyRow } from "./property-grid";
 const base = { id: "row", label: "Row" };
 const number = (extra: Partial<Extract<PropertyRow, { kind: "number" }>> = {}): PropertyRow =>
   ({ ...base, kind: "number", value: 1, onChange: () => {}, ...extra });
+const text = (extra: Partial<Extract<PropertyRow, { kind: "text" }>> = {}): PropertyRow =>
+  ({ ...base, kind: "text", value: "Name", onChange: () => {}, ...extra });
 const alignment = (extra: Partial<Extract<PropertyRow, { kind: "alignment" }>> = {}): PropertyRow => ({
   ...base, kind: "alignment", axis: "horizontal", value: "left", onChange: () => {},
   options: [{ value: "left", label: "Left", glyph: "start" }, { value: "center", label: "Center", glyph: "center" }, { value: "right", label: "Right", glyph: "end" }],
@@ -48,6 +50,9 @@ describe("property clipboard", () => {
     ["a curve with too many keys", { ...base, kind: "curve", value: [], maxKeys: 1, onChange: () => {} }, { kind: "curve", value: [{ t: 0, v: 0 }, { t: 1, v: 1 }] }, undefined],
     ["a range of the same kind", { ...base, kind: "value-range", rangeKind: "float", value: { Min: 0, Max: 1 }, onChange: () => {} } as PropertyRow, { kind: "value-range", value: { Min: 2, Max: 3 }, variant: "float" }, { Min: 2, Max: 3 }],
     ["a range of another kind", { ...base, kind: "value-range", rangeKind: "float", value: { Min: 0, Max: 1 }, onChange: () => {} } as PropertyRow, { kind: "value-range", value: { Min: [0, 0, 0], Max: [1, 1, 1] }, variant: "vec3" }, undefined],
+    ["text", text(), { kind: "text", value: "Lamp" }, "Lamp"],
+    ["blank text", text(), { kind: "text", value: "" }, ""],
+    ["blank text into a row that is never blank", text({ required: true }), { kind: "text", value: " " }, undefined],
     ["anything into a disabled row", number({ disabled: true }), { kind: "number", value: 4 }, undefined],
     ["an alignment the row offers", alignment(), { kind: "alignment", value: "right" }, "right"],
     ["an unset alignment, which unsets", alignment(), { kind: "alignment", value: null }, null],

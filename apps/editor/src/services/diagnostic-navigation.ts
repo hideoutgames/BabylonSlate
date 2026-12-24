@@ -82,17 +82,20 @@ const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 /**
  * Focus a diagnostic's node. The graph frames a node when its focus changes, so
  * choosing the node the editor already holds (the same row again, after the view
- * moved) clears the focus and focuses it again on the next task.
+ * moved) clears the focus and focuses it again on the next task, unless a newer
+ * one took over in between (`superseded`).
  */
 export async function focusDiagnosticNode(
   host: Pick<SessionReportNavigationHost, "currentFocus" | "setFocusDiagnostic">,
   focus: Diagnostic,
   destinationScopeKey?: string,
+  superseded: () => boolean = () => false,
 ): Promise<void> {
   const held = host.currentFocus();
   if (focus.nodeId && held?.nodeId === focus.nodeId && held.assetGuid === focus.assetGuid) {
     host.setFocusDiagnostic(null);
     await nextTask();
+    if (superseded()) return;
   }
   host.setFocusDiagnostic(focus, destinationScopeKey);
 }
@@ -135,7 +138,8 @@ export async function navigateToSessionReportEntry(
     componentId: entry.componentId,
     memberId: entry.memberId,
   };
-  await focusDiagnosticNode(host, focus, id);
+  await focusDiagnosticNode(host, focus, id, superseded);
+  if (superseded()) return { opened: false, message: `${document.label} was not opened.` };
 
   const fail = (message: string): SessionReportNavigationResult => {
     // The focus, the tab and the log belong to the newer one.

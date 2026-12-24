@@ -208,8 +208,7 @@ const SWITCHER_ACTOR_NAME = "Scene Layer Actor Switcher";
 
 /**
  * Every name Place Actors gives an engine actor before `uniqueSceneActorName` numbers it: the catalog titles of
- * Scenes and Scene Layers, plus the few kinds named otherwise. A Shape takes its lowercase mesh kind, which matches
- * its title ignoring case; asset-made actors take the asset's name.
+ * Scenes and Scene Layers, plus the few kinds named otherwise. Asset-made actors take the asset's name.
  */
 export function placedActorBaseNames(): string[] {
   return [...ENGINE_PLACE_ACTORS, ...OVERLAY_PLACE_ACTORS].map((item) => item.title).concat(EMPTY_ACTOR_NAME, SWITCHER_ACTOR_NAME);

@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { flushTextDrafts } from "./text-draft";
 import { PropertyGrid, type Color4Value, type PropertyRow, type RangeValue, type Vector3Value } from "./property-grid";
 import { mergePropertyRows } from "./merge-property-rows";
 import { EditorReadOnlyContext } from "./editor-read-only";
@@ -98,6 +99,12 @@ describe("PropertyGrid", () => {
     type("");
     expect(input.value).toBe("Camera");
     expect(onChange).toHaveBeenCalledTimes(2);
+    // Nor does it count as text that Save All has to write or Leave Site has to ask about.
+    input.focus();
+    fireEvent.change(input, { target: { value: "" } });
+    let committed = true;
+    act(() => { committed = flushTextDrafts(); });
+    expect(committed).toBe(false);
     expect(onCommit).not.toHaveBeenCalled();
     type("", "Player");
     expect(input.value).toBe("Player");

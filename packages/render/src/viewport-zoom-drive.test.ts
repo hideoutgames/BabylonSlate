@@ -139,6 +139,22 @@ describe("createViewportZoomDrive", () => {
     expect(product()).toBeCloseTo(1.2, 10);
   });
 
+  it("zooms a tap by one step also when a stall runs its first frame before the release", () => {
+    const drive = create();
+    drive.start(1);
+    pump(400);
+    expect(product()).toBeCloseTo(1.2, 10);
+    drive.stop();
+    drain();
+    expect(product()).toBeCloseTo(1.2, 10);
+    // A press that is still held after such a frame catches up with its rate.
+    drive.start(1);
+    pump(200);
+    pump(200);
+    expect(product()).toBeCloseTo(1.2 * 3 ** 0.4, 10);
+    drive.stop();
+  });
+
   it("applies the whole step inside start under instantStep, and a quick release adds nothing", () => {
     const drive = create({ instantStep: () => true });
     drive.start(1);

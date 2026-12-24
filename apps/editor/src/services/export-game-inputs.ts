@@ -1,4 +1,5 @@
 import {
+  CODE_ASSET_TYPE,
   documentKindForAssetType,
   isTimelineClipAssetType,
   prefabTemplateComponents,
@@ -243,6 +244,8 @@ function syncExportedInstances(options: {
     const asset = byGuid.get(guid);
     if (asset) classGraphs[classIdFromClassAsset(asset)] = graph;
   }
+  // Code has no components, and a Class built from it needs to know.
+  for (const asset of options.assets) if (asset.header.type === CODE_ASSET_TYPE) classGraphs[classIdFromClassAsset(asset)] = { nodes: [], edges: [] };
   const templates = instanceTemplatesForDocuments(owners.map(({ document }) => document), {
     classGraphs,
     parentOf: classParentLookup(options.assets),

@@ -627,6 +627,23 @@ describe("DocumentEditingService", () => {
       expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }], [undefined, { text: "HP" }]]);
     });
 
+    it("leaves out the rows of a Class without components when a Scene Undo brings an instance back", async () => {
+      const { documents, editing, open, project } = createEditing();
+      withClassHeaders(project, [{ path: classPath, parentClass: "SceneLayerActor" }]);
+      const classId = await open(classRef, { nodes: [], edges: [] });
+      await open(layerRef, layerWith({ ...placed(), components: [] }));
+      await editing.applyGraphChange(classId, graph([panel]));
+      const layer = documents.getDocument(LAYER_ID)!.content as SerializedScene;
+      expect(rowsOf(documents)).toHaveLength(1);
+      await editing.applySceneChange(LAYER_ID, { ...layer, actors: [] });
+      editing.stepHistory("undo", classId);
+      editing.stepHistory("undo", LAYER_ID);
+      expect(rowsOf(documents)).toEqual([]);
+      // The component is back: so is its row.
+      editing.stepHistory("redo", classId);
+      expect(rowsOf(documents)).toHaveLength(1);
+    });
+
     it("drops the rows a closed Class without components left in an instance, only once its file says it has none", async () => {
       const { documents, editing, files, open, project } = createEditing();
       const read = vi.mocked(project.loadDocument);
@@ -645,6 +662,10 @@ describe("DocumentEditingService", () => {
       // Meter's file is written again, without components.
       files.set("assets/Meter.class.hasset", { nodes: [], edges: [] });
       withClassHeaders(project, [{ path: classPath, parentClass: "Meter" }, { path: "assets/Meter.class.hasset", parentClass: "SceneLayerActor" }]);
+      // A read that fails says nothing, and is tried again.
+      read.mockRejectedValueOnce(new Error("Storage unavailable"));
+      await editing.syncPrefabInstances({ classIds: ["Meter", classIdForGraphPath(classPath)] });
+      expect(rowsOf(documents)).toHaveLength(1);
       await editing.syncPrefabInstances({ classIds: ["Meter", classIdForGraphPath(classPath)] });
       expect(rowsOf(documents)).toEqual([]);
       expect(documents.getDocument(LAYER_ID)!.dirty).toBe(false);

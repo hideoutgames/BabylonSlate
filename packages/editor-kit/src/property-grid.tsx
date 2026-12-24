@@ -605,10 +605,11 @@ function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }
   const deferredRef = useRef(false);
   const cancelledRef = useRef(false);
   const refused = (text: string) => row.required === true && !text.trim();
-  /** Ends the edit as leaving the field does: commits text typed since focus (focus alone is not an edit). */
+  /** Ends the edit as leaving the field does: commits text typed since focus (focus alone is not an edit, nor is a refused blank). */
   const finish = () => {
-    const committing = !row.readOnly && !cancelledRef.current && draft !== null;
-    if (committing && refused(draft)) {
+    const typed = !row.readOnly && !cancelledRef.current && draft !== null;
+    const committing = typed && !refused(draft);
+    if (typed && !committing) {
       if (!deferredRef.current && row.value !== baselineRef.current) row.onChange(baselineRef.current);
     } else if (committing) {
       if (deferredRef.current) row.onChange(draft);

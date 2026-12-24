@@ -41,7 +41,7 @@ When the actor has exactly one capsule [Collider](collider.md), the new Movement
 With **Collider** set to None, the capsule is centred on the actor's origin. An actor whose origin is at its feet, such as the starter Mannequin, then stands half a capsule above the ground. Choose the actor's capsule Collider instead, and Movement moves that capsule: the feet stand on the ground.
 
 - The list shows the capsule Colliders on the same actor, including the ones a Class inherits. Colliders of other shapes are not offered.
-- Movement takes the Collider's radius, height and position, where the components it is under put it, sized by the Collider's and the actor's scale. The capsule always stands upright, so the Collider's rotation is ignored. Friction, Restitution, Is Trigger and the collision settings of the Collider are not used.
+- Movement takes the Collider's radius, height and position, placed and sized as the editor draws it: with the components it is under, and by the actor's scale. The capsule always stands upright, so the Collider's rotation is ignored. Friction, Restitution, Is Trigger and the collision settings of the Collider are not used.
 - Change the capsule by editing the Collider. Radius and Height on Movement are hidden.
 - If the Collider is deleted or changed to another shape, the row shows **Missing Collider**, Movement goes back to its own Radius and Height, and Compiler Results reports it.
 

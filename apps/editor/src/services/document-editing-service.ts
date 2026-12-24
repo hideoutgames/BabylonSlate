@@ -360,12 +360,16 @@ export class DocumentEditingService {
       const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
       if (!result) return;
       // History recorded before a Class or Prefab changed can hold older copies (a whole-Scene step): they follow their templates again.
-      const { scene: next, removed } = syncOpenSceneInstances(result.doc, this.prefabTemplatesForStamping(),
-        doc.removedInstanceRows?.content ?? [], this.componentReturns());
+      const templates = this.prefabTemplatesForStamping();
+      const { scene: next, removed } = syncOpenSceneInstances(result.doc, templates, doc.removedInstanceRows?.content ?? [], this.componentReturns());
       this.documents.updateScene(activeDocumentId, next, removed);
       void this.notifyAppliedCommand(activeDocumentId, content, result.command);
       // Replay runs the step alone, so what followed it is recorded too.
       this.journalCommands(activeDocumentId, result.doc, planSceneChange(result.doc, next));
+      // A Class without a template may have lost its components since, which only a sync settles (`addComponentlessTemplates`).
+      const untemplated = new Set(next.actors.flatMap((actor) =>
+        !actor.prefabGuid && !(actor.classId in templates) && actor.components.some((row) => row.sourceId) ? [actor.classId] : []));
+      if (untemplated.size > 0) void this.syncPrefabInstances({ documentIds: [activeDocumentId], classIds: [...untemplated] });
       return;
     }
     if (isAssetDocumentKind(doc.ref.kind)) {
@@ -429,7 +433,9 @@ export class DocumentEditingService {
     }
     if (unread.size === 0) return;
     await Promise.all([...new Set([...unread.values()].flat())].map((file) => this.readComponentless(file)));
-    await this.syncPrefabInstances({ documentIds: options?.documentIds, classIds: [...unread.keys()] });
+    // A Class with a file that could not be read keeps its rows until a later sync reads it.
+    const read = [...unread].flatMap(([classId, files]) => files.every((file) => this.componentlessFiles.has(file)) ? [classId] : []);
+    if (read.length > 0) await this.syncPrefabInstances({ documentIds: options?.documentIds, classIds: read });
   }
 
   /**
@@ -444,16 +450,18 @@ export class DocumentEditingService {
     { assets, open, parentOf, graphs }: { assets: readonly IndexedAsset[]; open: readonly OpenDocument[] } & ReturnType<DocumentEditingService["classGraphsForPrefabSync"]>,
   ): Map<string, IndexedAsset[]> {
     const unread = new Map<string, IndexedAsset[]>();
+    const settled = new Set<string>();
     for (const { content } of sceneDocs) {
       for (const { classId, prefabGuid, components } of (content as SerializedScene).actors) {
-        if (prefabGuid || templates[classId] || unread.has(classId) || !classIds.has(classId) || !components.some((row) => row.sourceId)) continue;
+        if (prefabGuid || templates[classId] || settled.has(classId) || !classIds.has(classId) || !components.some((row) => row.sourceId)) continue;
+        settled.add(classId);
         const lineage = componentlessLineage({ classId, parentOf, graphs });
         if (!lineage) continue;
         // An open Class's document says all it has, and Code has no components.
         const files = assets.filter((asset) => asset.header.type === "Class" && lineage.includes(classIdFromClassAsset(asset)) &&
           !open.some((doc) => doc.ref.path === asset.path && doc.content));
-        const read = files.filter((file) => !this.componentlessFiles.has(file));
-        if (read.length > 0) unread.set(classId, read);
+        const missing = files.filter((file) => !this.componentlessFiles.has(file));
+        if (missing.length > 0) unread.set(classId, missing);
         else if (files.every((file) => this.componentlessFiles.get(file))) templates[classId] = NO_TEMPLATE;
       }
     }
@@ -461,13 +469,11 @@ export class DocumentEditingService {
   }
 
   private async readComponentless(file: IndexedAsset): Promise<void> {
-    let componentless = false;
     try {
-      componentless = !Array.isArray((await this.project.loadDocument("graph", file.path) as SerializedGraph).components);
+      this.componentlessFiles.set(file, !Array.isArray((await this.project.loadDocument("graph", file.path) as SerializedGraph).components));
     } catch {
-      // An unreadable file says nothing: the rows stay.
+      // An unreadable file says nothing, now: the rows stay.
     }
-    this.componentlessFiles.set(file, componentless);
   }
 
   /**

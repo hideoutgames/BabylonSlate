@@ -115,7 +115,7 @@ export function pastedPropertyValue(row: PropertyRow, entry: PropertyClipboardEn
     case "boolean":
       return kind === "boolean" && typeof value === "boolean" ? value : undefined;
     case "text":
-      return (kind === "text" || kind === "info") && typeof value === "string" ? value : undefined;
+      return (kind === "text" || kind === "info") && typeof value === "string" && (!row.required || value.trim()) ? value : undefined;
     case "enum":
       return (kind === "enum" || kind === "alignment" || kind === "anchor-grid") && row.options.some((option) => option.value === value && !option.disabled) ? value : undefined;
     case "anchor-grid":

@@ -205,14 +205,25 @@ describe("navigateToSessionReportEntry", () => {
       opens.push(() => resolve(cancelled ? undefined : openDocument(ref)));
     });
     const nodes = ["score", "title", "timer"];
-    const results = nodes.map((nodeId) => navigateToSessionReportEntry(entry({ assetGuid: "hud-guid", nodeId }), host));
-    await vi.waitFor(() => expect(opens).toHaveLength(3));
+    const results: Array<ReturnType<typeof navigateToSessionReportEntry>> = [];
+    for (const nodeId of nodes) {
+      results.push(navigateToSessionReportEntry(entry({ assetGuid: "hud-guid", nodeId }), host));
+      await vi.waitFor(() => expect(opens).toHaveLength(results.length));
+    }
     for (const [index, finish] of opens.entries()) {
       finish();
       expect((await results[index]!).opened).toBe(index === 2);
     }
     expect(host.currentFocus()?.nodeId).toBe("timer");
     expect(calls.filter((call) => call.startsWith("log") || call === "clear focus")).toEqual(["log Navigate to node timer"]);
+    // Also when the first of them is the node focused already, which it focuses again a task later.
+    host.openDocument = openDocument;
+    calls.length = 0;
+    const again = navigateToSessionReportEntry(entry({ assetGuid: "hud-guid", nodeId: "timer" }), host);
+    await navigateToSessionReportEntry(entry({ assetGuid: "hero-guid", nodeId: "print" }), host);
+    expect((await again).opened).toBe(false);
+    expect(host.currentFocus()?.nodeId).toBe("print");
+    expect(calls.filter((call) => call.startsWith("open"))).toEqual(["open graph:assets/Hero.class.hasset"]);
     // A tab that opened late leaves the newer one in front too, and an entry without a source takes nothing over.
     const late = fakeHost();
     let finishClass = () => {};

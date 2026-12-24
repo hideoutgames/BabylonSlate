@@ -2,7 +2,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -15,7 +14,7 @@ import {
   documentId,
   labelFromPath,
 } from "@haptic/core";
-import { useDocumentActions, useEditorShellState, useRegistryState } from "./document-context";
+import { useDocumentActions, useRegistryState } from "./document-context";
 import { useValidation } from "./validation-context";
 import {
   documentOpenForTarget,
@@ -34,7 +33,7 @@ interface ProjectSearchContextValue {
   cancelSearchRebuild: () => void;
   pendingTarget: SearchOpenTarget | null;
   clearPendingTarget: () => void;
-  /** Forgets a result whose Scene did not open after all (Cancel at the unsaved Scene's prompt, a load that failed). */
+  /** Forgets a result whose Scene the user did not open after all (Cancel at the unsaved Scene's prompt). */
   dropSearchResult: () => void;
   openSearchResult: (entry: SearchEntry) => Promise<void>;
   /** Shows the Content Browser with the asset selected in its folder, even one that opens as a document. */
@@ -48,7 +47,6 @@ const ProjectSearchContext = createContext<ProjectSearchContextValue | null>(
 export function ProjectSearchProvider({ children }: { children: ReactNode }) {
   const { openDocument, setActiveDocument, getOpenDocuments } = useDocumentActions();
   const { searchIndex, assetRegistry } = useRegistryState();
-  const { sceneDocumentLoading } = useEditorShellState();
   const { setFocusDiagnostic } = useValidation();
   const [pendingTarget, setPendingTarget] = useState<SearchOpenTarget | null>(
     null,
@@ -123,17 +121,6 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
     // The node it would have opened at, stored for the Scene that stays closed.
     setFocusDiagnostic(null);
   }, [setFocusDiagnostic]);
-
-  // The result's Scene did not load and its dialog was dismissed: it must not take over when that Scene opens later.
-  // Until then it waits, so the dialog's Retry still shows it.
-  useEffect(() => {
-    const target = latestRef.current.pendingTarget;
-    if (sceneDocumentLoading || !target) return;
-    const dest = documentOpenForTarget(target);
-    if (dest.kind !== "scene" && dest.kind !== "scene-layer") return;
-    const id = documentId({ kind: dest.kind, path: dest.path });
-    if (!getOpenDocuments().some((doc) => doc.id === id)) dropSearchResult();
-  }, [dropSearchResult, getOpenDocuments, sceneDocumentLoading]);
 
   const openSearchResult = useCallback(
     async (entry: SearchEntry) => {

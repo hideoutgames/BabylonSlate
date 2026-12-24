@@ -123,8 +123,8 @@ describe("authoredOccluders2D", () => {
       const riderPlay = sync.bodyLightOutlines(world.findActor("rider")!);
       expect(riderPlay).toHaveLength(1);
       expect(rounded(authoredOccluders2D(rider, assets, true).bodyShapes)).toEqual(rounded(riderPlay));
-      // The capsule stands where the Collider is once its Sprite has moved, turned and scaled it: 0.4 wide either side of
-      // -0.25 + 0.25, and (0.3 + 0.2) * 2 up and down from 0.75 + 0.5 * 2.
+      // The capsule stands where the Collider is once its Sprite has moved, turned and scaled it: 0.4 either side of
+      // 0.25 - 0.25 * 2, and (0.3 + 0.2) * 2 up and down from 0.75 + 0.5 * 2.
       const extent = (axis: 0 | 1) => {
         const values = riderPlay[0]!.points.filter((_, index) => index % 2 === axis);
         return [Math.min(...values), Math.max(...values)].map((value) => Math.round(value * 1e3) / 1e3);

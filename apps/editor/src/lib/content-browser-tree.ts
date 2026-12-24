@@ -87,7 +87,8 @@ export function filterFolderTreeRows<T extends { path: string; label: string }>(
   for (const row of rows) {
     if (
       row.label.toLowerCase().includes(needle) ||
-      row.path.toLowerCase().includes(needle)
+      row.path.toLowerCase().includes(needle) ||
+      folderPathLabel(row.path).toLowerCase().includes(needle)
     ) {
       matching.add(row.path);
     }

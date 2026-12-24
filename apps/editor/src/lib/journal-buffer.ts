@@ -1,5 +1,7 @@
 import {
   coalesceJournalLines,
+  journalCheckpointLine,
+  journalDiscardLine,
   serializeJournalLine,
   type JournalLine,
 } from "@haptic/edit";
@@ -108,6 +110,16 @@ export class JournalBuffer {
     if (this.paused.has(projectGuid)) return;
     this.paused.add(projectGuid);
     this.onPausedChange(projectGuid, true);
+  }
+
+  /**
+   * Follows a write of `doc`'s file, which `doc.dirty` already compares with. Left clean it has nothing to recover. One
+   * edited since the write began is recorded whole: an Undo in between left it at the content before the write, which
+   * dropped the records of what the file holds now.
+   */
+  fileWritten(projectGuid: string, doc: { id: string; content: unknown; dirty: boolean }): void {
+    const at = new Date().toISOString();
+    this.append(projectGuid, doc.dirty ? journalCheckpointLine(doc.id, doc.content, at) : journalDiscardLine(doc.id, at));
   }
 
   append(projectGuid: string, line: JournalLine): void {

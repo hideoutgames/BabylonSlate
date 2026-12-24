@@ -696,7 +696,9 @@ function syncAuthoredOccluders(scene: Scene, state: AuthoredState, sceneData: Se
   const m = world.m;
   const pose = { scale: { x: Math.hypot(m[0]!, m[1]!), y: Math.hypot(m[4]!, m[5]!) }, angle: Math.atan2(m[1]!, m[0]!) };
   const bodyPosed = colliders2D && actor.components.some((component) => component.classId === "BlockingVolumeComponent" || component.classId === "MovementComponent");
-  const source = JSON.stringify([casters, colliders2D, bodyPosed ? pose : null]);
+  // A component of another kind above a caster (a Mesh, a Spring Arm) moves it too.
+  const placed = casters.map((component) => component.parentId ? authoredComponentActorTransform(actor, component) : null);
+  const source = JSON.stringify([casters, placed, colliders2D, bodyPosed ? pose : null]);
   let entry = state.occluders2D.get(actor.id);
   if (!entry) { entry = { group: new Occluder2DGroup(scene), source: "", assets: [] }; state.occluders2D.set(actor.id, entry); }
   if (entry.source !== source || entry.assets.length !== used.length || entry.assets.some((asset, index) => asset !== used[index])) {

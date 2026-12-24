@@ -120,7 +120,8 @@ export function createViewportZoomDrive(
     lastTime = time;
     elapsed += dt;
     let target = elapsed * RATE_LOG_PER_SECOND;
-    if (!held && target > TAP_LOG) target = TAP_LOG;
+    // A tap ends at exactly one step, so no frame passes it before the release has had its say (a stall can hold that back).
+    if ((!held || applied < TAP_LOG) && target > TAP_LOG) target = TAP_LOG;
     const delta = target - applied;
     if (delta > 0) {
       controller.zoom(Math.exp(direction * delta));
