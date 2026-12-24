@@ -25,8 +25,8 @@ export type ViewportDropApi = {
   containsClientPoint(clientX: number, clientY: number): boolean;
   /**
    * Where a new actor dropped at a client point goes: with Place on Surfaces in
-   * 3D, the surface a trace from the camera hits within the Placement Trace
-   * Distance (or the trace's end); otherwise the view plane. Null without a
+   * 3D, the surface, else the grid, a trace from the camera hits within the
+   * Placement Trace Distance (or the trace's end); otherwise the view plane. Null without a
    * laid-out viewport.
    */
   placementAtClient(clientX: number, clientY: number): SurfacePlacement | null;

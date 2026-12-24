@@ -37,11 +37,38 @@ describe("traceSurfacePlacement", () => {
     expect(placed.normal?.map((v) => +v.toFixed(5))).toEqual([0, 1, 0]);
   });
 
-  it("ends at the max distance with no normal when nothing is in range", () => {
+  it("ends at the max distance with no normal when neither a surface nor the grid is in range", () => {
     const scene = sceneWithGround();
     const placed = traceSurfacePlacement(scene, new Vector3(0, 5, 0), down, 3);
     expect(placed.position.map((v) => +v.toFixed(5))).toEqual([0, 2, 0]);
     expect(placed.normal).toBeNull();
+    const sky = traceSurfacePlacement(scene, new Vector3(0, 5, 0), new Vector3(0, 0.6, 0.8), 10);
+    expect(sky.position.map((v) => +v.toFixed(5))).toEqual([0, 11, 8]);
+    expect(sky.normal).toBeNull();
+    const level = traceSurfacePlacement(scene, new Vector3(0, 0, 50), new Vector3(0, 0, 1), 10);
+    expect(level.position).toEqual([0, 0, 60]);
+    expect(level.normal).toBeNull();
+  });
+
+  it("stands on the grid where nothing else is under the pointer, seen from above or below", () => {
+    const scene = sceneWithGround();
+    // Past the ground's edge.
+    const above = traceSurfacePlacement(scene, new Vector3(0, 6, 20), new Vector3(0, -0.6, 0.8), 25);
+    expect(above.position[1]).toBe(0);
+    expect(above.position.map((v) => +v.toFixed(5))).toEqual([0, 0, 28]);
+    expect(above.normal).toEqual([0, 1, 0]);
+    const below = traceSurfacePlacement(scene, new Vector3(0, -6, 20), new Vector3(0, 0.6, 0.8), 25);
+    expect(below.position.map((v) => +v.toFixed(5))).toEqual([0, 0, 28]);
+    expect(below.normal).toEqual([0, 1, 0]);
+  });
+
+  it("lands on a surface below the grid rather than on the grid above it", () => {
+    const scene = sceneWithGround();
+    const cellar = MeshBuilder.CreateBox("cellar", { width: 4, height: 1, depth: 4 }, scene);
+    cellar.position.set(30, -3.5, 0);
+    cellar.computeWorldMatrix(true);
+    const placed = traceSurfacePlacement(scene, new Vector3(30, 5, 0), down, 25);
+    expect(placed.position.map((v) => +v.toFixed(5))).toEqual([30, -3, 0]);
   });
 
   it("hits a wall and faces its normal back toward the trace", () => {
@@ -86,6 +113,14 @@ describe("calculateSurfaceRestTransforms", () => {
     const box = MeshBuilder.CreateBox("box", { size: 1 }, scene);
     const [change] = restOne(box, [0, 0, 0], [0, 1, 0]);
     expect(change!.position.map((v) => +v.toFixed(5))).toEqual([0, 0.5, 0]);
+  });
+
+  it("stands a box dropped on the bare grid on it", () => {
+    const scene = sceneWithGround();
+    const placed = traceSurfacePlacement(scene, new Vector3(40, 6, 0), down, 25);
+    const box = MeshBuilder.CreateBox("box", { size: 2 }, scene);
+    box.position.set(...placed.position);
+    expect(restOne(box, placed.position, placed.normal!)[0]!.position.map((v) => +v.toFixed(5))).toEqual([40, 1, 0]);
   });
 
   it("pushes a box out of a wall along the wall's normal", () => {

@@ -755,8 +755,8 @@ export interface EditorTools {
   worldPositionAtViewCenter: () => [number, number, number];
   /**
    * Placement under a client coordinate: in 3D a trace from the camera through
-   * the point against visible world meshes, up to `maxDistance`; null when the
-   * canvas has no layout size. 2D keeps `worldPositionAtClient`.
+   * the point against visible world meshes, then the grid, up to `maxDistance`;
+   * null when the canvas has no layout size. 2D keeps `worldPositionAtClient`.
    */
   surfacePlacementAtClient: (clientX: number, clientY: number, maxDistance: number) => SurfacePlacement | null;
   /** Placement traced along the middle of the view, as `surfacePlacementAtClient`. */
