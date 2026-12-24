@@ -383,6 +383,7 @@ test("large project route", async ({ page }, testInfo) => {
   await imports("import-model", [{ name: "GridModel.glb", mimeType: "model/gltf-binary", buffer: gridGlb(700) }]);
   const tile = async (assetPath: string) => {
     await openContentBrowser(page);
+    await page.getByTestId("content-browser-search").fill("");
     await selectContentBrowserAssetsFolder(page);
     const segments = assetPath.split("/");
     for (let index = 1; index < segments.length - 1; index += 1)

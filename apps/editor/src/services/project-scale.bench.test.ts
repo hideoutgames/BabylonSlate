@@ -4,11 +4,10 @@ import { Session, type Profiler } from "node:inspector/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { documentKindForAssetType, isStorageNotFound, SourceRevisionChangedError, type AssetDocumentKind } from "@haptic/core";
-import { readProjectTree, textureEncodeSize } from "@haptic/assets";
-import { decodeStraightAlphaPng, resizeStraightAlpha } from "../../../../packages/assets/src/straight-alpha-png";
+import { defaultExportPreset, documentKindForAssetType, isStorageNotFound, PROJECT_FILE, SourceRevisionChangedError, type AssetDocumentKind, type ProjectDocument } from "@haptic/core";
+import { readProjectTree } from "@haptic/assets";
 import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
-import { createNodeBasisEncodeFn } from "@haptic/assets/test-support/node-basis-encode";
+import { createNodePngEncodeFn } from "@haptic/assets/test-support/node-basis-encode";
 import { ElectronStorageAdapter, MemoryStorageAdapter, type ElectronProjectBridge } from "@haptic/vfs";
 import { NodeStorageAdapter } from "@haptic/vfs/node";
 import { largeProjectCopies } from "../testing/large-project";
@@ -106,13 +105,7 @@ describe.skipIf(!ENABLED)("project cost by size", () => {
   beforeAll(async () => {
     engine = await engineContentStorage();
     // Really encoded, so the browser route can open and play what is generated here.
-    const encode = createNodeBasisEncodeFn((source, settings) => {
-      const image = decodeStraightAlphaPng(source);
-      if (!image) throw new Error("Only a PNG is encoded here; the Texture keeps its source.");
-      const size = textureEncodeSize(image.width, image.height, settings);
-      return { rgba: resizeStraightAlpha(image.rgba, image.width, image.height, size), width: size.width, height: size.height };
-    });
-    const project = new ProjectService(starter, { encode });
+    const project = new ProjectService(starter, { encode: createNodePngEncodeFn() });
     project.setEnginePluginStorage(engine);
     await project.createEmptyProject("FeatureTest", { kind: "feature-test" });
     await project.textureEncodesIdle();
@@ -127,13 +120,18 @@ describe.skipIf(!ENABLED)("project cost by size", () => {
   /** The generated project on disk, made once per size; a copy of it is opened, so a kept one stays as generated. */
   async function generate(copies: number): Promise<string> {
     const root = join(folder, `copies-${copies}`);
-    if ((await readdir(root).catch(() => [])).includes("project.json")) return root;
+    if ((await readdir(root).catch((): string[] => [])).includes("project.json")) return root;
     const write = async (path: string, bytes: Uint8Array) => {
       await mkdir(dirname(join(root, path)), { recursive: true });
       await writeFile(join(root, path), bytes);
     };
     for await (const file of largeProjectCopies(starter, copies)) await write(file.path, file.bytes);
     for (const file of await readProjectTree(starter)) await write(file.path, file.data);
+    // Every copy's Scenes ship, so the export's file budget grows with them.
+    const manifest = JSON.parse(await starter.readText(PROJECT_FILE)) as ProjectDocument;
+    const presets = manifest.settings.exportPresets.length > 0 ? manifest.settings.exportPresets : [defaultExportPreset()];
+    manifest.settings.exportPresets = presets.map((preset) => ({ ...preset, fileCountWarn: 100_000, fileCountFail: 100_000 }));
+    await write(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(manifest, null, 2)));
     return root;
   }
 

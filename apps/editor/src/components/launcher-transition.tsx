@@ -78,9 +78,15 @@ const OPEN_FADE_FALLBACK_MS = 650;
 
 export function LauncherTransitionProvider({
   route,
+  onOpening,
   children,
 }: {
   route: string;
+  /**
+   * A project's files are being read (Opening Project), so the editor shows next. Not called while one is created: what
+   * this loads may reload the page when it fails (`installPreloadErrorReload`), which must not cut a creation short.
+   */
+  onOpening?: () => void;
   children: ReactNode;
 }) {
   const reducedMotion = useReducedMotion();
@@ -158,6 +164,10 @@ export function LauncherTransitionProvider({
         : current,
     );
   }, []);
+  const opening = transition !== null && !transition.boot && transition.target === "editor" && transition.phase === "opening";
+  useEffect(() => {
+    if (opening) onOpening?.();
+  }, [onOpening, opening]);
   const version = getBuildLabel();
   useEffect(() => {
     if (!transition) return;

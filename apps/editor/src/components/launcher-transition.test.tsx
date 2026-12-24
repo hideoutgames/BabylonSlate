@@ -89,6 +89,27 @@ function finishTransition(element: Element, propertyName = "opacity") {
 }
 
 describe("Launcher Transition", () => {
+  it("asks for the editor's code once a project is being read, never at boot or while one is still being created", () => {
+    const onOpening = vi.fn();
+    let controls!: ReturnType<typeof useLauncherTransition>;
+    function RouteContent() {
+      controls = useLauncherTransition();
+      return null;
+    }
+    render(<LauncherTransitionProvider route="home" onOpening={onOpening}><RouteContent /></LauncherTransitionProvider>);
+    act(() => controls.ready("home"));
+    advance(2600);
+    act(() => controls.begin("New Project", "creating"));
+    act(() => controls.setProgress(40));
+    expect(onOpening).not.toHaveBeenCalled();
+    act(() => controls.setPhase("opening"));
+    expect(onOpening).toHaveBeenCalledTimes(1);
+
+    act(() => controls.settle());
+    act(() => controls.begin("Listed Project"));
+    expect(onOpening).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the minimum loading time but immediately enables a ready route with reduced motion", () => {
     setReducedMotion(true);
     const launcher = renderTransition();

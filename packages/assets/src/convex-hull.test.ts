@@ -97,3 +97,15 @@ describe("convexHull3d", () => {
     );
   });
 });
+
+describe("near-duplicate points", () => {
+  it("keeps the first of the points closer than 1e-7 and every point farther apart, wherever they lie", () => {
+    // Offsets that put a pair on both sides of any grid border, on either side of zero.
+    for (const at of [0, 1, -1, 8e-7, -8e-7, 123.4567, -98765.4321]) {
+      const near = { x: at + 4e-8, y: 0, z: -4e-8 };
+      const apart = { x: at + 4e-7, y: 0, z: 0 };
+      expect(convexHullMesh([{ x: at, y: 0, z: 0 }, near, apart, { x: at, y: 0, z: 0 }, { x: NaN, y: 0, z: 0 }]).vertices)
+        .toEqual([{ x: at, y: 0, z: 0 }, apart]);
+    }
+  });
+});

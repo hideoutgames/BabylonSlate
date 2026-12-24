@@ -1,6 +1,7 @@
 import {
   canUseWorkerEncode,
   createWorkerEncodeFn,
+  createWorkerEncodePool,
   encodeJobMayWrite,
   EncodeQueue,
   isAssetSourceRevisionChanged,
@@ -17,6 +18,7 @@ import {
 import { processAreaEmissionInWorker } from "@haptic/assets/area-emission-client";
 import { decodeStraightAlphaInWorker } from "@haptic/assets/straight-alpha-client";
 import { convertHdrEnvironmentOffMainThread } from "@haptic/assets/import-worker-client";
+import { isAppleMobileOperatingSystem, isMobilePlatform } from "@haptic/vfs";
 import { onEncodeQueuePause } from "./encode-queue-pause";
 import { isProjectWritesLocked, type ProjectWriteAdmission } from "./project-write-admission";
 import { committedKtx2Sha256 } from "./project-document-meta";
@@ -29,6 +31,17 @@ export interface TextureEncodingOptions {
   encode?: EncodeFn;
   processAreaEmission?: AreaEmissionProcessor;
   createWorkerEncode?: () => WorkerEncode | null;
+}
+
+/**
+ * Textures encoded at once. Each takes a core for seconds (a 2048 px one about 15 s on a fast desktop) and about 200 MB,
+ * so a desktop gives them half its cores and leaves the rest to the editor, a computer with little memory gives two, and
+ * a phone or tablet one: iOS ends a page that takes that much.
+ */
+function textureEncodeLanes(): number {
+  if (isMobilePlatform() || isAppleMobileOperatingSystem()) return 1;
+  const { hardwareConcurrency = 2, deviceMemory = 8 } = navigator as Navigator & { deviceMemory?: number };
+  return Math.max(1, Math.min(deviceMemory < 8 ? 2 : 6, Math.floor(hardwareConcurrency / 2)));
 }
 
 /** What the texture pipeline reads from the project session that owns it. */
@@ -58,11 +71,11 @@ export class ProjectTextureEncoding {
   private encodingSnapshot: ReadonlySet<string> = new Set();
   private externalEncodePause = false;
   readonly queue: EncodeQueue;
-  /** The encode result being committed, which Close Project lets finish in its own folder. */
-  private textureCommit: Promise<unknown> | null = null;
+  /** The encode results being committed, which Close Project lets finish in its own folder. */
+  private readonly textureCommits = new Set<Promise<unknown>>();
   /**
    * Texture state writes in flight (a failed encode's `encode_failed`, a retry's
-   * `pending`), which Close Project lets finish in their own folder like `textureCommit`.
+   * `pending`), which Close Project lets finish in their own folder like `textureCommits`.
    */
   private readonly textureStateWrites = new Set<Promise<unknown>>();
   private readonly emissionJobs = new Set<AbortController>();
@@ -101,11 +114,14 @@ export class ProjectTextureEncoding {
     const { writeAdmission } = host;
     this.configuredEncode = options.encode;
     this.processAreaEmission = options.processAreaEmission ?? processAreaEmissionInWorker;
+    // The caller's own encoder, and the stub of a host without workers, take one Texture at a time.
+    const lanes = options.encode || !canUseWorkerEncode() ? 1 : textureEncodeLanes();
     this.createWorkerEncode = options.createWorkerEncode ?? (() =>
       canUseWorkerEncode()
-        ? createWorkerEncodeFn({ workerUrl: editorEncodeWorkerUrl(), decodeStraightAlpha: decodeStraightAlphaInWorker })
+        ? createWorkerEncodePool(lanes, () => createWorkerEncodeFn({ workerUrl: editorEncodeWorkerUrl(), decodeStraightAlpha: decodeStraightAlphaInWorker }))
         : null);
     this.queue = new EncodeQueue({
+      concurrency: lanes,
       // The signal aborts a timed-out job, so the worker encoder can end a hung encode.
       encode: (source, settings, mime, signal) =>
         (this.configuredEncode ?? this.workerEncode ?? stubEncodeKtx2)(
@@ -133,10 +149,8 @@ export class ProjectTextureEncoding {
           if (!registry) { succeeded = true; return; }
           const session = host.sourceSession();
           const commit = registry.commitCompressedTexture(result);
-          this.textureCommit = commit;
-          const committedHere = await commit.finally(() => {
-            if (this.textureCommit === commit) this.textureCommit = null;
-          });
+          this.textureCommits.add(commit);
+          const committedHere = await commit.finally(() => { this.textureCommits.delete(commit); });
           if (!committedHere) {
             // A refused commit (a guarded job, or one a newer request replaced)
             // leaves the committed file unchanged.
@@ -266,7 +280,7 @@ export class ProjectTextureEncoding {
     // A KTX2 commit already writing must finish before the shared storage is
     // released: the next project would reuse it, and the late write would land
     // in that project's folder. The session bump ends its follow-up work.
-    await this.textureCommit?.catch(() => {});
+    await Promise.allSettled([...this.textureCommits]);
     // So must a state write already running (a failed encode's, a retry's):
     // none starts once the queue is cleared, but a retry may begin meanwhile.
     while (this.textureStateWrites.size > 0) await Promise.allSettled([...this.textureStateWrites]);

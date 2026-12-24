@@ -61,40 +61,47 @@ function volume6(
 
 /**
  * Finite points with near-duplicates (within `eps`) dropped, in input order.
- * Kept points are bucketed in an `eps` grid, so each point is compared only
- * with the kept points in its own and neighbouring cells.
+ * Kept points are chained in a hash table by the cell of a grid coarser than
+ * `eps`, so a point looks into its own cell, and into a neighbour only when it
+ * lies that close to it. A chain may mix cells: the distance decides. A dense
+ * model repeats each vertex in every triangle around it, millions in all.
  */
 function uniquePoints(points: readonly HullVec3[], eps = 1e-7): HullVec3[] {
   const out: HullVec3[] = [];
   const eps2 = eps * eps;
-  const cells = new Map<string, HullVec3[]>();
+  const cell = eps * 8;
+  const reach = eps * 2;
+  const buckets = 2 ** Math.ceil(Math.log2(points.length + 2));
+  const heads = new Int32Array(buckets).fill(-1);
+  const next = new Int32Array(points.length);
+  const bucketOf = (x: number, y: number, z: number) => {
+    const mixed = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
+    return (mixed ^ (mixed >>> 15)) & (buckets - 1);
+  };
   for (const point of points) {
-    if (
-      !Number.isFinite(point.x) ||
-      !Number.isFinite(point.y) ||
-      !Number.isFinite(point.z)
-    ) {
-      continue;
-    }
-    const cx = Math.floor(point.x / eps);
-    const cy = Math.floor(point.y / eps);
-    const cz = Math.floor(point.z / eps);
+    const { x, y, z } = point;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    const x1 = Math.floor((x + reach) / cell);
+    const y1 = Math.floor((y + reach) / cell);
+    const z1 = Math.floor((z + reach) / cell);
     let duplicate = false;
-    for (let dx = -1; dx <= 1 && !duplicate; dx++) {
-      for (let dy = -1; dy <= 1 && !duplicate; dy++) {
-        for (let dz = -1; dz <= 1 && !duplicate; dz++) {
-          duplicate = cells.get(`${cx + dx},${cy + dy},${cz + dz}`)
-            ?.some((existing) => dist2(existing, point) <= eps2) ?? false;
+    for (let cx = Math.floor((x - reach) / cell); cx <= x1 && !duplicate; cx++) {
+      for (let cy = Math.floor((y - reach) / cell); cy <= y1 && !duplicate; cy++) {
+        for (let cz = Math.floor((z - reach) / cell); cz <= z1 && !duplicate; cz++) {
+          for (let kept = heads[bucketOf(cx, cy, cz)]!; kept >= 0; kept = next[kept]!) {
+            if (dist2(out[kept]!, point) <= eps2) {
+              duplicate = true;
+              break;
+            }
+          }
         }
       }
     }
     if (duplicate) continue;
-    const kept = { x: point.x, y: point.y, z: point.z };
-    out.push(kept);
-    const key = `${cx},${cy},${cz}`;
-    const cell = cells.get(key);
-    if (cell) cell.push(kept);
-    else cells.set(key, [kept]);
+    const bucket = bucketOf(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell));
+    next[out.length] = heads[bucket]!;
+    heads[bucket] = out.length;
+    out.push({ x, y, z });
   }
   return out;
 }
@@ -109,6 +116,40 @@ function orientOutward(
     return { a: face.a, b: face.c, c: face.b };
   }
   return face;
+}
+
+/** A hull face with what every remaining point is tested against, computed once. */
+interface HullPlane extends Face {
+  normal: HullVec3;
+  origin: HullVec3;
+  /** A point farther out than this sees the face; none sees a face without area. */
+  limit: number;
+}
+
+function hullPlane(points: readonly HullVec3[], face: Face, interior: HullVec3): HullPlane {
+  const { a, b, c } = orientOutward(points, face, interior);
+  const normal = faceNormal(points, { a, b, c });
+  const n2 = len2(normal);
+  return { a, b, c, normal, origin: points[a]!, limit: n2 < EPS ? Infinity : Math.sqrt(n2) * 1e-6 };
+}
+
+/** Normal, origin and limit of one plane in `packPlanes`. */
+const PLANE_VALUES = 7;
+
+function packPlanes(faces: readonly HullPlane[]): Float64Array {
+  const packed = new Float64Array(faces.length * PLANE_VALUES);
+  for (let f = 0; f < faces.length; f++) {
+    const { normal, origin, limit } = faces[f]!;
+    const at = f * PLANE_VALUES;
+    packed[at] = normal.x;
+    packed[at + 1] = normal.y;
+    packed[at + 2] = normal.z;
+    packed[at + 3] = origin.x;
+    packed[at + 4] = origin.y;
+    packed[at + 5] = origin.z;
+    packed[at + 6] = limit;
+  }
+  return packed;
 }
 
 function initialTetrahedron(
@@ -225,24 +266,22 @@ function buildHullFaces(points: readonly HullVec3[]): Face[] {
     y: (cloud[i0]!.y + cloud[i1]!.y + cloud[i2]!.y + cloud[i3]!.y) / 4,
     z: (cloud[i0]!.z + cloud[i1]!.z + cloud[i2]!.z + cloud[i3]!.z) / 4,
   };
-  let faces: Face[] = [
-    orientOutward(cloud, { a: i0, b: i1, c: i2 }, interior),
-    orientOutward(cloud, { a: i0, b: i2, c: i3 }, interior),
-    orientOutward(cloud, { a: i0, b: i3, c: i1 }, interior),
-    orientOutward(cloud, { a: i1, b: i3, c: i2 }, interior),
+  let faces: HullPlane[] = [
+    hullPlane(cloud, { a: i0, b: i1, c: i2 }, interior),
+    hullPlane(cloud, { a: i0, b: i2, c: i3 }, interior),
+    hullPlane(cloud, { a: i0, b: i3, c: i1 }, interior),
+    hullPlane(cloud, { a: i1, b: i3, c: i2 }, interior),
   ];
+  // The faces' planes side by side, for the loop that every point of the cloud runs over every face.
+  let planes = packPlanes(faces);
   const used = new Set(tetra);
   for (let index = 0; index < cloud.length; index++) {
     if (used.has(index)) continue;
-    const point = cloud[index]!;
+    const { x, y, z } = cloud[index]!;
     const visible: number[] = [];
-    for (let f = 0; f < faces.length; f++) {
-      const face = faces[f]!;
-      const n = faceNormal(cloud, face);
-      const n2 = len2(n);
-      if (n2 < EPS) continue;
-      if (dot(n, sub(point, cloud[face.a]!)) > Math.sqrt(n2) * 1e-6) {
-        visible.push(f);
+    for (let at = 0; at < planes.length; at += PLANE_VALUES) {
+      if (planes[at]! * (x - planes[at + 3]!) + planes[at + 1]! * (y - planes[at + 4]!) + planes[at + 2]! * (z - planes[at + 5]!) > planes[at + 6]!) {
+        visible.push(at / PLANE_VALUES);
       }
     }
     if (visible.length === 0) continue;
@@ -261,8 +300,9 @@ function buildHullFaces(points: readonly HullVec3[]): Face[] {
     }
     faces = faces.filter((_, f) => !visibleSet.has(f));
     for (const [a, b] of edgeCount.values()) {
-      faces.push(orientOutward(cloud, { a, b, c: index }, interior));
+      faces.push(hullPlane(cloud, { a, b, c: index }, interior));
     }
+    planes = packPlanes(faces);
     used.add(index);
   }
   return faces;

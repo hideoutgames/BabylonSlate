@@ -437,6 +437,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         if (!assetRegistry || !found) throw new Error(`Asset is unavailable: ${asset.guid}`);
         const document = await readStoredAssetDocument(assetRegistry.storageFor(found.rootId), found.path, {
           blobs: assetRegistry.blobsFor(found.rootId),
+          sizeHint: found.locator?.totalSize,
         });
         return document.payload;
       },
