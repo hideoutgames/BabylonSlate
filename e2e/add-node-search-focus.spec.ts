@@ -92,6 +92,7 @@ test("the graph has the focus back once the Add Node menu it opened closes, and 
 
   // Picked with the mouse, so the last press was in the menu and not on the canvas.
   await page.mouse.dblclick(point.x, point.y);
+  await expect(page.getByTestId("node-palette-search")).toBeFocused();
   await page.keyboard.type("Delay");
   await page.getByTestId("node-palette-item-timers.delay").click();
   await expect(nodes).toHaveCount(2);
