@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -301,7 +302,8 @@ describe("projected decal pass", () => {
   });
 
   describe("drawing", () => {
-    type Uploads = { rows: Record<string, number[]>; matrices: Record<string, number[]>; camera: number[] | null; events: string[] };
+    /** `rows`: what the drawn batch's instance attributes held as it drew; `sent`: how often a buffer was written. */
+    type Uploads = { rows: Record<string, number[]>; sent: number; matrices: Record<string, number[]>; camera: number[] | null; events: string[] };
 
     /** A real Decal Material, compiled and built. */
     async function compiledDecal(scene: Scene, blendMode: MaterialBlendMode = "translucent"): Promise<Material> {
@@ -313,13 +315,20 @@ describe("projected decal pass", () => {
       return compiled.material;
     }
 
+    /** What each GPU buffer was last written with: a context that was lost has none of it. */
+    const gpu = new Map<unknown, Float32Array>();
+
     /** Draws `scene`'s decals through a stand-in render context, recording what the draw uploads. */
     async function drawDecals(scene: Scene, camera: FreeCamera): Promise<Uploads> {
-      const { VertexBuffer } = await import("@babylonjs/core/Buffers/buffer");
+      const { Buffer } = await import("@babylonjs/core/Buffers/buffer");
       const { Effect } = await import("@babylonjs/core/Materials/effect");
-      const uploads: Uploads = { rows: {}, matrices: {}, camera: null, events: [] };
-      vi.spyOn(VertexBuffer.prototype, "updateDirectly").mockImplementation(function (this: InstanceType<typeof VertexBuffer>, data) {
-        uploads.rows[this.getKind()] = Array.from(data as Float32Array);
+      const uploads: Uploads = { rows: {}, sent: 0, matrices: {}, camera: null, events: [] };
+      vi.spyOn(Buffer.prototype, "updateDirectly").mockImplementation(function (this: InstanceType<typeof Buffer>, data, offset, vertexCount) {
+        const floats = data as Float32Array, count = vertexCount === undefined ? floats.length : vertexCount * (this.byteStride / 4);
+        const held = gpu.get(this.getBuffer()) ?? new Float32Array(floats.length);
+        held.set(floats.subarray(0, count), offset);
+        gpu.set(this.getBuffer(), held);
+        uploads.sent += 1;
       });
       vi.spyOn(Effect.prototype, "setMatrix").mockImplementation(function (this: InstanceType<typeof Effect>, name: string, matrix) {
         uploads.matrices[name] = Array.from(matrix.asArray());
@@ -332,7 +341,16 @@ describe("projected decal pass", () => {
       const engine = scene.getEngine();
       vi.spyOn(engine, "setState").mockImplementation((_culling, _offset, _force, reverseSide) => { uploads.events.push(`cull:${reverseSide ? "cw" : "ccw"}`); });
       vi.spyOn(engine, "setAlphaMode").mockImplementation((mode) => { uploads.events.push(`alpha:${mode}`); });
-      vi.spyOn(engine, "drawElementsType").mockImplementation((_fill, _start, _count, instances) => { uploads.events.push(`draw:${instances}`); });
+      let bound: Record<string, VertexBuffer | null> = {};
+      vi.spyOn(engine, "bindBuffers").mockImplementation((buffers) => { bound = buffers; });
+      vi.spyOn(engine, "drawElementsType").mockImplementation((_fill, _start, _count, instances = 1) => {
+        uploads.events.push(`draw:${instances}`);
+        for (const [name, buffer] of Object.entries(bound)) {
+          if (!buffer?.getIsInstanced()) continue;
+          const held = gpu.get(buffer.getBuffer()), stride = buffer.byteStride / 4, offset = buffer.byteOffset / 4;
+          uploads.rows[name] = Array.from({ length: instances * 4 }, (_, index) => held?.[Math.floor(index / 4) * stride + offset + index % 4] ?? 0);
+        }
+      });
       const context = { setTextureSamplingMode: vi.fn(), bindTextureHandle: vi.fn(), _applyRenderTarget: vi.fn() } as unknown as FrameGraphRenderContext;
       scene.activeCamera = camera;
       scene.updateTransformMatrix();
@@ -395,6 +413,36 @@ describe("projected decal pass", () => {
       expect(back.x).toBeCloseTo(0, 3);
       expect(back.y).toBeCloseTo(-2, 3);
       expect(back.z).toBeCloseTo(10, 3);
+    });
+
+    it("writes its rows only where a decal changed since they were last written, and all of them in a restored context", async () => {
+      const scene = testScene();
+      const material = await compiledDecal(scene);
+      setDecalMaterialSource(scene, { resolve: () => material });
+      await warmDecalMaterials(scene, [material]);
+      const camera = cameraAt(scene);
+      const nodes = [-1, 1].map((x) => {
+        const node = new TransformNode(`decal ${x}`, scene);
+        node.position.x = x;
+        upsertDecals(scene, node.name, node, decalBindings([{ id: "d", classId: DECAL_CLASS_ID, properties: { materialGuid: "stain" } }]));
+        return node;
+      });
+      const draw = async () => {
+        vi.restoreAllMocks();
+        const { sent, rows, events } = await drawDecals(scene, camera);
+        expect(events).toContain("draw:2");
+        return { sent, x: [rows.decalWorld3![0], rows.decalWorld3![4]] };
+      };
+      expect(await draw()).toEqual({ sent: 1, x: [-1, 1] });
+      expect(await draw()).toEqual({ sent: 0, x: [-1, 1] });
+      nodes[1]!.position.x = 1.5;
+      nodes[1]!.computeWorldMatrix(true);
+      expect(await draw()).toEqual({ sent: 1, x: [-1, 1.5] });
+      expect(await draw()).toEqual({ sent: 0, x: [-1, 1.5] });
+      const engine = scene.getEngine();
+      engine.onContextRestoredObservable.notifyObservers(engine);
+      expect(await draw()).toEqual({ sent: 1, x: [-1, 1.5] });
+      expect(await draw()).toEqual({ sent: 0, x: [-1, 1.5] });
     });
 
     it("draws each Material's batch with its own alpha mode, and a mirrored decal's with the other face culled", async () => {

@@ -1440,8 +1440,8 @@ it.each([
   const detach = renderer.attachSharedOutline(view);
   await renderer.prepare();
   expect(renderer.render()).toMatchObject({ path: "frameGraph", rendered: true });
-  // The compose, the strict mask and its blocks, and the depth copy where the mask is seeded.
-  expect(renderer.sharedOutlineDiagnostics().drawingPassCount).toBe(seeded ? 4 : 3);
+  // The compose, the strict mask and its blocks; the mask's pass draws the depth copy where it is seeded.
+  expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 3, depthCopies: seeded ? 1 : 0 });
   const graph = (renderer as unknown as { graph: { objects: FrameGraphObjectRendererTask } }).graph;
   expect(graph.objects.resolveMSAADepth).toBe(resolvesDepth);
   detach();
@@ -1522,18 +1522,18 @@ describe("selection outline changes", () => {
     await renderer.prepare();
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     // Only the authored outline's group has targets: no selection mask, depth or passes.
-    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 3, renderRecordCount: 4 });
+    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 3, depthCopies: 0 });
     const { graphBuilds } = renderer.diagnostics();
     outlines.setSelection(["a"]);
     expect(renderer.render()).toMatchObject({ rendered: false });
     await renderer.prepare();
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     expect(renderer.diagnostics().graphBuilds).toBe(graphBuilds + 1);
-    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 4, renderRecordCount: 6 });
+    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 4, depthCopies: 0 });
     // Clearing and selecting again keep the graph: the selection's targets stay until the graph is next built.
     outlines.setSelection([]);
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
-    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 3, renderRecordCount: 4 });
+    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 3, depthCopies: 0 });
     outlines.setSelection(["b"]);
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     expect(renderer.diagnostics().graphBuilds).toBe(graphBuilds + 1);

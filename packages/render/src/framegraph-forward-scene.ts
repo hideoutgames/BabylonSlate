@@ -875,11 +875,11 @@ export class ForwardSceneFrameGraph {
     return this.graph?.tasks.map((task) => task.name) ?? [];
   }
 
-  /** Actual mask/compose drawing passes, separately from clear records. */
-  sharedOutlineDiagnostics(): { drawingPassCount: number; renderRecordCount: number } {
+  /** The outlines' render passes and the copies of the scene's depth they draw. */
+  sharedOutlineDiagnostics(): { drawingPassCount: number; depthCopies: number } {
     return {
       drawingPassCount: this.outlineTask?.drawingPassCount ?? 0,
-      renderRecordCount: this.outlineTask?.renderRecordCount ?? 0,
+      depthCopies: this.outlineTask?.depthCopies ?? 0,
     };
   }
 
@@ -1747,7 +1747,9 @@ export class ForwardSceneFrameGraph {
         const effectsState = sceneRenderingSettings(scene);
         const effectsPlan = this.viewEffectsPlan();
         // MSAA: the objects draw into multisampled scene colour and depth, which resolve when their passes end (colour
-        // averaged, depth by sample, never blended), so every later reader samples resolved, single-sample textures.
+        // averaged, depth by sample, never blended), so every later reader samples resolved, single-sample textures. In
+        // a frame that water or decals split, the colour resolves after the last of its passes, and before that only for
+        // the water's scene copy (`resolveMSAAColors`): another reader between them must ask for its own.
         // Auxiliary views (captures, previews) stay single-sample.
         const samples = this.auxiliary ? 1 : sceneMultisampleCount(scene);
         const postProcessOwner = this.postProcessOwner;
@@ -1899,6 +1901,7 @@ export class ForwardSceneFrameGraph {
             decalTask.targetTexture = sampleable.color;
             decalTask.depthTexture = sampleable.depth;
             decalTask.disabled = true;
+            decalTask.colorIsSampled = () => this.water?.copiesScene === true;
             this.decalTask = decalTask;
             extraSplitDemand = () => {
               const active = sceneDecalHost(scene).prepare(decalTask.camera);
@@ -1912,7 +1915,11 @@ export class ForwardSceneFrameGraph {
             output: { color, texture: Boolean(output.color) },
             extraSplitDemand,
           });
-        } else if (decalDemand) {
+        }
+        if (decalDemand && !this.water) {
+          // No water to split for, or its copy was refused: the decals split the objects by themselves.
+          this.decalTask?.dispose();
+          this.decalTask = undefined;
           this.decalSplit = new DecalSplitGraph({
             frameGraph: this.graph,
             camera,

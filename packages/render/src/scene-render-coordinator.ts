@@ -189,7 +189,7 @@ export class SceneRenderCoordinator {
   /** Prepared graph task names in record order; [] before preparation. */
   taskNames(): string[] { return this.graph.taskNames(); }
 
-  sharedOutlineDiagnostics(): { drawingPassCount: number; renderRecordCount: number } {
+  sharedOutlineDiagnostics(): ReturnType<ForwardSceneFrameGraph["sharedOutlineDiagnostics"]> {
     return this.graph.sharedOutlineDiagnostics();
   }
 
