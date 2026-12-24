@@ -128,8 +128,9 @@ function syncPlayInstances(host: PlayAssetSourceHost, documents: Map<string, Reg
   if (owners.length === 0) return [];
   const classGraphs: Record<string, SerializedGraph> = {};
   for (const [guid, value] of documents) {
-    const asset = value.document.type === "Class" ? host.registry.getByGuid(guid) : undefined;
-    if (asset) classGraphs[classIdFromClassAsset(asset)] = value.document.payload as unknown as SerializedGraph;
+    const asset = isClassAssetType(value.document.type) ? host.registry.getByGuid(guid) : undefined;
+    // Code has no components, and a Class built from it needs to know.
+    if (asset) classGraphs[classIdFromClassAsset(asset)] = value.document.type === "Class" ? value.document.payload as unknown as SerializedGraph : { nodes: [], edges: [] };
   }
   const templates = instanceTemplatesForDocuments(owners.map(({ document }) => document), {
     classGraphs, parentOf: registryClassParentLookup(host.registry), prefabComponents: (guid) => playPrefabComponents(host, guid),

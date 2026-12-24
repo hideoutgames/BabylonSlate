@@ -787,7 +787,7 @@ export function TreeView({
         } else {
           select(drag.nodeId);
         }
-        const now = Date.now();
+        const now = event.timeStamp;
         const last = lastTapRef.current;
         if (last && last.id === drag.nodeId && now - last.at <= doubleTapWindowMs()) {
           const node = nodes[indexById.get(drag.nodeId) ?? -1];

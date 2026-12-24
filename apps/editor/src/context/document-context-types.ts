@@ -441,6 +441,8 @@ export interface DocumentContextValue {
   /** Open a recorded trace again in a read-only Trace tab. */
   openTraceDocument: (path: string) => Promise<void>;
   pendingExclusiveScene: DocumentRef | null;
+  /** A Scene or Scene Layer is loading into its tab, or its load failed and the dialog that says so is open. */
+  sceneDocumentLoading: boolean;
   confirmExclusiveSceneOpen: (mode: "save" | "discard") => Promise<void>;
   cancelExclusiveSceneOpen: () => void;
   /** Opens or activates a transient tab (a Text Editor tab: no asset, never saved or restored). Returns its id. */
@@ -801,6 +803,7 @@ export type EditorShellState = Pick<
   | "templates"
   | "homepageReady"
   | "pendingExclusiveScene"
+  | "sceneDocumentLoading"
   | "externalChangePrompt"
   | "undoHistoryNotice"
   | "publishNotice"

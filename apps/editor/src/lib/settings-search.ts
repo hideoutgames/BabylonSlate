@@ -166,14 +166,14 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
   ]),
   ...category("focusNavigation", [
     ["input", "Input", [
-      ["Focus Navigation", "property-settings-focus-enabled"],
-      ["Navigation Input", "property-settings-focus-navigationInputGuid"],
-      ["Activate Input", "property-settings-focus-activateInputGuid"],
+      ["Focus Navigation", "settings-focus-enabled"],
+      ["Navigation Input", "settings-focus-navigationInputGuid"],
+      ["Activate Input", "settings-focus-activateInputGuid"],
     ]],
     ["repeat", "Repeat and Wrap", [
-      ["Repeat Delay", "property-settings-focus-repeat-delay"],
-      ["Repeat Interval", "property-settings-focus-repeat-interval"],
-      ["Wrap Navigation", "property-settings-focus-wrap"],
+      ["Repeat Delay", "settings-focus-repeat-delay"],
+      ["Repeat Interval", "settings-focus-repeat-interval"],
+      ["Wrap Navigation", "settings-focus-wrap"],
     ]],
   ]),
   ...category("rendering", [

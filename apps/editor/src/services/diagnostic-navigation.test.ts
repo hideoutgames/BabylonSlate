@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SessionReportEntry } from "@haptic/runtime";
 import type { Diagnostic } from "@haptic/scripting";
 import type { SessionReportAsset } from "../lib/session-report-locations";
@@ -110,6 +110,7 @@ function fakeHost(overrides: Partial<SessionReportNavigationHost> = {}) {
   const calls: string[] = [];
   const focusedNodes: Array<string | null> = [];
   const host: SessionReportNavigationHost = {
+    openCount: { current: 0 },
     findAsset,
     currentFocus: () => focus,
     setFocusDiagnostic: (next, scope) => {
@@ -192,6 +193,51 @@ describe("navigateToSessionReportEntry", () => {
     expect(
       await navigateToSessionReportEntry(entry({ assetGuid: "arena-guid" }), host),
     ).toEqual({ opened: false, message: "Arena was not opened." });
+  });
+
+  it("leaves the focus, the tab and the log to the last of several nodes that failed in one tick", async () => {
+    const { host, calls } = fakeHost();
+    // Opening a Scene Layer cancels the open before it, which then ends without its document.
+    const opens: Array<() => void> = [];
+    const { openDocument } = host;
+    host.openDocument = (ref) => new Promise<void>((resolve) => {
+      const cancelled = opens.length < 2;
+      opens.push(() => resolve(cancelled ? undefined : openDocument(ref)));
+    });
+    const nodes = ["score", "title", "timer"];
+    const results: Array<ReturnType<typeof navigateToSessionReportEntry>> = [];
+    for (const nodeId of nodes) {
+      results.push(navigateToSessionReportEntry(entry({ assetGuid: "hud-guid", nodeId }), host));
+      await vi.waitFor(() => expect(opens).toHaveLength(results.length));
+    }
+    for (const [index, finish] of opens.entries()) {
+      finish();
+      expect((await results[index]!).opened).toBe(index === 2);
+    }
+    expect(host.currentFocus()?.nodeId).toBe("timer");
+    expect(calls.filter((call) => call.startsWith("log") || call === "clear focus")).toEqual(["log Navigate to node timer"]);
+    // Also when the first of them is the node focused already, which it focuses again a task later.
+    host.openDocument = openDocument;
+    calls.length = 0;
+    const again = navigateToSessionReportEntry(entry({ assetGuid: "hud-guid", nodeId: "timer" }), host);
+    await navigateToSessionReportEntry(entry({ assetGuid: "hero-guid", nodeId: "print" }), host);
+    expect((await again).opened).toBe(false);
+    expect(host.currentFocus()?.nodeId).toBe("print");
+    expect(calls.filter((call) => call.startsWith("open"))).toEqual(["open graph:assets/Hero.class.hasset"]);
+    // A tab that opened late leaves the newer one in front too, and an entry without a source takes nothing over.
+    const late = fakeHost();
+    let finishClass = () => {};
+    const openNow = late.host.openDocument;
+    late.host.openDocument = async (ref) => {
+      if (ref.kind === "graph") await new Promise<void>((resolve) => { finishClass = resolve; });
+      await openNow(ref);
+    };
+    const first = navigateToSessionReportEntry(entry({ assetGuid: "hero-guid", nodeId: "print" }), late.host);
+    await navigateToSessionReportEntry(entry({ assetGuid: "patrol-guid", btNodeId: "wait" }), late.host);
+    await navigateToSessionReportEntry(entry({}), late.host);
+    finishClass();
+    await first;
+    expect(late.calls.filter((call) => call.startsWith("activate"))).toEqual(["activate behaviour-tree:assets/Patrol.bt.hasset"]);
   });
 
   it("opens nothing for an entry without a source and says why", async () => {

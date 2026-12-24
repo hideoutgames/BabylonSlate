@@ -106,8 +106,8 @@ export const TreeNode = memo(function TreeNode({ id, data, selected }: NodeProps
     onNodeRenameCommit,
     onNodeRenameCancel,
   } = useGraphEditorContext();
-  const lastTap = useRef(0);
-  const lastAttachmentTap = useRef({ id: "", at: 0 });
+  const lastTap = useRef(-Infinity);
+  const lastAttachmentTap = useRef({ id: "", at: -Infinity });
   const title = typeof data.title === "string" ? data.title : id;
   // The title text takes the rename gestures; the rest of the header keeps its double-tap.
   const titleGestures = useNodeTitleGestures(id);
@@ -137,7 +137,7 @@ export const TreeNode = memo(function TreeNode({ id, data, selected }: NodeProps
 
   const handleHeaderClick = useCallback(
     (event: MouseEvent) => {
-      const now = Date.now();
+      const now = event.timeStamp;
       if (now - lastTap.current < doubleTapWindowMs()) {
         event.stopPropagation();
         onNavigateRequest?.({ nodeId: id });
@@ -152,7 +152,7 @@ export const TreeNode = memo(function TreeNode({ id, data, selected }: NodeProps
   const handleAttachmentClick = useCallback(
     (event: MouseEvent, attachmentId: string) => {
       event.stopPropagation();
-      const now = Date.now();
+      const now = event.timeStamp;
       const prev = lastAttachmentTap.current;
       if (prev.id === attachmentId && now - prev.at < doubleTapWindowMs()) {
         onAttachmentDoubleClick?.(id, attachmentId);

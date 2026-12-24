@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 
 const writeText = vi.fn<(text: string) => Promise<void>>();
@@ -55,6 +55,16 @@ describe("DiagnosticResultRow", () => {
     vi.advanceTimersByTime(2000);
     fireEvent.click(row, { detail: 2 });
     expect([onSelect.mock.calls.length, onOpen.mock.calls.length]).toEqual([2, 2]);
+    // A busy page handles the second tap late: the time between the taps themselves counts.
+    vi.advanceTimersByTime(2000);
+    const tapped = performance.now();
+    for (const at of [tapped, tapped + 120]) {
+      const click = createEvent.click(row, { detail: 1 });
+      Object.defineProperty(click, "timeStamp", { value: at });
+      fireEvent(row, click);
+      vi.advanceTimersByTime(600);
+    }
+    expect([onSelect.mock.calls.length, onOpen.mock.calls.length]).toEqual([3, 3]);
   });
 
   it("chooses on every keyboard activation, and on a double-click without Open", () => {

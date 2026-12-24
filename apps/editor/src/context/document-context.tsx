@@ -23,7 +23,6 @@ import {
 import {
   DEFAULT_EDIT_BYTE_BUDGET,
   EditSession,
-  journalDiscardLine,
 } from "@haptic/edit";
 import { attachJournalFlushOnHide, JournalBuffer } from "../lib/journal-buffer";
 import {
@@ -386,7 +385,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     if (!doc) return;
     documentService.markAllClean([{ ...doc, content }]);
     const guid = projectService.guid;
-    if (guid && !doc.dirty) journalBuffer.append(guid, journalDiscardLine(doc.id, new Date().toISOString()));
+    if (guid) journalBuffer.fileWritten(guid, doc);
     bump();
   }, [bump, documentService, journalBuffer, projectService]);
   // A bake outside Save All never writes a Scene someone else has locked. Its navmesh goes into the file with the Scene as it is in the tab.
@@ -1288,6 +1287,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     () => ({ graphsNeedCompile }),
     [graphsNeedCompile],
   );
+  const sceneDocumentLoading = sceneDocumentLoad !== null;
   const editorShellState = useMemo<EditorShellState>(
     () => ({
       listedProjects,
@@ -1298,12 +1298,13 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       templates,
       homepageReady,
       pendingExclusiveScene,
+      sceneDocumentLoading,
       externalChangePrompt,
       undoHistoryNotice,
       publishNotice,
       thumbnailsEnabled,
     }),
-    [listedProjects, needsReconnect, recoveryAvailable, recoveryNotice, saveFailed, templates, homepageReady, pendingExclusiveScene, externalChangePrompt, undoHistoryNotice, publishNotice, thumbnailsEnabled],
+    [listedProjects, needsReconnect, recoveryAvailable, recoveryNotice, saveFailed, templates, homepageReady, pendingExclusiveScene, sceneDocumentLoading, externalChangePrompt, undoHistoryNotice, publishNotice, thumbnailsEnabled],
   );
 
   return (

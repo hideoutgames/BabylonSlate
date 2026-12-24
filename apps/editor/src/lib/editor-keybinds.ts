@@ -26,9 +26,10 @@ export interface EditorCommandDefinition {
   blocksBrowserDefault?: boolean;
   /**
    * Outside a text field the chord's browser action never runs, even when the command cannot: the browser's own Undo
-   * and Redo would change the text of a field that no longer has focus.
+   * and Redo would change the text of a field that no longer has focus, and its Select All would mark every field of
+   * the page.
    */
-  blocksBrowserTextHistory?: boolean;
+  blocksBrowserEditing?: boolean;
   /**
    * A click gesture instead of a key press: its chords are modifiers plus `Click` (`Alt+Click`), recorded by clicking,
    * and the surfaces that offer it match them (`chordFromClick`); key presses never run it.
@@ -41,8 +42,8 @@ export const KEY_SEQUENCE_TIMEOUT_MS = 1500;
 
 const COMMAND_LIST = [
   { id: "editor.saveAll", label: "Save All", category: "General", defaultChords: ["Mod+S"], allowInTextInput: true, blocksBrowserDefault: true },
-  { id: "editor.undo", label: "Undo", category: "General", defaultChords: ["Mod+Z"], repeat: true, blocksBrowserTextHistory: true },
-  { id: "editor.redo", label: "Redo", category: "General", defaultChords: ["Mod+Shift+Z", "Mod+Y"], repeat: true, blocksBrowserTextHistory: true },
+  { id: "editor.undo", label: "Undo", category: "General", defaultChords: ["Mod+Z"], repeat: true, blocksBrowserEditing: true },
+  { id: "editor.redo", label: "Redo", category: "General", defaultChords: ["Mod+Shift+Z", "Mod+Y"], repeat: true, blocksBrowserEditing: true },
   { id: "editor.search", label: "Search Project", category: "General", defaultChords: ["Mod+K"], allowInTextInput: true },
   { id: "editor.focusLayout", label: "Toggle Focus", category: "General", defaultChords: ["Mod+Shift+F"] },
   { id: "editor.resetLayout", label: "Reset Layout", category: "General", defaultChords: [] },
@@ -86,7 +87,7 @@ const COMMAND_LIST = [
   { id: "edit.cut", label: "Cut", category: "Editing", defaultChords: ["Mod+X"] },
   { id: "edit.copy", label: "Copy", category: "Editing", defaultChords: ["Mod+C"] },
   { id: "edit.paste", label: "Paste", category: "Editing", defaultChords: ["Mod+V"] },
-  { id: "edit.selectAll", label: "Select All", category: "Editing", defaultChords: ["Mod+A"] },
+  { id: "edit.selectAll", label: "Select All", category: "Editing", defaultChords: ["Mod+A"], blocksBrowserEditing: true },
   { id: "edit.duplicate", label: "Duplicate", category: "Editing", defaultChords: ["Mod+D"] },
   { id: "edit.rename", label: "Rename", category: "Editing", defaultChords: ["F2"] },
   { id: "edit.delete", label: "Delete", category: "Editing", defaultChords: ["Delete", "Backspace"] },

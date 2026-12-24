@@ -277,6 +277,8 @@ export function text2DPropertyRows(
       value: parsed.wrapWidth,
       min: 0,
       max: 1024,
+      // The box handles and scripts set any size, and a layer is often wider than the track.
+      fieldMax: Number.MAX_SAFE_INTEGER,
       step: 1,
       unit: "px",
       defaultValue: 0,
@@ -290,6 +292,8 @@ export function text2DPropertyRows(
       value: parsed.wrapHeight,
       min: 0,
       max: 1024,
+      // The box handles and scripts set any size, and a layer is often wider than the track.
+      fieldMax: Number.MAX_SAFE_INTEGER,
       step: 1,
       unit: "px",
       defaultValue: 0,

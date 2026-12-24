@@ -239,7 +239,7 @@ describe("A default actor's forwarded events in Add Node", () => {
   const parents: Record<string, string> = { Bar: "Actor", Label: "2DTextActor" };
   const parentOf = (id: string) => parents[id] ?? engineParentOf(id) ?? null;
   const rule = scriptPinCompatibility(classHierarchyFromParentOf(parentOf));
-  const rows = (classId: string) => scriptPaletteNodes(defaultNodeRegistry(), { classId, graph: { nodes: [], edges: [] }, parentOf });
+  const rows = (classId: string) => scriptPaletteNodes(defaultNodeRegistry(), { classId, parentClass: parents[classId], graph: { nodes: [], edges: [] }, parentOf });
   const textChanged = (nodes: ReturnType<typeof rows>) => nodes.filter((row) => row.title.endsWith("On Text Changed")).map((row) => row.id);
 
   it("are no rows of a plain Add Node list in a Class unrelated to them, nor are its wrapper functions and variables", () => {

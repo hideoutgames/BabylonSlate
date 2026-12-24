@@ -23,6 +23,7 @@ import {
   serializeJournalLine,
   SetAssetDocumentCommand,
   SetSceneNameCommand,
+  resolveJournalLines,
 } from "@haptic/edit";
 import { FakeLockProvider } from "@haptic/source-control";
 import { MemoryStorageAdapter } from "@haptic/vfs";
@@ -89,7 +90,7 @@ function createEditing(options: {
     await journal.flush();
     return journalLines.map((line) => ({ docId: line.docId, type: line.command.type }));
   };
-  return { documents, editSession, editing, historyCleared, open, journaled, journalLines, project };
+  return { documents, editSession, editing, files, historyCleared, open, journaled, journalLines, project };
 }
 
 const SCENE_REF: DocumentRef = { kind: "scene", path: MAIN_SCENE_FILE, label: "Main" };
@@ -534,10 +535,10 @@ describe("DocumentEditingService", () => {
     const rowsOf = (documents: DocumentService) =>
       instanceRows(documents).map((row) => [row.sourceId, row.properties]);
     /** A registry stub listing saved Class headers; `parentClass` names the parent class id. */
-    const withClassHeaders = (project: ProjectService, classes: Array<{ path: string; parentClass: string; components: SerializedComponent[] }>) => {
+    const withClassHeaders = (project: ProjectService, classes: Array<{ path: string; parentClass: string; components?: SerializedComponent[] }>) => {
       const assets = classes.map(({ path, parentClass, components }) => ({
         path, rootId: "project",
-        header: { type: "Class", name: path, guid: `guid:${path}`, parentClass, payload: classHeaderMeta({ components }) },
+        header: { type: "Class", name: path, guid: `guid:${path}`, parentClass, payload: classHeaderMeta(components ? { components } : {}) },
       }));
       (project as unknown as { registry: unknown }).registry = {
         list: () => assets, getByPath: (path: string) => assets.find((asset) => asset.path === path), getByGuid: () => undefined,
@@ -605,6 +606,77 @@ describe("DocumentEditingService", () => {
       await vi.waitFor(() => expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }]]));
       editing.stepHistory("redo", classId);
       await vi.waitFor(() => expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]));
+    });
+
+    it("takes a Class's first component from its instances with Undo, and gives it back with what they set with Redo", async () => {
+      const { documents, editing, open, project } = createEditing();
+      withClassHeaders(project, [{ path: classPath, parentClass: "SceneLayerActor" }]);
+      // A Scene Layer Actor Class starts without a component list.
+      const classId = await open(classRef, { nodes: [], edges: [] });
+      await open(layerRef, layerWith({ ...placed(), components: [{ ...label, id: "own", parentId: null }] }));
+      await editing.applyGraphChange(classId, graph([panel]));
+      const layer = documents.getDocument(LAYER_ID)!.content as SerializedScene;
+      await editing.applySceneChange(LAYER_ID, { ...layer, actors: layer.actors.map((actor) => ({
+        ...actor, components: actor.components.map((row) => row.sourceId ? { ...row, properties: { ...row.properties, marginRight: 0.4 } } : row),
+      })) });
+      expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }], [undefined, { text: "HP" }]]);
+
+      editing.stepHistory("undo", classId);
+      expect(rowsOf(documents)).toEqual([[undefined, { text: "HP" }]]);
+      editing.stepHistory("redo", classId);
+      expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }], [undefined, { text: "HP" }]]);
+    });
+
+    it("leaves out the rows of a Class without components when a Scene Undo brings an instance back", async () => {
+      const { documents, editing, open, project } = createEditing();
+      withClassHeaders(project, [{ path: classPath, parentClass: "SceneLayerActor" }]);
+      const classId = await open(classRef, { nodes: [], edges: [] });
+      await open(layerRef, layerWith({ ...placed(), components: [] }));
+      await editing.applyGraphChange(classId, graph([panel]));
+      const layer = documents.getDocument(LAYER_ID)!.content as SerializedScene;
+      expect(rowsOf(documents)).toHaveLength(1);
+      await editing.applySceneChange(LAYER_ID, { ...layer, actors: [] });
+      editing.stepHistory("undo", classId);
+      editing.stepHistory("undo", LAYER_ID);
+      expect(rowsOf(documents)).toEqual([]);
+      // The component is back: so is its row.
+      editing.stepHistory("redo", classId);
+      expect(rowsOf(documents)).toHaveLength(1);
+    });
+
+    it("drops the rows a closed Class without components left in an instance, only once its file says it has none", async () => {
+      const { documents, editing, files, open, project } = createEditing();
+      const read = vi.mocked(project.loadDocument);
+      withClassHeaders(project, [{ path: classPath, parentClass: "Meter" }, { path: "assets/Meter.class.hasset", parentClass: "SceneLayerActor" }]);
+      files.set(classPath, { nodes: [], edges: [] });
+      // Its header lists no components, but its file has one: a file the editor did not write.
+      files.set("assets/Meter.class.hasset", graph([panel]));
+      await open(layerRef, layerWith(placed()));
+      read.mockClear();
+      await editing.syncPrefabInstances();
+      await editing.syncPrefabInstances({ documentIds: [LAYER_ID] });
+      expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }]]);
+      // Each file was read once.
+      expect(read.mock.calls.map(([, path]) => path).sort()).toEqual([classPath, "assets/Meter.class.hasset"].sort());
+
+      // Meter's file is written again, without components.
+      files.set("assets/Meter.class.hasset", { nodes: [], edges: [] });
+      withClassHeaders(project, [{ path: classPath, parentClass: "Meter" }, { path: "assets/Meter.class.hasset", parentClass: "SceneLayerActor" }]);
+      // A read that fails says nothing, and is tried again.
+      read.mockRejectedValueOnce(new Error("Storage unavailable"));
+      await editing.syncPrefabInstances({ classIds: ["Meter", classIdForGraphPath(classPath)] });
+      expect(rowsOf(documents)).toHaveLength(1);
+      await editing.syncPrefabInstances({ classIds: ["Meter", classIdForGraphPath(classPath)] });
+      expect(rowsOf(documents)).toEqual([]);
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(false);
+
+      // An ancestor whose file is gone could have given them.
+      const gone = createEditing();
+      withClassHeaders(gone.project, [{ path: classPath, parentClass: "Meter" }]);
+      gone.files.set(classPath, { nodes: [], edges: [] });
+      await gone.open(layerRef, layerWith(placed()));
+      await gone.editing.syncPrefabInstances();
+      expect(rowsOf(gone.documents)).toHaveLength(1);
     });
 
     it("syncs a Scene Layer as it opens, clean and with no history, leaving another open document's history alone", async () => {
@@ -959,6 +1031,23 @@ describe("DocumentEditingService", () => {
     });
   });
 
+  it("leaves nothing to recover of a document that Undo brought back to its saved content, and the edits made after it", async () => {
+    const { documents, editing, open, journaled, journalLines } = createEditing();
+    await open(SCENE_REF, createDefaultScene());
+    const rename = (name: string) => editing.applySceneChange(SCENE_ID, { ...documents.getDocument(SCENE_ID)!.content as SerializedScene, name });
+    const recoverable = async () => {
+      await journaled();
+      return resolveJournalLines(journalLines.map((line) => JSON.stringify(line))).map((line) => (line.command as { to?: unknown }).to);
+    };
+    await rename("Undone");
+    expect(await recoverable()).toEqual(["Undone"]);
+    editing.stepHistory("undo", SCENE_ID);
+    expect(documents.getDocument(SCENE_ID)!.dirty).toBe(false);
+    expect(await recoverable()).toEqual([]);
+    editing.stepHistory("redo", SCENE_ID);
+    expect(await recoverable()).toEqual(["Undone"]);
+  });
+
   describe("recovery of edits on copies refreshed past the saved Scene", () => {
     const heroRef: DocumentRef = { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" };
     const row = (id: string, properties: Record<string, unknown> = {}): SerializedComponent => ({ id, classId: "MeshComponent", properties, parentId: null,
@@ -1035,6 +1124,15 @@ describe("DocumentEditingService", () => {
       journalLines.length = 0;
       await rename("Later");
       expect(await sceneRecords()).toEqual(["scene.setSceneName"]);
+    });
+
+    it("brings the copies of an open Scene without edits up to its recovered Class", async () => {
+      const harness = await openHero();
+      await harness.editing.applyGraphChange(harness.heroId, heroWith(row("body", { size: 2 }), row("lamp")));
+      expect(await harness.sceneRecords()).toEqual([]);
+
+      const recovered = await recover(harness);
+      expect(recovered.actors[0]!.components.map((entry) => [entry.sourceId, entry.properties])).toEqual([["body", { size: 2 }], ["lamp", {}]]);
     });
 
     it("recovers an Undo that brought back a copy from before its Class changed as the tab showed it", async () => {

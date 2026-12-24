@@ -1,4 +1,4 @@
-import { componentCastsShadows, defaultCastShadows, OVERLAY_LAYOUT_BLOCK_KEYS, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
+import { componentCastsShadows, defaultCastShadows, isOverlayVisibilityComponentClass, OVERLAY_LAYOUT_BLOCK_KEYS, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
 import type { ModelMaterialSlot } from "@haptic/assets";
 import { assetRowIdentity, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
@@ -271,9 +271,12 @@ export function genericRows(
   skip: ReadonlySet<string>,
 ): PropertyRow[] {
   const rows: PropertyRow[] = [];
+  const overlayVisibility = isOverlayVisibilityComponentClass(component.classId);
   for (const [key, value] of Object.entries(component.properties)) {
-    // Layout blocks and the render transform have their own rows (`componentSlotPropertyRows`, `componentRenderTransformPropertyRows`).
-    if (skip.has(key) || (OVERLAY_LAYOUT_BLOCK_KEYS as readonly string[]).includes(key) || key === "renderTransform") continue;
+    // Layout blocks, the render transform and a 2D component's Visibility have their own rows (`componentSlotPropertyRows`,
+    // `componentRenderTransformPropertyRows`, `overlayVisibilityRow`).
+    if (skip.has(key) || (OVERLAY_LAYOUT_BLOCK_KEYS as readonly string[]).includes(key) || key === "renderTransform" ||
+      (key === "visibility" && overlayVisibility)) continue;
     const id = rowId(actorId, component.id, key);
     if (typeof value === "number") {
       rows.push({

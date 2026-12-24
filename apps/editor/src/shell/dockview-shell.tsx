@@ -49,7 +49,12 @@ import {
 
 type DockviewLayout = ReturnType<DockviewApi["toJSON"]>;
 
-const SPACED_THEME: DockviewTheme = { ...themeAbyss, gap: 5 };
+/**
+ * Both classes go on Dockview's shell, which also holds what it mounts beside the docked grid: its floating windows and
+ * drop overlays, which the editor's class on the grid alone does not reach.
+ */
+const HAPTIC_THEME: DockviewTheme = { ...themeAbyss, className: `${themeAbyss.className} dockview-theme-haptic` };
+const SPACED_THEME: DockviewTheme = { ...HAPTIC_THEME, gap: 5 };
 let dockPanelComponents:
   | Record<string, FunctionComponent<IDockviewPanelProps>>
   | undefined;
@@ -364,7 +369,7 @@ export function DockviewShell({
                 "dockview-theme-haptic h-full w-full",
                 platformOptions.singleWindow && "phone-dockview",
               )}
-              theme={platformOptions.singleWindow ? themeAbyss : SPACED_THEME}
+              theme={platformOptions.singleWindow ? HAPTIC_THEME : SPACED_THEME}
               dndStrategy={platformOptions.dndStrategy}
               disableDnd={platformOptions.singleWindow}
               disableFloatingGroups={platformOptions.disableFloatingGroups}

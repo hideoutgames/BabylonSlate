@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { humanizePropertyLabel } from "@haptic/editor-kit";
 import { createRunFlasher } from "./run-flash";
 import { NO_STATUS_TEXT, NO_VALUE_TEXT, pinShowsValue, resolvePinValue, type GraphRunTrace, type RunGraph } from "./run-trace";
@@ -140,8 +141,10 @@ export function GraphRunOverlay({
     };
     const onPointerDown = (event: PointerEvent) => {
       pointerType = event.pointerType;
-      // A press anywhere but a pin label or a status header ends a touch tip; its own tap toggles it.
-      if (event.pointerType === "touch" && !(event.target instanceof Element && event.target.closest(`[data-pin-label], ${STATUS}`))) hide();
+      // A press anywhere but a pin label or a status header here, outside the canvas too, ends a touch tip; its own tap
+      // toggles it.
+      if (event.pointerType === "touch" && !(event.target instanceof Element && element.contains(event.target) &&
+        event.target.closest(`[data-pin-label], ${STATUS}`))) hide();
     };
     const onClick = (event: MouseEvent) => {
       if (pointerType !== "touch" || !(event.target instanceof Element)) return;
@@ -154,18 +157,23 @@ export function GraphRunOverlay({
     };
 
     const unsubscribe = trace.subscribe(scheduleRefresh);
+    // The tip is under the page's body, so it does not hide with its canvas (another document or dock tab in front).
+    const shown = typeof IntersectionObserver === "function"
+      ? new IntersectionObserver((entries) => { if (open && !entries.at(-1)!.isIntersecting) hide(); }) : null;
+    shown?.observe(element);
 
     element.addEventListener("pointerover", onPointerOver);
     element.addEventListener("pointerout", onPointerOut);
-    element.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
     element.addEventListener("click", onClick);
     element.addEventListener("wheel", hide, { passive: true });
     return () => {
       element.removeEventListener("pointerover", onPointerOver);
       element.removeEventListener("pointerout", onPointerOut);
-      element.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
       element.removeEventListener("click", onClick);
       element.removeEventListener("wheel", hide);
+      shown?.disconnect();
       unsubscribe();
       unwatchStatus?.();
       if (refresh !== null) cancelAnimationFrame(refresh);
@@ -177,7 +185,8 @@ export function GraphRunOverlay({
   // Above the anchor, or below it where the canvas edge leaves no room.
   const above = tip.top > 48;
   const pin = tip.target.kind === "pin" ? tip.target : null;
-  return (
+  // Under the page's body: a floating dock window is transformed, and would place a fixed tip from its own corner.
+  return createPortal(
     <div
       role="tooltip"
       data-testid={pin ? "graph-pin-value-tip" : "graph-node-status-tip"}
@@ -190,6 +199,7 @@ export function GraphRunOverlay({
       }}
     >
       {tip.text === "" ? "\"\"" : tip.text}
-    </div>
+    </div>,
+    document.body,
   );
 }

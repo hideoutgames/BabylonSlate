@@ -1744,7 +1744,7 @@ function GraphEditorCanvas({
     const timer = setTimeout(() => setNotice(null), NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
-  const lastPaneTapRef = useRef(0);
+  const lastPaneTapRef = useRef(-Infinity);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   // The last pointer the page saw (client point and type), for Paste: a mouse
   // pastes where it is, touch and pen at the centre of the view. Document-wide,
@@ -3937,7 +3937,7 @@ function GraphEditorCanvas({
   const handleEdgeClick = useCallback(
     (event: React.MouseEvent, edge: Edge) => {
       const last = lastEdgeTapRef.current;
-      const now = Date.now();
+      const now = event.timeStamp;
       if (!rerouteRef.current || readOnly || cutToolRef.current) {
         lastEdgeTapRef.current = null;
         return;
@@ -4930,7 +4930,7 @@ function GraphEditorCanvas({
   }, []);
 
   const handlePaneClick = useCallback(
-    (event?: { clientX: number; clientY: number }) => {
+    (event: React.MouseEvent) => {
       if (skipPaneClickRef.current) {
         skipPaneClickRef.current = false;
         return;
@@ -4942,10 +4942,10 @@ function GraphEditorCanvas({
       }
       clearSelection();
       onEmptyCanvasClickRef.current?.();
-      const now = Date.now();
+      const now = event.timeStamp;
       if (now - lastPaneTapRef.current < doubleTapWindowMs() && !readOnly && !cutToolRef.current) {
-        const point = event ? { x: event.clientX, y: event.clientY } : null;
-        setPendingConnect(point ? { position: screenToFlowPosition(point) } : null);
+        const point = { x: event.clientX, y: event.clientY };
+        setPendingConnect({ position: screenToFlowPosition(point) });
         setPaletteAnchor(point);
         setPaletteFull(false);
         setPaletteOpenState(true);

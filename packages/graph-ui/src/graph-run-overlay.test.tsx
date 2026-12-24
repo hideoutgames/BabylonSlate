@@ -169,6 +169,30 @@ describe("pin value tip on touch", () => {
     tap(side("make", "value").querySelector("[data-pin-label]")!);
     pointer(root, "pointerdown", { pointerType: "touch" });
     expect(tip()).toBeNull();
+    // Outside the canvas too: another document's tab leaves the graph mounted, but hidden.
+    tap(side("make", "value").querySelector("[data-pin-label]")!);
+    expect(tip()).not.toBeNull();
+    pointer(document.body, "pointerdown", { pointerType: "touch" });
+    expect(tip()).toBeNull();
+  });
+
+  it("closes when its canvas is hidden without a press, as when a breakpoint opens another document", () => {
+    let report: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: typeof report) { report = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      const { side } = setup({ "make.value.out": "3" });
+      act(() => report([{ isIntersecting: true }]));
+      tap(side("make", "value").querySelector("[data-pin-label]")!);
+      expect(tip()?.textContent).toBe("3");
+      act(() => report([{ isIntersecting: false }]));
+      expect(tip()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("does not open on a mouse click of a label, which hover already covers", () => {

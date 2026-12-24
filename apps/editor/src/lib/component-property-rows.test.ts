@@ -8,6 +8,7 @@ import { jsonEqual, overriddenComponentFields } from "./component-overrides";
 import { particleParameterOverrideRows } from "./particle-parameter-override-rows";
 import { componentRenderTransformPropertyRows } from "./render-transform-property-rows";
 import { componentMaterialDomain } from "./material-asset-filters";
+import type { ComponentPropertyUpdate } from "./component-property-row-helpers";
 import {
   componentPropertyRows,
   componentPropertySections,
@@ -1897,6 +1898,11 @@ describe("Reset of a component that follows a Class's", () => {
       kind: "slider",
       value: 0,
     });
+    // Typed, a line may run as wide as a 4K layer, past the slider's track.
+    for (const side of ["wrapWidth", "wrapHeight"]) {
+      const row = text.rows.find((entry) => entry.id.endsWith(`-${side}`));
+      expect(row?.kind === "slider" && (row.fieldMax ?? row.max)).toBeGreaterThanOrEqual(3840);
+    }
     expect(text.rows.find((row) => row.id.endsWith("-wrapHeight"))).toMatchObject({
       kind: "slider",
       value: 0,
@@ -2398,6 +2404,23 @@ describe("componentPropertySections", () => {
     const box = sections(component("box", "2DHorizontalBoxComponent"), []);
     expect(box.layout).toEqual([]);
     expect(box.own.slice(-3)).toEqual(["Opacity", "Clipping", "Visibility"]);
+  });
+
+  it("shows a stored value in the row that writes it only, for every engine component", () => {
+    const wrong: string[] = [];
+    for (const classId of ENGINE_COMPONENT_CLASS_IDS) for (const world of ["2d", "3d"] as const) {
+      const rowsOf = (properties: Record<string, unknown>, update: ComponentPropertyUpdate = () => {}) =>
+        componentPropertyRows("actor", { id: "part", classId, parentId: null, properties }, update,
+          { sortingLayers: ["Default"], collisionLayers: ["Default"], assetLabel: () => undefined, physicsWorld: world, viewportMode: world, onPickAsset: () => {} });
+      const stored: Record<string, unknown> = {};
+      const before = rowsOf({}, (property, value, also) => Object.assign(stored, value === undefined ? {} : { [property]: value }, also));
+      for (const row of before) (row as { onChange?: (value: unknown) => void }).onChange?.((row as { value?: unknown }).value);
+      const known = new Set(before.map((row) => row.id));
+      const ids = rowsOf({ visibility: "visible", ...stored }).map((row) => row.id);
+      // Only a 2D component has a Visibility.
+      wrong.push(...ids.filter((id, index) => ids.indexOf(id) !== index || (!known.has(id) && id !== "actor-part-visibility")).map((id) => `${classId} ${world}: ${id}`));
+    }
+    expect(wrong).toEqual([]);
   });
 
   it("ends a 2D component's own rows with a Visibility dropdown that stores the state, omitted at Visible", () => {

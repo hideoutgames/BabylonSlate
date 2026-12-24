@@ -766,6 +766,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(document.querySelector('.react-flow__node[data-id="stop"]')).toBeTruthy());
     // Each step is its own act, so React commits between them as it does in the editor.
     const host: SessionReportNavigationHost = {
+      openCount: { current: 0 },
       findAsset: () => ({ type: "Class", path: MAIN_CLASS_FILE, name: "Main" }) as never,
       currentFocus: () => seen.validation!.focusDiagnostic,
       setFocusDiagnostic: (next) => act(() => seen.validation!.setFocusDiagnostic(next)),

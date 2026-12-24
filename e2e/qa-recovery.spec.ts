@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createActor, createDefaultScene, type SerializedScene } from "../packages/core/src/index.ts";
-import { createContentBrowserAsset, openAssetFromBrowser, openContentBrowser, openMainScene, openTestProject } from "./open-test-project";
+import { createContentBrowserAsset, openAssetFromBrowser, openContentBrowser, openMainScene, openTestProject, waitForEditorInteractive } from "./open-test-project";
 import { findOpfsProjectDirectory } from "./opfs-project";
 import { saveAllIfEnabled } from "./save-all";
 
@@ -49,8 +49,17 @@ async function journalCommands(page: Page) {
     type Listable = FileSystemDirectoryHandle & {
       values(): AsyncIterableIterator<FileSystemHandle>;
     };
+    // A segment the editor replaces between getFile and text cannot be read any more: read what replaced it.
+    const readText = async (file: FileSystemFileHandle, retries = 5): Promise<string> => {
+      try {
+        return await (await file.getFile()).text();
+      } catch (error) {
+        if (retries === 0 || !(error instanceof DOMException && error.name === "NotReadableError")) throw error;
+        return readText(file, retries - 1);
+      }
+    };
     const readLines = async (file: FileSystemFileHandle) =>
-      (await (await file.getFile()).text()).trim().split("\n").filter(Boolean)
+      (await readText(file)).trim().split("\n").filter(Boolean)
         .forEach((line) => append(JSON.parse(line).command));
     for await (const directory of (derived as Listable).values()) {
       if (directory.kind !== "directory") continue;
@@ -72,7 +81,7 @@ async function journalCommands(page: Page) {
   }, directoryName);
 }
 
-test("H6/M4: recovery of an undone edit stays clean and clears its journal", async ({ page }) => {
+test("H6/M4: an undone edit leaves nothing to recover", async ({ page }) => {
   await openTestProject(page);
   await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
   await expect(
@@ -90,19 +99,19 @@ test("H6/M4: recovery of an undone edit stays clean and clears its journal", asy
   await expect.poll(() => page.evaluate(() =>
     (globalThis as unknown as TestHost).__hapticTest.activeGraphNodePosition())).toEqual(before);
   await page.evaluate(() => (globalThis as unknown as TestHost).__hapticTest.cancelDebouncedSave());
-  await expect.poll(async () => (await journalCommands(page))
-    .filter((command) => command.type === "graph.moveNode").at(-1)?.to).toEqual(before);
-  await recoverAfterReload(page);
-  expect(await page.evaluate(() =>
+  // The edit was recorded, and its records are discarded with the Undo.
+  await expect.poll(async () => (await journalCommands(page)).at(-1)?.type).toBe("document.discard");
+  await page.reload();
+  await page.getByTestId("open-listed-project-TestProject").click();
+  await waitForEditorInteractive(page);
+  await expect(page.getByTestId("recovery-prompt")).toHaveCount(0);
+  await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
+  await expect.poll(() => page.evaluate(() =>
     (globalThis as unknown as TestHost).__hapticTest.activeGraphNodePosition())).toEqual(before);
   expect(await page.evaluate(() =>
     (globalThis as unknown as TestHost).__hapticTest.dirtyDocuments())).toEqual([]);
   expect(await page.evaluate(() =>
     (globalThis as unknown as TestHost).__hapticTest.hasRecoveryJournal())).toBe(false);
-  await page.reload();
-  await page.getByTestId("open-listed-project-TestProject").click();
-  await expect(page.getByTestId("content-browser-workspace")).toBeVisible();
-  await expect(page.getByTestId("recovery-prompt")).toHaveCount(0);
 });
 
 test("Class rename recovery keeps unsaved instances bound to the renamed Class", async ({ page }) => {

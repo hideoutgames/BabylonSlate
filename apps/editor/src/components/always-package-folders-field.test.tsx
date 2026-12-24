@@ -53,9 +53,9 @@ describe("AlwaysPackageFoldersField", () => {
   it("lists each folder and badges only the ones that no longer exist", () => {
     installRegistry();
     render(<AlwaysPackageFoldersField folders={["assets/Weapons", "assets/Gone", "plugins/Foo/assets/Props"]} onChange={vi.fn()} />);
-    expect(screen.getByTestId("settings-always-package-folders-0").textContent).toBe("assets/Weapons");
+    expect(screen.getByTestId("settings-always-package-folders-0").textContent).toBe("Content/Weapons");
     expect(screen.queryByTestId("settings-always-package-folders-0-missing")).toBeNull();
-    expect(screen.getByTestId("settings-always-package-folders-1").textContent).toBe("assets/GoneMissing Folder");
+    expect(screen.getByTestId("settings-always-package-folders-1").textContent).toBe("Content/GoneMissing Folder");
     expect(screen.getByTestId("settings-always-package-folders-1-missing").textContent).toBe("Missing Folder");
     expect(screen.queryByTestId("settings-always-package-folders-2-missing")).toBeNull();
   });
@@ -81,7 +81,7 @@ describe("AlwaysPackageFoldersField", () => {
     tap("assets/Weapons");
     expect(confirm.hasAttribute("disabled")).toBe(true);
     tap("assets/Weapons/Rifles");
-    expect(screen.getByTestId("settings-always-package-folders-picker-selection").textContent).toContain("assets/Weapons/Rifles");
+    expect(screen.getByTestId("settings-always-package-folders-picker-selection").textContent).toContain("Content/Weapons/Rifles");
     fireEvent.click(confirm);
     expect(onChange).toHaveBeenCalledWith(["assets/Weapons", "assets/Weapons/Rifles"]);
     expect(screen.queryByTestId("settings-always-package-folders-picker")).toBeNull();

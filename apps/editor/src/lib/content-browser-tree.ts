@@ -77,6 +77,14 @@ export function parentFolderPath(
   return path.slice(0, path.lastIndexOf("/")) || rootPath;
 }
 
+/**
+ * Whether a lowercase search names a folder: a part of its path or, once the search spans folders, of the path as it
+ * is shown. Every folder is shown in Content, so a single word never looks there.
+ */
+export function folderPathMatches(path: string, needle: string): boolean {
+  return path.toLowerCase().includes(needle) || (needle.includes("/") && folderPathLabel(path).toLowerCase().includes(needle));
+}
+
 export function filterFolderTreeRows<T extends { path: string; label: string }>(
   rows: T[],
   query: string,
@@ -87,7 +95,7 @@ export function filterFolderTreeRows<T extends { path: string; label: string }>(
   for (const row of rows) {
     if (
       row.label.toLowerCase().includes(needle) ||
-      row.path.toLowerCase().includes(needle)
+      folderPathMatches(row.path, needle)
     ) {
       matching.add(row.path);
     }
@@ -120,6 +128,16 @@ function folderLabel(node: FolderTreeLike): string {
       ? node.path.slice(node.path.lastIndexOf("/") + 1)
       : node.path)
   );
+}
+
+/**
+ * A folder's path as the editor shows it: the project's own content folder reads **Content**, as in the folder tree
+ * (`assets/Levels` is `Content/Levels`). Another root keeps its path.
+ */
+export function folderPathLabel(path: string): string {
+  return path === ASSETS_ROOT || path.startsWith(`${ASSETS_ROOT}/`)
+    ? `${ASSETS_ROOT_LABEL}${path.slice(ASSETS_ROOT.length)}`
+    : path;
 }
 
 function findFolderNode(
@@ -299,13 +317,10 @@ export function flattenFolderTree(
 ): FlattenedFolderRow[] {
   const hasChildren = node.children.length > 0;
   const expanded = !collapsed.has(node.path);
-  const label =
-    node.name ??
-    (node.path.includes("/") ? node.path.slice(node.path.lastIndexOf("/") + 1) : node.path);
   const rows = [
     {
       id: node.path,
-      label,
+      label: folderLabel(node),
       depth,
       hasChildren,
       expanded,

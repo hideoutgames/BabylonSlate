@@ -98,6 +98,7 @@ import {
   type SceneAssetSort,
 } from "../lib/scene-assets";
 import { selectedPlaceContainer } from "../lib/add-into-container";
+import { folderPathLabel } from "../lib/content-browser-tree";
 import { useDockPanelShown } from "../lib/use-dock-panel-shown";
 import { useDragOutGestures } from "../lib/use-drag-out-gestures";
 import { usePlaceActorItems } from "../lib/use-place-actor-items";
@@ -552,7 +553,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
       }
       select(id, event.shiftKey ? { range: true } : modifier ? { additive: true } : undefined);
       if ("key" in event || event.shiftKey || modifier) return;
-      const now = Date.now();
+      const now = event.timeStamp;
       const last = lastTapRef.current;
       if (last && last.id === id && now - last.at <= doubleTapWindowMs()) {
         lastTapRef.current = null;
@@ -605,7 +606,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
     ...(showPluginContent
       ? []
       : [{ id: "plugins", label: "Plugins Hidden", clear: () => updatePreferences({ showPluginContent: true }) }]),
-    ...(folder ? [{ id: "folder", label: folder, clear: () => setFolder("") }] : []),
+    ...(folder ? [{ id: "folder", label: folderPathLabel(folder), clear: () => setFolder("") }] : []),
   ];
   const count = visible.length === allEntries.length
     ? `${allEntries.length} ${allEntries.length === 1 ? "Asset" : "Assets"}`
@@ -798,7 +799,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
                         {folders.map((entry) => (
                           <DropdownMenuRadioItem key={entry} value={entry} data-testid={`scene-assets-folder-${entry}`}>
                             <FolderIcon className="size-4 text-muted-foreground" />
-                            {entry}
+                            {folderPathLabel(entry)}
                           </DropdownMenuRadioItem>
                         ))}
                       </DropdownMenuRadioGroup>

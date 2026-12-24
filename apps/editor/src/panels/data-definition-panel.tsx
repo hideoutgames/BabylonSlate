@@ -89,7 +89,7 @@ function SelectedFieldDetails() {
     });
   } else if ((selected.typeId === "struct" && selected.typeClassId !== "engine:TagContainer") || selected.typeId === "enum") {
     constraints.push({ id: `${controlId}:type-asset`, kind: "asset", label: selected.typeId === "enum" ? "Enum Type" : "Data Definition Type", value: selected.typeClassId ?? null,
-      ...assetRowIdentity(typeAsset), placeholder: "Choose Type",
+      ...assetRowIdentity(typeAsset), placeholder: "Pick Type",
       onPick: () => setTypePickerOpen(true), onChange: value => changeSelectedType({ typeClassId: value ?? undefined }),
     });
   } else if (selected.typeId === "asset") {

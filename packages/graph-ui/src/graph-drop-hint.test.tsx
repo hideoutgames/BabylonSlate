@@ -9,10 +9,12 @@ describe("GraphDropHint", () => {
   });
 
   it("defaults to the graph member test id and Add Node label", () => {
-    const { getByTestId } = render(
+    const { container, getByTestId } = render(
       <GraphDropHint hint={{ clientX: 10, clientY: 20, allowed: true }} />,
     );
     const hint = getByTestId("graph-member-drop-hint");
+    // Outside the window that shows it: a floating one is transformed, and would place it from its own corner.
+    expect(container.contains(hint)).toBe(false);
     expect(hint.textContent).toContain("+");
     expect(hint.textContent).toContain("Add Node");
   });

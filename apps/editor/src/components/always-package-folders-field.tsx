@@ -4,7 +4,7 @@ import { normalizeAlwaysPackageFolders } from "@haptic/core";
 import { NamedListEditor } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
 import { useRegistryState } from "../context/document-context";
-import { folderTreePaths } from "../lib/content-browser-tree";
+import { folderPathLabel, folderTreePaths } from "../lib/content-browser-tree";
 import { FolderPickerDialog } from "./folder-picker-dialog";
 
 export interface AlwaysPackageFoldersFieldProps {
@@ -39,7 +39,7 @@ export function AlwaysPackageFoldersField({ folders, onChange }: AlwaysPackageFo
             data-testid={`settings-always-package-folders-${index}`}
           >
             <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate" title={value}>{value}</span>
+            <span className="min-w-0 flex-1 truncate" title={folderPathLabel(value)}>{folderPathLabel(value)}</span>
             {existing.has(value) ? null : (
               <Badge variant="destructive" data-testid={`settings-always-package-folders-${index}-missing`}>
                 Missing Folder

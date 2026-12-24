@@ -216,6 +216,8 @@ export type PropertyRow =
       readOnly?: boolean;
       /** A three-line text area: Enter adds a line, leaving the field commits, Escape restores. */
       multiline?: boolean;
+      /** Never blank, such as an actor's name: a field left blank takes back the text it had, as an inline rename does. */
+      required?: boolean;
       value: string;
       defaultValue?: string;
       onChange: (value: string) => void;
@@ -602,10 +604,14 @@ function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }
   // only when it finishes, so Escape leaves every item's own text.
   const deferredRef = useRef(false);
   const cancelledRef = useRef(false);
-  /** Ends the edit as leaving the field does: commits text typed since focus (focus alone is not an edit). */
+  const refused = (text: string) => row.required === true && !text.trim();
+  /** Ends the edit as leaving the field does: commits text typed since focus (focus alone is not an edit, nor is a refused blank). */
   const finish = () => {
-    const committing = !row.readOnly && !cancelledRef.current && draft !== null;
-    if (committing) {
+    const typed = !row.readOnly && !cancelledRef.current && draft !== null;
+    const committing = typed && !refused(draft);
+    if (typed && !committing) {
+      if (!deferredRef.current && row.value !== baselineRef.current) row.onChange(baselineRef.current);
+    } else if (committing) {
       if (deferredRef.current) row.onChange(draft);
       row.onCommit?.(draft);
     }
@@ -623,7 +629,7 @@ function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }
         deferredRef.current = row.mixed === true;
       }
       setDraft(event.target.value);
-      if (!deferredRef.current) row.onChange(event.target.value);
+      if (!deferredRef.current && !refused(event.target.value)) row.onChange(event.target.value);
     },
     onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (row.readOnly || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -1025,10 +1031,10 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       );
     case "slider":
       return (
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_4rem] items-center gap-x-2 gap-y-1">
           <Slider
             aria-label={name}
-            className="min-w-0 flex-1"
+            className="min-w-0"
             value={Math.min(row.value, row.max)}
             min={row.min}
             max={row.max}
@@ -1052,7 +1058,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
             }}
             data-testid={`property-${row.id}-slider`}
           />
-          <div className="w-16 shrink-0">
+          {/* The field joins the grid, so its message (Adjusted to 100…) runs under the slider and the field. */}
+          <div className="contents [&>div]:contents [&>div>:nth-child(n+2)]:col-span-2">
             <NumericDragField
               id={`property-${row.id}`}
               value={row.value}

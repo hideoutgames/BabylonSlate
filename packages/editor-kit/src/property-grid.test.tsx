@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { flushTextDrafts } from "./text-draft";
 import { PropertyGrid, type Color4Value, type PropertyRow, type RangeValue, type Vector3Value } from "./property-grid";
 import { mergePropertyRows } from "./merge-property-rows";
 import { EditorReadOnlyContext } from "./editor-read-only";
@@ -74,6 +75,40 @@ describe("PropertyGrid", () => {
     fireEvent.keyDown(input, { key: "Escape" });
     expect(input.value).toBe("Camera");
     expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("takes back the text a required row had when it is left blank, and never sends the blank", () => {
+    const onChange = vi.fn();
+    const onCommit = vi.fn();
+    function Editor() {
+      const [value, setValue] = useState("Camera");
+      return <PropertyGrid rows={[{ kind: "text", id: "name", label: "Name", required: true, value,
+        onChange: (next) => { onChange(next); setValue(next); }, onCommit }]} />;
+    }
+    render(<Editor />);
+    const input = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    const type = (...texts: string[]) => {
+      input.focus();
+      for (const value of texts) fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    type("Ca", "", " ");
+    expect(input.value).toBe("Camera");
+    expect(onChange.mock.calls).toEqual([["Ca"], ["Camera"]]);
+    // A name cleared at once changes nothing, so it leaves no edit.
+    type("");
+    expect(input.value).toBe("Camera");
+    expect(onChange).toHaveBeenCalledTimes(2);
+    // Nor does it count as text that Save All has to write or Leave Site has to ask about.
+    input.focus();
+    fireEvent.change(input, { target: { value: "" } });
+    let committed = true;
+    act(() => { committed = flushTextDrafts(); });
+    expect(committed).toBe(false);
+    expect(onCommit).not.toHaveBeenCalled();
+    type("", "Player");
+    expect(input.value).toBe("Player");
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("Player");
   });
 
   it("commits a text row on blur only after typing", () => {

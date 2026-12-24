@@ -1,4 +1,4 @@
-import { act, fireEvent, render, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, cleanup, screen, waitFor } from "@testing-library/react";
 import { BezierEdge, useReactFlow, useStore, useStoreApi, type EdgeProps } from "@xyflow/react";
 import { StrictMode, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -4650,7 +4650,7 @@ describe("GraphEditor", () => {
   });
 
   it("opens the palette only for taps within the Double-Tap Time", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
     const paletteNodes = [{ id: "debug.log", title: "Log", category: "Debug" }];
     const tapTwice = (container: HTMLElement, gapMs: number) => {
       const pane = container.querySelector(".react-flow__pane")!;
@@ -4669,6 +4669,21 @@ describe("GraphEditor", () => {
       const second = render(<GraphEditor initialGraph={{ nodes: [], edges: [] }} paletteNodes={paletteNodes} />);
       tapTwice(second.container, 600);
       expect(second.getByTestId("node-palette-body")).toBeTruthy();
+      second.unmount();
+
+      // A busy page handles the second tap late: the time between the taps themselves counts.
+      setGestureTiming({ holdMs: 500, doubleTapMs: 350 });
+      vi.advanceTimersByTime(1000);
+      const third = render(<GraphEditor initialGraph={{ nodes: [], edges: [] }} paletteNodes={paletteNodes} />);
+      const pane = third.container.querySelector(".react-flow__pane")!;
+      const tapped = performance.now();
+      for (const at of [tapped, tapped + 120]) {
+        const click = createEvent.click(pane);
+        Object.defineProperty(click, "timeStamp", { value: at });
+        fireEvent(pane, click);
+        vi.advanceTimersByTime(600);
+      }
+      expect(third.getByTestId("node-palette-body")).toBeTruthy();
     } finally {
       setGestureTiming({ holdMs: 500, doubleTapMs: 350 });
       vi.useRealTimers();

@@ -452,7 +452,7 @@ describe("spawnPlacedActor", () => {
   it("spawns a mesh primitive", () => {
     const item = ENGINE_PLACE_ACTORS.find((entry) => entry.id === "shape-sphere")!;
     const actor = spawnPlacedActor(scene, item, "actor-1", ORIGIN);
-    expect(actor.name).toBe("sphere");
+    expect(actor.name).toBe("Sphere");
     expect(actor.components[0]?.classId).toBe("MeshComponent");
     expect(actor.components[0]?.properties.meshKind).toBe("sphere");
   });

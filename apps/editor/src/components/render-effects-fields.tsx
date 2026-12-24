@@ -150,11 +150,25 @@ const EFFECT_GROUPS: ReadonlyArray<{ legend?: string; rows: readonly EffectRowSp
   ] },
 ];
 
-/** Every row label, legend, option and hint, for the Scene Inspector's property filter. */
-export const RENDER_EFFECTS_SEARCH_TEXT = EFFECT_GROUPS.flatMap((group) => [
-  group.legend ?? "",
-  ...group.rows.flatMap((row) => [row.label, row.hint ?? "", ...(row.control.kind === "select" ? Object.values(row.control.options) : [])]),
-]).filter(Boolean).join(" ");
+/** What the Scene Inspector's property filter finds a row by: its label, hint and options. */
+const rowSearchText = (row: EffectRowSpec): string =>
+  [row.label, row.hint ?? "", ...(row.control.kind === "select" ? Object.values(row.control.options) : [])].filter(Boolean).join(" ");
+
+/** Every row's search text and legend, for the Scene Inspector's property filter. */
+export const RENDER_EFFECTS_SEARCH_TEXT = EFFECT_GROUPS.flatMap((group) => [group.legend ?? "", ...group.rows.map(rowSearchText)]).filter(Boolean).join(" ");
+
+/**
+ * The rows `filter` finds, by suffix, each with the switch that shows it (a setting of an effect that is off is found at
+ * its switch) and, for one that only Scene Linear reads, with the Color Pipeline that enables it.
+ */
+function filteredRows(filter: (text: string) => boolean): ReadonlySet<string> {
+  const rows = EFFECT_GROUPS.flatMap((group) => (group.legend && filter(group.legend) ? group.rows : group.rows.filter((row) => filter(rowSearchText(row)))));
+  const switches = new Set(rows.flatMap((row) => [...(row.shownWhen ? [row.shownWhen.join(".")] : []), ...(row.sceneLinear ? ["colorPipeline.mode"] : [])]));
+  return new Set([
+    ...rows.map((row) => row.suffix),
+    ...EFFECT_GROUPS.flatMap((group) => group.rows.filter((row) => switches.has(row.path.join("."))).map((row) => row.suffix)),
+  ]);
+}
 
 type Props = {
   scope: EffectsScope;
@@ -165,13 +179,17 @@ type Props = {
   lutControl?: (control: { id: string; disabled: boolean; describedBy?: string }) => ReactNode;
   /** The Scene status line's name for a LUT Texture. */
   lutName?: (guid: string | null) => string;
+  /** Shows only the rows whose text it accepts, with the switches that show them; absent, every row. */
+  filter?: (text: string) => boolean;
 };
 
 /** The Post-Processing group, in Project Settings or as a Scene's overrides. */
-export function RenderEffectsFields({ scope, hideTitle = false, pixelated = false, lutControl, lutName = (guid) => guid ?? "None" }: Props) {
+export function RenderEffectsFields({ scope, hideTitle = false, pixelated = false, lutControl, lutName = (guid) => guid ?? "None", filter }: Props) {
+  const found = filter && filteredRows(filter);
   const value = scope.value;
   const sceneLinear = value.colorPipeline.mode === "sceneLinear";
   const row = (spec: EffectRowSpec) => {
+    if (found && !found.has(spec.suffix)) return null;
     if (spec.shownWhen && readEffect(value, spec.shownWhen) !== true) return null;
     const current = readEffect(value, spec.path);
     const control = spec.control;
@@ -223,7 +241,7 @@ export function RenderEffectsFields({ scope, hideTitle = false, pixelated = fals
     <FieldSet data-testid={scope.scene ? "scene-render-effects" : "project-render-effects"}>
       <FieldLegend className={hideTitle ? "sr-only" : undefined}>Post-Processing</FieldLegend>
       <FieldGroup className="gap-2">
-        {EFFECT_GROUPS.map((group, index) => group.legend ? (
+        {EFFECT_GROUPS.map((group, index) => found && !group.rows.some((entry) => found.has(entry.suffix)) ? null : group.legend ? (
           <FieldSet key={group.legend} className="gap-2">
             <FieldLegend>{group.legend}</FieldLegend>
             <FieldGroup className="gap-2">{group.rows.map(row)}</FieldGroup>

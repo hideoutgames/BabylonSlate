@@ -323,11 +323,17 @@ function ContentBrowserWorkspaceBody({
     async (skeletonGuid: string | null) => {
       setRetargetPickerOpen(false);
       if (!skeletonGuid || !assetRegistry) return;
-      const skeleton = assetRegistry.getByGuid(skeletonGuid);
+      // As they are being edited: an Assign Skeleton that is not saved yet lives in the open documents only.
+      const documents = getOpenDocuments();
+      const assetFor = (guid: string) => {
+        const asset = assetRegistry.getByGuid(guid);
+        return asset && withOpenDocumentPayloads([asset], documents)[0];
+      };
+      const skeleton = assetFor(skeletonGuid);
       if (!skeleton || skeleton.header.type !== "Skeleton") return;
       const skeletonPayload = normalizeSkeletonPayload(skeleton.header.payload);
       const sources = menuTargetGuidsRef.current.flatMap((guid) => {
-        const asset = assetRegistry.getByGuid(guid);
+        const asset = assetFor(guid);
         if (!asset || asset.header.type !== "Animation") return [];
         return [
           {
@@ -381,6 +387,7 @@ function ContentBrowserWorkspaceBody({
     [
       allAssets,
       assetRegistry,
+      getOpenDocuments,
       play,
       readAssetChunk,
       refreshAssetRegistry,

@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@haptic/ui/components/dialog";
+import { folderPathLabel } from "../lib/content-browser-tree";
 import { FolderTreePicker } from "./folder-tree-picker";
 
 export interface FolderPickerDialogProps {
@@ -63,7 +64,7 @@ export function FolderPickerDialog({
           bodyRef={bodyRef}
         />
         <p className="text-sm text-muted-foreground" data-testid={`${testId}-selection`}>
-          Folder: <span className="text-foreground">{selected ?? "None"}</span>
+          Folder: <span className="text-foreground">{selected === null ? "None" : folderPathLabel(selected)}</span>
         </p>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

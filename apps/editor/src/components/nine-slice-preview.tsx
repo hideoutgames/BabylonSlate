@@ -198,11 +198,12 @@ export function NineSlicePreview({
     <div className="p-2" data-testid="panel-nine-slice-preview">
       <div
         className="relative aspect-square w-full overflow-hidden rounded-md border border-border"
-        style={{
+        // The checkerboard shows an image's transparency; the text of an empty preview would be unreadable on it.
+        style={url ? {
           backgroundImage:
             "conic-gradient(#808080 0.25turn, #c0c0c0 0.25turn 0.5turn, #808080 0.5turn 0.75turn, #c0c0c0 0.75turn)",
           backgroundSize: "16px 16px",
-        }}
+        } : undefined}
       >
         {url ? (
           <img

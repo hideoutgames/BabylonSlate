@@ -3,8 +3,8 @@ import type { EnumMemberChoices } from "../lib/graph-inspector";
 import type { IDockviewPanelProps } from "dockview-react";
 import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
 import { createDataEntryForDefinition, customEasingCurveEnumLabel, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, structFieldKey, type StructField } from "@haptic/scripting";
-import { normalizeTag, type TagContainer, type TagDefinition } from "@haptic/core";
-import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, NestedMenu, NumberField, PanelFrame, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, resolveTypeVisual, tagDisplayName, primeSoftKeyboard, useContextMenu, useTags, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode, useListRowHeight } from "@haptic/editor-kit";
+import { normalizePaletteColorValue, normalizeTag, type ColorPalette, type PaletteRgba, type TagContainer, type TagDefinition } from "@haptic/core";
+import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, MISSING_PALETTE_COLOR_LABEL, NestedMenu, NumberField, PanelFrame, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, paletteColorSummary, resolveTypeVisual, swatchHex, tagDisplayName, primeSoftKeyboard, useColorPalettes, useContextMenu, useTags, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode, useListRowHeight } from "@haptic/editor-kit";
 import { ArrowUpIcon, BetweenHorizontalStartIcon, ChevronDownIcon, DatabaseIcon, ListPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
@@ -64,8 +64,34 @@ function OperationError({ message }: { message: string | null }) {
 function DataEmpty({ title, children }: { title: string; children: string }) {
   return <Empty className="p-4"><EmptyHeader><EmptyTitle>{title}</EmptyTitle><EmptyDescription>{children}</EmptyDescription></EmptyHeader></Empty>;
 }
-function previewValue(value: unknown, assetName: (guid: string) => string | undefined): string {
+const CELL_AXES: Readonly<Record<string, readonly string[]>> = {
+  vec2: ["x", "y"], vec3: ["x", "y", "z"], vec4: ["x", "y", "z", "w"], quat: ["x", "y", "z", "w"], rotator: ["pitch", "yaw", "roll"],
+};
+function numbersOf(value: unknown, keys: readonly string[]): number[] | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const numbers = keys.map((key) => (value as Record<string, unknown>)[key]);
+  return numbers.every((entry) => typeof entry === "number") ? numbers as number[] : undefined;
+}
+/** A color or palette color cell's text: the hex a color field shows, or the swatch's name. */
+function colorCellText(field: StructField, value: unknown, palettes: readonly ColorPalette[]): string | undefined {
+  if (field.typeId === "color") {
+    const channels = numbersOf(value, ["x", "y", "z", "w"]);
+    return channels && swatchHex(channels as unknown as PaletteRgba);
+  }
+  const summary = field.typeId === "paletteColor" ? paletteColorSummary(palettes, normalizePaletteColorValue(value)) : undefined;
+  return summary && (summary.state === "set" ? `${summary.paletteName} › ${summary.name}` : summary.state === "missing" ? MISSING_PALETTE_COLOR_LABEL : "—");
+}
+/** What a cell that does not edit in place shows: names and numbers as the field's own editor writes them, never stored ids. */
+function previewValue(field: StructField, value: unknown, { enums, palettes, assetName }: CellNames): string {
   if (value === undefined || value === null) return "—";
+  if (field.container !== "array" && field.container !== "map") {
+    if (field.typeId === "enum") return value === "" ? "—" : enumCellLabel(field, value, enums) ?? "Missing Member";
+    const color = colorCellText(field, value, palettes);
+    if (color) return color;
+    // Two decimals, as ranges and the Inspector's fields.
+    const components = numbersOf(value, CELL_AXES[field.typeId] ?? []);
+    if (components?.length) return components.map((entry) => entry.toFixed(2).replace("-", "−")).join(", ");
+  }
   if (typeof value === "boolean") return value ? "True" : "False";
   if (typeof value === "string") return assetName(value) ?? value;
   if (typeof value === "object") return JSON.stringify(value);
@@ -131,11 +157,13 @@ function enumCellLabel(field: StructField, value: unknown, enums: EnumMemberChoi
 }
 const CELL_COLLATOR = new Intl.Collator(undefined, { numeric: true });
 type CellSortKey = readonly (number | string)[];
-/** What a column sorts a cell by: its number, a range's ends, else the text it shows, never a stored id. */
-function cellSortKey(field: StructField, value: unknown, enums: EnumMemberChoices, tags: readonly TagDefinition[], assetName: (guid: string) => string | undefined): CellSortKey {
+/** What turns stored ids into the names a cell shows. */
+interface CellNames { enums: EnumMemberChoices; palettes: readonly ColorPalette[]; assetName: (guid: string) => string | undefined }
+/** What a column sorts a cell by: its number, a vector's components, a range's ends, else the text it shows, never a stored id. */
+function cellSortKey(field: StructField, value: unknown, names: CellNames, tags: readonly TagDefinition[]): CellSortKey {
   if (value === undefined || value === null) return [""];
   if (field.container !== "array" && field.container !== "map") {
-    if (field.typeId === "enum") return [enumCellLabel(field, value, enums) ?? ""];
+    if (field.typeId === "enum") return [enumCellLabel(field, value, names.enums) ?? ""];
     if (field.typeId === "tag") return [tagDisplayName(tags, normalizeTag(Number(value)))];
     if (field.typeId === "struct") {
       if (field.typeClassId === "engine:TagContainer") return [tagContainerValue(value).Tags.map((tag) => tagDisplayName(tags, tag)).join(", ")];
@@ -146,8 +174,10 @@ function cellSortKey(field: StructField, value: unknown, enums: EnumMemberChoice
         return typeof Min === "number" && typeof Max === "number" ? [Min, Max] : [formatRangeSummary(rangeKind, value as RangeFieldValue)];
       }
     }
+    const components = numbersOf(value, CELL_AXES[field.typeId] ?? []);
+    if (components?.length) return components;
   }
-  return [typeof value === "number" ? value : previewValue(value, assetName)];
+  return [typeof value === "number" ? value : previewValue(field, value, names)];
 }
 function compareCellSortKeys(left: CellSortKey, right: CellSortKey): number {
   for (const [position, a] of left.entries()) {
@@ -387,6 +417,10 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
   const guid = definitionFilter === "auto" ? definitionGuids.length === 1 ? definitionGuids[0] : undefined : definitionFilter === "none" ? null : definitionFilter;
   const definition = guid ? state.definitions.get(guid) : undefined;
   const visibleFields = useMemo(() => definition?.fields.filter((field) => !hiddenColumns.has(field.id ?? field.name)) ?? [], [definition, hiddenColumns]);
+  const palettes = useColorPalettes()?.palettes;
+  const cellNames = useMemo((): CellNames => ({
+    enums: catalog.enumMembers, palettes: palettes ?? [], assetName: (assetGuid) => catalog.byGuid.get(assetGuid)?.header.name,
+  }), [catalog.enumMembers, catalog.byGuid, palettes]);
   const matching = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
     const result = entries.filter((entry) => {
@@ -400,11 +434,11 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
     const field = definition?.fields.find((candidate) => structFieldKey(candidate) === sort?.field);
     if (!sort || (sort.field !== "$name" && !field)) return result;
     const sortKey = (entry: DataTreeEntry): CellSortKey => field
-      ? cellSortKey(field, shownValues(entry, state.entryInfo.get(entry.id)?.migration)[sort.field], catalog.enumMembers, tags, (assetGuid) => catalog.byGuid.get(assetGuid)?.header.name)
+      ? cellSortKey(field, shownValues(entry, state.entryInfo.get(entry.id)?.migration)[sort.field], cellNames, tags)
       : [descendants ? index?.pathById.get(entry.id) ?? "" : entry.name];
     return result.map((entry) => ({ entry, key: sortKey(entry) }))
       .sort((a, b) => sort.direction * compareCellSortKeys(a.key, b.key)).map(({ entry }) => entry);
-  }, [entries, definitionFilter, index, guid, filter, state.entryInfo, query, sort, descendants, searchCache, definition, catalog.enumMembers, catalog.byGuid, tags]);
+  }, [entries, definitionFilter, index, guid, filter, state.entryInfo, query, sort, descendants, searchCache, definition, cellNames, tags]);
   const { rows: filtered, rowsProps } = useHeldRows(matching, index?.byId);
   const selected = selectedEntryId ? index?.byId.get(selectedEntryId) : undefined;
   const selectedIndex = filtered.findIndex((entry) => entry.id === selectedEntryId);
@@ -495,7 +529,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
             const text = event.clipboardData.getData("text/plain");
             if (!/[\t\r\n]/.test(text)) return;
             event.preventDefault(); pasteCells(entryIndex, columnIndex, text);
-          }}><DataEntryCell field={field} value={values[structFieldKey(field)]} label={`${entry.name} ${humanizePropertyLabel(field.name)}`} editable={!readOnly && !needsApply && !migrationBlocked(migration)} enums={catalog.enumMembers} onChange={(value) => editCell(entry.id, field, value)} preview={previewValue(values[structFieldKey(field)], (assetGuid) => catalog.byGuid.get(assetGuid)?.header.name)} /></div>) : <><span role="gridcell" className="truncate px-2 text-muted-foreground">{effective ? state.definitions.get(effective)?.name ?? "Missing Definition" : "None"}</span><span role="gridcell" className="px-2 tabular-nums text-muted-foreground">{index.childrenByParentId.get(entry.id)?.length ?? 0}</span></>}
+          }}><DataEntryCell field={field} value={values[structFieldKey(field)]} label={`${entry.name} ${humanizePropertyLabel(field.name)}`} editable={!readOnly && !needsApply && !migrationBlocked(migration)} enums={catalog.enumMembers} onChange={(value) => editCell(entry.id, field, value)} preview={previewValue(field, values[structFieldKey(field)], cellNames)} /></div>) : <><span role="gridcell" className="truncate px-2 text-muted-foreground">{effective ? state.definitions.get(effective)?.name ?? "Missing Definition" : "None"}</span><span role="gridcell" className="px-2 tabular-nums text-muted-foreground">{index.childrenByParentId.get(entry.id)?.length ?? 0}</span></>}
           <span role="gridcell" className={cn("truncate px-2", errors ? "text-destructive" : needsApply || warnings ? "text-(--warning)" : "text-muted-foreground")}>{status}</span>
         </div>;
       }}</WindowedList></div>
@@ -598,7 +632,7 @@ export function DataTreeValidationPanel(_props: IDockviewPanelProps) {
     else state.documents.activateDockPanel("data-tree-hierarchy");
   };
   return <PanelFrame data-testid="data-tree-validation-panel">
-    <div className="sticky top-0 z-10 flex h-7 items-center border-b border-border bg-panel-header px-2 text-xs text-muted-foreground">{errors} Errors, {validation.length - errors} Warnings</div>
+    <div className="sticky top-0 z-10 flex h-7 items-center border-b border-border bg-panel-header px-2 text-xs text-muted-foreground">{errors} {errors === 1 ? "Error" : "Errors"}, {validation.length - errors} {validation.length - errors === 1 ? "Warning" : "Warnings"}</div>
     {validation.length === 0 ? <DataEmpty title="No Issues">The hierarchy and typed entries are valid.</DataEmpty> : <WindowedList itemCount={validation.length} rowHeight={44}>{(position) => {
       const issue = validation[position]!;
       return <div className={cn("h-full", position % 2 === 1 && "bg-list-stripe")}><DiagnosticResultRow severity={issue.severity} message={issue.message} location={diagnosticLocation(issue.entryId ? index?.pathById.get(issue.entryId) : "Tree", issue.path ? humanizePropertyLabel(issue.path) : undefined)} selected={focusRequest?.entryId === issue.entryId && focusRequest?.path === issue.path} onSelect={() => openIssue(issue)} onOpen={() => openIssue(issue)} testId="data-validation-issue" /></div>;
