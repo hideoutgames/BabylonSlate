@@ -1,5 +1,8 @@
 import { useMemo } from "react";
-import { resolveRenderSettings, type RenderProjectSettings, type RenderSettings, type ScalabilitySettings } from "@haptic/core";
+import {
+  DEFAULT_QUALITY_LEVEL, RENDER_QUALITY_PROFILES, resolveRenderingQuality, resolveRenderSettings,
+  type QualityLevel, type RenderProjectSettings, type RenderSettings, type ScalabilitySettings,
+} from "@haptic/core";
 import { getAppSettingsSnapshot, useScalabilitySettings } from "../context/app-settings-context";
 
 /** This device's Scalability (Engine Settings) as it is now: what Play starts from, and a package or Preview Build unless the project sets its own. */
@@ -28,7 +31,23 @@ export function useRenderSettings(project: RenderProjectSettings | undefined): R
   return useMemo(() => (project ? resolveRenderSettings(project, scalability) : undefined), [project, scalability]);
 }
 
-/** A Resolution Scale as a whole percentage; one below full never reads 100%. */
-export function resolutionScalePercent(scale: number): number {
-  return scale >= 1 ? 100 : Math.min(99, Math.round(scale * 100));
+/** A quality level or Custom, as the settings name it. */
+export function qualityLevelName(level: QualityLevel | "custom"): string {
+  return level[0]!.toUpperCase() + level.slice(1);
+}
+
+/**
+ * The Resolution Scale a package starts with when it is below what its Resolution Quality level sets by itself, in
+ * whole percentages beside that level's; null at or above it, and with Pixelated Upscaling, which draws in full
+ * whatever the scale. A Custom group keeps the level it was edited from.
+ */
+export function loweredResolutionScale(scalability: ScalabilitySettings, pixelated: boolean): { percent: number; level: string; levelPercent: number } | null {
+  const { scale, preset, profile } = resolveRenderingQuality(scalability).resolution;
+  const level = preset && preset !== "custom" ? preset : profile ?? DEFAULT_QUALITY_LEVEL;
+  const own = RENDER_QUALITY_PROFILES[level].resolution.scale;
+  // Typed sums (0.95-0.05-0.05) miss the level's number by a rounding error.
+  if (pixelated || own - scale < 1e-6) return null;
+  const levelPercent = Math.round(own * 100);
+  // Never rounds up to the level's own number.
+  return { percent: Math.min(levelPercent - 1, Math.round(scale * 100)), level: qualityLevelName(level), levelPercent };
 }

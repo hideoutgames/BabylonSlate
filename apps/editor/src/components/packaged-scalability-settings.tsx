@@ -13,18 +13,17 @@ import { FieldContent, FieldDescription, FieldLabel } from "@haptic/ui/component
 import { Switch } from "@haptic/ui/components/switch";
 import { useScalabilitySettings } from "../context/app-settings-context";
 import type { DocumentActions } from "../context/document-context-types";
-import { resolutionScalePercent } from "../lib/device-render-settings";
+import { loweredResolutionScale, qualityLevelName } from "../lib/device-render-settings";
 import { RenderQualityFields } from "./render-quality-fields";
 import { SettingsField } from "./settings-field";
 import { SettingsSection } from "./settings-section";
 import { ShadowSettingsFields } from "./shadow-settings-fields";
 
-/** What a package starts with, in a line: its Overall Quality and Resolution Scale, which Pixelated Upscaling ignores. */
+/** What a package starts with, in a line: its Overall Quality, and its Resolution Scale when that is below its level's own. */
 function startingSummary(scalability: ScalabilitySettings, pixelated: boolean): string {
-  const quality = resolveRenderingQuality(scalability);
-  const overall = overallQualityLabel(quality);
-  const resolution = pixelated ? "full resolution with Pixelated Upscaling" : `Resolution Scale ${resolutionScalePercent(quality.resolution.scale)}%`;
-  return `Overall Quality ${overall[0]!.toUpperCase()}${overall.slice(1)}, ${resolution}.`;
+  const overall = `Overall Quality ${qualityLevelName(overallQualityLabel(resolveRenderingQuality(scalability)))}`;
+  const lowered = loweredResolutionScale(scalability, pixelated);
+  return lowered ? `${overall}, Resolution Scale ${lowered.percent}% (${lowered.level} Resolution Quality sets ${lowered.levelPercent}%).` : `${overall}.`;
 }
 
 /**
