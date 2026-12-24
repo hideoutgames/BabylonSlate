@@ -120,6 +120,32 @@ describe("ValidationProvider", () => {
     expect(listed()).toEqual(["other: z", "scene: Seen by Play", "scene: Play one", "scene: Play two"]);
   });
 
+  it("takes a fixed problem out of every other list, and shows what is left of it as it is now", () => {
+    let current!: ReturnType<typeof useValidation>;
+    function Probe() { current = useValidation(); return null; }
+    const view = (scopeKey: string) => <ValidationProvider scopeKey={scopeKey} retainScopeKeys={["scene", "class"]}><Probe /></ValidationProvider>;
+    const inClass = (graphId: string, over: Partial<Diagnostic>): Diagnostic => ({ severity: "error", code: "ts.parse", message: "Expected ;", assetGuid: "class", graphId, ...over });
+    const other = inClass("other", { assetGuid: "other", nodeId: "x" });
+    const { rerender } = render(view("scene"));
+    act(() => current.setDiagnostics([
+      other, inClass("fn-knock", { nodeId: "script", bodyLine: 2 }), inClass("fn-open", { nodeId: "gone" }),
+      // Two of one kind that name no place.
+      inClass("class", { code: "timeline.name", message: "A" }), inClass("class", { code: "timeline.name", message: "B" }),
+    ]));
+    rerender(view("class"));
+    const live = { replaces: (d: Diagnostic) => d.assetGuid === "class", settles: true };
+    // A line added above moved the first, the one in the other function is fixed, and so is B.
+    act(() => current.setDiagnostics([inClass("fn-knock", { nodeId: "script", bodyLine: 3 }), inClass("class", { code: "timeline.name", message: "A" })], live));
+    expect(current.openErrors.map(({ diagnostic, scopeKey }) => [scopeKey, diagnostic.nodeId ?? diagnostic.message, diagnostic.bodyLine]))
+      .toEqual([["class", "script", 3], ["class", "A", undefined], ["scene", "x", undefined]]);
+    rerender(view("scene"));
+    expect(current.diagnostics.map((row) => [row.nodeId ?? row.message, row.bodyLine])).toEqual([["x", undefined], ["script", 3], ["A", undefined]]);
+    // Without `settles` a check leaves the other lists alone: a closed window clears its own rows only.
+    rerender(view("class"));
+    act(() => current.setDiagnostics([], { replaces: live.replaces }));
+    expect(current.openErrors.map(({ diagnostic }) => diagnostic.nodeId ?? diagnostic.message)).toEqual(["x", "script", "A"]);
+  });
+
   it("carries an explicit navigation target and body line into its destination only", () => {
     let current!: ReturnType<typeof useValidation>;
     function Probe() { current = useValidation(); return null; }

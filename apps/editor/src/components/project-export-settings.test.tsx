@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { applyScalabilityPatch, createEmptyProject, defaultScalabilitySettings, qualityPresetPatch, qualitySettingPatch, type ProjectSettings } from "@haptic/core";
+import { applyScalabilityPatch, createEmptyProject, defaultScalabilitySettings, qualityPresetPatch, qualitySettingPatch, withoutExportGroups, type ProjectSettings } from "@haptic/core";
 import { defaultEngineSettings } from "@haptic/vfs";
 import type { IndexedAsset } from "@haptic/assets";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
@@ -234,6 +234,17 @@ describe("Packaged Scalability", () => {
     expect(section().getByLabelText("Water Quality").textContent).toContain("Medium");
   });
 
+  it.each(["Resolution Scale", "Water Mesh Density", "Local Light Budget", "Shadow Distance"])("leaves a group following this device when an edit of %s is taken back", (label) => {
+    act(() => receiveActiveAppSettingsUpdate({ scalability: applyScalabilityPatch(defaultScalabilitySettings(), qualitySettingPatch("lighting", { localLightMode: "manual" })) }));
+    const saved = vi.fn();
+    render(<Page saved={saved} />);
+    const field = section().getByLabelText(label);
+    fireEvent.change(field, { target: { value: "0.7" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(saved).not.toHaveBeenCalled();
+    expect(follows(label)).toBe(true);
+  });
+
   it("makes every group the project's from Overall Quality", async () => {
     const saved = vi.fn();
     render(<Page saved={saved} />);
@@ -248,8 +259,8 @@ describe("Packaged Scalability", () => {
     render(<Page initial={high} saved={saved} />);
     const reset = (label: string, name: string) => fireEvent.click(within(section().getByLabelText(label).closest<HTMLElement>("[data-slot='field']")!).getByRole("button", { name: `Reset ${name}` }));
     reset("Resolution Scale", "Resolution Quality");
-    const { resolution: _resolution, ...quality } = high.quality;
-    expect(saved).toHaveBeenLastCalledWith({ quality, shadows: high.shadows });
+    const { quality, shadows } = withoutExportGroups(high, ["resolution"])!;
+    expect(saved).toHaveBeenLastCalledWith({ quality, shadows });
     expect((section().getByLabelText("Resolution Scale") as HTMLInputElement).value).toBe("0.4");
     reset("Shadow Distance", "Shadows Quality");
     expect(saved).toHaveBeenLastCalledWith({ quality });

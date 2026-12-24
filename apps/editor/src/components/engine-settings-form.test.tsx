@@ -2,7 +2,7 @@ import { useEffect, useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { dispatchPointerEvent, stubPointerCapture } from "@haptic/editor-kit/test-support/pointer-events";
-import { applyScalabilityPatch, defaultScalabilitySettings, qualityPresetPatch } from "@haptic/core";
+import { applyScalabilityPatch, defaultScalabilitySettings, qualityPresetPatch, qualitySettingPatch } from "@haptic/core";
 import { defaultEngineSettings, ElectronAppSettingsStore, type EngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
 import { getAddNodeHistory, GraphEditor, type GraphDocument } from "@haptic/graph-ui";
@@ -417,6 +417,18 @@ describe("EngineSettingsForm viewport", () => {
       fireEvent.change(budget, { target: { value: "1024" } });
       fireEvent.blur(budget);
       expect(onChange).toHaveBeenLastCalledWith({ editorTextureByteBudget: 1024 ** 3 });
+
+      // The range Scalability has, so a small budget there is no reason to override it here.
+      onChange.mockClear();
+      const small = { ...low, scalability: applyScalabilityPatch(low.scalability, qualitySettingPatch("textures", { byteBudget: 128 * 1024 ** 2 })) };
+      view.rerender(<EngineSettingsForm settings={small} onChange={onChange} categoryId="viewport" />);
+      expect(row(view, "Texture Budget (MiB)").value()).toBe("128");
+      fireEvent.focus(budget);
+      fireEvent.blur(budget);
+      // An edit taken back leaves the row following.
+      fireEvent.change(scale, { target: { value: "0.6" } });
+      fireEvent.keyDown(scale, { key: "Escape" });
+      expect(onChange).not.toHaveBeenCalled();
 
       view.rerender(<EngineSettingsForm settings={{ ...low, editorPostProcessing: true, editorResolutionScale: 0.5 }} onChange={onChange} categoryId="viewport" />);
       expect(labels.map((label) => row(view, label).follows())).toEqual([false, false, true]);

@@ -14,9 +14,8 @@ interface HardwareScalingOptions {
 }
 
 /**
- * Holds the view's static resolution level (1 / Resolution Scale, or the Engine Settings level) and applies it via
- * setHardwareScalingLevel, or through `apply`. The last of `configureQuality` and `setSettingsLevel` wins; the level
- * never changes on its own. Engine must be constructed with adaptToDeviceRatio: false.
+ * Holds the view's static resolution level (1 / Resolution Scale) and applies it via setHardwareScalingLevel, or
+ * through `apply`. The level never changes on its own. Engine must be constructed with adaptToDeviceRatio: false.
  */
 export class HardwareScalingController {
   private readonly apply: (level: number) => void;
@@ -34,12 +33,6 @@ export class HardwareScalingController {
 
   getLevel(): number {
     return this.level;
-  }
-
-  /** Engine Settings hardware scaling: the level becomes `level`, until the next quality change. */
-  setSettingsLevel(level: number): void {
-    if (!Number.isFinite(level) || level <= 0) return;
-    this.setLevel(level);
   }
 
   private setLevel(level: number): void {

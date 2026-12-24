@@ -10,25 +10,38 @@ import type { Diagnostic } from "@haptic/scripting";
 export type DiagnosticsUpdate = {
   replaces?: (diagnostic: Diagnostic) => boolean;
   /**
-   * A live check's rows that other documents' lists may also hold (Play's, for the same asset and
-   * graph): a row it matches that this publish no longer reports (same code, node or member, and pin) leaves
-   * every other list too, so fixing a problem in its Class clears it from the Scene's Play results.
-   * Rows still reported, and rows it newly reports, leave the other lists as they are.
+   * A live check, which finds everything `replaces` matches: a row of those that another document's list holds (Play's
+   * and Compile's list the rows of every asset they read) and this publish no longer reports leaves that list too, so
+   * fixing a problem in its Class clears it from the Scene's Play results. One still reported is shown there as it is
+   * now; one newly reported is not added.
    */
-  settles?: (diagnostic: Diagnostic) => boolean;
+  settles?: boolean;
 };
 
-/** A row as a live check and Play both report it, whichever list holds it. */
-const settledRowKey = (entry: Diagnostic) => `${entry.code}\u0000${entry.nodeId ?? entry.memberId ?? ""}\u0000${entry.pinId ?? ""}`;
+/**
+ * A row's identity in any list, as Play and the live checks both report it: its place, or its message where it names
+ * none. Not its line, which an edit above moves.
+ */
+const rowKey = (row: Diagnostic) => {
+  const place = [row.nodeId ?? row.memberId, row.pinId, row.actorId, row.componentId];
+  return [row.assetGuid, row.graphId, row.code, ...place, place.some(Boolean) ? "" : row.message].join("\u0000");
+};
 
-/** One problem, wherever it is listed: Play reports a Class's row into the Scene it started from too. */
-const errorKey = (entry: Diagnostic) =>
-  [entry.assetGuid, entry.graphId, settledRowKey(entry), entry.actorId, entry.componentId, entry.bodyLine].join("\u0000");
+/** `listed` with the rows a live check covers (`checked`) as `live` reports them now, without those it no longer does. */
+function settledRows(listed: readonly Diagnostic[], live: readonly Diagnostic[], checked: (row: Diagnostic) => boolean): Diagnostic[] {
+  const current = new Map<string, Diagnostic[]>();
+  for (const row of live) current.set(rowKey(row), [...(current.get(rowKey(row)) ?? []), row]);
+  return listed.flatMap((row) => {
+    if (!checked(row)) return [row];
+    const now = current.get(rowKey(row))?.shift();
+    return now ? [now] : [];
+  });
+}
 
 /** An error, and the document whose list holds it. */
 export type OpenError = { diagnostic: Diagnostic; scopeKey: string };
 
-/** The errors of these lists, each once. Rows one list repeats under one key (they name no node) stay separate errors. */
+/** The errors of these lists, each once. Rows one list repeats under one key (two errors of a node) stay separate. */
 function errorsOf(lists: Iterable<readonly [scopeKey: string, diagnostics: readonly Diagnostic[]]>): OpenError[] {
   const listed = new Map<string, number>();
   const errors: OpenError[] = [];
@@ -36,7 +49,7 @@ function errorsOf(lists: Iterable<readonly [scopeKey: string, diagnostics: reado
     const here = new Map<string, number>();
     for (const diagnostic of diagnostics) {
       if (diagnostic.severity !== "error") continue;
-      const key = errorKey(diagnostic);
+      const key = rowKey(diagnostic);
       const count = (here.get(key) ?? 0) + 1;
       here.set(key, count);
       if (count <= (listed.get(key) ?? 0)) continue;
@@ -149,15 +162,13 @@ export function ValidationProvider({
         slots = new Map(current.slots);
         slots.set(key, { ...target, diagnostics: merged });
       }
-      const settles = update?.settles;
-      if (settles) {
-        const reported = new Set(next.filter(settles).map(settledRowKey));
+      if (replaces && update.settles) {
         for (const [otherKey, other] of current.slots) {
           if (otherKey === key) continue;
-          const kept = other.diagnostics.filter((entry) => !settles(entry) || reported.has(settledRowKey(entry)));
-          if (kept.length === other.diagnostics.length) continue;
+          const settled = settledRows(other.diagnostics, next, replaces);
+          if (sameDiagnostics(other.diagnostics, settled)) continue;
           slots ??= new Map(current.slots);
-          slots.set(otherKey, { ...other, diagnostics: kept });
+          slots.set(otherKey, { ...other, diagnostics: settled });
         }
       }
       return slots ? { ...current, slots } : current;

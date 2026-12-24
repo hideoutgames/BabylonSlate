@@ -9,6 +9,7 @@ import { useExtensionAssetTypes } from "../components/use-extension-asset-types"
 import { asRecord } from "../lib/as-record";
 import { findExtensionAssetType, type ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import type { ExtensionGraphTypeDescriptor } from "../lib/extension-graph-types";
+import { useAssetGraphDiagnostics } from "../lib/document-diagnostics";
 import { useNodeFocus } from "../lib/use-node-focus";
 import { useNodeSelection } from "../lib/node-selection";
 
@@ -109,6 +110,7 @@ export function ExtensionGraphEditingProvider({ documentId, children }: { docume
     requestFocus(nodeId);
     setSelectedNodeId(nodeId);
   }, [requestFocus, setSelectedNodeId]);
+  useAssetGraphDiagnostics({ documentId, kind: "extension-graph", path: path ?? undefined, rows: diagnostics, focusNode });
 
   const value = useMemo<ExtensionGraphEditingValue>(() => ({
     documentId, path, asset, selectedNodeIds, selectedNodeId, setSelectedNodeIds, focusedNodeId, focusRequest, focusNode,

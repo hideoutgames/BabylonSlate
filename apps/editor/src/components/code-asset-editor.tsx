@@ -11,7 +11,7 @@ import { IconActionButton } from "./icon-action-button";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 import type { Diagnostic } from "@haptic/scripting";
-import { usePublishCodeTabDiagnostics } from "../lib/code-tab-diagnostics";
+import { usePublishDocumentDiagnostics } from "../lib/document-diagnostics";
 import { useOptionalProjectSearch } from "../context/project-search-context";
 import { useOptionalValidation } from "../context/validation-context";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
@@ -139,7 +139,7 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
     return () => clearTimeout(timer);
   }, [code.source, draft, flush]);
   // The Code tab's rows in Compiler Results: the live problems in its source, while it is the active document.
-  usePublishCodeTabDiagnostics({ active, documentId, path, diagnostics });
+  usePublishDocumentDiagnostics({ active, documentId, path, diagnostics });
   const parents = useMemo(() => codeParentMembers(liveParent, assets), [assets, liveParent]);
   // A bare `this.` does not parse, so completion reads the class's members from the last source that did.
   const [parsed, setParsed] = useState<CodeSourceAnalysis | null>(null);

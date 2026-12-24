@@ -306,8 +306,6 @@ export interface EngineHandle {
   setPostProcessingEnabled: (enabled: boolean) => void;
   /** Explicit local quality preferences; runtime commands take precedence. */
   setLocalQualityOverrides: (overrides: import("@haptic/core").QualityOverrides) => void;
-  /** Live Engine Settings texture LRU budget. */
-  setTextureBudget: (bytes: number, enabled: boolean) => void;
   /** Live Engine Settings decoded-PCM LRU (Play only). */
   setAudioBudget: (bytes: number, enabled: boolean) => void;
   /** Live Engine Settings max concurrent voices (Play only). */
@@ -542,7 +540,7 @@ export interface CreateEngineOptions {
    * stack without mutating scene documents.
    */
   postProcessingEnabled?: boolean;
-  /** Engine Settings `hardwareScalingLevel`. 1 is native. */
+  /** The level until the first quality applies: 1 / Resolution Scale. 1 is native. */
   hardwareScalingLevel?: number;
   /**
    * An editor view of a Scene Layer document: it draws at its canvas's device

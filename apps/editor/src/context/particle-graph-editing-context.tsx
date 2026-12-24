@@ -1,3 +1,4 @@
+import { useAssetGraphDiagnostics } from "../lib/document-diagnostics";
 import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
 import { useNodeFocus } from "../lib/use-node-focus";
 import {
@@ -243,6 +244,9 @@ export function ParticleGraphEditingProvider({
     requestFocus(nodeId);
     setSelectedNodeId(nodeId);
   }, [requestFocus, setSelectedNodeId]);
+  // As its Compiler Results lists them.
+  const rows = useMemo(() => [...diagnostics, ...buildDiagnostics], [buildDiagnostics, diagnostics]);
+  useAssetGraphDiagnostics({ documentId, kind: "particle-graph", path: documentPath, rows, focusNode });
 
   const value = useMemo<ParticleGraphEditingValue>(
     () => ({

@@ -347,8 +347,8 @@ describe("app settings", () => {
     const overrides = ({ editorResolutionScale, editorPostProcessing, editorTextureByteBudget }: EngineSettings) => [editorResolutionScale, editorPostProcessing, editorTextureByteBudget];
     expect(overrides(defaultEngineSettings())).toEqual([undefined, undefined, undefined]);
     expect(overrides(engineSettingsSchema.parse({ editorPostProcessing: false }))).toEqual([undefined, false, undefined]);
-    expect(overrides(engineSettingsSchema.parse({ editorResolutionScale: 4, editorPostProcessing: true, editorTextureByteBudget: 1e12 }))).toEqual([1, true, 8 * 1024 ** 3]);
-    expect(overrides(engineSettingsSchema.parse({ editorResolutionScale: 0, editorTextureByteBudget: 0 }))).toEqual([0.25, undefined, 256 * 1024 ** 2]);
+    expect(overrides(engineSettingsSchema.parse({ editorResolutionScale: 4, editorPostProcessing: true, editorTextureByteBudget: 1e12 }))).toEqual([1, true, 1e12]);
+    expect(overrides(engineSettingsSchema.parse({ editorResolutionScale: 0, editorTextureByteBudget: 0 }))).toEqual([0.25, undefined, 1024 ** 2]);
   });
 
   it("keeps keybind overrides and drops a malformed map without losing other settings", () => {

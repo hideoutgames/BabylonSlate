@@ -259,7 +259,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
         type: mainScene ? "Scene" : "SceneLayer", path: scenePath!, graphId: documentId,
         name: assetRegistry?.getByPath?.(scenePath!)?.header.name ?? doc?.ref.label ?? scenePath!, payload: scene,
       }, contentContext),
-    ], { replaces });
+    ], { replaces, settles: true });
   }, [activeDocumentId, assetRegistry, contentContext, doc?.ref.label, documentId, mainScene, modelDocuments, registryEpoch, sceneContent, sceneKind, scenePath, setDiagnostics]);
 
   // A 2D or 3D Timeline Clip asset: its Timeline Asset and its proxies' names, Classes and placement.
@@ -271,7 +271,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     // Its Timeline Asset, proxies and tracks, and its stored Enum values, as Play checks them.
     setDiagnostics(contentDiagnostics({
       type: clipKind === "timeline-clip-2d" ? "TimelineClip2D" : "TimelineClip3D", path: scenePath!, graphId: documentId, name, payload: sceneContent,
-    }, contentContext), { replaces: ownLiveCheckRow(documentId, scenePath!) });
+    }, contentContext), { replaces: ownLiveCheckRow(documentId, scenePath!), settles: true });
   }, [activeDocumentId, assetRegistry, clipKind, contentContext, documentId, registryEpoch, sceneContent, scenePath, setDiagnostics]);
 
   // Project files whose paths break on Windows (on disk already, or arriving from outside): every document's list

@@ -31,11 +31,10 @@ export const MAX_VIEWPORT_FRAME_CAP = 240;
 export const MIN_CAMERA_PREVIEW_FRAME_RATE = 1;
 export const MAX_CAMERA_PREVIEW_FRAME_RATE = 60;
 export const DEFAULT_CAMERA_PREVIEW_FRAME_RATE = 30;
-/** Resolution Scale of the editor's views and Play, as Scalability's: a fraction of the width and height. */
+/** Rendering Overrides take what Scalability's own fields do: a fraction of the width and height, and a budget from 1 MiB. */
 export const MIN_EDITOR_RESOLUTION_SCALE = 0.25;
 export const MAX_EDITOR_RESOLUTION_SCALE = 1;
-export const MIN_EDITOR_TEXTURE_BYTE_BUDGET = 256 * MEBIBYTE;
-export const MAX_EDITOR_TEXTURE_BYTE_BUDGET = 8192 * MEBIBYTE;
+export const MIN_EDITOR_TEXTURE_BYTE_BUDGET = MEBIBYTE;
 /** Large Pins: graph pin glyph, hit-area and wire scale, in tenths. */
 export const MIN_GRAPH_PIN_SCALE = 1;
 export const MAX_GRAPH_PIN_SCALE = 2;
@@ -323,7 +322,7 @@ export const engineSettingsSchema = z.object({
    */
   editorResolutionScale: optionalNumber(MIN_EDITOR_RESOLUTION_SCALE, MAX_EDITOR_RESOLUTION_SCALE),
   editorPostProcessing: z.boolean().optional(),
-  editorTextureByteBudget: optionalNumber(MIN_EDITOR_TEXTURE_BYTE_BUDGET, MAX_EDITOR_TEXTURE_BYTE_BUDGET),
+  editorTextureByteBudget: optionalNumber(MIN_EDITOR_TEXTURE_BYTE_BUDGET, Number.MAX_SAFE_INTEGER),
   /** Shows developer diagnostics: the Feature Test starter, its device check, and Copy Error on load failures. */
   debugMode: z.boolean().default(false),
   /** Debug Mode only: check every WebGL call so load reports name the failing one. Slow. */

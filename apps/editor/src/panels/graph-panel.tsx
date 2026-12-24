@@ -598,11 +598,11 @@ export function GraphPanel(
         ),
         // This document's graph rows only: Play and Compile rows for other assets stay, and so do those that these
         // checks do not make (`Diagnostic.source`): a Scene's content rows, and what only Play or a compile finds.
-        // Play validates this graph with the same checks under the same asset and graph id, so a row of those it no
-        // longer reports is fixed and leaves other documents' Play results too.
+        // Play validates this document's graphs with the same checks under the same asset and graph ids, so a row of
+        // those it no longer reports is fixed and leaves other documents' Play results too.
       ], {
         replaces: (d) => !d.source && (d.assetGuid === assetGuid || d.graphId === documentId),
-        settles: (d) => !d.source && d.assetGuid === assetGuid && d.graphId === documentId,
+        settles: true,
       });
     }, VALIDATION_DEBOUNCE_MS);
     return () => window.clearTimeout(handle);

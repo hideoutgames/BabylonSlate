@@ -36,6 +36,8 @@ import {
   useOpenDocument,
   useRegistryState,
 } from "./document-context";
+import { useAssetGraphDiagnostics } from "../lib/document-diagnostics";
+import { useBehaviourTreeEditingActions } from "./behaviour-tree-editing-context";
 import { useDocumentWorkspace } from "./document-workspace-context";
 
 /* eslint-disable react-refresh/only-export-components -- context module */
@@ -326,6 +328,9 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
 /** Shares one parsed Behaviour Tree document, asset catalogs, Blackboard load, and diagnostics across panels. */
 export function BehaviourTreeDocumentProvider({ children }: { children: ReactNode }) {
   const value = useBehaviourTreeDocumentState();
+  const { focusNode } = useBehaviourTreeEditingActions();
+  const path = useOpenDocument(value.documentId)?.ref.path;
+  useAssetGraphDiagnostics({ documentId: value.documentId, kind: "behaviour-tree", path, rows: value.diagnostics, focusNode });
   return (
     <BehaviourTreeDocumentContext.Provider value={value}>
       {children}

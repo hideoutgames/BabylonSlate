@@ -4,7 +4,8 @@ import type { Diagnostic } from "@haptic/scripting";
 import { useDocumentActions, useOpenDocumentTabs } from "../context/document-context";
 import { usePlay } from "../context/play-context";
 import { useValidation } from "../context/validation-context";
-import { PROJECT_FILES_GRAPH_ID } from "./project-path-diagnostics";
+import { isDockviewDocumentKind, resultsDockPanel } from "../shell/window-catalog";
+import { PROJECT_SETTINGS_GRAPH_ID } from "./graph-diagnostics-scope";
 
 /** Assets a summary names before it only counts the rest. */
 const NAMED_ASSETS = 3;
@@ -22,13 +23,16 @@ export function openErrorSummary(assets: readonly string[]): string | null {
   return `${total} ${named}${rest > 0 ? ` and ${rest} more` : ""}`;
 }
 
-/** What opens a row's source: its asset by guid or path, and the node, line, Actor, component or member it names. */
+/**
+ * What opens a row's source: its asset by guid or path (an Animation Graph's rows name their document instead), and the
+ * node, line, Actor, component or member it names.
+ */
 export function diagnosticSource(d: Diagnostic) {
   return {
     severity: d.severity,
     code: d.code,
     message: d.message,
-    assetGuid: d.assetGuid || parseDocumentId(d.graphId)?.path,
+    assetGuid: parseDocumentId(d.assetGuid)?.path ?? (d.assetGuid || parseDocumentId(d.graphId)?.path),
     graphId: d.graphId,
     nodeId: d.nodeId,
     bodyLine: d.bodyLine,
@@ -45,7 +49,7 @@ export function useOpenErrors(): { count: number; summary: string | null; openFi
   const { activateDockPanel, setActiveDocument } = useDocumentActions();
   const tabs = useOpenDocumentTabs();
   const summary = useMemo(() => openErrorSummary(openErrors.map(({ diagnostic, scopeKey }) => {
-    if (diagnostic.graphId === PROJECT_FILES_GRAPH_ID) return "Project Files";
+    if (diagnostic.graphId === PROJECT_SETTINGS_GRAPH_ID) return PROJECT_SETTINGS_GRAPH_ID;
     const asset = diagnosticSource(diagnostic).assetGuid;
     return (asset ? reportLocationSources.findAsset(asset)?.name : undefined)
       ?? tabs.find((tab) => tab.id === scopeKey)?.ref.label
@@ -53,10 +57,20 @@ export function useOpenErrors(): { count: number; summary: string | null; openFi
   })), [openErrors, reportLocationSources, tabs]);
   const openFirst = useCallback(async () => {
     const first = openErrors[0];
-    if (!first || (await openSessionSource(diagnosticSource(first.diagnostic))).opened) return;
-    // Nothing to open (a deleted asset): the list that names it.
+    if (!first) return;
+    const showResults = (kind = parseDocumentId(first.scopeKey)?.kind) => {
+      const panel = kind && isDockviewDocumentKind(kind) ? resultsDockPanel(kind) : undefined;
+      if (panel) requestAnimationFrame(() => activateDockPanel(panel));
+    };
+    const source = diagnosticSource(first.diagnostic);
+    if (source.assetGuid && (await openSessionSource(source)).opened) {
+      // A row that names no place in its document shows nothing there but the list.
+      if (!source.nodeId && !source.memberId && !source.actorId && !source.componentId && !source.bodyLine) showResults(parseDocumentId(source.graphId)?.kind);
+      return;
+    }
+    // Nothing to open (a deleted asset, a project setting): the list that names it.
     setActiveDocument(first.scopeKey);
-    requestAnimationFrame(() => activateDockPanel("compiler-results"));
+    showResults();
   }, [activateDockPanel, openErrors, openSessionSource, setActiveDocument]);
   return { count: openErrors.length, summary, openFirst };
 }

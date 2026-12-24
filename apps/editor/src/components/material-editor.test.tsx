@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { IDockviewPanelProps } from "dockview-react";
 import type { ReactNode } from "react";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
+import { materialDocumentDiagnostics } from "../lib/material-diagnostics";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { GraphInteractionSettingsContext } from "@haptic/graph-ui";
 import { AssetRegistry, projectContentRoot } from "@haptic/assets";
@@ -16,6 +17,7 @@ import {
   materialPreviewReducer,
   newCustomGlslProperties,
   normalizeMaterialDocument,
+  normalizeMaterialFunctionDocument,
   type MaterialDocument,
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
@@ -82,6 +84,12 @@ vi.mock("../context/material-editing-context", () => ({
     // The provider lowers the open document once for every panel.
     lowering: lowerMaterialDocument(normalizeMaterialDocument(harness.content), { functions: {} }),
     previewState: harness.previewState,
+    // As the provider checks the open document.
+    diagnostics: materialDocumentDiagnostics({
+      material: harness.kind === "material" ? normalizeMaterialDocument(harness.content) : null,
+      materialFunction: harness.kind === "material-function" ? normalizeMaterialFunctionDocument(harness.content) : null,
+      instance: harness.instance as never,
+    }, { functions: {}, textureExists: () => true }),
     compileDiagnostics: [],
     selectedNodeIds: harness.selectedNodeIds ?? (harness.selectedNodeId ? [harness.selectedNodeId] : []),
     selectedNodeId: harness.selectedNodeIds?.[0] ?? harness.selectedNodeId,

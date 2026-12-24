@@ -259,6 +259,8 @@ export function ShadowSettingsFields({
                 </Select>
               ) : control.kind === "number" ? (
                 <NumberField
+                  // As in `RenderQualityFields`: an edit taken back leaves the group following.
+                  commitOnEnd={groupReset !== undefined}
                   id={id}
                   aria-describedby={describedBy}
                   value={Number(value)}

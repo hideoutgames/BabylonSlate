@@ -87,14 +87,50 @@ describe("EditorStatusBar", () => {
     expect(state.setActiveDocument).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["an Animation Graph's node by its document id", { assetGuid: "anim-graph-3d:assets/Move.animgraph.hasset", graphId: "anim-graph-3d:assets/Move.animgraph.hasset:anim" }, { assetGuid: "assets/Move.animgraph.hasset", nodeId: "n1" }],
+    ["an asset its row names only by its graph", { assetGuid: "", graphId: "graph:assets/Hero.class.hasset" }, { assetGuid: "assets/Hero.class.hasset" }],
+  ])("opens %s", async (_name, row, opened) => {
+    state.openErrors = [{ diagnostic: { ...missingInput, ...row }, scopeKey: "scene" }];
+    state.openSessionSource.mockResolvedValue({ opened: true });
+    render(<EditorStatusBar />);
+    await act(async () => { fireEvent.click(openErrors()); });
+    expect(state.openSessionSource).toHaveBeenCalledWith(expect.objectContaining(opened));
+    expect(state.activateDockPanel).not.toHaveBeenCalled();
+  });
+
+  it("shows the results beside a document whose error names no place in it", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => { run(0); return 1; });
+    state.openDocuments = [{ id: "material:assets/Rock.material.hasset", ref: { kind: "material", path: "assets/Rock.material.hasset", label: "Rock" } } as OpenDocument];
+    state.activeDocumentId = "material:assets/Rock.material.hasset";
+    state.openErrors = [{ diagnostic: { ...missingInput, assetGuid: "assets/Rock.material.hasset", graphId: "material:assets/Rock.material.hasset", nodeId: undefined }, scopeKey: "material:assets/Rock.material.hasset" }];
+    state.openSessionSource.mockResolvedValue({ opened: true });
+    render(<EditorStatusBar />);
+    await act(async () => { fireEvent.click(openErrors()); });
+    expect(state.activateDockPanel).toHaveBeenCalledWith("material-compiler-results");
+    vi.restoreAllMocks();
+  });
+
+  it("names Project Settings for an error in them, and shows the list that holds it", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => { run(0); return 1; });
+    state.openErrors = [{ diagnostic: { ...missingInput, assetGuid: "", graphId: "Project Settings", nodeId: undefined }, scopeKey: "scene:assets/Main.scene.hasset" }];
+    render(<EditorStatusBar />);
+    expect(openErrors().title).toBe("1 error in Project Settings");
+    await act(async () => { fireEvent.click(openErrors()); });
+    // It names no asset, so there is nothing to look for.
+    expect(state.openSessionSource).not.toHaveBeenCalled();
+    expect(state.activateDockPanel).toHaveBeenCalledWith("compiler-results");
+    vi.restoreAllMocks();
+  });
+
   it("shows the Compiler Results that list an error with nothing to open", async () => {
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => { run(0); return 1; });
-    state.openErrors = [{ diagnostic: { ...missingInput, assetGuid: "gone" }, scopeKey: "scene" }];
+    state.openErrors = [{ diagnostic: { ...missingInput, assetGuid: "gone" }, scopeKey: "scene:assets/Main.scene.hasset" }];
     state.openSessionSource.mockResolvedValue({ opened: false, message: "The asset this entry names is no longer in the project." });
     render(<EditorStatusBar />);
     expect(openErrors().textContent).toBe("1 Error");
     await act(async () => { fireEvent.click(openErrors()); });
-    expect(state.setActiveDocument).toHaveBeenCalledWith("scene");
+    expect(state.setActiveDocument).toHaveBeenCalledWith("scene:assets/Main.scene.hasset");
     expect(state.activateDockPanel).toHaveBeenCalledWith("compiler-results");
     vi.restoreAllMocks();
   });

@@ -134,6 +134,8 @@ export function RenderQualityFields({
       applyScalabilityPatch(settings, qualitySettingPatch(group, patch)),
       [group],
     );
+  // An edit taken back with Escape leaves a group following: no draft on the way makes it the project's.
+  const commitOnEnd = groupReset !== undefined;
   const displayLabel = (value: string) =>
     value[0]!.toUpperCase() + value.slice(1);
   const overall = overallQualityLabel(effective);
@@ -221,6 +223,7 @@ export function RenderQualityFields({
             </FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-resolution-scale"
             value={effective.resolution.scale}
             min={0.25}
@@ -241,6 +244,7 @@ export function RenderQualityFields({
             Texture LOD Bias
           </FieldLabel>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-textures-lod"
             min={0}
             max={8}
@@ -253,6 +257,7 @@ export function RenderQualityFields({
             Texture Anisotropy
           </FieldLabel>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-textures-anisotropy"
             min={1}
             max={16}
@@ -267,6 +272,7 @@ export function RenderQualityFields({
             </FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-textures-budget"
             min={1}
             value={effective.textures.byteBudget / 1024 ** 2}
@@ -293,6 +299,7 @@ export function RenderQualityFields({
             </FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-geometry-distance"
             min={LOD_DISTANCE_SCALE_MIN}
             max={LOD_DISTANCE_SCALE_MAX}
@@ -358,6 +365,7 @@ export function RenderQualityFields({
             <FieldLabel htmlFor="quality-water-mesh">Water Mesh Density</FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-mesh"
             min={WATER_MESH_DENSITY_MIN}
             max={WATER_MESH_DENSITY_MAX}
@@ -371,6 +379,7 @@ export function RenderQualityFields({
             <FieldLabel htmlFor="quality-water-contact">Contact Resolution</FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-contact"
             min={WATER_CONTACT_RESOLUTION_MIN}
             max={WATER_CONTACT_RESOLUTION_MAX}
@@ -393,6 +402,7 @@ export function RenderQualityFields({
             <FieldLabel htmlFor="quality-water-refraction-scale">Refraction Resolution</FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-refraction-scale"
             min={WATER_TARGET_SCALE_MIN}
             max={WATER_TARGET_SCALE_MAX}
@@ -430,6 +440,7 @@ export function RenderQualityFields({
         <SettingsField name="Reflection Steps" dependent disabled={water.reflections === "sky"} reset={fieldReset("water", "reflectionSteps")}>
           <FieldLabel htmlFor="quality-water-reflection-steps">Reflection Steps</FieldLabel>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-reflection-steps"
             min={WATER_REFLECTION_STEPS_MIN}
             max={WATER_REFLECTION_STEPS_MAX}
@@ -442,6 +453,7 @@ export function RenderQualityFields({
         <SettingsField name="Planar Resolution" dependent disabled={water.reflections !== "planar"} reset={fieldReset("water", "planarScale")}>
           <FieldLabel htmlFor="quality-water-planar-scale">Planar Resolution</FieldLabel>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-planar-scale"
             min={WATER_TARGET_SCALE_MIN}
             max={WATER_TARGET_SCALE_MAX}
@@ -478,6 +490,7 @@ export function RenderQualityFields({
             <FieldLabel htmlFor="quality-water-fft-cascades">FFT Cascades</FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-fft-cascades"
             min={WATER_FFT_CASCADES_MIN}
             max={WATER_FFT_CASCADES_MAX}
@@ -494,6 +507,7 @@ export function RenderQualityFields({
             </FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-postprocessing-scale"
             min={0.25}
             max={1}
@@ -614,6 +628,7 @@ export function RenderQualityFields({
               Local Light Budget
             </FieldLabel>
             <NumberField
+              commitOnEnd={commitOnEnd}
               id="quality-lighting-budget"
               min={0}
               value={effective.lighting.maxLocalLights}

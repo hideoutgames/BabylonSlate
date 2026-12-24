@@ -162,6 +162,7 @@ test("editor viewport applies hardware scaling and the post-processing gate", as
   await expect.poll(async () => viewportHardwareScalingLevel(page)).toBeCloseTo(1 / 0.85, 5);
   await scale.click();
   await scale.fill("0.5");
+  await scale.press("Enter");
   await expect.poll(async () => viewportHardwareScalingLevel(page)).toBe(2);
   await page.getByRole("button", { name: "Reset Resolution Scale" }).click();
   await expect(scale).toHaveValue("0.85");

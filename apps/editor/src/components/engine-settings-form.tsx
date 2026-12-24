@@ -24,7 +24,6 @@ import {
   MAX_CAMERA_PREVIEW_FRAME_RATE,
   MAX_UNDO_BYTE_BUDGET,
   MAX_EDITOR_RESOLUTION_SCALE,
-  MAX_EDITOR_TEXTURE_BYTE_BUDGET,
   MAX_UNDO_HISTORY_LENGTH,
   MAX_VIEWPORT_FRAME_CAP,
   MIN_CAMERA_PREVIEW_FRAME_RATE,
@@ -442,6 +441,8 @@ export function EngineSettingsForm({
               <FieldLabel htmlFor="setting-editor-resolution-scale">Resolution Scale</FieldLabel>
             </LabelHint>
             <NumberField
+              // An edit taken back with Escape leaves the row following.
+              commitOnEnd
               id="setting-editor-resolution-scale"
               data-testid="setting-editor-resolution-scale"
               min={MIN_EDITOR_RESOLUTION_SCALE}
@@ -468,10 +469,10 @@ export function EngineSettingsForm({
               <FieldLabel htmlFor="setting-texture-budget-mb">Texture Budget (MiB)</FieldLabel>
             </LabelHint>
             <NumberField
+              commitOnEnd
               id="setting-texture-budget-mb"
               data-testid="setting-texture-budget-mb"
               min={MIN_EDITOR_TEXTURE_BYTE_BUDGET / MEBIBYTE}
-              max={MAX_EDITOR_TEXTURE_BYTE_BUDGET / MEBIBYTE}
               step={64}
               className="min-h-[var(--chrome-row,28px)]"
               value={Math.round((settings.editorTextureByteBudget ?? textures.byteBudget) / MEBIBYTE)}

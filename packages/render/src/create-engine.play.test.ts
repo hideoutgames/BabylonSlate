@@ -2121,8 +2121,8 @@ describe("Play createEngine view", () => {
     const retainedLease = sibling.resourceCache.acquireTexture("sibling-texture", engine, bytes);
     const retained = retainedLease.resource;
     const cache = resourceCacheForEngine(engine);
-    sibling.setTextureBudget(100, true);
-    hidden.setTextureBudget(100, true);
+    cache.setClientBudget(sibling, 100);
+    cache.setClientBudget(hidden, 100);
     const failedCanvas = new FakeCanvas();
     const failure = new Error("Injected late construction failure");
     // Cover partial loop registration and a later failure after context/pointer
@@ -4729,7 +4729,7 @@ describe("Play createEngine view", () => {
     const unsubscribe = engineCommandBus.subscribe((command) => {
       if (command.type === "log") logs.push(command.message);
     });
-    handle.scaling.setSettingsLevel(1.25);
+    handle.scaling.configureQuality({ scale: 0.8 });
     expect(handle.scaling.getLevel()).toBe(1.25);
     engine.onContextLostObservable.notifyObservers(engine);
     engine.onContextRestoredObservable.notifyObservers(engine);
@@ -7759,11 +7759,11 @@ describe("Play createEngine view", () => {
     handle.setSize(800, 450);
     const size = vi.spyOn(engine, "setSize");
     const view = engine.views!.find((entry) => entry.target === canvas)!;
-    handle.scaling.setSettingsLevel(2);
+    handle.scaling.configureQuality({ scale: 0.5 });
     view.customResize!(canvas);
     expect(size).toHaveBeenLastCalledWith(400, 225);
     expect([canvas.width, canvas.height]).toEqual([256, 256]);
-    handle.scaling.setSettingsLevel(1);
+    handle.scaling.configureQuality({ scale: 1 });
     view.customResize!(canvas);
     expect(size).toHaveBeenLastCalledWith(800, 450);
     expect([canvas.width, canvas.height]).toEqual([256, 256]);
@@ -7824,7 +7824,7 @@ describe("Play createEngine view", () => {
     expect(hardwareScaling).toBe(0.5);
     expect(world()).toEqual([200, 150]);
     // A level change scales the world alone.
-    handle.scaling.setSettingsLevel(2.5);
+    handle.scaling.configureQuality({ scale: 0.4 });
     expect(world()).toEqual([160, 120]);
     expect(hardwareScaling).toBe(0.5);
     handle.resize();
