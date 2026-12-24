@@ -2,6 +2,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import type { Engine } from "@babylonjs/core/Engines/engine";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -47,8 +48,13 @@ type SourceRecord = {
   original: Mesh["_processInstancedBuffers"];
   wrapper: Mesh["_processInstancedBuffers"];
   buffers: Map<number, BufferRecord>;
-  /** The source's own vertex arrays, which every other pass binds; Babylon replaces the object when any buffer of the source goes. */
+  /**
+   * The source's own vertex arrays, which every other pass binds, as its last instanced draw found them: Babylon puts
+   * another object in their place when any buffer of the source goes, and the passes' arrays then go too.
+   */
   own: VertexArrays | undefined;
+  /** The source's own vertex arrays while a mask's draw has its pass's in their place (`finishDraw`). */
+  replaced: VertexArrays | undefined;
 };
 type StyleRecord = { texture: RawTexture; data: Float32Array; lease: ManagedRenderLease };
 const owners = new WeakMap<Scene, SharedOutlineOwner>();
@@ -256,7 +262,7 @@ export class SharedOutlineOwner {
     storage.vertexBuffers[SHARED_OUTLINE_ATTRIBUTE]?.dispose();
     delete storage.vertexBuffers[SHARED_OUTLINE_ATTRIBUTE];
     const original = source._processInstancedBuffers;
-    const record: SourceRecord = { original, wrapper: original, buffers: new Map(), own: storage.vertexArrayObjects };
+    const record: SourceRecord = { original, wrapper: original, buffers: new Map(), own: storage.vertexArrayObjects, replaced: undefined };
     record.wrapper = (visibleInstances, renderSelf) => {
       const value = source.instancedBuffers[SHARED_OUTLINE_ATTRIBUTE];
       delete source.instancedBuffers[SHARED_OUTLINE_ATTRIBUTE];
@@ -318,12 +324,30 @@ export class SharedOutlineOwner {
     if (replacement) this.rebindNext(source, [pass]);
     // A vertex array captures the buffer's handle, not just its layout, and passes that draw different lists keep a
     // buffer each: this one's draw binds arrays of its own, until `finishDraw`.
-    if (record.own) storage.vertexArrayObjects = state.arrays;
+    if (storage.vertexArrayObjects) {
+      record.replaced = storage.vertexArrayObjects;
+      storage.vertexArrayObjects = state.arrays;
+    }
   }
-  /** After a mask's draw of `source`: the other passes bind the source's own vertex arrays again. */
+  /**
+   * After a mask's draw of `source`: the other passes bind the source's own vertex arrays again. A draw that was not
+   * instanced (a mirrored instance's) replaced none.
+   */
   finishDraw(source: Mesh): void {
-    const own = this.sources.get(source)?.own;
-    if (own) source._userInstancedBuffersStorage!.vertexArrayObjects = own;
+    const record = this.sources.get(source);
+    if (!record?.replaced) return;
+    source._userInstancedBuffersStorage!.vertexArrayObjects = record.replaced;
+    record.replaced = undefined;
+  }
+  /** Releases the arrays the mask passes recorded of `source` for an Effect that retires. */
+  releaseEffectArrays(source: Mesh, effect: Effect): void {
+    const engine = this.scene.getEngine() as Engine;
+    for (const { arrays } of this.sources.get(source)?.buffers.values() ?? []) {
+      const array = arrays[effect.key];
+      if (!array) continue;
+      engine.releaseVertexArrayObject(array);
+      delete arrays[effect.key];
+    }
   }
   private releaseArrays(record: BufferRecord): void {
     const engine = this.scene.getEngine() as Engine;

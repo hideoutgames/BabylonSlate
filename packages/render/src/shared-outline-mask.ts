@@ -406,7 +406,11 @@ export class SharedOutlineMaskRenderer {
     const wrapper = program.wrapper ?? subMesh._getDrawWrapper(this.renderer.renderPassId);
     if (!wrapper) return;
     if (subMesh._getDrawWrapper(this.renderer.renderPassId) === wrapper) subMesh._removeDrawWrapper(this.renderer.renderPassId, false);
-    if (wrapper.effect) subMesh.getRenderingMesh().geometry?._releaseVertexArrayObject(wrapper.effect);
+    if (wrapper.effect) {
+      const mesh = subMesh.getRenderingMesh();
+      mesh.geometry?._releaseVertexArrayObject(wrapper.effect);
+      this.view.owner.releaseEffectArrays(mesh, wrapper.effect);
+    }
     this.retirements.push(retireOwnedEffect(wrapper.effect, () => wrapper.dispose(true)));
     program.wrapper = undefined;
   }

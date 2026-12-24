@@ -277,8 +277,9 @@ it("releases the authored coverage variants of pruned and disposed mask programs
 
 describe("a mask over compiled Materials", () => {
   /** A mask pass over `count` boxes (or instances of one box) that draw `source`, and what its variant was asked. */
-  async function masked(edit: (doc: MaterialDocument) => void = () => {}, instances = 0) {
+  async function masked(edit: (doc: MaterialDocument) => void = () => {}, instances = 0, prepare: (engine: NullEngine) => void = () => {}) {
     const engine = new NullEngine();
+    prepare(engine);
     const scene = new Scene(engine);
     const camera = new FreeCamera("camera", new Vector3(0, 0, -4), scene);
     scene.activeCamera = camera;
@@ -321,7 +322,7 @@ describe("a mask over compiled Materials", () => {
       await variant.release();
       authored.dispose(); scene.dispose(); engine.dispose();
     };
-    return { scene, camera, box, pass, defines, dispose };
+    return { scene, camera, box, meshes, pass, defines, dispose };
   }
 
   it("reads a sub-mesh's program again only after something it depends on changed", async () => {
@@ -371,6 +372,47 @@ describe("a mask over compiled Materials", () => {
       markSceneReadinessDirty(scene, "materialParameters");
       expect(pass()).toBe(1);
     } finally { await dispose(); }
+  });
+
+  it("records a batch's vertex arrays once, and leaves the source its own after every draw, a mirrored instance's too", async () => {
+    /** Vertex array objects not released yet; every one a draw binds must be among them. */
+    const live = new Set<object>();
+    let records = 0;
+    const { box, meshes, pass, dispose } = await masked(undefined, 3, (engine) => {
+      Object.assign(engine.getCaps(), { instancedArrays: true, vertexArrayObject: true });
+      vi.spyOn(engine, "recordVertexArrayObject").mockImplementation(() => { const array = {}; records += 1; live.add(array); return array as WebGLVertexArrayObject; });
+      vi.spyOn(engine, "bindVertexArrayObject").mockImplementation((array) => { expect(live.has(array)).toBe(true); });
+      vi.spyOn(engine, "releaseVertexArrayObject").mockImplementation((array) => { expect(live.delete(array)).toBe(true); });
+    });
+    try {
+      const own = () => box._userInstancedBuffersStorage!.vertexArrayObjects!;
+      // Drawn by itself: mirrored against its source, it is no part of the instanced batch.
+      meshes[2]!.scaling.x = -1;
+      meshes[2]!.computeWorldMatrix(true);
+      pass();
+      // The batch's belong to the pass; the source's own holds the mirrored instance's only.
+      const first = own();
+      expect(records).toBe(2);
+      expect(Object.keys(first)).toHaveLength(1);
+      pass();
+      expect(records).toBe(2);
+      expect(own()).toBe(first);
+      // Only the mirrored one in view while a buffer of the batch goes: its draw must not put the released arrays back.
+      meshes[0]!.isVisible = meshes[1]!.isVisible = false;
+      box._invalidateInstanceVertexArrayObject();
+      const second = own();
+      pass();
+      pass();
+      expect(records).toBe(3);
+      expect(own()).toBe(second);
+      meshes[0]!.isVisible = meshes[1]!.isVisible = true;
+      pass();
+      pass();
+      expect(records).toBe(4);
+      expect(own()).toBe(second);
+      expect(live.size).toBe(2);
+    } finally { await dispose(); }
+    expect(live.size).toBe(0);
   });
 });
 

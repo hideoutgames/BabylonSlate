@@ -24,10 +24,13 @@ type Owner = {
 };
 const owners = new WeakMap<AbstractEngine, Owner>();
 
-/** Babylon 9.40.0's frame-time query, kept until its result is read: the one begun in a frame, and the one still running. */
+/**
+ * Babylon 9.40.0's frame-time query, kept until its result is read: the one begun in a frame (a pair of timestamps where
+ * the context has them), and the one still running.
+ */
 type FrameQueryEngine = AbstractEngine & {
   _gl?: WebGL2RenderingContext;
-  _gpuFrameTimeToken?: { _timeElapsedQuery: WebGLQuery | null } | null;
+  _gpuFrameTimeToken?: Record<"_startTimeQuery" | "_endTimeQuery" | "_timeElapsedQuery", WebGLQuery | null> | null;
   _currentNonTimestampToken?: object | null;
 };
 
@@ -57,7 +60,8 @@ export function acquireEngineGpuTiming(engine: AbstractEngine): EngineGpuTimingL
     const instrument = new EngineInstrumentation(engine);
     owner = { instrument, priorCapture, leases: 0, disposed: false, detach: () => {} };
     // A query left by an earlier owner, whose context was lost since.
-    const native: FrameQueryEngine = engine, left = native._gpuFrameTimeToken?._timeElapsedQuery;
+    const native: FrameQueryEngine = engine, token = native._gpuFrameTimeToken;
+    const left = token?._timeElapsedQuery ?? token?._startTimeQuery ?? token?._endTimeQuery;
     if (left && native._gl && !native._gl.isQuery(left)) forgetLostFrameQuery(native);
     try { instrument.captureGPUFrameTime = true; }
     catch (error) {

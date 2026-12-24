@@ -17,13 +17,13 @@ function fixture() {
 
 /**
  * An Engine over a graphics context that only times: a query's result is ready a frame after it ended, and one of a lost
- * context belongs to none. `lose` loses the context and restores it.
+ * context belongs to none. With `timestamps`, a frame is a pair of them. `lose` loses the context and restores it.
  */
-function timedEngine() {
+function timedEngine(timestamps = false) {
   const engine = new NullEngine(); engines.push(engine);
   let context = 0, frame = 0, active: object | null = null;
   const errors: string[] = [];
-  const queries = new Map<object, { context: number; ended?: number }>();
+  const queries = new Map<object, { context: number; ended?: number; time?: number }>();
   const live = (query: object) => queries.get(query)?.context === context;
   Object.assign(engine, { _gl: {
     QUERY_RESULT_AVAILABLE: 1, QUERY_RESULT: 2,
@@ -35,12 +35,14 @@ function timedEngine() {
     endQuery: () => { if (active) queries.get(active)!.ended = frame; else errors.push("endQuery: no query runs"); active = null; },
     getQueryParameter: (query: object, parameter: number) => {
       if (!live(query)) { errors.push("getQueryParameter: object does not belong to this context"); return null; }
-      return parameter === 1 ? queries.get(query)!.ended! < frame : 7_000_000;
+      return parameter === 1 ? queries.get(query)!.ended! < frame : queries.get(query)!.time ?? 7_000_000;
     },
   } });
   const caps = engine.getCaps();
-  vi.spyOn(engine, "getCaps").mockReturnValue({ ...caps, canUseTimestampForTimerQuery: false,
-    timerQuery: { TIME_ELAPSED_EXT: 3, GPU_DISJOINT_EXT: 4 } as unknown as NonNullable<typeof caps.timerQuery> });
+  let now = 0;
+  vi.spyOn(engine, "getCaps").mockReturnValue({ ...caps, canUseTimestampForTimerQuery: timestamps,
+    timerQuery: { TIME_ELAPSED_EXT: 3, GPU_DISJOINT_EXT: 4,
+      queryCounterEXT: (query: object) => { Object.assign(queries.get(query)!, { ended: frame, time: now += 1_000 }); } } as unknown as NonNullable<typeof caps.timerQuery> });
   return {
     engine, errors,
     /** Draws `count` frames and returns the frame times measured in them. */
@@ -62,8 +64,8 @@ function timedEngine() {
 }
 
 describe("shared GPU timing ownership", () => {
-  it("measures frames again after a graphics context restore, and asks nothing of the lost context's query", () => {
-    const { engine, errors, frames, lose } = timedEngine();
+  it.each([false, true])("measures frames again after a graphics context restore, and asks nothing of the lost context's query (timestamps: %s)", (timestamps) => {
+    const { engine, errors, frames, lose } = timedEngine(timestamps);
     const lease = acquireEngineGpuTiming(engine)!;
     expect(frames(9)).toBe(4);
     // The last frame's query still waits for its result.
