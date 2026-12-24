@@ -275,6 +275,12 @@ describe("shared outline admission", () => {
     mesh._invalidateInstanceVertexArrayObject();
     expect(frame().records).toBe(3);
     expect(live.size).toBe(3);
+    // A lost context took its arrays with it: they are forgotten, never released into the restored one.
+    live.clear();
+    mesh._rebuild();
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    expect(frame().records).toBe(3);
+    expect(live.size).toBe(3);
     // A pass that goes takes its own with it.
     owner.retireRenderPass(through);
     draw(1, instances, "objects");

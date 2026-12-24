@@ -389,13 +389,16 @@ describe("a mask over compiled Materials", () => {
       // Drawn by itself: mirrored against its source, it is no part of the instanced batch.
       meshes[2]!.scaling.x = -1;
       meshes[2]!.computeWorldMatrix(true);
+      // Its first draw takes another program than the batch's, which it was validated with: the batch records again once.
+      pass();
       pass();
       // The batch's belong to the pass; the source's own holds the mirrored instance's only.
       const first = own();
-      expect(records).toBe(2);
+      expect(live.size).toBe(2);
       expect(Object.keys(first)).toHaveLength(1);
+      records = 0;
       pass();
-      expect(records).toBe(2);
+      expect(records).toBe(0);
       expect(own()).toBe(first);
       // Only the mirrored one in view while a buffer of the batch goes: its draw must not put the released arrays back.
       meshes[0]!.isVisible = meshes[1]!.isVisible = false;
@@ -403,14 +406,23 @@ describe("a mask over compiled Materials", () => {
       const second = own();
       pass();
       pass();
-      expect(records).toBe(3);
+      expect(records).toBe(1);
       expect(own()).toBe(second);
       meshes[0]!.isVisible = meshes[1]!.isVisible = true;
       pass();
       pass();
-      expect(records).toBe(4);
+      expect(records).toBe(2);
       expect(own()).toBe(second);
       expect(live.size).toBe(2);
+      // Another program: the arrays of the one that retires go with it, the pass's and the source's own.
+      setLatticeBinding(box, { active: true, revision: () => 0, widens: () => true, bindEffect() {} } as unknown as Parameters<typeof setLatticeBinding>[1]);
+      pass();
+      pass();
+      expect(records).toBeGreaterThanOrEqual(4);
+      expect(live.size).toBe(2);
+      records = 0;
+      pass();
+      expect(records).toBe(0);
     } finally { await dispose(); }
     expect(live.size).toBe(0);
   });

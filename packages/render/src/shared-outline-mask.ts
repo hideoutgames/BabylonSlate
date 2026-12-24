@@ -260,7 +260,10 @@ export class SharedOutlineMaskRenderer {
       const wrapper = subMesh._getDrawWrapper(this.renderer.renderPassId);
       // NodeMaterial can replace the Effect in an existing wrapper after a
       // texture/deformation define edit. That replaced reference is ours too.
-      if (before && wrapper?.effect !== before) this.retirements.push(retireOwnedEffect(before, () => before.dispose()));
+      if (before && wrapper?.effect !== before) {
+        this.releaseVertexArrays(mesh, before);
+        this.retirements.push(retireOwnedEffect(before, () => before.dispose()));
+      }
       program.wrapper = wrapper;
       if (ready && render) {
         program.readyRenderId = this.view.scene.getRenderId(); program.readyHardware = hardware;
@@ -402,15 +405,16 @@ export class SharedOutlineMaskRenderer {
   private drawList(list: SmartArray<SubMesh>): void {
     for (let i = 0; i < list.length; i++) this.draw(list.data[i]!);
   }
+  /** Neither a geometry nor a batch lets go of the vertex arrays of an Effect that retires. */
+  private releaseVertexArrays(mesh: Mesh, effect: Effect): void {
+    mesh.geometry?._releaseVertexArrayObject(effect);
+    this.view.owner.releaseEffectArrays(mesh, effect);
+  }
   private retireWrapper(subMesh: SubMesh, program: MaskProgram): void {
     const wrapper = program.wrapper ?? subMesh._getDrawWrapper(this.renderer.renderPassId);
     if (!wrapper) return;
     if (subMesh._getDrawWrapper(this.renderer.renderPassId) === wrapper) subMesh._removeDrawWrapper(this.renderer.renderPassId, false);
-    if (wrapper.effect) {
-      const mesh = subMesh.getRenderingMesh();
-      mesh.geometry?._releaseVertexArrayObject(wrapper.effect);
-      this.view.owner.releaseEffectArrays(mesh, wrapper.effect);
-    }
+    if (wrapper.effect) this.releaseVertexArrays(subMesh.getRenderingMesh(), wrapper.effect);
     this.retirements.push(retireOwnedEffect(wrapper.effect, () => wrapper.dispose(true)));
     program.wrapper = undefined;
   }

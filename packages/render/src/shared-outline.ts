@@ -339,11 +339,13 @@ export class SharedOutlineOwner {
     source._userInstancedBuffersStorage!.vertexArrayObjects = record.replaced;
     record.replaced = undefined;
   }
-  /** Releases the arrays the mask passes recorded of `source` for an Effect that retires. */
+  /** Releases the arrays the mask draws of `source` recorded for an Effect that retires: the passes', and the source's own of a draw by itself. */
   releaseEffectArrays(source: Mesh, effect: Effect): void {
     const engine = this.scene.getEngine() as Engine;
-    for (const { arrays } of this.sources.get(source)?.buffers.values() ?? []) {
-      const array = arrays[effect.key];
+    const kept = [source._userInstancedBuffersStorage?.vertexArrayObjects];
+    for (const buffer of this.sources.get(source)?.buffers.values() ?? []) kept.push(buffer.arrays);
+    for (const arrays of kept) {
+      const array = arrays?.[effect.key];
       if (!array) continue;
       engine.releaseVertexArrayObject(array);
       delete arrays[effect.key];
