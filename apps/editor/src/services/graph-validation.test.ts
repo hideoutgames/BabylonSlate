@@ -1851,11 +1851,11 @@ describe("scriptPaletteNodes", () => {
     );
   });
 
-  it("offers actor nodes only from a dragged actor in the five graphs that run on none, and as they are everywhere else", () => {
+  it("offers actor nodes only from a dragged actor in the five graphs whose class is none, and as they are everywhere else", () => {
     const parentOf = (id: string) => ({ Quest: "Object", Match: "GameInstance", Patrol: "BTTask", "SceneLayer:hud": "SceneLayer", "Scene:main": "Scene" })[id] ?? engineParentOf(id) ?? null;
     const hidden = (options: ScriptPaletteOptions) => new Set(scriptPaletteNodes(registry, { parentOf, ...options })
       .filter((node) => node.outOfContext === true).map((node) => node.id));
-    const actorNodes = ["transform.setLocation", "actor.destroy", "actor.getOwner", "component.get"];
+    const actorNodes = ["transform.setLocation", "actor.destroy", "actor.getOwner", "component.get", "actor.attachToBone", "camera.possess", "camera.possessWithBlend"];
     for (const parentClass of [
       "Object", "Quest", "GameInstance", "Match", "FunctionLibrary", "EditorFunctionLibrary", "EditorUtilityObject",
       "BTTask", "Patrol", "BTDecorator", "BTService", "BTComposite",
@@ -1863,6 +1863,20 @@ describe("scriptPaletteNodes", () => {
       const rows = hidden({ parentClass });
       expect([parentClass, actorNodes.filter((id) => !rows.has(id))]).toEqual([parentClass, []]);
       expect([parentClass, ["debug.print", "actor.spawn"].filter((id) => rows.has(id))]).toEqual([parentClass, []]);
+    }
+    // From an exec wire none is listed there either, from an actor each is, and one placed keeps the error for an empty Target.
+    const nodes = scriptPaletteNodes(registry, { parentOf, parentClass: "GameInstance" });
+    const drag = (type: SerializedPin["type"], kind: "exec" | "data") => new Set(
+      filterPaletteForPin(nodes, { id: "out", name: "Out", kind, direction: "out", type }, scriptPinCompatibility(parentOf)).map((node) => node.id));
+    expect(actorNodes.filter((id) => drag({ kind: "exec" }, "exec").has(id))).toEqual([]);
+    expect(actorNodes.filter((id) => !drag({ kind: "objectRef", classId: "Actor" }, "data").has(id))).toEqual([]);
+    for (const id of ["actor.destroy", "camera.possess", "camera.possessWithBlend"]) {
+      const placed = { id: "placed", type: id, position: { x: 0, y: 0 }, data: { __pins: nodes.find((node) => node.id === id)!.pins } };
+      const codes = validateSerializedGraph({
+        nodes: [{ id: "begin", type: "flow.event.custom", position: { x: 0, y: 0 }, data: { name: "Go" } }, placed],
+        edges: [{ id: "run", source: "begin", sourceHandle: "execOut", target: "placed", targetHandle: "execIn" }],
+      }, { assetGuid: "match", classId: "Match", parentClass: "GameInstance", parentOf }).map((entry) => entry.code);
+      expect([id, codes.includes("pin.self_not_target")]).toEqual([id, true]);
     }
     // A Scene Layer's script and a subsystem are no actors either, but offer them; an Animation Graph's rule and pose
     // graphs name Object as their parent and run for an actor.

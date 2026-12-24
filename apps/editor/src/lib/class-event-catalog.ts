@@ -365,18 +365,19 @@ export function classLineageIncludesAny(classIds: readonly string[], options?: C
   return classIds.some((classId) => chain.includes(classId));
 }
 
-/** Engine bases, besides Object itself, whose graphs run on no actor. */
-const ACTORLESS_GRAPH_BASES = ["GameInstance", "FunctionLibrary", "BTTask", "BTDecorator", "BTService", "BTComposite", "EditorUtilityObject"];
+/** Engine bases, besides Object itself, whose graphs offer actor nodes only from a dragged actor. */
+const ACTOR_NODES_FROM_ACTORS_BASES = ["GameInstance", "FunctionLibrary", "BTTask", "BTDecorator", "BTService", "BTComposite", "EditorUtilityObject"];
 
 /**
  * Whether Add Node offers actor nodes in this graph only from a dragged actor: an Object, Game Instance, Function
- * Library, Behaviour Tree or Editor Utility Object graph. Every other graph offers them as they are, also one whose
- * Self is no actor (a Scene Layer's script, a subsystem). An Animation Graph's rule and pose graphs name Object as their
- * parent, but run for an actor.
+ * Library, Behaviour Tree or Editor Utility Object graph. Their own class is no actor, so an actor node left on Self is
+ * an error there (`pin.self_not_target`). Every other graph offers them as they are, also one whose class is no actor
+ * either (a Scene Layer's script, a subsystem). An Animation Graph's rule and pose graphs name Object as their parent,
+ * but are none of these.
  */
 export function offersActorNodesFromActorsOnly(options?: ClassEventOptions): boolean {
   if (options?.animationGraphHost) return false;
-  return isCreatableObjectChain(ancestryChain(options)) || classLineageIncludesAny(ACTORLESS_GRAPH_BASES, options);
+  return isCreatableObjectChain(ancestryChain(options)) || classLineageIncludesAny(ACTOR_NODES_FROM_ACTORS_BASES, options);
 }
 
 /** Nodes the palette lists one row for per member, asset, class or placed actor, never as they are. */

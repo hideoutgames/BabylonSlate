@@ -760,18 +760,20 @@ function withTargetPins(nodes: PaletteNode[], options?: ScriptPaletteOptions): P
         (pin as SerializedPin & { subject?: boolean }).subject === true,
     );
     const target = subjects.find((pin) => pin.selfWhenUnwired !== true) ?? subjects[0];
-    if (!target) return node;
-    if (target.selfWhenUnwired === true && !fits(target)) {
-      const required: SerializedPin = { ...target };
+    // Any pin that would read Self, not only the subject: Possess Camera's Target is none, and Attach to Bone reads
+    // Self beside a Target of its own.
+    const actorPin = fromActorsOnly
+      ? node.pins?.find((pin) => pin.direction === "in" && pin.selfWhenUnwired === true && !fits(pin))
+      : undefined;
+    const context = actorPin ? { outOfContext: true } : {};
+    const unfit = target ? (target.selfWhenUnwired === true && !fits(target) ? target : undefined) : actorPin;
+    if (unfit) {
+      const required: SerializedPin = { ...unfit };
       delete required.selfWhenUnwired;
-      return {
-        ...node,
-        ...(fromActorsOnly ? { outOfContext: true } : {}),
-        targetPinId: target.id,
-        pins: node.pins!.map((pin) => (pin === target ? required : pin)),
-      };
+      return { ...node, ...context, targetPinId: unfit.id, pins: node.pins!.map((pin) => (pin === unfit ? required : pin)) };
     }
-    return { ...node, targetPinId: target.id };
+    if (!target) return node;
+    return { ...node, ...context, targetPinId: target.id };
   });
 }
 

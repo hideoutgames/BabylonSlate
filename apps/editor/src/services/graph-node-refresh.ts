@@ -108,6 +108,7 @@ const SELF_ACTOR_NODE_IDS: ReadonlySet<string> = new Set([
   "actor.setOwner",
   "actor.getOwner",
   "camera.possess",
+  "camera.possessWithBlend",
   "transform.getLocation",
   "transform.setLocation",
   "transform.getRotation",
