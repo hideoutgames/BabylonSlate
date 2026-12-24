@@ -1,4 +1,5 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { hasGpuFences, submitGpuFence } from "./gpu-fence";
 
 /**
  * GPU-busy time per frame, measured without timer queries and independently of display pacing: the Feature Test
@@ -26,18 +27,6 @@ export interface GpuBusyStats {
   pollMs: number;
   /** Frames not measured because too many markers were outstanding. */
   skipped: number;
-}
-
-/** The fence calls of a WebGL2 context the probe uses. */
-export interface FenceContext {
-  readonly SYNC_GPU_COMMANDS_COMPLETE: number;
-  readonly ALREADY_SIGNALED: number;
-  readonly CONDITION_SATISFIED: number;
-  readonly WAIT_FAILED: number;
-  fenceSync(condition: number, flags: number): WebGLSync | null;
-  clientWaitSync(sync: WebGLSync, flags: number, timeout: number): number;
-  deleteSync(sync: WebGLSync | null): void;
-  flush(): void;
 }
 
 /**
@@ -160,33 +149,28 @@ export class GpuBusyProbe {
   }
 }
 
-/** A WebGL2 fence marker, submitted at once and polled without blocking (`clientWaitSync` with a zero timeout). */
-function fenceFrameMarker(gl: FenceContext, submitted: number): FrameMarker | null {
-  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-  if (!sync) return null;
-  // Submit the fence now, so it can signal before the browser's end-of-task flush.
-  gl.flush();
+/** A WebGL2 fence marker (`gpu-fence.ts`), submitted at once and polled without blocking. */
+function fenceFrameMarker(engine: AbstractEngine, submitted: number): FrameMarker | null {
+  const fence = submitGpuFence(engine);
+  if (!fence) return null;
   return {
     submitted,
     done: () => {
-      const status = gl.clientWaitSync(sync, 0, 0);
-      if (status === gl.WAIT_FAILED) return null;
-      return status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED;
+      const status = fence.poll();
+      return status === "passed" ? true : status === "pending" ? false : null;
     },
-    dispose: () => gl.deleteSync(sync),
+    dispose: () => fence.dispose(),
   };
 }
 
 /** The Engine's marker source (WebGL2 fences), or null where it has none. */
 export function engineFrameMarkers(engine: AbstractEngine): ((submitted: number) => FrameMarker | null) | null {
-  const gl = (engine as unknown as { _gl?: WebGL2RenderingContext })._gl;
-  const version = (engine as unknown as { webGLVersion?: number }).webGLVersion;
-  return gl && version === 2 && typeof gl.fenceSync === "function" ? (submitted) => fenceFrameMarker(gl, submitted) : null;
+  return hasGpuFences(engine) ? (submitted) => fenceFrameMarker(engine, submitted) : null;
 }
 
-/** A probe whose markers are WebGL2 fences, polled without blocking. */
-export function createFenceGpuBusyProbe(gl: FenceContext, now?: () => number, rendered?: () => boolean): GpuBusyProbe {
-  return new GpuBusyProbe((submitted) => fenceFrameMarker(gl, submitted), now, rendered);
+/** A probe whose markers are the Engine's WebGL2 fences, polled without blocking. */
+export function createFenceGpuBusyProbe(engine: AbstractEngine, now?: () => number, rendered?: () => boolean): GpuBusyProbe {
+  return new GpuBusyProbe((submitted) => fenceFrameMarker(engine, submitted), now, rendered);
 }
 
 const probes = new WeakMap<AbstractEngine, GpuBusyProbe | null>();
@@ -198,9 +182,7 @@ const probes = new WeakMap<AbstractEngine, GpuBusyProbe | null>();
 export function engineGpuBusyProbe(engine: AbstractEngine, rendered?: () => boolean): GpuBusyProbe | null {
   if (probes.has(engine)) return probes.get(engine)!;
   let probe: GpuBusyProbe | null = null;
-  const gl = (engine as unknown as { _gl?: WebGL2RenderingContext; webGLVersion?: number })._gl;
-  const version = (engine as unknown as { webGLVersion?: number }).webGLVersion;
-  if (gl && version === 2 && typeof gl.fenceSync === "function") probe = createFenceGpuBusyProbe(gl, undefined, rendered);
+  if (hasGpuFences(engine)) probe = createFenceGpuBusyProbe(engine, undefined, rendered);
   probes.set(engine, probe);
   if (probe) {
     const begin = engine.onBeginFrameObservable.add(() => probe!.frameStart());
