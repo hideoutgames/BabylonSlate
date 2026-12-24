@@ -324,7 +324,11 @@ const INVENTORY: Record<string, Row[]> = {
   "engine-drawing-state.ts": [
     method("Engine", "_bindUnboundFramebuffer"), field("Engine", "_currentFramebuffer", "null"), field("Engine", "_currentRenderTarget", "null"),
   ],
-  "engine-gpu-timing.ts": [referenced("Engine", "_captureGPUFrameTime")],
+  "engine-gpu-timing.ts": [
+    ...referencedAll("Engine", "_captureGPUFrameTime", "_currentNonTimestampToken", "_gl", "_gpuFrameTimeToken"),
+    // Members of the frame-time query itself (`_TimeToken`), which the Engine's query functions alone write.
+    ...referencedAll("Engine", "_endTimeQuery", "_startTimeQuery", "_timeElapsedQuery"),
+  ],
   "environment-base-radiance.ts": [referenced("Engine", "_gl"), method("Engine", "_readPixelsAsync"), method("Engine", "_readTexturePixels")],
   "environment-irradiance.ts": [referenced("InternalTexture", "_hardwareTexture"), referenced("InternalTexture", "_sphericalPolynomial")],
   "environment-lighting.ts": [
