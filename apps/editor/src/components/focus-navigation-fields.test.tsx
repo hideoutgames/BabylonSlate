@@ -22,16 +22,16 @@ describe("focus navigation settings", () => {
       ]} />;
     }
     render(<Editor />);
-    fireEvent.click(screen.getByTestId("settings-focus-navigationInputGuid"));
+    fireEvent.click(screen.getByTestId("property-settings-focus-navigationInputGuid"));
     expect(screen.queryByText("Zoom")).toBeNull();
     expect(screen.queryByText("Accept")).toBeNull();
     fireEvent.click(screen.getByText("Menu Movement"));
     expect(saved?.navigationInputGuid).toBe("nav");
-    fireEvent.click(screen.getByRole("switch", { name: "Focus Navigation" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Focus Navigation" }));
     expect(saved).toMatchObject({ enabled: false, navigationInputGuid: "nav" });
-    expect(screen.getByTestId("settings-focus-navigationInputGuid")).toHaveProperty("disabled", true);
-    fireEvent.click(screen.getByRole("switch", { name: "Focus Navigation" }));
-    fireEvent.click(screen.getByTestId("settings-focus-navigationInputGuid"));
+    expect(screen.getByTestId("property-settings-focus-navigationInputGuid")).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Focus Navigation" }));
+    fireEvent.click(screen.getByTestId("property-settings-focus-navigationInputGuid"));
     fireEvent.click(screen.getByText("None"));
     expect(saved).toMatchObject({ enabled: true, navigationInputGuid: null });
   });
