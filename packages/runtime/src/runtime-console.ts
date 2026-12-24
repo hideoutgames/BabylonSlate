@@ -246,11 +246,12 @@ export class RuntimeConsole {
         }
         host.emit({ type: "setFreeCam", enabled: false });
         host.possessCamera(target);
-        return { success: true, output: `possessed ${actorConsoleName(target)}` };
+        return { success: true, output: `possessed ${this.actorLabel(target)}` };
       },
       destroyActor: (query) => {
         const target = this.resolveActor(query);
         if (!(target instanceof Actor)) return target;
+        const label = this.actorLabel(target);
         host.audioParticles().stopAudio(target);
         host.audioParticles().stopParticles(target);
         host.world().destroyActor(target.guid);
@@ -267,7 +268,7 @@ export class RuntimeConsole {
             this.flushingActors = false;
           }
         }
-        return { success: true, output: `destroyed ${target.guid}` };
+        return { success: true, output: `destroyed ${label}` };
       },
       setFreeCam: (enabled) => {
         host.emit({ type: "setFreeCam", enabled: Boolean(enabled) });
@@ -312,6 +313,13 @@ export class RuntimeConsole {
         host.ticks().finalizeTrace();
       },
     };
+  }
+
+  /** The actor in a result line: its name, with its guid where another live actor has the same one (as in the Outliner). */
+  private actorLabel(actor: Actor): string {
+    const name = actorConsoleName(actor);
+    const shared = this.host.world().getActors().some((other) => other !== actor && !other.destroyed && actorConsoleName(other) === name);
+    return shared ? `${name} (${actor.guid})` : name;
   }
 
   private resolveActor(query: string): Actor | CommandResult {

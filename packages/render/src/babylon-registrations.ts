@@ -27,7 +27,9 @@ import "@babylonjs/core/Particles/particleSystemComponent";
 import { deferDepthPeelingResources } from "./idle-depth-peeling";
 import { buildEachBlockOnce } from "./node-material-build-walk";
 import { keepBillboardsInSync } from "./billboard-sync";
+import { coverScaledMeshesWithSpheres } from "./scaled-sphere-bounds";
 
 deferDepthPeelingResources();
 buildEachBlockOnce();
 keepBillboardsInSync();
+coverScaledMeshesWithSpheres();
