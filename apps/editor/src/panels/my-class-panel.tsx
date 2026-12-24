@@ -32,7 +32,7 @@ import {
   type SerializedScene,
 } from "@haptic/core";
 import { isLockedEngineClassId } from "@haptic/object-model";
-import { isLatentFunctionKey, isTouchEventNodeType } from "@haptic/scripting";
+import { GLOBAL_EVENT_EVENT_TYPE, isEventEntryNodeType, isLatentFunctionKey } from "@haptic/scripting";
 import { nextCopyName } from "@haptic/assets";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
@@ -249,7 +249,8 @@ function eventDisplayName(node: SerializedGraph["nodes"][number]): string {
   }
   const title = node.data.title;
   if (typeof title === "string" && title.trim()) {
-    return formatEventTitle(title);
+    // A Global Event's receiver is titled Global <Name>, as its node is.
+    return node.type === GLOBAL_EVENT_EVENT_TYPE ? title.trim() : formatEventTitle(title);
   }
   const named = node.data.name;
   if (typeof named === "string" && named.trim()) {
@@ -370,8 +371,7 @@ function functionFlags(member: GraphClassMember): Pick<MyClassMember, "pure" | "
 
 function isClassTreeEventNode(type: string): boolean {
   if (isFlowEventCallNode(type)) return false;
-  return type === "input.actionEvent" || type === "input.axisEvent" || type === "input.onAnyKeyPressed" || isTouchEventNodeType(type)
-    || type.startsWith("flow.event.") || type.startsWith("bt.event.");
+  return isEventEntryNodeType(type) || type.startsWith("flow.event.") || type.startsWith("bt.event.");
 }
 
 /**
@@ -1002,6 +1002,7 @@ function ClassMembersView({
               <PinTypeMenu
                 title={`${addLabel} Type`}
                 types={CLASS_PIN_PICKER_TYPES}
+                labels={{ struct: "Structure / Data Definition" }}
                 onSelect={(type) => addVariableRef.current(type, section.local === true)}
                 data-testid={`class-add-${section.id}-menu`}
               >

@@ -10,7 +10,7 @@ import {
 import { GraphEditor, type GraphPasteElements, type GraphPasteResult } from "./graph-editor";
 import { createGraphClipboard } from "./graph-clipboard";
 import { useGraphEditorContext, type GraphEditorContextValue } from "./graph-editor-context";
-import { DEFAULT_GRAPH_KEYBINDS, GraphKeybindsContext } from "./graph-keybinds";
+import { DEFAULT_GRAPH_KEYBINDS, forgetLastUsedGraph, GraphKeybindsContext } from "./graph-keybinds";
 import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import type { GraphDocument, SerializedPin } from "./graph-types";
 import { estimateGraphNodeSize } from "./graph-virtualize";
@@ -423,6 +423,36 @@ describe("Format Graph key", () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
     expect(position(lastGraph(second), "log-d")).not.toEqual({ x: 37, y: 913 });
+  });
+
+  it("still formats the graph last used from a row of a panel used since, where the selection's keys stay the panel's", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    render(
+      <>
+        <GraphEditor initialGraph={twoChains()} onChange={first} />
+        <GraphEditor initialGraph={twoChains()} onChange={second} />
+        <div role="treeitem" tabIndex={0} data-testid="class-row" />
+        <input data-testid="field" />
+      </>,
+    );
+    fireEvent.pointerDown(screen.getAllByTestId("graph-editor")[1]!);
+    const row = screen.getByTestId("class-row");
+    fireEvent.pointerDown(row);
+    row.focus();
+    expect(browserKeepsKey(ctrl("D"), row)).toBe(true);
+    expect(browserKeepsKey(formatKey, screen.getByTestId("field"))).toBe(true);
+    expect(second).not.toHaveBeenCalled();
+    expect(browserKeepsKey(formatKey, row)).toBe(false);
+    expect(first).not.toHaveBeenCalled();
+    expect(position(lastGraph(second), "log-d")).not.toEqual({ x: 37, y: 913 });
+
+    // A game that takes the keys over the mounted graph.
+    second.mockClear();
+    fireEvent.pointerDown(row);
+    forgetLastUsedGraph();
+    expect(browserKeepsKey(formatKey, row)).toBe(true);
+    expect(second).not.toHaveBeenCalled();
   });
 
   it("does nothing where Format is unavailable, and follows a rebound key", () => {

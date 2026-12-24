@@ -6,7 +6,7 @@ import type { ActorComponent } from "@haptic/object-model";
 
 type LiveVoice = Omit<TraceVoice, "elapsedSeconds"> & { startedAt: number };
 /** A volume ramp (Fade In / Fade Out Sound): `from` to `to` over `seconds`, then a stop when `stopAtEnd`. */
-type VoiceFade = { from: number; to: number; seconds: number; elapsed: number; stopAtEnd: boolean };
+type VoiceFade = { from: number; to: number; seconds: number; elapsed: number; stopAtEnd: boolean; begun: boolean };
 type PlaySound = Extract<CommandMessage, { type: "playSound" }>;
 
 /** Separates the voice draws from the World and script streams that share the session seed. */
@@ -16,8 +16,8 @@ const VOICE_STREAM_SALT = 0x564f4943;
  * The voices this session's commands started and have not stopped, so trace
  * frames can record them. It watches the outgoing `playSound` / `stopSound` /
  * `setVoiceGain` commands and the host's `audioVoiceEnded` reports. Voice age
- * is undilated fixed steps (excluding pauses): audio plays in real time, which
- * the fixed step tracks, while `slomo` only slows simulation.
+ * is the frames' real length (excluding pauses): audio plays in real time, while
+ * `slomo` and the frame clamp only slow the simulation.
  *
  * It also draws each new voice's clip and pitch choice (`prepare`) from a
  * seeded stream of its own, so a run with the same seed plays the same clips
@@ -61,14 +61,15 @@ export class RuntimeVoices {
    * A tick starts: voices started from now on are that many seconds younger. Returns the commands that move each
    * fading voice's volume on by `dtSeconds`, and stop a voice whose fade out has finished.
    */
-  advance(dtSeconds: number): CommandMessage[] {
+  advance(dtSeconds: number, firstDtSeconds: number = dtSeconds): CommandMessage[] {
     this.clockSeconds += dtSeconds;
     if (!this.fades.size) return [];
     const commands: CommandMessage[] = [];
     for (const [voiceId, fade] of [...this.fades]) {
       // A paused sound's fade waits with it.
       if (this.paused.has(voiceId)) continue;
-      fade.elapsed += dtSeconds;
+      fade.elapsed += fade.begun ? dtSeconds : firstDtSeconds;
+      fade.begun = true;
       commands.push(...this.fadeCommands(voiceId, fade));
     }
     return commands;
@@ -88,6 +89,7 @@ export class RuntimeVoices {
       seconds: Number.isFinite(seconds) ? Math.max(0, seconds) : 0,
       elapsed: 0,
       stopAtEnd: options.stopAtEnd === true,
+      begun: false,
     };
     this.fades.set(voiceId, fade);
     return this.fadeCommands(voiceId, fade);

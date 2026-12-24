@@ -63,6 +63,7 @@ export {
   type AddNodeHistoryScope,
 } from "./add-node-history";
 export {
+  forgetLastUsedGraph,
   GraphKeybindsContext,
   type GraphCommand,
   type GraphKeybinds,

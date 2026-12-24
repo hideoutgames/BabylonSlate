@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DownloadIcon, TriangleAlertIcon } from "lucide-react";
 import { defaultExportPreset, overallQualityLabel, packagedScalability, pixelatedUpscaling, resolveRenderingQuality } from "@haptic/core";
 import { resolvedAppIdentity } from "@haptic/core";
@@ -95,7 +95,16 @@ export function PackagingDialog({
     [shells.desktop, androidAvailable, iosAvailable]);
   const groups = useMemo(() => targetGroups(targets), [targets]);
   const { appendLog } = usePlayDiagnosticsActions();
-  const { busy, stage, error, notice, warnings, packageTarget } = useGameExport(projectDocument, { manifest: shells.manifest, projectGuid, log: appendLog });
+  const { busy, stage, error, notice, warnings, packageTarget, clearResult } = useGameExport(projectDocument, { manifest: shells.manifest, projectGuid, log: appendLog });
+  // A result shown when the dialog closed is over: the next opening starts clean. One that came while it was closed is new.
+  const seenRef = useRef(false);
+  const busyRef = useRef(busy);
+  useLayoutEffect(() => { busyRef.current = busy; });
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (seenRef.current) clearResult();
+    return () => { seenRef.current = !busyRef.current; };
+  }, [clearResult, open]);
   const [targetId, setTargetId] = useState<PackagingTarget["id"]>("web");
   const [linuxFormat, setLinuxFormat] = useState<LinuxPackageFormat>("deb");
   const [androidFormat, setAndroidFormat] = useState<AndroidPackageFormat>("apk");

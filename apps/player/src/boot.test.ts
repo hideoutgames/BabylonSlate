@@ -1,10 +1,12 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createActor, createText2DComponent, createDefaultWaterDefinition, createDefaultScene, createDefaultRenderTargetCaptureProperties, DEFAULT_RENDER_PROJECT_SETTINGS,
   SaveGameService, createSaveStorageClient, type SaveGameConfiguration, type SaveGameStorage, type Text2DFontMetricsTable, type Text2DLayoutFonts,
   mergeText2DLayoutFonts, normalizeRenderSettings,
 } from "@haptic/core";
 import { encodePackedAudioAsset } from "@haptic/assets";
-import { exportGame, packedSourceControls } from "@haptic/exporter";
+import { defaultPlayerIndexHtml, exportGame, packedSourceControls } from "@haptic/exporter";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
 import type { BridgeHostMessage, BridgeWorkerMessage, GameFrameSource } from "@haptic/bridge";
@@ -183,6 +185,23 @@ describe("player startup and Stop ownership", () => {
     expect(loads(TestWorker.instances[2]!)).toBe(1);
   });
 
+  it.each([
+    ["the page an exported game and Preview Build open", () => readFileSync(path.resolve(process.cwd(), "apps/player/index.html"), "utf8")],
+    ["the page an export writes without a built player", defaultPlayerIndexHtml],
+  ])("lists prints under Stats in the overlay column of %s, so an opened Stats never stands behind them", async (_which, html) => {
+    const { game, canvas } = await fixture();
+    const page = new DOMParser().parseFromString(html(), "text/html");
+    const column = document.importNode(page.getElementById("player-overlays")!, true);
+    canvas.parentElement!.append(column);
+    sessions.push(startPlayer({ game, canvas }));
+    TestWorker.instances[0]!.command({ channel: "command", payload: { type: "print", message: "Hello", key: "", duration: 5, color: { x: 1, y: 1, z: 1, w: 1 }, frameId: 1 } });
+    const stats = column.querySelector('[data-testid="player-hud"]')!;
+    const prints = column.querySelector<HTMLElement>('[data-testid="print-overlay"]')!;
+    expect(prints.textContent).toBe("Hello");
+    expect(stats.compareDocumentPosition(prints) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(prints.style.position).toBe("");
+  });
+
   it("awaits the correlated Preview pause boundary before render-only capture and neutralizes modal gamepad input", async () => {
     const { game, canvas, handle, input } = await fixture();
     game.manifest.bundleDebugger = true;
@@ -273,6 +292,33 @@ describe("player startup and Stop ownership", () => {
     session.stop();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(commands.filter(command => command.type === "log" && command.severity === "error")).toEqual([]);
+  });
+
+  it("logs frames the game answered late once in ten seconds, as a warning, and reports no session problem for it", async () => {
+    const { game, canvas, handle } = await fixture();
+    // The clock's jump samples Stats too.
+    Object.assign(handle, { drawCalls: () => 0, accountedGeometryBytes: () => 0 });
+    const commands: Array<{ type: string } & Record<string, unknown>> = [];
+    const onDiagnostic = vi.fn();
+    const session = startPlayer({ game, canvas, onDiagnostic, onConsoleEvent: (command) => commands.push(command) });
+    sessions.push(session);
+    const clock = vi.spyOn(performance, "now");
+    const start = performance.now();
+    const stalls = () => commands.filter((command) => /did not answer frame/.test(String(command.message)));
+    // The worker answers none of them: each waits past the watchdog.
+    for (const late of [0, 300, 600, 900]) {
+      clock.mockReturnValue(start + late);
+      flushFrames(1);
+    }
+    expect(stalls()).toEqual([expect.objectContaining({ type: "log", severity: "warning" })]);
+    // A later hang is news again.
+    for (const late of [12_000, 12_300]) {
+      clock.mockReturnValue(start + late);
+      flushFrames(1);
+    }
+    clock.mockRestore();
+    expect(stalls()).toHaveLength(2);
+    expect(onDiagnostic).not.toHaveBeenCalled();
   });
 
   it("stops Preview game time for a render hold without taking input from the game", async () => {

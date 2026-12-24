@@ -956,7 +956,9 @@ describe("validateGraphs", () => {
       members: [],
       attachedComponents: [],
     });
-    expect(diags.some((d) => d.code === "event.missing_component")).toBe(true);
+    expect(diags.filter((d) => d.code === "event.missing_component").map((d) => d.message)).toEqual([
+      "Get 3D Text belongs to a component this Class no longer has. Add the component again, or delete the node.",
+    ]);
     expect(diags.some((d) => d.code === "member.missing_variable")).toBe(false);
   });
 
@@ -1823,8 +1825,33 @@ describe("validateGraphs", () => {
     expect(diags.filter((d) => d.code === "type.unbound_struct" && !d.nodeId).map(({ message, memberId }) => [message, memberId])).toEqual([
       ['"Stats" has no Structure chosen. Choose one in the Inspector.', "var-1"],
     ]);
-    expect(diags.some((d) => d.code === "type.unbound_struct" && d.nodeId === "get")).toBe(true);
-    expect(diags.some((d) => d.code === "type.unbound_enum")).toBe(true);
+    expect(diags.filter((d) => d.code === "type.unbound_struct" && d.nodeId === "get").map((d) => d.message)).toEqual([
+      '"Stats" has no Structure chosen. Choose one in the Inspector.',
+    ]);
+    expect(diags.filter((d) => d.code === "type.unbound_enum").map((d) => d.message)).toEqual([
+      "No Enum is chosen here. Choose one in the Inspector.",
+    ]);
+  });
+
+  it("reports each parameter without a type, at its pin, and a type the node's setting names once, at the pin that has it", () => {
+    const enumPin = (id: string, guid: string) => ({ id, name: id, kind: "data" as const, direction: "out" as const, type: { kind: "enumRef" as const, guid } });
+    const node = (id: string, typeId: string, properties: Record<string, unknown>, pins: LogicGraph["nodes"][number]["pins"]) =>
+      ({ id, typeId, position: { x: 0, y: 0 }, pins, properties });
+    const graph: LogicGraph = {
+      id: "event", kind: "event",
+      // Only a node that runs is reported, so the Get feeds one.
+      edges: [execThen("hit", "log"), { id: "d", sourceNodeId: "get", sourcePinId: "value", targetNodeId: "log", targetPinId: "message" }],
+      nodes: [
+        node("hit", "flow.event.custom", { name: "Hit" }, [pin("execOut", "then", "out", EXEC), enumPin("team", ""), enumPin("side", "")]),
+        node("log", "debug.log", {}, [pin("execIn", "exec", "in", EXEC), pin("message", "message", "in", STRING)]),
+        node("get", "variables.get", { variableName: "Team", typeId: "enum" }, [enumPin("value", "")]),
+        node("gone", "flow.event.custom", { name: "Gone" }, [enumPin("old", "removed"), enumPin("new", "removed")]),
+      ],
+    };
+    const diags = validateGraphs([graph], { assetGuid: "a", classId: "Hero", members: [], knownGuids: new Set(["stats"]) });
+    const at = (code: string) => diags.filter((d) => d.code === code).map((d) => [d.nodeId, d.pinId]);
+    expect(at("type.unbound_enum")).toEqual([["hit", "team"], ["hit", "side"], ["get", "value"]]);
+    expect(at("ref.unknown_guid")).toEqual([["gone", "old"]]);
   });
 
   it("checks member types once, for the validated class only", () => {
@@ -1885,7 +1912,9 @@ describe("validateGraphs", () => {
         },
       ],
     });
-    expect(diags.some((d) => d.code === "ref.unknown_guid")).toBe(true);
+    expect(diags.filter((d) => d.code === "ref.unknown_guid").map((d) => [d.memberId, d.message])).toEqual([
+      ["var-1", '"Stats" uses a Structure that is no longer in this project. Choose another Structure for it, or delete it.'],
+    ]);
     expect(diags.some((d) => d.code === "member.unknown_class")).toBe(false);
   });
 

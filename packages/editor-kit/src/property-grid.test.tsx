@@ -536,6 +536,19 @@ describe("PropertyGrid", () => {
     expect(button.getAttribute("id")).toBe("property-mesh");
   });
 
+  it("shows Missing Asset for a stored asset the host finds no name for", () => {
+    render(
+      <PropertyGrid
+        rows={[{
+          kind: "asset", id: "channel", label: "Audio Channel", value: "3f0c1b9a-7d52-4c1e-9f6e-0a8b2c4d6e8f",
+          displayType: "AudioChannel", placeholder: "None", onPick: () => {}, onChange: () => {},
+        }]}
+      />,
+    );
+    expect(screen.getByLabelText("Audio Channel").textContent).toContain("Missing Asset");
+    expect(screen.getByLabelText("Audio Channel").textContent).not.toContain("3f0c1b9a");
+  });
+
   it("shows Open Asset beside an openable asset picker", () => {
     const openAsset = vi.fn();
     render(

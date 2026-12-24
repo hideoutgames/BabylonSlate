@@ -247,7 +247,7 @@ import {
 import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
 import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
-import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClip } from "./anim-apply";
+import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClipHandler } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
 import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
@@ -1377,7 +1377,7 @@ function initializeEngine(
   onRollback(() => particleService?.dispose());
   // One adapter per binding, shared by every animState replay: sprite sources
   // are read when a clip resolves, so applying a command allocates no host.
-  const animHostOptions = (onMissingClip?: (info: MissingAnimClip) => void): NonNullable<Parameters<typeof sceneAnimHostFromBinding>[1]> => ({
+  const animHostOptions = (onMissingClip?: MissingAnimClipHandler): NonNullable<Parameters<typeof sceneAnimHostFromBinding>[1]> => ({
     get spritePayloads() { return binding.spritePayloads ?? options.spritePayloads; },
     get spriteAnimations() { return binding.spriteAnimations ?? options.spriteAnimations; },
     applyTexture: (mesh, guid) => applyAlbedoTexture(mesh, mesh.getScene(), guid, binding),
@@ -1393,7 +1393,7 @@ function initializeEngine(
     if (info.clipKind === "animation" && (!clips || clips.length === 0)) return;
     // A clip loaded since the slot's Model was built (Play Slot Animation loads one on demand) binds once it is
     // built again; until then the slot keeps its pose and the clip is not missing.
-    if (info.clipKind === "animation" && rebuildSlotForLoadedClip(binding, info.slotId, info.clipAssetGuid)) return;
+    if (info.clipKind === "animation" && rebuildSlotForLoadedClip(binding, info.slotId, info.clipAssetGuid)) return true;
     warnMissingClip(info);
   }));
   // Each slot's latest animation state is posed before the next snapshot is applied and before each render, and an
@@ -1957,6 +1957,7 @@ function initializeEngine(
     outlineHost,
     scheduler,
     worldRenderer,
+    animVisibility,
     markSnapshotStale: () => { appliedSnapshotIdentity = null; },
   });
 
@@ -2915,6 +2916,21 @@ function initializeEngine(
     });
     onRollback(() => runtimeScalability?.dispose());
   }
+  /** Why the paused view cannot draw a frame that leaves its game time alone; undefined when it can. */
+  const pausedRedrawIssue = (): string | undefined => {
+    const worldIssue = pausedSceneRedrawIssue(scene);
+    if (worldIssue) return worldIssue;
+    for (const layer of sceneLayerCompositor?.layers() ?? []) {
+      const issue = pausedSceneRedrawIssue(layer.scene);
+      if (issue) return issue;
+    }
+    return undefined;
+  };
+  /** The context came back while the view is paused, and no frame has drawn the world and every layer since. */
+  let restoredWhilePaused = false;
+  const layersDrawable = () => {
+    try { return layersHidden || sceneLayerCompositor?.isReady() !== false; } catch { return false; }
+  };
   const renderLoop = () => {
     if (disposed || contextLost || registeredView?.enabled === false) return;
     // Babylon invokes all render callbacks for each registered view. A loading
@@ -3000,6 +3016,8 @@ function initializeEngine(
     repeatedFrames?.begin(frameStart, mayRepeat(frameStart) && !loadingFrame && !worldLoading && !pendingPresentations.size && !frameScope && !profileReceipt &&
       !presentedImageRequests.length && !existingGpuProbe(engine)?.active && !existingGpuBusyProbe(engine)?.measuring && !webGlCallsTimed(engine) && !webGlDrawsStubbed(engine));
     let repeated: boolean;
+    // A layer whose effects still compile is left out of a frame, which the next one mends: a paused view has no next one.
+    const everyLayerDraws = !restoredWhilePaused || layersDrawable();
     try {
       let presentingLayers = NO_PRESENTING_LAYERS;
       if (pendingPresentations.size) {
@@ -3223,6 +3241,10 @@ function initializeEngine(
     copyOverlayBatchStats(layerBatches.current, layerBatches.last);
     copyLayerFrameStats(sceneLayerCompositor && !layersHidden ? sceneLayerCompositor.frameStats : NO_LAYER_FRAME, layerFrame);
     scheduler.noteRendered(frameStart, performance.now());
+    if (restoredWhilePaused) {
+      if (everyLayerDraws || !binding.paused) restoredWhilePaused = false;
+      else scheduler.requestPausedFrame();
+    }
     // After `noteRendered`, so camera motion counts as activity (Half Rate When Idle) though the frame drew it.
     if (cameraMoved?.(scene.frameGraph?.findMainCamera() ?? scene.activeCamera)) scheduler.noteActivity();
     lastRenderCpuMs = performance.now() - renderStart;
@@ -3369,6 +3391,11 @@ function initializeEngine(
     // Releasing the shared cache here destroys those newly restored resources
     // and leaves other live clients holding disposed wrappers.
     scheduler.invalidate("manual");
+    // A paused view draws nothing by itself, and the restored canvas is empty. A load presents its own frame.
+    if (binding.paused && !worldLoading && !pausedRedrawIssue()) {
+      restoredWhilePaused = true;
+      scheduler.requestPausedFrame();
+    }
   });
   onRollback(() => engine.onContextRestoredObservable.remove(contextRestoredObserver));
 
@@ -3678,6 +3705,7 @@ function initializeEngine(
         await drainFinalAuthoringResources(scene, binding, materialLibrary, {
           signal: controller.signal, assertCurrent: assert,
           pendingParticles: (slots) => particleService?.pendingSlotPreparation(slots) ?? [],
+          assetName: options.assetName,
         });
         assert();
         return { commandRevision };
@@ -4325,12 +4353,8 @@ function initializeEngine(
     requestPausedRedraw: () => {
       if (disposed) return { accepted: false, reason: "The view has been disposed." };
       if (!gameTimePaused) return { accepted: false, reason: "Render-only redraw requires paused game time." };
-      const worldIssue = pausedSceneRedrawIssue(scene);
-      if (worldIssue) return { accepted: false, reason: worldIssue };
-      for (const layer of sceneLayerCompositor?.layers() ?? []) {
-        const reason = pausedSceneRedrawIssue(layer.scene);
-        if (reason) return { accepted: false, reason };
-      }
+      const reason = pausedRedrawIssue();
+      if (reason) return { accepted: false, reason };
       scheduler.requestPausedFrame();
       return { accepted: true };
     },
@@ -4383,12 +4407,8 @@ function initializeEngine(
       if (performanceFeed.active) return Promise.reject(new Error("Stop performance recording before capturing a frame."));
       if (binding.paused && !gameTimePaused)
         return Promise.reject(new Error("Paused frame capture requires the game-time pause boundary."));
-      if (gameTimePaused) {
-        for (const target of [scene, ...(sceneLayerCompositor?.layers().map((layer) => layer.scene) ?? [])]) {
-          const reason = pausedSceneRedrawIssue(target);
-          if (reason) return Promise.reject(new Error(reason));
-        }
-      }
+      const reason = gameTimePaused ? pausedRedrawIssue() : undefined;
+      if (reason) return Promise.reject(new Error(reason));
       const result = frameReportFeed.arm(loadGeneration);
       scheduler.requestPausedFrame();
       scheduler.invalidate("manual");

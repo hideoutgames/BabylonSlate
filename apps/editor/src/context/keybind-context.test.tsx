@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useContext, useRef, useState, type ReactNode } from "react";
 import { InlineRenameInput, SearchDropdown } from "@haptic/editor-kit";
-import { GraphKeybindsContext } from "@haptic/graph-ui";
+import { GraphEditor, GraphKeybindsContext } from "@haptic/graph-ui";
 import { Button } from "@haptic/ui/components/button";
 import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "@haptic/ui/components/alert-dialog";
 import { Dialog, DialogContent, DialogTitle } from "@haptic/ui/components/dialog";
@@ -102,6 +102,30 @@ describe("KeybindProvider", () => {
     );
     fireEvent.keyDown(document.body, ctrl("S"));
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("leaves no graph with the last-used graph's keys once Play covers it", () => {
+    const onChange = vi.fn();
+    const node = (id: string, x: number) => ({ id, type: "debug.log", position: { x, y: 0 }, data: {} });
+    const graph = (playing: boolean) => (
+      <KeybindProvider suspended={playing}>
+        <GraphEditor initialGraph={{ nodes: [node("a", 0), node("b", 13)], edges: [] }} onChange={onChange} />
+        <button type="button">Play</button>
+      </KeybindProvider>
+    );
+    const { getByTestId, getByRole, rerender } = render(graph(false));
+    const format = { key: "F", code: "KeyF", altKey: true, shiftKey: true };
+    fireEvent.pointerDown(getByTestId("graph-editor"));
+    fireEvent.pointerDown(getByRole("button", { name: "Play" }));
+    rerender(graph(true));
+    fireEvent.keyDown(document.body, format);
+    expect(onChange).not.toHaveBeenCalled();
+    // The same key formats it once the graph is used again.
+    rerender(graph(false));
+    fireEvent.pointerDown(getByTestId("graph-editor"));
+    fireEvent.pointerDown(getByRole("button", { name: "Play" }));
+    fireEvent.keyDown(document.body, format);
+    expect(onChange).toHaveBeenCalled();
   });
 
   it.each([

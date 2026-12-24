@@ -51,7 +51,7 @@ import { ColorField } from "./color-field";
 import type { ColorValue } from "./color-hex";
 import { FlagsField } from "./flags-field";
 import { CollisionResponsesField, type CollisionResponsesValue } from "./collision-responses-field";
-import { PickerIdentity } from "./picker-identity";
+import { PickerIdentity, unresolvedPickerLabel } from "./picker-identity";
 import { type TypeVisualQuery } from "./type-visuals";
 import { AssetPickerControl } from "./asset-picker-control";
 import { CurveField, type CurveKey } from "./curve-field";
@@ -1104,6 +1104,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       );
     case "asset": {
       const selected = Boolean(row.displayLabel ?? row.value);
+      const label = row.displayLabel ?? (typeof row.value === "string" ? unresolvedPickerLabel(row.value) : row.value) ?? row.placeholder ?? "None";
       return (
         <AssetPickerControl value={row.openGuid !== undefined ? row.openGuid : row.value}>
           <Button
@@ -1119,14 +1120,12 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
               <span className="truncate">{MIXED_VALUES_LABEL}</span>
             ) : selected && (row.visual || row.displayType) ? (
               <PickerIdentity
-                label={
-                  row.displayLabel ?? row.value ?? row.placeholder ?? "None"
-                }
+                label={label}
                 description={row.displayType}
                 visual={row.visual}
               />
             ) : (
-              <span className={cn("truncate", !selected && "text-muted-foreground")}>{row.displayLabel ?? row.value ?? row.placeholder ?? "None"}</span>
+              <span className={cn("truncate", !selected && "text-muted-foreground")}>{label}</span>
             )}
           </Button>
         </AssetPickerControl>

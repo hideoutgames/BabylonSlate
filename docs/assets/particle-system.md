@@ -16,7 +16,7 @@ Or select up to eight Basic Particle Emitters and Particle Graphs, right-click o
 
 Double-tap the asset to open it. The window has **Preview** and an **Inspector**.
 
-- **Preview** plays all the emitters together. **Restart**, **Loop Preview** and **Play** or **Pause** are at the top, with badges for where it runs and how many particles are alive. **Loop Preview** (on by default) replays the emitters about half a second after all of them have finished, which happens only when every emitter is **Once**; turn it off to replay only with **Restart**. The choice applies to every particle preview and is not saved in the asset. With no emitters it shows **No Emitters**.
+- **Preview** plays all the emitters together. **Restart**, **Loop Preview** and **Play** or **Pause** are at the top, with badges for where it runs and how many particles are alive. On the GPU that count is approximate (**~**): it includes particles waiting to appear again, so it can read as the full Capacity. **Loop Preview** (on by default) replays the emitters about half a second after all of them have finished, which happens only when every emitter is **Once**; turn it off to replay only with **Restart**. The choice applies to every particle preview and is not saved in the asset. With no emitters it shows **No Emitters**.
 - In the **Inspector**, tap **Add Emitter** and pick a [Basic Particle Emitter](particle-emitter.md) or [Particle Graph](particle-graph.md).
 
 ## Settings

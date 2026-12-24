@@ -1,5 +1,5 @@
 import { useEffect, useRef, type MouseEvent } from "react";
-import { doubleTapWindowMs, InlineRenameInput } from "@haptic/editor-kit";
+import { behindModalDialog, doubleTapWindowMs, InlineRenameInput } from "@haptic/editor-kit";
 import { useGraphEditorContext } from "./graph-editor-context";
 import { useNodeRename } from "./graph-node-state";
 
@@ -28,8 +28,7 @@ export function NodeRenameField({
     let pressedElsewhere = false;
     let frame = 0;
     let stop: ReturnType<typeof setTimeout> | undefined;
-    const blocked = () =>
-      Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"]')).some((dialog) => !dialog.contains(input));
+    const blocked = () => behindModalDialog(input);
     const claim = () => {
       frame = 0;
       if (pressedElsewhere || !input.isConnected) return;

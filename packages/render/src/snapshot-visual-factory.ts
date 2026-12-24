@@ -511,9 +511,13 @@ export function createPlayMesh(
           (part) => playComponentMeshName(slotId, part.componentId) === name,
         )?.text2d;
     const props = fromPart ?? binding?.text2dProps.get(slotId);
+    const rich = meshKind === "2drichtext";
+    // The slot still shows the text this one replaces, whose [wave] and [shake] must not start over.
+    const shown = rich ? binding?.meshes.get(slotId) : undefined;
     return createText2DMesh(scene, name, props ?? {}, binding, {
-      rich: meshKind === "2drichtext",
+      rich,
       isPaused: () => binding?.paused === true,
+      replaces: shown?.name === name ? shown : shown?.getChildMeshes(false, (node) => node.name === name)[0] as Mesh | undefined,
       bitmapLimits: { retainedBytes: retainedBitmapBytes ?? text2DBitmapBytes(binding?.meshes.get(slotId)) },
     });
   }

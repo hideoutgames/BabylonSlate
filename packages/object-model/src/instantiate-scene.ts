@@ -171,6 +171,7 @@ export function attachSerializedComponents(
           component.transform ?? identitySerializedTransform(),
         ),
       });
+    instance.displayName = component.name?.trim() || null;
     // Values its own class does not declare wait for the class a Code Component binds to.
     const unresolved = Object.entries(component.variables ?? {}).filter(([id]) => !defs.some((def) => def.id === id));
     if (unresolved.length > 0) instance.storedClassValues = Object.fromEntries(unresolved);

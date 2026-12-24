@@ -235,6 +235,8 @@ export interface DocumentContextValue {
    * open documents take their new files, or close when a file is gone; one with unsaved edits asks first.
    */
   followReplacedFolder: (folder: string) => Promise<void>;
+  /** Calls `listener` when the user dismisses a Scene's loading dialog, so it stays closed; returns the unsubscribe. */
+  onSceneLoadDismissed: (listener: () => void) => () => void;
   /** After the bundled plugins load again: reattaches them to the open project and rediscovers its plugins. Copies nothing. */
   reloadEnginePlugins: () => Promise<void>;
   /**

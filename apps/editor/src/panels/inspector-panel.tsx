@@ -68,14 +68,14 @@ import {
   type GraphLocation,
 } from "../lib/graph-location";
 import { logicGraphOrDefault } from "../lib/logic-graph-or-default";
+import { shouldRegeneratePins } from "../services/graph-node-refresh";
+import { stampDerivedFunctions } from "../services/member-reference-stamp";
 import { hydrateSerializedGraphForEditor } from "../services/graph-validation";
-import { isDataGraphNode } from "../lib/data-graph";
-import { isNumericOperatorNode } from "@haptic/scripting-nodes";
-import { MATH_EXPRESSION_NODE_ID, STRUCT_TYPED_NODE_IDS } from "@haptic/scripting";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { spawnsOrCreates } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { useGlobalEventCatalog } from "../lib/use-global-event-catalog";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import type { ValueRowEditors } from "../lib/typed-value-rows";
@@ -190,6 +190,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const classGraphs = useClassGraphs();
   const { classLabel } = useTimelinePropertyContext();
   const interfaceDocuments = useOpenDocumentsOfKinds(INTERFACE_KINDS);
+  const globalEvents = useGlobalEventCatalog();
   const graphHost = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath);
   const graphClassId = graphHost.classId;
   const parsedAnim = useMemo(
@@ -287,21 +288,25 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const multiNode = selectedSerializedNodes.length > 1;
   const needsPinHydration = (multiNode ? selectedSerializedNodes : selectedSerializedNode ? [selectedSerializedNode] : [])
     .some((node) =>
-      isDataGraphNode(node.type) ||
-      STRUCT_TYPED_NODE_IDS.has(node.type) ||
-      node.type === "debug.executeScript" ||
+      // Rebuilt from what they name, as the canvas does: the pins stored with the node can be older than that. A Save
+      // Game field node keeps the stored type here: the Inspector does not load the project's Save Game.
+      shouldRegeneratePins(node.type) ||
       node.type === "tags.select" ||
-      // Operand types follow the wires, which the saved node may not hold yet.
-      isNumericOperatorNode(node.type) ||
-      node.type === MATH_EXPRESSION_NODE_ID ||
       !Array.isArray(node.data.__pins) ||
       node.data.__pins.length === 0);
   // Reuse editor metadata when present. Loaded graphs without pins share one
   // hydrated view across selection changes; edits still persist the raw graph.
   const hydratedInspectGraph = useMemo(() => {
-    if (!needsPinHydration || !inspectGraph) return null;
+    if (!needsPinHydration || !graph) return null;
     void registryEpoch; // Registry headers mutate without replacing the registry.
-    return hydrateSerializedGraphForEditor(inspectGraph, undefined, {
+    const scriptInterfaces = collectScriptInterfacesForPalette({
+      assets: assetRegistry?.list() ?? [],
+      openDocuments: interfaceDocuments,
+    });
+    // Overrides and interface implementations have the pins of what they override or implement, as on the canvas.
+    const stamped = stampDerivedFunctions(graph, { classId: graphClassId, otherClassGraphs: classGraphs, parentOf, scriptInterfaces });
+    const slice = activeFunctionId ? stamped.functionGraphs?.[activeFunctionId] : undefined;
+    return hydrateSerializedGraphForEditor(slice ? { ...stamped, nodes: slice.nodes, edges: slice.edges } : stamped, undefined, {
       parentOf,
       structs: typeSchemas.structs,
       dataDefinitions: typeSchemas.dataDefinitions,
@@ -309,18 +314,18 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
       dataAssets,
       classId: graphClassId,
       otherClassGraphs: classGraphs,
-      functionGraphs: graph?.functionGraphs,
-      scriptInterfaces: collectScriptInterfacesForPalette({
-        assets: assetRegistry?.list() ?? [],
-        openDocuments: interfaceDocuments,
-      }),
+      functionGraphs: stamped.functionGraphs,
+      functionId: activeFunctionId ?? undefined,
+      scriptInterfaces,
+      globalEvents,
     });
   }, [
+    activeFunctionId,
     assetRegistry,
     classGraphs,
+    globalEvents,
+    graph,
     graphClassId,
-    graph?.functionGraphs,
-    inspectGraph,
     interfaceDocuments,
     needsPinHydration,
     parentOf,

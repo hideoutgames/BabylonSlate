@@ -9,6 +9,7 @@ import {
   nodeStatePropertyRows,
   enumNodePropertyRows,
   flowSwitchCaseListValues,
+  flowSwitchCaseRefusal,
   inspectorLiteralPinDefaults,
   isFlowSwitchTypeId,
   logNodePropertyRows,
@@ -51,6 +52,12 @@ describe("Range Structure rows", () => {
     if (row?.kind !== "value-range") throw new Error("expected a range row");
     row.onChange({ Min: 1, Max: 3 });
     expect(onChange).toHaveBeenCalledWith({ Min: 1, Max: 3 });
+  });
+
+  it("shows the ends the game uses where none are stored: the Structure's defaults", () => {
+    const range = (value: unknown) => variableDefaultPropertyRows("struct", value, vi.fn(), { typeClassId: "engine:FloatRange", schemas })[0];
+    expect(range(undefined)).toMatchObject({ value: { Min: 0, Max: 1 } });
+    expect(range({ Min: 0.5 })).toMatchObject({ value: { Min: 0.5, Max: 1 } });
   });
 
   it("gives a range field of a Structure its own row and writes it back into the Structure", () => {
@@ -283,6 +290,18 @@ describe("sequencePropertyRows", () => {
 
   it("returns no rows for other flow nodes", () => {
     expect(sequencePropertyRows("flow.branch", { count: 3 }, vi.fn())).toEqual([]);
+  });
+});
+
+describe("flowSwitchCaseRefusal", () => {
+  it("says why a Switch cannot take a case: one another row has, by its value, or no whole number", () => {
+    const cases = ["1", "2"];
+    expect(["3", " 4 "].map((name) => flowSwitchCaseRefusal("flow.switchInt", cases, name))).toEqual([undefined, undefined]);
+    expect(["1", "01"].map((name) => flowSwitchCaseRefusal("flow.switchInt", cases, name)))
+      .toEqual(['Case "1" already exists.', 'Case "1" already exists.']);
+    expect(flowSwitchCaseRefusal("flow.switchInt", cases, "two")).toBe("Enter a whole number.");
+    expect([flowSwitchCaseRefusal("flow.switchString", ["a"], "a"), flowSwitchCaseRefusal("flow.switchString", ["a"], "b")])
+      .toEqual(['Case "a" already exists.', undefined]);
   });
 });
 

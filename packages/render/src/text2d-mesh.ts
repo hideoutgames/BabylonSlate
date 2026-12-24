@@ -70,6 +70,8 @@ export type Text2DMeshOptions = {
   bitmapLimits?: Partial<BitmapAllocationLimits>;
   /** What the text is a part of (a control's label): its style takes the Opacity this inherits (`applyOverlayVisualStyle`). */
   parent?: Mesh;
+  /** The live text this one replaces: its letter effects go on from where that one's stand, instead of starting over. */
+  replaces?: Mesh;
 };
 
 export type Text2DAssetContext = MeshAssetContext & {
@@ -81,6 +83,8 @@ export type Text2DAssetContext = MeshAssetContext & {
 const textMaterialVisuals = new WeakMap<Mesh, { guid: string | null; glyphs: Array<{ mesh: Mesh; restore: () => void }> }>();
 const appearVisuals = new WeakMap<Mesh, (progress: number) => void>();
 const letterPoseVisuals = new WeakMap<Mesh, (poses: ArrayLike<number>) => void>();
+/** Seconds each text's letter effects ([wave], [shake] …) have run. */
+const effectSeconds = new WeakMap<Mesh, number>();
 const textLayouts = new WeakMap<Mesh, Text2DLayout>();
 
 /** One batch mesh of a text: the glyphs that share `key` (`glyphBatchKey`), as the quads it last drew. */
@@ -386,6 +390,7 @@ function attachEffects(
   layout: Text2DLayout,
   pixel: boolean,
   isPaused?: () => boolean,
+  replaces?: Mesh,
 ): void {
   let progress: number | undefined;
   const modes = properties.appearModes;
@@ -476,17 +481,20 @@ function attachEffects(
       applyPose(entry);
     }
   };
-  let elapsed = 0;
+  let elapsed = replaces ? effectSeconds.get(replaces) ?? 0 : 0;
+  // Now, not with the first frame: this text may be replaced before one is drawn.
+  effectSeconds.set(parent, elapsed);
   appearVisuals.set(parent, applyReveal);
   letterPoseVisuals.set(parent, (next) => {
     poses = parseText2DLetterPoses(next);
     for (const entry of entries) applyPose(entry);
   });
-  tickEffects(0);
+  tickEffects(elapsed);
   applyReveal(properties.appearProgress ?? (properties.appearStart === "revealed" ? 1 : 0));
   const observer: Nullable<Observer<Scene>> = effectEntries.length > 0 ? scene.onBeforeRenderObservable.add(() => {
     if (isPaused?.()) return;
     elapsed += scene.getEngine().getDeltaTime() / 1000;
+    effectSeconds.set(parent, elapsed);
     tickEffects(elapsed);
   }) : null;
   bundle.cancelWith(() => {
@@ -496,7 +504,7 @@ function attachEffects(
   });
   parent.metadata = {
     ...(parent.metadata ?? {}),
-    tickText2DEffects: (time: number) => { elapsed = time; tickEffects(time); },
+    tickText2DEffects: (time: number) => { elapsed = time; effectSeconds.set(parent, time); tickEffects(time); },
   };
 }
 
@@ -983,6 +991,7 @@ export function createText2DMesh(
         layout,
         pixel,
         options.isPaused ?? (() => assets?.paused === true),
+        options.replaces,
       );
     }
     // A style is bound under the names of its ancestors, so the text has them by then.

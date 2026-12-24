@@ -73,6 +73,23 @@ describe("My Class members", () => {
     ]);
   });
 
+  it("lists every kind of event on the graph under its node's title, a Global Event's receiver included", () => {
+    const node = (id: string, type: string, title: string) => ({ id, type, position: { x: 0, y: 0 }, data: { title } });
+    const graph: SerializedGraph = {
+      nodes: [
+        node("global", "globalEvent.event", "Global Wave Started"),
+        node("gamepad", "input.onGamepadConnected", "Event On Gamepad Connected"),
+        node("call", "globalEvent.call", "Call Global Wave Started"),
+        node("callCustom", "flow.event.call", "Call Reload"),
+      ],
+      edges: [],
+    };
+    expect(membersForGraph(graph).map((member) => [member.detail, member.name])).toEqual([
+      ["global", "Global Wave Started"],
+      ["gamepad", "Event On Gamepad Connected"],
+    ]);
+  });
+
   it("does not list native Begin Play and Tick stubs when the graph has no event nodes", () => {
     expect(membersForGraph({ nodes: [], edges: [] })).toEqual([]);
     expect(membersForGraph(null)).toEqual([]);

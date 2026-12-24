@@ -79,6 +79,32 @@ test("the Add Node menu focuses its search however it opens on a desktop pointer
   await closeMenu(page);
 });
 
+test("the graph has the focus back once the Add Node menu it opened closes, and its keys act on the added node", async ({ page }) => {
+  test.setTimeout(120_000);
+  const editor = await openGraph(page);
+  const nodes = editor.locator(".react-flow__node");
+  await expect(nodes).toHaveCount(1);
+  const point = await emptyCanvasPoint(editor);
+  await page.mouse.dblclick(point.x, point.y);
+  await expect(page.getByTestId("node-palette-search")).toBeFocused();
+  await closeMenu(page);
+  await expect(editor).toBeFocused();
+
+  // Picked with the mouse, so the last press was in the menu and not on the canvas.
+  await page.mouse.dblclick(point.x, point.y);
+  await page.keyboard.type("Delay");
+  await page.getByTestId("node-palette-item-timers.delay").click();
+  await expect(nodes).toHaveCount(2);
+  await expect(editor).toBeFocused();
+  await page.keyboard.press("Delete");
+  await expect(nodes).toHaveCount(1);
+
+  // The button that opened the full menu keeps the focus.
+  await editor.getByTestId("graph-add-node").click();
+  await closeMenu(page);
+  await expect(editor.getByTestId("graph-add-node")).toBeFocused();
+});
+
 /** Compact Mode on every load: a touch screen keeps the desktop density. */
 async function setCompactMode(page: Page, compactMode: boolean): Promise<void> {
   await page.addInitScript(([key, value]) => {

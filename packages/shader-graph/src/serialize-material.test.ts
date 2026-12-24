@@ -308,6 +308,9 @@ describe("material graph serialization", () => {
     expect(materialNodeTitle({ type: "param.float", properties: { name: "Roughness Scale" } })).toBe("Roughness Scale");
     expect(materialNodeTitle({ type: "function.call", properties: { functionGuid: "wave" } }, { functions: { wave: fn } })).toBe("Wave Blend");
     expect(materialNodeTitle({ type: "noise.perlin", properties: {} })).toBe("Perlin Noise");
+    // A whole node, its own id included, as the Previewing Node bar passes it.
+    const split = { id: "n7", type: "vector.split", position: { x: 4, y: 2 }, properties: {} };
+    expect(materialNodeTitle(split)).toBe("Split");
   });
 });
 

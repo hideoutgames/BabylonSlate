@@ -146,7 +146,9 @@ export function defaultPlayerIndexHtml(): string {
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
     #player-root { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
     canvas { display: block; }
-    #player-hud { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); pointer-events: none; }
+    #player-overlays { position: fixed; z-index: 40; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    #player-stats { display: flex; flex-direction: column; min-height: 36px; }
+    #player-hud { min-height: 0; }
     #player-error { position: fixed; inset: 0; z-index: 2147483647; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: #000; color: #fff; font: 12px/1.4 ui-monospace, monospace; text-align: center; overflow: auto; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
     #player-error[hidden] { display: none; }
     #player-error p { margin: 0; max-width: 100%; }
@@ -158,7 +160,11 @@ export function defaultPlayerIndexHtml(): string {
 <body>
   <div id="player-root" data-testid="player-root">
     <canvas id="game" data-testid="player-canvas"></canvas>
-    <div id="player-hud" data-testid="player-hud" hidden></div>
+    <div id="player-overlays">
+      <div id="player-stats">
+        <div id="player-hud" data-testid="player-hud" hidden></div>
+      </div>
+    </div>
     <div id="player-error" data-testid="player-error" role="alert" hidden></div>
   </div>
   <script type="module" src="./player.js"></script>

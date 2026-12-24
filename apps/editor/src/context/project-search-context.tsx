@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -33,7 +34,7 @@ interface ProjectSearchContextValue {
   cancelSearchRebuild: () => void;
   pendingTarget: SearchOpenTarget | null;
   clearPendingTarget: () => void;
-  /** Forgets a result whose Scene the user did not open after all (Cancel at the unsaved Scene's prompt). */
+  /** Forgets a result whose Scene the user did not open after all (Cancel at the unsaved Scene's prompt, Dismiss while it loads). */
   dropSearchResult: () => void;
   openSearchResult: (entry: SearchEntry) => Promise<void>;
   /** Shows the Content Browser with the asset selected in its folder, even one that opens as a document. */
@@ -45,7 +46,7 @@ const ProjectSearchContext = createContext<ProjectSearchContextValue | null>(
 );
 
 export function ProjectSearchProvider({ children }: { children: ReactNode }) {
-  const { openDocument, setActiveDocument, getOpenDocuments } = useDocumentActions();
+  const { openDocument, setActiveDocument, getOpenDocuments, onSceneLoadDismissed } = useDocumentActions();
   const { searchIndex, assetRegistry } = useRegistryState();
   const { setFocusDiagnostic } = useValidation();
   const [pendingTarget, setPendingTarget] = useState<SearchOpenTarget | null>(
@@ -122,8 +123,14 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
     setFocusDiagnostic(null);
   }, [setFocusDiagnostic]);
 
+  // Dismissing a Scene that failed to load, or still loads, leaves it closed too; Retry keeps the result.
+  useEffect(() => onSceneLoadDismissed(dropSearchResult), [dropSearchResult, onSceneLoadDismissed]);
+
+  /** The latest `openSearchResult` call: an earlier one that fails late leaves the later one's focus alone. */
+  const openRequestRef = useRef(0);
   const openSearchResult = useCallback(
     async (entry: SearchEntry) => {
+      const request = ++openRequestRef.current;
       const dest = documentOpenForTarget(entry.target);
       const actorId = sceneFocusActorId(entry.target);
       const reveal = revealAssetFromTarget(entry.target);
@@ -148,11 +155,18 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
         if (alreadyOpen) {
           setActiveDocument(id);
         } else {
-          await openDocument({
-            kind: dest.kind,
-            path: dest.path,
-            label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
-          });
+          try {
+            await openDocument({
+              kind: dest.kind,
+              path: dest.path,
+              label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
+            });
+          } catch (error) {
+            // Nothing opened for it, so it must not take over the document when that opens later.
+            if (latestRef.current.pendingTarget === entry.target) setPendingTarget(null);
+            if (nodeId && openRequestRef.current === request) setFocusDiagnostic(null);
+            throw error;
+          }
         }
         return;
       }

@@ -92,6 +92,8 @@ export class TickPipeline {
   private _framePoseTimeMs = 0;
   /** The running (or last) frame's clamped real delta, undilated. */
   private _frameDeltaSeconds = 0;
+  /** The running (or last) frame's whole real length, before the clamp. */
+  private _frameRealSeconds = 0;
   /** The running frame's forced physics step count, or -1 when the accumulator decides. */
   private forcedPhysicsSteps = -1;
   /** The running frame's forced interpolation share (with a forced step count). */
@@ -163,6 +165,8 @@ export class TickPipeline {
   get framePoseTimeMs(): number { return this._framePoseTimeMs; }
   /** The running (or last) frame's real delta after the clamp, before time dilation. */
   get frameDeltaSeconds(): number { return this._frameDeltaSeconds; }
+  /** The running (or last) frame's whole real length, for what follows real time: the clamp cuts only game time. */
+  get frameRealSeconds(): number { return this._frameRealSeconds; }
   /**
    * The display interpolation share for the running frame, set when its physics phase takes its steps: the real time
    * the accumulator still holds over the fixed step (0 shows the previous step's pose, 1 the latest). A forced step
@@ -175,7 +179,7 @@ export class TickPipeline {
 
   /** One frame of exactly the fixed step with exactly one physics step: Step, the console and deterministic tests. */
   tick(): void {
-    this.runFrame(this.options.dt, 1, 1);
+    this.runFrame(this.options.dt, this.options.dt, 1, 1);
   }
 
   /**
@@ -190,6 +194,7 @@ export class TickPipeline {
     const frameTimeMs = options.frameTimeMs;
     this.clockMs = frameTimeMs !== undefined && Number.isFinite(frameTimeMs) ? frameTimeMs : this.clockMs + delta * 1000;
     if (this.elapsedReset) { this.elapsedReset = false; delta = 0; }
+    const real = delta;
     delta = Math.min(delta, this.maxFrameDeltaSeconds);
     this.snapshots.setPoseTime(this.clockMs);
     if (this.host.stopped()) return;
@@ -197,7 +202,7 @@ export class TickPipeline {
     const alpha = options.physicsAlpha;
     this._framePoseTimeMs = this.clockMs;
     try {
-      this.runFrame(delta, steps !== undefined && Number.isInteger(steps) && steps >= 0 ? steps : -1,
+      this.runFrame(delta, real, steps !== undefined && Number.isInteger(steps) && steps >= 0 ? steps : -1,
         alpha !== undefined && Number.isFinite(alpha) ? Math.min(1, Math.max(0, alpha)) : 1);
     } finally {
       this._framePoseTimeMs = 0;
@@ -234,10 +239,11 @@ export class TickPipeline {
   /** The next `frame()` ignores its delta (time spent paused). */
   discardNextElapsed(): void { this.elapsedReset = true; }
 
-  private runFrame(deltaSeconds: number, forcedPhysicsSteps: number, forcedPhysicsAlpha: number): void {
+  private runFrame(deltaSeconds: number, realSeconds: number, forcedPhysicsSteps: number, forcedPhysicsAlpha: number): void {
     if (!this.host.canTick() || this._processing) return;
     this._processing = true;
     this._frameDeltaSeconds = deltaSeconds;
+    this._frameRealSeconds = realSeconds;
     this.forcedPhysicsSteps = forcedPhysicsSteps;
     this.forcedPhysicsAlpha = forcedPhysicsAlpha;
     this.framePhysicsSteps = -1;
@@ -251,6 +257,8 @@ export class TickPipeline {
       // Animation and other script phases also abort via the already-reported
       // loop sentinel; keep it inside the runtime boundary, like Actor ticks.
       if (!isInfiniteLoopError(error)) throw error;
+      // No frame ended to take the tick's prints; a loop in every tick must not pile them up.
+      if (!this.trace.isRecording) this.prints = [];
     } finally {
       this._processing = false;
       if (profiling && this.world.clock.tickIndex > previousTick) this.diagnosticRecorder?.record(this.world.clock.tickIndex,
@@ -288,8 +296,6 @@ export class TickPipeline {
 
   /** Snapshot publish time counted toward the tick's profile sample. */
   profilePublish(milliseconds: number): void { this.profilePublishMs += milliseconds; }
-
-  clearPrints(): void { this.prints = []; }
 
   recordPrint(print: { message: string; key: string }): void { this.prints.push(print); }
 
@@ -330,6 +336,7 @@ export class TickPipeline {
       this.trace.recordFrame({
         tickIndex: recordedTick,
         deltaSeconds: this._frameDeltaSeconds,
+        ...(this._frameRealSeconds > this._frameDeltaSeconds ? { realDeltaSeconds: this._frameRealSeconds } : {}),
         physicsSteps: Math.max(0, this.framePhysicsSteps),
         physicsAlpha: this.framePhysicsSteps >= 0 ? this._physicsAlpha : 1,
         timeDilation,
@@ -338,7 +345,8 @@ export class TickPipeline {
         publishMs: this.snapshots.lastPublishMs,
         logs: this.logs
           .entries()
-          .filter((entry) => entry.frameId === completedFrameId)
+          // The ring holds each print too, for dumplog and the session report; `prints` has them here.
+          .filter((entry) => entry.frameId === completedFrameId && entry.category !== "print")
           .map((entry) => ({
             severity: entry.severity,
             category: entry.category,
@@ -364,6 +372,8 @@ export class TickPipeline {
       });
       if (!this.trace.isRecording) this.finalizeTrace();
     }
+    // Recorded: a print from here to the next tick, as after a Delay, goes with that tick.
+    this.prints = [];
   }
 
   /** Console `snapshot start`: refused while a profile or frame capture records. */

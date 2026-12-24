@@ -98,7 +98,7 @@ const RESERVED_COMMAND_NAMES = new Set<string>([
 function flagCommand(
   name: (typeof DEBUG_COMMAND_NAMES)[number],
   apply: (host: ConsoleCommandHost, enabled: boolean) => void,
-  description: string = name,
+  description: string,
 ): RegisteredCommand {
   return {
     name,
@@ -232,15 +232,13 @@ export function builtinCommands(): RegisteredCommand[] {
     statCommand("stat draws", "draws", "Show Rendering in Stats: draw calls, meshes and render times"),
     statCommand("stat threads", "threads", "Show Threads in Stats: Worker messages, actors and ticks"),
     flagCommand("showcollision", (host, enabled) =>
-      host.setShowCollision?.(enabled),
-    ),
+      host.setShowCollision?.(enabled), "Show live physics collider shapes"),
     flagCommand("debugphysics", (host, enabled) =>
       host.setShowCollision?.(enabled), "Show live physics collider shapes (alias of showcollision)"),
-    flagCommand("showbounds", (host, enabled) => host.setShowBounds?.(enabled)),
+    flagCommand("showbounds", (host, enabled) => host.setShowBounds?.(enabled), "Show the bounding box of each mesh"),
     flagCommand("actorboundingbox", (host, enabled) =>
-      host.setShowBounds?.(enabled),
-    ),
-    flagCommand("wireframe", (host, enabled) => host.setWireframe?.(enabled)),
+      host.setShowBounds?.(enabled), "Show the bounding box of each mesh (alias of showbounds)"),
+    flagCommand("wireframe", (host, enabled) => host.setWireframe?.(enabled), "Draw meshes as wireframes"),
     flagCommand("postprocessing", (host, enabled) => host.setPostProcessing?.(enabled),
       "Turn the Play view's post-processing on or off as a whole, to measure its cost"),
     flagCommand("rendertargets", (host, enabled) => host.setRenderTargetCaptures?.(enabled),
@@ -371,8 +369,7 @@ export function builtinCommands(): RegisteredCommand[] {
     flagCommand("shownavagent", (host, enabled) => host.setShowNavAgent?.(enabled), "Show navigation agent bounds, paths, names and live state"),
     flagCommand("behaviourtreedebug", (host, enabled) => host.setBehaviourTreeDebug?.(enabled), "Inspect live behaviour tree logic, node states and blackboards"),
     flagCommand("showaudiodebug", (host, enabled) =>
-      host.setShowAudioDebug?.(enabled),
-    ),
+      host.setShowAudioDebug?.(enabled), "List the playing sounds with their volume, pitch and distance"),
     {
       name: "dumpactors",
       tier: "debug",

@@ -462,6 +462,24 @@ describe("NumericDragField", () => {
     );
   });
 
+  it("shows the value itself, selected, while it is edited, without arithmetic noise", () => {
+    render(
+      <>
+        <NumericDragField label="Pitch" value={1.125} onChange={vi.fn()} data-testid="pitch" />
+        <NumericDragField label="Sum" value={0.1 + 0.2} onChange={vi.fn()} data-testid="sum" />
+      </>,
+    );
+    const field = screen.getByTestId("pitch") as HTMLInputElement;
+    act(() => field.focus());
+    expect(field.value).toBe("1.125");
+    expect(field.value.slice(field.selectionStart!, field.selectionEnd!)).toBe("1.125");
+    act(() => field.blur());
+    expect(field.value).toBe("1.13");
+    const sum = screen.getByTestId("sum") as HTMLInputElement;
+    act(() => sum.focus());
+    expect(sum.value).toBe("0.3");
+  });
+
   it("commits a complete arithmetic expression and shows two decimals after blur", () => {
     const onChange = vi.fn();
     render(<StatefulField initial={1} onChange={onChange} />);

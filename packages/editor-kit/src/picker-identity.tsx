@@ -1,5 +1,6 @@
 import { useContext, type ReactNode } from "react";
 import { isThumbnailableAssetType } from "@haptic/assets";
+import { assetTypeLabel } from "@haptic/core";
 import { AssetThumbnail, PickerAssetGuidContext, useAssetThumbnailUrl } from "./asset-thumbnail";
 import { TypeVisualIcon, resolveTypeVisual, type TypeVisualQuery } from "./type-visuals";
 
@@ -50,9 +51,26 @@ export function assetRowIdentity(
   if (!asset) return {};
   return {
     displayLabel: asset.name,
-    displayType: asset.type,
+    displayType: assetTypeLabel(asset.type),
     visual: { assetType: asset.type },
   };
+}
+
+/** The id a project gives an asset; class ids and engine ids (`engine:…`) read as names. */
+const ASSET_GUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** What a picker shows for a stored value it finds no name for: "Missing Asset" for an asset that is gone, never its guid. */
+export function unresolvedPickerLabel(value: string): string {
+  return ASSET_GUID.test(value) ? "Missing Asset" : value;
+}
+
+/** The Enum, Structure or Data Definition a type row picked: `asset`, or what its stored `guid` says once that is gone. */
+export function typeAssetRowIdentity(
+  asset: { name: string; type: string } | undefined,
+  guid: string | undefined,
+  type: string,
+): ReturnType<typeof assetRowIdentity> {
+  return assetRowIdentity(asset ?? (guid ? { name: unresolvedPickerLabel(guid), type } : undefined));
 }
 
 export function classRowIdentity(

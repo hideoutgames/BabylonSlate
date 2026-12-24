@@ -93,7 +93,7 @@ export function DelegateSignatureField({
           variant="outline"
           size="sm"
           disabled={disabled}
-          className="h-auto min-h-7 justify-start"
+          className="h-auto min-h-7 justify-start pointer-coarse:min-h-[var(--touch-control)]"
           data-testid={testId}
         >
           {delegateSignatureLabel(entries, value)}

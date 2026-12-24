@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@haptic/ui/components/button";
+import { FieldError } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { CommitTextInput } from "./commit-text-input";
 import { ListRowActions } from "./list-row-actions";
@@ -18,6 +19,10 @@ export interface NamedListEditorProps {
   itemLabel?: string;
   addPlaceholder?: string;
   addLabel?: string;
+  /** The list holds one of each name: adding one it already has keeps the typed text and says so. */
+  uniqueNames?: boolean;
+  /** Why the list cannot take a name being added (`Enter a whole number.`), which then stays in its field; undefined when it can. */
+  checkName?: (name: string) => string | undefined;
   /** When set, Add is a button only — used for asset-pick rows. */
   onAdd?: () => void;
   /** Extra buttons after the Add button (with `onAdd`), such as an action on the host's selected row. */
@@ -50,12 +55,19 @@ export function NamedListEditor({
   itemLabel = "Name",
   addPlaceholder = "Name",
   addLabel = "Add",
+  uniqueNames = false,
+  checkName,
   onAdd,
   addActions,
   renderItem,
   "data-testid": testId,
 }: NamedListEditorProps) {
   const [draft, setDraft] = useState("");
+  /** The name last refused, until the field changes; it may be free again once a row has gone. */
+  const [refused, setRefused] = useState<string | null>(null);
+  const refusal = (name: string) =>
+    uniqueNames && values.includes(name) ? `${itemLabel} "${name}" already exists.` : checkName?.(name);
+  const error = refused === null ? undefined : refusal(refused);
   // Row keys follow rows through move and remove; keying by value would
   // remount the input on every keystroke and drop focus.
   const rowKeys = useRef({ next: 0, keys: [] as number[] });
@@ -66,8 +78,13 @@ export function NamedListEditor({
   const addDraft = () => {
     const name = draft.trim();
     if (!name) return;
+    if (refusal(name)) {
+      setRefused(name);
+      return;
+    }
     onChange([...values, name]);
     setDraft("");
+    setRefused(null);
   };
 
   return (
@@ -147,7 +164,11 @@ export function NamedListEditor({
             className={`${ROW_CONTROL} min-w-0 flex-1`}
             value={draft}
             placeholder={addPlaceholder}
-            onChange={(event) => setDraft(event.target.value)}
+            aria-invalid={error !== undefined}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setRefused(null);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter") addDraft();
             }}
@@ -165,6 +186,7 @@ export function NamedListEditor({
           </Button>
         </div>
       )}
+      {error ? <FieldError className="px-1">{error}</FieldError> : null}
     </div>
   );
 }

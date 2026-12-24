@@ -317,7 +317,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
   ...category("undo", [
     ["history", "History", [
       ["Undo History Length", "setting-undo-length"],
-      ["Undo Memory Limit (MB)", "setting-undo-memory-mb"],
+      ["Undo Memory Limit (MiB)", "setting-undo-memory-mb"],
     ]],
     ["saving", "Saving", [
       ["Auto-Save", "setting-autosave"],
@@ -424,11 +424,11 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Editor Texture LOD", "setting-editor-texture-lod"],
       ["Editor Texture Quality", "setting-editor-texture-lod-quality", "LOD"],
       ["Texture Memory Budget", "setting-texture-budget"],
-      ["Texture Budget (MB)", "setting-texture-budget-mb"],
+      ["Texture Budget (MiB)", "setting-texture-budget-mb"],
     ]],
     ["audio", "Audio", [
       ["Audio Memory Budget", "setting-audio-budget"],
-      ["Audio Budget (MB)", "setting-audio-budget-mb"],
+      ["Audio Budget (MiB)", "setting-audio-budget-mb"],
       ["Max Concurrent Voices", "setting-audio-max-voices", "Audio Max Voices"],
     ]],
   ]),

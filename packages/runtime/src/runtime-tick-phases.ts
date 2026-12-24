@@ -10,8 +10,10 @@ import type { RuntimeComposition } from "./runtime-composition";
  * dilation) and the physics step length (fixed step × dilation) are captured
  * once here and passed to every phase (the delta also advances the frame water
  * clock with the World clock), so a dilation change made during the frame
- * applies from the next frame. Phases, in order:
- * 1. Input: drain and resolve queued input, reset prints, log gamepad changes.
+ * applies from the next frame. What follows real time (Get Real Time in Seconds,
+ * Get Frames per Second, touch gestures and voices) takes the frame's whole
+ * length instead: the clamp cuts only game time. Phases, in order:
+ * 1. Input: drain and resolve queued input, log gamepad changes.
  * 2. World (timed): tweens, text reveal, painters, 2D Joystick vectors, Scene Layer focus, the
  *    World tick (actors, then the frame's fixed physics steps through `onPhysics`), deferred owner
  *    work and streamed Scenes. The tick ends here when it stopped the session.
@@ -32,8 +34,8 @@ export function runTick(rt: RuntimeComposition): void {
   if (inputMode) rt.emit({ type: "setInputMode", mode: inputMode, frameId: rt.frameId });
   const gamePaused = rt.world.gamePaused;
   const timeDilation = rt.timeDilation;
-  const realDt = rt.ticks.frameDeltaSeconds;
-  const simDt = realDt * timeDilation;
+  const realDt = rt.ticks.frameRealSeconds;
+  const simDt = rt.ticks.frameDeltaSeconds * timeDilation;
   rt.world.clock.dt = simDt;
   rt.physicsStepSeconds = rt.dt * timeDilation;
   // Game and real time include the frame that is starting, so the first frame reads its own delta.
@@ -42,8 +44,9 @@ export function runTick(rt: RuntimeComposition): void {
   rt.realTimeSeconds += realDt;
   rt.frameRate.record(realDt);
   if (!gamePaused) rt.waterClock.advance(simDt);
-  // Voices play in real time, so their age follows the undilated frame delta.
-  for (const command of rt.voices.advance(realDt)) rt.emit(command);
+  // Voices play in real time, so their age follows the frame's real length. The frame since a fade began holds the work
+  // of the tick that began it, which the host heard nothing of yet: a hitch there must not use the fade up.
+  for (const command of rt.voices.advance(realDt, rt.ticks.frameDeltaSeconds)) rt.emit(command);
   const pending = resolveTickInput(rt, simDt, realDt);
   rt.ticks.beginPhaseTiming();
   tickWorld(rt, simDt);
@@ -52,7 +55,7 @@ export function runTick(rt: RuntimeComposition): void {
   if (rt.stopped) return;
   // Every script of the tick has returned; waiting latent frames registered their locals.
   rt.ticks.markPhase("garbageCollection");
-  rt.objectLifetime.afterTick(rt.world.clock.tickIndex, realDt);
+  rt.objectLifetime.afterTick(rt.world.clock.tickIndex, rt.ticks.frameDeltaSeconds);
   rt.ticks.closePhaseTiming();
   rt.scriptDebug.flush(rt.world.clock.tickIndex);
   flushComponentCommands(rt);
@@ -71,12 +74,11 @@ function resolveTickInput(rt: RuntimeComposition, simDt: number, realDt: number)
   // Replay still works because it feeds one tick of events at a time.
   if (rt.bindingsUseDeviceMotion) requestDeviceMotion(rt);
   const pending = rt.input.drain();
-  // Gestures and touch velocity follow real time: the undilated frame delta.
+  // Gestures and touch velocity follow real time: the frame's real length.
   rt.resolvedInput = rt.resolver.resolve(pending, simDt, realDt);
   // The Scene's side hears the same events through the input mode's gate.
   rt.inputMode.resolve(pending, simDt, realDt);
   rt.connectionBox.current = rt.resolvedInput.gamepadConnections;
-  rt.ticks.clearPrints();
   for (const connection of rt.resolvedInput.gamepadConnections) {
     rt.emit({
       type: "log",

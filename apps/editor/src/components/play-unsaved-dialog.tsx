@@ -44,7 +44,7 @@ export function PlayUnsavedDialog({
               : "Save your changes before playing? Play Without Saving runs your current edits without saving them first."}
           </AlertDialogDescription>
           {names ? (
-            <p className="truncate text-xs text-muted-foreground" title={names} data-testid="play-unsaved-names">
+            <p className="max-h-32 overflow-y-auto text-xs break-words text-muted-foreground" data-testid="play-unsaved-names">
               {names}
             </p>
           ) : null}

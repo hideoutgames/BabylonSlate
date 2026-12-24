@@ -307,7 +307,7 @@ describe("EngineSettingsForm undo", () => {
   it("shows the Undo Memory Limit in megabytes and saves it in bytes", () => {
     const onChange = vi.fn();
     const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="undo" />);
-    const field = view.getByLabelText("Undo Memory Limit (MB)");
+    const field = view.getByLabelText("Undo Memory Limit (MiB)");
     expect(field).toHaveProperty("value", "16");
     fireEvent.change(field, { target: { value: "48" } });
     fireEvent.blur(field);

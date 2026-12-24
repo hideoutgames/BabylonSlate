@@ -351,6 +351,13 @@ describe("material validation", () => {
     );
   });
 
+  it("says a Texture Sample's texture can be picked as well as wired", () => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "sample", type: "texture.sample", position: { x: 0, y: 0 }, properties: {} });
+    expect(validateMaterialDocument(doc).find((row) => row.code === "material.missingInput")?.message)
+      .toBe('"Texture Sample" needs a value on "Texture", so the graph cannot compile. Pick a Texture on the node, or wire one into it.');
+  });
+
   it("requires a wire into Triplanar's Texture: a texture left on the node does not satisfy it", () => {
     // Only Texture Sample and Texture Sample LOD pick a texture of their own in the Inspector, and only they bind one.
     const doc = createDefaultMaterialDocument();

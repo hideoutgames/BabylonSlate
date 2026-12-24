@@ -89,7 +89,10 @@ async function session(scripts: ScriptBundleEntry[]) {
 
 /** The session's script host, to call a Code method as a graph's Call Function does. */
 function scriptHost(runtime: RuntimeDriver) {
-  return (runtime as unknown as { scriptHost: { invokeEngineFunction(self: unknown, name: string, args: Record<string, unknown>): unknown } }).scriptHost;
+  return (runtime as unknown as { scriptHost: {
+    invokeEngineFunction(self: unknown, name: string, args: Record<string, unknown>): unknown;
+    globalEventReceivers(): readonly { self: unknown }[];
+  } }).scriptHost;
 }
 
 const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
@@ -241,6 +244,8 @@ describe("Global Events from Code", () => {
       host.invokeEngineFunction(shouter, "Shout", { Points: 2 });
       runtime.getWorld().destroyActor(other.guid);
       runtime.tick();
+      // The binding went with its object, not at the event's next Call: nothing holds the destroyed Binder.
+      expect(host.globalEventReceivers().map((receiver) => receiver.self)).not.toContain(other);
       host.invokeEngineFunction(shouter, "Shout", { Points: 3 });
       // Each binder bound once; the first stopped after 1, the second was destroyed after 2.
       expect(logs()).toEqual(["same unbind true", "same unbind true", "got 1", "got 1", "got 2"]);

@@ -127,7 +127,11 @@ const spot = new Float32Array(HAPTIC_LIGHT_MAXIMUM.spot * 16);
 const shadowTransform = new Matrix();
 const rect = new Float32Array(HAPTIC_LIGHT_MAXIMUM.rect * 16);
 
-/** Copies `src[0..length-1]` into `dst` and returns true if any value changed (or `force`). */
+/**
+ * Copies `src[0..length-1]` into `dst` and returns true if any value changed (or `force`). Upload `dst`, never `src`:
+ * the scratch arrays above are shared by every Scene, so past this Scene's own lights they hold another's, and `dst`
+ * must stay what the block holds for a light that comes back unchanged to be uploaded or not.
+ */
 function copyArrayIfChanged(src: Float32Array, dst: Float32Array, length: number, force: boolean): boolean {
   let changed = force;
   for (let index = 0; index < length; index += 1) {
@@ -786,19 +790,19 @@ export function writeHapticLights(scene: Scene): void {
     }
   }
   if (copyArrayIfChanged(directional, state.prevDirectional, force ? directional.length : directionals * 8, force)) {
-    buffer.updateFloatArray("hapticDirectional", directional);
+    buffer.updateFloatArray("hapticDirectional", state.prevDirectional);
     dirty = true;
   }
   if (copyArrayIfChanged(point, state.prevPoint, force ? point.length : points * 12, force)) {
-    buffer.updateFloatArray("hapticPoint", point);
+    buffer.updateFloatArray("hapticPoint", state.prevPoint);
     dirty = true;
   }
   if (copyArrayIfChanged(spot, state.prevSpot, force ? spot.length : spots * 16, force)) {
-    buffer.updateFloatArray("hapticSpot", spot);
+    buffer.updateFloatArray("hapticSpot", state.prevSpot);
     dirty = true;
   }
   if (copyArrayIfChanged(rect, state.prevRect, force ? rect.length : rects * 16, force)) {
-    buffer.updateFloatArray("hapticRect", rect);
+    buffer.updateFloatArray("hapticRect", state.prevRect);
     dirty = true;
   }
   if (writeShadowViews(scene, state, force)) dirty = true;

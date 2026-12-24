@@ -13,9 +13,9 @@ import { AssetPicker, type AssetPickerEntry } from "./asset-picker";
 import { AssetPickerControl } from "./asset-picker-control";
 import { Button } from "@haptic/ui/components/button";
 import {
-  assetRowIdentity,
   classRowIdentity,
   selectedPickerIdentity,
+  typeAssetRowIdentity,
 } from "./picker-identity";
 import { pinPickerKeepsTypeClassId } from "./pin-types";
 import { useState } from "react";
@@ -152,7 +152,7 @@ export function VariableTypeFields({
           <Button
             type="button"
             variant="outline"
-            className="h-auto w-full justify-start"
+            className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
             data-testid="inspector-member-key-class-type"
             onClick={() => setKeyClassOpen(true)}
           >
@@ -174,22 +174,13 @@ export function VariableTypeFields({
             <Button
               type="button"
               variant="outline"
-              className="h-auto w-full justify-start"
+              className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
               data-testid="inspector-member-key-type-asset"
               onClick={() => setKeyAssetOpen(true)}
             >
               {selectedPickerIdentity(
-                assetRowIdentity(
-                  keyAsset
-                    ? { name: keyAsset.name, type: keyAsset.type }
-                    : keyClassId
-                      ? {
-                          name: keyClassId,
-                          type: keyTypeId === "enum" ? "Enum" : structAssetType ?? "Record",
-                        }
-                      : undefined,
-                ),
-                keyClassId || "Pick Type",
+                typeAssetRowIdentity(keyAsset, keyClassId, keyTypeId === "enum" ? "Enum" : structAssetType ?? "Record"),
+                "Pick Type",
               )}
             </Button>
           </AssetPickerControl>

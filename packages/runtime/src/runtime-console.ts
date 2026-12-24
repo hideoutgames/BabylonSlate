@@ -35,6 +35,12 @@ import type { TickPipeline } from "./tick-pipeline";
 /** The refusal both execution paths return once the session stopped. */
 const SESSION_ENDED = "The runtime session has ended";
 
+/** What the console calls an actor, and finds it by: its name, or its class where it has none. */
+function actorConsoleName(actor: Actor): string {
+  const name = actor.getVariable("name");
+  return typeof name === "string" && name.length > 0 ? name : actor.classId;
+}
+
 interface RuntimeConsoleOptions {
   /** When false, debug-tier commands are stripped. */
   includeDebug: boolean;
@@ -240,11 +246,12 @@ export class RuntimeConsole {
         }
         host.emit({ type: "setFreeCam", enabled: false });
         host.possessCamera(target);
-        return { success: true, output: `possessed ${target.guid}` };
+        return { success: true, output: `possessed ${this.actorLabel(target)}` };
       },
       destroyActor: (query) => {
         const target = this.resolveActor(query);
         if (!(target instanceof Actor)) return target;
+        const label = this.actorLabel(target);
         host.audioParticles().stopAudio(target);
         host.audioParticles().stopParticles(target);
         host.world().destroyActor(target.guid);
@@ -261,7 +268,7 @@ export class RuntimeConsole {
             this.flushingActors = false;
           }
         }
-        return { success: true, output: `destroyed ${target.guid}` };
+        return { success: true, output: `destroyed ${label}` };
       },
       setFreeCam: (enabled) => {
         host.emit({ type: "setFreeCam", enabled: Boolean(enabled) });
@@ -308,16 +315,20 @@ export class RuntimeConsole {
     };
   }
 
+  /** The actor in a result line: its name, with its guid where another live actor has the same one (as in the Outliner). */
+  private actorLabel(actor: Actor): string {
+    const name = actorConsoleName(actor);
+    const shared = this.host.world().getActors().some((other) => other !== actor && !other.destroyed && actorConsoleName(other) === name);
+    return shared ? `${name} (${actor.guid})` : name;
+  }
+
   private resolveActor(query: string): Actor | CommandResult {
     const key = query.trim();
     if (!key) return { success: false, output: "an actor GUID or unique exact name is required" };
     const actors = this.host.world().getActors().filter((actor) => !actor.destroyed);
     const byGuid = actors.find((actor) => actor.guid === key);
     if (byGuid) return byGuid;
-    const matches = actors.filter((actor) => {
-      const name = actor.getVariable("name");
-      return (typeof name === "string" && name.length > 0 ? name : actor.classId) === key;
-    });
+    const matches = actors.filter((actor) => actorConsoleName(actor) === key);
     if (matches.length === 1) return matches[0]!;
     return {
       success: false,

@@ -148,6 +148,11 @@ export default defineConfig({
     rolldownOptions: { output: { codeSplitting: workerCodeSplitting() } },
     plugins: () => [havokHostedWasmVitePlugin(), rapierHostedWasmVitePlugin(), recastHostedWasmVitePlugin(), leaveOutUnusedBabylonModules()],
   },
+  // The dev server's scan does not follow `new Worker(...)`: a package only a worker imports (fontkit, for a Font's
+  // MSDF atlas) would be found at that worker's first start, and the page reloads for it, dropping unsaved work.
+  optimizeDeps: {
+    entries: ["index.html", "src/**/*worker.ts", "../../packages/*/src/**/*worker.ts"],
+  },
   // Localhost only by default; `--host` opts in to LAN access (see README).
   server: {
     port: 5173,

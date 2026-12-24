@@ -1,4 +1,5 @@
 import {
+  audioChannelHasParentCycle,
   normalizeAudioChannelPayload,
   normalizeAudioPayload,
   type AudioChannelPayload,
@@ -21,6 +22,22 @@ const EFFECT_LABELS: Record<AudioChannelPayload["effects"][number]["kind"], stri
   environmentReverb: "Environment Reverb",
   muffleThroughWalls: "Muffle Through Walls",
 };
+
+/**
+ * The Audio Channels the channel at `openPath` can sit under: every other one that does not sit under it already, at
+ * any depth, since that would close a loop, which Play refuses to follow. `edited` holds the open tabs' channels by
+ * path, whose unsaved parents count.
+ */
+export function audioParentChannelChoices<T extends AudioRegistryEntry>(
+  entries: readonly T[], openPath: string | undefined, edited: ReadonlyMap<string, unknown> = new Map(),
+): T[] {
+  const channels = entries.filter((entry) => entry.header.type === "AudioChannel");
+  const open = channels.find((entry) => entry.path === openPath);
+  if (!open) return channels;
+  const parents = new Map(channels.map((entry) => [entry.header.guid, normalizeAudioChannelPayload(asRecord(edited.get(entry.path) ?? entry.header.payload)).parentChannelGuid]));
+  const closesLoop = (guid: string) => audioChannelHasParentCycle(new Map(parents).set(open.header.guid, guid), open.header.guid);
+  return channels.filter((entry) => entry !== open && !closesLoop(entry.header.guid));
+}
 
 /**
  * How sounds reach a channel: from the topmost channel it sits under, every channel below that one and the sounds

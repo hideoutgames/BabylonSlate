@@ -24,6 +24,7 @@ import {
   assetRowIdentity,
   classRowIdentity,
   selectedPickerIdentity,
+  typeAssetRowIdentity,
   type ClassPickerEntry,
   type DelegateSignatureEntry,
   type DocumentationGuide,
@@ -152,13 +153,7 @@ function ClassMemberRows({
       member.typeClassId?.trim() ||
       (isObject || isClass ? "Object" : "");
     const typeAsset = typeAssets.find((asset) => asset.guid === typeClassId);
-    const typeAssetIdentity = assetRowIdentity(
-      typeAsset
-        ? { name: typeAsset.name, type: typeAsset.type }
-        : typeClassId
-          ? { name: typeClassId, type: isEnum ? "Enum" : "Record" }
-          : undefined,
-    );
+    const typeAssetIdentity = typeAssetRowIdentity(typeAsset, typeClassId, isEnum ? "Enum" : "Record");
     const assetEntries = pickerAssets.map((asset) => ({
       id: asset.guid,
       name: asset.name,
@@ -321,7 +316,7 @@ function ClassMemberRows({
             <Button
               type="button"
               variant="outline"
-              className="h-auto w-full justify-start"
+              className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
               data-testid="inspector-member-class-type"
               onClick={() => setClassPickerOpen(true)}
             >
@@ -340,13 +335,13 @@ function ClassMemberRows({
               <Button
                 type="button"
                 variant="outline"
-                className="h-auto w-full justify-start"
+                className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
                 data-testid="inspector-member-type-asset"
                 onClick={() => setTypeAssetPickerOpen(true)}
               >
                 {selectedPickerIdentity(
                   typeAssetIdentity,
-                  typeClassId || "Pick Type",
+                  "Pick Type",
                 )}
               </Button>
             </AssetPickerControl>
@@ -383,7 +378,7 @@ function ClassMemberRows({
               <Button
                 type="button"
                 variant="outline"
-                className="h-auto w-full justify-start"
+                className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
                 data-testid="inspector-member-asset-type"
               >
                 {selectedPickerIdentity(
@@ -645,7 +640,7 @@ function ClassMemberRows({
             <Button
               type="button"
               variant="outline"
-              className="h-auto w-full justify-start text-muted-foreground"
+              className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start text-muted-foreground pointer-coarse:min-h-[var(--touch-control)]"
               data-testid="inspector-dispatcher-copy-signature"
             >
               Choose…
@@ -697,7 +692,7 @@ function ClassMemberRows({
           <Button
             type="button"
             variant="outline"
-            className="h-auto w-full justify-start"
+            className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
             data-testid="inspector-member-interface-pick"
             onClick={() => setInterfacePickerOpen(true)}
           >

@@ -7,9 +7,9 @@ import {
 } from "@haptic/ui/components/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
 import { useAppSettings } from "../context/app-settings-context";
-import { brandWordmarkSrc } from "../lib/branding";
 import { getBuildIdentity } from "../lib/build-identity";
 import { getApplicationVersion, getReleaseNotes, type ReleaseNotes } from "../lib/changelog";
+import { BrandWordmark } from "./brand-wordmark";
 
 /** The current version's changes; the dialog title already names the build. */
 function ReleaseEntry({ release }: { release: ReleaseNotes }) {
@@ -94,7 +94,7 @@ export function ReleaseNews({
       >
         <DialogHeader className="release-news-header">
           <div className="release-news-brand">
-            <img className="release-news-wordmark" src={brandWordmarkSrc()} alt="" />
+            <BrandWordmark className="release-news-wordmark" />
             <span className="release-news-divider" aria-hidden="true" />
             <DialogTitle>{buildName(version)}</DialogTitle>
             <DialogDescription className="sr-only">

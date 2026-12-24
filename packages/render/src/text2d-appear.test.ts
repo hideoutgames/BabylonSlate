@@ -409,3 +409,37 @@ it("retains reveal, style and motion through topology changes and restarted asyn
     await load.catch(() => {});
   }
 });
+
+it.each([
+  { visual: "a slot's single text", parts: 1 },
+  { visual: "a text among other parts", parts: 2 },
+])("goes on with the letter effects of $visual when its words change", ({ parts }) => {
+  const { scene } = host();
+  const binding = createSnapshotSceneBinding();
+  const say = (score: number) => applyAssignMesh(scene, binding, {
+    type: "assignMesh", slotId: 1, meshAssetGuid: null, meshKind: parts === 1 ? "2drichtext" : null,
+    parts: Array.from({ length: parts }, (_, index): AssignMeshPart => ({
+      position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], componentId: `text${index}`, meshKind: "2drichtext", meshAssetGuid: null,
+      text2d: parseText2DProperties({ text: `[wave=2]Score ${score}[/wave]`, size: 32 }, { rich: true }),
+    })),
+    text2d: parts === 1 ? parseText2DProperties({ text: `[wave=2]Score ${score}[/wave]`, size: 32 }, { rich: true }) : undefined,
+  } as Parameters<typeof applyAssignMesh>[2]);
+  /** The first letter of the first text: every score starts with the same S. */
+  const letter = () => {
+    const root = binding.meshes.get(1)!;
+    const text = root.metadata?.text2d ? root : root.getChildMeshes().find((mesh) => mesh.metadata?.text2d)!;
+    return { text, y: text.getChildMeshes()[0]!.position.y };
+  };
+  say(1);
+  const rest = letter().y;
+  letter().text.metadata.tickText2DEffects(0.3);
+  const before = letter();
+  expect(before.y).not.toBeCloseTo(rest);
+  say(2);
+  expect(letter().text).not.toBe(before.text);
+  expect(letter().y).toBeCloseTo(before.y);
+  // Rewritten again before a frame drew it, as when a script sets two of its properties in one tick.
+  say(2);
+  say(3);
+  expect(letter().y).toBeCloseTo(before.y);
+});

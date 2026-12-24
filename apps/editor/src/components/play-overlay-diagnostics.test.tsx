@@ -247,7 +247,7 @@ it("runs the audio debug readout's per-frame loop only while audio debug is on, 
   expect(frames.size).toBe(0);
   expect(screen.queryByTestId("audio-debug-overlay")).toBeNull();
 
-  const voice = { assetGuid: "sfx", clipName: null, gain: 0.5, pitch: 1, loop: false, spatial: false,
+  const voice = { assetGuid: "sfx-guid", name: "sfx", clipName: null, gain: 0.5, pitch: 1, loop: false, spatial: false,
     distance: null, innerRadius: null, maxRadius: null, insideRadius: null, attenuation: null };
   audioStats.debugVoices = [voice];
   await poll();

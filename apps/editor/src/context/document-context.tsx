@@ -68,6 +68,7 @@ import { prefabAncestors, rehomeOrphanedOverrides } from "../lib/prefab-componen
 import { mergePrefabComponents } from "../lib/prefab-preview";
 import { ProjectSaveState } from "../lib/project-save-state";
 import { lockedWriteRefusal, refusingLockedScenes } from "../lib/locked-writes";
+import { afterMutatingApply } from "../lib/document-lock-apply";
 import {
   AssetFormatVersionError,
 } from "@haptic/assets";
@@ -189,6 +190,15 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     sceneDocumentLoadRef.current = null;
     setSceneDocumentLoad(null);
   }, []);
+  const sceneLoadDismissedRef = useRef(new Set<() => void>());
+  const onSceneLoadDismissed = useCallback<DocumentContextValue["onSceneLoadDismissed"]>((listener) => {
+    sceneLoadDismissedRef.current.add(listener);
+    return () => { sceneLoadDismissedRef.current.delete(listener); };
+  }, []);
+  const dismissSceneDocumentLoad = () => {
+    cancelSceneDocumentLoad();
+    for (const listener of sceneLoadDismissedRef.current) listener();
+  };
   const sourceControlRef = useRef(new SourceControlService());
   const sourceControlSync = useRef(new SourceControlSyncService()).current;
   const editSessionRef = useRef(
@@ -421,6 +431,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     resetExternalChanges,
     applyPulledChanges,
     askAboutCodeSourceConflicts,
+    followCodeSources,
     actions: externalChangeActions,
   } = useExternalChanges({
     folderPresence,
@@ -711,6 +722,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     writeProjectInQueue,
     noteFileWritten,
     syncPrefabInstances: syncAllPrefabInstances,
+    followCodeSources,
   });
   // Effects after the deferred auto-save, before the open Texture Usage effect.
   const { actions: lifecycleActions, create: createLifecycle } = useProjectLifecycle({
@@ -948,6 +960,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         return error instanceof Error ? error.message : String(error);
       }
+      void afterMutatingApply(sourceControlRef.current, doc.ref.path);
       // The graph signature does not cover the header's parent, so Compile
       // would otherwise keep the previous parent.
       setLastCompiledSignature(null);
@@ -1074,6 +1087,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       getOpenDocuments,
       applyGraphChange,
       reparentClassDocument,
+      onSceneLoadDismissed,
       applySceneChange,
       applyAssetDocumentChange,
       readAssetChunk,
@@ -1149,6 +1163,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       getOpenDocuments,
       applyGraphChange,
       reparentClassDocument,
+      onSceneLoadDismissed,
       applySceneChange,
       applyAssetDocumentChange,
       readAssetChunk,
@@ -1315,7 +1330,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
                               phase="Loading Document"
                               failed={shownSceneDocumentLoad?.failed}
                               onRetry={() => { if (sceneDocumentLoad) void finishOpenDocument(sceneDocumentLoad.ref); }}
-                              onDismiss={cancelSceneDocumentLoad}
+                              onDismiss={dismissSceneDocumentLoad}
                               reason={shownSceneDocumentLoad?.error instanceof AssetFormatVersionError ? shownSceneDocumentLoad.error.message : undefined}
                               onCopyDetails={debugMode && shownSceneDocumentLoad ? () => formatSceneLoadReport({
                                 surface: "Scene Document", scene: shownSceneDocumentLoad.ref.path, phase: "Loading Document",

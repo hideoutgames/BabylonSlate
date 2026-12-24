@@ -28,6 +28,8 @@ export const TOUCH_PULSE_GESTURES: readonly string[] = [C.tap, C.doubleTap, C.sw
 const GESTURE_SLOP_PX = 8;
 /** Hold time that turns a press into a long press, and the longest a tap may last. */
 const LONG_PRESS_SECONDS = 0.5;
+/** Up to this long, a tick's touches count from its start; those of a longer one (a hitch) may be this late in it. */
+const USUAL_FRAME_SECONDS = 1 / 15;
 /** Longest gap from one tap's lift to the next tap's press for a double tap. */
 const DOUBLE_TAP_SECONDS = 0.3;
 /** Farthest the second tap of a double tap may land from the first. */
@@ -40,6 +42,8 @@ const SWIPE_MAX_SECONDS = 0.5;
 const TIME_EPSILON = 1e-6;
 
 interface ContactGesture {
+  /** Start of the tick it landed in, and the latest it may have landed there. */
+  landed: number;
   startTime: number;
   startX: number;
   startY: number;
@@ -104,7 +108,8 @@ export class GestureRecognizer {
    */
   step(events: readonly TouchInput[], touches: readonly TouchInput[], deltaSeconds: number): Map<string, number> {
     const values = new Map<string, number>();
-    for (const record of events) this.apply(record, values);
+    const latest = this.time + Math.max(0, deltaSeconds - USUAL_FRAME_SECONDS);
+    for (const record of events) this.apply(record, values, latest);
     this.time += deltaSeconds;
     let longPress = false;
     for (const contact of this.contacts.values()) {
@@ -119,7 +124,12 @@ export class GestureRecognizer {
     return values;
   }
 
-  private apply(record: TouchInput, values: Map<string, number>): void {
+  /**
+   * A record says only which tick it came in, and a tick may span a long hitch. Each gesture gets the benefit of the
+   * doubt: a hold is counted from `latest`, the latest the finger may have landed, to the start of the tick that lifted
+   * it, and the pause before a second tap from the first one's latest lift to the start of the tick it landed in.
+   */
+  private apply(record: TouchInput, values: Map<string, number>, latest: number): void {
     const { x, y } = record.Position;
     if (record.Phase === "Began") {
       const alone = this.contacts.size === 0;
@@ -128,7 +138,7 @@ export class GestureRecognizer {
         other.alone = false;
         other.longPress = false;
       }
-      this.contacts.set(record.Finger, { startTime: this.time, startX: x, startY: y, maxDistance: 0, alone, longPress: false });
+      this.contacts.set(record.Finger, { landed: this.time, startTime: latest, startX: x, startY: y, maxDistance: 0, alone, longPress: false });
       return;
     }
     const contact = this.contacts.get(record.Finger);
@@ -137,16 +147,16 @@ export class GestureRecognizer {
     if (record.Phase === "Moved") return;
     this.contacts.delete(record.Finger);
     if (record.Phase !== "Ended" || !contact.alone || contact.longPress) return;
-    const duration = this.time - contact.startTime;
+    const duration = Math.max(0, this.time - contact.startTime);
     if (contact.maxDistance <= GESTURE_SLOP_PX && duration < LONG_PRESS_SECONDS - TIME_EPSILON) {
       values.set(C.tap, 1);
       const last = this.lastTap;
-      if (last && contact.startTime - last.time <= DOUBLE_TAP_SECONDS + TIME_EPSILON
+      if (last && contact.landed - last.time <= DOUBLE_TAP_SECONDS + TIME_EPSILON
         && distance(last.x, last.y, contact.startX, contact.startY) <= DOUBLE_TAP_DISTANCE_PX) {
         values.set(C.doubleTap, 1);
         this.lastTap = null;
       } else {
-        this.lastTap = { time: this.time, x, y };
+        this.lastTap = { time: latest, x, y };
       }
       return;
     }

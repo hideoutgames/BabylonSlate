@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { advanceBuildNumber, exportFileStem, isErr, resolvedAppIdentity, type ProjectDocument } from "@haptic/core";
 import { callMain, getElectronGameShellBridge, type EngineSettings, type SaveFileResult } from "@haptic/vfs";
 import { ANDROID_ICON_SIZES, type AndroidPackageFormat } from "@haptic/exporter/native-android";
@@ -23,6 +23,8 @@ export interface GameExport {
   /** The last run's export warnings: set once the game is collected, kept if a later packaging step fails. */
   warnings: string[];
   packageTarget: (target: PackagingTarget, options?: PackageOptions) => Promise<void>;
+  /** Forgets the last run's error, notice and warnings. */
+  clearResult: () => void;
 }
 
 export interface PackageOptions {
@@ -83,13 +85,17 @@ export function useGameExport(
     return () => { latestProjectRef.current = null; };
   }, [projectDocument, projectGuid]);
 
+  const clearResult = useCallback(() => {
+    setError(null);
+    setNotice(null);
+    setWarnings([]);
+  }, []);
+
   const packageTarget = async (target: PackagingTarget, packageOptions: PackageOptions = {}) => {
     if (!projectDocument || busy || !target.available) return;
     setBusy(true);
     setStage(COLLECTING);
-    setError(null);
-    setNotice(null);
-    setWarnings([]);
+    clearResult();
     const builtNumber = projectDocument.settings.appIdentity.buildNumber;
     /** Shows where the package went; a package that was kept (not a cancelled save) moves the Build Number on. */
     const delivered = (subject: string, result: SaveFileResult) => {
@@ -210,5 +216,5 @@ export function useGameExport(
     }
   };
 
-  return { busy, stage, error, notice, warnings, packageTarget };
+  return { busy, stage, error, notice, warnings, packageTarget, clearResult };
 }
