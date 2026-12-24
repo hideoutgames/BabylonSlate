@@ -27,7 +27,7 @@ function Probe() {
   return null;
 }
 
-const entry = (target: SearchEntry["target"]): SearchEntry => ({ id: JSON.stringify(target), kind: "graph-node", label: "Result", target });
+const entry = (target: SearchEntry["target"]): SearchEntry => ({ id: JSON.stringify(target), kind: "graph-node", label: "Result", keywords: [], target });
 const scriptNode = (graphPath: string, nodeId: string) => entry({ kind: "graph-node", graphPath, host: "Class", nodeId });
 const actor = entry({ kind: "scene-actor", scenePath: "assets/Level.scene.hasset", sceneType: "Scene", actorId: "door" });
 

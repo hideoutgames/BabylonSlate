@@ -3871,6 +3871,27 @@ describe("DocumentProvider closed document history", () => {
     }
   });
 
+  it("reports a Scene's failed load as dismissed only when its dialog is closed", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const actions = await openProject();
+    const level = await createScene(actions, "Level");
+    await saveAndSwitchScene(actions, level.path);
+    const dismissed = vi.fn();
+    const unsubscribe = actions.onSceneLoadDismissed(dismissed);
+    const read = vi.spyOn(ProjectService.prototype, "loadDocument").mockRejectedValueOnce(new Error("The Scene could not be decoded."));
+    try {
+      await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+      expect(screen.getByTestId("scene-loading-dialog")).toBeTruthy();
+      expect(dismissed).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(dismissed).toHaveBeenCalledOnce();
+    } finally {
+      read.mockRestore();
+      error.mockRestore();
+      unsubscribe();
+    }
+  });
+
   it("pauses texture encodes while a Scene loads behind Loading Document, and resumes them when it opens, fails or is cancelled", async () => {
     const actions = await openProject();
     const level = await createScene(actions, "Level");
