@@ -240,7 +240,8 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
         if (component.sourceId === id) collider ??= component;
       }
     const shapeSource = collider?.getVariable("shape");
-    const local = collider?.transform;
+    // Where its parent components put it, as every other Collider.
+    const local = collider ? componentActorTransform(collider) : undefined;
     const cached = this.capsuleByMovement.get(movement);
     if (cached && cached.props === props && cached.collider === collider && cached.shapeSource === shapeSource) {
       const pose = cached.pose;

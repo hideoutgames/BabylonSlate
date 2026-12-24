@@ -1260,6 +1260,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
 
   // Built after the value below; read when a source is opened, so it is always the latest.
   const sourceNavigationRef = useRef<SessionReportNavigationHost | null>(null);
+  const sourceOpenCount = useRef(0);
   const openSessionSource = useCallback(
     (entry: Parameters<typeof navigateToSessionReportEntry>[0]): Promise<SessionReportNavigationResult> => {
       const host = sourceNavigationRef.current;
@@ -1269,8 +1270,9 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
-  // A paused session opens its source. Stable, so the memoized overlay skips this provider's renders.
+  // A paused session opens its source, if the error names one. Stable, so the memoized overlay skips this provider's renders.
   const onPausedAt = useCallback((cause: SessionPauseCause) => {
+    if (!cause.assetGuid) return;
     void openSessionSource({ severity: cause.code === BREAKPOINT_PAUSE_CODE ? "info" : "error", ...cause });
   }, [openSessionSource]);
   // The Profiler's Scripts view opens an entry's graph the same way.
@@ -1372,6 +1374,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
 
   // Session report rows and a Simulation paused on an error open their source the same way.
   const sessionReportNavigationHost: SessionReportNavigationHost = {
+    openCount: sourceOpenCount,
     findAsset: reportLocationSources.findAsset,
     currentFocus: () => focusDiagnostic,
     setFocusDiagnostic,

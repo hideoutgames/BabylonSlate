@@ -58,6 +58,11 @@ export type SessionReportNavigationResult =
   | { opened: false; message: string };
 
 export interface SessionReportNavigationHost {
+  /**
+   * Counts the sources opened. A newer one takes over from any still opening: several nodes that fail in one tick each
+   * open theirs, and opening a Scene or Scene Layer cancels the one before it.
+   */
+  openCount: { current: number };
   findAsset(ref: string): SessionReportAsset | undefined;
   /** The focus the editor holds now, read when a row is chosen. */
   currentFocus(): Diagnostic | null;
@@ -113,6 +118,8 @@ export async function navigateToSessionReportEntry(
     return { opened: false, message };
   }
 
+  const request = ++host.openCount.current;
+  const superseded = () => request !== host.openCount.current;
   const id = documentId(document);
   const focus: Diagnostic = {
     severity: entry.severity,
@@ -131,6 +138,8 @@ export async function navigateToSessionReportEntry(
   await focusDiagnosticNode(host, focus, id);
 
   const fail = (message: string): SessionReportNavigationResult => {
+    // The focus, the tab and the log belong to the newer one.
+    if (superseded()) return { opened: false, message };
     host.setFocusDiagnostic(null);
     host.log(message);
     return { opened: false, message };
@@ -141,6 +150,7 @@ export async function navigateToSessionReportEntry(
     return fail(`Could not open ${document.label}: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (!host.isDocumentOpen(id)) return fail(`${document.label} was not opened.`);
+  if (superseded()) return { opened: true };
   // A tab change that raced the open would leave the new tab in the background.
   host.setActiveDocument(id);
   // An Animation Graph's Graph or Animation Object panel brings itself forward for the node it holds.
