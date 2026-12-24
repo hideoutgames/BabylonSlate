@@ -238,7 +238,10 @@ function inputTypeRow(
   };
 }
 
-/** A built-in range Structure as one Min – Max row (`RangeField`); crossing loaded ends read as swapped. */
+/**
+ * A built-in range Structure as one Min – Max row (`RangeField`); crossing loaded ends read as swapped, and an end that
+ * is not stored is the Structure's default, as in the game.
+ */
 function rangeStructRow(id: string, label: string, structId: string, value: unknown, onChange: (value: RangeFieldValue) => void, unit?: string): PropertyRow | undefined {
   const rangeKind = rangeKindForStruct(structId);
   if (!rangeKind) return undefined;
@@ -246,7 +249,7 @@ function rangeStructRow(id: string, label: string, structId: string, value: unkn
   const defaults = Object.fromEntries(fields.map((field) => [field.name, field.defaultValue])) as RangeFieldValue;
   return {
     kind: "value-range", id, label, rangeKind, unit,
-    value: normalizeRangeFieldValue(rangeKind, value as RangeFieldValue),
+    value: normalizeRangeFieldValue(rangeKind, { ...defaults, ...(value as RangeFieldValue | undefined) }),
     defaultValue: defaults,
     onChange,
   };

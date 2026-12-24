@@ -14,6 +14,7 @@ import {
   formatMarginValue,
   MARGIN_SIDES,
   parseMarginInput,
+  shownMarginSides,
   withMarginSide,
   type MarginValue,
 } from "./margin-values";
@@ -94,7 +95,7 @@ export function MarginField({
   const sidesId = useId();
   const mixed = mixedSides?.some(Boolean) === true;
   const items = itemValues && itemValues.length > 1 && onItemValuesChange ? itemValues : undefined;
-  const parse = (text: string) => parseMarginInput(stripNumberUnit(text, unit));
+  const parse = (text: string) => parseMarginInput(stripNumberUnit(text, unit), shownMarginSides(value, precision, mixedSides));
   const invalid = draft !== null && parse(draft) === null;
 
   const submit = (text: string): boolean => {

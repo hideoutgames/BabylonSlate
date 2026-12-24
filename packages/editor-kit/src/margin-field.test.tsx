@@ -46,6 +46,18 @@ describe("MarginField", () => {
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the exact value of a side left as the field shows it, rounded", () => {
+    const onCommit = vi.fn();
+    render(<Stateful initial={[0.3333, 1.25, 0, 0.6667]} onCommit={onCommit} />);
+    expect(combined().value).toBe("0.33, 1.25, 0, 0.67");
+    typeCombined("0.33, 2, 0, 0.67", "Enter");
+    expect(onCommit).toHaveBeenLastCalledWith([0.3333, 2, 0, 0.6667]);
+    // One value for every side is that value, also where a side showed it.
+    typeCombined("0.33");
+    expect(onCommit).toHaveBeenLastCalledWith([0.33, 0.33, 0.33, 0.33]);
+    expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
   it("shows a unit after each side's value but leaves the combined field all four values' width, and takes entries typed with it", () => {
     const onCommit = vi.fn();
     render(<Stateful initial={[12, 0, 0, 4]} unit="px" onCommit={onCommit} defaultExpanded />);
