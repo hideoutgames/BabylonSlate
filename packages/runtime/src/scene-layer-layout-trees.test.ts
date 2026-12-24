@@ -4,6 +4,7 @@ import {
 } from "@haptic/core";
 import { ClassRegistry, World, type Actor, type ActorComponent } from "@haptic/object-model";
 import { SceneLayerLayout } from "./scene-layer-layout";
+import { layoutUpdateVerification } from "./scene-layer-layout-verification";
 import { SceneLayerWrites } from "./scene-layer-writes";
 import { sceneLayerActors } from "./world-layer-index";
 
@@ -34,9 +35,13 @@ function layerFixture() {
 }
 
 describe("Scene Layer layout by trees", () => {
-  it.each([1, 2, 3, 4, 5, 6])("places and reports every element as laying the whole layer out does, whatever changed (seed %i)", { timeout: 20_000 }, (seed) => {
+  it.each([
+    ...[1, 2, 3, 4, 5, 6].map((seed) => ({ seed, layer: "of many trees", rooted: false })),
+    ...[7, 8, 9, 10, 11, 12].map((seed) => ({ seed, layer: "under one root", rooted: true })),
+  ])("places and reports every element as laying the whole layer out does, whatever changed (seed $seed, $layer)", { timeout: 20_000 }, ({ seed, rooted }) => {
     // The breaks: a tree left as it was though something in it, or something every tree reads, changed; an element that
-    // moved to another tree or went; an entry reported from an older layout, or not reported.
+    // moved to another tree or went; an entry reported from an older layout, or not reported. Under one root, a HUD's
+    // usual shape, most changes are laid out in part, without the Masks that cut across a tree.
     const f = layerFixture(), rng = createSeededRng(seed);
     const pick = <T,>(values: readonly T[]): T => values[Math.floor(rng.nextFloat() * values.length)]!;
     const number = (limit: number) => Math.round(rng.nextFloat() * limit);
@@ -60,6 +65,7 @@ describe("Scene Layer layout by trees", () => {
       "2DButtonComponent": () => ({ enabled: pick([true, false]) }),
       "2DMaskComponent": () => ({}),
     };
+    if (rooted) delete PROPERTIES["2DMaskComponent"];
     const textures: Record<string, { width: number; height: number }> = { small: { width: 32, height: 32 }, wide: { width: 256, height: 64 } };
     let canvas: OverlayLayoutCanvas | undefined, safeArea = {}, serial = 0;
     const component = (id: string, parentId: string | null = null): SerializedComponent => {
@@ -70,24 +76,36 @@ describe("Scene Layer layout by trees", () => {
       for (let at: string | null | undefined = id; at; at = f.document.find((entry) => entry.id === at)?.parentId) if (at === ancestor) return true;
       return false;
     };
-    const spawn = () => {
-      const id = `actor-${++serial}`, layoutSlot = slotOf(), layoutContainer = containerOf();
+    const spawn = (id = `actor-${++serial}`) => {
+      const layoutSlot = slotOf(), layoutContainer = containerOf();
       const visual = component(`${id}-a`);
-      f.spawn(createActor(id, id, { classId: "SceneLayerActor", parentId: f.document.length > 3 && rng.nextFloat() < 0.75 ? pick(f.document).id : null, transform: pose(),
+      f.spawn(createActor(id, id, { classId: "SceneLayerActor", parentId: rooted ? f.document.length ? pick(f.document).id : null : f.document.length > 3 && rng.nextFloat() < 0.75 ? pick(f.document).id : null, transform: pose(),
         ...(layoutSlot ? { layoutSlot } : {}), ...(layoutContainer ? { layoutContainer } : {}), ...(rng.nextFloat() < 0.3 ? { canvasSlot: { alignmentX: 0.25, anchorMinX: 0, anchorMinY: 1, anchorMaxX: pick([0, 1]), anchorMaxY: 1 } } : {}),
         components: [visual, ...(rng.nextFloat() < 0.4 ? [component(`${id}-b`, pick([null, visual.id]))] : [])] }));
     };
+    const destroy = (entry: SerializedActor) => {
+      // Under one root, its children go with it.
+      if (rooted) for (const child of f.document.filter(({ parentId }) => parentId === entry.id)) destroy(child);
+      f.world.destroyActorInstance(f.actor(entry.id));
+      f.world.flushPending();
+      f.document.splice(f.document.indexOf(entry), 1);
+    };
+    /** Any actor, but the one root every other is under. */
+    const removable = () => rooted ? f.document.slice(1) : f.document;
     const edits: Array<() => void> = [
-      spawn, spawn,
-      () => { // Destroys an actor; its children stay, without a parent.
-        const entry = pick(f.document);
-        f.world.destroyActorInstance(f.actor(entry.id));
-        f.world.flushPending();
-        f.document.splice(f.document.indexOf(entry), 1);
+      () => spawn(), () => spawn(),
+      // Destroys an actor; without one root, its children stay, without a parent.
+      () => { if (removable().length) destroy(pick(removable())); },
+      () => { // Another actor under the guid of one that ends before the next layout.
+        const leaves = removable().filter(({ id }) => !f.document.some(({ parentId }) => parentId === id));
+        if (!leaves.length) return;
+        const entry = pick(leaves);
+        destroy(entry);
+        spawn(entry.id);
       },
       () => { // Moves an actor under another, or out.
-        const entry = pick(f.document), parent = pick([null, ...f.document.map(({ id }) => id)]);
-        if (parent && under(parent, entry.id)) return;
+        const entry = pick(f.document), parent = pick([...rooted ? [] : [null], ...f.document.map(({ id }) => id)]);
+        if (parent && under(parent, entry.id) || rooted && entry === f.document[0]) return;
         entry.parentId = parent;
         if (parent) f.actor(entry.id).setVariable("parentId", parent); else f.actor(entry.id).variables.delete("parentId");
       },
@@ -122,6 +140,7 @@ describe("Scene Layer layout by trees", () => {
     /** The entries as a listener that was told every change has them. */
     const told = new Map<string, OverlayLayoutEntry>(), orders = new Map<string, readonly [number, number]>();
     let partial = 0, scrolls = 0;
+    const checked = layoutUpdateVerification().checks;
     for (let step = 0; step < 160; step++) {
       for (let count = step === 0 ? 0 : 1 + number(1); count > 0; count--) if (f.document.length > 0) pick(edits)(); else spawn();
       f.layout.update(LAYER, sceneLayerActors(f.world, LAYER), textures, safeArea, undefined, canvas);
@@ -149,8 +168,9 @@ describe("Scene Layer layout by trees", () => {
       }
     }
     // Most changes left some of the layer alone.
-    expect(partial).toBeGreaterThan(50);
+    expect(partial).toBeGreaterThan(rooted ? 25 : 50);
     expect(scrolls).toBeGreaterThan(1);
+    if (rooted) expect(layoutUpdateVerification().checks - checked).toBeGreaterThan(30);
   });
 
   it("lays every tree out again when an element switches something on for the whole layer", () => {

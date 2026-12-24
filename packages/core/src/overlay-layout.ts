@@ -215,6 +215,12 @@ type Node = {
   managed?: "all" | "scale";
   /** A top-level node its Canvas slot placed away from its stored position: the layout writes its position. */
   moved?: boolean;
+  /** An actor's component nodes, in component order. */
+  parts?: Node[];
+  /** In a kept layout, an actor's: the pass that last arranged it (0: not since its copies were made), and what its parent gave it then. */
+  pass: number;
+  given?: Float64Array;
+  givenAncestors?: readonly string[];
 };
 
 const TEXT_CLASSES: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent"]);
@@ -422,34 +428,99 @@ function traitsOf(source: readonly SerializedActor[], sourceById: ReadonlyMap<st
     canvas: source.some(a => topLevel(a) && (canvas !== undefined || offCentre(a))),
   };
 }
+/** A copy of an actor whose transforms and component properties the layout may write. */
+const layoutCopy = (a: SerializedActor): SerializedActor => ({
+  ...a, transform: copyTransform(a.transform),
+  components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })),
+});
+/**
+ * Whether `next` stands in for `before` in a layout made with it: the same elements under the same parents, in the same
+ * Named Slots, switching the same on for the document (`traitsOf`, but whether something is hidden, which only a
+ * document without any layout asks). What an actor's other values say reaches the rest of the document through its own size
+ * and through the slots it gives its children.
+ */
+function sameLayoutShape(before: SerializedActor, next: SerializedActor): boolean {
+  const sizes = (blocks: { layoutContainer?: unknown } | undefined) => normalizeOverlayLayoutContainer(blocks?.layoutContainer)?.sizeToContent === true;
+  const slotName = (a: SerializedActor) => normalizeOverlayLayoutSlot(a.layoutSlot)?.slotName;
+  const point = (a: SerializedActor) => { const slot = normalizeOverlayCanvasSlot(a.canvasSlot); return (slot?.alignmentX ?? 0.5) !== 0.5 || (slot?.alignmentY ?? 0.5) !== 0.5; };
+  return before.id === next.id && before.parentId === next.parentId && before.components.length === next.components.length && slotName(before) === slotName(next) &&
+    sizes(before) === sizes(next) && point(before) === point(next) && next.components.every((component, index) => {
+      const known = before.components[index]!;
+      return known.id === component.id && known.classId === component.classId && (known.parentId ?? null) === (component.parentId ?? null) &&
+        known.properties.slotName === component.properties.slotName && sizes(known.properties) === sizes(component.properties);
+    });
+}
+/** Whether `next` switches on for its document what `before`, the same actor, did (`overlayLayoutTraits`), without reading the others. */
+export function sameOverlayLayoutTraits(before: SerializedActor, next: SerializedActor): boolean {
+  const hides = (a: SerializedActor) => overlayActorVisibility(a) !== "visible" || a.components.some(c => overlayComponentVisibility(c) !== "visible"
+    || isOverlayVisibilityComponentClass(c.classId) && c.properties.visible === false);
+  const clips = (a: SerializedActor) => a.components.some(c => TEXT_CLASSES.has(c.classId) && c.properties.overflowPolicy === "clip");
+  return sameLayoutShape(before, next) && hides(before) === hides(next) && clips(before) === clips(next);
+}
+/** What an arranged child actor is given: its parent's pose, its place and size in its cell, its clip, and what its holders pass down. */
+const GIVEN = 28;
 /** What `source`'s elements switch on for a whole document (`OverlayLayoutOptions.traits`): a document's are any of its trees'. */
 export function overlayLayoutTraits(source: readonly SerializedActor[], canvas?: OverlayLayoutCanvas): OverlayLayoutTraits {
   const sourceById = actorsById(source);
   return traitsOf(source, sourceById, slottedElements(source, sourceById), movingCanvas(canvas));
 }
 export function resolveOverlayLayout(source: readonly SerializedActor[], options: OverlayLayoutOptions = {}): OverlayLayoutResult {
+  return layOut(source, options, false).result;
+}
+/** A tree's actors as they are now, in the document's order (the ones that stayed in the order they had), and the virtualized items among them. */
+export type OverlayLayoutMembers = { source: readonly SerializedActor[]; virtualItems?: OverlayLayoutOptions["virtualItems"] };
+/** One tree of a document as laid out, which can be laid out again in part (`keepOverlayLayout`). */
+export interface KeptOverlayLayout {
+  readonly result: OverlayLayoutResult;
+  /**
+   * Lays out again what `changed` (actors as they are now, by id) changes: those actors, all they are under, and what
+   * these then place, size or clip otherwise than before. Everything else stays as it lies, to the last bit as laying
+   * the whole tree out again would leave it. Returns the actors laid out again, their entries being those of
+   * `result.entries` now (`result.actors` stay the ones first laid out); null when only a whole layout can tell, after which this one is of no more use. With `members`,
+   * actors came or went: those that are not among them any more leave, and new ones join.
+   */
+  update(changed: ReadonlyMap<string, SerializedActor>, members?: OverlayLayoutMembers): ReadonlyMap<string, SerializedActor> | null;
+  /** Takes `actor` for the one laid out under its id, which lies the same (`overlayTextMeasuresAlike`). */
+  replace(actor: SerializedActor): void;
+}
+/**
+ * `resolveOverlayLayout` of one tree (a top-level actor and what is under it), kept to be updated. An update holds for the
+ * same options: other Texture sizes, fonts, insets, canvas, items of the actors that stay or document traits need a new layout.
+ */
+export function keepOverlayLayout(source: readonly SerializedActor[], options: OverlayLayoutOptions = {}): KeptOverlayLayout {
+  return layOut(source, options, true);
+}
+function layOut(source: readonly SerializedActor[], options: OverlayLayoutOptions, keep: boolean): KeptOverlayLayout {
   const sourceById = actorsById(source);
   const slotted = slottedElements(source, sourceById);
   // Top-level elements follow the view by their Canvas slots, and a sized one is placed by its Alignment point.
   const canvas = movingCanvas(options.canvas);
   const { layout: hasLayout, visibility: visibilityStates, textClips, canvas: canvasPlaced } = options.traits ?? traitsOf(source, sourceById, slotted, canvas);
-  if (!hasLayout && !visibilityStates && !textClips && !canvasPlaced && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set(), textWraps: new Map() };
-  const actors = source.map(a => ({ ...a, transform: copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
+  if (!hasLayout && !visibilityStates && !textClips && !canvasPlaced && !options.includeUnmanagedBounds) return {
+    result: { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set(), textWraps: new Map() },
+    update: () => null, replace: () => {},
+  };
+  const actors = source.map(layoutCopy);
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();
-  for (const actor of actors) {
-    const node: Node = { key: actor.id, actor, classId: "actor", props: parseOverlayLayoutProperties({}, "actor"), local: actor.transform, parent: null, actualParent: null, children: [], size: [1, 1], slotted: slotted.has(actor.id),
+  /** The nodes of an actor (a copy the layout may write) and its components, not linked yet. */
+  const addNodes = (actor: SerializedActor): Node => {
+    const node: Node = { key: actor.id, actor, classId: "actor", props: parseOverlayLayoutProperties({}, "actor"), local: actor.transform, parent: null, actualParent: null, children: [], parts: [], pass: 0, size: [1, 1], slotted: slotted.has(actor.id),
       // An actor and its root visual are one element: what the actor does not limit, its Class's visual does.
       limits: normalizeOverlayLayoutSize({ ...normalizeOverlayLayoutSize(overlayActorRootVisual(actor)?.properties.layoutSize), ...normalizeOverlayLayoutSize(actor.layoutSize) }),
       container: normalizeOverlayLayoutContainer(actor.layoutContainer) };
     nodes.set(node.key, node); actorNodes.set(actor.id, node);
     for (const component of actor.components) {
       const key = overlayLayoutKey(actor.id, component.id);
-      nodes.set(key, { key, actor, component, classId: component.classId, props: parseOverlayLayoutProperties(component.properties, component.classId), local: component.transform!, parent: node, actualParent: node, children: [], size: [1, 1], slotted: slotted.has(key),
-        limits: normalizeOverlayLayoutSize(component.properties.layoutSize), container: normalizeOverlayLayoutContainer(component.properties.layoutContainer) });
+      const part: Node = { key, actor, component, classId: component.classId, props: parseOverlayLayoutProperties(component.properties, component.classId), local: component.transform!, parent: node, actualParent: node, children: [], pass: 0, size: [1, 1], slotted: slotted.has(key),
+        limits: normalizeOverlayLayoutSize(component.properties.layoutSize), container: normalizeOverlayLayoutContainer(component.properties.layoutContainer) };
+      nodes.set(key, part); node.parts!.push(part);
     }
-  }
+    return node;
+  };
+  for (const actor of actors) addNodes(actor);
   const spatialParent = (actor: SerializedActor): Node | null => actor.parentId && actor.parentId !== actor.id ? actorNodes.get(actor.parentId) ?? null : null;
-  for (const node of nodes.values()) {
+  /** Links a node to what it is under in the document, and an actor to its root box. */
+  const link = (node: Node): void => {
     if (node.component) {
       const parent = node.component.parentId ? nodes.get(overlayLayoutKey(node.actor.id, node.component.parentId)) : undefined;
       node.parent = node.actualParent = parent ?? actorNodes.get(node.actor.id)!;
@@ -459,10 +530,11 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       node.proxy = proxy ? nodes.get(overlayLayoutKey(node.actor.id, proxy.id)) : undefined;
       if (node.proxy) node.props = node.proxy.props;
     }
-  }
-  // Outliner children belong to their parent's root box, just like explicit component children.
-  const virtualItems = options.virtualItems ?? serializedVirtualItems(source);
-  for (const node of actorNodes.values()) {
+  };
+  for (const node of nodes.values()) link(node);
+  let virtualItems = options.virtualItems ?? serializedVirtualItems(source);
+  /** Outliner children belong to their parent's root box, just like explicit component children. */
+  const seat = (node: Node): void => {
     const virtual = virtualItems?.[node.actor.id];
     const virtualParent = virtual && node.parent ? nodes.get(overlayLayoutKey(node.parent.actor.id, virtual.containerId)) : undefined;
     // A child naming one of its parent actor's Named Slots goes into the first with that name (`overlayNamedSlotComponent`).
@@ -472,7 +544,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     if (virtualParent) node.parent = virtualParent;
     else if (namedParent) node.parent = namedParent;
     else if (node.parent?.proxy) node.parent = node.parent.proxy;
-  }
+  };
+  for (const node of actorNodes.values()) seat(node);
   for (const node of nodes.values()) {
     const seen = new Set([node.key]); let parent = node.parent;
     while (parent && !seen.has(parent.key)) { seen.add(parent.key); parent = parent.parent; }
@@ -481,10 +554,10 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   }
   // Each slotted node's slot, from the schema of the node that arranges it, its padding in layer units.
   const schemaOf = (parent: Node): OverlaySlotSchema => parent.component ? overlaySlotSchemaForComponent(parent.component, parent.actor.components) : overlaySlotSchema(parent.actor);
-  for (const node of nodes.values()) {
-    if (!node.slotted || !node.parent) continue;
-    node.slot = resolveOverlaySlot(node.component ? node.component.properties.layoutSlot : node.actor.layoutSlot, schemaOf(node.parent));
-  }
+  const readSlot = (node: Node): void => {
+    if (node.slotted && node.parent) node.slot = resolveOverlaySlot(node.component ? node.component.properties.layoutSlot : node.actor.layoutSlot, schemaOf(node.parent));
+  };
+  for (const node of nodes.values()) readSlot(node);
   const actorButtons = new Map<string, OverlayButtons>();
   const buttonsOf = (actor: SerializedActor): OverlayButtons => {
     let buttons = actorButtons.get(actor.id);
@@ -525,11 +598,12 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   const scaleSizedActor = (n: Node) => !n.proxy && n.actor.components.some(c => isOverlayScaleSizedClass(c.classId));
   /** Each actor's root visual (`overlayActorRootVisual`): the actor's rectangle and it are one element. */
   const visuals = new Map<Node, Node>();
-  for (const node of actorNodes.values()) {
+  const readVisual = (node: Node): void => {
     const visual = node.proxy ? undefined : overlayActorRootVisual(node.actor);
     const visualNode = visual ? nodes.get(overlayLayoutKey(node.actor.id, visual.id)) : undefined;
     if (visualNode) visuals.set(node, visualNode);
-  }
+  };
+  for (const node of actorNodes.values()) readVisual(node);
   const isRootVisual = (n: Node) => !!n.component && !!n.parent && n.parent.classId === "actor" && visuals.get(n.parent) === n;
   /**
    * Whether a slotted node has no size of its own (Unreal's Border and Button): a content-sized visual
@@ -890,13 +964,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   };
   /** A node's desired size in layer units, as a slotted element: no scale of its own. With `width`, its height at that width (height-for-width). */
   function measure(n: Node, width?: number): Size {
-    const own = natural.get(n) ?? (() => { const value = desired(n, undefined); natural.set(n, value); return value; })();
+    const own = natural.get(n) ?? (() => { const value = desired(asStored(n), undefined); natural.set(n, value); return value; })();
     if (width === undefined || rigid(n) || n.component && unwrapped(n) || Math.abs(width - own[0]) <= SAME) return own;
     let byWidth = atWidth.get(n);
     if (!byWidth) { byWidth = new Map(); atWidth.set(n, byWidth); }
     const known = byWidth.get(width);
     if (known) return known;
-    const value = desired(n, width);
+    const value = desired(asStored(n), width);
     byWidth.set(width, value);
     return value;
   }
@@ -939,7 +1013,9 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
         }
         let w = 0, h = 0;
         for (const part of [...parts, ...n.children.filter(c => !c.component && !c.slotted && participates(c))]) {
-          const sx = Math.abs(part.local.scale[0]) || 1, sy = Math.abs(part.local.scale[1]) || 1;
+          // A child actor's stored scale: its copy may hold the one an earlier pass of a kept layout wrote.
+          const { scale } = part.component ? part.local : sourceById.get(part.actor.id)!.transform;
+          const sx = Math.abs(scale[0]) || 1, sy = Math.abs(scale[1]) || 1;
           const size = part.component ? measure(part, width !== undefined && resizable(part) ? width / sx : undefined) : measure(part);
           w = Math.max(w, size[0] * sx); h = Math.max(h, size[1] * sy);
         }
@@ -1063,6 +1139,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
    * own) inside one, so the node and everything it holds draws at that scale while laying out in its unscaled units.
    */
   function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size) {
+    if (lies(n, parentWorld, center, size, clip, scrollAncestors, realized, mode, layoutScale)) return;
     const sx = parentWorld.sx || 1, sy = parentWorld.sy || 1;
     const at = compose(parentWorld, { ...origin, x: center[0] / sx, y: center[1] / sy });
     let local: Size = size, scale: Size = [1, 1];
@@ -1101,6 +1178,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   function arrange(n: Node, world: Pose, localSize: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size) {
     if (arranged.has(n.key)) return;
     arranged.add(n.key);
+    n.pass = pass;
     n.world = world;
     n.size = localSize;
     const rect = rectAt(world, localSize[0], localSize[1]);
@@ -1204,7 +1282,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   }
   /** A free node: placed by its own transform under its parent (which carries the layout scale), sized by what it draws. */
   function free(n: Node, parentWorld: Pose, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size) {
-    if (arranged.has(n.key)) return;
+    if (lies(n, parentWorld, null, null, clip, scrollAncestors, realized, mode, layoutScale) || arranged.has(n.key)) return;
     let world = compose(parentWorld, pose(n.local));
     const absX = Math.abs(world.sx) || 1, absY = Math.abs(world.sy) || 1;
     let local: Size;
@@ -1274,6 +1352,58 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     const size = measure(n);
     return [n.props.widthMode === "fixed" ? n.props.width : size[0] / absX, n.props.heightMode === "fixed" ? n.props.height : size[1] / absY];
   }
+  /** The pass under way: 1 lays the whole source out, each update is one more. */
+  let pass = 1;
+  /** The actors an update has made new copies of. */
+  const renewed = new Set<Node>();
+  /** An actor's nodes as its stored values have them, before anything measured or arranged it: with new copies to write. */
+  function renew(n: Node): void {
+    const actor = layoutCopy(sourceById.get(n.actor.id)!);
+    const reset = (node: Node, local: SerializedTransform) => {
+      node.actor = actor; node.local = local; node.pass = 0;
+      node.world = node.managed = node.moved = undefined;
+      arranged.delete(node.key);
+    };
+    reset(n, actor.transform);
+    n.parts!.forEach((part, index) => {
+      part.component = actor.components[index]!;
+      reset(part, part.component.transform!);
+      natural.delete(part); atWidth.delete(part); texts.delete(part);
+    });
+    renewed.add(n);
+  }
+  /** `n` to be measured by what it stores: an update asks an actor for a size it has not said yet, after it was arranged. */
+  function asStored(n: Node): Node {
+    if (n.pass > 0 && n.pass < pass && !n.component) renew(n);
+    return n;
+  }
+  const given = new Float64Array(GIVEN);
+  /**
+   * In a kept layout, whether child actor `n` lies as it did with all under it: nothing of them changed, and it is given
+   * what it was when it was last arranged. Otherwise it takes what it is given now and is to be arranged.
+   */
+  function lies(n: Node, parentWorld: Pose, center: Size | null, size: Size | null, clip: OverlayLayoutRect | null, ancestors: readonly string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size): boolean {
+    if (!keep || n.component || !n.parent || n.pass === pass) return false;
+    const holder = entries.get(n.parent.key), above = n.actualParent?.world ?? origin;
+    given[0] = parentWorld.x; given[1] = parentWorld.y; given[2] = parentWorld.angle; given[3] = parentWorld.sx; given[4] = parentWorld.sy;
+    given[5] = above.x; given[6] = above.y; given[7] = above.angle; given[8] = above.sx; given[9] = above.sy;
+    given[10] = center ? 1 : 0; given[11] = center?.[0] ?? 0; given[12] = center?.[1] ?? 0; given[13] = size?.[0] ?? 0; given[14] = size?.[1] ?? 0;
+    given[15] = clip ? 1 : 0; given[16] = clip?.x ?? 0; given[17] = clip?.y ?? 0; given[18] = clip?.width ?? 0; given[19] = clip?.height ?? 0;
+    given[20] = realized ? 1 : 0; given[21] = mode === "clip" ? 1 : 0; given[22] = layoutScale[0]; given[23] = layoutScale[1];
+    given[24] = holder ? 1 : 0; given[25] = holder?.drawn === false ? 1 : 0; given[26] = holder?.interactive === false ? 1 : 0;
+    given[27] = holdsHitTestable.get(n.parent) === false ? 1 : 0;
+    if (n.pass > 0) {
+      const before = n.givenAncestors!;
+      let same = before.length === ancestors.length;
+      for (let index = 0; same && index < GIVEN; index++) same = Object.is(given[index], n.given![index]);
+      for (let index = 0; same && index < before.length; index++) same = before[index] === ancestors[index];
+      if (same) return true;
+      renew(n);
+    }
+    (n.given ??= new Float64Array(GIVEN)).set(given);
+    n.givenAncestors = ancestors;
+    return false;
+  }
   // A top-level container set to Inherit allows overflow.
   for (const node of nodes.values()) if (!node.parent) free(node, origin, null, [], true, "overflow", [1, 1]);
   // A Mask is an actor decorator: its authored rect clips the owning actor,
@@ -1290,15 +1420,17 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       if (entry) entry.clip = intersectOverlayRects(entry.clip, bounds);
     }
   }
-  // Overflow Policy Clip: a text cuts what it draws at its own box (a free one only with a wrap: an axis without one is
-  // its lines and has nothing to overflow), within what clips it already. A text that is its actor's only visual clips
-  // the actor's own entry too, since a host may draw it as the actor's visual.
-  for (const node of nodes.values()) {
-    if (!TEXT_CLASSES.has(node.classId) || node.component?.properties.overflowPolicy !== "clip") continue;
+  /**
+   * Overflow Policy Clip: a text cuts what it draws at its own box (a free one only with a wrap: an axis without one is
+   * its lines and has nothing to overflow), within what clips it already. A text that is its actor's only visual clips
+   * the actor's own entry too, since a host may draw it as the actor's visual.
+   */
+  function clipText(node: Node): void {
+    if (!TEXT_CLASSES.has(node.classId) || node.component?.properties.overflowPolicy !== "clip") return;
     const entry = entries.get(node.key);
-    if (!entry) continue;
+    if (!entry) return;
     const parsed = parseText2DProperties(node.component.properties, { rich: node.classId === "2DRichTextComponent" });
-    if (!layoutText(node) && !(parsed.wrapWidth > 0) && !(parsed.wrapHeight > 0)) continue;
+    if (!layoutText(node) && !(parsed.wrapWidth > 0) && !(parsed.wrapHeight > 0)) return;
     entry.clip = intersectOverlayRects(entry.clip, entry.rect);
     const owner = node.parent;
     if (!node.component.parentId && owner?.classId === "actor" && ownParts(owner).filter(participates).length === 1) {
@@ -1307,7 +1439,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
   }
   const contentSized = new Set<string>();
-  for (const node of nodes.values()) {
+  /** Writes where an arranged node lies, what it draws and what sizes it to its copies. */
+  function write(node: Node): void {
     if (node.world && hasLayout && stc(node)) contentSized.add(node.key);
     // What draws: a Hidden or Collapsed element and everything it holds do not. A stored `visible` of a 2D component is not read.
     const drawn = entries.get(node.key)?.drawn !== false;
@@ -1316,12 +1449,12 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       else if (isOverlayVisibilityComponentClass(node.classId)) delete node.component.properties.visible;
     } else if (!drawn) node.actor.visible = false;
     if (node.moved && node.world && node.managed !== "all") { node.local.position[0] = node.world.x; node.local.position[1] = node.world.y; }
-    if (!node.world || !node.managed) continue;
+    if (!node.world || !node.managed) return;
     const parentWorld = node.actualParent?.world ?? origin;
     if (node.managed === "scale") {
       node.local.scale[0] = node.world.sx / (parentWorld.sx || 1);
       node.local.scale[1] = node.world.sy / (parentWorld.sy || 1);
-      continue;
+      return;
     }
     // A slotted node has no layout transform: its laid-out pose is its cell's, its rotation its parent's.
     const local = relative(parentWorld, node.world);
@@ -1329,5 +1462,149 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     node.local.scale[0] = local.sx; node.local.scale[1] = local.sy;
     node.local.rotation = [0, 0, Math.sin(local.angle / 2), Math.cos(local.angle / 2)];
   }
-  return { actors: hasLayout || visibilityStates || canvasPlaced ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized, textWraps };
+  for (const node of nodes.values()) clipText(node);
+  for (const node of nodes.values()) write(node);
+  const placed = hasLayout || visibilityStates || canvasPlaced;
+  const result: OverlayLayoutResult = { actors: placed ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized, textWraps };
+
+  // An update holds in a tree of one top-level actor whose elements each have their own id. A Mask clips across the tree, whatever it is in.
+  const tops = keep ? [...nodes.values()].filter(node => !node.parent) : [];
+  const updates = keep && hasLayout && tops.length === 1 && sourceById.size === source.length && nodes.size === source.reduce((sum, { components }) => sum + 1 + components.length, 0) &&
+    ![...nodes.values()].some(node => node.classId === "2DMaskComponent");
+  /** Reads what `n`'s stored values say of it and of the slots it gives, after they changed. */
+  function reread(n: Node): void {
+    const { actor } = n;
+    actorButtons.delete(actor.id);
+    for (const part of n.parts!) {
+      const { properties } = part.component!;
+      part.props = parseOverlayLayoutProperties(properties, part.classId);
+      part.limits = normalizeOverlayLayoutSize(properties.layoutSize);
+      part.container = normalizeOverlayLayoutContainer(properties.layoutContainer);
+    }
+    if (n.proxy) n.props = n.proxy.props;
+    n.limits = normalizeOverlayLayoutSize({ ...normalizeOverlayLayoutSize(overlayActorRootVisual(actor)?.properties.layoutSize), ...normalizeOverlayLayoutSize(actor.layoutSize) });
+    n.container = normalizeOverlayLayoutContainer(actor.layoutContainer);
+    for (const node of [n, ...n.parts!, ...n.children, ...n.parts!.flatMap(part => part.children)]) readSlot(node);
+  }
+  /**
+   * The tree's scrolling boxes in the order they are arranged in (`arrange`: a root box first, then what takes a cell,
+   * what is slotted and takes none, and what is free), which tells those that overlap apart.
+   */
+  function scrollsInOrder(): string[] {
+    const keys: string[] = [];
+    const visit = (n: Node): void => {
+      if (entries.get(n.key)?.scroll) keys.push(n.key);
+      if (n.proxy) visit(n.proxy);
+      const slotted = n.children.filter(child => child.slotted);
+      for (const child of slotted) if (participates(child)) visit(child);
+      for (const child of slotted) if (!participates(child)) visit(child);
+      for (const child of n.children) if (!child.slotted && child !== n.proxy) visit(child);
+    };
+    visit(tops[0]!);
+    return keys;
+  }
+  let scrolls = updates ? scrollsInOrder() : [];
+  /** Forgets an actor that left the tree. */
+  function drop(n: Node): void {
+    for (const node of [n, ...n.parts!]) {
+      nodes.delete(node.key); entries.delete(node.key); arranged.delete(node.key); drawnSizes.delete(node.key); naturalSizes.delete(node.key);
+      inheritedScales.delete(node.key); contentSized.delete(node.key); textWraps.delete(node.key); slotted.delete(node.key);
+      natural.delete(node); atWidth.delete(node); texts.delete(node); participation.delete(node); sizedByContent.delete(node); holdsHitTestable.delete(node);
+    }
+    visuals.delete(n); actorNodes.delete(n.actor.id); sourceById.delete(n.actor.id); actorButtons.delete(n.actor.id);
+  }
+  /**
+   * Takes the tree's actors as they are now: those that left go, with all under them, and new ones are linked in, each
+   * among its parent's children where the document's order puts it. Returns the actors whose children changed and the new
+   * ones, or null when the tree is no longer one this layout can follow.
+   */
+  function restructure({ source: now, virtualItems: items }: OverlayLayoutMembers): Node[] | null {
+    const index = new Map(now.map((actor, at) => [actor.id, at]));
+    if (index.size !== now.length || !index.has(tops[0]!.actor.id)) return null;
+    const touched = new Set<Node>();
+    for (const n of [...actorNodes.values()]) {
+      if (index.has(n.actor.id)) continue;
+      const holder = n.actualParent;
+      if (holder && index.has(holder.actor.id)) touched.add(holder);
+      if (n.parent) n.parent.children.splice(n.parent.children.indexOf(n), 1);
+      drop(n);
+    }
+    // What was under one that left went too.
+    for (const n of actorNodes.values()) if (n.actualParent && actorNodes.get(n.actualParent.actor.id) !== n.actualParent) return null;
+    virtualItems = items ?? serializedVirtualItems(now);
+    const added: Node[] = [];
+    for (const actor of now) {
+      if (sourceById.has(actor.id)) continue;
+      if (actor.components.some(({ classId }) => classId === "2DMaskComponent")) return null;
+      sourceById.set(actor.id, actor);
+      added.push(addNodes(layoutCopy(actor)));
+    }
+    for (const key of slottedElements(added.map(({ actor }) => actor), sourceById)) nodes.get(key)!.slotted = true;
+    for (const n of added) for (const node of [n, ...n.parts!]) link(node);
+    for (const n of added) {
+      if (!n.parent || nodes.get(n.key) !== n || n.parts!.some(part => nodes.get(part.key) !== part)) return null;
+      seat(n);
+    }
+    /** A node's place in the document: its actor's, then its own among the components. */
+    const place = (node: Node) => node.component ? 1 + node.actor.components.indexOf(node.component) : 0;
+    const before = (a: Node, b: Node) => a.actor.id === b.actor.id ? place(a) - place(b) : index.get(a.actor.id)! - index.get(b.actor.id)!;
+    for (const n of added) for (const node of [n, ...n.parts!]) {
+      const { children } = node.parent!, at = children.findIndex(child => before(node, child) < 0);
+      children.splice(at < 0 ? children.length : at, 0, node);
+    }
+    for (const n of added) {
+      // Under itself: a cycle, which has no top.
+      for (let at: Node | null = n, steps = 0; at !== tops[0]; at = at.parent, steps++) if (!at || steps > nodes.size) return null;
+      for (const node of [n, ...n.parts!]) readSlot(node);
+      readVisual(n);
+      const holder = actorNodes.get(n.actualParent!.actor.id)!;
+      touched.add(holder);
+    }
+    for (const n of touched) actorButtons.delete(n.actor.id);
+    return [...touched, ...added];
+  }
+  function update(changed: ReadonlyMap<string, SerializedActor>, members?: OverlayLayoutMembers): ReadonlyMap<string, SerializedActor> | null {
+    if (!updates) return null;
+    for (const [id, next] of changed) {
+      const before = sourceById.get(id);
+      if (!actorNodes.has(id) || !before || !sameLayoutShape(before, next)) return null;
+    }
+    const touched = members ? restructure(members) : [];
+    if (!touched || [...changed.keys()].some(id => !actorNodes.has(id))) return null;
+    /** The changed actors and all they are under. */
+    const path = new Set<Node>();
+    for (const node of [...touched, ...[...changed.keys()].map(id => actorNodes.get(id)!)])
+      for (let at: Node | null = node ?? null; at && !path.has(at); at = at.actualParent && actorNodes.get(at.actualParent.actor.id)!) path.add(at);
+    pass++;
+    renewed.clear();
+    for (const [id, next] of changed) sourceById.set(id, next);
+    let seats = touched.length > 0;
+    /** Whether each of their elements took a cell. */
+    const took = new Map<Node, boolean | undefined>();
+    for (const n of path) {
+      renew(n);
+      for (const node of [n, ...n.parts!]) {
+        took.set(node, participation.get(node));
+        participation.delete(node); sizedByContent.delete(node); natural.delete(node); atWidth.delete(node);
+        contentSized.delete(node.key); textWraps.delete(node.key);
+      }
+    }
+    for (const id of changed.keys()) reread(actorNodes.get(id)!);
+    free(tops[0]!, origin, null, [], true, "overflow", [1, 1]);
+    const laid = new Map<string, SerializedActor>();
+    for (const n of renewed) for (const node of [n, ...n.parts!]) clipText(node);
+    for (const n of renewed) {
+      for (const node of [n, ...n.parts!]) write(node);
+      laid.set(n.actor.id, n.actor);
+    }
+    // An element that takes a cell now, or none, is arranged at another turn: scrolling boxes that changed places are laid out anew.
+    for (const [node, before] of took) seats ||= before !== undefined && participates(node) !== before;
+    if (seats) {
+      const now = scrollsInOrder();
+      if (now.length !== scrolls.length || now.some((key, at) => key !== scrolls[at])) return null;
+      scrolls = now;
+    }
+    return laid;
+  }
+  return { result, update, replace: (actor) => { sourceById.set(actor.id, actor); } };
 }

@@ -1,8 +1,9 @@
-import { overlayLayoutKey, overlayLayoutTraits, overlayTextMeasuresAlike, resolveOverlayLayout, storedOverlayVisibility, TEXT2D_LINE_WRAP_KEY, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayLayoutText, type OverlayLayoutTraits, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type OverlayLayoutCanvas, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
+import { keepOverlayLayout, overlayLayoutKey, overlayLayoutTraits, overlayTextMeasuresAlike, resolveOverlayLayout, sameOverlayLayoutTraits, storedOverlayVisibility, TEXT2D_LINE_WRAP_KEY, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayLayoutText, type OverlayLayoutTraits, type OverlaySafeAreaInsets, type VirtualizedItem, type KeptOverlayLayout, type OverlayLayoutEntry, type OverlayLayoutOptions, type OverlayLayoutResult, type OverlayLayoutCanvas, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
 import { Actor, ActorComponent } from "@haptic/object-model";
 import { samePlainData } from "./plain-data";
 import { hasLayerVisibility } from "./scene-layer-visibility";
 import { SceneLayerActorRecord } from "./scene-layer-layout-record";
+import { noteLayoutUpdateCheck, verifyingLayoutUpdates } from "./scene-layer-layout-verification";
 import type { SceneLayerWrites } from "./scene-layer-writes";
 import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVisibility, actorVirtualItem, holdsLayoutDesign, layoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
@@ -33,6 +34,7 @@ const live = (t: SerializedTransform): Transform => ({ position: { x: t.position
 /** A serialized actor's `visibility` field, omitted at Visible. */
 const visibilityField = (state: OverlayVisibility) => { const stored = storedOverlayVisibility(state); return stored ? { visibility: stored } : {}; };
 const NO_ENTRIES: ReadonlyMap<string, OverlayLayoutEntry> = new Map();
+const NO_ACTORS: ReadonlyMap<string, SerializedActor> = new Map();
 
 /** A top-level actor of a layer and every actor under it, in layout order: laid out together, and apart from the rest. */
 interface LayoutTree {
@@ -42,7 +44,19 @@ interface LayoutTree {
   keys: string[];
   /** The wraps its layout measured each text at. */
   textWraps: OverlayLayoutResult["textWraps"];
+  /** Its layout, to be updated with what writes change; null for a tree too small for a part to be less than the whole. */
+  kept: KeptOverlayLayout | null;
 }
+
+/** The virtualized items among a tree's actors, by guid. */
+function virtualItemsOf(tree: LayoutTree): Record<string, VirtualizedItem> {
+  const items: Record<string, VirtualizedItem> = {};
+  for (const { actor, item } of tree.members) if (item) items[actor.guid] = item;
+  return items;
+}
+
+/** Actors a tree has from which its layout is kept. */
+const KEPT_TREE_ACTORS = 3;
 
 /** An entry to send, and the pose the layout gave its component. */
 export interface SceneLayerLaidEntry {
@@ -62,8 +76,9 @@ interface LayerState {
   /** What the elements of the whole layer switch on for all of them. */
   traits: OverlayLayoutTraits | null;
   entries: Map<string, OverlayLayoutEntry>;
-  /** What the layout measured each texture it met at. */
+  /** What the layout measured each texture it met at, and what every texture measures. */
   textures: Map<string, { width: unknown; height: unknown }>;
+  texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>;
   safeArea: unknown[];
   canvas: string;
   fontsRevision: number | undefined;
@@ -78,16 +93,19 @@ interface LayerState {
 }
 
 const sameValue = (a: unknown, b: unknown): boolean => a === b || (a !== a && b !== b);
+/** Whether `b` lays elements out as `a` did: a layer's bounds are always measured, so a hidden or clipped element switches nothing more on for one that lays out. */
 const sameTraits = (a: OverlayLayoutTraits | null, b: OverlayLayoutTraits): boolean =>
-  !!a && a.layout === b.layout && a.visibility === b.visibility && a.textClips === b.textClips && a.canvas === b.canvas;
+  !!a && a.layout === b.layout && a.canvas === b.canvas && (a.layout || a.canvas || a.visibility === b.visibility);
 
 /**
  * Lays Scene Layers out. Retains design poses while arranging; script transform edits replace the design pose.
  *
  * A top-level actor and everything under it never read or move another's, so a layer is kept as those trees
  * (`LayoutTree`): an update reads again the actors written since the last one, and lays out, places and reports only
- * the trees whose inputs those writes changed or whose actors came or went. A change every tree reads (the canvas, the
- * safe area, the fonts, a trait of the whole layer) lays them all out.
+ * the trees whose inputs those writes changed or whose actors came or went. Of such a tree, only the actors written or new,
+ * what they or those that went are under, and what these then place otherwise lay out again (`KeptOverlayLayout`), as
+ * long as the elements that stayed are the ones they were (words, sizes, poses, slots and Visibility may change). A change every tree reads (the canvas, the safe area, the
+ * fonts, a trait of the whole layer) lays them all out.
  */
 export class SceneLayerLayout {
   private poses = new WeakMap<Actor | ActorComponent, CachedPose>();
@@ -320,23 +338,35 @@ export class SceneLayerLayout {
       return null;
     }
     state.incomplete = true;
+    state.texturePixelSizes = texturePixelSizes;
 
-    /** Top-level actors whose trees lay out again. */
-    const dirty = new Set<string>();
+    /** Top-level actors whose trees lay out again, those that do whole, those whose members came or went, and those that may switch something else on for the layer. */
+    const dirty = new Set<string>(), whole = new Set<string>(), restructured = new Set<string>(), switching = new Set<string>();
+    /** The actors read otherwise than they were laid out, by tree. */
+    const reread = new Map<string, Map<string, SerializedActor>>();
     const restored: SceneLayerActorRecord[] = [];
     let regroup = state.trees.size === 0 || added.length > 0 || left.length > 0;
     for (const record of changed) {
       const source = this.read(record.actor, inputs), item = actorVirtualItem(record.actor);
       // Equal to what was laid out, so what was read now stands in for it; a write that put back a pose or size layout
       // read (a script's restores the design pose first) gets the laid-out one again.
-      if (record.laid && record.sameComponents() && samePlainData(item, record.item) && this.laysOutAlike(state, record, source, text?.layout)) restored.push(record);
-      else dirty.add(record.root);
-      if (source.parentId !== record.source.parentId) regroup = true;
+      const sameItem = samePlainData(item, record.item);
+      if (record.laid && record.sameComponents() && sameItem && this.laysOutAlike(state, record, source, text?.layout)) {
+        restored.push(record);
+        state.trees.get(record.root)?.kept?.replace(source);
+      } else {
+        dirty.add(record.root);
+        if (!sameItem || !record.laid) whole.add(record.root);
+        if (!sameOverlayLayoutTraits(record.source, source)) switching.add(record.root);
+        let sources = reread.get(record.root);
+        if (!sources) reread.set(record.root, sources = new Map());
+        sources.set(source.id, source);
+      }
+      if (source.parentId !== record.source.parentId) { regroup = true; whole.add(record.root); }
       if (!sameVisibility(source, record.source)) this.visibilityChanged = true;
       record.source = source;
       record.item = item;
     }
-    for (const record of left) dirty.add(record.root);
     if (listed) {
       const records = new Map<string, SceneLayerActorRecord>();
       listed.forEach((actor, index) => {
@@ -347,35 +377,58 @@ export class SceneLayerLayout {
       });
       state.records = records;
     }
-    const before = regroup ? this.regroup(state, dirty) : state.trees;
+    for (const record of left) {
+      dirty.add(record.root); restructured.add(record.root);
+      // Another actor under the guid of one that left is not the element laid out.
+      if (state.records.has(record.actor.guid)) whole.add(record.root);
+    }
+    const before = regroup ? this.regroup(state, dirty, whole, restructured) : state.trees;
     if (measured.size) for (const record of state.records.values()) {
-      if (record.source.components.some(c => typeof c.properties.textureGuid === "string" && measured.has(c.properties.textureGuid))) dirty.add(record.root);
+      if (record.source.components.some(c => typeof c.properties.textureGuid === "string" && measured.has(c.properties.textureGuid))) { dirty.add(record.root); whole.add(record.root); }
     }
 
     // What any tree switches on for the whole layer: another answer lays every tree out again.
     const traits = { layout: false, visibility: false, textClips: false, canvas: false };
     for (const [root, tree] of state.trees) {
-      if (all || !tree.traits || dirty.has(root)) tree.traits = overlayLayoutTraits(tree.members.map(record => record.source), canvas);
+      if (all || !tree.traits || whole.has(root) || restructured.has(root) || switching.has(root)) tree.traits = overlayLayoutTraits(tree.members.map(record => record.source), canvas);
       traits.layout ||= tree.traits.layout; traits.visibility ||= tree.traits.visibility;
       traits.textClips ||= tree.traits.textClips; traits.canvas ||= tree.traits.canvas;
     }
     if (!sameTraits(state.traits, traits)) all = true;
 
+    /** The trees laid out in part, with the actors that were. */
+    const updated: Array<[LayoutTree, ReadonlyMap<string, SerializedActor>]> = [];
+    if (!all) for (const root of dirty) {
+      const tree = state.trees.get(root);
+      if (whole.has(root) || !tree?.kept) { whole.add(root); continue; }
+      const again = tree.kept.update(reread.get(root) ?? NO_ACTORS, restructured.has(root)
+        ? { source: tree.members.map(record => record.source), virtualItems: virtualItemsOf(tree) } : undefined);
+      if (again) updated.push([tree, again]); else whole.add(root);
+    }
     const gone = new Set<string>();
-    for (const [root, tree] of before) if (all || dirty.has(root)) for (const key of tree.keys) gone.add(key);
+    for (const [root, tree] of before) if (all || whole.has(root)) for (const key of tree.keys) gone.add(key);
+    for (const { root, laid } of left) {
+      const tree = state.trees.get(root);
+      if (all || whole.has(root) || !tree || !laid) continue;
+      const keys = new Set([laid.id, ...laid.components.map(({ id }) => overlayLayoutKey(laid.id, id))]);
+      for (const key of keys) gone.add(key);
+      tree.keys = tree.keys.filter(key => !keys.has(key));
+    }
     // The trees as they were went with the layout that threw.
     if (retry) for (const key of state.entries.keys()) gone.add(key);
-    const textureSize = (guid: string) => {
-      const size = texturePixelSizes[guid];
+    const laidLayer = state, textureSize = (guid: string) => {
+      const size = laidLayer.texturePixelSizes[guid];
       textures.set(guid, { width: size?.width, height: size?.height });
       return size;
     };
+    const optionsOf = (tree: LayoutTree): OverlayLayoutOptions =>
+      ({ safeAreaInsets, virtualItems: virtualItemsOf(tree), textureSize, text: text?.layout, includeUnmanagedBounds: true, canvas, traits });
     const laid: Array<[LayoutTree, OverlayLayoutResult]> = [];
     for (const [root, tree] of state.trees) {
-      if (!all && !dirty.has(root)) continue;
-      const virtualItems: Record<string, VirtualizedItem> = {};
-      for (const { actor, item } of tree.members) if (item) virtualItems[actor.guid] = item;
-      laid.push([tree, resolveOverlayLayout(tree.members.map(record => record.source), { safeAreaInsets, virtualItems, textureSize, text: text?.layout, includeUnmanagedBounds: true, canvas, traits })]);
+      if (!all && !whole.has(root)) continue;
+      const sources = tree.members.map(record => record.source);
+      tree.kept = sources.length >= KEPT_TREE_ACTORS ? keepOverlayLayout(sources, optionsOf(tree)) : null;
+      laid.push([tree, tree.kept?.result ?? resolveOverlayLayout(sources, optionsOf(tree))]);
     }
     const topLevel = ({ source: { parentId } }: SceneLayerActorRecord) => !parentId || !state.records.has(parentId);
     for (const [tree, result] of laid) {
@@ -401,13 +454,43 @@ export class SceneLayerLayout {
       }
       for (const record of tree.members) record.take(inputs);
     }
+    for (const [tree, again] of updated) {
+      const records = [...again].map(([id, actor]) => {
+        const record = state.records.get(id)!;
+        // New in the tree: its keys join the tree's.
+        if (!record.laid) tree.keys.push(id, ...actor.components.map(c => overlayLayoutKey(id, c.id)));
+        record.laid = actor;
+        this.place(record, actor, topLevel(record));
+        return record;
+      });
+      const { entries } = tree.kept!.result;
+      for (const { actor, laid } of records) this.settle(actor, laid!, entries);
+      const send = (key: string, transform: SerializedTransform | undefined) => {
+        const entry = entries.get(key);
+        if (!entry) return;
+        // An actor under the guid of one that left another tree.
+        gone.delete(key);
+        state.removed.delete(key);
+        // An update leaves the tree's scrolling boxes in the order they were in, so each keeps its place.
+        const place = entry.scroll && this.scrollOrders.get(state.entries.get(key)!);
+        if (place) this.scrollOrders.set(entry, place);
+        state.entries.set(key, entry);
+        state.laid.set(key, this.laidEntry(entry, transform));
+      };
+      for (const { laid } of records) {
+        send(laid!.id, undefined);
+        for (const { id, transform } of laid!.components) send(overlayLayoutKey(laid!.id, id), transform);
+      }
+      for (const record of records) record.take(inputs);
+      if (verifyingLayoutUpdates()) this.verifyUpdate(state, tree, optionsOf(tree));
+    }
     for (const key of gone) {
       state.entries.delete(key);
       state.laid.delete(key);
       state.removed.add(key);
     }
     for (const record of restored) {
-      if (all || dirty.has(record.root)) continue;
+      if (all || whole.has(record.root) || updated.some(([, again]) => again.has(record.source.id))) continue;
       this.place(record, record.laid!, topLevel(record));
       record.take(inputs);
     }
@@ -422,7 +505,18 @@ export class SceneLayerLayout {
     state.incomplete = false;
     // What was just laid out and placed is what was recorded: only later writes count.
     this.writes?.take(layerId);
-    return laid.length > 0 || gone.size > 0 ? { entries: state.entries } : null;
+    return laid.length > 0 || updated.length > 0 || gone.size > 0 ? { entries: state.entries } : null;
+  }
+  /** Compares a tree laid out in part with a whole layout of it (`verifyLayoutUpdates`). */
+  private verifyUpdate(state: LayerState, tree: LayoutTree, options: OverlayLayoutOptions): void {
+    const expected = resolveOverlayLayout(tree.members.map(record => record.source), options);
+    let difference: string | null = null;
+    for (const [key, entry] of expected.entries) if (!samePlainData(state.entries.get(key), entry)) difference ??= `entry ${key}: ${JSON.stringify(state.entries.get(key))} laid out in part, ${JSON.stringify(entry)} whole`;
+    expected.actors.forEach((actor, index) => {
+      const { laid } = tree.members[index]!;
+      if (!samePlainData(laid, actor)) difference ??= `actor ${actor.id}: ${JSON.stringify(laid)} laid out in part, ${JSON.stringify(actor)} whole`;
+    });
+    noteLayoutUpdateCheck(difference);
   }
   /**
    * Whether an actor read as `source` lays out as it did: nothing of it changed, or only the words of texts that measure
@@ -451,9 +545,10 @@ export class SceneLayerLayout {
   }
   /**
    * Finds each actor's top-level actor again and groups the layer into its trees, in layout order; an actor that moved
-   * to another tree marks both in `dirty`. A parent cycle, which has no top, makes the layer one tree. Returns the trees as they were.
+   * to another tree marks both in `dirty` and `whole`, a new one its tree in `dirty` and `restructured`. A parent cycle, which has
+   * no top, makes the layer one tree. Returns the trees as they were.
    */
-  private regroup(state: LayerState, dirty: Set<string>): Map<string, LayoutTree> {
+  private regroup(state: LayerState, dirty: Set<string>, whole: Set<string>, restructured: Set<string>): Map<string, LayoutTree> {
     const { records, trees: before } = state;
     const roots = new Map<string, string>();
     let cyclic = false;
@@ -473,11 +568,13 @@ export class SceneLayerLayout {
     state.trees = new Map();
     for (const [id, record] of records) {
       const root = cyclic ? "" : roots.get(id)!;
-      if (record.root !== root || !record.laid) { dirty.add(record.root); dirty.add(root); }
+      if (!record.laid) { dirty.add(root); restructured.add(root); }
+      else if (record.root !== root) for (const changed of [record.root, root]) { dirty.add(changed); whole.add(changed); }
       record.root = root;
       let tree = state.trees.get(root);
       if (!tree) state.trees.set(root, tree = {
         members: [], traits: before.get(root)?.traits ?? null, keys: before.get(root)?.keys ?? [], textWraps: before.get(root)?.textWraps ?? new Map(),
+        kept: before.get(root)?.kept ?? null,
       });
       tree.members.push(record);
     }
@@ -541,7 +638,7 @@ function sameVisibility(source: SerializedActor, before: SerializedActor): boole
 
 function createState(): LayerState {
   return {
-    list: null, records: new Map(), trees: new Map(), traits: null, entries: new Map(), textures: new Map(), safeArea: [], canvas: "",
+    list: null, records: new Map(), trees: new Map(), traits: null, entries: new Map(), textures: new Map(), texturePixelSizes: {}, safeArea: [], canvas: "",
     fontsRevision: undefined, revealRevision: undefined, richText: false, incomplete: false, laid: new Map(), removed: new Set(),
   };
 }

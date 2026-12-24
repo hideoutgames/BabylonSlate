@@ -10,6 +10,7 @@ import { initNavigation } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { createInProcessRuntime, type RuntimeDriver, type RuntimeDriverOptions } from "./driver";
 import type { CompiledScript } from "./script-host";
+import { verifyLayoutUpdates } from "./scene-layer-layout-verification";
 import { verifySnapshotPublishes } from "./snapshot-verification";
 
 /*
@@ -65,11 +66,15 @@ interface Workload {
   scripts?: CompiledScript[];
   actors: SerializedActor[];
   layer?: SerializedSceneLayer;
+  /** More Scene Layers the session can create, by asset. */
+  layers?: Record<string, SerializedSceneLayer>;
   runtime?: Partial<RuntimeDriverOptions>;
   /** Loads what the session needs before it starts. */
   ready?: (runtime: RuntimeDriver) => Promise<void>;
   /** Runs once the session has started. */
   begin?: (runtime: RuntimeDriver) => void;
+  /** Runs before every tick, as part of what is timed. */
+  before?: (runtime: RuntimeDriver, tick: number) => void;
 }
 
 const SPIN = script("Spinner", `export function onTick(ctx) {
@@ -298,6 +303,32 @@ const WORKLOADS: Record<string, () => Workload> = {
     const movers = WORKLOADS.movers!(), layer = readouts();
     return { ...movers, ...layer, actors: movers.actors.slice(0, 100) };
   },
+  /** The readouts' columns under one root panel, where three numbers a tick change how wide they draw. */
+  oneTree: () => {
+    const layer = readouts(), root = createActor("root", "Root", { classId: "SceneLayerActor", components: [part("root-panel", "2DPanelComponent", { width: 1920, height: 1080 })] });
+    layer.layer.actors = [root, ...layer.layer.actors.map((actor) => actor.parentId ? actor : { ...actor, parentId: "root" })];
+    return { ...layer, actors: [], scripts: [SPIN, script("Readout", `export function onTick(ctx) {
+      const turn = (ctx.tickIndex + Number(ctx.self.guid.split("-").at(-1)) * 3 + Number(ctx.self.guid.split("-").at(-2))) % 10;
+      if (turn === 0) ctx.callComponentFunction(ctx.self.components[0], "setText", { text: String(10 ** (Math.floor(ctx.tickIndex / 10) % 6)) });
+    }`, ["onTick"], { parentClassId: "SceneLayerActor" })] };
+  },
+  /** That one tree, still but for a line of a kill feed that joins it every third tick and leaves 40 later. */
+  feed: () => {
+    const load = WORKLOADS.oneTree!(), layer = load.layer!;
+    layer.actors = layer.actors.map((actor) => actor.classId === "Readout" ? { ...actor, classId: "SceneLayerActor" } : actor.id === "root" ? { ...actor, classId: "Feed" } : actor);
+    return { ...load, layer, scripts: [
+      script("Line", `export function onTick(ctx) {
+        const age = ctx.getVariable("Age") + 1;
+        ctx.setVariable("Age", age);
+        if (age > 40) ctx.destroyActor(ctx.self);
+      }`, ["onTick"], { parentClassId: "SceneLayerActor", variables: [{ name: "Age", type: { kind: "int" }, defaultValue: 0 }] as unknown as CompiledScript["variables"],
+        components: [part("line-text", "2DTextComponent", { text: "Ada won over Bo", fontSize: 24 })] as unknown as CompiledScript["components"] }),
+      script("Feed", `export function onTick(ctx) {
+        if (ctx.tickIndex % 3) return;
+        const line = ctx.spawnActor("Line", { position: { x: 700, y: 400, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+        ctx.attachActor(line, ctx.self);
+      }`, ["onTick"], { parentClassId: "SceneLayerActor" })] };
+  },
   /** Damage numbers: a Scene Layer Actor with a text spawns every third tick and drifts for 40, over a HUD of 300. */
   numbers: () => {
     const layer = hud("Dealer");
@@ -316,6 +347,15 @@ const WORKLOADS: Record<string, () => Workload> = {
   },
   /** A HUD of 300 elements, 100 of them buttons, where nothing changes but one counter, over a world of 300 movers. */
   hud: () => ({ ...WORKLOADS.movers!(), ...hud() }),
+  /** That HUD while a menu of 155 elements in nested boxes opens every 20 ticks and closes 10 later: see `max` and `p95`. */
+  menus: () => {
+    let menu: { guid: string } | null = null;
+    return { ...hud(), actors: [], layers: { menu: readouts().layer }, scripts: [...hud().scripts, ...readouts().scripts],
+      before: (runtime, tick) => {
+        if (tick % 20 === 0) menu = runtime.createSceneLayer("menu", 1);
+        else if (tick % 20 === 10 && menu) runtime.removeSceneLayer(menu.guid);
+      } };
+  },
   /** That HUD over the churn: every tick spawns and ends actors of the world only. */
   hudChurn: () => {
     const churn = WORKLOADS.churn!(), layer = hud();
@@ -373,9 +413,9 @@ function hud(second = "SceneLayerActor") {
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
 describe.skipIf(!ENABLED)("game frame cost by workload", () => {
-  // The whole-World check of every publish is the test project's; it would dominate the frames measured here.
-  beforeAll(() => verifySnapshotPublishes(false));
-  afterAll(() => verifySnapshotPublishes(true));
+  // The whole checks of every publish and layout are the test project's; they would dominate the frames measured here.
+  beforeAll(() => { verifySnapshotPublishes(false); verifyLayoutUpdates(false); });
+  afterAll(() => { verifySnapshotPublishes(true); verifyLayoutUpdates(true); });
   const report: Record<string, unknown> = {};
 
   for (const [name, build] of Object.entries(WORKLOADS)) {
@@ -390,7 +430,7 @@ describe.skipIf(!ENABLED)("game frame cost by workload", () => {
         seed: 1,
         playSceneGuid: "bench-scene",
         playScene: { ...createDefaultScene(), settings: createDefaultSceneSettings(load.runtime?.physicsWorld ?? "3d"), actors: load.actors },
-        ...(load.layer ? { sceneLayerLibrary: { hud: load.layer } } : {}),
+        ...(load.layer ? { sceneLayerLibrary: { hud: load.layer, ...load.layers } } : {}),
         ...load.runtime,
         onCommand: (command) => {
           if (command.type === "diagnostic" && command.severity === "error") errors.push(command.message);
@@ -411,8 +451,11 @@ describe.skipIf(!ENABLED)("game frame cost by workload", () => {
         await load.ready?.(runtime);
         runtime.start();
         load.begin?.(runtime);
-        const step = async () => { runtime.tick(); await Promise.resolve(); };
-        for (let tick = 0; tick < WARMUP; tick++) await step();
+        for (let tick = 0; tick < WARMUP; tick++) {
+          load.before?.(runtime, tick);
+          runtime.tick();
+          await Promise.resolve();
+        }
         const actors = runtime.getWorld().getActors().length;
         measuring = true;
         if (PROFILE) {
@@ -423,6 +466,7 @@ describe.skipIf(!ENABLED)("game frame cost by workload", () => {
         const times: number[] = [];
         for (let tick = 0; tick < TICKS; tick++) {
           const started = performance.now();
+          load.before?.(runtime, tick);
           runtime.tick();
           times.push(performance.now() - started);
           await Promise.resolve();
@@ -436,7 +480,7 @@ describe.skipIf(!ENABLED)("game frame cost by workload", () => {
         const share = (value: number) => round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * value))]!);
         report[name] = {
           actors,
-          tickMs: { median: share(0.5), p95: share(0.95), max: share(1), mean: round(times.reduce((sum, ms) => sum + ms, 0) / TICKS) },
+          tickMs: { median: share(0.5), p95: share(0.95), p99: share(0.99), max: share(1), mean: round(times.reduce((sum, ms) => sum + ms, 0) / TICKS) },
           phaseMs: Object.fromEntries(TICK_TIMING_PHASES.map((phase, index) => [phase, round(phaseSums[index]! / Math.max(1, windows))])),
           publishMs: round(publishMs / Math.max(1, windows)),
           commandsPerTick: Object.fromEntries([...commands].sort((a, b) => b[1] - a[1]).map(([type, total]) => [type, round(total / TICKS)])),
