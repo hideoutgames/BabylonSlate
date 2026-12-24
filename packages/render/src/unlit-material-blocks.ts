@@ -17,7 +17,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
 import { drawsInOverlayPaintOrder, overlayHardCutouts } from "./overlay-paint-order";
 import { geometryOutputWrite } from "./geometry-surface-output-block";
-import { DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
+import { DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
 import { spriteTintOf } from "./sprite-tint";
 import { SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_TEXEL_KIND, spriteBatchValue, spriteBatchVarying } from "./sprite-batch-block";
 import { overlayVisualStyle } from "./overlay-visual-style";
@@ -208,6 +208,19 @@ export function unlitAlphaUse(mesh: AbstractMesh, binding: UnlitBinding): number
   return ordered ? -1 : 0;
 }
 
+/**
+ * Writes what `mesh`'s unlit draw does with alpha into `out` at `offset` (`U.alpha`): its cutoff, its use of the alpha
+ * (`unlitAlphaUse`), and whether the texture's and the vertex colours' alpha count.
+ */
+export function unlitAlphaRule(mesh: AbstractMesh, binding: UnlitBinding, out: number[] | Float32Array, offset = 0): void {
+  out[offset] = binding.cutoff;
+  out[offset + 1] = unlitAlphaUse(mesh, binding);
+  out[offset + 2] = binding.textureAlpha && binding.texture?.hasAlpha ? 1 : 0;
+  out[offset + 3] = vertexAlpha(mesh) ? 1 : 0;
+}
+
+const scratchRule = [0, 0, 0, 0];
+
 /** Every per-mesh uniform, bound by the surface block (and again by the frozen-material rebind hook). */
 function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTexture | null, textured: boolean, msdf: boolean): void {
   const binding = unlitBinding(mesh);
@@ -225,7 +238,8 @@ function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTex
     effect.setFloat4(U.msdf, stroke?.strokeColor[0] ?? 0, stroke?.strokeColor[1] ?? 0, stroke?.strokeColor[2] ?? 0, Math.max(0, stroke?.strokeWidth ?? 0));
     effect.setFloat4(U.msdfField, Math.max(1e-3, stroke?.distanceRange ?? MSDF_DEFAULT_RANGE), Math.max(0, stroke?.weight ?? 0), 0, 0);
   }
-  effect.setFloat4(U.alpha, binding.cutoff, unlitAlphaUse(mesh, binding), textured && binding.textureAlpha && binding.texture?.hasAlpha ? 1 : 0, vertexAlpha(mesh) ? 1 : 0);
+  unlitAlphaRule(mesh, binding, scratchRule);
+  effect.setFloat4(U.alpha, scratchRule[0]!, scratchRule[1]!, textured ? scratchRule[2]! : 0, scratchRule[3]!);
   effect.setFloat4(U.finish, mesh.visibility, 0, 0, 0);
   const { opacity, tint } = overlayVisualStyle(mesh);
   const sprite = spriteTintOf(mesh);
@@ -349,6 +363,8 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
     state._emitUniformFromString(U.alpha, Types.Vector4);
     // The mesh's colour and alpha: bound, or a draw batch's own per vertex.
     const meshColor = drawBatchValue(state, DRAW_BATCH_COLOR_KIND, U.color);
+    // And its alpha rule.
+    const rule = drawBatchValue(state, DRAW_BATCH_ALPHA_KIND, U.alpha);
     state._emitExtension("derivatives", "#extension GL_OES_standard_derivatives : enable");
     const sample = state._getFreeVariableName("unlitSample");
     const position = this.worldPosition.associatedVariableName;
@@ -398,17 +414,17 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
       state.compilationString += `${state._declareOutput(this.a)} = ${meshColor}.a * ${coverage.alpha};\n`;
     } else {
       state.compilationString += `${state._declareOutput(this.rgb)} = ${meshColor}.rgb * ${sample}.rgb;\n`;
-      state.compilationString += `${state._declareOutput(this.a)} = ${meshColor}.a * mix(1.0, ${sample}.a, ${U.alpha}.z);\n`;
+      state.compilationString += `${state._declareOutput(this.a)} = ${meshColor}.a * mix(1.0, ${sample}.a, ${rule}.z);\n`;
     }
     if (this.vertexColor.isConnected) {
       const color = this.vertexColor.associatedVariableName;
-      state.compilationString += `#ifdef VERTEXCOLOR_NME\n${rgb} *= ${color}.rgb;\n${a} *= mix(1.0, ${color}.a, ${U.alpha}.w);\n#endif\n`;
+      state.compilationString += `#ifdef VERTEXCOLOR_NME\n${rgb} *= ${color}.rgb;\n${a} *= mix(1.0, ${color}.a, ${rule}.w);\n#endif\n`;
     }
     // A mesh blended only for its paint order (`unlitAlphaUse` -2) keeps a cutout's edge as its coverage.
-    const coverage = this.coverage ? coverageClip(state, a, `${U.alpha}.x`, `${U.alpha}.y < -1.5`) : null;
-    if (!coverage) state.compilationString += `if (${a} < ${U.alpha}.x) { discard; }\n`;
-    state.compilationString += `if (${U.alpha}.y < -0.5) { ${a} = ${coverage ? `${U.alpha}.y < -1.5 ? ${coverage} : 1.0` : "1.0"}; }\n`
-      + `else if (${U.alpha}.x > 0.0 && ${U.alpha}.y < 0.5) { ${a} = 1.0; }\n`;
+    const coverage = this.coverage ? coverageClip(state, a, `${rule}.x`, `${rule}.y < -1.5`) : null;
+    if (!coverage) state.compilationString += `if (${a} < ${rule}.x) { discard; }\n`;
+    state.compilationString += `if (${rule}.y < -0.5) { ${a} = ${coverage ? `${rule}.y < -1.5 ? ${coverage} : 1.0` : "1.0"}; }\n`
+      + `else if (${rule}.x > 0.0 && ${rule}.y < 0.5) { ${a} = 1.0; }\n`;
     state.compilationString += `${rgb} = max(${rgb}, ${vec3}(0.0));\n`;
     return this;
   }

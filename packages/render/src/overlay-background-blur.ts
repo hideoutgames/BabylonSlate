@@ -17,6 +17,7 @@ import { backgroundBlurSigma, OVERLAY_SURFACE_SIZE, parseBackgroundBlurPropertie
 import { createEngineDrawingState, restoreEngineDrawingState, saveEngineDrawingState } from "./engine-drawing-state";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { overlayVisualStyle } from "./overlay-visual-style";
+import { noteRenderChange } from "./render-change-journal";
 import { renderTargetAllocationBytes } from "./render-target-resource-cost";
 
 /**
@@ -37,8 +38,8 @@ import { renderTargetAllocationBytes } from "./render-target-resource-cost";
  *   instead: tinted, unblurred.
  * - **Shared storage.** One set of targets per Engine, shared by every blur and every frame, made on the first blur's
  *   draw, grown only when a larger target is blurred and released with the last Background Blur.
- * - **Batching.** Its Material is neither unlit nor bounded, so the batcher draws it on its own and moves no draw past
- *   it (`overlay-draw-batcher.ts`): what draws before it stays before it.
+ * - **Batching.** The batcher draws it on its own and keeps every draw that touches what it may read on its side of it
+ *   (`backgroundBlurReach`, `overlay-draw-batcher.ts`): what draws beneath it before it, what draws over it after.
  */
 
 /** The blur's standard deviation, in texels of the level it runs at, at most. */
@@ -162,7 +163,10 @@ export function createBackgroundBlurMesh(scene: Scene, name: string, settings: B
 /** New Blur Strength or Corner Radius: the next draw uses them. */
 export function setBackgroundBlurSettings(mesh: AbstractMesh, settings: BackgroundBlurSettings): void {
   const state = states.get(mesh);
-  if (state) state.settings = { ...settings };
+  if (!state) return;
+  state.settings = { ...settings };
+  // How far it reads is what the batcher orders its layer's other draws around.
+  noteRenderChange(mesh);
 }
 
 export function backgroundBlurSettings(mesh: AbstractMesh): BackgroundBlurSettings | null {
@@ -390,6 +394,25 @@ type GlEngine = ThinEngine & {
 };
 type GlTarget = RenderTargetWrapper & { _framebuffer: WebGLFramebuffer | null; _MSAAFramebuffer?: WebGLFramebuffer | null };
 
+/** A blur's standard deviation in target pixels, for a view `width` × `height` pixels large whose quad's centre projects at `w`. */
+function sigmaInPixels(settings: BackgroundBlurSettings, scene: Scene, width: number, height: number, w: number): number {
+  // Target pixels per layer unit: a unit step along the camera's Y, wherever the quad's centre projects.
+  const view = scene.getTransformMatrix().asArray();
+  return settings.sigma * Math.hypot(view[4]! * width / 2, view[5]! * height / 2) / Math.max(1e-6, Math.abs(w));
+}
+
+/**
+ * How far (target pixels) past its projected bounds `mesh`'s draw may read what is there when it draws, in a view
+ * `width` × `height` pixels large: the blur's reach, out to whole texels of its level. Null for anything but a Background Blur.
+ */
+export function backgroundBlurReach(mesh: AbstractMesh, width: number, height: number): number | null {
+  const state = states.get(mesh);
+  if (!state) return null;
+  const transform = mesh.getWorldMatrix().multiplyToRef(mesh.getScene().getTransformMatrix(), scratchMatrix).asArray();
+  const sigma = sigmaInPixels(state.settings, mesh.getScene(), width, height, transform[15]!);
+  return Math.ceil(REACH * sigma) + 2 * 2 ** backgroundBlurLevel(sigma);
+}
+
 const scratchMatrix = new Matrix();
 const scratchXs = [0, 0, 0, 0];
 const scratchYs = [0, 0, 0, 0];
@@ -462,10 +485,7 @@ function grabBackground(mesh: AbstractMesh): void {
     scratchXs[index] = vx + ((x * transform[0]! + y * transform[4]! + transform[12]!) / cw * 0.5 + 0.5) * vw;
     scratchYs[index] = vy + ((x * transform[1]! + y * transform[5]! + transform[13]!) / cw * 0.5 + 0.5) * vh;
   }
-  // Target pixels per layer unit: a unit step along the camera's Y, wherever the quad's centre projects.
-  const view = scene.getTransformMatrix().asArray();
-  const pixelsPerUnit = Math.hypot(view[4]! * vw / 2, view[5]! * vh / 2) / Math.max(1e-6, Math.abs(transform[15]!));
-  const sigmaPixels = state.settings.sigma * pixelsPerUnit;
+  const sigmaPixels = sigmaInPixels(state.settings, scene, vw, vh, transform[15]!);
   if (!(sigmaPixels >= 0.25)) return;
   const level = backgroundBlurLevel(sigmaPixels);
   const step = 2 ** level;

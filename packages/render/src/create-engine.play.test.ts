@@ -3307,7 +3307,7 @@ describe("Play createEngine view", () => {
     await handle.prewarmSceneMaterials();
     const callback = runRenderLoop.mock.calls[0]![0]!;
     const none = { single: 0, material: 0, transform: 0, vertexColor: 0, other: 0, unmatched: 0 };
-    expect(handle.renderDiagnostics().layerBatches).toEqual({ visuals: 0, draws: 0, batches: 0, batched: 0, alone: none });
+    expect(handle.renderDiagnostics().layerBatches).toEqual({ visuals: 0, draws: 0, batches: 0, batched: 0, uncovered: 0, alone: none });
     handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
     const layer = handle.sceneLayerScenes().find((entry) => entry.layerId === "hud")!.scene;
     const visual = MeshBuilder.CreatePlane("visual", { size: 1 }, layer).subMeshes[0]!;
@@ -3322,15 +3322,15 @@ describe("Play createEngine view", () => {
       vi.spyOn(handle.scene, "render").mockImplementation(() => { pass(); });
       callback();
       const first = handle.renderDiagnostics().layerBatches!;
-      expect(first).toEqual({ visuals: 1, draws: 1, batches: 0, batched: 0, alone: { ...none, single: 1 } });
+      expect(first).toEqual({ visuals: 1, draws: 1, batches: 0, batched: 0, uncovered: 0, alone: { ...none, single: 1 } });
       // Each drawn frame's own counts; what a reader holds stays as read.
       passes = 2;
       callback();
-      expect(handle.renderDiagnostics().layerBatches).toEqual({ visuals: 2, draws: 2, batches: 0, batched: 0, alone: { ...none, single: 2 } });
+      expect(handle.renderDiagnostics().layerBatches).toEqual({ visuals: 2, draws: 2, batches: 0, batched: 0, uncovered: 0, alone: { ...none, single: 2 } });
       expect(first.visuals).toBe(1);
       passes = 0;
       callback();
-      expect(handle.renderDiagnostics().layerBatches).toEqual({ visuals: 0, draws: 0, batches: 0, batched: 0, alone: none });
+      expect(handle.renderDiagnostics().layerBatches).toEqual({ visuals: 0, draws: 0, batches: 0, batched: 0, uncovered: 0, alone: none });
     } finally {
       layers.mockRestore();
     }
