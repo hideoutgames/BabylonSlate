@@ -315,6 +315,10 @@ const INVENTORY: Record<string, Row[]> = {
   "editor-debug-overlay.ts": [field("Scene", "_blockEntityCollection", "boolean"), field("Engine", "_currentRenderTarget", "null")],
   "effect-bridge.ts": [field("Engine", "_compiledEffects", "object"), referenced("Effect", "_refCount")],
   "effect-requests.ts": [field("Engine", "_compiledEffects", "object")],
+  "effect-source-tokens.ts": [
+    // That Babylon looks an Effect up by its shaders' tokens before their sources, its test shows by the keys it makes.
+    method("Engine", "createEffect"), method("Engine", "_releaseEffect", 1), field("Engine", "_compiledEffects", "object"),
+  ],
   "engine-drawing-state.ts": [
     method("Engine", "_bindUnboundFramebuffer"), field("Engine", "_currentFramebuffer", "null"), field("Engine", "_currentRenderTarget", "null"),
   ],
