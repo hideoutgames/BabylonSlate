@@ -1,5 +1,5 @@
 import type { IDockviewPanelProps } from "dockview-react";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SerializedGraph } from "@haptic/core";
 import {
   ContextMenuOverlay,
@@ -28,7 +28,6 @@ import {
   type PrefabComponentView,
 } from "../lib/prefab-preview";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
-import { uniquifyLabels } from "../lib/component-graph-members";
 import { applyPrefabTreeSelect } from "../lib/prefab-tree-select";
 import { PanelHeaderAction, PanelHeaderSearch } from "../components/panel-header-controls";
 import { AddComponentMenu } from "../components/add-component-menu";
@@ -37,8 +36,6 @@ import { useRangeAnchor } from "../lib/range-anchor";
 import { QUIET_ROW_ACTION } from "../lib/row-action-classes";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import {
-  componentScriptName,
-  isRenamedComponent,
   prefabComponentLabelParts,
   physicsWorldFromOpenDocuments,
   projectAddComponentItems,
@@ -66,19 +63,6 @@ import { MemberAccessChooser } from "../components/member-access-chooser";
 import { componentReplaceTarget, wrapComponentsRefusal } from "../lib/wrap-and-replace";
 import { replaceWithMenuItem, wrapWithMenuItem } from "../lib/wrap-and-replace-menu";
 
-/** The number the Class window tells each repeated component name apart by (`Mesh 2`), by component id; empty for the first. */
-function prefabComponentNumbers(components: readonly PrefabComponentView[], assetLabel?: (guid: string) => string | undefined): Map<string, string> {
-  const names = components.map((component) => componentScriptName(component, assetLabel));
-  return new Map(uniquifyLabels(names).map((unique, index) => [components[index]!.id, unique.slice(names[index]!.length).trim()]));
-}
-
-/** What a sentence calls a component: its name, and its number where another has the same. */
-function prefabComponentTitle(component: PrefabComponentView, components: readonly PrefabComponentView[], assetLabel?: (guid: string) => string | undefined): string {
-  const { name } = prefabComponentLabelParts(component, assetLabel);
-  const number = prefabComponentNumbers(components, assetLabel).get(component.id);
-  return number ? `${name} ${number}` : name;
-}
-
 export function flattenPrefabComponents(
   components: readonly PrefabComponentView[],
   collapsed: ReadonlySet<string>,
@@ -99,8 +83,6 @@ export function flattenPrefabComponents(
     expanded: needle !== "" || !collapsed.has(PREFAB_ROOT_ID),
   });
   if (!needle && collapsed.has(PREFAB_ROOT_ID)) return rows;
-  // So a row and its variable read alike.
-  const numbers = prefabComponentNumbers(components, assetLabel);
 
   const walk = (parentId: string | null, depth: number) => {
     for (const component of childrenOf.get(parentId) ?? []) {
@@ -108,16 +90,13 @@ export function flattenPrefabComponents(
       const expanded = needle !== "" || !collapsed.has(component.id);
       const inherited = Boolean(component.inheritedFrom);
       const { name, detail } = prefabComponentLabelParts(component, assetLabel);
-      const number = numbers.get(component.id);
-      // Where the number stands in the variable's name: after a given name, or after the asset of an unnamed one.
-      const suffix = (isRenamedComponent(component) ? [number, detail] : [detail, number]).filter(Boolean).join(" ") || undefined;
-      const label = suffix ? `${name} ${suffix}` : name;
+      const label = detail ? `${name} ${detail}` : name;
       if (!needle || label.toLowerCase().includes(needle)) rows.push({
         id: component.id,
         label,
         renamable: true,
         renameValue: name,
-        renameSuffix: suffix,
+        renameSuffix: detail,
         depth: needle ? 1 : depth,
         hasChildren: !needle && kids.length > 0,
         expanded,
@@ -249,13 +228,18 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     ).includes("SceneLayerActor");
   }, [docPath, listedAssets]);
 
-  const assetLabel = useCallback(
-    (guid: string) => listedAssets.find((asset) => asset.header.guid === guid)?.header.name,
-    [listedAssets],
-  );
   const nodes = useMemo(
-    () => flattenPrefabComponents(components, collapsed, assetLabel, classParentLookup(listedAssets), search),
-    [assetLabel, collapsed, components, listedAssets, search],
+    () =>
+      flattenPrefabComponents(
+        components,
+        collapsed,
+        (guid) =>
+          listedAssets.find((asset) => asset.header.guid === guid)?.header
+            .name,
+        classParentLookup(listedAssets),
+        search,
+      ),
+    [collapsed, components, listedAssets, search],
   );
 
   // Prefab assets stay logic-free, so scripted project components are not offered.
@@ -276,7 +260,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     (component) => component.id === selectedId && selectedId !== PREFAB_ROOT_ID,
   );
   const addTitle = `Add Component to ${
-    addTarget ? prefabComponentTitle(addTarget, components, assetLabel) : "Prefab Root"
+    addTarget ? prefabComponentLabelParts(addTarget).name : "Prefab Root"
   }`;
 
   // A Class's graphs reach its components by id; Prefab assets hold no logic.
@@ -310,7 +294,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
             },
           ]
         : [],
-      label: single ? prefabComponentTitle(single, components, assetLabel) : `${doomed.size} Components`,
+      label: single ? prefabComponentLabelParts(single).name : `${doomed.size} Components`,
       plural: !single,
       perform: () => latest.current.removeComponents(requested),
     });
@@ -341,7 +325,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   const componentDropRows = (options: NonNullable<ReturnType<typeof classGraphOptions>>): ClassMemberDropRow[] =>
     componentGraphMembersForClass({
       ...options,
-      assetLabel,
+      assetLabel: (guid) => listedAssets.find((asset) => asset.header.guid === guid)?.header.name,
     }).map((member) => ({
       id: member.id,
       kind: "variable",
