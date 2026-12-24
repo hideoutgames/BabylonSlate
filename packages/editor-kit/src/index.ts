@@ -170,6 +170,7 @@ export {
 export { PinTypeMenu, PinTypePicker, type PinTypeMenuProps, type PinTypePickerProps } from "./pin-type-picker";
 export {
   EditableName,
+  behindModalDialog,
   InlineRenameInput,
   useDoubleTap,
   type EditableNameProps,

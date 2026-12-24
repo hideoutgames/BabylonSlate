@@ -12,6 +12,10 @@ export type InlineRenameEnd = "enter" | "escape" | "blur" | "save";
 /** Closing menus and dialogs restore focus to their trigger just after the input mounts; such a blur without a user gesture is undone. */
 const FOCUS_SETTLE_MS = 400;
 
+/** Whether a modal dialog `element` is not part of is open, such as the closing one that opened it: a press is the dialog's. */
+export function behindModalDialog(element: Element): boolean {
+  return Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"]')).some((dialog) => !dialog.contains(element));
+}
 
 export interface InlineRenameInputProps {
   value: string;
@@ -30,6 +34,7 @@ export interface InlineRenameInputProps {
 /**
  * Text input that opens focused with its text selected; Enter or click-away commits, Escape cancels. Save All
  * commits a changed name still being typed and ends the rename (`save`); a refused, empty or unchanged one stays open.
+ * A press elsewhere ends it whatever the name, also one that moves no focus (a finger that draws a wire).
  */
 export function InlineRenameInput({ value, onDone, validate, className, "aria-label": label, "data-testid": testId }: InlineRenameInputProps) {
   const ref = useRef<HTMLInputElement>(null);
@@ -71,7 +76,13 @@ export function InlineRenameInput({ value, onDone, validate, className, "aria-la
   };
   useDraftFlush((cause) => {
     const next = ref.current?.value.trim() ?? "";
-    if (finished.current || !next || next === value) return false;
+    if (finished.current) return false;
+    if (!next || next === value) {
+      // Not a press that belongs to what opened the field: the second of a double-click, or one on its closing dialog.
+      const settled = performance.now() - mountedAt.current >= FOCUS_SETTLE_MS;
+      if (cause === "press" && settled && ref.current && !behindModalDialog(ref.current)) finish(true, "blur");
+      return false;
+    }
     // A press elsewhere is the click away, whose focus stays with what was pressed.
     finish(true, cause === "press" ? "blur" : "save");
     return finished.current;
