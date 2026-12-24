@@ -16,8 +16,8 @@ import { followBounds, journalFollows, openRenderChangeReader, readBounds, Rende
  * A view's frustum cull over retained state: Babylon 9.40's `FrameGraphCullObjectsTask` loop, with what its tests read of
  * each mesh copied into flat arrays by slot, so a steady frame reads numbers instead of the scattered objects behind
  * each mesh. One pass over the input in its order emits the kept meshes in that order: the list is Babylon's, member
- * for member, less the meshes that draw nothing (`drawsNothing`: the geometry-less root over every pooled visual), which
- * every pass of the view would otherwise visit.
+ * for member, less the meshes nothing draws through (`drawsNothing`: the geometry-less root over every pooled visual),
+ * which every pass of the view would otherwise visit.
  *
  * Retained per mesh, and the write that makes it read again (the Scene's render change journal):
  * - `!isBlocked && isReady() && isEnabled() && isVisible && visibility > 0`, as one bit, and `layerMask`: `Enabled`
@@ -145,10 +145,12 @@ function boundsFollowed(mesh: AbstractMesh): boolean {
 }
 
 /**
- * Whether no pass could draw anything of `mesh`: it has no sub-mesh, nor a bounding box to show. Read of each kept mesh,
- * never copied: Babylon makes sub-meshes in more places than the journal hears.
+ * Whether no pass could draw anything through `mesh`: it has no sub-mesh, nor a bounding box to show, and no particle
+ * system draws only where it is listed (`emitters`). Read of each kept mesh, never copied: Babylon makes sub-meshes in
+ * more places than the journal hears.
  */
-const drawsNothing = (mesh: AbstractMesh): boolean => !mesh.subMeshes?.length && !mesh.showBoundingBox;
+const drawsNothing = (mesh: AbstractMesh, emitters: ReadonlySet<unknown>): boolean =>
+  !mesh.subMeshes?.length && !mesh.showBoundingBox && !(emitters.size && emitters.has(mesh));
 
 /** The cull task's lists, as Babylon's `FrameGraphCullObjectsTask` holds them. */
 export interface RetainedCullTask {
@@ -246,6 +248,8 @@ export class RetainedFrustumCull {
   private duplicated = false;
   /** The kept meshes, written by place and length (never pushed): renderers observe it once they draw it. */
   readonly output: AbstractMesh[] = [];
+  /** What the Scene's particle systems emit from: Babylon draws a system only in a pass that lists its emitter. */
+  private readonly emitters = new Set<unknown>();
   private readonly planes = new Float64Array(24);
   private readonly planeLengths = new Float64Array(6);
   private healPhase = 0;
@@ -285,7 +289,7 @@ export class RetainedFrustumCull {
     let at = 0, from = 0;
     for (;;) {
       while (at < kept.length && this.sharedMesh(kept[at]!)) at++;
-      while (from < expected.length && (drawsNothing(expected[from]!) || this.sharedMesh(expected[from]!))) from++;
+      while (from < expected.length && (drawsNothing(expected[from]!, this.emitters) || this.sharedMesh(expected[from]!))) from++;
       if (at >= kept.length || from >= expected.length || kept[at] !== expected[from]) break;
       at++;
       from++;
@@ -360,7 +364,9 @@ export class RetainedFrustumCull {
     const slotAt = this.slotAt, layerMasks = this.layerMasks, scalings = this.scalings;
     if (this.outputSlots.length < input.length)
       this.bounds.slots = this.outputSlots = new Int32Array(Math.max(64, 2 ** Math.ceil(Math.log2(input.length))));
-    const outputSlots = this.outputSlots;
+    const outputSlots = this.outputSlots, emitters = this.emitters;
+    if (emitters.size) emitters.clear();
+    for (const { emitter } of scene.particleSystems) if (emitter) emitters.add(emitter);
     let count = 0;
     for (let index = 0; index < input.length; index++) {
       const mesh = input[index]!, slot = slotAt[index]!, checked = (index & (HEAL_INTERVAL - 1)) === phase;
@@ -375,7 +381,7 @@ export class RetainedFrustumCull {
       } else {
         if (state & OUT || (layerMasks[slot]! & layerMask) === 0) continue;
         if (state & EMPTY && !checked) {
-          if (drawsNothing(mesh)) continue;
+          if (drawsNothing(mesh, emitters)) continue;
           this.states[slot] = state = state & ~EMPTY;
         }
         if (!(skip || state & (BOUNDS_STALE | BOUNDS_LIVE | SHARED) || checked)) {
@@ -390,7 +396,7 @@ export class RetainedFrustumCull {
           // Read live, never kept as a bit: a component written to zero in place leaves no note (Babylon's frame skips
           // computing a zero-scaled mesh's world matrix, and a frozen one computes none), yet Babylon's gate reads it.
           if (scalings[slot]!.hasAZeroComponent) continue;
-          if (drawsNothing(mesh)) {
+          if (drawsNothing(mesh, emitters)) {
             this.states[slot] = this.states[slot]! | EMPTY;
             continue;
           }
@@ -400,7 +406,7 @@ export class RetainedFrustumCull {
         }
         if (scalings[slot]!.hasAZeroComponent) continue;
       }
-      if ((skip || this.shows(slot, mesh, state, checked, frustum)) && !drawsNothing(mesh)) {
+      if ((skip || this.shows(slot, mesh, state, checked, frustum)) && !drawsNothing(mesh, emitters)) {
         // A copy no change has marked since it was read is what `getBoundingInfo()` returns now, with no update pending.
         outputSlots[count] = this.states[slot]! & (BOUNDS_STALE | BOUNDS_LIVE | SHARED) ? -1 : slot;
         output[count++] = mesh;
@@ -803,6 +809,7 @@ export class RetainedFrustumCull {
     this.scalings = [];
     this.infos = [];
     this.output.length = 0;
+    this.emitters.clear();
     this.duplicated = false;
     this.states = new Uint16Array(0);
     this.layerMasks = new Int32Array(0);

@@ -77,6 +77,7 @@ import { withFirstDrawRound } from "./variant-first-draws";
 import { LogicalGeometryTask } from "./framegraph-logical-buffers";
 import { attachLeanPreparation, leanPreparationDiagnostics } from "./lean-render-preparation";
 import { computeOnlyUnsettledPoses } from "./settled-poses";
+import { stepGpuParticles } from "./particle-system-factory";
 import { SCENE_PREPARATION_CEILING_MS, SCENE_THREAD_HELD_BUDGET_MS } from "./stall-deadline";
 import { whenPresentationFenceClear } from "./presented-frame";
 import {
@@ -322,12 +323,21 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
     });
   }
 
-  /** The whole cull is the `cull` pass: Babylon's frustum cull, the hidden-mesh and occlusion filters, the world list. */
+  /**
+   * The whole cull is the `cull` pass: Babylon's frustum cull, the hidden-mesh and occlusion filters, the world list.
+   * The GPU particle systems whose emitter it kept then take the frame's step, before any pass that draws them.
+   */
   override _execute(): void {
     const engine = this.camera.getEngine();
     enterDrawPass(engine, "cull");
     try {
       this.cullFrame();
+    } finally {
+      leaveDrawPass(engine);
+    }
+    enterDrawPass(engine, "particles");
+    try {
+      stepGpuParticles(this.camera.getScene(), this.camera, this.outputObjectList.meshes);
     } finally {
       leaveDrawPass(engine);
     }

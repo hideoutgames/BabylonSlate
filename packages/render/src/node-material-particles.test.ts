@@ -140,6 +140,46 @@ describe("compiled particle effect bindings", () => {
     expect(secondBinds).not.toHaveBeenCalled();
   });
 
+  it("runs one define check and one binding a draw, the drawing system's, however many share its program", async () => {
+    // Babylon's render as far as it concerns bindings: enabling an Effect that is not current tells its observers, then
+    // the draw observers run. Every system blends alike, so all draw with one Effect.
+    let current: Effect | null = null;
+    vi.spyOn(ParticleSystem.prototype, "render").mockImplementation(function (this: ParticleSystem) {
+      const effect = this.getCustomEffect(ParticleSystem.BLENDMODE_ONEONE)!;
+      if (current !== effect) effect.onBindObservable.notifyObservers(current = effect);
+      this.onBeforeDrawParticlesObservable.notifyObservers(effect);
+      return 1;
+    });
+    const { scene, library } = await host();
+    const emitters = [];
+    for (const name of ["first", "second", "third", "fourth"]) emitters.push(await emitter(scene, library, name));
+    expect(new Set(emitters.map(({ effect }) => effect)).size).toBe(1);
+    type Internals = { _checkInternals(effect: Effect): void; _processDefines(...args: unknown[]): unknown };
+    const spies = emitters.map(({ material, system }) => ({
+      defines: vi.spyOn(material as unknown as Internals, "_processDefines"), fills: vi.spyOn(system, "fillDefines"),
+    }));
+    const counts = () => spies.map(({ defines, fills }) => {
+      const count = [defines.mock.calls.length, fills.mock.calls.length];
+      defines.mockClear();
+      fills.mockClear();
+      return count;
+    });
+    // Another program between draws, as each GPU system's update is.
+    for (const { system } of emitters) { current = null; system.render(); }
+    expect(counts()).toEqual([[1, 1], [1, 1], [1, 1], [1, 1]]);
+    // One after another on the current program, which tells its observers nothing.
+    for (const { system } of emitters) system.render();
+    expect(counts()).toEqual([[1, 1], [1, 1], [1, 1], [1, 1]]);
+    // A define that changes is found by the system's own next draw, wherever it comes.
+    const { system, effect } = emitters[2]!;
+    system.billboardMode = ParticleSystem.BILLBOARDMODE_STRETCHED;
+    for (const other of emitters) other.system.render();
+    expect(system.getCustomEffect(ParticleSystem.BLENDMODE_ONEONE)).not.toBe(effect);
+    expect(emitters[3]!.system.getCustomEffect(ParticleSystem.BLENDMODE_ONEONE)).toBe(effect);
+    system.dispose(false);
+    expect(Object.hasOwn(system, "render")).toBe(false);
+  });
+
   it("names a later emitter's program after an earlier one of the same code, so the program Play kept serves it", async () => {
     const { engine, scene, library } = await host();
     const stop = keepPlayEffects(engine);

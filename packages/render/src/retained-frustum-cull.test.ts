@@ -14,6 +14,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { cullSceneByWhatShows } from "./cull-accuracy";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { createPrimitiveMesh } from "./scene-component-mesh";
 import { RENDERING_GROUP } from "./sorting";
 import { allowSceneOcclusionCulling, forceOcclusionEveryFrame } from "./view-occlusion";
@@ -128,6 +129,14 @@ describe("the retained frustum cull", () => {
     expect(await frame()).toEqual(["root", "leaf"]);
     root.showBoundingBox = false;
     expect(await frame()).toEqual(["leaf"]);
+    // Babylon draws a particle system only in a pass that lists its emitter, geometry or none.
+    const system = new ParticleSystem("sparks", 4, scene);
+    // NullEngine never readies its texture.
+    system.isReady = () => true;
+    system.emitter = root;
+    expect(await settle()).toEqual(["root", "leaf"]);
+    system.dispose();
+    expect(await settle()).toEqual(["leaf"]);
     leaf.geometry!.applyToMesh(root);
     expect(await settle()).toEqual(["root", "leaf"]);
     root.geometry!.releaseForMesh(root);
