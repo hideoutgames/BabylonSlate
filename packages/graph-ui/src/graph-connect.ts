@@ -566,35 +566,10 @@ function dragConnectPins(node: PaletteNode): SerializedPin[] | undefined {
   return ids ? node.pins?.filter((pin) => ids.includes(pin.id)) : node.pins;
 }
 
-/** A pin's name to compare: lower case, without the unit in brackets some names end with. */
-const comparablePinName = (name: string): string => name.replace(/\s*\([^)]*\)\s*$/, "").trim().toLowerCase();
-
-/**
- * The first compatible pin. For a dragged input, which asks the new node for one of its values, the output of that type
- * whose name is the input's or ends in it, or the reverse. A dragged output keeps the new node's first input, its main
- * one: an option or an operand that happens to share the value's name (Print String's Key, Subtract's B) is not meant.
- * Nor do one-letter names say what a value is: the A of Add is no alpha.
- */
-function compatiblePinNamedAlike(
-  pins: SerializedPin[] | undefined,
-  dragged: SerializedPin,
-  rule?: PinCompatibilityRule,
-): SerializedPin | undefined {
-  const first = firstCompatiblePin(pins, dragged, rule);
-  const name = comparablePinName(dragged.name);
-  if (!first || first.kind === "exec" || dragged.direction !== "in" || name.length < 2) return first;
-  return pins!.find((pin) => {
-    if (pin.type.kind !== first.type.kind || !pinsAreCompatible(dragged, pin, rule)) return false;
-    const other = comparablePinName(pin.name);
-    return other === name || other.endsWith(` ${name}`) || (other.length > 1 && name.endsWith(` ${other}`));
-  }) ?? first;
-}
-
 /**
  * The pin on a new Add Node row that `dragged` wires to: one of its
  * `dragConnectPinIds` when it names them, else its Target when the drag
- * reaches it, else for a dragged input the output named as it is (Element
- * Position for a Position), else the first compatible pin. An Any input refuses a value
+ * reaches it, else the first compatible pin. An Any input refuses a value
  * whose type is still open (Get Array Item before its Array is wired), so a
  * row dragged from one takes that output before any later one (its Success).
  */
@@ -604,7 +579,7 @@ export function paletteConnectPin(
   rule?: PinCompatibilityRule,
 ): SerializedPin | undefined {
   if (node.dragConnectPinIds) return firstCompatiblePin(dragConnectPins(node), dragged, rule);
-  const match = draggedReachesTarget(node, dragged, rule) ?? compatiblePinNamedAlike(node.pins, dragged, rule);
+  const match = draggedReachesTarget(node, dragged, rule) ?? firstCompatiblePin(node.pins, dragged, rule);
   if (!match || dragged.direction !== "in" || dragged.type.kind !== "boxedWildcard") return match;
   return node.pins!.find((pin) => pin === match || (pin.direction === "out" && pin.type.kind === "resolvingWildcard"));
 }
