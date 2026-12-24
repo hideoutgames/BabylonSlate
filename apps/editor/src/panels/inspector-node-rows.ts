@@ -81,7 +81,7 @@ export interface GraphNodeRowsEnv {
  */
 /** `graph` with the wires into `nodeId` leaving their real sources, for reading a wired enum's type. */
 function enumSourceGraph(graph: SerializedGraph, nodeId: string): SerializedGraph {
-  return { ...graph, edges: edgesIntoNodeThroughKnots(graph, nodeId) };
+  return { ...graph, edges: [...edgesIntoNodeThroughKnots(graph, nodeId)] };
 }
 
 /**

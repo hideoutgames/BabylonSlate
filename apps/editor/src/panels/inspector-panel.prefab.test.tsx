@@ -514,6 +514,21 @@ describe("Inspector prefab component details", () => {
     );
   });
 
+  it("looks a project's Classes up without going through all of them for each", () => {
+    let reads = 0;
+    const count = 200;
+    classState.assets = Array.from({ length: count }, (_, index) => ({
+      get path() {
+        reads += 1;
+        return `assets/Prop${index}.class.hasset`;
+      },
+      header: { type: "Class", name: `Prop ${index}`, parentClass: "Actor", guid: `prop-${index}` },
+    }));
+    renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+    expect(screen.getByTestId("inspector-parent-class").textContent).toBe("Actor");
+    expect(reads / count).toBeLessThan(count / 4);
+  });
+
   it("shows Actor Defaults on Prefab Root and persists generate flags", () => {
     renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
     expect(screen.getByTestId("inspector-actor-defaults")).toBeTruthy();
