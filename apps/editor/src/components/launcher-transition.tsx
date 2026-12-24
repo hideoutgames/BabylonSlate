@@ -60,14 +60,14 @@ const PHASE_STATUS: Record<LaunchPhase, string> = {
 
 /**
  * The card's status: the boot intro's and the Homepage's loading step, or a
- * project open's phase, which becomes Preparing Editor… once the editor is
- * ready beneath the card. A later step (a Remote New Project's
+ * project open's phase, which becomes Preparing Editor… once the editor's
+ * route is open beneath the card. A later step (a Remote New Project's
  * Publish) keeps its own name, whichever of the two comes first.
  */
-function statusOf(transition: Transition): string {
+function statusOf(transition: Transition, route: string): string {
   if (transition.mounted && transition.settled) return "Ready";
   if (transition.boot || transition.target === "home") return transition.status;
-  return transition.mounted && transition.phase === "opening" ? "Preparing Editor…" : PHASE_STATUS[transition.phase];
+  return route !== "home" && transition.phase === "opening" ? "Preparing Editor…" : PHASE_STATUS[transition.phase];
 }
 
 /** The boot intro (index.html) settles its letters at about 2.2 s and then
@@ -208,7 +208,7 @@ export function LauncherTransitionProvider({
     transition?.target === "home"
       ? "Loading Haptic"
       : `Opening ${transition?.label ?? "Haptic"}`;
-  const status = transition ? statusOf(transition) : "";
+  const status = transition ? statusOf(transition, route) : "";
   const showProgress =
     transition?.progress != null && status === PHASE_STATUS.creating;
   useBootIntro(transition?.boot ? { label, status } : null);

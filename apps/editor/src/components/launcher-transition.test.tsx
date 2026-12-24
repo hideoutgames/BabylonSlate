@@ -207,12 +207,12 @@ describe("Launcher Transition", () => {
       act(() => launcher.controls().setPhase("opening"));
       expect(status()).toBe("Opening Project…");
       launcher.setRoute("editor");
+      expect(status()).toBe("Preparing Editor…");
       if (publishFirst) {
         act(() => launcher.controls().setPhase("source-control"));
         act(() => launcher.controls().ready("editor"));
       } else {
         act(() => launcher.controls().ready("editor"));
-        expect(status()).toBe("Preparing Editor…");
         act(() => launcher.controls().setPhase("source-control"));
       }
       // The editor mounting beneath the card never hides the step still running.
@@ -236,9 +236,11 @@ describe("Launcher Transition", () => {
     act(() => launcher.controls().begin("Test Project"));
     expect(status()).toBe("Opening Project…");
     launcher.setRoute("editor");
-    act(() => launcher.controls().ready("editor"));
     expect(status()).toBe("Preparing Editor…");
+    // The open usually settles first; the editor is still being prepared then.
     act(() => launcher.controls().settle());
+    expect(status()).toBe("Preparing Editor…");
+    act(() => launcher.controls().ready("editor"));
     act(() => launcher.controls().setPhase("source-control"));
     expect(status()).toBe("Ready");
   });
