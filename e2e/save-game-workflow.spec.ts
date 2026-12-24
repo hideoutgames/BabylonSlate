@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openMinimalTestProject } from "./minimal-project";
-import { openAssetFromBrowser, openTestProject } from "./open-test-project";
+import { expectNewAssetOpened, openAssetFromBrowser, openTestProject } from "./open-test-project";
 import { saveAllIfEnabled } from "./save-all";
 
 async function openSaveSettings(page: Page) {
@@ -20,8 +20,7 @@ test("Save Game authoring preserves field identity and project defaults through 
   await page.getByTestId("search-item-SaveGame").click();
   await page.getByTestId("new-asset-name").fill("PlayerProgress");
   await page.getByTestId("content-browser-new-asset-create").click();
-  await expect(page.getByTestId("content-browser-new-asset-dialog")).toHaveCount(0);
-  await openAssetFromBrowser(page, "assets/PlayerProgress.savegame.hasset");
+  await expectNewAssetOpened(page, "PlayerProgress");
   const workspace = page.getByTestId("document-workspace-save-game");
   await expect(workspace).toBeVisible();
   await expect(page.getByTestId("windows-menu")).toBeEnabled();

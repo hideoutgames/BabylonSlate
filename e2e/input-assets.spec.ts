@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openMinimalTestProject } from "./minimal-project";
+import { expectNewAssetOpened } from "./open-test-project";
 import { saveAllIfEnabled } from "./save-all";
 
 test(
@@ -11,12 +12,7 @@ test(
     await page.getByTestId("search-item-InputAxis").click();
     await page.getByTestId("new-asset-name").fill("CameraMove");
     await page.getByTestId("content-browser-new-asset-create").click();
-    await expect(
-      page.getByTestId("content-browser-new-asset-dialog"),
-    ).toHaveCount(0);
-    await page
-      .locator('[data-asset-path="assets/CameraMove.inputaxis.hasset"]')
-      .dblclick();
+    await expectNewAssetOpened(page, "CameraMove");
     const workspace = page.getByTestId("document-workspace-input-axis");
     await expect(workspace).toBeVisible();
     await expect(

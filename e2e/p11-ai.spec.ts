@@ -4,7 +4,7 @@ import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { openMinimalTestProject } from "./minimal-project";
-import { openMainScene, openTestProject } from "./open-test-project";
+import { expectNewAssetOpened, openMainScene, openTestProject } from "./open-test-project";
 import { pickCatalogItem } from "./pick-catalog-item";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
 import { saveAllIfEnabled } from "./save-all";
@@ -28,7 +28,7 @@ async function createAsset(
   await page.getByTestId(`search-item-${type}`).click();
   await page.getByTestId("new-asset-name").fill(name);
   await page.getByTestId("content-browser-new-asset-create").click();
-  await expect(page.getByTestId("content-browser-new-asset-dialog")).toHaveCount(0);
+  await expectNewAssetOpened(page, name);
 }
 
 async function placeActor(page: Page, itemId: string): Promise<void> {
@@ -196,7 +196,6 @@ test.describe("P11 behaviour tree and navigation acceptance", () => {
   }) => {
     await openTestProject(page);
     await createAsset(page, "BehaviourTree", "Patrol");
-    await page.locator('[data-asset-path="assets/Patrol.bt.hasset"]').dblclick();
     await expect(page.getByTestId("behaviour-tree-editor")).toBeVisible();
     await expect(page.getByTestId("bt-node-root")).toBeVisible();
 
@@ -234,7 +233,6 @@ test.describe("P11 behaviour tree and navigation acceptance", () => {
     // One box to draw: Stop is clicked in Play's first seconds, and a click waits for frames a software GPU is slow at.
     await openMinimalTestProject(page, undefined, { path: "/?test=1&previewThrow=1" });
     await createAsset(page, "BehaviourTree", "Patrol");
-    await page.locator('[data-asset-path="assets/Patrol.bt.hasset"]').dblclick();
     await expect(page.getByTestId("behaviour-tree-editor")).toBeVisible();
 
     await openMainScene(page);

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { closeProjectViaSettings } from "./close-project";
-import { closeSettings, openContentBrowser, openMainScene, openTestProject } from "./open-test-project";
+import { closeSettings, expectNewAssetOpened, openContentBrowser, openMainScene, openTestProject } from "./open-test-project";
 import { guidForPath } from "./material-graph";
 
 const STARTER_CONTENT_PLUGIN_GUID = "c0ffee00-0000-4000-8000-000000000001";
@@ -149,9 +149,8 @@ test.describe("P13 plugins", () => {
     await page.getByTestId("tree-row-Actor").click();
     await page.getByTestId("new-asset-name").fill("Hero");
     await page.getByTestId("content-browser-new-asset-create").click();
-    await expect(page.getByTestId("content-browser-new-asset-dialog")).toHaveCount(
-      0,
-    );
+    await expectNewAssetOpened(page, "Hero");
+    await openContentBrowser(page);
     const classPath = "plugins/shared-pack/assets/Hero.class.hasset";
     await expect(page.locator(`[data-asset-path="${classPath}"]`)).toBeVisible();
     const classGuid = await guidForPath(page, classPath);
