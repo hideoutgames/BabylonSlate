@@ -171,7 +171,7 @@ export function classVariableValueRows(input: {
       ...row,
       id: `${input.idPrefix}-var-${variable.id}${index ? `-${index}` : ""}`,
       testId: `class-variable-value-${variable.name}${index ? `-${index}` : ""}`,
-      ...("value" in row ? { defaultValue: defaults.get(row.id) } : {}),
+      ...("value" in row ? { defaultValue: defaults.get(row.id), inherits: true } : {}),
       ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, stored[variable.id], input.editors.schemas) }),
     } as PropertyRow));
   }

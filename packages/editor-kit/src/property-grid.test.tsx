@@ -421,6 +421,37 @@ describe("PropertyGrid", () => {
     expect(onMarginCommit).toHaveBeenCalledWith([0, 0, 0, 0]);
   });
 
+  it("greys a field that follows a value set elsewhere, and offers Reset only once it has its own", () => {
+    const onReset = vi.fn(), onChange = vi.fn();
+    const rows = (value: number, overridden?: boolean): PropertyRow[] => [
+      { id: "own", kind: "number", label: "Own", value, defaultValue: 1, onChange },
+      { id: "class", kind: "number", label: "Class", value, defaultValue: 1, inherits: true, onChange },
+      { id: "scene", kind: "number", label: "Scene", value, defaultValue: 1, inherits: true, overridden, onReset, onChange },
+    ];
+    const followed = (id: string) => screen.getByTestId(`property-row-${id}`).hasAttribute("data-inherited");
+    const reset = (id: string) => screen.getByTestId<HTMLButtonElement>(`property-${id}-reset`);
+    const { container, rerender } = render(<PropertyGrid rows={rows(1, false)} />);
+    // Only a row that follows something is greyed at its default; it stays editable and says nothing.
+    expect(["own", "class", "scene"].map(followed)).toEqual([false, true, true]);
+    expect(["own", "class", "scene"].map((id) => reset(id).disabled)).toEqual([true, true, true]);
+    expect(screen.getByLabelText("Class")).toHaveProperty("disabled", false);
+    expect(container.textContent).toBe("OwnClassScene");
+    // A host that stores its overrides keeps one that equals the inherited value.
+    rerender(<PropertyGrid rows={rows(1, true)} />);
+    expect(["class", "scene"].map(followed)).toEqual([true, false]);
+    fireEvent.click(reset("scene"));
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    rerender(<PropertyGrid rows={rows(2, true)} />);
+    expect(["class", "scene"].map(followed)).toEqual([false, false]);
+    fireEvent.click(reset("class"));
+    expect(onChange).toHaveBeenLastCalledWith(1);
+    // Read-only, it still shows which values are its own, without Reset.
+    rerender(<PropertyGrid rows={rows(1, false)} readOnly />);
+    expect(["own", "class", "scene"].map(followed)).toEqual([false, true, true]);
+    expect(screen.queryByTestId("property-scene-reset")).toBeNull();
+  });
+
   it("omits reset for rows without a default", () => {
     render(
       <PropertyGrid

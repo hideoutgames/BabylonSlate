@@ -11,6 +11,7 @@ import {
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import type { ScaleLink } from "./linked-scale";
+import { followingRows } from "./override-row";
 
 type Pair = "translation" | "scale" | "shear" | "pivot";
 const PAIRS: ReadonlyArray<{ key: Pair; label: string; unit?: string }> = [
@@ -126,7 +127,8 @@ export function componentRenderTransformPropertyRows(
 ): PropertyRow[] {
   if (!hasComponentRenderTransform(component.classId)) return [];
   const current = renderTransformOf(component.properties.renderTransform);
-  return rows(`${actorId}-${component.id}`, "", [current], (patch) =>
+  const own = rows(`${actorId}-${component.id}`, "", [current], (patch) =>
     update("renderTransform", normalizeRenderTransform({ ...current, ...patch(current, 0) })), options.scaleLink,
     renderTransformOf(options.template?.properties.renderTransform));
+  return options.template ? followingRows(own) : own;
 }

@@ -1,5 +1,5 @@
-import { afterEach, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import {
   createDefaultSceneSettings,
@@ -10,6 +10,7 @@ import {
   normalizeShadowSettings,
   resolveRenderSettings,
   type ProjectDocument,
+  type SceneSettings,
 } from "@haptic/core";
 import { humanizePropertyLabel } from "@haptic/editor-kit";
 import {
@@ -19,6 +20,11 @@ import {
   type RenderingSettingsSection,
 } from "./rendering-settings-sections";
 import { ShadowSettingsFields } from "./shadow-settings-fields";
+
+// Base UI dispatches PointerEvent when activating its native switch input.
+if (typeof window.PointerEvent === "undefined") {
+  window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+}
 
 afterEach(cleanup);
 
@@ -58,9 +64,8 @@ const sceneContext: RenderingSceneContext = {
   render: renderSettings,
   settings: createDefaultSceneSettings(),
   setSettings: () => {},
-  environmentRows: <label>Environment Source</label>,
-  lutControl: (control) => <button type="button" id={control.id}>None</button>,
-  lutName: () => "None",
+  environmentRows: [{ id: "scene-environment-source", kind: "enum", label: "Environment Source", value: "none", options: [], onChange: () => {} }],
+  lut: () => ({ onPick: () => {} }),
 };
 
 function labels(node: ReactNode): string[] {
@@ -96,16 +101,54 @@ it("keeps Scalability and the device's Shadows out of Project Settings → Rende
   expect(labels(<ShadowSettingsFields device={deviceShadows} onChange={() => {}} />)).not.toContain("Shadow Filter");
 });
 
-it("shows this device's Shadows and the project's shadow defaults behind a Scene's Shadows overrides", () => {
+it("follows this device's Shadows and the project's shadow defaults until a Scene overrides a field", () => {
   const shadows = RENDERING_SETTINGS_SECTIONS.find((section) => section.id === "shadows")!;
-  render(<>{shadows.scene!.render({ ...sceneContext, settings: { ...createDefaultSceneSettings(), shadowOverrides: { cascades: 2, normalBias: 0.5 } } })}</>);
-  expect(screen.getByText("Device Setting: 321.")).toBeTruthy();
-  expect(screen.getByText(`Scene Override. Device: ${deviceShadows.cascades}.`)).toBeTruthy();
-  expect(screen.getAllByText("Reset to Device")).toHaveLength(1);
-  // The project's fields inherit the project's defaults, not the device's.
-  expect(screen.getByText("Project Setting: Contact Hardening (PCSS).")).toBeTruthy();
-  expect(screen.getByText("Scene Override. Project: 0.02.")).toBeTruthy();
-  expect(screen.getAllByText("Reset to Project")).toHaveLength(1);
+  const changed = vi.fn();
+  render(<>{shadows.scene!.render({ ...sceneContext, setSettings: changed, settings: { ...createDefaultSceneSettings(), shadowOverrides: { cascades: 2, normalBias: 0.5 } } })}</>);
+  const row = (key: string) => screen.getByTestId(`property-row-scene-shadow-${key}`);
+  // The device's, and the project's (not the device's) for the fields the project owns.
+  expect(screen.getByLabelText<HTMLInputElement>("Shadow Distance").value).toBe("321");
+  expect(screen.getByLabelText("Shadow Filter").textContent).toContain("Contact Hardening (PCSS)");
+  for (const key of ["distance", "filter"]) expect(row(key).hasAttribute("data-inherited")).toBe(true);
+  for (const key of ["cascades", "normalBias"]) expect(row(key).hasAttribute("data-inherited")).toBe(false);
+  expect(screen.getAllByRole<HTMLButtonElement>("button", { name: /^Reset / }).filter((button) => !button.disabled).map((button) => button.getAttribute("aria-label")))
+    .toEqual(["Reset Shadow Cascades", "Reset Shadow Normal Bias"]);
+  fireEvent.click(screen.getByRole("button", { name: "Reset Shadow Normal Bias" }));
+  expect(changed.mock.lastCall![0].shadowOverrides).toEqual({ cascades: 2 });
+});
+
+/** The scene's Post-Processing rows, as the Scene Inspector draws them, over `effects`. */
+function renderEffects(effects: Partial<typeof DEFAULT_RENDER_EFFECTS>, effectsOverrides: SceneSettings["effectsOverrides"]) {
+  const changed = vi.fn();
+  const section = RENDERING_SETTINGS_SECTIONS.find((entry) => entry.id === "postProcessing")!;
+  render(<>{section.scene!.render({
+    ...sceneContext, setSettings: changed,
+    render: { ...renderSettings, effects: { ...DEFAULT_RENDER_EFFECTS, ...effects } },
+    settings: { ...createDefaultSceneSettings(), effectsOverrides },
+  })}</>);
+  return () => changed.mock.lastCall![0].effectsOverrides as SceneSettings["effectsOverrides"];
+}
+
+it("overrides one Post-Processing field of a group and drops the group with its last override", () => {
+  const stored = renderEffects({ bloom: on(DEFAULT_RENDER_EFFECTS.bloom) }, { bloom: { weight: 0.5 } });
+  const row = (suffix: string) => screen.getByTestId(`property-row-scene-effects-${suffix}`);
+  expect(row("bloom-weight").hasAttribute("data-inherited")).toBe(false);
+  expect(row("bloom-threshold").hasAttribute("data-inherited")).toBe(true);
+  fireEvent.change(screen.getByLabelText("Bloom Threshold"), { target: { value: "0.4" } });
+  fireEvent.blur(screen.getByLabelText("Bloom Threshold"));
+  expect(stored()).toEqual({ bloom: { weight: 0.5, threshold: 0.4 } });
+  fireEvent.click(screen.getByRole("button", { name: "Reset Bloom Weight" }));
+  expect(stored()).toEqual({});
+});
+
+it("picks Neutral tone mapping with a Scene's Scene Linear, whose rows are disabled until then", async () => {
+  const stored = renderEffects({ toneMapping: "none" }, {});
+  expect(screen.getByLabelText("Exposure")).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByLabelText("Color Pipeline"));
+  const linear = await screen.findByRole("option", { name: "Scene Linear" });
+  fireEvent.pointerDown(linear);
+  fireEvent.click(linear);
+  await waitFor(() => expect(stored()).toEqual({ colorPipeline: { mode: "sceneLinear" }, toneMapping: "neutral" }));
 });
 
 it.each(overridable)("shows every %s field of its owner as a Scene override, in the same order", (_title, section) => {

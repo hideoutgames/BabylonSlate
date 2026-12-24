@@ -607,17 +607,14 @@ describe("Inspector prefab component details", () => {
   it("shows inherited Actor Defaults and writes only overrides", async () => {
     classState.parentClass = "Quiet";
     renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
-    await waitFor(() =>
-      expect(screen.getByTestId("property-eventTick").textContent).toContain("Inherit (Disabled)"),
-    );
+    const eventTick = screen.getByTestId("property-eventTick");
+    await waitFor(() => expect(eventTick.getAttribute("aria-checked")).toBe("false"));
+    expect(screen.getByTestId("property-row-eventTick").hasAttribute("data-inherited")).toBe(true);
     const hit = screen.getByTestId("property-generateHitEvents");
     expect(hit.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(hit);
     expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults).toEqual({ generateHitEvents: true });
-    fireEvent.click(screen.getByTestId("property-eventTick"));
-    const enabled = await screen.findByRole("option", { name: "Enabled" });
-    fireEvent.pointerDown(enabled);
-    fireEvent.click(enabled);
+    fireEvent.click(eventTick);
     await waitFor(() =>
       expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults).toEqual({ eventTick: "enabled" }),
     );

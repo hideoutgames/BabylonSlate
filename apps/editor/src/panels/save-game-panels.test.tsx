@@ -332,8 +332,10 @@ describe("Save Games linked to a Data Definition", () => {
     view.rerender(editor());
     expect(within(screen.getByRole("tree", { name: "Save Fields" })).getByText("Gold")).toBeTruthy();
     expect(screen.getByTestId("property-default-coins-id-Default Value")).toHaveProperty("value", "40");
-    fireEvent.click(screen.getByTestId("save-game-reset-default"));
+    fireEvent.click(screen.getByRole("button", { name: "Reset Default Value" }));
     await waitFor(() => expect(harness.definition.defaults).toEqual({}));
+    view.rerender(editor());
+    expect(screen.getByTestId("property-row-default-coins-id-Default Value").hasAttribute("data-inherited")).toBe(true);
   });
 
   it("asks before replacing a Save Game's own fields, and keeps the linked fields when unlinked", async () => {

@@ -388,10 +388,12 @@ function templatedPropertySections(
   const templated = (section: keyof ComponentPropertySections): PropertyRow[] =>
     withPropertyDefaults(own[section], template.classId, template.properties, false).map((row) => {
       const same = shared.get(row.id);
-      const { onChange } = row as { onChange?: (value: unknown) => void };
-      if (!onChange || same?.kind !== row.kind || same.value === undefined || !resetsToClass(component, row)) return row;
+      const { onChange, defaultValue } = row as { onChange?: (value: unknown) => void; defaultValue?: unknown };
+      if (!onChange || same?.kind !== row.kind || same.value === undefined || !resetsToClass(component, row))
+        return defaultValue === undefined ? row : { ...row, inherits: true };
       return {
         ...row,
+        inherits: true,
         defaultValue: same.value,
         onChange: (value: unknown) => {
           stored = new Map();

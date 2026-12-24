@@ -30,26 +30,26 @@ function renderRows(overrides: Record<string, number[]>) {
 }
 
 describe("Particle component Parameters rows", () => {
-  it("shows each System parameter at its default and overrides it when checked or edited", () => {
+  it("follows each System parameter's default until it is edited", () => {
     const update = renderRows({});
     const heat = screen.getByTestId("property-actor-sparks-parameter-Heat") as HTMLInputElement;
     expect(heat.value).toBe("2");
-    expect((screen.getByRole("checkbox", { name: "Override Heat" }) as HTMLElement).getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Override Heat" }));
-    expect(update).toHaveBeenLastCalledWith("parameterOverrides", { Heat: [2] });
+    expect(screen.getByTestId("property-row-actor-sparks-parameter-Heat").hasAttribute("data-inherited")).toBe(true);
+    expect(screen.getByRole("button", { name: "Reset Heat" })).toHaveProperty("disabled", true);
     fireEvent.change(heat, { target: { value: "3" } });
     fireEvent.blur(heat);
     expect(update).toHaveBeenLastCalledWith("parameterOverrides", { Heat: [3] });
   });
 
-  it("edits an override and drops it when Override is cleared, keeping the others", () => {
+  it("edits an override and drops it on Reset, keeping the others", () => {
     const update = renderRows({ Heat: [5], Gone: [1] });
     const heat = screen.getByTestId("property-actor-sparks-parameter-Heat") as HTMLInputElement;
     expect(heat.value).toBe("5");
     fireEvent.change(heat, { target: { value: "7" } });
     fireEvent.blur(heat);
     expect(update).toHaveBeenLastCalledWith("parameterOverrides", { Heat: [7], Gone: [1] });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Override Heat" }));
+    expect(screen.getByTestId("property-row-actor-sparks-parameter-Heat").hasAttribute("data-inherited")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reset Heat" }));
     // An override for a name the System no longer declares stays.
     expect(update).toHaveBeenLastCalledWith("parameterOverrides", { Gone: [1] });
   });

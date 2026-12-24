@@ -1,4 +1,4 @@
-import { MultilineTextField } from "@haptic/editor-kit";
+import { MultilineTextField, type ValueInheritance } from "@haptic/editor-kit";
 import { Field } from "@haptic/ui/components/field";
 import { useTextEditorTab } from "../lib/use-text-editor-tab";
 import type { TextField } from "../services/text-editor-bindings";
@@ -8,7 +8,7 @@ import type { TextField } from "../services/text-editor-bindings";
  * Class / Prefab Inspectors: edited in place, or full size in a Text Editor tab.
  * Hosts key it by the component (and actor), so a selection change remounts it.
  */
-export function ComponentTextField({ field, id, markup = false, value, disabled }: {
+export function ComponentTextField({ field, id, markup = false, value, disabled, inheritance }: {
   /** The component within its document: the inline field and its Text Editor tab both write through it. */
   field: Extract<TextField, { kind: "scene-component" | "prefab-component" }>;
   /** The inline editor's id; also the field's test id. */
@@ -17,6 +17,8 @@ export function ComponentTextField({ field, id, markup = false, value, disabled 
   markup?: boolean;
   value: string;
   disabled?: boolean;
+  /** How the text follows its Class's. */
+  inheritance?: ValueInheritance;
 }) {
   const { openInTab, commit: onChange } = useTextEditorTab({
     field,
@@ -32,6 +34,7 @@ export function ComponentTextField({ field, id, markup = false, value, disabled 
         label="Text"
         markup={markup}
         disabled={disabled}
+        inheritance={inheritance}
         value={value}
         onChange={onChange}
         onOpenInTab={openInTab}

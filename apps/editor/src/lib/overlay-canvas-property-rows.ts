@@ -19,6 +19,7 @@ import {
 import type { PropertyRow, Vector3Value } from "@haptic/editor-kit";
 import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
 import type { OverlayLaidOut } from "./overlay-laid-out";
+import { followingRows } from "./override-row";
 import { overlaySizeEdit, overlaySizeItem, overlaySizeOwner, withOverlaySizeEdit } from "./overlay-size-rows";
 
 /**
@@ -129,14 +130,14 @@ export function overlayCanvasPropertyRows(actors: readonly SerializedActor[], lo
         if (preset) each((actor) => withCanvasSlot(actor, anchorFields(preset.min, preset.max)));
       },
     },
-    vectorRow("actor-canvas-anchor-min", "Anchor Min", slots.map((slot) => [slot.anchorMin[0], slot.anchorMin[1], 0]), [rootDefault.anchorMin[0], rootDefault.anchorMin[1], 0],
+    ...followingRows([vectorRow("actor-canvas-anchor-min", "Anchor Min", slots.map((slot) => [slot.anchorMin[0], slot.anchorMin[1], 0]), [rootDefault.anchorMin[0], rootDefault.anchorMin[1], 0],
       (actor, slot, value) => value[0] === rootDefault.anchorMin[0] && value[1] === rootDefault.anchorMin[1] && slot.anchorMax[0] === rootDefault.anchorMax[0] && slot.anchorMax[1] === rootDefault.anchorMax[1]
         ? resetAnchors(actor) : withCanvasSlot(actor, anchorFields(value, [Math.max(value[0], slot.anchorMax[0]), Math.max(value[1], slot.anchorMax[1])])),
       "Where its anchors start, as fractions of the canvas from its top-left corner."),
     vectorRow("actor-canvas-anchor-max", "Anchor Max", slots.map((slot) => [slot.anchorMax[0], slot.anchorMax[1], 0]), [rootDefault.anchorMax[0], rootDefault.anchorMax[1], 0],
       (actor, slot, value) => value[0] === rootDefault.anchorMax[0] && value[1] === rootDefault.anchorMax[1] && slot.anchorMin[0] === rootDefault.anchorMin[0] && slot.anchorMin[1] === rootDefault.anchorMin[1]
         ? resetAnchors(actor) : withCanvasSlot(actor, anchorFields([Math.min(value[0], slot.anchorMin[0]), Math.min(value[1], slot.anchorMin[1])], value)),
-      "Where its anchors end; above Anchor Min on an axis, it stretches between them."),
+      "Where its anchors end; above Anchor Min on an axis, it stretches between them.")]),
   ];
   if (!sized.every(Boolean)) return rows;
   rows.push(...offsetRows(actors, slots, context, update, ids, indexOf));

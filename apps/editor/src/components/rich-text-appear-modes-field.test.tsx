@@ -31,10 +31,10 @@ describe("RichTextAppearModesField", () => {
 
   it("resets to the supplied prefab modes or Off for class defaults", () => {
     const onChange = vi.fn();
-    const { rerender } = render(<RichTextAppearModesField value={["scale"]} defaultValue={["fade"]} onChange={onChange} />);
+    const { rerender } = render(<RichTextAppearModesField value={["scale"]} inheritedValue={["fade"]} onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Reset Appear Modes" }));
     expect(onChange).toHaveBeenLastCalledWith(["fade"]);
-    rerender(<RichTextAppearModesField value={["fade"]} defaultValue={["fade"]} onChange={onChange} />);
+    rerender(<RichTextAppearModesField value={["fade"]} inheritedValue={["fade"]} onChange={onChange} />);
     expect(screen.getByRole("button", { name: "Reset Appear Modes" })).toHaveProperty("disabled", true);
     rerender(<RichTextAppearModesField value={["fade"]} onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Reset Appear Modes" }));

@@ -12,8 +12,7 @@ import {
   type ShadowProjectSettings,
   type ShadowSettings,
 } from "@haptic/core";
-import { LabelHint, NumberField } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
+import { LabelHint, NumberField, type PropertyRow } from "@haptic/editor-kit";
 import { Switch } from "@haptic/ui/components/switch";
 import {
   FieldDescription,
@@ -30,6 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@haptic/ui/components/select";
+import { settingOverrideRow, withoutOverride, type SettingControl } from "../lib/override-row";
 import { settingReset, type SettingReset } from "../lib/setting-reset";
 import { SettingsField } from "./settings-field";
 
@@ -49,6 +49,21 @@ const options: Partial<Record<keyof ShadowSettings, Record<string, string>>> = {
   },
 };
 type ShadowFieldKey = Exclude<keyof ShadowSettings, "profile" | "preset">;
+const toggles: ReadonlySet<ShadowFieldKey> = new Set(["enabled", "autoBias", "reflections"]);
+/** Counts size the shadow atlas; the rest are world units or fractions. */
+const counts: ReadonlySet<ShadowFieldKey> = new Set(["cascades", "maxLocalLights"]);
+
+function shadowControl(key: ShadowFieldKey): SettingControl {
+  if (toggles.has(key)) return { kind: "toggle" };
+  const choices = options[key];
+  if (choices) return { kind: "select", options: choices };
+  return {
+    kind: "number",
+    limits: key in SHADOW_LIMITS ? SHADOW_LIMITS[key as keyof typeof SHADOW_LIMITS] : [0, 2048],
+    step: key === "distance" || counts.has(key) ? 1 : 0.0001,
+    rebuilds: counts.has(key),
+  };
+}
 
 /**
  * The device's fields (Scalability), then the project's (`SHADOW_PROJECT_FIELDS`). `hint` is the label's tooltip and
@@ -143,57 +158,54 @@ export const SHADOW_SETTINGS_SEARCH_TEXT = [
   ...fields.map(({ label, hint }) => (hint ? `${label} ${hint}` : label)),
 ].join(" ");
 
+const shownFields = (settings: ShadowSettings) =>
+  fields.filter(({ key }) => key === "enabled" || (settings.enabled && (key !== "maxLocalLights" || settings.localLightMode === "manual")));
+
+/** Live state that stays visible: what Auto currently allows. */
+const autoBudgetStatus = (key: ShadowFieldKey, settings: ShadowSettings) =>
+  key === "localLightMode" && settings.localLightMode === "auto"
+    ? `Current Auto Budget: ${SHADOW_CAPACITY_PROFILES[settings.profile].autoLocalLights} local shadow lights.`
+    : undefined;
+
 /**
- * Shadows in one of three places. With `device` alone: this device's Shadows (Engine Settings → Scalability), without
- * the project's fields. With `project` alone: the project's shadow defaults (Project Settings → Rendering). With
- * `overrides`: a Scene's overrides of every field (Scene Inspector), where `device` is what the Scene inherits (the
- * project's render settings with this device's Scalability), so each row shows the project's or the device's value
- * behind its override.
+ * Shadows in one of two places. With `device`: this device's Shadows (Engine Settings → Scalability), without the
+ * project's fields. With `project`: the project's shadow defaults (Project Settings → Rendering).
  */
 export function ShadowSettingsFields({
   device,
   project,
-  overrides,
   onChange,
   hideTitle = false,
 }: {
   device?: Partial<ShadowSettings>;
   project?: ShadowProjectSettings;
-  overrides?: ShadowOverrides;
   onChange: (value: ShadowOverrides) => void;
   hideTitle?: boolean;
 }) {
-  const scope = overrides !== undefined ? "scene" : project !== undefined ? "project" : "device";
-  const scene = scope === "scene";
-  const defaults = normalizeShadowSettings(scope === "project" ? normalizeShadowProjectSettings(project) : device);
-  const effective = resolveShadowSettings(defaults, overrides);
-  const patch = (
-    key: keyof ShadowSettings,
-    value: string | number | boolean,
-    selectManual = false,
-  ) => {
+  const scope = project !== undefined ? "project" : "device";
+  const settings = normalizeShadowSettings(scope === "project" ? normalizeShadowProjectSettings(project) : device);
+  const patch = (key: ShadowFieldKey, value: string | number | boolean) => {
     if (scope === "project") {
       onChange({ ...normalizeShadowProjectSettings(project), [key]: value });
       return;
     }
     onChange({
-      ...(scene ? overrides : splitShadowOverrides(defaults).scalability),
+      ...splitShadowOverrides(settings).scalability,
       [key]: value,
-      ...(selectManual ? { localLightMode: "manual" as const } : {}),
-      ...(!scene ? { preset: "custom" as const } : {}),
+      ...(key === "maxLocalLights" ? { localLightMode: "manual" as const } : {}),
+      preset: "custom" as const,
     });
   };
   /** The project's fields go back to the engine's values, a device's to its quality level (and so do all of them once the last is back). */
-  const reset = (key: ShadowFieldKey): SettingReset | undefined => {
-    if (scene) return undefined;
+  const reset = (key: ShadowFieldKey): SettingReset => {
     if (isShadowProjectField(key)) {
-      return settingReset<string | number | boolean>(effective[key], DEFAULT_SHADOW_PROJECT_SETTINGS[key], (value) => patch(key, value));
+      return settingReset<string | number | boolean>(settings[key], DEFAULT_SHADOW_PROJECT_SETTINGS[key], (value) => patch(key, value));
     }
-    const level = SHADOW_PROFILES[effective.profile];
-    return settingReset<string | number | boolean>(effective[key], level[key], (value) => {
-      const next = { ...splitShadowOverrides(defaults).scalability, [key]: value };
+    const level = SHADOW_PROFILES[settings.profile];
+    return settingReset<string | number | boolean>(settings[key], level[key], (value) => {
+      const next = { ...splitShadowOverrides(settings).scalability, [key]: value };
       const restored = Object.entries(level).every(([field, expected]) => next[field as keyof typeof next] === expected);
-      onChange({ ...next, preset: restored ? effective.profile : "custom" });
+      onChange({ ...next, preset: restored ? settings.profile : "custom" });
     });
   };
   return (
@@ -202,113 +214,56 @@ export function ShadowSettingsFields({
         Shadows
       </FieldLegend>
       <FieldGroup className="gap-2">
-        {fields.map(({ key, label, hint }) => {
+        {shownFields(settings).map(({ key, label, hint }) => {
           // Each owner's page shows its own fields; a Scene overrides both.
-          if (scope === "device" && isShadowProjectField(key)) return null;
-          if (scope === "project" && !isShadowProjectField(key)) return null;
-          if (key !== "enabled" && !effective.enabled) return null;
-          if (key === "maxLocalLights" && effective.localLightMode !== "manual")
-            return null;
+          if (isShadowProjectField(key) !== (scope === "project")) return null;
           const id = `${scope}-shadow-${key}`;
-          const overridden = overrides !== undefined && Object.hasOwn(overrides, key);
-          const choices = options[key];
-          const limits =
-            key in SHADOW_LIMITS
-              ? SHADOW_LIMITS[key as keyof typeof SHADOW_LIMITS]
-              : [0, 2048];
-          // Live state stays visible: the inherited value behind a scene row (the project's or this device's), as its
-          // control shows it, and the current Auto budget.
-          const owner = isShadowProjectField(key) ? "Project" : "Device";
-          const inheritedValue = defaults[key];
-          const shown = choices ? choices[String(inheritedValue)] ?? String(inheritedValue)
-            : typeof inheritedValue === "boolean" ? (inheritedValue ? "On" : "Off") : String(inheritedValue);
-          const status = [
-            scene ? `${overridden ? `Scene Override. ${owner}` : `${owner} Setting`}: ${shown}.` : "",
-            key === "localLightMode" && effective.localLightMode === "auto"
-              ? `Current Auto Budget: ${SHADOW_CAPACITY_PROFILES[effective.profile].autoLocalLights} local shadow lights.`
-              : "",
-          ].filter(Boolean).join(" ");
+          const control = shadowControl(key);
+          const value = settings[key];
+          const status = autoBudgetStatus(key, settings);
           const describedBy = [hint ? `${id}-description` : "", status ? `${id}-status` : ""].filter(Boolean).join(" ") || undefined;
           const fieldLabel = <FieldLabel htmlFor={id}>{label}</FieldLabel>;
           return (
             <SettingsField key={key} name={label} dependent={key === "maxLocalLights"} reset={reset(key)}>
-              <div className="flex items-center justify-between gap-2">
-                {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
-                {scene ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`${overridden ? "Reset" : "Override"} ${label}`}
-                    onClick={() => {
-                      if (!overridden) {
-                        patch(key, effective[key]);
-                        return;
-                      }
-                      const next = { ...overrides };
-                      delete next[key];
-                      onChange(next);
-                    }}
-                  >
-                    {overridden ? `Reset to ${owner}` : "Override"}
-                  </Button>
-                ) : null}
-              </div>
-              {key === "enabled" || key === "autoBias" || key === "reflections" ? (
+              {hint ? <LabelHint hint={hint}>{fieldLabel}</LabelHint> : fieldLabel}
+              {control.kind === "toggle" ? (
                 <Switch
                   id={id}
                   aria-describedby={describedBy}
-                  checked={effective[key]}
-                  disabled={scene && !overridden}
-                  onCheckedChange={(value) => patch(key, value)}
+                  checked={value === true}
+                  onCheckedChange={(next) => patch(key, next)}
                 />
-              ) : choices ? (
+              ) : control.kind === "select" ? (
                 <Select
-                  value={String(effective[key])}
-                  disabled={scene && !overridden}
-                  onValueChange={(value) => {
-                    if (value)
-                      patch(
-                        key,
-                        typeof effective[key] === "number"
-                          ? Number(value)
-                          : value,
-                      );
+                  value={String(value)}
+                  onValueChange={(next) => {
+                    if (next) patch(key, typeof value === "number" ? Number(next) : next);
                   }}
                 >
                   <SelectTrigger id={id} aria-describedby={describedBy}>
-                    <SelectValue>{choices[String(effective[key])]}</SelectValue>
+                    <SelectValue>{control.options[String(value)]}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      {Object.entries(choices).map(([value, name]) => (
-                        <SelectItem key={value} value={value}>
+                      {Object.entries(control.options).map(([option, name]) => (
+                        <SelectItem key={option} value={option}>
                           {name}
                         </SelectItem>
                       ))}
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-              ) : (
+              ) : control.kind === "number" ? (
                 <NumberField
                   id={id}
                   aria-describedby={describedBy}
-                  value={Number(effective[key])}
-                  min={limits[0]}
-                  max={limits[1]}
-                  step={
-                    key === "distance" ||
-                    key === "cascades" ||
-                    key === "maxLocalLights"
-                      ? 1
-                      : 0.0001
-                  }
-                  disabled={scene && !overridden}
-                  onChange={(value) =>
-                    patch(key, value, key === "maxLocalLights")
-                  }
+                  value={Number(value)}
+                  min={control.limits[0]}
+                  max={control.limits[1]}
+                  step={control.step}
+                  onChange={(next) => patch(key, next)}
                 />
-              )}
+              ) : null}
               {hint ? (
                 <FieldDescription id={`${id}-description`} className="sr-only">{hint}</FieldDescription>
               ) : null}
@@ -319,4 +274,23 @@ export function ShadowSettingsFields({
       </FieldGroup>
     </FieldSet>
   );
+}
+
+/**
+ * A Scene's shadows, every field. `inherited` is what the Scene follows: the project's render settings with this
+ * device's Scalability, so each row follows the project or the device, whichever owns it.
+ */
+export function shadowOverrideRows({ inherited, overrides, onChange }: {
+  inherited: Partial<ShadowSettings> | undefined;
+  overrides: ShadowOverrides;
+  onChange: (overrides: ShadowOverrides) => void;
+}): PropertyRow[] {
+  const followed = normalizeShadowSettings(inherited);
+  const effective = resolveShadowSettings(followed, overrides);
+  return shownFields(effective).map(({ key, label, hint }) => settingOverrideRow({
+    id: `scene-shadow-${key}`, label, hint, status: autoBudgetStatus(key, effective), control: shadowControl(key),
+    value: effective[key], inherited: followed[key], overridden: Object.hasOwn(overrides, key),
+    write: (value) => onChange({ ...overrides, [key]: value, ...(key === "maxLocalLights" ? { localLightMode: "manual" as const } : {}) }),
+    reset: () => onChange(withoutOverride(overrides, key)),
+  }));
 }

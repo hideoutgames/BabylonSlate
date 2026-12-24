@@ -468,6 +468,8 @@ export function AnimationEditor({
       unit: "ms",
       value: animation.durationMs,
       defaultValue: animation.clipDurationMs,
+      // The imported clip's, until it has its own.
+      inherits: animation.clipDurationMs !== undefined,
       min: 1,
       disabled: !onChange,
       onChange: (durationMs) =>

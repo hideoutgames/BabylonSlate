@@ -3,6 +3,7 @@ import { Field, FieldDescription, FieldLabel } from "@haptic/ui/components/field
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { EntryListEditor } from "./entry-list-editor";
 import { ResetButton } from "./reset-button";
+import { inheritedEditorProps, inheritedLabelProps } from "./value-inheritance";
 
 export type ArrayPropertyOption<T> = {
   /** Stable identity used by the picker; values may be strings, numbers, or objects. */
@@ -25,6 +26,8 @@ export type ArrayPropertyProps<T> = {
   minItems?: number;
   maxItems?: number;
   defaultValue?: readonly T[];
+  /** `defaultValue` is set elsewhere (a Class's): the list is slightly greyed until it differs (`PropertyRow.inherits`). */
+  inherits?: boolean;
   description?: string;
   emptyLabel?: string;
   itemLabel?: string;
@@ -37,7 +40,7 @@ export type ArrayPropertyProps<T> = {
 export function ArrayProperty<T>({
   label, value, options, onChange, isEqual = Object.is, unique = false,
   isOptionAllowed, minItems = 0, maxItems = Number.POSITIVE_INFINITY,
-  defaultValue, description, emptyLabel = "None", itemLabel = "Item",
+  defaultValue, inherits = false, description, emptyLabel = "None", itemLabel = "Item",
   addLabel = "Add Item", disabled = false, "data-testid": testId = "array-property",
 }: ArrayPropertyProps<T>) {
   const id = useId();
@@ -83,11 +86,12 @@ export function ArrayProperty<T>({
   };
 
   return (
-    <Field data-testid={testId} data-disabled={disabled || undefined} aria-labelledby={`${id}-label`} className="gap-1">
-      <div className="flex min-w-0 items-center gap-1">
+    <Field data-testid={testId} data-disabled={disabled || undefined} aria-labelledby={`${id}-label`} className="gap-1"
+      {...inheritedEditorProps(inherits ? { overridden: !atDefault, onReset: () => {} } : undefined)}>
+      <div className="flex min-w-0 items-center gap-1" {...inheritedLabelProps}>
         <FieldLabel id={`${id}-label`} className="min-w-0 flex-1">{label}</FieldLabel>
         {defaultValue !== undefined ? <ResetButton
-          name={label} disabled={disabled || atDefault} onClick={() => change([...defaultValue])}
+          name={label} data-row-reset="" disabled={disabled || atDefault} onClick={() => change([...defaultValue])}
         /> : null}
       </div>
       <fieldset disabled={disabled} className="min-w-0">

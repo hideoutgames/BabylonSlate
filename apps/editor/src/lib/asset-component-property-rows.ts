@@ -200,7 +200,7 @@ export function codeComponentPropertyRows(
     built.forEach((row, index) => rows.push({
       ...row,
       id: rowId(actorId, component.id, `${name}${index ? `-${index}` : ""}`),
-      ...(resets[index] && "value" in resets[index]! ? { defaultValue: resets[index]!.value } : {}),
+      ...(resets[index] && "value" in resets[index]! ? { defaultValue: resets[index]!.value, inherits: true } : {}),
     } as PropertyRow));
   }
   return rows;

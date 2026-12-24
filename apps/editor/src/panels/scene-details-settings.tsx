@@ -19,7 +19,6 @@ import {
   normalizeRenderEffectsOverrides,
   normalizeScenePostProcessStack,
   normalizeSceneLayerPostProcessStack,
-  resolveRenderEffectsSettings,
   type ProjectDocument,
   type RenderSettings,
   type SerializedScene,
@@ -156,7 +155,6 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
     ? matches("Scene Layer Post-Processing Post-Process Passes Material Entry ID Enabled")
     : matches("Post-Process Passes Material Entry ID Enabled Scalable Resolution");
   const projectRender = projectDocument?.settings.render;
-  const effectsOverrides = scene.settings.effectsOverrides ?? {};
   const setEffectsLut = (lutTextureGuid: string | null) =>
     changeScene((current) => {
       const currentOverrides = current.settings.effectsOverrides ?? {};
@@ -171,7 +169,6 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
         },
       };
     });
-  const assetName = (guid: string | null) => (guid ? pickerAssets.find((entry) => entry.guid === guid)?.name ?? "Missing Asset" : "None");
   // The Project Settings → Rendering sections a Scene overrides, in their order there; none in a Scene Layer.
   const overrideSections = overlay ? [] : RENDERING_SETTINGS_SECTIONS.filter((section) =>
     section.scene && section.available?.(projectRender) !== false && matches(`${section.title} ${section.scene.searchText}`));
@@ -179,29 +176,11 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
     render: renderSettings,
     settings: scene.settings,
     setSettings: (settings) => changeScene((current) => ({ ...current, settings })),
-    environmentRows: <PropertyGrid rows={settingsRows.filter((row) => ENVIRONMENT_ROW_IDS.has(row.id))} />,
-    lutName: assetName,
-    lutControl: (control) => {
-      const guid = resolveRenderEffectsSettings(projectRender?.effects, effectsOverrides).colorGrading.lutTextureGuid;
-      const asset = guid ? pickerAssets.find((entry) => entry.guid === guid) : undefined;
-      return (
-        <AssetPickerControl value={guid}>
-          <Button
-            type="button"
-            id={control.id}
-            variant="outline"
-            size="sm"
-            className="w-full min-w-0 justify-start pointer-coarse:min-h-[var(--touch-control)]"
-            aria-describedby={control.describedBy}
-            disabled={control.disabled}
-            data-testid={control.id}
-            onClick={() => setEffectsLutPickOpen(true)}
-          >
-            {selectedPickerIdentity(assetRowIdentity(asset))}
-          </Button>
-        </AssetPickerControl>
-      );
-    },
+    environmentRows: settingsRows.filter((row) => ENVIRONMENT_ROW_IDS.has(row.id)),
+    lut: (guid) => ({
+      onPick: () => setEffectsLutPickOpen(true),
+      ...assetRowIdentity(guid ? pickerAssets.find((entry) => entry.guid === guid) : undefined),
+    }),
   };
   const showSceneLayers = !overlay && matches("Scene Layers Z-Order Enabled");
   return (

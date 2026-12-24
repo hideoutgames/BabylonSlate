@@ -79,7 +79,9 @@ export function materialInstanceParameterRows(
       id: `parameter-${name}`,
       label: name,
       testId: `material-instance-parameter-${name}`,
-      status: own?.kind === inherited.kind ? "Overridden" : undefined,
+      inherits: true,
+      overridden: own?.kind === inherited.kind,
+      onReset: () => set(null),
     };
     if (inherited.kind === "float") {
       return {

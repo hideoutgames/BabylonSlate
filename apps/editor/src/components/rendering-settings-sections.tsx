@@ -8,22 +8,21 @@ import {
   normalizeShadowProjectSettings,
   normalizeWaterBlendDistance,
   pixelatedUpscaling,
-  resolveRenderEffectsSettings,
   type ProjectDocument,
   type RenderProjectSettings,
   type RenderSettings,
   type SceneSettings,
 } from "@haptic/core";
-import { LabelHint, NumberField } from "@haptic/editor-kit";
+import { LabelHint, NumberField, PropertyGrid, type PropertyRow } from "@haptic/editor-kit";
 import { FieldGroup, FieldLabel } from "@haptic/ui/components/field";
 import type { DocumentActions, RegistryState } from "../context/document-context-types";
-import { CelShadingFields, CEL_SHADING_SEARCH_TEXT } from "./cel-shading-fields";
-import { EnvironmentLightingFields, ENVIRONMENT_LIGHTING_SEARCH_TEXT } from "./environment-lighting-fields";
+import { CelShadingFields, celShadingOverrideRows, CEL_SHADING_SEARCH_TEXT } from "./cel-shading-fields";
+import { EnvironmentLightingFields, environmentLightingOverrideRows, ENVIRONMENT_LIGHTING_SEARCH_TEXT } from "./environment-lighting-fields";
 import { PlayPreviewSettingsFields } from "./play-preview-settings-fields";
-import { RenderEffectsFields, RENDER_EFFECTS_SEARCH_TEXT } from "./render-effects-fields";
-import { projectEffectsScope, sceneEffectsScope } from "./render-effects-scope";
+import { RenderEffectsFields, renderEffectOverrideGroups, RENDER_EFFECTS_SEARCH_TEXT, type LutRowParts } from "./render-effects-fields";
+import { projectEffectsScope } from "./render-effects-scope";
 import { SceneLayerPostProcessSettings } from "./scene-layer-post-process-settings";
-import { ShadowSettingsFields, SHADOW_SETTINGS_SEARCH_TEXT } from "./shadow-settings-fields";
+import { ShadowSettingsFields, shadowOverrideRows, SHADOW_SETTINGS_SEARCH_TEXT } from "./shadow-settings-fields";
 import { AntiAliasingMethodField, LargeWorldRenderingField, OcclusionCullingField, PlayFrameCapField, ProjectLutControl, RenderModeField, ResolutionFields } from "./rendering-project-fields";
 import { projectKindDefaults, projectSettingDefaults, settingReset } from "../lib/setting-reset";
 import { SettingsField } from "./settings-field";
@@ -43,16 +42,15 @@ export interface RenderingProjectContext {
 export interface RenderingSceneContext {
   /**
    * What the overrides apply to: the project's render settings with this device's Scalability (`useRenderSettings`),
-   * so the Shadows rows show the project's shadow defaults and this device's Shadows; absent before a project loads.
+   * so the Shadows rows follow the project's shadow defaults and this device's Shadows; absent before a project loads.
    */
   render: RenderSettings | undefined;
   settings: SceneSettings;
   setSettings: (settings: SceneSettings) => void;
   /** Scene-only rows a section shows with its overrides (Environment Source and Texture). */
-  environmentRows: ReactNode;
-  /** The Scene's LUT Texture picker control, and the name its status line shows. */
-  lutControl: (control: { id: string; disabled: boolean; describedBy?: string }) => ReactNode;
-  lutName: (guid: string | null) => string;
+  environmentRows: PropertyRow[];
+  /** The Scene's LUT Texture picker, and how its row names a Texture. */
+  lut: LutRowParts;
 }
 
 export interface RenderingSettingsSection {
@@ -66,7 +64,8 @@ export interface RenderingSettingsSection {
   /**
    * Present when a Scene can override the section. The Scene Inspector shows
    * these sections in this list's order, with the title, and filters by
-   * `searchText`, which each fields component derives from its own rows.
+   * `searchText`, which each fields module derives from its own rows. The
+   * rows follow the owner's values until overridden (`PropertyRow.inherits`).
    */
   scene?: { searchText: string; render: (context: RenderingSceneContext) => ReactNode };
 }
@@ -102,8 +101,11 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     scene: {
       searchText: SHADOW_SETTINGS_SEARCH_TEXT,
       render: ({ render, settings, setSettings }) => (
-        <ShadowSettingsFields hideTitle device={render?.shadows} overrides={settings.shadowOverrides ?? {}}
-          onChange={(shadowOverrides) => setSettings({ ...settings, shadowOverrides })} />
+        <PropertyGrid density="compact" data-testid="scene-shadow-settings" rows={shadowOverrideRows({
+          inherited: render?.shadows,
+          overrides: settings.shadowOverrides ?? {},
+          onChange: (shadowOverrides) => setSettings({ ...settings, shadowOverrides }),
+        })} />
       ),
     },
   },
@@ -112,17 +114,19 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     title: "Environment Lighting",
     project: ({ render, setRender }) => (
       <EnvironmentLightingFields hideTitle cel={isCel(render)} project={render.environmentLighting}
-        onChange={(environmentLighting) => setRender({ ...render, environmentLighting: normalizeEnvironmentLightingSettings(environmentLighting) })} />
+        onChange={(environmentLighting) => setRender({ ...render, environmentLighting })} />
     ),
     scene: {
       searchText: ENVIRONMENT_LIGHTING_SEARCH_TEXT,
-      render: ({ render, settings, setSettings, environmentRows }) => (
-        <EnvironmentLightingFields hideTitle cel={isCel(render)} project={render?.environmentLighting}
-          overrides={settings.environmentLighting ?? {}}
-          onChange={(environmentLighting) => setSettings({ ...settings, environmentLighting })}>
-          {environmentRows}
-        </EnvironmentLightingFields>
-      ),
+      render: ({ render, settings, setSettings, environmentRows }) => {
+        const overrides = settings.environmentLighting ?? {};
+        const rows = environmentLightingOverrideRows({
+          project: render?.environmentLighting, cel: isCel(render), overrides,
+          onChange: (environmentLighting) => setSettings({ ...settings, environmentLighting }),
+        });
+        const lit = overrides.enabled ?? normalizeEnvironmentLightingSettings(render?.environmentLighting).enabled;
+        return <PropertyGrid density="compact" data-testid="scene-environment-lighting" rows={lit ? [...rows, ...environmentRows] : rows} />;
+      },
     },
   },
   {
@@ -142,13 +146,17 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     ),
     scene: {
       searchText: RENDER_EFFECTS_SEARCH_TEXT,
-      render: ({ render, settings, setSettings, lutControl, lutName }) => {
-        const project = normalizeRenderEffectsSettings(render?.effects);
-        const overrides = settings.effectsOverrides ?? {};
-        const scope = sceneEffectsScope(project, resolveRenderEffectsSettings(project, overrides), overrides,
-          (next) => setSettings({ ...settings, effectsOverrides: normalizeRenderEffectsOverrides(next) }));
-        return <RenderEffectsFields hideTitle pixelated={pixelatedUpscaling(render)} scope={scope} lutControl={lutControl} lutName={lutName} />;
-      },
+      render: ({ render, settings, setSettings, lut }) => (
+        <div className="flex min-w-0 flex-col" data-testid="scene-render-effects">
+          {renderEffectOverrideGroups({
+            project: normalizeRenderEffectsSettings(render?.effects),
+            overrides: settings.effectsOverrides ?? {},
+            pixelated: pixelatedUpscaling(render),
+            lut,
+            onChange: (next) => setSettings({ ...settings, effectsOverrides: normalizeRenderEffectsOverrides(next) }),
+          }).map(({ title, rows }, index) => <PropertyGrid key={title ?? index} density="compact" title={title} rows={rows} />)}
+        </div>
+      ),
     },
   },
   {
@@ -169,8 +177,11 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     scene: {
       searchText: CEL_SHADING_SEARCH_TEXT,
       render: ({ render, settings, setSettings }) => (
-        <CelShadingFields hideTitle project={normalizeCelShadingSettings(render?.cel)} overrides={settings.celShading ?? {}}
-          onChange={(celShading) => setSettings({ ...settings, celShading })} />
+        <PropertyGrid density="compact" data-testid="scene-cel-settings" rows={celShadingOverrideRows({
+          project: normalizeCelShadingSettings(render?.cel),
+          overrides: settings.celShading ?? {},
+          onChange: (celShading) => setSettings({ ...settings, celShading }),
+        })} />
       ),
     },
   },

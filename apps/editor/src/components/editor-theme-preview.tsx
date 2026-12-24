@@ -508,15 +508,15 @@ function InspectorPanel(_props: IDockviewPanelProps) {
       <PropertyGrid
         title="Actor Defaults"
         rows={[
-          { id: "generateHitEvents", kind: "boolean", label: "Generate Hit Events", value: true, defaultValue: true, onChange: NOOP },
-          { id: "generateOverlapEvents", kind: "boolean", label: "Generate Overlap Events", value: true, defaultValue: true, onChange: NOOP },
+          { id: "generateHitEvents", kind: "boolean", label: "Generate Hit Events", value: true, defaultValue: true, inherits: true, onChange: NOOP },
+          { id: "generateOverlapEvents", kind: "boolean", label: "Generate Overlap Events", value: false, defaultValue: true, inherits: true, onChange: NOOP },
           {
             id: "eventTick",
-            kind: "enum",
+            kind: "boolean",
             label: "Event Tick",
-            value: "inherit",
-            defaultValue: "inherit",
-            options: [{ value: "inherit", label: "Inherit (Enabled)" }],
+            value: true,
+            defaultValue: true,
+            inherits: true,
             onChange: NOOP,
           },
         ]}

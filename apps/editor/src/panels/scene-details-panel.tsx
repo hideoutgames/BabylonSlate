@@ -755,7 +755,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                   ),
                 })),
               {
-                defaults: template?.transform,
+                defaults: template && (template.transform ?? identitySerializedTransform()),
                 scaleLink: linkedScale.link(scaleLinkKey.actorComponent(owner.id, component.id)),
                 pixelUnits: overlay,
                 rotation,
@@ -1019,6 +1019,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         label: "Tags",
         value: tagsOf(actor),
         defaultValue: inheritedActorTags(actor.classId),
+        inherits: true,
         onChange: (tags) => updateActor((entry) => withTags(entry, tags)),
       };
     }
@@ -1033,8 +1034,11 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       value: { Tags: common },
       mixed: tagLists.some((tags) => !sameActorTags({ Tags: tags }, { Tags: tagLists[0]! })),
       defaultValue: sharedDefault,
+      inherits: true,
+      overridden: selectedActors.some((entry) => entry.properties?.[ACTOR_TAGS_PROPERTY] !== undefined),
       // Reset gives each actor its Class's Tags; picking a Tag adds it to, or
       // removes it from, every actor and keeps the rest of each actor's own.
+      onReset: () => updateSelectedActors((entry) => withTags(entry, inheritedActorTags(entry.classId))),
       onChange: (tags) => updateSelectedActors((entry) => {
         if (tags === sharedDefault) return withTags(entry, inheritedActorTags(entry.classId));
         const kept = tagsOf(entry).Tags.filter((tag) => !common.includes(tag) || tags.Tags.includes(tag));

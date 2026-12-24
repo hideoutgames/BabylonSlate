@@ -88,9 +88,24 @@ export type Color4Value = [number, number, number, number];
 interface PropertyRowBase {
   id: string;
   label: string;
+  /** Show `label` exactly as given (a name another page writes in full, `Screen-Space Shadows`), not humanized. */
+  verbatimLabel?: boolean;
   disabled?: boolean;
   /** Selection values differ; reset remains available even if the primary is at default. */
   mixed?: boolean;
+  /**
+   * The row follows a value set elsewhere, its `defaultValue` (a Class's, a parent Material's, the project's), until it
+   * overrides it. While it follows, its field is slightly greyed; overridden, it has its full colour and Reset. No text
+   * says so.
+   */
+  inherits?: boolean;
+  /**
+   * Whether an `inherits` row overrides, where the host stores an override even when it equals what it overrides (a
+   * Scene's settings). Without it, a value that differs from `defaultValue` does.
+   */
+  overridden?: boolean;
+  /** Reset's action where writing `defaultValue` would keep the override (see `overridden`). */
+  onReset?: () => void;
   /**
    * An explanation the label shows as a tooltip (`LabelHint`), never as visible text. Only for
    * what the label and control cannot say; most rows need none.
@@ -484,6 +499,9 @@ function isAtDefault(row: PropertyRow): boolean {
   return propertyValuesEqual(row.value, defaultValue);
 }
 
+/** The label as the row shows it. */
+const rowName = (row: PropertyRow) => row.verbatimLabel ? row.label : humanizePropertyLabel(row.label);
+
 /** A numeric row's short unit, which its fields show after the value instead of the label. */
 function inlineUnit(row: PropertyRow): string | undefined {
   const numeric = row.kind === "number" || row.kind === "vector3" || row.kind === "slider" || row.kind === "margin";
@@ -498,7 +516,14 @@ function labelUnit(row: PropertyRow): string | undefined {
   return row.unit && (!inlineUnit(row) || row.kind === "margin") ? row.unit : undefined;
 }
 
-function resetRow(row: PropertyRow): void {
+/** Whether a row shows a value of its own: one that differs from its default, or that its host stores as an override. */
+export function hasOwnValue(row: PropertyRow): boolean {
+  return row.overridden ?? !isAtDefault(row);
+}
+
+/** What the row's Reset does: back to its default, or no override any more. */
+export function resetRow(row: PropertyRow): void {
+  if (row.onReset) return row.onReset();
   if (!hasDefault(row)) return;
   switch (row.kind) {
     case "number":
@@ -1241,12 +1266,12 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
 }
 
 function rowResetButton(row: PropertyRow, name: string) {
-  if (!hasDefault(row) || row.disabled || (row.kind === "text" && row.readOnly) || (row.kind === "custom" && !row.onChange)) return null;
+  if (!(hasDefault(row) || row.onReset) || row.disabled || (row.kind === "text" && row.readOnly) || (row.kind === "custom" && !row.onChange)) return null;
   return (
     <ResetButton
       name={name}
       data-row-reset=""
-      disabled={isAtDefault(row)}
+      disabled={!hasOwnValue(row)}
       onClick={() => resetRow(row)}
       data-testid={`property-${row.id}-reset`}
     />
@@ -1287,7 +1312,7 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
   const rowDocumentation = (id: string | null): DocumentationTarget | null => {
     const { rows: current, owner: rowOwner } = latestRef.current;
     const row = current.find((entry) => entry.id === id);
-    return row && rowOwner ? { kind: "property", owner: rowOwner, label: humanizePropertyLabel(row.label) } : null;
+    return row && rowOwner ? { kind: "property", owner: rowOwner, label: rowName(row) } : null;
   };
   const rowIdRef = useRef<string | null>(null);
   // A right press focuses a field before contextmenu fires, so whether the
@@ -1421,7 +1446,7 @@ export function PropertyGrid({
       <FieldGroup className="gap-0">
         {rows.map((source) => {
           const row = readOnly ? readOnlyPropertyRow(source) : source;
-          const name = humanizePropertyLabel(row.label);
+          const name = rowName(row);
           const onLinkedChange =
             orientation === "vertical" && row.kind === "vector3" ? row.onLinkedChange : undefined;
           const label = (
@@ -1465,6 +1490,7 @@ export function PropertyGrid({
               data-testid={row.testId ?? `property-row-${row.id}`}
               data-disabled={row.disabled || undefined}
               data-invalid={row.error ? true : undefined}
+              data-inherited={(row.inherits && !hasOwnValue(row)) || undefined}
               data-kind={row.kind}
               className={
                 compact

@@ -10,7 +10,8 @@ import { subclassClassEntries } from "../lib/component-property-rows";
 
 type AppearModesFieldProps = {
   value: readonly Text2DAppearModeEntry[];
-  defaultValue?: readonly Text2DAppearModeEntry[];
+  /** The Class's modes, which these follow until changed; without it, Reset gives none. */
+  inheritedValue?: readonly Text2DAppearModeEntry[];
   onChange: (modes: Text2DAppearModeEntry[]) => void;
   /** Class ids of the project's Rich Text 2D Appear Mode Classes. */
   customClassIds?: readonly string[];
@@ -18,7 +19,7 @@ type AppearModesFieldProps = {
 };
 
 /** Shared Scene/Prefab constraint on the reusable array property. */
-export function RichTextAppearModesField({ value, onChange, defaultValue = [], customClassIds = [], "data-testid": testId }: AppearModesFieldProps) {
+export function RichTextAppearModesField({ value, onChange, inheritedValue, customClassIds = [], "data-testid": testId }: AppearModesFieldProps) {
   // A chosen Class that no longer exists keeps its entry, so the list still shows what is stored.
   const classIds = [...new Set([...customClassIds, ...value.flatMap((mode) => text2DCustomAppearModeClassId(mode) ?? [])])];
   return <div className="p-2">
@@ -29,7 +30,7 @@ export function RichTextAppearModesField({ value, onChange, defaultValue = [], c
         ...TEXT2D_APPEAR_MODES.map((mode) => ({ id: mode, value: mode as Text2DAppearModeEntry, label: TEXT2D_APPEAR_MODE_LABELS[mode] })),
         ...classIds.map((classId) => ({ id: text2DCustomAppearMode(classId), value: text2DCustomAppearMode(classId) as Text2DAppearModeEntry, label: `${classId} (Custom)` })),
       ]}
-      unique maxItems={value.includes("instant") ? 1 : TEXT2D_APPEAR_MODES.length - 1 + classIds.length} defaultValue={defaultValue} emptyLabel="Off"
+      unique maxItems={value.includes("instant") ? 1 : TEXT2D_APPEAR_MODES.length - 1 + classIds.length} defaultValue={inheritedValue ?? []} inherits={inheritedValue !== undefined} emptyLabel="Off"
       description="Combine Fade, Scale, Slide and custom modes once each. Instant replaces the other modes. An empty array disables appearing."
       data-testid={testId ?? "rich-text-appear-modes"}
     />

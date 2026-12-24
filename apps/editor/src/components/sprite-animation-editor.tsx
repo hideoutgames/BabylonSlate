@@ -607,11 +607,6 @@ export function SpriteAnimationDetails({
     else onChange(updated);
   };
 
-  const setDurationOverride = (override: boolean): void => {
-    if (override) patchFrame({ durationMsOverride: true, durationMs: animation.frameDurationMs });
-    else patchFrame({}, undefined, ["durationMsOverride"]);
-  };
-
   /** A Sprite frame shows the Sprite; a Texture frame the whole Texture. Sizes come from the Texture. */
   const applyImage = (guid: string | null): void => {
     const type = guid ? assetRegistry?.getByGuid(guid)?.header.type : undefined;
@@ -761,25 +756,22 @@ export function SpriteAnimationDetails({
           ),
         },
       ];
+  const ownDuration = frame?.durationMsOverride === true;
   frameRows.push({
-    id: "frame-duration-override",
-    kind: "boolean",
-    label: "Frame Duration Override",
-    value: frame?.durationMsOverride === true,
-    onChange: setDurationOverride,
+    id: "frame-own-duration",
+    kind: "number",
+    label: "Frame Duration",
+    unit: "ms",
+    value: ownDuration ? frame.durationMs : animation.frameDurationMs,
+    // The animation's, until the frame has its own.
+    defaultValue: animation.frameDurationMs,
+    inherits: true,
+    overridden: ownDuration,
+    onReset: () => patchFrame({}, undefined, ["durationMsOverride"]),
+    min: 1,
+    onChange: (durationMs) =>
+      patchFrame({ durationMsOverride: true, durationMs: Math.max(1, durationMs) }, "durationMs"),
   });
-  if (frame?.durationMsOverride) {
-    frameRows.push({
-      id: "override-frame-duration",
-      kind: "number",
-      label: "Frame Duration",
-      unit: "ms",
-      value: frame.durationMs,
-      min: 1,
-      onChange: (durationMs) =>
-        patchFrame({ durationMs: Math.max(1, durationMs) }, "durationMs"),
-    });
-  }
   frameRows.push(
     {
       id: "pivot",

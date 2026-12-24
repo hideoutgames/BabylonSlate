@@ -3,6 +3,7 @@ import { Button } from "@haptic/ui/components/button";
 import { FieldGroup } from "@haptic/ui/components/field";
 import { cn } from "@haptic/ui/lib/utils";
 import { ListRowActions } from "./list-row-actions";
+import { InheritanceReset, inheritedEditorProps, inheritedLabelProps, type ValueInheritance } from "./value-inheritance";
 
 export type EntryListItemRenderArgs<T> = {
   item: T;
@@ -19,6 +20,8 @@ export type EntryListEditorProps<T> = {
   /** Full-width identity above compact controls and row actions. */
   renderItemHeader?: (args: EntryListItemRenderArgs<T>) => ReactNode;
   title?: string;
+  /** The list follows one set elsewhere until edited; its Reset stands beside `title` (a host without one shows its own). */
+  inheritance?: ValueInheritance;
   minItems?: number;
   maxItems?: number;
   addLabel?: string;
@@ -56,6 +59,7 @@ export function EntryListEditor<T>({
   renderItem,
   renderItemHeader,
   title,
+  inheritance,
   minItems = 0,
   maxItems = Number.POSITIVE_INFINITY,
   addLabel = "Add",
@@ -75,8 +79,13 @@ export function EntryListEditor<T>({
   const Row = table ? "div" : FieldGroup;
 
   return (
-    <div className={table ? "grid grid-cols-[minmax(0,1fr)_auto] gap-1" : "flex flex-col gap-1"} data-testid={rootId}>
-      {title ? <div className={cn("text-sm font-medium", table && "col-span-full")}>{title}</div> : null}
+    <div className={table ? "grid grid-cols-[minmax(0,1fr)_auto] gap-1" : "flex flex-col gap-1"} data-testid={rootId} {...inheritedEditorProps(inheritance)}>
+      {title ? (
+        <div className={cn("flex min-w-0 items-center gap-1 text-sm font-medium", table && "col-span-full")} {...inheritedLabelProps}>
+          <span className="min-w-0 flex-1">{title}</span>
+          <InheritanceReset name={title} inheritance={inheritance} />
+        </div>
+      ) : null}
       {items.length > 0 && table ? <div className="col-span-full grid grid-cols-subgrid">{columnHeadings}</div> : null}
       {items.map((item, index) => {
         const args: EntryListItemRenderArgs<T> = {
