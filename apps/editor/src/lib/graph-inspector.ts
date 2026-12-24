@@ -25,7 +25,7 @@ import {
   humanizePropertyLabel,
 } from "@haptic/editor-kit";
 import type { GraphPin, LiteralPinDefault, PinType } from "@haptic/scripting";
-import { displayPinTypesForGraph } from "@haptic/graph-ui";
+import { displayPinTypesForGraph, type PinDisplayLookup } from "@haptic/graph-ui";
 import {
   BOOL,
   ENGINE_ENUMS,
@@ -97,15 +97,29 @@ export function pinsFromNodeData(data: Record<string, unknown>): GraphPin[] {
   return Array.isArray(data.__pins) ? (data.__pins as GraphPin[]) : [];
 }
 
+type InspectorNodes = ReadonlyArray<{ id: string; data: Record<string, unknown> }>;
+type InspectorEdges = ReadonlyArray<{ source?: string; sourceHandle?: string; target: string; targetHandle?: string }>;
+
+const displayTypes = new WeakMap<InspectorNodes, WeakMap<InspectorEdges, PinDisplayLookup>>();
+
+/** The whole graph's pin display types, resolved once per version of it: every selected node's rows read them. */
+function graphDisplayTypes(nodes: InspectorNodes, edges: InspectorEdges): PinDisplayLookup {
+  let byEdges = displayTypes.get(nodes);
+  if (!byEdges) displayTypes.set(nodes, byEdges = new WeakMap());
+  let display = byEdges.get(edges);
+  if (!display) {
+    display = displayPinTypesForGraph(nodes, edges.map((edge) => ({ ...edge, source: edge.source ?? "" })));
+    byEdges.set(edges, display);
+  }
+  return display;
+}
+
 export function inspectorLiteralPinDefaults(
   node: { id: string; data: Record<string, unknown> },
-  edges: ReadonlyArray<{ source?: string; sourceHandle?: string; target: string; targetHandle?: string }>,
-  nodes?: ReadonlyArray<{ id: string; data: Record<string, unknown> }>,
+  edges: InspectorEdges,
+  nodes?: InspectorNodes,
 ) {
-  const display = nodes ? displayPinTypesForGraph(nodes, edges.map((edge) => ({
-    ...edge,
-    source: edge.source ?? "",
-  }))) : undefined;
+  const display = nodes ? graphDisplayTypes(nodes, edges) : undefined;
   return listUnconnectedLiteralPinDefaults(
     pinsFromNodeData(node.data).map((pin) => ({
       ...pin,

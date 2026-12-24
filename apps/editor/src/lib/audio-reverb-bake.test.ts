@@ -466,30 +466,39 @@ describe("audio reverb bake controller", () => {
     );
   });
 
-  it("yields during default geometry collect so Save stays responsive", async () => {
-    const originalRaf = globalThis.requestAnimationFrame;
-    let yielded = 0;
-    globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
-      yielded += 1;
-      callback(0);
-      return 1;
-    }) as typeof requestAnimationFrame;
-    try {
-      const actors = Array.from({ length: AUDIO_GEOMETRY_COLLECT_SLICE }, (_, i) =>
-        boxActor(`wall-${i}`, [i * 4, 0, 0]),
-      );
+  describe("collecting a big Scene's geometry", () => {
+    const actors = Array.from({ length: AUDIO_GEOMETRY_COLLECT_SLICE * 40 }, (_, i) => boxActor(`wall-${i}`, [i * 4, 0, 0]));
+    const flush = async () => {
       const writes: AudioReverbBakeWrite[] = [];
-      const controller = createAudioReverbBakeController({
-        write: async (entry) => {
-          writes.push(entry);
-        },
-      });
+      const controller = createAudioReverbBakeController({ write: async (entry) => { writes.push(entry); } });
       await controller.flush("assets/Main.scene.hasset", sceneWith(actors));
-      expect(yielded).toBeGreaterThan(0);
-      expect(writes).toHaveLength(1);
-    } finally {
-      globalThis.requestAnimationFrame = originalRaf;
-    }
+      return writes;
+    };
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    it("waits for no animation frame, so Save finishes on a slow or hidden page", async () => {
+      vi.stubGlobal("requestAnimationFrame", () => 1);
+      expect(await flush()).toHaveLength(1);
+    });
+
+    it("lets other work run each time a slice has used its time", async () => {
+      // Every look at the clock finds it 3 ms later, so a slice's 8 ms are gone after three of them.
+      let clock = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => (clock += 3));
+      let turns = 0;
+      const timer = setInterval(() => { turns += 1; }, 0);
+      const pauses = vi.spyOn(globalThis, "setTimeout");
+      try {
+        expect(await flush()).toHaveLength(1);
+      } finally {
+        clearInterval(timer);
+      }
+      expect(pauses.mock.calls.filter(([, delay]) => delay === 0).length).toBeGreaterThan(5);
+      expect(turns).toBeGreaterThan(0);
+    });
   });
 });
 

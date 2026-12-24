@@ -33,7 +33,7 @@ import {
   resolveActorTypeVisual,
 } from "@haptic/editor-kit";
 import {
-  actorSubtree,
+  actorSubtrees,
   folderSubtree,
   newGuid,
   nextFolderId,
@@ -538,12 +538,14 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   useEffect(() => {
     const current = structureScene;
     if (!current || pendingRevealRef.current.length === 0) return;
-    const found = pendingRevealRef.current.filter((id) => current.actors.some((entry) => entry.id === id));
-    pendingRevealRef.current = pendingRevealRef.current.filter((id) => !found.includes(id));
+    const actorsById = new Map(current.actors.map((actor) => [actor.id, actor]));
+    const foldersById = new Map(current.folders.map((folder) => [folder.id, folder]));
+    const found = pendingRevealRef.current.filter((id) => actorsById.has(id));
+    pendingRevealRef.current = pendingRevealRef.current.filter((id) => !actorsById.has(id));
     const hidden = new Set<string>();
     for (const id of found) {
       const seen = new Set<string>();
-      let actor = current.actors.find((entry) => entry.id === id);
+      let actor = actorsById.get(id);
       while (actor && !seen.has(actor.id)) {
         seen.add(actor.id);
         const parentId = actor.parentId;
@@ -551,12 +553,12 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
           let folderId = actor.folderId;
           while (folderId && !hidden.has(folderRowId(folderId))) {
             hidden.add(folderRowId(folderId));
-            folderId = current.folders.find((folder) => folder.id === folderId)?.parentFolderId ?? null;
+            folderId = foldersById.get(folderId)?.parentFolderId ?? null;
           }
           break;
         }
         hidden.add(actorRowId(parentId));
-        actor = current.actors.find((entry) => entry.id === parentId);
+        actor = actorsById.get(parentId);
       }
     }
     setCollapsed((collapsedRows) =>
@@ -709,7 +711,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
           (entry) => entry.id,
         ),
       );
-      const doomedActors = new Set<string>();
+      const doomedRoots: string[] = [];
       if (deleteContents) {
         // Attachment children appear beneath their parent actor, even when
         // their own folderId is unset or names a different folder, so only
@@ -719,11 +721,10 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
           if (actor.parentId !== null && present.has(actor.parentId)) continue;
           if (actor.folderId === null || !doomedFolders.has(actor.folderId))
             continue;
-          for (const child of actorSubtree(currentScene, actor.id)) {
-            doomedActors.add(child.id);
-          }
+          doomedRoots.push(actor.id);
         }
       }
+      const doomedActors = new Set(actorSubtrees(currentScene, doomedRoots).map((actor) => actor.id));
       mutate({
         ...currentScene,
         folders: currentScene.folders

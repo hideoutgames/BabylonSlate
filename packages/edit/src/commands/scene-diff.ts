@@ -53,7 +53,7 @@ import {
 } from "./scene-fields";
 import { ReplaceSceneCommand } from "./replace-scene";
 import { diffGraphCommands, graphEditMergeKey } from "./graph-diff";
-import type { EditCommand } from "../command";
+import { applyCommands, type EditCommand } from "../command";
 
 function transformEqual(a: SerializedTransform, b: SerializedTransform): boolean {
   return (
@@ -497,7 +497,7 @@ export function planSceneChange(
 ): SceneEditCommand[] {
   if (before === after) return [];
   const commands = diffSceneCommands(before, after);
-  const applied = commands.reduce<SerializedScene>((doc, command) => command.apply(doc), before);
+  const applied = applyCommands<SerializedScene>(before, commands);
   if (jsonEquivalent(applied, after)) {
     // Deltas that rewrote equal values are not an edit.
     return commands.length > 0 && jsonEquivalent(applied, before) ? [] : commands;

@@ -2,7 +2,7 @@ import type { SerializedActor, SerializedGraph, SerializedScene, SerializedTrans
 import { sameSnapshot } from "../changed-paths";
 import type { EditCommand } from "../command";
 import { snapshotBytes } from "../snapshot-bytes";
-import { replaceActor, replaceComponent } from "./scene-actor";
+import { ACTOR_EDIT_RUN, replaceActor, replaceComponent } from "./scene-actor";
 
 // Deltas for scene fields the original command set did not cover, so
 // `diffSceneCommands` can represent every authored field.
@@ -31,6 +31,10 @@ export class SetActorPropertiesCommand implements EditCommand<SerializedScene> {
     this.from = from;
     this.to = to;
     this.mergeKey = `actorProperties:${actorId}`;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -92,6 +96,10 @@ export class SetActorFieldCommand implements EditCommand<SerializedScene> {
     this.mergeKey = `actorField:${actorId}:${field}`;
   }
 
+  get run() {
+    return ACTOR_EDIT_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     return replaceActor(doc, this.actorId, (actor) => {
       if (this.to !== undefined) return { ...actor, [this.field]: structuredClone(this.to) };
@@ -141,6 +149,10 @@ export class SetActorClassCommand implements EditCommand<SerializedScene> {
     this.to = to;
   }
 
+  get run() {
+    return ACTOR_EDIT_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     return replaceActor(doc, this.actorId, (actor) => ({ ...actor, classId: this.to }));
   }
@@ -170,6 +182,10 @@ export class SetComponentClassCommand implements EditCommand<SerializedScene> {
     this.to = to;
   }
 
+  get run() {
+    return ACTOR_EDIT_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     return replaceComponent(doc, this.actorId, this.componentId, (component) => ({ ...component, classId: this.to }));
   }
@@ -197,6 +213,10 @@ export class SetComponentNameCommand implements EditCommand<SerializedScene> {
     this.componentId = componentId;
     this.from = from;
     this.to = to;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -239,6 +259,10 @@ export class SetComponentTransformPresenceCommand implements EditCommand<Seriali
     this.componentId = componentId;
     this.from = from;
     this.to = to;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {

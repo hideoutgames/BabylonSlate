@@ -38,7 +38,7 @@ import {
 } from "./prefab-preview";
 import { classIdFromClassAsset, classParentLookup } from "./content-browser-helpers";
 import { mergedPrefabComponentsForClass, type PrefabTemplateGraph } from "./prefab-instance-sync";
-import { duplicateBaseName, uniqueSceneActorName } from "./scene-actor-names";
+import { duplicateBaseName, sceneActorNames, uniqueActorName, uniqueSceneActorName } from "./scene-actor-names";
 import { SCENE_LAYER_SWITCHER_KEY, UI_ELEMENTS, uiElement, uiGroupLabel, type UIElement } from "./ui-palette";
 
 export type PlaceActorKind =
@@ -865,18 +865,25 @@ function remapFocusNeighbors(component: SerializedComponent, references: Readonl
 export function duplicateSceneActor(
   scene: SerializedScene,
   source: SerializedActor,
-  options?: {
-    position?: [number, number, number];
-    parentId?: string | null;
-    /** Keep the source's name when no actor of `scene` has it (a paste). */
-    keepFreeName?: boolean;
-  },
+  options?: DuplicateActorOptions,
 ): SerializedActor {
+  return duplicateActor(sceneActorNames(scene.actors), source, options);
+}
+
+interface DuplicateActorOptions {
+  position?: [number, number, number];
+  parentId?: string | null;
+  /** Keep the source's name when no actor of the Scene has it (a paste). */
+  keepFreeName?: boolean;
+}
+
+/** `duplicateSceneActor` among actors with these `names`: copying many collects them once. */
+function duplicateActor(names: ReadonlySet<string>, source: SerializedActor, options?: DuplicateActorOptions): SerializedActor {
   const copy = structuredClone(source);
   // Never a number a deleted actor had: its Timeline tracks, constraints and saved games would take the copy for it.
   copy.id = newGuid();
-  copy.name = options?.keepFreeName && scene.actors.every((actor) => actor.name !== source.name)
-    ? source.name : uniqueSceneActorName(scene, duplicateBaseName(source.name));
+  copy.name = options?.keepFreeName && !names.has(source.name)
+    ? source.name : uniqueActorName(names, duplicateBaseName(source.name));
   const componentIds = new Map(copy.components.map((component, index) => [
     component.id, `${copy.id}-${component.classId}-${index + 1}`,
   ]));
@@ -920,23 +927,21 @@ export function duplicateSceneActors(
 ): SerializedActor[] {
   // A paste brings its own sources: a name that is free here stays.
   const keepFreeName = sources !== scene.actors;
-  // Source ids may overlap freshly allocated destination ids on cross-scene
-  // paste. Reserve them until every reference has been remapped exactly once.
-  const destinationIds = new Set(scene.actors.map((actor) => actor.id));
-  let next = { ...scene, actors: [...scene.actors, ...sources
-    .filter((actor) => !destinationIds.has(actor.id))
-    .map((actor) => ({ ...actor, name: "" }))] };
+  // One set of names and one lookup for the whole group: copying a big selection must not walk the Scene per actor.
+  const names = sceneActorNames(scene.actors);
+  const sourcesById = new Map<string, SerializedActor>();
+  for (const actor of sources) if (!sourcesById.has(actor.id)) sourcesById.set(actor.id, actor);
   const actorCopies = new Map<string, string>();
   const componentCopies = new Map<string, Map<string, string>>();
   const copies: SerializedActor[] = [];
   for (const id of new Set(actorIds)) {
-    const source = sources.find((actor) => actor.id === id);
+    const source = sourcesById.get(id);
     if (!source) continue;
-    const copy = duplicateSceneActor(next, source, { keepFreeName });
+    const copy = duplicateActor(names, source, { keepFreeName });
+    names.add(copy.name);
     actorCopies.set(source.id, copy.id);
     componentCopies.set(source.id, new Map(source.components.map((component, index) => [component.id, copy.components[index]!.id])));
     copies.push(copy);
-    next = { ...next, actors: [...next.actors, copy] };
   }
   const focusReferences = new Map([...actorCopies, ...[...componentCopies.values()].flatMap((ids) => [...ids])]);
   return copies.map((original) => mapSceneActorValues(original, (values) => remapScenePropertyReferences(values, actorCopies, componentCopies))).map((copy) => ({

@@ -74,14 +74,21 @@ function actorsOf(scene: Pick<AudioReverbBakeScene, "actors">): readonly Seriali
   return Array.isArray(scene.actors) ? scene.actors : [];
 }
 
-function yieldBakeSlice(): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => resolve());
-    } else {
-      setTimeout(resolve, 0);
-    }
-  });
+/** How long collecting a Scene's geometry may hold the main thread at a time. */
+const COLLECT_SLICE_MS = 8;
+
+/**
+ * Yields once a slice has used its time. By time and not by actor count or animation frame: Save waits for the
+ * collection, so a frame per few actors held it for seconds in a Scene of thousands, and a hidden page has no frames.
+ */
+function createBakeSliceYield(): () => Promise<void> | void {
+  let started = performance.now();
+  return () => {
+    if (performance.now() - started < COLLECT_SLICE_MS) return;
+    return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+      started = performance.now();
+    });
+  };
 }
 
 /** Cheap key so background debounce is not reset by unrelated document bumps. */
@@ -150,7 +157,7 @@ export function createAudioReverbBakeController(options: {
     ((scene: AudioReverbBakeScene) =>
       collectStaticAudioGeometry({
         actors: actorsOf(scene),
-        yieldSlice: yieldBakeSlice,
+        yieldSlice: createBakeSliceYield(),
       }));
 
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
