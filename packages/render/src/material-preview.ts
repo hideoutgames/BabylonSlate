@@ -786,9 +786,9 @@ function previewBufferSize(
  * that finish loading), a running animation or `animating` content wakes it.
  *
  * With `idleHalfRate`, a preview that still draws after `IDLE_HALF_RATE_DELAY_MS`
- * without activity (input over its canvas, a forced present, a Scene or size
- * change, a frame that is not ready) does so at half its rate, as an editor
- * viewport does.
+ * without activity (input over its canvas, a forced present, new content) does
+ * so at half its rate, as an editor viewport does. A Scene change by itself is
+ * no activity: particles that start over make one with every run.
  */
 /**
  * What a preview presenter draws: a Scene, its renderer and camera (whose output target it owns), and the mesh it
@@ -935,7 +935,7 @@ export function createMaterialPreviewPresenter(
    */
   const frameInterval = (at: number): number => {
     const idle = at - lastActivityMs >= IDLE_HALF_RATE_DELAY_MS && options.idleHalfRate?.() === true;
-    // Playing content draws every display frame, so its half is the cap.
+    // Playing content draws every display frame: half of 60 is the default cap.
     if (pendingForce) return idle ? minIntervalMs * 7 / 8 : 0;
     return minIntervalMs * (idle ? 2 : 1) - minIntervalMs / 8;
   };
@@ -990,7 +990,7 @@ export function createMaterialPreviewPresenter(
         settled = false;
       }
       const at = now();
-      if (activity || host.renderer.readinessDirty) {
+      if (activity) {
         activity = false;
         lastActivityMs = at;
       }

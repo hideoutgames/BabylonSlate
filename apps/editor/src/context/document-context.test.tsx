@@ -867,7 +867,7 @@ describe("DocumentProvider actions and route", () => {
     });
 
     expect(documents().assetRegistry!.getByPath(sidekick.path)?.header.parentClass).toBe("Actor");
-    // Sidekick left a lineage with components: it is an empty template, not a new Class with the starter Box.
+    // Sidekick left a lineage with components: it is an empty template, not a Class without a list of its own.
     expect((actions.getOpenDocuments().find((doc) => doc.id === documentId(mainRef))!.content as SerializedGraph).components).toEqual([]);
     expect(heroRows()).toEqual(["hero-own"]);
   });

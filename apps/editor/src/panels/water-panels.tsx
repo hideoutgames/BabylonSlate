@@ -256,7 +256,9 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
       } catch (cause) { setError(cause instanceof Error ? cause.message : "Water preview could not render."); }
     };
     const resume = () => {
-      if (animating && frame === 0 && shown()) frame = requestAnimationFrame(tick);
+      if (!animating || frame !== 0 || !shown()) return;
+      presenter.present({ force: true });
+      frame = requestAnimationFrame(tick);
     };
     const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resume);
     resizeObserver?.observe(canvas);

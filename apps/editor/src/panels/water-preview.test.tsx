@@ -175,8 +175,10 @@ describe("WaterPreviewPanel", () => {
     expect(harness.presents).toBe(0);
     size = 120;
     resized!();
+    // Shown again, it draws at once and at its full rate.
+    expect(harness.forced).toBe(1);
     runFrames();
-    expect(harness.presents).toBe(1);
+    expect(harness.presents).toBe(2);
     expect(frames).toHaveLength(1);
   });
 

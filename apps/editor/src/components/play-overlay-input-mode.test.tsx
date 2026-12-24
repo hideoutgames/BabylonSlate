@@ -46,12 +46,13 @@ const sessionResult = (): PlaySessionResult => ({
 });
 
 /** A loaded Play or Simulation overlay whose session records its input mode changes and its stop. */
-async function startOverlay(mode: "play" | "simulate", extra?: ReactNode, setInputMode = vi.fn<PlaySession["setInputMode"]>().mockResolvedValue(undefined), playToolbar?: boolean) {
+async function startOverlay(mode: "play" | "simulate", extra?: ReactNode, setInputMode = vi.fn<PlaySession["setInputMode"]>().mockResolvedValue(undefined), props: { playToolbar?: boolean; pauseOnPlay?: boolean } = {}) {
   const stop = vi.fn(sessionResult);
   vi.mocked(startPlaySession).mockReturnValue({
     handle: { resize() {}, setSize() {}, scheduler: { setResizing() {} } },
     executeConsoleCommand: () => Promise.resolve({ success: true, output: "" }),
     setInputMode,
+    setPauseReason: () => Promise.resolve({ success: true, paused: true, pauseReasons: ["user"] }),
     requestPausedRedraw() {},
     stop,
   } as unknown as PlaySession);
@@ -59,7 +60,7 @@ async function startOverlay(mode: "play" | "simulate", extra?: ReactNode, setInp
   const ticket = owner.begin(mode)!;
   const ownerStop = vi.spyOn(owner, "stop");
   render(<>
-    <PlayOverlay sharedEngine={{} as Engine} sessionOwner={owner} sessionTicket={ticket} playToolbar={playToolbar} onClose={() => {}} />
+    <PlayOverlay sharedEngine={{} as Engine} sessionOwner={owner} sessionTicket={ticket} {...props} onClose={() => {}} />
     {extra}
   </>);
   await act(async () => {});
@@ -85,10 +86,11 @@ function tap(target: Element, at: number, type: "touch" | "mouse" = "touch") {
   const where = { pointerType: type, clientX: 200, clientY: 120 } as const;
   dispatchPointerEvent(target, "pointerdown", { ...where, timeStamp: at });
   dispatchPointerEvent(target, "pointerup", { ...where, timeStamp: at + 40 });
+  fireEvent.click(target);
 }
 
 it("stops Play on a double tap on the game while its toolbar is hidden, and Escape still does", async () => {
-  const hidden = await startOverlay("play", null, undefined, false);
+  const hidden = await startOverlay("play", null, undefined, { playToolbar: false });
   expect(screen.queryByTestId("play-overlay-close")).toBeNull();
   await act(async () => { tap(hidden.canvas, 1000, "mouse"); tap(hidden.canvas, 1150, "mouse"); });
   expect(hidden.ownerStop).not.toHaveBeenCalled();
@@ -97,19 +99,25 @@ it("stops Play on a double tap on the game while its toolbar is hidden, and Esca
   expect(hidden.ownerStop.mock.calls).toEqual([[hidden.ticket]]);
   cleanup();
 
-  const escaped = await startOverlay("play", null, undefined, false);
+  const escaped = await startOverlay("play", null, undefined, { playToolbar: false });
   await act(async () => { fireEvent.keyDown(escaped.canvas, { key: "Escape" }); });
   expect(escaped.ownerStop).toHaveBeenCalledTimes(1);
 });
 
-it("leaves a double tap to the game while Play has its toolbar, and to a Simulation always", async () => {
+it("leaves a double tap to the game while Play has its toolbar, paused included, and to a Simulation always", async () => {
+  const paused = await startOverlay("play", null, undefined, { playToolbar: false, pauseOnPlay: true });
+  expect(screen.getByTestId("play-overlay-close")).toBeTruthy();
+  await act(async () => { tap(paused.canvas, 1000); tap(paused.canvas, 1150); });
+  expect(paused.ownerStop).not.toHaveBeenCalled();
+  cleanup();
+
   const shown = await startOverlay("play");
   expect(screen.getByTestId("play-overlay-close")).toBeTruthy();
   await act(async () => { tap(shown.canvas, 1000); tap(shown.canvas, 1150); });
   expect(shown.ownerStop).not.toHaveBeenCalled();
   cleanup();
 
-  const simulated = await startOverlay("simulate", null, undefined, false);
+  const simulated = await startOverlay("simulate", null, undefined, { playToolbar: false });
   await act(async () => { tap(simulated.canvas, 1000); tap(simulated.canvas, 1150); });
   expect(simulated.ownerStop).not.toHaveBeenCalled();
 });

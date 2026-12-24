@@ -1105,9 +1105,9 @@ describe("material preview presenter", () => {
       await drawn(second);
       expect(await drawn(40)).toBe(10);
 
-      // A change of the Scene itself, such as a Texture that finished loading.
+      // Particles that start over change the Scene with every run: that alone is no activity.
       markSceneReadinessDirty(host.scene);
-      expect(await drawn(40)).toBeGreaterThanOrEqual(18);
+      expect(await drawn(40)).toBeLessThanOrEqual(11);
     });
 
     it("draws playing content past the cap while it is watched over, and at the cap once idle", async () => {

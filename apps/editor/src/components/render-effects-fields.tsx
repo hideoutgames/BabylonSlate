@@ -260,7 +260,9 @@ export function renderEffectOverrideGroups({ project, overrides, pixelated, lut,
   onChange: (overrides: RenderEffectsOverrides) => void;
 }): Array<{ title?: string; rows: PropertyRow[] }> {
   const effective = resolveRenderEffectsSettings(project, overrides);
-  const found = filter && filteredRows(filter);
+  const rowsFound = filter && filteredRows(filter);
+  // Words of two rows together find the section but no row: then it shows whole.
+  const found = rowsFound?.size ? rowsFound : undefined;
   return EFFECT_GROUPS.map(({ legend, rows }) => ({
     title: legend,
     rows: rows.filter((spec) => isShown(spec, effective) && (!found || found.has(spec.suffix))).map((spec): PropertyRow => {

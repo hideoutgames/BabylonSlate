@@ -515,7 +515,7 @@ export function EngineSettingsForm({
             />
           </SettingsField>
           <SettingsField name="Half Rate When Idle" orientation="horizontal" reset={reset("viewportIdleHalfRate")}>
-            <LabelHint hint="After a second without input, camera motion or edits, editor viewports draw at half the Viewport Frame Cap and asset previews at half their rate; Play is unchanged.">
+            <LabelHint hint="After a second without input, camera motion or edits, editor viewports draw at half the Viewport Frame Cap and asset previews slow down too; Play is unchanged.">
               <FieldLabel htmlFor="setting-viewport-idle-half-rate">
                 Half Rate When Idle
               </FieldLabel>

@@ -1327,9 +1327,12 @@ describe("SceneDetailsPanel authoring", () => {
     search("volumetric fog");
     expect(screen.getByText("Volumetric Fog")).toBeTruthy();
     expect(rows().every((id) => id.startsWith("volumetric"))).toBe(true);
-    // The section's own title shows all of it.
+    // The section's own title shows all of it, and so do words that only two rows together hold.
     search("post-processing");
-    expect(rows().length).toBeGreaterThan(12);
+    const all = rows();
+    expect(all.length).toBeGreaterThan(12);
+    search("bloom bloom");
+    expect(rows()).toEqual(all);
   });
 
   it("filters properties and reveals matching collapsed component fields", () => {

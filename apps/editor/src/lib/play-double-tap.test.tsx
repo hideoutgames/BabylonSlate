@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fireEvent } from "@testing-library/react";
 import { setGestureTiming } from "@haptic/editor-kit";
 import { dispatchPointerEvent, type PointerInit } from "@haptic/editor-kit/test-support/pointer-events";
 import { attachDoubleTapStop } from "./play-double-tap";
@@ -22,10 +23,12 @@ afterEach(() => {
   setGestureTiming({ holdMs: 500, doubleTapMs: 350 });
 });
 
-function press(at: number, { x = 100, y = 100, held = 40, movedTo = x, target = canvas, ...init }: { x?: number; y?: number; held?: number; movedTo?: number; target?: Element } & PointerInit = {}) {
+/** One press; `click` is what the browser sends once a finger or button that did not move lifts. */
+function press(at: number, { x = 100, y = 100, held = 40, movedTo = x, target = canvas, click = movedTo === x, ...init }: { x?: number; y?: number; held?: number; movedTo?: number; target?: Element; click?: boolean } & PointerInit = {}) {
   dispatchPointerEvent(target, "pointerdown", { ...init, clientX: x, clientY: y, timeStamp: at });
   if (movedTo !== x) dispatchPointerEvent(target, "pointermove", { ...init, clientX: movedTo, clientY: y, timeStamp: at + held / 2 });
   dispatchPointerEvent(target, "pointerup", { ...init, clientX: movedTo, clientY: y, timeStamp: at + held });
+  if (click) fireEvent.click(target);
 }
 
 it("stops once when two taps of a finger follow each other at one place", () => {
@@ -35,6 +38,44 @@ it("stops once when two taps of a finger follow each other at one place", () => 
   expect(stop).toHaveBeenCalledTimes(1);
   // The pair is used up: a third tap starts anew.
   press(1400);
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it("waits for the second tap's click and takes it, so it never presses the editor under a Play that is gone", () => {
+  const editor = vi.fn();
+  document.addEventListener("click", editor);
+  press(1000);
+  expect(editor).toHaveBeenCalledTimes(1);
+  press(1200, { click: false });
+  expect(stop).not.toHaveBeenCalled();
+  fireEvent.click(canvas);
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(editor).toHaveBeenCalledTimes(1);
+  document.removeEventListener("click", editor);
+});
+
+it("stops without a click too, as a game may prevent it", () => {
+  vi.useFakeTimers();
+  try {
+    press(1000, { click: false });
+    press(1200, { click: false });
+    vi.advanceTimersByTime(500);
+    expect(stop).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("leaves the taps to a text field of the game while it is edited", () => {
+  const field = document.createElement("input");
+  root.append(field);
+  field.focus();
+  press(1000);
+  press(1200);
+  expect(stop).not.toHaveBeenCalled();
+  field.blur();
+  press(3000);
+  press(3200);
   expect(stop).toHaveBeenCalledTimes(1);
 });
 

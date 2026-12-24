@@ -47,6 +47,11 @@ test("With Play Toolbar off, nothing stands over the game, and Esc or a double t
   await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
 
   const overlay = page.getByTestId("play-overlay");
+  const playButton = page.getByTestId("play-preview");
+  const at = await playButton.evaluate((button) => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2 };
+  });
   const play = async () => {
     await clickPlayAndWaitForOverlay(page);
     await waitForPlayLoaded(page);
@@ -58,16 +63,23 @@ test("With Play Toolbar off, nothing stands over the game, and Esc or a double t
   await expect(overlay).toHaveCount(0);
 
   await play();
-  const box = (await page.getByTestId("play-canvas").boundingBox())!;
-  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await playButton.evaluate((button) => {
+    const presses = globalThis as unknown as { __underTap: string[] };
+    presses.__underTap = [];
+    for (const type of ["pointerdown", "mousedown", "click"]) button.addEventListener(type, () => presses.__underTap.push(type));
+  });
   if (!hasTouch) {
     // A mouse double-click is the game's.
     await page.mouse.dblclick(at.x, at.y);
     await expect(overlay).toBeVisible();
     await page.keyboard.press("Escape");
   } else {
+    // Where the editor's Play button is: the tap that closes Play must not press what is under it.
     await page.touchscreen.tap(at.x, at.y);
     await page.touchscreen.tap(at.x, at.y);
   }
+  await expect(overlay).toHaveCount(0);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  expect(await page.evaluate(() => (globalThis as unknown as { __underTap: string[] }).__underTap)).toEqual([]);
   await expect(overlay).toHaveCount(0);
 });

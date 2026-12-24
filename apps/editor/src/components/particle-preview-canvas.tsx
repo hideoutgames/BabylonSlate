@@ -599,9 +599,11 @@ export function ParticlePreviewCanvas({
     pausedRef.current = next;
     setPaused(next);
     serviceRef.current?.setPaused(next);
+    redraw();
   };
 
-  const onRestart = () => {
+  /** Starts the effect over; `byPreview` when Loop Preview does it, which leaves an idle preview idle. */
+  const restart = (byPreview: boolean) => {
     const service = serviceRef.current;
     if (!service) return;
     // A pending edit joins the restart instead of rebuilding it again.
@@ -614,9 +616,10 @@ export function ParticlePreviewCanvas({
     service.setLibrary(libraryRef.current);
     appliedRef.current = libraryRef.current;
     assign(service);
-    redraw();
+    // The running effect wakes the presenter by itself (`needsFrames`).
+    if (!byPreview) redraw();
   };
-  restartRef.current = onRestart;
+  restartRef.current = () => restart(true);
 
   const onLoopChange = (next: boolean) => {
     replayRef.current.finishedMs = 0;
@@ -642,7 +645,7 @@ export function ParticlePreviewCanvas({
       state={state}
       paused={paused}
       onPausedChange={onPausedChange}
-      onRestart={onRestart}
+      onRestart={() => restart(false)}
       loop={loopPreview}
       onLoopChange={onLoopChange}
       stats={stats}

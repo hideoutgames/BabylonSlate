@@ -850,8 +850,8 @@ function PlayOverlayView({
     return () => window.removeEventListener("keydown", stopOnEscape);
   }, []);
 
-  // A Simulation keeps Stop in the global toolbar.
-  const doubleTapStops = !playToolbar && !simulating;
+  // Only while Stop is not in reach: a Simulation has it in the global toolbar, a paused game in its own.
+  const doubleTapStops = !playToolbar && !simulating && !paused;
   useEffect(() => {
     if (doubleTapStops && overlayRef.current) return attachDoubleTapStop(overlayRef.current, () => finishSessionRef.current());
   }, [doubleTapStops]);

@@ -233,8 +233,8 @@ export type ClassHeaderMeta = {
   components: ClassHeaderComponent[];
   /**
    * Whether the Class has ever authored its Prefab components (its graph stores a `components` list, even an empty
-   * one). A closed Class whose components were all removed is then an empty template rather than one that never
-   * authored any, which places as the starter Box.
+   * one). A closed Class whose components were all removed is then an empty template that its children and instances
+   * follow, rather than one without a list of its own.
    */
   componentsAuthored?: true;
   /** Event Dispatchers; absent when the Class declares none, so older headers stay byte-identical. */

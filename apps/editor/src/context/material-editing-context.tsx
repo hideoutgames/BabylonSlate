@@ -452,6 +452,7 @@ export function MaterialEditingProvider({
     if (frozen || !previewShown) return;
     const presenter = presenterRef.current;
     if (!presenter) return;
+    presenter.present({ force: true });
     let frame = 0;
     const tick = () => {
       presenter.present();
