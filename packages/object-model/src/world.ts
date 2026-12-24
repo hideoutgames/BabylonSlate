@@ -606,6 +606,11 @@ export class World {
     this.discardUnspawned(actor);
   }
 
+  /** How many actors have entered this World so far: unchanged, no queued spawn has been committed. */
+  get spawnedActors(): number {
+    return this.spawnCount;
+  }
+
   /** Whether `actor` waits in the spawn queue: spawned during a tick phase and not committed yet. */
   isSpawnQueued(actor: Actor): boolean {
     return !actor.destroyed && actor.world === null && this.pendingSpawnGuids.has(actor.guid) &&

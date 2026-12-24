@@ -85,6 +85,8 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
   private scalarRevision = -1;
 
   private readonly deps: ObjectLifetimeDeps;
+  /** The roots, listed only once a pass walks them: a cycle that leaves nothing to collect finishes without them. */
+  private readonly roots: Iterable<EngineObject | null | undefined> = { [Symbol.iterator]: () => this.deps.roots()[Symbol.iterator]() };
 
   constructor(deps: ObjectLifetimeDeps) {
     this.deps = deps;
@@ -113,9 +115,9 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
       this.sceneChanged = false;
       if (!collector.collecting || world.classRegistry.revision !== this.cycleRegistryRevision) {
         this.startCycle(tickIndex, world);
-        this.finishCycle(tickIndex, collector.collect(this.deps.roots()), start);
+        this.finishCycle(tickIndex, collector.collect(this.roots), start);
       } else {
-        this.finishCycle(tickIndex, collector.finish(this.deps.roots()), start);
+        this.finishCycle(tickIndex, collector.finish(this.roots), start);
       }
       return;
     }
@@ -123,9 +125,9 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
       const start = this.deps.now();
       if (world.classRegistry.revision !== this.cycleRegistryRevision) {
         this.startCycle(tickIndex, world);
-        this.finishCycle(tickIndex, collector.collect(this.deps.roots()), start);
+        this.finishCycle(tickIndex, collector.collect(this.roots), start);
       } else if (this.markingDone) {
-        this.finishCycle(tickIndex, collector.finish(this.deps.roots()), start);
+        this.finishCycle(tickIndex, collector.finish(this.roots), start);
       } else {
         this.markingDone = collector.step(GARBAGE_COLLECTION_SLICE_WORK);
         this.cycleMs += this.deps.now() - start;
@@ -139,10 +141,10 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
     if (Math.floor(to / interval + DUE_EPSILON) <= Math.floor(from / interval + DUE_EPSILON)) return;
     const start = this.deps.now();
     this.startCycle(tickIndex, world);
-    collector.begin(this.deps.roots());
+    collector.begin(this.roots);
     // A world whose whole marking fits one slice finishes at once, as an atomic pass would.
     if (collector.step(GARBAGE_COLLECTION_SLICE_WORK)) {
-      this.finishCycle(tickIndex, collector.finish(this.deps.roots()), start);
+      this.finishCycle(tickIndex, collector.finish(this.roots), start);
     } else {
       this.cycleMs += this.deps.now() - start;
     }

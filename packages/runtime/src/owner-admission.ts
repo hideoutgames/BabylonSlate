@@ -55,10 +55,13 @@ interface WaitingOwner {
 
 /**
  * The waiting owners one gate holds: the actors (with their components and materials) of one Scene Layer, of one
- * streamed Scene or of the main Scene, or every other owner (`actor` null), which has no gate in common.
+ * streamed Scene or of the main Scene; those not in the World yet while it holds no others back; or every other owner
+ * (`actor` null), which has no gate in common.
  */
 interface WaitingGroup {
   key: unknown;
+  /** For actors not in the World: how many had spawned when they joined. None of them enters before that moves. */
+  spawned: number | null;
   /** One actor of the group: the gate reads the same for all of them. */
   actor: Actor | null;
   waiting: Map<EngineObject, WaitingOwner>;
@@ -188,6 +191,7 @@ export class OwnerAdmission {
     const group = this.groupFor(owner);
     const entry: WaitingOwner = { owner, actions: [action], order: this.nextOrder++, group };
     this.pending.set(owner, entry);
+    this.groups.set(group.key, group);
     group.waiting.set(owner, entry);
     group.newest = entry.order;
   }
@@ -358,15 +362,21 @@ export class OwnerAdmission {
 
   private groupFor(owner: EngineObject): WaitingGroup {
     const actor = actorOf(owner);
-    const key = actor ? actor.sceneLayerId ?? this.host.streams().actorInstance(actor) ?? MAIN_SCENE : UNGATED;
-    let group = this.groups.get(key);
-    if (!group) this.groups.set(key, group = { key, actor, waiting: new Map(), newest: 0 });
-    return group;
+    if (!actor) return this.group(UNGATED, null, null);
+    const held = this.group(actor.sceneLayerId ?? this.host.streams().actorInstance(actor) ?? MAIN_SCENE, actor, null);
+    if (actor.world || !this.groupMayRun(held)) return held;
+    const { spawnedActors } = this.host.world();
+    return this.group(spawnedActors, actor, spawnedActors);
+  }
+
+  private group(key: unknown, actor: Actor | null, spawned: number | null): WaitingGroup {
+    return this.groups.get(key) ?? { key, actor, spawned, waiting: new Map(), newest: 0 };
   }
 
   /** False when `canRunActions` is false for every owner of the group (`canTickActor`). */
-  private groupMayRun({ actor }: WaitingGroup): boolean {
+  private groupMayRun({ actor, spawned }: WaitingGroup): boolean {
     if (!actor) return true;
+    if (spawned !== null) return this.host.world().spawnedActors !== spawned;
     if (actor.sceneLayerId) return this.host.layers().get(actor.sceneLayerId)?.ready === true;
     return this.canTickScene() && this.host.streams().actorReady(actor);
   }

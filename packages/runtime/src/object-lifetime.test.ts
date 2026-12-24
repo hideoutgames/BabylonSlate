@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { createActor } from "@haptic/core";
-import { ClassRegistry, EngineObject, World } from "@haptic/object-model";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createActor, createMeshComponent } from "@haptic/core";
+import { ActorComponent, ClassRegistry, EngineObject, World } from "@haptic/object-model";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { compileClassScript, graphNode, startGraphScenario, wire, type GraphScenario } from "./testing/graph-scenario";
 import type { CompiledScript, ScriptHost } from "./script-host";
 import { GARBAGE_COLLECTION_SLICE_WORK, RuntimeObjectLifetime } from "./object-lifetime";
+import type { ScriptRuntime } from "./script-runtime";
 
 const registry = createDefaultNodeRegistry();
 const variable = (name: string) => ({ variableName: name, typeId: "object", typeClassId: "Object", implicitSelf: true });
@@ -412,6 +413,38 @@ describe("object lifetime collection slices", () => {
     // The finishing tick rechecks roots, owners and containers instead of marking again.
     expect(work.at(-1)!).toBeLessThan(fullPass);
     expect(orphan.destroyed).toBe(true);
+  });
+
+  it.each([["nothing", 0, 1], ["an object nothing reached", 1, 2]])("lists the roots again for the finishing tick only when something may be collected: %s", (_what, orphans, times) => {
+    const { world, lifetime } = largeWorld(3000);
+    for (let index = 0; index < orphans; index++) lifetime.collector.register(new EngineObject({ classId: "Object" }));
+    world.destroyActorInstance(world.findActor("actor-0")!);
+    world.flushPending();
+    const listed = vi.spyOn((lifetime as unknown as { deps: { roots(): unknown } }).deps, "roots");
+    expect(runCycle(lifetime, 60).length).toBeGreaterThan(1);
+    expect(listed).toHaveBeenCalledTimes(times);
+    expect(lifetime.lastPass?.collected).toBe(orphans);
+  });
+
+  it("keeps the components that can hold a reference among the roots as actors spawn, end and gain components", async () => {
+    const scenario = await startGraphScenario({ scripts: [], actors: [
+      createActor("plain", "Plain", { components: [createMeshComponent("plain-mesh", "box")] }),
+      createActor("held", "Held", { components: [createMeshComponent("held-mesh", "box"), { id: "held-custom", classId: "Backpack", properties: {} }] }),
+    ] });
+    try {
+      const { runtime } = scenario;
+      const world = runtime.getWorld();
+      const components = () => (runtime as unknown as { scriptRuntime: ScriptRuntime }).scriptRuntime.liveObjects()
+        .filter((object) => object instanceof ActorComponent).map((object) => object.guid);
+      expect(components()).toEqual(["held-custom"]);
+      world.findActor("plain")!.attachComponent(world.createComponent({ classId: "AnimationGraphComponent", guid: "plain-anim" }));
+      expect(components()).toEqual(["plain-anim", "held-custom"]);
+      world.destroyActor("held");
+      world.flushPending();
+      expect(components()).toEqual(["plain-anim"]);
+    } finally {
+      scenario.stop();
+    }
   });
 
   it("collects the same objects on the same ticks in every run, whatever the wall clock says", () => {

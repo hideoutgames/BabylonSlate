@@ -147,7 +147,7 @@ export class PhysicsWorldSync {
   private readonly dynamicMeshRevisions = new Map<ActorComponent, { actor: Actor; revision: number | undefined }>();
   private lastEligibilityRevision = Number.NaN;
   private lastContactReportingRevision = Number.NaN;
-  /** Last observed `actorFilter` verdict per candidate when a custom filter has no `eligibilityRevision`. */
+  /** Last observed verdict of a custom `actorFilter` per candidate: a pass reconciles those it changed for. */
   private readonly lastEligibility = new Map<Actor, boolean>();
   // Per-tick scratch. Descriptors are compared in place and copied only when
   // they change, so a stored descriptor is never a scratch array.
@@ -736,14 +736,14 @@ export class PhysicsWorldSync {
     const sources = this.passSources;
     if (sources.size) sources.clear();
     this.dynamicMeshRevisions.clear();
-    if (this.hasCustomFilter && !this.eligibilityRevision) this.lastEligibility.clear();
+    if (this.hasCustomFilter) this.lastEligibility.clear();
     const live = this.liveActors;
     if (live.size) live.clear();
     try {
       for (const actor of candidates) {
         if (actor.destroyed) continue;
         const eligible = this.actorFilter(actor);
-        if (this.hasCustomFilter && !this.eligibilityRevision) this.lastEligibility.set(actor, eligible);
+        if (this.hasCustomFilter) this.lastEligibility.set(actor, eligible);
         this.trackDynamicMeshActor(actor);
         if (!eligible || this.suppressedActors.has(actor)) continue;
         const source = this.classifier.classify(actor);
@@ -781,21 +781,16 @@ export class PhysicsWorldSync {
   }
 
   private syncDirty(world: World): void {
-    if (this.eligibilityRevision) {
-      const rev = this.eligibilityRevision();
-      if (rev !== this.lastEligibilityRevision) {
-        this.runFullSync();
-        return;
-      }
-    } else if (this.hasCustomFilter) {
+    // A streamed Scene that became ready or leaves changes the verdict for its own actors only, in a level of any size.
+    const eligibilityRevision = this.eligibilityRevision?.();
+    if (this.hasCustomFilter && (eligibilityRevision === undefined || eligibilityRevision !== this.lastEligibilityRevision)) {
       for (const actor of this.candidateActors()) {
-        if (actor.destroyed) continue;
-        const eligible = this.actorFilter(actor);
-        if (this.lastEligibility.get(actor) !== eligible) {
-          this.lastEligibility.set(actor, eligible);
-          this.dirtyStructure.add(actor);
-        }
+        if (actor.destroyed || this.lastEligibility.get(actor) === this.actorFilter(actor)) continue;
+        this.dirtyStructure.add(actor);
+        // Its body may host what its descendants collide with.
+        this.markDescendantsDirty(actor.guid, this.dirtyStructure);
       }
+      if (eligibilityRevision !== undefined) this.lastEligibilityRevision = eligibilityRevision;
     }
 
     if (this.dynamicMeshRevisions.size > 0) {
@@ -920,7 +915,7 @@ export class PhysicsWorldSync {
       for (let i = 0; i < ordered.length; i++) {
         const actor = ordered[i]!;
         const eligible = this.actorFilter(actor);
-        if (this.hasCustomFilter && !this.eligibilityRevision) this.lastEligibility.set(actor, eligible);
+        if (this.hasCustomFilter) this.lastEligibility.set(actor, eligible);
         this.trackDynamicMeshActor(actor);
         const source = !eligible || this.suppressedActors.has(actor) ? false : this.classifier.classify(actor);
         if (source !== false) sources.set(actor, source);
@@ -977,7 +972,7 @@ export class PhysicsWorldSync {
       retireGuids.length = 0;
       for (const destroyed of this.destroyedActors) {
         if (this.bodyOwnerByActor.get(destroyed.guid) === destroyed) this.retireActor(destroyed.guid);
-        if (this.hasCustomFilter && !this.eligibilityRevision) this.lastEligibility.delete(destroyed);
+        if (this.hasCustomFilter) this.lastEligibility.delete(destroyed);
       }
 
       if (this.kinematicBodyActors.size > 0) {
@@ -1059,7 +1054,7 @@ export class PhysicsWorldSync {
       }
     }
     const eligible = this.actorFilter(host);
-    if (this.hasCustomFilter && !this.eligibilityRevision) this.lastEligibility.set(host, eligible);
+    if (this.hasCustomFilter) this.lastEligibility.set(host, eligible);
     this.trackDynamicMeshActor(host);
     const source = !eligible || this.suppressedActors.has(host) ? false : this.classifier.classify(host);
     if (source !== false) this.passSources.set(host, source);

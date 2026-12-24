@@ -27,6 +27,7 @@ import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
  * Env: HAPTIC_TICK_BENCH_LOADS (comma list of workload names, default all), HAPTIC_TICK_BENCH_TICKS (measured ticks,
  *      default 600), HAPTIC_TICK_BENCH_WARMUP (default 300), HAPTIC_TICK_BENCH_OUT (absolute path of a JSON report),
  *      HAPTIC_TICK_BENCH_PROFILE=1 (with the report: CPU profiles of each workload's start and of its measured ticks beside it),
+ *      HAPTIC_TICK_BENCH_PROFILE=heap (instead: what the measured ticks allocated, collected or not, by call site),
  *      HAPTIC_TICK_BENCH_SCALE (default 1: that many times each workload's content, at the same density, so runs at
  *      1, 4 and 16 show what grows faster than the game does).
  *
@@ -39,6 +40,7 @@ const TICKS = count("HAPTIC_TICK_BENCH_TICKS", 600);
 const WARMUP = count("HAPTIC_TICK_BENCH_WARMUP", 300);
 const OUT = process.env.HAPTIC_TICK_BENCH_OUT;
 const PROFILE = process.env.HAPTIC_TICK_BENCH_PROFILE === "1" && !!OUT;
+const HEAP_PROFILE = process.env.HAPTIC_TICK_BENCH_PROFILE === "heap" && !!OUT;
 const SCALE = Math.max(0.01, Number(process.env.HAPTIC_TICK_BENCH_SCALE) || 1);
 /** How many of a workload's content there are at this scale. */
 const many = (total: number) => Math.max(1, Math.round(total * SCALE));
@@ -87,8 +89,8 @@ interface Workload {
   ready?: (runtime: RuntimeDriver) => Promise<void>;
   /** Runs once the session has started. */
   begin?: (runtime: RuntimeDriver) => void;
-  /** Runs before every tick, as part of what is timed. */
-  before?: (runtime: RuntimeDriver, tick: number) => void;
+  /** Runs before every tick, as part of what is timed; a load it starts is timed to its end. */
+  before?: (runtime: RuntimeDriver, tick: number) => void | Promise<void>;
 }
 
 const SPIN = script("Spinner", `export function onTick(ctx) {
@@ -363,6 +365,39 @@ const WORKLOADS: Record<string, () => Workload> = {
     script("Announcer", `export function onTick(ctx) { ctx.callGlobalEvent("bench-ping", { Points: ctx.tickIndex }); }`, ["onTick"]),
   ], actors: [createActor("announcer", "Announcer", { classId: "Announcer" }),
     ...Array.from({ length: many(500) }, (_, index) => createActor(`receiver-${index}`, `Receiver ${index}`, { classId: "Receiver" }))] }),
+  /** An explosion: 200 pieces with a dynamic body spawn in one tick of 60 and go in one tick 30 later: see `max` and `p95`. */
+  bursts: () => ({ scripts: [
+    script("Piece", "export function onBeginPlay(ctx) { ctx.setVariable('Born', ctx.tickIndex); }", ["onBeginPlay"], { components: [createMeshComponent("piece-mesh", "box", "none"),
+      part("piece-body", "RigidBodyComponent", { motionType: "dynamic", mass: 1 }), part("piece-collider", "ColliderComponent", { shape: box(0.2 * M) })] as unknown as CompiledScript["components"] }),
+    script("Bomb", `export function onTick(ctx) {
+      if (ctx.tickIndex % 60 === 0) for (let piece = 0; piece < ${many(200)}; piece++) ctx.spawnActor("Piece", { position: { x: (piece % 20) * 60, y: 200 + Math.floor(piece / 400) * 60, z: (Math.floor(piece / 20) % 20) * 60 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+      if (ctx.tickIndex % 60 === 30) for (const piece of ctx.getAllActorsOfClass("Piece")) ctx.destroyActor(piece);
+    }`, ["onTick"]),
+  ], actors: [floor3d(), createActor("bomb", "Bomb", { classId: "Bomb" })] }),
+  /** A level of 1500 props where a streamed Scene of 100 more and 20 scripted actors loads in one tick of 60 and unloads 30 later: see `max`. */
+  streamed: () => ({
+    scripts: [SPIN],
+    actors: [floor3d(), ...props(many(1500)), createActor("door", "Door", { classId: "SceneStreamingActor", components: [part("door-stream", "SceneStreamingComponent", { sceneGuid: "room", sceneName: "Room" })] })],
+    runtime: { sceneLibrary: { room: { ...createDefaultScene(), name: "Room", actors: [...props(many(100)), ...Array.from({ length: many(20) }, (_, index) => createActor(`guest-${index}`, `Guest ${index}`, {
+      classId: "Spinner", transform: at([...grid(index, 7, 3 * M), 0] as unknown as Vec), components: [createMeshComponent(`guest-${index}-mesh`, "box", "none")] }))] } } },
+    before: (runtime, tick) => {
+      const door = () => runtime.getWorld().findActor("door")!;
+      if (tick % 60 === 0) return runtime.loadSceneStream(door());
+      if (tick % 60 === 30) return runtime.unloadSceneStream(door());
+    },
+  }),
+  /** One moving actor with 300 children: a ship and its crew. */
+  carrier: () => ({ scripts: [SPIN], actors: [createActor("ship", "Ship", { classId: "Spinner", components: [createMeshComponent("ship-mesh", "box", "none")] }),
+    ...Array.from({ length: many(300) }, (_, index) => createActor(`crew-${index}`, `Crew ${index}`, { parentId: "ship", transform: at([...grid(index, 17, M), 0] as unknown as Vec), components: [createMeshComponent(`crew-${index}-mesh`, "box", "none")] }))] }),
+  /** 200 moving kinematic bodies inside one trigger that hears each of them. */
+  zone: () => ({ scripts: [SPIN, script("Watcher", "export function onBeginOverlap(ctx) { ctx.setVariable('Seen', 1); }", ["onBeginOverlap"])], actors: [
+    createActor("zone", "Zone", { classId: "Watcher", components: [part("zone-body", "RigidBodyComponent", { motionType: "static" }),
+      part("zone-collider", "ColliderComponent", { shape: box(200 * M), isTrigger: true })] }),
+    ...Array.from({ length: many(200) }, (_, index) => {
+      const [x, z] = grid(index, 14, 2 * M);
+      return createActor(`visitor-${index}`, `Visitor ${index}`, { classId: "Spinner", transform: at([x, M, z]), components: [
+        part(`visitor-${index}-body`, "RigidBodyComponent", { motionType: "kinematic" }), part(`visitor-${index}-collider`, "ColliderComponent", { shape: box(0.4 * M) })] });
+    })] }),
   /** 250 dynamic boxes that never rest, 2D (Rapier). */
   bodies2d: () => {
     const load = WORKLOADS.bodies!();
@@ -559,25 +594,27 @@ describe.skipIf(!ENABLED)("game frame cost by workload", () => {
         await load.ready?.(runtime);
         runtime.start();
         load.begin?.(runtime);
-        load.before?.(runtime, 0);
+        await load.before?.(runtime, 0);
         runtime.tick();
         const startMs = performance.now() - booted;
         await stopProfile(".start");
         for (let tick = 1; tick < WARMUP; tick++) {
-          load.before?.(runtime, tick);
+          await load.before?.(runtime, tick);
           runtime.tick();
           await Promise.resolve();
         }
         const actors = runtime.getWorld().getActors().length;
         measuring = true;
         await startProfile();
+        if (HEAP_PROFILE) await session.post("HeapProfiler.startSampling", { samplingInterval: 4096, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
         const times: number[] = [];
         // Bytes the heap grew in the ticks no collection ran in: what one tick leaves to collect.
         const grown: number[] = [];
         for (let tick = 0; tick < TICKS; tick++) {
           const heap = process.memoryUsage().heapUsed;
           const started = performance.now();
-          load.before?.(runtime, tick);
+          const loading = load.before?.(runtime, tick);
+          if (loading) await loading;
           runtime.tick();
           times.push(performance.now() - started);
           const growth = process.memoryUsage().heapUsed - heap;
@@ -585,6 +622,7 @@ describe.skipIf(!ENABLED)("game frame cost by workload", () => {
           await Promise.resolve();
         }
         await stopProfile("");
+        if (HEAP_PROFILE) writeFileSync(`${OUT}.${name}.heapprofile`, JSON.stringify((await session.post("HeapProfiler.stopSampling")).profile));
         expect(errors).toEqual([]);
         await new Promise((resolve) => setTimeout(resolve, 0));
         grown.sort((a, b) => a - b);

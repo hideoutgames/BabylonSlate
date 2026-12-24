@@ -436,6 +436,32 @@ describe("event-driven dirty-tracked PhysicsWorldSync", () => {
     }
   });
 
+  it("reconciles only the actors whose eligibility changed when the revision advances", () => {
+    const world = createTestWorld();
+    const waiting = new Set(["streamed"]);
+    let revision = 0;
+    const sync = new PhysicsWorldSync(createSoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 }), {
+      actorFilter: (actor) => !waiting.has(actor.guid), eligibilityRevision: () => revision,
+    });
+    try {
+      for (let index = 0; index < 20; index++) spawnBox(world, { guid: `resident-${index}`, motionType: "static", x: index * 3 });
+      spawnBox(world, { guid: "streamed", motionType: "static", x: -3 });
+      sync.syncFromWorld(world);
+      const reconcile = vi.spyOn(sync as unknown as { reconcileActor(actor: Actor): boolean }, "reconcileActor");
+      waiting.clear();
+      revision++;
+      sync.syncFromWorld(world);
+      expect(reconcile.mock.calls.map(([actor]) => actor.guid)).toEqual(["streamed"]);
+      waiting.add("streamed");
+      revision++;
+      sync.syncFromWorld(world);
+      expect(reconcile).toHaveBeenCalledTimes(1);
+      expect(sync.publishedColliders(world.findActor("streamed")!)).toBeUndefined();
+    } finally {
+      sync.dispose();
+    }
+  });
+
   it("handles hidden invalidation sources: eligibilityRevision, DynamicRuntimeMesh collisionRevision, and host ragdoll suppression", () => {
     const world = createTestWorld();
     const backend = createSoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 });
@@ -574,18 +600,16 @@ describe("event-driven dirty-tracked PhysicsWorldSync", () => {
     }
   });
 
-  it.each(["3d", "2d"] as const)("matches a fresh full-sync world bit-for-bit across spawns, reparenting, hosting, and impulses (%s)", async (kind) => {
+  it.each(["3d", "2d"] as const)("matches a fresh full-sync world bit-for-bit across spawns, reparenting, hosting, eligibility and impulses (%s)", async (kind) => {
     const runScenario = async (forceFullEachTick: boolean): Promise<string> => {
       const world = createTestWorld();
       const backend =
         kind === "3d"
           ? await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81, z: 0 } })
           : await Rapier2DPhysicsBackend.create({ kind: "2d", gravity: { x: 0, y: -9.81, z: 0 } });
-      let fullSyncTick = 0;
-      const sync = new PhysicsWorldSync(
-        backend,
-        forceFullEachTick ? { eligibilityRevision: () => ++fullSyncTick } : undefined,
-      );
+      const waiting = new Set<string>(["lift", "crate"]);
+      let eligibility = 0;
+      const sync = new PhysicsWorldSync(backend, { actorFilter: (actor) => !waiting.has(actor.guid), eligibilityRevision: () => eligibility });
       try {
         const planar = kind === "2d";
         spawnBox(world, { guid: "floor", motionType: "static", x: 0, y: -0.5, half: 10, planar });
@@ -593,6 +617,10 @@ describe("event-driven dirty-tracked PhysicsWorldSync", () => {
         const foot = spawnBox(world, { guid: "foot", motionType: "static", x: 0, y: -1, half: 0.25, parentId: carrier.guid, planar });
         const mover = spawnBox(world, { guid: "mover", motionType: "kinematic", x: -4, y: 1, planar });
         const prop = spawnBox(world, { guid: "prop", motionType: "static", x: 5, y: 0.5, planar });
+        // The two wait for their Scene, as a streamed Scene's actors do; the lift then hosts the step it carries.
+        spawnBox(world, { guid: "lift", motionType: "dynamic", x: -8, y: 3, planar });
+        spawnBox(world, { guid: "step", motionType: "static", x: 1, y: 0, half: 0.25, parentId: "lift", planar });
+        spawnBox(world, { guid: "crate", motionType: "dynamic", x: 8, y: 1, planar });
 
         for (let tick = 0; tick < 25; tick++) {
           if (tick === 5) {
@@ -611,9 +639,20 @@ describe("event-driven dirty-tracked PhysicsWorldSync", () => {
           if (tick === 20) {
             mover.transform.position.x = -3;
           }
+          if (tick === 7) {
+            waiting.clear();
+            eligibility++;
+          }
+          if (tick === 18) {
+            waiting.add("lift");
+            eligibility++;
+          }
+          if (forceFullEachTick) (sync as unknown as { needsFullSync: boolean }).needsFullSync = true;
           sync.step(1 / 60, world);
         }
-        return stringifyWorldSnapshot(createWorldSnapshot(world));
+        const bodies = ["lift", "step", "crate"].map((guid) => backend.getBodyTransform(`body:${guid}`));
+        expect(bodies.map((body) => body !== null)).toEqual([false, true, true]);
+        return stringifyWorldSnapshot(createWorldSnapshot(world)) + JSON.stringify(bodies);
       } finally {
         sync.dispose();
       }
