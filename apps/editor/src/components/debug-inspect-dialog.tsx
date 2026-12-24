@@ -43,6 +43,8 @@ export type DebugInspectDialogProps = {
   snapshot: DebugInspectSnapshot;
   onSelectedIdChange?: (id: string | null) => void;
   onExecute?: (line: string) => Promise<CommandResult>;
+  /** The session's assets, which a variable that refers to one is shown by the name of. */
+  assets?: readonly { guid: string; name: string; type: string }[];
 };
 
 const NO_NODES: DebugInspectNode[] = [];
@@ -151,7 +153,9 @@ export function DebugInspectDialog({
   snapshot,
   onSelectedIdChange,
   onExecute,
+  assets,
 }: DebugInspectDialogProps) {
+  const assetsByGuid = useMemo(() => new Map((assets ?? []).map((asset) => [asset.guid, asset])), [assets]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
@@ -277,7 +281,7 @@ export function DebugInspectDialog({
                       title="Variables"
                       readOnly
                       orientation="horizontal"
-                      rows={playInspectVariableRows(selected.variables, selected.variableTypes)}
+                      rows={playInspectVariableRows(selected.variables, selected.variableTypes, (guid) => assetsByGuid.get(guid))}
                     />
                   </DocumentationOwnerContext.Provider>
                 </DocumentationOwnerContext.Provider>

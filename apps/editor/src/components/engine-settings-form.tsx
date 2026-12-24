@@ -363,10 +363,10 @@ export function EngineSettingsForm({
               }
             />
           </SettingsField>
-          <SettingsField name="Undo Memory Limit (MB)" reset={reset("undoByteBudget")}>
+          <SettingsField name="Undo Memory Limit (MiB)" reset={reset("undoByteBudget")}>
             <LabelHint hint="Per document. An edit larger than this still applies but can't be undone.">
               <FieldLabel htmlFor="setting-undo-memory-mb">
-                Undo Memory Limit (MB)
+                Undo Memory Limit (MiB)
               </FieldLabel>
             </LabelHint>
             <NumberField
@@ -835,13 +835,13 @@ export function EngineSettingsForm({
             />
           </SettingsField>
           <SettingsField
-            name="Texture Budget (MB)"
+            name="Texture Budget (MiB)"
             dependent
             disabled={!settings.renderingOverridesEnabled || !settings.textureBudgetEnabled}
             reset={reset("textureByteCeiling")}
           >
             <FieldLabel htmlFor="setting-texture-budget-mb">
-              Texture Budget (MB)
+              Texture Budget (MiB)
             </FieldLabel>
             <NumberField
               id="setting-texture-budget-mb"
@@ -876,9 +876,9 @@ export function EngineSettingsForm({
               }
             />
           </SettingsField>
-          <SettingsField name="Audio Budget (MB)" dependent disabled={!settings.audioBudgetEnabled} reset={reset("audioByteCeiling")}>
+          <SettingsField name="Audio Budget (MiB)" dependent disabled={!settings.audioBudgetEnabled} reset={reset("audioByteCeiling")}>
             <FieldLabel htmlFor="setting-audio-budget-mb">
-              Audio Budget (MB)
+              Audio Budget (MiB)
             </FieldLabel>
             <NumberField
               id="setting-audio-budget-mb"

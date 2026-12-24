@@ -164,10 +164,11 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     runtime.pause();
     const pausedTick = world.clock.tickIndex;
     commands.length = 0;
-    expect(runtime.executeConsoleCommand('possess "Camera"').success).toBe(true);
+    // It names the actor as it was asked for, not by its guid.
+    expect(runtime.executeConsoleCommand('possess "Camera"')).toEqual({ success: true, output: "possessed Camera" });
     expect(commands).toContainEqual({ type: "setFreeCam", enabled: false });
     expect(commands).toContainEqual({ type: "possessCamera", slotId: 0 });
-    expect(runtime.executeConsoleCommand('destroyactor "cam"').success).toBe(true);
+    expect(runtime.executeConsoleCommand('destroyactor "cam"')).toEqual({ success: true, output: "destroyed Camera" });
     expect(runtime.inspectWorld().nodes.some((node) => node.id === "cam")).toBe(false);
     expect(commands).toContainEqual(expect.objectContaining({ type: "despawn", slotId: 0, actorGuid: "cam" }));
     expect(commands).toContainEqual({ type: "stopSound", voiceId: "audio" });
@@ -177,6 +178,21 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     runtime.tick();
     expect(world.clock.tickIndex).toBe(pausedTick);
     expect(runtime.executeConsoleCommand('destroyactor "cam"').success).toBe(false);
+    runtime.stop();
+  });
+
+  it("adds the guid of an actor whose name another live actor has", () => {
+    const scene = createDefaultScene();
+    scene.actors = ["camera-a", "camera-b"].map((id) => createActor(id, "Camera", {
+      components: [{ id: `${id}-lens`, classId: "CameraComponent", properties: {} }],
+    }));
+    const runtime = createInProcessRuntime({ seed: 1, playScene: scene, preferSoftwarePhysics: true, onCommand: () => {} });
+    runtime.realizePlayWorld();
+    runtime.start();
+    runtime.tick();
+    expect(runtime.executeConsoleCommand('possess "camera-b"').output).toBe("possessed Camera (camera-b)");
+    expect(runtime.executeConsoleCommand('destroyactor "camera-b"').output).toBe("destroyed Camera (camera-b)");
+    expect(runtime.executeConsoleCommand('possess "Camera"').output).toBe("possessed Camera");
     runtime.stop();
   });
 

@@ -79,6 +79,39 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  it("applies no state write older than a newer assignment of its actor, and a control's focus with the newer state", async () => {
+    const model = deferred<() => void>();
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(async () => model.promise);
+    const applied: CommandMessage[] = [];
+    const apply = (command: CommandMessage) => { applied.push(command); };
+    const control = (value: number) => ({ classId: "2DSliderComponent", properties: parseUIControl2DProperties("2DSliderComponent", { value }) });
+    const pose = { position: [1, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
+    const older = [
+      { type: "setSpriteLook", slotId: 7, componentId: "body", look: { tint: [1, 0, 0, 1], flipX: true, flipY: false } },
+      { type: "setOverlayVisualStyle", slotId: 7, componentId: "body", style: { opacity: 0.1, tint: [1, 1, 1, 1] } },
+      { type: "setBackgroundBlur", slotId: 7, componentId: "body", properties: {} },
+      { type: "setPainter2D", slotId: 7, componentId: "body", painter: {} },
+      { type: "setText2DAppear", slotId: 7, componentId: "body", progress: 0 },
+      { type: "setText2DLetterPoses", slotId: 7, componentId: "body", poses: [] },
+      { type: "setComponentTransforms", slotId: 7, parts: [{ componentId: "body", ...pose }] },
+      // Not in an assignment: it stays, after it.
+      { type: "setRenderTransforms", slotId: 7, parts: [] },
+      { type: "setUIControl2D", slotId: 7, componentId: "slider", uiControl: control(0.2), focused: true },
+    ] as unknown as CommandMessage[];
+    preparation.receive(mesh("model"), apply);
+    for (const write of older) preparation.receive(write, apply);
+    preparation.receive({ ...mesh("model"), parts: [{ componentId: "slider", meshKind: "2dcontrol", ...pose, uiControl: control(0.9) }] }, apply);
+    const newer: CommandMessage = { type: "setSpriteLook", slotId: 7, componentId: "body", look: { tint: [0, 1, 0, 1], flipX: false, flipY: false } };
+    preparation.receive(newer, apply);
+    model.resolve(() => undefined);
+    await preparation.whenReady([7]);
+    expect(applied.map((command) => command.type)).toEqual(["assignMesh", "setRenderTransforms", "setUIControl2D", "setSpriteLook"]);
+    expect(applied[2]).toMatchObject({ focused: true, uiControl: { properties: { value: 0.9 } } });
+    expect(applied[3]).toBe(newer);
+    preparation.dispose();
+  });
+
   it("retains failed readiness for observers while leaving the previous visual valid and permits retry", async () => {
     let fail = false;
     const released: string[] = [];

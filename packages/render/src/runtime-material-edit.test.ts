@@ -95,7 +95,8 @@ it("rejects a final resource fence when gameplay assigned an unavailable materia
   applyAssignMaterial(f.scene, f.binding, { type: "assignMaterial", slotId: 1, componentId: "body", materialAssetGuid: "missing" });
   expect(f.mesh.material).toBe(previous);
   await expect(drainFinalAuthoringResources(f.scene, f.binding, f.library,
-    { signal: new AbortController().signal, assertCurrent: () => {} })).rejects.toThrow("no complete native owner");
+    { signal: new AbortController().signal, assertCurrent: () => {}, assetName: (guid) => (guid === "missing" ? "Rust" : undefined) }))
+    .rejects.toThrow('Material "Rust" on actor slot 1 has no complete native owner');
   expect(f.mesh.material).toBe(previous);
 });
 

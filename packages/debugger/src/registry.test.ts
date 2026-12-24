@@ -404,6 +404,12 @@ describe("createCommandRegistry", () => {
     expect(host.calls).toEqual(["freecam:true", "freecam:false"]);
   });
 
+  it("lists every command in help with a description of its own, never its name again", () => {
+    const registry = createCommandRegistry({ includeDebug: true });
+    const unexplained = registry.list().filter((command) => !command.description?.trim() || command.description === command.name);
+    expect(unexplained.map((command) => command.name)).toEqual([]);
+  });
+
   it("dumps actors and inspects by query", () => {
     const host = recordingHost();
     const registry = createCommandRegistry({ includeDebug: true });

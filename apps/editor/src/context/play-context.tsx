@@ -1233,7 +1233,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       });
       setLastRuntimeMode(result.runtimeMode);
       publishPlaySessionClosed(result);
-      appendLog(`Play ended (${result.runtimeMode})`);
+      appendLog("Play ended.");
       // Released Scene viewports rebuild once Play's view has released its own, while its worker still runs End Play.
       void result.viewReleased.then((confirmed) => {
         if (!confirmed || !releasedViewportsRef.current.length) return;
@@ -1242,9 +1242,6 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       });
       void result.released.then(({ textureCountAfter, textureLeak, quarantined, textureLeakDetail }) => {
         if (quarantined) appendLog("Game resources did not confirm release. Reload the editor before starting another session.");
-        appendLog(
-          `Play textures ${result.textureCountBefore}→${textureCountAfter}`,
-        );
         if (textureLeak && !quarantined) {
           appendLog(
             `Texture leak detected: ${result.textureCountBefore} → ${textureCountAfter}${textureLeakDetail ? `: ${textureLeakDetail}` : ""}`,

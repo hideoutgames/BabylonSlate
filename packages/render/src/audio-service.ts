@@ -1660,6 +1660,7 @@ export class AudioService {
       }
       snapshots.push({
         assetGuid: voice.assetGuid,
+        name: this.assetName?.(voice.assetGuid)?.trim() || voice.assetGuid,
         clipName: voice.clipName,
         gain: voice.gain,
         pitch: voice.pitch,

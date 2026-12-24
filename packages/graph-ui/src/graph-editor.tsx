@@ -24,6 +24,7 @@ import {
   type NodeTypes,
   type OnConnectStartParams,
   type OnNodeDrag,
+  type ReactFlowState,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./graph-editor.css";
@@ -1421,18 +1422,32 @@ function SelectedEdgeSync({ selectedEdgeId }: { selectedEdgeId?: string }) {
   return null;
 }
 
+/** What React Flow stores for a side of its pane that measures 0. */
+const UNMEASURED_PANE_SIDE = 500;
+
 /**
- * Fits a graph that opened behind another tab once it first shows. React Flow spends its one mount fit when the
+ * Whether the pane has a size of its own. A dock group lays its tab out before it has a size, and React Flow then
+ * stores a stand-in: framing for that puts the view elsewhere once the real size comes, and an animated move divides
+ * by the pane's width, which draws NaN on every frame of it. Only a side that reads as the stand-in is measured.
+ */
+function paneHasSize({ width, height, domNode }: Pick<ReactFlowState, "width" | "height" | "domNode">): boolean {
+  if (width <= 0 || height <= 0) return false;
+  if (width !== UNMEASURED_PANE_SIDE && height !== UNMEASURED_PANE_SIDE) return true;
+  return !!domNode && domNode.offsetWidth > 0 && domNode.offsetHeight > 0;
+}
+
+/**
+ * Fits a graph that opened behind another tab, or in a window not laid out yet, once it first shows. React Flow spends its one mount fit when the
  * nodes are measured, which there is before the pane has a size, and so fits the graph to nothing.
  */
 function HiddenMountFit({ enabled, focusedNodeId, fit }: { enabled: boolean; focusedNodeId?: string; fit: () => void }) {
   const storeApi = useStoreApi();
   const pending = useRef(false);
-  const ready = useStore((state) => state.nodesInitialized && state.width > 0 && state.height > 0);
+  const ready = useStore((state) => state.nodesInitialized && paneHasSize(state));
 
   useEffect(() => {
     // React Flow's own mount effect has already measured a pane that shows.
-    pending.current = enabled && storeApi.getState().width <= 0;
+    pending.current = enabled && !paneHasSize(storeApi.getState());
     // Only the mount decides: the view saved from then on is this canvas's own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1484,7 +1499,7 @@ function FocusedNodeSync({
   const nodeExists = useStore((state) => !!focusedNodeId && state.nodeLookup.has(focusedNodeId));
   const canFrame = useStore((state) => {
     const node = focusedNodeId ? state.nodeLookup.get(focusedNodeId) : undefined;
-    return !!(node?.measured.width && node.measured.height && state.panZoom && state.width && state.height);
+    return !!(node?.measured.width && node.measured.height && state.panZoom) && paneHasSize(state);
   });
 
   useEffect(() => {

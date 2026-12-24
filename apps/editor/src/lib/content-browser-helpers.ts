@@ -363,7 +363,7 @@ const CREATABLE_ASSET_TYPE_DESCRIPTIONS: Record<CreatableAssetType, string> = {
   AnimationGraph2D: "State machines that play Sprite Animations.",
   BlendSpace: "Animations on one Skeleton placed on one or two axes, such as Speed and Direction, and blended by where the input falls.",
   SpriteBlendSpace: "Sprite Animations placed on one or two axes, such as Direction; the one nearest the input plays.",
-  Material: "A shader graph that compiles to a Babylon material.",
+  Material: "A shader graph that says how a surface, sprite, particle, control or screen effect looks.",
   MaterialFunction: "A reusable shader subgraph for materials.",
   MaterialInstance: "Parameter values for a parent Material. Shares its compiled shader, so edits and variants cost no recompile.",
   Tileset: "Tile definitions and collision for painting tilemaps.",

@@ -133,7 +133,7 @@ function visitActor(
     nodes.push({
       id: component.guid,
       kind: "component",
-      label: inspectLabel(component.variables, component.classId),
+      label: component.displayName ?? inspectLabel(component.variables, component.classId),
       classId: component.classId,
       ancestry: world.classRegistry.ancestry(component.classId),
       parentId: actor.guid,

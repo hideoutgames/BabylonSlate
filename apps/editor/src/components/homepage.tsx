@@ -86,8 +86,8 @@ import {
   type CreateProjectOptions,
   type LaunchPhase,
 } from "../lib/create-project";
-import { brandWordmarkSrc } from "../lib/branding";
 import { getBuildLabel } from "../lib/build-identity";
+import { BrandWordmark } from "./brand-wordmark";
 import { HomepageAccount } from "./homepage-account";
 import { useNativeHomepageAccount } from "./homepage-account-context";
 import { HomepageDiscordBadge } from "./homepage-discord-badge";
@@ -537,7 +537,7 @@ export function Homepage({
       <style data-haptic-home-styles>{homepageStyles}</style>
       <aside className="homepage-sidebar">
         <div className="homepage-brand">
-          <img src={brandWordmarkSrc()} alt="" />
+          <BrandWordmark />
           <h1 className="sr-only">Haptic</h1>
         </div>
         <ToggleGroup

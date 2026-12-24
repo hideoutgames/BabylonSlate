@@ -237,6 +237,9 @@ export interface MissingAnimClip {
   clipKind: "animation" | "sprite";
 }
 
+/** Hears of a clip its slot lacks. True when the clip is on its way, so its layer waits for it. */
+export type MissingAnimClipHandler = (info: MissingAnimClip) => unknown;
+
 /** Passes each missing clip on once per slot and clip, so a state that replays every frame reports it once. */
 export function onceMissingClip(report: (info: MissingAnimClip) => void): (info: MissingAnimClip) => void {
   const reported = new Set<string>();
@@ -253,7 +256,7 @@ interface SceneAnimHost {
   /** The slot's own clips; layers resolve only from these, never another actor's. */
   getPoseClips(slotId: number): readonly PoseClip[];
   getSpriteSlot?(slotId: number): SpriteAnimSlot | undefined;
-  onMissingClip?(info: MissingAnimClip): void;
+  onMissingClip?: MissingAnimClipHandler;
 }
 
 function animStateLayers(command: AnimStateCommand): AnimClipLayer[] {
@@ -495,6 +498,36 @@ function sameMasks(a: readonly AnimLayerMaskRef[] | undefined, b: readonly AnimL
   return true;
 }
 
+/** The Layered Blend input a layer plays on, or undefined where it is of the pose beneath, or under several blends. */
+function branchOf(layer: AnimClipLayer): AnimLayerMaskRef | undefined {
+  const { masks } = layer;
+  return masks?.length === 1 && masks[0]!.input >= 0 ? masks[0] : undefined;
+}
+
+/** Rigs that have shown a pose with every layer's clip there: before that, a slot has no pose of its own to hold. */
+const wholePoses = new WeakSet<ReturnType<typeof poseRigFor>>();
+
+/**
+ * `blends` while the clips of `waiting` are on their way: each input gives up the share they have of it, which the pose
+ * beneath the branch then takes. Clips arrive once, so this may allocate.
+ */
+function blendsWithoutWaiting(blends: readonly AnimLayerBlend[], layers: readonly AnimClipLayer[], waiting: readonly AnimClipLayer[]): AnimLayerBlend[] {
+  return blends.map((blend, b) => ({
+    ...blend,
+    weights: blend.weights.map((weight, input) => {
+      let total = 0;
+      let missing = 0;
+      for (const layer of layers) {
+        const branch = branchOf(layer);
+        if (layer.additive || branch?.blend !== b || branch.input !== input) continue;
+        total += layer.weight;
+        if (waiting.includes(layer)) missing += layer.weight;
+      }
+      return missing > 0 ? weight * Math.max(0, 1 - missing / total) : weight;
+    }),
+  }));
+}
+
 /** The clip's frame at a layer's normalised time (clamped to the clip). */
 function clipFrame(clip: PoseClip, normalisedTime: number): number {
   const t = Number.isFinite(normalisedTime) ? Math.min(1, Math.max(0, normalisedTime)) : 0;
@@ -515,6 +548,12 @@ export function applyAnimStateToScene(
   let spriteSecondary: AnimClipLayer | undefined;
   let count = 0;
   let additivePoolUsed = 0;
+  /**
+   * A layer that counts, but whose clip is on its way. Without it the pose would sink toward rest until the clip is
+   * there: the slot holds its pose, or on a Layered Blend's branch the pose beneath shows through for as long.
+   */
+  let waits = false;
+  let waitingBranches: AnimClipLayer[] | null = null;
   const slotClips = scene.getPoseClips(command.slotId);
   try {
     for (let i = 0; i < layers.length; i++) {
@@ -530,12 +569,17 @@ export function applyAnimStateToScene(
       // not play another actor's clip of the same name.
       const clip = findClip(slotClips, layer.clipName, layer.clipAssetGuid);
       if (!clip) {
-        scene.onMissingClip?.({
+        const onItsWay = scene.onMissingClip?.({
           slotId: command.slotId,
           clipName: layer.clipName,
           clipAssetGuid: layer.clipAssetGuid,
           clipKind: "animation",
         });
+        // An additive layer adds nothing until its clip is there, and the pose beneath plays on.
+        if (onItsWay === true && layer.weight > 0 && !layer.additive) {
+          if (branchOf(layer)) (waitingBranches ??= []).push(layer);
+          else waits = true;
+        }
         continue;
       }
       // An additive layer adds its change from its base pose: the rest pose, or its base clip on this slot.
@@ -544,7 +588,9 @@ export function applyAnimStateToScene(
         const base = layer.additiveBase;
         const reference = base ? findClip(slotClips, base.clipName, base.clipAssetGuid) ?? null : null;
         if (base && !reference) {
-          scene.onMissingClip?.({ slotId: command.slotId, clipName: base.clipName, clipAssetGuid: base.clipAssetGuid, clipKind: "animation" });
+          const onItsWay = scene.onMissingClip?.({ slotId: command.slotId, clipName: base.clipName, clipAssetGuid: base.clipAssetGuid, clipKind: "animation" });
+          // Measured from the rest pose instead, its change would be another one.
+          if (onItsWay === true) continue;
         }
         let pooled = poseAdditivePool[additivePoolUsed];
         if (!pooled) {
@@ -578,19 +624,27 @@ export function applyAnimStateToScene(
       poseWeights[at] += layer.weight;
       if (poseLayers[at]!.stateId !== command.stateId) poseLayers[at] = layer;
     }
+    // What a branch leaves would go to the blends inside it as well as to the pose beneath: hold instead.
+    if (waitingBranches && layers.some((layer) => (layer.masks?.length ?? 0) > 1)) {
+      waits = true;
+      waitingBranches = null;
+    }
+    const rig = slotClips.length > 0 ? poseRigFor(slotClips) : null;
     // What no layer plays rests.
-    if (slotClips.length > 0) {
+    if (rig && !(waits && wholePoses.has(rig))) {
+      if (!waits) wholePoses.add(rig);
       for (let i = 0; i < count; i++) poseFrames[i] = clipFrame(poseClips[i]!, poseLayers[i]!.normalisedTime);
       // Additive and root motion clips need the layering too.
       let perClip = false;
       for (let i = 0; i < count; i++) perClip ||= poseAdditive[i] !== undefined || poseRootLock[i] !== undefined;
       let layering: PoseLayering | null = null;
       if (command.layerBlends?.length || command.boneModifiers?.length || perClip) {
-        scratchLayering.blends = command.layerBlends ?? NO_BLENDS;
+        const blends = command.layerBlends ?? NO_BLENDS;
+        scratchLayering.blends = waitingBranches ? blendsWithoutWaiting(blends, layers, waitingBranches) : blends;
         scratchLayering.modifiers = command.boneModifiers ?? NO_MODIFIERS;
         layering = scratchLayering;
       }
-      applyPose(poseRigFor(slotClips), count, poseClips, poseFrames, poseWeights, layering);
+      applyPose(rig, count, poseClips, poseFrames, poseWeights, layering);
     }
   } finally {
     scratchLayering.blends = NO_BLENDS;
@@ -615,7 +669,7 @@ export function sceneAnimHostFromBinding(
     spritePayloads?: ReadonlyMap<string, SpritePayload>;
     spriteAnimations?: ReadonlyMap<string, SpriteAnimationPayload>;
     applyTexture?: (mesh: Mesh, textureGuid: string | null | undefined) => void;
-    onMissingClip?: (info: MissingAnimClip) => void;
+    onMissingClip?: MissingAnimClipHandler;
   } = {},
 ): SceneAnimHost {
   let boundSlotId = -1;

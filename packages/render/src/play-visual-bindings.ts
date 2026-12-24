@@ -3,6 +3,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Node as BabylonNode } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage } from "@haptic/bridge";
+import type { AnimVisibilityGate } from "./anim-visibility";
 import { AreaRectLightGroup } from "./area-rect-light";
 import { Light2DGroup, Occluder2DGroup } from "./light-2d-group";
 import type { CreateEngineOptions } from "./create-engine-types";
@@ -30,6 +31,8 @@ export interface PlayVisualBindingsContext {
   outlineHost: SceneOutlineHost;
   scheduler: RenderScheduler;
   worldRenderer: SceneRenderCoordinator;
+  /** Tests When Visible actors against the bounds of what their slots show. */
+  animVisibility: AnimVisibilityGate;
   /** The applied snapshot no longer matches the slots; the next frame applies it again. */
   markSnapshotStale: () => void;
 }
@@ -48,6 +51,7 @@ export function createPlayVisualBindings({
   outlineHost,
   scheduler,
   worldRenderer,
+  animVisibility,
   markSnapshotStale,
 }: PlayVisualBindingsContext) {
 
@@ -188,6 +192,7 @@ export function createPlayVisualBindings({
     outlineActorBySlot.set(slotId, actorId);
   };
   binding.onVisualChanged = (slotId) => {
+    animVisibility.visualChanged(slotId);
     refreshRuntimeDeformers(slotId);
     refreshRuntimeOutline(slotId);
     refreshRuntimeFogVolumes(slotId);

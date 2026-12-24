@@ -105,6 +105,22 @@ describe("Time nodes", () => {
     expect(printed(scenario)).toEqual(["0", "0", "0.02", "0", "0", "0.04"]);
   });
 
+  it("read real time and the frame rate from a long frame's whole length, of which game time counts only the clamp", async () => {
+    const scenario = await play(graphOf(chain("t", "flow.event.tick", [
+      { print: ["game", "seconds"] }, { print: ["real", "seconds"] }, { print: ["fps", "framesPerSecond"] },
+    ], [
+      graphNode(registry, "game", "time.getGameTimeSeconds"),
+      graphNode(registry, "real", "time.getRealTimeSeconds"),
+      graphNode(registry, "fps", "time.getFramesPerSecond"),
+    ])), 0.0625);
+    // Four physics steps of 0.0625 s: a frame of half a second gives the game a quarter of one.
+    scenario.runtime.frame(0.5);
+    scenario.runtime.frame(0.5);
+    scenario.stop();
+    expect(scenario.diagnostics()).toEqual([]);
+    expect(printed(scenario)).toEqual(["0.25", "0.5", "2", "0.5", "1", "2"]);
+  });
+
   it("read the wall clock in UTC as the engine Time and Date Structures and Unix milliseconds", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2024-02-29T23:59:59.999Z"));

@@ -125,19 +125,13 @@ export class DispatcherBindings {
   unbind(owner: unknown, name: string, delegate: unknown): void {
     if (!(owner instanceof EngineObject) || !isEventDelegate(delegate)) return;
     const list = this.listFor(owner, name, false);
-    if (!list) return;
-    for (const binding of list.bindings) {
-      if (!binding.removed && sameTarget(binding.delegate, delegate)) binding.removed = true;
-    }
-    list.bindings = list.bindings.filter((binding) => !binding.removed);
+    if (list) this.drop(list, (binding) => sameTarget(binding.delegate, delegate));
   }
 
   unbindAll(owner: unknown, name: string): void {
     if (!(owner instanceof EngineObject)) return;
     const list = this.listFor(owner, name, false);
-    if (!list) return;
-    for (const binding of list.bindings) binding.removed = true;
-    list.bindings = [];
+    if (list) this.drop(list, () => true);
   }
 
   /** Whether any dispatcher of `owner` was ever bound: engine-fired dispatchers check this before building values. */
@@ -181,8 +175,7 @@ export class DispatcherBindings {
         const binding = snapshot[i]!;
         if (binding.removed) continue;
         if (!binding.delegate.live) {
-          binding.removed = true;
-          list.bindings = list.bindings.filter((entry) => entry !== binding);
+          this.drop(list, (entry) => entry === binding);
           continue;
         }
         invoke(binding.delegate, binding.delegate.argumentsFor(values), values);
@@ -195,25 +188,30 @@ export class DispatcherBindings {
   /**
    * Drops every dispatcher binding of `owner`, once it is destroyed: those of its own dispatchers,
    * and those that listen with it on other objects' dispatchers. Without the second, a dispatcher
-   * that is seldom called would keep every destroyed listener alive until Play stops.
+   * that is seldom called would keep every destroyed listener alive until Play stops; without the
+   * first, a listener that outlives many owners would keep a list, and what its delegates hold, for each.
    */
   forget(owner: EngineObject): void {
-    for (const list of this.listened.get(owner) ?? []) {
-      let bound = false;
-      for (const binding of list.bindings) {
-        if (binding.delegate.object !== owner) continue;
-        binding.removed = true;
-        bound = true;
-      }
-      if (bound) list.bindings = list.bindings.filter((binding) => !binding.removed);
-    }
+    for (const list of this.listened.get(owner) ?? []) this.drop(list, (binding) => binding.delegate.object === owner);
     this.listened.delete(owner);
     const lists = this.lists.get(owner);
     if (!lists) return;
-    for (const list of lists.values()) {
-      for (const binding of list.bindings) binding.removed = true;
-    }
+    for (const list of lists.values()) this.drop(list, () => true);
     this.lists.delete(owner);
+  }
+
+  /**
+   * Takes the bindings `leaves` picks out of `list`, and the list off each listener it no longer binds. The array is
+   * replaced, never changed in place, so a Call in progress keeps its snapshot and skips them by `removed`.
+   */
+  private drop(list: DispatcherList, leaves: (binding: Binding) => boolean): void {
+    const dropped = list.bindings.filter(leaves);
+    if (dropped.length === 0) return;
+    for (const binding of dropped) binding.removed = true;
+    list.bindings = list.bindings.filter((binding) => !binding.removed);
+    for (const { delegate: { object } } of dropped) {
+      if (!list.bindings.some((binding) => binding.delegate.object === object)) this.listened.get(object)?.delete(list);
+    }
   }
 
   private listFor(owner: EngineObject, name: string, create: boolean): DispatcherList | undefined {

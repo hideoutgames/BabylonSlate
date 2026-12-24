@@ -30,13 +30,28 @@
       canvas:focus-visible {
         outline: none;
       }
-      #player-hud {
+      /* Stats, then the prints under it, as in Play: an opened Stats moves them down instead of standing behind them. */
+      #player-overlays {
         position: fixed;
+        z-index: 40;
         top: max(12px, env(safe-area-inset-top));
         left: max(12px, env(safe-area-inset-left));
         /* Its width too: an opened Stats shows as many whole columns as fit in it. */
         right: max(12px, env(safe-area-inset-right));
+        bottom: max(12px, env(safe-area-inset-bottom));
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
         pointer-events: none;
+      }
+      /* Prints keep their place whether the plain frame rate shows or not. */
+      #player-stats {
+        display: flex;
+        flex-direction: column;
+        min-height: 36px;
+      }
+      #player-hud {
+        min-height: 0;
       }
       /* Host chrome for a stopped game: above the canvas and the Engine's view, selectable so it can be copied. */
       #player-error {
@@ -100,7 +115,11 @@
   <body>
     <div id="player-root" data-testid="player-root">
       <canvas id="game" data-testid="player-canvas"></canvas>
-      <div id="player-hud" data-testid="player-hud" hidden></div>
+      <div id="player-overlays">
+        <div id="player-stats">
+          <div id="player-hud" data-testid="player-hud" hidden></div>
+        </div>
+      </div>
       <div id="player-error" data-testid="player-error" role="alert" hidden></div>
     </div>
     <script type="module" src="/src/main.ts"></script>

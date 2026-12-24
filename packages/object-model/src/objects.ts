@@ -665,6 +665,8 @@ export class ActorComponent extends EngineObject {
   private _assetGuid: Guid | null = null;
   /** Prefab component id when Place Actors remapped `guid`. */
   sourceId: string | null = null;
+  /** The name it was given in the editor, which the Play Inspector lists it by; null shows its class. */
+  displayName: string | null = null;
   /**
    * The document's values of Class variables (by member id) that the component's own class does not declare: a Code
    * Component's, which its Code class resolves when it binds (`actor-realization.ts`).

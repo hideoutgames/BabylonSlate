@@ -669,6 +669,7 @@ export function SettingsModal({
                   });
                 }}
                 itemLabel="Collision Layer"
+                uniqueNames
                 addPlaceholder="New Layer"
                 addLabel="Add Layer"
                 data-testid="settings-collision-layers"

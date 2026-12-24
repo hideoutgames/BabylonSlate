@@ -1,5 +1,6 @@
 /** Canonical spellings for tokens that Title Case would otherwise mangle. */
 const ACRONYMS: Record<string, string> = {
+  "1d": "1D",
   "2d": "2D",
   "3d": "3D",
   ui: "UI",
@@ -13,6 +14,7 @@ const ACRONYMS: Record<string, string> = {
   xyz: "XYZ",
   uv: "UV",
   rgb: "RGB",
+  srgb: "sRGB",
   rgba: "RGBA",
   hdr: "HDR",
   lod: "LOD",
@@ -45,6 +47,8 @@ function splitIdentifier(token: string): string {
     .replace(/([A-Za-z])(?=2[Dd]|3[Dd])/g, "$1 ")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    // One word, whatever its capitals: the color space.
+    .replace(/\bs RGB\b/g, "sRGB")
     .replace(/[._-]+/g, " ");
 }
 

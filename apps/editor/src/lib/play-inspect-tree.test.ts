@@ -61,6 +61,13 @@ describe("flattenInspectTree", () => {
     const rows = flattenInspectTree(nodes, new Set(["hero"]), "mesh");
     expect(rows.map((row) => row.id)).toEqual(["hero", "mesh"]);
   });
+
+  it("offers to open only the rows a search leaves something under", () => {
+    const opens = (query: string) => flattenInspectTree(nodes, new Set(["hero"]), query).map((row) => [row.id, row.hasChildren]);
+    // Hero matches; neither its Mesh nor its Sword does.
+    expect(opens("hero")).toEqual([["hero", false]]);
+    expect(opens("sword")).toEqual([["hero", true], ["sword", false]]);
+  });
 });
 
 describe("nextInspectSelection", () => {

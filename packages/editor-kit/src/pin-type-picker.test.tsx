@@ -36,6 +36,8 @@ describe("PinTypePicker", () => {
     ["Actor", ["object"]],
     ["Object Reference", ["object"]],
     ["Component", ["object"]],
+    // A shown layer is an Object of the SceneLayer class; the layer to show is an Asset.
+    ["Scene Layer", ["object", "asset"]],
     // Pin menus name all three reference types this way.
     ["Reference", ["object", "class", "asset"]],
     ["Ref", ["object", "class", "asset"]],

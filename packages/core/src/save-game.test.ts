@@ -122,6 +122,21 @@ describe("SaveGameService recovery and lifecycle", () => {
     expect(reopened.getSaveData().coins).toBe(40);
   });
 
+  it("asks for both generations of a slot at once, so a slow host answers a load in one round trip", async () => {
+    const storage = new FaultStorage();
+    await make(storage).saveGame();
+    const asked: string[] = [];
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    const read = storage.read.bind(storage);
+    storage.read = async (key) => { asked.push(key.split("/").at(-1)!); await answered; return read(key); };
+    const loading = make(storage).loadGame();
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect(asked).toEqual(["generation-a.save", "generation-b.save"]);
+    answer();
+    expect((await loading).ok).toBe(true);
+  });
+
   it("detects silent storage damage before reporting success and preserves the other generation", async () => {
     const storage = new FaultStorage();
     const service = make(storage);

@@ -1094,6 +1094,14 @@ export function patchFlowSwitchCases(
   return {};
 }
 
+/** Why a Switch cannot take `name` as another case, as its field says it; undefined when it can. */
+export function flowSwitchCaseRefusal(typeId: string, cases: readonly string[], name: string): string | undefined {
+  const [value] = flowSwitchCaseListValues(typeId, patchFlowSwitchCases(typeId, [name]));
+  if (value === undefined) return "Enter a whole number.";
+  // By its value: 01 is the case 1 another row has.
+  return cases.includes(value) ? `Case "${value}" already exists.` : undefined;
+}
+
 export function connectedEnumGuidFromSerialized(
   graph: {
     nodes: ReadonlyArray<{

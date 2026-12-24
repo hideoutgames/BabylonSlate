@@ -29,6 +29,8 @@ describe("assetRowIdentity", () => {
       displayType: "Scene",
       visual: { assetType: "Scene" },
     });
+    // The type as the picker's own rows name it, not its stored id.
+    expect(assetRowIdentity({ name: "Master", type: "AudioMixer" }).displayType).toBe("Audio Mixer");
     expect(assetRowIdentity(undefined)).toEqual({});
   });
 });
