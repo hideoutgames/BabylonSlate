@@ -10,7 +10,7 @@ import {
 import { GraphEditor, type GraphPasteElements, type GraphPasteResult } from "./graph-editor";
 import { createGraphClipboard } from "./graph-clipboard";
 import { useGraphEditorContext, type GraphEditorContextValue } from "./graph-editor-context";
-import { DEFAULT_GRAPH_KEYBINDS, GraphKeybindsContext } from "./graph-keybinds";
+import { DEFAULT_GRAPH_KEYBINDS, forgetLastUsedGraph, GraphKeybindsContext } from "./graph-keybinds";
 import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import type { GraphDocument, SerializedPin } from "./graph-types";
 import { estimateGraphNodeSize } from "./graph-virtualize";
@@ -446,6 +446,13 @@ describe("Format Graph key", () => {
     expect(browserKeepsKey(formatKey, row)).toBe(false);
     expect(first).not.toHaveBeenCalled();
     expect(position(lastGraph(second), "log-d")).not.toEqual({ x: 37, y: 913 });
+
+    // A game that takes the keys over the mounted graph.
+    second.mockClear();
+    fireEvent.pointerDown(row);
+    forgetLastUsedGraph();
+    expect(browserKeepsKey(formatKey, row)).toBe(true);
+    expect(second).not.toHaveBeenCalled();
   });
 
   it("does nothing where Format is unavailable, and follows a rebound key", () => {

@@ -16,7 +16,7 @@ import {
   keepsNativeEditing,
   type KeyChord,
 } from "@haptic/editor-kit";
-import { GraphKeybindsContext, type GraphKeybinds } from "@haptic/graph-ui";
+import { forgetLastUsedGraph, GraphKeybindsContext, type GraphKeybinds } from "@haptic/graph-ui";
 import {
   editorCommand,
   KEY_SEQUENCE_TIMEOUT_MS,
@@ -85,6 +85,10 @@ export function KeybindProvider({
   const registry = useRef(new Map<EditorCommandId, RefObject<Registration>[]>());
   const state = useRef({ bindings, suspended });
   state.current = { bindings, suspended };
+  // Play covers the graph it was started from, which stays mounted and listens for its own keys.
+  useEffect(() => {
+    if (suspended) forgetLastUsedGraph();
+  }, [suspended]);
 
   useEffect(() => {
     const apple = isApplePlatform();

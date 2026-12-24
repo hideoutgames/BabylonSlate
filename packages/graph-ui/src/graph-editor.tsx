@@ -222,6 +222,7 @@ const VALUE_DROP_MEASURE_FRAMES = 6;
 const UNSETTLED_NODE_STYLE = { visibility: "hidden" } as const;
 import {
   LAST_USED_GRAPH_COMMANDS,
+  lastUsedGraph,
   READ_ONLY_GRAPH_COMMANDS,
   GraphKeybindsContext,
   graphCommandForEvent,
@@ -566,9 +567,6 @@ const CHOSEN_PIN_TAP_SLOP_PX = 8;
 /** Keys typed into these keep their meaning (text editing, menu navigation). */
 const KEY_EXEMPT_TARGETS =
   'input, textarea, select, [contenteditable="true"], .nokey, [role="menu"], [role="listbox"], [role="combobox"]';
-
-/** The canvas last pressed or focused, whatever was used since: `LAST_USED_GRAPH_COMMANDS` act on it. */
-let lastUsedCanvas: HTMLElement | null = null;
 
 /** `base`, or `base-2`, `base-3`, … when a node already uses it. */
 function uniqueNodeId(base: string, taken: ReadonlySet<string>): string {
@@ -4657,7 +4655,7 @@ function GraphEditorCanvas({
     const inside = (target: EventTarget | null) => target instanceof Node && root.contains(target);
     const engage = () => {
       engaged = true;
-      lastUsedCanvas = root;
+      lastUsedGraph.canvas = root;
     };
     const onPointerDown = (event: PointerEvent) => {
       if (inside(event.target)) engage();
@@ -4668,7 +4666,7 @@ function GraphEditorCanvas({
       const { readOnly: locked, bindings, run, docs } = commandRef.current;
       if (event.defaultPrevented || event.isComposing) return;
       if (!engaged) {
-        const wide = lastUsedCanvas === root ? graphCommandForEvent(event, bindings) : null;
+        const wide = lastUsedGraph.canvas === root ? graphCommandForEvent(event, bindings) : null;
         if (!wide || !LAST_USED_GRAPH_COMMANDS.has(wide)) return;
       }
       if (event.key === "Escape" && cutToolRef.current) {
@@ -4698,7 +4696,7 @@ function GraphEditorCanvas({
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("keydown", onKeyDown);
-      if (lastUsedCanvas === root) lastUsedCanvas = null;
+      if (lastUsedGraph.canvas === root) lastUsedGraph.canvas = null;
     };
   }, []);
 
