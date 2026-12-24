@@ -141,6 +141,7 @@ export function GalleryComposites() {
   const [physicsLayer, setPhysicsLayer] = useState(1);
   const [visible, setVisible] = useState(true);
   const [tint, setTint] = useState<[number, number, number]>([1, 0, 0]);
+  const [shadowDistance, setShadowDistance] = useState<number>();
   const [lifetimeRange, setLifetimeRange] = useState<[number, number]>([0.8, 1.2]);
   const [spawnCount, setSpawnCount] = useState<RangeFieldValue>({ Min: 2, Max: 5 });
   const [spawnArea, setSpawnArea] = useState<RangeFieldValue>({ Min: { x: -5, y: 0, z: -5 }, Max: { x: 5, y: 2, z: 5 } });
@@ -275,6 +276,18 @@ export function GalleryComposites() {
       value: tint,
       defaultValue: [1, 0, 0],
       onChange: setTint,
+    },
+    // Follows a value set elsewhere: greyed until edited, then with Reset.
+    {
+      kind: "number",
+      id: "gallery-shadow-distance",
+      label: "Shadow Distance",
+      value: shadowDistance ?? 200,
+      defaultValue: 200,
+      inherits: true,
+      overridden: shadowDistance !== undefined,
+      onReset: () => setShadowDistance(undefined),
+      onChange: setShadowDistance,
     },
     {
       kind: "range",

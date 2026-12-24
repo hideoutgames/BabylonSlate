@@ -225,7 +225,7 @@ A child can draw outside its parent: a title longer than its panel, or a child p
 | Allow Overflow | Children may draw outside this element. |
 | Clip | Everything this element holds, its children and everything inside them, draws only inside its rectangle, like a mask: a title longer than the panel is cut off at the panel's edges. |
 
-- When the row is **Inherit**, the row says what it inherits: **Inherits Clip** or **Inherits Allow Overflow**. So an Inherit button inside a Clip panel clips its own label to the button.
+- When the row is **Inherit**, the row is slightly greyed and says what it inherits: **Inherits Clip** or **Inherits Allow Overflow**. So an Inherit button inside a Clip panel clips its own label to the button.
 - Clip cuts at the element's whole rectangle; its **Content Padding** only places the children and does not move the edge.
 - The element's own panel, texture or material is never clipped by its own setting.
 - Clips add up: inside a Clip panel, a child set to **Allow Overflow** still cannot draw outside that panel. It only adds no clip of its own.

@@ -2271,6 +2271,42 @@ describe("SceneDetailsPanel authoring", () => {
     expect(harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.components.map((component) => component.id)).toEqual(["a", "b", "mine-2", "mine-1"]);
   });
 
+  it("follows the prefab's text and lists on a placed copy until edited, and again after Reset", () => {
+    const label = createRichText2DComponent("prefab-rich");
+    label.properties.text = "Ready";
+    const choice: SerializedComponent = { id: "prefab-choice", classId: "2DDropdownComponent", properties: { options: ["Low", "High"] } };
+    harness.prefabComponents = [label, choice];
+    scene().actors = [createActor("hud", "Rich", {
+      classId: "RichLabel",
+      components: [
+        { ...label, id: "rich", sourceId: "prefab-rich", overrideKeys: ["text"], properties: { ...label.properties, text: "Go" } },
+        { ...choice, id: "choice", sourceId: "prefab-choice" },
+      ],
+    })];
+    harness.selectedActorIds = ["hud"];
+    const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const apply = () => {
+      harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
+      view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+      return scene().actors[0]!.components;
+    };
+    const follows = (id: string) => screen.getByTestId(id).hasAttribute("data-inherited-editor");
+    expect(follows("text2d-text-rich")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reset Text" }));
+    expect(apply()[0]!.properties.text).toBe("Ready");
+    expect(follows("text2d-text-rich")).toBe(true);
+    const options = screen.getByRole("textbox", { name: "Name 1" });
+    const list = options.closest<HTMLElement>("[data-inherited-editor]")!;
+    expect(list.textContent).toContain("Options");
+    fireEvent.change(options, { target: { value: "Lowest" } });
+    fireEvent.blur(options);
+    expect(apply()[1]!.properties.options).toEqual(["Lowest", "High"]);
+    expect(list.hasAttribute("data-inherited-editor")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reset Options" }));
+    expect(apply()[1]!.properties.options).toEqual(["Low", "High"]);
+    expect(list.hasAttribute("data-inherited-editor")).toBe(true);
+  });
+
   it("resets a rich-text mode override to its prefab's modes", () => {
     const prefab = createRichText2DComponent("prefab-rich");
     prefab.properties.appearModes = ["fade"];

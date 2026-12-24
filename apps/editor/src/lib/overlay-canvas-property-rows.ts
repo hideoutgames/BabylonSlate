@@ -123,6 +123,10 @@ export function overlayCanvasPropertyRows(actors: readonly SerializedActor[], lo
     {
       kind: "anchor-grid", id: "actor-canvas-anchors", label: "Anchors", columns: 4, options: PRESET_OPTIONS,
       value: presets[0]!, mixed: presets.some((preset) => preset !== presets[0]),
+      // An element without anchors of its own follows the layer's Root Pivot.
+      defaultValue: overlayCanvasAnchorPreset(rootDefault), inherits: true,
+      overridden: actors.some((actor) => OVERLAY_CANVAS_ANCHOR_KEYS.some((key) => actor.canvasSlot?.[key] !== undefined)),
+      onReset: () => each(resetAnchors),
       description: "The points of the layer it follows when the screen is a different shape from the canvas.",
       ...(cannotStretch ? { status: CANVAS_POINT_STATUS } : {}),
       onChange: (id) => {

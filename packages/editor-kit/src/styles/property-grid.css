@@ -39,12 +39,12 @@
  */
 [data-slot="property-grid"] [data-slot="field"][data-inherited]:not([data-disabled]) > :last-child > :not([data-slot="field-description"], [data-slot="field-error"]),
 [data-slot="property-grid"][data-readonly="true"] [data-slot="field"][data-inherited] > :last-child > :not([data-slot="field-description"], [data-slot="field-error"]) {
-  opacity: 0.6;
+  opacity: 0.68;
 }
 
 /* The same for a value whose editor is no property row (`ValueInheritance`); a row inside it is not greyed twice. */
 [data-inherited-editor] > :not([data-inherited-label]) {
-  opacity: 0.6;
+  opacity: 0.68;
 }
 
 /* A row's asset picker is one line: its glyph already carries the type its dialog spells out. */

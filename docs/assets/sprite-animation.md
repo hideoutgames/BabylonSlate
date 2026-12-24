@@ -58,7 +58,7 @@ Switching **Source** back to **Frames** keeps each frame's Texture or Sprite, an
 | Spacing | Sheet mode: gap between cells, in pixels. |
 | Image | Frames mode: the selected frame's Texture or Sprite. |
 | Cell | Sheet mode: the selected frame's cell. |
-| Frame Duration Override | Turn on to give the selected frame its own **Frame Duration**. |
+| Frame Duration (selected frame) | How long the selected frame shows. It follows the animation's **Frame Duration**, slightly greyed, until you change it; **Reset** makes it follow again. |
 | Pivot | The point of the frame that sits at the actor's position, as fractions of the frame. 0.5, 0.5 is the centre. From the Sprite for a Sprite frame. |
 | Collision | The frame's collision shapes, below the frame's rows. From the Sprite for a Sprite frame. |
 

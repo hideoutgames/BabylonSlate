@@ -28,7 +28,7 @@ Double-tap a Data Tree to open it.
 | Setting | Description |
 | --- | --- |
 | Default Definition | The Data Definition for the whole tree. An entry uses the nearest Definition set on itself, its parents or the tree. |
-| Entry Definition | In **Values**, overrides the Definition for one entry and its children. **Use Inherited Definition** clears the override. An entry set to None is untyped and shows no value fields; its children are not affected and keep the Definition from further up. An entry without stored values starts from a picked Definition's defaults at once. |
+| Definition | In **Values**, the entry's Definition, which its children use too. It is slightly greyed while the entry follows the one above it (hold the pointer over the label to see where it comes from). Pick another to give the entry its own; **Reset** makes it follow again. An entry set to None is untyped and shows no value fields; its children are not affected and keep the Definition from further up. An entry without stored values starts from a picked Definition's defaults at once. |
 | Values | One editor per field of the entry's Definition. |
 
 ## Notes

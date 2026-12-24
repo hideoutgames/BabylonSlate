@@ -28,7 +28,7 @@ A scene can change any project effect for itself, such as turning off Volumetric
 
 1. Open the scene and clear the selection so the **Inspector** shows the scene's settings.
 2. Expand **Post-Processing**. Each field shows the project value it follows.
-3. Choose **Override** on a field to change it for this scene only. **Reset to Project** follows the project again.
+3. Edit a field to change it for this scene only. It gets its full color and a **Reset** button, which makes it follow the project again.
 
 A number or color you change, such as **Bloom Weight**, shows in the Scene view as you change it. Turning an effect on or off, picking another mode or LUT, or changing **Occlusion Samples**, **Volumetric Steps**, **Volumetric Light Limit**, **Bloom Kernel** or **Bloom Scale** shows **Updating Rendering** for a moment.
 

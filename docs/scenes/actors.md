@@ -80,6 +80,8 @@ Alignment settings, such as a 2D element's **Horizontal Alignment** or a text's 
 
 A color, such as a light's **Color**, is a swatch and a hex field. Choose the swatch to open the [color picker](../editor/color-palettes.md#pick-a-color), where you can also use and save the project's [palette colors](../editor/color-palettes.md#use-palette-colors).
 
+A field that follows a value set elsewhere, such as its class's or prefab's, the parent of a Material Instance or, in a scene's settings, the project's, is slightly greyed. Edit it and it keeps a value of its own: it gets its full color and a **Reset** button beside its name, which makes it follow again.
+
 Use **Filter Properties** at the top to find a field by name. Right-click or hold a property for **Copy** and **Paste**, for example to give one actor another's **Position**; see [Editor tour](../start/editor-tour.md#scene-panels).
 
 ### Several actors

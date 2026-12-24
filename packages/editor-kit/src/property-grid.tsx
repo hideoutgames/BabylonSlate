@@ -1150,7 +1150,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
                 visual={row.visual}
               />
             ) : (
-              <span className={cn("truncate", !selected && "text-muted-foreground")}>{label}</span>
+              // None chosen over an inherited value is a choice, not an empty field.
+              <span className={cn("truncate", !selected && !(row.inherits && hasOwnValue(row)) && "text-muted-foreground")}>{label}</span>
             )}
           </Button>
         </AssetPickerControl>

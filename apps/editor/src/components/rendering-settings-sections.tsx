@@ -101,7 +101,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     scene: {
       searchText: SHADOW_SETTINGS_SEARCH_TEXT,
       render: ({ render, settings, setSettings }) => (
-        <PropertyGrid density="compact" data-testid="scene-shadow-settings" rows={shadowOverrideRows({
+        <PropertyGrid data-testid="scene-shadow-settings" rows={shadowOverrideRows({
           inherited: render?.shadows,
           overrides: settings.shadowOverrides ?? {},
           onChange: (shadowOverrides) => setSettings({ ...settings, shadowOverrides }),
@@ -125,7 +125,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
           onChange: (environmentLighting) => setSettings({ ...settings, environmentLighting }),
         });
         const lit = overrides.enabled ?? normalizeEnvironmentLightingSettings(render?.environmentLighting).enabled;
-        return <PropertyGrid density="compact" data-testid="scene-environment-lighting" rows={lit ? [...rows, ...environmentRows] : rows} />;
+        return <PropertyGrid data-testid="scene-environment-lighting" rows={lit ? [...rows, ...environmentRows] : rows} />;
       },
     },
   },
@@ -154,7 +154,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
             pixelated: pixelatedUpscaling(render),
             lut,
             onChange: (next) => setSettings({ ...settings, effectsOverrides: normalizeRenderEffectsOverrides(next) }),
-          }).map(({ title, rows }, index) => <PropertyGrid key={title ?? index} density="compact" title={title} rows={rows} />)}
+          }).map(({ title, rows }, index) => <PropertyGrid key={title ?? index} title={title} rows={rows} />)}
         </div>
       ),
     },
@@ -177,7 +177,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     scene: {
       searchText: CEL_SHADING_SEARCH_TEXT,
       render: ({ render, settings, setSettings }) => (
-        <PropertyGrid density="compact" data-testid="scene-cel-settings" rows={celShadingOverrideRows({
+        <PropertyGrid data-testid="scene-cel-settings" rows={celShadingOverrideRows({
           project: normalizeCelShadingSettings(render?.cel),
           overrides: settings.celShading ?? {},
           onChange: (celShading) => setSettings({ ...settings, celShading }),

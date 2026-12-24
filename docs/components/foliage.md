@@ -22,12 +22,12 @@ Each stroke adds an actor named after the group, such as **Foliage Group 1 Strok
 | --- | --- |
 | Weight | How often this Model is chosen, 0 to 100. Default 1. |
 | Scale Range | Minimum and maximum scale for each instance. Default 0.8 to 1.2. |
-| Material Override | A Material to use instead of the Model's own. |
+| Material | A Material to use instead of the Model's own (**Model Materials**, slightly greyed). **Reset** goes back to those. |
 | Cull Distance | Distance from the camera, in centimetres, at which this Model's foliage stops drawing. 0 never culls. Default 12,000 (120 m). |
 | Fade Range | Width, in centimetres, of the dithered fade-out that ends at **Cull Distance**. Default 1500. |
 | Shadow Distance | Distance from the camera, in centimetres, beyond which this Model's foliage stops casting shadows. 0 follows **Cull Distance**. Default 4500. |
 
-**Material Override**, **Cull Distance**, **Fade Range** and **Shadow Distance** also change the strokes already painted with the Model.
+**Material**, **Cull Distance**, **Fade Range** and **Shadow Distance** also change the strokes already painted with the Model.
 
 ## Brush settings
 

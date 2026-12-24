@@ -44,7 +44,7 @@ Set a Material's **Domain** to **Landscape** to unlock [Landscape Coordinates](.
 ## Paint foliage
 
 1. Switch to **Foliage**. In **Foliage Groups**, tap **New Group**.
-2. Tap **Add Model** and pick Model assets. For each one, set **Weight** (its share of the instances), **Scale Range** (default 0.8 to 1.2) and an optional **Material Override**.
+2. Tap **Add Model** and pick Model assets. For each one, set **Weight** (its share of the instances), **Scale Range** (default 0.8 to 1.2) and an optional **Material** to use instead of the Model's own.
 3. Pick **Paint Foliage** and drag over any visible, unlocked surface. **Erase Foliage** removes instances under the brush.
 
 **Foliage Settings** controls the brush. The viewport toolbar shows **Radius** and **Density**, and the arrow after them opens the rest; both places edit the same brush. In a narrow viewport **Density** moves behind the arrow too.

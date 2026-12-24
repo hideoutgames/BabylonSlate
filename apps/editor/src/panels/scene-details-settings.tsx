@@ -229,7 +229,8 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
       {overrideSections.map((section) => (
         <div key={section.id} className="px-2 pb-3">
           <DisclosureSection title={section.title} open={overrideOpen(section.id)} onOpenChange={(open) => setOverrideOpen(section.id, open)}>
-            {section.scene!.render(overrideContext)}
+            {/* The rows bring their own side padding: without the group's as well, their controls stay beside their labels. */}
+            <div className="-mx-2">{section.scene!.render(overrideContext)}</div>
           </DisclosureSection>
         </div>
       ))}
