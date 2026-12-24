@@ -33,7 +33,7 @@ it("reports an invalid circle at the 20% realization phase and releases the stop
     await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
     expect(states).toContainEqual(expect.objectContaining({ progress: 20, phase: "Realizing Scene" }));
     expect(failed).toHaveBeenCalledWith(expect.objectContaining({ sceneAssetGuid: "invalid-circle-scene" }),
-      expect.objectContaining({ message: expect.stringMatching(/Invalid Circle.*circle-collider.*positive/) }));
+      expect.objectContaining({ message: expect.stringMatching(/Collider of actor "Invalid Circle".*positive/) }));
     expect(ready).not.toHaveBeenCalled();
     expect(states.at(-1)).toBeNull();
   } finally { runtime.stop(); readiness.dispose(); }
