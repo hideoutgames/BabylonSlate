@@ -59,12 +59,12 @@ function playReadiness() {
   } as unknown as EngineHandle;
   const loading: Array<SceneLoadProgress | null> = [];
   const controls: ControlMessage[] = [];
-  const runtime = { notifySceneLayerLoadingPainted: vi.fn(), notifySceneLayerReady: vi.fn(), notifySceneLoadingPainted: vi.fn() };
+  const runtime = { notifySceneLayerLoadingPainted: vi.fn(), notifySceneLayerReady: vi.fn(), notifySceneLoadingPainted: vi.fn(), notifySceneLoadProgress: vi.fn(), notifySceneModelsReady: vi.fn() };
   const hostDiagnostics = { push: vi.fn() };
   const readiness = createPlaySceneReadiness({
     handle,
     options: { sceneAssetGuid: "world", scene: createDefaultScene(), onSceneLoading: (state: SceneLoadProgress | null) => { loading.push(state); } } as unknown as PlaySessionOptions,
-    sources: { sessionSourcesReady: Promise.resolve(), preparedScenes: new Map(), preparedSceneReverbs: new Map() } as unknown as PlaySourceTracker,
+    sources: { sessionSourcesReady: Promise.resolve(), preparedScenes: new Map(), preparedSceneReverbs: new Map(), sceneReady() {} } as unknown as PlaySourceTracker,
     hostDiagnostics: hostDiagnostics as unknown as SessionDiagnosticAggregator,
     worker: () => ({ postControl: (control: ControlMessage) => controls.push(control) }) as unknown as GameWorkerHost,
     runtime: () => runtime as never,
@@ -91,6 +91,25 @@ describe("Play Scene readiness", () => {
     await vi.waitFor(() => expect(controls).toContainEqual({ type: "sceneLayerReady", layerId: "hud", layerLoadId: 1 }));
     expect(loading.at(-1)).toBeNull();
     expect(hostDiagnostics.push).not.toHaveBeenCalled();
+    readiness.dispose();
+  });
+
+  it("tells the game how far the main Scene's models, textures and shaders are, and nothing for a Scene Layer", async () => {
+    const { readiness, controls, runtime, layerFrame } = playReadiness();
+    readiness.receive({ type: "sceneLayerLoading", layerId: "hud", layerLoadId: 1, assetGuid: "hud-scene" });
+    readiness.receive({ type: "sceneLayerRealized", layerId: "hud", layerLoadId: 1 });
+    layerFrame.resolve();
+    await vi.waitFor(() => expect(controls).toContainEqual({ type: "sceneLayerReady", layerId: "hud", layerLoadId: 1 }));
+    expect(controls.some((control) => control.type === "sceneLoadProgress")).toBe(false);
+    readiness.receive({ type: "activeScene", sceneAssetGuid: "world", sceneLoadId: 1 });
+    readiness.receive({ type: "sceneRealized", sceneAssetGuid: "world", sceneLoadId: 1 });
+    const progress = () => controls.flatMap((control) => control.type === "sceneLoadProgress" ? [control.progress] : []);
+    // Textures, shaders and the first frame each begin past the last.
+    await vi.waitFor(() => expect(controls).toContainEqual({ type: "sceneModelsReady", sceneAssetGuid: "world", sceneLoadId: 1 }));
+    expect(progress().length).toBeGreaterThanOrEqual(3);
+    expect(progress()).toEqual([...progress()].sort((left, right) => left - right));
+    expect(progress().at(-1)).toBeLessThan(1);
+    expect(runtime.notifySceneLoadProgress.mock.calls).toEqual(progress().map((value) => ["world", 1, value]));
     readiness.dispose();
   });
 

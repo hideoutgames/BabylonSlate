@@ -7,6 +7,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { instantiateModelContainer } from "./model-container";
 import { joinPooledPrimitiveGroup } from "./pooled-primitive-visual";
 import { prewarmMeshMaterials } from "./scene-perf";
+import type { SceneLoadCount } from "./scene-resource-progress";
 
 /**
  * Compiles what Play may spawn, before it does, against the Scene's current lighting: each Material on a staged box
@@ -26,7 +27,7 @@ export async function warmSpawnables(
   scene: Scene,
   sources: { materials: Iterable<Material>; containers: Iterable<AssetContainer> },
   assertCurrent?: () => void,
-  options: { keepForFirstDraw?: boolean } = {},
+  options: { keepForFirstDraw?: boolean; onProgress?: (count: SceneLoadCount) => void } = {},
 ): Promise<(() => void) | null> {
   const staged: AbstractMesh[] = [];
   const disposals: (() => void)[] = [];
@@ -66,7 +67,7 @@ export async function warmSpawnables(
         for (const mesh of root.getChildMeshes(false)) if (mesh instanceof Mesh) stage(mesh);
       disposals.push(() => instance.dispose());
     }
-    await prewarmMeshMaterials(scene, staged, assertCurrent);
+    await prewarmMeshMaterials(scene, staged, assertCurrent, undefined, options.onProgress);
     if (options.keepForFirstDraw && staged.length) return keepForFirstDraw(staged, disposals.splice(0));
     return null;
   } finally {

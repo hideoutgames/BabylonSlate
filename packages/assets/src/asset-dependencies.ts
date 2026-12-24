@@ -51,16 +51,35 @@ import { spriteValueAssetGuid } from "./texture-sprite";
 /** Header dependency metadata layout this engine writes and reads (`.hasset` headers, export catalogs). */
 export const ASSET_DEPENDENCY_METADATA_VERSION = 1;
 
-/**
- * Spawn Actor's **Preload Class** node setting: on (any value but `false`, so a node that stores none preloads), the
- * Class picked on its Class pin is a required dependency of the graph's owner, so it is prepared before the first
- * spawn and the spawn takes the warm path. Off, the picked Class is Soft (Load on Demand): shipped, loaded when it spawns.
- */
-export const SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY = "preloadClass";
+/** The nodes with a `NodePreloadSetting`. */
+export type PreloadingNodeType = "actor.spawn" | "scene.change";
 
-/** Whether a Spawn Actor node with these node properties preloads the Class picked on it. */
-export function spawnActorPreloadsClass(properties: Readonly<Record<string, unknown>>): boolean {
-  return properties[SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY] !== false;
+/** A node setting that says whether what is picked on one of the node's pins loads with the graph's owner. */
+export interface NodePreloadSetting {
+  /** The pin the Class or asset is picked on. */
+  pin: string;
+  /** The node property that holds the choice. */
+  property: string;
+}
+
+/**
+ * The nodes that let their user make a picked Class or asset Soft: Spawn Actor's **Preload Class** and Change Scene's
+ * **Preload Scene**. On (any value but `false`, so a node that stores none preloads), the pick is a required
+ * dependency of the graph's owner, so it is prepared before the node runs. Off, it is Soft (Load on Demand): shipped,
+ * and loaded when the node runs.
+ */
+export const NODE_PRELOAD_SETTINGS: Readonly<Record<PreloadingNodeType, NodePreloadSetting>> = {
+  "actor.spawn": { pin: "classId", property: "preloadClass" },
+  "scene.change": { pin: "scene", property: "preloadScene" },
+};
+
+export function isPreloadingNodeType(nodeType: string): nodeType is PreloadingNodeType {
+  return Object.hasOwn(NODE_PRELOAD_SETTINGS, nodeType);
+}
+
+/** Whether a node with these properties preloads what is picked on its `setting.pin`. */
+export function nodePreloadsPick(setting: NodePreloadSetting, properties: Readonly<Record<string, unknown>>): boolean {
+  return properties[setting.property] !== false;
 }
 
 export interface AssetDependencyMetadata {
@@ -546,10 +565,11 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         const needed = requiredNodes.has(String(node.id));
         const schemaNeeded = nodeType !== "data.readEntryAsync";
         // An asset or Class picked on an input pin, at any depth of its literal, always loads with the owner (any
-        // node type, wired or not). The one exception is Spawn Actor's Class with Preload Class off, the user's
-        // explicit Soft (Load on Demand) choice for that pin.
+        // node type, wired or not). The exceptions are the user's explicit Soft (Load on Demand) choices for one pin:
+        // Spawn Actor's Class with Preload Class off and Change Scene's Scene with Preload Scene off.
+        const preload = isPreloadingNodeType(nodeType) ? NODE_PRELOAD_SETTINGS[nodeType] : undefined;
         const literalNeeded = (pinId: string): boolean => needed
-          || !(nodeType === "actor.spawn" && pinId === "classId" && !spawnActorPreloadsClass(properties));
+          || !(preload?.pin === pinId && !nodePreloadsPick(preload, properties));
         for (const pin of pins) {
           if (pin.direction === "out") {
             typeValue(pin.type, undefined, needed, undefined, schemaNeeded);

@@ -92,6 +92,53 @@ describe("additive scene streaming", () => {
     } finally { runtime.stop(); }
   });
 
+  it("moves a cold stream's progress through its files, its actors and its resources, and never back", async () => {
+    let report!: (progress: number) => void;
+    let complete!: (value: { scene: SerializedScene; release: () => void }) => void;
+    const { runtime, commands, left } = await setup({ acquireScene: (_guid, { onProgress }) =>
+      new Promise((resolve) => { report = onProgress!; complete = resolve; }) });
+    try {
+      const loading = runtime.loadSceneStream(left);
+      await vi.waitFor(() => expect(report).toBeDefined());
+      expect(runtime.getSceneLoadProgress(left)).toBe(0);
+      report(0.5);
+      expect(runtime.getSceneLoadProgress(left)).toBeCloseTo(0.2);
+      report(0.25);
+      expect(runtime.getSceneLoadProgress(left)).toBeCloseTo(0.2);
+      complete({ scene: { ...createDefaultScene(), name: "Child", actors: [createActor("kid", "Kid")] }, release: () => {} });
+      const { actorGuid, streamLoadId } = await realized(commands, "left");
+      expect(runtime.getSceneLoadProgress(left)).toBe(0.5);
+      runtime.notifySceneStreamProgress(actorGuid, streamLoadId, 0.5);
+      expect(runtime.getSceneLoadProgress(left)).toBe(0.75);
+      // Late news of its files changes nothing.
+      report(1);
+      expect(runtime.getSceneLoadProgress(left)).toBe(0.75);
+      runtime.notifySceneStreamProgress(actorGuid, streamLoadId, 1);
+      expect(runtime.getSceneLoadProgress(left)).toBeLessThan(1);
+      acknowledge(runtime, { actorGuid, streamLoadId });
+      await loading;
+      expect(runtime.getSceneLoadProgress(left)).toBe(1);
+    } finally { runtime.stop(); }
+  });
+
+  it("reads the next Scene's progress, not a loaded Scene's, as Change Scene removes a streamed Scene's actors", async () => {
+    const { runtime, commands, left } = await setup({
+      acquireScene: async () => ({ scene: { ...createDefaultScene(), actors: [createActor("kid", "Kid", { classId: "Leaver" })] }, release: () => {} }),
+      scripts: [{ classId: "Leaver", parentClassId: "Actor", assetGuid: "leaver-script", anchors: [],
+        source: `export function gone(ctx) { ctx.log("log", "Script", "progress " + ctx.getSceneLoadingProgress()); }`,
+        entryPoints: [{ name: "gone", event: "onDestroyed", isAsync: false }] }],
+    });
+    try {
+      const loading = runtime.loadSceneStream(left);
+      acknowledge(runtime, await realized(commands, "left"));
+      await loading;
+      const change = runtime.changeSceneAsync("next");
+      const read = () => commands.flatMap((command) => command.type === "log" && command.message.startsWith("progress ") ? [command.message] : []);
+      await vi.waitFor(() => expect(read()).toEqual(["progress 0.4"]));
+      change.catch(() => {});
+    } finally { runtime.stop(); }
+  });
+
   it("cancels cold loading before realization and releases an ignored cancellation's late source", async () => {
     let complete!: (value: { scene: SerializedScene; release: () => void }) => void;
     const release = vi.fn();

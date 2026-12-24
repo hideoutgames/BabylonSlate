@@ -1097,6 +1097,18 @@ describe("FeatureTest starter", () => {
     });
   });
 
+  it("changes to FT_2D from ft_travel as a Scene its command's Class loads on demand", () => {
+    const registry = reopened.registry!;
+    const twoD = registry.getByPath(FEATURE_TEST_CHECK_SCENES.find((scene) => scene.name === "FT_2D")!.path)!.header.guid;
+    const command = registry.list().find((asset) => asset.header.type === "Class" && asset.header.name === "FT_ScriptTravelCommand")!;
+    expect(registry.dependenciesFor(command.header.guid)).toContain(twoD);
+    // It ships, but nothing that starts the main Scene or registers the command loads it.
+    const main = registry.getByPath(FEATURE_TEST_CHECK_SCENES.find((scene) => scene.name === "main")!.path)!.header.guid;
+    const loaded = requiredGameAssets({ assets: assetsFromIndexed(registry.list()) } as unknown as GameManifest, [main, command.header.guid]);
+    expect(loaded.has(command.header.guid)).toBe(true);
+    expect(loaded.has(twoD)).toBe(false);
+  });
+
   it("authors physics without pairing problems", async () => {
     const modelSimpleColliderCount = modelSimpleColliderCounter(reopened.registry);
     for (const scene of await sceneDocuments()) {

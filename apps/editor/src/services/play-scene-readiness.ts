@@ -80,14 +80,14 @@ export function createPlaySceneReadiness(ctx: PlaySceneReadinessContext): {
   const sceneReadiness = createSceneLoadReadiness({
     handle: {
       ...handle,
-      whenEditorModelsReady: async (owner) =>
+      whenEditorModelsReady: async (owner, onProgress) =>
         measurePlayReadinessSpan(owner ? `layer:${owner.layerId}` : "world", "modelsReady", async () => {
           await sources.sessionSourcesReady;
-          await handle.whenEditorModelsReady(owner);
+          await handle.whenEditorModelsReady(owner, onProgress);
         }),
-      whenMaterialTexturesReady: async (owner) =>
+      whenMaterialTexturesReady: async (owner, onProgress) =>
         measurePlayReadinessSpan(owner ? `layer:${owner.layerId}` : "world", "texturesReady", () =>
-          handle.whenMaterialTexturesReady(owner)),
+          handle.whenMaterialTexturesReady(owner, onProgress)),
       prewarmSceneMaterials: async (owner, onProgress) =>
         measurePlayReadinessSpan(owner ? `layer:${owner.layerId}` : "world", "prewarm", () =>
           handle.prewarmSceneMaterials(owner, onProgress)),
@@ -123,6 +123,10 @@ export function createPlaySceneReadiness(ctx: PlaySceneReadinessContext): {
       });
       if (receivedActiveScene && options.acquireSceneSources) sources.releaseInitialSources();
       receivedActiveScene = true;
+    },
+    onProgress: ({ sceneAssetGuid, sceneLoadId }, progress) => {
+      ctx.worker()?.postControl({ type: "sceneLoadProgress", sceneAssetGuid, sceneLoadId, progress });
+      ctx.runtime()?.notifySceneLoadProgress(sceneAssetGuid, sceneLoadId, progress);
     },
     onReady: ({ sceneAssetGuid, sceneLoadId }) => {
       markPlayBootPhase("worldReadyMs", true);

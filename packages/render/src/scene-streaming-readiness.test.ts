@@ -44,6 +44,19 @@ describe("additive scene readiness", () => {
     f.readiness.dispose();
   });
 
+  it("reports only progress that rises, short of 1", async () => {
+    const reported: number[] = [];
+    const readiness = createSceneStreamingReadiness({
+      // Its visuals changed while the shaders compiled, so it prepared them again from the start.
+      handle: { prepareSceneStream: async (_slots, _signal, progress) => { for (const value of [0.2, 0.6, 0.1, 0.4, 0.85, 1]) progress?.(value); } },
+      onReady: vi.fn(), onFailed: vi.fn(), onProgress: (_stream, progress) => reported.push(progress),
+    });
+    readiness.receive({ type: "sceneStreamLoading", actorGuid: "left", streamLoadId: 1 });
+    readiness.receive({ type: "sceneStreamRealized", actorGuid: "left", streamLoadId: 1, slotIds: [1] });
+    await vi.waitFor(() => expect(reported).toEqual([0.2, 0.6, 0.85, 0.99]));
+    readiness.dispose();
+  });
+
   it("unloading and reloading ignores late success or failure from an obsolete instance", async () => {
     const f = fixture();
     f.receive("sceneStreamLoading", "left", 1);

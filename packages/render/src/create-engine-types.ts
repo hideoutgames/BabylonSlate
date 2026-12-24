@@ -266,7 +266,7 @@ export interface EngineHandle {
    * Spawn Actor, a Class load) then also compiles them against the current lighting (`warmSpawnables`). A scene's
    * sources leave `warm` off: its load compiles once its lighting is final.
    */
-  acquireSceneSources: (sources: SceneSourceAssets, options?: { prepare?: boolean; warm?: boolean; signal?: AbortSignal; priority?: NativePreparationPriority }) => Promise<() => void>;
+  acquireSceneSources: (sources: SceneSourceAssets, options?: { prepare?: boolean; warm?: boolean; signal?: AbortSignal; priority?: NativePreparationPriority; /** With `prepare`, the share of the sources prepared so far, 0 to 1. */ onProgress?: (progress: number) => void }) => Promise<() => void>;
   /** Play's last load-time warm-up of what it may spawn (`warmSpawnables`): what it compiled for, and how long it took. */
   spawnableWarmStats: () => { materials: number; models: number; ms: number } | null;
   /** Release startup source ownership after its actors have retired. */
@@ -343,9 +343,9 @@ export interface EngineHandle {
   /** Fly the Play free camera; no-op while it is off. */
   steerPlayFreeCam: (forward: number, right: number) => void;
   /** Resolves when editor or Play GLB instantiations from the last apply have finished. */
-  whenEditorModelsReady: (owner?: SceneLayerLoadIdentity) => Promise<void>;
+  whenEditorModelsReady: (owner?: SceneLayerLoadIdentity, onProgress?: (count: SceneLoadCount) => void) => Promise<void>;
   /** Resolves when library NodeMaterials can sample authored textures (or timeout). */
-  whenMaterialTexturesReady: (owner?: SceneLayerLoadIdentity) => Promise<void>;
+  whenMaterialTexturesReady: (owner?: SceneLayerLoadIdentity, onProgress?: (count: SceneLoadCount) => void) => Promise<void>;
   /** Additive runtime readiness, restricted to the streamed instance's actor slots. */
   prepareSceneStream: (slotIds: readonly number[], signal: AbortSignal, onProgress?: (progress: number) => void, owner?: SceneStreamIdentity) => Promise<void>;
   /** Snapshot/editor GLB loads currently tracked (including settled promises). */

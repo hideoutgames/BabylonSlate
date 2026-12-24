@@ -4,7 +4,7 @@ import {
 import { assetRefTypeLabel } from "./asset-ref-picker-types";
 import { danglingEnumValueMessage } from "./enum-member-messages";
 import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
-import { SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY, spawnActorPreloadsClass } from "@haptic/assets";
+import { isPreloadingNodeType, NODE_PRELOAD_SETTINGS, nodePreloadsPick, type PreloadingNodeType } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
 import { inputAssetLabels } from "./input-asset-catalog";
 import { projectCustomEasingCurves } from "./custom-easing-curves";
@@ -1045,21 +1045,32 @@ export function sequencePropertyRows(
   return pinListCountRows(typeId, data, "Outputs", onPatch);
 }
 
-/** Spawn Actor's **Preload Class** row: whether the Class picked on the node loads with the graph's owner. */
-export function spawnActorPropertyRows(
+const PRELOAD_ROWS: Readonly<Record<PreloadingNodeType, { label: string; description: string }>> = {
+  "actor.spawn": {
+    label: "Preload Class",
+    description: "On, the picked Class loads with the graph's owner (Hard). Off, it is Soft (Load on Demand) and loads when it first spawns.",
+  },
+  "scene.change": {
+    label: "Preload Scene",
+    description: "On, the picked Scene loads with the graph's owner (Hard). Off, it is Soft (Load on Demand) and loads when the node runs.",
+  },
+};
+
+/** Spawn Actor's **Preload Class** and Change Scene's **Preload Scene** row: whether what is picked on the node loads with the graph's owner. */
+export function nodePreloadPropertyRows(
   typeId: string,
   data: Record<string, unknown>,
   onPatch: (patch: Record<string, unknown>) => void,
 ): PropertyRow[] {
-  if (typeId !== "actor.spawn") return [];
+  if (!isPreloadingNodeType(typeId)) return [];
+  const setting = NODE_PRELOAD_SETTINGS[typeId];
   return [{
     kind: "boolean",
-    id: SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY,
-    label: "Preload Class",
-    value: spawnActorPreloadsClass(data),
+    id: setting.property,
+    ...PRELOAD_ROWS[typeId],
+    value: nodePreloadsPick(setting, data),
     defaultValue: true,
-    description: "On, the picked Class loads with the graph's owner (Hard). Off, it is Soft (Load on Demand) and loads when it first spawns.",
-    onChange: (value) => onPatch({ [SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY]: value }),
+    onChange: (value) => onPatch({ [setting.property]: value }),
   }];
 }
 

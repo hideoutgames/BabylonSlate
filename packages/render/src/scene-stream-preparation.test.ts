@@ -9,6 +9,7 @@ import { prepareSceneStream } from "./scene-stream-preparation";
 import { createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
 import { createWaterMesh } from "./water-mesh";
 import { builtInWaterMaterial } from "./water-template";
+import { sceneResourceProgress } from "./scene-resource-progress";
 
 function deferred() {
   let resolve!: () => void;
@@ -123,6 +124,31 @@ describe("streamed render resource preparation", () => {
     expect(f.compile).not.toHaveBeenCalled();
   });
 
+  it("reports each model, texture and shader of the Scene as it finishes, on the main Scene's scale", async () => {
+    const f = fixture();
+    const shaders = [deferred(), deferred()];
+    const next = MeshBuilder.CreateBox("second", {}, f.scene);
+    next.material = new StandardMaterial("second", f.scene);
+    f.binding.meshes.set(2, next);
+    f.binding.meshSorting.set(2, { actorGuid: "second" });
+    for (const slot of [1, 2]) f.binding.slotAnimLoads!.set(slot, Promise.resolve());
+    f.compile.mockReturnValue(shaders[0]!.promise);
+    vi.spyOn(next.material, "forceCompilationAsync").mockReturnValue(shaders[1]!.promise);
+    const reported: number[] = [];
+    const work = prepareSceneStream(f.scene, f.binding, [1, 2], { ...f.options, onProgress: (progress) => reported.push(progress) });
+    await vi.waitFor(() => expect(f.compile).toHaveBeenCalled());
+    expect(reported).toEqual(expect.arrayContaining([
+      sceneResourceProgress("models", 0.5), sceneResourceProgress("models", 1),
+      sceneResourceProgress("textures", 0.5), sceneResourceProgress("textures", 1), sceneResourceProgress("shaders"),
+    ]));
+    shaders[0]!.resolve();
+    await vi.waitFor(() => expect(reported).toContain(sceneResourceProgress("shaders", 0.5)));
+    expect(reported).not.toContain(sceneResourceProgress("firstFrame"));
+    shaders[1]!.resolve();
+    await work;
+    expect(reported.at(-1)).toBe(sceneResourceProgress("firstFrame"));
+  });
+
   it("keeps assignment validation linear while preparing a batch of mesh consumers", async () => {
     const f = fixture();
     f.compile.mockRestore();
@@ -166,10 +192,10 @@ describe("streamed render resource preparation", () => {
     f.binding.meshSorting.set(replacedSlot, { ...f.binding.meshSorting.get(replacedSlot)! });
     shader.resolve();
     await vi.waitFor(() => expect(compileReplacement).toHaveBeenCalledWith(replacement));
-    expect(progress).not.toHaveBeenCalledWith(0.95);
+    expect(progress).not.toHaveBeenCalledWith(sceneResourceProgress("firstFrame"));
     replacementShader.resolve();
     await work;
-    expect(progress).toHaveBeenLastCalledWith(0.95);
+    expect(progress).toHaveBeenLastCalledWith(sceneResourceProgress("firstFrame"));
   });
 
   it("does not hold the Scene for an actor whose visual changes on every pass", async () => {

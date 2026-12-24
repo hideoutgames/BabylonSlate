@@ -3,6 +3,7 @@ import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshCom
 import { readSnapshotHeader, snapshotFloatCount, type CommandMessage } from "@haptic/bridge";
 import { readActorSlot } from "@haptic/bridge/read-actor-slot";
 import { createInProcessRuntime } from "./driver";
+import type { RuntimeSceneSource } from "./scene-source";
 import type { CompiledScript } from "./script-host";
 
 function controlledYields() {
@@ -231,6 +232,104 @@ describe("cooperative runtime scene realization", () => {
       runtime.tick();
       expect(physicsStep).toHaveBeenCalledOnce();
     } finally { runtime.stop(); }
+  });
+
+  describe("Get Scene Loading Progress during a Change Scene", () => {
+    /** A Game Instance that reads the node each Tick, a first Scene that is loaded and a next one the test delivers. */
+    async function travelling(onYield = () => {}) {
+      const loads: Array<{ guid: string; report: (progress: number) => void; finish: () => void; fail: (error: Error) => void }> = [];
+      const commands: CommandMessage[] = [];
+      const runtime = makeRuntime({ seed: 1, playScene: largeScene(1), playSceneGuid: "title", gameInstanceClass: "Game", deferSceneModelsReady: true,
+        cooperativeSceneLoading: { stepsPerYield: 1, yieldControl: async () => onYield() },
+        sceneGuidByKey: { level: "level", cave: "cave" },
+        acquireScene: (guid, { onProgress }) => new Promise<RuntimeSceneSource>((resolve, reject) => {
+          loads.push({ guid, report: onProgress!, finish: () => resolve({ scene: largeScene(80), release() {} }), fail: reject });
+        }),
+        onCommand: (command) => commands.push(command) });
+      await runtime.loadScripts([{ assetGuid: "game", classId: "Game", parentClassId: "GameInstance", anchors: [],
+        source: `export function tick(ctx) { ctx.self.setVariable("progress", ctx.getSceneLoadingProgress()); }`,
+        entryPoints: [{ name: "tick", event: "onTick", isAsync: false }] }]);
+      await runtime.realizePlayWorld();
+      runtime.notifySceneModelsReady("title", 1);
+      runtime.start();
+      const read = () => { runtime.tick(); return Number(runtime.getWorld().gameInstance!.getVariable("progress")); };
+      return { runtime, loads, commands, read };
+    }
+
+    it("moves through the files, the actors and the models, textures and shaders, and is 1 only once the Scene has loaded", async () => {
+      const { runtime, loads, commands, read } = await travelling();
+      try {
+        expect(read()).toBe(1);
+        const change = runtime.changeSceneAsync("level");
+        await vi.waitFor(() => expect(loads).toHaveLength(1));
+        expect(read()).toBe(0);
+        loads[0]!.report(0.5);
+        expect(read()).toBeCloseTo(0.2);
+        loads[0]!.report(0.25);
+        expect(read()).toBeCloseTo(0.2);
+        loads[0]!.report(1);
+        expect(read()).toBeCloseTo(0.4);
+        loads[0]!.finish();
+        const realized = () => commands.find((command) => command.type === "sceneRealized" && command.sceneAssetGuid === "level") as Extract<CommandMessage, { type: "sceneRealized" }> | undefined;
+        await vi.waitFor(() => expect(realized()).toBeDefined());
+        expect(read()).toBe(0.5);
+        const { sceneLoadId } = realized()!;
+        // The host's news of the Scene that left, or of an older load of this one.
+        runtime.notifySceneLoadProgress("title", 1, 0.9);
+        runtime.notifySceneLoadProgress("level", sceneLoadId - 1, 0.9);
+        expect(read()).toBe(0.5);
+        runtime.notifySceneLoadProgress("level", sceneLoadId, 0.5);
+        expect(read()).toBe(0.75);
+        runtime.notifySceneLoadProgress("level", sceneLoadId, 0.25);
+        expect(read()).toBe(0.75);
+        runtime.notifySceneLoadProgress("level", sceneLoadId, 1);
+        expect(read()).toBeLessThan(1);
+        runtime.notifySceneModelsReady("level", sceneLoadId);
+        await change;
+        expect(read()).toBe(1);
+      } finally { runtime.stop(); }
+    });
+
+    it("moves with each actor it makes", async () => {
+      const seen: number[] = [];
+      let watching = false;
+      const { runtime, loads, commands, read } = await travelling(() => { if (watching) seen.push(read()); });
+      try {
+        const change = runtime.changeSceneAsync("level");
+        await vi.waitFor(() => expect(loads).toHaveLength(1));
+        watching = true;
+        loads[0]!.finish();
+        await vi.waitFor(() => expect(commands.some((command) => command.type === "sceneRealized" && command.sceneAssetGuid === "level")).toBe(true));
+        watching = false;
+        expect(seen[0]).toBe(0.4);
+        expect(new Set(seen).size).toBe(81);
+        expect(seen).toEqual([...seen].sort((left, right) => left - right));
+        expect(seen.at(-1)).toBe(0.5);
+        runtime.notifySceneModelsReady("level", 2);
+        await change;
+      } finally { runtime.stop(); }
+    });
+
+    it("starts over for another Scene and returns to the loaded one's when the files cannot be read", async () => {
+      const { runtime, loads, read } = await travelling();
+      try {
+        const first = runtime.changeSceneAsync("level");
+        first.catch(() => {});
+        await vi.waitFor(() => expect(loads).toHaveLength(1));
+        loads[0]!.report(0.75);
+        expect(read()).toBeCloseTo(0.3);
+        const second = runtime.changeSceneAsync("cave");
+        await expect(first).rejects.toThrow();
+        await vi.waitFor(() => expect(loads).toHaveLength(2));
+        expect(read()).toBe(0);
+        // The Scene that was given up says nothing about this one.
+        loads[0]!.report(1);
+        expect(read()).toBe(0);
+        loads[1]!.fail(new Error("The file is damaged."));
+        await expect(second).rejects.toThrow("damaged");
+        expect(read()).toBe(1);
+      } finally { runtime.stop(); }
+    });
   });
 
   it("Stop from Game Instance ends the current driver tick without later frame commands", async () => {

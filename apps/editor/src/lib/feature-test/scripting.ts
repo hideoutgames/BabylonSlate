@@ -53,6 +53,7 @@ import {
 } from "./graph";
 import { m, metrePoint, zonePoint } from "./layout";
 import { FEATURE_TEST_TAGS } from "./settings";
+import { FEATURE_TEST_TWO_D_SCENE_NAME } from "./two-d";
 
 /**
  * Visual scripting and object model area: every scripting engine base class
@@ -113,6 +114,7 @@ const CLASS = {
   systemCommand: "FT_ScriptSystemCommand",
   spawnCommand: "FT_ScriptSpawnCommand",
   streamCommand: "FT_ScriptStreamCommand",
+  travelCommand: "FT_ScriptTravelCommand",
   gameInstance: "FT_GameInstance",
   scoreSubsystem: "FT_GameScoreSubsystem",
   sceneWatcher: "FT_GameSceneWatcher",
@@ -413,7 +415,7 @@ export async function buildFeatureTestScriptingTypes(ctx: FeatureTestContext): P
 
 /**
  * Classes for every scripting base class, the console commands `ft_spawn`,
- * `ft_stream` and `ft_stats`, the editor utility, the `FT_ScriptMarker`
+ * `ft_stream`, `ft_travel` and `ft_stats`, the editor utility, the `FT_ScriptMarker`
  * Prefab and the `FT_StreamedRoom` sub-scene; selects the Game Instance and
  * registers the Editor Utility Object.
  */
@@ -455,6 +457,7 @@ export async function buildFeatureTestScripting(ctx: FeatureTestContext): Promis
   await saveSystemCommand(ctx);
   await saveSpawnCommand(ctx);
   await saveStreamCommand(ctx);
+  await saveTravelCommand(ctx);
   await saveEditorClasses(ctx);
   const marker = await saveMarkerPrefab(ctx, font, materials.surfaceInstance ?? null);
   const room = await addStreamedRoom(ctx, spinner, font);
@@ -714,6 +717,8 @@ const GI_OBJECT_CLASS = varMember("ft-game-var-object-class", "ObjectClass", "cl
 });
 /** Counted by `FT_ScriptTicker`'s Tick, so the Object Probe can see a collected object stop ticking. */
 const GI_OBJECT_TICKS = varMember("ft-game-var-object-ticks", "ObjectTicks", "float", 0);
+/** Called by `ft_travel` once its Change Scene runs: prints Get Scene Loading Progress until that Scene has loaded. */
+const GI_SHOW_LOADING: GraphClassMember = { id: "ft-game-evt-show-scene-loading", kind: "event", name: "Show Scene Loading", pins: [] };
 /** Exposed on spawn: the Object Probe's Create Object sets it, and its On Init would already see that value. */
 const DATA_OBJECT_NOTE = varMember("ft-script-var-note", "Note", "string", "FeatureTest Object", { exposeOnSpawn: true });
 /** What the Object Probe's Create Object passes for Note. */
@@ -1333,13 +1338,14 @@ async function saveSceneWatcher(ctx: FeatureTestContext): Promise<void> {
  * Expose on Spawn input, its SpawnedBy with a Set on the typed result before
  * Begin Play; Finish Deferred Spawn Actor's typed Out reads SpawnZone back
  * without a Cast) and runs the `ft_stats` console command. On Game Loaded prints once
- * a Load Game, such as the Save Probe's, has restored the saved state.
+ * a Load Game, such as the Save Probe's, has restored the saved state. Show Scene Loading (`ft_travel`) prints Get
+ * Scene Loading Progress ten times a second until the Scene has loaded.
  */
 async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes): Promise<void> {
   // The Game Instance hears the Interface Probe's Global Scored as every receiver does: no target, no binding.
   const scored = scoredReceiver(types.scored, "gi", 0, 860, "ft-script-global-game-instance", "Game Instance");
   const graph = classGraph({
-    members: [GI_BOOTED, GI_OBJECT_CLASS, GI_OBJECT_TICKS],
+    members: [GI_BOOTED, GI_OBJECT_CLASS, GI_OBJECT_TICKS, GI_SHOW_LOADING],
     nodes: [
       gNode("init", "flow.event.init", 0, 0),
       setVar("set-booted", GI_BOOTED, 220, 0, true),
@@ -1376,11 +1382,29 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
       gNode("game-loaded", "flow.event.gameLoaded", 0, 640),
       printText("restored-print", 220, 640, "ft-data-save-restored", "Save Game restored the Save Probe"),
       ...scored.nodes,
+      gNode(GI_SHOW_LOADING.id, "flow.event.custom", 0, 1160, { title: "Event Show Scene Loading", name: GI_SHOW_LOADING.name, pins: GI_SHOW_LOADING.pins }),
+      gNode("loading-progress", "gameInstance.getSceneLoadingProgress", 0, 1340),
+      gNode("loading-hundredths", "math.mul", 240, 1340, { "default:b": 100 }),
+      gNode("loading-percent", "math.round", 460, 1340),
+      format("loading-text", 680, 1340, "Loading Scene: {percent}%"),
+      printText("loading-print", 240, 1160, "ft-game-scene-loading"),
+      gNode("still-loading", "math.less", 460, 1480, { "default:b": 1 }),
+      gNode("loading-branch", "flow.branch", 460, 1160),
+      delay("loading-wait", 680, 1160, 0.1),
     ],
     edges: [
       ...scored.edges,
       ...gChain("init", "set-booted", "booted-log"),
       gExec("game-loaded", "restored-print"),
+      ...gChain(GI_SHOW_LOADING.id, "loading-print", "loading-branch"),
+      gWire("loading-branch", "true", "loading-wait", "execIn"),
+      gExec("loading-wait", "loading-print"),
+      gWire("loading-progress", "progress", "loading-hundredths", "a"),
+      gWire("loading-hundredths", "out", "loading-percent", "in"),
+      gWire("loading-percent", "out", "loading-text", fmtArg("percent")),
+      gWire("loading-text", "out", "loading-print", "inString"),
+      gWire("loading-progress", "progress", "still-loading", "a"),
+      gWire("still-loading", "out", "loading-branch", "condition"),
       ...gChain("first-scene", "scene-print", "settle", "zone-branch"),
       gWire("first-scene", "sceneName", "scene-text", fmtArg("scene")),
       gWire("scene-text", "out", "scene-print", "inString"),
@@ -2519,6 +2543,39 @@ async function saveStreamCommand(ctx: FeatureTestContext): Promise<void> {
   await saveClass(ctx, CLASS.streamCommand, "DebugCommand", graph);
 }
 
+/**
+ * `ft_travel`: Change Scene to `FT_2D`. Its Preload Scene is off, so `FT_2D` stays a Load on Demand reference of the
+ * command's Class: no Scene of the starter loads it at start-up, and the Game Instance prints its loading progress.
+ */
+async function saveTravelCommand(ctx: FeatureTestContext): Promise<void> {
+  const scene = await ctx.host.guidForAsset(ctx.storagePath(SCENES_FOLDER, newAssetFileName("Scene", FEATURE_TEST_TWO_D_SCENE_NAME)));
+  const graph = classGraph({
+    nodes: [
+      commandRun("ft_travel", `Change Scene to ${FEATURE_TEST_TWO_D_SCENE_NAME}, loaded on demand`),
+      gNode("change", "scene.change", 220, 0, { "default:scene": scene, preloadScene: false }),
+      gNode("game-instance", "gameInstance.get", 220, 200),
+      cast("as-game-instance", 460, 0, CLASS.gameInstance),
+      gNode("show-loading", "flow.event.call", 700, 0, {
+        title: `Call ${GI_SHOW_LOADING.name}`,
+        memberId: GI_SHOW_LOADING.id,
+        name: GI_SHOW_LOADING.name,
+        classId: CLASS.gameInstance,
+        implicitSelf: false,
+        pins: GI_SHOW_LOADING.pins,
+      }),
+      report("report", 940, 0, true, `Changing Scene to ${FEATURE_TEST_TWO_D_SCENE_NAME}`),
+    ],
+    edges: [
+      ...gChain("run", "change", "as-game-instance"),
+      gWire("game-instance", "gameInstance", "as-game-instance", "object"),
+      gExec("as-game-instance", "show-loading", "success"),
+      gWire("as-game-instance", "result", "show-loading", "target"),
+      gExec("show-loading", "report"),
+    ],
+  });
+  await saveClass(ctx, CLASS.travelCommand, "DebugCommand", graph);
+}
+
 /** Editor Function Library (authored only) and the registered Editor Utility Object. */
 async function saveEditorClasses(ctx: FeatureTestContext): Promise<void> {
   const double = fnMember("ft-editor-fn-double", "DoubleIt", [
@@ -2730,7 +2787,7 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
 
   const font = requireRef(ctx.assets.fonts.facetype, "the facetype Font");
   add(actor("ft-scripting-console-sign", "Console Commands Sign", tf(zone.at(6, 2.4, 11)), [
-    textLabel("ft-scripting-console-sign-text", "Console: ft_spawn 10 | ft_stream | ft_stats | ft_system info | ft_code", font, [0, 0, 0], 0.4),
+    textLabel("ft-scripting-console-sign-text", "Console: ft_spawn 10 | ft_stream | ft_travel | ft_stats | ft_system info | ft_code", font, [0, 0, 0], 0.4),
   ]), zone.folderId);
 }
 

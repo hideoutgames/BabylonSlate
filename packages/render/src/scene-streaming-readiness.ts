@@ -1,3 +1,4 @@
+import { risingProgress } from "@haptic/core";
 import { decodeSceneStreamEvent, type SceneStreamIdentity } from "./scene-stream-commands";
 
 export type { SceneStreamIdentity } from "./scene-stream-commands";
@@ -45,10 +46,9 @@ export function createSceneStreamingReadiness(options: {
       if (stream.scheduled) return;
       stream.scheduled = true;
       const pending = stream;
+      const report = risingProgress((progress) => { if (current(pending)) options.onProgress(pending, Math.min(0.99, progress)); });
       void (async () => {
-        await options.handle.prepareSceneStream(event.slotIds, pending.controller.signal, (progress) => {
-          if (current(pending)) options.onProgress(pending, Math.max(0, Math.min(0.99, progress)));
-        }, pending);
+        await options.handle.prepareSceneStream(event.slotIds, pending.controller.signal, report, pending);
         if (current(pending)) options.onReady(pending);
       })().catch((error: unknown) => {
         if (!current(pending)) return;

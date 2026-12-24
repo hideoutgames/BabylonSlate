@@ -103,6 +103,59 @@ describe("Play source tracker: failed load requests", () => {
   });
 });
 
+describe("Play source tracker: load progress", () => {
+  /** A load whose files arrive in thirds, one of them told twice, and whose preparation has two steps. */
+  function progressing() {
+    const posted: ControlMessage[] = [];
+    const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;
+    let finish!: () => void;
+    const prepared = new Promise<void>((resolve) => { finish = resolve; });
+    const handle = {
+      acquireSceneSources: vi.fn(async (_sources: unknown, options: { onProgress?: (progress: number) => void }) => {
+        for (const progress of [0.5, 1]) options.onProgress?.(progress);
+        await prepared;
+        return () => {};
+      }),
+    } as unknown as EngineHandle;
+    const files = (guids: readonly string[], options: { onProgress?: (progress: number) => void }) => {
+      for (const progress of [1 / 3, 2 / 3, 1 / 3, 1]) options.onProgress?.(progress);
+      return { sources: {}, required: new Set(guids), release: () => {} };
+    };
+    const sources = createPlaySourceTracker({
+      options: {
+        acquireAssetSources: vi.fn(async (guids: string[], options: object) => files(guids, options)),
+        acquireSceneSources: vi.fn(async (guid: string, options: object) => ({ ...files([guid], options), scene: { name: guid }, audioReverb: null })),
+        getAssetLoadState: () => "ready",
+      } as unknown as PlaySessionOptions,
+      handle, worker: () => worker, runtime: () => null, stopped: () => false,
+      loadControl: () => { throw new Error("unused"); },
+    });
+    return { sources, posted, finish };
+  }
+  const rounded = (values: Array<number | undefined>) => values.map((value) => Number(value?.toFixed(3)));
+  /** The files take 0 to 0.7, their preparation the rest. */
+  const moving = [0.233, 0.467, 0.7, 0.85, 0.99];
+
+  it("moves a preload's handle through its files and their preparation, and to 1 only once it is ready", async () => {
+    const { sources, posted, finish } = progressing();
+    sources.receive({ type: "assetPreload", preloadId: "level", ownerId: "game", assetGuids: ["level"], priority: "preload" });
+    const progress = () => rounded(posted.flatMap((control) => control.type === "assetPreloadResult" && control.success ? [control.progress] : []));
+    await vi.waitFor(() => expect(progress()).toEqual(moving));
+    finish();
+    await vi.waitFor(() => expect(progress()).toEqual([...moving, 1]));
+  });
+
+  it("moves the Scene a Change Scene or a stream asked for the same way", async () => {
+    const { sources, posted, finish } = progressing();
+    sources.receive({ type: "sceneSourceRequested", requestId: 3, assetGuid: "level", consumer: "transition" });
+    const progress = () => rounded(posted.flatMap((control) => control.type === "sceneSourceProgress" && control.requestId === 3 ? [control.progress] : []));
+    await vi.waitFor(() => expect(progress()).toEqual(moving));
+    expect(posted.some((control) => control.type === "sceneSourceResponse")).toBe(false);
+    finish();
+    await vi.waitFor(() => expect(posted.at(-1)).toMatchObject({ type: "sceneSourceResponse", requestId: 3, scene: { name: "level" } }));
+  });
+});
+
 describe("Play source tracker: asset load states", () => {
   it("keeps an asset another hold has ready while a preload prepares it again, and when that preload fails", async () => {
     const posted: ControlMessage[] = [];

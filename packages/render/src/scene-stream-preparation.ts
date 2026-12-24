@@ -6,6 +6,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { nodeMaterialTexturesSampleReady } from "./material-compiler";
 import { ownedVisualTexturePreparation } from "./mesh-assets";
 import { createStallDeadline, prewarmMeshMaterials, SCENE_SHADER_WARM_TIMEOUT_MS } from "./scene-perf";
+import { countFraction, sceneResourceProgress } from "./scene-resource-progress";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
 import { isBuiltInWaterMesh } from "./water-mesh";
 import { batchedSpriteOf, findWorldSpriteBatcher } from "./world-sprite-batcher";
@@ -105,13 +106,14 @@ async function prepareVisuals(
       const load = binding.slotAnimLoads?.get(slot);
       return load ? [{ slot, load }] : [];
     });
-    await waitAssets(loads, "models", (completed) => options.onProgress?.(0.45 + 0.15 * completed / loads.length));
+    await waitAssets(loads, "models", (completed) => options.onProgress?.(sceneResourceProgress("models", completed / loads.length)));
     checkAssignments();
     const roots = [...slots].flatMap((slot) => {
       const root = binding.meshes.get(slot);
       return root ? [{ slot, root }] : [];
     });
-    await waitAssets(roots.map(({ slot, root }) => ({ slot, load: ownedVisualTexturePreparation(root) })), "textures");
+    await waitAssets(roots.map(({ slot, root }) => ({ slot, load: ownedVisualTexturePreparation(root) })), "textures",
+      (completed) => options.onProgress?.(sceneResourceProgress("textures", completed / roots.length)));
     checkAssignments();
     findWorldSpriteBatcher(scene)?.flush();
     const meshSlots = new Map<AbstractMesh, number>();
@@ -157,15 +159,15 @@ async function prepareVisuals(
         throw new Error(`Streamed scene resources did not become ready: ${pending.slice(0, 8).join(", ")}.`);
       await wait(new Promise<void>((resolve) => setTimeout(resolve, 16)));
     }
-    options.onProgress?.(0.75);
+    options.onProgress?.(sceneResourceProgress("shaders"));
     // Built-in water is left to the graph's probe after publication, under the pass that draws it: a pass-less warm-up
     // would compile a variant nothing draws.
-    await wait(prewarmMeshMaterials(scene, meshSlots.keys(), (mesh) => {
+    await wait(prewarmMeshMaterials(scene, [...meshSlots.keys()], (mesh) => {
       check();
       if (mesh) checkAssignment(meshSlots.get(mesh)!);
-    }, isBuiltInWaterMesh));
+    }, isBuiltInWaterMesh, (count) => options.onProgress?.(sceneResourceProgress("shaders", countFraction(count)))));
     checkAssignments();
-    options.onProgress?.(0.95);
+    options.onProgress?.(sceneResourceProgress("firstFrame"));
   } finally {
     active = false;
     options.signal.removeEventListener("abort", abort);

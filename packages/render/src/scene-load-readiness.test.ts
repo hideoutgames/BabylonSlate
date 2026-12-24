@@ -83,6 +83,62 @@ describe("runtime scene readiness", () => {
     },
   );
 
+  it("reports the main Scene's progress through its models, textures, shaders and first frame, rising and short of 1 until it is ready", async () => {
+    const reported: number[] = [];
+    const at: Record<string, number | undefined> = {};
+    const mark = (name: string) => { at[name] = reported.at(-1); };
+    const readiness = createSceneLoadReadiness({
+      handle: {
+        whenEditorModelsReady: async (_owner, onProgress) => { onProgress?.({ done: 1, total: 2 }); mark("half the models"); onProgress?.({ done: 2, total: 2 }); },
+        whenMaterialTexturesReady: async (_owner, onProgress) => { mark("models"); onProgress?.({ done: 3, total: 6 }); mark("half the textures"); },
+        prewarmSceneMaterials: async (_owner, onProgress) => {
+          mark("textures");
+          onProgress?.({ done: 0, total: 10 });
+          onProgress?.({ done: 10, total: 10 });
+          mark("known shaders");
+          // The passes ask for programs as they go: the total grows with the work done.
+          for (let done = 11; done <= 40; done += 1) onProgress?.({ done, total: done });
+          mark("passes' shaders");
+        },
+        presentFirstFrame: async () => { mark("shaders"); },
+      },
+      activate: vi.fn(),
+      onProgress: (scene, progress) => { expect(scene).toMatchObject({ sceneAssetGuid: "scene", sceneLoadId: 1 }); reported.push(progress); },
+      onReady: () => mark("ready"), onFailed: vi.fn(),
+    });
+    readiness.receive({ type: "activeScene", sceneAssetGuid: "scene", sceneLoadId: 1 });
+    readiness.receive({ type: "sceneRealized", sceneAssetGuid: "scene", sceneLoadId: 1 });
+    await vi.waitFor(() => expect(at.ready).toBeDefined());
+    const order = ["half the models", "models", "half the textures", "textures", "known shaders", "passes' shaders", "shaders"];
+    for (let index = 1; index < order.length; index += 1) expect(at[order[index]!], order[index]).toBeGreaterThan(at[order[index - 1]!]!);
+    expect(reported).toEqual([...reported].sort((left, right) => left - right));
+    expect(reported.at(-1)).toBeLessThan(1);
+  });
+
+  it("reports no progress for a Scene Layer's load or for a Scene another load replaced", async () => {
+    const onProgress = vi.fn();
+    const models = deferred();
+    const late: Array<() => void> = [];
+    const readiness = createSceneLoadReadiness({
+      handle: {
+        whenEditorModelsReady: async (_owner, report) => { late.push(() => report?.({ done: 1, total: 1 })); await models.promise; },
+        whenMaterialTexturesReady: async () => {}, prewarmSceneMaterials: async () => {}, presentFirstFrame: async () => {},
+      },
+      activate: vi.fn(), onProgress, onReady: vi.fn(), onFailed: vi.fn(),
+    });
+    readiness.receive({ type: "activeScene", sceneAssetGuid: "scene", sceneLoadId: 1 });
+    readiness.receive({ type: "sceneRealized", sceneAssetGuid: "scene", sceneLoadId: 1 });
+    readiness.receive({ type: "sceneLayerLoading", layerId: "hud", layerLoadId: 1, assetGuid: "hud-asset" });
+    readiness.receive({ type: "sceneLayerRealized", layerId: "hud", layerLoadId: 1 });
+    await vi.waitFor(() => expect(late).toHaveLength(2));
+    readiness.receive({ type: "activeScene", sceneAssetGuid: "scene", sceneLoadId: 2 });
+    for (const report of late) report();
+    models.resolve();
+    await Promise.resolve();
+    expect(onProgress).not.toHaveBeenCalled();
+    readiness.dispose();
+  });
+
   it("disposal suppresses pending warming failures and prevents late presentation", async () => {
     const { handle, readiness, onReady, onFailed, command } = fixture();
     const shaders = deferred();
