@@ -940,6 +940,23 @@ describe("Class tree drag to the graph", () => {
     expect(addedTitles(applyGraphChange.mock.calls[0]![1])).toEqual(["Jump", "Set Health", "Set Mana"]);
   });
 
+  it("asks for the Event Dispatcher's nodes, then Get or Set, where the entries were dropped", () => {
+    renderPanel(addClassMember(heroGraph(), "dispatcher", "On Died", () => "disp-died"));
+    click("var-health");
+    click("disp-died", { ctrlKey: true });
+    drag("var-health").drop();
+    const at = (id: string) => {
+      const { left, top } = screen.getByTestId(id).style;
+      return [left, top];
+    };
+    const place = at("dispatcher-action-chooser");
+    expect(place).toEqual(["300px", "120px"]);
+    fireEvent.click(screen.getByTestId("dispatcher-action-call"));
+    expect(at("member-access-chooser")).toEqual(place);
+    fireEvent.click(screen.getByTestId("member-access-get"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+  });
+
   it("drops only the dragged entry when it is not part of the selection", () => {
     renderPanel();
     click("fn-jump");

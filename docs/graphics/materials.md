@@ -97,7 +97,7 @@ A Material Instance shows the checkerboard while its parent Material does not co
 
 ## Change Materials from scripts
 
-Call a Mesh component's **Get Material** function, then use:
+Read a Mesh component's **Material Object** variable with **Get Material Object**, then use:
 
 - [Set Material Float Parameter](../scripting/class/set-material-float-parameter.md), [Set Material Vector2 Parameter](../scripting/class/set-material-vector2-parameter.md), [Set Material Vector3 Parameter](../scripting/class/set-material-vector3-parameter.md), [Set Material Vector4 Parameter](../scripting/class/set-material-vector4-parameter.md), [Set Material Color Parameter](../scripting/class/set-material-color-parameter.md) and [Set Material Texture Parameter](../scripting/class/set-material-texture-parameter.md) to change a named parameter.
 - The matching Get and Reset nodes, such as [Reset Material Float Parameter](../scripting/class/reset-material-float-parameter.md), to read a value or return to the default.

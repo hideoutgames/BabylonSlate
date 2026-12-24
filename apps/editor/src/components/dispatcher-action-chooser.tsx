@@ -1,13 +1,6 @@
 import { Button } from "@haptic/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@haptic/ui/components/dialog";
 import type { DispatcherDropAction } from "../lib/class-members";
+import { DropChooser } from "./drop-chooser";
 
 const ACTIONS: ReadonlyArray<{ action: DispatcherDropAction; label: string; eventGraphOnly?: boolean }> = [
   { action: "call", label: "Call" },
@@ -20,6 +13,8 @@ const ACTIONS: ReadonlyArray<{ action: DispatcherDropAction; label: string; even
 
 export type DispatcherActionChooserProps = {
   open: boolean;
+  /** Where the dispatchers were dropped, in the window (`DropChooser`). */
+  anchor: { x: number; y: number } | null;
   dispatcherName: string;
   /** Event Dispatchers the choice applies to; with several, each gets the chosen node. */
   dispatcherCount?: number;
@@ -32,6 +27,7 @@ export type DispatcherActionChooserProps = {
 /** Unreal's dispatcher drop menu: Call, Bind, Unbind, Unbind All, Event or Assign. */
 export function DispatcherActionChooser({
   open,
+  anchor,
   dispatcherName,
   dispatcherCount = 1,
   inEventGraph = true,
@@ -39,30 +35,29 @@ export function DispatcherActionChooser({
   onChoose,
 }: DispatcherActionChooserProps) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="dispatcher-action-chooser">
-        <DialogHeader>
-          <DialogTitle>{dispatcherName}</DialogTitle>
-          <DialogDescription>
-            {dispatcherCount > 1
-              ? "Add a node for each Event Dispatcher to the graph."
-              : "Add a node for this Event Dispatcher to the graph."}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter showCloseButton={false} className="flex-wrap">
-          {ACTIONS.filter((entry) => inEventGraph || !entry.eventGraphOnly).map((entry) => (
-            <Button
-              key={entry.action}
-              type="button"
-              variant="outline"
-              data-testid={`dispatcher-action-${entry.action}`}
-              onClick={() => onChoose(entry.action)}
-            >
-              {entry.label}
-            </Button>
-          ))}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <DropChooser
+      open={open}
+      anchor={anchor}
+      title={dispatcherName}
+      description={
+        dispatcherCount > 1
+          ? "Add a node for each Event Dispatcher to the graph."
+          : "Add a node for this Event Dispatcher to the graph."
+      }
+      onOpenChange={onOpenChange}
+      data-testid="dispatcher-action-chooser"
+    >
+      {ACTIONS.filter((entry) => inEventGraph || !entry.eventGraphOnly).map((entry) => (
+        <Button
+          key={entry.action}
+          type="button"
+          variant="outline"
+          data-testid={`dispatcher-action-${entry.action}`}
+          onClick={() => onChoose(entry.action)}
+        >
+          {entry.label}
+        </Button>
+      ))}
+    </DropChooser>
   );
 }

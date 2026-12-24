@@ -96,7 +96,7 @@ describe("runtime material parameters", () => {
       materialParameterCatalog: { mat: { domain: "surface", planHash: "mat", parameters: { Gain: { kind: "float", value: 1 }, Tint: { kind: "vec3", value: [1, 1, 1] } } } },
       onCommand: command => commands.push(command) });
     const write = (name: string, value: string) => `export function ${name}(ctx) {
-      const material = ctx.callComponentFunction(ctx.getComponentById(ctx.self, "mesh-1"), "getMaterialObject", {}).material;
+      const material = ctx.getVariableFrom(ctx.getComponentById(ctx.self, "mesh-1"), "materialObject");
       ${value}
       ctx.log("log", "Gain", String(ctx.getMaterialFloatParameter(material, "Gain").value)); }`;
     try {
@@ -145,7 +145,7 @@ describe("runtime material parameters", () => {
       await runtime.loadScripts([{ classId: "Hero", parentClassId: "Actor", assetGuid: "hero", anchors: [],
         source: `export function onBeginPlay(ctx) {
           const mesh = ctx.getComponentById(ctx.self, "mesh-1");
-          const material = ctx.callComponentFunction(mesh, "getMaterialObject", {}).material;
+          const material = ctx.getVariableFrom(mesh, "materialObject");
           ctx.setMaterialVector2Parameter(material, "Tiling", { x: 2, y: 3 });
           ctx.setMaterialVector3Parameter(material, "Glow", { x: 1, y: 0.5, z: 0.25 });
           ctx.setMaterialVector3Parameter(material, "Glow", { x: 1, y: NaN, z: 0 });
