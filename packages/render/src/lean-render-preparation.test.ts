@@ -350,6 +350,63 @@ describe("lean render preparation", () => {
     expect(w.work().overflows).toBe(1);
   });
 
+  it("adds a batch's instances to its list without their full path, less those hidden, masked or mirrored since", () => {
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    const source = w.box("source");
+    w.list.length = 0;
+    const [first, second, third, fourth] = ["first", "second", "third", "fourth"].map((name) => source.createInstance(name));
+    w.list.push(first!, second!, third!, fourth!);
+    const listed = () => (source as unknown as { _instanceDataStorage: { dataStorageRenderPass: { visibleInstances: Record<number, AbstractMesh[]> } } })
+      ._instanceDataStorage.dataStorageRenderPass.visibleInstances[w.scene.getRenderId()]!.map((mesh) => mesh.name);
+    // The first pass makes each entry; in the later ones an instance after the batch's first is only listed.
+    w.prepare();
+    w.prepare();
+    const before = w.work().batchedMeshes;
+    w.prepare();
+    expect(w.work().batchedMeshes - before).toBeGreaterThanOrEqual(2);
+    expect(listed()).toEqual(["first", "second", "third", "fourth"]);
+    expect(w.active()).toEqual(["first", "second", "third", "fourth"]);
+    second!.setEnabled(false);
+    w.camera.layerMask = 1;
+    first!.layerMask = 1; fourth!.layerMask = 1; third!.layerMask = 2;
+    w.prepare();
+    expect(listed()).toEqual(["first", "fourth"]);
+    second!.setEnabled(true);
+    second!.layerMask = 1;
+    // Mirrored, Babylon draws it as a mesh of its own, wherever it stands in the list.
+    fourth!.scaling.x = -1;
+    fourth!.computeWorldMatrix(true);
+    for (let frame = 0; frame < 2; frame++) {
+      w.prepare();
+      expect(listed()).toEqual(["first", "second"]);
+      expect(w.opaque()).toEqual(["source", "fourth"]);
+    }
+    fourth!.scaling.x = 1;
+    fourth!.computeWorldMatrix(true);
+    verifyLeanPreparation(true);
+    for (let frame = 0; frame < 3; frame++) w.prepare();
+    expect(w.opaque()).toEqual(["source"]);
+    expect(listed()).toEqual(["first", "second", "fourth"]);
+    expect(w.work()).toMatchObject({ mismatches: 0, heals: 0, verifiedPasses: 3 });
+  });
+
+  it("keeps no entry of a disposed renderer, whose place another takes", () => {
+    const w = world();
+    const a = w.box("a");
+    const renderer = new ObjectRenderer("geometry", w.scene);
+    attachLeanPreparation(renderer, "geometry");
+    renderer.renderList = [a];
+    (renderer as unknown as Internals)._prepareRenderingManager(0);
+    w.prepare();
+    const entries = () => (a as unknown as { _hapticPrepared: unknown[] })._hapticPrepared.map((entry) => entry !== undefined);
+    expect(entries()).toEqual([true, true]);
+    renderer.dispose();
+    expect(entries()).toEqual([true, false]);
+    w.prepare();
+    expect(w.opaque()).toEqual(["a"]);
+  });
+
   it("draws a pooled instance through the group it moved to from the next frame on, also when the group it left is gone", () => {
     const w = world();
     w.engine.getCaps().instancedArrays = true;

@@ -88,8 +88,8 @@ import {
  *      with every reflection drawn again; `paths.*` holds each frame's Mirror culls, candidate walks, reflection draws
  *      and cluster builds, and `took` must be true, else the step fails: `play.mirrorParity`),
  *      HAPTIC_PERF_DEVICE (`<width>x<height>@<scale>`, e.g. `1180x788@2`: the page's CSS viewport and device scale factor),
- *      HAPTIC_PERF_VIEWS (comma list of the Feature Test Check's Profile views, light|heavy|mirror: Play holds each in
- *      turn with `possess` instead of sampling the camera tour, and each view reports its GL pass structure and, with
+ *      HAPTIC_PERF_VIEWS (comma list of the Feature Test Check's Profile views, light|heavy|mirror, all in the main
+ *      scene, or own for the camera any scene starts with: Play holds each in turn with `possess` instead of sampling the camera tour, and each view reports its GL pass structure and, with
  *      HAPTIC_PERF_GPU_PASSES=1, its GPU time per stage and pass from timer queries, `gpuprobe timers`),
  *      HAPTIC_PERF_VARIANTS (with HAPTIC_PERF_VIEWS: a JSON list of `{ label, commands?, restore?, hooks?, restoreHooks? }`;
  *      `hooks` name boolean Play test hooks to call, such as `{ "unshareMirrorWork": true }`; each view measures its
@@ -186,9 +186,10 @@ const MIRROR_UNSHARED = process.env.HAPTIC_PERF_MIRROR_UNSHARED === "1";
 /** After the windows: the paused mirror view with the shared Mirror work and on the old path. */
 const MIRROR_PARITY = process.env.HAPTIC_PERF_MIRROR_PARITY === "1";
 const DEVICE = /^(\d+)x(\d+)@(\d+(?:\.\d+)?)$/.exec(process.env.HAPTIC_PERF_DEVICE ?? "");
-type ProfileViewName = keyof typeof FEATURE_TEST_PROFILE_VIEWS;
+/** A Profile view of the main scene, or `own`: the camera the scene starts with, which any scene has. */
+type ProfileViewName = keyof typeof FEATURE_TEST_PROFILE_VIEWS | "own";
 const VIEWS = (process.env.HAPTIC_PERF_VIEWS ?? "").split(",").map((view) => view.trim())
-  .filter((view): view is ProfileViewName => view in FEATURE_TEST_PROFILE_VIEWS);
+  .filter((view): view is ProfileViewName => view === "own" || view in FEATURE_TEST_PROFILE_VIEWS);
 const GPU_PASSES = process.env.HAPTIC_PERF_GPU_PASSES === "1";
 const HOLD_MS = number("HAPTIC_PERF_HOLD_MS", 3_000, 1_000);
 type Variant = {
@@ -872,7 +873,7 @@ async function occlusionParity(page: Page) {
 async function measureViews(page: Page) {
   const results: Record<string, unknown> = {};
   for (const view of VIEWS) {
-    await runConsoleCommand(page, `possess "${FEATURE_TEST_PROFILE_VIEWS[view].name}"`);
+    if (view !== "own") await runConsoleCommand(page, `possess "${FEATURE_TEST_PROFILE_VIEWS[view].name}"`);
     const steps: Array<{ label: string } & Record<string, unknown>> = [{ label: "baseline", ...await measureHeld(page) }];
     if (OCCLUSION_PARITY) steps.push({ label: "occlusion parity", ...await occlusionParity(page) });
     for (const variant of VARIANTS) {

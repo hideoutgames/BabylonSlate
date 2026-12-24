@@ -10,7 +10,9 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
-import { installInstanceUploads, instanceUploads } from "./instance-uploads";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { installInstanceUploads, instanceUploadHeals, instanceUploads } from "./instance-uploads";
+import { computeOnlyUnsettledPoses } from "./settled-poses";
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -187,5 +189,76 @@ describe("instance uploads", () => {
     // A manual or frozen batch's upload, which this record did not fill, leaves it saying nothing.
     instanceUploads.uploaded(box, storage(), instances, true, false);
     expect(instanceUploads.kept(box, storage(), instances, true)).toBe(-1);
+  });
+
+  describe("in a frame whose mesh loop has run", () => {
+    /** The rows' translations, as Babylon's own fill writes them when `own` (no record). */
+    const run = (own: boolean) => {
+      const h = host(!own);
+      const { scene, instances, box, draw, nextFrame } = h;
+      if (!own) computeOnlyUnsettledPoses(scene);
+      const loop = () => {
+        scene.incrementRenderId();
+        if (own) for (const mesh of scene.meshes) mesh.computeWorldMatrix();
+        else scene.getActiveMeshCandidates();
+      };
+      const frames: number[][] = [];
+      const frame = (change: () => void) => {
+        nextFrame();
+        change();
+        loop();
+        draw();
+        frames.push([...h.storage().instancesData.subarray(0, 48)]);
+        scene.onAfterRenderObservable.notifyObservers(scene);
+      };
+      const parent = new TransformNode("parent", scene);
+      frame(() => undefined);
+      frame(() => { instances[0]!.position.x += 1; });
+      frame(() => { box.position.z = 4; });
+      frame(() => { instances[1]!.parent = parent; parent.position.set(7, 8, 9); });
+      frame(() => { parent.rotation.y = 0.5; });
+      frame(() => { vi.spyOn(scene, "floatingOriginOffset", "get").mockReturnValue(new Vector3(5, 6, 7)); });
+      frame(() => { instances[0]!.isVisible = false; });
+      frame(() => { instances[0]!.isVisible = true; instances[0]!.scaling.y = 3; });
+      return { ...h, frame, frames };
+    };
+
+    it("writes the rows Babylon's own fill would, whatever changed", () => {
+      expect(run(false).frames).toEqual(run(true).frames);
+    });
+
+    it("asks an instance that faces the camera for its matrix in each pass, and the others not at all", () => {
+      const { scene, instances, frame, draw, uploads } = run(false);
+      instances[0]!.billboardMode = 7;
+      frame(() => undefined);
+      const other = new FreeCamera("other", new Vector3(40, 30, 0), scene);
+      other.setTarget(Vector3.Zero());
+      const asked = vi.spyOn(instances[1]!, "getWorldMatrix");
+      uploads.rows = 0;
+      frame(() => { scene.activeCamera = other; });
+      draw();
+      expect(uploads.rows).toBe(1);
+      instances[0]!.billboardMode = 0;
+      frame(() => undefined);
+      asked.mockClear();
+      uploads.rows = 0;
+      frame(() => { instances[0]!.position.x += 1; });
+      expect(uploads.rows).toBe(1);
+      expect(asked).not.toHaveBeenCalled();
+    });
+  });
+
+  it("finds a matrix rewritten with nothing noted within its rotating check, and counts it", () => {
+    const { uploads, draw, nextFrame, instances } = host();
+    draw();
+    const heals = instanceUploadHeals();
+    uploads.rows = 0;
+    // The matrix's own array and flag, past every write the journal hears.
+    const world = (instances[0] as unknown as { _worldMatrix: { m: number[]; updateFlag: number; markAsUpdated(): void } })._worldMatrix;
+    world.m[12] = 99;
+    world.markAsUpdated();
+    for (let frame = 0; frame < 32; frame++) { nextFrame(); draw(); }
+    expect(uploads.rows).toBe(1);
+    expect(instanceUploadHeals() - heals).toBe(1);
   });
 });

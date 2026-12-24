@@ -1,7 +1,8 @@
 /**
  * Test-build-only oracle for automatic instancing: a street of primitive crates under a shadowing sun, drawn through a
  * world view's Forward FrameGraph once with each crate a mesh of its own and once through the instance pool (Play's
- * primitive visuals), with occlusion culling off and on. The images must match; the pooled draws are fewer.
+ * primitive visuals), with occlusion culling off and on, then in the very frames after crates and the camera change.
+ * The images must match; the pooled draws are fewer.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -11,6 +12,7 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
 import {
@@ -119,9 +121,41 @@ async function drawStreet(engine: AbstractEngine, pooled: boolean) {
     occlusionSetting(true);
     const occluded = await settle();
     const pool = sceneInstancePool(scene).diagnostics();
+    occlusionSetting(false);
+    await settle();
+    // Each change is captured in the frame that first shows it: what a pass keeps of still meshes (its queues, instance
+    // rows, world matrices and caster boxes) must not show a frame late.
+    const front = (index: number) => scene.getMeshByName(`front-${index}`) as Mesh;
+    const changes: Record<string, () => void> = {
+      moved: () => { front(0).position.y += 60; scene.getMeshByName("street-4-0")!.position.x -= 120; },
+      turned: () => { camera.position.x += 90; camera.setTarget(new Vector3(60, 100, 1000)); },
+      hidden: () => { front(1).setEnabled(false); front(2).setEnabled(false); },
+      shown: () => { front(1).setEnabled(true); front(2).setEnabled(true); },
+      // Drawn as a mesh of its own: its world matrix mirrors, its batch's does not.
+      mirrored: () => { front(3).scaling.x *= -1; },
+      unmirrored: () => { front(3).scaling.x *= -1; },
+      facing: () => { front(1).billboardMode = 7; camera.position.y += 120; camera.setTarget(new Vector3(0, 60, 1000)); },
+      // Three levels: the crate moves only through the pivot its parent hangs from.
+      parented: () => {
+        const pivot = new TransformNode("pivot", scene);
+        const arm = new TransformNode("arm", scene);
+        arm.parent = pivot;
+        front(0).parent = arm;
+        pivot.position.set(80, 40, 60);
+        pivot.rotation.z = 0.3;
+      },
+      pivoted: () => { scene.getTransformNodeByName("pivot")!.position.x -= 200; },
+      flattened: () => { front(2).scaling.y = 0.2; },
+      disposed: () => { front(3).dispose(); },
+    };
+    const changed: Record<string, number[]> = {};
+    for (const [name, change] of Object.entries(changes)) {
+      change();
+      changed[name] = (await draw()).pixels;
+    }
     graph.dispose();
     await graph.whenReleased();
-    return { visible, occluded, pool: { groups: pool.groups, pooled: pool.pooled } };
+    return { visible, occluded, changed, pool: { groups: pool.groups, pooled: pool.pooled } };
   } finally {
     scene.dispose();
   }
@@ -139,8 +173,8 @@ export async function runInstancingParityProof() {
     const pooled = await drawStreet(engine, true);
     return {
       width: WIDTH, height: HEIGHT,
-      unpooled: { visible: unpooled.visible.pixels, occluded: unpooled.occluded.pixels },
-      pooled: { visible: pooled.visible.pixels, occluded: pooled.occluded.pixels },
+      unpooled: { visible: unpooled.visible.pixels, occluded: unpooled.occluded.pixels, ...unpooled.changed } as Record<string, number[]>,
+      pooled: { visible: pooled.visible.pixels, occluded: pooled.occluded.pixels, ...pooled.changed } as Record<string, number[]>,
       draws: {
         unpooled: { visible: unpooled.visible.draws, occluded: unpooled.occluded.draws },
         pooled: { visible: pooled.visible.draws, occluded: pooled.occluded.draws },

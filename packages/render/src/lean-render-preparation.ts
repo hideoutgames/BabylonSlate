@@ -55,7 +55,7 @@ import { journalFollows, openRenderChangeReader, RenderChange, type RenderChange
  * (`_registerInstanceForRenderId`) and among the active meshes. So the others whose entry says they are shown go straight
  * there (`Batch`), read live only for what sets one apart: its layer mask, sub-mesh array, bounding box, edges, and the
  * sign of its world matrix, which makes Babylon draw it as a mesh of its own. In a pass with a readiness callback other
- * than the renderer's own, or while verifying, every instance takes the full path.
+ * than the renderer's own, every instance takes the full path.
  *
  * Each prepare recomputes one in `SELF_CHECK_STRIDE` of its kept entries and heals any that differ, counting the field
  * (`heals`, `healedFields`). While `verifyLeanPreparation` is on, every pass runs Babylon's own preparation, which
@@ -539,7 +539,7 @@ function dispatchParticles(renderer: RendererInternals, scene: Scene): void {
 
 /** The mesh loop of `_prepareRenderingManager`, with the kept answers. */
 function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask: boolean, camera: Nullable<Camera>,
-  cameraForLOD: Camera, scratch = false): void {
+  cameraForLOD: Camera, scratch?: Map<Mesh, AbstractMesh[]>): void {
   const renderer = lean.renderer;
   const scene = renderer._scene as SceneInternals;
   const sceneLean = lean.scene;
@@ -557,7 +557,7 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
   const length = list.length;
   const showsBoxes = scene.forceShowBoundingBoxes;
   // An instance's readiness is its source's, which the batch's first instance asked this pass.
-  const batches = !scratch && (!custom || custom === lean.ownReadiness);
+  const batches = !custom || custom === lean.ownReadiness;
   let batched = 0;
   for (let index = 0; index < length; index++) {
     const mesh = list[index] as MeshInternals;
@@ -619,7 +619,7 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
       dispatchKept(renderer, entry, owner, mesh, boxes);
     }
     mesh._postActivate();
-    if (lod !== mesh && batches) openBatch(lean, mesh as unknown as InstancedMesh, entry, renderId);
+    if (lod !== mesh && batches) openBatch(lean, mesh as unknown as InstancedMesh, entry, renderId, scratch);
   }
   work.meshes += batched;
   work.batchedMeshes += batched;
@@ -629,7 +629,7 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
  * After `mesh`, an instance, went through the full path: lets the rest of the pass add its batch's other instances to the
  * list it registered in (`Batch`), where that is all Babylon's path would still do for them.
  */
-function openBatch(lean: RendererLean, mesh: InstancedMesh, entry: Entry, renderId: number): void {
+function openBatch(lean: RendererLean, mesh: InstancedMesh, entry: Entry, renderId: number, scratch?: Map<Mesh, AbstractMesh[]>): void {
   if (mesh.isReady !== INSTANCE_IS_READY) return;
   const source = mesh.sourceMesh as unknown as MeshInternals;
   let batch = lean.batches.get(mesh.sourceMesh);
@@ -639,7 +639,9 @@ function openBatch(lean: RendererLean, mesh: InstancedMesh, entry: Entry, render
   if (batch.serial === serial) return;
   const info = mesh as unknown as MeshInternals;
   const storage = (source as unknown as Instanced)._instanceDataStorage;
-  const list = storage.useMonoDataStorageRenderPass ? storage.dataStorageRenderPass?.visibleInstances?.[renderId] : undefined;
+  let list = storage.useMonoDataStorageRenderPass ? storage.dataStorageRenderPass?.visibleInstances?.[renderId] : undefined;
+  // Verifying, the source's own record holds what Babylon's preparation listed.
+  if (list && scratch) scratch.set(mesh.sourceMesh, (list = [mesh]));
   // Drawn as a mesh of its own, listed elsewhere, hidden from a queue or with edges to collect: each takes the full path.
   if (!list || info._internalAbstractMeshDataInfo._actAsRegularMesh || !source._internalAbstractMeshDataInfo._isActiveIntermediate ||
     !mesh.subMeshes.length || source._edgesRenderer) return;
@@ -833,12 +835,14 @@ function verifyPass(lean: RendererLean, passIndex: number, list: AbstractMesh[],
   // Babylon's preparation listed this pass's bounding boxes; the lean one's are dropped after it.
   const boxList = renderer.enableBoundingBoxRendering ? (renderer._scene as SceneInternals).getBoundingBoxRenderer?.()?.renderList : undefined;
   const boxCount = boxList?.length ?? 0;
+  /** Each batch's instances as the lean preparation lists them. */
+  const listed = new Map<Mesh, AbstractMesh[]>();
   // Babylon's preparation registered this pass's instances; the lean one must not register them twice.
   meshPrototype._registerInstanceForRenderId = function (this: unknown) { return this; };
   try {
     scratch.manager.reset();
     scratch.active.reset();
-    prepareMeshes(lean, list, checkLayerMask, camera, cameraForLOD, true);
+    prepareMeshes(lean, list, checkLayerMask, camera, cameraForLOD, listed);
   } finally {
     meshPrototype._registerInstanceForRenderId = register;
     renderer._renderingManager = manager;
@@ -872,6 +876,13 @@ function verifyPass(lean: RendererLean, passIndex: number, list: AbstractMesh[],
     const x = index < active.length ? active.data[index] : undefined;
     const y = index < scratch.active.length ? scratch.active.data[index] : undefined;
     if (x !== y) { differences.push(`${lean.pass} active meshes[${index}] of ${active.length}/${scratch.active.length}: Babylon ${describe(x)}, lean ${describe(y)}`); break; }
+  }
+  const renderId = renderer._scene.getRenderId();
+  for (const [source, instances] of listed) {
+    const expected = (source as unknown as Instanced)._instanceDataStorage.dataStorageRenderPass?.visibleInstances?.[renderId] ?? [];
+    let at = 0;
+    while (at < Math.max(expected.length, instances.length) && expected[at] === instances[at]) at++;
+    if (at < Math.max(expected.length, instances.length)) differences.push(`${lean.pass} instances[${at}] of "${source.name}", ${expected.length}/${instances.length}: Babylon ${describe(expected[at])}, lean ${describe(instances[at])}`);
   }
   if (differences.length) {
     work.mismatches++;

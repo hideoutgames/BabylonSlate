@@ -107,6 +107,48 @@ async function collectGarbage(): Promise<void> {
 
 describe("a Scene without a shadow map", () => {
   // A Scene Layer's list, or a world Scene's without a shadow-casting light: no caster walk, so `prepare` never runs.
+  it("bounds every caster in a prepared frame, the hidden and the undrawn ones where they stand now", () => {
+    const engine = new NullEngine();
+    try {
+      const scene = new Scene(engine);
+      const { log, counted, changes } = changeLog();
+      const list = new ShadowCasterList();
+      const box = (name: string, x: number) => {
+        const mesh = MeshBuilder.CreateBox(name, {}, scene);
+        mesh.position.x = x;
+        list.add(mesh);
+        return mesh;
+      };
+      box("shown", 0);
+      const hidden = box("hidden", 5);
+      hidden.isVisible = false;
+      const undrawn = box("undrawn", -5);
+      list.setDraws(undrawn, false);
+      const span = () => {
+        list.prepare(undefined, changes);
+        const { min, max } = list.bounds()!;
+        list.release();
+        return [min.x, max.x];
+      };
+      expect(span()).toEqual([-5.5, 5.5]);
+      const move = (mesh: AbstractMesh, x: number) => { mesh.position.x = x; mesh.computeWorldMatrix(true); };
+      move(hidden, 9);
+      log.push([hidden, false]);
+      move(undrawn, -9);
+      list.touch(undrawn);
+      expect(span()).toEqual([-9.5, 9.5]);
+      expect(counted.misses).toBe(0);
+      // Named by no one, a box is read again in its turn, and counted.
+      move(undrawn, -12);
+      let frames = 0;
+      while (span()[0] !== -12.5 && frames < 64) frames++;
+      expect(frames).toBeLessThanOrEqual(32);
+      expect(counted.misses).toBe(1);
+    } finally {
+      engine.dispose();
+    }
+  });
+
   it("keeps no caster that left the list", async () => {
     const engine = new NullEngine();
     try {
