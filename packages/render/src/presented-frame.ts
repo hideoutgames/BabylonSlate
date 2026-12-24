@@ -1,4 +1,5 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { submitGpuFence } from "./gpu-fence";
 
 type FenceClaim = {
   /** Errors another owner's signal-time read found while this fence was still outstanding. */
@@ -91,10 +92,9 @@ export function submitPresentedFrame(engine: AbstractEngine, draw: () => void, o
   const previous = fenced && (options.errorStateKnownClear || claims?.length) ? [] : readErrors();
   if (previous.length) console.warn(`[render] Pre-existing WebGL errors before scene presentation: ${previous.join(", ")}`);
   draw();
-  if (gl?.fenceSync && gl.clientWaitSync) {
-    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (fenced && gl) {
+    const fence = submitGpuFence(engine);
     if (!fence) throw new Error("The scene GPU completion fence could not be created.");
-    try { gl.flush(); } catch (error) { gl.deleteSync(fence); throw error; }
     const claim: FenceClaim = { errors: [], signalled: false, open: true };
     const outstanding = awaitingFence.get(gl) ?? [];
     outstanding.push(claim);
@@ -110,17 +110,17 @@ export function submitPresentedFrame(engine: AbstractEngine, draw: () => void, o
         if (timer !== undefined) clearTimeout(timer);
         controller.signal.removeEventListener("abort", abort);
         outstanding.splice(outstanding.indexOf(claim), 1);
-        try { gl.deleteSync(fence); } catch (cleanupError) { error = new AggregateError([error, cleanupError].filter((entry) => entry !== undefined), "Scene fence cleanup failed."); }
+        try { fence.dispose(); } catch (cleanupError) { error = new AggregateError([error, cleanupError].filter((entry) => entry !== undefined), "Scene fence cleanup failed."); }
         if (error !== undefined) reject(error);
         else resolve();
       };
       const abort = () => finish(controller.signal.reason);
       const poll = () => {
         try {
-          if (gl.isContextLost()) throw new Error("Rendering context was lost during scene presentation.");
-          const status = gl.clientWaitSync(fence, 0, 0);
-          if (status === gl.WAIT_FAILED) throw new Error("The scene GPU completion wait failed.");
-          if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
+          const status = fence.poll();
+          if (status === "lost") throw new Error("Rendering context was lost during scene presentation.");
+          if (status === "failed") throw new Error("The scene GPU completion wait failed.");
+          if (status === "passed") {
             claim.signalled = true;
             // A fence queued after this one still has GPU work ahead of the read.
             if (outstanding.some((other) => !other.signalled)) { timer = setTimeout(poll, 4); return; }

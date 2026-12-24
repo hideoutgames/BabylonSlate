@@ -5,6 +5,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import { keepPlayEffects } from "./effect-bridge";
 import { readEnvironmentBaseRadiance } from "./environment-base-radiance";
+import { losableContext } from "./test-support/losable-context";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -67,6 +68,30 @@ it("restores the owning Engine before deferred readback and releases temporary s
     expect(source.isReady()).toBe(true);
     previous.dispose();
   } finally {
+    source.dispose();
+    engine.dispose();
+  }
+});
+
+it("reads its faces behind fences on WebGL2, and asks a restored context for none of a lost one's", async () => {
+  const { engine, source } = fixture();
+  const { foreign, live, pass, lose, restore } = losableContext(engine);
+  try {
+    // A fence and a pixel buffer for each face.
+    const waiting = () => vi.waitFor(() => expect(live.size).toBe(12));
+    const rejected = expect(readEnvironmentBaseRadiance(source, () => true)).rejects.toThrow("returned no pixels");
+    await waiting();
+    lose();
+    restore();
+    await rejected;
+    expect(foreign).toEqual([]);
+    const read = readEnvironmentBaseRadiance(source, () => true);
+    await waiting();
+    pass();
+    expect((await read)!.faces.map((face) => (face as Float32Array)[0])).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(live.size).toBe(0);
+  } finally {
+    Reflect.deleteProperty(engine, "_gl");
     source.dispose();
     engine.dispose();
   }

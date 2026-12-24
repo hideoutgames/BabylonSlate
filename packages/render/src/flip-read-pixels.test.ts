@@ -1,4 +1,5 @@
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
+import { Observable } from "@babylonjs/core/Misc/observable";
 import { describe, expect, it } from "vitest";
 import { createRttCanvasBlitter, flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
 
@@ -59,7 +60,7 @@ function drawnTarget(webGLVersion: number) {
     deleteSync: () => calls.push("free fence"), deleteBuffer: () => calls.push("free buffer"),
   };
   const engine = {
-    webGLVersion, _gl: gl, bindFramebuffer: () => calls.push("bind"), unBindFramebuffer: () => calls.push("unbind"),
+    webGLVersion, _gl: gl, onContextLostObservable: new Observable(), bindFramebuffer: () => calls.push("bind"), unBindFramebuffer: () => calls.push("unbind"),
   };
   const target = {
     renderTarget: {}, getScene: () => ({ getEngine: () => engine }), getSize: () => ({ width: 4, height: 2 }),

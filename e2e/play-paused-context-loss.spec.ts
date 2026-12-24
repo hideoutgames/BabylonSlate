@@ -62,8 +62,19 @@ test("a paused game shows its whole picture again after its graphics context is 
   const foreign: string[] = [];
   page.on("console", (message) => { if (/does not belong to this context|INVALID_OPERATION/.test(message.text())) foreign.push(message.text()); });
   await page.addInitScript(() => {
-    const host = globalThis as unknown as { __contexts: Set<WebGL2RenderingContext> };
+    const host = globalThis as unknown as { __contexts: Set<WebGL2RenderingContext>; __gpuBehind?: boolean };
     host.__contexts = new Set();
+    // While `__gpuBehind`, the GPU never reaches a context's last fence, as a slow one does not before the context goes.
+    const { fenceSync, clientWaitSync } = WebGL2RenderingContext.prototype;
+    const last = new WeakMap<WebGL2RenderingContext, WebGLSync | null>();
+    WebGL2RenderingContext.prototype.fenceSync = function (...args) {
+      const fence = fenceSync.apply(this, args);
+      last.set(this, fence);
+      return fence;
+    };
+    WebGL2RenderingContext.prototype.clientWaitSync = function (fence, ...args) {
+      return host.__gpuBehind && fence === last.get(this) ? this.TIMEOUT_EXPIRED : clientWaitSync.call(this, fence, ...args);
+    };
     const make = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, ...args: unknown[]) => unknown;
     (HTMLCanvasElement.prototype as unknown as { getContext: typeof make }).getContext = function (...args) {
       const context = make.apply(this, args);
@@ -81,6 +92,8 @@ test("a paused game shows its whole picture again after its graphics context is 
   await expect.poll(ball, { timeout: 60_000 }).toBeLessThan(60);
   expect(await ball()).toBeGreaterThan(20);
   await expect.poll(async () => isColour(await colourAt(canvas, { x: 0.7, y: 0.5 }), 1), { timeout: 30_000 }).toBe(true);
+  // From here on the last frame's fence stays unfinished, so a paused game still holds one when its context goes.
+  await page.evaluate(() => { (globalThis as unknown as { __gpuBehind?: boolean }).__gpuBehind = true; });
   await runConsoleCommand(page, "pause");
   const drawn = () => page.evaluate(() => (globalThis as unknown as { __hapticPlayTest: { rendering(): { presentation: { drawn: number } } } })
     .__hapticPlayTest.rendering().presentation.drawn);
@@ -109,8 +122,12 @@ test("a paused game shows its whole picture again after its graphics context is 
     await Promise.all(contexts.map(async (context) => {
       const lost = context.getExtension("WEBGL_lose_context")!;
       lost.loseContext();
+      (globalThis as unknown as { __gpuBehind?: boolean }).__gpuBehind = false;
       await new Promise((resolve) => setTimeout(resolve, 200));
+      // Nothing below may look at the game while its context is still lost: that would let go of the fence unseen.
+      const restored = new Promise((resolve) => { (context.canvas as EventTarget).addEventListener("webglcontextrestored", resolve, { once: true }); });
       lost.restoreContext();
+      await restored;
     }));
   });
   await expect.poll(drawn, { timeout: 60_000 }).toBeGreaterThan(before);
@@ -118,6 +135,6 @@ test("a paused game shows its whole picture again after its graphics context is 
   await expect.poll(() => picture(false), { timeout: 30_000 }).toBe(0);
   // Then the game rests again.
   await expect.poll(async () => { const before = await drawn(); await page.waitForTimeout(500); return (await drawn()) - before; }, { timeout: 30_000 }).toBe(0);
-  // Nothing of the lost context was asked for again: GPU frame timing's query was.
+  // Nothing of the lost context was asked for or freed again: GPU frame timing's query and the last frame's fence were.
   expect(foreign).toEqual([]);
 });
