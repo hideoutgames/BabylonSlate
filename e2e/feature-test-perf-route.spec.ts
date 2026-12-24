@@ -272,7 +272,7 @@ const COUNTED_GL_CALLS = [
 
 /**
  * The view's WebGL2 calls per drawn frame over `ms`, by name (`COUNTED_GL_CALLS`, and every `uniform*` call together as
- * `uniforms`), counted by wrappers installed for the window alone, outside the timed windows.
+ * `uniforms`; `kiloVertices` is what the draws hold), with the largest draws, counted by wrappers installed for the window alone, outside the timed windows.
  */
 async function glCallsPerFrame(page: Page, ms: number) {
   return page.evaluate(async ([names, duration]) => {
@@ -280,6 +280,14 @@ async function glCallsPerFrame(page: Page, ms: number) {
     if (!proto) return null;
     const counts: Record<string, number> = { uniforms: 0 };
     const restore: Array<() => void> = [];
+    // What the draws hold, in thousands of vertices: indices or vertices, times instances.
+    const held: Record<string, (args: number[]) => number> = {
+      drawElements: (args) => args[1]!, drawArrays: (args) => args[2]!,
+      drawElementsInstanced: (args) => args[1]! * args[4]!, drawArraysInstanced: (args) => args[2]! * args[3]!,
+    };
+    counts.kiloVertices = 0;
+    /** Vertices drawn by each distinct draw (its index or vertex count and instances), over the window. */
+    const byDraw = new Map<string, number>();
     for (const name of Object.getOwnPropertyNames(proto)) {
       const counted = (names as readonly string[]).includes(name) ? name : /^uniform(\d|Matrix)/.test(name) ? "uniforms" : null;
       // Methods only: reading an accessor (`canvas`, `drawingBufferWidth`) off the prototype throws.
@@ -288,6 +296,13 @@ async function glCallsPerFrame(page: Page, ms: number) {
       counts[counted] ??= 0;
       proto[name] = function (this: unknown, ...args: unknown[]) {
         counts[counted]! += 1;
+        const vertices = held[name];
+        if (vertices) {
+          const drawn = vertices(args as number[]) / 1000;
+          counts.kiloVertices! += drawn;
+          const key = args.filter((_, index) => index > 0).join(" ");
+          byDraw.set(`${name} ${key}`, (byDraw.get(`${name} ${key}`) ?? 0) + drawn);
+        }
         return (original as (...values: unknown[]) => unknown).apply(this, args);
       };
       restore.push(() => { proto[name] = original; });
@@ -297,7 +312,9 @@ async function glCallsPerFrame(page: Page, ms: number) {
     await new Promise((resolve) => setTimeout(resolve, duration));
     const frames = (host?.rendering()?.presentation?.drawn ?? 0) - before;
     for (const undo of restore) undo();
-    return { frames, perFrame: Object.fromEntries(Object.entries(counts).map(([name, count]) => [name, frames > 0 ? Math.round((count / frames) * 10) / 10 : null])) };
+    const largestDraws = [...byDraw].sort((a, b) => b[1] - a[1]).slice(0, 16)
+      .map(([draw, kiloVertices]) => ({ draw, kiloVertices: frames > 0 ? Math.round((kiloVertices / frames) * 10) / 10 : null }));
+    return { frames, largestDraws, perFrame: Object.fromEntries(Object.entries(counts).map(([name, count]) => [name, frames > 0 ? Math.round((count / frames) * 10) / 10 : null])) };
   }, [COUNTED_GL_CALLS, ms] as const);
 }
 
@@ -791,13 +808,15 @@ async function mirrorParity(page: Page) {
 }
 
 type GpuProbeReading = {
-  signature?: unknown; timers?: { id: number } & Record<string, unknown> | null; burst?: { id: number } & Record<string, unknown> | null;
+  signature?: unknown; serial?: { id: number } & Record<string, unknown> | null; timers?: { id: number } & Record<string, unknown> | null; burst?: { id: number } & Record<string, unknown> | null;
 } | null;
 const gpuProbeReading = (page: Page) =>
   page.evaluate(() => ((globalThis as unknown as PlayHost).__hapticPlayTest?.rendering()?.gpuProbe ?? null) as GpuProbeReading);
 
 /** One `gpuprobe timers` or `burst` run, once it reports. */
-async function probeRun(page: Page, action: "timers" | "burst") {
+async function probeRun(page: Page, action: "timers" | "burst" | "serial") {
+  // The last command's console may still be closing, and is then neither open nor reopened.
+  await expect(page.locator("[data-tool]")).toBeHidden();
   const before = (await gpuProbeReading(page))?.[action]?.id ?? 0;
   await runConsoleCommand(page, `gpuprobe ${action}`);
   let result: GpuProbeReading = null;
@@ -822,6 +841,8 @@ async function measureHeld(page: Page) {
   await runConsoleCommand(page, "gpuprobe off");
   const timers = GPU_PASSES ? [await probeRun(page, "timers"), await probeRun(page, "timers")] : null;
   const burst = GPU_PASSES ? await probeRun(page, "burst") : null;
+  // A frame alone on the GPU, by stage, beside a fixed synthetic load: a GPU that clocked down for a light frame runs that slower too.
+  const serial = GPU_PASSES ? await probeRun(page, "serial") : null;
   // The session's first draws so far (cumulative): consecutive steps' difference is what a step's commands first drew.
   const firstDraws = await page.evaluate(() => ((globalThis as unknown as PlayHost).__hapticPlayTest?.rendering()?.firstDraws ?? null) as unknown);
   // Counted after the timed window and probes: the wrappers cost the frame.
@@ -831,7 +852,7 @@ async function measureHeld(page: Page) {
     averageFps: window.averageFps, drawnFps: window.drawnFps, view: window.view, frameCpu: window.frameCpu.medianMs, frameDraws: window.frameDraws, drawsPerPass: window.drawsPerPass,
     cpuMsPerPass: window.cpuMsPerPass,
     width: window.rendering.width, height: window.rendering.height, settings: window.rendering.settings, signature, shadows,
-    occlusion: window.rendering.occlusion, firstDraws, timers, burst,
+    occlusion: window.rendering.occlusion, firstDraws, timers, burst, serial,
   };
 }
 
