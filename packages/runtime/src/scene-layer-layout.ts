@@ -111,8 +111,8 @@ export class SceneLayerLayout {
   private poses = new WeakMap<Actor | ActorComponent, CachedPose>();
   /** Each element's last laid-out `drawn` and `hitTestable`: a change re-sends its actor's visuals (hidden parts, Hit Test). */
   private inputStates = new WeakMap<Actor | ActorComponent, string>();
-  /** Actors whose drawn size a layout changed since `takeResized`: their visuals need sending again. */
-  private readonly resized = new Set<Actor>();
+  /** Actors whose drawn size a layout changed since `takeResized`: their visuals need sending again, unless they were since (`noteSent`). */
+  private readonly resized = new Map<Actor, { sent: boolean }>();
   /** Root visuals the last layout sized themselves, and not their actor. */
   private readonly sizedVisuals = new WeakSet<ActorComponent>();
   private readonly scrollOrders = new WeakMap<OverlayLayoutEntry, readonly [tree: number, place: number]>();
@@ -213,10 +213,10 @@ export class SceneLayerLayout {
       const design = this.poses.get(component)?.authored.scale, scale = c.transform?.scale;
       if (!c.parentId && design && scale && (scale[0] !== design[0] || scale[1] !== design[1])) {
         // An actor's only visual may have been sent as the actor's own mesh: sized apart from it, it is a part.
-        if (!this.sizedVisuals.has(component)) this.resized.add(target);
+        if (!this.sizedVisuals.has(component)) this.resized.set(target, { sent: false });
         this.sizedVisuals.add(component);
       } else this.sizedVisuals.delete(component);
-      if (FILL_CLASSES.has(c.classId) && this.applySize(component, authored.get(c.id) ?? {}, c.properties)) this.resized.add(target);
+      if (FILL_CLASSES.has(c.classId) && this.applySize(component, authored.get(c.id) ?? {}, c.properties)) this.resized.set(target, { sent: false });
     }
   }
   /**
@@ -250,13 +250,18 @@ export class SceneLayerLayout {
         } else if (before) { overlayPanelLayoutDest.delete(component); resized = true; }
       }
     }
-    if (resized) this.resized.add(target);
+    if (resized) this.resized.set(target, { sent: false });
   }
-  /** The actors whose drawn size the layouts since the last call changed. */
-  takeResized(): Actor[] {
-    const actors = [...this.resized];
+  /** The actors whose drawn size the layouts since the last call changed, and whether their visuals were sent at it since. */
+  takeResized(): Array<[actor: Actor, sent: boolean]> {
+    const actors = Array.from(this.resized, ([actor, { sent }]): [Actor, boolean] => [actor, sent]);
     this.resized.clear();
     return actors;
+  }
+  /** An actor's visuals were just sent, at the size it was last laid out at. */
+  noteSent(actor: Actor): void {
+    const resized = this.resized.get(actor);
+    if (resized) resized.sent = true;
   }
   /** Whether an element's Visibility changed since the last call, as laid out: what decides which visuals take a hit. */
   takeVisibilityChange(): boolean {

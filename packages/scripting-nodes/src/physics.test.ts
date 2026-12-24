@@ -275,7 +275,7 @@ describe("physics nodes", () => {
     });
   });
 
-  it.each([undefined, false])("compiled LineTrace returns on the same tick with Draw Debug %s", (drawDebug) => {
+  it.each([undefined, false, true])("compiled LineTrace returns on the same tick with Draw Debug %s", (drawDebug) => {
     const registry: NodeRegistry = createDefaultNodeRegistry();
     const def = registry.get("physics.lineTrace");
     expect(def).toBeDefined();
@@ -357,8 +357,8 @@ describe("physics nodes", () => {
       { x: 0, y: 10, z: 0 },
       { x: 0, y: -1, z: 0 },
       expect.anything(),
-      // Ignore Self is on by default.
-      { drawDebug: drawDebug ?? true, actorsToIgnore: [], ignoreSelf: true },
+      // Draw Debug is off by default, Ignore Self on.
+      { drawDebug: drawDebug ?? false, actorsToIgnore: [], ignoreSelf: true },
     ]]);
   });
 

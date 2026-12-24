@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
 import { createText3DComponent } from "@haptic/core";
-import { arrayOf, objectRef } from "@haptic/scripting";
+import { arrayOf, compileGraph, objectRef } from "@haptic/scripting";
 import { createDefaultNodeRegistry, formatArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
 import { engineParentOf } from "@haptic/editor-kit";
 import { filterPaletteForPin, paletteClassMemberCategory, paletteConnectPin, searchPaletteNodes, type SerializedPin } from "@haptic/graph-ui";
@@ -1305,6 +1305,23 @@ describe("validateSerializedGraph", () => {
     expect(diags.filter((d) => d.code === "member.missing_variable").map((d) => d.message)).toEqual([
       "Level 1 no longer has the variable Speed. Choose another variable or delete the node",
     ]);
+  });
+
+  it.each(["physics.lineTrace", "input.projectCursorToScene", "input.projectTouchToScene"])("keeps Draw Debug on for a %s node saved with it on by default, and off for a new one", (type) => {
+    const pins = registry.get(type)!.pins({});
+    const savedOn = pins.map((pin) => pin.id === "drawDebug" ? { ...pin, defaultValue: true } : pin);
+    const graph = (__pins: typeof pins) => ({
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "trace", type, position: { x: 200, y: 0 }, data: { __pins } },
+      ],
+      edges: [{ id: "exec", source: "begin", target: "trace", sourceHandle: "execOut", targetHandle: "execIn" }],
+    } as unknown as SerializedGraph);
+    const compiled = (__pins: typeof pins) => compileGraph(materializeLogicGraph(graph(__pins), "g"), { assetGuid: "a", registry }).source;
+    const shown = (__pins: typeof pins) => (hydrateSerializedGraphForEditor(graph(__pins)).nodes[1]!.data.__pins as typeof pins).find((pin) => pin.id === "drawDebug")!.defaultValue;
+    expect(compiled(savedOn)).toContain("drawDebug: true");
+    expect(compiled(pins)).toContain("drawDebug: false");
+    expect([shown(savedOn), shown(pins)]).toEqual([true, false]);
   });
 
   it("does not report a pure cycle when Line Trace location feeds back through Add", () => {
