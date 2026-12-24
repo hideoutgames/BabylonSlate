@@ -130,6 +130,8 @@ export function connectParametricReverb(
   stage.connect(output);
 
   let audible = false;
+  /** When the reverb last opened. A profile set in the same step of the audio clock replaces that one before it is heard. */
+  let openedAt = Number.NaN;
   /** Sets a parameter, over a glide or at once (0), and leaves no automation running once it is there. */
   const reach = (param: AudioParam, value: number, glideSeconds: number) => {
     const at = context.currentTime;
@@ -139,8 +141,9 @@ export function connectParametricReverb(
   };
   return {
     setProfile: (profile) => {
-      const wetGain = clamp01(profile.wet), wasAudible = audible;
+      const wetGain = clamp01(profile.wet), at = context.currentTime, wasAudible = audible && at !== openedAt;
       audible = wetGain > 0;
+      if (audible && !wasAudible) openedAt = at;
       // At once from and to silence: `wet` feeds the combs, so a short sound would be over before a glide had opened it.
       reach(wet.gain, wetGain, wasAudible && audible ? PROFILE_GLIDE_SECONDS : 0);
       if (!audible) return;

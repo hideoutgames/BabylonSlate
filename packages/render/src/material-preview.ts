@@ -990,7 +990,8 @@ export function createMaterialPreviewPresenter(
         settled = false;
       }
       const at = now();
-      if (activity) {
+      // Until its first frame shows, a preview is loading.
+      if (activity || lastPresentMs === Number.NEGATIVE_INFINITY) {
         activity = false;
         lastActivityMs = at;
       }

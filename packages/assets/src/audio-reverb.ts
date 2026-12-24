@@ -8,6 +8,7 @@ import {
   type SerializedActor,
   type SerializedComponent,
   type SerializedTransform,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import { complexCollisionMeshForMeshKind } from "./mesh-collision";
 import {
@@ -227,10 +228,12 @@ function meetsSlant(
   }
 }
 
+/** What a slanted surface stops: every line through its cell, only those through its small cells, or none. */
+type Slants = "whole" | "closely" | "ignored";
+
 /**
  * Where (0..1 along the segment) a line running from `from` to `to` through cell (ix, iy, iz) meets a surface in it, or
- * -1. `start` and `delta` are the segment's, in cells. A slanted surface stops every line through its cell, or, looked at
- * `closely`, those through its small cells.
+ * -1. `start` and `delta` are the segment's, in cells.
  */
 function surfaceCrossing(
   occupancy: AudioReverbOccupancy,
@@ -239,13 +242,14 @@ function surfaceCrossing(
   delta: readonly [number, number, number],
   from: number,
   to: number,
-  closely: boolean,
+  slants: Slants,
 ): number {
   const [ix, iy, iz] = cell;
   const { sizeX, sizeY, sizeZ } = occupancy;
   if (ix < 0 || iy < 0 || iz < 0 || ix >= sizeX || iy >= sizeY || iz >= sizeZ) return -1;
   const index = ix + sizeX * (iy + sizeY * iz);
-  if (isSlanted(occupancy.bits, index) && (!closely || meetsSlant(occupancy, index, cell, start, delta, from, to))) return from;
+  if (slants !== "ignored" && isSlanted(occupancy.bits, index) &&
+    (slants === "whole" || meetsSlant(occupancy, index, cell, start, delta, from, to))) return from;
   for (let axis = 0; axis < 3; axis += 1) {
     const face = occupancy.faces[index * 3 + axis];
     if (!face) continue;
@@ -261,7 +265,7 @@ export function occlusionFactor(
   listener: { x: number; y: number; z: number },
   occupancy: AudioReverbOccupancy | null | undefined,
 ): number {
-  return wallsMet(emitter, listener, occupancy, AUDIO_OCCLUSION_WALLS_TO_SATURATE, false) / AUDIO_OCCLUSION_WALLS_TO_SATURATE;
+  return wallsMet(emitter, listener, occupancy, AUDIO_OCCLUSION_WALLS_TO_SATURATE, "whole") / AUDIO_OCCLUSION_WALLS_TO_SATURATE;
 }
 
 /** How many walls, `most` at most, the emitter→listener segment meets past the emitter's own cell. */
@@ -270,7 +274,7 @@ function wallsMet(
   listener: { x: number; y: number; z: number },
   occupancy: AudioReverbOccupancy | null | undefined,
   most: number,
-  closely: boolean,
+  slants: Slants,
 ): number {
   if (
     !occupancy ||
@@ -324,7 +328,7 @@ function wallsMet(
   let lastWall = Number.NEGATIVE_INFINITY;
   while (entered < leaves) {
     const left = Math.min(leaves, next[0], next[1], next[2]);
-    const wall = own ? -1 : surfaceCrossing(occupancy, cell, start, delta, entered, left, closely);
+    const wall = own ? -1 : surfaceCrossing(occupancy, cell, start, delta, entered, left, slants);
     own = false;
     if (wall >= 0) {
       if (wall - lastWall >= wallGap) walls += 1;
@@ -1098,6 +1102,13 @@ const CLOSED_ROOM_OPENINGS = 3;
  */
 const OPENING_FADE = 2.5;
 
+/**
+ * The widest a small cell may be, in units, for a slanted surface in it to count as overhead. Small cells grow with the
+ * level, and a wall turned off the axes marks those all the way up it: past this, a listener metres away from one would
+ * be under a roof, and a street between two houses a room.
+ */
+const WIDEST_FINE_ROOF = 1.5 * UNITS_PER_METRE;
+
 /** How closed in the listener is, 0..1: 1 in a closed room, with something overhead and hardly a way around them to the open. */
 function listenerEnclosure(listener: { x: number; y: number; z: number }, occupancy: AudioReverbOccupancy): number {
   const { sizeX, sizeY, sizeZ, voxelX, voxelY, voxelZ, originX, originY, originZ } = occupancy;
@@ -1105,9 +1116,9 @@ function listenerEnclosure(listener: { x: number; y: number; z: number }, occupa
     Math.abs(listener.x - originX) + Math.abs(listener.y - originY) + Math.abs(listener.z - originZ);
   // A line skips the cell it starts in, so it starts in the open and still meets a wall beside the listener. Slanted
   // surfaces are looked at closely: a cell with a roof in it also holds the listener below and the gap under its eaves.
-  const isOpen = (lookX: number, lookY: number, lookZ: number) =>
-    wallsMet({ x: listener.x + lookX * reach, y: listener.y + lookY * reach, z: listener.z + lookZ * reach }, listener, occupancy, 1, true) === 0;
-  if (isOpen(0, 1, 0)) return 0;
+  const isOpen = (lookX: number, lookY: number, lookZ: number, slants: Slants = "closely") =>
+    wallsMet({ x: listener.x + lookX * reach, y: listener.y + lookY * reach, z: listener.z + lookZ * reach }, listener, occupancy, 1, slants) === 0;
+  if (isOpen(0, 1, 0, Math.max(voxelX / FINE_X, voxelZ / FINE_Z) > WIDEST_FINE_ROOF ? "ignored" : "closely")) return 0;
   const open = CLOSED_ROOM_OPENINGS + OPENING_FADE;
   let openings = 0;
   for (const [lookX, lookY, lookZ] of LOOK_WAYS) if (isOpen(lookX, lookY, lookZ) && ++openings >= open) return 0;

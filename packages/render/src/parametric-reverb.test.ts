@@ -18,16 +18,31 @@ class MockParam {
   private target = 0;
   private glide = 0;
   private later: { value: number; at: number } | null = null;
+  /** What this moment's changes started from: Web Audio's cancel at a time takes back what was set at that very time. */
+  private before: { at: number; now: number; target: number; glide: number } | null = null;
   constructor(private readonly clock: { currentTime: number }) {}
   get value(): number { return this.target; }
   set value(value: number) { this.target = this.now = value; this.glide = 0; }
   get glides(): boolean { return this.glide > 0; }
   setValueAtTime(value: number, at: number): void {
     if (at > this.clock.currentTime) this.later = { value, at };
-    else this.value = value;
+    else {
+      this.keep();
+      this.value = value;
+    }
   }
-  setTargetAtTime(value: number, ...[, glide]: [at: number, glide: number]): void { this.target = value; this.glide = glide; }
-  cancelScheduledValues(at: number): void { if (this.later && this.later.at >= at) this.later = null; }
+  setTargetAtTime(value: number, ...[, glide]: [at: number, glide: number]): void { this.keep(); this.target = value; this.glide = glide; }
+  cancelScheduledValues(at: number): void {
+    if (this.later && this.later.at >= at) this.later = null;
+    if (!this.before || this.before.at < at) return;
+    const { now, target, glide } = this.before;
+    Object.assign(this, { now, target, glide });
+    this.before = null;
+  }
+  private keep(): void {
+    const at = this.clock.currentTime;
+    if (this.before?.at !== at) this.before = { at, now: this.now, target: this.target, glide: this.glide };
+  }
   /** Moves on by `seconds`, as Web Audio's exponential approach. */
   step(seconds: number): number {
     if (this.later && this.later.at <= this.clock.currentTime) {
@@ -353,10 +368,23 @@ describe("parametric reverb topology", () => {
     const reverb = connectParametricReverb(context, input, output);
     const wet = (input as unknown as MockNode).connections[0]!;
     const steps = [0.5, 0.2, 0, 0.5].map((gain) => {
+      context.currentTime += 1;
       reverb.setProfile({ wet: gain, decay: gain, damping: gain });
       return [wet.gain.value, wet.gain.glides];
     });
     expect(steps).toEqual([[0.5, false], [0.2, true], [0, false], [0.5, false]]);
+  });
+
+  it("gives a sound its whole reverb when the listener moves in the same step of the audio clock", () => {
+    const { context, input, output } = mockAudioGraph();
+    const reverb = connectParametricReverb(context, input, output);
+    const wet = (input as unknown as MockNode).connections[0]!;
+    for (const gain of [0.5, 0.48, 0.45]) reverb.setProfile({ wet: gain, decay: gain, damping: gain });
+    expect([wet.gain.now, wet.gain.glides]).toEqual([0.45, false]);
+    // From the next step on, moving glides.
+    context.currentTime += 0.01;
+    reverb.setProfile({ wet: 0.3, decay: 0.3, damping: 0.3 });
+    expect([wet.gain.now, wet.gain.value, wet.gain.glides]).toEqual([0.45, 0.3, true]);
   });
 
   it("adds no dry path, as the host already routes the send bus to the main mix", () => {

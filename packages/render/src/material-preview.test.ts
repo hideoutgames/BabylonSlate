@@ -1065,7 +1065,7 @@ describe("material preview presenter", () => {
 
   describe("Half Rate When Idle", () => {
     /** A preview capped at 30 fps on a 59 Hz display: a presentation every 17 ms, and the frames each stretch draws. */
-    async function idlePreview(idleHalfRate: () => boolean, content: { motion?: boolean } = {}, steps: readonly number[] = [17]) {
+    async function idlePreview(idleHalfRate: () => boolean, content: { motion?: boolean } = {}, steps: readonly number[] = [17], primed = true) {
       const readPixels = vi.spyOn(RenderTargetTexture.prototype, "readPixels").mockResolvedValue(new Uint8Array(4));
       disposers.push(() => readPixels.mockRestore());
       let now = 0;
@@ -1073,7 +1073,7 @@ describe("material preview presenter", () => {
       const canvas = new FakeCanvas();
       const presenter = createMaterialPreviewPresenter(host, canvas as unknown as HTMLCanvasElement, { maxFps: 30, now: () => now, idleHalfRate });
       disposers.push(() => presenter.dispose());
-      await prime(presenter, host);
+      if (primed) await prime(presenter, host);
       const render = vi.spyOn(host.scene, "render");
       const drawn = async (presentations: number) => {
         const before = render.mock.calls.length;
@@ -1126,6 +1126,15 @@ describe("material preview presenter", () => {
       expect(await drawn(40)).toBe(20);
       on = true;
       expect(await drawn(40)).toBe(10);
+    });
+
+    it("opens at the cap however long its first frame took to prepare", async () => {
+      const { host, drawn } = await idlePreview(() => true, {}, [17], false);
+      const prepared = vi.spyOn(host.renderer, "render").mockReturnValue({ rendered: false, readyForPresentation: false } as ReturnType<typeof host.renderer.render>);
+      expect(await drawn(150)).toBe(0);
+      prepared.mockRestore();
+      await host.renderer.prepare();
+      expect(await drawn(40)).toBeGreaterThanOrEqual(19);
     });
 
     it("reaches its cap on a 60 Hz display whose frames jitter", async () => {

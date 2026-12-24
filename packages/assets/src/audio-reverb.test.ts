@@ -426,6 +426,19 @@ describe("audio reverb bake", () => {
       }
     });
 
+    it("hears the streets of a large town turned off the axes as open", () => {
+      // 300 m across, whose cells are 12.5 × 18.75 m: boxes of 10 × 6 × 10 m, 8 m apart, around the middle.
+      for (const degrees of [15, 45]) {
+        const places = Array.from({ length: 49 }, (_, n) => [(n % 7 - 3) * 1800, (Math.floor(n / 7) - 3) * 1800] as const);
+        const cos = Math.cos(degrees * Math.PI / 180), sin = Math.sin(degrees * Math.PI / 180);
+        const turn = (px: number, pz: number) => [15000 + px * cos + pz * sin, 15000 - px * sin + pz * cos] as const;
+        const at = closedAt([...ground(30_000), ...places.flatMap(([px, pz]) => placed(shell(1000, 600, 1000).triangles, 1000, 1000, degrees, ...turn(px, pz)).triangles)]);
+        const heard = places.flatMap(([px, pz]) => [-300, 0, 300].flatMap((along) => [[px + 900, pz + along], [px + 600, pz + along], [px + along, pz + 900]]))
+          .map(([px, pz]) => { const [wx, wz] = turn(px!, pz!); return at(wx, 170, wz); });
+        expect([degrees, heard.filter((closed) => closed > 0).length]).toEqual([degrees, 0]);
+      }
+    });
+
     it("keeps a level full of slanted walls within the chunk's budget", () => {
       // 46 × 32 m and 46 m tall, with zigzag walls 2 m apart: more slanted cells than the chunk holds closely.
       const walls = Array.from({ length: 21 }, (_, n) => n * 200).flatMap((x) => Array.from({ length: 8 }, (_, n) => n * 400).flatMap((z, turn) => {
