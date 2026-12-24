@@ -1,5 +1,32 @@
-import { describe, expect, it } from "vitest";
-import { FEATURE_TEST_SPRITE_SHEET, featureTestSpriteSheetPixels } from "./imports";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MANNEQUIN_CLASS_FILE } from "../scaffold-empty-3d";
+import type { FeatureTestContext } from "./context";
+import { FEATURE_TEST_SPRITE_SHEET, featureTestSpriteSheetPixels, importFeatureTestContent } from "./imports";
+
+describe("Feature Test imports", () => {
+  const unhandled: unknown[] = [];
+  const record = (reason: unknown) => { unhandled.push(reason); };
+  beforeEach(() => { process.on("unhandledRejection", record); });
+  afterEach(() => { process.off("unhandledRejection", record); });
+
+  it("ends with the first import's error when the FBX conversion beside it fails too", async () => {
+    const mannequin = ["Model", "Skeleton", "AnimationGraph3D"].map((type) => ({ rootId: "project", path: `assets/Mannequin/${type}.hasset`, header: { type, guid: type } }));
+    const ctx = {
+      registry: { list: () => mannequin, getByPath: (path: string) => path === `assets/${MANNEQUIN_CLASS_FILE}` ? {} : null },
+      assets: { mannequin: {}, textures: {} },
+      host: {
+        loadBytes: async () => new Uint8Array([1]),
+        convertFbx: async () => { throw new Error("bad FBX"); },
+      },
+      importFile: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        throw new Error("disk full");
+      },
+    } as unknown as FeatureTestContext;
+    await expect(importFeatureTestContent(ctx)).rejects.toThrow("disk full");
+    expect(unhandled).toEqual([]);
+  });
+});
 
 describe("Feature Test sprite sheet", () => {
   it("computes a 4 × 4 sheet whose cells differ in colour and in disc size, on transparent corners", () => {

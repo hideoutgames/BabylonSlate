@@ -129,6 +129,14 @@ async function generateFeatureTestNavMesh(input: NavMeshGenerateInput): Promise<
   return generateNavMesh(input);
 }
 
+/** A starter's FBX as the Content Browser converts it: on the FBX worker in the app, in place where there is no `Worker` (unit tests). */
+export async function convertStarterFbx(file: { name: string; bytes: Uint8Array }): Promise<Uint8Array> {
+  if (typeof Worker !== "function") return (await import("@haptic/render/fbx-conversion")).convertFbxToGlb(file);
+  const { convertFbxOnWorker } = await import("@haptic/render/fbx-import");
+  // The worker takes the bytes it is given, so it gets a copy.
+  return convertFbxOnWorker({ name: file.name, bytes: file.bytes.slice() });
+}
+
 export async function createInputAssets(host: StarterScaffoldHost): Promise<void> {
   await host.storage.mkdir("assets/Input", true);
   for (const { type, name, ...payload } of createDefaultInputAssets()) {
@@ -223,8 +231,7 @@ export async function scaffoldFeatureTest(host: StarterScaffoldHost, document: P
         loadOptional: content.loadOptionalEngineContent,
         generateNavMesh: generateFeatureTestNavMesh,
         modelImportScale: DEFAULT_MODEL_IMPORT_SCALE,
-        // The Content Browser's converter, on this thread: the starter imports one small FBX.
-        convertFbx: async (file) => (await import("@haptic/render/fbx-conversion")).convertFbxToGlb(file),
+        convertFbx: convertStarterFbx,
       },
     });
   } finally {
