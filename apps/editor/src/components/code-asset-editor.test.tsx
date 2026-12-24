@@ -84,6 +84,39 @@ it("compiles once for each change to the source, also when its problems change",
   expect(screen.getByTestId("code-problems").textContent).toContain("Nope");
 });
 
+it("leaves Play's results about it alone while its checks load or its source does not parse, and clears them once they are fixed", async () => {
+  await openTab("export default class Hero extends Nope {\n}\n");
+  const played = [...validation.current!.diagnostics];
+  expect(played.map((row) => row.severity)).toContain("error");
+  cleanup();
+  const view = (scopeKey: string, open: boolean) => (
+    <DocumentWorkspaceProvider documentId="code:H">
+      <ValidationProvider scopeKey={scopeKey} retainScopeKeys={["scene", "code:H"]}>
+        {open ? <CodeAssetEditor active={scopeKey === "code:H"} /> : null}
+        <Validation />
+      </ValidationProvider>
+    </DocumentWorkspaceProvider>
+  );
+  const { rerender } = render(view("scene", false));
+  act(() => validation.current!.setDiagnostics(played));
+  const sceneRows = async (open = true) => {
+    rerender(view("scene", open));
+    const rows = validation.current!.diagnostics.map((row) => row.code);
+    rerender(view("code:H", open));
+    await settle();
+    return rows;
+  };
+  // Opened, looked at and left: nothing is fixed.
+  rerender(view("code:H", true));
+  await settle();
+  expect(await sceneRows()).toEqual(played.map((row) => row.code));
+  await type("export default class Hero extends Nope {\n  over(\n}\n");
+  expect(validation.current!.diagnostics.map((row) => row.code)).toEqual(["code.syntax"]);
+  expect(await sceneRows()).toEqual(played.map((row) => row.code));
+  await type("export default class Hero extends Actor {\n}\n");
+  expect(await sceneRows()).toEqual([]);
+});
+
 it("compiles again when the class it extends joins the project", async () => {
   const view = await openTab("export default class Hero extends Base {\n}\n");
   expect(screen.getByTestId("code-problems").textContent).toContain("Base");

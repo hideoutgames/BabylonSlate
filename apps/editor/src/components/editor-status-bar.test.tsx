@@ -111,6 +111,18 @@ describe("EditorStatusBar", () => {
     vi.restoreAllMocks();
   });
 
+  it("shows the results Play reported into for an error only Play finds that names no place", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => { run(0); return 1; });
+    state.openErrors = [{ diagnostic: { ...missingInput, nodeId: undefined, source: "play" }, scopeKey: "scene:assets/Main.scene.hasset" }];
+    render(<EditorStatusBar />);
+    await act(async () => { fireEvent.click(openErrors()); });
+    // The Class's own checks do not list it.
+    expect(state.openSessionSource).not.toHaveBeenCalled();
+    expect(state.setActiveDocument).toHaveBeenCalledWith("scene:assets/Main.scene.hasset");
+    expect(state.activateDockPanel).toHaveBeenCalledWith("compiler-results");
+    vi.restoreAllMocks();
+  });
+
   it("names Project Settings for an error in them, and shows the list that holds it", async () => {
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => { run(0); return 1; });
     state.openErrors = [{ diagnostic: { ...missingInput, assetGuid: "", graphId: "Project Settings", nodeId: undefined }, scopeKey: "scene:assets/Main.scene.hasset" }];

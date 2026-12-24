@@ -139,7 +139,12 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
     return () => clearTimeout(timer);
   }, [code.source, draft, flush]);
   // The Code tab's rows in Compiler Results: the live problems in its source, while it is the active document.
-  usePublishDocumentDiagnostics({ active, documentId, path, diagnostics });
+  usePublishDocumentDiagnostics({
+    active, documentId, path,
+    // No analysis: the tools still load.
+    diagnostics: analysis ? diagnostics : null,
+    partial: diagnostics.some((row) => row.code === "code.syntax"),
+  });
   const parents = useMemo(() => codeParentMembers(liveParent, assets), [assets, liveParent]);
   // A bare `this.` does not parse, so completion reads the class's members from the last source that did.
   const [parsed, setParsed] = useState<CodeSourceAnalysis | null>(null);

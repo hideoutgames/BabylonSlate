@@ -816,7 +816,9 @@ export function MaterialEditingProvider({
   );
   const diagnostics = useMemo(() => [...validationDiagnostics, ...compileDiagnostics], [compileDiagnostics, validationDiagnostics]);
   useAssetGraphDiagnostics({
-    documentId, kind: isFunctionDocument ? "material-function" : isInstanceDocument ? "material-instance" : "material", path: doc?.ref.path, rows: diagnostics, focusNode,
+    documentId, kind: isFunctionDocument ? "material-function" : isInstanceDocument ? "material-instance" : "material", path: doc?.ref.path,
+    // A function still being read would count as missing.
+    rows: functionsReady ? diagnostics : null, focusNode,
   });
 
   const value = useMemo<MaterialEditingValue>(

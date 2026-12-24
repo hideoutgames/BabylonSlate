@@ -80,6 +80,8 @@ export interface BehaviourTreeDocumentContextValue {
   parentOf: (id: string) => string | null;
   blackboardAsset: IndexedAsset | undefined;
   blackboardDocument: BlackboardDocument | null;
+  /** The linked Blackboard is still being read, so `diagnostics` check no keys yet. */
+  blackboardLoading: boolean;
   blackboardKeys: string[];
   blackboardKeyEntries: BlackboardKey[];
   diagnostics: Diagnostic[];
@@ -220,7 +222,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       return;
     }
     let cancelled = false;
-    void loadAssetDocument("blackboard", blackboardPath).then((payload) => {
+    void loadAssetDocument("blackboard", blackboardPath).catch(() => null).then((payload) => {
       if (cancelled) return;
       setLoadedBlackboard({
         path: blackboardPath,
@@ -243,6 +245,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       ? loadedBlackboard.document
       : null;
   }, [blackboardPath, linkedBlackboardContent, loadedBlackboard]);
+  const blackboardLoading = blackboardPath !== undefined && !blackboardDocument && loadedBlackboard?.path !== blackboardPath;
   const blackboardKeyEntries = useMemo(
     () => blackboardDocument?.keys ?? [],
     [blackboardDocument],
@@ -293,6 +296,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       parentOf,
       blackboardAsset,
       blackboardDocument,
+      blackboardLoading,
       blackboardKeys,
       blackboardKeyEntries,
       diagnostics,
@@ -307,6 +311,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       assetsByGuid,
       blackboardAsset,
       blackboardDocument,
+      blackboardLoading,
       blackboardKeyEntries,
       blackboardKeys,
       commit,
@@ -330,7 +335,7 @@ export function BehaviourTreeDocumentProvider({ children }: { children: ReactNod
   const value = useBehaviourTreeDocumentState();
   const { focusNode } = useBehaviourTreeEditingActions();
   const path = useOpenDocument(value.documentId)?.ref.path;
-  useAssetGraphDiagnostics({ documentId: value.documentId, kind: "behaviour-tree", path, rows: value.diagnostics, focusNode });
+  useAssetGraphDiagnostics({ documentId: value.documentId, kind: "behaviour-tree", path, rows: value.blackboardLoading ? null : value.diagnostics, focusNode });
   return (
     <BehaviourTreeDocumentContext.Provider value={value}>
       {children}

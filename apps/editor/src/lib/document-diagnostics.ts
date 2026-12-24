@@ -10,23 +10,27 @@ import { PROJECT_FILES_GRAPH_ID } from "./project-path-diagnostics";
  * replacing only its own rows (its asset's, or its document's, but never the Project Files rows about its files, which
  * the Compiler Results panel keeps, nor those only Play finds). A tab stays mounted behind other tabs, so publishing
  * while hidden, or replacing the whole list, would overwrite the rows the active document's graph published. A problem
- * it no longer finds leaves the lists Play reported it into, too.
+ * it no longer finds leaves the lists Play reported it into, too, so a check that cannot tell yet, or stopped early, must
+ * say so.
  */
 export function usePublishDocumentDiagnostics(options: {
   active: boolean;
   documentId: string;
   path: string;
-  diagnostics: readonly Diagnostic[];
+  /** Null while what the check reads still loads: nothing is published. */
+  diagnostics: readonly Diagnostic[] | null;
+  /** The check stopped at a problem that hides others (a source that does not parse): other lists keep their rows. */
+  partial?: boolean;
 }): void {
   const setDiagnostics = useOptionalValidation()?.setDiagnostics;
-  const { active, documentId, path, diagnostics } = options;
+  const { active, documentId, path, diagnostics, partial = false } = options;
   useEffect(() => {
-    if (!active) return;
+    if (!active || !diagnostics) return;
     setDiagnostics?.([...diagnostics], {
       replaces: (entry) => !entry.source && entry.graphId !== PROJECT_FILES_GRAPH_ID && (entry.assetGuid === path || entry.graphId === documentId),
-      settles: true,
+      settles: !partial,
     });
-  }, [active, diagnostics, documentId, path, setDiagnostics]);
+  }, [active, diagnostics, documentId, partial, path, setDiagnostics]);
 }
 
 /**
@@ -39,13 +43,14 @@ export function useAssetGraphDiagnostics({ documentId, kind, path, rows, focusNo
   kind: DockviewDocumentKind;
   /** Undefined until the document is open. */
   path: string | undefined;
-  rows: readonly (Pick<Diagnostic, "code" | "message" | "nodeId" | "pinId"> & { severity: "error" | "warning" | "info"; line?: number })[];
+  /** Null while what the check reads (a Blackboard, Material Functions) still loads. */
+  rows: readonly (Pick<Diagnostic, "code" | "message" | "nodeId" | "pinId"> & { severity: "error" | "warning" | "info"; line?: number })[] | null;
   focusNode: (nodeId: string) => void;
 }): void {
   const active = useActiveDocumentId() === documentId;
-  const diagnostics = useMemo(() => rows.map(({ severity, code, message, nodeId, pinId, line }): Diagnostic => ({
+  const diagnostics = useMemo(() => rows?.map(({ severity, code, message, nodeId, pinId, line }): Diagnostic => ({
     severity, code, message, assetGuid: path ?? "", graphId: documentId, nodeId, pinId, bodyLine: line,
-  })), [documentId, path, rows]);
+  })) ?? null, [documentId, path, rows]);
   usePublishDocumentDiagnostics({ active: active && path !== undefined, documentId, path: path ?? "", diagnostics });
   const { activateDockPanel } = useDocumentActions();
   const focus = useOptionalValidation()?.focusDiagnostic;

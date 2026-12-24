@@ -63,12 +63,13 @@ export function useOpenErrors(): { count: number; summary: string | null; openFi
       if (panel) requestAnimationFrame(() => activateDockPanel(panel));
     };
     const source = diagnosticSource(first.diagnostic);
-    if (source.assetGuid && (await openSessionSource(source)).opened) {
-      // A row that names no place in its document shows nothing there but the list.
-      if (!source.nodeId && !source.memberId && !source.actorId && !source.componentId && !source.bodyLine) showResults(parseDocumentId(source.graphId)?.kind);
+    const placed = Boolean(source.nodeId || source.memberId || source.actorId || source.componentId || source.bodyLine);
+    // Without a place in its document, a row shows only in a list: its document's own, but Play's list for one only Play finds.
+    if (source.assetGuid && (placed || first.diagnostic.source !== "play") && (await openSessionSource(source)).opened) {
+      if (!placed) showResults(parseDocumentId(source.graphId)?.kind);
       return;
     }
-    // Nothing to open (a deleted asset, a project setting): the list that names it.
+    // Nothing to open there (a deleted asset, a project setting): the list that names it.
     setActiveDocument(first.scopeKey);
     showResults();
   }, [activateDockPanel, openErrors, openSessionSource, setActiveDocument]);
