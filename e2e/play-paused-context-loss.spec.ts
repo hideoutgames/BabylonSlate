@@ -11,7 +11,8 @@ import { openMinimalTestProject } from "./minimal-project";
 import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
-test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+// The flag adds timer queries, which Play times its GPU frames with: this Chromium has them no other way.
+test.use({ launchOptions: { args: [...SOFTWARE_GL_ARGS, "--enable-webgl-developer-extensions"] } });
 
 const HUD_GUID = "00000000-0000-4000-8000-000000000081";
 
@@ -58,6 +59,8 @@ async function project(): Promise<Map<string, Uint8Array>> {
 
 test("a paused game shows its whole picture again after its graphics context is lost and restored", async ({ page }) => {
   test.setTimeout(180_000);
+  const foreign: string[] = [];
+  page.on("console", (message) => { if (/does not belong to this context|INVALID_OPERATION/.test(message.text())) foreign.push(message.text()); });
   await page.addInitScript(() => {
     const host = globalThis as unknown as { __contexts: Set<WebGL2RenderingContext> };
     host.__contexts = new Set();
@@ -115,4 +118,6 @@ test("a paused game shows its whole picture again after its graphics context is 
   await expect.poll(() => picture(false), { timeout: 30_000 }).toBe(0);
   // Then the game rests again.
   await expect.poll(async () => { const before = await drawn(); await page.waitForTimeout(500); return (await drawn()) - before; }, { timeout: 30_000 }).toBe(0);
+  // Nothing of the lost context was asked for again: GPU frame timing's query was.
+  expect(foreign).toEqual([]);
 });
