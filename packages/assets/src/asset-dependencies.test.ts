@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRichText2DComponent } from "@haptic/core";
+import { engineScriptApiFor } from "@haptic/object-model";
 import { collectAssetDependencyMetadata } from "./asset-dependencies";
 import { encodeAssetDocument } from "./asset-document";
 import { readHassetHeader } from "./hasset";
@@ -596,6 +597,19 @@ describe("typed asset dependencies", () => {
       expect(result.dependencies).toEqual(["cave", "hud", "main", "tower", "town"]);
       expect(result.requiredDependencies).toEqual(["cave", "hud", "tower", "town"]);
     }
+  });
+
+  it("reads a node whose pins are stored by name without an id, as a Call of an engine function has, on any node type", () => {
+    // Set Movement Input, as Add Node stores it: its pins come from the engine script API.
+    const setInput = engineScriptApiFor("MovementComponent")!.functions!.find((fn) => fn.name === "Set Movement Input")!;
+    const pins = setInput.pins.map((pin) => ({ ...pin }));
+    expect(pins.length).toBeGreaterThan(0);
+    expect(pins.every((pin) => (pin as { id?: string }).id === undefined)).toBe(true);
+    const graph = (type: string, data: Record<string, unknown>) => collectAssetDependencyMetadata("Class", { nodes: [{ id: "node", type, data }], edges: [] });
+    expect(graph("functions.call", { functionName: setInput.name, classId: "MovementComponent", pins }).dependencies).toEqual([]);
+    // What such a pin holds by default loads with the owner, as on any pin.
+    const skin = { name: "Skin", type: { kind: "assetRef", assetType: "Material" }, direction: "in", defaultValue: "stone" };
+    expect(graph("functions.call", { pins: [skin] }).requiredDependencies).toEqual(["stone"]);
   });
 
   it("loads the Classes a Scene Layer Actor Switcher or a Virtualized List or Grid creates with their owner, wherever they are set", () => {

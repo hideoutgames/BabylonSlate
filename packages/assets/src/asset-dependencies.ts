@@ -567,9 +567,10 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         // An asset or Class picked on an input pin, at any depth of its literal, always loads with the owner (any
         // node type, wired or not). The exceptions are the user's explicit Soft (Load on Demand) choices for one pin:
         // Spawn Actor's Class with Preload Class off and Change Scene's Scene with Preload Scene off.
-        const preload = isPreloadingNodeType(nodeType) ? NODE_PRELOAD_SETTINGS[nodeType] : undefined;
-        const literalNeeded = (pinId: string): boolean => needed
-          || !(preload?.pin === pinId && !nodePreloadsPick(preload, properties));
+        const preload = isPreloadingNodeType(nodeType) ? NODE_PRELOAD_SETTINGS[nodeType] : null;
+        // `null` for every other node: a pin stored by name has no id, which must not pass for the on-demand one.
+        const softPin = preload && !nodePreloadsPick(preload, properties) ? preload.pin : null;
+        const literalNeeded = (pinId: string): boolean => needed || pinId !== softPin;
         for (const pin of pins) {
           if (pin.direction === "out") {
             typeValue(pin.type, undefined, needed, undefined, schemaNeeded);
