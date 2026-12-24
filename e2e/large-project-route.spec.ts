@@ -407,6 +407,10 @@ test("large project route", async ({ page }, testInfo) => {
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await step("delete", async () => {
       await page.getByTestId("content-browser-delete-confirm").click();
+      // A Class something still names asks what replaces it: None, as offered.
+      const references = page.getByTestId("content-browser-delete-references-confirm");
+      const gone = page.waitForFunction(() => (globalThis as unknown as RouteHost).__hapticTest!.guidForPath!("assets/FeatureTest/Scripting/FT_ScriptEaseSquare.class.hasset") === null, undefined, { timeout: LONG_MS });
+      if (await Promise.race([references.waitFor().then(() => true, () => false), gone.then(() => false)])) await references.click();
       await page.waitForFunction(() => (globalThis as unknown as RouteHost).__hapticTest!.guidForPath!("assets/FeatureTest/Scripting/FT_ScriptEaseSquare.class.hasset") === null &&
         document.querySelector('[role="dialog"], [role="alertdialog"]') === null, undefined, { timeout: LONG_MS });
     });
