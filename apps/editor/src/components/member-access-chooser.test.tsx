@@ -12,6 +12,7 @@ describe("MemberAccessChooser", () => {
     render(
       <MemberAccessChooser
         open
+        anchor={null}
         memberName="Health"
         onOpenChange={() => {}}
         onChoose={onChoose}
@@ -30,6 +31,7 @@ describe("MemberAccessChooser", () => {
     render(
       <MemberAccessChooser
         open
+        anchor={null}
         memberName="Target"
         showValidatedGet
         onOpenChange={() => {}}
@@ -44,6 +46,7 @@ describe("MemberAccessChooser", () => {
     render(
       <MemberAccessChooser
         open
+        anchor={null}
         memberName="Health"
         onOpenChange={() => {}}
         onChoose={() => {}}
@@ -56,6 +59,7 @@ describe("MemberAccessChooser", () => {
     render(
       <MemberAccessChooser
         open
+        anchor={null}
         memberName="3D Text"
         showValidatedGet
         showSet={false}
@@ -72,6 +76,7 @@ describe("MemberAccessChooser", () => {
     render(
       <MemberAccessChooser
         open
+        anchor={null}
         memberName="3 Members"
         variableCount={2}
         onOpenChange={() => {}}
@@ -81,5 +86,25 @@ describe("MemberAccessChooser", () => {
     expect(screen.getByTestId("member-access-chooser").textContent).toContain(
       "Add a Get or Set node to the graph for each variable.",
     );
+  });
+
+  it("opens with its corner where the variable was dropped, inside the window", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(120);
+    try {
+      const chooser = (anchor: { x: number; y: number }) =>
+        <MemberAccessChooser open anchor={anchor} memberName="Health" onOpenChange={() => {}} onChoose={() => {}} />;
+      const at = () => {
+        const { left, top } = screen.getByTestId("member-access-chooser").style;
+        return [left, top];
+      };
+      const view = render(chooser({ x: 200, y: 150 }));
+      expect(at()).toEqual(["200px", "150px"]);
+      // Near the window's far corner it moves only as far as it must.
+      view.rerender(chooser({ x: window.innerWidth - 20, y: window.innerHeight - 20 }));
+      expect(at()).toEqual([`${window.innerWidth - 300 - 8}px`, `${window.innerHeight - 120 - 8}px`]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

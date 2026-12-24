@@ -43,7 +43,7 @@ vi.mock("../context/document-context", async () =>
       list: () => [{
         path: harness.path,
         header: { type: harness.kind === "scene" ? "Scene" : harness.kind === "scene-layer" ? "SceneLayer" : "Class", name: "Level", guid: "level" },
-      }],
+      }, { path: "assets/Planet.class.hasset", header: { type: "Class", name: "Planet", guid: "planet", parentClass: "Actor" } }],
     },
   })),
 );
@@ -251,6 +251,21 @@ describe("Scene Actors in a Scene Script's Variables", () => {
       ]);
       expect(script.members?.filter((member) => member.kind === "variable").map((member) => member.name))
         .toEqual(["NewVariable"]);
+    });
+
+    it("adds an Object variable of the Class its type search finds", async () => {
+      renderPanel(unscripted());
+      fireEvent.click(screen.getByTestId("class-add-variables"));
+      const query = await screen.findByTestId("class-add-variables-menu-query");
+      expect(screen.queryByTestId("search-item-class:Planet")).toBeNull();
+      // The Object type adds the base Class itself.
+      fireEvent.change(query, { target: { value: "Object" } });
+      expect(screen.queryByTestId("search-item-class:Object")).toBeNull();
+      fireEvent.change(query, { target: { value: "planet" } });
+      fireEvent.click(screen.getByTestId("search-item-class:Planet"));
+      expect(lastScript().members?.filter((member) => member.kind === "variable"))
+        .toEqual([expect.objectContaining({ typeId: "object", typeClassId: "Planet" })]);
+      expect(lastScript().members?.at(-1)).not.toHaveProperty("defaultValue");
     });
   });
 

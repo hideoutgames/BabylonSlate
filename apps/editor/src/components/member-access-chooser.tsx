@@ -1,3 +1,5 @@
+import { useCallback } from "react";
+import { popupMenuFrame } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
   Dialog,
@@ -11,6 +13,8 @@ import type { VariableAccessKind } from "../lib/class-members";
 
 export type MemberAccessChooserProps = {
   open: boolean;
+  /** Where the variables were dropped, in the window: the chooser opens there. */
+  anchor: { x: number; y: number } | null;
   memberName: string;
   /** Variables the choice applies to; with several, each gets the chosen node. */
   variableCount?: number;
@@ -20,9 +24,13 @@ export type MemberAccessChooserProps = {
   onChoose: (access: VariableAccessKind) => void;
 };
 
-/** Small Get/Set chooser after dropping one or more variables onto the graph. */
+/**
+ * Small Get/Set chooser after dropping one or more variables onto the graph: like Add Node's menu, its corner is where
+ * they were dropped, moved only as far as the window needs, and the graph around it is not dimmed.
+ */
 export function MemberAccessChooser({
   open,
+  anchor,
   memberName,
   variableCount = 1,
   showValidatedGet = false,
@@ -30,9 +38,23 @@ export function MemberAccessChooser({
   onOpenChange,
   onChoose,
 }: MemberAccessChooserProps) {
+  const x = anchor?.x;
+  const y = anchor?.y;
+  // Placed by its own size before it is painted.
+  const place = useCallback((popup: HTMLDivElement | null) => {
+    if (!popup || x === undefined || y === undefined) return;
+    const { left, top } = popupMenuFrame({ x, y }, { width: popup.offsetWidth, height: popup.offsetHeight });
+    popup.style.left = `${left}px`;
+    popup.style.top = `${top}px`;
+  }, [x, y]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="member-access-chooser">
+      <DialogContent
+        ref={place}
+        data-testid="member-access-chooser"
+        overlayClassName="bg-transparent"
+        className={anchor ? "translate-x-0 translate-y-0" : undefined}
+      >
         <DialogHeader>
           <DialogTitle>{memberName}</DialogTitle>
           <DialogDescription>

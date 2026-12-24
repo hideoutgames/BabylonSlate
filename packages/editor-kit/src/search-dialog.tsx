@@ -55,6 +55,8 @@ export interface SearchDialogItem {
    * the results. Arrow keys enter the list on an unpinned row.
    */
   pinned?: boolean;
+  /** Listed only while something typed finds it, by all but its group: a long list behind a short one. */
+  searchOnly?: boolean;
   /** Empties the field, such as None: Enter takes it only once its whole name is typed. */
   clears?: boolean;
   /** Selecting keeps the dialog open and the query; the caller closes it. */
@@ -129,13 +131,13 @@ export function filterSearchItems(
   query: string,
 ): SearchDialogItem[] {
   const needle = query.trim().toLowerCase();
-  if (!needle) return items;
+  if (!needle) return items.some((item) => item.searchOnly) ? items.filter((item) => !item.searchOnly) : items;
   const matches: SearchDialogItem[] = [];
   const pinned: SearchDialogItem[] = [];
   for (const item of items) {
     if (item.pinned) pinned.push(item);
     else if (
-      `${item.label} ${item.description ?? ""} ${item.group ?? ""} ${item.keywords ?? ""}`
+      `${item.label} ${item.description ?? ""} ${item.searchOnly ? "" : item.group ?? ""} ${item.keywords ?? ""}`
         .toLowerCase()
         .includes(needle)
     ) {
