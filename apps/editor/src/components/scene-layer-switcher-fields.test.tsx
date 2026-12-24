@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import type { SerializedGraph } from "@haptic/core";
 import { SceneLayerSwitcherFields } from "./scene-layer-switcher-fields";
@@ -13,7 +13,10 @@ const documents = vi.hoisted(() => {
   ];
   return { assetRegistry: { list: () => assets }, registryEpoch: 0, openDocuments: [], loadGraphDocument: vi.fn(async (path: string): Promise<SerializedGraph> => ({
     nodes: [], edges: [],
-    members: path.endsWith("Base.class.hasset") ? [{ id: "title", kind: "variable", name: "Title", typeId: "string", defaultValue: "Inherited Title" }] : [],
+    members: path.endsWith("Base.class.hasset") ? [
+      { id: "title", kind: "variable", name: "Title", typeId: "string", defaultValue: "Inherited Title" },
+      { id: "drift", kind: "variable", name: "Drift", typeId: "vec3", defaultValue: { x: 1, y: 2, z: 3 } },
+    ] : [],
     ...(path.endsWith("Menu.class.hasset") ? { actorDefaults: { properties: { initialIndex: 0, sceneLayerActors: [{ classId: "Screen", defaults: {} }] } } } : {}),
   })) };
 });
@@ -40,6 +43,15 @@ describe("SceneLayerSwitcherFields", () => {
     await waitFor(() => expect(latest.sceneLayerActors).toEqual([{ classId: "Screen", defaults: {}, variables: { title: "Inventory" } }, { classId: "SceneLayerActor", defaults: {} }]));
     // Its Class's value again is no value of the entry's own.
     fireEvent.click(screen.getByRole("button", { name: "Reset Title" }));
+    await waitFor(() => expect(latest.sceneLayerActors).toEqual([{ classId: "Screen", defaults: {} }, { classId: "SceneLayerActor", defaults: {} }]));
+    // A Vector follows and resets by its axes.
+    const drift = () => screen.getByTestId("property-row-0-drift");
+    expect(drift().hasAttribute("data-inherited")).toBe(true);
+    const x = within(drift()).getAllByRole("textbox")[0]!;
+    fireEvent.change(x, { target: { value: "9" } });
+    fireEvent.blur(x);
+    await waitFor(() => expect(latest.sceneLayerActors).toEqual([{ classId: "Screen", defaults: {}, variables: { drift: { x: 9, y: 2, z: 3 } } }, { classId: "SceneLayerActor", defaults: {} }]));
+    fireEvent.click(screen.getByRole("button", { name: "Reset Drift" }));
     await waitFor(() => expect(latest.sceneLayerActors).toEqual([{ classId: "Screen", defaults: {} }, { classId: "SceneLayerActor", defaults: {} }]));
     fireEvent.click(screen.getByRole("button", { name: "Add Scene Layer Actor" }));
     expect(await screen.findByRole("option", { name: /Screen/ })).toBeTruthy();

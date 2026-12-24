@@ -104,7 +104,10 @@ interface PropertyRowBase {
    * Scene's settings). Without it, a value that differs from `defaultValue` does.
    */
   overridden?: boolean;
-  /** Reset's action where writing `defaultValue` would keep the override (see `overridden`). */
+  /**
+   * Reset's action where writing `defaultValue` would keep the override (see `overridden`). Such a row offers Reset
+   * while `disabled` too: an override without effect now can still be dropped.
+   */
   onReset?: () => void;
   /**
    * An explanation the label shows as a tooltip (`LabelHint`), never as visible text. Only for
@@ -622,6 +625,44 @@ function rowHasLabelTarget(row: PropertyRow): boolean {
   }
 }
 
+/**
+ * A number row's field. An edit of a row that follows and comes back to where it began, as Escape and a scrub the
+ * platform takes do, leaves it following instead of holding the followed value as its own.
+ */
+function NumberRowControl({ row }: { row: Extract<PropertyRow, { kind: "number" }> }) {
+  const followedRef = useRef<number | null>(null);
+  return (
+    <NumericDragField
+      id={`property-${row.id}`}
+      value={row.value}
+      mixed={row.mixed}
+      itemValues={row.itemValues}
+      onItemsChange={row.onItemValuesChange}
+      onItemsEnd={row.onItemValuesCommit}
+      min={row.min}
+      max={row.max}
+      validate={row.validate}
+      sensitivity={row.sensitivity}
+      precision={row.precision}
+      unit={inlineUnit(row)}
+      disabled={row.disabled}
+      commitOnEnd={row.commitOnEnd}
+      onChange={(next) => {
+        if (row.inherits && row.onReset && !hasOwnValue(row)) followedRef.current = row.value;
+        if (row.onReset && next === followedRef.current) {
+          followedRef.current = null;
+          row.onReset();
+        } else row.onChange(next);
+      }}
+      onDragEnd={(value, source) => {
+        followedRef.current = null;
+        row.onCommit?.(value, source);
+      }}
+      data-testid={`property-${row.id}`}
+    />
+  );
+}
+
 function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }) {
   const [draft, setDraft] = useState<string | null>(null);
   const baselineRef = useRef(row.value);
@@ -893,27 +934,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       return <PaletteColorField id={`property-${row.id}`} value={row.value} onChange={row.onChange}
         disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
     case "number":
-      return (
-        <NumericDragField
-          id={`property-${row.id}`}
-          value={row.value}
-          mixed={row.mixed}
-          itemValues={row.itemValues}
-          onItemsChange={row.onItemValuesChange}
-          onItemsEnd={row.onItemValuesCommit}
-          min={row.min}
-          max={row.max}
-          validate={row.validate}
-          sensitivity={row.sensitivity}
-          precision={row.precision}
-          unit={inlineUnit(row)}
-          disabled={row.disabled}
-          commitOnEnd={row.commitOnEnd}
-          onChange={row.onChange}
-          onDragEnd={row.onCommit}
-          data-testid={`property-${row.id}`}
-        />
-      );
+      return <NumberRowControl row={row} />;
     case "vector3":
       return <Vector3RowControl row={row} name={name} linkable={linkable} />;
     case "boolean":
@@ -1267,7 +1288,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
 }
 
 function rowResetButton(row: PropertyRow, name: string) {
-  if (!(hasDefault(row) || row.onReset) || row.disabled || (row.kind === "text" && row.readOnly) || (row.kind === "custom" && !row.onChange)) return null;
+  const dormant = row.overridden === true && row.onReset !== undefined;
+  if (!(hasDefault(row) || row.onReset) || (row.disabled && !dormant) || (row.kind === "text" && row.readOnly) || (row.kind === "custom" && !row.onChange)) return null;
   return (
     <ResetButton
       name={name}
@@ -1280,7 +1302,7 @@ function rowResetButton(row: PropertyRow, name: string) {
 }
 
 function readOnlyPropertyRow(row: PropertyRow): PropertyRow {
-  const next = { ...row, disabled: true, onChange: () => {} };
+  const next = { ...row, disabled: true, onChange: () => {}, onReset: undefined };
   if ("onCommit" in next) next.onCommit = undefined;
   if ("onAxisChange" in next) next.onAxisChange = undefined;
   if ("onLayersChange" in next) next.onLayersChange = undefined;

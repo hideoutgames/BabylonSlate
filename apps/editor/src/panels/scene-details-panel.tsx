@@ -1020,6 +1020,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         value: tagsOf(actor),
         defaultValue: inheritedActorTags(actor.classId),
         inherits: true,
+        overridden: actor.properties?.[ACTOR_TAGS_PROPERTY] !== undefined,
+        onReset: () => updateActor((entry) => withTags(entry, inheritedActorTags(entry.classId))),
         onChange: (tags) => updateActor((entry) => withTags(entry, tags)),
       };
     }
@@ -1040,7 +1042,6 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       // removes it from, every actor and keeps the rest of each actor's own.
       onReset: () => updateSelectedActors((entry) => withTags(entry, inheritedActorTags(entry.classId))),
       onChange: (tags) => updateSelectedActors((entry) => {
-        if (tags === sharedDefault) return withTags(entry, inheritedActorTags(entry.classId));
         const kept = tagsOf(entry).Tags.filter((tag) => !common.includes(tag) || tags.Tags.includes(tag));
         return withTags(entry, { Tags: [...new Set([...kept, ...tags.Tags])] });
       }),

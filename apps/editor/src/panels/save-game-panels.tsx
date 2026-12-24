@@ -48,6 +48,7 @@ import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
 import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
 import { rotationField } from "../lib/rotation-angles";
 import { jsonEqual } from "../lib/component-overrides";
+import { withoutOverride } from "../lib/override-row";
 
 /** Add Field and Type choices. TagContainer is a Structure field that holds `engine:TagContainer`. */
 const FIELD_PICKER_TYPES = [
@@ -177,10 +178,14 @@ type TransformValue = {
   scale: { x: number; y: number; z: number };
 };
 
-function DefaultValueEditor({ field, value, followed, onChange, label = "Default Value" }: {
+type PinnedDefault = { overridden: true; onReset: () => void };
+
+function DefaultValueEditor({ field, value, followed, pinned, onChange, label = "Default Value" }: {
   field: SaveGameField; value: SaveGameValue; onChange(value: SaveGameValue): void; label?: string;
   /** The linked Data Definition's default, which `value` follows until set here. */
   followed?: SaveGameValue;
+  /** A default set here that reads the same as the Data Definition's: still this Save Game's own until Reset. */
+  pinned?: PinnedDefault;
 }) {
   const { assetRegistry } = useRegistryState();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -189,7 +194,8 @@ function DefaultValueEditor({ field, value, followed, onChange, label = "Default
   // The field's own Default Value row explains when it applies; array items do not.
   const description = label === "Default Value" ? "Also used when an existing save is missing this field." : undefined;
   const inherits = followed !== undefined;
-  const base = { id, label, inherits, ...(description ? { description } : {}) };
+  const follows = { inherits, ...pinned };
+  const base = { id, label, ...follows, ...(description ? { description } : {}) };
   let row: PropertyRow;
   switch (field.type) {
     case "bool": row = { ...base, kind: "boolean", value: value === true, defaultValue: inherits ? followed === true : undefined, onChange }; break;
@@ -212,9 +218,9 @@ function DefaultValueEditor({ field, value, followed, onChange, label = "Default
       return <FieldSet className="gap-1">
         <FieldLegend variant="label">{label}</FieldLegend>
         <PropertyGrid rows={[
-          { id: `${id}-location`, kind: "vector3", label: "Location", ...WORLD_LENGTH_ROW, inherits, value: [transform.position.x, transform.position.y, transform.position.z], defaultValue: from && [from.position.x, from.position.y, from.position.z], onChange: ([x, y, z]) => change({ position: { x, y, z } }) },
-          { id: `${id}-rotation`, kind: "vector3", label: "Rotation", unit: "deg", axes: ["Pitch", "Yaw", "Roll"], inherits, value: rotation.angles([x, y, z, w]), defaultValue: from && rotationField(`${id}-followed`).angles([from.rotation.x, from.rotation.y, from.rotation.z, from.rotation.w]), onChange: turn },
-          { id: `${id}-scale`, kind: "vector3", label: "Scale", inherits, value: [transform.scale.x, transform.scale.y, transform.scale.z], defaultValue: from && [from.scale.x, from.scale.y, from.scale.z], onChange: ([x, y, z]) => change({ scale: { x, y, z } }) },
+          { id: `${id}-location`, kind: "vector3", label: "Location", ...WORLD_LENGTH_ROW, ...follows, value: [transform.position.x, transform.position.y, transform.position.z], defaultValue: from && [from.position.x, from.position.y, from.position.z], onChange: ([x, y, z]) => change({ position: { x, y, z } }) },
+          { id: `${id}-rotation`, kind: "vector3", label: "Rotation", unit: "deg", axes: ["Pitch", "Yaw", "Roll"], ...follows, value: rotation.angles([x, y, z, w]), defaultValue: from && rotationField(`${id}-followed`).angles([from.rotation.x, from.rotation.y, from.rotation.z, from.rotation.w]), onChange: turn },
+          { id: `${id}-scale`, kind: "vector3", label: "Scale", ...follows, value: [transform.scale.x, transform.scale.y, transform.scale.z], defaultValue: from && [from.scale.x, from.scale.y, from.scale.z], onChange: ([x, y, z]) => change({ scale: { x, y, z } }) },
         ]} />
       </FieldSet>;
     }
@@ -246,7 +252,7 @@ function DefaultValueEditor({ field, value, followed, onChange, label = "Default
       const from = inherits ? variableDefaultPropertyRows(saveFieldPinTypeId(field.type), followed, () => undefined, options) : [];
       const rows = own.map((entry) => {
         const same = from.find((candidate) => candidate.id === entry.id);
-        return same && "value" in same ? { ...entry, inherits, defaultValue: same.value } as PropertyRow : entry;
+        return same && "value" in same ? { ...entry, ...follows, defaultValue: same.value } as PropertyRow : entry;
       });
       return <PropertyGrid rows={structure || !description ? rows : rows.map((entry) => ({ ...entry, description }))} />;
     }
@@ -347,12 +353,12 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
 }
 
 /** The field's default value: one value, an Array of items, or a Map of key and value entries. */
-function FieldDefaultEditor({ field, followed, onChange, onCreateKey }: {
-  field: SaveGameField; followed?: SaveGameValue; onChange(value: SaveGameValue): void; onCreateKey(entries: readonly { key: SaveGameValue }[]): SaveGameValue;
+function FieldDefaultEditor({ field, followed, overridden, onChange, onReset, onCreateKey }: {
+  field: SaveGameField; followed?: SaveGameValue; overridden: boolean; onReset(): void; onChange(value: SaveGameValue): void; onCreateKey(entries: readonly { key: SaveGameValue }[]): SaveGameValue;
 }) {
   const catalog = useDataCatalog();
   const item = () => saveTypeDefault(field.type, field.structId ?? field.enumId, catalog.schemas);
-  const inheritance = followed === undefined ? undefined : { overridden: !jsonEqual(field.defaultValue, followed), onReset: () => onChange(followed) };
+  const inheritance = followed === undefined ? undefined : { overridden, onReset };
   const legend = <FieldLegend variant="label" className="flex items-center gap-1">Default Value<InheritanceReset name="Default Value" inheritance={inheritance} /></FieldLegend>;
   if (field.container === "array") return <FieldSet className="gap-2">{legend}<EntryListEditor
     inheritance={inheritance}
@@ -381,7 +387,8 @@ function FieldDefaultEditor({ field, followed, onChange, onCreateKey }: {
       </>}
     /></FieldSet>;
   }
-  return <DefaultValueEditor field={field} value={field.defaultValue} followed={followed} onChange={onChange} />;
+  return <DefaultValueEditor field={field} value={field.defaultValue} followed={followed}
+    pinned={overridden && jsonEqual(field.defaultValue, followed) ? { overridden, onReset } : undefined} onChange={onChange} />;
 }
 
 export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
@@ -411,6 +418,9 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
     const defaults = { ...stored.defaults, [selectedField.id]: defaultValue };
     if (jsonEqual(defaultValue, followedDefault)) delete defaults[selectedField.id];
     void commit({ ...stored, defaults });
+  };
+  const resetDefault = () => {
+    if (stored && selectedField) void commit({ ...stored, defaults: withoutOverride(stored.defaults ?? {}, selectedField.id) });
   };
   const link = (target: string) => void commit({ ...stored!, fields: [], dataDefinitionId: target, defaults: undefined }).then((applied) => { if (applied) select(null); });
   // Turning the link off keeps the current fields, IDs and defaults as the Save Game's own, so saves still load.
@@ -473,7 +483,8 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
           {selectedField.keyType === "enum" ? <TypeReferenceRow fieldId={selectedField.id} kind="Enum" label="Key Enum" value={selectedField.keyEnumId} choices={enums} disabled={linked}
             onPick={(keyEnumId) => patch({ keyEnumId, defaultValue: [] })} /> : null}
         </> : null}
-        <FieldDefaultEditor field={selectedField} followed={followedDefault} onChange={setDefault}
+        <FieldDefaultEditor field={selectedField} followed={followedDefault}
+          overridden={linked && Object.hasOwn(stored.defaults ?? {}, selectedField.id)} onReset={resetDefault} onChange={setDefault}
           onCreateKey={(entries) => nextMapKey(selectedField, entries, catalog.schemas, catalog.enumMembers)} />
         {linked ? null
           : <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" aria-label={`Duplicate ${selectedField.name}`} data-testid="save-game-duplicate-field" onClick={() => {

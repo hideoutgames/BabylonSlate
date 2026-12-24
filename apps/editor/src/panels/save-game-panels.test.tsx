@@ -338,6 +338,18 @@ describe("Save Games linked to a Data Definition", () => {
     expect(screen.getByTestId("property-row-default-coins-id-Default Value").hasAttribute("data-inherited")).toBe(true);
   });
 
+  it("keeps a default set here as its own when the Data Definition comes to have the same, until Reset", async () => {
+    harness.definition = { ...harness.definition, defaults: { "coins-id": 5 } };
+    const view = render(editor());
+    const row = () => screen.getByTestId("property-row-default-coins-id-Default Value");
+    expect(screen.getByTestId("property-default-coins-id-Default Value")).toHaveProperty("value", "5");
+    expect(row().hasAttribute("data-inherited")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reset Default Value" }));
+    await waitFor(() => expect(harness.definition.defaults).toEqual({}));
+    view.rerender(editor());
+    expect(row().hasAttribute("data-inherited")).toBe(true);
+  });
+
   it("asks before replacing a Save Game's own fields, and keeps the linked fields when unlinked", async () => {
     harness.definition = { id: "definition", schemaVersion: 1, fields: [{ id: "score-id", name: "Score", type: "int", defaultValue: 5 }] };
     const view = render(editor());

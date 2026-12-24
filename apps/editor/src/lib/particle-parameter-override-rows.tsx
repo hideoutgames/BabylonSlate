@@ -33,8 +33,8 @@ export function particleParameterOverrideRows(
       defaultValue: followed ?? parameter.defaultValue,
       onChange: (value) => {
         const next = { ...overrides, [parameter.name]: value };
-        // Back at the default the Class leaves in place, it is no override.
-        if (template && !(parameter.name in shared) && jsonEqual(value, parameter.defaultValue)) delete next[parameter.name];
+        // Back at the System's default, it is no override.
+        if (!(parameter.name in shared) && jsonEqual(value, parameter.defaultValue)) delete next[parameter.name];
         write(next);
       },
     });

@@ -58,10 +58,11 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   const previewEntries = useSwitcherPreviewEntries(preview?.documentId);
   const [graphs, setGraphs] = useState<Record<string, SerializedGraph>>({});
   const [error, setError] = useState<string | null>(null);
-  const inheritedProperties = Object.assign({}, ...walkAncestry(classId ?? "SceneLayerActorSwitcher", parentOf).slice(ownDefaults ? 1 : 0).reverse().map(id => graphs[id]?.actorDefaults?.properties ?? {})) as Record<string, unknown>;
+  const ancestry = walkAncestry(classId ?? "SceneLayerActorSwitcher", parentOf).slice(ownDefaults ? 1 : 0);
+  const inheritedProperties = Object.assign({}, ...[...ancestry].reverse().map(id => graphs[id]?.actorDefaults?.properties ?? {})) as Record<string, unknown>;
   const properties: Record<string, unknown> = { ...inheritedProperties, ...authoredProperties };
-  /** How a property follows the Class's until this switcher has its own. */
-  const inheritance = (key: "initialIndex" | "sceneLayerActors") => ({
+  /** How a property follows the project Class it comes from, until this switcher has its own; an engine Class gives none. */
+  const inheritance = (key: "initialIndex" | "sceneLayerActors") => !ancestry.some(id => classGuids.has(id)) ? undefined : ({
     overridden: authoredProperties[key] !== undefined,
     onReset: () => onChange(withoutOverride(authoredProperties, key)),
   });
@@ -92,7 +93,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
       <FieldLabel className="min-w-0 flex-1">Scene Layer Actors</FieldLabel>
       <InheritanceReset name="Scene Layer Actors" inheritance={inheritance("sceneLayerActors")} />
     </div>
-    <PropertyGrid density="compact" rows={[{ kind: "number", id: "switcher-initial-index", label: "Initial Index", inherits: true, ...inheritance("initialIndex"), value: typeof properties.initialIndex === "number" ? properties.initialIndex : 0, min: -1, max: Math.max(0, entries.length - 1), precision: 0, sensitivity: 1, description: "Zero selects the first entry. Use -1 to start empty.", onChange: initialIndex => onChange({ ...authoredProperties, initialIndex: Math.trunc(initialIndex) }) },
+    <PropertyGrid density="compact" rows={[{ kind: "number", id: "switcher-initial-index", label: "Initial Index", inherits: inheritance("initialIndex") !== undefined, ...inheritance("initialIndex"), value: typeof properties.initialIndex === "number" ? properties.initialIndex : 0, min: -1, max: Math.max(0, entries.length - 1), precision: 0, sensitivity: 1, description: "Zero selects the first entry. Use -1 to start empty.", onChange: initialIndex => onChange({ ...authoredProperties, initialIndex: Math.trunc(initialIndex) }) },
       ...(preview && entries.length > 0 ? [{
         kind: "enum" as const, id: "switcher-preview-entry", label: "Preview Entry", value: String(previewed), verbatim: true,
         description: "The entry the viewport shows. Play still starts with Initial Index.",
@@ -175,7 +176,9 @@ function SwitcherDefaults({ index, entry, className, loaded, members, schemas, e
     }),
     ...members.filter(member => !member.container || member.container === "single").flatMap(member => {
       const error = misfit(member);
-      return scalarRows(member, valueOf(member), write(member)).map(row => ({ ...row, defaultValue: member.defaultValue, inherits: true, ...(error ? { error } : {}) } as PropertyRow));
+      // What each row shows of the Class's default: a Vector's axes, a Structure's own field.
+      const followed = new Map(scalarRows(member, member.defaultValue, () => undefined).map(row => [row.id, "value" in row ? row.value : undefined]));
+      return scalarRows(member, valueOf(member), write(member)).map(row => ({ ...row, defaultValue: followed.get(row.id), inherits: true, ...(error ? { error } : {}) } as PropertyRow));
     }),
     // Values of deleted variables, once the entry's Class is read (before that every id would look unknown).
     ...(loaded ? danglingVariableValueRows({ idPrefix: `switcher-${index}`, className, variables: members, stored, update: (memberId) => {

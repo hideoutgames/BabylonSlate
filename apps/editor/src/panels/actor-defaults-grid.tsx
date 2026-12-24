@@ -15,7 +15,7 @@ import {
 } from "@haptic/core";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
-import { followingRows } from "../lib/override-row";
+import { followingRows, withoutOverride } from "../lib/override-row";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
 
@@ -139,13 +139,26 @@ export function ActorDefaultsGrid({
   const inheritedTags = resolveActorTags(ancestors.map(id => defaultsOf[id]?.actorDefaults));
   const ownTags = defaults.properties?.[ACTOR_TAGS_PROPERTY];
 
+  const writeTags = (tags: TagContainer) => {
+    const next = { ...defaults };
+    const properties = withActorTags(defaults.properties, tags, inheritedTags);
+    if (properties) next.properties = properties;
+    else delete next.properties;
+    onChange(next);
+  };
   const writeFlag = (key: ActorDefaultFlag, value: boolean) => {
     const next = { ...defaults };
     if (value === inherited[key]) delete next[key];
     else next[key] = value;
     onChange(next);
   };
+  /** Whether this Class sets the default itself, equal to its parent's or not, and Reset removing it. */
+  const own = (key: Exclude<keyof ActorDefaults, "properties">) => ({
+    overridden: defaults[key] !== undefined,
+    onReset: () => onChange(withoutOverride(defaults, key)),
+  });
   const flagRow = (key: ActorDefaultFlag, label: string): PropertyRow => ({
+    ...own(key),
     id: key,
     kind: "boolean",
     label,
@@ -174,16 +187,13 @@ export function ActorDefaultsGrid({
           label: "Tags",
           value: ownTags === undefined ? inheritedTags : normalizeTagContainer(ownTags),
           defaultValue: inheritedTags,
+          overridden: ownTags !== undefined,
+          onReset: () => writeTags(inheritedTags),
           description: "Tags every actor of this Class starts with; a placed actor can change its own.",
-          onChange: (tags: TagContainer) => {
-            const next = { ...defaults };
-            const properties = withActorTags(defaults.properties, tags, inheritedTags);
-            if (properties) next.properties = properties;
-            else delete next.properties;
-            onChange(next);
-          },
+          onChange: writeTags,
         },
         {
+          ...own("eventTick"),
           id: "eventTick",
           kind: "boolean",
           label: "Event Tick",
@@ -197,6 +207,7 @@ export function ActorDefaultsGrid({
           },
         },
         {
+          ...own("tickInterval"),
           id: "tickInterval",
           kind: "number",
           label: "Tick Interval",
@@ -245,6 +256,8 @@ export function GameInstanceDefaultsGrid({
         label: "Tick on Pause",
         description: "Keep ticking, with the Game Instance's Delays and tweens, while the game is paused.",
         value: defaults.tickOnPause ?? inherited.tickOnPause,
+        overridden: defaults.tickOnPause !== undefined,
+        onReset: () => onChange(withoutOverride(defaults, "tickOnPause")),
         defaultValue: inherited.tickOnPause,
         onChange: (value: boolean) => {
           const next = { ...defaults };

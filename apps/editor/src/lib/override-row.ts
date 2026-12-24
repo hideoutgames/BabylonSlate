@@ -5,7 +5,7 @@ import { jsonEqual } from "./component-overrides";
 /** The control of one setting a table lists for both its owner's page and a Scene's overrides. */
 export type SettingControl =
   | { kind: "toggle" }
-  | { kind: "number"; limits: readonly [number, number]; step: number; /** Rebuilds render targets or shaders: applied when the edit ends. */ rebuilds?: boolean }
+  | { kind: "number"; limits: readonly [number, number]; /** What a scrub changes per pixel. */ step: number; /** Rebuilds render targets or shaders: applied when the edit ends. */ rebuilds?: boolean }
   | { kind: "select"; options: Readonly<Record<string, string>> }
   | { kind: "color" };
 
@@ -14,8 +14,8 @@ export function followingRows(rows: readonly PropertyRow[]): PropertyRow[] {
   return rows.map((row) => ({ ...row, inherits: true }));
 }
 
-/** Decimals a field shows for a setting of this step; two at least, as every number field. */
-const stepPrecision = (step: number) => Math.max(2, (String(step).split(".")[1] ?? "").length);
+/** Decimals these fields show: a Fog Density of 0.00003 is as readable as in Project Settings, which shows every digit. */
+const SETTING_PRECISION = 6;
 
 /**
  * A setting that follows its owner's value until a sparse record of overrides holds one of its own: a Scene's settings
@@ -45,7 +45,7 @@ export function settingOverrideRow({ id, label, hint, status, disabled, control,
     case "number":
       return {
         ...base, kind: "number", value: Number(value), defaultValue: Number(inherited), min: control.limits[0], max: control.limits[1],
-        sensitivity: control.step, precision: stepPrecision(control.step), commitOnEnd: control.rebuilds, onChange: write,
+        sensitivity: control.step, precision: SETTING_PRECISION, commitOnEnd: control.rebuilds, onChange: write,
       };
     case "select":
       return {

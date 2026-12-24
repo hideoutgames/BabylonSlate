@@ -23,5 +23,5 @@ export const inheritedLabelProps = { "data-inherited-label": "" };
 export function InheritanceReset({ name, inheritance }: { name: string; inheritance: ValueInheritance | undefined }) {
   const readOnly = useEditorReadOnly();
   if (!inheritance || readOnly) return null;
-  return <ResetButton name={name} data-row-reset="" disabled={!inheritance.overridden} onClick={inheritance.onReset} />;
+  return <ResetButton name={name} data-row-reset="" data-inheritance-reset="" disabled={!inheritance.overridden} onClick={inheritance.onReset} />;
 }

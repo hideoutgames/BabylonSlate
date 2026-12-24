@@ -597,7 +597,7 @@ export function DataTreeValuesPanel(_props: IDockviewPanelProps) {
         assetTypes: ["DataDefinition"], disabled: readOnly || actions.busy,
         description: entry.definitionGuid === undefined ? inheritedDefinition(state, entry) : undefined,
         inherits: true, overridden: entry.definitionGuid !== undefined,
-        onReset: () => void actions.run(() => state.setEntryDefinition(entry.id, undefined)),
+        onReset: readOnly || actions.busy ? undefined : () => void actions.run(() => state.setEntryDefinition(entry.id, undefined)),
         onPick: () => setDefinitionPicker(true),
         onChange: (guid) => void actions.run(() => state.setEntryDefinition(entry.id, guid)),
       }]} />

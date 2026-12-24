@@ -23,8 +23,9 @@
   min-height: var(--property-control-height, var(--chrome-row, 28px));
 }
 
-/* Reset appears once a value differs from its default; until then it keeps no room. */
-[data-row-reset]:disabled {
+/* Reset appears once a value differs from its default; until then it keeps no room, on a phone's 44px buttons either. */
+[data-slot="property-grid"] [data-row-reset]:disabled,
+[data-row-reset][data-inheritance-reset]:disabled {
   width: 0;
   min-width: 0;
   margin-inline-start: -0.25rem;
@@ -37,13 +38,13 @@
  * A field that follows a value set elsewhere (`inherits`) is a step quieter than one with its own, and still reads as
  * one to edit: lighter than a disabled field, which has its own look.
  */
-[data-slot="property-grid"] [data-slot="field"][data-inherited]:not([data-disabled]) > :last-child > :not([data-slot="field-description"], [data-slot="field-error"]),
-[data-slot="property-grid"][data-readonly="true"] [data-slot="field"][data-inherited] > :last-child > :not([data-slot="field-description"], [data-slot="field-error"]) {
+[data-slot="property-grid"] [data-slot="field"][data-inherited]:not([data-disabled], [data-inherited-editor] *) > :last-child > :not([data-slot="field-description"], [data-slot="field-error"]),
+[data-slot="property-grid"][data-readonly="true"] [data-slot="field"][data-inherited]:not([data-inherited-editor] *) > :last-child > :not([data-slot="field-description"], [data-slot="field-error"]) {
   opacity: 0.68;
 }
 
 /* The same for a value whose editor is no property row (`ValueInheritance`); a row inside it is not greyed twice. */
-[data-inherited-editor] > :not([data-inherited-label]) {
+[data-inherited-editor]:not([data-inherited-editor] *) > :not([data-inherited-label]) {
   opacity: 0.68;
 }
 

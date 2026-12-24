@@ -452,6 +452,47 @@ describe("PropertyGrid", () => {
     expect(screen.queryByTestId("property-scene-reset")).toBeNull();
   });
 
+  it("keeps a following number row following when its edit comes back to where it began, as Escape does", () => {
+    function Host() {
+      const [own, setOwn] = useState<number>();
+      return <PropertyGrid rows={[{
+        id: "distance", kind: "number", label: "Distance", value: own ?? 200, defaultValue: 200, inherits: true,
+        overridden: own !== undefined, onReset: () => setOwn(undefined), onChange: setOwn,
+      }]} />;
+    }
+    render(<Host />);
+    const field = screen.getByLabelText<HTMLInputElement>("Distance");
+    const follows = () => screen.getByTestId("property-row-distance").hasAttribute("data-inherited");
+    const type = (value: string, key: "Enter" | "Escape") => {
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value } });
+      expect(follows()).toBe(false);
+      fireEvent.keyDown(field, { key });
+      fireEvent.blur(field);
+    };
+    type("5", "Escape");
+    expect([field.value, follows()]).toEqual(["200", true]);
+    type("5", "Enter");
+    expect([field.value, follows()]).toEqual(["5", false]);
+    // Escape on a value of its own goes back to that value, also to the followed one typed on purpose.
+    type("7", "Escape");
+    expect([field.value, follows()]).toEqual(["5", false]);
+    type("200", "Enter");
+    expect(follows()).toBe(false);
+  });
+
+  it("still offers Reset on an override that has no effect now, but none on a row that is only disabled or read-only", () => {
+    const onReset = vi.fn();
+    const row = (id: string, overridden: boolean): PropertyRow =>
+      ({ id, kind: "number", label: id, value: 2, defaultValue: 1, disabled: true, inherits: true, overridden, onReset, onChange: () => {} });
+    const { rerender } = render(<PropertyGrid rows={[row("own", true), row("follows", false)]} />);
+    expect(screen.queryByTestId("property-follows-reset")).toBeNull();
+    fireEvent.click(screen.getByTestId("property-own-reset"));
+    expect(onReset).toHaveBeenCalledTimes(1);
+    rerender(<PropertyGrid rows={[row("own", true)]} readOnly />);
+    expect(screen.queryByTestId("property-own-reset")).toBeNull();
+  });
+
   it("omits reset for rows without a default", () => {
     render(
       <PropertyGrid

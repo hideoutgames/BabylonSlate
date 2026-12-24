@@ -40,6 +40,7 @@ const classState = vi.hoisted(() => ({
   /** The open document: the Hero Class, or the Rock Prefab asset. */
   documentId: "graph:assets/Hero.class.hasset",
   heroRootScale: null as [number, number, number] | null,
+  heroActorDefaults: null as import("@haptic/core").ActorDefaults | null,
   /** Replaces the Hero Class's components, for a test whose edits build on each other. */
   heroComponents: null as import("@haptic/core").SerializedComponent[] | null,
   /** The variables Base declares, which Hero inherits when it extends Base. */
@@ -93,7 +94,8 @@ vi.mock("../context/document-context", async () => {
           { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50 } } },
           { id: "prefab-sprite", classId: "SpriteComponent", properties: { assetGuid: "hero-sprite" }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1.5, 1, 1] } },
         ],
-        ...(classState.heroRootScale ? { actorDefaults: { rootScale: classState.heroRootScale } } : {}),
+        ...(classState.heroRootScale || classState.heroActorDefaults
+          ? { actorDefaults: { ...classState.heroActorDefaults, ...(classState.heroRootScale ? { rootScale: classState.heroRootScale } : {}) } } : {}),
       },
       layout: null,
       dirty: false,
@@ -207,6 +209,7 @@ afterEach(() => {
   classState.parentClass = "Actor";
   classState.documentId = "graph:assets/Hero.class.hasset";
   classState.heroRootScale = null;
+  classState.heroActorDefaults = null;
   classState.heroComponents = null;
   classState.baseMembers = [];
   classState.assets = [];
@@ -618,6 +621,16 @@ describe("Inspector prefab component details", () => {
     await waitFor(() =>
       expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults).toEqual({ eventTick: "enabled" }),
     );
+  });
+
+  it("keeps a default the Class sets as its own when its parent has the same, until Reset", () => {
+    classState.parentClass = "Actor";
+    classState.heroActorDefaults = { eventTick: "enabled" };
+    renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+    expect(screen.getByTestId("property-row-eventTick").hasAttribute("data-inherited")).toBe(false);
+    expect(screen.getByTestId("property-row-tickOnPause").hasAttribute("data-inherited")).toBe(true);
+    fireEvent.click(screen.getByTestId("property-eventTick-reset"));
+    expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults).toEqual({});
   });
 
   it("edits Tick Interval as an override of the inherited one, disabled while Event Tick is", async () => {

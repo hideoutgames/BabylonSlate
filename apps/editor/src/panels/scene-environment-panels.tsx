@@ -202,7 +202,7 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
     const nextModel = previous ? { ...previous, ...patch } : null;
     const nextGroup: FoliageGroup = { ...group, models: group.models.map((m, i) => i === index ? { ...m, ...patch } : m) };
     const nextGroups = groups.map((entry) => entry.id === nextGroup.id ? nextGroup : entry);
-    // The Material Override and distances reach the strokes already painted with this Model, in the same command.
+    // The Material and distances reach the strokes already painted with this Model, in the same command.
     const reachesStrokes = patch.materialGuid !== undefined || patch.cullDistance !== undefined || patch.fadeRange !== undefined || patch.shadowDistance !== undefined;
     if (!reachesStrokes || !previous || !nextModel) {
       setGroups(nextGroups);

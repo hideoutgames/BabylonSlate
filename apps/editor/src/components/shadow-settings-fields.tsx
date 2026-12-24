@@ -52,6 +52,7 @@ type ShadowFieldKey = Exclude<keyof ShadowSettings, "profile" | "preset">;
 const toggles: ReadonlySet<ShadowFieldKey> = new Set(["enabled", "autoBias", "reflections"]);
 /** Counts size the shadow atlas; the rest are world units or fractions. */
 const counts: ReadonlySet<ShadowFieldKey> = new Set(["cascades", "maxLocalLights"]);
+const steps: Partial<Record<ShadowFieldKey, number>> = { distance: 1, softness: 0.001, depthBias: 0.0001, normalBias: 0.01, fadeFraction: 0.001 };
 
 function shadowControl(key: ShadowFieldKey): SettingControl {
   if (toggles.has(key)) return { kind: "toggle" };
@@ -60,7 +61,7 @@ function shadowControl(key: ShadowFieldKey): SettingControl {
   return {
     kind: "number",
     limits: key in SHADOW_LIMITS ? SHADOW_LIMITS[key as keyof typeof SHADOW_LIMITS] : [0, 2048],
-    step: key === "distance" || counts.has(key) ? 1 : 0.0001,
+    step: counts.has(key) ? 1 : steps[key] ?? 0.001,
     rebuilds: counts.has(key),
   };
 }

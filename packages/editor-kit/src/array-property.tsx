@@ -91,7 +91,7 @@ export function ArrayProperty<T>({
       <div className="flex min-w-0 items-center gap-1" {...inheritedLabelProps}>
         <FieldLabel id={`${id}-label`} className="min-w-0 flex-1">{label}</FieldLabel>
         {defaultValue !== undefined ? <ResetButton
-          name={label} data-row-reset="" disabled={disabled || atDefault} onClick={() => change([...defaultValue])}
+          name={label} data-row-reset="" data-inheritance-reset="" disabled={disabled || atDefault} onClick={() => change([...defaultValue])}
         /> : null}
       </div>
       <fieldset disabled={disabled} className="min-w-0">

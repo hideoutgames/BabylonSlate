@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
-import type { PropertyRow } from "@haptic/editor-kit";
+import { hasOwnValue, resetRow, type PropertyRow } from "@haptic/editor-kit";
 import { animationGraphPropertyRows, codeComponentPropertyRows, particlePropertyRows } from "./asset-component-property-rows";
-import { pickRequestAssets, pickRequestTakes, type AssetPickRequest, type ComponentPropertyContext } from "./component-property-row-helpers";
+import { pickRequestAssets, pickRequestTakes, type AssetPickRequest, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { componentPropertySections } from "./component-property-rows";
 
 const context: ComponentPropertyContext = {
   sortingLayers: ["Default"],
@@ -89,6 +90,39 @@ describe("Code Component rows", () => {
     expect(offered.map((asset) => asset.guid)).toEqual(["spin"]);
     expect(pickRequestTakes(request, "door")).toBe(false);
     expect(pickRequestTakes(request, null)).toBe(true);
+  });
+
+  describe("with a speed field of 10 in the code", () => {
+    const speedContext: ComponentPropertyContext = {
+      ...codeContext(() => {}),
+      assetPayload: () => ({ variables: [{ id: "code:speed", name: "speed", typeId: "float" }], variableDefaults: { speed: 10 } }),
+    } as ComponentPropertyContext;
+    const component = (speed?: number): SerializedComponent => ({ id: "code", classId: "CodeComponent", properties: { codeGuid: "spin" }, parentId: null,
+      ...(speed === undefined ? {} : { variables: { "code:speed": speed } }) });
+    const speed = (own: SerializedComponent, template?: SerializedComponent, update: ComponentPropertyUpdate = () => {}) =>
+      componentPropertySections("actor", own, update, speedContext, template).own.find((row) => row.id.endsWith("-speed")) as Extract<PropertyRow, { kind: "number" }>;
+
+    it("follow the code's value, and remove their own on Reset even when it is the code's", () => {
+      expect(hasOwnValue(speed(component()))).toBe(false);
+      for (const value of [10, 25]) {
+        const update = vi.fn();
+        const row = speed(component(value), undefined, update);
+        expect([row.inherits, row.value, hasOwnValue(row)]).toEqual([true, value, true]);
+        resetRow(row);
+        expect(update).toHaveBeenLastCalledWith("var:code:speed", undefined);
+      }
+    });
+
+    it("follow the Class's component on a placed copy, not the copy itself", () => {
+      expect(hasOwnValue(speed(component(40), component(40)))).toBe(false);
+      for (const [template, stored] of [[component(40), 40], [component(), undefined]] as const) {
+        const update = vi.fn();
+        const row = speed(component(120), template, update);
+        expect([row.value, row.defaultValue, hasOwnValue(row)]).toEqual([120, stored ?? 10, true]);
+        resetRow(row);
+        expect(update).toHaveBeenLastCalledWith("var:code:speed", stored, undefined);
+      }
+    });
   });
 
   it("flag a binding whose class stopped being an Actor Component, and keep it", () => {

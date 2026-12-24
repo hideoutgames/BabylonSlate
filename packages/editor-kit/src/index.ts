@@ -232,6 +232,7 @@ export {
   type RangeValue,
   type Vector3Value,
 } from "./property-grid";
+export { hasOwnValue, resetRow } from "./property-grid";
 export { InheritanceReset, inheritedEditorProps, inheritedLabelProps, type ValueInheritance } from "./value-inheritance";
 export {
   ModuleCard,

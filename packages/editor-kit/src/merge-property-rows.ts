@@ -100,7 +100,11 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
     // Each item follows its own Class: together they follow only while every one does, and Reset gives each its own value back.
     base.overridden = rows.some(hasOwnValue);
     base.onReset = () => each((row) => { if (hasOwnValue(row)) resetRow(row); });
-  } else if (first.inherits) base.inherits = undefined;
+  } else {
+    base.inherits = undefined;
+    base.overridden = undefined;
+    base.onReset = undefined;
+  }
   if ("defaultValue" in base && !same(defaults)) delete (base as { defaultValue?: unknown }).defaultValue;
 
   switch (first.kind) {

@@ -271,7 +271,7 @@ export function ParticleSystemEditor({
         // Back at the emitters' default drops the System's own.
         onChange: (value) => setDefault(parameter.name, JSON.stringify(value) === JSON.stringify(emitterDefault) ? null : value),
       });
-      return { ...row, inherits: true };
+      return { ...row, inherits: true, overridden: parameter.overridden, onReset: () => setDefault(parameter.name, null) };
     }),
     ...conflicts.map((conflict): PropertyRow => ({
       id: `system-parameter-conflict-${conflict.name}`,

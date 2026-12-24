@@ -37,6 +37,8 @@ export function PrefabRootTransformGrid({
     .filter((row) => row.id === scaleRowId)
     .map((row) => ({
       ...row,
+      // A Prefab has no parent to follow: its Scale only has a default.
+      inherits: kind === "class",
       description: kind === "class"
         ? "Scales the components of every actor of this Class, placed or spawned; an actor's own Scale multiplies on top."
         : "Scales the components of every placed copy of this Prefab; a copy's own Scale multiplies on top.",
