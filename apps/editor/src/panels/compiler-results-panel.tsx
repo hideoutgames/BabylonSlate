@@ -53,6 +53,7 @@ import { actorTransformDiagnostics } from "../lib/actor-transform-diagnostics";
 import { asRecord } from "../lib/as-record";
 import { asContentRow, contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
 import { belongsToDocument } from "../lib/graph-diagnostics-scope";
+import { diagnosticSource } from "../lib/open-errors";
 import { PROJECT_FILES_GRAPH_ID, projectPathDiagnostics, projectRootFilePaths } from "../lib/project-path-diagnostics";
 import { runtimeValueContext } from "../lib/runtime-document-values";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
@@ -363,18 +364,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
       // Another asset's row (Play or Compile reported it here). A tap shows its
       // details; Open opens that asset at the node, as a Session Report row does.
       if (open) {
-        void openSessionSource({
-          severity: d.severity,
-          code: d.code,
-          message: d.message,
-          assetGuid: d.assetGuid || parseDocumentId(d.graphId)?.path,
-          graphId: d.graphId,
-          nodeId: d.nodeId,
-          bodyLine: d.bodyLine,
-          actorId: d.actorId,
-          componentId: d.componentId,
-          memberId: d.memberId,
-        });
+        void openSessionSource(diagnosticSource(d));
       } else {
         void focusDiagnosticNode(focusHost, d);
       }

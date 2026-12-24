@@ -163,6 +163,8 @@ Warnings never block Play. A loop that never ends, in a graph or a [Code](code.m
 
 Play also lists the warnings of every class it compiled in the **Compiler Results** of the document you played from, grouped by class. Tap one to see its details; double-tap it, or choose **Open** from its menu, to open that class at the node. Each open document keeps its results while you work in another, so you can go through them one by one; the next Play or Compile replaces them. A problem you fix in a class's graph, such as a required input you set, also leaves the results you played from; the problems that remain stay until the next Play.
 
+A red number on **Play**, and **Errors** in the status bar, count the errors of every open document, each once. Point at either to see which assets they are in; press the number in the status bar to open the first one, starting with the document you are in. A document counts once you have opened it since the project loaded, and an asset you have not opened counts only after Play has reported it. The number does not stop you from playing.
+
 To see a class run, start a Simulation with the class open: the nodes that run light up for the object you pick, and pins show their last values ([Watch a graph run](../debugging/index.md#watch-a-graph-run)). Behaviour Trees and Animation Graphs can be watched the same way.
 
 Results you may meet while wiring:

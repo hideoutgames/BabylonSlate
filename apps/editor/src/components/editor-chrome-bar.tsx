@@ -122,6 +122,7 @@ import { SettingsModal } from "./settings-modal";
 import { PackagingDialog } from "./packaging-dialog";
 import { useProvideProjectSettingsOpener } from "./project-settings-opener";
 import { GlobalSearchDialog } from "./global-search-dialog";
+import { useOpenErrors } from "../lib/open-errors";
 import { useIsFeatureTestProject } from "../lib/use-is-feature-test-project";
 import { gitBenchmarkAvailable } from "../lib/git-benchmark-hook";
 import { useAppSettings, useDebugMode } from "../context/app-settings-context";
@@ -428,6 +429,7 @@ export function EditorChromeBar({
     });
   }, [openSessionSource]);
   const { errorCount, setDiagnostics } = useValidation();
+  const openErrors = useOpenErrors();
   const [settingsScope, setSettingsScope] = useState<
     "project" | "engine" | null
   >(null);
@@ -1159,6 +1161,7 @@ export function EditorChromeBar({
                           ? "Wait for the scene to finish loading"
                           : undefined
                     }
+                    aria-describedby={openErrors.summary ? "play-errors" : undefined}
                     aria-keyshortcuts={playChord ? ariaKeyShortcuts(playChord) : undefined}
                     disabled={!playEnabled}
                     onClick={launchPlay}
@@ -1171,19 +1174,23 @@ export function EditorChromeBar({
                   : phone && previewBuild
                     ? "Build"
                     : playChromeLaunchLabel(previewBuild)}
-                {errorCount > 0 ? (
+                {openErrors.summary ? <>
                   <span
                     className="flex h-4 min-w-4 items-center justify-center rounded-sm bg-destructive px-1 text-[10px] font-semibold tabular-nums text-destructive-foreground"
                     data-testid="play-error-badge"
                   >
-                    {errorCount > 9 ? "9+" : errorCount}
+                    {openErrors.count > 9 ? "9+" : openErrors.count}
                   </span>
-                ) : null}
+                  <span id="play-errors" className="sr-only">{openErrors.summary}</span>
+                </> : null}
               </TooltipTrigger>
               {(simulating ? simulationUnavailableReason === null : canPlay) && !sceneViewportLoading ? (
-                <TooltipContent>
-                  {simulating ? "Simulate" : phone && previewBuild ? "Build" : playChromeLaunchLabel(previewBuild)}
-                  <ShortcutKeys chord={playChord} decorative />
+                <TooltipContent className={openErrors.summary ? "flex-col items-start gap-1" : undefined}>
+                  <span className="flex items-center gap-2.5">
+                    {simulating ? "Simulate" : phone && previewBuild ? "Build" : playChromeLaunchLabel(previewBuild)}
+                    <ShortcutKeys chord={playChord} decorative />
+                  </span>
+                  {openErrors.summary ? <span>{openErrors.summary}</span> : null}
                 </TooltipContent>
               ) : null}
             </Tooltip>

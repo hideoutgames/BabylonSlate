@@ -91,6 +91,35 @@ describe("ValidationProvider", () => {
     expect(current.diagnostics).toEqual([]);
   });
 
+  it("lists the errors of every open tab once, the shown tab's first and then in tab order", () => {
+    let current!: ReturnType<typeof useValidation>;
+    function Probe() { current = useValidation(); return null; }
+    const view = (scopeKey: string, open: string[]) => (
+      <ValidationProvider scopeKey={scopeKey} retainScopeKeys={open}><Probe /></ValidationProvider>
+    );
+    const broken = (graph: string, nodeId: string, message = nodeId): Diagnostic => ({
+      severity: "error", code: "graph.missing_input", message, assetGuid: `guid-${graph}`, graphId: graph, nodeId,
+    });
+    const listed = () => current.openErrors.map(({ diagnostic, scopeKey }) => `${scopeKey}: ${diagnostic.message}`);
+    const { rerender } = render(view("scene", ["class", "scene", "other"]));
+    // Two rows of one code in one list that name no node are two errors.
+    const unnamed: Diagnostic = { ...pairingWarning("Play one"), severity: "error", actorId: undefined, componentId: undefined };
+    act(() => current.setDiagnostics([pairingWarning("Only a warning"), broken("class", "a", "Seen by Play"), unnamed, { ...unnamed, message: "Play two" }]));
+    rerender(view("other", ["class", "scene", "other"]));
+    act(() => current.setDiagnostics([broken("other", "z")]));
+    rerender(view("class", ["class", "scene", "other"]));
+    // Play already reported node a into the Scene's list.
+    act(() => current.setDiagnostics([broken("class", "a"), broken("class", "b")]));
+    expect(listed()).toEqual(["class: a", "class: b", "scene: Play one", "scene: Play two", "other: z"]);
+    expect(current.errorCount).toBe(2);
+    rerender(view("other", ["class", "scene", "other"]));
+    expect(listed()).toEqual(["other: z", "class: a", "class: b", "scene: Play one", "scene: Play two"]);
+    expect(current.errorCount).toBe(1);
+    // Closing the Class leaves the row Play still lists for the Scene.
+    rerender(view("other", ["scene", "other"]));
+    expect(listed()).toEqual(["other: z", "scene: Seen by Play", "scene: Play one", "scene: Play two"]);
+  });
+
   it("carries an explicit navigation target and body line into its destination only", () => {
     let current!: ReturnType<typeof useValidation>;
     function Probe() { current = useValidation(); return null; }

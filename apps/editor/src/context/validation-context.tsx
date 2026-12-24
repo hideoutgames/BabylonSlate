@@ -21,13 +21,42 @@ export type DiagnosticsUpdate = {
 /** A row as a live check and Play both report it, whichever list holds it. */
 const settledRowKey = (entry: Diagnostic) => `${entry.code}\u0000${entry.nodeId ?? entry.memberId ?? ""}\u0000${entry.pinId ?? ""}`;
 
+/** One problem, wherever it is listed: Play reports a Class's row into the Scene it started from too. */
+const errorKey = (entry: Diagnostic) =>
+  [entry.assetGuid, entry.graphId, settledRowKey(entry), entry.actorId, entry.componentId, entry.bodyLine].join("\u0000");
+
+/** An error, and the document whose list holds it. */
+export type OpenError = { diagnostic: Diagnostic; scopeKey: string };
+
+/** The errors of these lists, each once. Rows one list repeats under one key (they name no node) stay separate errors. */
+function errorsOf(lists: Iterable<readonly [scopeKey: string, diagnostics: readonly Diagnostic[]]>): OpenError[] {
+  const listed = new Map<string, number>();
+  const errors: OpenError[] = [];
+  for (const [scopeKey, diagnostics] of lists) {
+    const here = new Map<string, number>();
+    for (const diagnostic of diagnostics) {
+      if (diagnostic.severity !== "error") continue;
+      const key = errorKey(diagnostic);
+      const count = (here.get(key) ?? 0) + 1;
+      here.set(key, count);
+      if (count <= (listed.get(key) ?? 0)) continue;
+      listed.set(key, count);
+      errors.push({ diagnostic, scopeKey });
+    }
+  }
+  return errors;
+}
+
 type ValidationContextValue = {
   diagnostics: Diagnostic[];
   setDiagnostics: (d: Diagnostic[], update?: DiagnosticsUpdate) => void;
   focusDiagnostic: Diagnostic | null;
   /** A destination preserves explicit navigation across the next document switch. */
   setFocusDiagnostic: (d: Diagnostic | null, destinationScopeKey?: string) => void;
+  /** The active document's own errors. */
   errorCount: number;
+  /** The errors of every open document, each once: the active document's first, then in tab order. */
+  openErrors: OpenError[];
 };
 
 const ValidationContext = createContext<ValidationContextValue | null>(null);
@@ -157,6 +186,11 @@ export function ValidationProvider({
       return { ...current, slots };
     });
   }, [retainKey]);
+  const { slots } = state;
+  const openErrors = useMemo(() => {
+    const open = retainKey === undefined ? [...slots.keys()] : retainKey.split("\u0000");
+    return errorsOf([key, ...open.filter((entry) => entry !== key)].map((entry) => [entry, slots.get(entry)?.diagnostics ?? NO_DIAGNOSTICS] as const));
+  }, [key, retainKey, slots]);
   const value = useMemo(
     () => ({
       diagnostics,
@@ -164,8 +198,9 @@ export function ValidationProvider({
       focusDiagnostic,
       setFocusDiagnostic,
       errorCount: diagnostics.filter((d) => d.severity === "error").length,
+      openErrors,
     }),
-    [diagnostics, focusDiagnostic, setDiagnostics, setFocusDiagnostic],
+    [diagnostics, focusDiagnostic, openErrors, setDiagnostics, setFocusDiagnostic],
   );
   return <ValidationContext.Provider value={value}>{children}</ValidationContext.Provider>;
 }

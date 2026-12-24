@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS } from "@haptic/core";
 import { SyncError } from "@haptic/source-control";
 import { MemoryStorageAdapter } from "@haptic/vfs";
+import type { Diagnostic } from "@haptic/scripting";
 import type { OpenDocument } from "../services/document-service";
 import { SourceControlSyncService } from "../services/source-control-sync";
 import { INTEGRATED_REPOSITORY, integratedSync } from "../testing/integrated-sync";
@@ -18,6 +19,9 @@ const state = vi.hoisted(() => ({
   setActiveDocument: vi.fn(),
   activeDocumentId: null as string | null,
   openDocuments: [] as OpenDocument[],
+  openErrors: [] as { diagnostic: Diagnostic; scopeKey: string }[],
+  openSessionSource: vi.fn(),
+  activateDockPanel: vi.fn(),
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
@@ -29,9 +33,16 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   recoveryAvailable: state.recoveryAvailable,
   journalPaused: state.journalPaused,
   setActiveDocument: state.setActiveDocument,
+  activateDockPanel: state.activateDockPanel,
   ...(state.sync ? { sourceControlSync: state.sync } : {}),
 })));
-vi.mock("../context/validation-context", () => ({ useValidation: () => ({ errorCount: 0 }) }));
+vi.mock("../context/validation-context", () => ({ useValidation: () => ({ openErrors: state.openErrors }) }));
+vi.mock("../context/play-context", () => ({
+  usePlay: () => ({
+    openSessionSource: state.openSessionSource,
+    reportLocationSources: { findAsset: (ref: string) => (ref === "hero" ? { guid: "hero", path: "assets/Hero.class.hasset", name: "FT_Hero", type: "Class" } : undefined) },
+  }),
+}));
 vi.mock("../shell/use-platform-layout", () => ({ usePhoneLayout: () => false }));
 vi.mock("../lib/build-identity", () => ({ getBuildLabel: () => "test" }));
 
@@ -45,6 +56,9 @@ afterEach(() => {
   state.setActiveDocument.mockClear();
   state.activeDocumentId = null;
   state.openDocuments = [];
+  state.openErrors = [];
+  state.openSessionSource.mockReset();
+  state.activateDockPanel.mockClear();
 });
 
 function renderIntegrated() {
@@ -56,6 +70,35 @@ function renderIntegrated() {
 }
 
 describe("EditorStatusBar", () => {
+  const openErrors = () => screen.getByRole("button", { name: /Error/ });
+  const missingInput: Diagnostic = { severity: "error", code: "graph.missing_input", message: "Missing input", assetGuid: "hero", graphId: "graph:hero", nodeId: "n1" };
+
+  it("counts every open tab's errors, says where they are, and opens the first one when pressed", async () => {
+    state.openErrors = [
+      { diagnostic: missingInput, scopeKey: "scene" },
+      { diagnostic: { ...missingInput, nodeId: "n2" }, scopeKey: "scene" },
+    ];
+    state.openSessionSource.mockResolvedValue({ opened: true });
+    render(<EditorStatusBar />);
+    expect(openErrors().textContent).toBe("2 Errors");
+    expect(openErrors().title).toBe("2 errors in FT_Hero");
+    await act(async () => { fireEvent.click(openErrors()); });
+    expect(state.openSessionSource).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ assetGuid: "hero", nodeId: "n1", message: "Missing input" }));
+    expect(state.setActiveDocument).not.toHaveBeenCalled();
+  });
+
+  it("shows the Compiler Results that list an error with nothing to open", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => { run(0); return 1; });
+    state.openErrors = [{ diagnostic: { ...missingInput, assetGuid: "gone" }, scopeKey: "scene" }];
+    state.openSessionSource.mockResolvedValue({ opened: false, message: "The asset this entry names is no longer in the project." });
+    render(<EditorStatusBar />);
+    expect(openErrors().textContent).toBe("1 Error");
+    await act(async () => { fireEvent.click(openErrors()); });
+    expect(state.setActiveDocument).toHaveBeenCalledWith("scene");
+    expect(state.activateDockPanel).toHaveBeenCalledWith("compiler-results");
+    vi.restoreAllMocks();
+  });
+
   it("reads saved when nothing is waiting, without naming the open document", () => {
     render(<EditorStatusBar />);
     expect(screen.getByRole("status").textContent).toBe("All Changes Saved");
