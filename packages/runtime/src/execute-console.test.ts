@@ -119,7 +119,7 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
       expect(commands.filter((command) => command.type === "setScalability")).toHaveLength(4);
       expect(commands.at(-1)).toMatchObject({ type: "setScalability", transaction: { overrides: {} } });
       // Back to the Scalability the session started with: here the default, Medium.
-      expect(runtime.executeConsoleCommand("quality resolution").output).toBe('quality resolution medium {"profile":"medium","preset":"medium","scale":0.85}');
+      expect(runtime.executeConsoleCommand("quality resolution").output).toBe("quality resolution medium\n  scale  0.85");
     } finally { runtime.stop(); }
   });
   it.each([0, -1])("follows the display by default and for framecap %s", (cap) => {
@@ -552,7 +552,7 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     expect(runtime.executeConsoleCommand("quality resolution scale 0.5").success).toBe(true);
     expect(commands.filter((command) => command.type === "setScalability")).toHaveLength(3);
     expect(commands.at(-1)).toMatchObject({ type: "setScalability", transaction: { overrides: { quality: { resolution: { scale: 0.5 } } } } });
-    expect(runtime.executeConsoleCommand("quality resolution").output).toContain('"scale":0.5');
+    expect(runtime.executeConsoleCommand("quality resolution").output).toBe("quality resolution custom (from low)\n  scale  0.5");
     expect(runtime.executeConsoleCommand("quality resolution scale 8").success).toBe(false);
     expect(commands.filter((command) => command.type === "setScalability")).toHaveLength(3);
     expect(runtime.executeConsoleCommand("volume").output).toBe("volume 0.25");

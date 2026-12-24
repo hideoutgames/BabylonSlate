@@ -24,6 +24,31 @@ import { applyScalabilityPatch, defaultScalabilitySettings, normalizeRenderSetti
 const DRAWN = { antiAliasing: "msaa2", occlusionCulling: true } as const;
 
 describe("rendering quality sessions", () => {
+  it("prints a group as a table of its settings, with what a Custom one started from", () => {
+    const session = new RenderingQualitySession(defaultScalabilitySettings());
+    expect(session.execute("textures").output).toBe([
+      "quality textures medium",
+      "  lodBias     0",
+      "  anisotropy  8",
+      "  byteBudget  768 MiB",
+    ].join("\n"));
+    expect(session.execute("geometry", "lod", "off").output).toBe([
+      "quality geometry custom (from medium)",
+      "  autoLod            off",
+      "  lodDistanceScale   1.25",
+      "  mirrorReflections  everything",
+    ].join("\n"));
+    expect(session.execute("resolution", "low").output).toBe("quality resolution low\n  scale  0.75");
+  });
+
+  it("prints every group under its own heading, with the values in one column", () => {
+    const lines = new RenderingQualitySession(defaultScalabilitySettings()).execute().output.split("\n");
+    expect(lines.filter((line) => !line.startsWith("  "))).toEqual(QUALITY_GROUPS.map((group) => `quality ${group} medium`));
+    const settings = lines.filter((line) => line.startsWith("  "));
+    expect(new Set(settings.map((line) => /^ {2}\S+ +/.exec(line)![0].length)).size).toBe(1);
+    expect(lines.join("\n")).not.toMatch(/[{}":]/);
+  });
+
   it("replaces the complete shadow category including a saved Manual budget when applying presets", () => {
     const session = new RenderingQualitySession({
       shadows: { distance: 60000, maxLocalLights: 9 },
@@ -149,7 +174,7 @@ describe("rendering quality sessions", () => {
     const session = new RenderingQualitySession({
       shadows: { distance: 321, mapSize: 512 },
     });
-    expect(session.execute("shadows").output).toContain('"distance":321');
+    expect(session.execute("shadows").output).toMatch(/^ {2}distance +321$/m);
     expect(session.execute("shadows").output).toContain("custom");
   });
   it("preserves the Manual number only when toggling mode, and resets it on a tier selection", () => {

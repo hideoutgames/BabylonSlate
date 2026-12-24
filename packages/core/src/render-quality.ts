@@ -858,18 +858,28 @@ export class RenderingQualitySession {
           ...qualitySettingPatch(group, this.overrides[group] ?? {}),
         };
     }
-    const effective = this.effective();
-    const groups = group ? [group] : QUALITY_GROUPS;
-    return {
-      success: true,
-      output: groups
-        .map(
-          (key) =>
-            `quality ${key} ${qualityGroupLabel(effective, key)} ${JSON.stringify(effective[key])}`,
-        )
-        .join("\n"),
-    };
+    return { success: true, output: qualityTable(this.effective(), group ? [group] : QUALITY_GROUPS) };
   }
+}
+
+/** What the console prints for `groups`: a heading with each one's level, then its settings, values in one column. */
+function qualityTable(effective: EffectiveRenderingQuality, groups: readonly QualityGroup[]): string {
+  const settings = groups.map((group) => Object.entries(effective[group]).filter(([name]) => name !== "preset" && name !== "profile"));
+  const width = Math.max(...settings.flat().map(([name]) => name.length));
+  return groups.flatMap((group, index) => {
+    const level = qualityGroupLabel(effective, group);
+    const base = level === "custom" ? effective[group].profile : undefined;
+    return [
+      `quality ${group} ${level}${base ? ` (from ${base})` : ""}`,
+      ...settings[index]!.map(([name, value]) => `  ${name.padEnd(width)}  ${qualityValueText(name, value)}`),
+    ];
+  }).join("\n");
+}
+
+function qualityValueText(name: string, value: unknown): string {
+  if (typeof value === "boolean") return value ? "on" : "off";
+  if (name === "byteBudget" && typeof value === "number") return `${Math.round(value / MIB)} MiB`;
+  return String(value);
 }
 
 /**
