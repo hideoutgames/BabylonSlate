@@ -576,7 +576,7 @@ export function PinListEditor({
                       onChange(patchRow(rows, row.id, { enumValues }))
                     }
                     title="Enum Values"
-                    addPlaceholder="Value"
+                    addPlaceholder="value"
                     addLabel="Add Value"
                     data-testid={`${testIdPrefix}-${row.id}-enum-values`}
                   />

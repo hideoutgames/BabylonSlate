@@ -53,7 +53,7 @@ export function NamedListEditor({
   onChange,
   title,
   itemLabel = "Name",
-  addPlaceholder = "Name",
+  addPlaceholder = "name",
   addLabel = "Add",
   uniqueNames = false,
   checkName,
