@@ -8,6 +8,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { ISmartArrayLike, SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { Node } from "@babylonjs/core/node";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import type { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
@@ -35,16 +36,17 @@ import { setTransparentBlendKeys } from "./transparent-depth-pre-pass";
  *
  * What changes is heard, not compared, except where nothing can hear it:
  * - World matrices: before the list is read, each drawable mesh's `computeWorldMatrix()` is called, as Babylon's mesh
- *   loop calls it. It is Babylon's own test (the mesh's and its ancestors' dirty flags and parent links), so a write of
- *   any kind, by any writer, is caught, and exactly the moved meshes (and the descendants they move) are recomputed.
- *   Each recompute notes `Transform` in the render change journal.
+ *   loop calls it, unless it would recompute nothing (`settled`, Babylon's own test: the mesh's and its ancestors' dirty
+ *   flags and parent links, an ancestor's asked once for all it holds). So a write of any kind, by any writer, is caught,
+ *   and exactly the moved meshes (and the descendants they move) are recomputed. Each recompute notes `Transform` in the
+ *   render change journal.
  * - The render change journal (all kinds): a mesh it names is read again. `Transform` moves its frustum answer and its
  *   distance to the camera; `Style` alone changes nothing here (a style that crosses full opacity marks the readiness
  *   revision); any other kind asks its readiness again too.
  * - The drawable list's rebuilds (members added, removed or reordered), the readiness revision, the reveal revision,
  *   the camera (view, projection, eye, layer mask) and the renderer's and groups' settings: each reads what it moves.
- * - Polled every frame, as no write point reaches them: each drawable mesh's `alphaIndex`, rendering group, layer mask,
- *   `alwaysSelectAsActiveMesh` and alpha-test sort keys (`compareAlphaTestDraws`: sorting metadata and name), and each
+ * - Polled every frame, as no write point reaches them: each drawable mesh's `alphaIndex` and `alwaysSelectAsActiveMesh`,
+ *   the alpha-test sort keys (`compareAlphaTestDraws`: sorting metadata and name) of one that draws alpha-tested, and each
  *   drawing mesh's submeshes, their Materials and which list each Material puts them in (blending, alpha testing, depth
  *   pre-pass). A mesh the journal cannot hear (`journalFollows` false) and one that was not ready are read again every
  *   frame, as Babylon asks them every frame.
@@ -180,9 +182,9 @@ interface Entry {
   own: LayerDrawListFallback | null;
   /** Read again every frame: the journal cannot hear its writes. */
   polled: boolean;
+  /** Whether it draws alpha-tested, in the list its sorting metadata and name order. */
+  sorted: boolean;
   alphaIndex: number;
-  group: number;
-  layerMask: number;
   always: boolean;
   sortGroup: unknown;
   sortLayer: unknown;
@@ -201,6 +203,42 @@ interface List {
 }
 
 const NO_CANDIDATES: AbstractMesh[] = [];
+
+/** What Babylon's `computeWorldMatrix` and `isSynchronized` read of a node (9.40 internals). */
+type Posed = {
+  computeWorldMatrix(): unknown;
+  _isSynchronized: unknown;
+  _isDirty: boolean;
+  _isWorldMatrixFrozen: boolean;
+  _billboardMode: number;
+  _infiniteDistance: boolean;
+  _position: Dirtied; _rotation: Dirtied; _scaling: Dirtied;
+  _rotationQuaternion: Dirtied | null | undefined;
+  _cache: { billboardMode: number; pivotMatrixUpdated: boolean; worldMatrixCamera: unknown };
+  _parentNode: Posed | null | undefined;
+  _parentUpdateId: number;
+  _childUpdateId: number;
+};
+type Dirtied = { _isDirty: boolean };
+const poses = TransformNode.prototype as unknown as Pick<Posed, "_isSynchronized" | "computeWorldMatrix">;
+
+/** Babylon's test of a node's own pose (`TransformNode._isSynchronized`), false for one that asks more (a billboard's own). */
+function ownPoseSettled(node: Posed): boolean {
+  const cache = node._cache;
+  return node._isSynchronized === poses._isSynchronized && !node._position._isDirty && !node._scaling._isDirty && !node._rotation._isDirty &&
+    !node._rotationQuaternion?._isDirty && node._billboardMode === 0 && cache.billboardMode === 0 && !cache.pivotMatrixUpdated && !node._infiniteDistance;
+}
+
+/** Whether a node and all it is under hold the world matrices last computed for them (Babylon's `isSynchronized`). */
+function settled(node: Posed): boolean {
+  for (let at = node; ;) {
+    if (!ownPoseSettled(at)) return false;
+    const parent = at._parentNode;
+    if (!parent) return true;
+    if (parent._isDirty || at._parentUpdateId !== parent._childUpdateId) return false;
+    at = parent;
+  }
+}
 
 /** One Scene Layer's retained draw list (see the module comment). */
 export class LayerDrawList {
@@ -344,9 +382,21 @@ export class LayerDrawList {
     }
     const camera = this.camera() as CameraInternals;
     const meshes = layerDrawableMeshes(this.scene) ?? NO_CANDIDATES;
-    // Babylon's own test for every drawable mesh: the moved ones (and what they move) are recomputed, as its mesh loop
-    // would, and the journal hears them.
-    for (let index = 0; index < meshes.length; index += 1) meshes[index]!.computeWorldMatrix();
+    // The moved meshes (and what they move) are recomputed, as Babylon's mesh loop would, and the journal hears them.
+    /** The last ancestor found settled, which its other children need not ask again. */
+    let holder: Posed | null = null;
+    for (let index = 0; index < meshes.length; index += 1) {
+      const node = meshes[index]! as unknown as Posed, parent = node._parentNode;
+      if (node._isWorldMatrixFrozen && !node._isDirty && node.computeWorldMatrix === poses.computeWorldMatrix) continue;
+      if (!node._isDirty && node.computeWorldMatrix === poses.computeWorldMatrix && node._cache.worldMatrixCamera === undefined && ownPoseSettled(node) &&
+        (!parent || (!parent._isDirty && node._parentUpdateId === parent._childUpdateId && (parent === holder || settled(parent))))) {
+        holder = parent ?? null;
+        continue;
+      }
+      node.computeWorldMatrix();
+      // It may have recomputed ancestors, and an observer of it moved others.
+      holder = null;
+    }
     this.update(renderer, camera, meshes);
     const blocked = this.firstBlocker();
     if (blocked) {
@@ -546,7 +596,7 @@ export class LayerDrawList {
   private create(renderer: ObjectRenderer, mesh: AbstractMesh): Entry {
     const entry: Entry = {
       mesh, ready: false, member: false, posed: false, subMeshes: [], parts: [], blocker: null, own: null, polled: !journalFollows(mesh),
-      alphaIndex: 0, group: 0, layerMask: 0, always: false, sortGroup: undefined, sortLayer: undefined, ordinal: undefined, name: "",
+      sorted: false, alphaIndex: 0, always: false, sortGroup: undefined, sortLayer: undefined, ordinal: undefined, name: "",
       seen: this.stamp,
     };
     if (entry.polled) this.polled.add(entry);
@@ -632,6 +682,7 @@ export class LayerDrawList {
     entry.member = entry.posed && this.inView(mesh);
     entry.parts.length = 0;
     entry.blocker = entry.own = null;
+    entry.sorted = false;
     if (!entry.member) return;
     entry.blocker = entry.own = meshBlocker(mesh);
     const manager = (renderer as unknown as RendererInternals)._renderingManager;
@@ -644,6 +695,7 @@ export class LayerDrawList {
       const depth = !blends && material.needDepthPrePass && !group.disableDepthPrePass;
       if (depth) entry.blocker ??= "depthPrePass";
       const kind = blends ? BLENDED : tests ? ALPHA_TEST : OPAQUE;
+      if (kind === ALPHA_TEST) entry.sorted = true;
       entry.parts.push({ subMesh, material, key: mesh.renderingGroupId * 4 + kind, blends, tests, depth: material.needDepthPrePass, seq: -1, at: -1 });
     }
     if (entry.blocker) this.blocked += 1;
@@ -653,8 +705,6 @@ export class LayerDrawList {
   private keepPolled(entry: Entry): void {
     const mesh = entry.mesh, metadata = mesh.metadata as SortMetadata;
     entry.alphaIndex = mesh.alphaIndex;
-    entry.group = mesh.renderingGroupId;
-    entry.layerMask = mesh.layerMask;
     entry.always = mesh.alwaysSelectAsActiveMesh;
     entry.name = mesh.name;
     entry.sortGroup = metadata?.sortingGroupId;
@@ -664,10 +714,13 @@ export class LayerDrawList {
 
   /** Compares what no write point notes with what `entry` last read; a difference reads it again. */
   private poll(renderer: ObjectRenderer, entry: Entry): void {
-    const mesh = entry.mesh, metadata = mesh.metadata as SortMetadata;
-    let changed = entry.layerMask !== mesh.layerMask || entry.always !== mesh.alwaysSelectAsActiveMesh || entry.group !== mesh.renderingGroupId;
-    let order = entry.alphaIndex !== mesh.alphaIndex || entry.name !== mesh.name || entry.sortGroup !== metadata?.sortingGroupId ||
-      entry.sortLayer !== metadata?.sortingLayerKey || entry.ordinal !== metadata?.tilemapLayer?.ordinal;
+    const mesh = entry.mesh;
+    let changed = entry.always !== mesh.alwaysSelectAsActiveMesh, order = entry.alphaIndex !== mesh.alphaIndex;
+    if (entry.sorted && !order) {
+      const metadata = mesh.metadata as SortMetadata;
+      order = entry.name !== mesh.name || entry.sortGroup !== metadata?.sortingGroupId || entry.sortLayer !== metadata?.sortingLayerKey ||
+        entry.ordinal !== metadata?.tilemapLayer?.ordinal;
+    }
     if (entry.member) {
       const subMeshes = mesh.subMeshes, kept = entry.subMeshes;
       // Instances, LOD levels, a skeleton, edges or a shown box: work Babylon's preparation does, set unheard.

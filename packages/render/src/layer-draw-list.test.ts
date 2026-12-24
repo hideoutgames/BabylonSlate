@@ -1,8 +1,9 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -166,6 +167,11 @@ describe("layer draw list", () => {
     expect(blended(frames())).toEqual(["q0", "q2"]);
     q1.visibility = 1;
     expect(blended(frames())).toEqual(["q0", "q1", "q2"]);
+    // Out of the camera's layers, then back.
+    q1.layerMask = 0;
+    expect(blended(frames())).toEqual(["q0", "q2"]);
+    q1.layerMask = q0.layerMask;
+    expect(blended(frames())).toEqual(["q0", "q1", "q2"]);
     // A style that turns opaque keeps its place: a layer's 2D visuals all sort in one blended list (its paint order).
     applyOverlayVisualStyle(q1, { tint: [0.2, 0.3, 0.5, 1] });
     const lists = frames();
@@ -216,6 +222,60 @@ describe("layer draw list", () => {
     b.parent = other;
     frames();
     expect(batchedX(scene)).toEqual([-7, 12]);
+    // An ancestor two up, of several children whose own poses did not change.
+    const base = new TransformNode("base", scene);
+    b.parent = root;
+    root.parent = base;
+    frames();
+    expect(batchedX(scene)).toEqual([-7, 5]);
+    base.position.x = 100;
+    a.position.x = -3;
+    root.position.x = 0;
+    base.position.x = 3;
+    frames();
+    expect(batchedX(scene)).toEqual([-3, 7]);
+    base.rotationQuaternion = Quaternion.Identity();
+    frames();
+    // Turned in place, then moved and computed by someone else before the frame.
+    base.rotationQuaternion.copyFrom(Quaternion.RotationAxis(Vector3.Forward(), Math.PI));
+    frames();
+    expect(batchedX(scene)).toEqual([-1, 9]);
+    base.position.x = 2;
+    base.computeWorldMatrix();
+    frames();
+    expect(batchedX(scene)).toEqual([-2, 8]);
+    base.position.x = 3;
+    // Its own turn, a pivot, and a frozen matrix, which holds until it is freed.
+    b.freezeWorldMatrix();
+    base.position.x = 4;
+    frames();
+    expect(batchedX(scene)).toEqual([-1, 10]);
+    b.unfreezeWorldMatrix();
+    frames();
+    expect(batchedX(scene)).toEqual([0, 10]);
+    a.rotation.z = Math.PI;
+    frames();
+    expect(batchedX(scene)).toEqual([0, 10]);
+    a.setPivotPoint(new Vector3(1, 0, 0));
+    frames();
+    expect(batchedX(scene)).toEqual([0, 6]);
+  });
+
+  it("asks a billboard itself, whose pose also follows the camera", async () => {
+    let q0!: Mesh, q1!: Mesh;
+    const { frames, compositor } = await layer((scene) => {
+      q0 = quad(scene, "q0", -3, 0);
+      q1 = quad(scene, "q1", 3, 0);
+    });
+    q0.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    frames(2);
+    /** How often its world matrix was computed. */
+    const computed = (mesh: AbstractMesh) => (mesh as unknown as { _childUpdateId: number })._childUpdateId;
+    const [turned, still] = [computed(q0), computed(q1)];
+    compositor.setCamera("hud", { x: 0, y: 0, rotation: 30, zoom: 1 });
+    frames();
+    expect(computed(q0)).toBeGreaterThan(turned);
+    expect(computed(q1)).toBe(still);
   });
 
   it("takes Babylon's full path for a frame it cannot represent, and counts why", async () => {

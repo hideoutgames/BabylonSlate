@@ -97,8 +97,21 @@ export function disableOverlayClipScissor(engine: AbstractEngine): void {
   engine.disableScissor();
 }
 
+/** A rectangle of pixels in the bound target, from its bottom left. */
+export interface PixelRect { x: number; y: number; width: number; height: number }
+
+const scratchScissor: PixelRect = { x: 0, y: 0, width: 0, height: 0 };
+
 /** Scissors the next draws of `scene` to `clip`'s projected rectangle; false when nothing was enabled (no camera). */
 export function enableOverlayClipScissor(scene: Scene, clip: OverlayLayoutRect): boolean {
+  if (!overlayClipPixels(scene, clip, scratchScissor)) return false;
+  const { x, y, width, height } = scratchScissor;
+  scene.getEngine().enableScissor(x, y, width, height);
+  return true;
+}
+
+/** Writes the pixels `clip`'s scissor leaves of the bound target into `into`; false when it sets none (no camera). */
+export function overlayClipPixels(scene: Scene, clip: OverlayLayoutRect, into: PixelRect): boolean {
   const camera = scene.activeCamera;
   if (!camera) return false;
   const engine = scene.getEngine(), width = engine.getRenderWidth(), height = engine.getRenderHeight();
@@ -117,7 +130,7 @@ export function enableOverlayClipScissor(scene: Scene, clip: OverlayLayoutRect):
   const bottom = Math.max(top, Math.min(height, Math.ceil(maxY)));
   const empty = clip.width <= 0 || clip.height <= 0;
   // Babylon's scissor uses a bottom-left origin.
-  engine.enableScissor(empty ? 1 : x, height - bottom, empty ? 0 : right - x, empty ? 0 : bottom - top);
+  into.x = empty ? 1 : x; into.y = height - bottom; into.width = empty ? 0 : right - x; into.height = empty ? 0 : bottom - top;
   return true;
 }
 
