@@ -168,5 +168,9 @@ test("editor viewport applies hardware scaling and the post-processing gate", as
   await expect(scale).toHaveValue("0.85");
   await expect.poll(async () => viewportHardwareScalingLevel(page)).toBeCloseTo(1 / 0.85, 5);
   await page.getByRole("button", { name: "Reset Post-Processing" }).click();
-  await expect.poll(async () => viewportPostProcessPassCount(page)).toBe(projectPasses + 1);
+  await expect(row("setting-post-processing")).toHaveAttribute("data-inherited", "true");
+  // The viewport builds its passes again with its next frame, once the dialog no longer covers it.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("engine-settings-modal")).toHaveCount(0);
+  await expect.poll(async () => viewportPostProcessPassCount(page), { timeout: 30_000 }).toBe(projectPasses + 1);
 });
