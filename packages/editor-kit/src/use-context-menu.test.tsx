@@ -235,6 +235,8 @@ describe("useContextMenu", () => {
     await advancePastLongPress();
     const backdrop = getByTestId("context-menu-backdrop");
     dispatchPointerEvent(target, "pointerup", ORIGIN);
+    // The browser's mouse press for the lifted finger takes no focus from the menu, whose keys (Escape, arrows) need it.
+    expect(fireEvent.mouseDown(backdrop, { detail: 1 })).toBe(false);
     fireEvent.click(backdrop, { detail: 1 });
     expect(state()).toBe("open");
 

@@ -90,6 +90,9 @@ describe("filterSceneAssets", () => {
     expect(search("GAMEPLAY")).toEqual(["Door", "Locked Door"]);
     expect(search("props kit")).toEqual(["Cone"]);
     expect(search("tilemap")).toEqual(["Level"]);
+    // The folder as the panel shows it, though a part of Content alone, where every folder is, finds nothing.
+    expect(search("Content/props")).toEqual(["Crate", "Stack"]);
+    expect(search("content")).toEqual([]);
   });
 });
 

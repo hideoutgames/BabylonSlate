@@ -27,6 +27,11 @@ export const DRAW_BATCH_TINT_KIND = "batchTint";
  */
 export const DRAW_BATCH_TEXEL_KIND = "batchTexel";
 /**
+ * The vertex attribute a batch of the unlit Material carries each member's alpha rule in (`unlitAlphaRule`): cutouts,
+ * opaque and blended draws of a Scene Layer's paint order, which all blend, share a draw.
+ */
+export const DRAW_BATCH_ALPHA_KIND = "batchAlpha";
+/**
  * The vertex attributes a batch of a text Material's glyphs carries each glyph's own values in: its rectangle on the
  * atlas, its rectangle in the text's Material space, and its span colour with its visibility.
  */

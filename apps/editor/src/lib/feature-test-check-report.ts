@@ -174,7 +174,7 @@ function layerBatchesText(stats: LayerBatches): string {
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : noun.endsWith("h") ? "es" : "s"}`;
   const alone = (Object.keys(ALONE_LABELS) as OverlayAloneReason[]).map((reason) => [stats.alone[reason], ALONE_LABELS[reason]] as const)
     .filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).map(([n, label]) => `${n} ${label}`).join(", ");
-  return `${count(stats.visuals, "visual")} in ${count(stats.draws, "draw")}; ${stats.batched} in ${count(stats.batches, "batch")}${alone ? `; alone: ${alone}` : ""}`;
+  return `${count(stats.visuals, "visual")} in ${count(stats.draws, "draw")}; ${stats.batched} in ${count(stats.batches, "batch")}${stats.uncovered ? `; ${stats.uncovered} out of sight, not drawn` : ""}${alone ? `; alone: ${alone}` : ""}`;
 }
 
 type LayerFrame = NonNullable<RenderDiagnostics["layerFrame"]>;

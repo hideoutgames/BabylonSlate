@@ -13,6 +13,7 @@ import {
   variableOverrideKey,
   variableOverrideMemberId,
 } from "@haptic/core";
+import { walkAncestry } from "@haptic/editor-kit";
 import {
   expandMeshMaterialOverrides,
   MESH_MATERIAL_KEYS,
@@ -25,6 +26,7 @@ import {
   PREFAB_PARENT_OVERRIDE,
   PREFAB_TRANSFORM_OVERRIDE,
 } from "./component-overrides";
+import { isEngineClassId } from "./engine-class-ids";
 import { cloneTransform, mergePrefabComponents } from "./prefab-preview";
 
 const IDENTITY_TRANSFORM = identitySerializedTransform();
@@ -303,7 +305,8 @@ export function syncActorComponentsFromPrefab(
 }
 
 const NO_SUPPRESSED_IDS: ReadonlySet<string> = new Set();
-const NO_TEMPLATE: readonly SerializedComponent[] = [];
+/** The template of a lineage without components: an instance keeps only its own. */
+export const NO_TEMPLATE: readonly SerializedComponent[] = [];
 
 function sameTransform(row: SerializedTransform | undefined, template: SerializedTransform | undefined): boolean {
   if (!row || Object.keys(row).length !== 3) return false;
@@ -466,6 +469,28 @@ export function mergedPrefabComponentsForClass(options: {
   ));
 }
 
+/**
+ * The project Classes `classId` is built from, itself first, when none of their graphs lists components; null when one
+ * does, or when the lineage is not known whole (a Class whose file is gone). `mergedPrefabComponentsForClass` has no
+ * template for such a lineage, but its instances can still hold rows from before (its first component undone, a new
+ * parent): once the graphs are known to be whole, instances follow `NO_TEMPLATE`. A closed Class's graph comes from its
+ * header, which can leave out what its file has, so `DocumentEditingService.syncPrefabInstances` reads those files first.
+ */
+export function componentlessLineage(options: {
+  classId: string;
+  parentOf: (classId: string) => string | null | undefined;
+  graphs: Readonly<Record<string, PrefabTemplateGraph | undefined>>;
+}): string[] | null {
+  const chain = walkAncestry(options.classId, (id) => options.parentOf(id) ?? null);
+  if (chain.at(-1) !== "Object") return null;
+  const classes = chain.filter((id) => !isEngineClassId(id));
+  const componentless = classes.length > 0 && classes.every((id) => {
+    const graph = options.graphs[id];
+    return graph !== undefined && !Array.isArray(graph.components);
+  });
+  return componentless ? classes : null;
+}
+
 export function prefabTemplatesByClassId(options: {
   classIds: readonly string[];
   parentOf: (classId: string) => string | null | undefined;
@@ -504,9 +529,10 @@ export function instanceTemplatesForDocuments(
       const key = prefabTemplateKey(actor);
       if (resolved.has(key)) continue;
       resolved.add(key);
+      const lineage = { classId: actor.classId, parentOf: sources.parentOf, graphs: sources.classGraphs };
       const template = actor.prefabGuid
         ? sources.prefabComponents(actor.prefabGuid)
-        : mergedPrefabComponentsForClass({ classId: actor.classId, parentOf: sources.parentOf, graphs: sources.classGraphs });
+        : mergedPrefabComponentsForClass(lineage) ?? (componentlessLineage(lineage) && NO_TEMPLATE);
       if (template) templates[key] = template;
     }
   }

@@ -14,6 +14,7 @@ import {
 import {
   contentBrowserMoveDialogTitle,
   contentBrowserSelectionMoves,
+  folderPathLabel,
   type MoveKind,
 } from "../lib/content-browser-helpers";
 import { FolderTreePicker } from "./folder-tree-picker";
@@ -123,7 +124,7 @@ export function ContentBrowserMoveDialog({
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{name}</p>
             <p className="truncate text-xs text-muted-foreground">
-              {currentFolderPath}
+              {folderPathLabel(currentFolderPath)}
             </p>
           </div>
         </div>
@@ -138,7 +139,7 @@ export function ContentBrowserMoveDialog({
           bodyRef={bodyRef}
         />
         <p className="text-sm text-muted-foreground" data-testid="content-browser-move-destination">
-          Destination: <span className="text-foreground">{destinationPath}</span>
+          Destination: <span className="text-foreground">{folderPathLabel(destinationPath)}</span>
         </p>
         {destinationProblem ? (
           <p className="text-xs text-muted-foreground" data-testid="content-browser-move-problem">

@@ -58,6 +58,11 @@ export type SessionReportNavigationResult =
   | { opened: false; message: string };
 
 export interface SessionReportNavigationHost {
+  /**
+   * Counts the sources opened. A newer one takes over from any still opening: several nodes that fail in one tick each
+   * open theirs, and opening a Scene or Scene Layer cancels the one before it.
+   */
+  openCount: { current: number };
   findAsset(ref: string): SessionReportAsset | undefined;
   /** The focus the editor holds now, read when a row is chosen. */
   currentFocus(): Diagnostic | null;
@@ -77,17 +82,20 @@ const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 /**
  * Focus a diagnostic's node. The graph frames a node when its focus changes, so
  * choosing the node the editor already holds (the same row again, after the view
- * moved) clears the focus and focuses it again on the next task.
+ * moved) clears the focus and focuses it again on the next task, unless a newer
+ * one took over in between (`superseded`).
  */
 export async function focusDiagnosticNode(
   host: Pick<SessionReportNavigationHost, "currentFocus" | "setFocusDiagnostic">,
   focus: Diagnostic,
   destinationScopeKey?: string,
+  superseded: () => boolean = () => false,
 ): Promise<void> {
   const held = host.currentFocus();
   if (focus.nodeId && held?.nodeId === focus.nodeId && held.assetGuid === focus.assetGuid) {
     host.setFocusDiagnostic(null);
     await nextTask();
+    if (superseded()) return;
   }
   host.setFocusDiagnostic(focus, destinationScopeKey);
 }
@@ -113,6 +121,8 @@ export async function navigateToSessionReportEntry(
     return { opened: false, message };
   }
 
+  const request = ++host.openCount.current;
+  const superseded = () => request !== host.openCount.current;
   const id = documentId(document);
   const focus: Diagnostic = {
     severity: entry.severity,
@@ -128,9 +138,12 @@ export async function navigateToSessionReportEntry(
     componentId: entry.componentId,
     memberId: entry.memberId,
   };
-  await focusDiagnosticNode(host, focus, id);
+  await focusDiagnosticNode(host, focus, id, superseded);
+  if (superseded()) return { opened: false, message: `${document.label} was not opened.` };
 
   const fail = (message: string): SessionReportNavigationResult => {
+    // The focus, the tab and the log belong to the newer one.
+    if (superseded()) return { opened: false, message };
     host.setFocusDiagnostic(null);
     host.log(message);
     return { opened: false, message };
@@ -141,6 +154,7 @@ export async function navigateToSessionReportEntry(
     return fail(`Could not open ${document.label}: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (!host.isDocumentOpen(id)) return fail(`${document.label} was not opened.`);
+  if (superseded()) return { opened: true };
   // A tab change that raced the open would leave the new tab in the background.
   host.setActiveDocument(id);
   // An Animation Graph's Graph or Animation Object panel brings itself forward for the node it holds.

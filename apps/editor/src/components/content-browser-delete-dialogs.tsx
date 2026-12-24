@@ -125,7 +125,8 @@ export function ContentBrowserDeleteDialogs({
       >
         <AlertDialogContent
           variant="destructive"
-          className="editor-dialog-large editor-dialog-delete flex flex-col gap-0 overflow-hidden p-0"
+          // `editor-dialog-delete` sets the width; the default size's maximum would cut it.
+          className="editor-dialog-large editor-dialog-delete flex flex-col gap-0 overflow-hidden p-0 data-[size=default]:max-w-none data-[size=default]:sm:max-w-none"
           initialFocus={deleteCancelRef}
           data-testid="content-browser-delete-dialog"
           data-has-references={deleteInboundRefs.length > 0}

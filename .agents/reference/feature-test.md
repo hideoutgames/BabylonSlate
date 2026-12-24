@@ -223,7 +223,7 @@ Rules: compare runs on the same machine, browser project and build only; never a
 Two opt-in unit benchmarks time the game worker's frame headless, without a renderer (`HAPTIC_TICK_BENCH=1 pnpm test <file>`; each file's header lists its variables). They report median, mean and per-phase times and never assert one: compare runs of one machine only, alternating the builds.
 
 - [`feature-test-tick-bench.test.ts`](../../apps/editor/src/services/feature-test-tick-bench.test.ts): every Feature Test scene, compiled and played as Play does.
-- [`tick-cost.bench.test.ts`](../../packages/runtime/src/tick-cost.bench.test.ts): one workload per subsystem at a scale a finished game has (moving actors, spawn and destroy churn, bodies, walkers, trigger ranges, a HUD, a HUD beside churn), where a cost that grows with the World shows long before the starter reaches it.
+- [`tick-cost.bench.test.ts`](../../packages/runtime/src/tick-cost.bench.test.ts): one workload per subsystem at a scale a finished game has (moving actors, spawn and destroy churn, bodies, walkers, trigger ranges, animated characters, a HUD, a HUD under one root, a HUD beside churn, a menu that opens), where a cost that grows with the World shows long before the starter reaches it.
 
 ### Fly-through route
 

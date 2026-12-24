@@ -7,7 +7,8 @@ import {
   waterWaveEnvelope,
 } from "./water";
 import {
-  evaluateWaterSpectrum, WATER_SPECTRUM_GRAVITY, waterFoamScale, waterFoamSpread, waterFoamThreshold, waterSpectrum, waterSpectrumUndrawnVariance,
+  evaluateWaterSpectrum, WATER_SPECTRUM_GRAVITY, WATER_SPECTRUM_PERIOD, WATER_SPECTRUM_PHYSICS_RATE, WATER_SPECTRUM_TURNS, waterFoamScale,
+  waterFoamSpread, waterFoamThreshold, waterSpectrum, WaterSpectrumField, WaterSpectrumModes, waterSpectrumUndrawnVariance,
 } from "./water-spectrum";
 import { UNITS_PER_METRE } from "./world-units";
 
@@ -359,6 +360,59 @@ describe("Spectrum water", () => {
     at(-300, 800, 9000);
     at(13, -7, 41.4);
     expect(at(13, -7, 41.37)).toEqual(first);
+  });
+
+  it("adds up the modes the physics grids hold, height, offset and rates alike", () => {
+    // A swell, whose waves are long next to a texel: the spline between texels adds little of its own.
+    const spectrum = waterSpectrum({ ...storm, waveHeight: 0 }), field = new WaterSpectrumField(spectrum), sampled = new Float64Array(12), mode = new Float64Array(3);
+    // One of the fixed times, on texels of the first cascade: only the second's waves are read between texels.
+    const time = 371 / WATER_SPECTRUM_PHYSICS_RATE, cycle = time * spectrum.waveSpeed / WATER_SPECTRUM_PERIOD, texel = spectrum.patchSizes[0]! / 64;
+    field.synthesize(time);
+    const worst = new Float64Array(6), scale = new Float64Array(6);
+    for (const [i, j] of [[0, 0], [5, 60], [33, 17], [62, 2], [-7, 131]] as const) {
+      const x = i * texel, z = j * texel, sum = new Float64Array(6);
+      for (const [cascade, size] of [64, 32].entries()) {
+        const modes = new WaterSpectrumModes(spectrum, cascade), bin = 2 * Math.PI / spectrum.patchSizes[cascade]!, turn = WATER_SPECTRUM_TURNS[cascade]!;
+        const px = Math.cos(turn) * x + Math.sin(turn) * z, pz = -Math.sin(turn) * x + Math.cos(turn) * z;
+        for (let nx = -size / 2; nx < size / 2; nx++) for (let nz = -size / 2; nz < size / 2; nz++) {
+          modes.mode(nx, nz, mode, 0);
+          const re = mode[0]!, im = mode[1]!, m = mode[2]!;
+          if (m === 0) continue;
+          const phase = bin * (nx * px + nz * pz) - 2 * Math.PI * ((m * cycle) % 1), cos = 2 * Math.cos(phase), sin = 2 * Math.sin(phase);
+          const height = re * cos - im * sin, turned = re * sin + im * cos, omega = m * 2 * Math.PI / WATER_SPECTRUM_PERIOD * spectrum.waveSpeed;
+          const ux = nx / Math.hypot(nx, nz), uz = nz / Math.hypot(nx, nz);
+          const kx = Math.cos(turn) * ux - Math.sin(turn) * uz, kz = Math.sin(turn) * ux + Math.cos(turn) * uz;
+          [height, -kx * turned, -kz * turned, omega * turned, kx * omega * height, kz * omega * height].forEach((value, k) => { sum[k]! += value; });
+        }
+      }
+      field.sample(x, z, sampled);
+      for (let k = 0; k < 6; k++) { worst[k] = Math.max(worst[k]!, Math.abs(sum[k]! - sampled[k]!)); scale[k] = Math.max(scale[k]!, Math.abs(sum[k]!)); }
+    }
+    // The rates weigh the short waves more.
+    for (let k = 0; k < 6; k++) expect(worst[k]! / scale[k]!, `field ${k}`).toBeLessThan(k < 3 ? 0.1 : 0.25);
+  });
+
+  it("transforms only the columns a body reads, and never evolves two frames of a cascade in one step", () => {
+    const spectrum = waterSpectrum(storm), field = new WaterSpectrumField(spectrum), fresh = new Float64Array(12), kept = new Float64Array(12);
+    field.synthesize(0);
+    const frames: number[] = [], columns: number[] = [];
+    for (let step = 1; step <= 240; step++) {
+      const before = { ...field.work }, x = 3 * M + step * 0.8, z = 5 * M;
+      field.synthesize(step / 60);
+      for (let probe = 0; probe < 8; probe++) field.sample(x + (probe % 4) * 0.5 * M, z + (probe >> 2) * 0.5 * M, kept);
+      frames.push(field.work.frames - before.frames); columns.push(field.work.columns - before.columns);
+      if (step % 40) continue;
+      // Frames made ahead and columns made on demand say what a field asked nothing else says.
+      const alone = new WaterSpectrumField(spectrum);
+      alone.synthesize(step / 60);
+      alone.sample(x + 1.5 * M, z + 0.5 * M, fresh);
+      expect([...kept]).toEqual([...fresh]);
+    }
+    // Two cascades of 30 frames a second, each frame evolved ahead in the step before it is read.
+    expect(Math.max(...frames)).toBe(2);
+    expect(frames.reduce((sum, count) => sum + count)).toBe(240);
+    // A frame's 64 and 32 columns hold the sea; the probes lie on a few.
+    expect(columns.reduce((sum, count) => sum + count) / 120).toBeLessThan(16);
   });
 
   it("rises and falls with the spectrum's height, and its long waves carry most of it", () => {

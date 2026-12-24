@@ -64,6 +64,7 @@ export {
   flattenContentBrowserForest,
   withAutoCollapsedNestedFolders,
   flattenFolderTree,
+  folderPathLabel,
   joinAssetFolderPath,
 } from "./content-browser-tree";
 export {

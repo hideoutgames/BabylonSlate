@@ -7,6 +7,7 @@ import {
 } from "./editor-camera-state";
 import type { EditorCameraController } from "./editor-camera";
 import type { RenderScheduler } from "./render-scheduler";
+import { flyStepSeconds } from "./viewport-fly-keys";
 
 /** Zoom factor of one tap of a viewport zoom button. */
 export const VIEWPORT_ZOOM_TAP_FACTOR = 1.2;
@@ -114,12 +115,13 @@ export function createViewportZoomDrive(
       end();
       return;
     }
-    const raw = (time - lastTime) / 1000;
-    const dt = Number.isFinite(raw) ? Math.min(0.05, Math.max(0, raw)) : 0;
+    // The fly keys' and the joystick's cap: a slow device zooms as far per second as a fast one.
+    const dt = flyStepSeconds(lastTime, time);
     lastTime = time;
     elapsed += dt;
     let target = elapsed * RATE_LOG_PER_SECOND;
-    if (!held && target > TAP_LOG) target = TAP_LOG;
+    // A tap ends at exactly one step, so no frame passes it before the release has had its say (a stall can hold that back).
+    if ((!held || applied < TAP_LOG) && target > TAP_LOG) target = TAP_LOG;
     const delta = target - applied;
     if (delta > 0) {
       controller.zoom(Math.exp(direction * delta));

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProjectDocument } from "@haptic/core";
 import { TICK_TIMING_PHASES } from "@haptic/debugger";
 import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
-import { verifySnapshotPublishes } from "@haptic/runtime";
+import { verifyLayoutUpdates, verifySnapshotPublishes } from "@haptic/runtime";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { runProjectScene } from "../testing/run-project-scene";
 import { FEATURE_TEST_CHECK_SCENES } from "./feature-test-check-scenes";
@@ -38,8 +38,9 @@ describe.skipIf(!ENABLED)("Feature Test game frame cost", () => {
   let document: ProjectDocument;
 
   beforeAll(async () => {
-    // The whole-World check of every publish is the test project's; it would dominate the frames measured here.
+    // The whole checks of every publish and layout are the test project's; they would dominate the frames measured here.
     verifySnapshotPublishes(false);
+    verifyLayoutUpdates(false);
     const engine = await engineContentStorage();
     project = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
     project.setEnginePluginStorage(engine);
@@ -49,6 +50,7 @@ describe.skipIf(!ENABLED)("Feature Test game frame cost", () => {
 
   afterAll(() => {
     verifySnapshotPublishes(true);
+    verifyLayoutUpdates(true);
     project?.dispose();
   });
 

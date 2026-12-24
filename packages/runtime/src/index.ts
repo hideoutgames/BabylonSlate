@@ -66,3 +66,4 @@ export {
   verifySnapshotPublishes,
   type SnapshotPublishVerification,
 } from "./snapshot-verification";
+export { verifyLayoutUpdates } from "./scene-layer-layout-verification";

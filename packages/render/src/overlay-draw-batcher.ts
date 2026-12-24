@@ -1,6 +1,6 @@
 import { Buffer, VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Effect } from "@babylonjs/core/Materials/effect";
-import type { Material } from "@babylonjs/core/Materials/material";
+import { Material } from "@babylonjs/core/Materials/material";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
@@ -9,10 +9,11 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
-import type { FloatArray, IndicesArray } from "@babylonjs/core/types";
+import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
+import type { FloatArray, IndicesArray, Nullable } from "@babylonjs/core/types";
 import type { OverlayLayoutRect } from "@haptic/core";
 import {
-  DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
+  DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
   isDrawBatchTextMaterial, markDrawBatchMesh,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
@@ -20,7 +21,10 @@ import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./
 import { hasMeshLatticeDeformer, latticeMarksRevision } from "./lattice-deformer-binding";
 import { verifyLayerDrawableMeshes } from "./layer-drawable-meshes";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
-import { disableOverlayClipScissor, enableOverlayClipScissor, overlayDrawClip } from "./overlay-layout-render";
+import { disableOverlayClipScissor, enableOverlayClipScissor, overlayClipPixels, overlayDrawClip, type PixelRect } from "./overlay-layout-render";
+import { backgroundBlurReach } from "./overlay-background-blur";
+import { DrawSchedule, overlaps, type DrawBounds as Bounds } from "./overlay-draw-schedule";
+import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
 import { overlayVisualStyle, shareOverlayVisualStyle } from "./overlay-visual-style";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 import { spriteTintOf } from "./sprite-tint";
@@ -28,7 +32,7 @@ import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-r
 import { hasStockOrPlannedVertexStage } from "./shadow-material-policy";
 import { bindTextMaterialGlyph, textMaterialGlyphBinding, type TextMaterialBinding } from "./text-material-block";
 import { isUnlitMaterial } from "./unlit-material";
-import { setUnlitBinding, UNLIT_TEXEL_WHOLE, unlitAlphaUse, unlitBinding, unlitTexelGrid, type UnlitBinding } from "./unlit-material-blocks";
+import { setUnlitBinding, UNLIT_TEXEL_WHOLE, unlitAlphaRule, unlitAlphaUse, unlitBinding, unlitTexelGrid, type UnlitBinding } from "./unlit-material-blocks";
 import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
 
 /**
@@ -37,13 +41,15 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  * with output identical to drawing them one by one.
  *
  * - **Order.** A pass's list is drawn in Babylon's sorted order, except that a draw may join an earlier batch when it
- *   overlaps no draw between that batch and itself (projected bounds, with a margin of two pixels). Draws that cover
- *   no common pixel blend and depth-test the same in either order, so only non-overlapping draws move. A draw whose
- *   bounds cannot be trusted (skinning, morphs, a lattice, instances, a vertex stage that moves vertices) overlaps
- *   everything.
+ *   overlaps no draw between that batch and itself. Draws that cover no common pixel blend and depth-test the same in
+ *   either order, so only non-overlapping draws move. What a draw covers is the pixels whose centres its projected
+ *   bounds may hold (`PIXEL_SLACK` for the rasterizer's rounding), less those its clip cuts away, so rows that meet at
+ *   an edge do not overlap; where that is not known (`measurePass`, `bound`), its bounds with a margin of two pixels. A
+ *   draw whose bounds cannot be trusted (skinning, morphs, a lattice, instances, a vertex stage that moves vertices)
+ *   overlaps everything.
  * - **Values.** A batch's members draw the same Material and Effect and bind the same values: the unlit binding's
- *   texture and alpha rules, visibility, side orientation and clip (one scissor), which the batch mesh binds as its
- *   first member. Each member's own colour, alpha and overlay tint go with its vertices (`drawBatchValue`), so members
+ *   texture and alpha rules, visibility, side orientation and the clip that cuts them (one scissor; a clip that cuts
+ *   nothing of a draw is none), which the batch mesh binds as its first member. Each member's own colour, alpha and overlay tint go with its vertices (`drawBatchValue`), so members
  *   that differ in those alone still share a draw. An authored Material's members share Receive Shadows, the one
  *   other value its lighting binds per mesh, and the batch carries their normals, tangents and second UVs too.
  * - **Images.** Members whose small images sit on the Scene's shared page (`layer-image-atlas.ts`) sample the page in
@@ -114,6 +120,8 @@ interface Entry {
   /** A text Material's glyph: what it binds for itself. */
   text: TextMaterialBinding | null;
   clip: OverlayLayoutRect | null;
+  /** `clip` where it cuts any pixel the draw covers, as last bounded (`bound`): what its batch scissors to. */
+  scissor: OverlayLayoutRect | null;
   /** `ownBake` while the draw may batch. */
   bake: Bake | null;
   ownBake: Bake;
@@ -125,8 +133,16 @@ interface Entry {
   minY: number;
   maxX: number;
   maxY: number;
-  /** Its batch's place in its record's batches; -1 before grouping. */
+  /** Its place in its record's list, as last grouped. */
+  index: number;
+  /** Its batch's place in its record's batches; -1 before grouping, and for a draw left out because it covers nothing. */
   batch: number;
+  /** Where its vertices and indices start in its batch's arrays and how many it has there, and whether it was read again since. */
+  vertexAt: number;
+  indexAt: number;
+  filledVertices: number;
+  filledIndices: number;
+  unfilled: boolean;
   /** Why the draw goes on its own, as last read; null when it may batch. */
   alone: ClassifiedReason | null;
   /** What `sameDraw` and `drawKey` compare, as last read (`stampDraw`): a re-read that changes it regroups. */
@@ -144,25 +160,27 @@ interface Entry {
   /** The Material and texture it is polled through (`track`). */
   trackedMaterial: object | null;
   trackedTexture: object | null;
-  /** What the member's own draw binds that a batch carries per vertex: colour with alpha, tint, texel grid (`styleOf`). */
+  /** What the member's own draw binds that a batch carries per vertex: colour with alpha, tint, texel grid, alpha rule (`styleOf`). */
   style: Float32Array;
   /** A glyph's own values a batch carries per vertex (`styleOf`). */
   glyph: Float32Array;
+  /** Whether it draws in its Scene's 2D paint order, where every draw blends: its alpha rule then goes with its vertices. */
+  ordered: boolean;
 }
 
-/** A pass's batch: its draws in order, the union of their projected bounds and the previous batch of the same key. */
+/** A pass's batch: its draws in order and a rectangle around what they cover. */
 interface Batch {
   entries: Entry[];
   minX: number;
   minY: number;
   maxX: number;
   maxY: number;
-  /** The previous batch whose draws sample the same texture (or, untextured, draw the same Material); -1: none. */
-  previousOfKey: number;
   /** The slot it last drew from. */
   slot: Slot | null;
-  /** The fill its slot holds for it; -1 when a member changed since, or its pass was grouped anew. */
+  /** The fill its slot holds for it, but for the members in `unfilled`; -1 when its pass was grouped anew. */
   serial: number;
+  /** The members read again since its slot was filled. */
+  unfilled: Entry[];
 }
 
 /** A pass's work kept between frames, and what it was made from pass-wide. */
@@ -176,6 +194,12 @@ interface PassRecord {
   grouped: boolean;
   /** Whether its list changed since its batches were made: it groups again. */
   listChanged: boolean;
+  /** Whether a member moved since: fewer batches may do now. */
+  loose: boolean;
+  /** Where the order check of a pass whose draws are piled over each other goes on. */
+  orderAt: number;
+  /** Members that cover nothing, and are in no batch. */
+  uncovered: Entry[];
   /** Members the journal named since the pass last drew. */
   dirty: Entry[];
   /** Members the journal cannot hear (`Entry.polled`). */
@@ -185,6 +209,9 @@ interface PassRecord {
   transform: Float64Array;
   marginX: number;
   marginY: number;
+  /** The target's size where bounds are in its pixels (`measurePass`); 0 where they are not. */
+  gridWidth: number;
+  gridHeight: number;
   eyeX: number;
   eyeY: number;
   eyeZ: number;
@@ -193,8 +220,9 @@ interface PassRecord {
   latticeRevision: number;
   readinessRevision: number;
   renderPassId: number;
-  /** The next of its batches to check against the full path (`check`), and how many members its passes left unchecked. */
+  /** The next member to check against the full path (`check`): its batch (after the last, the uncovered) and place there; and how many its passes left unchecked. */
   checkAt: number;
+  checkMember: number;
   checkDue: number;
 }
 
@@ -239,7 +267,8 @@ class Stamp {
  * skipped outright (`skippedMembers`: nothing read) or read again because the journal or a poll named them
  * (`rereadMembers`); members of passes on the full path (a new list, a lost journal, a heal) count in `fullMembers`.
  * Passes kept their batches (`retainedPasses`), grouped again (`regroupedPasses`) or took the full path
- * (`fullPasses`). The retained passes check their batches against the full path a share at a time, and count each time
+ * (`fullPasses`); some of the first were grouped again because fewer batches would do since members moved
+ * (`tightenedPasses`). The retained passes check their members against the full path a share at a time, and count each time
  * they have been through all of them (`checkedPasses`: once in `FULL_CHECK_INTERVAL` passes, and each pass while
  * `verifyRetainedOverlayBatches` is on); a difference is healed and counted in `heals`, or while verifying in
  * `mismatches`, with the kinds of input missed (`missedKinds`) and the first few differences described.
@@ -250,6 +279,7 @@ export interface OverlayBatchWork {
   fullMembers: number;
   retainedPasses: number;
   regroupedPasses: number;
+  tightenedPasses: number;
   fullPasses: number;
   checkedPasses: number;
   heals: number;
@@ -265,6 +295,10 @@ export interface OverlayBatchWork {
 
 /** In how many retained passes the full path is worked out beside all of a pass's batches and a difference healed. */
 const FULL_CHECK_INTERVAL = 32;
+/** Draws whose order a check round compares with all others where the draws are piled over each other. */
+const ORDER_CHECKS = 8;
+/** Steps a draw, on average, that finding whether moved draws keep the batches' order may take before the pass is grouped anew. */
+const ORDER_STEPS_PER_DRAW = 128;
 /** Differences `OverlayBatchWork.mismatchDetails` describes, and kinds `missedKinds` names. */
 const MAX_MISMATCH_DETAILS = 4;
 const MAX_MISSED_KINDS = 8;
@@ -295,7 +329,7 @@ interface Slot {
   /** Each vertex's world matrix, three rows of four floats, in `worldBuffer` (the `DRAW_BATCH_WORLD_KINDS` attributes). */
   worlds: Float32Array;
   worldBuffer: Buffer | null;
-  /** Each vertex's colour with alpha, its tint, then its texel grid: twelve floats, in `styleBuffer` (the three style attributes). */
+  /** Each vertex's colour with alpha, its tint, its texel grid, then its alpha rule: sixteen floats, in `styleBuffer` (the four style attributes). */
   styles: Float32Array;
   styleBuffer: Buffer | null;
   /** A batch of glyphs: each vertex's atlas rectangle, Material rectangle, and colour with visibility (`textBuffer`). */
@@ -334,15 +368,31 @@ interface BatchArrays {
   indices: Uint16Array | Uint32Array | Float64Array;
 }
 
-/** Which of a batch's arrays a write changed, as bits (`writeMembers`). */
-const CHANGED_POSITIONS = 1, CHANGED_WORLDS = 2, CHANGED_STYLES = 4, CHANGED_TEXTS = 8, CHANGED_INDICES = 16;
-function changedExtra(kind: number): number {
-  return 32 << kind;
+/** A batch's arrays, by number (`Spans`): an extra kind's is `EXTRAS + kind`. */
+const POSITIONS = 0, WORLDS = 1, STYLES = 2, TEXTS = 3, INDICES = 4, EXTRAS = 5;
+
+/** Which stretch of each of a batch's arrays writes changed: from its first changed value to its last. */
+class Spans {
+  readonly from: number[] = [];
+  readonly to: number[] = [];
+
+  clear(): void {
+    for (let array = 0; array < EXTRAS + EXTRA_KINDS.length; array += 1) { this.from[array] = Infinity; this.to[array] = 0; }
+  }
+
+  add(array: number, from: number, to: number): void {
+    if (from < this.from[array]!) this.from[array] = from;
+    if (to > this.to[array]!) this.to[array] = to;
+  }
+
+  has(array: number): boolean {
+    return this.to[array]! > this.from[array]!;
+  }
 }
 
 /**
  * Why a draw goes on its own: it is its pass's only draw, what it draws with or how it is posed cannot join a batch, or
- * no other draw of its pass draws the same.
+ * no other draw of its pass draws the same or can go with it.
  */
 export type OverlayAloneReason = "single" | "material" | "transform" | "vertexColor" | "other" | "unmatched";
 /**
@@ -350,23 +400,25 @@ export type OverlayAloneReason = "single" | "material" | "transform" | "vertexCo
  * them with the visuals they drew, and the visuals drawn on their own by reason: a pass's only draw, a Material no
  * batch draws (a 3D-lit sprite, an authored one the compiler did not mark), a mirrored pose (or one that is not affine), vertex
  * colours, anything else a batch cannot reproduce, and batchable visuals no other draw matched (or whose batch could
- * not draw as one then). `visuals` is `batched` plus every `alone` count.
+ * not draw as one then). Batchable visuals that cover no pixel (scrolled out of their box, off the target) are left
+ * out (`uncovered`). `visuals` is `batched` plus `uncovered` plus every `alone` count.
  */
 export interface OverlayBatchStats {
   visuals: number;
   draws: number;
   batches: number;
   batched: number;
+  uncovered: number;
   alone: Record<OverlayAloneReason, number>;
 }
 
 export function emptyOverlayBatchStats(): OverlayBatchStats {
-  return { visuals: 0, draws: 0, batches: 0, batched: 0, alone: { single: 0, material: 0, transform: 0, vertexColor: 0, other: 0, unmatched: 0 } };
+  return { visuals: 0, draws: 0, batches: 0, batched: 0, uncovered: 0, alone: { single: 0, material: 0, transform: 0, vertexColor: 0, other: 0, unmatched: 0 } };
 }
 
 /** Copies `from`'s counts into `to` (a new one when not given) and returns it. */
 export function copyOverlayBatchStats(from: OverlayBatchStats, to: OverlayBatchStats = emptyOverlayBatchStats()): OverlayBatchStats {
-  to.visuals = from.visuals; to.draws = from.draws; to.batches = from.batches; to.batched = from.batched;
+  to.visuals = from.visuals; to.draws = from.draws; to.batches = from.batches; to.batched = from.batched; to.uncovered = from.uncovered;
   Object.assign(to.alone, from.alone);
   return to;
 }
@@ -429,8 +481,9 @@ function bakeInto(bake: Bake, mesh: Mesh, eye: Eye): boolean {
 
 /** Floats of a world matrix a batch carries per vertex: three rows. */
 const WORLD_FLOATS = 12;
-/** Floats of a member's own values a batch carries per vertex: its colour with alpha, its tint, then its texel grid. */
-const STYLE_FLOATS = 12;
+/** Floats of a member's own values a batch carries per vertex: its colour with alpha, its tint, its texel grid, then its alpha rule. */
+const STYLE_FLOATS = 16;
+const STYLE_KINDS = [DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TINT_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_ALPHA_KIND] as const;
 /**
  * The vertex data a batch carries besides positions, where its members have it: UVs for any Material, and for an
  * authored one, whose graph may read them, normals, tangents and second UVs.
@@ -471,14 +524,15 @@ function sampled(entry: Entry): BaseTexture | null {
 }
 
 /**
- * Whether two unlit draws bind the same values (`bindUnlitUniforms`) but for the colour and alpha, which a batch
- * carries per vertex.
+ * Whether two unlit draws bind the same values (`bindUnlitUniforms`) but for those a batch carries per vertex: the colour
+ * and alpha and, where every draw blends (a Scene Layer's paint order), the alpha rule.
  */
 function sameBinding(entryA: Entry, entryB: Entry): boolean {
   const a = entryA.binding!, b = entryB.binding!;
-  if (a === b) return true;
-  if (sampled(entryA) !== sampled(entryB) || a.cutoff !== b.cutoff || a.blend !== b.blend || a.textureAlpha !== b.textureAlpha || a.twoSided !== b.twoSided)
+  if (entryA.ordered !== entryB.ordered) return false;
+  if (!entryA.ordered && (a.cutoff !== b.cutoff || a.blend !== b.blend || a.textureAlpha !== b.textureAlpha || unlitAlphaUse(entryA.mesh!, a) !== unlitAlphaUse(entryB.mesh!, b)))
     return false;
+  if (sampled(entryA) !== sampled(entryB) || a.twoSided !== b.twoSided) return false;
   if (!a.msdf || !b.msdf) return !a.msdf && !b.msdf;
   return sameColor(a.msdf.strokeColor, b.msdf.strokeColor) && a.msdf.strokeWidth === b.msdf.strokeWidth &&
     a.msdf.distanceRange === b.msdf.distanceRange && a.msdf.weight === b.msdf.weight;
@@ -509,7 +563,7 @@ function sameClip(a: OverlayLayoutRect | null, b: OverlayLayoutRect | null): boo
 
 /** Whether `a` and `b` (both batchable) bind and draw the same: one draw can draw both. */
 function sameDraw(a: Entry, b: Entry): boolean {
-  if (a.material !== b.material || !sameClip(a.clip, b.clip) || a.layout !== b.layout) return false;
+  if (a.material !== b.material || !sameClip(a.scissor, b.scissor) || a.layout !== b.layout) return false;
   const meshA = a.mesh!, meshB = b.mesh!;
   if (meshA.sideOrientation !== meshB.sideOrientation) return false;
   // A glyph's visibility goes with its vertices; what its text binds once for a draw is its atlas, mode and field.
@@ -518,9 +572,8 @@ function sameDraw(a: Entry, b: Entry): boolean {
       a.text.weight !== b.text.weight || a.text.distanceRange !== b.text.distanceRange ||
       !sameColor(a.text.outlineColor, b.text.outlineColor)) return false;
   } else if (meshA.visibility !== meshB.visibility) return false;
-  // What else a draw binds per mesh: the unlit binding and what it does with alpha (a Scene Layer's pass mixes opaque,
-  // cutout and blended draws), or an authored Material's lighting term, Receive Shadows.
-  if (a.binding && b.binding) return sameBinding(a, b) && unlitAlphaUse(meshA, a.binding) === unlitAlphaUse(meshB, b.binding);
+  // What else a draw binds per mesh: the unlit binding, or an authored Material's lighting term, Receive Shadows.
+  if (a.binding && b.binding) return sameBinding(a, b);
   return meshA.receiveShadows === meshB.receiveShadows;
 }
 
@@ -531,16 +584,13 @@ function boundsHold(mesh: AbstractMesh, material: Material | null): boolean {
   return !material || isBoundedMaterial(material) || hasStockOrPlannedVertexStage(material);
 }
 
-type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
-
-function overlaps(a: Bounds, b: Bounds): boolean {
-  return a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
-}
-
-function overlapsAny(bounds: Bounds, others: readonly Bounds[]): boolean {
-  for (let index = 0; index < others.length; index += 1) if (overlaps(bounds, others[index]!)) return true;
-  return false;
-}
+/**
+ * How far (pixels) the rasterizer may place an edge from where it projects: it rounds vertices to a grid of at least 1/16
+ * of a pixel (OpenGL ES's fewest subpixel bits), and each of two draws that meet may be rounded its own way.
+ */
+const PIXEL_SLACK = 1 / 8;
+/** A draw's place is worked out in 32 bits: a few roundings of the largest of its terms. */
+const FLOAT_SLACK = 2 ** -21;
 
 function sameBounds(a: Bounds, b: Bounds): boolean {
   return a.minX === b.minX && a.minY === b.minY && a.maxX === b.maxX && a.maxY === b.maxY;
@@ -557,22 +607,23 @@ function createBake(): Bake {
 
 function createEntry(subMesh: SubMesh, record: PassRecord | null): Entry {
   return {
-    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, text: null, clip: null, bake: null, ownBake: createBake(),
-    extras: EXTRA_KINDS.map(() => null), layout: 0, indices: null, minX: 0, minY: 0, maxX: 0, maxY: 0, batch: -1, alone: null, drawStamp: new Stamp(),
+    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, text: null, clip: null, scissor: null, bake: null, ownBake: createBake(),
+    extras: EXTRA_KINDS.map(() => null), layout: 0, indices: null, minX: 0, minY: 0, maxX: 0, maxY: 0, index: -1, batch: -1,
+    vertexAt: 0, indexAt: 0, filledVertices: 0, filledIndices: 0, unfilled: false, ordered: false, alone: null, drawStamp: new Stamp(),
     ready: false, readyKnown: false, askedAt: 0, queued: false, changes: 0, polled: false, trackedMaterial: null, trackedTexture: null,
     style: new Float32Array(STYLE_FLOATS), glyph: new Float32Array(TEXT_FLOATS),
   };
 }
 
 function createBatch(): Batch {
-  return { entries: [], minX: 0, minY: 0, maxX: 0, maxY: 0, previousOfKey: -1, slot: null, serial: -1 };
+  return { entries: [], minX: 0, minY: 0, maxX: 0, maxY: 0, slot: null, serial: -1, unfilled: [] };
 }
 
 function createRecord(): PassRecord {
   return {
-    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, dirty: [], polled: [], tally: emptyTally(),
-    transform: new Float64Array(16), marginX: 0, marginY: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, latticeRevision: -1,
-    readinessRevision: -1, renderPassId: -1, checkAt: 0, checkDue: 0,
+    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, orderAt: 0, uncovered: [], dirty: [], polled: [], tally: emptyTally(),
+    transform: new Float64Array(16), marginX: 0, marginY: 0, gridWidth: 0, gridHeight: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, latticeRevision: -1,
+    readinessRevision: -1, renderPassId: -1, checkAt: 0, checkMember: 0, checkDue: 0,
   };
 }
 
@@ -585,7 +636,8 @@ function sameList(kept: readonly SubMesh[], sorted: readonly SubMesh[], count: n
 
 /**
  * Puts what grouping compares for `entry` into its draw stamp and says whether any of it changed since its last reading:
- * whether it may batch, and what `sameDraw` and `drawKey` compare (at full precision).
+ * whether it may batch, and what `sameDraw` and `drawKey` compare (at full precision) but for its scissor, which follows
+ * from its bounds.
  */
 function stampDraw(entry: Entry): boolean {
   const stamp = entry.drawStamp;
@@ -594,9 +646,6 @@ function stampDraw(entry: Entry): boolean {
   stamp.put(mesh);
   if (mesh) {
     stamp.put(entry.material);
-    const clip = entry.clip;
-    stamp.put(clip !== null);
-    if (clip) { stamp.put(clip.x); stamp.put(clip.y); stamp.put(clip.width); stamp.put(clip.height); }
     stamp.put(entry.layout);
     stamp.put(mesh.sideOrientation);
     const text = entry.text;
@@ -610,8 +659,8 @@ function stampDraw(entry: Entry): boolean {
     const binding = entry.binding;
     stamp.put(binding !== null);
     if (binding) {
-      stamp.put(sampled(entry)); stamp.put(binding.cutoff); stamp.put(binding.blend); stamp.put(binding.textureAlpha); stamp.put(binding.twoSided);
-      stamp.put(unlitAlphaUse(mesh, binding));
+      stamp.put(sampled(entry)); stamp.put(binding.twoSided); stamp.put(entry.ordered);
+      if (!entry.ordered) { stamp.put(binding.cutoff); stamp.put(binding.blend); stamp.put(binding.textureAlpha); stamp.put(unlitAlphaUse(mesh, binding)); }
       const msdf = binding.msdf;
       stamp.put(!!msdf);
       if (msdf) {
@@ -644,6 +693,9 @@ function styleOf(entry: Entry): void {
   const cell = entry.cell;
   if (cell) { style[8]! *= cell.width; style[9]! *= cell.height; }
   style[10] = cell?.x ?? UNLIT_TEXEL_WHOLE; style[11] = cell?.y ?? UNLIT_TEXEL_WHOLE;
+  // The unlit graph alone has one.
+  if (binding) unlitAlphaRule(entry.mesh!, binding, style, 12);
+  else style.fill(0, 12);
   if (entry.text) {
     const glyph = entry.glyph;
     glyph.set(entry.text.atlasRect, 0);
@@ -653,55 +705,41 @@ function styleOf(entry: Entry): void {
   }
 }
 
-/**
- * Writes the members' vertices, world matrices, styles, glyph values, extra kinds and indices into `into` from its
- * start, as one batch holds them (`styleOf` written first); returns which arrays it changed (`CHANGED_*`).
- */
-function writeMembers(into: BatchArrays, members: readonly Entry[]): number {
-  const { positions, extras, worlds, styles, texts, indices } = into;
-  let changed = 0;
-  let vertex = 0, index = 0;
-  for (const entry of members) {
-    const own = entry.bake!.copy, world = entry.bake!.world!;
-    const memberVertices = own.length / 3;
-    for (let offset = 0, at = vertex * 3; offset < own.length; offset += 1, at += 1) {
-      const value = own[offset]!;
-      if (positions[at] !== value) { positions[at] = value; changed |= CHANGED_POSITIONS; }
+/** Writes `count` values into `target` from `at`, those of `source` over and over, and notes what changed in `spans`. */
+function write(target: Float32Array, at: number, source: ArrayLike<number>, count: number, spans: Spans, array: number): void {
+  const length = source.length;
+  let first = -1, last = -1;
+  for (let offset = 0, from = 0; offset < count; offset += 1) {
+    const value = Math.fround(source[from]!);
+    if (target[at + offset] !== value) {
+      target[at + offset] = value;
+      if (first < 0) first = at + offset;
+      last = at + offset;
     }
-    for (let offset = 0, at = vertex * WORLD_FLOATS; offset < memberVertices * WORLD_FLOATS; offset += 1, at += 1) {
-      const value = world[offset % WORLD_FLOATS]!;
-      if (worlds[at] !== value) { worlds[at] = value; changed |= CHANGED_WORLDS; }
-    }
-    const style = entry.style;
-    for (let offset = 0, at = vertex * STYLE_FLOATS; offset < memberVertices * STYLE_FLOATS; offset += 1, at += 1) {
-      const value = style[offset % STYLE_FLOATS]!;
-      if (styles[at] !== value) { styles[at] = value; changed |= CHANGED_STYLES; }
-    }
-    if (entry.text) {
-      const glyph = entry.glyph;
-      for (let offset = 0, at = vertex * TEXT_FLOATS; offset < memberVertices * TEXT_FLOATS; offset += 1, at += 1) {
-        const value = glyph[offset % TEXT_FLOATS]!;
-        if (texts[at] !== value) { texts[at] = value; changed |= CHANGED_TEXTS; }
-      }
-    }
-    for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1) {
-      const target = extras[kind];
-      if (!target) continue;
-      const data = entry.extras[kind]!, size = EXTRA_SIZES[kind]!;
-      for (let offset = 0, at = vertex * size; offset < memberVertices * size; offset += 1, at += 1) {
-        const value = Math.fround(data[offset]!);
-        if (target[at] !== value) { target[at] = value; changed |= changedExtra(kind); }
-      }
-    }
-    const source = entry.indices!;
-    for (let offset = 0, at = index; offset < source.length; offset += 1, at += 1) {
-      const value = source[offset]! + vertex;
-      if (indices[at] !== value) { indices[at] = value; changed |= CHANGED_INDICES; }
-    }
-    vertex += memberVertices;
-    index += source.length;
+    from = from + 1 === length ? 0 : from + 1;
   }
-  return changed;
+  if (first >= 0) spans.add(array, first, last + 1);
+}
+
+/**
+ * Writes one member's vertices, world matrix, style, glyph values, extra kinds and indices into `into` as its batch holds
+ * them (`styleOf` written first): from vertex `vertex` and index `index` on, its indices counting from vertex `base`.
+ */
+function writeMember(into: BatchArrays, entry: Entry, vertex: number, index: number, base: number, spans: Spans): void {
+  const own = entry.bake!.copy, vertices = own.length / 3;
+  write(into.positions, vertex * 3, own, own.length, spans, POSITIONS);
+  write(into.worlds, vertex * WORLD_FLOATS, entry.bake!.world!, vertices * WORLD_FLOATS, spans, WORLDS);
+  write(into.styles, vertex * STYLE_FLOATS, entry.style, vertices * STYLE_FLOATS, spans, STYLES);
+  if (entry.text) write(into.texts, vertex * TEXT_FLOATS, entry.glyph, vertices * TEXT_FLOATS, spans, TEXTS);
+  for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1) {
+    const target = into.extras[kind], size = EXTRA_SIZES[kind]!;
+    if (target) write(target, vertex * size, entry.extras[kind]!, vertices * size, spans, EXTRAS + kind);
+  }
+  const source = entry.indices!, { indices } = into;
+  for (let offset = 0, at = index; offset < source.length; offset += 1, at += 1) {
+    const value = source[offset]! + base;
+    if (indices[at] !== value) { indices[at] = value; spans.add(INDICES, at, at + 1); }
+  }
 }
 
 /** Whether `batch` may draw from `slot` in `frame`: not drawn from yet, and holding its fill or no kept batch's. */
@@ -740,7 +778,7 @@ function pollValues(stamp: Stamp, object: object, texture: boolean): boolean {
     const material = object as Material;
     stamp.put(material.needDepthPrePass); stamp.put(material.separateCullingPass); stamp.put(isUnlitMaterial(material));
     stamp.put(isDrawBatchMaterial(material)); stamp.put(isDrawBatchTextMaterial(material)); stamp.put(isBoundedMaterial(material));
-    stamp.put(hasStockOrPlannedVertexStage(material));
+    stamp.put(hasStockOrPlannedVertexStage(material)); stamp.put(material.fillMode);
   }
   return stamp.end();
 }
@@ -760,8 +798,14 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private fillSerial = 0;
   /** Counts the questions asked of Babylon's readiness gate, to tell which answers came first. */
   private questions = 0;
-  /** Per draw key, the pass's last batch of it (empty between `group` calls). */
-  private readonly lastOfKey = new Map<object, number>();
+  /** Puts the pass's draws into batches, with the draws it was given last, the kind of each and each kind's first. */
+  private readonly schedule = new DrawSchedule();
+  private readonly scheduled: Entry[] = [];
+  private readonly kinds: number[] = [];
+  private readonly firsts: Entry[] = [];
+  /** Per draw key, the kinds of draws that have it (empty between `plan` calls). */
+  private readonly kindsOfKey = new Map<object, number[]>();
+  private readonly spans = new Spans();
   private readonly slots: Slot[] = [];
   private disposed = false;
   /** The Scene's render changes, and the kept entries by the mesh the journal names them by. */
@@ -772,27 +816,32 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /** Materials and textures read by kept entries, polled once an Engine frame (`pollShared`). */
   private readonly polls = new Map<object, Poll>();
   private pollFrame = -1;
-  /** The pass's Scene transform and two of its viewport's pixels in NDC (`measurePass`). */
+  /** The pass's Scene transform, two of its viewport's pixels in NDC and its target's size where bounds are in pixels (`measurePass`). */
   private transform: Matrix | null = null;
   private marginX = 0;
   private marginY = 0;
+  private gridWidth = 0;
+  private gridHeight = 0;
+  /** The pixels each clip of the pass leaves, as asked since it was measured. */
+  private readonly clipPixels = new Map<OverlayLayoutRect, PixelRect>();
   private readonly work: OverlayBatchWork = {
-    skippedMembers: 0, rereadMembers: 0, fullMembers: 0, retainedPasses: 0, regroupedPasses: 0, fullPasses: 0, checkedPasses: 0, heals: 0,
+    skippedMembers: 0, rereadMembers: 0, fullMembers: 0, retainedPasses: 0, regroupedPasses: 0, tightenedPasses: 0, fullPasses: 0, checkedPasses: 0, heals: 0,
     mismatches: 0, missedKinds: [], mismatchDetails: [], transparentListChanges: { subMeshes: 0, order: 0, members: 0 },
   };
   private readonly scratchMeshes = new Map<AbstractMesh, number>();
   /** Before a regroup, each batch whose slot holds its fill, by its first member (`regroup`). */
-  private readonly keptFills = new Map<Entry, { members: Entry[]; slot: Slot; serial: number }>();
-  /** The full check's own entries, batches and arrays: it never reads or writes the retained path's. */
-  private readonly checkEntries: Entry[] = [];
-  private readonly checkedBatches: Batch[] = [];
+  private readonly keptFills = new Map<Entry, { members: Entry[]; slot: Slot; serial: number; unfilled: Entry[] }>();
+  /** The full check's own entry and arrays: it never reads or writes the retained path's. */
+  private checkEntry: Entry | null = null;
   private checkArrays: BatchArrays = {
     positions: new Float32Array(0), extras: EXTRA_KINDS.map(() => null), worlds: new Float32Array(0), styles: new Float32Array(0), texts: new Float32Array(0),
     indices: new Float64Array(0),
   };
   private readonly scratchBounds: Bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
-  /** Dirty entries whose projected bounds changed this pass and their pre-move bounds, to skip regroup when isolated. */
-  private readonly boundsChanged: Array<{ entry: Entry; minX: number; minY: number; maxX: number; maxY: number }> = [];
+  /** Members whose bounds a pass found changed. */
+  private readonly boundsChanged: Entry[] = [];
+  /** Steps `outOfOrder` may still take for the pass at hand. */
+  private orderSteps = 0;
   private readonly scratchCorner = { x: 0, y: 0, z: 0 };
   private readonly scratchGrid = [0, 0];
   private readonly scratchViewport = new Viewport(0, 0, 1, 1);
@@ -882,6 +931,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       this.drawBatches(record, transparent, drawOne, stats);
     } catch (error) {
       record.grouped = false;
+      // A fill it cut short may not have uploaded what its arrays say: each buffer is made anew.
+      for (const slot of this.slots) { slot.owner = null; slot.vertexCapacity = 0; }
       throw error;
     }
   }
@@ -925,8 +976,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     this.polls.clear();
     this.reader?.dispose();
     this.reader = null;
-    this.checkEntries.length = 0;
-    this.checkedBatches.length = 0;
+    this.checkEntry = null;
+    this.scheduled.length = this.firsts.length = 0;
     this.atlas?.dispose();
     this.atlas = null;
     this.drawn.length = 0;
@@ -1054,11 +1105,12 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     for (const batch of record.batches) {
       if (batch.slot?.owner === batch) batch.slot.owner = null;
       batch.slot = null;
-      batch.entries.length = 0;
+      batch.entries.length = batch.unfilled.length = 0;
     }
     for (const entry of record.entries) this.forget(entry);
     record.batches.length = 0;
     record.batchCount = 0;
+    record.uncovered.length = 0;
     record.entries.length = 0;
     record.sorted.length = 0;
     record.dirty.length = 0;
@@ -1100,14 +1152,15 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   }
 
   private release(entry: Entry): void {
-    entry.mesh = null; entry.material = null; entry.binding = null; entry.cell = null; entry.text = null; entry.clip = null; entry.bake = null; entry.indices = null;
+    entry.mesh = null; entry.material = null; entry.binding = null; entry.cell = null; entry.text = null; entry.clip = null; entry.scissor = null; entry.bake = null; entry.indices = null;
     entry.extras.fill(null);
     entry.layout = 0;
   }
 
   /**
    * The pass's Scene transform and margins: two of the camera viewport's pixels in NDC (`toGlobalToRef` fills the ref
-   * but returns the camera's normalised viewport).
+   * but returns the camera's normalised viewport). Bounds are in the target's own pixels when the viewport is all of it
+   * and each pixel has one sample, at its centre, as Play's Scene Layers draw.
    */
   private measurePass(): void {
     const scene = this.scene, engine = scene.getEngine();
@@ -1119,6 +1172,11 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     // NDC spans 2 across the camera's viewport: two of its pixels.
     this.marginX = 4 / Math.max(1, viewport.width);
     this.marginY = 4 / Math.max(1, viewport.height);
+    const samples = (engine as unknown as { _currentRenderTarget: { samples: number } | null })._currentRenderTarget?.samples ?? 1;
+    const whole = samples <= 1 && viewport.x === 0 && viewport.y === 0 && viewport.width === width && viewport.height === height;
+    this.gridWidth = whole ? width : 0;
+    this.gridHeight = whole ? height : 0;
+    this.clipPixels.clear();
   }
 
   /**
@@ -1147,12 +1205,12 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     }
     record.dirty.length = 0;
     record.listChanged = false;
-    for (let index = 0; index < record.batchCount; index += 1) record.batches[index]!.entries.length = 0;
-    record.batchCount = this.group(entries, count, record.batches, true);
+    for (const batch of record.batches) batch.unfilled.length = 0;
+    this.group(record, true);
     for (const batch of record.batches) batch.serial = -1;
     this.keepPassInputs(record, eye);
     record.grouped = true;
-    record.checkAt = record.checkDue = 0;
+    record.checkAt = record.checkMember = record.checkDue = 0;
     this.work.fullPasses += 1;
     this.work.fullMembers += count;
   }
@@ -1161,6 +1219,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private keepPassInputs(record: PassRecord, eye: Eye): void {
     record.transform.set(this.transform!.asArray());
     record.marginX = this.marginX; record.marginY = this.marginY;
+    record.gridWidth = this.gridWidth; record.gridHeight = this.gridHeight;
     record.eyeX = eye.x; record.eyeY = eye.y; record.eyeZ = eye.z;
     record.atlas = this.atlas;
     record.atlasRevision = this.atlas?.revision ?? -1;
@@ -1172,13 +1231,14 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /**
    * The retained path: members nothing named keep everything they had. A pass-wide change reads what it touches for
    * every member (the eye or the image page's or lattice state: every reading; the transform or margins: every bound;
-   * the readiness revision: every readiness answer). Each member the journal or a poll named is read anew: a change in
-   * what grouping compares, or in its bounds, groups the pass again; anything else refills its batch alone.
+   * the readiness revision: every readiness answer). Each member the journal or a poll named is read anew. A change in
+   * what grouping compares groups the pass again, and so does one in its bounds that puts it on the wrong side of a draw
+   * of another batch (`outOfOrder`); anything else rewrites its own part of its batch's arrays alone.
    */
   private retainedPath(record: PassRecord, eye: Eye): void {
     const entries = record.entries, count = entries.length, batches = record.batches;
     const transform = this.transform!.asArray();
-    let moved = this.marginX !== record.marginX || this.marginY !== record.marginY;
+    let moved = this.marginX !== record.marginX || this.marginY !== record.marginY || this.gridWidth !== record.gridWidth || this.gridHeight !== record.gridHeight;
     for (let index = 0; !moved && index < 16; index += 1) if (transform[index] !== record.transform[index]) moved = true;
     const all = eye.x !== record.eyeX || eye.y !== record.eyeY || eye.z !== record.eyeZ || this.atlas !== record.atlas ||
       (this.atlas?.revision ?? -1) !== record.atlasRevision || latticeMarksRevision() !== record.latticeRevision;
@@ -1198,63 +1258,43 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       if (entry.record !== record) continue;
       rereadCount += 1;
       // Its batch's slot no longer holds what a fill would write for it.
-      if (entry.batch >= 0 && entry.batch < record.batchCount) batches[entry.batch]!.serial = -1;
+      if (entry.batch >= 0 && entry.batch < record.batchCount && !entry.unfilled) {
+        entry.unfilled = true;
+        batches[entry.batch]!.unfilled.push(entry);
+      }
+      const scissor = entry.scissor;
       this.reread(record, entry, eye, !all);
       if (stampDraw(entry)) regroup = true;
       if (!moved) {
         const before = this.scratchBounds;
         before.minX = entry.minX; before.minY = entry.minY; before.maxX = entry.maxX; before.maxY = entry.maxY;
-        this.bound(entry, this.transform!, this.marginX, this.marginY);
+        this.bound(entry);
+        // Its clip cuts it now, or no longer does: it draws with others.
+        if (!sameClip(scissor, entry.scissor)) regroup = true;
         if (!sameBounds(before, entry)) {
-          const batchIndex = entry.batch;
-          if (!regroup && batchIndex >= 0 && batchIndex < record.batchCount) {
-            const batch = batches[batchIndex]!;
+          const batch = entry.batch >= 0 && entry.batch < record.batchCount ? batches[entry.batch]! : null;
+          // One that covered nothing is in no batch.
+          if (!batch) regroup = true;
+          else if (!regroup) {
             if (entry.minX < batch.minX) batch.minX = entry.minX;
             if (entry.minY < batch.minY) batch.minY = entry.minY;
             if (entry.maxX > batch.maxX) batch.maxX = entry.maxX;
             if (entry.maxY > batch.maxY) batch.maxY = entry.maxY;
-            boundsChanged.push({ entry, minX: before.minX, minY: before.minY, maxX: before.maxX, maxY: before.maxY });
-          } else {
-            regroup = true;
+            boundsChanged.push(entry);
           }
         }
       }
     }
-    // If every bounds-changed member overlaps no member of any other batch (neither before nor after moving),
-    // every member's batch assignment in `group()` is guaranteed unchanged: skip the full O(N^2) regroup pass.
-    if (!regroup && boundsChanged.length > 0) {
-      const batchCount = record.batchCount;
-      checkOverlap: for (let index = 0; index < boundsChanged.length; index += 1) {
-        const changed = boundsChanged[index]!;
-        const entry = changed.entry;
-        const ownBatch = entry.batch;
-        for (let other = 0; other < batchCount; other += 1) {
-          if (other === ownBatch) continue;
-          const batch = batches[other]!;
-          if (
-            (overlaps(changed, batch) && overlapsAny(changed, batch.entries)) ||
-            (overlaps(entry, batch) && overlapsAny(entry, batch.entries))
-          ) {
-            regroup = true;
-            break checkOverlap;
-          }
-        }
-        for (let peer = index + 1; peer < boundsChanged.length; peer += 1) {
-          const otherChanged = boundsChanged[peer]!;
-          if (otherChanged.entry.batch !== ownBatch && overlaps(changed, otherChanged)) {
-            regroup = true;
-            break checkOverlap;
-          }
-        }
-      }
-    }
+    this.orderSteps = ORDER_STEPS_PER_DRAW * count;
+    for (let index = 0; !regroup && index < boundsChanged.length; index += 1) if (this.orderSteps < 0 || this.outOfOrder(record, boundsChanged[index]!)) regroup = true;
+    if (boundsChanged.length > 0) record.loose = true;
     boundsChanged.length = 0;
     if (!all) record.dirty.length = 0;
     else {
       for (const entry of entries) entry.queued = false;
       record.dirty.length = 0;
     }
-    if (regroup) this.regroup(record, count, moved);
+    if (regroup) this.regroup(record, moved);
     this.keepPassInputs(record, eye);
     this.work.rereadMembers += rereadCount;
     this.work.skippedMembers += count - rereadCount;
@@ -1262,22 +1302,34 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     else this.work.retainedPasses += 1;
   }
 
+  /** Whether `entry`, where it is now, would draw before a draw of an earlier place in the list that it overlaps, or after one of a later. */
+  private outOfOrder(record: PassRecord, entry: Entry): boolean {
+    this.orderSteps -= record.batchCount;
+    for (let index = 0; index < record.batchCount; index += 1) {
+      const batch = record.batches[index]!;
+      if (index === entry.batch || !overlaps(entry, batch)) continue;
+      this.orderSteps -= batch.entries.length;
+      for (const other of batch.entries) if ((other.index < entry.index) !== (index < entry.batch) && overlaps(entry, other)) return true;
+    }
+    return false;
+  }
+
   /**
    * Groups the record's pass anew (with every bound anew when `bound`, else with the bounds its members have, which
-   * re-read members have just had made). A new batch of exactly a kept batch's members, in order, whose slot still holds
-   * their fill takes that slot over: what a slot holds is a function of its members' values in order alone.
+   * re-read members have just had made). A new batch of exactly a kept batch's members, in order, takes over the slot that
+   * holds their fill: what a slot holds is a function of its members' values in order alone.
    */
-  private regroup(record: PassRecord, count: number, bound: boolean): void {
+  private regroup(record: PassRecord, bound: boolean): void {
     const kept = this.keptFills;
     const batches = record.batches;
     for (let index = 0; index < record.batchCount; index += 1) {
       const batch = batches[index]!, slot = batch.slot;
       if (slot && batch.serial >= 0 && slot.owner === batch && slot.serial === batch.serial)
-        kept.set(batch.entries[0]!, { members: [...batch.entries], slot, serial: batch.serial });
+        kept.set(batch.entries[0]!, { members: [...batch.entries], slot, serial: batch.serial, unfilled: [...batch.unfilled] });
+      batch.unfilled.length = 0;
     }
     try {
-      for (let index = 0; index < record.batchCount; index += 1) batches[index]!.entries.length = 0;
-      record.batchCount = this.group(record.entries, count, batches, bound);
+      this.group(record, bound);
       for (const batch of batches) batch.serial = -1;
       for (let index = 0; kept.size > 0 && index < record.batchCount; index += 1) {
         const batch = batches[index]!, members = batch.entries;
@@ -1285,6 +1337,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         if (!fill || fill.members.length !== members.length || fill.members.some((entry, at) => entry !== members[at])) continue;
         batch.slot = fill.slot;
         batch.serial = fill.serial;
+        batch.unfilled.push(...fill.unfilled);
         fill.slot.owner = batch;
       }
     } finally {
@@ -1346,6 +1399,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     entry.bake = bake;
     entry.layout = layout;
     entry.indices = indices;
+    entry.ordered = drawsInOverlayPaintOrder(mesh);
     return null;
   }
 
@@ -1360,18 +1414,47 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     return this.scratchGrid[0] !== 0 ? this.atlas.cell(texture) : null;
   }
 
-  /** Projected bounds of every draw, two of the viewport's pixels wider on each side; unbounded when not known. */
-  private bound(entry: Entry, transform: Matrix, marginX: number, marginY: number): void {
+  /**
+   * What `entry` covers: a rectangle of the target's pixels, its clip's cut off, where the pass is measured in them, else
+   * its projected bounds, two of the viewport's pixels wider on each side; everything when not known.
+   */
+  private bound(entry: Entry): void {
+    this.project(entry);
+    entry.scissor = entry.clip;
+    // What the clip cuts away is not covered; one that cuts nothing need not split the draw from others.
+    if (!entry.clip || this.gridWidth === 0 || entry.minX === Number.NEGATIVE_INFINITY) return;
+    const { x, y, width, height } = this.pixelsOf(entry.clip), right = x + width - 1, top = y + height - 1;
+    if (entry.minX >= x && entry.maxX <= right && entry.minY >= y && entry.maxY <= top) entry.scissor = null;
+    if (entry.minX < x) entry.minX = x;
+    if (entry.maxX > right) entry.maxX = right;
+    if (entry.minY < y) entry.minY = y;
+    if (entry.maxY > top) entry.maxY = top;
+    if (entry.minX > entry.maxX || entry.minY > entry.maxY) coversNothing(entry);
+  }
+
+  private pixelsOf(clip: OverlayLayoutRect): PixelRect {
+    let pixels = this.clipPixels.get(clip);
+    if (!pixels) this.clipPixels.set(clip, pixels = { x: 0, y: 0, width: 0, height: 0 });
+    else return pixels;
+    // Without a camera nothing scissors, and nothing projects either.
+    if (!overlayClipPixels(this.scene, clip, pixels)) { pixels.width = this.gridWidth; pixels.height = this.gridHeight; }
+    return pixels;
+  }
+
+  private project(entry: Entry): void {
+    const transform = this.transform!, marginX = this.marginX, marginY = this.marginY;
     entry.minX = entry.minY = Number.POSITIVE_INFINITY;
     entry.maxX = entry.maxY = Number.NEGATIVE_INFINITY;
     const mesh = entry.subMesh.getMesh();
     let min: readonly number[], max: readonly number[];
     // A batchable draw's own box, posed: tighter than its world box when it is turned.
     let world: ArrayLike<number> | null = null;
+    // A Background Blur touches what it reads too: draws that would change that stay on their side of it.
+    const reads = entry.bake || this.gridWidth === 0 ? null : backgroundBlurReach(mesh, this.gridWidth, this.gridHeight);
     if (entry.bake) {
       ({ min, max } = entry.bake);
       world = mesh.getWorldMatrix().asArray();
-    } else if (boundsHold(mesh, entry.subMesh.getMaterial())) {
+    } else if (reads !== null || boundsHold(mesh, entry.subMesh.getMaterial())) {
       const box = entry.subMesh.getBoundingInfo().boundingBox;
       min = box.minimumWorld.asArray(); max = box.maximumWorld.asArray();
     } else {
@@ -1380,6 +1463,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     }
     const m = transform.asArray();
     const corner = this.scratchCorner;
+    /** The largest of the terms that make up a corner's place on the target: 32 bits of it are what a draw's place is exact to. */
+    let reachX = 0, reachY = 0;
     for (let index = 0; index < 8; index += 1) {
       const x = index & 1 ? max[0]! : min[0]!, y = index & 2 ? max[1]! : min[1]!, z = index & 4 ? max[2]! : min[2]!;
       if (world) {
@@ -1396,6 +1481,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       }
       const projectedX = (corner.x * m[0]! + corner.y * m[4]! + corner.z * m[8]! + m[12]!) / w;
       const projectedY = (corner.x * m[1]! + corner.y * m[5]! + corner.z * m[9]! + m[13]!) / w;
+      reachX = Math.max(reachX, (Math.abs(corner.x * m[0]!) + Math.abs(corner.y * m[4]!) + Math.abs(corner.z * m[8]!) + Math.abs(m[12]!)) / w);
+      reachY = Math.max(reachY, (Math.abs(corner.x * m[1]!) + Math.abs(corner.y * m[5]!) + Math.abs(corner.z * m[9]!) + Math.abs(m[13]!)) / w);
       if (projectedX < entry.minX) entry.minX = projectedX;
       if (projectedX > entry.maxX) entry.maxX = projectedX;
       if (projectedY < entry.minY) entry.minY = projectedY;
@@ -1406,55 +1493,90 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       unbounded(entry);
       return;
     }
-    entry.minX -= marginX; entry.maxX += marginX;
-    entry.minY -= marginY; entry.maxY += marginY;
+    const { gridWidth, gridHeight } = this;
+    if (gridWidth === 0) {
+      entry.minX -= marginX; entry.maxX += marginX;
+      entry.minY -= marginY; entry.maxY += marginY;
+      return;
+    }
+    // From NDC to the target's pixels. A filled draw covers those whose centres (at a half) it holds; anything else,
+    // as lines, reaches a little further.
+    const halfX = gridWidth / 2, halfY = gridHeight / 2;
+    const filled = entry.bake !== null && entry.material!.fillMode === Material.TriangleFillMode;
+    const slack = filled ? PIXEL_SLACK : 2 + (reads ?? 0);
+    const slackX = slack + reachX * halfX * FLOAT_SLACK, slackY = slack + reachY * halfY * FLOAT_SLACK;
+    entry.minX = Math.ceil((entry.minX + 1) * halfX - 0.5 - slackX); entry.maxX = Math.floor((entry.maxX + 1) * halfX - 0.5 + slackX);
+    entry.minY = Math.ceil((entry.minY + 1) * halfY - 0.5 - slackY); entry.maxY = Math.floor((entry.maxY + 1) * halfY - 0.5 + slackY);
+    // The target ends there.
+    if (entry.minX < 0) entry.minX = 0;
+    if (entry.minY < 0) entry.minY = 0;
+    if (entry.maxX > gridWidth - 1) entry.maxX = gridWidth - 1;
+    if (entry.maxY > gridHeight - 1) entry.maxY = gridHeight - 1;
+    if (entry.minX > entry.maxX || entry.minY > entry.maxY) coversNothing(entry);
   }
 
   /**
-   * Puts each draw in the first batch it can join: one of the same draw at or after the last batch holding a draw it
-   * overlaps (so it still draws after every draw it covers), else a new batch at the end. Bounds every draw first when
-   * `bound`, else uses the bounds each has.
+   * Schedules the draws of `entries` that cover anything into batches (`DrawSchedule`, on their bounds and what `sameDraw`
+   * compares); returns how many. `scheduled` holds those draws, `schedule.seats` the batch of each.
    */
-  private group(entries: readonly Entry[], count: number, batches: Batch[], bound: boolean): number {
-    const transform = this.transform!, marginX = this.marginX, marginY = this.marginY;
-    const lastOfKey = this.lastOfKey;
-    lastOfKey.clear();
-    let used = 0;
-    for (let index = 0; index < count; index += 1) {
+  private plan(entries: readonly Entry[]): number {
+    const { scheduled, kinds, firsts, kindsOfKey } = this;
+    scheduled.length = kinds.length = firsts.length = 0;
+    for (const entry of entries) {
+      if (!entry.mesh || coversAny(entry)) {
+        scheduled.push(entry);
+        kinds.push(this.kindOf(entry));
+      }
+    }
+    kindsOfKey.clear();
+    return this.schedule.schedule(scheduled, scheduled.length, (index) => kinds[index]!, firsts.length);
+  }
+
+  /** The number of the draws that can share one with `entry`, among those `plan` has seen; one that cannot batch has its own. */
+  private kindOf(entry: Entry): number {
+    const { firsts, kindsOfKey } = this;
+    const kind = firsts.length;
+    if (entry.mesh) {
+      const key = drawKey(entry), known = kindsOfKey.get(key);
+      if (known) {
+        for (const other of known) if (sameDraw(firsts[other]!, entry)) return other;
+        known.push(kind);
+      } else kindsOfKey.set(key, [kind]);
+    }
+    firsts.push(entry);
+    return kind;
+  }
+
+  /** Puts the record's draws into batches as `plan` schedules them, after bounding every draw when `bound`. */
+  private group(record: PassRecord, bound: boolean): void {
+    const { entries, batches, uncovered } = record;
+    for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index]!;
-      if (bound) this.bound(entry, transform, marginX, marginY);
-      let last = used - 1;
-      for (; last >= 0; last -= 1) {
-        const batch = batches[last]!;
-        if (overlaps(entry, batch) && overlapsAny(entry, batch.entries)) break;
-      }
-      let target = -1;
-      const key = entry.mesh ? drawKey(entry) : null;
-      if (key) {
-        // The earliest batch of the same draw at or after `last`.
-        const floor = Math.max(last, 0);
-        for (let candidate = lastOfKey.get(key) ?? -1; candidate >= floor; candidate = batches[candidate]!.previousOfKey)
-          if (sameDraw(batches[candidate]!.entries[0]!, entry)) target = candidate;
-      }
-      if (target < 0) {
-        target = used++;
-        const batch = (batches[target] ??= createBatch());
-        batch.entries.length = 0;
-        batch.minX = batch.minY = Number.POSITIVE_INFINITY;
-        batch.maxX = batch.maxY = Number.NEGATIVE_INFINITY;
-        batch.previousOfKey = key ? lastOfKey.get(key) ?? -1 : -1;
-        if (key) lastOfKey.set(key, target);
-      }
-      const batch = batches[target]!;
+      entry.index = index;
+      entry.batch = -1;
+      if (bound) this.bound(entry);
+    }
+    record.batchCount = this.plan(entries);
+    record.loose = false;
+    while (batches.length < record.batchCount) batches.push(createBatch());
+    for (const batch of batches) {
+      batch.entries.length = 0;
+      batch.minX = batch.minY = Number.POSITIVE_INFINITY;
+      batch.maxX = batch.maxY = Number.NEGATIVE_INFINITY;
+    }
+    const { scheduled, schedule: { seats } } = this;
+    for (let index = 0; index < scheduled.length; index += 1) {
+      const entry = scheduled[index]!, batch = batches[seats[index]!]!;
+      entry.batch = seats[index]!;
       batch.entries.push(entry);
       if (entry.minX < batch.minX) batch.minX = entry.minX;
       if (entry.minY < batch.minY) batch.minY = entry.minY;
       if (entry.maxX > batch.maxX) batch.maxX = entry.maxX;
       if (entry.maxY > batch.maxY) batch.maxY = entry.maxY;
-      entry.batch = target;
     }
-    lastOfKey.clear();
-    return used;
+    uncovered.length = 0;
+    for (const entry of entries) if (entry.batch < 0) uncovered.push(entry);
+    scheduled.length = this.firsts.length = 0;
   }
 
   /** Babylon's readiness gate's answer for `entry`, kept while nothing named it and the readiness revision stands. */
@@ -1488,6 +1610,12 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         }
         this.drawAlone(entry.subMesh, drawOne);
       }
+    }
+    // Nothing of these would show. Their programs are asked for all the same, for when something does.
+    for (const entry of record.uncovered) {
+      stats.uncovered += 1;
+      this.ready(entry);
+      rendered(entry.mesh!);
     }
   }
 
@@ -1532,14 +1660,13 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (mesh.sideOrientation !== member.sideOrientation) mesh.sideOrientation = member.sideOrientation;
     // Its group decides whether it draws in its Scene's paint order, as its members do (`unlitAlphaUse`).
     if (mesh.renderingGroupId !== member.renderingGroupId) mesh.renderingGroupId = member.renderingGroupId;
-    if (!(slot.owner === batch && slot.serial === batch.serial)) {
+    if (!(slot.owner === batch && slot.serial === batch.serial && refillable(batch.unfilled))) {
       // Owned by no batch until the fill is whole.
       slot.owner = null;
-      for (const entry of members) styleOf(entry);
-      this.fill(slot, members);
+      this.fill(slot, batch);
       slot.owner = batch;
       slot.serial = batch.serial = ++this.fillSerial;
-    }
+    } else if (batch.unfilled.length > 0) this.refill(slot, batch);
     const subMesh = mesh.subMeshes[0]!;
     if (this.gateHolds(slot, members)) answerGate(subMesh);
     else {
@@ -1552,18 +1679,13 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       slot.askedPass = scene.getEngine().currentRenderPassId;
     }
     const engine = scene.getEngine();
-    const scissored = first.clip !== null && enableOverlayClipScissor(scene, first.clip);
+    const scissored = first.scissor !== null && enableOverlayClipScissor(scene, first.scissor);
     try {
       mesh.render(subMesh, transparent, mesh);
     } finally {
       if (scissored) disableOverlayClipScissor(engine);
     }
-    // As each member's own render would have.
-    for (const entry of members) {
-      const flags = (entry.mesh as unknown as MeshInternals)._internalAbstractMeshDataInfo;
-      if (flags._isActiveIntermediate) flags._isActiveIntermediate = false;
-      else flags._isActive = false;
-    }
+    for (const entry of members) rendered(entry.mesh!);
     return true;
   }
 
@@ -1619,11 +1741,11 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   }
 
   /**
-   * Writes the members' vertices, world matrices, colours and tints, UVs and indices into the slot's buffers, uploading
-   * only the buffers whose contents changed: a member that moves uploads the world matrices alone, a tint the styles.
-   * Each member's `styleOf` is written first.
+   * Writes the members' vertices, world matrices, styles, UVs and indices into the slot's arrays, uploading only the
+   * stretch of each that changed: a member that moves uploads its world matrices alone, a tint its styles.
    */
-  private fill(slot: Slot, members: readonly Entry[]): void {
+  private fill(slot: Slot, batch: Batch): void {
+    const members = batch.entries;
     const { vertices: vertexCount, indices: indexCount } = batchCounts(members);
     const mesh = slot.mesh;
     const grow = vertexCount > slot.vertexCapacity || indexCount > slot.indexCapacity;
@@ -1639,9 +1761,21 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       slot.indices = slot.vertexCapacity > 65536 ? new Uint32Array(slot.indexCapacity) : new Uint16Array(slot.indexCapacity);
     }
     const { positions, extras, worlds, styles, texts, indices } = slot;
-    // Another count of vertices or indices is drawn from every buffer anew.
-    const resized = grow || vertexCount !== slot.vertexCount || indexCount !== slot.indexCount;
-    const changed = writeMembers(slot, members) | (resized ? -1 : 0);
+    const { spans } = this;
+    spans.clear();
+    let vertex = 0, index = 0;
+    for (const entry of members) {
+      entry.vertexAt = vertex;
+      entry.indexAt = index;
+      entry.filledVertices = entry.bake!.copy.length / 3;
+      entry.filledIndices = entry.indices!.length;
+      entry.unfilled = false;
+      styleOf(entry);
+      writeMember(slot, entry, vertex, index, vertex, spans);
+      vertex += entry.filledVertices;
+      index += entry.filledIndices;
+    }
+    batch.unfilled.length = 0;
     slot.vertexCount = vertexCount;
     slot.indexCount = indexCount;
     if (grow) {
@@ -1661,7 +1795,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         const world = slot.worldBuffer = new Buffer(mesh.getEngine(), worlds, true, WORLD_FLOATS);
         DRAW_BATCH_WORLD_KINDS.forEach((kind, row) => mesh.setVerticesBuffer(world.createVertexBuffer(kind, row * 4, 4)));
         const styled = slot.styleBuffer = new Buffer(mesh.getEngine(), styles, true, STYLE_FLOATS);
-        [DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TINT_KIND, DRAW_BATCH_TEXEL_KIND].forEach((kind, part) => mesh.setVerticesBuffer(styled.createVertexBuffer(kind, part * 4, 4)));
+        STYLE_KINDS.forEach((kind, part) => mesh.setVerticesBuffer(styled.createVertexBuffer(kind, part * 4, 4)));
         slot.textBuffer = null;
         if (slot.layout & TEXT_LAYOUT) {
           const glyphs = slot.textBuffer = new Buffer(mesh.getEngine(), texts, true, TEXT_FLOATS);
@@ -1674,18 +1808,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       } finally {
         mesh.getScene()._blockEntityCollection = blocked;
       }
-    } else {
-      // In place: the buffers (and their vertex array objects) stay. Whole arrays, which the buffers keep for a rebuild.
-      if (changed & CHANGED_POSITIONS) mesh.getVertexBuffer(VertexBuffer.PositionKind)!.updateDirectly(positions, 0);
-      for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1) {
-        const data = extras[kind];
-        if (data && changed & changedExtra(kind)) mesh.getVertexBuffer(EXTRA_KINDS[kind]!)!.updateDirectly(data, 0);
-      }
-      if (changed & CHANGED_WORLDS) slot.worldBuffer!.updateDirectly(worlds, 0);
-      if (changed & CHANGED_STYLES) slot.styleBuffer!.updateDirectly(styles, 0);
-      if (slot.textBuffer && changed & CHANGED_TEXTS) slot.textBuffer.updateDirectly(texts, 0);
-      if (changed & CHANGED_INDICES) mesh.updateIndices(indices, 0, true);
-    }
+    } else this.upload(slot);
     const subMesh = mesh.subMeshes[0]!;
     subMesh.verticesStart = 0;
     subMesh.verticesCount = vertexCount;
@@ -1693,28 +1816,63 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     subMesh.indexCount = indexCount;
   }
 
+  /** Writes the members read again since the slot was filled, each over its own part of the slot's arrays. */
+  private refill(slot: Slot, batch: Batch): void {
+    this.spans.clear();
+    for (const entry of batch.unfilled) {
+      entry.unfilled = false;
+      styleOf(entry);
+      writeMember(slot, entry, entry.vertexAt, entry.indexAt, entry.vertexAt, this.spans);
+    }
+    batch.unfilled.length = 0;
+    this.upload(slot);
+  }
+
+  /** Uploads the stretches of the slot's arrays in `spans`, in place: the buffers, which hold the arrays for a rebuild, stay. */
+  private upload(slot: Slot): void {
+    const { mesh } = slot, { spans } = this, engine = mesh.getEngine();
+    const send = (array: number, buffer: { getBuffer(): Nullable<DataBuffer> } | null, data: Float32Array | null) => {
+      const target = data && spans.has(array) ? buffer?.getBuffer() : null;
+      if (target) engine.updateDynamicVertexBuffer(target, data!.subarray(spans.from[array]!, spans.to[array]!), spans.from[array]! * 4);
+    };
+    send(POSITIONS, mesh.getVertexBuffer(VertexBuffer.PositionKind), slot.positions);
+    for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1) if (slot.extras[kind]) send(EXTRAS + kind, mesh.getVertexBuffer(EXTRA_KINDS[kind]!), slot.extras[kind]!);
+    send(WORLDS, slot.worldBuffer, slot.worlds);
+    send(STYLES, slot.styleBuffer, slot.styles);
+    send(TEXTS, slot.textBuffer, slot.texts);
+    if (spans.has(INDICES)) mesh.updateIndices(slot.indices, 0, true);
+  }
+
   /**
-   * Works the full path out beside the retained pass about to draw, on the check's own entries and arrays, for the next
-   * batches of the pass (all while verifying): the same classification and readings, bounds, readiness answers, and what
-   * a slot holds that the batch would draw from without refilling; then, once through all of them, the same batches in
-   * order. A difference is counted (in `mismatches` while verifying, else in `heals`) with the kind of input missed, and
+   * Works the full path out beside the retained pass about to draw, on the check's own entry and arrays, for the next
+   * members of the pass (all while verifying): the same classification and readings, bounds, readiness answers, and what
+   * a slot holds that its batch would draw from without refilling; then, once through all of them, whether the batches
+   * still draw what the list does. A difference is counted (in `mismatches` while verifying, else in `heals`) with the kind of input missed, and
    * healed: the pass takes the full path before it draws.
    */
   private check(record: PassRecord, eye: Eye): void {
     const work = this.work;
-    if (verifies) record.checkAt = 0;
-    // A batch waits for as many passes as its members take, so the work is spread evenly over a round.
+    if (verifies) record.checkAt = record.checkMember = 0;
+    // So many members a pass that a round takes `FULL_CHECK_INTERVAL` of them.
     record.checkDue += record.entries.length / FULL_CHECK_INTERVAL;
     let missed: Miss | null = null;
-    for (; !missed && record.checkAt < record.batchCount; record.checkAt += 1) {
-      const members = record.batches[record.checkAt]!.entries.length;
-      if (!verifies && record.checkDue < members) break;
-      record.checkDue -= members;
-      missed = this.checkBatch(record, record.checkAt, eye);
+    while (!missed && record.checkAt <= record.batchCount && (verifies || record.checkDue >= 1)) {
+      const batch = record.checkAt < record.batchCount ? record.batches[record.checkAt]! : null;
+      const members = batch ? batch.entries : record.uncovered, at = record.checkMember++;
+      if (at >= members.length) {
+        record.checkAt += 1;
+        record.checkMember = 0;
+        continue;
+      }
+      record.checkDue -= 1;
+      if (at === 0 && batch) missed = this.checkBatch(batch, record.checkAt);
+      missed ??= this.checkMember(members[at]!, batch, record.checkAt, eye);
     }
-    if (missed || record.checkAt >= record.batchCount) {
+    // The uncovered, checked last, end a round, also where there are none.
+    if (record.checkAt === record.batchCount && record.checkMember >= record.uncovered.length) record.checkAt += 1;
+    if (missed || record.checkAt > record.batchCount) {
       missed ??= this.checkBatches(record);
-      record.checkAt = record.checkDue = 0;
+      record.checkAt = record.checkMember = record.checkDue = 0;
       work.checkedPasses += 1;
     }
     if (!missed) return;
@@ -1725,92 +1883,122 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     this.fullPath(record, eye);
   }
 
-  /** What of batch `index` differs from the full path's readings of its members, the gate's answers or a new fill. */
-  private checkBatch(record: PassRecord, index: number, eye: Eye): Miss | null {
-    const batch = record.batches[index]!, members = batch.entries, slot = batch.slot;
-    const fresh: Entry[] = [];
-    const inMember = (entry: Entry, kind: string): Miss => ({ kind, where: `member ${entry.subMesh.getMesh().name}` });
+  /** What of `kept` differs from the full path's readings of it, the gate's answer or what its batch's slot holds for it. */
+  private checkMember(kept: Entry, batch: Batch | null, index: number, eye: Eye): Miss | null {
+    const where = `member ${kept.subMesh.getMesh().name}`;
+    const entry = (this.checkEntry ??= createEntry(kept.subMesh, null));
     try {
-      for (let at = 0; at < members.length; at += 1) {
-        const kept = members[at]!, entry = (this.checkEntries[at] ??= createEntry(kept.subMesh, null));
-        fresh.push(entry);
-        entry.subMesh = kept.subMesh;
-        entry.alone = this.classify(entry, eye);
-        const found = differs(kept, entry);
-        if (found) return inMember(kept, found);
-        this.bound(entry, this.transform!, this.marginX, this.marginY);
-        if (!sameBounds(kept, entry)) return inMember(kept, "bounds");
-      }
+      entry.subMesh = kept.subMesh;
+      entry.alone = this.classify(entry, eye);
+      const found = differs(kept, entry);
+      if (found) return { kind: found, where };
+      this.bound(entry);
+      if (!sameBounds(kept, entry) || !sameClip(kept.scissor, entry.scissor)) return { kind: "bounds", where };
       // Asking the gate rewrites the submesh's Effect: an answer that changes, or an Effect that does, was missed.
       // A draw found not ready is asked again every pass anyway.
+      if (kept.mesh && kept.readyKnown && kept.ready) {
+        const effect = kept.subMesh.effect;
+        if (!drawsNow(kept) || kept.subMesh.effect !== effect) return { kind: "readiness", where };
+      }
+      const slot = batch?.slot;
+      if (!slot || batch.entries.length < 2 || batch.serial < 0 || slot.owner !== batch || slot.serial !== batch.serial || kept.unfilled) return null;
+      const held = this.compareSlot(slot, kept, entry);
+      return held ? { kind: held, where: `batch ${index}` } : null;
+    } finally {
+      this.release(entry);
+    }
+  }
+
+  /** What of batch `index` as a whole differs: its members' places in its slot, or its mesh's answer from the gate. */
+  private checkBatch(batch: Batch, index: number): Miss | null {
+    const members = batch.entries, slot = batch.slot;
+    if (!slot || members.length < 2) return null;
+    if (batch.serial >= 0 && slot.owner === batch && slot.serial === batch.serial && refillable(batch.unfilled)) {
+      const { vertices, indices } = batchCounts(members), subMesh = slot.mesh.subMeshes[0];
+      let vertex = 0, at = 0, placed = true;
       for (const entry of members) {
-        if (!entry.mesh || !entry.readyKnown || !entry.ready) continue;
-        const effect = entry.subMesh.effect;
-        if (!drawsNow(entry) || entry.subMesh.effect !== effect) return inMember(entry, "readiness");
+        if (entry.vertexAt !== vertex || entry.indexAt !== at) placed = false;
+        vertex += entry.filledVertices;
+        at += entry.filledIndices;
       }
-      if (!slot || members.length < 2) return null;
-      if (batch.serial >= 0 && slot.owner === batch && slot.serial === batch.serial) {
-        const found = this.compareSlot(slot, fresh);
-        if (found) return { kind: found, where: `batch ${index}` };
-      }
-      if (this.gateHolds(slot, members) && slot.mesh.material === members[0]!.material) {
-        const subMesh = slot.mesh.subMeshes[0]!;
-        if (!members[0]!.material!.isReadyForSubMesh(slot.mesh, subMesh, false) || subMesh.effect !== slot.batchEffect) {
-          slot.askedAt = 0;
-          return { kind: "batchReadiness", where: `batch ${index}` };
-        }
-      }
-      return null;
-    } finally {
-      for (const entry of fresh) this.release(entry);
+      if (!placed || slot.layout !== members[0]!.layout || slot.vertexCount !== vertices || slot.indexCount !== indices || subMesh?.verticesCount !== vertices || subMesh.indexCount !== indices)
+        return { kind: "counts", where: `batch ${index}` };
     }
+    if (this.gateHolds(slot, members) && slot.mesh.material === members[0]!.material) {
+      const subMesh = slot.mesh.subMeshes[0]!;
+      if (!members[0]!.material!.isReadyForSubMesh(slot.mesh, subMesh, false) || subMesh.effect !== slot.batchEffect) {
+        slot.askedAt = 0;
+        return { kind: "batchReadiness", where: `batch ${index}` };
+      }
+    }
+    return null;
   }
 
-  /** Whether the kept readings group into other batches than the kept ones. */
+  /**
+   * Whether the kept batches would not draw as the list does: each member once, in the list's order and with draws of its
+   * own kind, and every two that overlap in the list's order. Where members moved since the pass was grouped, it is
+   * grouped again if fewer batches do now.
+   */
   private checkBatches(record: PassRecord): Miss | null {
-    const batches = this.checkedBatches;
-    try {
-      const used = this.group(record.entries, record.entries.length, batches, false);
-      if (used !== record.batchCount) return { kind: "batches", where: `${record.batchCount} batches, not ${used}` };
-      for (let index = 0; index < used; index += 1) {
-        const a = record.batches[index]!.entries, b = batches[index]!.entries;
-        if (a.length !== b.length || a.some((entry, at) => entry !== b[at])) return { kind: "batches", where: `batch ${index}, other members` };
-      }
-      return null;
-    } finally {
-      for (const batch of batches) batch.entries.length = 0;
+    const { entries, batches, batchCount, uncovered } = record;
+    let seated = uncovered.length, other = uncovered.findIndex((entry) => entry.batch >= 0 || !entry.mesh || coversAny(entry)) >= 0 ? "uncovered" : "";
+    for (let index = 0; index < batchCount; index += 1) {
+      const members = batches[index]!.entries;
+      seated += members.length;
+      members.forEach((entry, at) => {
+        if (entry.batch !== index || (at > 0 && (members[at - 1]!.index >= entry.index || !entry.mesh || !members[0]!.mesh || !sameDraw(members[0]!, entry)))) other ||= `batch ${index}, other members`;
+      });
     }
+    if (seated !== entries.length || entries.some((entry, index) => entry.index !== index)) other ||= `${seated} members, not ${entries.length}`;
+    const compared = this.schedule.eachOverlap(entries, entries.length, (earlier, later) => {
+      if (entries[earlier]!.batch > entries[later]!.batch) other ||= `batch ${entries[later]!.batch}, out of order`;
+    });
+    // Piled over each other, too many to compare every two at once: some against all in this round, the next in the next.
+    for (let left = compared ? 0 : verifies ? entries.length : Math.min(entries.length, ORDER_CHECKS); left > 0 && !other; left -= 1) {
+      record.orderAt = (record.orderAt + 1) % entries.length;
+      const entry = entries[record.orderAt]!;
+      if (entry.batch >= 0 && this.outOfOrder(record, entry)) other = `batch ${entry.batch}, out of order`;
+    }
+    if (other) return { kind: "batches", where: other };
+    if (record.loose) {
+      record.loose = false;
+      if (this.plan(entries) < batchCount) {
+        this.regroup(record, false);
+        this.work.tightenedPasses += 1;
+      }
+      this.scheduled.length = this.firsts.length = 0;
+    }
+    return null;
   }
 
-  /** Which of `slot`'s arrays differ from what a fill of `members` would write now, or null when it holds just that. */
-  private compareSlot(slot: Slot, members: readonly Entry[]): string | null {
-    const { vertices, indices } = batchCounts(members);
-    const layout = members[0]!.layout;
+  /** Which of `slot`'s arrays differ from what a fill would write now for `kept`, read afresh as `entry`; null when it holds just that. */
+  private compareSlot(slot: Slot, kept: Entry, entry: Entry): string | null {
+    const vertices = kept.filledVertices, count = kept.filledIndices;
+    if (entry.bake!.copy.length !== vertices * 3 || entry.indices!.length !== count) return "counts";
     const arrays = this.checkArrays;
     const grown = (array: Float32Array, length: number) => (array.length >= length ? array : new Float32Array(length));
     arrays.positions = grown(arrays.positions, vertices * 3);
     arrays.worlds = grown(arrays.worlds, vertices * WORLD_FLOATS);
     arrays.styles = grown(arrays.styles, vertices * STYLE_FLOATS);
-    arrays.texts = grown(arrays.texts, layout & TEXT_LAYOUT ? vertices * TEXT_FLOATS : 0);
+    arrays.texts = grown(arrays.texts, entry.text ? vertices * TEXT_FLOATS : 0);
     for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1)
-      arrays.extras[kind] = layout & (1 << kind) ? grown(arrays.extras[kind] ?? new Float32Array(0), vertices * EXTRA_SIZES[kind]!) : null;
-    if (arrays.indices.length < indices) arrays.indices = new Float64Array(indices);
-    for (const entry of members) styleOf(entry);
-    writeMembers(arrays, members);
-    const subMesh = slot.mesh.subMeshes[0];
-    if (slot.layout !== layout || slot.vertexCount !== vertices || slot.indexCount !== indices || subMesh?.verticesCount !== vertices || subMesh.indexCount !== indices)
-      return "counts";
-    const differ = (held: ArrayLike<number>, expected: ArrayLike<number>, length: number): boolean => {
-      for (let index = 0; index < length; index += 1) if (held[index] !== expected[index]) return true;
+      arrays.extras[kind] = entry.layout & (1 << kind) ? grown(arrays.extras[kind] ?? new Float32Array(0), vertices * EXTRA_SIZES[kind]!) : null;
+    if (arrays.indices.length < count) arrays.indices = new Float64Array(count);
+    styleOf(entry);
+    this.spans.clear();
+    writeMember(arrays, entry, 0, 0, kept.vertexAt, this.spans);
+    const differ = (held: ArrayLike<number>, at: number, expected: ArrayLike<number>, length: number): boolean => {
+      for (let index = 0; index < length; index += 1) if (held[at + index] !== expected[index]) return true;
       return false;
     };
-    if (differ(slot.positions, arrays.positions, vertices * 3)) return "positions";
-    if (differ(slot.worlds, arrays.worlds, vertices * WORLD_FLOATS)) return "world";
-    if (differ(slot.styles, arrays.styles, vertices * STYLE_FLOATS)) return "style";
-    if (differ(slot.indices, arrays.indices, indices)) return "indices";
-    if (layout & TEXT_LAYOUT && differ(slot.texts, arrays.texts, vertices * TEXT_FLOATS)) return "glyph";
+    const from = kept.vertexAt;
+    if (differ(slot.positions, from * 3, arrays.positions, vertices * 3)) return "positions";
+    if (differ(slot.worlds, from * WORLD_FLOATS, arrays.worlds, vertices * WORLD_FLOATS)) return "world";
+    if (differ(slot.styles, from * STYLE_FLOATS, arrays.styles, vertices * STYLE_FLOATS)) return "style";
+    if (differ(slot.indices, kept.indexAt, arrays.indices, count)) return "indices";
+    if (entry.text && differ(slot.texts, from * TEXT_FLOATS, arrays.texts, vertices * TEXT_FLOATS)) return "glyph";
     for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1)
-      if (layout & (1 << kind) && differ(slot.extras[kind]!, arrays.extras[kind]!, vertices * EXTRA_SIZES[kind]!)) return EXTRA_KINDS[kind]!;
+      if (arrays.extras[kind] && differ(slot.extras[kind]!, from * EXTRA_SIZES[kind]!, arrays.extras[kind]!, vertices * EXTRA_SIZES[kind]!)) return EXTRA_KINDS[kind]!;
     return null;
   }
 }
@@ -1873,6 +2061,30 @@ function sameProgram(slot: Slot, effect: Effect, members: readonly Entry[]): boo
   slot.batchEffect = effect;
   slot.memberEffect = memberEffect;
   return true;
+}
+
+/** Whether `bounds` hold anything (`coversNothing`). */
+function coversAny(bounds: Bounds): boolean {
+  return bounds.minX <= bounds.maxX && bounds.minY <= bounds.maxY;
+}
+
+/** Whether each of a filled batch's `unfilled` members still has as many vertices and indices as it was filled with. */
+function refillable(unfilled: readonly Entry[]): boolean {
+  for (const entry of unfilled) if (entry.bake?.copy.length !== entry.filledVertices * 3 || entry.indices?.length !== entry.filledIndices) return false;
+  return true;
+}
+
+/** Leaves `mesh`'s flags as its own render would have. */
+function rendered(mesh: Mesh): void {
+  const flags = (mesh as unknown as MeshInternals)._internalAbstractMeshDataInfo;
+  if (flags._isActiveIntermediate) flags._isActiveIntermediate = false;
+  else flags._isActive = false;
+}
+
+/** Bounds that overlap nothing, for a draw that covers no pixel. */
+function coversNothing(entry: Bounds): void {
+  entry.minX = entry.minY = Number.POSITIVE_INFINITY;
+  entry.maxX = entry.maxY = Number.NEGATIVE_INFINITY;
 }
 
 function unbounded(entry: Bounds): void {

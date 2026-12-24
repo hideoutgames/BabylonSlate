@@ -180,7 +180,7 @@ export function VariableTypeFields({
             >
               {selectedPickerIdentity(
                 typeAssetRowIdentity(keyAsset, keyClassId, keyTypeId === "enum" ? "Enum" : structAssetType ?? "Record"),
-                "Pick type",
+                "Pick Type",
               )}
             </Button>
           </AssetPickerControl>

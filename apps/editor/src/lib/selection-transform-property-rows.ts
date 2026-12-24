@@ -80,7 +80,7 @@ export function selectionTransformPropertyRows(
       label: { position: "Position", rotation: "Rotation", scale: "Scale" }[
         property
       ],
-      ...(property === "position" ? positionUnit(pixelUnits) : {}),
+      ...(property === "position" ? positionUnit(pixelUnits) : property === "rotation" ? { unit: "deg" } : {}),
       value,
       defaultValue: property === "scale" ? [1, 1, twoD ? 0 : 1] : [0, 0, 0],
       axes: axes.map((axis) => ["X", "Y", "Z"][axis]!),

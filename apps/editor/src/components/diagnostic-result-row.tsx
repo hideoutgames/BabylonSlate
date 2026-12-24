@@ -89,7 +89,7 @@ export function DiagnosticResultRow({
   wrapMessage?: boolean;
 }) {
   const { label, copyLabel, tone } = SEVERITY[severity];
-  const lastClickAt = useRef(0);
+  const lastClickAt = useRef(-Infinity);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!copyNotice) return;
@@ -124,10 +124,10 @@ export function DiagnosticResultRow({
 
   const onClick = (event: MouseEvent) => {
     // Keyboard activation (detail 0) chooses; the menu key offers Open.
-    const now = Date.now();
+    const now = event.timeStamp;
     const pointer = event.detail !== 0;
     const second = pointer && (event.detail === 2 || now - lastClickAt.current <= doubleTapWindowMs());
-    lastClickAt.current = pointer && !second ? now : 0;
+    lastClickAt.current = pointer && !second ? now : -Infinity;
     if (second && onOpen) onOpen();
     else onSelect();
   };

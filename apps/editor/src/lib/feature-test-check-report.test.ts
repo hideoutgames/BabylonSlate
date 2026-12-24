@@ -710,12 +710,13 @@ describe("formatFeatureTestCheckReport", () => {
       };
       return formatFeatureTestCheckReport(report, environment).split("\n").filter((line) => line.startsWith("  Scene Layers:"));
     };
-    expect(layers({ visuals: 4, draws: 1, batches: 1, batched: 4, alone })).toEqual(["  Scene Layers: 4 visuals in 1 draw; 4 in 1 batch"]);
-    expect(layers({ visuals: 1, draws: 1, batches: 0, batched: 0, alone: { ...alone, vertexColor: 1 } }))
+    expect(layers({ visuals: 4, draws: 1, batches: 1, batched: 4, uncovered: 0, alone })).toEqual(["  Scene Layers: 4 visuals in 1 draw; 4 in 1 batch"]);
+    expect(layers({ visuals: 6, draws: 1, batches: 1, batched: 4, uncovered: 2, alone })).toEqual(["  Scene Layers: 6 visuals in 1 draw; 4 in 1 batch; 2 out of sight, not drawn"]);
+    expect(layers({ visuals: 1, draws: 1, batches: 0, batched: 0, uncovered: 0, alone: { ...alone, vertexColor: 1 } }))
       .toEqual(["  Scene Layers: 1 visual in 1 draw; 0 in 0 batches; alone: 1 vertex colours"]);
     // A view that reports none, or whose layers drew nothing, has no line.
     expect(layers(undefined)).toEqual([]);
-    expect(layers({ visuals: 0, draws: 0, batches: 0, batched: 0, alone })).toEqual([]);
+    expect(layers({ visuals: 0, draws: 0, batches: 0, batched: 0, uncovered: 0, alone })).toEqual([]);
   });
 
   it("splits a frame's Scene Layer work into batched passes and per-Scene work, with its clears, target switches and uploads, only where layers rendered", () => {

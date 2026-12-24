@@ -26,6 +26,11 @@ export function ContextMenuOverlay({
         onClose();
       }
     };
+    // The mouse press a browser makes of a lifted hold lands on the backdrop; it would take the focus from the menu,
+    // and with it Escape and the arrow keys.
+    const onMouseDown = (event: MouseEvent) => {
+      if (awaitingFreshPress) event.preventDefault();
+    };
     const onClick = (event: MouseEvent) => {
       if (!awaitingFreshPress || event.detail === 0) return;
       // A held pointer can release over the newly mounted backdrop or menu.
@@ -35,9 +40,11 @@ export function ContextMenuOverlay({
       event.stopImmediatePropagation();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("mousedown", onMouseDown, true);
     document.addEventListener("click", onClick, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("mousedown", onMouseDown, true);
       document.removeEventListener("click", onClick, true);
     };
   }, [menu?.open, onClose]);

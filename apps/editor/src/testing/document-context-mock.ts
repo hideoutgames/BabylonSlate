@@ -230,6 +230,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     listRecentTraces: async () => [],
     openTraceDocument: resolved,
     pendingExclusiveScene: null,
+    sceneDocumentLoading: false,
     confirmExclusiveSceneOpen: resolved,
     cancelExclusiveSceneOpen: noop,
     openTransientDocument: (ref) => `${ref.kind}:${ref.path}`,

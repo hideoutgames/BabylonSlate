@@ -111,9 +111,11 @@ describe("createViewportZoomDrive", () => {
     expect(factors).toHaveLength(60);
     expect(product()).toBeCloseTo(3, 6);
 
-    // A stalled frame counts at most 50 ms.
+    // As far per second at 10 frames a second as at 60; a stalled frame counts at most 250 ms.
+    for (let i = 0; i < 10; i += 1) pump(100);
+    expect(product()).toBeCloseTo(3 * 3, 6);
     pump(500);
-    expect(product()).toBeCloseTo(3 * 3 ** 0.05, 6);
+    expect(product()).toBeCloseTo(3 * 3 * 3 ** 0.25, 6);
 
     const before = factors.length;
     drive.stop();
@@ -135,6 +137,22 @@ describe("createViewportZoomDrive", () => {
     expect(factors[2]).toBeCloseTo(heldStep, 12);
     drain();
     expect(product()).toBeCloseTo(1.2, 10);
+  });
+
+  it("zooms a tap by one step also when a stall runs its first frame before the release", () => {
+    const drive = create();
+    drive.start(1);
+    pump(400);
+    expect(product()).toBeCloseTo(1.2, 10);
+    drive.stop();
+    drain();
+    expect(product()).toBeCloseTo(1.2, 10);
+    // A press that is still held after such a frame catches up with its rate.
+    drive.start(1);
+    pump(200);
+    pump(200);
+    expect(product()).toBeCloseTo(1.2 * 3 ** 0.4, 10);
+    drive.stop();
   });
 
   it("applies the whole step inside start under instantStep, and a quick release adds nothing", () => {

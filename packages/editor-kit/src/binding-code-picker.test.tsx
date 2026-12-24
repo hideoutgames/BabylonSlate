@@ -69,12 +69,8 @@ describe("BindingCodePicker", () => {
         onOpenChange={() => {}}
       />,
     );
-    expect(screen.getByTestId("search-item-0:0").textContent).toContain(
-      "Face Button Down",
-    );
-    expect(screen.getByTestId("search-item-0:0").textContent).not.toMatch(
-      /Gamepad 1 Face Button Down/,
-    );
+    // Its name alone: the group names the gamepad, and the stored code (0:0) is no name.
+    expect(screen.getByTestId("search-item-0:0").textContent).toBe("Face Button Down");
     expect(screen.getByTestId("search-item-0:10").textContent).toContain(
       "Left Stick Click",
     );

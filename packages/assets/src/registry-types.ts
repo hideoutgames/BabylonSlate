@@ -51,8 +51,7 @@ export interface OwnAssetWrite {
   rewrite?: (payload: Record<string, unknown>) => Record<string, unknown>;
 }
 
-/** Marker file so empty folders survive Git and remount scans. */
-export const FOLDER_MARKER_NAME = ".haptic-folder";
+export { FOLDER_MARKER_NAME } from "./package-files";
 
 export interface FolderNode {
   name: string;

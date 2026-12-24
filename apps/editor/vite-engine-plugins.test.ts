@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { enginePluginsVitePlugin } from "./vite-engine-plugins";
 
@@ -72,6 +73,26 @@ describe("enginePluginsVitePlugin", () => {
       expect(files.filter((file) => !/\.[A-Za-z0-9]+$/.test(file.slice(file.lastIndexOf("/") + 1)))).toEqual([]);
     } finally {
       rmSync(dest, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves out the files a plugin's package leaves out, in the archive and the catalog", async () => {
+    const root = mkdtempSync(join(tmpdir(), "engine-plugins-private-"));
+    try {
+      const sourceDir = join(root, "source");
+      const publicDir = join(root, "public");
+      cpSync(join(REPO_ROOT, "engine-plugins/starter-content"), join(sourceDir, "starter-content"), { recursive: true });
+      mkdirSync(join(sourceDir, "starter-content/.idea"));
+      for (const name of [".DS_Store", ".env", "signing.p12", "assets/.DS_Store", ".idea/workspace.xml"]) writeFileSync(join(sourceDir, "starter-content", name), "private");
+      await (enginePluginsVitePlugin({ sourceDir, publicDir }).configResolved as () => Promise<void>)();
+      const index = JSON.parse(readFileSync(join(publicDir, "index.json"), "utf8")) as { files: Array<{ path: string }> };
+      const packed = Object.keys(unzipSync(new Uint8Array(readFileSync(join(publicDir, "starter-content.hplugin")))));
+      for (const paths of [packed, index.files.map((file) => file.path.slice("starter-content/".length))]) {
+        expect(paths).toContain("starter-content.plugin.hasset");
+        expect(paths.filter((path) => /DS_Store|env$|p12$|idea/.test(path))).toEqual([]);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

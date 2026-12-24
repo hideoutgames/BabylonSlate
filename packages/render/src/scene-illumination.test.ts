@@ -16,11 +16,13 @@ import {
   createActor,
   createDefaultScene,
   type SerializedScene,
+  type SerializedTransform,
 } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { AREA_LIGHT_LOOKUP_BYTES } from "./area-light-resources";
 import { managedRenderReservations } from "./managed-render-resources";
 import { AtlasCascadedShadowGenerator, AtlasShadowGenerator } from "./shadow-atlas";
+import { Occluder2DGroup } from "./light-2d-group";
 import { syncSceneLighting } from "./scene-lighting";
 import { setupDefaultViewport } from "./viewport";
 import {
@@ -30,6 +32,7 @@ import {
   HEMISPHERIC_FILL_LIGHT_CLASS_ID,
   applyAuthoredCameraLens,
   applyAuthoredCameraProperties,
+  applySceneEnvironment,
   cameraRenderAspect,
   refreshAuthoredCameraLenses,
   setSceneCameraLensExtent,
@@ -1047,5 +1050,30 @@ describe("syncAuthoredIllumination", () => {
       expect.stringMatching(/^Light orphan: .*Missing actor attachment/),
       expect.stringMatching(/^2D Light orphan2D: .*Missing actor attachment/),
     ]);
+  });
+
+  it("moves a 2D shadow caster with the components of another kind above it", () => {
+    const { scene } = createHandle();
+    const update = vi.spyOn(Occluder2DGroup.prototype, "update");
+    const place = (x: number) => ({ position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }) as SerializedTransform;
+    const lit = (x: number) => sceneWith([
+      createActor("lamp", "Lamp", { components: [{ id: "light", classId: "Light2DComponent", properties: {} }] }),
+      createActor("crate", "Crate", { components: [
+        { id: "arm", classId: "MeshComponent", properties: {}, transform: place(x) },
+        { id: "box", classId: "ColliderComponent", parentId: "arm", properties: { shape: { kind: "box2d", halfExtents: { x: 10, y: 10 } } }, transform: place(0) },
+      ] }),
+    ], { physicsWorld: "2d" }, "2d");
+    try {
+      for (const x of [0, 0, 50]) {
+        const sceneData = lit(x);
+        applySceneEnvironment(scene, sceneData);
+        syncAuthoredIllumination(scene, sceneData, { stealActiveCamera: false });
+      }
+      // Built again only once the Mesh above the Collider had moved.
+      const left = update.mock.calls.map(([shapes]) => Math.min(...shapes[0]!.points.filter((_, index) => index % 2 === 0)));
+      expect(left).toEqual([-10, 40]);
+    } finally {
+      update.mockRestore();
+    }
   });
 });

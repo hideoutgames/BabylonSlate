@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { runSceneLayerBatchingProof } from "../apps/editor/src/testing/scene-layer-batching-proof";
+import type { runSceneLayerBatchingProof, runSceneLayerBatchingRandom } from "../apps/editor/src/testing/scene-layer-batching-proof";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -88,3 +88,22 @@ for (const images of ["filtered", "nearest"] as const) {
     }
   });
 }
+
+test("batched random layers of lists, grids, clips and blurs draw the same image as their meshes one by one", async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/?test=1&sceneLayerBatchingProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __sceneLayerBatchingRandom?: unknown }).__sceneLayerBatchingRandom === "function");
+  // More for a change to the batcher: HAPTIC_BATCHING_SEEDS.
+  const seeds = Array.from({ length: Number(process.env.HAPTIC_BATCHING_SEEDS ?? 6) }, (_, index) => index + 1);
+  const cases = await page.evaluate((seeds) =>
+    (window as unknown as { __sceneLayerBatchingRandom: typeof runSceneLayerBatchingRandom }).__sceneLayerBatchingRandom(seeds), seeds);
+  expect(errors).toEqual([]);
+  expect(cases).toHaveLength(seeds.length * 3);
+  expect(cases.filter((entry) => entry.differing > 0)).toEqual([]);
+  const draws = cases.reduce((sum, entry) => ({ batched: sum.batched + entry.batched, unbatched: sum.unbatched + entry.unbatched }), { batched: 0, unbatched: 0 });
+  expect(draws.batched).toBeLessThan(draws.unbatched * 0.5);
+  test.info().annotations.push({ type: "draws", description: `${draws.batched} batched, ${draws.unbatched} one by one` });
+});
+

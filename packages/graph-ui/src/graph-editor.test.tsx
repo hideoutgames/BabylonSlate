@@ -1,4 +1,4 @@
-import { act, fireEvent, render, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, cleanup, screen, waitFor } from "@testing-library/react";
 import { BezierEdge, useReactFlow, useStore, useStoreApi, type EdgeProps } from "@xyflow/react";
 import { StrictMode, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -4650,7 +4650,7 @@ describe("GraphEditor", () => {
   });
 
   it("opens the palette only for two taps within the Double-Tap Time", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
     const paletteNodes = [{ id: "debug.log", title: "Log", category: "Debug" }];
     const tapTwice = (container: HTMLElement, gapMs: number) => {
       const pane = container.querySelector(".react-flow__pane")!;
@@ -4673,11 +4673,26 @@ describe("GraphEditor", () => {
       // That double-tap is over: closed again, the menu waits for two more taps.
       fireEvent.keyDown(second.getByTestId("node-palette-search"), { key: "Escape" });
       await waitFor(() => expect(second.queryByTestId("node-palette-body")).toBeNull());
-      const pane = second.container.querySelector(".react-flow__pane")!;
-      fireEvent.click(pane);
+      const reopened = second.container.querySelector(".react-flow__pane")!;
+      fireEvent.click(reopened);
       expect(second.queryByTestId("node-palette-body")).toBeNull();
-      fireEvent.click(pane);
+      fireEvent.click(reopened);
       expect(second.getByTestId("node-palette-body")).toBeTruthy();
+      second.unmount();
+
+      // A busy page handles the second tap late: the time between the taps themselves counts.
+      setGestureTiming({ holdMs: 500, doubleTapMs: 350 });
+      vi.advanceTimersByTime(1000);
+      const third = render(<GraphEditor initialGraph={{ nodes: [], edges: [] }} paletteNodes={paletteNodes} />);
+      const pane = third.container.querySelector(".react-flow__pane")!;
+      const tapped = performance.now();
+      for (const at of [tapped, tapped + 120]) {
+        const click = createEvent.click(pane);
+        Object.defineProperty(click, "timeStamp", { value: at });
+        fireEvent(pane, click);
+        vi.advanceTimersByTime(600);
+      }
+      expect(third.getByTestId("node-palette-body")).toBeTruthy();
     } finally {
       setGestureTiming({ holdMs: 500, doubleTapMs: 350 });
       vi.useRealTimers();

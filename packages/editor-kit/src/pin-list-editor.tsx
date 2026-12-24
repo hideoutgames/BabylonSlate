@@ -516,7 +516,7 @@ export function PinListEditor({
                       >
                         {row.typeClassId?.trim()
                           ? assetTypes.find((assetType) => assetType.id === row.typeClassId)?.label ?? row.typeClassId
-                          : "Pick type"}
+                          : "Pick Type"}
                       </Button>
                     </SearchDropdown>
                   </Field>

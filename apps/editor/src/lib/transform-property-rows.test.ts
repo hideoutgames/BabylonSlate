@@ -33,6 +33,15 @@ describe("spatialTransformPropertyRows", () => {
     expect(step(true, "2d")).toEqual([[1, "px"], [1, "px"]]);
   });
 
+  it.each(["2d", "3d"] as const)("shows Rotation in degrees for one %s actor and for several", (mode) => {
+    const actors = [createActor("a", "A"), createActor("b", "B")];
+    const rows = [
+      ...spatialTransformPropertyRows("actor", mode, identitySerializedTransform(), vi.fn()),
+      ...selectionTransformPropertyRows(actors, mode, vi.fn()),
+    ].filter((row) => row.label === "Rotation");
+    expect(rows.map((row) => row.unit)).toEqual(["deg", "deg"]);
+  });
+
   it("shows Position XY plus a Z-Order scalar in 2D", () => {
     const transform = {
       ...identitySerializedTransform(),

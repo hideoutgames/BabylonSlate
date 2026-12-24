@@ -1064,6 +1064,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       kind: "text",
       id: "actor-name",
       label: "Name",
+      required: true,
       value: actor.name,
       mixed: selectedActors.some((entry) => entry.name !== actor.name),
       onChange: (name) => updateSelectedActors((entry) => ({ ...entry, name })),

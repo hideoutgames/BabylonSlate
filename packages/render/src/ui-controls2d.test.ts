@@ -146,6 +146,19 @@ describe("SceneLayer controls", () => {
     expect(visual.properties.checked).toBe(classId === "2DRadioButtonComponent");
   });
 
+  it("keeps a Toggle's knob as far from the end of its track when a slot stretches it", () => {
+    const gap = (width: number, checked: boolean) => {
+      const { visual } = setup("2DToggleComponent", { width, checked });
+      const [track, thumb] = ["track", "thumb"].map((role) => visual.surfaces.find((part) => part.role === role)!.mesh);
+      expect(Math.sign(thumb!.position.x)).toBe(checked ? 1 : -1);
+      return track!.scaling.x / 2 - Math.abs(thumb!.position.x) - thumb!.scaling.x / 2;
+    };
+    // 2:1 is the size a new Toggle has.
+    const own = gap(2, false);
+    expect(own).toBeCloseTo(0.175);
+    expect([gap(10, false), gap(10, true), gap(2, true)].map((value) => value.toFixed(5))).toEqual(Array(3).fill(own.toFixed(5)));
+  });
+
   it("opens native dropdown rows, picks their component and selects the clicked option", () => {
     const { input, visual, hits, events } = setup("2DDropdownComponent", { options: ["First", "Second", "Third"] });
     input.down(1, hits(), 400, 225); input.release(1);

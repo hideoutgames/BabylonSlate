@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneDrawBatcher } from "./draw-batching";
 import { beginEngineDrawCallFrame } from "./draw-calls";
 import { beginDrawPassFrame, DrawPassFrame, endDrawPassFrame, publishDrawPassFrame, withDrawPass } from "./draw-passes";
+import { OVERLAY_SURFACE_SIZE } from "@haptic/core";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import {
   copyOverlayBatchStats, countOverlayBatches, emptyOverlayBatchStats, sceneDrawBatchWork, sceneImagePages, setSceneDrawBatching, setSceneImagePages,
@@ -20,6 +21,7 @@ import {
 } from "./overlay-draw-batcher";
 import { setMeshShadowFlags } from "./instance-pool";
 import { managedRenderReservations } from "./managed-render-resources";
+import { createBackgroundBlurMesh, setBackgroundBlurSettings } from "./overlay-background-blur";
 import { OverlayLayoutRenderer } from "./overlay-layout-render";
 import { applyOverlayUnlitMaterial } from "./overlay-texture-quad";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
@@ -174,7 +176,7 @@ describe("Scene Layer draw batching", () => {
   it("keeps each draw after every draw it overlaps", async () => {
     // Blended, back to front: a (farthest), b, c. a and c bind the same; b draws at another visibility.
     const context = host();
-    quad(context.scene, "a", 0, 0, { z: 0.9 });
+    const a = quad(context.scene, "a", 0, 0, { z: 0.9 });
     const b = quad(context.scene, "b", 0.6, 0, { z: 0.5 });
     b.visibility = 0.5;
     const c = quad(context.scene, "c", 1.2, 0, { z: 0.1 });
@@ -183,9 +185,12 @@ describe("Scene Layer draw batching", () => {
     // b over a only: c overlaps nothing drawn after a, and joins a.
     c.position.x = -1.2;
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
-    // Edges that meet count as overlapping.
+    // Edges that meet between two pixels cover none in common (a unit is 40 pixels)...
     b.position.x = 1;
     c.position.x = 2;
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
+    // ...but at a pixel's centre each draw may round to its own side of it.
+    for (const mesh of [a, b, c]) mesh.position.x += 1 / 80;
     expect(await drawsBothWays(context)).toEqual({ batched: 3, unbatched: 3 });
   });
 
@@ -290,36 +295,108 @@ describe("Scene Layer draw batching", () => {
     setSpriteTint(sprites[1]!, [1, 1, 1, 1]);
     expect(drawnMeshes(() => layerDraws(engine, compositor, 1))).toEqual([batch]);
     expect(tints()).toEqual({ "-2": [1, 1, 1, 1], "0": [1, 0.5, 1, 1], "2": [0.25, 1, 1, 1] });
-    // A Tint that fades the sprite blends it, which a cutout batch does not: it leaves the batch and draws as itself.
+    // A Tint that fades the sprite blends it by its alpha, where the others write 1: its rule goes with its vertices too.
     setSpriteTint(sprites[2]!, [1, 1, 1, 0.5]);
-    expect(drawnMeshes(() => layerDraws(engine, compositor, 1))).toContain(sprites[2]);
+    expect(drawnMeshes(() => layerDraws(engine, compositor, 1))).toEqual([batch]);
+    expect(tints()).toMatchObject({ "2": [1, 1, 1, 0.5] });
+    const rules = batch.getVerticesData("batchAlpha")!;
+    // The cutoff, the use of the alpha (-1 writes 1, 1 keeps it), and the texture's alpha counting.
+    expect([0, 4, 8].map((vertex) => [Math.fround(0.4) === rules[vertex * 4], ...rules.slice(vertex * 4 + 1, vertex * 4 + 4)])).toEqual([[true, -1, 1, 0], [true, -1, 1, 0], [true, 1, 1, 0]]);
   });
 
-  it("batches clipped draws per clip, each batch under its clip's scissor", async () => {
+  /** Quads of half a unit at `places` along a row, each its own actor under the clip given with it. */
+  function clippedRow(scene: Scene, places: ReadonlyArray<readonly [x: number, clip: { x: number; y: number; width: number; height: number }]>) {
+    const layout = new OverlayLayoutRenderer(() => scene);
+    const quads = places.map(([x], index) => {
+      const root = new Mesh(`actor-${index + 1}`, scene);
+      const mesh = quad(scene, `actor-${index + 1}|quad`, x, 0, { size: 0.5 });
+      mesh.parent = root;
+      return mesh;
+    });
+    const clip = (clips: ReadonlyArray<{ x: number; y: number; width: number; height: number }>) => layout.apply({ type: "sceneLayerLayout", layerId: "hud",
+      entries: clips.map((rect, index) => ({ slotId: index + 1, actorId: `actor-${index + 1}`, rect, clip: { ...rect }, scrollAncestors: [] })) });
+    clip(places.map(([, rect]) => rect));
+    return { quads, clip };
+  }
+
+  it("batches clipped draws under their clip's scissor, and those no clip cuts with each other", async () => {
     const context = host();
     const { scene, engine } = context;
     const left = { x: -4, y: 0, width: 4, height: 2 }, right = { x: 4, y: 0, width: 4, height: 2 };
-    const entries: Array<{ slotId: number; actorId: string; rect: typeof left; clip: typeof left; scrollAncestors: string[] }> = [];
-    [-5, -4, -3, 3, 4, 5].forEach((x, index) => {
-      const root = new Mesh(`actor-${index + 1}`, scene);
-      quad(scene, `actor-${index + 1}|quad`, x, 0, { size: 0.5 }).parent = root;
-      const clip = x < 0 ? left : right;
-      entries.push({ slotId: index + 1, actorId: `actor-${index + 1}`, rect: clip, clip: { ...clip }, scrollAncestors: [] });
-    });
-    new OverlayLayoutRenderer(() => scene).apply({ type: "sceneLayerLayout", layerId: "hud", entries });
+    // Two of each three stand across an end of their clip.
+    clippedRow(scene, [[-6, left], [-4, left], [-2, left], [2, right], [4, right], [6, right]]);
     const scissor = vi.spyOn(engine, "enableScissor");
     await context.compositor.prepare("hud", () => {});
     setSceneDrawBatching(scene, true);
     scissor.mockClear();
-    expect(layerDraws(engine, context.compositor, 1)).toBe(2);
+    expect(layerDraws(engine, context.compositor, 1)).toBe(3);
     const batched = scissor.mock.calls.map((call) => call.join());
     setSceneDrawBatching(scene, false);
     scissor.mockClear();
     expect(layerDraws(engine, context.compositor, 1)).toBe(6);
     const unbatched = scissor.mock.calls.map((call) => call.join());
-    // One scissor per batch, the same rectangles each of its members' draws set.
+    // One scissor for each clip's cut draws, the same rectangles their own draws set.
     expect(batched).toHaveLength(2);
     expect(new Set(unbatched)).toEqual(new Set(batched));
+  });
+
+  it("leaves out draws that cover no pixel, and draws them once something of them shows", async () => {
+    // A list's rows scrolled out of its box, and one off the target.
+    const context = host();
+    const { scene, engine, compositor } = context;
+    const box = { x: 0, y: 0, width: 4, height: 2 };
+    const { quads, clip } = clippedRow(scene, [[-1, box], [1, box], [3, box], [5, box]]);
+    const away = quad(scene, "away", 40, 0);
+    await compositor.prepare("hud", () => {});
+    layerDraws(engine, compositor);
+    const counted = () => {
+      const stats = emptyOverlayBatchStats();
+      countOverlayBatches(stats, () => layerDraws(engine, compositor, 1));
+      return { visuals: stats.visuals, draws: stats.draws, batched: stats.batched, uncovered: stats.uncovered };
+    };
+    // Babylon's own culling already left out the one that is off the target.
+    expect(counted()).toEqual({ visuals: 4, draws: 1, batched: 2, uncovered: 2 });
+    // Half of the third shows: it draws under the scissor, apart from the two the clip does not cut.
+    quads[2]!.position.x = 2;
+    expect(counted()).toEqual({ visuals: 4, draws: 2, batched: 2, uncovered: 1 });
+    clip([box, box, box, { ...box, width: 16 }]);
+    expect(counted()).toEqual({ visuals: 4, draws: 2, batched: 3, uncovered: 0 });
+    away.position.x = -5;
+    expect(counted()).toEqual({ visuals: 5, draws: 2, batched: 4, uncovered: 0 });
+  });
+
+  it("draws a list of rows, whose backgrounds and labels meet, in a draw for the backgrounds and one for the labels", async () => {
+    // The break: each row's label waits for its background, and the next row's background for the label above it.
+    const context = host();
+    const texture = layerImage(context.scene, 64);
+    for (let row = 0; row < 8; row += 1) {
+      quad(context.scene, `row${row}`, 0, 3 - row, { z: 0.5 - row * 0.02 }).scaling.x = 6;
+      const label = sprite(context.scene, `label${row}`, 0, texture);
+      label.position.set(-2, 3 - row, 0.49 - row * 0.02);
+      label.scaling.setAll(1 / 0.64);
+    }
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 16 });
+  });
+
+  it("keeps draws that would change what a Background Blur reads on their side of it, and batches the others past it", async () => {
+    const context = host();
+    const { scene } = context;
+    quad(scene, "under", -4, 0, { z: 0.9 });
+    // Reads about three times its deviation past its edges.
+    const blur = createBackgroundBlurMesh(scene, "blur", { sigma: 0.5, cornerRadius: 0 });
+    blur.position.set(4, 0, 0.5);
+    blur.scaling.setAll(2 / OVERLAY_SURFACE_SIZE);
+    const over = quad(scene, "over", -2, 0, { z: 0.1 });
+    // Neither is near it: they share a draw.
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
+    // Not on it, but in what it reads: drawn before it, this one would show in the blur.
+    over.position.x = 2;
+    expect((await drawsBothWays(context)).batched).toBe(2);
+    scene.getMeshByName("under")!.position.x = 6;
+    expect(await drawsBothWays(context)).toEqual({ batched: 3, unbatched: 3 });
+    // A blur that reads nothing past its edges.
+    setBackgroundBlurSettings(blur, { sigma: 0, cornerRadius: 0 });
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
   });
 
   it("writes each member's own vertices with its world matrix as its draw uploads it, less the floating origin's eye", async () => {
@@ -463,7 +540,7 @@ describe("Scene Layer draw batching", () => {
     const draws = countOverlayBatches(stats, () => layerDraws(engine, compositor, 1));
     // Nine visuals: three in one draw, six in a draw each.
     expect(stats).toEqual({
-      visuals: 9, draws: 7, batches: 1, batched: 3,
+      visuals: 9, draws: 7, batches: 1, batched: 3, uncovered: 0,
       alone: { single: 0, material: 1, transform: 1, vertexColor: 1, other: 1, unmatched: 2 },
     });
     expect(draws).toBe(7);
@@ -488,11 +565,11 @@ describe("Scene Layer draw batching", () => {
     layerDraws(engine, compositor);
     expect(countOverlayBatches(stats, () => layerDraws(engine, compositor, 1))).toBe(1);
     layerDraws(engine, compositor);
-    expect(stats).toEqual({ visuals: 3, draws: 1, batches: 1, batched: 3, alone: none });
+    expect(stats).toEqual({ visuals: 3, draws: 1, batches: 1, batched: 3, uncovered: 0, alone: none });
     // A second counted frame adds to them: three visuals again, one of them mirrored.
     quads[0]!.scaling.x = -1;
     countOverlayBatches(stats, () => layerDraws(engine, compositor, 1));
-    expect(stats).toEqual({ visuals: 6, draws: 3, batches: 2, batched: 5, alone: { ...none, transform: 1 } });
+    expect(stats).toEqual({ visuals: 6, draws: 3, batches: 2, batched: 5, uncovered: 0, alone: { ...none, transform: 1 } });
     // Counting within a counted draw takes its own passes and hands back after it.
     const outer = emptyOverlayBatchStats(), inner = emptyOverlayBatchStats();
     countOverlayBatches(outer, () => {
@@ -505,11 +582,11 @@ describe("Scene Layer draw batching", () => {
     quads[1]!.scaling.x = -1;
     const lone = emptyOverlayBatchStats();
     countOverlayBatches(lone, () => layerDraws(engine, compositor, 1));
-    expect(lone).toEqual({ visuals: 3, draws: 3, batches: 0, batched: 0, alone: { ...none, transform: 2, unmatched: 1 } });
+    expect(lone).toEqual({ visuals: 3, draws: 3, batches: 0, batched: 0, uncovered: 0, alone: { ...none, transform: 2, unmatched: 1 } });
     // A copy holds the counts as they were.
     const copy = copyOverlayBatchStats(lone);
     countOverlayBatches(lone, () => layerDraws(engine, compositor, 1));
-    expect(copy).toEqual({ visuals: 3, draws: 3, batches: 0, batched: 0, alone: { ...none, transform: 2, unmatched: 1 } });
+    expect(copy).toEqual({ visuals: 3, draws: 3, batches: 0, batched: 0, uncovered: 0, alone: { ...none, transform: 2, unmatched: 1 } });
     expect(copyOverlayBatchStats(stats, copy)).toBe(copy);
     expect(copy).toEqual(stats);
   });
@@ -527,7 +604,7 @@ describe("Scene Layer draw batching", () => {
     countOverlayBatches(stats, () => engineFrame(engine, () =>
       sceneDrawBatcher(scene)!.draw(subMeshes, subMeshes.length, false, (subMesh) => { subMesh.render(false); })));
     expect(stats).toEqual({
-      visuals: 4, draws: 4, batches: 0, batched: 0,
+      visuals: 4, draws: 4, batches: 0, batched: 0, uncovered: 0,
       alone: { single: 0, material: 0, transform: 0, vertexColor: 0, other: 0, unmatched: 4 },
     });
   });
@@ -631,8 +708,11 @@ describe("Scene Layer draw batching", () => {
     quad(scene, "c", 1.2, 0, { z: 0.1 });
     // The panel overlaps neither: c joins a across it.
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
-    // Over c (at z = 0.5), the panel must draw before it: c cannot join a, which draws before the panel.
+    // Over c alone (at z = 0.5), it draws before both: a waits for nothing it covers.
     mirror.position.set(1.5, 0, 0.5);
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
+    // Over a and under c, it draws between them.
+    mirror.position.set(0.6, 0, 0.5);
     expect(await drawsBothWays(context)).toEqual({ batched: 3, unbatched: 3 });
     // A Material that moves vertices in its vertex stage may draw anywhere: every draw after it stays after it.
     mirror.position.set(4, 0, 0.5);
@@ -729,7 +809,7 @@ describe("Scene Layer draw batching", () => {
     const unbatched = layerDraws(engine, compositor);
     // The unevenly scaled cards' and the turned widgets' unlit visuals batch with the rest, as do texts of different
     // colours: each visual carries its own pose, colour and tint.
-    expect({ batched, unbatched }).toEqual({ batched: 50, unbatched: 195 });
+    expect({ batched, unbatched }).toEqual({ batched: 45, unbatched: 195 });
     // Batch meshes join no Scene list: nothing culls, picks, probes or counts them.
     expect(scene.meshes).toHaveLength(meshes);
     await compositor.dispose();
@@ -1240,6 +1320,20 @@ describe("Scene Layer draw batching", () => {
       await compositor.dispose();
     });
 
+    it("checks batches of the unlit Material and of authored ones side by side, and finds what each holds", async () => {
+      const { engine, compositor, scene } = host();
+      const material = await authoredOverlay(scene, () => {});
+      for (const x of [-6, -4, -2]) quad(scene, `unlit${x}`, x, 0);
+      for (const x of [2, 4, 6]) {
+        const panel = MeshBuilder.CreatePlane(`panel${x}`, { size: 1 }, scene);
+        panel.material = material;
+        panel.position.x = x;
+      }
+      await compositor.prepare("hud", () => {});
+      expect(layerDraws(engine, compositor)).toBe(2);
+      expect(await counted(scene, () => layerDraws(engine, compositor, 3))).toEqual({ skipped: 18, reread: 0 });
+    });
+
     it("counts a mismatch, with the kind of input missed, when a batch mesh no longer holds what the full path would write", async () => {
       const { frame, scene } = await retainedLayer();
       frame();
@@ -1375,7 +1469,7 @@ describe("Scene Layer draw batching", () => {
     setSceneImagePages(scene, false);
     const own = layerDraws(engine, compositor);
     // The row of turned widgets draws its seven icons in one draw in place of seven, as far as draw order allows.
-    expect({ shared, own }).toEqual({ shared: 16, own: 23 });
+    expect({ shared, own }).toEqual({ shared: 10, own: 15 });
     await compositor.dispose();
   });
 });

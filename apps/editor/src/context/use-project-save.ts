@@ -10,7 +10,6 @@ import type {
 import { isAssetDocumentKind } from "@haptic/core";
 import { flushTextDrafts } from "@haptic/editor-kit";
 import { truncateJournal } from "@haptic/assets";
-import { journalDiscardLine } from "@haptic/edit";
 import type { FileLock } from "@haptic/source-control";
 import type { JournalBuffer } from "../lib/journal-buffer";
 import type { ProjectFolderPresence } from "../lib/project-folder-presence";
@@ -277,12 +276,11 @@ export function useProjectSave({
           // Settled as soon as its file is written, so a later document's failure
           // never leaves this one dirty with journal records that a crash would
           // replay onto what was just saved. Edits made since the save began keep
-          // it dirty, and their records stay.
+          // it dirty.
           documentService.markAllClean([doc]);
           settled += 1;
-          if (guid && documentService.getDocument(doc.id)?.dirty === false) {
-            journalBuffer.append(guid, journalDiscardLine(doc.id, new Date().toISOString()));
-          }
+          const open = documentService.getDocument(doc.id);
+          if (guid && open) journalBuffer.fileWritten(guid, open);
         }
         progress.phase("new-assets");
         const failedAssets = (await writer.saveUnsavedAssets()).failed;

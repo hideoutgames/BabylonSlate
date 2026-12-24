@@ -5,12 +5,13 @@ import {
   normalizeRootScale,
   parseDocumentId,
   type ProjectStorage,
+  type SerializedComponent,
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
 import { capturedDocumentValues } from "../lib/runtime-document-values";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
-import { discardSealedJournal, readSealedJournalLines, unsealJournal } from "@haptic/assets";
+import { discardSealedJournal, readSealedJournalLines, unsealJournal, type IndexedAsset } from "@haptic/assets";
 import {
   changedPathsMergeKey,
   commandToJournalPayload,
@@ -18,6 +19,7 @@ import {
   diffTilemapDocument,
   graphEditMergeKey,
   journalCheckpointLine,
+  journalDiscardLine,
   PatchTilemapDocumentCommand,
   planSceneChange,
   sceneEditMergeKey,
@@ -32,7 +34,7 @@ import {
 } from "@haptic/edit";
 import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
 import { resolveClassRenameRecovery } from "../lib/class-rename-recovery";
-import { classParentLookup } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { commandHoldsId } from "../lib/command-ids";
 import { afterMutatingApply, isMutatingApplyBlocked } from "../lib/document-lock-apply";
 import type { JournalBuffer } from "../lib/journal-buffer";
@@ -41,14 +43,16 @@ import { notifyDocumentEdited } from "../lib/notify-document-edited";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
 import {
+  componentlessLineage,
   descendantClassIds,
+  NO_TEMPLATE,
   prefabAssetTemplateKey,
   prefabAssetTemplates,
   prefabTemplatesByClassId,
   stampUserComponentOverrides,
   syncOpenSceneInstances,
 } from "../lib/prefab-instance-sync";
-import type { DocumentContent, DocumentService } from "./document-service";
+import type { DocumentContent, DocumentService, OpenDocument } from "./document-service";
 import type { ProjectService } from "./project-service";
 import { classIdForGraphPath } from "./script-compiler";
 import type { SimulationDocumentTransaction } from "./simulation-document";
@@ -122,6 +126,8 @@ export class DocumentEditingService {
   private readonly sourceControl: SourceControlService;
   private readonly journal: JournalBuffer;
   private readonly options: DocumentEditingServiceOptions;
+  /** Whether the file of a Class whose saved header lists no components has none either, by its registry entry. */
+  private readonly componentlessFiles = new WeakMap<object, boolean>();
   /** Each recovery target's registry entry when the project opened (`noteRecoveryBase`). */
   private readonly recoveryBase = new Map<string, unknown>();
   private prefabTemplatesCache: {
@@ -354,12 +360,16 @@ export class DocumentEditingService {
       const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
       if (!result) return;
       // History recorded before a Class or Prefab changed can hold older copies (a whole-Scene step): they follow their templates again.
-      const { scene: next, removed } = syncOpenSceneInstances(result.doc, this.prefabTemplatesForStamping(),
-        doc.removedInstanceRows?.content ?? [], this.componentReturns());
+      const templates = this.prefabTemplatesForStamping();
+      const { scene: next, removed } = syncOpenSceneInstances(result.doc, templates, doc.removedInstanceRows?.content ?? [], this.componentReturns());
       this.documents.updateScene(activeDocumentId, next, removed);
       void this.notifyAppliedCommand(activeDocumentId, content, result.command);
       // Replay runs the step alone, so what followed it is recorded too.
       this.journalCommands(activeDocumentId, result.doc, planSceneChange(result.doc, next));
+      // A Class without a template may have lost its components since, which only a sync settles (`addComponentlessTemplates`).
+      const untemplated = new Set(next.actors.flatMap((actor) =>
+        !actor.prefabGuid && !(actor.classId in templates) && actor.components.some((row) => row.sourceId) ? [actor.classId] : []));
+      if (untemplated.size > 0) void this.syncPrefabInstances({ documentIds: [activeDocumentId], classIds: [...untemplated] });
       return;
     }
     if (isAssetDocumentKind(doc.ref.kind)) {
@@ -399,7 +409,7 @@ export class DocumentEditingService {
     const classIds = options?.classIds ?? (targeted ? [] : Object.keys(graphs));
     const assetTemplates = prefabAssetTemplates({ assets, openDocuments: open });
     const prefabKeys = options?.prefabGuids?.map(prefabAssetTemplateKey);
-    const templates = {
+    const templates: Record<string, readonly SerializedComponent[]> = {
       ...prefabTemplatesByClassId({
         classIds: [...classIds],
         parentOf,
@@ -410,6 +420,7 @@ export class DocumentEditingService {
             assetTemplates[key] ? [[key, assetTemplates[key]] as const] : []))
         : assetTemplates),
     };
+    const unread = this.addComponentlessTemplates(templates, sceneDocs, new Set(classIds), { assets, open, parentOf, graphs });
     const canReturn = this.componentReturns();
     for (const sceneDoc of sceneDocs) {
       // Read again per document: an earlier document's apply can run edit observers.
@@ -419,6 +430,49 @@ export class DocumentEditingService {
       const synced = this.documents.getDocument(sceneDoc.id)!;
       if (synced.dirty) this.journalCommands(sceneDoc.id, scene, planSceneChange(scene, synced.content as SerializedScene));
       this.options.bump();
+    }
+    if (unread.size === 0) return;
+    await Promise.all([...new Set([...unread.values()].flat())].map((file) => this.readComponentless(file)));
+    // A Class with a file that could not be read keeps its rows until a later sync reads it.
+    const read = [...unread].flatMap(([classId, files]) => files.every((file) => this.componentlessFiles.has(file)) ? [classId] : []);
+    if (read.length > 0) await this.syncPrefabInstances({ documentIds: options?.documentIds, classIds: read });
+  }
+
+  /**
+   * Adds `NO_TEMPLATE` for each of `classIds` whose lineage has no components while an open instance holds rows from
+   * when it had some. A closed Class's header can leave out components its file has, so the rows wait for a read of
+   * each such file: the answer holds the Classes whose files are still to be read.
+   */
+  private addComponentlessTemplates(
+    templates: Record<string, readonly SerializedComponent[]>,
+    sceneDocs: readonly OpenDocument[],
+    classIds: ReadonlySet<string>,
+    { assets, open, parentOf, graphs }: { assets: readonly IndexedAsset[]; open: readonly OpenDocument[] } & ReturnType<DocumentEditingService["classGraphsForPrefabSync"]>,
+  ): Map<string, IndexedAsset[]> {
+    const unread = new Map<string, IndexedAsset[]>();
+    const settled = new Set<string>();
+    for (const { content } of sceneDocs) {
+      for (const { classId, prefabGuid, components } of (content as SerializedScene).actors) {
+        if (prefabGuid || templates[classId] || settled.has(classId) || !classIds.has(classId) || !components.some((row) => row.sourceId)) continue;
+        settled.add(classId);
+        const lineage = componentlessLineage({ classId, parentOf, graphs });
+        if (!lineage) continue;
+        // An open Class's document says all it has, and Code has no components.
+        const files = assets.filter((asset) => asset.header.type === "Class" && lineage.includes(classIdFromClassAsset(asset)) &&
+          !open.some((doc) => doc.ref.path === asset.path && doc.content));
+        const missing = files.filter((file) => !this.componentlessFiles.has(file));
+        if (missing.length > 0) unread.set(classId, missing);
+        else if (files.every((file) => this.componentlessFiles.get(file))) templates[classId] = NO_TEMPLATE;
+      }
+    }
+    return unread;
+  }
+
+  private async readComponentless(file: IndexedAsset): Promise<void> {
+    try {
+      this.componentlessFiles.set(file, !Array.isArray((await this.project.loadDocument("graph", file.path) as SerializedGraph).components));
+    } catch {
+      // An unreadable file says nothing, now: the rows stay.
     }
   }
 
@@ -655,6 +709,8 @@ export class DocumentEditingService {
         // which the next open's base check catches) rather than losing them. The failure is reported by the buffer.
       }
     }
+    // Open Scenes follow the recovered Classes and Prefabs, as they did when those were edited.
+    await this.syncPrefabsForSources(recovered.flatMap((id) => this.documents.getDocument(id)?.ref ?? []));
     this.options.onRecoveryResolved();
     this.options.bump();
     return { outcome: "recovered" };
@@ -678,12 +734,18 @@ export class DocumentEditingService {
   /**
    * Buffers journal records of commands made on `before`. Records replay onto
    * what the document's file holds, so when its instances were refreshed past
-   * that, a checkpoint of `before` goes first (`takeUnrecordedRefresh`).
+   * that, a checkpoint of `before` goes first (`takeUnrecordedRefresh`). A document they leave at its saved content
+   * (an Undo, or a value put back) has nothing to recover: its records so far are discarded instead, or the next open
+   * would offer edits that change nothing.
    */
   private journalCommands(id: string, before: DocumentContent, commands: readonly EditCommand<unknown>[]): void {
     const guid = this.project.guid;
     if (!guid || commands.length === 0) return;
     const at = new Date().toISOString();
+    if (this.documents.getDocument(id)?.dirty === false) {
+      this.journal.append(guid, journalDiscardLine(id, at));
+      return;
+    }
     if (this.documents.takeUnrecordedRefresh(id)) this.journal.append(guid, journalCheckpointLine(id, before, at));
     for (const command of commands) this.journal.append(guid, { v: 1, docId: id, at, command: commandToJournalPayload(command) });
   }

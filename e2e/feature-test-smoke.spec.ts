@@ -18,7 +18,7 @@ const PLAY_LOAD_MS = 8 * 60_000;
 /** Gameplay after the load, so an error on the next ticks reaches the session report. */
 const PLAY_MS = 3_000;
 
-type LayerBatches = { visuals: number; draws: number; batches: number; batched: number; alone: Record<string, number> };
+type LayerBatches = { visuals: number; draws: number; batches: number; batched: number; uncovered: number; alone: Record<string, number> };
 type PlayHost = {
   __hapticPlayTest?: {
     rendering(): {
@@ -99,7 +99,7 @@ test("the Feature Test main scene loads in the editor and in Play without sessio
   expect(layers, "Play reports how its Scene Layers drew").not.toBeNull();
   const alone = Object.values(layers!.alone).reduce((sum, count) => sum + count, 0);
   expect(layers!.batches, "the HUD's visuals batch").toBeGreaterThan(0);
-  expect({ visuals: layers!.visuals, draws: layers!.draws }).toEqual({ visuals: layers!.batched + alone, draws: layers!.batches + alone });
+  expect({ visuals: layers!.visuals, draws: layers!.draws }).toEqual({ visuals: layers!.batched + layers!.uncovered + alone, draws: layers!.batches + alone });
 });
 
 /** The open session report's error rows, each group with errors expanded to show them. */

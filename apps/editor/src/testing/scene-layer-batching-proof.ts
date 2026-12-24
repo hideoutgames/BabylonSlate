@@ -8,6 +8,11 @@
  * the Scene's shared page (`layer-image-atlas.ts`): each case also draws batched with the page off, whose draws the
  * page must undercut. Sprites that read past their images join them (`pastTheirImages`): what a cell answers there
  * must be what the image's own sampler answers.
+ *
+ * `runSceneLayerBatchingRandom` does the same with layers made at random of what a grouping can get wrong: rows whose
+ * backgrounds and labels meet at whole pixels, between them and at their centres, boxes that cut, hide or hold what is in
+ * them, cutouts, opaque and blended draws of one Material and image, turned draws, and Background Blurs, which read what
+ * is drawn before them.
  */
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -15,7 +20,7 @@ import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import type { Scene } from "@babylonjs/core/scene";
-import type { LayerCameraState } from "@haptic/core";
+import { createSeededRng, OVERLAY_SURFACE_SIZE, type LayerCameraState } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
@@ -27,6 +32,9 @@ import { SceneLayerCompositor } from "@haptic/render/editor-proofs";
 import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "@haptic/render/editor-proofs";
 import { createSpriteQuad, setSpriteQuadUvs } from "@haptic/render/editor-proofs";
 import { setUnlitMaterial } from "@haptic/render/editor-proofs";
+import { applyOverlayUnlitMaterial, applyOverlayVisualStyle, createBackgroundBlurMesh, OverlayLayoutRenderer } from "@haptic/render/editor-proofs";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 
 const WIDTH = 960;
 const HEIGHT = 540;
@@ -180,6 +188,143 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
       cases.push({ name, batched, unbatched, pages, ownTextures });
     }
     return { width: WIDTH, height: HEIGHT, cases, pageImages: images === "nearest" ? textures.size + PAST_IMAGES : 0 };
+  } finally {
+    await compositor.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
+}
+
+/** The random layer's canvas: a pixel is two thirds of a unit less a little, so edges fall anywhere in a pixel. */
+const RANDOM_CANVAS = { width: 1437, height: 811 };
+
+/** Fills `scene` with a layer made from `seed`, and `layout` with its boxes' clips. */
+function buildRandomLayer(scene: Scene, seed: number): void {
+  const rng = createSeededRng(seed), between = (from: number, to: number) => from + rng.nextFloat() * (to - from), whole = (limit: number) => Math.floor(rng.nextFloat() * limit);
+  const { width, height } = RANDOM_CANVAS;
+  const images = [1, 2, 3].map((index) => {
+    const texture = RawTexture.CreateRGBATexture(iconPixels(seed + index), 64, 64, scene, false, false, index === 3 ? Texture.BILINEAR_SAMPLINGMODE : Texture.NEAREST_SAMPLINGMODE);
+    texture.hasAlpha = true;
+    return texture;
+  });
+  const entries: Parameters<OverlayLayoutRenderer["apply"]>[0]["entries"] = [];
+  let count = 0;
+  type Box = { x: number; y: number; width: number; height: number };
+  /** Puts `mesh` over everything before it, inside `clip`. */
+  const add = (mesh: Mesh, x: number, y: number, clip: Box | null) => {
+    const slotId = (count += 1);
+    const root = new Mesh(`actor-${slotId}`, scene);
+    mesh.parent = root;
+    root.position.set(x, y, 0.95 - slotId * 0.001);
+    if (rng.nextFloat() < 0.04) root.rotation.z = between(-0.6, 0.6);
+    entries.push({ slotId, actorId: `actor-${slotId}`, rect: clip ?? { x, y, width: 1, height: 1 }, clip: clip && { ...clip }, scrollAncestors: [] });
+  };
+  const plain = (box: Box, clip: Box | null) => {
+    const mesh = MeshBuilder.CreatePlane(`plain:${count}`, { size: 1 }, scene);
+    applyOverlayUnlitMaterial(mesh);
+    mesh.scaling.set(box.width, box.height, 1);
+    applyOverlayVisualStyle(mesh, { tint: [rng.nextFloat(), rng.nextFloat(), rng.nextFloat(), rng.nextFloat() < 0.4 ? 1 : between(0.2, 0.9)] });
+    if (rng.nextFloat() < 0.1) mesh.visibility = 0.5;
+    add(mesh, box.x, box.y, clip);
+  };
+  const image = (box: Box, clip: Box | null) => {
+    const mesh = createSpriteQuad(scene, `image:${count}`, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 1);
+    const rule = whole(3);
+    setUnlitMaterial(mesh, { textured: true, backFaceCulling: false, fog: false, role: "world" },
+      { texture: images[whole(3)]!, color: [1, 1, 1], alpha: 1, cutoff: rule === 0 ? 0 : 0.4, blend: rule === 0, textureAlpha: rule !== 2, twoSided: false });
+    mesh.scaling.set(box.width / 64, box.height / 64, 1);
+    if (rng.nextFloat() < 0.3) applyOverlayVisualStyle(mesh, { opacity: between(0.2, 0.9) });
+    add(mesh, box.x, box.y, clip);
+  };
+  const anywhere = (largest: number): Box => ({ x: between(-width / 2, width / 2), y: between(-height / 2, height / 2), width: between(8, largest), height: between(8, largest / 2) });
+  for (let part = 0; part < 9; part += 1) {
+    const roll = whole(6);
+    if (roll < 2) {
+      // A list in a box that cuts it, holds it or lets it hang out: rows of a background, an image and a label's block.
+      const row = [20, 21.5, 17.7, 24.3][whole(4)]!, rows = 3 + whole(6), box = { ...anywhere(300), width: between(120, 320), height: row * between(1, rows + 1) };
+      const clip = rng.nextFloat() < 0.75 ? box : null, scrolled = whole(3) * row * rng.nextFloat();
+      for (let index = 0; index < rows; index += 1) {
+        const y = box.y + box.height / 2 + scrolled - (index + 0.5) * row;
+        plain({ x: box.x, y, width: box.width, height: row }, clip);
+        image({ x: box.x - box.width / 2 + row / 2, y, width: row, height: row }, clip);
+        if (index % 2) plain({ x: box.x + 20, y, width: box.width / 2, height: row }, clip);
+      }
+    } else if (roll === 2) for (let index = 0; index < 6; index += 1) plain(anywhere(260), null);
+    else if (roll === 3) for (let index = 0; index < 6; index += 1) image(anywhere(180), null);
+    else if (roll === 4) {
+      // A grid of cells that meet on all sides.
+      const cell = between(18, 40), at = anywhere(200);
+      for (let index = 0; index < 12; index += 1) {
+        const box = { x: at.x + (index % 4) * cell, y: at.y - Math.floor(index / 4) * cell, width: cell, height: cell };
+        if (index % 3 === seed % 3) image(box, null); else plain(box, null);
+      }
+    } else {
+      const box = anywhere(320), blur = createBackgroundBlurMesh(scene, `blur:${count}`, { sigma: [0, 1.5, 6, 18][whole(4)]!, cornerRadius: whole(2) * 8 });
+      blur.scaling.set(box.width / OVERLAY_SURFACE_SIZE, box.height / OVERLAY_SURFACE_SIZE, 1);
+      add(blur, box.x, box.y, rng.nextFloat() < 0.3 ? { ...box, width: box.width * 0.7 } : null);
+      image({ ...box, width: 40, height: 40 }, null);
+    }
+  }
+  new OverlayLayoutRenderer(() => scene).apply({ type: "sceneLayerLayout", layerId: "random", entries });
+}
+
+/** Draws the random layers of `seeds`, each under three cameras, batched and one by one: what differed, and the draws of each. */
+export async function runSceneLayerBatchingRandom(seeds: readonly number[]) {
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  document.getElementById("root")!.append(canvas);
+  const engine: AbstractEngine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  engine.setSize(WIDTH, HEIGHT);
+  const compositor = new SceneLayerCompositor({ engine });
+  const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
+  try {
+    const cases: Array<{ seed: number; camera: string; batched: number; unbatched: number; differing: number; first: string | null }> = [];
+    for (const seed of seeds) {
+      const layerId = `random-${seed}`, presenting: ReadonlySet<string> = new Set([layerId]);
+      const layer = compositor.create({ type: "sceneLayerCreate", layerId, assetGuid: "random", zOrder: 0, ownerSceneGuid: null,
+        canvas: { design: { sizeMode: "custom", customSizePx: { ...RANDOM_CANVAS }, rootAnchor: "center", scaling: "fitToScreen" }, rect: { ...RANDOM_CANVAS, center: [0, 0] } } });
+      buildRandomLayer(layer.scene, seed);
+      const draw = async () => {
+        const deadline = performance.now() + 30_000;
+        for (let ready = 0; ;) {
+          await compositor.prepare(layerId, () => {});
+          engine.beginFrame();
+          engine.clear(BACKGROUND, true, true, true);
+          const before = drawCalls(), linked = pendingDriverEffects(engine).length === 0;
+          let presented = false;
+          try {
+            compositor.render(presenting, (_id, render) => { presented = render(); });
+          } finally {
+            engine.endFrame();
+          }
+          const draws = drawCalls() - before;
+          ready = presented && linked && pendingDriverEffects(engine).length === 0 ? ready + 1 : 0;
+          if (ready >= 3) {
+            const pixels = await engine.readPixels(0, 0, WIDTH, HEIGHT);
+            return { pixels: new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength / 4), draws };
+          }
+          if (performance.now() > deadline) throw new Error("The layer did not present");
+          await new Promise<void>((resolve) => setTimeout(resolve, 4));
+        }
+      };
+      for (const [name, camera] of [["as authored", { x: 0, y: 0, rotation: 0, zoom: 1 }], ["whole pixels", { x: 0, y: 0, rotation: 0, zoom: RANDOM_CANVAS.width / WIDTH }], ["turned", { x: 31.4, y: -12.7, rotation: 7, zoom: 1.13 }]] as const) {
+        compositor.setCamera(layerId, camera);
+        setSceneDrawBatching(layer.scene, true);
+        const batched = await draw();
+        setSceneDrawBatching(layer.scene, false);
+        const unbatched = await draw();
+        let differing = 0, first: string | null = null;
+        for (let pixel = 0; pixel < batched.pixels.length; pixel += 1) {
+          if (batched.pixels[pixel] === unbatched.pixels[pixel]) continue;
+          differing += 1;
+          first ??= `(${pixel % WIDTH}, ${Math.floor(pixel / WIDTH)}): ${batched.pixels[pixel]!.toString(16)} for ${unbatched.pixels[pixel]!.toString(16)}`;
+        }
+        cases.push({ seed, camera: name, batched: batched.draws, unbatched: unbatched.draws, differing, first });
+      }
+      compositor.remove(layerId);
+    }
+    return cases;
   } finally {
     await compositor.dispose();
     engine.dispose();

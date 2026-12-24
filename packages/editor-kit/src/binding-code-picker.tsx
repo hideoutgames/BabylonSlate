@@ -49,7 +49,10 @@ function catalogItems(device: InputDevice): SearchDialogItem[] {
   return bindingCodesForDevice(device).map((entry) => ({
     id: entry.code,
     label: entry.label,
-    description: entry.code === entry.label ? undefined : entry.code,
+    // A key's code tells keys of one label apart (Enter, NumpadEnter); any other device's is an index (`0:9`), found
+    // by search but not shown.
+    description: device === "key" && entry.code !== entry.label ? entry.code : undefined,
+    ...(device === "key" ? {} : { keywords: entry.code }),
     group: entry.group,
   }));
 }
