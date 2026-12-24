@@ -186,14 +186,6 @@ export class RapierCharacterQueries implements CharacterQueries {
     this.dt = dt;
   }
 
-  reach(x: number, y: number): number {
-    const { offset, half, halfCore, angle } = this;
-    // A shape without a round end takes the box around it.
-    const extent = halfCore < 0 ? Math.abs(x) * half.x + Math.abs(y) * half.y
-      : Math.abs(y * Math.cos(angle) - x * Math.sin(angle)) * halfCore + 2 * this.inset;
-    return offset.x * x + offset.y * y + extent;
-  }
-
   /** Dynamic bodies are left out: they only stop a character's casts, and never push it. */
   near(x: number, y: number, _z: number, reach: number): number {
     const { candidates, contact, inset } = this;

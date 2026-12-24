@@ -36,7 +36,7 @@ import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose } from "./col
 import { colliderPairResponse } from "./collision-response";
 import { UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
-import { characterLimits, CharacterSolver, keptFooting, type CharacterFooting, type CharacterLimits } from "./character-solver";
+import { characterLimits, CharacterSolver, newFooting, type CharacterFooting, type CharacterLimits } from "./character-solver";
 import { RapierCharacterQueries } from "./rapier-characters";
 
 type RapierEventQueue = {
@@ -1089,7 +1089,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       desc: { ...desc },
       // A top-down character held against a wall stands still, where one that ends inside the skin is pushed back out.
       limits: characterLimits(desc, 2),
-      footing: keptFooting(this.characters.get(desc.id), desc),
+      footing: newFooting(),
       position: { x: at.x, y: at.y },
     });
   }

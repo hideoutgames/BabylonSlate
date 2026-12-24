@@ -32,11 +32,6 @@ import { MeshColliders, type MeshCollidersHost } from "./physics-mesh-colliders"
 import { DescriptorScratch, PreparedColliderGeometry, componentAssetGuid } from "./physics-preparation";
 import { SpriteTileColliders, type SpriteTileCollidersHost } from "./physics-sprite-tile-colliders";
 
-/** How far, in units and in scale, a Movement capsule's Collider may sit from where its capsule was worked out before it is again. */
-const CAPSULE_PLACE_SLOP = 1e-4;
-const CAPSULE_SCALE_SLOP = 1e-6;
-const sameWithin = (a: number, b: number, slop: number): boolean => Math.abs(a - b) <= slop;
-
 /**
  * Each body's collider set: the shapes its actor's own components supply,
  * Movement's capsule and its hosted children's solid shapes. A set is described
@@ -245,17 +240,13 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
         if (component.sourceId === id) collider ??= component;
       }
     const shapeSource = collider?.getVariable("shape");
-    // Where its parent components put it, as every other Collider.
-    const local = collider ? componentActorTransform(collider) : undefined;
+    const local = collider?.transform;
     const cached = this.capsuleByMovement.get(movement);
     if (cached && cached.props === props && cached.collider === collider && cached.shapeSource === shapeSource) {
       const pose = cached.pose;
-      // A component that turns above the Collider places it a rounding error elsewhere each time: still the same capsule.
       if (!local || (
-        sameWithin(pose[0]!, local.position.x, CAPSULE_PLACE_SLOP) && sameWithin(pose[1]!, local.position.y, CAPSULE_PLACE_SLOP) &&
-        sameWithin(pose[2]!, local.position.z, CAPSULE_PLACE_SLOP) &&
-        sameWithin(pose[3]!, local.scale.x, CAPSULE_SCALE_SLOP) && sameWithin(pose[4]!, local.scale.y, CAPSULE_SCALE_SLOP) &&
-        sameWithin(pose[5]!, local.scale.z, CAPSULE_SCALE_SLOP) &&
+        pose[0] === local.position.x && pose[1] === local.position.y && pose[2] === local.position.z &&
+        pose[3] === local.scale.x && pose[4] === local.scale.y && pose[5] === local.scale.z &&
         pose[6] === scale.x && pose[7] === scale.y && pose[8] === scale.z)) return cached.capsule;
     }
     let shape: AuthoredColliderShape | undefined;

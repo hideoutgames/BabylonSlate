@@ -641,37 +641,6 @@ it.each(["3d", "2d"] as const)("Movement without a Rigid Body jumps off a %s lif
   expect(Math.abs(landed! - left! - 72)).toBeLessThanOrEqual(2);
 });
 
-it("Movement jumps as high off a lift while the component above its capsule Collider turns", async () => {
-  const lift: SerializedActor = { ...solid("lift", "3d", [0, -0.5 * M, 0], 10 * M, 0.5 * M), classId: "Lift" };
-  (lift.components as SerializedComponent[])[0]!.properties = { motionType: "kinematic" };
-  const script = {
-    assetGuid: "Lift-asset", classId: "Lift", parentClassId: "Actor", anchors: [],
-    source: "export function onTick(ctx) { const p = ctx.self.transform.position; ctx.setActorLocationXYZ(ctx.self, p.x, p.y + 5, p.z); }",
-    entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
-  } as CompiledScript;
-  const place = (position: [number, number, number]) => ({ position, rotation: IDENTITY, scale: [1, 1, 1] as [number, number, number] });
-  // The capsule goes around with the turning mesh, 10 cm from its axis.
-  const { track } = await record("3d", [lift], [0, 0.02 * M, 0], 160, { start: Infinity, jumpAt: 60, scripts: [script], motor: { colliderComponentId: "hull" },
-    components: [
-      { id: "figure", classId: "MeshComponent", properties: { meshKind: "box", collision: "none" }, transform: place([0, 0, 0]) },
-      { id: "hull", classId: "ColliderComponent", parentId: "figure", transform: place([10, 90, 0]), properties: { shape: { kind: "capsule", radius: 40, halfHeight: 50 } } },
-    ] as SerializedComponent[],
-    each: `const figure = ctx.self.components.find((c) => c.classId === "MeshComponent"), turn = frame * 0.05;
-      ctx.setComponentTransform(figure, "rotation", { x: 0, y: Math.sin(turn), z: 0, w: Math.cos(turn) }, "relative");` });
-  const above = track.map(({ y }, tick) => y - tick * 5);
-  expect(Math.abs(Math.max(...above.slice(60)) - above[58]! - 178.515)).toBeLessThan(6);
-});
-
-it.each(["3d", "2d"] as const)("Movement takes no lift for a jump from a %s character that stands up", async (kind) => {
-  const { track } = await record(kind, [ground("floor", kind, -10, 10)], [0, 0.47 * M, 0], 160, { start: Infinity, jumpAt: 66, motor: { height: 90 },
-    each: "motor.setVariable('height', 90 + Math.min(12, Math.max(0, frame - 60)) * 7.5);" });
-  // The capsule grows both ways from the actor's origin, so its feet push it up by 45 cm in all.
-  expect(track[59]!.y).toBeCloseTo(46, 0);
-  const height = Math.max(...track.map(({ y }) => y)) - track[65]!.y;
-  expect(height).toBeGreaterThan(178);
-  expect(height).toBeLessThan(190);
-});
-
 it.each(["3d", "2d"] as const)("Movement without a Rigid Body jumps off a %s piston at no more than twice Jump Speed", async (kind) => {
   const piston: SerializedActor = { ...solid("piston", kind, [0, -0.5 * M, 0], 10 * M, 0.5 * M), classId: "Piston" };
   (piston.components as SerializedComponent[])[0]!.properties = { motionType: "kinematic" };

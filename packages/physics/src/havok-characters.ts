@@ -16,7 +16,7 @@ import { rotateQuatVec } from "./collider-bake";
 import {
   characterLimits,
   CharacterSolver,
-  keptFooting,
+  newFooting,
   type CharacterFooting,
   type CharacterKnows,
   type CharacterLimits,
@@ -43,8 +43,6 @@ import {
 type CharacterRecord = {
   desc: CharacterControllerDesc;
   shape: HP_ShapeId;
-  radius: number;
-  halfSegment: number;
   limits: CharacterLimits;
   footing: CharacterFooting;
   /** Where its last move ended, or a teleport put it. */
@@ -114,9 +112,7 @@ export class HavokCharacters implements CharacterQueries {
   /** Where the capsule's centre starts a move. */
   private readonly origin: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly scratchEnd: [number, number, number] = [0, 0, 0];
-  /** The character being moved, and its capsule's centre from its body's origin. */
-  private character!: CharacterRecord;
-  private center: Readonly<Vec3> = NO_CENTER;
+  /** The character being moved. */
   private shape!: HP_ShapeId;
   private body!: HP_BodyId;
 
@@ -172,8 +168,7 @@ export class HavokCharacters implements CharacterQueries {
   createCharacterController(desc: CharacterControllerDesc): void {
     const record = this.host.bodies.get(desc.bodyId);
     if (!record) return;
-    const footing = keptFooting(this.characters.get(desc.id), desc);
-    this.destroyCharacterController(desc.id);
+    if (this.characters.has(desc.id)) this.destroyCharacterController(desc.id);
     const radius = desc.radius ?? DEFAULT_CHARACTER_RADIUS;
     const height = Math.max(desc.height ?? DEFAULT_CHARACTER_HEIGHT, radius * 2);
     const halfSegment = height / 2 - radius;
@@ -185,10 +180,8 @@ export class HavokCharacters implements CharacterQueries {
     this.characters.set(desc.id, {
       desc: { ...desc },
       shape,
-      radius,
-      halfSegment,
       limits: characterLimits(desc),
-      footing,
+      footing: newFooting(),
       position: { ...record.pose.position },
       filterLayer: -1,
       filterMask: -1,
@@ -284,8 +277,6 @@ export class HavokCharacters implements CharacterQueries {
     const touched = this.touched;
     touched.length = 0;
     const { solver } = this;
-    this.character = character;
-    this.center = center;
     this.shape = character.shape;
     this.body = body.hpBodyId;
 
@@ -339,11 +330,6 @@ export class HavokCharacters implements CharacterQueries {
       climb: dt > 0 ? climb / dt : 0,
       lift: dt > 0 ? lift / dt : 0,
     };
-  }
-
-  reach(x: number, y: number, z: number): number {
-    const { center, character } = this;
-    return center.x * x + center.y * y + center.z * z + Math.abs(y) * character.halfSegment + character.radius;
   }
 
   near(x: number, y: number, z: number, reach: number): number {
