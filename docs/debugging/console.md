@@ -31,7 +31,7 @@ The command field is ready to type in when the console opens. On touch devices i
 | Command | Arguments | Description | Debug only |
 | --- | --- | --- | --- |
 | `changescene` | scene | Loads a scene by its asset GUID or name. |  |
-| `quality` | `low`, `medium`, `high`, `ultra` or `reset` | Sets every rendering quality group, or resets them (and the session's Anti-Aliasing Method and Occlusion Culling). No argument prints the current values. |  |
+| `quality` | `low`, `medium`, `high`, `ultra` or `reset` | Sets every rendering quality group, or resets them (and the session's Anti-Aliasing Method and Occlusion Culling). No argument lists every group with its tier and the values in use; a group's own command with no argument lists that group. A group with a value of its own reads `custom`, with the tier it started from. |  |
 | `quality shadows` | tier or `reset`; `budget` N or `auto`; `distance` N; `enabled` `on`/`off`; `screen` `off`/`low`/`medium`/`high`; `filter` `low`/`medium`/`high`; `reflections` `on`/`off` | Shadow quality, the number of shadowed lights, shadow distance in world units (100 to 100,000,000), shadows on or off, Screen-Space Shadows, **Shadow Filter Quality**, and [Reflection Shadows](../graphics/shadows.md#shadows-in-reflections). |  |
 | `quality resolution` | tier or `reset`; `scale` 0.25 to 1 | Render resolution quality, or the fraction of the output size the world draws at. |  |
 | `quality textures` | tier or `reset` | Texture quality. |  |

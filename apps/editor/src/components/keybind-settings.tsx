@@ -224,6 +224,7 @@ export function KeybindSettings({
                             type="button"
                             variant="ghost"
                             size="icon-sm"
+                            className="pointer-coarse:size-[var(--touch-control)]"
                             aria-label={`Unassign ${command.label}`}
                             disabled={chords.length === 0}
                             data-testid={`keybind-clear-${command.id}`}
@@ -244,6 +245,8 @@ export function KeybindSettings({
                             size="icon-sm"
                             aria-label={`Reset ${command.label}`}
                             disabled={!overridden}
+                            // Keeps its room, so the shortcuts stay in line.
+                            className="disabled:invisible pointer-coarse:size-[var(--touch-control)]"
                             data-testid={`keybind-reset-${command.id}`}
                             onClick={() => assign(command.id, null)}
                           />

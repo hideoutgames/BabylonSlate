@@ -15,6 +15,7 @@ import {
   documentId,
   labelFromPath,
 } from "@haptic/core";
+import { openCodeMethods } from "../lib/code-header";
 import { useDocumentActions, useRegistryState } from "./document-context";
 import { useValidation } from "./validation-context";
 import {
@@ -86,7 +87,11 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       .filter((doc) => doc.content && doc.ref.path)
       .map((doc) => ({
         path: doc.ref.path,
-        payload: doc.content as Record<string, unknown>,
+        payload: {
+          ...doc.content as Record<string, unknown>,
+          // A saved Code asset's header lists its methods; its open tab's may be edited since.
+          ...(doc.ref.kind === "code" ? openCodeMethods(doc.content, registry.list(), doc.ref.path) : {}),
+        },
       }));
     void index
       .rebuild(registry, {
@@ -135,22 +140,25 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       const actorId = sceneFocusActorId(entry.target);
       const reveal = revealAssetFromTarget(entry.target);
       const nodeId = graphFocusNodeId(entry.target);
-      // Shown once the document's tab is there (`PendingSceneSearchFocus`, `PendingScriptSearchFocus`); an earlier
+      const componentId = entry.target.kind === "class-component" ? entry.target.componentId : null;
+      // Shown once the document's tab is there (`PendingSceneSearchFocus`, `PendingScriptSearchFocus`, the Code tab for a method); an earlier
       // result still waiting for its tab gives way.
-      const waits = actorId || reveal || entry.target.kind === "script-member" || opensScriptMode(entry.target);
+      const waits = actorId || reveal || entry.target.kind === "script-member" || entry.target.kind === "code-method" ||
+        opensScriptMode(entry.target);
       setPendingTarget(waits ? entry.target : null);
 
       if (dest.kind !== "content-browser") {
         const id = documentId({ kind: dest.kind, path: dest.path });
         const alreadyOpen = getOpenDocuments().some((doc) => doc.id === id);
         // Without a node, an earlier result's focus ends: a Scene's script would open at that node, not at this result.
-        setFocusDiagnostic(nodeId ? {
+        setFocusDiagnostic(nodeId || componentId ? {
           severity: "info",
           code: "search",
           message: "Search result",
           assetGuid: dest.path,
           graphId: id,
-          nodeId,
+          ...(nodeId ? { nodeId } : {}),
+          ...(componentId ? { componentId } : {}),
         } : null, id);
         if (alreadyOpen) {
           setActiveDocument(id);
@@ -164,7 +172,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
           } catch (error) {
             // Nothing opened for it, so it must not take over the document when that opens later.
             if (latestRef.current.pendingTarget === entry.target) setPendingTarget(null);
-            if (nodeId && openRequestRef.current === request) setFocusDiagnostic(null);
+            if ((nodeId || componentId) && openRequestRef.current === request) setFocusDiagnostic(null);
             throw error;
           }
         }

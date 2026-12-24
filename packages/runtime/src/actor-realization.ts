@@ -17,7 +17,7 @@ import {
   type World,
 } from "@haptic/object-model";
 import { parseColliderProperties, type PhysicsWorldKind } from "@haptic/physics";
-import { actorLabel, breakParentCycles } from "./actor-world-transform";
+import { actorDisplayName, actorLabel, breakParentCycles } from "./actor-world-transform";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
 import type { LogSeverity } from "./log-ring";
@@ -25,6 +25,7 @@ import type { MovementWorldSync } from "./movement";
 import type { OwnerAdmission } from "./owner-admission";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { RenderSlots } from "./render-slots";
+import { componentLabel } from "./component-label";
 import { captureComponent } from "./render-targets";
 import { defaultComponentAuthoringProperties } from "./component-authoring";
 import { defaultActorRowOf, forwardedComponentOf } from "./default-actor-forwarding";
@@ -375,7 +376,7 @@ export class ActorRealization {
       try {
         parseColliderProperties({ shape }, actor.sceneLayerId ? "2d" : this.host.physicsKind());
       } catch (error) {
-        throw new Error(`${actorLabel(actor)} / ${component.guid}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        throw new Error(`${componentLabel(component)}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
     }
     const slotId = this.assignSlot(actor);
@@ -405,6 +406,7 @@ export class ActorRealization {
       slotId,
       actorGuid: actor.guid,
       classId: actor.classId,
+      actorName: actorDisplayName(actor),
       ...(actor.sceneLayerId ? { sceneLayerId: actor.sceneLayerId } : {}),
       ...(stream ? { sceneStreamActorGuid: stream.actor.guid, streamLoadId: stream.loadId } : {}),
     });

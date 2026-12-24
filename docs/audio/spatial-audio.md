@@ -4,7 +4,7 @@ Sound Attenuation makes a sound come from a place in the world, getting quieter 
 
 ## Make a sound 3D
 
-1. In the **Content Browser**, choose **New Asset > Audio > Sound Attenuation** and open it.
+1. In the **Content Browser**, choose **New Asset > Audio > Sound Attenuation**. It opens at once.
 2. Set **Inner Radius**, **Max Radius** and **Falloff**. The plot at the top shows how volume falls with distance.
 3. Open an Audio asset and set **Routing > Sound Attenuation** to the new asset.
 

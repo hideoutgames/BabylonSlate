@@ -1,5 +1,5 @@
 import type { CommandMessage } from "@haptic/bridge";
-import { spriteValueAssetGuid } from "@haptic/assets";
+import { AssetLoadError, spriteValueAssetGuid } from "@haptic/assets";
 import { componentTextFont } from "@haptic/core";
 
 export type CommandFontMode = "bitmap" | "msdf" | "facetype";
@@ -91,6 +91,8 @@ export class CommandSourcePreparation {
   private readonly slots = new Map<number, SlotSources>();
   /** The slot of each actor with an effect here, for the commands that name only the actor. */
   private readonly particleSlots = new Map<string, number>();
+  /** The name of each slot's actor, as failures report it: a player reads them on an exported game's error page. */
+  private readonly actorNames = new Map<number, string>();
   private readonly shared = new Map<string, SharedLoad>();
   private readonly queue: Request[] = [];
   private active = 0;
@@ -112,6 +114,7 @@ export class CommandSourcePreparation {
   /** True means the command is owned by this asynchronous preparation queue. */
   receive(command: CommandMessage, apply: (command: CommandMessage) => void): boolean {
     if (!this.loader || this.disposed) return false;
+    if (command.type === "spawn" && command.actorName) this.actorNames.set(command.slotId, command.actorName);
     if (command.type === "despawn") {
       // Native consumers retire before their source ownership is released.
       apply(command);
@@ -149,7 +152,7 @@ export class CommandSourcePreparation {
     if (slot.retained.get(key)?.representationKey === representationKey && !slot.pending.size && !slot.failures.size) {
       try { apply(command); }
       catch (cause) {
-        const error = new Error(`Prepared assignment for actor slot ${command.slotId} failed: ${String(cause)}`, { cause });
+        const error = new Error(`Prepared assignment for ${this.actorOf(command.slotId)} failed: ${String(cause)}`, { cause });
         this.slotOf(command.slotId).failures.set(key, error);
         this.onError(error);
       }
@@ -192,11 +195,12 @@ export class CommandSourcePreparation {
   releaseSlots(slotIds: Iterable<number>): void {
     for (const slotId of slotIds) {
       const slot = this.slots.get(slotId);
-      if (!slot) continue;
+      if (!slot) { this.actorNames.delete(slotId); continue; }
       for (const request of [...slot.pending.values()]) this.cancel(request);
       this.slots.delete(slotId);
       if (slot.particleActor !== undefined && this.particleSlots.get(slot.particleActor) === slotId) this.particleSlots.delete(slot.particleActor);
       for (const { release } of slot.retained.values()) this.release(release, slotId);
+      this.actorNames.delete(slotId);
     }
     this.pump();
   }
@@ -220,6 +224,14 @@ export class CommandSourcePreparation {
     // Sent to every effect of the actor: the ones that do not wait take it now.
     if (!command.componentId && [...slot.retained.keys()].some((key) => key.startsWith("assignParticle:") && !slot.pending.has(key))) apply(command);
     return true;
+  }
+
+  /** The name of the actor in a slot, or its class for an unnamed one. */
+  actorName(slotId: number): string | undefined { return this.actorNames.get(slotId); }
+
+  private actorOf(slotId: number): string {
+    const name = this.actorName(slotId);
+    return name ? `actor "${name}"` : "an actor";
   }
 
   private slotOf(slotId: number): SlotSources {
@@ -297,7 +309,7 @@ export class CommandSourcePreparation {
     let release: (() => void) | undefined;
     try {
       release = await loader(first.guids, {
-        slotId: first.slotId, consumer: `Actor Slot ${first.slotId}: ${first.command.type}`,
+        slotId: first.slotId, consumer: this.actorOf(first.slotId),
         signal: load.controller.signal,
         fontModes: first.fontModes,
       });
@@ -318,7 +330,9 @@ export class CommandSourcePreparation {
       load.waiting.clear();
       for (const request of members) {
         if (!this.isPending(request)) continue;
-        this.fail(request, new Error(`Assets ${request.guids.join(", ")} for actor slot ${request.slotId} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }));
+        // The loader's own error already says which asset failed, and for which actor (`consumer`).
+        this.fail(request, cause instanceof AssetLoadError ? cause
+          : new Error(`Assets ${request.guids.join(", ")} for ${this.actorOf(request.slotId)} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }));
         // The previous visual stays valid; the slot's other assignments and the commands queued behind it still apply.
         this.publishSlot(request.slotId);
       }
@@ -336,7 +350,7 @@ export class CommandSourcePreparation {
       if (!release) return;
       try { request.apply(request.command); }
       catch (cause) {
-        this.fail(request, new Error(`Prepared assignment for actor slot ${slotId} failed: ${String(cause)}`, { cause }));
+        this.fail(request, new Error(`Prepared assignment for ${this.actorOf(slotId)} failed: ${String(cause)}`, { cause }));
         continue;
       }
       const slot = this.slotOf(slotId);
@@ -345,7 +359,7 @@ export class CommandSourcePreparation {
       request.preparedRelease = undefined;
       slot.pending.delete(request.key);
       try { previous?.release(); }
-      catch (error) { this.onError(new Error(`Source cleanup for actor slot ${slotId} failed: ${String(error)}`, { cause: error })); }
+      catch (error) { this.onError(new Error(`Source cleanup for ${this.actorOf(slotId)} failed: ${String(error)}`, { cause: error })); }
       request.resolve();
       for (const follower of request.followers.splice(0)) follower.apply(follower.command);
     }
@@ -376,7 +390,7 @@ export class CommandSourcePreparation {
 
   private release(release: () => void, slotId: number): void {
     try { release(); }
-    catch (cause) { this.onError(new Error(`Source cleanup for actor slot ${slotId} failed: ${String(cause)}`, { cause })); }
+    catch (cause) { this.onError(new Error(`Source cleanup for ${this.actorOf(slotId)} failed: ${String(cause)}`, { cause })); }
   }
 }
 

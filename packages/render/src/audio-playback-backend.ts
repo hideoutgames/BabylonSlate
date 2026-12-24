@@ -77,6 +77,7 @@ export interface AudioPlaybackBackend {
   setVoicePlaybackRate(voiceId: string, rate: number): boolean;
   setListenerPose(pose: AudioPose): boolean;
   setReverbWet(wet: number): void;
+  /** At `wet` 0 the reverb takes no more sound in, and what still rings in it keeps the decay and damping it had. */
   setReverbProfile(profile: {
     wet: number;
     decay: number;

@@ -14,7 +14,6 @@ import {
   bindAnimationGroupByName,
   bindGameplayAnimationGroup,
   createEditorGrid,
-  createMaterialPreviewPresenter,
   createModelPreviewScene,
   installPreviewEnvironment,
   loadModelPreviewSource,
@@ -29,6 +28,7 @@ import {
 } from "@haptic/render";
 import { useOptionalPlay } from "../context/play-context";
 import { useProjectState } from "../context/document-context";
+import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import { useModelSlotMaterials } from "../lib/use-model-slot-materials";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
 import { createPreviewFrameLoop, type PreviewFrameLoop } from "../lib/preview-loop";
@@ -89,6 +89,7 @@ export function AnimGraphPreviewCanvas({
   showBones,
   getState,
   subscribe,
+  changes,
   active = true,
 }: {
   modelBytes: Uint8Array;
@@ -101,6 +102,8 @@ export function AnimGraphPreviewCanvas({
   showBones: boolean;
   getState: () => AnimEvalState | null;
   subscribe: (listener: () => void) => () => void;
+  /** The session's count of what the person changed, against the preview playing on. */
+  changes: () => number;
   /** Whether the preview is on screen (`usePreviewLoopActive`); it requests no frames otherwise. */
   active?: boolean;
 }) {
@@ -131,8 +134,8 @@ export function AnimGraphPreviewCanvas({
   clipsRef.current = clips;
   const readRef = useRef(readModelBytes);
   readRef.current = readModelBytes;
-  const stateRef = useRef({ getState, subscribe });
-  stateRef.current = { getState, subscribe };
+  const stateRef = useRef({ getState, subscribe, changes });
+  stateRef.current = { getState, subscribe, changes };
   const clipsKey = animPreviewClipsKey(clips);
   const { release: releaseMaterials } = useModelSlotMaterials({
     hostRef,
@@ -194,7 +197,7 @@ export function AnimGraphPreviewCanvas({
           dispose();
           return;
         }
-        presenter = createMaterialPreviewPresenter(host, canvas, {
+        presenter = createEditorPreviewPresenter(host, canvas, {
           maxFps: 30,
           staticContent: true,
           suspended: overlay.isOpen,
@@ -210,6 +213,7 @@ export function AnimGraphPreviewCanvas({
         const animHost = { getPoseClips: () => poseClipsRef.current };
         let applied: AnimEvalState | null = null;
         let pending = true;
+        let seenChanges = -1;
         let lastMarkerCount = -1;
         let lastColliderCount = -1;
         unsubscribe = stateRef.current.subscribe(() => {
@@ -223,6 +227,9 @@ export function AnimGraphPreviewCanvas({
         const view = presenter;
         const tick = () => {
           const state = stateRef.current.getState();
+          const changed = stateRef.current.changes();
+          const force = changed !== seenChanges;
+          seenChanges = changed;
           if (pending && state && state !== applied) {
             applied = state;
             applyAnimStateToScene(animHost, animStateCommand(state));
@@ -238,10 +245,10 @@ export function AnimGraphPreviewCanvas({
                 setColliderCount(lastColliderCount);
               }
             }
-            view.present({ force: true });
+            view.present({ motion: true, force });
           } else {
             grid?.sync();
-            view.present();
+            view.present({ force });
           }
           pending = false;
         };

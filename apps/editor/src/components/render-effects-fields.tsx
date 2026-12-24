@@ -152,11 +152,25 @@ const EFFECT_GROUPS: ReadonlyArray<{ legend?: string; rows: readonly EffectRowSp
   ] },
 ];
 
-/** Every row label, legend, option and hint, for the Scene Inspector's property filter. */
-export const RENDER_EFFECTS_SEARCH_TEXT = EFFECT_GROUPS.flatMap((group) => [
-  group.legend ?? "",
-  ...group.rows.flatMap((row) => [row.label, row.hint ?? "", ...(row.control.kind === "select" ? Object.values(row.control.options) : [])]),
-]).filter(Boolean).join(" ");
+/** What the Scene Inspector's property filter finds a row by: its label, hint and options. */
+const rowSearchText = (row: EffectRowSpec): string =>
+  [row.label, row.hint ?? "", ...(row.control.kind === "select" ? Object.values(row.control.options) : [])].filter(Boolean).join(" ");
+
+/** Every row's search text and legend, for the Scene Inspector's property filter. */
+export const RENDER_EFFECTS_SEARCH_TEXT = EFFECT_GROUPS.flatMap((group) => [group.legend ?? "", ...group.rows.map(rowSearchText)]).filter(Boolean).join(" ");
+
+/**
+ * The rows `filter` finds, by suffix, each with the switch that shows it (a setting of an effect that is off is found at
+ * its switch) and, for one that only Scene Linear reads, with the Color Pipeline that enables it.
+ */
+function filteredRows(filter: (text: string) => boolean): ReadonlySet<string> {
+  const rows = EFFECT_GROUPS.flatMap((group) => (group.legend && filter(group.legend) ? group.rows : group.rows.filter((row) => filter(rowSearchText(row)))));
+  const switches = new Set(rows.flatMap((row) => [...(row.shownWhen ? [row.shownWhen.join(".")] : []), ...(row.sceneLinear ? ["colorPipeline.mode"] : [])]));
+  return new Set([
+    ...rows.map((row) => row.suffix),
+    ...EFFECT_GROUPS.flatMap((group) => group.rows.filter((row) => switches.has(row.path.join("."))).map((row) => row.suffix)),
+  ]);
+}
 
 const isShown = (spec: EffectRowSpec, effects: RenderEffectsSettings) => !spec.shownWhen || readEffect(effects, spec.shownWhen) === true;
 const isIdle = (spec: EffectRowSpec, effects: RenderEffectsSettings) => spec.sceneLinear === true && effects.colorPipeline.mode !== "sceneLinear";
@@ -236,17 +250,22 @@ export function RenderEffectsFields({ scope, hideTitle = false, pixelated = fals
 export type LutRowParts = (guid: string | null) => Pick<Extract<PropertyRow, { kind: "asset" }>, "onPick" | "displayLabel" | "displayType" | "visual">;
 
 /** A Scene's Post-Processing over the project's, in the groups Project Settings shows. */
-export function renderEffectOverrideGroups({ project, overrides, pixelated, lut, onChange }: {
+export function renderEffectOverrideGroups({ project, overrides, pixelated, lut, filter, onChange }: {
   project: RenderEffectsSettings;
   overrides: RenderEffectsOverrides;
   pixelated: boolean;
   lut: LutRowParts;
+  /** Keeps only the rows whose text it accepts, with the switches that show them; absent, every row. */
+  filter?: (text: string) => boolean;
   onChange: (overrides: RenderEffectsOverrides) => void;
 }): Array<{ title?: string; rows: PropertyRow[] }> {
   const effective = resolveRenderEffectsSettings(project, overrides);
+  const rowsFound = filter && filteredRows(filter);
+  // Words of two rows together find the section but no row: then it shows whole.
+  const found = rowsFound?.size ? rowsFound : undefined;
   return EFFECT_GROUPS.map(({ legend, rows }) => ({
     title: legend,
-    rows: rows.filter((spec) => isShown(spec, effective)).map((spec) => {
+    rows: rows.filter((spec) => isShown(spec, effective) && (!found || found.has(spec.suffix))).map((spec): PropertyRow => {
       const { path, control } = spec;
       const id = `scene-effects-${spec.suffix}`;
       const value = readEffect(effective, path);
@@ -266,5 +285,5 @@ export function renderEffectOverrideGroups({ project, overrides, pixelated, lut,
         id, label: spec.label, hint: spec.hint, status: idleNote(spec, pixelated), disabled: isIdle(spec, effective), control, value, inherited, overridden, write, reset,
       });
     }),
-  }));
+  })).filter(({ rows }) => rows.length > 0);
 }

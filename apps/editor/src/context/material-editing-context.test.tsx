@@ -590,8 +590,11 @@ describe("MaterialEditingProvider preview isolation", () => {
     // Hiding the window is not a freeze: Play and an inactive tab freeze the presenter.
     expect(harness.presenter.setFrozen).not.toHaveBeenCalledWith(true);
 
+    harness.presenter.present.mockClear();
     view.rerender(tree(true));
     expect(frame).toHaveBeenCalledTimes(1);
+    // Shown again, it draws at its full rate.
+    expect(harness.presenter.present).toHaveBeenCalledWith({ force: true });
   });
 
   it("does not keep a present rAF running while the document is frozen", async () => {

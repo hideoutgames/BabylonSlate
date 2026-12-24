@@ -357,10 +357,15 @@ function composeInto(
   return cyclic;
 }
 
+/** The actor's name, or its class when it has none. */
+export function actorDisplayName(actor: Actor): string {
+  const name = actor.getVariable("name");
+  return typeof name === "string" && name.trim() ? name : actor.classId;
+}
+
 /** Name (or class) plus guid, as hierarchy warnings identify actors. */
 export function actorLabel(actor: Actor): string {
-  const name = actor.getVariable("name");
-  return `${typeof name === "string" && name.trim() ? name : actor.classId} (${actor.guid})`;
+  return `${actorDisplayName(actor)} (${actor.guid})`;
 }
 
 /** A parent link that load-time cycle breaking cleared. */

@@ -7,6 +7,7 @@ import { encodeHasset } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { OutputLogPanel } from "../panels/output-log-panel";
 import { enterPhoneDockLayout } from "../shell/phone-dock-layout";
+import { PlaySourceError } from "../services/play-asset-problems";
 import type { SaveAllOutcome } from "./document-context-types";
 import { DocumentWorkspaceProvider } from "./document-workspace-context";
 import {
@@ -632,6 +633,56 @@ it("stops Play on a Game Instance Class that does not compile with Compile Error
   expect(host.validation.setFocusDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ nodeId: "begin" }), "graph:assets/MyGame.hasset");
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(controls.sessionState.lifecycle).toBe("idle");
+  loading.dispose();
+});
+
+it("links Play Failed to each node that an untrusted project may not run", async () => {
+  const { openDocument, loading } = await brokenGameInstanceProject();
+  const refusal = "This project is not trusted on this computer, so the Execute Script in MyGame cannot run.";
+  const documents = host.documents as Record<string, unknown>;
+  documents.collectPlayPreviewScripts = async (required: ReadonlySet<string>) => ({
+    bundles: required.has("my-game") ? [{ assetGuid: "my-game", classId: "MyGame", source: "", anchors: [], entryPoints: [],
+      trustGatedNodes: [{ nodeId: "begin", kind: "executeScript", title: "Execute Script" }] }] : [],
+    diagnostics: [],
+  });
+  const { documentContextMock } = await import("../testing/document-context-mock");
+  documents.extensionService = { ...documentContextMock(() => ({})).useRegistryState().extensionService,
+    assertTrustGatedNodesAllowed: () => { throw new Error(refusal); } };
+  let controls!: ReturnType<typeof usePlay>;
+  function Controls() { controls = usePlay(); return null; }
+  render(<PlayProvider><Controls /></PlayProvider>);
+
+  await act(async () => { await controls.requestPlay(); });
+
+  const dialog = await screen.findByRole("dialog", { name: "Play Failed" });
+  expect(dialog.textContent).toContain(refusal);
+  const cause = within(dialog).getByTestId("play-failed-source");
+  await waitFor(() => expect(cause.textContent).toBe("MyGame › Event Begin Play"));
+  // The project is trusted in its banner or settings, never from this dialog.
+  expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["MyGame › Event Begin Play", "Close"]);
+  await act(async () => { fireEvent.click(cause); });
+  expect(openDocument).toHaveBeenCalledWith({ kind: "graph", path: "assets/MyGame.hasset", label: "MyGame" });
+  expect(host.validation.setFocusDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ nodeId: "begin" }), "graph:assets/MyGame.hasset");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  loading.dispose();
+});
+
+it("says in a dialog when the cause of a failed Play does not open", async () => {
+  const { openDocument, loading } = await brokenGameInstanceProject();
+  const documents = host.documents as Record<string, unknown>;
+  documents.collectPlayPreviewScripts = async () => { throw new PlaySourceError("Could not load Class MyGame.", [{ assetGuid: "my-game" }]); };
+  openDocument.mockRejectedValueOnce(new Error("The file is damaged."));
+  let controls!: ReturnType<typeof usePlay>;
+  function Controls() { controls = usePlay(); return null; }
+  render(<PlayProvider><Controls /></PlayProvider>);
+  await act(async () => { await controls.requestPlay(); });
+
+  const cause = await screen.findByTestId("play-failed-source");
+  expect(screen.getByRole("dialog").textContent).toContain("Could not load Class MyGame.");
+  await act(async () => { fireEvent.click(cause); });
+  const dialog = await screen.findByRole("dialog", { name: "Play Failed" });
+  await waitFor(() => expect(dialog.textContent).toContain("Could not open MyGame: The file is damaged."));
+  expect(within(dialog).queryByTestId("play-failed-source")).toBeNull();
   loading.dispose();
 });
 

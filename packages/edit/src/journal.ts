@@ -54,6 +54,7 @@ import {
   createSetActorFolderCommandFromJson,
 } from "./commands/scene";
 import {
+  type SetAssetDocumentCommand,
   createSetAssetDocumentCommandFromJson,
 } from "./commands/asset-document";
 import { createPatchTilemapDocumentCommandFromJson } from "./commands/tilemap-document";
@@ -186,6 +187,11 @@ export function commandToJournalPayload(
         commands: batch.commands.map(commandToJournalPayload),
         ...(batch.mergeKey ? { mergeKey: batch.mergeKey } : {}),
       };
+    }
+    // One document's replay: what a linked edit changed in other files (`LinkedAssetDocumentCommand`) is on disk already.
+    case "asset.setDocument": {
+      const set = command as SetAssetDocumentCommand;
+      return { type: set.type, from: set.from, to: set.to, ...(set.mergeKey ? { mergeKey: set.mergeKey } : {}) };
     }
     case "graph.moveNode": {
       const move = command as MoveNodeCommand;

@@ -21,6 +21,7 @@ import {
   ContextMenuOverlay,
   AssetPicker,
   useDocumentationGesture,
+  type TreeViewDropHandle,
 } from "@haptic/editor-kit";
 import { AssetReferenceDialog } from "./asset-reference-dialog";
 import { openOrFocusAssetDocument } from "../lib/open-asset-document";
@@ -112,6 +113,7 @@ import { useContentBrowserContextMenus } from "./content-browser-context-menus";
 import { ContentBrowserToolbar } from "./content-browser-toolbar";
 import { ContentBrowserFolderNavigation } from "./content-browser-folder-navigation";
 import { ContentBrowserAssetPane } from "./content-browser-asset-pane";
+import { useContentBrowserTileDrag } from "./content-browser-tile-drag";
 
 const ALL_DOCUMENT_KINDS: readonly DocumentKind[] = ["content-browser", ...ASSET_DOCUMENT_KINDS];
 const NO_CHANGE_ROWS: readonly ChangeRow[] = [];
@@ -594,6 +596,8 @@ function ContentBrowserWorkspaceBody({
     folderAssetCount,
     openMoveForSnapshot,
     handleTreeReparent,
+    tileDropMoves,
+    runDropMoves,
     copyProgressDialogProps,
     unsavedCopy,
     dialogKey: moveDialogKey,
@@ -615,6 +619,7 @@ function ContentBrowserWorkspaceBody({
     selectedFolderPath,
     setSelectedFolderPath,
     selectedGuids,
+    setSelectedGuids,
     selectedFolderPaths,
     setSelectedFolderPaths,
     menuTargetGuidsRef,
@@ -632,6 +637,19 @@ function ContentBrowserWorkspaceBody({
     refreshAssetRegistry,
     saveAll,
     sourceControl,
+  });
+
+  const treeDropHandle = useRef<TreeViewDropHandle | null>(null);
+  const tileDrag = useContentBrowserTileDrag({
+    // On a phone the tree is in a sheet over the grid: there is nothing to drop on.
+    enabled: !phone && !busy,
+    tree: treeDropHandle,
+    moves: tileDropMoves,
+    run: runDropMoves,
+    label: (guid) => {
+      const count = selectedGuids.has(guid) ? selectedGuids.size + selectedFolderPaths.size : 1;
+      return count > 1 ? `${count} Items` : assetRegistry?.getByGuid(guid)?.header.name ?? "Asset";
+    },
   });
 
   const {
@@ -1000,6 +1018,7 @@ function ContentBrowserWorkspaceBody({
       }}
       onToggleExpanded={toggleFolderExpanded}
       onReparent={handleTreeReparent}
+      dropHandle={treeDropHandle}
       renamingId={treeRenamingId}
       onRenameRequest={setTreeRenamingId}
       onRenameDone={finishTreeRename}
@@ -1154,6 +1173,7 @@ function ContentBrowserWorkspaceBody({
             changeStatuses={changeStatuses}
             renaming={gridRenamingTarget}
             gridActions={gridActions}
+            tileDrag={tileDrag}
           />
         </ResizablePanel>
       </ResizablePanelGroup>

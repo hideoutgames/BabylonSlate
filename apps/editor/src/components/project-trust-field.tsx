@@ -27,7 +27,8 @@ export function ProjectTrustField({ id, held = [], className = "settings-field" 
         disabled={!ready || busy}
         onCheckedChange={(checked) => {
           setBusy(true);
-          void setTrusted(checked).finally(() => setBusy(false));
+          const done = () => setBusy(false);
+          void setTrusted(checked).then(done, done);
         }}
       />
     </Field>

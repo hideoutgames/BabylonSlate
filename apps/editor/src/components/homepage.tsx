@@ -36,6 +36,7 @@ import {
   pickImportFiles,
   type AskToCloseOutcome,
   type NewProjectHosting,
+  reportAppSettingsSaveFailure,
 } from "@haptic/vfs";
 import { isSourceControlHost } from "@haptic/source-control";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
@@ -265,8 +266,8 @@ export function Homepage({
     setLayout(value);
     try {
       localStorage.setItem("haptic:project-layout", value);
-    } catch {
-      /* Optional preference. */
+    } catch (error) {
+      reportAppSettingsSaveFailure(error, false);
     }
   };
 
@@ -1020,10 +1021,10 @@ export function Homepage({
                 const newRepository = remote ? repository : null;
                 if (remote && !newRepository) return;
                 if (sourceControlAvailable) {
-                  // Remembered on this device for the next New Project; a failed save only loses the default.
+                  // Remembered on this device for the next New Project.
                   void updateAppSettings((settings) => {
                     settings.newProjectHosting = { hosting, origin: newRepository?.origin ?? settings.newProjectHosting.origin };
-                  }).catch(() => undefined);
+                  });
                 }
                 setProgress(0);
                 await launch(async () => {

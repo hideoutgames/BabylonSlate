@@ -21,6 +21,16 @@ export interface NumericDragFieldProps {
   /** Different selected values; `value` remains the scrub/expression baseline. */
   mixed?: boolean;
   /**
+   * No value is set and none stands in for it: the field is blank until one is typed or scrubbed, which starts from
+   * `value`. A typed `value` is sent as any other.
+   */
+  empty?: boolean;
+  /**
+   * An edit that began `empty` is cancelled, or ends with its text deleted, after it sent a value: there is none again.
+   * Fired in place of `onChange` with the starting value, `onCancel` and `onDragEnd`.
+   */
+  onEmpty?: () => void;
+  /**
    * A multi-selection's own values, `value`'s first. With `onItemsChange` a
    * mixed field shows `Mixed Values` as its text, and typing or scrubbing
    * changes each item from its own value: `Mixed Values+4` adds 4 to each,
@@ -36,6 +46,13 @@ export interface NumericDragFieldProps {
   onItemsChange?: (values: number[]) => void;
   /** Per-item end of a scrub or typed edit (see `onDragEnd`). */
   onItemsEnd?: (values: number[], source: "drag" | "typed") => void;
+  /** Which of `itemValues` stand for an item without a value (`empty`). */
+  emptyItems?: readonly boolean[];
+  /**
+   * Puts each item back as a cancelled edit began, in place of the `onItemsChange` that sends the starting values:
+   * `empty` are the items that had none. A field with `emptyItems` needs it.
+   */
+  onItemsRestore?: (values: number[], empty: readonly boolean[]) => void;
   /** World units (or degrees) per pixel of horizontal drag. */
   sensitivity?: number;
   /** Maximum displayed decimal places while idle; stored values are never rounded. */
@@ -96,10 +113,14 @@ export function NumericDragField({
   "aria-label": ariaLabel,
   value,
   mixed = false,
+  empty = false,
+  onEmpty,
   itemValues,
   mixedLabel = MIXED_VALUES_LABEL,
   onItemsChange,
   onItemsEnd,
+  emptyItems,
+  onItemsRestore,
   sensitivity = 0.01,
   precision = 2,
   min,
@@ -160,6 +181,9 @@ export function NumericDragField({
   const errorId = useId();
   const baselineRef = useRef(value);
   const cancelledRef = useRef(false);
+  /** Whether the edit began `empty`, and which items did (`emptyItems`). */
+  const startedEmptyRef = useRef(false);
+  const startedEmptyItemsRef = useRef<readonly boolean[]>([]);
   /** The last typed value already sent through `onChange` in this edit. */
   const liveRef = useRef<number | undefined>(undefined);
   const selectAll = useSelectAllOnActivate();
@@ -167,14 +191,29 @@ export function NumericDragField({
   /** Takes back what a typed edit sent. */
   const restoreTyped = () => {
     if (commitOnEnd) return;
+    if (startedEmptyRef.current && onEmpty) {
+      if (liveRef.current !== undefined) onEmpty();
+      return;
+    }
     if (onCancel) onCancel("typed");
-    else if (itemBaselinesRef.current.length > 1 && onItemsChange) onItemsChange([...itemBaselinesRef.current]);
+    else if (itemBaselinesRef.current.length > 1 && onItemsChange) {
+      const start = [...itemBaselinesRef.current], none = startedEmptyItemsRef.current;
+      if (onItemsRestore && none.includes(true)) onItemsRestore(start, none);
+      else onItemsChange(start);
+    }
     else onChange(baselineRef.current);
   };
 
   /** Ends a typed edit as leaving the field does; returns whether it ended one. */
   const finishTyped = (): boolean => {
     if (draft === null) return false;
+    if (startedEmptyRef.current && draft.trim() === "") {
+      restoreTyped();
+      liveRef.current = undefined;
+      setDraft(null);
+      setError(null);
+      return false;
+    }
     if (itemBaselinesRef.current.length > 1 && onItemsChange) {
       const values = evaluateItems(draft, true);
       if (values) {
@@ -202,7 +241,7 @@ export function NumericDragField({
       ended = live;
     } else {
       if (parsed !== next) setNotice({ message: `Adjusted to ${next} to stay within the allowed range.`, value: next });
-      if (next !== value) onChange(next);
+      if (next !== value || (startedEmptyRef.current && live === undefined)) onChange(next);
       ended = next;
     }
     if (ended !== undefined) onDragEnd?.(ended, "typed");
@@ -220,6 +259,8 @@ export function NumericDragField({
       setError(null);
       setNotice(null);
       itemBaselinesRef.current = perItem ?? [];
+      startedEmptyRef.current = empty;
+      startedEmptyItemsRef.current = perItem ? emptyItems ?? [] : [];
       dragRef.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -230,7 +271,7 @@ export function NumericDragField({
       setDragging(true);
       event.currentTarget.setPointerCapture?.(event.pointerId);
     },
-    [disabled, perItem, value],
+    [disabled, empty, emptyItems, perItem, value],
   );
 
   const onPointerMove = useCallback(
@@ -292,12 +333,20 @@ export function NumericDragField({
       setDragging(false);
       setScrubbed(null);
       if (commitOnEnd) return;
+      if (startedEmptyRef.current && onEmpty) {
+        if (drag.sent) onEmpty();
+        return;
+      }
       if (onCancel) {
         onCancel("drag");
         return;
       }
       if (drag.items && onItemsChange) {
-        const start = [...itemBaselinesRef.current];
+        const start = [...itemBaselinesRef.current], none = startedEmptyItemsRef.current;
+        if (onItemsRestore && none.includes(true)) {
+          onItemsRestore(start, none);
+          return;
+        }
         onItemsChange(start);
         onItemsEnd?.(start, "drag");
         return;
@@ -305,7 +354,7 @@ export function NumericDragField({
       if (drag.latest !== drag.startValue) onChange(drag.startValue);
       onDragEnd?.(drag.startValue, "drag");
     },
-    [commitOnEnd, onCancel, onChange, onDragEnd, onItemsChange, onItemsEnd],
+    [commitOnEnd, onCancel, onChange, onDragEnd, onEmpty, onItemsChange, onItemsEnd, onItemsRestore],
   );
 
   return (
@@ -360,12 +409,14 @@ export function NumericDragField({
           aria-describedby={error || noticeMessage ? errorId : undefined}
           data-testid={testId}
           disabled={disabled}
-          value={draft ?? (perItem ? mixedLabel : mixed ? "" : withNumberUnit(formatNumericDisplay(scrubbed ?? value, focused ? Math.max(precision, EDITED_PRECISION) : precision), unit))}
+          value={draft ?? (perItem ? mixedLabel : mixed || (empty && scrubbed === null) ? "" : withNumberUnit(formatNumericDisplay(scrubbed ?? value, focused ? Math.max(precision, EDITED_PRECISION) : precision), unit))}
           placeholder={mixed && !perItem ? mixedLabel : undefined}
           onChange={(event) => {
             const raw = event.target.value;
             if (draft === null) {
               baselineRef.current = value;
+              startedEmptyRef.current = empty;
+              startedEmptyItemsRef.current = perItem ? emptyItems ?? [] : [];
               itemBaselinesRef.current = perItem ?? [];
             }
             setDraft(raw);
@@ -400,8 +451,8 @@ export function NumericDragField({
               event.preventDefault();
               event.stopPropagation();
               cancelledRef.current = true;
-              liveRef.current = undefined;
               if (draft !== null) restoreTyped();
+              liveRef.current = undefined;
               setDraft(null);
               setError(null);
               setNotice(null);

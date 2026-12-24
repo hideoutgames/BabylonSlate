@@ -10,6 +10,7 @@ import {
   GRAPH_DEFAULT_ZOOM,
   hasSerializedPins,
   type GraphCanvasDropApi,
+  type GraphEditorProps,
   type GraphPasteElements,
   type GraphPinDrop,
   type PaletteNode,
@@ -48,7 +49,7 @@ import { useEditorSessionState } from "../context/editor-session-state-context";
 import { useAppSettings } from "../context/app-settings-context";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { applyDataGraphAssetPicks } from "../lib/data-graph";
-import { prepareClassGraphPaste } from "../lib/graph-paste";
+import { placedEventNode, prepareClassGraphPaste } from "../lib/graph-paste";
 import { acceptsFunctionPinDrop, addFunctionPinFromDrop } from "../lib/function-pin-drop";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
 import { useMakeContainerRetype } from "../components/use-make-container-retype";
@@ -949,8 +950,19 @@ export function GraphPanel(
         : superNodeAvailability(graphContent, nodeId, superNodeOptions),
     [activeFunctionId, doc, editorReadOnly, graphContent, superNodeOptions],
   );
-  // One graph change that adds the event's Call Parent node, then selects and frames it, as the Class panel does for
-  // an event it adds.
+  /** Selects and frames a node of this graph, as the Class panel does for an event it adds. */
+  const revealNode = useCallback((nodeId: string, code: string, title: unknown) => {
+    setSelectedNodeIds([nodeId]);
+    setFocusDiagnostic({
+      severity: "info",
+      code,
+      message: String(title ?? ""),
+      assetGuid: doc?.ref.path ?? documentId,
+      graphId: documentId,
+      nodeId,
+    });
+  }, [doc?.ref.path, documentId, setFocusDiagnostic, setSelectedNodeIds]);
+  // One graph change that adds the event's Call Parent node, then selects and frames it.
   const addSuperNodeFor = useCallback((nodeId: string) => {
     if (!graphContent || !doc) return;
     const added = activeFunctionId
@@ -958,16 +970,8 @@ export function GraphPanel(
       : addSuperNode(graphContent, nodeId, superNodeOptions);
     if (!added) return;
     applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, added.graph));
-    setSelectedNodeIds([added.callNodeId]);
-    setFocusDiagnostic({
-      severity: "info",
-      code: "add-super-node",
-      message: String(added.graph.nodes.find((entry) => entry.id === added.callNodeId)?.data.title ?? ""),
-      assetGuid: doc.ref.path ?? documentId,
-      graphId: documentId,
-      nodeId: added.callNodeId,
-    });
-  }, [activeFunctionId, doc, documentActions, documentId, graphContent, setFocusDiagnostic, setSelectedNodeIds, superNodeOptions]);
+    revealNode(added.callNodeId, "add-super-node", added.graph.nodes.find((entry) => entry.id === added.callNodeId)?.data.title);
+  }, [activeFunctionId, doc, documentActions, documentId, graphContent, revealNode, superNodeOptions]);
   // Add Super Node's shortcut adds it for the one selected event while the canvas has focus; otherwise the key passes.
   const superNodeChord = useKeybindChord("graph.addSuperNode");
   const superNodeTargetId = selectedNodeIds.length === 1 && superNodeStateFor(selectedNodeIds[0]!) === "add"
@@ -1115,6 +1119,15 @@ export function GraphPanel(
   const preparePaletteNode = useCallback(
     (row: PaletteNode) => row.id === "flow.event.custom" ? newCustomEventPaletteNode(row, graphContentRef.current) : row,
     [],
+  );
+  // An event a graph holds once and already has: Add Node shows that one instead of adding a second, which would not compile.
+  const revealPlacedNode = useCallback<NonNullable<GraphEditorProps["revealPlacedNode"]>>(
+    (row, current) => {
+      const node = placedEventNode(row, current);
+      if (node) revealNode(node.id, "add-node", node.data.title);
+      return node?.id;
+    },
+    [revealNode],
   );
   const onPaletteNodeAdded = useCallback(
     (row: PaletteNode, nodeId: string) => { if (row.id === "flow.event.custom") renameEvent(nodeId); },
@@ -1310,6 +1323,7 @@ export function GraphPanel(
             clipboard={clipboard}
             preparePaste={preparePaste}
             preparePaletteNode={preparePaletteNode}
+            revealPlacedNode={revealPlacedNode}
             onPaletteNodeAdded={onPaletteNodeAdded}
             onChange={commitCanvasGraph}
           />

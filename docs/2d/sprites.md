@@ -5,7 +5,7 @@ A Sprite shows a 2D image in your scene. A Sprite Animation plays a series of im
 ## Make a Sprite
 
 1. Import your image as a Texture. See [Importing](../editor/importing.md). A **Basic 2D** project already has one: the robot in **Robot**.
-2. In the **Content Browser**, choose **New Asset > 2D > Sprite**, then double-tap it.
+2. In the **Content Browser**, choose **New Asset > 2D > Sprite**. It opens at once.
 3. In the **Inspector**, set **Texture**.
 
 The **Preview** shows the image with a crosshair at the pivot and its collision shapes. Drag a shape or its handles to change it; see [Collision shapes](index.md#collision-shapes).

@@ -17,6 +17,8 @@ export interface PointerInit {
   altKey?: boolean;
   button?: number;
   buttons?: number;
+  /** When the event happened, for a gesture that measures between its events; now without it. */
+  timeStamp?: number;
 }
 
 export function dispatchPointerEvent(
@@ -36,6 +38,7 @@ export function dispatchPointerEvent(
     altKey = false,
     button = 0,
     buttons = 0,
+    timeStamp,
   } = init;
 
   const event = new MouseEvent(type, {
@@ -54,6 +57,7 @@ export function dispatchPointerEvent(
   Object.defineProperty(event, "pointerId", { value: pointerId });
   Object.defineProperty(event, "pointerType", { value: pointerType });
   Object.defineProperty(event, "isPrimary", { value: isPrimary });
+  if (timeStamp !== undefined) Object.defineProperty(event, "timeStamp", { value: timeStamp });
 
   target.dispatchEvent(event);
 }

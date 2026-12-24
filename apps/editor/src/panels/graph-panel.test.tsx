@@ -1778,6 +1778,58 @@ describe("Graph panel Add Node from a dragged Int input", () => {
       restore();
     }
   });
+
+  it("shows the event a graph already has instead of adding a second, and puts a dragged wire on it", async () => {
+    const restore = stubLayout();
+    try {
+      render(<DocumentProvider><MainClassGraph /></DocumentProvider>);
+      await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+      const actions = seen.actions!;
+      await act(() => actions.createEmptyProject("Events Twice", { kind: "2d" }));
+      await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+      const print = (id: string, y: number) => ({ id, type: "debug.log", position: { x: 0, y }, data: {} });
+      await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+        ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+        nodes: [{ id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 200 }, data: { title: "Event Begin Play" } }, print("first", 0), print("second", 400),
+          { id: "tick", type: "flow.event.tick", position: { x: 0, y: 600 }, data: { title: "Event Tick" } },
+          { id: "abs", type: "math.abs", position: { x: 0, y: 800 }, data: {} }, { id: "add", type: "math.add", position: { x: 0, y: 1000 }, data: {} }],
+        edges: [{ id: "old", source: "add", sourceHandle: "out", target: "abs", targetHandle: "in" }],
+      }));
+      const handle = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"] .react-flow__handle[data-handleid="${id === "abs" ? "in" : "execIn"}"]`);
+      await waitFor(() => expect(handle("first") && handle("second")).toBeTruthy());
+      rect(document.querySelector(".react-flow")!, 0, 0, 800, 600);
+      const pick = async (from: string, query = "begin play", type = "flow.event.beginPlay") => {
+        for (const entry of document.querySelectorAll(".react-flow__handle")) rect(entry, 2000, 2000, 44, 44);
+        rect(handle(from)!, 0, 0, 44, 44);
+        fireEvent.mouseDown(handle(from)!, { clientX: 22, clientY: 22, button: 0 });
+        fireEvent.mouseMove(document, { clientX: 500, clientY: 22 });
+        fireEvent.mouseUp(document, { clientX: 500, clientY: 22 });
+        const palette = await screen.findByTestId("node-palette");
+        fireEvent.change(within(palette).getByTestId("node-palette-search"), { target: { value: query } });
+        fireEvent.click(await within(palette).findByTestId(`node-palette-item-${type}`));
+      };
+      const graph = () => openContent<SerializedGraph>(MAIN_CLASS_ID);
+      const wires = () => graph().edges.map((edge) => `${edge.source}.${edge.sourceHandle}->${edge.target}.${edge.targetHandle}`);
+
+      await pick("first");
+      await waitFor(() => expect(wires()).toEqual(["add.out->abs.in", "begin.execOut->first.execIn"]));
+      expect(graph().nodes.map((node) => node.id)).toEqual(["begin", "first", "second", "tick", "abs", "add"]);
+      expect(seen.validation!.focusDiagnostic?.nodeId).toBe("begin");
+
+      // A data input takes the wire in place of the one it had, as with a node Add Node adds.
+      await pick("abs", "event tick", "flow.event.tick");
+      await waitFor(() => expect(wires()).toEqual(["begin.execOut->first.execIn", "tick.deltaSeconds->abs.in"]));
+
+      // Its one exec wire is taken: the event is shown and keeps it.
+      act(() => seen.validation!.setFocusDiagnostic(null));
+      await pick("second");
+      await waitFor(() => expect(seen.validation!.focusDiagnostic?.nodeId).toBe("begin"));
+      expect(wires()).toEqual(["begin.execOut->first.execIn", "tick.deltaSeconds->abs.in"]);
+      expect(graph().nodes).toHaveLength(6);
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe("Graph panel live checks settle other documents' Play results", () => {

@@ -136,7 +136,36 @@ test("a Class variable dragged onto a compatible input previews the wire, then d
   await page.mouse.down();
   await page.mouse.move(far.x, far.y, { steps: 16 });
   await page.mouse.up();
-  await expect(page.getByTestId("member-access-chooser")).toBeVisible();
+  const chooser = page.getByTestId("member-access-chooser");
+  await expect(chooser).toBeVisible();
+  // At the drop point, whole inside the window.
+  const view = page.viewportSize()!;
+  await expect.poll(async () => {
+    const box = (await chooser.boundingBox())!;
+    return {
+      touchesDrop: far.x > box.x - 2 && far.x < box.x + box.width + 2 && far.y > box.y - 2 && far.y < box.y + box.height + 2,
+      inWindow: Math.min(box.x, box.y, view.width - box.x - box.width, view.height - box.y - box.height) >= 0,
+    };
+  }).toEqual({ touchesDrop: true, inWindow: true });
+  await page.keyboard.press("Escape");
+  await expect(chooser).toHaveCount(0);
+
+  // Shift adds a clicked node to the selection, and draws the selection box from a plain drag.
+  const nodes = editor.locator(".react-flow__node"), selected = editor.locator(".react-flow__node.selected");
+  await nodes.nth(0).locator("[data-node-title]").first().click();
+  await expect(selected).toHaveCount(1);
+  await page.keyboard.down("Shift");
+  await nodes.nth(1).locator('[data-pin-label="Speed"]').click();
+  await expect(selected).toHaveCount(2);
+  const canvas = (await editor.boundingBox())!;
+  const corner = { x: canvas.x + canvas.width - 60, y: canvas.y + canvas.height - 60 };
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.down();
+  await page.mouse.move(corner.x - 40, corner.y - 40, { steps: 4 });
+  await expect(editor.getByTestId("graph-marquee")).toBeVisible();
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect(selected).toHaveCount(0);
 });
 
 test("on touch, a held Class variable dragged onto a compatible input drops its Get wired there", {

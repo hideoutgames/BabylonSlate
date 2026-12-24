@@ -43,6 +43,19 @@ describe("BlendSpacePreviewSession", () => {
   });
 });
 
+describe("what the person changes in the Blend Space's preview", () => {
+  it("counts an edit, a moved preview point and the transport, but not the blend playing on", () => {
+    const session = new BlendSpacePreviewSession();
+    const counted = (act: () => void) => { const before = session.changes; act(); return session.changes > before; };
+    expect(counted(() => session.setBlendSpace(speedSpace))).toBe(true);
+    expect(counted(() => session.advanceRealTime(0.05))).toBe(false);
+    expect(counted(() => session.setPoint({ x: 4, y: 0 }))).toBe(true);
+    expect(counted(() => session.setPoint({ x: 4, y: 0 }))).toBe(false);
+    expect(counted(() => session.setSpeed(2))).toBe(true);
+    expect(counted(() => session.setPlaying(false))).toBe(true);
+  });
+});
+
 describe("BlendSpacePreviewSession for a Sprite Blend Space", () => {
   it("plays the nearest Sprite Animation alone at the preview point", () => {
     const session = new BlendSpacePreviewSession("2d");

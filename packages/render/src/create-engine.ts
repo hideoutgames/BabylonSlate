@@ -4847,8 +4847,11 @@ function initializeEngine(
           lastProgress = now;
         } else if (now - lastProgress >= SCENE_SHADER_WARM_TIMEOUT_MS) {
           if (!compiles.renew()) {
+            // An asset's texture is named by its upload address.
+            const waiting = pending.slice(0, 8).map((work) => work.replace(/"((?:blob|haptic-buffer):[^"]+)"/g,
+              (_name, url: string) => `"${resourceCache.resourceKey(url).split("\0", 1)[0]}"`));
             throw new Error(
-              `Material textures did not become ready before the loading deadline. Still waiting for ${pending.length}: ${pending.slice(0, 8).join(", ")}${pending.length > 8 ? ", …" : ""}.`,
+              `Material textures did not become ready before the loading deadline. Still waiting for ${pending.length}: ${waiting.join(", ")}${pending.length > 8 ? ", …" : ""}.`,
             );
           }
           lastProgress = now;
@@ -4973,6 +4976,7 @@ function initializeEngine(
     modelLoadCount: () =>
       (editorSync?.pendingModelLoadCount() ?? 0) +
       (binding.slotAnimLoads?.size ?? 0),
+    actorName: (slotId) => commandSources.actorName(slotId),
     setCommandSourceLoader: (loader) => commandSources.setLoader(loader),
   };
   return engineHandle;

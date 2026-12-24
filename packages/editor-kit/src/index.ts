@@ -308,6 +308,7 @@ export {
   type TreeDropPlacement,
   type TreeRowTone,
   type TreeSelectOptions,
+  type TreeViewDropHandle,
   type TreeViewNode,
   type TreeViewProps,
 } from "./tree-view";

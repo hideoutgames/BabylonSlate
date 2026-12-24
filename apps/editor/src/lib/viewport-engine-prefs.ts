@@ -37,7 +37,7 @@ export function useEditorViewportPrefs(): {
   };
 }
 
-export async function patchEngineViewportPrefs(patch: {
+export function patchEngineViewportPrefs(patch: {
   viewportFlySpeed?: number;
   viewportGridSize?: number;
   viewportSnapTranslate?: number;
@@ -46,5 +46,5 @@ export async function patchEngineViewportPrefs(patch: {
   viewportShowFps?: boolean;
   viewportJoystickEnabled?: boolean;
 }): Promise<void> {
-  await updateActiveViewportPrefs(patch);
+  return updateActiveViewportPrefs(patch);
 }

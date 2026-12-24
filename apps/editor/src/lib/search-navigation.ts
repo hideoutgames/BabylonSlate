@@ -38,6 +38,10 @@ export function documentOpenForTarget(target: SearchOpenTarget): SearchDocumentO
     case "scene-actor":
     case "scene-component":
       return { kind: SCRIPT_DOCUMENT_KINDS[target.sceneType], path: target.scenePath };
+    case "class-component":
+      return { kind: "graph", path: target.graphPath };
+    case "code-method":
+      return { kind: "code", path: target.path };
     case "graph-node":
     case "script-member":
       return { kind: SCRIPT_DOCUMENT_KINDS[target.host], path: target.graphPath };
@@ -112,8 +116,9 @@ export function visualForSearchEntry(entry: SearchEntry): TypeVisual {
     const classId = entry.description?.split(", ")[0];
     return resolveActorTypeVisual({ classId });
   }
-  if (entry.kind === "component") {
-    return resolveTypeVisual({ classId: target.kind === "scene-component" ? target.componentClass : entry.label });
+  if (target.kind === "scene-component" || target.kind === "class-component") {
+    return resolveTypeVisual({ classId: target.componentClass });
   }
+  if (target.kind === "code-method") return resolveTypeVisual({ assetType: "Code" });
   return resolveTypeVisual({ assetType: "Graph" });
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createContentBrowserAsset, openMainScene, openTestProject } from "./open-test-project";
+import { createContentBrowserAsset, expectNewAssetOpened, openMainScene, openTestProject } from "./open-test-project";
 import { guidForPath } from "./material-graph";
 import { saveAllIfEnabled } from "./save-all";
 import { viewportPostProcessPassCount } from "./post-process-passes";
@@ -37,17 +37,14 @@ test("editor viewport applies hardware scaling and the post-processing gate", as
   await page.getByTestId("search-item-Material").click();
   await page.getByTestId("new-asset-name").fill("Bloom");
   await page.getByTestId("content-browser-new-asset-create").click();
-  await expect(
-    page.getByTestId("content-browser-new-asset-dialog"),
-  ).toHaveCount(0);
-  await page
-    .locator('[data-asset-path="assets/Bloom.material.hasset"]')
-    .dblclick();
+  await expectNewAssetOpened(page, "Bloom");
   await expect(page.getByTestId("document-workspace-material")).toBeVisible();
   await page.getByTestId("property-domain").click();
   await page.getByRole("option", { name: "Post-Process" }).click();
   await saveAllIfEnabled(page);
   await createContentBrowserAsset(page, "SceneLayer", "Foreground_Layer_With_A_Long_Name");
+  // Its tab would keep a second viewport beside the Scene's.
+  await page.getByTestId("document-tab").filter({ hasText: "Foreground_Layer" }).getByTestId("document-tab-close").click();
   await openMainScene(page);
   await expect(page.getByTestId("scene-post-process-stack")).toBeVisible();
   // The project's own passes (a Scene Linear project's Display Color) come before the scene's stack.

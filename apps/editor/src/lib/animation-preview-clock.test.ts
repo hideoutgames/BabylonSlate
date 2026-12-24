@@ -90,6 +90,24 @@ describe("AnimationPreviewClock", () => {
   });
 });
 
+describe("what the person changes", () => {
+  it("counts every control of the preview, but not the clip playing on", () => {
+    const clock = new AnimationPreviewClock(1000);
+    clock.advance(50);
+    expect(clock.changes).toBe(0);
+    const acts = [() => clock.seek(100), () => clock.step(33), () => clock.setPlaying(true), () => clock.setSpeed(2),
+      () => clock.setLoop(false), () => clock.restart(), () => clock.setDuration(500)];
+    for (const [index, act] of acts.entries()) {
+      act();
+      expect(clock.changes, String(act)).toBeGreaterThan(index);
+    }
+    const before = clock.changes;
+    clock.setDuration(500);
+    clock.advance(50);
+    expect(clock.changes).toBe(before);
+  });
+});
+
 describe("animationPreviewFrameAt", () => {
   it.each([
     [0, 0],

@@ -247,6 +247,14 @@ describe("Save Game authoring", () => {
     expect(screen.getByText("Team no longer has the member this value was for. Choose another member")).toBeTruthy();
   });
 
+  it("starts an Enum field with the project's first Enum, not an engine one", async () => {
+    harness.assets = [{ path: "assets/Team.enum.hasset", header: { guid: "team", name: "Team", type: "Enum", payload: { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] } } }];
+    render(editor());
+    fireEvent.click(screen.getByTestId("save-game-field-type"));
+    fireEvent.click(await screen.findByTestId("search-item-enum"));
+    await waitFor(() => expect(harness.definition.fields[0]).toMatchObject({ type: "enum", enumId: "team", defaultValue: "m-red" }));
+  });
+
   it("keeps Map defaults as entries with unique keys", async () => {
     const view = render(editor());
     fireEvent.click(screen.getByRole("button", { name: "Map" }));

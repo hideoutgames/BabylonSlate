@@ -112,3 +112,21 @@ test("Undo and Redo with nothing left never reach the browser's own text history
   await page.keyboard.press("ControlOrMeta+z");
   await expect(name).not.toHaveValue("Earthling");
 });
+
+test("Keybinds shows Reset only beside a shortcut that was changed, with nothing else moving", async ({ page }) => {
+  await openMinimalTestProject(page);
+  await page.getByTestId("settings-menu").click();
+  await page.getByTestId("engine-settings").click();
+  await page.getByTestId("engine-settings-modal-category-keybinds").click();
+  const reset = page.getByTestId("keybind-reset-editor.undo");
+  const clear = page.getByTestId("keybind-clear-editor.undo");
+  await expect(clear).toBeVisible();
+  await expect(reset).toBeHidden();
+  const left = (await clear.boundingBox())!.x;
+  await clear.click();
+  await expect(reset).toBeVisible();
+  expect((await clear.boundingBox())!.x).toBe(left);
+  await reset.click();
+  await expect(reset).toBeHidden();
+  await expect(page.getByTestId("keybind-record-editor.undo").locator("kbd").first()).toBeVisible();
+});

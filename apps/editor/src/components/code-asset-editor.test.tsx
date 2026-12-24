@@ -35,6 +35,9 @@ vi.mock("../context/document-context", async () =>
   })),
 );
 
+const search = vi.hoisted(() => ({ current: null as null | { pendingTarget: unknown; clearPendingTarget: () => void } }));
+vi.mock("../context/project-search-context", () => ({ useOptionalProjectSearch: () => search.current }));
+
 const validation = { current: null as ReturnType<typeof useValidation> | null };
 function Validation() {
   validation.current = useValidation();
@@ -66,7 +69,10 @@ const type = async (value: string) => {
   await settle();
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  search.current = null;
+});
 
 it("compiles once for each change to the source, also when its problems change", async () => {
   const source = "export default class Hero extends Actor {\n}\n";
@@ -122,4 +128,23 @@ it("marks the line of an error the game threw there, until the source changes", 
   expect(line()).toBe("3");
   await type(`// Hero\n${source}`);
   expect(marks().filter((mark) => (mark as { length: number }).length === "this.boom();".length)).toEqual([]);
+});
+
+it("moves to the method chosen in Search Project, and again when it is chosen again", async () => {
+  const view = await openTab("export default class Hero extends Actor {\n  speed = 1;\n\n  healPlayer(): void {}\n}\n");
+  const line = () => screen.getByLabelText("Code").dataset.line;
+  const choose = (path: string) => {
+    const clearPendingTarget = vi.fn(() => { search.current = null; });
+    search.current = { pendingTarget: { kind: "code-method", path, method: "healPlayer" }, clearPendingTarget };
+    // Search Project ends an earlier result's focus as it opens the asset.
+    act(() => validation.current!.setFocusDiagnostic(null));
+    view.rerender(tab());
+    return clearPendingTarget;
+  };
+  expect(choose("assets/Other.code.hasset")).not.toHaveBeenCalled();
+  expect(line()).toBeUndefined();
+  for (let time = 0; time < 2; time += 1) {
+    expect(choose("assets/Hero.code.hasset")).toHaveBeenCalledOnce();
+    expect(line()).toBe("4");
+  }
 });

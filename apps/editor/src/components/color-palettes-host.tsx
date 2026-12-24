@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COLOR_PALETTE_FILE_EXTENSION, type ColorPalette } from "@haptic/core";
 import { ColorPaletteProvider, type ColorPaletteActions, type ColorPaletteContextValue } from "@haptic/editor-kit";
-import { Alert, AlertAction, AlertDescription } from "@haptic/ui/components/alert";
-import { Button } from "@haptic/ui/components/button";
 import { pickImportFiles } from "@haptic/vfs";
 import { useDocumentActions, useProjectState, useRegistryState } from "../context/document-context";
 import { saveExportFile, savedFileNotice } from "../lib/file-export";
@@ -25,13 +22,10 @@ import {
   updateSwatch,
   writeActivePaletteId,
 } from "../services/color-palettes";
+import { FloatingNotice, type FloatingNoticeContent } from "./floating-notice";
 import { useOpenProjectSettings } from "./project-settings-opener";
 
-/** Long enough to read; the notice never blocks editing meanwhile. */
-const NOTICE_DURATION_MS = 8000;
 const NO_PALETTES: ColorPalette[] = [];
-
-type PaletteNotice = { tone: "info" | "error"; text: string };
 
 /**
  * Supplies the open project's color palettes to every color picker below it (`ColorPaletteProvider`), and null
@@ -54,7 +48,7 @@ export function ColorPalettesHost({ children }: { children: ReactNode }) {
   const [remembered, setRemembered] = useState<{ guid: string | null; id: string | null }>(() => ({ guid: projectGuid, id: readActivePaletteId(projectGuid) }));
   if (remembered.guid !== projectGuid) setRemembered({ guid: projectGuid, id: readActivePaletteId(projectGuid) });
   const activePaletteId = resolveActivePaletteId(palettes, remembered.guid === projectGuid ? remembered.id : null);
-  const [notice, setNotice] = useState<PaletteNotice | null>(null);
+  const [notice, setNotice] = useState<FloatingNoticeContent | null>(null);
   const dismissNotice = useCallback(() => setNotice(null), []);
 
   const setActivePaletteId = useCallback((paletteId: string) => {
@@ -137,36 +131,7 @@ export function ColorPalettesHost({ children }: { children: ReactNode }) {
   return (
     <ColorPaletteProvider value={value}>
       {children}
-      {notice ? <ColorPaletteNotice notice={notice} onDismiss={dismissNotice} /> : null}
+      {notice ? <FloatingNotice notice={notice} onDismiss={dismissNotice} data-testid="color-palette-notice" /> : null}
     </ColorPaletteProvider>
-  );
-}
-
-/**
- * Floating, non-blocking result of a palette Export or Load, like the editor's other floating notices. Portaled
- * after any open dialog, so it shows above Project Settings or a color picker.
- */
-function ColorPaletteNotice({ notice, onDismiss }: { notice: PaletteNotice; onDismiss: () => void }) {
-  useEffect(() => {
-    const timer = setTimeout(onDismiss, NOTICE_DURATION_MS);
-    return () => clearTimeout(timer);
-  }, [notice, onDismiss]);
-  return createPortal(
-    <div className="pointer-events-none fixed inset-x-2 bottom-[calc(var(--safe-bottom,0px)+3rem)] z-50 flex justify-center" data-popup-picker="">
-      <Alert
-        role={notice.tone === "error" ? "alert" : "status"}
-        variant={notice.tone === "error" ? "destructive" : "default"}
-        className="pointer-events-auto max-w-sm shadow-md"
-        data-testid="color-palette-notice"
-      >
-        <AlertDescription>{notice.text}</AlertDescription>
-        <AlertAction>
-          <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-[var(--touch-control)]" data-testid="color-palette-notice-dismiss" onClick={onDismiss}>
-            Dismiss
-          </Button>
-        </AlertAction>
-      </Alert>
-    </div>,
-    document.body,
   );
 }

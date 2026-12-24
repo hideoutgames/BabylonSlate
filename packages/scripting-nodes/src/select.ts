@@ -33,6 +33,7 @@ export function selectOptionPinId(memberId: string): string {
 }
 
 /**
+ * Takes the True value or the False one by its `index` pin, named **Condition** as Branch's Bool is.
  * `optional`: an unwired value is None (object references, which take no typed value) instead of a required input.
  * `emptyIsValue`: an empty pick is a value to select, so it reports nothing.
  */
@@ -50,7 +51,7 @@ function typedSelect(
     searchAliases: SELECT_SEARCH_ALIASES,
     pure: true,
     pins: () => [
-      pin("index", "Index", "in", BOOL),
+      pin("index", "Condition", "in", BOOL),
       { ...pin("false", "False", "in", type, "data", optional), ...(emptyIsValue ? { emptyIsValue } : {}) },
       { ...pin("true", "True", "in", type, "data", optional), ...(emptyIsValue ? { emptyIsValue } : {}) },
       pin("out", "Out", "out", type),
@@ -89,7 +90,7 @@ export const selectNodes: NodeDefinition[] = [
     searchAliases: SELECT_SEARCH_ALIASES,
     pure: true,
     pins: () => [
-      pin("index", "Index", "in", BOOL),
+      pin("index", "Condition", "in", BOOL),
       pin("false", "False", "in", BOOL),
       pin("true", "True", "in", BOOL),
       pin("out", "Out", "out", BOOL),

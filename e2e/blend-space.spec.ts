@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openAssetFromBrowser, openContentBrowser, openTestProject, selectContentBrowserAssetsFolder } from "./open-test-project";
+import { expectNewAssetOpened, openContentBrowser, openTestProject, selectContentBrowserAssetsFolder } from "./open-test-project";
 
 test.describe("Blend Space", () => {
   test("is created on the Mannequin Skeleton, takes samples on its Grid and plays them in its Preview", async ({ page }, testInfo) => {
@@ -15,9 +15,7 @@ test.describe("Blend Space", () => {
     await page.getByRole("dialog", { name: "Choose Skeleton" }).getByText("mannequin_Skeleton", { exact: true }).click();
     await expect(page.getByTestId("new-asset-skeleton")).toHaveText("mannequin_Skeleton");
     await page.getByTestId("content-browser-new-asset-create").click();
-    await expect(page.getByTestId("content-browser-new-asset-dialog")).toHaveCount(0);
-
-    await openAssetFromBrowser(page, "assets/MannequinLocomotion.blendspace.hasset");
+    await expectNewAssetOpened(page, "MannequinLocomotion");
     await expect(page.getByTestId("document-workspace-blend-space")).toBeVisible();
     const grid = page.getByTestId("blend-space-grid");
     await expect(grid).toBeVisible();

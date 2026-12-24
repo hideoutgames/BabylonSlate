@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { IPAD_TEST_TAG } from "./ipad-tag";
-import { openMainScene, submitCreateOrOpenListed } from "./open-test-project";
+import { expectNewAssetOpened, openMainScene, submitCreateOrOpenListed } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, openStatsTimings } from "./play";
 import { pickCatalogItem } from "./pick-catalog-item";
 import { saveAllIfEnabled } from "./save-all";
@@ -36,7 +36,7 @@ async function createAsset(
   await page.getByTestId(`search-item-${type}`).click();
   await page.getByTestId("new-asset-name").fill(name);
   await page.getByTestId("content-browser-new-asset-create").click();
-  await expect(page.getByTestId("content-browser-new-asset-dialog")).toHaveCount(0);
+  await expectNewAssetOpened(page, name);
 }
 
 async function tileAt(page: Page, gx: number, gy: number): Promise<number | null> {
@@ -148,7 +148,6 @@ async function openPaintableTilemap(page: Page, name: string): Promise<void> {
     .setInputFiles([path.join(process.cwd(), "e2e/fixtures/albedo.png")]);
   await expect(page.locator('[data-asset-path="assets/albedo.hasset"]')).toBeVisible({ timeout: 15_000 });
   await createAsset(page, "Tileset", "Ground");
-  await page.locator('[data-asset-path="assets/Ground.tileset.hasset"]').dblclick();
   await expect(page.getByTestId("tileset-editor")).toBeVisible();
   await page.getByTestId("property-texture").click();
   await page.getByTestId(`search-item-${await guidForPath(page, "assets/albedo.hasset")}`).click();
@@ -156,7 +155,6 @@ async function openPaintableTilemap(page: Page, name: string): Promise<void> {
   await saveAllIfEnabled(page);
   await page.locator('[data-testid="document-tab"][data-document-kind="tileset"]').getByTestId("document-tab-close").click();
   await createAsset(page, "Tilemap", name);
-  await page.locator(`[data-asset-path="assets/${name}.tilemap.hasset"]`).dblclick();
   await expect(page.getByTestId("tilemap-details")).toBeVisible();
   await page.getByTestId("tilemap-tilesets-add").click();
   await page.getByTestId(`search-item-${await guidForPath(page, "assets/Ground.tileset.hasset")}`).click();
@@ -252,8 +250,7 @@ test.describe("P10 tilemaps", () => {
     ).toBeVisible({ timeout: 15_000 });
 
     await createAsset(page, "Tileset", "Ground");
-    await page.locator('[data-asset-path="assets/Ground.tileset.hasset"]').dblclick();
-    await expect(page.getByTestId("document-workspace-tileset")).toBeVisible();
+      await expect(page.getByTestId("document-workspace-tileset")).toBeVisible();
     await expect(page.getByTestId("tileset-preview")).toBeVisible();
     await expect(page.getByTestId("tileset-editor")).toBeVisible();
     await expect(page.getByTestId("property-texture-open")).toHaveCount(0);
@@ -296,9 +293,6 @@ test.describe("P10 tilemaps", () => {
     await expect(page.getByTestId("document-workspace-tileset")).toHaveCount(0);
 
     await createAsset(page, "Tilemap", "Overworld");
-    await page
-      .locator('[data-asset-path="assets/Overworld.tilemap.hasset"]')
-      .dblclick();
     await expect(page.getByTestId("document-workspace-tilemap")).toBeVisible();
     await expect(page.getByTestId("tilemap-details")).toBeVisible();
     await expect(page.getByTestId("tilemap-editor")).toBeVisible();
@@ -356,7 +350,6 @@ test.describe("P10 tilemaps", () => {
       .not.toBe(sizeBefore);
 
     await createAsset(page, "Sprite", "Hero");
-    await page.locator('[data-asset-path="assets/Hero.sprite.hasset"]').dblclick();
     await expect(page.getByTestId("sprite-editor")).toBeVisible();
     await createAsset(page, "AnimationGraph2D", "Loco");
 

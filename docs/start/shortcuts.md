@@ -51,7 +51,7 @@ While the game runs in the editor, these keys also work. They cannot be rebound:
 | Stop Play or Simulation | <kbd>Esc</kbd> |
 | Switch a Simulation from **Game** to **Edit** | <kbd>Tab</kbd>, while the game has the keyboard |
 
-<kbd>Esc</kbd> first closes an open menu, dialog or the console, and stays with a text field you are typing in; the next press stops. See [Stop with Esc](../debugging/index.md#stop-with-esc).
+<kbd>Esc</kbd> first closes an open menu, dialog or the console, and stays with a text field you are typing in; the next press stops. See [Stop with Esc](../debugging/index.md#stop-with-esc). On a touch device, use **Stop** in the toolbar over the game, or a double tap on the game while [that toolbar is hidden](../debugging/index.md#hide-the-toolbar).
 
 ### Viewport
 
@@ -184,7 +184,7 @@ Open Documentation is a click shortcut: hold the keys and click a node, componen
 
 1. Open **Engine Settings > Keybinds**. Commands are grouped as in the tables above.
 2. Select the shortcut next to a command, then press the new keys. For a two-step shortcut, press the second keys straight after the first. For a click shortcut such as Open Documentation, hold the keys and click anywhere. <kbd>Esc</kbd> cancels, so it cannot be chosen as a new shortcut: use **Reset to Default** to give it back to Dismiss Completion.
-3. Use **Unassign** to remove a shortcut or **Reset to Default** to restore one. **Reset All** restores every shortcut.
+3. Use **Unassign** to remove a shortcut, or **Reset to Default**, shown beside a shortcut you changed, to restore it. **Reset All** restores every shortcut.
 
 If a shortcut is already in use where the command works, or is the first step of another command's two-step shortcut, the row warns "Also used by" and names the other command. Tilemap Paint commands share keys with Viewport, Timeline and Content Browser commands without a warning, since those never work in a Tilemap. Code Editor commands share keys without a warning with every command except the General and Editing ones, since only those can work while you type in a code editor. Viewport commands also warn when you choose W, A, S or D. Searching Engine Settings finds commands by name.
 

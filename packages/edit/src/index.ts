@@ -38,6 +38,7 @@ export {
   coalesceJournalLines,
 } from "./journal";
 export {
+  LinkedAssetDocumentCommand,
   SetAssetDocumentCommand,
 } from "./commands/asset-document";
 export {

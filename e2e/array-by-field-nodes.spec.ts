@@ -203,4 +203,12 @@ test("Sort Array by Field and Find Array Item by Field pick a Structure field th
   const results = workspace.getByTestId("compiler-results");
   await expect(results).toContainText("Find Array Item by Field's field is no longer in PlayerStats. Pick another field on the node.", { timeout: 15_000 });
   await expect(results).toContainText("Sort Array by Field's field is no longer in PlayerStats. Pick another field on the node.");
+
+  // Undo in the Structure's tab brings the field back, with what the delete changed in the graph.
+  await openAssetFromBrowser(page, STRUCT_FILE);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByTestId("structure-members-panel")).toContainText("High Score");
+  await openAssetFromBrowser(page, MAIN_CLASS_FILE);
+  await expect(findPicker).toHaveText("High Score");
+  await expect(sortPicker).toHaveText("High Score");
 });

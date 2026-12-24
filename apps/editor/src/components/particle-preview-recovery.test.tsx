@@ -334,11 +334,11 @@ describe("Particle preview recovery", () => {
     fireEvent.click(screen.getByTestId("particle-preview-restart"));
     expect(presenter.present).toHaveBeenCalledWith({ force: true });
 
-    // A running preview already draws every interval.
+    // A running preview draws by itself, but at half its rate while nobody touched it: an edit draws at once.
     harness.needsFrames = true;
     presenter.present.mockClear();
     view.rerender(preview(withRate(61)));
-    expect(presenter.present).not.toHaveBeenCalled();
+    expect(presenter.present).toHaveBeenCalledWith({ force: true });
   });
 
   it("draws an idle preview again after the WebGL context is restored", async () => {
@@ -495,7 +495,34 @@ describe("Particle preview recovery", () => {
       play: true,
     });
 
-    // Replayed once: the new run plays until it finishes again.
+    // The preview plays on by itself: a replay leaves an idle one idle, while Restart is something the person did.
+    const presenter = harness.presenters.at(-1)!;
+    harness.needsFrames = false;
+    finishRun(service);
+    presenter.present.mockClear();
+    clock.advance(600);
+    expect(service.handleCommand).toHaveBeenCalledTimes(assigns + 2);
+    expect(presenter.present).not.toHaveBeenCalledWith({ force: true });
+    fireEvent.click(screen.getByTestId("particle-preview-restart"));
+    expect(presenter.present).toHaveBeenCalledWith({ force: true });
+    // Pause and Play too.
+    for (const name of ["Pause", "Play"]) {
+      presenter.present.mockClear();
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(presenter.present, name).toHaveBeenCalledWith({ force: true });
+    }
+    expect(service.handleCommand).toHaveBeenCalledTimes(assigns + 3);
+  });
+
+  it("lets a replayed run play until it finishes again", async () => {
+    const clock = manualFrames();
+    render(<ParticlePreviewCanvas library={libraryFor(withMaterial)} systemGuid="preview-sys" testId="particle-canvas" active />);
+    await screen.findByTestId("particle-preview-loop");
+    const service = harness.services[0]!;
+    const assigns = service.handleCommand.mock.calls.length;
+    finishRun(service);
+    clock.advance(600);
+    expect(service.handleCommand).toHaveBeenCalledTimes(assigns + 1);
     harness.needsFrames = true;
     clock.advance(1000);
     expect(service.handleCommand).toHaveBeenCalledTimes(assigns + 1);

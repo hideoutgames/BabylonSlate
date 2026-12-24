@@ -275,16 +275,16 @@ describe("createCommandRegistry", () => {
     const host = recordingHost();
     const registry = createCommandRegistry({ includeDebug: false });
     registry.execute("quality ultra", host);
-    const effects = () => JSON.parse(registry.execute("quality postprocessing", host).output.replace(/^quality postprocessing \S+ /, "")) as Record<string, unknown>;
+    const effects = () => Object.fromEntries(registry.execute("quality postprocessing", host).output.split("\n").slice(1).map((line) => line.trim().split(/ +/)));
     for (const effect of ["ambientOcclusion", "reflections", "volumetricLighting"]) {
       expect(registry.execute(`quality postprocessing ${effect} off`, host).success).toBe(true);
-      expect(effects()[effect]).toBe(false);
+      expect(effects()[effect]).toBe("off");
     }
     expect(registry.execute("quality postprocessing ambientOcclusion maybe", host).success).toBe(false);
     expect(registry.execute("quality postprocessing resolutionScale off", host).success).toBe(false);
     // A reset returns the group to the project's (Medium) effects.
     registry.execute("quality postprocessing reset", host);
-    expect(effects()).toMatchObject({ ambientOcclusion: true, reflections: true });
+    expect(effects()).toMatchObject({ ambientOcclusion: "on", reflections: "on" });
   });
 
   it("runs core commands in every registry", () => {
@@ -521,7 +521,7 @@ describe("createCommandRegistry", () => {
       success: true,
       output: "framecap 60",
     });
-    expect(registry.execute("quality shadows", host).output).toContain('"distance":150');
+    expect(registry.execute("quality shadows", host).output).toMatch(/^ {2}distance +15000$/m);
     expect(host.calls).toEqual([]);
   });
 
@@ -529,7 +529,7 @@ describe("createCommandRegistry", () => {
     const host = recordingHost();
     const registry = createCommandRegistry({ includeDebug: false });
     expect(registry.execute("quality resolution scale 0.5", host).success).toBe(true);
-    expect(registry.execute("quality resolution", host).output).toContain('"scale":0.5');
+    expect(registry.execute("quality resolution", host).output).toMatch(/^ {2}scale +0\.5$/m);
   });
 
   it("lists commands with help and details for one name", () => {

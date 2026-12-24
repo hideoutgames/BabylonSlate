@@ -17,6 +17,7 @@ Each document keeps its own Undo history. Save All writes every change, new asse
 - Edits brought back by [recovery](#recovery-after-a-crash) cannot be undone.
 - A document is unsaved only while it differs from its saved file: undoing back to where you saved, or typing the saved value back in, clears its asterisk. The same goes for **Project Settings**.
 - Placed instances of a Class or Prefab follow it in every open Scene and Scene Layer. Editing the Class, or undoing that edit, updates them without adding an Undo step to the Scene or marking it unsaved; Undo in the Scene leaves them in step with the Class. The Scene's file keeps the copies it was last saved with until you next save an edit of that Scene, and opening it, **Play** and export always use the Class as it is now.
+- Deleting an Enum member or a Structure field that other assets use is one Undo step of the Enum's or Structure's tab, and undoing it puts the values in those assets back too ([Undo a delete](../scripting/structures-and-enums.md#undo-a-delete)).
 - In a **Tilemap**, each brush stroke is one Undo step, and a layer's **Layer Name** changes once, when you press <kbd>Enter</kbd> or leave the field.
 
 Set limits in **Engine Settings > Undo and Saving**:
@@ -47,7 +48,7 @@ The status bar shows the state: **All Changes Saved**, **2 Unsaved Documents**, 
 
 ## New assets are unsaved until you save
 
-An asset you create in the [Content Browser](content-browser.md) (**New Asset**, a **Create** item in the asset menu) or with **Create New** in an asset picker is not written to the project folder yet. It works everywhere in the editor straight away: open and edit it, pick it in other assets, play with it, rename, move, duplicate or delete it. **Save All** writes it, and so does the next auto-save.
+An asset you create in the [Content Browser](content-browser.md) (**New Asset**, a **Create** item in the asset menu) or with **Create New** in an asset picker opens in a tab at once and is not written to the project folder yet. A Scene made with **Create New** opens only when no other Scene is open, because it would close that one. It works everywhere in the editor straight away: edit it, pick it in other assets, play with it, rename, move, duplicate or delete it. **Save All** writes it, and so does the next auto-save.
 
 - An asterisk (**\***) after an asset's name in the Content Browser means it is unsaved: a new asset not saved yet, or an asset with unsaved changes in an open tab.
 - Source control and other apps see a new asset only once it is saved.
@@ -87,7 +88,7 @@ While a Simulation runs, or while Play is stopped at a breakpoint or error ([Sto
 Haptic records your edits as you work. If the app closes before you save, you can get them back:
 
 - In the Project Browser, **Recover Previous Session?** offers **Recover** and **Dismiss**.
-- In the editor, **Recover Unsaved Edits?** opens before you can edit and offers **Recover Edits** and **Discard**. It says what comes back: edits to saved assets are restored, and assets created but never saved are not. Until you choose, nothing is saved, auto-save included; saving resumes as soon as you do.
+- In the editor, **Recover Unsaved Edits?** opens before you can edit and offers **Recover Edits** and **Discard**. It lists the documents it can restore edits to, by name. Edits to saved assets are restored; assets created but never saved are not. Until you choose, nothing is saved, auto-save included; saving resumes as soon as you do.
 
 Recovered edits are replayed onto your saved files. If a document changed after the project opened (for example, you edited it before choosing), **Replace Changes Since Opening?** lists it: **Recover Edits** replaces those changes with the recovered edits, and **Cancel** goes back to the choice. A document saved since the project opened can't be recovered, and its edits from the last session are discarded. Edits to a document whose file was deleted since, for example by a pull or another app, can't be recovered either: **Recover Edits** discards them, and you are not asked about them again.
 

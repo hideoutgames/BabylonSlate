@@ -14,6 +14,39 @@ function tickCounter(classId: string, parentClassId: string, body = ""): Compile
   };
 }
 
+describe("names an actor to players by its name", () => {
+  const play = (actor: ReturnType<typeof createActor>) => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playSceneGuid: "world", cooperativeSceneLoading: true,
+      playScene: { ...createDefaultScene(), actors: [actor] }, onCommand: (command) => commands.push(command),
+    });
+    return { commands, runtime };
+  };
+
+  it("sends the actor's name with its slot, and its class for one without a name", async () => {
+    for (const [name, shown] of [["Crate", "Crate"], [" ", "Actor"]] as const) {
+      const { commands, runtime } = play(createActor("5f0e4d3c", name, {}));
+      try {
+        await runtime.realizePlayWorld();
+        expect(commands).toContainEqual(expect.objectContaining({ type: "spawn", actorGuid: "5f0e4d3c", actorName: shown }));
+      } finally { runtime.stop(); }
+    }
+  });
+
+  it("fails a Scene on a Collider it cannot read with the component's and the actor's names, never their ids", async () => {
+    const { commands, runtime } = play(createActor("5f0e4d3c", "Crate", {
+      components: [{ id: "9ab1", classId: "ColliderComponent", properties: { shape: { kind: "torus" } } }],
+    }));
+    try {
+      await expect(runtime.realizePlayWorld()).rejects.toThrow();
+      expect(commands).toContainEqual(expect.objectContaining({
+        type: "sceneLoadFailed", message: 'Collider of actor "Crate": Unsupported collider shape',
+      }));
+    } finally { runtime.stop(); }
+  });
+});
+
 describe("scripted actor realization", () => {
   it("removes an actor whose Begin Play loops and returns null instead of the half-spawned actor", async () => {
     const commands: CommandMessage[] = [];

@@ -85,10 +85,14 @@ export function mergePropertyRows(
 function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): PropertyRow {
   const first = rows[0]!;
   const values = rows.map((row) => row.value);
-  const mixed = !same(values) || rows.some((row) => row.mixed);
+  // Rows that can be blank, and whether each is.
+  const blankable = rows.every((row) => "empty" in row && row.empty !== undefined);
+  const blank = rows.map((row) => "empty" in row && row.empty === true);
+  const mixed = !same(values) || !same(blank) || rows.some((row) => row.mixed);
   const defaults = rows.map((row) => ("defaultValue" in row ? row.defaultValue : undefined));
   const base = {
     ...first,
+    ...("empty" in first && first.empty !== undefined ? { empty: blankable ? blank.every(Boolean) : undefined } : {}),
     mixed,
     disabled: rows.some((row) => row.disabled) || undefined,
     status: same(rows.map((row) => row.status)) ? first.status : undefined,
@@ -96,8 +100,17 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
     labelAccessory: undefined,
   };
   const each = (apply: (row: PropertyRow, index: number) => void) => batch(() => { rows.forEach(apply); });
-  if (rows.every((row) => row.inherits)) {
+  /** A cancelled edit gives the blank items no value again, not the one it began from. */
+  const restore = blank.includes(true) ? {
+    emptyItems: blank,
+    onItemValuesRestore: (values: readonly unknown[], empty: readonly boolean[]) => each((row, index) => {
+      if (empty[index]) row.onReset?.();
+      else (row as { onChange?: (value: unknown) => void }).onChange?.(values[index]);
+    }),
+  } : {};
+  if (rows.every((row) => row.inherits) || blankable) {
     // Each item follows its own Class: together they follow only while every one does, and Reset gives each its own value back.
+    // Rows that can be blank are together while every one is, and Reset blanks each.
     base.overridden = rows.some(hasOwnValue);
     // Disabled, it offers Reset only where each item with its own value does alone.
     base.onReset = base.disabled && rows.some((row) => hasOwnValue(row) && !offersReset(row)) ? undefined
@@ -125,6 +138,7 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
         itemValues: values,
         onItemValuesChange: (next: unknown[]) => each((_, index) => typed[index]!.onChange(next[index])),
         onItemValuesCommit: (next: unknown[]) => each((_, index) => typed[index]!.onCommit?.(next[index])),
+        ...restore,
       } as PropertyRow;
     }
     case "vector3": {
@@ -132,7 +146,7 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
       // Only the shown axes: a 2D row's hidden Z may differ without the row being mixed.
       const axisCount = ((first as Row<"vector3">).axes ?? ["X", "Y", "Z"]).length;
       const mixedAxes = Array.from({ length: axisCount }, (_, axis) =>
-        !same(typed.map((row) => row.value[axis])) || typed.some((row) => row.mixedAxes?.[axis] ?? row.mixed === true));
+        !same(typed.map((row) => row.value[axis])) || !same(blank) || typed.some((row) => row.mixedAxes?.[axis] ?? row.mixed === true));
       const withAxis = (value: Vector3Value, axis: number, next: number) => {
         const copy = [...value] as Vector3Value;
         copy[axis] = next;
@@ -160,6 +174,7 @@ function mergeRow(rows: PropertyRow[], batch: (apply: () => void) => void): Prop
         itemValues: typed.map((row) => row.value),
         onItemValuesChange: (next: Vector3Value[]) => each((_, index) => typed[index]!.onChange(next[index]!)),
         onItemValuesCommit: (next: Vector3Value[]) => each((_, index) => typed[index]!.onCommit?.(next[index]!)),
+        ...restore,
       };
     }
     case "alignment": {

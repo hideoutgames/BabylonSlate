@@ -159,6 +159,11 @@ export type PropertyRow =
   | (PropertyRowBase & {
       kind: "number";
       value: number;
+      /**
+       * Whether the row has no value and nothing stands in for one: its field is blank (`value` is what is read
+       * meanwhile). Set, true or false, only on a row that can be blank; its `onReset` blanks it.
+       */
+      empty?: boolean;
       defaultValue?: number;
       min?: number;
       max?: number;
@@ -178,10 +183,15 @@ export type PropertyRow =
       itemValues?: number[];
       onItemValuesChange?: (values: number[]) => void;
       onItemValuesCommit?: (values: number[]) => void;
+      /** Which items are blank (`empty`), and putting each back as a cancelled edit began: `empty` ones blank again. */
+      emptyItems?: boolean[];
+      onItemValuesRestore?: (values: number[], empty: readonly boolean[]) => void;
     })
   | (PropertyRowBase & {
       kind: "vector3";
       value: Vector3Value;
+      /** As a number row's, for every axis. */
+      empty?: boolean;
       defaultValue?: Vector3Value;
       /** Axis labels; 2D mode hides the Z axis by passing two entries. */
       axes?: string[];
@@ -212,6 +222,9 @@ export type PropertyRow =
       /** Per-item link state; `linked` (pressed only when all are) otherwise. */
       itemLinked?: boolean[];
       onItemValuesChange?: (values: Vector3Value[]) => void;
+      /** As a number row's. */
+      emptyItems?: boolean[];
+      onItemValuesRestore?: (values: Vector3Value[], empty: readonly boolean[]) => void;
       /** The end of a per-item edit (a mixed axis, or linked items). */
       onItemValuesCommit?: (values: Vector3Value[]) => void;
     })
@@ -642,9 +655,13 @@ function NumberRowControl({ row }: { row: Extract<PropertyRow, { kind: "number" 
       id={`property-${row.id}`}
       value={row.value}
       mixed={row.mixed}
+      empty={row.empty}
+      onEmpty={row.empty === undefined ? undefined : row.onReset}
       itemValues={row.itemValues}
       onItemsChange={row.onItemValuesChange}
       onItemsEnd={row.onItemValuesCommit}
+      emptyItems={row.emptyItems}
+      onItemsRestore={row.onItemValuesRestore}
       min={row.min}
       max={row.max}
       validate={row.validate}
@@ -817,6 +834,8 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
             aria-label={`${name} ${axis}`}
             value={row.value[index] ?? 0}
             mixed={row.mixedAxes?.[index] ?? row.mixed}
+            empty={row.empty}
+            onEmpty={row.empty === undefined ? undefined : row.onReset}
             // An unlinked mixed axis moves each item's axis from its own value.
             itemValues={!linked && items ? items.map((item) => item[index] ?? 0) : undefined}
             onItemsChange={!linked && items && row.onItemValuesChange ? (values) => {
@@ -832,6 +851,14 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
                 next[index] = values[itemIndex] ?? next[index]!;
                 return next;
               }));
+            } : undefined}
+            emptyItems={row.emptyItems}
+            onItemsRestore={!linked && items && row.onItemValuesRestore ? (values, empty) => {
+              row.onItemValuesRestore!(items.map((item, itemIndex) => {
+                const next = [...item] as Vector3Value;
+                next[index] = values[itemIndex] ?? next[index]!;
+                return next;
+              }), empty);
             } : undefined}
             accent={axis.toLowerCase() as "x" | "y" | "z"}
             sensitivity={row.sensitivity}

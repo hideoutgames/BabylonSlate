@@ -78,6 +78,7 @@ function createEditing(options: {
     bump: () => {},
     scheduleDebouncedSave: options.scheduleDebouncedSave ?? (() => {}),
     onHistoryCleared: (id) => historyCleared.push(id),
+    stepLinkedDocument: () => {},
     registryTick: () => 0,
     isProjectDirty: () => false,
     onRecoveryResolved: options.onRecoveryResolved ?? (() => {}),

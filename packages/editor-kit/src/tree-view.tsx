@@ -3,12 +3,14 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type Ref,
   type KeyboardEvent,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
@@ -143,6 +145,8 @@ export interface TreeViewProps {
    * still drags any way. For lists whose rows only drag out, never reparent.
    */
   dragOutSideways?: boolean;
+  /** Lets a drag from outside the tree drop onto its rows. */
+  dropHandle?: Ref<TreeViewDropHandle>;
   /** Double-tap / double-click a row (frame camera, open, …). */
   onActivate?: (id: string) => void;
   onContextMenu?: (id: string, clientX: number, clientY: number) => void;
@@ -158,6 +162,17 @@ export interface TreeViewProps {
   emptyLabel?: string;
   "data-testid"?: string;
   "aria-label"?: string;
+}
+
+/**
+ * For things dragged onto the tree from outside it, whose own drag asks at each move which row is under the pointer and
+ * which row to mark as the one the drop goes into.
+ */
+export interface TreeViewDropHandle {
+  /** The row at a client point; null outside the tree and beside its rows. */
+  rowAt: (clientX: number, clientY: number) => string | null;
+  /** Marks a row as the drop's target, as a drag inside the tree does; null marks none. */
+  markDropInto: (id: string | null) => void;
 }
 
 interface DragState {
@@ -213,6 +228,7 @@ export function TreeView({
   onExternalDragMove,
   onExternalDragEnd,
   dragOutSideways = false,
+  dropHandle,
   onActivate,
   onContextMenu,
   renamingId = null,
@@ -473,6 +489,12 @@ export function TreeView({
     },
     [],
   );
+
+  useImperativeHandle(dropHandle, () => ({
+    rowAt: (clientX, clientY) => pointerInsideTree(clientX, clientY) ? dropAtClientY(clientY).id : null,
+    // Marking the same row again renders nothing.
+    markDropInto: (id) => setDropHint((previous) => id === null ? undefined : previous?.id === id ? previous : { id, placement: "into" }),
+  }), [dropAtClientY, pointerInsideTree]);
 
   const lastTapRef = useRef<{ id: string; at: number } | null>(null);
 

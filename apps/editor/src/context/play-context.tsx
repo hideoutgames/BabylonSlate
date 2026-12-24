@@ -41,7 +41,7 @@ import { createFrameFlush } from "../lib/use-debug-console-logs";
 import { PlayFailedDialog, PlayPrepareDialog } from "../components/play-prepare-dialog";
 import { PlayUnsavedDialog } from "../components/play-unsaved-dialog";
 import { PlayBlockedDialog } from "../components/play-blocked-dialog";
-import { describePlayAssetForMessage, playBlockedWording, playRequiredAssetErrorOf } from "../services/play-asset-problems";
+import { describePlayAssetForMessage, playBlockedWording, playFailureDiagnostics, playRequiredAssetErrorOf } from "../services/play-asset-problems";
 import { SimulationControlsProvider } from "./simulation-controls-context";
 import { GraphDebugProvider } from "./graph-debug-context";
 import { PlayOverlay, type PlayOverlayProps } from "../components/play-overlay";
@@ -306,7 +306,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   // Play's blocked dialog names compile errors and content errors apart (`playBlockedWording`).
   const [blockedWording, setBlockedWording] = useState(() => playBlockedWording([], []));
   /** A Play or Simulation that did not start: a refusal, or a preparation failure the Output Log would not show. */
-  const [playFailure, setPlayFailure] = useState<{ title: string; description?: string; reason: string } | null>(null);
+  const [playFailure, setPlayFailure] = useState<{ title: string; description?: string; reason: string; sources?: Diagnostic[] } | null>(null);
   /** Required assets Play could not resolve: rows that go to what uses each one. Play cannot run past them. */
   /**
    * Problems that stop Play or Simulation with no Play Anyway: missing required assets, or compile errors stopping a
@@ -1156,7 +1156,10 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           const reason = error instanceof Error ? error.message : String(error);
           appendLog(`${failure}: ${reason}`);
           // With no Output Log window visible, the log line alone would go unseen.
-          if (!outputLogWindowVisible()) setPlayFailure({ title: simulating ? "Simulation Failed" : "Play Failed", reason });
+          if (!outputLogWindowVisible()) setPlayFailure({
+            title: simulating ? "Simulation Failed" : "Play Failed", reason,
+            sources: assetRegistry ? playFailureDiagnostics(error, assetRegistry) : undefined,
+          });
         }
         setPrepareState(null);
         setScripts([]);
@@ -1272,6 +1275,16 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+  const openPlayFailureSource = useCallback(async (title: string, source: Diagnostic) => {
+    setPlayFailure(null);
+    const opening = openSessionSource(source);
+    const request = sourceOpenCount.current;
+    const result = await opening;
+    if (result.opened || request !== sourceOpenCount.current) return;
+    // A Scene or Scene Layer that does not open has a dialog of its own; anything else would fail unseen.
+    const type = sourceNavigationRef.current?.findAsset(source.assetGuid)?.type;
+    if (type !== "Scene" && type !== "SceneLayer") setPlayFailure({ title, description: "The cause could not be opened.", reason: result.message });
+  }, [openSessionSource]);
   // A paused session opens its source, if the error names one. Stable, so the memoized overlay skips this provider's renders.
   const onPausedAt = useCallback((cause: SessionPauseCause) => {
     if (!cause.assetGuid) return;
@@ -1427,6 +1440,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             postProcessingEnabled={postProcessingEnabled}
             hardwareScalingLevel={hardwareScalingLevel}
             pauseOnPlay={pauseOnPlay}
+            playToolbar={appSettings.debuggerDefaults.playToolbar}
             pauseOnErrors={simulationDefaultsFromSettings(appSettings.debuggerDefaults).pauseOnErrors}
             // A breakpoint stop opens its node like an error does, but is not an error.
             onPlayBreak={setPlayBreak}
@@ -1548,6 +1562,9 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             title={playFailure.title}
             description={playFailure.description}
             reason={playFailure.reason}
+            sources={playFailure.sources}
+            locationSources={reportLocationSources}
+            onNavigate={(source) => void openPlayFailureSource(playFailure.title, source)}
             onClose={() => setPlayFailure(null)}
           />
         ) : null}

@@ -12,7 +12,7 @@ import {
 } from "@haptic/core";
 import {
   attachMaterialPreviewGestures, builtInWaterMaterial,
-  createMaterialPreviewPresenter, createParticlePreviewScene, createWaterMesh, setSceneRenderSettings, setSceneWaterTime, updateWaterMeshDefinition,
+  createParticlePreviewScene, createWaterMesh, setSceneRenderSettings, setSceneWaterTime, updateWaterMeshDefinition,
   MaterialLibrary, installTextureBytes, acquireMaterialTexture, materialTextureSampling, resourceCacheForEngine, type RenderShadingSettings,
 } from "@haptic/render";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
@@ -25,6 +25,7 @@ import {
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useOptionalPlay } from "../context/play-context";
+import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import {
   isMaterialAssetType,
   materialDomainsFromAssets,
@@ -204,6 +205,7 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
   const loadersRef = useRef({ collectPlayMaterialLibrary, collectPlayTextureBytes });
   loadersRef.current = { collectPlayMaterialLibrary, collectPlayTextureBytes };
   const meshRef = useRef<Mesh | null>(null);
+  const presenterRef = useRef<ReturnType<typeof createEditorPreviewPresenter> | null>(null);
   // The preview resolves the project's Water quality (and render mode) like the viewports.
   const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const renderSettingsRef = useRef(renderSettings);
@@ -227,7 +229,7 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
     host.camera.upperRadiusLimit = 80 * M;
     // Orbit pivots on the lake's centre, above or below its surface.
     host.camera.target = Vector3.Zero();
-    const presenter = createMaterialPreviewPresenter(host, canvas, { onError: setError });
+    const presenter = presenterRef.current = createEditorPreviewPresenter(host, canvas, { onError: setError });
     // Drag orbits about the centre, pinch, wheel and the zoom buttons zoom. The running loop redraws while the water
     // animates; a zoom also draws at once, so it shows before the water has loaded.
     const gestures = gesturesRef.current = attachMaterialPreviewGestures(canvas, host.camera, {
@@ -254,7 +256,9 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
       } catch (cause) { setError(cause instanceof Error ? cause.message : "Water preview could not render."); }
     };
     const resume = () => {
-      if (animating && frame === 0 && shown()) frame = requestAnimationFrame(tick);
+      if (!animating || frame !== 0 || !shown()) return;
+      presenter.present({ force: true });
+      frame = requestAnimationFrame(tick);
     };
     const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resume);
     resizeObserver?.observe(canvas);
@@ -291,7 +295,7 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
       frame = requestAnimationFrame(tick);
     })().catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Water preview could not load."); });
     return () => {
-      cancelled = true; sceneRef.current = null; meshRef.current = null;
+      cancelled = true; sceneRef.current = null; meshRef.current = null; presenterRef.current = null;
       resizeObserver?.disconnect(); document.removeEventListener("visibilitychange", resume); stopQuietWatch();
       cancelAnimationFrame(frame); gestures.dispose(); presenter.dispose(); host.dispose(); materials?.dispose();
     };
@@ -299,7 +303,10 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
 
   useEffect(() => {
     const mesh = meshRef.current;
-    if (mesh) updateWaterMeshDefinition(mesh, JSON.parse(definitionKey));
+    if (!mesh) return;
+    updateWaterMeshDefinition(mesh, JSON.parse(definitionKey));
+    // An edit shows at once: an idle preview draws at half its rate.
+    presenterRef.current?.present({ force: true });
   }, [definitionKey]);
 
   return <PanelFrame data-testid="water-preview-panel">

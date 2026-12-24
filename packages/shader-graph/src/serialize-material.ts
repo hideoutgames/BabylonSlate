@@ -14,6 +14,7 @@ import {
   NAMED_REROUTE_USAGE_TYPE,
   isNamedRerouteDeclarationType,
   isNamedRerouteUsageType,
+  materialInputIsBlankWhenUnset,
   materialNodeDefinition,
   materialPaletteEntries,
   namedRerouteDeclarationId,
@@ -50,6 +51,8 @@ export interface MaterialGraphPin {
    */
   type: { kind: string; wildcard?: true };
   defaultValue?: number[];
+  /** `materialInputIsBlankWhenUnset`. */
+  blankWhenUnset?: true;
   colorHint?: boolean;
 }
 
@@ -69,6 +72,7 @@ export interface MaterialPinContext {
 }
 
 function toPin(
+  nodeType: string,
   pin: MaterialPinDefinition,
   direction: "in" | "out",
 ): MaterialGraphPin {
@@ -79,6 +83,7 @@ function toPin(
     direction,
     type: { kind: pin.type.kind },
     ...(pin.defaultValue ? { defaultValue: pin.defaultValue } : {}),
+    ...(direction === "in" && materialInputIsBlankWhenUnset(nodeType, pin.id) ? { blankWhenUnset: true } : {}),
     ...(pin.colorHint ? { colorHint: true } : {}),
   };
 }
@@ -111,8 +116,8 @@ export function pinsForMaterialNode(
   }
   if (!definition) return [];
   const pins = [
-    ...definition.inputs.map((pin) => toPin(pin, "in")),
-    ...definition.outputs.map((pin) => toPin(pin, "out")),
+    ...definition.inputs.map((pin) => toPin(type, pin, "in")),
+    ...definition.outputs.map((pin) => toPin(type, pin, "out")),
   ];
   if (rerouteType && isNamedRerouteDeclarationType(type)) for (const pin of pins) pin.type = { kind: rerouteType, wildcard: true };
   return pins;

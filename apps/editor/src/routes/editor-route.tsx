@@ -68,11 +68,12 @@ const ComponentGallery = lazy(() =>
   import("../components/component-gallery").then((module) => ({ default: module.ComponentGallery })),
 );
 
-function PromptList({ items }: { items: string[] }) {
+function PromptList({ items, "data-testid": testId }: { items: string[]; "data-testid"?: string }) {
   return (
-    <ul className="max-h-48 divide-y overflow-y-auto overscroll-y-contain rounded-md border bg-muted/30 text-sm">
-      {items.map((item) => (
-        <li key={item} className="min-w-0 truncate px-3 py-1.5" title={item}>
+    <ul className="max-h-48 divide-y overflow-y-auto overscroll-y-contain rounded-md border bg-muted/30 text-sm" data-testid={testId}>
+      {items.map((item, index) => (
+        // Two documents can share a name.
+        <li key={index} className="min-w-0 truncate px-3 py-1.5" title={item}>
           {item}
         </li>
       ))}
@@ -193,7 +194,7 @@ const SESSION_KEPT_PROJECT_OPEN =
  */
 function RecoveryDialog() {
   const { keepRecovery, dismissRecovery, dismissRecoveryNotice } = useDocumentActions();
-  const { recoveryAvailable, recoveryNotice } = useEditorShellState();
+  const { recoveryAvailable, recoveryDocuments, recoveryNotice } = useEditorShellState();
   const [discarding, setDiscarding] = useState(false);
   if (recoveryNotice?.kind === "unreadable") {
     return (
@@ -223,11 +224,7 @@ function RecoveryDialog() {
               These documents changed after the project opened. Recovering replaces their unsaved changes with the recovered edits; a document saved since then can't be recovered, and its edits from the last session are discarded.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <ul className="max-h-48 divide-y overflow-y-auto overscroll-y-contain rounded-md border bg-muted/30 text-sm" data-testid="recovery-changed-documents">
-            {recoveryNotice.documents.map((label) => (
-              <li key={label} className="truncate px-3 py-1.5">{label}</li>
-            ))}
-          </ul>
+          <PromptList items={recoveryNotice.documents} data-testid="recovery-changed-documents" />
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="recovery-cancel" onClick={dismissRecoveryNotice}>Cancel</AlertDialogCancel>
             <AlertDialogAction data-testid="recovery-replace-changed" onClick={() => keepRecovery({ replaceChanged: true })}>
@@ -247,6 +244,7 @@ function RecoveryDialog() {
             The last session closed before these edits were saved. Edits to saved assets are restored. Assets created but never saved are not restored.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {recoveryDocuments.length > 0 ? <PromptList items={recoveryDocuments} data-testid="recovery-documents" /> : null}
         <AlertDialogFooter>
           <Button
             variant="secondary"

@@ -328,6 +328,8 @@ export interface EngineHandle {
   /** Compile shaders before the first editor draw (scene-load warm). */
   /** `onProgress` counts the warm-up's units (a Material variant for one mesh) as they compile. */
   prewarmSceneMaterials: (owner?: SceneLayerLoadIdentity, onProgress?: (count: SceneLoadCount) => void) => Promise<void>;
+  /** The name of the actor in a render slot, for errors that call its meshes by the slot (`actor-12|<component id>`). */
+  actorName: (slotId: number) => string | undefined;
   /** Present one loading frame without resuming normal paused/obstructed drawing. */
   presentFirstFrame: (owner?: SceneLayerLoadIdentity) => Promise<void>;
   /** Unlock AudioV2 after a user gesture and drain the pre-unlock queue. */

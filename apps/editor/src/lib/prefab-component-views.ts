@@ -119,7 +119,7 @@ export function prefabAncestors(
   const ancestors: PrefabAncestor[] = [];
   for (const id of chain.reverse()) {
     const components = graphs[id]?.components;
-    // An ancestor that authored components, even none now, makes the lineage's Prefab its own: no starter Box.
+    // An ancestor that authored components, even none now, makes the lineage's Prefab its own.
     if (Array.isArray(components)) ancestors.push({ classId: id, components });
   }
   return ancestors.length > 0 ? ancestors : NO_PREFAB_ANCESTORS;
