@@ -691,23 +691,25 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     const file = (path: string, content: string) => `M 100644 inline ${path}\ndata ${content.length}\n${content}\n`;
     const commit = (index: number, message: string, change: string) =>
       `commit refs/heads/main\ncommitter T <t@example.com> ${1_700_000_000 + index} +0000\ndata ${message.length}\n${message}\n${change}\n`;
-    const commits = Array.from({ length: 300 }, (_, index) => {
+    // A little more than a request reads before it stops.
+    const commits = Array.from({ length: 230 }, (_, index) => {
       if (index === 5) return commit(index, "Old", file("assets/old.hasset", "1"));
-      return index === 290 ? commit(index, "New", file("assets/new.hasset", "1")) : commit(index, `Step ${index}`, file("project.json", `${index}`));
+      return index === 220 ? commit(index, "New", file("assets/new.hasset", "1")) : commit(index, `Step ${index}`, file("project.json", `${index}`));
     });
     execFileSync("git", ["fast-import", "--quiet"], { cwd: server.bare, input: commits.join("") });
     const repository = await clone(undefined, { depth: 1000 });
     const read = async (path: string, deepen = false) => {
       vi.mocked(git.readCommit).mockClear();
       const { commits: found, hasMore, shallow } = await repository.log({ limit: 50, paths: [path], ...(deepen ? { deepen } : {}) });
-      return { found: found.map((entry) => entry.message.trim()), hasMore, shallow, all: vi.mocked(git.readCommit).mock.calls.length >= 300 };
+      return { found: found.map((entry) => entry.message.trim()), hasMore, shallow, all: vi.mocked(git.readCommit).mock.calls.length >= 230 };
     };
     expect(await read("assets/new.hasset")).toEqual({ found: ["New"], hasMore: true, shallow: false, all: false });
     expect(await read("assets/new.hasset", true)).toEqual({ found: ["New"], hasMore: false, shallow: false, all: true });
     // One the branch does not have yet, and one it has had nearly from the start.
     expect(await read("assets/none.hasset")).toEqual({ found: [], hasMore: true, shallow: false, all: false });
     expect(await read("assets/old.hasset")).toEqual({ found: ["Old"], hasMore: false, shallow: false, all: true });
-  });
+    // Four walks of a long branch, whose every commit is read from storage.
+  }, 20_000);
 
   it("stops reading an asset's history when it is cancelled", async () => {
     for (const message of ["One", "Two", "Three"]) server.seed({ "assets/a.hasset": message }, message);
