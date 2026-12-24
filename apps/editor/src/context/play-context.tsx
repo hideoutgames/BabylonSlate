@@ -1487,7 +1487,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             phase={previewPhase}
             error={previewPreparationError}
             canCancel={previewCanCancel}
-            onRetry={() => { void requestPreviewBuild(); }}
+            // After a release that failed no session starts until the editor reloads, as the error says.
+            onRetry={sessionState.quarantined ? undefined : () => { void requestPreviewBuild(); }}
             onCancel={cancelPreviewPreparation}
           />
         ) : null}

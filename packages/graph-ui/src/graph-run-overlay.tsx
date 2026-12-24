@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { humanizePropertyLabel } from "@haptic/editor-kit";
 import { createRunFlasher } from "./run-flash";
 import { NO_STATUS_TEXT, NO_VALUE_TEXT, pinShowsValue, resolvePinValue, type GraphRunTrace, type RunGraph } from "./run-trace";
@@ -177,7 +178,8 @@ export function GraphRunOverlay({
   // Above the anchor, or below it where the canvas edge leaves no room.
   const above = tip.top > 48;
   const pin = tip.target.kind === "pin" ? tip.target : null;
-  return (
+  // Under the page's body: a floating dock window is transformed, and would place a fixed tip from its own corner.
+  return createPortal(
     <div
       role="tooltip"
       data-testid={pin ? "graph-pin-value-tip" : "graph-node-status-tip"}
@@ -190,6 +192,7 @@ export function GraphRunOverlay({
       }}
     >
       {tip.text === "" ? "\"\"" : tip.text}
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -328,7 +328,8 @@ it("shows why Preview Build failed when a Scene viewport does not release, inste
   const dialog = await view.findByTestId("preparing-preview-dialog");
   expect(dialog.textContent).toContain("The rendering device was lost.");
   expect(dialog.textContent).not.toContain("Launching");
-  // Its Close button dismisses it.
+  // Nothing starts until the editor reloads, so there is no Retry; its Close button dismisses it.
+  expect([...dialog.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Close"]);
   act(() => { view.getByTestId("preparing-preview-cancel").click(); });
   await waitFor(() => expect(view.queryByTestId("preparing-preview-dialog")).toBeNull());
 });

@@ -23,6 +23,7 @@ import {
   serializeJournalLine,
   SetAssetDocumentCommand,
   SetSceneNameCommand,
+  resolveJournalLines,
 } from "@haptic/edit";
 import { FakeLockProvider } from "@haptic/source-control";
 import { MemoryStorageAdapter } from "@haptic/vfs";
@@ -959,6 +960,23 @@ describe("DocumentEditingService", () => {
     });
   });
 
+  it("leaves nothing to recover of a document that Undo brought back to its saved content, and the edits made after it", async () => {
+    const { documents, editing, open, journaled, journalLines } = createEditing();
+    await open(SCENE_REF, createDefaultScene());
+    const rename = (name: string) => editing.applySceneChange(SCENE_ID, { ...documents.getDocument(SCENE_ID)!.content as SerializedScene, name });
+    const recoverable = async () => {
+      await journaled();
+      return resolveJournalLines(journalLines.map((line) => JSON.stringify(line))).map((line) => (line.command as { to?: unknown }).to);
+    };
+    await rename("Undone");
+    expect(await recoverable()).toEqual(["Undone"]);
+    editing.stepHistory("undo", SCENE_ID);
+    expect(documents.getDocument(SCENE_ID)!.dirty).toBe(false);
+    expect(await recoverable()).toEqual([]);
+    editing.stepHistory("redo", SCENE_ID);
+    expect(await recoverable()).toEqual(["Undone"]);
+  });
+
   describe("recovery of edits on copies refreshed past the saved Scene", () => {
     const heroRef: DocumentRef = { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" };
     const row = (id: string, properties: Record<string, unknown> = {}): SerializedComponent => ({ id, classId: "MeshComponent", properties, parentId: null,
@@ -1035,6 +1053,15 @@ describe("DocumentEditingService", () => {
       journalLines.length = 0;
       await rename("Later");
       expect(await sceneRecords()).toEqual(["scene.setSceneName"]);
+    });
+
+    it("brings the copies of an open Scene without edits up to its recovered Class", async () => {
+      const harness = await openHero();
+      await harness.editing.applyGraphChange(harness.heroId, heroWith(row("body", { size: 2 }), row("lamp")));
+      expect(await harness.sceneRecords()).toEqual([]);
+
+      const recovered = await recover(harness);
+      expect(recovered.actors[0]!.components.map((entry) => [entry.sourceId, entry.properties])).toEqual([["body", { size: 2 }], ["lamp", {}]]);
     });
 
     it("recovers an Undo that brought back a copy from before its Class changed as the tab showed it", async () => {

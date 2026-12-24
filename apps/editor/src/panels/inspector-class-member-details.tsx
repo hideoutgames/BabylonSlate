@@ -346,7 +346,7 @@ function ClassMemberRows({
               >
                 {selectedPickerIdentity(
                   typeAssetIdentity,
-                  typeClassId || "Pick type",
+                  typeClassId || "Pick Type",
                 )}
               </Button>
             </AssetPickerControl>
@@ -390,7 +390,7 @@ function ClassMemberRows({
                   typeClassId
                     ? { displayLabel: assetRefTypeLabel(typeClassId, extensionAssetTypes), displayType: "Asset" }
                     : { displayLabel: undefined },
-                  "Pick type",
+                  "Pick Type",
                 )}
               </Button>
             </SearchDropdown>

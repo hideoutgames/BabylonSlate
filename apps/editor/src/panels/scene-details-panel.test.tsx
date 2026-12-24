@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { RenderEffectsSettings, SerializedActor, SerializedComponent, SerializedScene, ShadowOverrides, TagDefinition } from "@haptic/core";
@@ -1298,6 +1298,22 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.queryByLabelText("Bloom Weight")).toBeNull();
   });
 
+  it("filters the rows of Post-Processing, and finds a setting of an effect that is off at its switch", () => {
+    harness.render.effects = normalizeRenderEffectsSettings({ bloom: { enabled: true }, vignette: { enabled: false } });
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const search = (value: string) => fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value } });
+    const rows = () => within(screen.getByTestId("scene-render-effects")).getAllByRole("button", { name: /^Override / }).map((button) => button.getAttribute("aria-label")!.slice("Override ".length));
+    search("vignette");
+    expect(rows()).toEqual(["Vignette"]);
+    search("bloom weight");
+    expect(rows()).toEqual(["Bloom", "Bloom Weight"]);
+    search("vignette color");
+    expect(rows()).toEqual(["Vignette"]);
+    // The section's own title shows all of it.
+    search("post-processing");
+    expect(rows().length).toBeGreaterThan(12);
+  });
+
   it("filters properties and reveals matching collapsed component fields", () => {
     harness.selectedActorIds = ["actor-1"];
     scene().actors[0]!.components = [createMeshComponent("mesh-a", "box")];
@@ -1572,6 +1588,12 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.click(await screen.findByTestId("search-item-__none__"));
     applyChange();
     expect(scene().settings.defaultCameraActorId).toBeNull();
+    // A deleted actor reads as missing, never by its id.
+    scene().settings.defaultCameraActorId = "deleted-actor-guid";
+    harness.scene = structuredClone(harness.scene);
+    view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    expect(screen.getByTestId("property-scene-default-camera").textContent).toBe("Missing Actor");
+    expect(screen.getByText(/no longer in the Scene, so Play starts on the Layer Camera/)).toBeTruthy();
   });
 
   it("shows Environment Texture only for the Texture source and keeps the picked cube while lighting from the Skybox", async () => {

@@ -189,7 +189,7 @@ export function VariableTypeFields({
                         }
                       : undefined,
                 ),
-                keyClassId || "Pick type",
+                keyClassId || "Pick Type",
               )}
             </Button>
           </AssetPickerControl>

@@ -18,6 +18,7 @@ import {
   diffTilemapDocument,
   graphEditMergeKey,
   journalCheckpointLine,
+  journalDiscardLine,
   PatchTilemapDocumentCommand,
   planSceneChange,
   sceneEditMergeKey,
@@ -655,6 +656,8 @@ export class DocumentEditingService {
         // which the next open's base check catches) rather than losing them. The failure is reported by the buffer.
       }
     }
+    // Open Scenes follow the recovered Classes and Prefabs, as they did when those were edited.
+    await this.syncPrefabsForSources(recovered.flatMap((id) => this.documents.getDocument(id)?.ref ?? []));
     this.options.onRecoveryResolved();
     this.options.bump();
     return { outcome: "recovered" };
@@ -678,12 +681,18 @@ export class DocumentEditingService {
   /**
    * Buffers journal records of commands made on `before`. Records replay onto
    * what the document's file holds, so when its instances were refreshed past
-   * that, a checkpoint of `before` goes first (`takeUnrecordedRefresh`).
+   * that, a checkpoint of `before` goes first (`takeUnrecordedRefresh`). A document they leave at its saved content
+   * (an Undo, or a value put back) has nothing to recover: its records so far are discarded instead, or the next open
+   * would offer edits that change nothing.
    */
   private journalCommands(id: string, before: DocumentContent, commands: readonly EditCommand<unknown>[]): void {
     const guid = this.project.guid;
     if (!guid || commands.length === 0) return;
     const at = new Date().toISOString();
+    if (this.documents.getDocument(id)?.dirty === false) {
+      this.journal.append(guid, journalDiscardLine(id, at));
+      return;
+    }
     if (this.documents.takeUnrecordedRefresh(id)) this.journal.append(guid, journalCheckpointLine(id, before, at));
     for (const command of commands) this.journal.append(guid, { v: 1, docId: id, at, command: commandToJournalPayload(command) });
   }

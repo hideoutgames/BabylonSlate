@@ -255,7 +255,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
                 >
                   {selectedPickerIdentity(
                     typeAssetIdentity,
-                    typeClassId || "Pick type",
+                    typeClassId || "Pick Type",
                   )}
                 </Button>
               </AssetPickerControl>

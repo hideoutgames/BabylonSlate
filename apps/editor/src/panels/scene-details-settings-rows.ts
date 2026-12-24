@@ -491,7 +491,7 @@ function defaultCameraRow(
     label: "Default Camera",
     description: "The placed actor Play views through when the Scene starts. None starts on the Layer Camera.",
     value: actorId,
-    displayLabel: sceneActorDisplayLabel(scene, actorId),
+    displayLabel: sceneActorDisplayLabel(scene, actorId) ?? (actorId ? "Missing Actor" : undefined),
     displayType: actor?.classId,
     visual: actor ? { classId: actor.classId, family: "class" } : undefined,
     placeholder: "None",
