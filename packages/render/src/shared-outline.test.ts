@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Effect } from "@babylonjs/core/Materials/effect";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
@@ -16,6 +18,7 @@ import { removeOutlineContribution, setOutlineContribution } from "./test-suppor
 const engines: NullEngine[] = [];
 afterEach(() => {
   for (const engine of engines.splice(0)) engine.dispose();
+  vi.restoreAllMocks();
 });
 function setup() {
   const engine = new NullEngine();
@@ -224,5 +227,61 @@ describe("shared outline admission", () => {
     expect(instance.instancedBuffers[SHARED_OUTLINE_ATTRIBUTE]).toBe(0);
     removeOutlineContribution(view, "selection");
     expect(owner.diagnostics().sourceCount).toBe(0);
+  });
+
+  it("keeps every pass's vertex arrays of a batch that two mask passes draw, each with its own identities, until a buffer of the batch goes", () => {
+    const { scene, owner, view } = setup();
+    const engine = scene.getEngine() as NullEngine;
+    engine.getCaps().vertexArrayObject = true;
+    const mesh = MeshBuilder.CreateBox("source", {}, scene);
+    const instances = [0, 1].map((index) => mesh.createInstance(`instance ${index}`));
+    type Recorded = { identities: unknown };
+    const live = new Set<Recorded>();
+    let records = 0, bound: Recorded | undefined;
+    vi.spyOn(engine, "recordVertexArrayObject").mockImplementation((_buffers, _indices, _effect, overrides) => {
+      const array: Recorded = { identities: overrides?.[SHARED_OUTLINE_ATTRIBUTE]?.getBuffer() };
+      records += 1;
+      live.add(array);
+      return array as unknown as WebGLVertexArrayObject;
+    });
+    vi.spyOn(engine, "bindVertexArrayObject").mockImplementation((array) => { bound = array as unknown as Recorded; });
+    vi.spyOn(engine, "releaseVertexArrayObject").mockImplementation((array) => { expect(live.delete(array as unknown as Recorded)).toBe(true); });
+    setOutlineContribution(view, "component", { ...style, targets: [{ key: "a", meshes: [instances[0]!] }] });
+    owner.prepareRenderSource(mesh);
+    const [strict, through] = [101, 102];
+    owner.registerRenderPass(strict);
+    owner.registerRenderPass(through);
+    /** Draws the batch in a pass, as a mesh's instanced draw does, and returns what the pass's vertex array reads. */
+    const draw = (pass: number, list: InstancedMesh[], key: string) => {
+      engine.currentRenderPassId = pass;
+      mesh._processInstancedBuffers(list, true);
+      mesh._bindDirect({ key } as Effect, mesh.geometry!.getIndexBuffer());
+      owner.finishDraw(mesh);
+      expect(live.has(bound!)).toBe(true);
+      return bound!;
+    };
+    const frame = () => {
+      const before = records;
+      // The masks share one program and draw different lists; the objects pass has its own program.
+      const drawn = [draw(1, instances, "objects"), draw(strict, instances, "mask"), draw(through, [instances[0]!], "mask")];
+      return { records: records - before, drawn };
+    };
+    const first = frame();
+    expect(first.records).toBe(3);
+    expect(first.drawn[1]!.identities).toBeDefined();
+    expect(first.drawn[1]!.identities).not.toBe(first.drawn[2]!.identities);
+    expect(frame()).toEqual({ records: 0, drawn: first.drawn });
+    // The batch's own buffers replaced (a larger one, another geometry): every array named the old ones.
+    mesh._invalidateInstanceVertexArrayObject();
+    expect(frame().records).toBe(3);
+    expect(live.size).toBe(3);
+    // A pass that goes takes its own with it.
+    owner.retireRenderPass(through);
+    draw(1, instances, "objects");
+    draw(strict, instances, "mask");
+    expect(live.size).toBe(2);
+    removeOutlineContribution(view, "component");
+    draw(1, instances, "objects");
+    expect(live.size).toBe(1);
   });
 });

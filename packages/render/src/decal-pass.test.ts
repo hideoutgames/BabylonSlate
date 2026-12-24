@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import type { Engine } from "@babylonjs/core/Engines/engine";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGraphRenderContext";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
@@ -303,7 +304,7 @@ describe("projected decal pass", () => {
 
   describe("drawing", () => {
     /** `rows`: what the drawn batch's instance attributes held as it drew; `sent`: how often a buffer was written. */
-    type Uploads = { rows: Record<string, number[]>; sent: number; matrices: Record<string, number[]>; camera: number[] | null; events: string[] };
+    type Uploads = { rows: Record<string, number[]>; sent: number; /** Vertex array objects recorded and released, in order. */ arrays: string[]; matrices: Record<string, number[]>; camera: number[] | null; events: string[] };
 
     /** A real Decal Material, compiled and built. */
     async function compiledDecal(scene: Scene, blendMode: MaterialBlendMode = "translucent"): Promise<Material> {
@@ -322,7 +323,7 @@ describe("projected decal pass", () => {
     async function drawDecals(scene: Scene, camera: FreeCamera): Promise<Uploads> {
       const { Buffer } = await import("@babylonjs/core/Buffers/buffer");
       const { Effect } = await import("@babylonjs/core/Materials/effect");
-      const uploads: Uploads = { rows: {}, sent: 0, matrices: {}, camera: null, events: [] };
+      const uploads: Uploads = { rows: {}, sent: 0, arrays: [], matrices: {}, camera: null, events: [] };
       vi.spyOn(Buffer.prototype, "updateDirectly").mockImplementation(function (this: InstanceType<typeof Buffer>, data, offset, vertexCount) {
         const floats = data as Float32Array, count = vertexCount === undefined ? floats.length : vertexCount * (this.byteStride / 4);
         const held = gpu.get(this.getBuffer()) ?? new Float32Array(floats.length);
@@ -342,7 +343,11 @@ describe("projected decal pass", () => {
       vi.spyOn(engine, "setState").mockImplementation((_culling, _offset, _force, reverseSide) => { uploads.events.push(`cull:${reverseSide ? "cw" : "ccw"}`); });
       vi.spyOn(engine, "setAlphaMode").mockImplementation((mode) => { uploads.events.push(`alpha:${mode}`); });
       let bound: Record<string, VertexBuffer | null> = {};
-      vi.spyOn(engine, "bindBuffers").mockImplementation((buffers) => { bound = buffers; });
+      // As in a browser: a slot's buffers are recorded into a vertex array object, which each draw binds.
+      const thin = engine as unknown as Engine;
+      vi.spyOn(thin, "recordVertexArrayObject").mockImplementation((buffers) => { uploads.arrays.push("record"); return { buffers } as unknown as WebGLVertexArrayObject; });
+      vi.spyOn(thin, "bindVertexArrayObject").mockImplementation((array) => { bound = (array as unknown as { buffers: typeof bound }).buffers; });
+      vi.spyOn(thin, "releaseVertexArrayObject").mockImplementation(() => { uploads.arrays.push("release"); });
       vi.spyOn(engine, "drawElementsType").mockImplementation((_fill, _start, _count, instances = 1) => {
         uploads.events.push(`draw:${instances}`);
         for (const [name, buffer] of Object.entries(bound)) {
@@ -356,7 +361,8 @@ describe("projected decal pass", () => {
       scene.updateTransformMatrix();
       const host = sceneDecalHost(scene);
       host.prepare(camera, true);
-      host.render(context, camera, 1, 256, 256);
+      engine.getCaps().vertexArrayObject = true;
+      try { host.render(context, camera, 1, 256, 256); } finally { engine.getCaps().vertexArrayObject = false; }
       return uploads;
     }
 
@@ -429,10 +435,14 @@ describe("projected decal pass", () => {
       });
       const draw = async () => {
         vi.restoreAllMocks();
-        const { sent, rows, events } = await drawDecals(scene, camera);
+        const { sent, rows, events, arrays } = await drawDecals(scene, camera);
         expect(events).toContain("draw:2");
+        // The buffers are described to the context once, and a lost context's description is never handed back to it.
+        expect(arrays).toEqual(first ? ["record"] : []);
+        first = false;
         return { sent, x: [rows.decalWorld3![0], rows.decalWorld3![4]] };
       };
+      let first = true;
       expect(await draw()).toEqual({ sent: 1, x: [-1, 1] });
       expect(await draw()).toEqual({ sent: 0, x: [-1, 1] });
       nodes[1]!.position.x = 1.5;
@@ -441,8 +451,19 @@ describe("projected decal pass", () => {
       expect(await draw()).toEqual({ sent: 0, x: [-1, 1.5] });
       const engine = scene.getEngine();
       engine.onContextRestoredObservable.notifyObservers(engine);
+      first = true;
       expect(await draw()).toEqual({ sent: 1, x: [-1, 1.5] });
       expect(await draw()).toEqual({ sent: 0, x: [-1, 1.5] });
+      // More decals than the buffer has room for: a new buffer, described again.
+      for (let index = 0; index < 20; index++) upsertDecals(scene, `more ${index}`, nodes[0]!, decalBindings([{ id: "d", classId: DECAL_CLASS_ID, properties: { materialGuid: "stain" } }]));
+      vi.restoreAllMocks();
+      expect(await drawDecals(scene, camera)).toMatchObject({ sent: 1, arrays: ["release", "record"] });
+      // Its Material's slot gone, the description goes with the buffer.
+      vi.restoreAllMocks();
+      const release = vi.spyOn(engine as unknown as Engine, "releaseVertexArrayObject").mockImplementation(() => {});
+      material.dispose();
+      sceneDecalHost(scene).dispose();
+      expect(release).toHaveBeenCalledTimes(1);
     });
 
     it("draws each Material's batch with its own alpha mode, and a mirrored decal's with the other face culled", async () => {

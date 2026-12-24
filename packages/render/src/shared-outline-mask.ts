@@ -396,7 +396,8 @@ export class SharedOutlineMaskRenderer {
     effect.setFloat2("tableSize", this.view.tableWidth, this.view.tableHeight);
     effect.setTexture("styleSampler", this.view.styleTexture(this.group));
     this.currentEffect = effect;
-    mesh._processRendering(effective, subMesh, effect, original.fillMode, batch, hardware, this.setInstanceWorld);
+    try { mesh._processRendering(effective, subMesh, effect, original.fillMode, batch, hardware, this.setInstanceWorld); }
+    finally { this.view.owner.finishDraw(mesh); }
   }
   private drawList(list: SmartArray<SubMesh>): void {
     for (let i = 0; i < list.length; i++) this.draw(list.data[i]!);
