@@ -643,7 +643,8 @@ async function sceneScale(page: Page, window: ScaleWindow) {
     expect.poll(async () => (await documentScene(page)).actors, { timeout }).toBe(expected);
   // One property of the Mesh the selected actors share: a command per actor, unlike their transforms.
   const editComponents = async (name: string) => {
-    const shadows = page.getByTestId("scene-details-panel").getByTestId(/^property-.*-castShadows$/);
+    const shadows = page.getByTestId("scene-details-panel").getByRole("checkbox")
+      .and(page.getByTestId(/^property-.*-castShadows$/));
     const before = await shadows.getAttribute("aria-checked", { timeout });
     await window(`${name}-component`, "edit", 1, async () => {
       await shadows.click({ timeout });
