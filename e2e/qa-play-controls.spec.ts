@@ -74,9 +74,13 @@ test("With Play Toolbar off, nothing stands over the game, and Esc or a double t
     await expect(overlay).toBeVisible();
     await page.keyboard.press("Escape");
   } else {
-    // Where the editor's Play button is: the tap that closes Play must not press what is under it.
-    await page.touchscreen.tap(at.x, at.y);
-    await page.touchscreen.tap(at.x, at.y);
+    // Where the editor's Play button is: the tap that closes Play must not press what is under it. The taps carry their
+    // own times, 80 ms apart: a slow frame of the software renderer would hold Playwright's own past the Double-Tap Time.
+    const input = await page.context().newCDPSession(page);
+    const start = Date.now() / 1000;
+    await Promise.all([0, 0.04, 0.12, 0.16].map((after, index) => input.send("Input.dispatchTouchEvent", {
+      type: index % 2 ? "touchEnd" : "touchStart", touchPoints: index % 2 ? [] : [at], timestamp: start + after,
+    })));
   }
   await expect(overlay).toHaveCount(0);
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
