@@ -168,7 +168,8 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
               label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
             });
           } catch (error) {
-            dropSearchResult();
+            setPendingTarget((current) => current === entry.target ? null : current);
+            if (nodeId) setFocusDiagnostic(null);
             throw error;
           }
         }
@@ -177,7 +178,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
 
       setActiveDocument(CONTENT_BROWSER_ID);
     },
-    [dropSearchResult, getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic],
+    [getOpenDocuments, openDocument, setActiveDocument, setFocusDiagnostic],
   );
 
   const revealAsset = useCallback((guid: string, path: string) => {
