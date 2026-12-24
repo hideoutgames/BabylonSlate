@@ -734,8 +734,7 @@ function scriptPaletteInjectorNodes(
  * A required subject wins over one reading Self (Attach to Bone's `target`
  * over its `actor`). A Target reading Self in a graph whose class is not of
  * the Target's class (an Actor node in an Object, Game Instance or Function
- * Library graph) must be wired there, so the row lists it as such and, like a member of another class, is out of
- * context until an object is dragged.
+ * Library graph) must be wired there, so the row lists it as such.
  */
 function withTargetPins(nodes: PaletteNode[], options?: ScriptPaletteOptions): PaletteNode[] {
   const selfFits = new Map<string, boolean>();
@@ -763,7 +762,7 @@ function withTargetPins(nodes: PaletteNode[], options?: ScriptPaletteOptions): P
     if (target.selfWhenUnwired === true && !fits(target)) {
       const required: SerializedPin = { ...target };
       delete required.selfWhenUnwired;
-      return { ...node, outOfContext: true, targetPinId: target.id, pins: node.pins!.map((pin) => (pin === target ? required : pin)) };
+      return { ...node, targetPinId: target.id, pins: node.pins!.map((pin) => (pin === target ? required : pin)) };
     }
     return { ...node, targetPinId: target.id };
   });
