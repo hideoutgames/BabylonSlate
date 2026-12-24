@@ -429,7 +429,8 @@ function AnimGraphVariablesList() {
                 onClick={() => {
                   const next = addAnimState(doc, dimension);
                   commit(next);
-                  // The new state is what the Inspector edits next, not the one chosen before it.
+                  // The new state is what the Inspector edits next, not the one chosen before it, on the canvas it is on.
+                  activateDockPanel(ANIM_STATE_MACHINE_PANEL_ID);
                   setCanvas("stateMachine");
                   setSelectedId(next.stateMachine.states.at(-1)?.id ?? null);
                 }}

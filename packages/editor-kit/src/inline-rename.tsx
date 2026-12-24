@@ -34,7 +34,7 @@ export interface InlineRenameInputProps {
 /**
  * Text input that opens focused with its text selected; Enter or click-away commits, Escape cancels. Save All
  * commits a changed name still being typed and ends the rename (`save`); a refused, empty or unchanged one stays open.
- * A press elsewhere ends it whatever the name, also one that moves no focus (a finger that draws a wire).
+ * A press elsewhere ends it as a click away does, also one that moves no focus (a finger that draws a wire).
  */
 export function InlineRenameInput({ value, onDone, validate, className, "aria-label": label, "data-testid": testId }: InlineRenameInputProps) {
   const ref = useRef<HTMLInputElement>(null);

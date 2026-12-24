@@ -88,6 +88,8 @@ export function GlobalSearchDialog({
   const openResult = (entry: SearchEntry) => {
     // A Scene that fails to load says so in its own dialog; any other asset's failure is said here.
     openSearchResult(entry).catch((error: unknown) => {
+      // Closed, or its asset deleted, while it loaded.
+      if ((error as { name?: unknown } | null)?.name === "AbortError") return;
       console.error("[editor] failed to open a search result", error);
       setOpenError(error instanceof Error ? error.message : String(error));
     });

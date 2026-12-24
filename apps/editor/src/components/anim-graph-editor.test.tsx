@@ -538,6 +538,9 @@ describe("AnimGraphEditor", () => {
     expect(screen.getByTestId(`anim-graph-state-${added.id}`).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("anim-graph-state-idle").getAttribute("aria-pressed")).toBe("false");
     expect((screen.getByTestId("property-name") as HTMLInputElement).value).toBe(added.name);
+    // The canvas it is on comes to the front, as for a state chosen in the list.
+    expect(store.activateDockPanel).toHaveBeenLastCalledWith("anim-graph-graph");
+    expect(store.activateDockPanel).toHaveBeenCalledTimes(2);
   });
 
   it("shows Details after selecting a state and toggles loop", () => {

@@ -54,6 +54,17 @@ describe("GlobalSearchDialog", () => {
     expect((await findByTestId("global-search-open-error")).textContent).toContain("The file cannot be read.");
   });
 
+  it("says nothing when the asset was deleted or its project closed while it loaded", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    searchState.openSearchResult.mockRejectedValueOnce(new DOMException("The document's project was closed", "AbortError"));
+    const { getByTestId, queryByTestId } = render(<GlobalSearchDialog open onOpenChange={() => {}} />);
+    fireEvent.change(getByTestId("global-search-query"), { target: { value: "hit" } });
+    fireEvent.keyDown(getByTestId("global-search-query"), { key: "Enter" });
+    await act(async () => {});
+    expect(queryByTestId("global-search-open-error")).toBeNull();
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("navigates results from the query and opens the active result with Enter", () => {
     const close = vi.fn();
     const { getByTestId, getAllByRole } = render(

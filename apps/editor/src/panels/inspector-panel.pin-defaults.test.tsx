@@ -25,7 +25,7 @@ const applyGraphChange = vi.hoisted(() =>
     async () => true,
   ),
 );
-const fixture = vi.hoisted(() => ({ kind: "asset" as "asset" | "class" | "create" }));
+const fixture = vi.hoisted(() => ({ kind: "asset" as "asset" | "class" | "create" | "globalEvent" }));
 
 vi.mock("../context/document-workspace-context", () => ({
   useDocumentWorkspace: () => ({
@@ -59,7 +59,20 @@ vi.mock("../context/document-context", async () => {
       },
       content: {
         nodes: [
-          fixture.kind === "create" ? {
+          fixture.kind === "globalEvent" ? {
+            id: "play-1",
+            type: "globalEvent.call",
+            position: { x: 80, y: 80 },
+            data: {
+              title: "Call Global Score",
+              __nodeType: "globalEvent.call",
+              globalEventGuid: "event-1",
+              globalEventName: "Score",
+              // As placed, before the event had a field.
+              pins: [],
+              __pins: [{ id: "execIn", name: "Exec", kind: "exec", direction: "in", type: { kind: "exec" } }],
+            },
+          } : fixture.kind === "create" ? {
             id: "play-1",
             type: "object.create",
             position: { x: 80, y: 80 },
@@ -108,6 +121,16 @@ vi.mock("../context/document-context", async () => {
           parentClass: null,
         },
         path: "assets/Hit.audio.hasset",
+      },
+      {
+        header: {
+          guid: "event-1",
+          name: "Score",
+          type: "GlobalEvent",
+          parentClass: null,
+          payload: { name: "Score", fields: [{ id: "field-amount", name: "Amount", typeId: "int" }] },
+        },
+        path: "assets/Score.globalevent.hasset",
       },
     ];
     return { list: assets, getByPath: (path: string) => assets().find((asset) => asset.path === path) };
@@ -187,6 +210,12 @@ describe("Inspector node pin Defaults", () => {
     const next = applyGraphChange.mock.calls.at(-1)![1];
     expect(next.nodes[0]!.data["default:classId"]).toBe("Actor");
     expect(next.nodes[0]!.data).not.toHaveProperty("default:Class");
+  });
+
+  it("lists a field its Global Event got after the node was placed", () => {
+    fixture.kind = "globalEvent";
+    renderPlaySoundInspector();
+    expect(screen.getByTestId("property-field-amount")).toBeTruthy();
   });
 
   it("lists the picked Class's Expose on Spawn variables on a node that still stores the pins it was added with", async () => {

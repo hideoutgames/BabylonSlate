@@ -1833,6 +1833,24 @@ describe("validateGraphs", () => {
     ]);
   });
 
+  it("reports each parameter without a type, at its pin, and a type the node's setting names once, at the pin that has it", () => {
+    const enumPin = (id: string, guid: string) => ({ id, name: id, kind: "data" as const, direction: "out" as const, type: { kind: "enumRef" as const, guid } });
+    const node = (id: string, typeId: string, properties: Record<string, unknown>, pins: LogicGraph["nodes"][number]["pins"]) =>
+      ({ id, typeId, position: { x: 0, y: 0 }, pins, properties });
+    const graph: LogicGraph = {
+      id: "event", kind: "event", edges: [],
+      nodes: [
+        node("hit", "flow.event.custom", { name: "Hit" }, [enumPin("team", ""), enumPin("side", "")]),
+        node("get", "variables.get", { variableName: "Team", typeId: "enum" }, [enumPin("value", "")]),
+        node("gone", "flow.event.custom", { name: "Gone" }, [enumPin("old", "removed"), enumPin("new", "removed")]),
+      ],
+    };
+    const diags = validateGraphs([graph], { assetGuid: "a", classId: "Hero", members: [], knownGuids: new Set(["stats"]) });
+    const at = (code: string) => diags.filter((d) => d.code === code).map((d) => [d.nodeId, d.pinId]);
+    expect(at("type.unbound_enum")).toEqual([["hit", "team"], ["hit", "side"], ["get", "value"]]);
+    expect(at("ref.unknown_guid")).toEqual([["gone", "old"]]);
+  });
+
   it("checks member types once, for the validated class only", () => {
     const graphs: LogicGraph[] = [
       { id: "event", kind: "event", nodes: [], edges: [] },

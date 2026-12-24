@@ -191,6 +191,15 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     sceneDocumentLoadRef.current = null;
     setSceneDocumentLoad(null);
   }, []);
+  const sceneLoadDismissedRef = useRef(new Set<() => void>());
+  const onSceneLoadDismissed = useCallback<DocumentContextValue["onSceneLoadDismissed"]>((listener) => {
+    sceneLoadDismissedRef.current.add(listener);
+    return () => { sceneLoadDismissedRef.current.delete(listener); };
+  }, []);
+  const dismissSceneDocumentLoad = () => {
+    cancelSceneDocumentLoad();
+    for (const listener of sceneLoadDismissedRef.current) listener();
+  };
   const sourceControlRef = useRef(new SourceControlService());
   const sourceControlSync = useRef(new SourceControlSyncService()).current;
   const editSessionRef = useRef(
@@ -1318,7 +1327,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
                               phase="Loading Document"
                               failed={shownSceneDocumentLoad?.failed}
                               onRetry={() => { if (sceneDocumentLoad) void finishOpenDocument(sceneDocumentLoad.ref); }}
-                              onDismiss={cancelSceneDocumentLoad}
+                              onDismiss={dismissSceneDocumentLoad}
                               reason={shownSceneDocumentLoad?.error instanceof AssetFormatVersionError ? shownSceneDocumentLoad.error.message : undefined}
                               onCopyDetails={debugMode && shownSceneDocumentLoad ? () => formatSceneLoadReport({
                                 surface: "Scene Document", scene: shownSceneDocumentLoad.ref.path, phase: "Loading Document",

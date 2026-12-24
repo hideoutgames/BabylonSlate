@@ -1692,24 +1692,28 @@ function validateTypeRefs(
   const out: Diagnostic[] = [];
   for (const node of graph.nodes) {
     const variableName = stringProp(node.properties, "variableName");
-    // A node names one type in its settings and on several pins: one problem with it is one result.
-    const checked = new Set<string>();
-    const check = (kind: "structRef" | "enumRef", guid: string | undefined, pinId?: string) => {
-      const key = `${kind}:${guid ?? ""}`;
-      if (checked.has(key)) return;
-      checked.add(key);
+    const typedPins = node.pins.flatMap(({ id, type }) =>
+      type.kind === "structRef" || type.kind === "enumRef" ? [{ pinId: id, kind: type.kind, guid: type.guid.trim() || undefined }] : []);
+    // A node names one type in its settings and on several pins: one problem with it is one result, at the first of them.
+    const reported = new Set<string>();
+    const typeKey = (kind: "structRef" | "enumRef", guid: string | undefined) => `${kind}:${guid ?? ""}`;
+    const checkSetting = (kind: "structRef" | "enumRef", guid: string | undefined) => {
+      if (reported.has(typeKey(kind, guid))) return;
+      reported.add(typeKey(kind, guid));
+      const pinId = typedPins.find((pin) => pin.kind === kind && pin.guid === guid)?.pinId;
       reportTypeGuid(out, ctx, graph.id, kind, guid, { nodeId: node.id, pinId, variableName });
     };
     const typeId = stringProp(node.properties, "typeId");
     if (isStructOrEnumTypeId(typeId)) {
-      check(typeId === "struct" ? "structRef" : "enumRef", stringProp(node.properties, "typeClassId"));
+      checkSetting(typeId === "struct" ? "structRef" : "enumRef", stringProp(node.properties, "typeClassId"));
     }
-    if (STRUCT_TYPED_NODE_IDS.has(node.typeId)) check("structRef", stringProp(node.properties, "structGuid"));
-    if (ENUM_TYPED_NODE_IDS.has(node.typeId)) check("enumRef", stringProp(node.properties, "enumGuid"));
-    for (const pin of node.pins) {
-      if (pin.type.kind === "structRef" || pin.type.kind === "enumRef") {
-        check(pin.type.kind, pin.type.guid.trim() || undefined, pin.id);
-      }
+    if (STRUCT_TYPED_NODE_IDS.has(node.typeId)) checkSetting("structRef", stringProp(node.properties, "structGuid"));
+    if (ENUM_TYPED_NODE_IDS.has(node.typeId)) checkSetting("enumRef", stringProp(node.properties, "enumGuid"));
+    for (const { pinId, kind, guid } of typedPins) {
+      if (reported.has(typeKey(kind, guid))) continue;
+      // Parameters without a type are set one by one, so each is a problem of its own.
+      if (guid !== undefined) reported.add(typeKey(kind, guid));
+      reportTypeGuid(out, ctx, graph.id, kind, guid, { nodeId: node.id, pinId, variableName });
     }
   }
   return out;
