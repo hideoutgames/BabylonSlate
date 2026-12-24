@@ -47,6 +47,18 @@ export function HapticDockTab({ api, containerApi }: IDockviewPanelHeaderProps) 
     [api.id, assetType],
   );
   const tab = useRef<HTMLDivElement>(null);
+  // Dockview scrolls a tab into view as it comes to the front: a new one before its title is drawn, and before the
+  // overflow button takes its room in the strip. Either growth cuts the front tab off again.
+  useEffect(() => {
+    const element = tab.current?.closest(".dv-tab");
+    if (!element?.parentElement) return;
+    const observer = new ResizeObserver(() => {
+      if (api.isVisible) element.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    observer.observe(element);
+    observer.observe(element.parentElement);
+    return () => observer.disconnect();
+  }, [api]);
   useDocumentationGesture(tab, () => target);
   const menu = useContextMenu({
     items: (): ContextMenuItem[] => {
