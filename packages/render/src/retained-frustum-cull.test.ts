@@ -9,11 +9,12 @@ import { FrameGraphCullObjectsTask } from "@babylonjs/core/FrameGraph/Tasks/Misc
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { cullSceneByWhatShows } from "./cull-accuracy";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { createPrimitiveMesh } from "./scene-component-mesh";
 import { RENDERING_GROUP } from "./sorting";
 import { allowSceneOcclusionCulling, forceOcclusionEveryFrame } from "./view-occlusion";
@@ -114,6 +115,34 @@ describe("the retained frustum cull", () => {
     // Every place comes from the copies, but those the rotating check reads again (one in 32).
     expect(work()).toMatchObject({ boundsReads: 0, tested: 4, live: 0 });
     expect(work().flagReads).toBeLessThanOrEqual(Math.ceil((RETAINED_CULL_MIN_MESHES + 4) / 32));
+  });
+
+  it("leaves out a mesh without sub-meshes in view until it has geometry or a bounding box to show", async () => {
+    const { scene, box, frame, settle, work } = await world();
+    const root = new Mesh("root", scene);
+    root.position.set(0, 0, 10);
+    const leaf = box("leaf", 0);
+    leaf.setParent(root);
+    expect(await settle()).toEqual(["leaf"]);
+    expect(await frame()).toEqual(["leaf"]);
+    root.showBoundingBox = true;
+    expect(await frame()).toEqual(["root", "leaf"]);
+    root.showBoundingBox = false;
+    expect(await frame()).toEqual(["leaf"]);
+    // Babylon draws a particle system only in a pass that lists its emitter, geometry or none.
+    const system = new ParticleSystem("sparks", 4, scene);
+    // NullEngine never readies its texture.
+    system.isReady = () => true;
+    system.emitter = root;
+    expect(await settle()).toEqual(["root", "leaf"]);
+    system.dispose();
+    expect(await settle()).toEqual(["leaf"]);
+    leaf.geometry!.applyToMesh(root);
+    expect(await settle()).toEqual(["root", "leaf"]);
+    root.geometry!.releaseForMesh(root);
+    root.releaseSubMeshes();
+    expect(await settle()).toEqual(["leaf"]);
+    expect(work().heals).toBe(0);
   });
 
   it("culls a list shorter than the minimum with Babylon's loop, and a long one over its copies", async () => {

@@ -36,6 +36,7 @@ import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { Scene } from "@babylonjs/core/scene";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
+import { QualityImageSourceBlock } from "./texture-quality";
 import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/imageSourceBlock";
 import type {
   MaterialBuildPlan,
@@ -654,7 +655,7 @@ export function compileMaterialPlan(
       operation.nodeType.startsWith("param.");
     if (isConstant) {
       if (operation.nodeType === "param.texture") {
-        const block = new ImageSourceBlock(blockNameOf(operation));
+        const block = new QualityImageSourceBlock(blockNameOf(operation));
         created.push(block);
         const realization = { blocks: [block], inputs: {}, outputs: { out: block.source } };
         realized.set(operation.id, realization);

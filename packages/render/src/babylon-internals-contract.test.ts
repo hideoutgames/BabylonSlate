@@ -399,6 +399,8 @@ const INVENTORY: Record<string, Row[]> = {
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
   ],
   "instance-uploads.ts": [
+    // The rows are written, and uploaded with `updateDirectly`, as `_updateInstancedBuffers` writes them.
+    field("TransformNode", "_worldMatrix", "object"), referenced("Mesh", "instancesData"),
     patched("Mesh", "_updateInstancedBuffers", "a batch's rows fill and upload only when `Scene._instanceUploads` does not keep them",
       ["_instanceUploads", ".kept(", ".uploaded("]),
     patched("Mesh", "_processInstancedBuffers", "user instance attributes upload only when `_instanceUploads` does not keep them",
@@ -423,6 +425,9 @@ const INVENTORY: Record<string, Row[]> = {
   "layer-frame-stats.ts": [method("Engine", "_bindUnboundFramebuffer"), field("Engine", "_currentFramebuffer", "null")],
   "layer-image-atlas.ts": [field("InternalTexture", "_compression", "null"), field("InternalTexture", "_useSRGBBuffer", "boolean"), field("InternalTexture", "_isRGBD", "boolean")],
   "lean-render-preparation.ts": [
+    // A batch's later instances join the list `_registerInstanceForRenderId` made for the pass's render id.
+    field("Mesh", "_instanceDataStorage", "object"), method("Mesh", "_registerInstanceForRenderId", 2), referenced("Mesh", "visibleInstances"),
+    method("AbstractMesh", "_getWorldMatrixDeterminant", 0),
     field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
     field("AbstractMeshDataInfo", "_wasActiveLastFrame", "boolean"), field("AbstractMeshDataInfo", "_isActiveIntermediate", "boolean"),
     field("AbstractMeshDataInfo", "_onlyForInstancesIntermediate", "boolean"), field("AbstractMeshDataInfo", "_actAsRegularMesh", "boolean"),
@@ -617,6 +622,12 @@ const INVENTORY: Record<string, Row[]> = {
   "shadow-allocation-validation.ts": [
     referenced("WebGLRenderTargetWrapper", "_depthStencilBuffer"), referenced("WebGLRenderTargetWrapper", "_framebuffer"),
     referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("Engine", "_gl"), referenced("InternalTexture", "_hardwareTexture"),
+  ],
+  "settled-poses.ts": [
+    ...["_isDirty", "_isWorldMatrixFrozen", "_infiniteDistance"].map((name) => field("TransformNode", name, "boolean")),
+    ...["_position", "_rotation", "_scaling", "_cache", "_worldMatrix"].map((name) => field("TransformNode", name, "object")),
+    field("TransformNode", "_billboardMode", "number"), field("TransformNode", "_parentUpdateId", "number"), field("TransformNode", "_childUpdateId", "number"),
+    method("TransformNode", "_isSynchronized", 0), referenced("TransformNode", "worldMatrixCamera"), field("Scene", "_activeMeshesFrozen", "boolean"),
   ],
   "shadow-atlas.ts": [
     method("ShadowGenerator", "_applyFilterValues", 0), method("RenderTargetTexture", "_bindFrameBuffer"), method("RenderTargetTexture", "_unbindFrameBuffer"),

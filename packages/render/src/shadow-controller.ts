@@ -13,10 +13,7 @@ import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Material } from "@babylonjs/core/Materials/material";
-import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { setMeshShadowFlags } from "./instance-pool";
@@ -45,6 +42,7 @@ import {
   spotShadowCone,
   type ShadowParticipation,
 } from "./shadow-mesh-policy";
+import { ShadowCasterClasses } from "./shadow-caster-classes";
 import { ShadowCasterList } from "./shadow-caster-list";
 import { partitionShadowGeometry } from "./shadow-geometry-partitions";
 import { ShadowMapRefresh, type ShadowJournalDiagnostics } from "./shadow-map-refresh";
@@ -152,9 +150,10 @@ export class SceneShadowController {
   /**
    * The casters that may draw into a map: every caster but those that draw nothing now (`castsNoShadowDepth`: an
    * actor's root, or a caster whose every part blends), which count only in the cascades' caster bounds. The walk and
-   * every map layer's list read only these; `classifyCasters` reads every caster again before each walk.
+   * every map layer's list read only these; `classifyCasters` brings it up to date before each walk.
    */
   private readonly drawing = new Set<AbstractMesh>();
+  private readonly classes: ShadowCasterClasses;
   private readonly pending = new Set<AbstractMesh>();
   /** Scene meshes already queued once; a removal forgets the mesh so a re-add is queued again. */
   private readonly known = new WeakSet<AbstractMesh>();
@@ -222,6 +221,7 @@ export class SceneShadowController {
   private readonly casterVariants: ShadowCasterVariants;
   constructor(scene: Scene) {
     this.scene = scene;
+    this.classes = new ShadowCasterClasses(scene, (mesh) => this.spatial.touch(mesh));
     this.maps = {
       scene, spatial: this.spatial, casters: this.meshes, slots: this.slots, counters: this.counters,
       retained: RetainedShadowCasters.create(scene, (mesh) => this.refresh.casterState(mesh)),
@@ -279,6 +279,7 @@ export class SceneShadowController {
       // Only casters own a spatial leaf or generator render-list membership.
       if (!this.meshes.delete(mesh)) return;
       this.drawing.delete(mesh);
+      this.classes.remove(mesh);
       this.spatial.remove(mesh);
       this.maps.retained?.release(mesh);
       this.forEachGenerator((generator) => generator.removeShadowCaster(mesh, false));
@@ -288,7 +289,8 @@ export class SceneShadowController {
       this.counters.triangles = 0;
       // Admission only: the caster walk runs from ManagedShadowsTask, before any map renders. None where it would change
       // nothing (a Scene Layer without lights): its walk over every visual feeds no map.
-      if (!this.admitsNothing()) this.sync("admission");
+      if (this.admitsNothing()) this.classes.pause();
+      else this.sync("admission");
     });
     // A hidden mesh casts into no map; revealed, it joins the caster lists of the maps it can reach, which draw again
     // with it: a local light's only when the mesh is within its range, a sun's always.
@@ -307,6 +309,7 @@ export class SceneShadowController {
       this.entries.clear();
       this.meshes.clear();
       this.drawing.clear();
+      this.classes.dispose();
       this.pending.clear();
       this.refresh.dispose();
       this.spatial.dispose();
@@ -527,55 +530,30 @@ export class SceneShadowController {
   /**
    * Reads whether each caster may draw (`castsNoShadowDepth`), before a walk: geometry applied or released, a level of
    * detail added, or its parts coming to blend or to stop blending moves it in or out of `drawing` in the frame it
-   * happens. It reads every caster, so it keeps nothing that can go stale.
+   * happens (`ShadowCasterClasses`).
    */
-  private readonly instanceNoShadowCache = new Map<Mesh, boolean>();
   private classifyCasters(): void {
     let blended = false;
     this.forEachGenerator((generator) => {
       if (generator.transparencyShadow) blended = true;
     });
     this.blendedDraws = blended;
-    const cache = this.instanceNoShadowCache;
-    cache.clear();
-    for (const mesh of this.meshes) this.classifyCaster(mesh, cache);
-    cache.clear();
+    const misses = this.classes.misses;
+    this.classes.classify(blended, this.casterDraws);
+    this.refresh.noteStale("casterClasses", this.classes.misses - misses);
   }
   /**
    * Whether some map draws blended parts (`transparencyShadow`, which no Haptic map sets): then a caster whose every
    * part blends may draw. Read by `classifyCasters`, and by the maps' full list check (`ShadowMapContext.blendedDraws`).
    */
   private blendedDraws = false;
-  private classifyCaster(mesh: AbstractMesh, instanceCache?: Map<Mesh, boolean>): void {
-    let noDepth: boolean;
-    if (
-      instanceCache &&
-      !this.blendedDraws &&
-      mesh instanceof InstancedMesh &&
-      mesh.visibility >= 1 &&
-      !mesh.hasVertexAlpha &&
-      mesh.subMeshes === mesh.sourceMesh.subMeshes &&
-      mesh.sourceMesh.material &&
-      !(mesh.sourceMesh.material instanceof MultiMaterial) &&
-      mesh.sourceMesh.material.needAlphaBlendingForMesh === Material.prototype.needAlphaBlendingForMesh
-    ) {
-      const source = mesh.sourceMesh;
-      const cached = instanceCache.get(source);
-      if (cached !== undefined) {
-        noDepth = cached;
-      } else {
-        noDepth = castsNoShadowDepth(mesh, false);
-        instanceCache.set(source, noDepth);
-      }
-    } else {
-      noDepth = castsNoShadowDepth(mesh, this.blendedDraws);
-    }
+  private readonly casterDraws = (mesh: AbstractMesh, noDepth: boolean): void => {
     const draws = !noDepth;
     if (draws === this.drawing.has(mesh)) return;
     if (draws) this.drawing.add(mesh);
     else this.drawing.delete(mesh);
     this.spatial.setDraws(mesh, draws);
-  }
+  };
   /** Authored request, independent of admission, visibility and global shadow enablement. */
   requestsShadow(light: Light): boolean {
     return this.entries.get(light)?.requested ?? false;
@@ -694,6 +672,7 @@ export class SceneShadowController {
     const leaveCasters = (mesh: AbstractMesh) => {
       if (!this.meshes.delete(mesh)) return;
       this.drawing.delete(mesh);
+      this.classes.remove(mesh);
       applied.push(mesh);
       this.spatial.remove(mesh);
       this.maps.retained?.release(mesh);
@@ -728,7 +707,8 @@ export class SceneShadowController {
       if (!this.meshes.has(mesh)) applied.push(mesh);
       this.meshes.add(mesh);
       this.spatial.add(mesh);
-      this.classifyCaster(mesh);
+      this.classes.add(mesh);
+      this.casterDraws(mesh, castsNoShadowDepth(mesh, this.blendedDraws));
       this.spatial.setDraws(mesh, this.drawing.has(mesh));
       partitionShadowGeometry(mesh);
       this.forEachGenerator((generator) => generator.addShadowCaster(mesh, false));

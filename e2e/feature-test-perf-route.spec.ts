@@ -2,10 +2,13 @@ import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
+import type { SerializedScene } from "../packages/core/src/index.ts";
 import { FEATURE_TEST_PROFILE_VIEWS } from "../apps/editor/src/lib/feature-test/layout";
 import { glLiveObjects, installGlMemoryLedger, readGlMemoryLedger } from "./gl-memory-ledger";
 import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
 import { distribution, graphicsAdapter } from "./play-performance-fixture";
+import { setPreviewScene } from "./preview-parity";
+import { renderScaleWorkloads } from "./render-scale-workloads";
 import {
   createFeatureTestProject,
   FEATURE_TEST_SCENES,
@@ -23,7 +26,9 @@ import {
  * frames. It records one JSON report and asserts only that the route ran
  * cleanly; it never asserts a frame rate.
  *
- * Env: HAPTIC_PERF_SCENES (comma list of main|stress|world|lights|2d, default main,stress),
+ * Env: HAPTIC_PERF_SCENES (comma list of main|stress|world|lights|2d, default main,stress, or none with workloads),
+ *      HAPTIC_PERF_WORKLOADS (comma list of `name:count`, e.g. `static:20000,crowd:200`: scenes built at that scale over a
+ *      Feature Test scene's assets, `render-scale-workloads.ts`, each measured as a scene is),
  *      HAPTIC_PERF_SAMPLE_MS (default 15000), HAPTIC_PERF_SAMPLES (default 2),
  *      HAPTIC_PERF_EDITOR_SAMPLES (default HAPTIC_PERF_SAMPLES: the editor viewport's windows),
  *      HAPTIC_PERF_WARMUP_MS (default 10000), HAPTIC_PERF_SETTLE_MS (default 5000),
@@ -83,8 +88,8 @@ import {
  *      with every reflection drawn again; `paths.*` holds each frame's Mirror culls, candidate walks, reflection draws
  *      and cluster builds, and `took` must be true, else the step fails: `play.mirrorParity`),
  *      HAPTIC_PERF_DEVICE (`<width>x<height>@<scale>`, e.g. `1180x788@2`: the page's CSS viewport and device scale factor),
- *      HAPTIC_PERF_VIEWS (comma list of the Feature Test Check's Profile views, light|heavy|mirror: Play holds each in
- *      turn with `possess` instead of sampling the camera tour, and each view reports its GL pass structure and, with
+ *      HAPTIC_PERF_VIEWS (comma list of the Feature Test Check's Profile views, light|heavy|mirror, all in the main
+ *      scene, or own for the camera any scene starts with: Play holds each in turn with `possess` instead of sampling the camera tour, and each view reports its GL pass structure and, with
  *      HAPTIC_PERF_GPU_PASSES=1, its GPU time per stage and pass from timer queries, `gpuprobe timers`),
  *      HAPTIC_PERF_VARIANTS (with HAPTIC_PERF_VIEWS: a JSON list of `{ label, commands?, restore?, hooks?, restoreHooks? }`;
  *      `hooks` name boolean Play test hooks to call, such as `{ "unshareMirrorWork": true }`; each view measures its
@@ -181,9 +186,10 @@ const MIRROR_UNSHARED = process.env.HAPTIC_PERF_MIRROR_UNSHARED === "1";
 /** After the windows: the paused mirror view with the shared Mirror work and on the old path. */
 const MIRROR_PARITY = process.env.HAPTIC_PERF_MIRROR_PARITY === "1";
 const DEVICE = /^(\d+)x(\d+)@(\d+(?:\.\d+)?)$/.exec(process.env.HAPTIC_PERF_DEVICE ?? "");
-type ProfileViewName = keyof typeof FEATURE_TEST_PROFILE_VIEWS;
+/** A Profile view of the main scene, or `own`: the camera the scene starts with, which any scene has. */
+type ProfileViewName = keyof typeof FEATURE_TEST_PROFILE_VIEWS | "own";
 const VIEWS = (process.env.HAPTIC_PERF_VIEWS ?? "").split(",").map((view) => view.trim())
-  .filter((view): view is ProfileViewName => view in FEATURE_TEST_PROFILE_VIEWS);
+  .filter((view): view is ProfileViewName => view === "own" || view in FEATURE_TEST_PROFILE_VIEWS);
 const GPU_PASSES = process.env.HAPTIC_PERF_GPU_PASSES === "1";
 const HOLD_MS = number("HAPTIC_PERF_HOLD_MS", 3_000, 1_000);
 type Variant = {
@@ -198,7 +204,9 @@ async function mark(page: Page, label: string, live = false): Promise<void> {
   if (!MEMORY) return;
   marks.push({ label, epochMs: Date.now(), ...(live ? { live: await glLiveObjects(page, 4 * 1024 ** 2) } : {}) });
 }
-const SCENES = (process.env.HAPTIC_PERF_SCENES ?? "main,stress")
+/** Scenes far larger than the starter's, measured as its scenes are (`render-scale-workloads.ts`). */
+const WORKLOADS = renderScaleWorkloads(process.env.HAPTIC_PERF_WORKLOADS ?? "");
+const SCENES = (process.env.HAPTIC_PERF_SCENES ?? (WORKLOADS.length ? "" : "main,stress"))
   .split(",")
   .map((scene) => scene.trim())
   .filter((scene): scene is FeatureTestSceneName => scene in FEATURE_TEST_SCENES);
@@ -259,12 +267,12 @@ async function startWithSnapshotVerification(page: Page): Promise<void> {
 /** WebGL2 calls counted by name over a window (`glCallsPerFrame`): the Material record's binds and what they replace. */
 const COUNTED_GL_CALLS = [
   "useProgram", "bindBufferBase", "bindBufferRange", "bindTexture", "bindVertexArray", "bindFramebuffer", "bufferSubData",
-  "drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced",
+  "drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced", "texParameterf", "texParameteri",
 ] as const;
 
 /**
  * The view's WebGL2 calls per drawn frame over `ms`, by name (`COUNTED_GL_CALLS`, and every `uniform*` call together as
- * `uniforms`), counted by wrappers installed for the window alone, outside the timed windows.
+ * `uniforms`; `kiloVertices` is what the draws hold), with the largest draws, counted by wrappers installed for the window alone, outside the timed windows.
  */
 async function glCallsPerFrame(page: Page, ms: number) {
   return page.evaluate(async ([names, duration]) => {
@@ -272,6 +280,14 @@ async function glCallsPerFrame(page: Page, ms: number) {
     if (!proto) return null;
     const counts: Record<string, number> = { uniforms: 0 };
     const restore: Array<() => void> = [];
+    // What the draws hold, in thousands of vertices: indices or vertices, times instances.
+    const held: Record<string, (args: number[]) => number> = {
+      drawElements: (args) => args[1]!, drawArrays: (args) => args[2]!,
+      drawElementsInstanced: (args) => args[1]! * args[4]!, drawArraysInstanced: (args) => args[2]! * args[3]!,
+    };
+    counts.kiloVertices = 0;
+    /** Vertices drawn by each distinct draw (its index or vertex count and instances), over the window. */
+    const byDraw = new Map<string, number>();
     for (const name of Object.getOwnPropertyNames(proto)) {
       const counted = (names as readonly string[]).includes(name) ? name : /^uniform(\d|Matrix)/.test(name) ? "uniforms" : null;
       // Methods only: reading an accessor (`canvas`, `drawingBufferWidth`) off the prototype throws.
@@ -280,6 +296,13 @@ async function glCallsPerFrame(page: Page, ms: number) {
       counts[counted] ??= 0;
       proto[name] = function (this: unknown, ...args: unknown[]) {
         counts[counted]! += 1;
+        const vertices = held[name];
+        if (vertices) {
+          const drawn = vertices(args as number[]) / 1000;
+          counts.kiloVertices! += drawn;
+          const key = args.filter((_, index) => index > 0).join(" ");
+          byDraw.set(`${name} ${key}`, (byDraw.get(`${name} ${key}`) ?? 0) + drawn);
+        }
         return (original as (...values: unknown[]) => unknown).apply(this, args);
       };
       restore.push(() => { proto[name] = original; });
@@ -289,7 +312,9 @@ async function glCallsPerFrame(page: Page, ms: number) {
     await new Promise((resolve) => setTimeout(resolve, duration));
     const frames = (host?.rendering()?.presentation?.drawn ?? 0) - before;
     for (const undo of restore) undo();
-    return { frames, perFrame: Object.fromEntries(Object.entries(counts).map(([name, count]) => [name, frames > 0 ? Math.round((count / frames) * 10) / 10 : null])) };
+    const largestDraws = [...byDraw].sort((a, b) => b[1] - a[1]).slice(0, 16)
+      .map(([draw, kiloVertices]) => ({ draw, kiloVertices: frames > 0 ? Math.round((kiloVertices / frames) * 10) / 10 : null }));
+    return { frames, largestDraws, perFrame: Object.fromEntries(Object.entries(counts).map(([name, count]) => [name, frames > 0 ? Math.round((count / frames) * 10) / 10 : null])) };
   }, [COUNTED_GL_CALLS, ms] as const);
 }
 
@@ -591,6 +616,9 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   if (STUB_DRAWS) await page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest!.stubWebGlDraws(false));
   const parity = LAYER_PARITY ? await layerParity(page) : null;
   const mirror = MIRROR_PARITY ? await mirrorParity(page) : null;
+  // The page's whole heap, the editor's own included: compare two counts of one workload.
+  const jsHeapMegabytes = await page.evaluate(() =>
+    Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1024 ** 2) || null);
   const liveObjects = await page.evaluate(
     () => (globalThis as unknown as PlayHost).__hapticPlayTest?.liveObjectCounts() ?? null,
   );
@@ -608,7 +636,7 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   await mark(page, "play: closed", true);
   await expect(page.getByTestId("preview-session-report")).toHaveCount(0);
   return {
-    playBootMs, overlayShownMs, sceneLoadedMs, bootTimings, settingsHoldMs, spawnableWarm, programs, windows, views, liveObjects, worldDebug, glCalls, snapshotMismatches,
+    playBootMs, overlayShownMs, sceneLoadedMs, bootTimings, settingsHoldMs, spawnableWarm, programs, windows, views, liveObjects, jsHeapMegabytes, worldDebug, glCalls, snapshotMismatches,
     ...(parity ? { layerParity: parity } : {}), ...(mirror ? { mirrorParity: mirror } : {}),
   };
 }
@@ -783,13 +811,15 @@ async function mirrorParity(page: Page) {
 }
 
 type GpuProbeReading = {
-  signature?: unknown; timers?: { id: number } & Record<string, unknown> | null; burst?: { id: number } & Record<string, unknown> | null;
+  signature?: unknown; serial?: { id: number } & Record<string, unknown> | null; timers?: { id: number } & Record<string, unknown> | null; burst?: { id: number } & Record<string, unknown> | null;
 } | null;
 const gpuProbeReading = (page: Page) =>
   page.evaluate(() => ((globalThis as unknown as PlayHost).__hapticPlayTest?.rendering()?.gpuProbe ?? null) as GpuProbeReading);
 
 /** One `gpuprobe timers` or `burst` run, once it reports. */
-async function probeRun(page: Page, action: "timers" | "burst") {
+async function probeRun(page: Page, action: "timers" | "burst" | "serial") {
+  // The last command's console may still be closing, and is then neither open nor reopened.
+  await expect(page.locator("[data-tool]")).toBeHidden();
   const before = (await gpuProbeReading(page))?.[action]?.id ?? 0;
   await runConsoleCommand(page, `gpuprobe ${action}`);
   let result: GpuProbeReading = null;
@@ -814,6 +844,8 @@ async function measureHeld(page: Page) {
   await runConsoleCommand(page, "gpuprobe off");
   const timers = GPU_PASSES ? [await probeRun(page, "timers"), await probeRun(page, "timers")] : null;
   const burst = GPU_PASSES ? await probeRun(page, "burst") : null;
+  // A frame alone on the GPU, by stage, beside a fixed synthetic load: a GPU that clocked down for a light frame runs that slower too.
+  const serial = GPU_PASSES ? await probeRun(page, "serial") : null;
   // The session's first draws so far (cumulative): consecutive steps' difference is what a step's commands first drew.
   const firstDraws = await page.evaluate(() => ((globalThis as unknown as PlayHost).__hapticPlayTest?.rendering()?.firstDraws ?? null) as unknown);
   // Counted after the timed window and probes: the wrappers cost the frame.
@@ -823,7 +855,7 @@ async function measureHeld(page: Page) {
     averageFps: window.averageFps, drawnFps: window.drawnFps, view: window.view, frameCpu: window.frameCpu.medianMs, frameDraws: window.frameDraws, drawsPerPass: window.drawsPerPass,
     cpuMsPerPass: window.cpuMsPerPass,
     width: window.rendering.width, height: window.rendering.height, settings: window.rendering.settings, signature, shadows,
-    occlusion: window.rendering.occlusion, firstDraws, timers, burst,
+    occlusion: window.rendering.occlusion, firstDraws, timers, burst, serial,
   };
 }
 
@@ -865,7 +897,7 @@ async function occlusionParity(page: Page) {
 async function measureViews(page: Page) {
   const results: Record<string, unknown> = {};
   for (const view of VIEWS) {
-    await runConsoleCommand(page, `possess "${FEATURE_TEST_PROFILE_VIEWS[view].name}"`);
+    if (view !== "own") await runConsoleCommand(page, `possess "${FEATURE_TEST_PROFILE_VIEWS[view].name}"`);
     const steps: Array<{ label: string } & Record<string, unknown>> = [{ label: "baseline", ...await measureHeld(page) }];
     if (OCCLUSION_PARITY) steps.push({ label: "occlusion parity", ...await occlusionParity(page) });
     for (const variant of VARIANTS) {
@@ -902,6 +934,19 @@ async function waitForSceneView(page: Page): Promise<void> {
   const panel = page.getByTestId("viewport-panel");
   await expect(panel).toHaveAttribute("data-scene-ready", "true", { timeout: 180_000 });
   await expect(panel).toHaveAttribute("aria-busy", "false", { timeout: 180_000 });
+}
+
+/**
+ * Reads the workload's actors from the open scene, then gives its content to FT_Lights and waits for the editor to draw
+ * it: a second workload of the same source finds the source as the starter made it.
+ */
+async function buildWorkload(page: Page, workload: (typeof WORKLOADS)[number]): Promise<void> {
+  const source = await page.evaluate(() =>
+    (globalThis as unknown as { __hapticTest: { activeSceneContent(): SerializedScene | null } }).__hapticTest.activeSceneContent());
+  if (!source) throw new Error(`No open scene to build ${workload.label} from.`);
+  if (workload.source !== "lights") await openFeatureTestScene(page, "lights", undefined, { discardUnsaved: true });
+  await setPreviewScene(page, workload.build(workload.count, source), 180_000);
+  await waitForSceneView(page);
 }
 
 test.skip(!ENABLED, "FeatureTest performance route; set HAPTIC_PERF_FEATURE_TEST=1 to run it.");
@@ -953,7 +998,7 @@ async function turnOnLargeWorldRendering(page: Page): Promise<void> {
   await expect(page.getByRole("dialog", { name: "Project Settings" })).toBeHidden();
 }
 test("FeatureTest performance route", async ({ page }, testInfo) => {
-  test.setTimeout(20 * 60_000 + SCENES.length * PLAYS * (SAMPLES * SAMPLE_MS * 2 + WARMUP_MS + SETTLE_MS + 5 * 60_000));
+  test.setTimeout(20 * 60_000 + (SCENES.length + WORKLOADS.length) * PLAYS * (SAMPLES * SAMPLE_MS * 2 + WARMUP_MS + SETTLE_MS + 5 * 60_000));
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   // A failed load reports itself on the console, not as a page error: keep the last ones for the failure message.
@@ -991,11 +1036,16 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
   const adapter = await graphicsAdapter(page);
 
   const scenes: Record<string, unknown> = {};
-  for (const scene of SCENES) {
+  const targets = [
+    ...SCENES.map((scene) => ({ scene: scene as string, open: scene, workload: null })),
+    ...WORKLOADS.map((workload) => ({ scene: workload.label, open: workload.source, workload })),
+  ];
+  for (const { scene, open, workload } of targets) {
     let step = "opening it";
     try {
       await mark(page, `${scene}: open`);
-      const { readyMs: sceneReadyMs, loadRetries } = await openFeatureTestScene(page, scene);
+      const { readyMs: sceneReadyMs, loadRetries } = await openFeatureTestScene(page, open, undefined, { discardUnsaved: workload !== null });
+      if (workload) await buildWorkload(page, workload);
       await mark(page, `${scene}: ready`);
       await page.waitForTimeout(SETTLE_MS);
       await mark(page, `${scene}: editor settled`, true);
@@ -1054,7 +1104,7 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
     viewportCss: page.viewportSize(),
     adapter,
     env: {
-      SCENES, SAMPLE_MS, SAMPLES, EDITOR_SAMPLES, WARMUP_MS, SETTLE_MS, QUALITY, FRAMECAP, LARGE_WORLD, PLAYS, COMMANDS, GPU_BUSY, STUB_DRAWS, VERIFY_SCOPED, VERIFY_DRAW_LISTS,
+      SCENES, WORKLOADS: WORKLOADS.map(({ label }) => label), SAMPLE_MS, SAMPLES, EDITOR_SAMPLES, WARMUP_MS, SETTLE_MS, QUALITY, FRAMECAP, LARGE_WORLD, PLAYS, COMMANDS, GPU_BUSY, STUB_DRAWS, VERIFY_SCOPED, VERIFY_DRAW_LISTS,
       DEVICE: DEVICE?.[0] ?? null, VIEWS, GPU_PASSES, VARIANTS, VERIFY_SNAPSHOTS,
     },
     phases: { createToInteractiveMs, bootAndCreateLongTasks, encodeWaitMs, reopenToInteractiveMs },
@@ -1068,6 +1118,6 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
   await testInfo.attach("feature-test-perf", { body, contentType: "application/json" });
   console.log(`[feature-test-perf] ${JSON.stringify(report)}`);
 
-  expect(SCENES.length).toBeGreaterThan(0);
+  expect(targets.length).toBeGreaterThan(0);
   expect(pageErrors).toEqual([]);
 });

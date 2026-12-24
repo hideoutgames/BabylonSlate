@@ -26,6 +26,7 @@ import { geometryRevision, hasOwnerNotifiedGeometry, unwatchGeometry, watchGeome
 import { activeMeshLatticeBinding, type LatticeBinding } from "./lattice-deformer-binding";
 import { isAutoLodMaster, peekAutoLodLevel } from "./model-lod";
 import { geometryBufferLayout, journalFollows, openRenderChangeReader, RenderChange, verifiesRenderChangeJournal, type RenderChangeReader } from "./render-change-journal";
+import { framePoses, heldWorldMatrix, type FramePoses } from "./settled-poses";
 import { shadowMapChanges, type ShadowChangeRegion } from "./shadow-change-journal";
 import { ShadowTileChanges } from "./shadow-tile-changes";
 import {
@@ -71,10 +72,12 @@ const CASTER_VALUES = [
 ];
 
 /**
- * Every this many frames the full walk follows the journal's: a change the journal missed is found within that many
- * frames and counted (`ShadowJournalDiagnostics.heals`), never kept for good.
+ * After each journal walk, one caster in this many is walked in full, in turn: a change the journal missed is found
+ * within that many frames and counted (`ShadowJournalDiagnostics.heals`), never kept for good. The first one found has
+ * the whole full walk follow at once. (Every caster in one frame in this many, as before, was a stutter twice a second
+ * in a Scene of thousands: the walk, and each stage reading every caster again behind it.)
  */
-const FULL_WALK_INTERVAL = 32;
+export const FULL_WALK_INTERVAL = 32;
 
 /** At most this many names of missed kinds are kept (`ShadowJournalDiagnostics.missedKinds`). */
 const MAX_MISSED_KINDS = 8;
@@ -344,8 +347,9 @@ export class ShadowMapRefresh {
   private readerScene: Scene | null = null;
   /** The Scene's default Material the last walk gave a caster without one; a replacement walks every caster. */
   private defaultMaterial: Material | null = null;
-  /** Journal walks since the last full walk. */
-  private sinceFull = 0;
+  /** Whose turn it is to be walked in full (`checkShare`), and whether a stage asked for the whole full walk (`noteStale`). */
+  private turn = 0;
+  private stale = false;
   /** A full walk is running: kept answers (which buffers are updatable) are read again and compared. */
   private uncached = false;
   /** Kept answers a full walk found stale. */
@@ -389,8 +393,6 @@ export class ShadowMapRefresh {
   private readonly tileAreas: (CascadeArea | null)[] = [];
   /** Per cascaded map, each cascade's casters as it last read them (`trackCascades`). */
   private readonly cascadeCasters = new WeakMap<RenderTargetTexture, Snapshot[]>();
-  /** Scratch for a full walk after a journal walk: each automatic-LOD caster's level as the journal walk found it. */
-  private readonly lodCheck = new Map<AbstractMesh, number>();
   private readonly stats: ShadowJournalDiagnostics = {
     walks: 0, casters: 0, visited: 0, moved: 0, polledSources: 0, polledMaterials: 0, sourceChanges: 0, cacheChecks: 0,
     bufferChecks: 0, localVisited: 0, localScans: 0, cascadeSkips: 0, prepared: 0, prepareScans: 0, fullWalks: 0, heals: 0,
@@ -436,6 +438,8 @@ export class ShadowMapRefresh {
    * `applyLocal` found of its live casters, and the region a sweep adds to.
    */
   private pollScene: Scene | null = null;
+  /** While `collect` lists the casters: what the frame's mesh loop left of their world matrices (`framePoses`). */
+  private posed: FramePoses | null = null;
   private collectWalk = 0;
   private collectEverything = false;
   private collectKept = 0;
@@ -575,8 +579,8 @@ export class ShadowMapRefresh {
 
   /**
    * Whether this frame's caster walk also ran the full path: then each later stage reads every caster as well, and
-   * counts what it kept that the full read disagrees with (`noteStageMiss`); "verify" while verifying, "heal" in the
-   * periodic check. Null otherwise.
+   * counts what it kept that the full read disagrees with (`noteStageMiss`); "verify" while verifying, "heal" once a
+   * rotating check found a change nothing named. Null otherwise.
    */
   stageCheck(): "verify" | "heal" | null {
     return this.check;
@@ -587,6 +591,17 @@ export class ShadowMapRefresh {
     if (!count || !this.check) return;
     if (this.check === "verify") this.stats.mismatches += count;
     else this.stats.heals += count;
+    this.noteMissed(kind);
+  }
+
+  /**
+   * Counts answers a stage's own rotating check found changed with nothing having named them, under `kind`: the next
+   * walk is followed by the full one, and each stage reads every caster again.
+   */
+  noteStale(kind: string, count: number): void {
+    if (!count) return;
+    this.stale = true;
+    this.stats.heals += count;
     this.noteMissed(kind);
   }
 
@@ -604,7 +619,7 @@ export class ShadowMapRefresh {
    * The frame's caster walk. It walks (`walkCaster`, the one reading of what a caster's shadow depends on) only the
    * casters something may have changed since their last walk, as the Scene's change journal and a few polls tell:
    * - its world matrix: every caster is asked for it (`computeWorldMatrix`), because Babylon recomputes a child of a
-   *   moved ancestor only when asked, and its matrix object or `updateFlag` is compared (a frozen matrix an owner
+   *   moved ancestor only when asked (a frame's mesh loop has just asked the shown ones, `framePoses`), and its matrix object or `updateFlag` is compared (a frozen matrix an owner
    *   rewrites in place has no other write point);
    * - enabled, visibility and Material writes, its own or an ancestor's: the journal (`render-change-journal.ts`);
    * - billboard mode, infinite distance, an instance's lattice cage and the automatic-LOD masters: read per caster,
@@ -613,7 +628,8 @@ export class ShadowMapRefresh {
    *   since parts, thin-instance buffers, levels of detail, render observers, buffer updatability and Material depth,
    *   culling and transparency state have no write point; a change walks every caster using it;
    * - a new caster, a replaced default Material, or a journal this reader fell behind on: every caster.
-   * Every `FULL_WALK_INTERVAL`th walk, and each while verifying (`verifyRenderChangeJournal`), the full walk follows and
+   * A rotating share of the casters is then walked in full (`checkShare`). Where that, or a stage's own check, found a
+   * change nothing named, and after each walk while verifying (`verifyRenderChangeJournal`), the full walk follows and
    * counts what it still found changed (`journalDiagnostics`).
    */
   syncCasters(scene: Scene, meshes: ReadonlySet<AbstractMesh>): void {
@@ -621,15 +637,52 @@ export class ShadowMapRefresh {
     this.walkCasters(scene, meshes, true);
     const verifying = verifiesRenderChangeJournal();
     this.check = null;
-    if (verifying || ++this.sinceFull >= FULL_WALK_INTERVAL) {
+    const found = verifying ? 0 : this.checkShare(scene);
+    this.stats.heals += found;
+    if (verifying || found || this.stale) {
       this.check = verifying ? "verify" : "heal";
-      this.sinceFull = 0;
+      this.stale = false;
       this.stats.fullWalks++;
       const missed = this.walkCasters(scene, meshes, false);
       if (verifying) this.stats.mismatches += missed;
       else this.stats.heals += missed;
     }
     this.syncScene(scene);
+  }
+
+  /**
+   * Walks the casters whose turn it is in full; how many were changed with nothing having named them. Its reads are not
+   * the walk's, so the walk's counts leave them out.
+   */
+  private checkShare(scene: Scene): number {
+    const order = this.order, turn = this.turn = (this.turn + 1) % FULL_WALK_INTERVAL;
+    // The journal walk just before walked every caster.
+    if (turn >= order.length || this.readerFresh) return 0;
+    const { cacheChecks, bufferChecks } = this.stats;
+    const walk = ++this.walk, stale = this.staleCaches;
+    let missed = 0;
+    this.uncached = true;
+    for (let index = turn; index < order.length; index += FULL_WALK_INTERVAL) if (this.misses(scene, order[index]!, walk)) missed++;
+    this.uncached = false;
+    this.stats.cacheChecks = cacheChecks;
+    this.stats.bufferChecks = bufferChecks;
+    return missed + this.staleCaches - stale;
+  }
+
+  /** Walks a caster the journal walk left as it was, or just walked, in full: whether that found a change, which it names and logs. */
+  private misses(scene: Scene, record: Caster, walk: number): boolean {
+    const mesh = record.mesh, revision = record.revision, level = this.lodLevels.get(mesh);
+    const flags = +record.shown | (+record.safe << 1) | (+record.unsafe << 2) | (+record.bounded << 3);
+    if (level !== undefined) this.lodLevels.delete(mesh);
+    const first = this.walkCaster(scene, record, walk);
+    let kind: string | null = null;
+    if (record.revision !== revision) kind = CASTER_VALUES[first] ?? "transform";
+    else if (flags !== (+record.shown | (+record.safe << 1) | (+record.unsafe << 2) | (+record.bounded << 3))) kind = "flags";
+    else if (level !== this.lodLevels.get(mesh)) kind = "lodLevel";
+    if (!kind) return false;
+    this.noteMissed(kind);
+    this.logChange(record);
+    return true;
   }
 
   /** The Scene's change journal reader; `readerFresh` says whether this call opened it. */
@@ -659,12 +712,8 @@ export class ShadowMapRefresh {
     this.uncached = !journal;
     const stale = this.staleCaches;
     const stats = this.stats;
-    // The levels as the journal walk left them, to compare.
-    const lodCheck = this.lodCheck;
-    // An empty Map is left as it is: clearing one makes it a new table.
-    if (lodCheck.size) lodCheck.clear();
-    if (!journal) for (const [mesh, level] of this.lodLevels) lodCheck.set(mesh, level);
-    if (this.lodLevels.size) this.lodLevels.clear();
+    // A full walk compares each level with the one the journal walk left (`misses`).
+    if (journal && this.lodLevels.size) this.lodLevels.clear();
     let everything = !journal;
     if (journal) {
       const reader = this.readerFor(scene);
@@ -687,9 +736,9 @@ export class ShadowMapRefresh {
       stats.walks++;
       stats.casters += meshes.size;
       // Asking every caster for its world matrix below notes recomputed ones; the drain after it reads those too.
-      this.collect(meshes, walk, everything);
+      this.collect(scene, meshes, walk, everything);
       if (!reader.drain(this.markDirty)) everything = true;
-    } else this.collect(meshes, walk, true);
+    } else this.collect(scene, meshes, walk, true);
     let visited = 0, moved = 0, missed = 0;
     const order = this.order;
     for (let index = 0; index < order.length; index++) {
@@ -710,18 +759,7 @@ export class ShadowMapRefresh {
         this.logChange(record);
         continue;
       }
-      const revision = record.revision;
-      const flags = +record.shown | (+record.safe << 1) | (+record.unsafe << 2) | (+record.bounded << 3);
-      const first = this.walkCaster(scene, record, walk);
-      let kind: string | null = null;
-      if (record.revision !== revision) kind = CASTER_VALUES[first] ?? "transform";
-      else if (flags !== (+record.shown | (+record.safe << 1) | (+record.unsafe << 2) | (+record.bounded << 3))) kind = "flags";
-      else if (lodCheck.get(mesh) !== this.lodLevels.get(mesh)) kind = "lodLevel";
-      if (kind) {
-        missed++;
-        this.noteMissed(kind);
-        this.logChange(record);
-      }
+      if (this.misses(scene, record, walk)) missed++;
     }
     if (journal) {
       stats.visited += visited;
@@ -740,7 +778,7 @@ export class ShadowMapRefresh {
    * Lists the walk's casters in order (new ones made) and asks each for its world matrix, marking the casters a poll
    * finds changed (`syncCasters`); drops the casters `meshes` no longer holds.
    */
-  private collect(meshes: ReadonlySet<AbstractMesh>, walk: number, everything: boolean): void {
+  private collect(scene: Scene, meshes: ReadonlySet<AbstractMesh>, walk: number, everything: boolean): void {
     const before = this.casters.size;
     this.collectWalk = walk;
     this.collectEverything = everything;
@@ -748,7 +786,9 @@ export class ShadowMapRefresh {
     this.collected = 0;
     // `forEach` visits each mesh without an iterator result each. The order is written over in place, and shortened
     // after: emptied first, its storage would be made again as it grew.
+    this.posed = framePoses(scene);
     meshes.forEach(this.collectMesh);
+    this.posed = null;
     this.order.length = this.collected;
     if (this.collectKept === before) return;
     // Removed casters leave each map's in-range list, which refreshes that map.
@@ -806,7 +846,8 @@ export class ShadowMapRefresh {
     }
     record.seen = walk;
     this.order[this.collected++] = record;
-    const world = mesh.computeWorldMatrix();
+    // The frame's mesh loop has computed every shown caster's matrix that changed; a hidden one is asked, as outside a frame.
+    const world = kept && record.shown && this.posed && !this.posed.restless.has(mesh) ? heldWorldMatrix(mesh) : mesh.computeWorldMatrix();
     record.pendingWorld = world;
     if (record.sourceShared) record.sourceShared.used = walk;
     if (record.materialShared) record.materialShared.used = walk;

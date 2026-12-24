@@ -1,3 +1,4 @@
+import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
@@ -7,6 +8,7 @@ import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { FactorGradient } from "@babylonjs/core/Misc/gradients";
 import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
@@ -214,6 +216,19 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
     return drawn;
   }
 
+  /** Takes this frame's simulation step without drawing, unless a draw of the frame took it (`stepGpuParticles`). */
+  step(): void {
+    const frame = this.getScene()!.getFrameId();
+    if (this.paused || frame === this.steppedFrame) return;
+    const internals = this as unknown as { _currentRenderId: number };
+    const renderId = internals._currentRenderId;
+    super.render(false, true);
+    if (internals._currentRenderId === renderId) return;
+    this.steppedFrame = frame;
+    // The step is no draw: the first one of the frame may carry this render id.
+    internals._currentRenderId = renderId;
+  }
+
   /**
    * Babylon 9.40 creates the instanced wireframe index buffer with the system (and again on a context restore) and
    * never releases it: without this every GPU system a Play built kept one index buffer for the Engine's life.
@@ -254,6 +269,28 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
     for (const family of FACTOR_GRADIENTS) internals._refreshFactorGradient(family.list(this), family.texture);
     this._recreateUpdateEffect();
   }
+}
+
+/**
+ * Takes the frame's simulation step of every GPU system `camera`'s view draws, before its passes: each is a transform
+ * feedback draw, which Babylon issues between the systems' own draws. In the middle of the object pass, that can end the
+ * pass on a tile-based GPU, which then stores and loads its multisampled targets again for every system (over ANGLE's
+ * Metal backend the pass's timer query fell a hundredfold once the steps left it). The draws show the stepped buffers, as a second draw of a frame does. A system the view does not draw is not
+ * stepped: `listed` is the view's list, and Babylon draws a system only with its emitter in it (`_renderParticles`).
+ */
+export function stepGpuParticles(scene: Scene, camera: Camera, listed: readonly AbstractMesh[] | null): void {
+  if (!scene.particlesEnabled || !listed) return;
+  const emitters = new Set<unknown>();
+  const drawn: OwnedGPUParticleSystem[] = [];
+  for (const system of scene.particleSystems) {
+    if (!(system instanceof OwnedGPUParticleSystem) || !system.isStarted() || !system.emitter || (camera.layerMask & system.layerMask) === 0) continue;
+    drawn.push(system);
+    emitters.add(system.emitter);
+  }
+  if (!drawn.length) return;
+  const shown = new Set<unknown>();
+  for (const mesh of listed) if (emitters.has(mesh)) shown.add(mesh);
+  for (const system of drawn) if (!(system.emitter as { position?: unknown }).position || shown.has(system.emitter)) system.step();
 }
 
 /** Read on the draw observable, after Babylon has submitted this GPU update. */

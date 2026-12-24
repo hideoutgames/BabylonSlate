@@ -76,6 +76,8 @@ import { hasRevealPending, isRevealPending, revealRound } from "./reveal-pending
 import { withFirstDrawRound } from "./variant-first-draws";
 import { LogicalGeometryTask } from "./framegraph-logical-buffers";
 import { attachLeanPreparation, leanPreparationDiagnostics } from "./lean-render-preparation";
+import { computeOnlyUnsettledPoses } from "./settled-poses";
+import { stepGpuParticles } from "./particle-system-factory";
 import { SCENE_PREPARATION_CEILING_MS, SCENE_THREAD_HELD_BUDGET_MS } from "./stall-deadline";
 import { whenPresentationFenceClear } from "./presented-frame";
 import {
@@ -279,7 +281,7 @@ const writesColourOnly = (material: Material | null): boolean => {
  * What a spatial geometry pass draws of a view's culled meshes: everything but editor and Play helper visuals, and the
  * Scene Layer visuals of a layer's editor view (Text and User Interface Materials), which write no geometry targets.
  */
-const isWorldMesh = (mesh: AbstractMesh): boolean => !isEditorHelperMesh(mesh) && !writesColourOnly(mesh.material) && !atmosphereSkyOf(mesh);
+const isWorldMesh = (mesh: AbstractMesh): boolean => !isEditorHelperMesh(mesh) && !writesColourOnly(mesh.material) && (mesh.isAnInstance || !atmosphereSkyOf(mesh));
 /** What a spatial geometry pass seeded from the scene's depth draws of them: the meshes that depth lacks. */
 const isWorldMeshSceneDepthLacks = (mesh: AbstractMesh): boolean => isWorldMesh(mesh) && !writesSceneDepth(mesh);
 const isShown = (mesh: AbstractMesh): boolean => !isRevealPending(mesh);
@@ -321,12 +323,21 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
     });
   }
 
-  /** The whole cull is the `cull` pass: Babylon's frustum cull, the hidden-mesh and occlusion filters, the world list. */
+  /**
+   * The whole cull is the `cull` pass: Babylon's frustum cull, the hidden-mesh and occlusion filters, the world list.
+   * The GPU particle systems whose emitter it kept then take the frame's step, before any pass that draws them.
+   */
   override _execute(): void {
     const engine = this.camera.getEngine();
     enterDrawPass(engine, "cull");
     try {
       this.cullFrame();
+    } finally {
+      leaveDrawPass(engine);
+    }
+    enterDrawPass(engine, "particles");
+    try {
+      stepGpuParticles(this.camera.getScene(), this.camera, this.outputObjectList.meshes);
     } finally {
       leaveDrawPass(engine);
     }
@@ -2043,6 +2054,7 @@ export class ForwardSceneFrameGraph {
         this.cull.retained = this.cull.drawList ? null : this.frustumCull ?? null;
         this.observeDrawPasses();
         if (this.leanPreparation) {
+          computeOnlyUnsettledPoses(scene);
           // The water split's opaque pass draws through the objects' renderer; its transparent pass keeps Babylon's.
           for (const task of this.graph.tasks) {
             if (task === this.objects) attachLeanPreparation(this.objects.objectRenderer, "objects");
