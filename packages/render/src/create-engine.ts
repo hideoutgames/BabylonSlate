@@ -419,6 +419,11 @@ const FRAME_PHASE_LEASE_FRAMES = 600;
  */
 const RESTORED_CONTEXT_SETTLE_MS = 5000;
 /**
+ * The most of that wait one frame counts for, in milliseconds. A slow device's first restored frames take seconds each,
+ * and a hidden page draws none: neither shows what the next frames bring back.
+ */
+const RESTORED_FRAME_MAX_MS = 250;
+/**
  * A compile hold (`onCompileHold`) pauses Play only once the view has held its image this long, so a
  * brief wait costs no stop; the release is immediate.
  */
@@ -595,10 +600,11 @@ function initializeEngine(
   let contextLost = false;
   /**
    * While what a restored graphics context lost comes back over several frames (a layer's graph, a decal's program, a
-   * Reflection Probe's capture): the frame clock at the last drawn frame that found a program compiling or left a layer
-   * out, Infinity before the first one. A paused view draws on until `RESTORED_CONTEXT_SETTLE_MS` after it; null otherwise.
+   * Reflection Probe's capture): the time drawn since the last frame that found a program compiling or left a layer out,
+   * a frame counting for at most `RESTORED_FRAME_MAX_MS`, and the frame clock at the last drawn frame (null before the
+   * first). A paused view draws on until `RESTORED_CONTEXT_SETTLE_MS` passed so; null otherwise.
    */
-  let restoredSettling: number | null = null;
+  let restoredSettling: { drawnMs: number; lastFrame: number | null } | null = null;
   let loadGeneration = 0;
   /** The generations a context loss began: a load of the generation before one ended because of that loss. */
   const contextLossGenerations = new Set<number>();
@@ -3258,8 +3264,11 @@ function initializeEngine(
     copyLayerFrameStats(sceneLayerCompositor && !layersHidden ? sceneLayerCompositor.frameStats : NO_LAYER_FRAME, layerFrame);
     scheduler.noteRendered(frameStart, performance.now());
     if (restoredSettling !== null) {
-      if (restoredSettling > frameStart || !everyLayerDraws || pendingDriverEffects(engine).length > 0) restoredSettling = frameStart;
-      if (frameStart - restoredSettling >= RESTORED_CONTEXT_SETTLE_MS) restoredSettling = null;
+      const { lastFrame } = restoredSettling;
+      restoredSettling.lastFrame = frameStart;
+      if (lastFrame === null || !everyLayerDraws || pendingDriverEffects(engine).length > 0) restoredSettling.drawnMs = 0;
+      else restoredSettling.drawnMs += Math.min(frameStart - lastFrame, RESTORED_FRAME_MAX_MS);
+      if (restoredSettling.drawnMs >= RESTORED_CONTEXT_SETTLE_MS) restoredSettling = null;
       else requestRestoredFrame();
     }
     // After `noteRendered`, so camera motion counts as activity (Half Rate When Idle) though the frame drew it.
@@ -3408,7 +3417,7 @@ function initializeEngine(
     // Releasing the shared cache here destroys those newly restored resources
     // and leaves other live clients holding disposed wrappers.
     scheduler.invalidate("manual");
-    restoredSettling = Infinity;
+    restoredSettling = { drawnMs: 0, lastFrame: null };
     requestRestoredFrame();
   });
   onRollback(() => engine.onContextRestoredObservable.remove(contextRestoredObserver));
