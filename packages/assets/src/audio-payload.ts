@@ -7,6 +7,10 @@ export const AUDIO_OCCUPANCY_GRID_MAX_Y = 24;
 export const AUDIO_OCCUPANCY_GRID_MAX_Z = 16;
 /** The reverb bake's voxel edge (2 m). */
 export const AUDIO_VOXEL_SIZE = 2 * UNITS_PER_METRE;
+/** How many small cells a voxel with a slanted surface is split into along X, Y and Z: 50 × 33 × 50 cm of a 2 m voxel. */
+export const AUDIO_FINE_CELLS = [4, 6, 4] as const;
+/** The most voxels a chunk holds the small cells of, which keeps the largest grid within the chunk's 64 KiB. */
+export const AUDIO_MAX_FINE_VOXELS = 2_800;
 export const AUDIO_MAX_PROBES = 32;
 export const AUDIO_BAKE_WORKER_TIMEOUT_MS = 8_000;
 export const AUDIO_GEOMETRY_COLLECT_SLICE = 8;

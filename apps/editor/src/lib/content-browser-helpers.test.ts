@@ -3,9 +3,8 @@ import type { IndexedAsset } from "@haptic/assets";
 import { AssetRegistry, createDefaultMigrationRegistry, encodeAssetDocument, projectContentRoot } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
-import { createDefaultWaterDefinition, createSceneStreamingActor, labelFromPath, type SerializedComponent, type SerializedGraph, type SerializedScene } from "@haptic/core";
+import { createDefaultWaterDefinition, createSceneStreamingActor, labelFromPath, type SerializedGraph, type SerializedScene } from "@haptic/core";
 import { mergedPrefabComponentsForClass } from "./prefab-instance-sync";
-import { prefabComponentsFromGraph } from "./prefab-preview";
 import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { createDefaultMaterialDocument, createWaterMaterialDocument } from "@haptic/shader-graph";
 import {
@@ -20,7 +19,6 @@ import {
   isContentBrowserEmptyGridDoubleClickTarget,
   buildNewAssetResult,
   openScenePhysicsWorld,
-  openSceneViewportMode,
   classDocumentShowsPrefab,
   contentBrowserSelectionMoves,
   contentBrowserTreeDropMoves,
@@ -1240,29 +1238,12 @@ describe("content-browser-helpers", () => {
     },
   );
 
-  it.each([
-    { mode: undefined, meshKinds: ["box"] },
-    { mode: "3d" as const, meshKinds: ["box"] },
-    { mode: "2d" as const, meshKinds: [] },
-  ])("starts a new Prefab with $meshKinds mesh kinds for viewport mode $mode", ({ mode, meshKinds }) => {
-    const prefab = buildNewAssetResult({ type: "Prefab", name: "Crate", guid: "crate", parentClass: null, viewportMode: mode });
-    const components = prefab.payload.components as Array<{ properties: { meshKind?: string } }>;
-    expect(components.map((component) => component.properties.meshKind)).toEqual(meshKinds);
-  });
-
-  it.each([
-    { mode: undefined, meshKinds: ["box"] },
-    { mode: "3d" as const, meshKinds: ["box"] },
-    { mode: "2d" as const, meshKinds: [] },
-  ])("shows a new Actor Class in viewport mode $mode with what Spawn Actor gives it: $meshKinds", ({ mode, meshKinds }) => {
-    const graph = buildNewAssetResult({ type: "Class", name: "Mover", guid: "mover", parentClass: "Actor", viewportMode: mode })
-      .payload as unknown as SerializedGraph;
-    const kinds = (components: readonly SerializedComponent[] | null) =>
-      components?.map((component) => component.properties.meshKind) ?? null;
+  it("starts a new Prefab and a new Actor Class empty, as an Empty Actor is placed", () => {
+    expect(buildNewAssetResult({ type: "Prefab", name: "Crate", guid: "crate", parentClass: null }).payload.components).toEqual([]);
+    const graph = buildNewAssetResult({ type: "Class", name: "Mover", guid: "mover", parentClass: "Actor" }).payload as unknown as SerializedGraph;
     // The Class tab's components, and the template the compiler hands Play's Spawn Actor.
-    expect(kinds(prefabComponentsFromGraph(graph))).toEqual(meshKinds);
-    expect(kinds(mergedPrefabComponentsForClass({ classId: "Mover", parentOf: (id) => (id === "Mover" ? "Actor" : null), graphs: { Mover: graph } })))
-      .toEqual(meshKinds);
+    expect(graph.components).toEqual([]);
+    expect(mergedPrefabComponentsForClass({ classId: "Mover", parentOf: (id) => (id === "Mover" ? "Actor" : null), graphs: { Mover: graph } })).toEqual([]);
   });
 
   it("authors no components on a new Class that inherits a parent Class's, or that is no world Actor", () => {
@@ -1292,21 +1273,7 @@ describe("content-browser-helpers", () => {
     expect(stored.settings.environmentColor).toEqual([0, 0, 0]);
   });
 
-  it("takes the new-content viewport mode from the active Scene or Scene Layer tab", () => {
-    const tab = (id: string, kind: string, viewportMode?: string) => ({ id, ref: { kind }, content: viewportMode ? { viewportMode } : null });
-    const scene2d = tab("scene-2d", "scene", "2d");
-    const scene3d = tab("scene-3d", "scene", "3d");
-    const layer = tab("hud", "scene-layer", "2d");
-    const graph = tab("class", "graph");
-    expect(openSceneViewportMode([scene3d, scene2d], "scene-2d")).toBe("2d");
-    expect(openSceneViewportMode([scene2d, scene3d], "scene-3d")).toBe("3d");
-    expect(openSceneViewportMode([scene3d, layer], "hud")).toBe("2d");
-    // A Class tab is not a Scene: the first open Scene decides.
-    expect(openSceneViewportMode([graph, scene2d, scene3d], "class")).toBe("2d");
-    expect(openSceneViewportMode([graph], "class")).toBe("3d");
-  });
-
-  it("takes the new-content Physics World from the same tab", () => {
+  it("takes the new-content Physics World from the active Scene or Scene Layer tab", () => {
     const tab = (id: string, kind: string, physicsWorld?: string) => ({ id, ref: { kind }, content: physicsWorld ? { settings: { physicsWorld } } : null });
     const flat = tab("flat", "scene", "2d");
     const deep = tab("deep", "scene", "3d");

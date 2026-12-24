@@ -66,7 +66,7 @@ export function useLinkedScale(): LinkedScale {
       void updateSettings((settings) => {
         const rest = settings.linkedScaleKeys.filter((key) => !changed.includes(key));
         settings.linkedScaleKeys = linked ? [...rest, ...changed] : rest;
-      }).catch((error) => console.warn("Could not remember the Scale link:", error));
+      });
     };
     return {
       isLinked: (key) => linkedKeys.has(key),

@@ -11,10 +11,11 @@ import {
   type CameraShakeCurves,
   type CameraShakePayload,
 } from "@haptic/core";
-import { createCameraShakePreviewScene, createMaterialPreviewPresenter } from "@haptic/render";
+import { createCameraShakePreviewScene } from "@haptic/render";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useOptionalPlay } from "../context/play-context";
+import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import { asRecord } from "../lib/as-record";
 import { CAMERA_SHAKE_CURVE_FIELDS, cameraShakeDetailRows, type CameraShakeCurveField } from "../lib/camera-shake-rows";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
@@ -97,6 +98,7 @@ export function CameraShakePreviewPanel(props: IDockviewPanelProps) {
   const activeRef = useRef(active);
   activeRef.current = active;
   const loopRef = useRef<PreviewFrameLoop | null>(null);
+  const presenterRef = useRef<ReturnType<typeof createEditorPreviewPresenter> | null>(null);
   const { shake } = useCameraShakeDocument();
   const { assetRegistry } = useRegistryState();
   const entries = (assetRegistry?.list() ?? []) as readonly RegistryEntry[];
@@ -117,10 +119,10 @@ export function CameraShakePreviewPanel(props: IDockviewPanelProps) {
     if (!canvas || !engine) return;
     const overlay = watchBlockingEditorOverlay();
     let host: ReturnType<typeof createCameraShakePreviewScene> | null = null;
-    let presenter: ReturnType<typeof createMaterialPreviewPresenter> | null = null;
+    let presenter: ReturnType<typeof createEditorPreviewPresenter> | null = null;
     try {
       host = createCameraShakePreviewScene(engine);
-      presenter = createMaterialPreviewPresenter(host, canvas, {
+      presenter = createEditorPreviewPresenter(host, canvas, {
         staticContent: true,
         animating: () => clock.current !== null,
         suspended: overlay.isOpen,
@@ -137,7 +139,7 @@ export function CameraShakePreviewPanel(props: IDockviewPanelProps) {
       return;
     }
     const scene = host;
-    const view = presenter;
+    const view = presenterRef.current = presenter;
     const tick = () => {
       const running = clock.current;
       if (!running) scene.setOffset(null);
@@ -153,7 +155,7 @@ export function CameraShakePreviewPanel(props: IDockviewPanelProps) {
           setPlaying(false);
         } else scene.setOffset(sampleCameraShake(current, running, 1, curves));
       }
-      view.present({ force: running !== null });
+      view.present({ motion: running !== null });
     };
     // A playing shake holds while the loop is paused: its time starts again from the resuming frame.
     const resume = () => {
@@ -167,6 +169,7 @@ export function CameraShakePreviewPanel(props: IDockviewPanelProps) {
       if (loopRef.current === loop) loopRef.current = null;
       overlay.dispose();
       view.dispose();
+      presenterRef.current = null;
       scene.dispose();
     };
   }, [engine]);
@@ -176,6 +179,7 @@ export function CameraShakePreviewPanel(props: IDockviewPanelProps) {
   const start = () => {
     clock.current = { time: 0, stoppingAt: null, seed: Math.floor(Math.random() * 0x7fffffff), last: performance.now() };
     setPlaying(true);
+    presenterRef.current?.present({ force: true });
   };
   const stop = () => {
     const running = clock.current;

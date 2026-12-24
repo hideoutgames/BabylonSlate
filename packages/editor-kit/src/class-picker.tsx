@@ -9,7 +9,7 @@ import {
   SearchDialog,
   type SearchDialogItem,
 } from "./search-dialog";
-import { TypeVisualIcon, resolveTypeVisual } from "./type-visuals";
+import { classSearchItem } from "./class-search-item";
 import { useAssetCreate, type ClassCreateOptions } from "./asset-create-context";
 import { usePickerCreate } from "./use-picker-create";
 
@@ -73,23 +73,13 @@ export function ClassPicker({
     open,
     onOpenChange,
     onPick,
+    onPicked: api?.openCreated,
   });
   const items = useMemo<SearchDialogItem[]>(() => {
     const rows: SearchDialogItem[] = classes.map((entry) => ({
-      id: entry.id,
-      label: entry.name,
-      description: entry.classId ?? "Class",
-      ...(entry.keywords ? { keywords: entry.keywords } : {}),
+      description: "Class",
+      ...classSearchItem(entry),
       group: [entry.group, entry.description].filter(Boolean).join(" "),
-      leading: (
-        <TypeVisualIcon
-          visual={resolveTypeVisual({
-            classId: entry.id,
-            ...(entry.ancestry ? { ancestry: [...entry.ancestry] } : {}),
-            family: "class",
-          })}
-        />
-      ),
     }));
     const baseName = classes.find((entry) => entry.id === base)?.name ?? base;
     const createRows: SearchDialogItem[] = createClass

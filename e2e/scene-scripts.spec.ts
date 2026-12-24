@@ -67,13 +67,13 @@ test.describe("Scene scripts", () => {
     await expect(page.getByTestId("graph-panel")).toHaveCount(0);
   });
 
-  test("gives a SceneLayerActor Prefab no starter box, a fixed Root and a Frame menu", async ({ page }, testInfo) => {
+  test("gives a new SceneLayerActor Prefab no components, a fixed Root and a Frame menu", async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await openMinimalTestProject(page, await projectWithHudItem());
     await openAssetFromBrowser(page, HUD_ITEM_FILE);
     await page.locator(".dv-tab").filter({ hasText: "Prefab" }).click();
     await expect(page.getByTestId("prefab-viewport-panel")).toBeVisible();
-    // Only the Prefab Root: no starter Box component.
+    // Only the Prefab Root.
     await expect(page.getByTestId("actor-prefab-panel").getByRole("treeitem")).toHaveCount(1);
 
     const frame = page.getByTestId("prefab-frame");

@@ -1,6 +1,6 @@
 import type { SerializedGraph } from "@haptic/core";
 import { formatEventMemberName, formatEventTitle } from "@haptic/editor-kit";
-import type { GraphPasteElements, GraphPasteResult } from "@haptic/graph-ui";
+import type { GraphPasteElements, GraphPasteResult, PaletteNode } from "@haptic/graph-ui";
 import { isEventEntryNodeType, singletonEventKey } from "@haptic/scripting";
 import { scriptGraphTakesNode } from "../services/script-palette";
 import type { ScriptPaletteOptions } from "../services/script-palette-members";
@@ -36,6 +36,15 @@ function pastedTitle(node: PasteNode, typeId: string): string {
   return typeof node.data.title === "string" && node.data.title
     ? node.data.title
     : formatEventTitle(typeId.replace(/^.*\./, ""));
+}
+
+/** The node of `current` that is the event an Add Node row adds, when a graph holds that event once (`singletonEventKey`). */
+export function placedEventNode(row: PaletteNode, current: GraphPasteElements): PasteNode | undefined {
+  const key = singletonEventKey({ typeId: row.nodeType ?? row.id, properties: row.defaultData ?? {} }, false);
+  if (key === undefined) return undefined;
+  const wired = bindingWiredNodes(current.edges);
+  return current.nodes.find((node) =>
+    singletonEventKey({ typeId: canvasTypeId(node), properties: node.data }, wired.has(node.id)) === key);
 }
 
 /**

@@ -4,7 +4,10 @@ import { documentId, type DocumentRef, type SerializedGraph } from "@haptic/core
 import { createProjectAsset } from "../lib/create-project-asset";
 import { installMemoryOpfs, unmountDocumentProvider } from "../testing/real-document-provider";
 import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/document-state-probe";
-import { DocumentProvider, useDocumentActions, type DocumentActions } from "./document-context";
+import { SourceControlService } from "../services/source-control-service";
+import { enumSwitchCasePinId } from "@haptic/scripting";
+import { selectOptionPinId } from "@haptic/scripting-nodes";
+import { DocumentProvider, useDocumentActions, useEditorShellState, type DocumentActions } from "./document-context";
 
 // Stand-ins shared by real-provider tests: see ../testing/real-document-provider.
 const provider = vi.hoisted(() => () => import("../testing/real-document-provider"));
@@ -29,11 +32,12 @@ vi.mock("@haptic/render/scene-load-readiness", async (importOriginal) => ({
   waitForSceneLoadingPaint: async () => {},
 }));
 
-const seen: { actions: DocumentActions | null; documents: DocumentStateProbe | null } = { actions: null, documents: null };
+const seen: { actions: DocumentActions | null; documents: DocumentStateProbe | null; notice: unknown } = { actions: null, documents: null, notice: null };
 
 function Probe() {
   seen.actions = useDocumentActions();
   seen.documents = useDocumentStateProbe();
+  seen.notice = useEditorShellState().undoHistoryNotice;
   return null;
 }
 
@@ -69,6 +73,15 @@ async function foreground(): Promise<void> {
 
 type Variable = { id: string; name: string; defaultValue?: unknown };
 const variable = (graph: SerializedGraph, id: string) => (graph.members as Variable[] | undefined)?.find((member) => member.id === id)?.defaultValue;
+
+const members = (id: string) => content<{ members: unknown[] }>(id).members;
+
+/** Undo of a delete that changed other files: it runs after their writes. */
+async function undo(settled: () => void): Promise<void> {
+  act(() => seen.actions!.undoActiveDocument());
+  await waitFor(settled);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+}
 
 const RED = { id: "m-red", name: "Red", value: 0 };
 const BLUE = { id: "m-blue", name: "Blue", value: 1 };
@@ -115,7 +128,10 @@ async function openProject() {
   expect(await act(() => actions.saveAll())).toBe("saved");
   act(() => actions.closeDocument(ids.villain));
   act(() => actions.setActiveDocument(ids.colors));
-  return { actions, ids, enumGuid, paths: { colors: colors.path, hero: hero.path, villain: villain.path } };
+  const removeBlue = () => actions.deleteTypeMember({
+    typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Blue", change: { kind: "removeEnumMember", memberId: BLUE.id, replacement: RED.id },
+  });
+  return { actions, ids, enumGuid, removeBlue, paths: { colors: colors.path, loadout: loadout.path, hero: hero.path, villain: villain.path } };
 }
 
 beforeEach(installMemoryOpfs);
@@ -126,15 +142,13 @@ afterEach(async () => {
   seen.documents = null;
 });
 
-describe("rewriteTypeMemberValues", () => {
+describe("deleteTypeMember", () => {
   it("sets a deleted member's values to the first member in an open Class, keeping its unsaved edits, and in a closed Class on disk", async () => {
     const { actions, ids, enumGuid, paths } = await openProject();
     // Hero has an unsaved edit the rewrite must keep.
     const hero = content<SerializedGraph>(ids.hero);
     await act(() => actions.applyGraphChange(ids.hero, { ...hero, members: [...(hero.members ?? []), { id: "extra", kind: "variable", name: "Extra", typeId: "int" } as never] }));
-    // The Enum tab removes Blue as its own edit, then the values follow.
-    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, GREEN] }));
-    const outcome = await act(() => actions.rewriteTypeMemberValues({
+    const outcome = await act(() => actions.deleteTypeMember({
       typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Blue", change: { kind: "removeEnumMember", memberId: BLUE.id, replacement: RED.id },
     }));
     expect(outcome).toEqual({ assets: 2, keptMapKeys: 0 });
@@ -149,24 +163,217 @@ describe("rewriteTypeMemberValues", () => {
     expect(variable(villain, "loadouts")).toEqual([{ tint: RED.id }, { tint: RED.id }]);
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, GREEN] });
 
-    // Not undoable in the rewritten tab, nor in the Enum's: Undo would bring the member back without its values.
-    act(() => actions.setActiveDocument(ids.hero));
-    expect(documents().canUndoActiveDocument).toBe(false);
-    act(() => actions.setActiveDocument(ids.colors));
-    expect(documents().canUndoActiveDocument).toBe(false);
-    // The editor's own writes: coming back to the app finds nothing changed outside it.
+    // The editor's own writes: coming back to the app finds nothing changed outside it. Its file lost the member at
+    // once, so the Enum tab is saved with the delete.
     await foreground();
     expect(documents().externalChangePrompt).toBeNull();
-    // Its file lost the member at once, so the tab is saved with the delete.
     expect(dirty(ids.colors)).toBe(false);
-    act(() => actions.undoActiveDocument());
-    expect(content<{ members: unknown[] }>(ids.colors).members).toEqual([RED, GREEN]);
-    expect(dirty(ids.colors)).toBe(false);
-    // Edits after it are undone as usual, back to the delete.
-    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [GREEN, RED] }));
-    act(() => actions.undoActiveDocument());
-    expect(content<{ members: unknown[] }>(ids.colors).members).toEqual([RED, GREEN]);
+    // The rewritten tab starts a new history: an old step would bring the value back alone.
+    act(() => actions.setActiveDocument(ids.hero));
     expect(documents().canUndoActiveDocument).toBe(false);
+  });
+
+  it("undoes and redoes the delete with every value it changed, as one step of the Enum's tab, keeping edits made around it", async () => {
+    const { actions, ids, paths, removeBlue } = await openProject();
+    const hero = content<SerializedGraph>(ids.hero);
+    await act(() => actions.applyGraphChange(ids.hero, { ...hero, members: [...(hero.members ?? []), { id: "extra", kind: "variable", name: "Extra", typeId: "int" } as never] }));
+    await act(removeBlue);
+    act(() => actions.setActiveDocument(ids.colors));
+    for (let round = 0; round < 2; round += 1) {
+      await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+      expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe(BLUE.id);
+      expect((content<SerializedGraph>(ids.hero).members as Variable[]).map((member) => member.id)).toEqual(["tint", "extra"]);
+      // On disk too, the closed Class's list and the Enum's own file with them, and no unsaved edit went along.
+      const savedHero = await stored(paths.hero);
+      expect([variable(savedHero, "tint"), savedHero.members.length]).toEqual([BLUE.id, 1]);
+      expect(variable(await stored(paths.villain), "loadouts")).toEqual([{ tint: RED.id }, { tint: BLUE.id }]);
+      expect(await stored(paths.colors)).toMatchObject({ members: [RED, BLUE, GREEN] });
+      expect([dirty(ids.colors), dirty(ids.hero)]).toEqual([false, true]);
+
+      act(() => actions.redoActiveDocument());
+      await waitFor(() => expect(members(ids.colors)).toEqual([RED, GREEN]));
+      expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe(RED.id);
+      expect(variable(await stored(paths.villain), "loadouts")).toEqual([{ tint: RED.id }, { tint: RED.id }]);
+      expect(await stored(paths.colors)).toMatchObject({ members: [RED, GREEN] });
+    }
+    await foreground();
+    expect(documents().externalChangePrompt).toBeNull();
+    // The step before the delete is still there, after it.
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    act(() => actions.undoActiveDocument());
+    expect(members(ids.colors)).toEqual([expect.objectContaining({ name: "None" })]);
+  });
+
+  it("keeps a value that was changed after the delete, and deletes it again with one set after the Undo", async () => {
+    const { actions, ids, paths, removeBlue } = await openProject();
+    await act(removeBlue);
+    const setTint = async (defaultValue: string) => {
+      await act(() => actions.applyGraphChange(ids.hero, { ...content<SerializedGraph>(ids.hero),
+        members: (content<SerializedGraph>(ids.hero).members as Variable[]).map((member) => ({ ...member, defaultValue })) as never }));
+      expect(await act(() => actions.saveAll())).toBe("saved");
+    };
+    await setTint(GREEN.id);
+    act(() => actions.setActiveDocument(ids.colors));
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    expect(variable(await stored(paths.hero), "tint")).toBe(GREEN.id);
+    expect(variable(await stored(paths.villain), "loadouts")).toEqual([{ tint: RED.id }, { tint: BLUE.id }]);
+    await setTint(BLUE.id);
+    act(() => actions.redoActiveDocument());
+    await waitFor(() => expect(members(ids.colors)).toEqual([RED, GREEN]));
+    expect(variable(await stored(paths.hero), "tint")).toBe(RED.id);
+  });
+
+  it.each([
+    { what: "the tab had the replacement unsaved", file: BLUE.id, tab: RED.id, dirtyAfter: true },
+    { what: "the tab had the member unsaved", file: GREEN.id, tab: BLUE.id, dirtyAfter: true },
+    { what: "the tab had the member unsaved over the replacement", file: RED.id, tab: BLUE.id, dirtyAfter: true },
+    { what: "the tab was saved after the delete", file: BLUE.id, tab: RED.id, saved: true, dirtyAfter: false },
+    { what: "the tab with the member was saved after the delete", file: RED.id, tab: BLUE.id, saved: true, dirtyAfter: false },
+    { what: "the tab's edits were discarded after the delete", file: BLUE.id, tab: GREEN.id, reopened: true, dirtyAfter: false },
+  ])("gives the tab and its file each its own value back when $what", async ({ file, tab, saved = false, reopened = false, dirtyAfter }) => {
+    const { actions, ids, paths, removeBlue } = await openProject();
+    const tinted = (defaultValue: string) => act(() => actions.applyGraphChange(ids.hero, { ...content<SerializedGraph>(ids.hero),
+      members: (content<SerializedGraph>(ids.hero).members as Variable[]).map((member) => ({ ...member, defaultValue })) as never }));
+    await tinted(file);
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    await tinted(tab);
+    await act(removeBlue);
+    // The delete left the tab as its file is, so only another edit makes Save write the tab.
+    if (saved) {
+      const graph = content<SerializedGraph>(ids.hero);
+      await act(() => actions.applyGraphChange(ids.hero, { ...graph, members: [...(graph.members ?? []), { id: "extra", kind: "variable", name: "Extra", typeId: "int" } as never] }));
+      expect(await act(() => actions.saveAll())).toBe("saved");
+    }
+    if (reopened) {
+      act(() => actions.closeDocument(ids.hero));
+      await act(() => actions.openDocument(ref("graph", paths.hero)));
+    }
+    act(() => actions.setActiveDocument(ids.colors));
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    expect({ tab: variable(content<SerializedGraph>(ids.hero), "tint"), file: variable(await stored(paths.hero), "tint") })
+      .toEqual({ tab: reopened ? file : tab, file: saved ? tab : file });
+    expect(dirty(ids.hero)).toBe(dirtyAfter);
+  });
+
+  it("restores a value beside an edit in the same list, and deletes one set while nothing used the member", async () => {
+    const { actions, ids, enumGuid, removeBlue } = await openProject();
+    const registry = documents().assetRegistry!;
+    const board = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Blackboard", name: "Board" }));
+    act(() => actions.noteAssetsCreated());
+    const id = documentId({ kind: "blackboard", path: board.path });
+    await act(() => actions.openDocument(ref("blackboard", board.path)));
+    const setKeys = (side: string, ammo: number) => act(() => actions.applyAssetDocumentChange(id, { ...content<object>(id), keys: [
+      { name: "Side", type: { kind: "enumRef", guid: enumGuid }, defaultValue: side }, { name: "Ammo", type: { kind: "int" }, defaultValue: ammo },
+    ] }));
+    const values = () => content<{ keys: Array<{ defaultValue: unknown }> }>(id).keys.map((key) => key.defaultValue);
+    await setKeys(BLUE.id, 1);
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    await act(removeBlue);
+    await setKeys(RED.id, 2);
+    act(() => actions.setActiveDocument(ids.colors));
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    expect(values()).toEqual([BLUE.id, 2]);
+
+    // With every use gone, Redo writes nothing; Undo and Redo still follow a value set after that.
+    const setAll = async (color: string) => {
+      await setKeys(color, 2);
+      for (const [hero, value] of [[ids.hero, color], [ids.villain, [{ tint: color }]]] as const) {
+        if (hero === ids.villain) await act(() => actions.openDocument(ref("graph", documents().assetRegistry!.list().find((asset) => asset.header.name === "Villain")!.path)));
+        await act(() => actions.applyGraphChange(hero, { ...content<SerializedGraph>(hero),
+          members: (content<SerializedGraph>(hero).members as Variable[]).map((member) => ({ ...member, defaultValue: value })) as never }));
+      }
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      act(() => actions.setActiveDocument(ids.colors));
+    };
+    const redo = async () => {
+      act(() => actions.redoActiveDocument());
+      await waitFor(() => expect(members(ids.colors)).toEqual([RED, GREEN]));
+    };
+    await setAll(GREEN.id);
+    await redo();
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    await setAll(BLUE.id);
+    await redo();
+    expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe(RED.id);
+    expect(values()).toEqual([RED.id, 2]);
+  });
+
+  it("puts back the wires of the member's pins, where they were", async () => {
+    const { actions, ids, enumGuid, paths, removeBlue } = await openProject();
+    const node = (id: string, type: string, data: object = {}) => ({ id, type, position: { x: 0, y: 0 }, data });
+    const wire = (id: string, source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id, source, sourceHandle, target, targetHandle });
+    const run = wire("run", "switch", enumSwitchCasePinId(BLUE.id), "log", "execIn");
+    const pick = wire("pick", "value", "out", "select", selectOptionPinId(BLUE.id));
+    const keep = wire("keep", "switch", enumSwitchCasePinId(RED.id), "log", "execIn");
+    await act(() => actions.applyGraphChange(ids.hero, { ...content<SerializedGraph>(ids.hero), nodes: [
+      node("switch", "enum.switch", { enumGuid, members: [RED, BLUE, GREEN] }), node("select", "enum.select", { enumGuid, members: [RED, BLUE, GREEN] }),
+      node("value", "math.add"), node("log", "debug.log"),
+    ] as never, edges: [run, pick, keep] }));
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    const wires = (graph: SerializedGraph) => graph.edges.map((edge) => edge.id);
+    await act(removeBlue);
+    expect(wires(content<SerializedGraph>(ids.hero))).toEqual(["keep"]);
+    act(() => actions.setActiveDocument(ids.colors));
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    expect(wires(content<SerializedGraph>(ids.hero))).toEqual(["run", "pick", "keep"]);
+    expect(wires(await stored(paths.hero))).toEqual(["run", "pick", "keep"]);
+  });
+
+  it("changes nothing when an asset it would put back is locked, says so, and undoes once it is not", async () => {
+    const { actions, ids, paths, removeBlue } = await openProject();
+    await act(removeBlue);
+    act(() => actions.setActiveDocument(ids.colors));
+    const refuse = vi.spyOn(SourceControlService.prototype, "refuseIfTheirs").mockImplementation((path) => path === paths.villain ? "Locked by Ada" : null);
+    try {
+      act(() => actions.undoActiveDocument());
+      await waitFor(() => expect(seen.notice).toMatchObject({ documentId: ids.colors, refused: { direction: "undo", reason: `${paths.villain}: Locked by Ada` } }));
+    } finally {
+      refuse.mockRestore();
+    }
+    expect(members(ids.colors)).toEqual([RED, GREEN]);
+    expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe(RED.id);
+    expect(variable(await stored(paths.hero), "tint")).toBe(RED.id);
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    expect(variable(await stored(paths.hero), "tint")).toBe(BLUE.id);
+  });
+
+  it("does not put a wire back onto an input wired since, or to a node that is gone", async () => {
+    const { actions, ids, paths } = await openProject();
+    const structGuid = documents().assetRegistry!.getByPath(paths.loadout)!.header.guid;
+    const node = (id: string, type: string, data: object = {}) => ({ id, type, position: { x: 0, y: 0 }, data });
+    const wire = (id: string, source: string, target: string, targetHandle: string) => ({ id, source, sourceHandle: source === "break" ? "tint" : "out", target, targetHandle });
+    const nodes = [node("break", "struct.break", { structGuid }), node("other", "math.add"), node("free", "math.add"), node("taken", "math.add"), node("gone", "math.add")];
+    const graph = (next: object[], edges: object[]) => act(() => actions.applyGraphChange(ids.hero, { ...content<SerializedGraph>(ids.hero), nodes: next as never, edges: edges as never }));
+    await graph(nodes, [wire("w1", "break", "free", "a"), wire("w2", "break", "taken", "a"), wire("w3", "break", "gone", "a")]);
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    act(() => actions.setActiveDocument(ids.loadout));
+    await act(() => actions.deleteTypeMember({ typeDocumentId: ids.loadout, typeGuid: structGuid, memberName: "Tint", change: { kind: "removeStructField", fieldId: "tint" } }));
+    expect(content<SerializedGraph>(ids.hero).edges).toEqual([]);
+    await graph(nodes.slice(0, 4), [wire("new", "other", "taken", "a")]);
+    await undo(() => expect(content<{ fields: unknown[] }>(ids.loadout).fields).toHaveLength(1));
+    expect(content<SerializedGraph>(ids.hero).edges.map((edge) => edge.id)).toEqual(["w1", "new"]);
+  });
+
+  it("undoes the delete after the Enum's tab was closed and opened again", async () => {
+    const { actions, ids, paths, removeBlue } = await openProject();
+    await act(removeBlue);
+    act(() => actions.closeDocument(ids.colors));
+    await act(() => actions.openDocument(ref("enum", paths.colors)));
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    expect(variable(await stored(paths.villain), "loadouts")).toEqual([{ tint: RED.id }, { tint: BLUE.id }]);
+  });
+
+  it("deletes a Structure's field from every stored value, and Undo brings the field back with each value it had", async () => {
+    const { actions, ids, paths } = await openProject();
+    act(() => actions.setActiveDocument(ids.loadout));
+    const fields = () => content<{ fields: Array<{ id: string }> }>(ids.loadout).fields.map((field) => field.id);
+    const structGuid = documents().assetRegistry!.getByPath(paths.loadout)!.header.guid;
+    await act(() => actions.deleteTypeMember({ typeDocumentId: ids.loadout, typeGuid: structGuid, memberName: "Tint", change: { kind: "removeStructField", fieldId: "tint" } }));
+    expect(fields()).toEqual([]);
+    expect(variable(await stored(paths.villain), "loadouts")).toEqual([{}, {}]);
+    await undo(() => expect(fields()).toEqual(["tint"]));
+    expect(variable(await stored(paths.villain), "loadouts")).toEqual([{ tint: RED.id }, { tint: BLUE.id }]);
+    expect(await stored(paths.loadout)).toMatchObject({ fields: [{ id: "tint" }] });
   });
 
   it("resets the value a Behaviour Tree holds of a closed Blackboard's key", async () => {
@@ -186,63 +393,58 @@ describe("rewriteTypeMemberValues", () => {
     await edit("behaviour-tree", hunt.path, { blackboardGuid: board.header.guid, nodes: [
       { id: "set", kind: "task", classId: "bt.task.setBlackboard", properties: { key: "Side", value: BLUE.id }, children: [], decorators: [], services: [] },
     ] });
-    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, GREEN] }));
-    await act(() => actions.rewriteTypeMemberValues({
+    await act(() => actions.deleteTypeMember({
       typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Blue", change: { kind: "removeEnumMember", memberId: BLUE.id, replacement: RED.id },
     }));
     expect(await stored(hunt.path)).toMatchObject({ nodes: [{ properties: { key: "Side", value: RED.id } }] });
   });
 
   it("refuses while documents are read-only, before any file or tab changes, and rewrites once they are not", async () => {
-    const { actions, ids, enumGuid, paths } = await openProject();
-    const removeBlue = () => actions.rewriteTypeMemberValues({
-      typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Blue", change: { kind: "removeEnumMember", memberId: BLUE.id, replacement: RED.id },
-    });
-    // Play stopped at a breakpoint: the Enum tab refuses the removal, and its values must not follow it.
+    const { actions, ids, paths, removeBlue } = await openProject();
+    // Play stopped at a breakpoint.
     let unlock!: () => void;
     act(() => { unlock = actions.lockAuthoring("Read-only while Play is stopped"); });
     try {
-      expect(await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, GREEN] }))).toBe(false);
       await act(() => expect(removeBlue()).rejects.toThrow("Read-only while Play is stopped"));
     } finally {
       act(() => unlock());
     }
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, BLUE, GREEN] });
-    // A refused rewrite changed nothing, so the Enum tab keeps its Undo history.
+    expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]);
     act(() => actions.setActiveDocument(ids.colors));
     expect(documents().canUndoActiveDocument).toBe(true);
     expect(variable(await stored(paths.hero), "tint")).toBe(BLUE.id);
     expect(variable(await stored(paths.villain), "loadouts")).toEqual([{ tint: RED.id }, { tint: BLUE.id }]);
     expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe(BLUE.id);
 
-    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, GREEN] }));
     expect(await act(removeBlue)).toEqual({ assets: 2, keptMapKeys: 0 });
     expect(variable(await stored(paths.hero), "tint")).toBe(RED.id);
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, GREEN] });
   });
 
-  it("writes nothing when no stored value uses the member, and leaves no Undo step that would bring it back", async () => {
+  it("writes nothing when no stored value uses the member, and leaves no other tab a step that would bring it back", async () => {
     const { actions, ids, enumGuid, paths } = await openProject();
     // Hero held Green once: a step still does, though no document.
-    const members = () => content<SerializedGraph>(ids.hero).members as Variable[];
+    const heroMembers = () => content<SerializedGraph>(ids.hero).members as Variable[];
     const edit = (next: unknown[]) => act(() => actions.applyGraphChange(ids.hero, { ...content<SerializedGraph>(ids.hero), members: next as never }));
-    const tinted = (defaultValue: string) => members().map((member) => member.id === "tint" ? { ...member, defaultValue } : member);
+    const tinted = (defaultValue: string) => heroMembers().map((member) => member.id === "tint" ? { ...member, defaultValue } : member);
     await edit(tinted(GREEN.id));
-    await edit([...members(), { id: "extra", kind: "variable", name: "Extra", typeId: "int" }]);
+    await edit([...heroMembers(), { id: "extra", kind: "variable", name: "Extra", typeId: "int" }]);
     await edit(tinted(BLUE.id));
     expect(await act(() => actions.saveAll())).toBe("saved");
     act(() => actions.setActiveDocument(ids.hero));
     expect(documents().canUndoActiveDocument).toBe(true);
     act(() => actions.setActiveDocument(ids.colors));
-    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, BLUE] }));
-    const outcome = await act(() => actions.rewriteTypeMemberValues({
+    const outcome = await act(() => actions.deleteTypeMember({
       typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Green", change: { kind: "removeEnumMember", memberId: GREEN.id, replacement: RED.id },
     }));
     expect(outcome).toEqual({ assets: 0, keptMapKeys: 0 });
-    // The delete is still only the Enum tab's unsaved edit, and cannot be undone, as the dialog that asked said.
+    // The delete is only the Enum tab's unsaved edit, undone as any other.
+    expect(members(ids.colors)).toEqual([RED, BLUE]);
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, BLUE, GREEN] });
     expect(dirty(ids.colors)).toBe(true);
-    expect(documents().canUndoActiveDocument).toBe(false);
+    await undo(() => expect(members(ids.colors)).toEqual([RED, BLUE, GREEN]));
+    expect(dirty(ids.colors)).toBe(false);
     act(() => actions.setActiveDocument(ids.hero));
     expect(documents().canUndoActiveDocument).toBe(false);
   });

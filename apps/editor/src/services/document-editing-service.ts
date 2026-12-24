@@ -3,6 +3,7 @@ import {
   isAssetDocumentKind,
   isSceneWorkspaceKind,
   normalizeRootScale,
+  labelFromPath,
   parseDocumentId,
   type ProjectStorage,
   type SerializedComponent,
@@ -20,6 +21,7 @@ import {
   graphEditMergeKey,
   journalCheckpointLine,
   journalDiscardLine,
+  LinkedAssetDocumentCommand,
   PatchTilemapDocumentCommand,
   planSceneChange,
   sceneEditMergeKey,
@@ -93,6 +95,8 @@ export interface DocumentEditingServiceOptions {
   scheduleDebouncedSave: () => void;
   /** An edit applied but cleared its document's Undo history; once per gesture. */
   onHistoryCleared: (documentId: string) => void;
+  /** Undo or Redo reached a step that changed other files too: change those, then run the step (`stepAssetDocument`). */
+  stepLinkedDocument: (direction: "undo" | "redo", documentId: string, step: LinkedAssetDocumentCommand) => void;
   /** Registry-adjacent changes outside the registry generation (plugins, search index). */
   registryTick: () => number;
   /** Unsaved project settings; recovery then keeps the replayed journal. */
@@ -372,15 +376,46 @@ export class DocumentEditingService {
       if (untemplated.size > 0) void this.syncPrefabInstances({ documentIds: [activeDocumentId], classIds: [...untemplated] });
       return;
     }
-    if (isAssetDocumentKind(doc.ref.kind)) {
-      const stack = this.editSession.getStack<Record<string, unknown>>(activeDocumentId);
-      const content = doc.content as Record<string, unknown>;
-      const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
-      if (!result) return;
-      this.documents.updateAssetDocument(activeDocumentId, result.doc);
-      void this.notifyAppliedCommand(activeDocumentId, content, result.command);
-      if (doc.ref.kind === "prefab") void this.syncPrefabsForPrefabPath(doc.ref.path);
-    }
+    if (!isAssetDocumentKind(doc.ref.kind)) return;
+    const step = this.nextAssetStep(direction, activeDocumentId);
+    if (step instanceof LinkedAssetDocumentCommand) this.options.stepLinkedDocument(direction, activeDocumentId, step);
+    else this.stepAssetDocument(direction, activeDocumentId);
+  }
+
+  /** The step Undo or Redo would run in an asset tab. */
+  nextAssetStep(direction: "undo" | "redo", id: string): EditCommand<Record<string, unknown>> | undefined {
+    const stack = this.editSession.getStack<Record<string, unknown>>(id);
+    return direction === "undo" ? stack.nextUndo : stack.nextRedo;
+  }
+
+  /** Undo or Redo one step of an asset tab alone. */
+  stepAssetDocument(direction: "undo" | "redo", id: string): void {
+    const doc = this.documents.getState().openDocuments.get(id);
+    if (!doc?.content) return;
+    const stack = this.editSession.getStack<Record<string, unknown>>(id);
+    const content = doc.content as Record<string, unknown>;
+    const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
+    if (!result) return;
+    this.documents.updateAssetDocument(id, result.doc);
+    void this.notifyAppliedCommand(id, content, result.command);
+    if (doc.ref.kind === "prefab") void this.syncPrefabsForPrefabPath(doc.ref.path);
+  }
+
+  /**
+   * Makes `next` an asset tab's content as one Undo step that carries what its host changed in other files with it.
+   * Returns whether the tab took it: false for a closed tab, or one that refuses edits now.
+   */
+  applyLinkedAssetChange(id: string, next: Record<string, unknown>, linked: unknown): boolean {
+    const doc = this.documents.getState().openDocuments.get(id);
+    if (!doc?.content || this.isApplyBlocked(doc.ref.path)) return false;
+    const previous = doc.content as Record<string, unknown>;
+    const command = new LinkedAssetDocumentCommand(previous, next, linked);
+    const result = this.editSession.apply(id, previous, command);
+    this.documents.updateAssetDocument(id, result.doc);
+    this.reportHistoryOutcome(id, result);
+    void this.notifyAppliedCommand(id, previous, command);
+    void afterMutatingApply(this.sourceControl, doc.ref.path);
+    return true;
   }
 
   /**
@@ -556,15 +591,25 @@ export class DocumentEditingService {
   /**
    * Records, for each document the sealed recovery records name, the registry
    * entry of its file now (null when none): the saved base those records
-   * replay onto. Called when the project opens, right after sealing.
+   * replay onto. Called when the project opens, right after sealing. Returns
+   * the names of those that can be recovered, for the prompt; an asset that was
+   * never saved has no file to replay onto.
    */
-  noteRecoveryBase(sealedLines: readonly string[]): void {
+  noteRecoveryBase(sealedLines: readonly string[]): string[] {
     this.recoveryBase.clear();
     const registry = this.project.registry;
     for (const docId of new Set(resolveJournalLines(resolveClassRenameRecovery([...sealedLines], registry)).map((line) => line.docId))) {
       const ref = parseDocumentId(docId);
       if (ref && isAssetDocumentKind(ref.kind)) this.recoveryBase.set(docId, registry?.getByPath(ref.path) ?? null);
     }
+    return [...this.recoveryBase].filter(([, file]) => file !== null).map(([docId]) => this.documentName(docId)).sort();
+  }
+
+  /** A document's name as its tab shows it, open or not. */
+  private documentName(docId: string): string {
+    const open = this.documents.getDocument(docId)?.ref.label;
+    const path = parseDocumentId(docId)?.path;
+    return open ?? (path === undefined ? docId : this.project.registry?.getByPath(path)?.header.name ?? labelFromPath(path));
   }
 
   /** Its file was written or replaced since the project opened: the base its sealed records were made on is gone. */
@@ -618,8 +663,7 @@ export class DocumentEditingService {
     const rewritten = new Set(targets.filter((docId) => this.rewrittenSinceOpen(docId)));
     const edited = targets.filter((docId) => !rewritten.has(docId) && this.documents.getDocument(docId)?.dirty === true);
     if ((rewritten.size > 0 || edited.length > 0) && !options.replaceChanged) {
-      const label = (docId: string) => this.documents.getDocument(docId)?.ref.label ?? parseDocumentId(docId)?.path ?? docId;
-      return { outcome: "changed", documents: [...rewritten, ...edited].map(label).sort() };
+      return { outcome: "changed", documents: [...rewritten, ...edited].map((docId) => this.documentName(docId)).sort() };
     }
     // Pre-open records never replay onto this session's edits: those documents start again from their files.
     for (const docId of edited) {

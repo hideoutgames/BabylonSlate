@@ -83,6 +83,12 @@ describe("app settings", () => {
     expect((await store.load()).readOnlyPinDefaults).toBe(false);
   });
 
+  it("shows the Play toolbar until a device hides it", () => {
+    expect(defaultEngineSettings().debuggerDefaults.playToolbar).toBe(true);
+    expect(engineSettingsSchema.parse({ debuggerDefaults: { pauseOnPlay: true } }).debuggerDefaults.playToolbar).toBe(true);
+    expect(engineSettingsSchema.parse({ debuggerDefaults: { playToolbar: false } }).debuggerDefaults.playToolbar).toBe(false);
+  });
+
   it("opens the debug tools over the whole screen and Stats as the plain frame rate until it is told otherwise, and replaces a height it cannot read", () => {
     const tools = (debuggerDefaults: object) => {
       const { toolsFullScreen, toolsHeight, statsExpanded } = engineSettingsSchema.parse({ debuggerDefaults }).debuggerDefaults;

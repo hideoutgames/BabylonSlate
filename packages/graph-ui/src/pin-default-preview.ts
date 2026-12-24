@@ -44,6 +44,8 @@ export type PinDefaultPreview =
        * empty and must be wired (or is the implicit Self target).
        */
       placeholder?: boolean;
+      /** Nothing is typed on a `blankWhenUnset` input: its number fields are blank. */
+      unset?: boolean;
     };
 
 export function literalPinType(
@@ -216,6 +218,9 @@ export function pinDefaultPreview(
   if (constraint) return constraint;
   const type = literalPinType(pin);
   if (!type) return null;
+  if (pin.blankWhenUnset && readPinDefaultForPin(properties, pin) === undefined) {
+    return { kind: type.kind, text: "", unset: true } as PinDefaultPreview;
+  }
   const stored = readPinDefaultValue(pin, properties);
   const value = coerceLiteralValue(
     type,

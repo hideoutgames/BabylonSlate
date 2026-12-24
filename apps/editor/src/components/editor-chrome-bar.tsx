@@ -108,7 +108,7 @@ import { SourceControlPhoneTools } from "./source-control-phone-tools";
 import { usePlay } from "../context/play-context";
 import { useSimulationControls } from "../context/simulation-controls-context";
 import { useGraphDebugStore } from "../context/graph-debug-context";
-import { DebugStepToolbarControls, PlayBreakToolbarControls, SimulationToolbarControls } from "./simulation-toolbar-controls";
+import { DebugStepToolbarControls, DebugStepToolbarReserve, PlayBreakToolbarControls, SimulationToolbarControls } from "./simulation-toolbar-controls";
 import { GraphDebugInstanceSelect } from "./graph-debug-instance-select";
 import { documentGraphDebugTarget } from "../lib/graph-debug-target";
 import { useValidation } from "../context/validation-context";
@@ -1099,6 +1099,11 @@ export function EditorChromeBar({
                 graphDebug={graphDebug}
                 onFocusStep={focusStep}
               />
+            </div>
+          ) : null}
+          {simulationRunning && !debugStepControls ? (
+            <div className="editor-play-island editor-debug-island invisible" aria-hidden="true" inert data-testid="debug-step-reserve">
+              <DebugStepToolbarReserve stepping={graphDebug !== null} />
             </div>
           ) : null}
           <div className="editor-play-island" data-testid="play-debug-island">

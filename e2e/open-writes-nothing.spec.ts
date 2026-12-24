@@ -42,6 +42,10 @@ test("opening a Scene, a Class, a Scene Layer, a Material and a Particle Graph w
   for (const [type, name] of [["SceneLayer", "Hud"], ["Material", "Paint"], ["ParticleGraph", "Sparks"]] as const) {
     await createContentBrowserAsset(page, type, name);
   }
+  // A new asset opens at once: closed here, each opens from its file below.
+  await page.getByTestId("document-switcher").click();
+  await page.getByRole("menuitem", { name: /^Close Open Tab/ }).click();
+  await expect(page.getByTestId("document-tab").filter({ hasText: /Hud|Paint|Sparks/ })).toHaveCount(0);
   // What opening the project and making the assets wrote (layout, caches) has settled before the snapshot.
   await page.waitForTimeout(3_000);
   const before = await projectFileHashes(page);

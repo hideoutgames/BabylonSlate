@@ -61,6 +61,8 @@ export class BlendSpacePreviewSession {
   private point = { x: 0, y: 0 };
   private snapshot: BlendSpacePreviewSnapshot = { state: null, playing: true, speed: 1 };
   private readonly listeners = new Set<() => void>();
+  /** How often the person changed something, against the blend playing on: an idle preview draws at half its rate. */
+  changes = 0;
 
   private readonly dimension: AnimGraphDimension;
 
@@ -71,12 +73,14 @@ export class BlendSpacePreviewSession {
 
   /** A new Blend Space keeps the playing phase. */
   setBlendSpace(blendSpace: BlendSpaceNodeData): void {
+    this.changes += 1;
     this.doc = previewGraph(blendSpace, this.dimension);
     this.tick(0);
   }
 
   setPoint(point: { x: number; y: number }): void {
     if (point.x === this.point.x && point.y === this.point.y) return;
+    this.changes += 1;
     this.point = point;
     this.tick(0);
   }
@@ -96,10 +100,12 @@ export class BlendSpacePreviewSession {
   }
 
   setPlaying(playing: boolean): void {
+    this.changes += 1;
     this.emit({ ...this.snapshot, playing });
   }
 
   setSpeed(speed: number): void {
+    this.changes += 1;
     this.emit({ ...this.snapshot, speed });
   }
 

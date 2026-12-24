@@ -16,6 +16,8 @@ export class AnimationPreviewClock {
   private durationMs: number;
   private playback: AnimationPreviewPlayback = { playing: true, loop: true, speed: 1 };
   private readonly listeners = new Set<() => void>();
+  /** How often the person changed something, against the clip playing on: an idle preview draws at half its rate. */
+  changes = 0;
 
   constructor(durationMs: number) {
     this.durationMs = Math.max(0, durationMs);
@@ -43,7 +45,7 @@ export class AnimationPreviewClock {
     const at = this.normalised();
     this.durationMs = next;
     this.timeMs = at * next;
-    this.emit();
+    this.changed();
   }
 
   /** Advances by real time × Speed while playing; a clip that does not loop stops on its last frame. */
@@ -65,7 +67,7 @@ export class AnimationPreviewClock {
   seek(timeMs: number): void {
     this.timeMs = Math.min(this.durationMs, Math.max(0, timeMs));
     this.playback = { ...this.playback, playing: false };
-    this.emit();
+    this.changed();
   }
 
   /** Pauses and moves one frame on; past the end it wraps to the start. */
@@ -77,23 +79,28 @@ export class AnimationPreviewClock {
   /** Returns to the start, playing or paused as before. */
   restart(): void {
     this.timeMs = 0;
-    this.emit();
+    this.changed();
   }
 
   /** Play from the end of a clip that does not loop starts it again. */
   setPlaying(playing: boolean): void {
     if (playing && !this.playback.loop && this.timeMs >= this.durationMs) this.timeMs = 0;
     this.playback = { ...this.playback, playing };
-    this.emit();
+    this.changed();
   }
 
   setLoop(loop: boolean): void {
     this.playback = { ...this.playback, loop };
-    this.emit();
+    this.changed();
   }
 
   setSpeed(speed: number): void {
     this.playback = { ...this.playback, speed };
+    this.changed();
+  }
+
+  private changed(): void {
+    this.changes += 1;
     this.emit();
   }
 

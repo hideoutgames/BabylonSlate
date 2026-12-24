@@ -46,6 +46,21 @@ async function startSession(doc = locomotion()) {
 }
 
 describe("AnimGraphPreviewSession", () => {
+  it("counts what the person changes (the graph, Preview Values, the transport), but not the graph playing on", async () => {
+    const session = await startSession();
+    const counted = (act: () => void) => { const before = session.changes; act(); return session.changes > before; };
+    expect(counted(() => session.advanceRealTime(0.05))).toBe(false);
+    expect(counted(() => session.setDocument(locomotion(), GUID))).toBe(true);
+    expect(counted(() => session.setValue("Go", true))).toBe(true);
+    expect(counted(() => session.resetValues())).toBe(true);
+    expect(counted(() => session.setSpeed(2))).toBe(true);
+    expect(counted(() => session.step())).toBe(true);
+    expect(counted(() => session.step())).toBe(true);
+    expect(counted(() => session.setPlaying(true))).toBe(true);
+    expect(counted(() => session.restart())).toBe(true);
+    expect(counted(() => session.advanceRealTime(0.05))).toBe(false);
+  });
+
   it("runs the graph's compiled rules on Preview Values, which start at each variable's default", async () => {
     const session = await startSession();
     expect(session.getSnapshot().values).toEqual({ Go: false, Speed: 1.5 });

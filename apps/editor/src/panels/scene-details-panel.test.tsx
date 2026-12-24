@@ -1327,6 +1327,34 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.queryByLabelText("Bloom Weight")).toBeNull();
   });
 
+  it("filters the rows of Post-Processing, and finds a setting of an effect that is off at its switch", () => {
+    harness.render.effects = normalizeRenderEffectsSettings({ bloom: { enabled: true }, vignette: { enabled: false } });
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const search = (value: string) => fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value } });
+    const rows = () => [...screen.getByTestId("scene-render-effects").querySelectorAll("[data-property-row-id]")]
+      .map((row) => row.getAttribute("data-property-row-id")!.slice("scene-effects-".length));
+    search("vignette");
+    expect(rows()).toEqual(["vignette"]);
+    search("bloom weight");
+    expect(rows()).toEqual(["bloom", "bloom-weight"]);
+    search("vignette color");
+    expect(rows()).toEqual(["vignette"]);
+    // Only Scene Linear reads Exposure, so the setting that enables it shows with it.
+    search("exposure");
+    expect(rows()).toEqual(["pipeline", "exposure"]);
+    // A group's title shows the group; one without a row that matches shows no title.
+    expect(screen.queryByText("Volumetric Fog")).toBeNull();
+    search("volumetric fog");
+    expect(screen.getByText("Volumetric Fog")).toBeTruthy();
+    expect(rows().every((id) => id.startsWith("volumetric"))).toBe(true);
+    // The section's own title shows all of it, and so do words that only two rows together hold.
+    search("post-processing");
+    const all = rows();
+    expect(all.length).toBeGreaterThan(12);
+    search("bloom bloom");
+    expect(rows()).toEqual(all);
+  });
+
   it("filters properties and reveals matching collapsed component fields", () => {
     harness.selectedActorIds = ["actor-1"];
     scene().actors[0]!.components = [createMeshComponent("mesh-a", "box")];

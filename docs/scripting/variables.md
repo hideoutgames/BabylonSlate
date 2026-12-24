@@ -5,7 +5,7 @@ Variables store values on each object of a class, such as health, a score or a t
 ## Add a variable
 
 1. In the **Class** window, tap **+** next to **Variables**.
-2. Pick a type. The new variable is called **NewVariable**; type a name and press <kbd>Enter</kbd>.
+2. Pick a type. Searching the list also finds every Class by its name, and picking one adds an Object variable of that Class. The new variable is called **NewVariable**; type a name and press <kbd>Enter</kbd>.
 3. Select the variable to edit its settings in the **Inspector**.
 
 ## Settings
@@ -35,7 +35,7 @@ These values stay with the variable when you rename it, as do a [Scene Layer Act
 
 ## Get and set values
 
-- Drag a variable from the **Class** window onto the graph, then choose **Get** or **Set**. Single Object variables also offer **Validated Get**.
+- Drag a variable from the **Class** window onto the graph, then choose **Get** or **Set** in the small window that opens where you let go. Single Object variables also offer **Validated Get**.
 - Drag a variable close to an input it can connect to, and the input lights up, a wire runs to it from your finger or pointer, and the label reads **Get** and the variable's name, such as **Get Speed**. Let go there to add the Get node to the left of the input, already wired to it, with no Get or Set choice; an input that already has a wire gets the new one instead. Undo removes the node and its wire together. The distance is the one a dragged wire snaps over: 96 pixels at the default zoom, growing as you zoom in and shrinking as you zoom out. It works for one variable at a time, including inherited, local and component variables; read-only graphs, such as one shown during a Simulation, never snap. To drop several at once, select them first: your choice applies to each one that can take it ([Select, copy and paste members](classes.md#select-copy-and-paste-members)).
 - Or open the variable's context menu and choose **Get** or **Set**. The node appears in the middle of the graph view, in the nearest free spot, as **Add Node** places one.
 - **Add Node** lists a Get and Set entry for each variable of this class and its parents.

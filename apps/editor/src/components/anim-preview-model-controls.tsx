@@ -64,6 +64,7 @@ export function AnimPreview3DView({
   showBones,
   getState,
   subscribe,
+  changes,
   emptyText,
   active = true,
   "data-testid": testId,
@@ -72,6 +73,8 @@ export function AnimPreview3DView({
   showBones: boolean;
   getState: () => AnimEvalState | null;
   subscribe: (listener: () => void) => () => void;
+  /** The session's count of what the person changed (`AnimGraphPreviewCanvas`). */
+  changes: () => number;
   /** Shown when no Model can be previewed. */
   emptyText: string;
   /** Whether the preview is on screen; its canvas requests no frames otherwise. */
@@ -92,6 +95,7 @@ export function AnimPreview3DView({
           showBones={showBones}
           getState={getState}
           subscribe={subscribe}
+          changes={changes}
           active={active}
         />
       ) : (

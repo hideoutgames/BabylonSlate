@@ -1649,7 +1649,7 @@ describe("AudioService", () => {
           sizeY: 1,
           sizeZ: 1,
           bits,
-          faces: new Uint8Array(12),
+          faces: new Uint8Array(12), fine: new Uint8Array(48),
         },
       }),
     );
@@ -1726,7 +1726,7 @@ describe("AudioService", () => {
           sizeY: 1,
           sizeZ: 1,
           bits,
-          faces: new Uint8Array(12),
+          faces: new Uint8Array(12), fine: new Uint8Array(48),
         },
       }),
     );
@@ -2192,7 +2192,7 @@ describe("AudioService spatial refresh per applied snapshot", () => {
           voxelX: 2, voxelY: 2, voxelZ: 2,
           sizeX: 4, sizeY: 1, sizeZ: 1,
           bits,
-          faces: new Uint8Array(12),
+          faces: new Uint8Array(12), fine: new Uint8Array(48),
         },
       }),
     );
@@ -2383,7 +2383,7 @@ describe("AudioService writes of unchanged values", () => {
     ],
     occupancy: {
       originX: 0, originY: 0, originZ: 0, voxelX: 2, voxelY: 2, voxelZ: 2, sizeX: 4, sizeY: 1, sizeZ: 1,
-      bits: new Uint8Array([scene.walls]), faces: new Uint8Array(12),
+      bits: new Uint8Array([scene.walls]), faces: new Uint8Array(12), fine: new Uint8Array(48),
     },
   });
 

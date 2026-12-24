@@ -10,7 +10,14 @@ const PARAMETRIC_REVERB_ALLPASS_DELAYS = [0.005, 0.0017];
 /** Time constant (seconds) of a change between two profiles, which a listener makes in one step at a room's door. */
 const PROFILE_GLIDE_SECONDS = 0.08;
 
+/**
+ * The same for the combs when a sound opens the reverb, where the last sounds may still ring: too slow to click, and
+ * over before the new sound comes out of the shortest comb's delay, so its first echo already has its own decay.
+ */
+const OPENING_GLIDE_SECONDS = Math.min(...PARAMETRIC_REVERB_COMB_DELAYS) / 5;
+
 export type ParametricReverbGraph = {
+  /** At `wet` 0 the reverb takes no more sound in, and what still rings in it dies away with the profile it had. */
   setProfile: (profile: {
     wet: number;
     decay: number;
@@ -123,21 +130,28 @@ export function connectParametricReverb(
   stage.connect(output);
 
   let audible = false;
+  /** When the reverb last opened. A profile set in the same step of the audio clock replaces that one before it is heard. */
+  let openedAt = Number.NaN;
+  /** Sets a parameter, over a glide or at once (0), and leaves no automation running once it is there. */
+  const reach = (param: AudioParam, value: number, glideSeconds: number) => {
+    const at = context.currentTime;
+    param.cancelScheduledValues(at);
+    if (glideSeconds > 0) param.setTargetAtTime(value, at, glideSeconds);
+    param.setValueAtTime(value, at + 10 * glideSeconds);
+  };
   return {
     setProfile: (profile) => {
-      const wetGain = clamp01(profile.wet);
-      // At once from and to silence: `wet` feeds the combs, so a short sound would be over before a glide had opened it.
-      const glides = audible && wetGain > 0;
+      const wetGain = clamp01(profile.wet), at = context.currentTime, wasAudible = audible && at !== openedAt;
       audible = wetGain > 0;
-      const glide = (param: AudioParam, value: number) => {
-        if (glides) param.setTargetAtTime(value, context.currentTime, PROFILE_GLIDE_SECONDS);
-        else param.setValueAtTime(value, context.currentTime);
-      };
-      glide(wet.gain, wetGain);
+      if (audible && !wasAudible) openedAt = at;
+      // At once from and to silence: `wet` feeds the combs, so a short sound would be over before a glide had opened it.
+      reach(wet.gain, wetGain, wasAudible && audible ? PROFILE_GLIDE_SECONDS : 0);
+      if (!audible) return;
+      const glideSeconds = wasAudible ? PROFILE_GLIDE_SECONDS : OPENING_GLIDE_SECONDS;
       const feedbackGain = reverbCombFeedbackFromDecay(profile.decay);
       const frequency = reverbLowpassFromDamping(profile.damping);
-      for (const node of combFeedbacks) glide(node.gain, feedbackGain);
-      for (const node of combFilters) glide(node.frequency, frequency);
+      for (const node of combFeedbacks) reach(node.gain, feedbackGain, glideSeconds);
+      for (const node of combFilters) reach(node.frequency, frequency, glideSeconds);
     },
     dispose: () => {
       // Remove only this graph's edge from the send bus (`node.disconnect()` cannot); its other routes stay.

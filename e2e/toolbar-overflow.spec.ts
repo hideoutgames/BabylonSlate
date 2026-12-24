@@ -74,6 +74,19 @@ async function openProject(page: Page) {
   await setPreviewScene(page, scene);
 }
 
+/** Pausing and resuming bring and remove the debugging controls beside Pause, which stays where it was pressed. */
+async function expectPauseStaysPut(page: Page, where: string) {
+  const pause = page.getByTestId("simulation-pause");
+  const left = async () => (await pause.boundingBox())!.x;
+  const before = await left();
+  await pause.click();
+  await expect(page.getByTestId("simulation-step")).toBeVisible();
+  expect(Math.abs((await left()) - before), `Pause ${where}, once paused`).toBeLessThanOrEqual(1);
+  await pause.click();
+  await expect(page.getByTestId("simulation-step")).toHaveCount(0);
+  expect(Math.abs((await left()) - before), `Pause ${where}, once resumed`).toBeLessThanOrEqual(1);
+}
+
 async function focusClassGraph(page: Page) {
   const tab = page.locator('[data-testid="document-tab"][data-document-kind="graph"]').getByTestId("document-tab-select");
   if (await tab.count()) {
@@ -107,6 +120,7 @@ test.describe("Global toolbar overflow", () => {
       for (const control of await page.getByTestId("editor-global-toolbar").locator("button:visible").all()) {
         expect((await control.boundingBox())!.height).toBeLessThanOrEqual(44.5);
       }
+      await expectPauseStaysPut(page, `at 390 px on the ${where}`);
     }
 
     // Collapsed controls keep their labels and touch-sized rows in the menu.
@@ -132,7 +146,13 @@ test.describe("Global toolbar overflow", () => {
     await expectNoOverlap(page);
 
     await startSimulation(page);
+    await expect(page.getByTestId("toolbar-overflow")).toBeHidden();
+    await expectPauseStaysPut(page, "at 1194 px on the scene");
     await focusClassGraph(page);
+    await expectPauseStaysPut(page, "at 1194 px on the class graph");
+    // The class graph's own controls and the room kept for the debugging ones fill a wider bar.
+    await page.setViewportSize({ width: 1280, height: 834 });
+    await expectPauseStaysPut(page, "at 1280 px on the class graph");
     await expect(page.getByTestId("simulation-return-to-scene")).toBeVisible();
     await expect(page.getByTestId("graph-debug-instance-select")).toBeVisible();
     await expect(page.getByTestId("compile-graph")).toBeVisible();

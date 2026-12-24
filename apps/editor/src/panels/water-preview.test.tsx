@@ -29,6 +29,7 @@ const harness = vi.hoisted(() => ({
   projectDocument: null as { settings: { render: Record<string, unknown> } } | null,
   renderSettings: [] as Array<{ scene: unknown; settings: Record<string, unknown> }>,
   presents: 0,
+  forced: 0,
   loadLibrary: async (guid: string): Promise<MaterialLibraryResult> => ({ documents: new Map([[guid, {}]]), functions: new Map(), textureGuids: [] }),
 }));
 
@@ -48,7 +49,7 @@ vi.mock("@haptic/render", async () => {
     attachMaterialPreviewGestures: () => ({ dispose: () => {} }),
     // The Scene's built-in water Material: a stand-in the preview hands to the mesh like any Material.
     builtInWaterMaterial: () => ({ builtInWater: true }),
-    createMaterialPreviewPresenter: () => ({ present: () => { harness.presents += 1; }, dispose: () => {} }),
+    createMaterialPreviewPresenter: () => ({ present: (options?: { force?: boolean }) => { harness.presents += 1; if (options?.force) harness.forced += 1; }, dispose: () => {} }),
     createWaterMesh: (scene: unknown, _name: string, _body: unknown, definition: WaterDefinition, material: unknown) => {
       const mesh = { host: harness.hosts.find((host) => host.scene === scene)!, definition: structuredClone(definition), material };
       harness.meshes.push(mesh);
@@ -127,6 +128,7 @@ afterEach(() => {
   harness.projectDocument = null;
   harness.renderSettings.length = 0;
   harness.presents = 0;
+  harness.forced = 0;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   harness.loadLibrary = async (guid) => ({ documents: new Map([[guid, {}]]), functions: new Map(), textureGuids: [] });
@@ -136,13 +138,15 @@ describe("WaterPreviewPanel", () => {
   it("applies a Details scrub to the existing preview while Play and other documents churn", () => {
     const rerender = renderPreview();
     expect(harness.meshes).toHaveLength(1);
+    let steps = harness.forced;
     for (const waveHeight of [0.5, 0.75, 1]) {
       editWater({ waveHeight });
       // The Play context changes identity on every edit anywhere; so do unrelated open documents.
       harness.play = { ensureSharedEngine: () => harness.engine };
       setDocument("material", "assets/Unrelated.material.hasset", { waveHeight });
       rerender();
-      // Each step reaches the preview as it is committed.
+      // Each step reaches the preview as it is committed, and is drawn at once: an idle preview draws at half its rate.
+      expect(harness.forced).toBe(++steps);
       expect(harness.applied.at(-1)!.mesh).toBe(harness.meshes[0]);
       expect(harness.applied.at(-1)!.definition.waveHeight).toBe(waveHeight);
     }
@@ -171,8 +175,10 @@ describe("WaterPreviewPanel", () => {
     expect(harness.presents).toBe(0);
     size = 120;
     resized!();
+    // Shown again, it draws at once and at its full rate.
+    expect(harness.forced).toBe(1);
     runFrames();
-    expect(harness.presents).toBe(1);
+    expect(harness.presents).toBe(2);
     expect(frames).toHaveLength(1);
   });
 

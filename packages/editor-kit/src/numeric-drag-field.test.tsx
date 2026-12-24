@@ -43,6 +43,48 @@ describe("NumericDragField", () => {
     cleanup();
   });
 
+  it("is blank while empty, sends a typed 0, and is empty again after Escape or when its text is deleted", () => {
+    const calls: Array<number | "empty"> = [];
+    function Host() {
+      const [value, setValue] = useState<number | undefined>(undefined);
+      return <NumericDragField value={value ?? 0} empty={value === undefined} data-testid="field"
+        onChange={(next) => { calls.push(next); setValue(next); }}
+        onEmpty={() => { calls.push("empty"); setValue(undefined); }} />;
+    }
+    render(<Host />);
+    const input = screen.getByTestId("field") as HTMLInputElement;
+    expect(input.value).toBe("");
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "7" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect([calls, input.value]).toEqual([[7, "empty"], ""]);
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "7" } });
+    fireEvent.change(input, { target: { value: "" } });
+    act(() => input.blur());
+    expect([calls.slice(2), input.value]).toEqual([[7, "empty"], ""]);
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "0" } });
+    act(() => input.blur());
+    expect([calls.slice(4), input.value]).toEqual([[0], "0"]);
+  });
+
+  it("puts items without a value back to none when an edit of several is cancelled", () => {
+    const onItemsChange = vi.fn(), onItemsRestore = vi.fn();
+    const field = (values: number[], none: boolean[]) => <NumericDragField value={values[0]!} mixed itemValues={values} emptyItems={none}
+      onChange={() => {}} onItemsChange={onItemsChange} onItemsRestore={onItemsRestore} data-testid="field" />;
+    const { rerender } = render(field([0, 5], [true, false]));
+    const input = screen.getByTestId("field") as HTMLInputElement;
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "7" } });
+    expect(onItemsChange).toHaveBeenCalledExactlyOnceWith([7, 7]);
+    // The host shows the edit by now: neither item is blank any more.
+    rerender(field([7, 7], [false, false]));
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onItemsRestore).toHaveBeenCalledExactlyOnceWith([0, 5], [true, false]);
+    expect(onItemsChange).toHaveBeenCalledTimes(1);
+  });
+
   it("shows Mixed Values until a shared value is entered", () => {
     const onChange = vi.fn();
     render(

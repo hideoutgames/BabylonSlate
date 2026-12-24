@@ -8,10 +8,13 @@ import {
   type SerializedActor,
   type SerializedComponent,
   type SerializedTransform,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import { complexCollisionMeshForMeshKind } from "./mesh-collision";
 import {
+  AUDIO_FINE_CELLS,
   AUDIO_GEOMETRY_COLLECT_SLICE,
+  AUDIO_MAX_FINE_VOXELS,
   AUDIO_MAX_PROBES,
   AUDIO_OCCUPANCY_GRID_MAX_X,
   AUDIO_OCCUPANCY_GRID_MAX_Y,
@@ -56,7 +59,16 @@ export type AudioReverbOccupancy = {
    * beside a floor or wall in the same cell does not meet it.
    */
   faces: Uint8Array;
+  /**
+   * `FINE_BYTES` per cell, read where a slanted surface touches it: one bit for each of its small cells
+   * (`AUDIO_FINE_CELLS`) that a surface `faces` does not hold runs through, so a listener under a roof finds the lines it
+   * stops and those that pass below its eaves. All 0 in the slanted cells past `AUDIO_MAX_FINE_VOXELS`.
+   */
+  fine: Uint8Array;
 };
+
+const [FINE_X, FINE_Y, FINE_Z] = AUDIO_FINE_CELLS;
+const FINE_BYTES = Math.ceil((FINE_X * FINE_Y * FINE_Z) / 8);
 
 export type AudioReverbField = {
   dryFallback: boolean;
@@ -114,8 +126,11 @@ function encodeOccupancy(occupancy: AudioReverbOccupancy): Uint8Array {
   const expectedBits = occupancyBitCount(sizeX, sizeY, sizeZ);
   const bits = new Uint8Array(expectedBits);
   bits.set(occupancy.bits.subarray(0, Math.min(occupancy.bits.length, expectedBits)));
-  const faceBytes = sizeX * sizeY * sizeZ * 3;
-  const bytes = new Uint8Array(OCCUPANCY_HEADER_BYTES + expectedBits + faceBytes);
+  const cells = sizeX * sizeY * sizeZ, faceBytes = cells * 3;
+  const slanted: number[] = [];
+  for (let index = 0; index < cells && slanted.length < AUDIO_MAX_FINE_VOXELS; index += 1) if (isSlanted(bits, index)) slanted.push(index);
+  const fineAt = OCCUPANCY_HEADER_BYTES + expectedBits + faceBytes;
+  const bytes = new Uint8Array(fineAt + slanted.length * FINE_BYTES);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   view.setFloat64(0, occupancy.originX, true);
   view.setFloat64(8, occupancy.originY, true);
@@ -128,7 +143,13 @@ function encodeOccupancy(occupancy: AudioReverbOccupancy): Uint8Array {
   view.setUint16(52, sizeZ, true);
   bytes.set(bits, OCCUPANCY_HEADER_BYTES);
   bytes.set(occupancy.faces.subarray(0, faceBytes), OCCUPANCY_HEADER_BYTES + expectedBits);
+  slanted.forEach((index, row) => bytes.set(occupancy.fine.subarray(index * FINE_BYTES, (index + 1) * FINE_BYTES), fineAt + row * FINE_BYTES));
   return bytes;
+}
+
+/** Whether a slanted surface touches cell `index`. */
+function isSlanted(bits: Uint8Array, index: number): boolean {
+  return ((bits[index >> 3]! >> (index & 7)) & 1) === 1;
 }
 
 function decodeOccupancy(
@@ -147,9 +168,17 @@ function decodeOccupancy(
   }
   const expectedBits = occupancyBitCount(sizeX, sizeY, sizeZ);
   const facesAt = offset + OCCUPANCY_HEADER_BYTES + expectedBits;
-  const end = facesAt + sizeX * sizeY * sizeZ * 3;
+  const cells = sizeX * sizeY * sizeZ, end = facesAt + cells * 3;
   if (bytes.byteLength < end) {
     return undefined;
+  }
+  const bits = bytes.slice(offset + OCCUPANCY_HEADER_BYTES, facesAt);
+  // The slanted cells' small cells follow in the cells' order, as many as the chunk holds.
+  const fine = new Uint8Array(cells * FINE_BYTES);
+  for (let index = 0, row = end; index < cells && row + FINE_BYTES <= bytes.byteLength; index += 1) {
+    if (!isSlanted(bits, index)) continue;
+    fine.set(bytes.subarray(row, row + FINE_BYTES), index * FINE_BYTES);
+    row += FINE_BYTES;
   }
   return {
     originX: view.getFloat64(offset, true),
@@ -161,10 +190,46 @@ function decodeOccupancy(
     sizeX,
     sizeY,
     sizeZ,
-    bits: bytes.slice(offset + OCCUPANCY_HEADER_BYTES, facesAt),
+    bits,
     faces: bytes.slice(facesAt, end),
+    fine,
   };
 }
+
+/** Whether a line running from `from` to `to` through cell `index` meets a slanted surface in one of its small cells. */
+function meetsSlant(
+  occupancy: AudioReverbOccupancy,
+  index: number,
+  cell: readonly [number, number, number],
+  start: readonly [number, number, number],
+  delta: readonly [number, number, number],
+  from: number,
+  to: number,
+): boolean {
+  const small: [number, number, number] = [0, 0, 0];
+  const next: [number, number, number] = [Infinity, Infinity, Infinity];
+  const spacing: [number, number, number] = [Infinity, Infinity, Infinity];
+  for (let axis = 0; axis < 3; axis += 1) {
+    const along = delta[axis]! * AUDIO_FINE_CELLS[axis]!, at = (start[axis]! - cell[axis]!) * AUDIO_FINE_CELLS[axis]!;
+    small[axis] = Math.min(AUDIO_FINE_CELLS[axis]! - 1, Math.max(0, Math.floor(at + along * from)));
+    if (along === 0) continue;
+    next[axis] = (small[axis]! + (along > 0 ? 1 : 0) - at) / along;
+    spacing[axis] = Math.abs(1 / along);
+  }
+  for (;;) {
+    const axis = next[0] <= next[1] && next[0] <= next[2] ? 0 : next[1] <= next[2] ? 1 : 2;
+    // The small cell the line ends in is the listener's own: they may be on either side of a surface in it.
+    if (next[axis]! >= 1 && to >= 1) return false;
+    const bit = small[0] + FINE_X * (small[1] + FINE_Y * small[2]);
+    if (((occupancy.fine[index * FINE_BYTES + (bit >> 3)] ?? 0) >> (bit & 7)) & 1) return true;
+    small[axis]! += delta[axis]! > 0 ? 1 : -1;
+    if (next[axis]! >= to || small[axis]! < 0 || small[axis]! >= AUDIO_FINE_CELLS[axis]!) return false;
+    next[axis]! += spacing[axis]!;
+  }
+}
+
+/** What a slanted surface stops: every line through its cell, only those through its small cells, or none. */
+type Slants = "whole" | "closely" | "ignored";
 
 /**
  * Where (0..1 along the segment) a line running from `from` to `to` through cell (ix, iy, iz) meets a surface in it, or
@@ -177,12 +242,14 @@ function surfaceCrossing(
   delta: readonly [number, number, number],
   from: number,
   to: number,
+  slants: Slants,
 ): number {
   const [ix, iy, iz] = cell;
   const { sizeX, sizeY, sizeZ } = occupancy;
   if (ix < 0 || iy < 0 || iz < 0 || ix >= sizeX || iy >= sizeY || iz >= sizeZ) return -1;
   const index = ix + sizeX * (iy + sizeY * iz);
-  if (((occupancy.bits[index >> 3] ?? 0) >> (index & 7)) & 1) return from;
+  if (slants !== "ignored" && isSlanted(occupancy.bits, index) &&
+    (slants === "whole" || meetsSlant(occupancy, index, cell, start, delta, from, to))) return from;
   for (let axis = 0; axis < 3; axis += 1) {
     const face = occupancy.faces[index * 3 + axis];
     if (!face) continue;
@@ -197,6 +264,17 @@ export function occlusionFactor(
   emitter: { x: number; y: number; z: number },
   listener: { x: number; y: number; z: number },
   occupancy: AudioReverbOccupancy | null | undefined,
+): number {
+  return wallsMet(emitter, listener, occupancy, AUDIO_OCCLUSION_WALLS_TO_SATURATE, "whole") / AUDIO_OCCLUSION_WALLS_TO_SATURATE;
+}
+
+/** How many walls, `most` at most, the emitter→listener segment meets past the emitter's own cell. */
+function wallsMet(
+  emitter: { x: number; y: number; z: number },
+  listener: { x: number; y: number; z: number },
+  occupancy: AudioReverbOccupancy | null | undefined,
+  most: number,
+  slants: Slants,
 ): number {
   if (
     !occupancy ||
@@ -250,21 +328,19 @@ export function occlusionFactor(
   let lastWall = Number.NEGATIVE_INFINITY;
   while (entered < leaves) {
     const left = Math.min(leaves, next[0], next[1], next[2]);
-    const wall = own ? -1 : surfaceCrossing(occupancy, cell, start, delta, entered, left);
+    const wall = own ? -1 : surfaceCrossing(occupancy, cell, start, delta, entered, left, slants);
     own = false;
     if (wall >= 0) {
       if (wall - lastWall >= wallGap) walls += 1;
       lastWall = wall;
-      if (walls >= AUDIO_OCCLUSION_WALLS_TO_SATURATE) {
-        return 1;
-      }
+      if (walls >= most) return walls;
     }
     entered = left;
     const axis = next[0] <= next[1] && next[0] <= next[2] ? 0 : next[1] <= next[2] ? 1 : 2;
     cell[axis]! += delta[axis]! > 0 ? 1 : -1;
     next[axis]! += spacing[axis]!;
   }
-  return Math.min(1, walls / AUDIO_OCCLUSION_WALLS_TO_SATURATE);
+  return walls;
 }
 
 export function encodeAudioReverbChunk(field: AudioReverbField): Uint8Array {
@@ -523,9 +599,10 @@ export async function collectStaticAudioGeometry(options: {
 type InternalGrid = AudioReverbOccupancyGrid & {
   /** Cells any surface touches. */
   occupied: Uint8Array;
-  /** Cells a slanted surface touches, and `AudioReverbOccupancy.faces`. */
+  /** Cells a slanted surface touches, and `AudioReverbOccupancy.faces` and `.fine`. */
   slanted: Uint8Array;
   faces: Uint8Array;
+  fine: Uint8Array;
   originX: number;
   originY: number;
   originZ: number;
@@ -557,6 +634,7 @@ function occupancyFromGrid(grid: InternalGrid): AudioReverbOccupancy {
     sizeZ,
     bits,
     faces: grid.faces,
+    fine: grid.fine,
   };
 }
 
@@ -568,6 +646,7 @@ function emptyGrid(): InternalGrid {
     occupied: new Uint8Array(1),
     slanted: new Uint8Array(1),
     faces: new Uint8Array(3),
+    fine: new Uint8Array(FINE_BYTES),
     originX: 0,
     originY: 0,
     originZ: 0,
@@ -622,6 +701,7 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
     occupied,
     slanted,
     faces,
+    fine: new Uint8Array(occupied.length * FINE_BYTES),
     originX: minX,
     originY: minY,
     originZ: minZ,
@@ -666,7 +746,7 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
       for (let iy = iy0; iy <= iy1; iy += 1) {
         for (let ix = ix0; ix <= ix1; ix += 1) {
           const index = indexOf(ix, iy, iz);
-          // A surface square to an axis is kept beside a slanted one too: a turned room's ceiling (`hasCeiling`).
+          // A surface square to an axis is kept beside a slanted one too: a turned room's ceiling.
           if (slanted[index] && !square) continue;
           const center = [
             grid.originX + (ix + 0.5) * grid.voxelX,
@@ -694,7 +774,44 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
   for (const triangle of geometry.triangles) markTriangle(triangle);
   // The rim of a floor tile or a wall's end blocks no line that passes above or beside it.
   for (let index = 0; index < faces.length; index += 1) if (covered[index]! < MIN_FACE_COVER) faces[index] = 0;
+  for (const triangle of geometry.triangles) markFine(grid, triangle);
   return grid;
+}
+
+/**
+ * Marks the small cells a triangle runs through where no face stands for it: those where it crosses a line through the
+ * small cell's middle along any axis. A surface marked so has no gap between small cells that share a face, so no line
+ * gets through it, and it reaches at most half a small cell beyond itself.
+ */
+function markFine(grid: InternalGrid, t: AudioReverbTriangle): void {
+  const square = squareAxis(t)?.axis ?? -1;
+  const sizes = [grid.sizeX * FINE_X, grid.sizeY * FINE_Y, grid.sizeZ * FINE_Z];
+  const [a, b, c] = [[t.ax, t.ay, t.az], [t.bx, t.by, t.bz], [t.cx, t.cy, t.cz]].map(([x, y, z]) => [
+    (x! - grid.originX) / grid.voxelX * FINE_X, (y! - grid.originY) / grid.voxelY * FINE_Y, (z! - grid.originZ) / grid.voxelZ * FINE_Z,
+  ]) as [number[], number[], number[]];
+  const cell = [0, 0, 0];
+  for (let axis = 0; axis < 3; axis += 1) {
+    const u = (axis + 1) % 3, v = (axis + 2) % 3;
+    const bu = b[u]! - a[u]!, bv = b[v]! - a[v]!, cu = c[u]! - a[u]!, cv = c[v]! - a[v]!, area = bu * cv - bv * cu;
+    if (area === 0) continue;
+    const first = (on: number) => Math.max(0, Math.ceil(Math.min(a[on]!, b[on]!, c[on]!) - 0.5));
+    const last = (on: number) => Math.min(sizes[on]! - 1, Math.floor(Math.max(a[on]!, b[on]!, c[on]!) - 0.5));
+    const firstV = first(v), lastU = last(u), lastV = last(v);
+    for (cell[u] = first(u); cell[u]! <= lastU; cell[u]! += 1) {
+      for (cell[v] = firstV; cell[v]! <= lastV; cell[v]! += 1) {
+        const pu = cell[u]! + 0.5 - a[u]!, pv = cell[v]! + 0.5 - a[v]!;
+        const toB = (pu * cv - pv * cu) / area, toC = (bu * pv - bv * pu) / area;
+        // Slightly wide, so rounding loses no line that crosses the edge of two triangles.
+        if (toB < -1e-9 || toC < -1e-9 || toB + toC > 1 + 1e-9) continue;
+        const at = Math.floor(a[axis]! + (b[axis]! - a[axis]!) * toB + (c[axis]! - a[axis]!) * toC);
+        cell[axis] = Math.min(sizes[axis]! - 1, Math.max(0, at));
+        const index = Math.floor(cell[0]! / FINE_X) + grid.sizeX * (Math.floor(cell[1]! / FINE_Y) + grid.sizeY * Math.floor(cell[2]! / FINE_Z));
+        if (square >= 0 && grid.faces[index * 3 + square]) continue;
+        const bit = cell[0]! % FINE_X + FINE_X * (cell[1]! % FINE_Y + FINE_Y * (cell[2]! % FINE_Z));
+        grid.fine[index * FINE_BYTES + (bit >> 3)]! |= 1 << (bit & 7);
+      }
+    }
+  }
 }
 
 /** Cosine (about 14 degrees) within which a surface counts as square to an axis. */
@@ -981,44 +1098,33 @@ const LOOK_WAYS: readonly (readonly [number, number, number])[] = [[0, 0.2], [Ma
 
 /** How many of those ways may lead to the open from a closed room: through a door, or where coarse cells lose a wall's end. */
 const CLOSED_ROOM_OPENINGS = 3;
-/** The same in a cell with a slanted surface, whose lines miss a wall in that cell: a third, the ways one wall takes up. */
-const CLOSED_ROOM_OPENINGS_AT_SLANT = 8;
 /**
  * How many more ways it takes to hear the open alone. Between the two the reverb blends, so a step that finds one more
  * way out, at an open side or where coarse cells lose part of a wall, changes it a little instead of switching it.
  */
 const OPENING_FADE = 2.5;
 
+/**
+ * The widest a small cell may be, in units, for a slanted surface in it to count as overhead. Small cells grow with the
+ * level, and a wall turned off the axes marks those all the way up it: past this, a listener metres away from one would
+ * be under a roof, and a street between two houses a room.
+ */
+const WIDEST_FINE_ROOF = 1.5 * UNITS_PER_METRE;
+
 /** How closed in the listener is, 0..1: 1 in a closed room, with something overhead and hardly a way around them to the open. */
 function listenerEnclosure(listener: { x: number; y: number; z: number }, occupancy: AudioReverbOccupancy): number {
   const { sizeX, sizeY, sizeZ, voxelX, voxelY, voxelZ, originX, originY, originZ } = occupancy;
-  const dx = listener.x - originX, dy = listener.y - originY, dz = listener.z - originZ;
-  const x = Math.floor(dx / voxelX), y = Math.floor(dy / voxelY), z = Math.floor(dz / voxelZ);
-  const own = x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ ? -1 : x + sizeX * (y + sizeY * z);
-  const slanted = own >= 0 && ((occupancy.bits[own >> 3]! >> (own & 7)) & 1) === 1;
-  const reach = sizeX * voxelX + sizeY * voxelY + sizeZ * voxelZ + Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
-  // A line skips the cell it starts in, so it starts in the open and still meets a wall beside the listener. In a cell
-  // with a slanted surface, which every line into it meets, it starts at the listener.
-  const isOpen = (lookX: number, lookY: number, lookZ: number) => {
-    const far = { x: listener.x + lookX * reach, y: listener.y + lookY * reach, z: listener.z + lookZ * reach };
-    return (slanted ? occlusionFactor(listener, far, occupancy) : occlusionFactor(far, listener, occupancy)) === 0;
-  };
-  // On a slope the cells around are full of it, up to a cell above the listener: only a level ceiling is a room's.
-  if (slanted ? !hasCeiling(occupancy, own, y, listener.y) : isOpen(0, 1, 0)) return 0;
-  const open = (slanted ? CLOSED_ROOM_OPENINGS_AT_SLANT : CLOSED_ROOM_OPENINGS) + OPENING_FADE;
+  const reach = sizeX * voxelX + sizeY * voxelY + sizeZ * voxelZ +
+    Math.abs(listener.x - originX) + Math.abs(listener.y - originY) + Math.abs(listener.z - originZ);
+  // A line skips the cell it starts in, so it starts in the open and still meets a wall beside the listener. Slanted
+  // surfaces are looked at closely: a cell with a roof in it also holds the listener below and the gap under its eaves.
+  const isOpen = (lookX: number, lookY: number, lookZ: number, slants: Slants = "closely") =>
+    wallsMet({ x: listener.x + lookX * reach, y: listener.y + lookY * reach, z: listener.z + lookZ * reach }, listener, occupancy, 1, slants) === 0;
+  if (isOpen(0, 1, 0, Math.max(voxelX / FINE_X, voxelZ / FINE_Z) > WIDEST_FINE_ROOF ? "ignored" : "closely")) return 0;
+  const open = CLOSED_ROOM_OPENINGS + OPENING_FADE;
   let openings = 0;
   for (const [lookX, lookY, lookZ] of LOOK_WAYS) if (isOpen(lookX, lookY, lookZ) && ++openings >= open) return 0;
   return Math.min(1, (open - openings) / OPENING_FADE);
-}
-
-/** Whether a surface square to Y lies above `height` in cell `own` (in row `row`) or in one over it. */
-function hasCeiling(occupancy: AudioReverbOccupancy, own: number, row: number, height: number): boolean {
-  const { sizeX, sizeY, originY, voxelY, faces } = occupancy;
-  for (let iy = row; iy < sizeY; iy += 1) {
-    const face = faces[(own + (iy - row) * sizeX) * 3 + 1]!;
-    if (face && originY + (iy + face / 256) * voxelY > height) return true;
-  }
-  return false;
 }
 
 /**

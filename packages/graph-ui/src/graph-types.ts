@@ -17,6 +17,8 @@ export type SerializedPin = {
   type: { kind: string; [key: string]: unknown };
   optional?: boolean;
   defaultValue?: unknown;
+  /** An input with nothing typed or wired uses a value of the node's own instead of 0, so its number fields are blank. */
+  blankWhenUnset?: boolean;
   /** Host-supplied numeric literal limits, shared by Inspector and inline edits. */
   min?: number;
   max?: number;

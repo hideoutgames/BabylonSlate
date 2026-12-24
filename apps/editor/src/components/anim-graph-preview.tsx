@@ -158,6 +158,7 @@ function Preview3D({ api }: { api: IDockviewPanelProps["api"] }) {
           showBones={showBones}
           getState={getState}
           subscribe={session.subscribe}
+          changes={() => session.changes}
           emptyText={doc.skeletonGuid ? "No Model is on the graph's Skeleton." : "Set the graph's Skeleton to preview it."}
           active={active}
           data-testid="anim-preview-3d"

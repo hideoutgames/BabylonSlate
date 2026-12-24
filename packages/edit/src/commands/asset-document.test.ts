@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { replayJournalLines } from "../journal-replay";
 import { DocumentEditStack } from "../stack";
-import { SetAssetDocumentCommand, createSetAssetDocumentCommandFromJson } from "./asset-document";
+import { commandToJournalPayload } from "../journal";
+import { LinkedAssetDocumentCommand, SetAssetDocumentCommand, createSetAssetDocumentCommandFromJson } from "./asset-document";
 
 describe("SetAssetDocumentCommand", () => {
   it("applies a large asset edit without retaining history beyond the byte ceiling", () => {
@@ -98,5 +99,21 @@ describe("SetAssetDocumentCommand", () => {
     ({ doc } = stack.undo(doc)!);
     expect(doc).toEqual({ x: 0 });
     expect(stack.canUndo).toBe(false);
+  });
+});
+
+describe("LinkedAssetDocumentCommand", () => {
+  it("is the step Undo and Redo would run next, with what it changed elsewhere, which its history is charged for", () => {
+    const from = { members: ["red", "blue"] }, to = { members: ["red"] };
+    const stack = new DocumentEditStack<Record<string, unknown>>({ maxEntries: 10, maxBytes: 10_000 });
+    expect([stack.nextUndo, stack.nextRedo]).toEqual([undefined, undefined]);
+    const command = new LinkedAssetDocumentCommand(from, to, { documents: { hero: "blue" } });
+    expect(command.byteSize).toBeGreaterThan(new SetAssetDocumentCommand(from, to).byteSize);
+    const { doc } = stack.apply(from, command);
+    expect(stack.nextUndo).toBe(command);
+    expect(stack.undo(doc)?.doc).toBe(from);
+    expect([stack.nextUndo, stack.nextRedo]).toEqual([undefined, command]);
+    // The journal replays this document alone.
+    expect(commandToJournalPayload(command)).toEqual({ type: "asset.setDocument", from, to });
   });
 });

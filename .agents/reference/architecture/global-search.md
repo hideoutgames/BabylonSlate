@@ -13,7 +13,7 @@ Project-wide search (toolbar and `Mod+K`): the on-demand `ProjectSearchIndex`, i
 
 ## Why a second index
 
-The asset registry is header-only and must never open payloads to scan a project. Search needs actor names, node titles and member names inside Scene, Scene Layer, Class and Script Interface `document` chunks, so it reads those small JSON chunks on demand; texture, mesh, audio and other binary bytes stay unloaded.
+The asset registry is header-only and must never open payloads to scan a project. Search needs actor names, node titles and member names inside Scene, Scene Layer, Class and Script Interface `document` chunks, so it reads those small JSON chunks on demand; a Code asset's methods come from its header (`payload.codeMethods`); texture, mesh, audio and other binary bytes stay unloaded.
 
 | Layer | Reads | Answers |
 | --- | --- | --- |
@@ -26,7 +26,9 @@ The asset registry is header-only and must never open payloads to scan a project
 | --- | --- | --- |
 | `asset` | header name, type, path, guid, parentClass; description `<assetTypeLabel>, <path>` (extension titles through the `extensionAssetTypeTitle` option) | Document tab when `documentKindForAssetType` maps it, else Content Browser reveal |
 | `actor` / `component` | Scene and Scene Layer `actors[]` and their `components[]` (target `sceneType` picks the tab kind). A component is labelled with its own name, else its type's (`componentLabel` option, `componentTypeLabel` in the editor) | Scene or Scene Layer + select the (parent) actor |
+| `component` | A Class's own `components[]` (its Prefab; inherited ones are the parent's), labelled the same way | `class-component` target: the Class, with a focused diagnostic naming the component, which `DiagnosticSelection` selects |
 | `function` | `members[]` of kind `function` in a script; Script Interface `methods[]` | `script-member` target: the function's graph at its Input node (`nodeId`). A method opens its Script Interface |
+| `function` | A Code asset's `codeMethods` (its methods that are not engine members), by source name, with the name graphs show as a keyword. An open tab's unsaved ones ride on its overlay (`openCodeMethods`) while the Code tools are loaded and the source parses | `code-method` target: the Code tab, which finds the method in its own source and moves to its line |
 | `variable` | `members[]` of kind `variable` and `dispatcher` in a script | `script-member` target: selects the member (`PendingScriptSearchFocus`); a local variable (`functionId`) opens its function's graph at the Input node |
 | `graph-node` | A script's Event Graph `nodes[]` and every `functionGraphs[*].nodes[]`: the title the canvas shows (`nodeTitle` option, `searchNodeTitle` in the editor), type and the type's own title (`nodeTypeTitle`), id, short string properties. A custom event is its node, never listed twice | The script + focus node (the Graph panel opens the function tab that owns it, `graphOwningNode`) |
 | `class` | Class headers + catalog engine class ids | Class graph tab; catalog-only ids are informational |
@@ -42,7 +44,7 @@ Navigation reuses existing APIs (`openDocument` / `setActiveDocument`, `setScene
 - Rebuild is async and chunked in time-budgeted slices (no frame-per-asset waits, no WKWebView freeze). It reads up to four documents ahead but adds entries one asset at a time in registry order; a failed read leaves that asset header-only.
 - Each rebuild publishes an isolated snapshot only while current. Closing the dialog or a newer open cancels it and keeps the last snapshot; Close Project clears the index and invalidates pending work.
 - Reads use the asset's root storage (`registry.storageFor(rootId)`), so enabled plugin content is searchable and disabled plugins are absent. Reads never touch the navmesh or reverb chunks and never charge the registry payload account.
-- In memory only. Not indexed: ExecuteScript bodies, a Class's own components, Code asset methods, binary payloads, any on-disk cache.
+- In memory only. Not indexed: ExecuteScript bodies, Code sources, binary payloads, any on-disk cache.
 
 ## Query
 

@@ -19,7 +19,7 @@ import {
 import { ENUM_VALUE_MAX, enumMemberId, structFieldKey } from "@haptic/scripting";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
-import { useFollowTypeMember } from "./use-follow-type-member";
+import { useDeleteTypeMember } from "./use-delete-type-member";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
@@ -61,7 +61,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
   const commit = (next: Record<string, unknown>) => {
     void applyAssetDocumentChange(documentId, next);
   };
-  const { followMember, rewriteError } = useFollowTypeMember(documentId);
+  const { deleteMember, deleteError } = useDeleteTypeMember(documentId);
   const { assetRegistry } = useRegistryState();
   const deleteCheck = useDeleteWithReferenceCheck();
   const owner = doc ? { path: doc.ref.path, content: doc.content } : null;
@@ -155,10 +155,8 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
                   enumReplacement: replacement,
                   enumReplacementName: asset.members.find((entry) => enumMemberId(entry) === replacement)?.name,
                   perform: remove,
-                  performWithReferences: replacement === undefined ? undefined : (content) => {
-                    remove(content);
-                    followMember(enumGuid, member.name, { kind: "removeEnumMember", memberId, replacement });
-                  },
+                  performWithReferences: replacement === undefined ? undefined : () =>
+                    deleteMember(enumGuid, member.name, { kind: "removeEnumMember", memberId, replacement }, () => setSelectedMemberId(null)),
                 });
               }}
               data-testid="enum-remove-member"
@@ -220,7 +218,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             data-testid="enum-members-tree"
           />
         </div>
-        {rewriteError ? <p role="alert" className="px-2 py-1 text-xs text-destructive" data-testid="enum-rewrite-error">{rewriteError}</p> : null}
+        {deleteError ? <p role="alert" className="px-2 py-1 text-xs text-destructive" data-testid="enum-delete-error">{deleteError}</p> : null}
         {deleteCheck.dialog}
       </PanelFrame>
     );
@@ -263,10 +261,8 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
                   targets: [{ kind: "structField", structGuid, fieldId }],
                   label: field.name,
                   perform: remove,
-                  performWithReferences: (content) => {
-                    remove(content);
-                    followMember(structGuid, field.name, { kind: "removeStructField", fieldId });
-                  },
+                  performWithReferences: () =>
+                    deleteMember(structGuid, field.name, { kind: "removeStructField", fieldId }, () => setSelectedMemberId(null)),
                 });
               }}
               data-testid="structure-remove-field"
@@ -318,7 +314,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             data-testid="structure-fields-tree"
           />
         </div>
-        {rewriteError ? <p role="alert" className="px-2 py-1 text-xs text-destructive" data-testid="structure-rewrite-error">{rewriteError}</p> : null}
+        {deleteError ? <p role="alert" className="px-2 py-1 text-xs text-destructive" data-testid="structure-delete-error">{deleteError}</p> : null}
         {deleteCheck.dialog}
       </PanelFrame>
     );

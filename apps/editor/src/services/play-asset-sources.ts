@@ -25,7 +25,7 @@ import { assetHeaderDependencyMetadata, classIdFromClassAsset } from "../lib/con
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { instanceTemplatesForDocuments, syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
 import {
-  PLAY_MISSING_ASSET_CODE, PLAY_UNREADABLE_ASSET_CODE, PLAY_UNSUPPORTED_ASSET_FORMAT_CODE, PlayAssetPreparationError, PlayContentError, PlayScriptCompileError,
+  PLAY_MISSING_ASSET_CODE, PLAY_UNREADABLE_ASSET_CODE, PLAY_UNSUPPORTED_ASSET_FORMAT_CODE, PlayAssetPreparationError, PlayContentError, PlayScriptCompileError, PlaySourceError,
   describePlayAssetForMessage, describePlayAssetsForMessage,
   playRequiredAssetError, playRequiredAssetErrorOf, type PlayAssetFailure, type PlayAssetProblemContext,
 } from "./play-asset-problems";
@@ -210,8 +210,14 @@ export interface PlayAssetSourceHost {
 function checkTrustGatedNodes(host: PlayAssetSourceHost, scripts: readonly ScriptBundleEntry[]): void {
   const findings = trustGateFindings(scripts, (guid) => host.registry.getByGuid(guid)?.header.name);
   if (findings.length === 0) return;
-  if (!host.assertTrustGatedNodesAllowed) throw new Error(untrustedNodesMessage(findings));
-  host.assertTrustGatedNodesAllowed(findings);
+  try {
+    if (!host.assertTrustGatedNodesAllowed) throw new Error(untrustedNodesMessage(findings));
+    host.assertTrustGatedNodesAllowed(findings);
+  } catch (cause) {
+    // The refusal leads to every node it is about.
+    throw new PlaySourceError(cause instanceof Error ? cause.message : String(cause),
+      scripts.flatMap(({ assetGuid, trustGatedNodes }) => (trustGatedNodes ?? []).map(({ nodeId }) => ({ assetGuid, nodeId }))), cause);
+  }
 }
 
 /** A document as storage holds it: its asset type, schema version and payload. */
@@ -418,7 +424,7 @@ function selectedChunks(asset: IndexedAsset, payload: Record<string, unknown>, f
     const chunks = [selectTextureChunk(header).chunk.id];
     if (emissions.has(header.guid)) {
       const emission = currentAreaEmissionChunk(header);
-      if (!emission) throw new Error(`Texture "${header.name}" (${asset.path}) needs Prepare Emission before its rectangular light can load`);
+      if (!emission) throw new PlaySourceError(`Texture "${header.name}" (${asset.path}) needs Prepare Emission before its rectangular light can load`, [{ assetGuid: header.guid }]);
       chunks.push(emission.id);
     }
     return chunks;

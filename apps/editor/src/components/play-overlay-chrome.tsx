@@ -19,6 +19,8 @@ export type PlayOverlayChromeProps = {
   pausePending?: boolean;
   /** Simulation keeps Pause, input mode and Stop in the global toolbar. */
   simulating?: boolean;
+  /** Off, Play hides its toolbar while the game runs. A paused game keeps it: nothing else resumes it. */
+  toolbar?: boolean;
   onStatsToggle: () => void;
   onToolsToggle: () => void;
   onStep?: () => void;
@@ -35,6 +37,7 @@ export function PlayOverlayChrome({
   onPauseToggle,
   pausePending = false,
   simulating = false,
+  toolbar = true,
   onStatsToggle,
   onToolsToggle,
   onStep,
@@ -57,32 +60,34 @@ export function PlayOverlayChrome({
           </div>
           {extras}
         </div>
-        <PlayToolbar
-          aria-label="Play Controls"
-          tools={tools}
-          tool={tool}
-          onToolsToggle={onToolsToggle}
-          statsOpen={statsOpen}
-          onStatsToggle={onStatsToggle}
-          leading={simulating ? null : <>
-            {/* First: the bar grows to the left, so Resume stands where Pause was pressed. */}
-            {paused && onStep ? (
-              <PlayBarButton label="Step One Tick" data-testid="play-overlay-step" onClick={() => onStep()}>
-                <SkipForwardIcon />
-              </PlayBarButton>
-            ) : null}
-            {paused ? (
-              <PlayBarButton label="Resume" data-testid="play-overlay-pause" className="play-resume" disabled={pausePending} aria-pressed onClick={onPauseToggle}>
-                <PlayIcon fill="currentColor" />
-              </PlayBarButton>
-            ) : (
-              <PlayBarButton label="Pause" data-testid="play-overlay-pause" disabled={pausePending} aria-pressed={false} onClick={onPauseToggle}>
-                <PauseIcon fill="currentColor" />
-              </PlayBarButton>
-            )}
-          </>}
-          {...(simulating ? {} : { onStop: onClose })}
-        />
+        {toolbar || paused || simulating ? (
+          <PlayToolbar
+            aria-label="Play Controls"
+            tools={tools}
+            tool={tool}
+            onToolsToggle={onToolsToggle}
+            statsOpen={statsOpen}
+            onStatsToggle={onStatsToggle}
+            leading={simulating ? null : <>
+              {/* First: the bar grows to the left, so Resume stands where Pause was pressed. */}
+              {paused && onStep ? (
+                <PlayBarButton label="Step One Tick" data-testid="play-overlay-step" onClick={() => onStep()}>
+                  <SkipForwardIcon />
+                </PlayBarButton>
+              ) : null}
+              {paused ? (
+                <PlayBarButton label="Resume" data-testid="play-overlay-pause" className="play-resume" disabled={pausePending} aria-pressed onClick={onPauseToggle}>
+                  <PlayIcon fill="currentColor" />
+                </PlayBarButton>
+              ) : (
+                <PlayBarButton label="Pause" data-testid="play-overlay-pause" disabled={pausePending} aria-pressed={false} onClick={onPauseToggle}>
+                  <PauseIcon fill="currentColor" />
+                </PlayBarButton>
+              )}
+            </>}
+            {...(simulating ? {} : { onStop: onClose })}
+          />
+        ) : null}
       </div>
     </div>
   );

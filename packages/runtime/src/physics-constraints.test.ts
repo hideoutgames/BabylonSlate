@@ -159,6 +159,7 @@ describe("authored physics constraints", () => {
   it("preserves a usable joint after an invalid edit and reports its authored owner", async () => {
     const world = worldFixture();
     const actor = body(world, "joint-owner", 0, true);
+    actor.setVariable("name", "Joint");
     const component = constrain(world, actor, "anchor");
     body(world, "anchor", 0);
     const backend = await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81, z: 0 } });
@@ -167,7 +168,7 @@ describe("authored physics constraints", () => {
       sync.syncFromWorld(world);
       component.setVariable("kind", "hinge");
       component.setVariable("axisA", { x: 0, y: 0, z: 0 });
-      expect(() => sync.applyComponent(component)).toThrow(/shared-joint on actor joint-owner/);
+      expect(() => sync.applyComponent(component)).toThrow(/^Physics Constraint of actor "Joint": (?!.*(shared-joint|joint-owner))/);
       for (let tick = 0; tick < 60; tick++) backend.step(1 / 60);
       expect(backend.getBodyTransform("body:joint-owner")!.position.y).toBeCloseTo(0, 2);
       component.setVariable("axisA", { x: Number.NaN, y: 0, z: 0 });
@@ -196,7 +197,7 @@ describe("authored physics constraints", () => {
       badJoint.setVariable("kind", "hinge");
       badJoint.setVariable("axisA", { x: 0, y: 0, z: 0 });
       bob.components.splice(bob.components.indexOf(bobJoint), 1);
-      expect(() => sync.syncFromWorld(world)).toThrow(/shared-joint on actor bad/);
+      expect(() => sync.syncFromWorld(world)).toThrow(/^Physics Constraint of actor "Actor": /);
       for (let tick = 0; tick < 30; tick++) backend.step(1 / 60);
       // The invalid edit keeps its usable joint; the removed one is released.
       expect(backend.getBodyTransform("body:bad")!.position.y).toBeCloseTo(0, 2);

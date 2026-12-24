@@ -1,0 +1,79 @@
+import { assetTypeLabel, humanizePropertyLabel } from "@haptic/core";
+import { NAVMESH_EXPORT_TYPE, type GameAssetIndexEntry } from "@haptic/exporter";
+
+/** What turns the ids in an error into names: the export's catalog, and the name of the actor in a render slot. */
+export type PlayerNames = {
+  assets?: readonly GameAssetIndexEntry[];
+  actorName?: (slotId: number) => string | undefined;
+};
+
+type FindAsset = (guid: string) => GameAssetIndexEntry | undefined;
+
+/**
+ * The asset a generated entry (a compiled script, a nav mesh, a Landscape's terrain, a Font atlas) was made from: the
+ * owner it states, or the one its id (`navmesh:<guid>`) holds.
+ */
+function ownerOf(entry: GameAssetIndexEntry, find: FindAsset): GameAssetIndexEntry | undefined {
+  const separator = entry.guid.indexOf(":");
+  const owner = entry.ownerGuid ?? (separator < 0 ? undefined : entry.guid.slice(separator + 1).split(":", 1)[0]);
+  return owner === undefined || owner === entry.guid ? undefined : find(owner);
+}
+
+/** `"Second" (Levels/Second.hasset)`: the name and project path of an exported asset; empty when the export knows neither. */
+export function assetNameAndPath(entry: GameAssetIndexEntry): string {
+  return [entry.name && `"${entry.name}"`, entry.assetPath && `(${entry.assetPath})`].filter(Boolean).join(" ");
+}
+
+/** A generated entry's type as text: `FontMsdfAtlas` is "Font MSDF Atlas"; NavMesh is one word, as the editor writes it. */
+const generatedTypeLabel = (type: string) =>
+  type === NAVMESH_EXPORT_TYPE ? type : humanizePropertyLabel(type.charAt(0).toLowerCase() + type.slice(1));
+
+/**
+ * How a player reads an exported asset: `Scene "Second" (Levels/Second.hasset)`. A generated entry reads as its owner's,
+ * `NavMesh of Scene "Second" (Levels/Second.hasset)`: its own name can hold the ids of what it was made for. Null when
+ * the export names neither.
+ */
+export function exportedAssetName(entry: GameAssetIndexEntry, find: FindAsset): string | null {
+  const owner = ownerOf(entry, find);
+  const ownerName = owner && assetNameAndPath(owner);
+  if (ownerName) return `${generatedTypeLabel(entry.type)} of ${assetTypeLabel(owner.type)} ${ownerName}`;
+  const name = assetNameAndPath(entry);
+  return name ? `${assetTypeLabel(entry.type)} ${name}` : null;
+}
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Every asset the export knows, by name. The type or "Asset" before an id goes with it, as the name says the type. */
+function withAssetNames(text: string, assets: readonly GameAssetIndexEntry[]): string {
+  const held = assets.filter((entry) => text.includes(entry.guid));
+  if (!held.length) return text;
+  const byGuid = new Map(assets.map((entry) => [entry.guid, entry]));
+  const names = new Map(held.flatMap((entry) => {
+    const name = exportedAssetName(entry, (guid) => byGuid.get(guid));
+    return name ? [[entry.guid, name] as const] : [];
+  }));
+  if (!names.size) return text;
+  const types = ["Asset", ...held.flatMap((entry) => [entry.type, assetTypeLabel(entry.type)])];
+  const words = new Set(types.flatMap((type) => [type, type.toLowerCase()]));
+  // Longest first: `navmesh:<guid>` before the Scene's own guid inside it.
+  const ids = [...names.keys()].sort((a, b) => b.length - a.length);
+  const any = (values: Iterable<string>) => [...values].map(escaped).join("|");
+  // The renderer names a Material `material:<guid>`, and its unlit variant `material:<guid>:unlit`.
+  const pattern = new RegExp(`(^|[^\\w-])(?:(?:${any(words)}) )?("?)(?:material:)?(${any(ids)})(?::unlit)?\\2(?![\\w-])`, "g");
+  return text.replace(pattern, (_match, before: string, _quote: string, id: string) => `${before}${names.get(id)!}`);
+}
+
+/** `for "actor-12|<component id>"`: how the renderer's errors say which mesh they are about (`playComponentMeshName`). */
+const ACTOR_MESH = /\b(for|of) "actor-(\d+)(?:\|[^"]*)?"/g;
+
+/**
+ * `text` with names in place of the ids it holds, whichever part of the engine wrote it. An asset id the export cannot
+ * name stays; an actor without a name here reads as "an actor".
+ */
+export function withNames(text: string, { assets, actorName }: PlayerNames): string {
+  const actors = text.replace(ACTOR_MESH, (_match, word: string, slotId: string) => {
+    const name = actorName?.(Number(slotId));
+    return `${word} ${name ? `actor "${name}"` : "an actor"}`;
+  });
+  return assets ? withAssetNames(actors, assets) : actors;
+}

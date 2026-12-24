@@ -11,12 +11,12 @@ import {
 } from "@haptic/core";
 import {
   attachMaterialPreviewGestures,
-  createMaterialPreviewPresenter,
   createMaterialPreviewScene,
   createSkyboxMeshFor,
   resourceCacheForEngine,
 } from "@haptic/render";
 import { useOptionalPlay } from "../context/play-context";
+import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
 
 export type SkyboxCreatorPreviewFacePngs = Record<SkyboxFaceKey, Uint8Array>;
@@ -53,7 +53,7 @@ export function SkyboxCreatorPreviewCanvas({
     const canvas = canvasRef.current;
     if (!canvas || !engine) return;
     let host: ReturnType<typeof createMaterialPreviewScene> | null = null;
-    let presenter: ReturnType<typeof createMaterialPreviewPresenter> | null =
+    let presenter: ReturnType<typeof createEditorPreviewPresenter> | null =
       null;
     let frame = 0;
     let gestures: { dispose: () => void } | null = null;
@@ -63,7 +63,7 @@ export function SkyboxCreatorPreviewCanvas({
       hideDefaultPreviewMesh(host);
       const cache = resourceCacheForEngine(engine);
       // A skybox frame changes only when the faces or the look direction do.
-      presenter = createMaterialPreviewPresenter(host, canvas, {
+      presenter = createEditorPreviewPresenter(host, canvas, {
         staticContent: true,
         suspended: overlay.isOpen,
       });

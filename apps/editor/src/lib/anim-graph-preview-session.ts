@@ -79,6 +79,8 @@ export class AnimGraphPreviewSession {
   private values: Record<string, unknown> = {};
   private snapshot: AnimGraphPreviewSnapshot = { state: null, playing: true, speed: 1, values: {}, active: false };
   private readonly listeners = new Set<() => void>();
+  /** How often the person changed something, against the graph playing on: an idle preview draws at half its rate. */
+  changes = 0;
   private readonly runListeners = new Set<(run: GraphRunEvent) => void>();
   private readonly holdListeners = new Set<(held: boolean) => void>();
   private cachedCallbacks: {
@@ -119,6 +121,7 @@ export class AnimGraphPreviewSession {
    * variable starts at its default, and one whose type changed starts over.
    */
   setDocument(doc: AnimGraphDocument, graphGuid: string): void {
+    this.changes += 1;
     this.doc = doc;
     this.graphGuid = graphGuid;
     const values: Record<string, unknown> = {};
@@ -205,12 +208,14 @@ export class AnimGraphPreviewSession {
 
   /** Advances one game tick and pauses. */
   step(): void {
+    this.changes += 1;
     this.setPlaying(false);
     this.tick(ANIM_PREVIEW_STEP_SECONDS);
   }
 
   /** Starts over in the entry state, keeping Preview Values. */
   restart(): void {
+    this.changes += 1;
     this.snapshot = { ...this.snapshot, state: null };
     this.tick(0);
   }
@@ -223,15 +228,18 @@ export class AnimGraphPreviewSession {
 
   setPlaying(playing: boolean): void {
     if (this.snapshot.playing === playing) return;
+    this.changes += 1;
     this.publish({ playing });
     for (const listener of this.holdListeners) listener(!playing);
   }
 
   setSpeed(speed: number): void {
+    this.changes += 1;
     this.publish({ speed });
   }
 
   setValue(name: string, value: unknown): void {
+    this.changes += 1;
     this.values = { ...this.values, [name]: value };
     this.publish({ values: this.values });
   }

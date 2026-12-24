@@ -12,6 +12,7 @@ import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 import type { Diagnostic } from "@haptic/scripting";
 import { usePublishCodeTabDiagnostics } from "../lib/code-tab-diagnostics";
+import { useOptionalProjectSearch } from "../context/project-search-context";
 import { useOptionalValidation } from "../context/validation-context";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
@@ -157,6 +158,22 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
     setJump(focusLine ? { line: focusLine, column: focusColumn } : undefined);
     setStopped(focusLine && focusError ? { line: focusLine, source: draftRef.current } : null);
   }, [focusLine, focusColumn, focusError]);
+  // A method chosen in Search Project opens at its line, once the source has been read.
+  const search = useOptionalProjectSearch();
+  const pendingMethod = search?.pendingTarget?.kind === "code-method" && search.pendingTarget.path === path ? search.pendingTarget.method : undefined;
+  const clearPendingTarget = search?.clearPendingTarget;
+  const setFocusDiagnostic = validation?.setFocusDiagnostic;
+  useEffect(() => {
+    if (pendingMethod === undefined || !analysis) return;
+    const method = analysis.methods.find((entry) => entry.name === pendingMethod);
+    if (method) {
+      setFocusDiagnostic?.({
+        severity: "info", code: "search", message: "Search result", assetGuid: path, graphId: documentId,
+        bodyLine: method.line, bodyColumn: method.column,
+      });
+    }
+    clearPendingTarget?.();
+  }, [analysis, clearPendingTarget, documentId, path, pendingMethod, setFocusDiagnostic]);
   // Problems that name one token are underlined there too.
   const marks = useMemo(() => {
     const found: CodeEditorMark[] = diagnostics.flatMap((entry) => entry.bodyLine && entry.bodyColumn && entry.bodyLength

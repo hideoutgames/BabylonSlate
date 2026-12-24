@@ -645,6 +645,7 @@ describe("FeatureTest starter", () => {
       bump: () => {},
       scheduleDebouncedSave: () => {},
       onHistoryCleared: () => {},
+      stepLinkedDocument: () => {},
       registryTick: () => 0,
       isProjectDirty: () => false,
       onRecoveryResolved: () => {},

@@ -1554,6 +1554,13 @@ describe("validateGraphs", () => {
       ]);
     });
 
+    it("tells Animation Events apart by name, and flags the same one twice", () => {
+      const notify = (id: string, eventName: string) => entryEvent(id, "anim.event.notify", { eventName, title: `Event ${eventName}` });
+      expect(duplicates([notify("step", "Footstep"), notify("hit", "Hit"), notify("step-again", "Footstep")])).toEqual([
+        expect.objectContaining({ nodeId: "step-again", relatedNodeId: "step", message: expect.stringMatching(/^Event Footstep appears/) }),
+      ]);
+    });
+
     it("tells input events apart by binding, never by the shared tick handler", () => {
       expect(
         duplicates([

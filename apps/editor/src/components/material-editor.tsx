@@ -166,6 +166,9 @@ function materialPinDefaultRows(
   return listUnconnectedMaterialPinDefaults(document, nodeId, { functions }).map(
     (entry) => {
       const key = materialPinDefaultPropertyKey(entry.pinId);
+      // Blank while the node uses a value of its own; Reset blanks it again.
+      const blank = entry.unset === undefined ? {}
+        : { empty: entry.unset, overridden: !entry.unset, onReset: () => onPatch({ [key]: undefined }) };
       if (entry.colorHint) {
         const alpha = entry.type === "vec4" ? (entry.value[3] ?? 1) : undefined;
         return {
@@ -192,6 +195,7 @@ function materialPinDefaultRows(
           kind: "number",
           label: entry.name,
           value: entry.value[0] ?? 0,
+          ...blank,
           onChange: (next) => onPatch({ [key]: [next] }),
         };
       }
@@ -201,6 +205,7 @@ function materialPinDefaultRows(
           kind: "vector3",
           label: entry.name,
           value: [entry.value[0] ?? 0, entry.value[1] ?? 0, 0],
+          ...blank,
           axes: ["X", "Y"],
           onChange: (next) => onPatch({ [key]: [next[0], next[1]] }),
         };
@@ -216,6 +221,7 @@ function materialPinDefaultRows(
             entry.value[2] ?? 0,
             entry.value[3] ?? 0,
           ],
+          ...blank,
           axes: ["X", "Y", "Z", "W"],
           onChange: (next) =>
             onPatch({
@@ -237,6 +243,7 @@ function materialPinDefaultRows(
           entry.value[1] ?? 0,
           entry.value[2] ?? 0,
         ],
+        ...blank,
         axes: ["X", "Y", "Z"],
         onChange: (next) => onPatch({ [key]: [next[0], next[1], next[2]] }),
       };

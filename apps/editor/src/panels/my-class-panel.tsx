@@ -18,6 +18,7 @@ import {
   CLASS_PIN_PICKER_TYPES,
   rangeSelectTreeIds,
   useContextMenu,
+  type ClassPickerEntry,
   type ContextMenuItem,
   type TreeSelectOptions,
   type TreeViewNode,
@@ -25,6 +26,7 @@ import {
 import {
   carriesLoadingPolicy,
   classMemberCategoryPath,
+  isEditorGraphHost,
   isSoftLoading,
   type GraphClassMember,
   type GraphClassMemberKind,
@@ -103,6 +105,7 @@ import { embeddedScriptHost, logicGraphHostClass } from "../lib/embedded-script"
 import { classIdForGraphPath } from "../services/script-compiler";
 import { IconActionButton } from "../components/icon-action-button";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
+import { subclassClassEntries } from "../lib/component-property-rows";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import {
   collectScriptInterfacesForPalette,
@@ -603,6 +606,7 @@ function ClassMembersView({
   onSelectMember,
   onFocusEventNode,
   interfaceAssets,
+  objectClasses,
   membersOptions,
   activeFunctionId,
   classId,
@@ -618,6 +622,8 @@ function ClassMembersView({
   /** Focus a node in the graph just committed by the creation dialog. */
   onFocusEventNode?: (nodeId: string, name: string) => void;
   interfaceAssets?: Array<{ guid: string; name: string; type: string }>;
+  /** Every Class an Object variable can be of, which Add Variable's type search finds. */
+  objectClasses?: readonly ClassPickerEntry[];
   membersOptions?: MembersForGraphOptions;
   activeFunctionId?: string | null;
   classId?: string;
@@ -640,6 +646,9 @@ function ClassMembersView({
   const [interfacePickerOpen, setInterfacePickerOpen] = useState(false);
   const [accessDrop, setAccessDrop] = useState<{
     memberIds: string[];
+    /** The drop point in the window, where the choice opens. */
+    anchor: { x: number; y: number };
+    /** The drop point in the graph. */
     position: { x: number; y: number };
     skipped: string[];
     /** Chosen first when the drop also held Event Dispatchers. */
@@ -647,6 +656,7 @@ function ClassMembersView({
   } | null>(null);
   const [dispatcherDrop, setDispatcherDrop] = useState<{
     memberIds: string[];
+    anchor: { x: number; y: number };
     position: { x: number; y: number };
     skipped: string[];
     variables: boolean;
@@ -725,7 +735,8 @@ function ClassMembersView({
     if (taken) return;
     onGraphChange(patchClassMember(graph, id, { name }, classId));
   };
-  const addVariable = (pickerType: string, local: boolean) => {
+  /** `objectClassId`: an Object of that Class, picked by its name. */
+  const addVariable = (pickerType: string, local: boolean, objectClassId?: string) => {
     if (!graph) return;
     const next = addClassMember(
       graph,
@@ -734,6 +745,7 @@ function ClassMembersView({
       undefined,
       {
         ...variableFieldsForPickerType(pickerType),
+        ...(objectClassId === undefined ? {} : { typeClassId: objectClassId }),
         ...(local && activeFunctionId ? { functionId: activeFunctionId } : {}),
       },
     );
@@ -920,6 +932,7 @@ function ClassMembersView({
     if (result.kind === "choose-dispatcher") {
       setDispatcherDrop({
         memberIds: result.memberIds,
+        anchor: { x: clientX, y: clientY },
         position: result.position,
         skipped: result.skipped,
         variables: result.variables,
@@ -929,6 +942,7 @@ function ClassMembersView({
     if (result.kind === "choose-access") {
       setAccessDrop({
         memberIds: result.memberIds,
+        anchor: { x: clientX, y: clientY },
         position: result.position,
         skipped: result.skipped,
       });
@@ -1004,6 +1018,8 @@ function ClassMembersView({
                 types={CLASS_PIN_PICKER_TYPES}
                 labels={{ struct: "Structure / Data Definition" }}
                 onSelect={(type) => addVariableRef.current(type, section.local === true)}
+                classes={objectClasses}
+                onSelectClass={(classId) => addVariableRef.current("object", section.local === true, classId)}
                 data-testid={`class-add-${section.id}-menu`}
               >
                 <IconActionButton
@@ -1074,6 +1090,7 @@ function ClassMembersView({
       actorRows,
       members,
       membersOptions,
+      objectClasses,
       treeSections,
       touchSizing,
       renamableIds,
@@ -1548,6 +1565,7 @@ function ClassMembersView({
       />
       <MemberAccessChooser
         open={accessDrop !== null}
+        anchor={accessDrop?.anchor ?? null}
         memberName={
           accessDrop && accessDrop.memberIds.length > 1
             ? `${accessDrop.memberIds.length} Members`
@@ -1655,6 +1673,13 @@ export function MyClassPanel(props: MyClassPanelProps) {
     () => [...engineScriptInterfaceAssets(host.parentClass, parentOf), ...interfaceAssets],
     [host.parentClass, interfaceAssets, parentOf],
   );
+  // Not Object itself, which the Object type adds.
+  const objectClasses = useMemo(() => {
+    void registryEpoch;
+    return subclassClassEntries("Object", assetRegistry?.list() ?? [], {
+      editorGraph: isEditorGraphHost({ parentClass: host.parentClass, parentOf, assetType }),
+    }).filter((entry) => entry.id !== "Object");
+  }, [assetRegistry, assetType, host.parentClass, parentOf, registryEpoch]);
   // Parent graphs and interfaces also read open (unsaved) documents.
   const membersOptions = useMemo(() => {
     void registryEpoch;
@@ -1712,6 +1737,7 @@ export function MyClassPanel(props: MyClassPanelProps) {
         classPath={docPath}
         canvasDropApi={canvasDropApi}
         interfaceAssets={pickerInterfaceAssets}
+        objectClasses={objectClasses}
         membersOptions={membersOptions}
         sceneActors={sceneActors}
         onGraphChange={persistGraph}

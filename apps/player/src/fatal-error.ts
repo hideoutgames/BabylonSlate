@@ -1,5 +1,6 @@
 import { ENGINE_VERSION } from "@haptic/core";
 import type { GameManifest } from "@haptic/exporter";
+import { assetNameAndPath, withNames, type PlayerNames } from "./asset-names";
 import { RESTART_REASON } from "./startup-restart";
 
 /** Why the player stopped for good. */
@@ -18,7 +19,10 @@ export type PlayerFailure = {
   webglRenderer?: string;
   /** This was the game's second start: `startup-restart.ts` had loaded the page again. */
   restarted?: boolean;
-  manifest?: Pick<GameManifest, "project" | "platform">;
+  /** The name of the actor in a render slot, which the Engine's errors call by its number. */
+  actorName?: PlayerNames["actorName"];
+  /** The build's identity, and its catalog, which names the assets a message holds the ids of. */
+  manifest?: Partial<Pick<GameManifest, "project" | "platform" | "assets">>;
 };
 
 export type PlayerCrashEnvironment = {
@@ -51,10 +55,13 @@ function errorMessage(error: unknown): string {
   try { return String(error); } catch { return "Unknown error"; }
 }
 
-/** The first line of the error's message: what the screen shows under its fixed first line. */
-export function playerErrorSummary(error: unknown): string {
-  const first = errorMessage(error).split(/\r?\n/, 1)[0]?.trim();
-  return first || "Unknown error";
+const namesOf = (failure: Pick<PlayerFailure, "manifest" | "actorName">): PlayerNames =>
+  ({ assets: failure.manifest?.assets, actorName: failure.actorName });
+
+/** The first line of the error's message, names for ids: what the screen shows under its fixed first line. */
+export function playerErrorSummary(failure: Pick<PlayerFailure, "error" | "manifest" | "actorName">): string {
+  const first = errorMessage(failure.error).split(/\r?\n/, 1)[0]?.trim();
+  return first ? withNames(first, namesOf(failure)) : "Unknown error";
 }
 
 function bounded(value: string): string {
@@ -62,38 +69,43 @@ function bounded(value: string): string {
   return `${value.slice(0, MAX_FIELD_CHARS)}… [truncated ${value.length - MAX_FIELD_CHARS} characters]`;
 }
 
-function errorLines(label: string, error: unknown, lines: string[]): void {
-  lines.push(`${label}: ${bounded(errorMessage(error))}`);
-  if (error instanceof Error && error.stack) lines.push(`${label} stack:`, bounded(error.stack));
-}
-
 /**
  * The plain-text crash report the Copy Error Details button copies. Pure: every value comes from its arguments.
- * Holds no project file contents, only the build identity, the failure and the device.
+ * Holds no project file contents, only the build identity, the failure and the device. Assets and actors read by name, never by id,
+ * wherever the export knows one.
  */
 export function formatPlayerCrashReport(failure: PlayerFailure, environment: PlayerCrashEnvironment): string {
   const lines = [PLAYER_ERROR_TITLE];
+  // Named before the cut, which could leave half an id.
+  const named = (value: string) => bounded(withNames(value, namesOf(failure)));
+  const errorLines = (label: string, error: unknown) => {
+    lines.push(`${label}: ${named(errorMessage(error))}`);
+    if (error instanceof Error && error.stack) lines.push(`${label} stack:`, named(error.stack));
+  };
   const project = failure.manifest?.project;
   if (project) lines.push(`Game: ${bounded(project.name)} ${bounded(project.version)} (build ${project.buildNumber})`);
   lines.push(`Engine: Haptic ${environment.engineVersion}`);
   lines.push(`Failed: ${FAILURE_LABELS[failure.kind]}`);
   if (failure.restarted) lines.push(`Restarted once before: ${RESTART_REASON}`);
-  if (failure.sceneGuid) lines.push(`Scene: ${bounded(failure.sceneGuid)}`);
+  if (failure.sceneGuid) {
+    const scene = failure.manifest?.assets?.find((entry) => entry.guid === failure.sceneGuid);
+    lines.push(`Scene: ${bounded((scene && assetNameAndPath(scene)) || failure.sceneGuid)}`);
+  }
   if (failure.sceneLoadPhase) lines.push(`Load phase: ${bounded(failure.sceneLoadPhase)}`);
-  errorLines("Error", failure.error, lines);
+  errorLines("Error", failure.error);
   const { error } = failure;
   if (error instanceof AggregateError) {
-    error.errors.slice(0, MAX_NESTED_ERRORS).forEach((inner, index) => errorLines(`Inner error ${index + 1}`, inner, lines));
+    error.errors.slice(0, MAX_NESTED_ERRORS).forEach((inner, index) => errorLines(`Inner error ${index + 1}`, inner));
     if (error.errors.length > MAX_NESTED_ERRORS) lines.push(`Inner errors left out: ${error.errors.length - MAX_NESTED_ERRORS}`);
   }
   let cause = error instanceof Error ? error.cause : undefined;
   for (let depth = 1; cause !== undefined && depth <= MAX_NESTED_ERRORS; depth++) {
-    errorLines(depth === 1 ? "Cause" : `Cause ${depth}`, cause, lines);
+    errorLines(depth === 1 ? "Cause" : `Cause ${depth}`, cause);
     cause = cause instanceof Error ? cause.cause : undefined;
   }
   if (failure.workerReport) {
-    lines.push(`Worker error: ${bounded(failure.workerReport.message)}`);
-    if (failure.workerReport.stack) lines.push("Worker stack:", bounded(failure.workerReport.stack));
+    lines.push(`Worker error: ${named(failure.workerReport.message)}`);
+    if (failure.workerReport.stack) lines.push("Worker stack:", named(failure.workerReport.stack));
   }
   if (failure.manifest?.platform) lines.push(`Packaged for: ${failure.manifest.platform}`);
   if (environment.userAgent) lines.push(`User agent: ${bounded(environment.userAgent)}`);
@@ -182,7 +194,7 @@ export function showPlayerFatalError(failure: PlayerFailure, doc: Document = doc
   title.textContent = PLAYER_ERROR_TITLE;
   const summary = doc.createElement("p");
   summary.dataset.testid = "player-error-summary";
-  summary.textContent = playerErrorSummary(failure.error);
+  summary.textContent = playerErrorSummary(failure);
   const button = doc.createElement("button");
   button.type = "button";
   button.dataset.testid = "player-error-copy";

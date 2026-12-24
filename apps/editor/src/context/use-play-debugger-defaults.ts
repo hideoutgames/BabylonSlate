@@ -43,27 +43,20 @@ export function usePlayDebuggerDefaults({
   useEffect(() => { if (savedPostProcessing !== undefined) setPostProcessingEnabled(savedPostProcessing); }, [savedPostProcessing]);
   useEffect(() => { if (savedScaling !== undefined) setHardwareScalingLevel(savedScaling); }, [savedScaling]);
 
-  const persistDebuggerDefaults = useCallback(
-    async (patch: Partial<EngineSettings["debuggerDefaults"]>) => {
-      await updateDebuggerDefaults(patch);
-    },
-    [updateDebuggerDefaults],
-  );
-
   const setPreviewBuild = useCallback((value: boolean) => {
     setPreviewBuildState(value);
-    void persistDebuggerDefaults({ previewBuild: value });
-  }, [persistDebuggerDefaults]);
+    void updateDebuggerDefaults({ previewBuild: value });
+  }, [updateDebuggerDefaults]);
 
   const setPlayFromScene = useCallback((value: boolean) => {
     setPlayFromSceneState(value);
-    void persistDebuggerDefaults({ playFromScene: value });
-  }, [persistDebuggerDefaults]);
+    void updateDebuggerDefaults({ playFromScene: value });
+  }, [updateDebuggerDefaults]);
 
   const setPauseOnPlay = useCallback((value: boolean) => {
     setPauseOnPlayState(value);
-    void persistDebuggerDefaults({ pauseOnPlay: value });
-  }, [persistDebuggerDefaults]);
+    void updateDebuggerDefaults({ pauseOnPlay: value });
+  }, [updateDebuggerDefaults]);
 
   return {
     previewBuild,

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GameAssetIndexEntry } from "@haptic/exporter";
 import { clearPlayerFatalError, formatPlayerCrashReport, showPlayerFatalError } from "./fatal-error";
 
 const environment = {
@@ -8,6 +9,26 @@ const environment = {
   crossOriginIsolated: true,
   time: new Date("2026-12-16T10:20:30.000Z"),
 };
+
+const SCENE = "5f0e4d3c-0000-4000-8000-000000000001";
+const MATERIAL = "5f0e4d3c-0000-4000-8000-000000000002";
+const TEXTURE = "5f0e4d3c-0000-4000-8000-000000000003";
+const CLASS = "5f0e4d3c-0000-4000-8000-000000000004";
+const FONT = "5f0e4d3c-0000-4000-8000-000000000005";
+const LANDSCAPE_CHUNK = "landscape:5f0e4d3c-0000-4000-8000-0000000000aa/5f0e4d3c-0000-4000-8000-0000000000bb";
+const LANDSCAPE = `landscape:${SCENE}:${LANDSCAPE_CHUNK}`;
+const assets: GameAssetIndexEntry[] = [
+  { guid: SCENE, type: "Scene", encoding: "json", name: "Second", assetPath: "Levels/Second.hasset" },
+  { guid: MATERIAL, type: "Material", encoding: "json", name: "Rust", assetPath: "Props/Rust.hasset" },
+  { guid: TEXTURE, type: "Texture", encoding: "bytes", name: "Rust", assetPath: "Props/Rust Albedo.hasset" },
+  { guid: CLASS, type: "Class", encoding: "json", name: "Crate", assetPath: "Props/Crate.hasset" },
+  { guid: `script:${CLASS}:Crate`, type: "CompiledScript", encoding: "json", ownerGuid: CLASS },
+  // As an export names what it generates: after the owner, and a Landscape's terrain after its actor's and component's ids.
+  { guid: `navmesh:${SCENE}`, type: "NavMesh", encoding: "bytes", name: "Second NavMesh" },
+  { guid: LANDSCAPE, type: "Landscape", encoding: "bytes", ownerGuid: SCENE, name: `Second ${LANDSCAPE_CHUNK}` },
+  { guid: `font-msdf-png:${FONT}`, type: "FontMsdfAtlas", encoding: "bytes", name: "Onest MSDF Atlas" },
+  { guid: FONT, type: "Font", encoding: "bytes", name: "Onest", assetPath: "Fonts/Onest.hasset" },
+];
 
 function stackedError(message: string, stack: string, cause?: unknown): Error {
   const error = new Error(message, cause === undefined ? undefined : { cause });
@@ -66,6 +87,47 @@ describe("formatPlayerCrashReport", () => {
     expect(report).not.toContain("a".repeat(4001));
   });
 
+  it("writes the names of assets the export knows wherever a message holds their ids", () => {
+    const error = stackedError(`Assets ${MATERIAL}, ${TEXTURE} for actor "Crate" failed: Texture ${TEXTURE} timed out`,
+      `Error: Assets ${MATERIAL} failed\n    at load (player.js:1:2)`, new Error(`Material "${MATERIAL}" could not be linked`));
+    const report = formatPlayerCrashReport({ kind: "sceneLoad", error, sceneGuid: SCENE, manifest: { assets } }, environment);
+    expect(report).toContain('Scene: "Second" (Levels/Second.hasset)\n');
+    expect(report).toContain('Error: Assets Material "Rust" (Props/Rust.hasset), Texture "Rust" (Props/Rust Albedo.hasset) for actor "Crate" failed: '
+      + 'Texture "Rust" (Props/Rust Albedo.hasset) timed out\n');
+    expect(report).toContain('Error: Assets Material "Rust" (Props/Rust.hasset) failed\n    at load (player.js:1:2)\n');
+    expect(report).toContain('Cause: Material "Rust" (Props/Rust.hasset) could not be linked\n');
+    for (const { guid } of assets) expect(report).not.toContain(guid);
+  });
+
+  it("names a generated file by the asset it belongs to, and keeps an id the export cannot name", () => {
+    const unknown = "5f0e4d3c-0000-4000-8000-0000000000ff";
+    const report = formatPlayerCrashReport({ kind: "boot", sceneGuid: unknown, manifest: { assets },
+      error: `script:${CLASS}:Crate has invalid script metadata. Asset ${unknown} is not in the exported catalog. navmesh:${SCENE}, ${LANDSCAPE} and font-msdf-png:${FONT}` }, environment);
+    expect(report).toContain('Error: Compiled Script of Class "Crate" (Props/Crate.hasset) has invalid script metadata. '
+      + `Asset ${unknown} is not in the exported catalog. NavMesh of Scene "Second" (Levels/Second.hasset), Landscape of Scene "Second" (Levels/Second.hasset) and `
+      + 'Font MSDF Atlas of Font "Onest" (Fonts/Onest.hasset)\n');
+    expect(report).toContain(`Scene: ${unknown}\n`);
+  });
+
+  it("names the Material, Texture and actor of a shader or texture that never became ready", () => {
+    const names = { manifest: { assets }, actorName: (slotId: number) => slotId === 12 ? "Crate" : undefined };
+    const line = (error: string) => formatPlayerCrashReport({ kind: "sceneLoad", error, ...names }, environment).split("\n").find((entry) => entry.startsWith("Error: "));
+    expect(line(`Stalled compiling "material:${MATERIAL}" for "actor-12|9ab1c2d3-0000-4000-8000-000000000001" after 40 compiled variants.`))
+      .toBe('Error: Stalled compiling Material "Rust" (Props/Rust.hasset) for actor "Crate" after 40 compiled variants.');
+    expect(line(`Shader compilation failed for "material:${MATERIAL}:unlit" for instances of "actor-12": no`))
+      .toBe('Error: Shader compilation failed for Material "Rust" (Props/Rust.hasset) for instances of actor "Crate": no');
+    expect(line(`Still waiting for 2: material "material:${MATERIAL}" texture "${TEXTURE}" for "actor-7|9ab1"`))
+      .toBe('Error: Still waiting for 2: Material "Rust" (Props/Rust.hasset) Texture "Rust" (Props/Rust Albedo.hasset) for an actor');
+  });
+
+  it("names assets before it cuts a long field, so no part of an id is left at the cut", () => {
+    const report = formatPlayerCrashReport({ kind: "boot", error: `Assets ${Array.from({ length: 200 }, () => MATERIAL).join(", ")}`, manifest: { assets } }, environment);
+    const field = report.split("\n").find((line) => line.startsWith("Error: "))!;
+    expect(field).toMatch(/^Error: Assets Material "Rust".{3900,}… \[truncated \d+ characters\]$/);
+    expect(field.length).toBeLessThan(4050);
+    expect(field).not.toContain(MATERIAL.slice(0, 8));
+  });
+
   it("lists the inner errors of an aggregate failure", () => {
     const report = formatPlayerCrashReport({ kind: "boot", error: new AggregateError([new Error("first"), "second"], "Startup and cleanup failed.") }, environment);
     expect(report).toContain("Inner error 1: first\n");
@@ -103,6 +165,11 @@ describe("showPlayerFatalError", () => {
     expect(copyButton().textContent).toBe("Copy Error Details");
     expect(details().hidden).toBe(true);
     expect(console.error).toHaveBeenCalledWith(expect.any(String), error);
+  });
+
+  it("shows the names of assets instead of their ids", () => {
+    showPlayerFatalError({ kind: "sceneLoad", error: new Error(`Asset ${SCENE} is not a Scene Layer.`), manifest: { assets } });
+    expect(screen().querySelector('[data-testid="player-error-summary"]')!.textContent).toBe('Scene "Second" (Levels/Second.hasset) is not a Scene Layer.');
   });
 
   it("keeps the first failure on screen", () => {

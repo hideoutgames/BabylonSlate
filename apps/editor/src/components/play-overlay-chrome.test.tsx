@@ -44,6 +44,20 @@ describe("PlayOverlayChrome", () => {
     expect(screen.getByRole("button", { name: "Console" })).toBeTruthy();
   });
 
+  it("hides the toolbar over a running game when told to, keeping Stats, and shows it while the game is paused, which nothing else resumes", () => {
+    const { update, onPauseToggle } = renderChrome({ toolbar: false, statsOpen: true });
+    expect(screen.queryByRole("toolbar", { name: "Play Controls" })).toBeNull();
+    expect(screen.getByTestId("play-fps").closest("[hidden]")).toBeNull();
+    update({ paused: true });
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    expect(onPauseToggle).toHaveBeenCalledOnce();
+    update({ paused: false });
+    expect(screen.queryByRole("toolbar", { name: "Play Controls" })).toBeNull();
+    // A Simulation has no other place for Stats and the Console.
+    update({ simulating: true });
+    expect(screen.getByRole("toolbar", { name: "Play Controls" })).toBeTruthy();
+  });
+
   it("leaves the keyboard with the game when Stats or its panel is pressed", () => {
     renderChrome({ statsOpen: true, stats: <StatsHud fps={60} scriptMs={1} physicsMs={2} expanded onExpandedChange={() => {}} onDetailsToggle={() => {}} /> });
     for (const name of ["Stats", "Show FPS Only", "Details"]) {

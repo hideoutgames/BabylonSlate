@@ -621,6 +621,53 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     }
   }
 
+  /** Mouse-drags a grid tile's asset to the middle of a folder tree row, or by `to` pixels; `release: false` keeps it held there. */
+  function dragTile(path: string, rowId: string | null, { release = true } = {}) {
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    const ids = within(tree).getAllByTestId(/^tree-row-/).map((row) => row.dataset.testid!.slice("tree-row-".length));
+    tree.getBoundingClientRect = () => ({ top: 0, left: 0, right: 240, bottom: ids.length * TREE_ROW_HEIGHT, width: 240, height: ids.length * TREE_ROW_HEIGHT }) as DOMRect;
+    const [clientX, clientY] = rowId === null ? [600, 200] : [60, ids.indexOf(rowId) * TREE_ROW_HEIGHT + TREE_ROW_HEIGHT / 2];
+    const tile = screen.getByTestId(`content-item-${path}`);
+    const send = (target: EventTarget, type: string, x: number, y: number) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+      Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: "mouse" }, isPrimary: { value: true } });
+      fireEvent(target as Element, event);
+    };
+    send(tile, "pointerdown", 500, 100);
+    send(tile, "pointermove", 480, 110);
+    send(tile, "pointermove", clientX!, clientY!);
+    if (release) send(tile, "pointerup", clientX!, clientY!);
+  }
+
+  it("drags an asset, or the selection it is in, from the grid onto a folder of the tree, and stays in the open folder", async () => {
+    const { moveAsset } = installPluginRegistry([texture(0), texture(1), texture(2)], {});
+    render(<ContentBrowserWorkspace />);
+    const open = () => screen.getByTestId("content-browser-asset-grid").parentElement!.textContent;
+    const before = open();
+
+    // Over a folder it says where the asset goes and marks the folder; elsewhere, and over the folder it is in, nothing moves.
+    dragTile("assets/tex-0.hasset", "assets/Characters", { release: false });
+    expect(screen.getByTestId("content-browser-drop-hint")).toMatchObject({ dataset: { allowed: "true" }, textContent: "+tex-0 to Content/Characters" });
+    expect(screen.getByTestId("tree-row-assets/Characters").dataset.dropTarget).toBe("true");
+    fireEvent.blur(window);
+    expect(screen.queryByTestId("content-browser-drop-hint")).toBeNull();
+    expect(screen.getByTestId("tree-row-assets/Characters").dataset.dropTarget).toBeUndefined();
+    dragTile("assets/tex-0.hasset", null);
+    dragTile("assets/tex-0.hasset", "assets");
+    expect(moveAsset).not.toHaveBeenCalled();
+
+    dragTile("assets/tex-0.hasset", "assets/Characters");
+    await waitFor(() => expect(moveAsset.mock.calls).toEqual([["tex-0", "project", "Characters/tex-0.hasset"]]));
+
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-1.hasset"));
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-2.hasset"), { ctrlKey: true });
+    dragTile("assets/tex-2.hasset", "assets/Characters");
+    await waitFor(() => expect(moveAsset.mock.calls.slice(1).map(([guid]) => guid).sort()).toEqual(["tex-1", "tex-2"]));
+    await waitFor(() => expect(docs.refreshAssetRegistry).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("tree-row-assets/Characters").getAttribute("aria-selected")).toBe("false");
+    expect(open()).toBe(before);
+  });
+
   it("moves an asset into a plugin folder from Move… after showing what the move changes", async () => {
     const { moveAsset } = installPluginRegistry([texture(0), texture(1)], { "tex-0": ["tex-1"] });
     render(<ContentBrowserWorkspace />);
@@ -1384,10 +1431,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(createAsset).toHaveBeenCalledWith("project", "Innkeeper.class.hasset", expect.objectContaining({ parentClass: "DialoguePlayer" }), { pending: true });
   });
 
-  it.each([
-    { mode: "2d", meshKinds: [] },
-    { mode: "3d", meshKinds: ["box"] },
-  ])("starts a new Actor Class with $meshKinds mesh kinds authored while a $mode Scene is the open scene", async ({ mode, meshKinds }) => {
+  it.each(["2d", "3d"])("starts a new Actor Class with no components while a %s Scene is the open scene", async (mode) => {
     installRegistry([]);
     docs.openDocuments = [{ id: "level", ref: { kind: "scene", path: "assets/Level.scene.hasset" }, content: { viewportMode: mode } }];
     const createAsset = vi.fn(async () => ({ ...texture(0), path: "assets/Mover.class.hasset" }));
@@ -1401,10 +1445,10 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
 
     await waitFor(() => expect(createAsset).toHaveBeenCalledOnce());
-    const result = (createAsset.mock.calls[0] as unknown as [string, string, { parentClass: string; payload: { components?: Array<{ properties: { meshKind?: string } }> } }])[2];
+    const result = (createAsset.mock.calls[0] as unknown as [string, string, { parentClass: string; payload: { components?: unknown[] } }])[2];
     expect(result.parentClass).toBe("Actor");
-    // Authored, so Play spawns what the Class shows: never a box the game does not draw.
-    expect(result.payload.components?.map((component) => component.properties.meshKind)).toEqual(meshKinds);
+    // An authored, empty list, so Play spawns what the Class shows.
+    expect(result.payload.components).toEqual([]);
   });
 
   it.each([["2d", "xy"], ["3d", "xz"]])("starts a new Class of NavMesh Actor on the plane of the active Scene's %s Physics World", async (physicsWorld, plane) => {
@@ -2980,6 +3024,15 @@ describe("ContentBrowserWorkspace creating assets", () => {
     fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Lagoon" } });
     fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
     expect(await screen.findByTestId("content-item-assets/Lagoon.water.hasset")).toBeTruthy();
+  });
+
+  it("opens every asset New Asset makes, whatever its kind", async () => {
+    await mountProject();
+    for (const [type, kind] of [["Class", "graph"], ["Material", "material"], ["Enum", "enum"], ["InputAction", "input-action"], ["RenderTarget", "render-target"]]) {
+      docs.openDocument.mockClear();
+      await createAsset(type!, `New ${type}`);
+      await waitFor(() => expect(docs.openDocument).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind, label: `New ${type}` })));
+    }
   });
 
   it("opens a created Scene without remounting the registry", async () => {

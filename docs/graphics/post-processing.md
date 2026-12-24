@@ -27,7 +27,7 @@ For **Color Grading**, use a horizontal strip of square slices, such as 256×16 
 A scene can change any project effect for itself, such as turning off Volumetric Fog indoors or raising Exposure at night.
 
 1. Open the scene and clear the selection so the **Inspector** shows the scene's settings.
-2. Expand **Post-Processing**. Each field shows the project value it follows.
+2. Expand **Post-Processing**. Each field shows the project value it follows. To find one, type part of its name in **Filter Properties**: only the fields that match stay, and a setting of an effect that is off leads you to the switch of that effect.
 3. Edit a field to change it for this scene only. It gets its full color and a **Reset** button, which makes it follow the project again.
 
 A number or color you change, such as **Bloom Weight**, shows in the Scene view as you change it. Turning an effect on or off, picking another mode or LUT, or changing **Occlusion Samples**, **Volumetric Steps**, **Volumetric Light Limit**, **Bloom Kernel** or **Bloom Scale** shows **Updating Rendering** for a moment.

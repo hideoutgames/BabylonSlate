@@ -32,7 +32,6 @@ import {
   type DataDefinitionAsset,
   type DataTreeAsset,
   type PhysicsWorldKind,
-  type ViewportMode,
 } from "@haptic/core";
 import {
   ATLAS_TEXTURES_META,
@@ -83,7 +82,6 @@ import { newAssetFileName } from "./class-asset-lookup";
 import { isCodeClassName } from "./code-source";
 import { codeTemplateSource } from "./code-template";
 import type { CreatableAssetType } from "./content-browser-helpers";
-import { defaultPrefabComponents } from "./prefab-preview";
 
 export function defaultParentClassForType(
   type: CreatableAssetType,
@@ -113,8 +111,6 @@ export function buildNewAssetResult(options: {
   dataTree?: DataTreeAsset;
   /** A new Save Game takes its fields from this Data Definition. */
   saveGameDataDefinitionGuid?: string;
-  /** A new Prefab or world Actor Class starts empty in a 2D scene, with the starter box in 3D. */
-  viewportMode?: ViewportMode;
   /** The Physics World a new Class of a default actor starts its component for, as placing the actor does. */
   physicsWorld?: PhysicsWorldKind;
   /** A new 2D or 3D Timeline Clip's required Timeline Asset. */
@@ -141,7 +137,7 @@ export function buildNewAssetResult(options: {
   if (type === "RenderTargetTexture") return documentAsset(type, name, guid, { ...createDefaultRenderTargetTexturePayload() });
   if (type === "Water") return documentAsset(type, name, guid, createDefaultWaterDefinition() as unknown as Record<string, unknown>);
   if (type === "Prefab") {
-    const result = documentAsset(type, name, guid, { components: defaultPrefabComponents(options.viewportMode) });
+    const result = documentAsset(type, name, guid, { components: [] });
     result.dependencies = assetHeaderDependencies(type, result.payload);
     return result;
   }
@@ -227,12 +223,12 @@ export function buildNewAssetResult(options: {
         properties: overlay ? defaultPropertiesFor(row.componentClassId, "2d", "2d") : defaultPropertiesFor(row.componentClassId, options.physicsWorld),
       }];
     } else {
-      // A world Actor Class whose lineage authored no components starts with them authored: the box in 3D, none in
-      // a 2D scene. Play spawns exactly the authored list, so the Class shows what a spawned instance draws.
+      // A world Actor Class whose lineage authored no components starts with an authored list, empty as an Empty
+      // Actor's. Play spawns exactly that list, so the Class shows what a spawned instance draws.
       const lineage = walkAncestry(parentClass ?? "Object", options.parentOf ?? engineParentOf);
       const inherits = lineage.some((id) => Array.isArray(options.parentGraphs?.[id]?.components));
       if (lineage.includes("Actor") && !lineage.includes("SceneLayerActor") && !inherits) {
-        payload.components = defaultPrefabComponents(options.viewportMode);
+        payload.components = [];
       }
     }
     return {

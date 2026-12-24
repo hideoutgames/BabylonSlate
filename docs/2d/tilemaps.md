@@ -5,7 +5,7 @@ Paint 2D levels from a grid of tiles. A **Tileset** slices an image into tiles a
 ## Make a Tileset
 
 1. Import your tile sheet as a Texture. See [Importing](../editor/importing.md).
-2. In the **Content Browser**, choose **New Asset > 2D > Tileset**, then double-tap it.
+2. In the **Content Browser**, choose **New Asset > 2D > Tileset**. It opens at once.
 3. Tap **Pick Texture** in the **Preview**, or set **Texture** in the **Inspector**. **Atlas Width** and **Atlas Height** fill in from the image.
 4. Set **Tile Width** and **Tile Height** in pixels (default 16), then tap **Confirm Tile Size**. Set **Margin** (border around the sheet) and **Spacing** (gap between tiles) if your sheet has them.
 
@@ -38,7 +38,7 @@ Two autotiles of the same Tileset, such as grass and dirt, can meet through a tr
 
 ## Paint a Tilemap
 
-1. Choose **New Asset > 2D > Tilemap**, then double-tap it. **Paint** fills the centre, with **Palette** on the left and the **Inspector** on the right.
+1. Choose **New Asset > 2D > Tilemap**. It opens at once: **Paint** fills the centre, with **Palette** on the left and the **Inspector** on the right.
 2. Under **Tilesets** in the **Inspector**, tap **Add Tileset**. A map can use several Tilesets.
 3. Tap a tile in the **Palette**. Use **Search Tiles** to filter long lists.
 4. Pick a tool in the **Paint** toolbar, choose the layer in the **Paint Layer** picker, and paint. The picker and the layer selected in the **Inspector** are the same layer; when it is hidden, the toolbar shows **Layer Hidden**.

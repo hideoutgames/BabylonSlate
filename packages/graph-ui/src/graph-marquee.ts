@@ -174,7 +174,7 @@ export function attachGraphPaneMarquee(
       client: { x: number; y: number },
       startClient: { x: number; y: number },
     ) => void;
-    arming?: () => PaneMarqueeArming;
+    arming?: (press: Event) => PaneMarqueeArming;
   },
 ): GraphMarqueeGestureHandle {
   let gesture: {
@@ -227,7 +227,7 @@ export function attachGraphPaneMarquee(
       if (secondPointer) return;
     }
     if (!isEmptyPaneTarget(event.target)) return;
-    const arming = options.arming?.() ?? "hold";
+    const arming = options.arming?.(event) ?? "hold";
     if (arming === "off") return;
     const startClient = clientPointFromEvent(event);
     if (!startClient) return;

@@ -162,11 +162,12 @@ export interface ExternalChangePrompt extends ExternalChangeClassification {
  * `getOpenDocuments()`.
  */
 /**
- * An Enum member or Structure field that its open tab removed (`rewriteTypeMemberValues`): stored values holding the
- * member (by id) are reset to `replacement`, the id of the first member left; stored records of the Structure lose the
- * field (by `structFieldKey`). A rename needs none: values hold ids.
+ * An Enum member or Structure field to delete from its open tab with everything that uses it (`deleteTypeMember`):
+ * stored values holding the member (by id) are set to `replacement`, the id of the first member left; stored records of
+ * the Structure lose the field (by `structFieldKey`); the pins nodes have for either lose their wires. A rename needs
+ * none: values hold ids.
  */
-export interface TypeMemberValuesRewrite {
+export interface TypeMemberDelete {
   /** The Enum's or Structure's tab. */
   typeDocumentId: string;
   typeGuid: string;
@@ -320,6 +321,8 @@ export interface DocumentContextValue {
   listedProjects: ListedProject[];
   needsReconnect: boolean;
   recoveryAvailable: boolean;
+  /** The names of the documents the recovery prompt offers to restore edits to. */
+  recoveryDocuments: string[];
   /**
    * What the recovery prompt must say besides its offer: Recover found
    * documents edited or saved since the project opened (`changed`, nothing
@@ -454,17 +457,14 @@ export interface DocumentContextValue {
   closeDocument: (id: string, options?: { onUnsaved?: () => void }) => void;
   closeDocumentsForPaths: (paths: Iterable<string>) => void;
   /**
-   * After an Enum tab removes or renames a member: sets every stored value that
-   * held it (in assets that use the Enum, open or not) to its replacement, and
-   * writes the change into the Enum's file too, as one file operation like an
-   * asset rename. It cannot be undone; open tabs follow in place, keeping
-   * their unsaved edits, and lose their Undo history, as does the Enum tab
-   * (also when nothing was written); a Structure tab keeps its own. Resolves
-   * with how many assets changed (0: nothing was written) and how many Map
-   * entries kept the member as their key because their Map already had the
-   * replacement.
+   * Deletes an Enum member or a Structure field from its open tab together with every stored value and wire that uses
+   * it, in assets open or not, and writes them and the type's own file as one file operation, like an asset rename: all
+   * of it or, when it rejects, nothing. Open tabs follow in place, keeping their unsaved edits, and lose their Undo
+   * history. In the type's tab it is one Undo step: Undo and Redo do the whole of it again, in the same assets, leaving
+   * alone what was changed there since. Resolves with how many assets changed (0: only the tab did) and how many Map
+   * entries kept the member as their key because their Map already had the replacement.
    */
-  rewriteTypeMemberValues: (request: TypeMemberValuesRewrite) => Promise<{ assets: number; keptMapKeys: number }>;
+  deleteTypeMember: (request: TypeMemberDelete) => Promise<{ assets: number; keptMapKeys: number }>;
   replaceClassReferencesBeforeDelete: (
     replacements: readonly ClassAssetReplacement[],
     deletingGuids: ReadonlySet<string>,
@@ -606,9 +606,10 @@ export interface DocumentContextValue {
   /**
    * Set when an edit was larger than the Undo memory limit: it applied, but
    * its document's Undo history was cleared. Once per gesture; `sequence`
-   * advances for each new notice.
+   * advances for each new notice. With `refused`, Undo or Redo of a step that
+   * changes other files too could not run, and why; it changed nothing.
    */
-  undoHistoryNotice: { documentId: string; sequence: number } | null;
+  undoHistoryNotice: { documentId: string; sequence: number; refused?: { direction: "undo" | "redo"; reason: string } } | null;
   dismissUndoHistoryNotice: () => void;
   registerDockviewApi: (
     id: string,
@@ -798,6 +799,7 @@ export type EditorShellState = Pick<
   | "listedProjects"
   | "needsReconnect"
   | "recoveryAvailable"
+  | "recoveryDocuments"
   | "recoveryNotice"
   | "saveFailed"
   | "templates"

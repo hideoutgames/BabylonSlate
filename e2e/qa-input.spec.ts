@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { SerializedGraph } from "../packages/core/src/index.ts";
 import {
+  expectNewAssetOpened,
   openMainScene,
   openTestProject,
   openAssetFromBrowser,
@@ -65,10 +66,7 @@ for (const mode of ["Normal Play"] as const) {
     await page.getByTestId("search-item-InputAction").click();
     await page.getByTestId("new-asset-name").fill("Fire");
     await page.getByTestId("content-browser-new-asset-create").click();
-    await expect(
-      page.getByTestId("content-browser-new-asset-dialog"),
-    ).toHaveCount(0);
-    await openAssetFromBrowser(page, "assets/Fire.inputaction.hasset");
+    await expectNewAssetOpened(page, "Fire");
     bindings = page
       .getByTestId("document-workspace-input-action")
       .filter({ visible: true });

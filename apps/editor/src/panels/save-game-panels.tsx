@@ -43,6 +43,7 @@ import { variableDefaultPropertyRows } from "../lib/graph-inspector";
 import {
   resolveSaveGameDefinition, saveFieldDefault, saveFieldPinTypeId, saveTypeDefault, saveableStructures, type ResolvedSaveGame,
 } from "../lib/save-game-catalog";
+import { engineTypesLast } from "../lib/logic-graph-document";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
 import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
@@ -100,9 +101,9 @@ function nextMapKey(field: SaveGameField, entries: readonly { key: SaveGameValue
 /** Types a field can take, with the Structures and Enums it can hold. */
 function useFieldTypeCatalog() {
   const catalog = useDataCatalog();
-  const structures: TypeChoice[] = saveableStructures(catalog.types.structures, catalog.schemas)
-    .filter((entry) => entry.guid !== ENGINE_TAG_CONTAINER_STRUCT_ID);
-  const enums: TypeChoice[] = [...catalog.types.enums].sort((a, b) => a.name.localeCompare(b.name));
+  const structures: TypeChoice[] = engineTypesLast(saveableStructures(catalog.types.structures, catalog.schemas)
+    .filter((entry) => entry.guid !== ENGINE_TAG_CONTAINER_STRUCT_ID));
+  const enums: TypeChoice[] = engineTypesLast([...catalog.types.enums].sort((a, b) => a.name.localeCompare(b.name)));
   const available = (type: string) => (type !== "struct" || structures.length > 0) && (type !== "enum" || enums.length > 0);
   const types = FIELD_PICKER_TYPES.filter(available);
   const keyTypes = MAP_KEY_PICKER_TYPES.filter(available);

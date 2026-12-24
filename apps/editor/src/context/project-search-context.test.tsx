@@ -7,7 +7,7 @@ import { ProjectSearchProvider, useProjectSearch } from "./project-search-contex
 const state = vi.hoisted(() => ({
   open: vi.fn<(ref: DocumentRef) => Promise<void>>(),
   dismissed: new Set<() => void>(),
-  focus: null as { nodeId?: string } | null,
+  focus: null as { nodeId?: string; componentId?: string; graphId?: string } | null,
 }));
 
 vi.mock("./document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
@@ -65,4 +65,16 @@ it("keeps a result for the Scene being loaded until its loading dialog is dismis
   expect(search.pendingTarget).toEqual(actor.target);
   act(() => { for (const listener of state.dismissed) listener(); });
   expect(search.pendingTarget).toBeNull();
+});
+
+it("focuses the component a Class result names, and keeps a Code method for its tab", async () => {
+  state.open.mockResolvedValue(undefined);
+  await act(() => search.openSearchResult(entry({ kind: "class-component", graphPath: "assets/Hero.class.hasset", componentId: "blade", componentClass: "MeshComponent" })));
+  // `DiagnosticSelection` selects it in the Class's tab.
+  expect(state.focus).toMatchObject({ componentId: "blade", graphId: "graph:assets/Hero.class.hasset" });
+  const method = entry({ kind: "code-method", path: "assets/Healer.code.hasset", method: "healPlayer" });
+  await act(() => search.openSearchResult(method));
+  expect(state.open).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "code", path: "assets/Healer.code.hasset" }));
+  expect(state.focus).toBeNull();
+  expect(search.pendingTarget).toEqual(method.target);
 });

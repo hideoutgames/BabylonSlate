@@ -15,7 +15,7 @@ Mixers and channels are optional. With **Audio Mixer** set to None, sounds play 
 ## Set up channels and a mixer
 
 1. In the **Content Browser**, choose **New Asset > Audio > Audio Channel** for each group you need. Set a **Parent Channel** if the group belongs to another.
-2. Choose **New Asset > Audio > Audio Mixer** and open it.
+2. Choose **New Asset > Audio > Audio Mixer**. It opens at once.
 3. Tap **Add Channel** and pick a channel. Set its **Volume**. Repeat for each channel. Each channel can appear only once.
 4. Open **Project Settings > Audio** and set **Audio Mixer** to your mixer.
 5. Open each Audio asset and set **Routing > Audio Channel**.
@@ -34,7 +34,7 @@ Changes apply at once to sounds already playing. They last for the session only 
 
 ## Reverb
 
-Turn on **Environment Reverb** on an Audio Channel to give its sounds the echo of the space around the listener. Haptic works out the reverb from the static meshes in the scene and stores it with the scene when you save. A closed room echoes longest, whatever its size, and the reverb gets shorter and quieter the more open the space around the listener is. In a scene more than about 50 m across, Haptic looks at the static meshes more coarsely, so small rooms can sound open and narrow streets between houses closed. A room under a slanted or curved roof can sound open in places. Sounds without a channel stay dry. If a scene's reverb cannot be worked out, the **Output Log** says why, and its sounds play without reverb or wall muffling until a later save succeeds.
+Turn on **Environment Reverb** on an Audio Channel to give its sounds the echo of the space around the listener. Haptic works out the reverb from the static meshes in the scene and stores it with the scene when you save. A closed room echoes longest, whatever its size, and the reverb gets shorter and quieter the more open the space around the listener is. The echo of the last sound fades out as it did where that sound ended, even when the listener moves on. In a scene more than about 50 m across, Haptic looks at the static meshes more coarsely, so small rooms can sound open and narrow streets between houses closed; from about 100 m, an attic can sound open too. Sounds without a channel stay dry. If a scene's reverb cannot be worked out, the **Output Log** says why, and its sounds play without reverb or wall muffling until a later save succeeds.
 
 **Project Settings > Audio** scales the effect for the whole project:
 
