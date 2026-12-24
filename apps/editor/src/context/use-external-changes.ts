@@ -323,6 +323,21 @@ export function useExternalChanges({
     filesChangedOnDiskRef.current((projectService.registry?.list() ?? []).flatMap(({ path }) => within(path) ? [path] : []));
   }, [applyOpenDocuments, askAbout, documentService, filesChangedOnDiskRef, projectService, readOpenDocuments]);
 
+  /**
+   * After a rename or delete rewrote the references in Code files from the text on disk: a clean tab takes a `.ts` that
+   * another app had changed by then, as a rescan would, which cannot tell that change from the editor's own write any
+   * more. One with unsaved edits is asked about when it is saved.
+   */
+  const followCodeSources = useCallback(async () => {
+    // Not the tab of a Code asset the operation itself moved, which still names the old path here.
+    const clean = documentService.getOpenDocumentsOrdered().flatMap(({ ref, dirty }) =>
+      ref.kind === "code" && !dirty && projectService.registry?.getByPath(ref.path) ? [ref.path] : []);
+    if (clean.length === 0) return;
+    const known = new Set(await projectService.codeSourcesAtKnownRevision(clean));
+    const changed = clean.filter((path) => !known.has(path));
+    if (changed.length > 0) await reloadDocumentsFromDisk(changed);
+  }, [documentService, projectService, reloadDocumentsFromDisk]);
+
   const restoreCodeSource = useCallback(async (documentId: string, source: string) => {
     const doc = documentService.getDocument(documentId);
     if (!doc || doc.ref.kind !== "code") return;
@@ -631,6 +646,7 @@ export function useExternalChanges({
     resetExternalChanges,
     applyPulledChanges,
     askAboutCodeSourceConflicts,
+    followCodeSources,
     actions,
   };
 }

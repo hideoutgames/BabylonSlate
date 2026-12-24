@@ -289,6 +289,26 @@ describe("Code documents and their .ts file", () => {
     await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "dirty-disk", dirtyChangedPaths: [ASSET] }));
   });
 
+  it.each(["renamed", "deleted"])("shows an outside edit in a clean tab once the Class its .ts names is %s", async (change) => {
+    const actions = await openCodeProject();
+    const create = (name: string) => act(() => createProjectAsset({ registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "Class", name, parentClass: "Actor" }));
+    const [hero, kept] = [await create("Hero"), await create("Kept")];
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: openCode().source.replace("extends Actor", "extends Hero") }));
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    await editOutside("export default class Mover extends Hero {} // theirs\n");
+
+    if (change === "renamed") await act(() => actions.renameAsset(hero.header.guid, "Champion"));
+    else await act(() => actions.replaceClassReferencesBeforeDelete([{ guid: hero.header.guid, classId: "Hero", replacement: { guid: kept.header.guid, classId: "Kept" } }], new Set([hero.header.guid])));
+
+    // The operation wrote the file, so no rescan reports the outside edit any more.
+    const theirs = `export default class Mover extends ${change === "renamed" ? "Champion" : "Kept"} {} // theirs\n`;
+    expect(await (await outside()).readText(SOURCE)).toBe(theirs);
+    expect(openCode().source).toBe(theirs);
+    expect(codeDirty()).toBe(false);
+    expect(documents().externalChangePrompt).toBeNull();
+  });
+
   it("Reload From Disk takes the file's text over unsaved edits", async () => {
     const actions = await openCodeProject();
     await act(() => actions.applyAssetDocumentChange(CODE_ID, { ...openCode(), source: `${openCode().source}// mine\n` }));

@@ -77,6 +77,8 @@ export interface AssetFileOperationDeps {
    * changes its subclasses' lineage, and a deleted Prefab leaves its instances unlinked.
    */
   syncPrefabInstances: () => Promise<void>;
+  /** Clean Code tabs take what another app had put in the `.ts` files an operation rewrote. */
+  followCodeSources: () => Promise<void>;
 }
 
 /**
@@ -108,6 +110,7 @@ export function useAssetFileOperations({
   writeProjectInQueue,
   noteFileWritten,
   syncPrefabInstances,
+  followCodeSources,
 }: AssetFileOperationDeps) {
   /**
    * The one rename path: the tab, its undo history, crash-journal lines, Focus
@@ -285,6 +288,7 @@ export function useAssetFileOperations({
       const walked = replaceClassAssetReferences(content, replacements, typesOf(doc.ref.path)).value;
       return leavingComponents.has(doc.ref.path) ? withoutParentComponents(walked) : walked;
     }));
+    await followCodeSources();
     bump();
     const current = projectDocumentRef.current;
     if (current) {
@@ -296,7 +300,7 @@ export function useAssetFileOperations({
         setProjectDocument(next);
       }
     }
-  }), [bump, documentService, enqueueProjectWrite, followFileRewrite, projectService, retireRewrittenHistory, setProjectDocument, projectDocumentRef, sourceControlRef, writeProjectInQueue]);
+  }), [bump, documentService, enqueueProjectWrite, followCodeSources, followFileRewrite, projectService, retireRewrittenHistory, setProjectDocument, projectDocumentRef, sourceControlRef, writeProjectInQueue]);
 
   const rewriteTypeMemberValues = useCallback((request: TypeMemberValuesRewrite) => enqueueProjectWrite(async () => {
     // The tab refused its own edit then, so its values must not follow it, and no open tab could.
@@ -458,6 +462,7 @@ export function useAssetFileOperations({
         if ((doc.ref.path === before.path || doc.ref.path === renamed.path) && documentService.applyAssetRename(doc.id, renamed.header.name)) retitled.add(doc.id);
       }
       await retireRewrittenHistory(retitled);
+      await followCodeSources();
       const current = projectDocumentRef.current;
       if (current && replacements.length) {
         const settings = replaceClassAssetReferences(current.settings, replacements);
@@ -468,7 +473,7 @@ export function useAssetFileOperations({
     } finally {
       if (documentService.getDirtyDocuments().length || projectSaveState.current.isDirty(projectDocumentRef.current)) scheduleDebouncedSave();
     }
-  }), [bump, cancelDebouncedSave, captureMtimeSnapshot, documentService, dropHistoryHolding, enqueueProjectWrite, followFileRewrite, journalBuffer, projectService, retireRewrittenHistory, scheduleDebouncedSave, setProjectDocument, editSessionRef, projectDocumentRef, projectSaveState, sourceControlRef]);
+  }), [bump, cancelDebouncedSave, captureMtimeSnapshot, documentService, dropHistoryHolding, enqueueProjectWrite, followCodeSources, followFileRewrite, journalBuffer, projectService, retireRewrittenHistory, scheduleDebouncedSave, setProjectDocument, editSessionRef, projectDocumentRef, projectSaveState, sourceControlRef]);
 
   const repairAfterAssetDelete = useCallback(
     (
@@ -492,6 +497,7 @@ export function useAssetFileOperations({
         return walked.changed ? walked.value : content;
       }, (path) => !kept.has(path)));
       dropHistoryHolding(new Set([...deletedGuids, ...deletedClassNames]));
+      await followCodeSources();
       const current = projectDocumentRef.current;
       await onProgress?.("Refreshing Assets");
       await projectService.remountRegistry();
@@ -536,6 +542,7 @@ export function useAssetFileOperations({
       collectGraphTypeSchemas,
       dropHistoryHolding,
       enqueueProjectWrite,
+      followCodeSources,
       followFileRewrite,
       projectService,
       retireRewrittenHistory,

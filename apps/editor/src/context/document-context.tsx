@@ -423,6 +423,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     resetExternalChanges,
     applyPulledChanges,
     askAboutCodeSourceConflicts,
+    followCodeSources,
     actions: externalChangeActions,
   } = useExternalChanges({
     folderPresence,
@@ -713,6 +714,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     writeProjectInQueue,
     noteFileWritten,
     syncPrefabInstances: syncAllPrefabInstances,
+    followCodeSources,
   });
   // Effects after the deferred auto-save, before the open Texture Usage effect.
   const { actions: lifecycleActions, create: createLifecycle } = useProjectLifecycle({
