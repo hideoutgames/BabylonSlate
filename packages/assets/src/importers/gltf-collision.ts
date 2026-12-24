@@ -518,6 +518,7 @@ function removeCollisionMeshes(json: Json, hidden: readonly number[]): void {
   for (const holder of materialHolders(keptMeshes)) {
     if (typeof holder.material === "number") holder.material = materialMap.get(holder.material);
   }
+  if (unusedMaterials.size > 0) remapMaterialPointers(json, materialMap);
 
   const texturesOf = (list: readonly Json[]) => new Set<unknown>(list.flatMap(textureIndices));
   const unusedTextures = without(
@@ -557,6 +558,20 @@ function keep(json: Json, key: string, kept: (index: number) => boolean): Map<nu
   if (left.length > 0) json[key] = left;
   else delete json[key];
   return map;
+}
+
+/** Points KHR_animation_pointer channels at where their materials went, and drops those of a material that is gone. */
+function remapMaterialPointers(json: Json, map: ReadonlyMap<number, number>): void {
+  for (const animation of asList(json.animations)) {
+    animation.channels = asList(animation.channels).filter((channel) => {
+      const target = asRecord(asRecord(asRecord(channel.target).extensions).KHR_animation_pointer);
+      const [, index, property] = /^\/materials\/(\d+)(\/.*)$/.exec(String(target.pointer)) ?? [];
+      if (index === undefined) return true;
+      const material = map.get(Number(index));
+      if (material !== undefined) target.pointer = `/materials/${material}${property}`;
+      return material !== undefined;
+    });
+  }
 }
 
 /** The texture indices a material reads (`baseColorTexture`, an extension's `clearcoatTexture`, ...). */

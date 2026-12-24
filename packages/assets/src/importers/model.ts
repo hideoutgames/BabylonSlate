@@ -16,6 +16,7 @@ import type { ImportOptions, ImportResult } from "./types";
 import { baseName, extensionOf } from "./util";
 import { takeGltfCollision } from "./gltf-collision";
 import { importedGltfMaterial } from "./gltf-material";
+import { readGltfTextureMotion } from "./gltf-texture-motion";
 import { assertImageSizeWithinLimits } from "./image";
 import {
   ingestGltfForImport,
@@ -157,6 +158,8 @@ function importFromBrowse(
 
   const materialGuids: string[] = [];
   const emptyMaterialSlots = new Set<number>();
+  // A clip that only moves textures plays in their Materials, which an Animation could not do.
+  const motion = readGltfTextureMotion(bytes, browse);
   // The default Material fills a mesh's missing one; a file with nothing to draw (an animation library) gets none.
   if (browse.materials.length === 0 && browse.hasMeshes) {
     const textureGuid = imageGuids[0];
@@ -181,7 +184,7 @@ function importFromBrowse(
         `${name}_${material.name}`,
         usedNames,
       );
-      const imported = importedGltfMaterial(materialName, material, imageGuids);
+      const imported = importedGltfMaterial(materialName, material, imageGuids, motion.textures);
       if (imported.leaveSlotEmpty) emptyMaterialSlots.add(i);
       results.push({
         type: "Material",
@@ -246,7 +249,7 @@ function importFromBrowse(
   }
 
   const animationGuids: string[] = [];
-  const animations = browse.animations;
+  const animations = browse.animations.filter((_, index) => !motion.clips.has(index));
   for (const animation of animations) {
     const guid = newAssetGuid();
     animationGuids.push(guid);

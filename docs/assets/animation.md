@@ -8,7 +8,7 @@ One animation clip from an imported model, previewed on that model.
 
 ## Import
 
-Animations are not created from **New Asset**. Importing a GLB or glTF model creates one Animation for each clip in the file. See [Importing Assets](../editor/importing.md).
+Animations are not created from **New Asset**. Importing a GLB or glTF model creates one Animation for each clip in the file. A clip that only [moves textures](../graphics/models.md#moving-textures) plays in the Model's Materials instead. See [Importing Assets](../editor/importing.md).
 
 ## Editor
 

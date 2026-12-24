@@ -13,7 +13,7 @@ When a file refers to texture files outside it, pick them together with the mode
 | [Model](../assets/model.md) | Always. |
 | [Material](../assets/material.md) and [Texture](../assets/texture.md) assets | For the file's materials and images. A file with no materials gets one plain grey Material. |
 | [Skeleton](../assets/skeleton.md) | When the model is rigged with a skin, or built from parented mesh parts. |
-| [Animation](../assets/animation.md) | One per animation clip in the file. |
+| [Animation](../assets/animation.md) | One per animation clip in the file. A clip that only [moves textures](#moving-textures) gets none. |
 
 Collision meshes in the file become the Model's colliders and are not drawn. See [Collision meshes](../assets/model.md#collision-meshes).
 
@@ -39,6 +39,16 @@ A texture on the file's second UV set reads it through a [**UV**](../scripting/m
 When a file stores no normals for a mesh, Haptic shades that mesh flat, as glTF requires, so its faces look faceted. Include normals in the file for smooth shading.
 
 See [Materials](materials.md) to edit imported Materials or make your own.
+
+### Moving textures
+
+A clip in a glTF file that only moves textures, such as flowing water or a flame made of several pictures, plays in the imported Materials. It repeats with the game's [**Time**](../scripting/material/time.md) wherever the Material is drawn, so you do not start it, and it does not become an Animation. To change its speed, open the Material and put a [**Multiply**](../scripting/material/multiply.md) node between **Time** and **Modulo**: a **B** of 2 plays it twice as fast.
+
+The texture stands still, and the clip becomes an Animation that does not move it, when:
+
+- The clip also poses bones or meshes.
+- Another clip moves the same texture.
+- The movement has more than 64 steps.
 
 ## Skeletons and animation clips
 
