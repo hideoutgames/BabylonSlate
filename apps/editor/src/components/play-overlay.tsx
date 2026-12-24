@@ -8,6 +8,7 @@ import { useSimulationInspectionStore } from "../context/simulation-inspection-c
 import { useGraphDebugStore } from "../context/graph-debug-context";
 import { usePublishSimulationControls } from "../context/simulation-controls-context";
 import { escapeStopsPlay } from "../lib/play-escape";
+import { attachDoubleTapStop } from "../lib/play-double-tap";
 import { useAppSettings } from "../context/app-settings-context";
 import { scaleGizmoLinked, scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
@@ -250,6 +251,8 @@ export interface PlayOverlayProps {
     >
   >;
   pauseOnPlay?: boolean;
+  /** Off, Play hides its toolbar, and a double tap of a finger on the game stops it as Escape does. */
+  playToolbar?: boolean;
   /** Pause the first time each node reports an error. */
   pauseOnErrors?: boolean;
   /** The session paused itself, on an error or at a breakpoint: show where. */
@@ -516,6 +519,7 @@ function PlayOverlayView({
   audioReverbBytes,
   audioProjectSettings,
   pauseOnPlay = false,
+  playToolbar = true,
   pauseOnErrors = false,
   onPausedAt,
   onTrace,
@@ -845,6 +849,12 @@ function PlayOverlayView({
     window.addEventListener("keydown", stopOnEscape);
     return () => window.removeEventListener("keydown", stopOnEscape);
   }, []);
+
+  // A Simulation keeps Stop in the global toolbar.
+  const doubleTapStops = !playToolbar && !simulating;
+  useEffect(() => {
+    if (doubleTapStops && overlayRef.current) return attachDoubleTapStop(overlayRef.current, () => finishSessionRef.current());
+  }, [doubleTapStops]);
 
   // Only the toolbar's Game / Edit toggle and Tab from the game switch Simulation input.
   // Pointer presses never do: the viewport's are game input, and the debug toolbar, the console
@@ -1738,6 +1748,7 @@ function PlayOverlayView({
         tool={tool}
         pausePending={pausePending}
         simulating={simulating}
+        toolbar={playToolbar}
         onPauseToggle={() => pauseRef.current("user", !userPausedRef.current)}
         onStatsToggle={() => setStatsOpen((open) => !open)}
         onToolsToggle={toggleTools}

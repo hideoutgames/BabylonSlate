@@ -51,7 +51,7 @@ While the game runs in the editor, these keys also work. They cannot be rebound:
 | Stop Play or Simulation | <kbd>Esc</kbd> |
 | Switch a Simulation from **Game** to **Edit** | <kbd>Tab</kbd>, while the game has the keyboard |
 
-<kbd>Esc</kbd> first closes an open menu, dialog or the console, and stays with a text field you are typing in; the next press stops. See [Stop with Esc](../debugging/index.md#stop-with-esc).
+<kbd>Esc</kbd> first closes an open menu, dialog or the console, and stays with a text field you are typing in; the next press stops. See [Stop with Esc](../debugging/index.md#stop-with-esc). On a touch device, use **Stop** in the toolbar over the game, or a double tap on the game while [that toolbar is hidden](../debugging/index.md#hide-the-toolbar).
 
 ### Viewport
 

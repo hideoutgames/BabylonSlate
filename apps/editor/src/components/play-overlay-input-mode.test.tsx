@@ -11,6 +11,7 @@ import { SimulationControlsProvider, useSimulationControls, type SimulationContr
 import { BreakpointStore } from "../services/breakpoint-store";
 import { PLAY_BREAK_RESUME_FALLBACK_MS } from "../lib/play-break-resume";
 import { playTools } from "../lib/play-tools";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { Dialog, DialogContent, DialogTitle } from "@haptic/ui/components/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@haptic/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
@@ -45,7 +46,7 @@ const sessionResult = (): PlaySessionResult => ({
 });
 
 /** A loaded Play or Simulation overlay whose session records its input mode changes and its stop. */
-async function startOverlay(mode: "play" | "simulate", extra?: ReactNode, setInputMode = vi.fn<PlaySession["setInputMode"]>().mockResolvedValue(undefined)) {
+async function startOverlay(mode: "play" | "simulate", extra?: ReactNode, setInputMode = vi.fn<PlaySession["setInputMode"]>().mockResolvedValue(undefined), playToolbar?: boolean) {
   const stop = vi.fn(sessionResult);
   vi.mocked(startPlaySession).mockReturnValue({
     handle: { resize() {}, setSize() {}, scheduler: { setResizing() {} } },
@@ -58,7 +59,7 @@ async function startOverlay(mode: "play" | "simulate", extra?: ReactNode, setInp
   const ticket = owner.begin(mode)!;
   const ownerStop = vi.spyOn(owner, "stop");
   render(<>
-    <PlayOverlay sharedEngine={{} as Engine} sessionOwner={owner} sessionTicket={ticket} onClose={() => {}} />
+    <PlayOverlay sharedEngine={{} as Engine} sessionOwner={owner} sessionTicket={ticket} playToolbar={playToolbar} onClose={() => {}} />
     {extra}
   </>);
   await act(async () => {});
@@ -77,6 +78,40 @@ it.each(["play", "simulate"] as const)("stops %s on Escape from the game through
   await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
   expect(event.defaultPrevented).toBe(true);
   expect(setInputMode).not.toHaveBeenCalled();
+});
+
+/** A finger's (or `type`'s) tap at a time, in the milliseconds of the event's own clock. */
+function tap(target: Element, at: number, type: "touch" | "mouse" = "touch") {
+  const where = { pointerType: type, clientX: 200, clientY: 120 } as const;
+  dispatchPointerEvent(target, "pointerdown", { ...where, timeStamp: at });
+  dispatchPointerEvent(target, "pointerup", { ...where, timeStamp: at + 40 });
+}
+
+it("stops Play on a double tap on the game while its toolbar is hidden, and Escape still does", async () => {
+  const hidden = await startOverlay("play", null, undefined, false);
+  expect(screen.queryByTestId("play-overlay-close")).toBeNull();
+  await act(async () => { tap(hidden.canvas, 1000, "mouse"); tap(hidden.canvas, 1150, "mouse"); });
+  expect(hidden.ownerStop).not.toHaveBeenCalled();
+  await act(async () => { tap(hidden.canvas, 2000); tap(hidden.canvas, 2150); });
+  // The Stop button's own path.
+  expect(hidden.ownerStop.mock.calls).toEqual([[hidden.ticket]]);
+  cleanup();
+
+  const escaped = await startOverlay("play", null, undefined, false);
+  await act(async () => { fireEvent.keyDown(escaped.canvas, { key: "Escape" }); });
+  expect(escaped.ownerStop).toHaveBeenCalledTimes(1);
+});
+
+it("leaves a double tap to the game while Play has its toolbar, and to a Simulation always", async () => {
+  const shown = await startOverlay("play");
+  expect(screen.getByTestId("play-overlay-close")).toBeTruthy();
+  await act(async () => { tap(shown.canvas, 1000); tap(shown.canvas, 1150); });
+  expect(shown.ownerStop).not.toHaveBeenCalled();
+  cleanup();
+
+  const simulated = await startOverlay("simulate", null, undefined, false);
+  await act(async () => { tap(simulated.canvas, 1000); tap(simulated.canvas, 1150); });
+  expect(simulated.ownerStop).not.toHaveBeenCalled();
 });
 
 it("stops Play on Escape from another editor panel, but leaves a text field and a held key alone", async () => {

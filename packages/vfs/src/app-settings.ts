@@ -471,6 +471,8 @@ export const engineSettingsSchema = z.object({
       /** Stats opens to its card; off, it is the plain frame rate. */
       statsExpanded: z.boolean().default(false),
       pauseOnPlay: z.boolean().default(false),
+      /** Play shows its toolbar over the game; off, Escape or a double tap of a finger stops it. */
+      playToolbar: z.boolean().default(true),
       keepSimulationChanges: z.boolean().default(false),
       /** Simulation pauses the first time each node reports an error. */
       pauseSimulationOnErrors: z.boolean().default(true),
@@ -492,6 +494,7 @@ export const engineSettingsSchema = z.object({
       toolsHeight: 0.5,
       statsExpanded: false,
       pauseOnPlay: false,
+      playToolbar: true,
       keepSimulationChanges: false,
       pauseSimulationOnErrors: true,
       profileDurationSeconds: 10,
