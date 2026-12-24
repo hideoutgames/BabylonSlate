@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { createActor, createDefaultScene } from "../packages/core/src/index.ts";
+import { IPAD_TEST_TAG } from "./ipad-tag";
 import { openMainScene, openTestProject } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, openPlayTool } from "./play";
+import { clickPlayAndWaitForOverlay, openPlayTool, waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
 
 test("D780: Inspector switches cameras and destroys only the live actor while paused", async ({ page }) => {
@@ -34,4 +35,39 @@ test("D780: Inspector switches cameras and destroys only the live actor while pa
   await expect(dialog.getByTestId("tree-row-camera-b")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByTestId("play-overlay-close").click();
+});
+
+test("With Play Toolbar off, nothing stands over the game, and Esc or a double tap of a finger stops Play", { tag: IPAD_TEST_TAG }, async ({ page, hasTouch }) => {
+  await openTestProject(page);
+  await openMainScene(page);
+  await page.getByTestId("settings-menu").click();
+  await page.getByTestId("engine-settings").click();
+  await page.getByTestId("engine-settings-modal-category-debugger").click();
+  await page.getByRole("switch", { name: "Play Toolbar" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+
+  const overlay = page.getByTestId("play-overlay");
+  const play = async () => {
+    await clickPlayAndWaitForOverlay(page);
+    await waitForPlayLoaded(page);
+    await expect(page.getByRole("toolbar", { name: "Play Controls" })).toHaveCount(0);
+  };
+  await play();
+  await page.getByTestId("play-canvas").focus();
+  await page.keyboard.press("Escape");
+  await expect(overlay).toHaveCount(0);
+
+  await play();
+  const box = (await page.getByTestId("play-canvas").boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  if (!hasTouch) {
+    // A mouse double-click is the game's.
+    await page.mouse.dblclick(at.x, at.y);
+    await expect(overlay).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    await page.touchscreen.tap(at.x, at.y);
+    await page.touchscreen.tap(at.x, at.y);
+  }
+  await expect(overlay).toHaveCount(0);
 });
