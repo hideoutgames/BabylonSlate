@@ -92,6 +92,16 @@ export class DocumentEditStack<TDoc> {
     return this.redoStack.length > 0;
   }
 
+  /** The step Undo would revert next. */
+  get nextUndo(): EditCommand<TDoc> | undefined {
+    return this.undoStack[this.undoStack.length - 1]?.command;
+  }
+
+  /** The step Redo would run next. */
+  get nextRedo(): EditCommand<TDoc> | undefined {
+    return this.redoStack[this.redoStack.length - 1]?.command;
+  }
+
   get undoDepth(): number {
     return this.undoStack.length;
   }

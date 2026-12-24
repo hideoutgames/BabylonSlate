@@ -28,7 +28,7 @@ Double-tap an Enum to open it.
 
 - Choose **Enum** as a variable or pin type, then pick the Enum under **Enum Type**.
 - For each Enum, **Add Node** lists nodes named after it. For an Enum called Weapon: **Make Weapon**, **Equal Weapon**, **Not Equal Weapon**, **Weapon to String**, **Switch on Weapon**, **Select Weapon**, **Weapon to Int**, **Int to Weapon**, **String to Weapon**, **Get Weapon Count** and **For Each Weapon**.
-- When you remove a member, Switch and Select nodes lose that member's pin and its wires. If stored values use it, a **Delete** dialog asks first; the values are then set to the first member left, in every asset that uses the Enum, and this cannot be undone. See [Structures and Enums](../scripting/structures-and-enums.md).
+- When you remove a member, Switch and Select nodes lose that member's pin and its wires. If stored values use it, a **Delete** dialog asks first; the values are then set to the first member left, in every asset that uses the Enum, and Undo in the Enum's tab sets them back. See [Structures and Enums](../scripting/structures-and-enums.md#undo-a-delete).
 - Renaming a member changes nothing else: values, nodes, wires and saved games name the member itself, not its name, so they keep meaning it. Your game sees the current name.
 - **Duplicate** gives the copied Enum members of their own: values that use the original keep using the original. Copying a folder that holds an Enum and the assets using it points the copies at the copied Enum's members.
 - The first member is the default: an Enum input, function input or variable you have not set uses it.

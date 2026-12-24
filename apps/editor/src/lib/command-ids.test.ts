@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyImportGuidRemap, remapClassMemberIds, textureSpriteId } from "@haptic/assets";
 import { customEasingCurve, variableOverrideKey } from "@haptic/core";
-import { SetAssetDocumentCommand } from "@haptic/edit";
+import { LinkedAssetDocumentCommand, SetAssetDocumentCommand } from "@haptic/edit";
 import { sceneAssetClassId, sceneLayerAssetClassId, timelineClassId, timelineClipClassId } from "@haptic/object-model";
 import { enumSwitchCasePinId, pinDefaultPropertyKey } from "@haptic/scripting";
 import { selectOptionPinId } from "@haptic/scripting-nodes";
@@ -31,6 +31,15 @@ const CLASS_FORMS: Array<[string, (classId: string) => string]> = [
 ];
 
 describe("ids inside longer ids", () => {
+  it("reads what a linked edit puts back in other assets, not which assets those are", () => {
+    const linked = new LinkedAssetDocumentCommand({}, {}, { documents: {
+      hero: { file: [{ path: ["members", { id: "tint" }], key: "defaultValue", before: { value: "m-blue" }, after: { value: "m-red" } }], tab: [] },
+    } });
+    const holds = (id: string) => commandHoldsId(linked, new Set([id]), new WeakSet());
+    expect([holds("m-blue"), holds("tint"), holds("hero"), holds("other")]).toEqual([true, true, false, false]);
+    expect(commandHoldsId(new LinkedAssetDocumentCommand({}, {}, null), new Set(["hero"]), new WeakSet())).toBe(false);
+  });
+
   it.each([...MEMBER_FORMS, ...ASSET_FORMS, ...CLASS_FORMS])("finds the id %s holds in an edit's history, as a value or a key", (_what, form) => {
     const holds = (before: Record<string, unknown>, id: string) => commandHoldsId(new SetAssetDocumentCommand(before, {}), new Set([id]), new WeakSet());
     expect(holds({ held: form("gone 1") }, "gone 1")).toBe(true);

@@ -17,6 +17,7 @@ Each document keeps its own Undo history. Save All writes every change, new asse
 - Edits brought back by [recovery](#recovery-after-a-crash) cannot be undone.
 - A document is unsaved only while it differs from its saved file: undoing back to where you saved, or typing the saved value back in, clears its asterisk. The same goes for **Project Settings**.
 - Placed instances of a Class or Prefab follow it in every open Scene and Scene Layer. Editing the Class, or undoing that edit, updates them without adding an Undo step to the Scene or marking it unsaved; Undo in the Scene leaves them in step with the Class. The Scene's file keeps the copies it was last saved with until you next save an edit of that Scene, and opening it, **Play** and export always use the Class as it is now.
+- Deleting an Enum member or a Structure field that other assets use is one Undo step of the Enum's or Structure's tab, and undoing it puts the values in those assets back too ([Undo a delete](../scripting/structures-and-enums.md#undo-a-delete)).
 - In a **Tilemap**, each brush stroke is one Undo step, and a layer's **Layer Name** changes once, when you press <kbd>Enter</kbd> or leave the field.
 
 Set limits in **Engine Settings > Undo and Saving**:

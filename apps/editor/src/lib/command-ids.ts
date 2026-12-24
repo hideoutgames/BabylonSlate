@@ -1,5 +1,6 @@
 import { unwrapId } from "@haptic/assets";
-import { commandToJournalPayload, type EditCommand } from "@haptic/edit";
+import type { LinkedDocumentChanges } from "./document-changes";
+import { commandToJournalPayload, LinkedAssetDocumentCommand, type EditCommand } from "@haptic/edit";
 
 /**
  * Whether a recorded edit holds one of `ids` (an asset guid, a Class, member or component id a file operation removed or
@@ -21,5 +22,9 @@ export function commandHoldsId(command: EditCommand<unknown>, ids: ReadonlySet<s
     if (!found) clear.add(value);
     return found;
   };
-  return holds(commandToJournalPayload(command));
+  if (holds(commandToJournalPayload(command))) return true;
+  // What Undo puts back in other assets with it counts too, not the assets it is put back in. The journal, which replays
+  // one document, leaves it out.
+  if (!(command instanceof LinkedAssetDocumentCommand) || !command.linked) return false;
+  return holds(Object.values((command.linked as { documents: LinkedDocumentChanges }).documents));
 }
