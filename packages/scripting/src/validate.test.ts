@@ -1838,9 +1838,12 @@ describe("validateGraphs", () => {
     const node = (id: string, typeId: string, properties: Record<string, unknown>, pins: LogicGraph["nodes"][number]["pins"]) =>
       ({ id, typeId, position: { x: 0, y: 0 }, pins, properties });
     const graph: LogicGraph = {
-      id: "event", kind: "event", edges: [],
+      id: "event", kind: "event",
+      // Only a node that runs is reported, so the Get feeds one.
+      edges: [execThen("hit", "log"), { id: "d", sourceNodeId: "get", sourcePinId: "value", targetNodeId: "log", targetPinId: "message" }],
       nodes: [
-        node("hit", "flow.event.custom", { name: "Hit" }, [enumPin("team", ""), enumPin("side", "")]),
+        node("hit", "flow.event.custom", { name: "Hit" }, [pin("execOut", "then", "out", EXEC), enumPin("team", ""), enumPin("side", "")]),
+        node("log", "debug.log", {}, [pin("execIn", "exec", "in", EXEC), pin("message", "message", "in", STRING)]),
         node("get", "variables.get", { variableName: "Team", typeId: "enum" }, [enumPin("value", "")]),
         node("gone", "flow.event.custom", { name: "Gone" }, [enumPin("old", "removed"), enumPin("new", "removed")]),
       ],
