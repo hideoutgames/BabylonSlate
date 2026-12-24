@@ -1875,7 +1875,7 @@ describe("scriptPaletteNodes", () => {
       const codes = validateSerializedGraph({
         nodes: [{ id: "begin", type: "flow.event.custom", position: { x: 0, y: 0 }, data: { name: "Go" } }, placed],
         edges: [{ id: "run", source: "begin", sourceHandle: "execOut", target: "placed", targetHandle: "execIn" }],
-      }, { assetGuid: "match", classId: "Match", parentClass: "GameInstance", parentOf }).map((entry) => entry.code);
+      }, { assetGuid: "match", classId: "Match", parentOf }).map((entry) => entry.code);
       expect([id, codes.includes("pin.self_not_target")]).toEqual([id, true]);
     }
     // A Scene Layer's script and a subsystem are no actors either, but offer them; an Animation Graph's rule and pose
