@@ -1,5 +1,5 @@
 import type { CommandMessage } from "@haptic/bridge";
-import { spriteValueAssetGuid } from "@haptic/assets";
+import { AssetLoadError, spriteValueAssetGuid } from "@haptic/assets";
 import { componentTextFont } from "@haptic/core";
 
 export type CommandFontMode = "bitmap" | "msdf" | "facetype";
@@ -226,8 +226,11 @@ export class CommandSourcePreparation {
     return true;
   }
 
+  /** The name of the actor in a slot, or its class for an unnamed one. */
+  actorName(slotId: number): string | undefined { return this.actorNames.get(slotId); }
+
   private actorOf(slotId: number): string {
-    const name = this.actorNames.get(slotId);
+    const name = this.actorName(slotId);
     return name ? `actor "${name}"` : "an actor";
   }
 
@@ -327,7 +330,9 @@ export class CommandSourcePreparation {
       load.waiting.clear();
       for (const request of members) {
         if (!this.isPending(request)) continue;
-        this.fail(request, new Error(`Assets ${request.guids.join(", ")} for ${this.actorOf(request.slotId)} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }));
+        // The loader's own error already says which asset failed, and for which actor (`consumer`).
+        this.fail(request, cause instanceof AssetLoadError ? cause
+          : new Error(`Assets ${request.guids.join(", ")} for ${this.actorOf(request.slotId)} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }));
         // The previous visual stays valid; the slot's other assignments and the commands queued behind it still apply.
         this.publishSlot(request.slotId);
       }

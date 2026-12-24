@@ -1,7 +1,6 @@
 import { Actor, engineScriptApiFor, Scene, SceneLayer, type ActorComponent, type EngineObject } from "@haptic/object-model";
 import { textureGuidOfSpriteId } from "@haptic/assets";
-import { humanizePropertyLabel } from "@haptic/core";
-import { actorDisplayName } from "./actor-world-transform";
+import { componentLabel, typeLabel } from "./component-label";
 import type { ScriptHostServices, ScriptNodeLocation, SlotClipLoad } from "./script-host-services";
 
 /** The diagnostic code of a script write or spawn that waits for an asset its owner did not load. */
@@ -39,17 +38,6 @@ interface LoadRequest {
   /** What happens when it cannot load; `<consumer> keeps its current value` when not given. */
   failed?: string;
   caller: EngineObject | null;
-}
-
-/** "ParticleSystem" as messages name it: "Particle System" ("2DPostProcessingPanel": "2D Post-Processing Panel"). */
-function typeLabel(type: string): string {
-  return type.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2") || "Asset";
-}
-
-/** `2D Post-Processing Panel of actor "Hud"`: the component's class without its suffix, and its actor's name. */
-export function componentLabel(component: ActorComponent): string {
-  const owner = component.owner;
-  return `${humanizePropertyLabel(typeLabel(component.classId.replace(/Component$/, "")))}${owner ? ` of actor "${actorDisplayName(owner)}"` : ""}`;
 }
 
 /** What happens when the request's asset cannot load. */

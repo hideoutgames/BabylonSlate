@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSkyboxProperties, parseUIControl2DProperties } from "@haptic/core";
+import { AssetLoadError } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
 import { CommandSourcePreparation, commandSourceGuids } from "./command-source-preparation";
 
@@ -261,6 +262,20 @@ describe("cold command source preparation", () => {
     expect(applied).toEqual(["material paint", "effect sparks", "mesh model", "attachToBone", "effect smoke"]);
     await expect(preparation.whenReady([7])).rejects.toThrow("Missing source file");
     expect(errors).toEqual(['Assets broken for actor "Crate" failed: Missing source file']);
+    preparation.dispose();
+  });
+
+  it("reports a loader error that names the asset and its actor as it is, and an actor it was never told of as one", async () => {
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(async ([guid], { consumer }) => { throw new AssetLoadError("load", guid, consumer, "Missing source file"); });
+    preparation.receive({ type: "spawn", slotId: 7, actorGuid: "actor", classId: "Prop", actorName: "Crate" }, () => {});
+    preparation.receive(mesh("model"), () => {});
+    await expect(preparation.whenReady([7])).rejects.toThrow(/^Asset model requested by actor "Crate": Missing source file$/);
+    expect(preparation.actorName(7)).toBe("Crate");
+    // The slot's next actor never reads as the one before it.
+    preparation.receive({ type: "despawn", slotId: 7, actorGuid: "actor" }, () => {});
+    preparation.receive(mesh("model"), () => {});
+    await expect(preparation.whenReady([7])).rejects.toThrow(/^Asset model requested by an actor: Missing source file$/);
     preparation.dispose();
   });
 

@@ -754,7 +754,7 @@ function initializePlayer(
   /** Stops for good and shows why, over the stopped game; the screen reads the Engine before it goes. */
   const haltWithError = (failure: Omit<PlayerFailure, "manifest" | "webglRenderer" | "restarted">) => {
     try {
-      showPlayerFatalError({ ...failure, manifest, webglRenderer: webglRendererOf(handle.engine), restarted: options.startupRestart?.restarted });
+      showPlayerFatalError({ ...failure, manifest, actorName: (slotId) => handle.actorName(slotId), webglRenderer: webglRendererOf(handle.engine), restarted: options.startupRestart?.restarted });
       options.startupRestart?.end();
     } finally { haltPlayback(); }
   };
@@ -1115,7 +1115,7 @@ function initializePlayer(
     publishAssetStates();
     void (async () => {
       if (!game.acquireAssets) throw new Error("This player does not provide demand-driven asset loading.");
-      const source = await game.acquireAssets(ids, { consumer: `preload:${String(command.ownerId)}`, signal: request.controller.signal, priority,
+      const source = await game.acquireAssets(ids, { consumer: "the game's scripts", signal: request.controller.signal, priority,
         // Progress changes no published state: the preload's closure stays loading until it settles.
         onProgress: ({ completed, total }) => { preloadResult({ preloadId, success: true, progress: total ? Math.min(0.9, completed / total * 0.9) : 0 }); },
       });
