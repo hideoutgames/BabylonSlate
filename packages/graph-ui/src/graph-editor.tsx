@@ -4949,6 +4949,9 @@ function GraphEditorCanvas({
         setPaletteAnchor(point);
         setPaletteFull(false);
         setPaletteOpenState(true);
+        // A tap soon after starts a double-tap of its own: it must not open the menu before its second press comes.
+        lastPaneTapRef.current = -Infinity;
+        return;
       }
       lastPaneTapRef.current = now;
     },

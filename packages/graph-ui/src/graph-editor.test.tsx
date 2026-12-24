@@ -4649,7 +4649,7 @@ describe("GraphEditor", () => {
     expect(getByTestId("node-palette-body")).toBeTruthy();
   });
 
-  it("opens the palette only for taps within the Double-Tap Time", () => {
+  it("opens the palette only for two taps within the Double-Tap Time", async () => {
     vi.useFakeTimers({ toFake: ["Date", "performance"] });
     const paletteNodes = [{ id: "debug.log", title: "Log", category: "Debug" }];
     const tapTwice = (container: HTMLElement, gapMs: number) => {
@@ -4668,6 +4668,15 @@ describe("GraphEditor", () => {
       vi.advanceTimersByTime(1000);
       const second = render(<GraphEditor initialGraph={{ nodes: [], edges: [] }} paletteNodes={paletteNodes} />);
       tapTwice(second.container, 600);
+      expect(second.getByTestId("node-palette-body")).toBeTruthy();
+
+      // That double-tap is over: closed again, the menu waits for two more taps.
+      fireEvent.keyDown(second.getByTestId("node-palette-search"), { key: "Escape" });
+      await waitFor(() => expect(second.queryByTestId("node-palette-body")).toBeNull());
+      const reopened = second.container.querySelector(".react-flow__pane")!;
+      fireEvent.click(reopened);
+      expect(second.queryByTestId("node-palette-body")).toBeNull();
+      fireEvent.click(reopened);
       expect(second.getByTestId("node-palette-body")).toBeTruthy();
       second.unmount();
 
