@@ -288,7 +288,7 @@ describe("node storage adapter", () => {
     const paths = Array.from({ length: 40 }, (_, index) => `assets/Folder${index % 5}/${index}.hasset`);
     for (const path of paths) await storage.writeText(path, path);
     await storage.writeText("project.json", "{}");
-    const stored = await storage.storeHeld("project.json", "last");
+    const stored = await storage.storeHeld("project.json");
     expect(stored.map((file) => file.path).sort()).toEqual([...paths, "project.json"].sort());
     for (const { path, written } of stored) {
       expect(written.revision).toBe((await disk.readBinaryRange(path, 0, 0)).revision);
