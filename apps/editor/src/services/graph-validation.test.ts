@@ -1867,7 +1867,7 @@ describe("scriptPaletteNodes", () => {
     // From an exec wire none is listed there either, from an actor each is, and one placed keeps the error for an empty Target.
     const nodes = scriptPaletteNodes(registry, { parentOf, parentClass: "GameInstance" });
     const drag = (type: SerializedPin["type"], kind: "exec" | "data") => new Set(
-      filterPaletteForPin(nodes, { id: "out", name: "Out", kind, direction: "out", type }, scriptPinCompatibility(parentOf)).map((node) => node.id));
+      filterPaletteForPin(nodes, { id: "out", name: "Out", kind, direction: "out", type }, scriptPinCompatibility(classHierarchyFromParentOf(parentOf))).map((node) => node.id));
     expect(actorNodes.filter((id) => drag({ kind: "exec" }, "exec").has(id))).toEqual([]);
     expect(actorNodes.filter((id) => !drag({ kind: "objectRef", classId: "Actor" }, "data").has(id))).toEqual([]);
     for (const id of ["actor.destroy", "camera.possess", "camera.possessWithBlend"]) {
