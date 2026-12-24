@@ -470,7 +470,7 @@ Deliberate product decisions that can look like bugs. Do not "fix" them without 
 - Class references and actor references are distinct pin kinds; a wrong-type wire is rejected.
 - Arrays, Maps and TagContainers are values, copied by value between variables. Nodes that change one are exec nodes that change the variable wired to their reference Target in place (no write-back); reading nodes stay pure. Value-type keys compare by value. Unwired impure nodes do not execute.
 - Releasing a dragged pin in the empty-canvas safe zone breaks its wires; a data input takes one wire (a new wire replaces it).
-- Trigger pairs raise Overlap and solid pairs raise Hit; a missing Collider is never auto-added. The editor draws the outline of a ColliderComponent that is selected, or under a selected component or actor; Show Collisions draws every one, and Mesh outlines.
+- Trigger pairs raise Overlap and solid pairs raise Hit; a missing Collider is never auto-added. ColliderComponent editor outlines always draw; Show Collisions controls only Mesh outlines.
 - Is Path Valid and Find Look at take From/To vectors; there is no path or actor overload.
 - Get Axis returns a scalar magnitude; use Get Axis 2D for vectors.
 - Infinite synchronous loops are guarded at runtime and warned at compile time where provable; termination of data-dependent loops is not decided at compile time.

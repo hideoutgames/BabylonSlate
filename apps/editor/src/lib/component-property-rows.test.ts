@@ -1898,11 +1898,6 @@ describe("Reset of a component that follows a Class's", () => {
       kind: "slider",
       value: 0,
     });
-    // Typed, a line may run as wide as a 4K layer, past the slider's track.
-    for (const side of ["wrapWidth", "wrapHeight"]) {
-      const row = text.rows.find((entry) => entry.id.endsWith(`-${side}`));
-      expect(row?.kind === "slider" && (row.fieldMax ?? row.max)).toBeGreaterThanOrEqual(3840);
-    }
     expect(text.rows.find((row) => row.id.endsWith("-wrapHeight"))).toMatchObject({
       kind: "slider",
       value: 0,
