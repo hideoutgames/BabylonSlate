@@ -55,6 +55,8 @@ export interface NodePaletteProps {
   /** `panel` fills `container` (the graph area beside its tool column) and ignores `anchor`. */
   presentation?: "popup" | "panel";
   container?: RefObject<HTMLElement | null>;
+  /** The canvas: it takes the focus back as the menu closes, unless a control had it (`CatalogMenu` `focusHost`). */
+  focusHost?: RefObject<HTMLElement | null>;
 }
 
 function paletteVisualInput(node: PaletteNode): NodeKindInput {
@@ -165,6 +167,7 @@ export function NodePalette({
   anchor,
   presentation = "popup",
   container,
+  focusHost,
 }: NodePaletteProps) {
   const docs = useDocumentation();
   // Rows the host left undescribed take their node page's summary; it loads with the docs index.
@@ -302,6 +305,7 @@ export function NodePalette({
       anchorAlign={filterPin?.direction === "in" ? "end" : "start"}
       presentation={presentation}
       container={container}
+      focusHost={focusHost}
       filterItems={filterItems}
       rankedSearch
       flat={pinFiltered}

@@ -5695,7 +5695,9 @@ function GraphEditorCanvas({
     <GraphNodeBodyContext.Provider value={renderNodeBody}>
       <div
         ref={wrapperRef}
-        className="relative h-full w-full touch-manipulation"
+        // Holds the focus after a press on the canvas and once Add Node closes, so the graph keeps its keys.
+        tabIndex={-1}
+        className="relative h-full w-full touch-manipulation outline-none"
         style={{ "--graph-pin-scale": pinScale } as CSSProperties}
         data-testid="graph-editor"
         data-connect-end-mode={connectEndMode}
@@ -5921,6 +5923,7 @@ function GraphEditorCanvas({
           anchor={paletteAnchor}
           presentation={paletteFull ? "panel" : "popup"}
           container={paletteHostRef}
+          focusHost={wrapperRef}
         />
         )}
       </div>
