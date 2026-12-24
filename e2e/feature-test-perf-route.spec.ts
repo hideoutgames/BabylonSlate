@@ -267,7 +267,7 @@ async function startWithSnapshotVerification(page: Page): Promise<void> {
 /** WebGL2 calls counted by name over a window (`glCallsPerFrame`): the Material record's binds and what they replace. */
 const COUNTED_GL_CALLS = [
   "useProgram", "bindBufferBase", "bindBufferRange", "bindTexture", "bindVertexArray", "bindFramebuffer", "bufferSubData",
-  "drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced",
+  "drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced", "texParameterf", "texParameteri",
 ] as const;
 
 /**
@@ -933,18 +933,18 @@ async function waitForSceneView(page: Page): Promise<void> {
   await expect(panel).toHaveAttribute("aria-busy", "false", { timeout: 180_000 });
 }
 
-/** Replaces the open scene's content with the workload's and waits for the editor to draw it. */
+/**
+ * Reads the workload's actors from the open scene, then gives its content to FT_Lights and waits for the editor to draw
+ * it: a second workload of the same source finds the source as the starter made it.
+ */
 async function buildWorkload(page: Page, workload: (typeof WORKLOADS)[number]): Promise<void> {
   const source = await page.evaluate(() =>
     (globalThis as unknown as { __hapticTest: { activeSceneContent(): SerializedScene | null } }).__hapticTest.activeSceneContent());
   if (!source) throw new Error(`No open scene to build ${workload.label} from.`);
-  const pristine = workloadSources.get(workload.source) ?? source;
-  workloadSources.set(workload.source, pristine);
-  await setPreviewScene(page, workload.build(workload.count, pristine), 180_000);
+  if (workload.source !== "lights") await openFeatureTestScene(page, "lights", undefined, { discardUnsaved: true });
+  await setPreviewScene(page, workload.build(workload.count, source), 180_000);
   await waitForSceneView(page);
 }
-/** Each source scene as the starter made it: a second workload of the same source opens the first one's content. */
-const workloadSources = new Map<FeatureTestSceneName, SerializedScene>();
 
 test.skip(!ENABLED, "FeatureTest performance route; set HAPTIC_PERF_FEATURE_TEST=1 to run it.");
 

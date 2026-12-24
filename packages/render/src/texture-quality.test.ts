@@ -16,7 +16,7 @@ import { compileMaterialPlan } from "./material-compiler";
 import { setNearestTextures } from "./nearest-textures";
 import { acquireMaterialTexture, ResourceCache } from "./resource-cache";
 import { sceneRenderingSettings } from "./render-settings";
-import { QualityTextureBlock, TextureQualityPlugin } from "./texture-quality";
+import { QualityImageSourceBlock, QualityTextureBlock, TextureQualityPlugin } from "./texture-quality";
 
 // Closing the project Engine (or unmounting the homepage Engine before the project's
 // exists) leaves Babylon with no Engine; it then drops every global material plugin
@@ -92,6 +92,55 @@ it("isolates scene sampler quality without duplicating uploads or reacquiring st
     expect(cache.resourceStats().leases).toBe(0);
   } finally {
     a.dispose(); b.dispose(); lease.release(); cache.dispose(); first.dispose(); second.dispose(); engine.dispose();
+  }
+});
+
+it("has an image source bind the scene's variant of its texture once a draw, whatever its texture and the quality become", () => {
+  const engine = new NullEngine();
+  engine.getCaps().maxAnisotropy = 8;
+  const cache = new ResourceCache();
+  const scene = new Scene(engine);
+  const leases = ["one", "two"].map((name, index) => cache.acquireTexture(name, engine, installAssetBytes(new Uint8Array([1, 2, index]))));
+  const [one, two] = leases.map((lease) => lease.resource as Texture);
+  const source = new QualityImageSourceBlock("image");
+  const samples = ["first", "second"].map((name) => new QualityTextureBlock(name));
+  source.texture = one!;
+  for (const sample of samples) {
+    source.source.connectTo(sample.source);
+    // What a sample's build records of its connection.
+    (sample as unknown as { _imageSource: unknown })._imageSource = source;
+  }
+  const material = new NodeMaterial("graph", scene);
+  sceneRenderingSettings(scene).textureAnisotropy = 8;
+  const bound: Texture[] = [];
+  const effect = { setTexture: (_name: string, texture: Texture) => { bound.push(texture); }, setFloat: vi.fn(), setMatrix: vi.fn() } as unknown as Effect;
+  /** The textures one draw binds: the last is what it samples. */
+  const draw = () => {
+    bound.length = 0;
+    source.bind(effect, material);
+    for (const sample of samples) sample.bind(effect, material);
+    return bound.map((texture) => [texture.getInternalTexture() === one!.getInternalTexture() ? "one" : "two", texture.anisotropicFilteringLevel]);
+  };
+  try {
+    expect(draw().at(-1)).toEqual(["one", 8]);
+    expect(draw()).toEqual([["one", 8]]);
+    source.texture = two!;
+    expect(draw().at(-1)).toEqual(["two", 8]);
+    expect(draw()).toEqual([["two", 8]]);
+    // The source's own level needs no variant.
+    sceneRenderingSettings(scene).textureAnisotropy = 4;
+    expect(draw().at(-1)).toEqual(["two", 4]);
+    expect(draw()).toEqual([["two", 4]]);
+    sceneRenderingSettings(scene).textureAnisotropy = 2;
+    draw();
+    expect(draw()).toEqual([["two", 2]]);
+    samples[0]!.dispose();
+    samples.shift();
+    expect(draw().at(-1)).toEqual(["two", 2]);
+    samples.shift()!.dispose();
+    expect(draw()).toEqual([["two", 4]]);
+  } finally {
+    source.dispose(); material.dispose(); for (const lease of leases) lease.release(); cache.dispose(); scene.dispose(); engine.dispose();
   }
 });
 

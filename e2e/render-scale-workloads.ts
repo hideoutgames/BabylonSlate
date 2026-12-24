@@ -10,11 +10,12 @@ import type { FeatureTestSceneName } from "./feature-test-project";
 
 /**
  * Scenes far larger than the starter's, for `feature-test-perf-route.spec.ts` (`HAPTIC_PERF_WORKLOADS`, a comma list of
- * `name:count`, or `name:count:orbit` for a camera that never stands still): each replaces the content of a Feature Test scene with `count` copies of one thing, taking what needs
- * assets (a Class, a Particle System, a decal Material, a sprite) from an actor of that scene.
+ * `name:count`, or `name:count:orbit` for a camera that never stands still): each fills a scene with `count` copies of
+ * one thing, taking what needs assets (a Class, a Particle System, a decal Material, a sprite) from an actor of a
+ * starter scene.
  */
 type Workload = {
-  /** The scene opened for its actors, whose content the workload replaces. */
+  /** The scene opened for its actors. */
   source: FeatureTestSceneName;
   count: number;
   build: (count: number, source: SerializedScene) => SerializedScene;
@@ -132,15 +133,14 @@ function lights(count: number, source: SerializedScene): SerializedScene {
   ]);
 }
 
-/** Copies of an actor of FT_2D in front of its Layer Camera, in the scene's own settings. */
+/** Copies of an actor of FT_2D in front of its Layer Camera, in the scene's own settings, without its script. */
 const flat = (name: string, id: string, spacing: number) =>
   (count: number, source: SerializedScene): SerializedScene => {
     const actor = template(source, id);
     const cameras = source.actors.filter((entry) => entry.components.some((component) => component.classId === "CameraComponent"));
     return {
-      ...source,
+      ...createDefaultScene("2d"),
       name,
-      folders: [],
       settings: { ...source.settings, sceneLayers: [], postProcessStack: [] },
       actors: [
         ...cameras.map((camera) => ({ ...camera, folderId: null, parentId: null })),
