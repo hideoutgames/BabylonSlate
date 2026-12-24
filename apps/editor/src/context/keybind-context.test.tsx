@@ -219,7 +219,7 @@ describe("KeybindProvider", () => {
     expect(undo).not.toHaveBeenCalled();
   });
 
-  it("keeps the browser's own text Undo and Redo off their chords outside a text field, also when nothing can be undone", async () => {
+  it("keeps the browser's own Undo, Redo and Select All off their chords outside a text field, also when nothing can be undone or selected", async () => {
     const undo = vi.fn();
     const redo = vi.fn();
     const { rerender } = render(
@@ -232,10 +232,12 @@ describe("KeybindProvider", () => {
     expect(fireEvent.keyDown(document.body, ctrl("Z"))).toBe(false);
     expect(fireEvent.keyDown(document.body, { ...ctrl("Z"), shiftKey: true })).toBe(false);
     expect(fireEvent.keyDown(document.body, ctrl("Y"))).toBe(false);
-    // The field being typed in keeps the browser's history for its own text.
+    expect(fireEvent.keyDown(document.body, ctrl("A"))).toBe(false);
+    // The field being typed in keeps the browser's own for its text.
     const field = screen.getByRole("textbox", { name: "Name" });
     expect(fireEvent.keyDown(field, ctrl("Z"))).toBe(true);
     expect(fireEvent.keyDown(field, ctrl("Y"))).toBe(true);
+    expect(fireEvent.keyDown(field, ctrl("A"))).toBe(true);
     rerender(
       <KeybindProvider>
         <Command id="editor.undo" run={undo} />
