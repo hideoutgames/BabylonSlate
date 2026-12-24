@@ -640,7 +640,7 @@ type DrawListCounts = Array<{ retained: number; full: number; checked: number; f
  * With the game paused: the play canvas twice with the Scene Layers' retained draw lists (the second shows what a paused
  * frame changes by itself), then with every layer frame on Babylon's full path, compared pixel by pixel; and the
  * overlay picks at points over every interactive control on both paths. Each screenshot follows a paused redraw whose
- * draw list counters show the path it took (every layer's frame retained, or every one on the full path); a frame on
+ * draw list counters show the path it took (every shown layer's frame retained, or every one on the full path); a frame on
  * another path (a periodic check, a fallback) is drawn again. The step fails if a path was never taken.
  */
 async function layerParity(page: Page) {
@@ -667,7 +667,8 @@ async function layerParity(page: Page) {
         const was = before[index];
         return count && was ? { retained: count.retained - was.retained, full: count.full - was.full, checked: count.checked - was.checked, fallback: count.fallback - was.fallback } : null;
       });
-      const layers = paths.filter((delta) => delta !== null);
+      // A layer that is not shown (a loading screen that ended) draws no frame on any path.
+      const layers = paths.filter((delta) => delta !== null && delta.retained + delta.full + delta.checked + delta.fallback > 0) as Array<NonNullable<DrawListCounts[number]>>;
       took = layers.length > 0 && layers.every((delta) => path === "retained"
         ? delta.retained > 0 && delta.full === 0 && delta.checked === 0 && delta.fallback === 0
         : delta.full > 0 && delta.retained === 0);
