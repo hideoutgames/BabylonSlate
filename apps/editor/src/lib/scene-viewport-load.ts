@@ -1,8 +1,10 @@
 import {
   resolveShadowSettings,
   type ShadowOverrides,
+  type ShadowSettings,
   resolveCelShadingSettings,
   type CelShadingOverrides,
+  type CelShadingSettings,
   type RenderSettings,
   resolveEnvironmentLightingSettings,
   normalizeEnvironmentLightingSettings,
@@ -25,11 +27,25 @@ function effectsStructure(effects: RenderEffectsSettings): string {
   return JSON.stringify(effects, (key, value: unknown) => typeof value === "number" && !PROGRAM_NUMBERS.has(key) ? undefined : value);
 }
 
+/** Shadow numbers the maps and lit draws read each frame. The others size maps, count cascades or admit lights. */
+const LIVE_SHADOW_NUMBERS: ReadonlySet<string> = new Set(["distance", "fadeFraction", "softness", "depthBias", "normalBias"]);
+
+/** The shadow settings that build maps or programs, without the numbers that only feed them. */
+function shadowStructure(shadows: ShadowSettings): string {
+  return JSON.stringify(shadows, (key, value: unknown) => LIVE_SHADOW_NUMBERS.has(key) ? undefined : value);
+}
+
+/** CEL's switches and Light Mixing: its numbers and Outline Color are read by each frame's draws. */
+function celStructure(cel: CelShadingSettings): string {
+  return JSON.stringify(cel, (_key, value: unknown) => typeof value === "number" ? undefined : value);
+}
+
 /**
  * Requested path changes enter the same shader/presentation barrier as other structural settings. `render` is the
  * project's rendering settings with this device's Scalability (`useRenderSettings`), so a Scalability change in Engine
- * Settings changes the key as a Project Settings edit does. A value of the Scene's Post-Processing overrides that no
- * program is built with (Bloom Weight) is no path change: the view takes it live with the Scene.
+ * Settings changes the key as a Project Settings edit does. A value of the Scene's Post-Processing, Shadow or CEL
+ * overrides that no program or map is built with (Bloom Weight, Shadow Distance, Outline Width) is no path change: the
+ * view takes it live with the Scene.
  */
 export function sceneViewportRenderSettingsKey(
   render: RenderSettings | undefined,
@@ -53,17 +69,16 @@ export function sceneViewportRenderSettingsKey(
       ).enabled,
     },
     environmentSource,
-    shadows: resolveShadowSettings(project.shadows, shadowOverrides),
-    cel:
-      project.mode === "cel"
-        ? resolveCelShadingSettings(project.cel, overrides)
-        : undefined,
+    shadows: resolveShadowSettings(project.shadows),
+    sceneShadows: shadowStructure(resolveShadowSettings(project.shadows, shadowOverrides)),
+    cel: project.mode === "cel" ? resolveCelShadingSettings(project.cel) : undefined,
+    sceneCel: project.mode === "cel" ? celStructure(resolveCelShadingSettings(project.cel, overrides)) : undefined,
   });
 }
 
 /**
  * Resource identity stays in the key; live environment scalars use latest defaults, and the view applies the Scene's
- * Post-Processing overrides to the project's effects itself (`loadScene`).
+ * Post-Processing, Shadow and CEL overrides to the project's settings itself (`loadScene`).
  */
 export function sceneViewportRenderSettings(
   key: string,
@@ -72,9 +87,13 @@ export function sceneViewportRenderSettings(
   const settings = JSON.parse(key) as RenderSettings & {
     environmentSource?: string | null;
     sceneEffects?: string;
+    sceneShadows?: string;
+    sceneCel?: string;
   };
   delete settings.environmentSource;
   delete settings.sceneEffects;
+  delete settings.sceneShadows;
+  delete settings.sceneCel;
   return {
     ...settings,
     environmentLighting:
