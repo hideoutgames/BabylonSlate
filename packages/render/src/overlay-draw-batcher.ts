@@ -687,7 +687,9 @@ function styleOf(entry: Entry): void {
   const cell = entry.cell;
   if (cell) { style[8]! *= cell.width; style[9]! *= cell.height; }
   style[10] = cell?.x ?? UNLIT_TEXEL_WHOLE; style[11] = cell?.y ?? UNLIT_TEXEL_WHOLE;
+  // The unlit graph alone has one.
   if (binding) unlitAlphaRule(entry.mesh!, binding, style, 12);
+  else style.fill(0, 12);
   if (entry.text) {
     const glyph = entry.glyph;
     glyph.set(entry.text.atlasRect, 0);

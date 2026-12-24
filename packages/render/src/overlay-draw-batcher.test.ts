@@ -1320,6 +1320,20 @@ describe("Scene Layer draw batching", () => {
       await compositor.dispose();
     });
 
+    it("checks batches of the unlit Material and of authored ones side by side, and finds what each holds", async () => {
+      const { engine, compositor, scene } = host();
+      const material = await authoredOverlay(scene, () => {});
+      for (const x of [-6, -4, -2]) quad(scene, `unlit${x}`, x, 0);
+      for (const x of [2, 4, 6]) {
+        const panel = MeshBuilder.CreatePlane(`panel${x}`, { size: 1 }, scene);
+        panel.material = material;
+        panel.position.x = x;
+      }
+      await compositor.prepare("hud", () => {});
+      expect(layerDraws(engine, compositor)).toBe(2);
+      expect(await counted(scene, () => layerDraws(engine, compositor, 3))).toEqual({ skipped: 18, reread: 0 });
+    });
+
     it("counts a mismatch, with the kind of input missed, when a batch mesh no longer holds what the full path would write", async () => {
       const { frame, scene } = await retainedLayer();
       frame();
