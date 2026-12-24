@@ -26,7 +26,12 @@ import {
  * Env: HAPTIC_PERF_QUALITY (low|medium|high|ultra, default low),
  *      HAPTIC_PERF_WARMUP_MS (default 10000), HAPTIC_PERF_SAMPLE_MS (default 30000),
  *      HAPTIC_PERF_SAMPLES (default 2), HAPTIC_PERF_LABEL (free text recorded in output),
- *      HAPTIC_PERF_RENDER_MODE (cel) sets project.settings.render.mode for a CEL run.
+ *      HAPTIC_PERF_RENDER_MODE (cel) sets project.settings.render.mode for a CEL run,
+ *      HAPTIC_PERF_MOVERS, HAPTIC_PERF_STILL and HAPTIC_PERF_SPAWNS (default 0: that many more actors whose Event Tick
+ *      moves them, that never move, and that spawn every frame to live a second: the page's cost of applying a large
+ *      game's frames), HAPTIC_PERF_PROFILE=1 (a CPU profile of the page's main thread), HAPTIC_PERF_VERIFY_SCOPED=1
+ *      (as in the Feature Test route) and HAPTIC_PERF_OUT (absolute path that also receives the JSON report, with the
+ *      profile beside it).
  */
 const ROUTE_ENABLED = process.env.HAPTIC_PERF_ROUTE === "1";
 const QUALITY = (QUALITY_LEVELS as readonly string[]).includes(process.env.HAPTIC_PERF_QUALITY ?? "")
@@ -35,6 +40,12 @@ const QUALITY = (QUALITY_LEVELS as readonly string[]).includes(process.env.HAPTI
 const WARMUP_MS = Number(process.env.HAPTIC_PERF_WARMUP_MS ?? 10_000);
 const SAMPLE_MS = Number(process.env.HAPTIC_PERF_SAMPLE_MS ?? 30_000);
 const SAMPLES = Number(process.env.HAPTIC_PERF_SAMPLES ?? 2);
+const CROWD = {
+  movers: Number(process.env.HAPTIC_PERF_MOVERS ?? 0),
+  still: Number(process.env.HAPTIC_PERF_STILL ?? 0),
+  spawns: Number(process.env.HAPTIC_PERF_SPAWNS ?? 0),
+};
+const OUT = process.env.HAPTIC_PERF_OUT;
 
 type Sample = {
   elapsedMs: number;
@@ -120,10 +131,10 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
   test.setTimeout(WARMUP_MS + SAMPLE_MS * SAMPLES + 300_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await openMinimalTestProject(page, await performanceProjectFiles(), { scalability: scalabilityAt(QUALITY) });
+  await openMinimalTestProject(page, await performanceProjectFiles(CROWD), { scalability: scalabilityAt(QUALITY) });
   await openMainScene(page);
   const setupStarted = Date.now();
-  await setPreviewScene(page, playPerformanceRoom(), 120_000);
+  await setPreviewScene(page, playPerformanceRoom(CROWD), 120_000);
   await expect(page.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 120_000 });
   const sceneSetupMs = Date.now() - setupStarted;
   const adapter = await graphicsAdapter(page);
@@ -157,12 +168,20 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
     await page.waitForTimeout(Number(process.env.HAPTIC_PERF_PROFILE_MS ?? 10_000));
     const { profile } = await cdp.send("Profiler.stop");
     await cdp.detach();
-    profilePath = testInfo.outputPath("play.cpuprofile");
+    profilePath = OUT ? `${OUT}.cpuprofile` : testInfo.outputPath("play.cpuprofile");
     const { writeFileSync } = await import("node:fs");
     writeFileSync(profilePath, JSON.stringify(profile));
     console.log(`[play-performance-route] cpuprofile ${profilePath}`);
   }
 
+  // What the renderer's readiness checks, shadow walks and culls do, by count: some counters start at their first read.
+  const readRendererWork = () => page.evaluate(() => (globalThis as unknown as {
+    __hapticPlayTest?: { rendering(): { rendererWork?: unknown } | null };
+  }).__hapticPlayTest?.rendering()?.rendererWork ?? null);
+  if (process.env.HAPTIC_PERF_VERIFY_SCOPED === "1") await page.evaluate(() => (globalThis as unknown as {
+    __hapticPlayTest: { verifyScopedReadinessProbes(on: boolean): void };
+  }).__hapticPlayTest.verifyScopedReadinessProbes(true));
+  await readRendererWork();
   const samples = [];
   for (let index = 0; index < SAMPLES; index += 1) {
     const sample = await samplePlay(page, SAMPLE_MS);
@@ -172,6 +191,7 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
     });
     samples.push(summarize(sample));
   }
+  const rendererWork = await readRendererWork();
   await page.getByTestId("play-canvas").screenshot({ path: testInfo.outputPath("play.png") });
   await page.getByTestId("play-overlay-close").click();
 
@@ -180,6 +200,7 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
       "Local browser observation of requestAnimationFrame cadence during overlay Play; a presentation proxy on this machine's adapter, not device, Safari, thermal, or A16 qualification. No frame-rate assertion.",
     label: process.env.HAPTIC_PERF_LABEL ?? null,
     quality: QUALITY,
+    crowd: CROWD,
     qualityProfile: RENDER_QUALITY_PROFILES[QUALITY],
     warmupMs: WARMUP_MS,
     sampleMs: SAMPLE_MS,
@@ -192,12 +213,14 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
     playBootMs,
     pageErrors: errors,
     profilePath,
+    rendererWork,
     samples,
   };
   await testInfo.attach("play-performance-route", {
     body: JSON.stringify(report, null, 2),
     contentType: "application/json",
   });
+  if (OUT) (await import("node:fs")).writeFileSync(OUT, JSON.stringify(report, null, 2));
   console.log(`[play-performance-route] ${JSON.stringify(report)}`);
   for (const sample of samples) {
     expect(sample.intervals.samples).toBeGreaterThan(1);

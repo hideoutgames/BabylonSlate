@@ -31,6 +31,30 @@ const controlScript: CompiledScript = {
   ],
 };
 
+it.each([[true, ["onMovementStarted"]], [false, []]])("tells physics a step ran scripts only when one hears its events: %s", (heard, sent) => {
+  const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry(),
+    componentHooksFor: () => ({ onCreation: (component) => movement.initialize(component) }) });
+  const physics = new PhysicsWorldSync(createSoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 }));
+  const seen: string[] = [], scripted: boolean[] = [];
+  const movement = new MovementWorldSync({ world, physics: () => physics, gravity: () => 0, eligible: () => true,
+    event: (_component, name) => { seen.push(name); }, hears: () => heard, warn: () => {} });
+  try {
+    const actor = world.createActor({ classId: "Actor", guid: "walker" });
+    const motor = world.createComponent({ classId: "MovementComponent", variables: { gravityScale: 0 } });
+    actor.attachComponent(motor);
+    world.spawnActorNow(actor);
+    movement.invoke(motor, "setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
+    for (let tick = 0; tick < 2; tick++) physics.step(1 / 60, world, 0, 0, () => {
+      movement.latchFrameInput();
+      scripted.push(movement.step(1 / 60, physics));
+      return scripted.at(-1);
+    });
+    expect(seen).toEqual(sent);
+    expect(scripted).toEqual([heard, false]);
+    expect(motor.getVariable("isMoving")).toBe(true);
+  } finally { movement.dispose(); physics.dispose(); }
+});
+
 it("advances registered motors without traversing unrelated actors, including a recreated actor", () => {
   class PreparedWorld extends World {
     enumerationAllowed = true;

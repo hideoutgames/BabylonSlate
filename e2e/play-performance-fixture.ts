@@ -12,10 +12,23 @@ import {
   type ScalabilitySettings,
   type SerializedScene,
 } from "../packages/core/src/index.ts";
+import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 
+/** What the room holds besides its own actors, to see how the page's work per frame grows with a game. */
+export type RoomCrowd = {
+  /** Actors whose Event Tick moves them a little every frame. */
+  movers: number;
+  /** Actors that never move. */
+  still: number;
+  /** Actors spawned every frame, each destroyed a second later. */
+  spawns: number;
+};
+const NO_CROWD: RoomCrowd = { movers: 0, still: 0, spawns: 0 };
+
 /** Runtime primitives only: a lit room with static casters and settling dynamic spheres. */
-export function playPerformanceRoom(): SerializedScene {
+export function playPerformanceRoom(crowd: RoomCrowd = NO_CROWD): SerializedScene {
   const scene = { ...createDefaultScene(), name: "Play Performance Route" };
   const box = (
     id: string,
@@ -63,6 +76,17 @@ export function playPerformanceRoom(): SerializedScene {
       }),
     );
   }
+  // A flat field in front of the camera, 1 m apart: small boxes without collision, so what they cost is theirs alone.
+  const field = crowd.movers + crowd.still, columns = Math.ceil(Math.sqrt(field));
+  for (let index = 0; index < field; index += 1) {
+    scene.actors.push(createActor(`Field ${index}`, `Field ${index}`, {
+      // Movers and still actors alternate as evenly as their numbers allow.
+      classId: Math.floor((index + 1) * crowd.movers / field) > Math.floor(index * crowd.movers / field) ? "PerfMover" : "Actor",
+      transform: { ...identitySerializedTransform(), position: [(index % columns - columns / 2) * 100, -60, Math.floor(index / columns) * 100 - 1800], scale: [0.3, 0.3, 0.3] },
+      components: [createMeshComponent(`field-${index}-mesh`, "box", "none")],
+    }));
+  }
+  if (crowd.spawns > 0) scene.actors.push(createActor("Spawner", "Spawner", { classId: "PerfSpawner" }));
   const light = (
     id: string,
     kind: "point" | "spot",
@@ -106,13 +130,38 @@ export function playPerformanceRoom(): SerializedScene {
   return scene;
 }
 
+/** The Classes of a crowded room, by file: only those it uses. */
+async function crowdClassFiles({ movers, spawns }: RoomCrowd): Promise<Map<string, Uint8Array>> {
+  const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, data });
+  const wire = (source: string, sourceHandle: string, target: string, targetHandle: string) =>
+    ({ id: `${source}.${sourceHandle}>${target}.${targetHandle}`, source, sourceHandle, target, targetHandle });
+  const spawners = Array.from({ length: spawns }, (_, index) => `spawn-${index}`);
+  const classes = [
+    { name: "PerfMover", guid: "00000000-0000-4000-8000-000000000a01", used: movers > 0, components: [], nodes: [
+      node("tick", "flow.event.tick"), node("move", "transform.addWorldOffset"), node("step", "vector.make3", { "default:x": 0.05, "default:y": 0, "default:z": 0 }),
+    ], edges: [wire("tick", "execOut", "move", "execIn"), wire("step", "out", "move", "offset")] },
+    { name: "PerfShot", guid: "00000000-0000-4000-8000-000000000a02", used: spawns > 0, components: [createMeshComponent("shot-mesh", "sphere", "none")], nodes: [
+      node("begin", "flow.event.beginPlay"), node("wait", "timers.delay", { "default:duration": 1 }), node("end", "actor.destroy"),
+    ], edges: [wire("begin", "execOut", "wait", "execIn"), wire("wait", "execOut", "end", "execIn")] },
+    { name: "PerfSpawner", guid: "00000000-0000-4000-8000-000000000a03", used: spawns > 0, components: [], nodes: [
+      node("tick", "flow.event.tick"), ...spawners.map((id) => node(id, "actor.spawn", { "default:classId": "PerfShot" })),
+    ], edges: spawners.map((id, index) => wire(spawners[index - 1] ?? "tick", "execOut", id, "execIn")) },
+  ];
+  const version = createDefaultMigrationRegistry().currentVersion("Class");
+  return new Map(await Promise.all(classes.filter(({ used }) => used).map(async ({ name, guid, nodes, edges, components }) => [
+    `assets/${name}.class.hasset`,
+    await encodeAssetDocument({ guid, type: "Class", name, version, payload: { nodes, edges, members: [], components } }, { parentClass: "Actor" }),
+  ] as const)));
+}
+
 /**
  * Minimal project files at the requested quality level. `HAPTIC_PERF_RENDER_MODE`
  * (`cel`) flips the render mode.
  */
 /** The route's project: the minimal project, in CEL when `HAPTIC_PERF_RENDER_MODE=cel`. */
-export async function performanceProjectFiles() {
+export async function performanceProjectFiles(crowd: RoomCrowd = NO_CROWD) {
   const files = new Map(await minimalProjectFiles());
+  for (const [path, bytes] of await crowdClassFiles(crowd)) files.set(path, bytes);
   const projectBytes = files.get(PROJECT_FILE);
   if (!projectBytes) throw new Error(`Minimal project has no ${PROJECT_FILE}`);
   const project = JSON.parse(new TextDecoder().decode(projectBytes)) as {

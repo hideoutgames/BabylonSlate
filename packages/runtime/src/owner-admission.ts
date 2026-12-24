@@ -27,7 +27,7 @@ interface OwnerAdmissionHost {
   saveBoundaryActive(): boolean;
   /** The main Scene is still preparing (its load or Play boot loading). */
   sceneLoading(): boolean;
-  streams(): Pick<SceneStreams, "actorReady" | "sceneReady" | "loading" | "actorLoading">;
+  streams(): Pick<SceneStreams, "actorReady" | "sceneReady" | "loading" | "actorLoading" | "actorInstance">;
   blocks(): Pick<SimulationBlocks, "active">;
   layers(): Pick<SceneLayers, "get" | "anyReady">;
   releaseAssets(ownerGuid: string): void;
@@ -45,6 +45,33 @@ interface OwnerAdmissionHost {
   reportError(error: unknown): void;
 }
 
+/** An owner's waiting work. `order` ascends as owners join the queue, across every group. */
+interface WaitingOwner {
+  owner: EngineObject;
+  actions: Array<() => void>;
+  order: number;
+  group: WaitingGroup;
+}
+
+/**
+ * The waiting owners one gate holds: the actors (with their components and materials) of one Scene Layer, of one
+ * streamed Scene or of the main Scene; those not in the World yet while it holds no others back; or every other owner
+ * (`actor` null), which has no gate in common.
+ */
+interface WaitingGroup {
+  key: unknown;
+  /** For actors not in the World: how many had spawned when they joined. None of them enters before that moves. */
+  spawned: number | null;
+  /** One actor of the group: the gate reads the same for all of them. */
+  actor: Actor | null;
+  waiting: Map<EngineObject, WaitingOwner>;
+  /** The newest owner's `order`. */
+  newest: number;
+}
+
+/** Keys of the groups that have neither a Scene Layer nor a streamed Scene. */
+const MAIN_SCENE = "main scene", UNGATED = "ungated";
+
 /** The actor `owner` is, belongs to as a component, or is a material of; null for any other object. */
 function actorOf(owner: EngineObject): Actor | null {
   return owner instanceof Actor ? owner : owner instanceof ActorComponent ? owner.owner
@@ -58,7 +85,13 @@ function actorOf(owner: EngineObject): Actor | null {
  * creation/destruction bookkeeping and the script error guard.
  */
 export class OwnerAdmission {
-  private readonly pending = new Map<EngineObject, Array<() => void>>();
+  private readonly pending = new Map<EngineObject, WaitingOwner>();
+  /**
+   * `pending` by gate. A load realizes its actors one by one and each spawn flushes: a group whose gate is closed is
+   * passed over whole, so realizing N actors does not visit N waiting owners N times.
+   */
+  private readonly groups = new Map<unknown, WaitingGroup>();
+  private nextOrder = 1;
   /** What scripts told actors that enter the world as the running tick phase ends, in call order. */
   private spawnCalls: Array<{ actor: Actor; object: EngineObject; call: () => void }> = [];
   /** Nonzero while `flush` runs queued owner work. */
@@ -146,22 +179,27 @@ export class OwnerAdmission {
     if (!this.canRun(owner)) return false;
     const actor = owner instanceof Actor ? owner : owner instanceof ActorComponent ? owner.owner : null;
     return !actor || !!actor.sceneLayerId || this.host.world().getSceneSubsystems().every(
-      (subsystem) => subsystem.ended || !this.pending.get(subsystem)?.length);
+      (subsystem) => subsystem.ended || !this.pending.get(subsystem)?.actions.length);
   }
 
   /** Run now when the owner's actions may run, else queue it behind the owner's earlier work. */
   run(owner: EngineObject, action: () => void): void {
     if (this.canRunActions(owner)) { action(); return; }
     if (this.host.stopped() || owner.destroyed) return;
-    const actions = this.pending.get(owner) ?? [];
-    actions.push(action);
-    this.pending.set(owner, actions);
+    const waiting = this.pending.get(owner);
+    if (waiting) { waiting.actions.push(action); return; }
+    const group = this.groupFor(owner);
+    const entry: WaitingOwner = { owner, actions: [action], order: this.nextOrder++, group };
+    this.pending.set(owner, entry);
+    this.groups.set(group.key, group);
+    group.waiting.set(owner, entry);
+    group.newest = entry.order;
   }
 
   /** As `run`, but behind work already queued for the owner even while that queue drains. */
   runAfterQueued(owner: EngineObject, action: () => void): void {
     // An empty queue is one being drained (its On Init may be running).
-    const queued = this.pending.get(owner);
+    const queued = this.pending.get(owner)?.actions;
     if (queued && queued.length > 0) queued.push(action);
     else this.run(owner, action);
   }
@@ -226,7 +264,7 @@ export class OwnerAdmission {
    */
   runDestroyed(owner: EngineObject, destroy: () => void): void {
     this.host.releaseAssets(owner.guid);
-    this.pending.delete(owner);
+    this.drop(owner);
     try {
       if (this.host.saveBoundaryActive()) return;
       if (!this.created.has(owner)) return;
@@ -247,10 +285,10 @@ export class OwnerAdmission {
     this.flushing++;
     try {
       // SceneSubsystems first: their On Init precedes the Begin Play it releases.
-      for (const owner of this.pending.keys()) {
+      for (const owner of this.groups.get(UNGATED)?.waiting.keys() ?? []) {
         if (owner instanceof SceneSubsystem) this.drain(owner);
       }
-      for (const owner of this.pending.keys()) this.drain(owner);
+      this.drainInOrder();
     } finally {
       this.flushing--;
     }
@@ -268,17 +306,22 @@ export class OwnerAdmission {
   }
 
   drop(owner: EngineObject): void {
+    const waiting = this.pending.get(owner);
+    if (!waiting) return;
     this.pending.delete(owner);
+    waiting.group.waiting.delete(owner);
+    if (waiting.group.waiting.size === 0) this.groups.delete(waiting.group.key);
   }
 
   /** Drop the queued work of an actor and its components. */
   dropActor(actor: Actor): void {
-    this.pending.delete(actor);
-    for (const component of actor.components) this.pending.delete(component);
+    this.drop(actor);
+    for (const component of actor.components) this.drop(component);
   }
 
   clear(): void {
     this.pending.clear();
+    this.groups.clear();
     this.spawnCalls = [];
   }
 
@@ -317,11 +360,66 @@ export class OwnerAdmission {
     return this.host.stopped() || !this.host.blocks().active;
   }
 
+  private groupFor(owner: EngineObject): WaitingGroup {
+    const actor = actorOf(owner);
+    if (!actor) return this.group(UNGATED, null, null);
+    const held = this.group(actor.sceneLayerId ?? this.host.streams().actorInstance(actor) ?? MAIN_SCENE, actor, null);
+    if (actor.world || !this.groupMayRun(held)) return held;
+    const { spawnedActors } = this.host.world();
+    return this.group(spawnedActors, actor, spawnedActors);
+  }
+
+  private group(key: unknown, actor: Actor | null, spawned: number | null): WaitingGroup {
+    return this.groups.get(key) ?? { key, actor, spawned, waiting: new Map(), newest: 0 };
+  }
+
+  /** False when `canRunActions` is false for every owner of the group (`canTickActor`). */
+  private groupMayRun({ actor, spawned }: WaitingGroup): boolean {
+    if (!actor) return true;
+    if (spawned !== null) return this.host.world().spawnedActors !== spawned;
+    if (actor.sceneLayerId) return this.host.layers().get(actor.sceneLayerId)?.ready === true;
+    return this.canTickScene() && this.host.streams().actorReady(actor);
+  }
+
+  /**
+   * Drains every waiting owner in the order they joined the queue, those that join meanwhile included. Gates are read
+   * again before each owner: one that opens meanwhile lets the owners behind the last visited one run, no earlier ones.
+   */
+  private drainInOrder(): void {
+    // Per group: its owners from the next one on, or once all were passed, the order any later one is above.
+    const cursors = new Map<WaitingGroup, { rest: Iterator<WaitingOwner>; next: WaitingOwner | null; passed: number }>();
+    for (let visited = 0;;) {
+      let first: WaitingOwner | null = null;
+      for (const group of this.groups.values()) {
+        if (!this.groupMayRun(group)) continue;
+        let cursor = cursors.get(group);
+        if (!cursor || (!cursor.next && group.newest > cursor.passed)) {
+          cursors.set(group, cursor = { rest: group.waiting.values(), next: null, passed: 0 });
+          this.advance(cursor, visited);
+        } else if (cursor.next && (cursor.next.order <= visited || this.pending.get(cursor.next.owner) !== cursor.next)) {
+          this.advance(cursor, visited);
+        }
+        if (cursor.next && (!first || cursor.next.order < first.order)) first = cursor.next;
+      }
+      if (!first) return;
+      visited = first.order;
+      this.drain(first.owner);
+    }
+  }
+
+  private advance(cursor: { rest: Iterator<WaitingOwner>; next: WaitingOwner | null; passed: number }, visited: number): void {
+    for (;;) {
+      const step = cursor.rest.next();
+      if (step.done) { cursor.next = null; cursor.passed = this.nextOrder - 1; return; }
+      if (step.value.order > visited) { cursor.next = step.value; return; }
+    }
+  }
+
   private drain(owner: EngineObject): void {
-    const actions = this.pending.get(owner);
-    if (!actions) return;
-    if (owner.destroyed) { this.pending.delete(owner); return; }
-    while (actions.length && this.canRunActions(owner)) actions.shift()!();
-    if (actions.length === 0 && this.pending.get(owner) === actions) this.pending.delete(owner);
+    const waiting = this.pending.get(owner);
+    if (!waiting) return;
+    if (owner.destroyed) { this.drop(owner); return; }
+    while (waiting.actions.length && this.canRunActions(owner)) waiting.actions.shift()!();
+    if (waiting.actions.length === 0 && this.pending.get(owner) === waiting) this.drop(owner);
   }
 }

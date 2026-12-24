@@ -29,6 +29,11 @@ import { compiledScriptKey, compiledScriptSourceLabel, type CompiledScript, type
 import type { AnchorEntry } from "./stack-map";
 import { bakeCustomEasingCurves, EVALUATE_EXPORT } from "./custom-easing-curves";
 import { loadRichTextDecorators, type RichTextDecorator } from "./rich-text-decorators";
+import { worldComponentIndex } from "./world-component-index";
+
+/** Whether a component of this class can hold a user's object reference (`ScriptRuntime.liveObjects`). */
+const holdsUserReferences = (componentClassId: string): boolean =>
+  !isLockedEngineClassId(componentClassId) || componentClassId === "AnimationGraphComponent" || componentClassId === CODE_COMPONENT_CLASS_ID;
 
 interface ScriptRuntimeOptions {
   /** Class id for the session Game Instance singleton. */
@@ -206,17 +211,13 @@ export class ScriptRuntime {
     add(world.gameInstance);
     add(world.currentScene);
     for (const actor of actors) add(actor);
-    for (const actor of actors) {
+    // Few actors of a large World own a component that can hold a reference: the index names them.
+    const index = worldComponentIndex(world);
+    const owners = skipLockedEngineComponents
+      ? index.ownersOfAny("collector roots", [...index.classIds()].filter(holdsUserReferences)) : actors;
+    for (const actor of owners) {
       for (const component of actor.components) {
-        if (
-          skipLockedEngineComponents &&
-          isLockedEngineClassId(component.classId) &&
-          component.classId !== "AnimationGraphComponent" &&
-          component.classId !== CODE_COMPONENT_CLASS_ID
-        ) {
-          continue;
-        }
-        add(component);
+        if (!skipLockedEngineComponents || holdsUserReferences(component.classId)) add(component);
       }
     }
     for (const layer of world.getSceneLayers()) add(layer);

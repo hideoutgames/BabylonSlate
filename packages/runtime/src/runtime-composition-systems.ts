@@ -499,6 +499,7 @@ export function createMovement(rt: RuntimeComposition): MovementWorldSync {
       const actor = component.owner;
       if (actor) rt.admission.guard(() => rt.scriptHost.invokeEvent(actor.classId, event, actor, args, component.guid));
     },
+    hears: (component, event) => rt.scriptHost.handlesComponentEvent(component, event),
   });
 }
 
