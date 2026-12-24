@@ -23,7 +23,7 @@ import { useAppSettings } from "../context/app-settings-context";
 import { usePlayDiagnosticsActions } from "../context/play-context";
 import { useProjectState, useRegistryState } from "../context/document-context";
 import { useAndroidPackaging } from "../lib/android-packaging";
-import { resolutionScalePercent } from "../lib/device-render-settings";
+import { loweredResolutionScale, qualityLevelName } from "../lib/device-render-settings";
 import { packagingTargets, type PackagingTarget } from "../lib/packaging-targets";
 import { AppIconImage, appIconShape, useAppIconPreviewUrl } from "./app-icon-preview";
 import { PLATFORM_MARKS } from "./platform-marks";
@@ -118,10 +118,9 @@ export function PackagingDialog({
   const { macSigning, scalability } = useAppSettings().settings;
   // What the game starts with on every device: this device's Scalability, or the project's own.
   const projectScalability = settings?.exportScalability?.enabled === true;
-  const starting = resolveRenderingQuality(packagedScalability(settings?.exportScalability, scalability));
-  const quality = overallQualityLabel(starting);
-  // Upscaling Pixelated draws in full whatever the scale.
-  const resolutionPercent = pixelatedUpscaling(settings?.render) ? 100 : resolutionScalePercent(starting.resolution.scale);
+  const packaged = packagedScalability(settings?.exportScalability, scalability);
+  const quality = overallQualityLabel(resolveRenderingQuality(packaged));
+  const lowered = loweredResolutionScale(packaged, pixelatedUpscaling(settings?.render));
   const appIdentity = settings ? resolvedAppIdentity(settings.appIdentity, projectName) : null;
   const placeholderAppId = !settings?.appIdentity.appId;
   const startupGuid = settings?.startupSceneGuid ?? null;
@@ -349,7 +348,7 @@ export function PackagingDialog({
                   </div>
                   <div className="flex items-center justify-between gap-3 px-3 py-1.5">
                     <dt className="text-muted-foreground">Overall Quality</dt>
-                    <dd className="font-medium">{quality[0]!.toUpperCase() + quality.slice(1)}</dd>
+                    <dd className="font-medium">{qualityLevelName(quality)}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-3 px-3 py-1.5">
                     <dt className="text-muted-foreground">Bundle Debugger</dt>
@@ -360,12 +359,12 @@ export function PackagingDialog({
                     <dd className="font-medium">{folderCount(settings?.alwaysPackageFolders.length ?? 0)}</dd>
                   </div>
                 </dl>
-                {resolutionPercent < 100 ? (
+                {lowered ? (
                   <Alert data-testid="packaging-resolution-scale">
                     <TriangleAlertIcon className="text-(--warning)" />
-                    <AlertTitle>Resolution Scale Is {resolutionPercent}%</AlertTitle>
+                    <AlertTitle>Resolution Scale Is {lowered.percent}%</AlertTitle>
                     <AlertDescription>
-                      The world draws below the game's full resolution, so it looks softer than menus and text. Change it in {projectScalability ? "Project Settings > Export > Packaged Scalability" : "Engine Settings > Scalability"}.
+                      {lowered.level} Resolution Quality sets {lowered.levelPercent}%, so the world looks softer than at that level. Change it in {projectScalability ? "Project Settings > Export > Packaged Scalability" : "Engine Settings > Scalability"}.
                     </AlertDescription>
                   </Alert>
                 ) : null}

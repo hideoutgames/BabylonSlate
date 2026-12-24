@@ -1176,6 +1176,21 @@ function nonVisualParents(component: ActorComponent, components: ReadonlyMap<str
   return ids.length ? { parentTransforms: transforms, parentIds: ids } : { parentTransforms: transforms };
 }
 
+/**
+ * Whether a layout would change how the actor's visuals are drawn and send nothing for it, so that a new layer sends
+ * them first and lays out after. A visual under a component that draws nothing (such as an Audio, Particle or Rigid Body
+ * one) is drawn from that component's pose, which goes out with the visuals only (`nonVisualParents`); a stored
+ * `visible` of false hides a visual until its next send, though the layout writes `visible` anew.
+ */
+export function drawsAsFirstSent(actor: Actor, world: World): boolean {
+  if (actor.components.some((component) => component.getVariable("visible") === false)) return true;
+  if (!actor.components.some((component) => component.parentId)) return false;
+  const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, world));
+  const components = new Map(actor.components.map((component) => [component.guid, component]));
+  const ids = new Set(renderables.map((component) => component.guid));
+  return renderables.some((component) => nonVisualParents(component, components, ids).parentTransforms.length > 0);
+}
+
 function nearestVisualParentId(
   component: ActorComponent,
   componentsByGuid: ReadonlyMap<string, ActorComponent>,

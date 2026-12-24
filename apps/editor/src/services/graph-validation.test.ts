@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
 import { createText3DComponent } from "@haptic/core";
-import { arrayOf, objectRef } from "@haptic/scripting";
+import { arrayOf, compileGraph, objectRef } from "@haptic/scripting";
 import { createDefaultNodeRegistry, formatArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
 import { engineParentOf } from "@haptic/editor-kit";
 import { filterPaletteForPin, paletteClassMemberCategory, paletteConnectPin, searchPaletteNodes, type SerializedPin } from "@haptic/graph-ui";
@@ -25,6 +25,7 @@ import {
   scriptPinCompatibility,
   validateSerializedGraph,
 } from "./graph-validation";
+import type { ScriptPaletteOptions } from "./script-palette-members";
 
 const registry = createDefaultNodeRegistry();
 
@@ -1307,6 +1308,23 @@ describe("validateSerializedGraph", () => {
     ]);
   });
 
+  it.each(["physics.lineTrace", "input.projectCursorToScene", "input.projectTouchToScene"])("keeps Draw Debug on for a %s node saved with it on by default, and off for a new one", (type) => {
+    const pins = registry.get(type)!.pins({});
+    const savedOn = pins.map((pin) => pin.id === "drawDebug" ? { ...pin, defaultValue: true } : pin);
+    const graph = (__pins: typeof pins) => ({
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "trace", type, position: { x: 200, y: 0 }, data: { __pins } },
+      ],
+      edges: [{ id: "exec", source: "begin", target: "trace", sourceHandle: "execOut", targetHandle: "execIn" }],
+    } as unknown as SerializedGraph);
+    const compiled = (__pins: typeof pins) => compileGraph(materializeLogicGraph(graph(__pins), "g"), { assetGuid: "a", registry }).source;
+    const shown = (__pins: typeof pins) => (hydrateSerializedGraphForEditor(graph(__pins)).nodes[1]!.data.__pins as typeof pins).find((pin) => pin.id === "drawDebug")!.defaultValue;
+    expect(compiled(savedOn)).toContain("drawDebug: true");
+    expect(compiled(pins)).toContain("drawDebug: false");
+    expect([shown(savedOn), shown(pins)]).toEqual([true, false]);
+  });
+
   it("does not report a pure cycle when Line Trace location feeds back through Add", () => {
     const beginPins = registry.get("flow.event.beginPlay")!.pins({});
     const tracePins = registry.get("physics.lineTrace")!.pins({});
@@ -1848,6 +1866,46 @@ describe("scriptPaletteNodes", () => {
     expect(actor.some((node) => node.id === "gameInstance.getSceneReference")).toBe(
       false,
     );
+  });
+
+  it("offers actor nodes only from a dragged actor in the five graphs whose class is none, and as they are everywhere else", () => {
+    const parentOf = (id: string) => ({ Quest: "Object", Match: "GameInstance", Patrol: "BTTask", "SceneLayer:hud": "SceneLayer", "Scene:main": "Scene" })[id] ?? engineParentOf(id) ?? null;
+    const hidden = (options: ScriptPaletteOptions) => new Set(scriptPaletteNodes(registry, { parentOf, ...options })
+      .filter((node) => node.outOfContext === true).map((node) => node.id));
+    const actorNodes = ["transform.setLocation", "actor.destroy", "actor.getOwner", "component.get", "actor.attachToBone", "camera.possess", "camera.possessWithBlend"];
+    for (const parentClass of [
+      "Object", "Quest", "GameInstance", "Match", "FunctionLibrary", "EditorFunctionLibrary", "EditorUtilityObject",
+      "BTTask", "Patrol", "BTDecorator", "BTService", "BTComposite",
+    ]) {
+      const rows = hidden({ parentClass });
+      expect([parentClass, actorNodes.filter((id) => !rows.has(id))]).toEqual([parentClass, []]);
+      expect([parentClass, ["debug.print", "actor.spawn"].filter((id) => rows.has(id))]).toEqual([parentClass, []]);
+    }
+    // From an exec wire none is listed there either, from an actor each is, and one placed keeps the error for an empty Target.
+    const nodes = scriptPaletteNodes(registry, { parentOf, parentClass: "GameInstance" });
+    const drag = (type: SerializedPin["type"], kind: "exec" | "data") => new Set(
+      filterPaletteForPin(nodes, { id: "out", name: "Out", kind, direction: "out", type }, scriptPinCompatibility(classHierarchyFromParentOf(parentOf))).map((node) => node.id));
+    expect(actorNodes.filter((id) => drag({ kind: "exec" }, "exec").has(id))).toEqual([]);
+    expect(actorNodes.filter((id) => !drag({ kind: "objectRef", classId: "Actor" }, "data").has(id))).toEqual([]);
+    for (const id of ["actor.destroy", "camera.possess", "camera.possessWithBlend"]) {
+      const placed = { id: "placed", type: id, position: { x: 0, y: 0 }, data: { __pins: nodes.find((node) => node.id === id)!.pins } };
+      const codes = validateSerializedGraph({
+        nodes: [{ id: "begin", type: "flow.event.custom", position: { x: 0, y: 0 }, data: { name: "Go" } }, placed],
+        edges: [{ id: "run", source: "begin", sourceHandle: "execOut", target: "placed", targetHandle: "execIn" }],
+      }, { assetGuid: "match", graphId: "match", classId: "Match", parentOf }).map((entry) => entry.code);
+      expect([id, codes.includes("pin.self_not_target")]).toEqual([id, true]);
+    }
+    // A Scene Layer's script and a subsystem are no actors either, but offer them; an Animation Graph's rule and pose
+    // graphs name Object as their parent and run for an actor.
+    for (const options of [
+      { parentClass: "Actor" }, { parentClass: "SceneLayer" }, { parentClass: "SceneLayer:hud" }, { parentClass: "Scene" }, { parentClass: "Scene:main" }, { parentClass: "GameSubsystem" },
+      { parentClass: "SceneSubsystem" }, { parentClass: "ActorComponent" }, { parentClass: "DebugCommand" },
+      { parentClass: "Object", animationGraphHost: "rule" as const }, { parentClass: "Object", animationGraphHost: "pose" as const },
+      { parentClass: "Object", animationGraphHost: "object" as const },
+    ]) {
+      const rows = hidden(options);
+      expect([options, actorNodes.filter((id) => rows.has(id))]).toEqual([options, []]);
+    }
   });
 
   it("injects Cast to scene display names and Get-only placed components", () => {

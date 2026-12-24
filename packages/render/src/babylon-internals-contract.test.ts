@@ -329,7 +329,7 @@ const INVENTORY: Record<string, Row[]> = {
     // Members of the frame-time query itself (`_TimeToken`), which the Engine's query functions alone write.
     ...referencedAll("Engine", "_endTimeQuery", "_startTimeQuery", "_timeElapsedQuery"),
   ],
-  "environment-base-radiance.ts": [referenced("Engine", "_gl"), method("Engine", "_readPixelsAsync"), method("Engine", "_readTexturePixels")],
+  "environment-base-radiance.ts": [method("Engine", "_readTexturePixels")],
   "environment-irradiance.ts": [referenced("InternalTexture", "_hardwareTexture"), referenced("InternalTexture", "_sphericalPolynomial")],
   "environment-lighting.ts": [
     field("SubMesh", "_drawWrappers", "array"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"), field("Material", "_materialContext"),
@@ -338,7 +338,6 @@ const INVENTORY: Record<string, Row[]> = {
   "environment-prefilter.ts": [field("Engine", "_features", "object"), field("BaseTexture", "_texture", "null"), referenced("BaseTexture", "_prefiltered")],
   "fbx-conversion.ts": [referenced("InternalTexture", "_buffer")],
   "first-draw-stats.ts": [field("Engine", "_compiledEffects", "object"), referenced("Engine", "_currentEffect")],
-  "flip-read-pixels.ts": [referenced("Engine", "_gl"), field("Engine", "_lazyClearArmed", "boolean"), method("Engine", "_flushLazyClear")],
   "foliage-fade.ts": [
     field("SubMesh", "_drawWrappers", "array"), method("MaterialPluginBase", "_enable"), referenced("PushMaterial", "_renderId"),
     field("DrawWrapper", "_wasPreviouslyReady", "boolean"), field("DrawWrapper", "_wasPreviouslyUsingInstances", "null"),
@@ -381,7 +380,7 @@ const INVENTORY: Record<string, Row[]> = {
     referenced("PositionGizmo", "_gizmoAxisCache"), referenced("RotationGizmo", "_gizmoAxisCache"), referenced("ScaleGizmo", "_gizmoAxisCache"),
     referenced("Gizmo", "_rootMesh"), field("Engine", "_currentRenderTarget", "null"), referenced("Camera", "_scene"),
   ],
-  "gpu-busy-probe.ts": [referenced("Engine", "_gl")],
+  "gpu-fence.ts": [referenced("Engine", "_gl"), field("Engine", "_lazyClearArmed", "boolean"), method("Engine", "_flushLazyClear")],
   "gpu-object-id-picker.ts": [field("AbstractMesh", "_masterMesh", "null"), method("Engine", "_readTexturePixels")],
   "gpu-pick-candidates.ts": [method("Mesh", "_getRenderingFillMode"), field("AbstractMesh", "_masterMesh", "null")],
   "gpu-probe-engine.ts": [referenced("Engine", "_captureGPUFrameTime"), referenced("Engine", "_gl")],

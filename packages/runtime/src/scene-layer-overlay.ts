@@ -35,7 +35,7 @@ import {
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import { Joystick2DVectors, type Joystick2DAxisSource } from "./joystick2d-runtime";
 import type { OwnerAdmission } from "./owner-admission";
-import { liveOverlayButtons, overlayButtonHelpers, type RenderCommandEmitter } from "./render-command-emitter";
+import { drawsAsFirstSent, liveOverlayButtons, overlayButtonHelpers, type RenderCommandEmitter } from "./render-command-emitter";
 import { SceneLayerActorSwitchers } from "./scene-layer-actor-switcher";
 import { SceneLayerButtonHelpers } from "./scene-layer-button-helpers";
 import { SceneLayerButtonStates } from "./scene-layer-button-states";
@@ -114,6 +114,8 @@ const CENTRED_STICKS: Joystick2DAxisSource = { touchAxis: () => 0 };
  * actors for `SceneLayers` and forgets a removed layer's layout state.
  */
 export class SceneLayerOverlay {
+  /** Actors of a layer being realized whose visuals have not been sent yet (`realizeActors`). */
+  private readonly unsent = new WeakSet<Actor>();
   private readonly layout: SceneLayerLayout;
   private readonly textLayout: SceneLayerTextLayout;
   private readonly virtualization = new SceneLayerVirtualization();
@@ -296,6 +298,7 @@ export class SceneLayerOverlay {
   /** Spawn and assign a Scene Layer's created actors in bounded passes. */
   *realizeActors(actors: readonly Actor[], checkpoint: () => void): Generator<void, void, unknown> {
     const world = this.deps.world;
+    for (const actor of actors) this.unsent.add(actor);
     for (const actor of actors) {
       checkpoint();
       this.host.prepareActor(actor);
@@ -306,11 +309,28 @@ export class SceneLayerOverlay {
     }
     for (const actor of actors) this.switchers.initialize(actor);
     this.host.breakParentCycles(actors);
+    // Laid out before their visuals are first sent: a text or panel its slot sizes would be sent, and built, twice.
+    // What the layout itself sends waits for the next one (`applyLayouts`), as does all of it where none may run now or a
+    // visual is drawn as it was first sent (`drawsAsFirstSent`).
+    const layer = actors[0]?.sceneLayerId ? world.findSceneLayer(actors[0].sceneLayerId) : undefined;
+    if (layer && !this.applyingLayouts && !this.host.saveBoundaryActive() && !actors.some((actor) => drawsAsFirstSent(actor, world))) {
+      // A control's first payload completes its properties, which the layout keeps as the authored ones.
+      for (const actor of actors) for (const component of actor.components) {
+        if (!component.destroyed && isUIControl2DClass(component.classId) && component.getVariable("editorOnly") !== true) this.deps.uiControls.payload(component);
+      }
+      if (this.layOut(layer)) {
+        this.renderTransforms.noteLayout();
+        // A frame before may have settled the virtualized items of the layer as it was then.
+        this.virtualized.delete(layer.guid);
+      }
+    }
     for (const actor of actors) {
       checkpoint();
       const slotId = this.host.slot(actor);
+      this.unsent.delete(actor);
       if (slotId === undefined) continue;
       this.deps.render.emitMeshAssignment(actor, slotId);
+      this.layout.noteSent(actor);
       checkpoint();
       this.deps.audioParticles.emitAudio(actor);
       checkpoint();
@@ -387,6 +407,18 @@ export class SceneLayerOverlay {
     this.host.emit({ type: "sceneLayerLayout", layerId, entries, ...(removed.length > 0 ? { removed } : {}) });
   }
 
+  /** Lay a layer out for the view it shows now; false when nothing its layout reads changed. */
+  private layOut(layer: SceneLayer): boolean {
+    const view = this.viewBounds(layer);
+    const safeAreaInsets = {
+      left: this.safeAreaInsetsPixels.left * view.width / this.canvasWidth,
+      right: this.safeAreaInsetsPixels.right * view.width / this.canvasWidth,
+      top: this.safeAreaInsetsPixels.top * view.height / this.canvasHeight,
+      bottom: this.safeAreaInsetsPixels.bottom * view.height / this.canvasHeight,
+    };
+    return this.layout.update(layer.guid, this.layerActors(layer.guid), this.deps.texturePixelSizes, safeAreaInsets, this.textLayout.layout(), this.layoutCanvas(layer)) !== null;
+  }
+
   /** Lay out every Scene Layer, creating or retiring virtualized actors, and send what each laid out. */
   applyLayouts(): void {
     this.layoutRequested = false;
@@ -396,20 +428,9 @@ export class SceneLayerOverlay {
     if (this.applyingLayouts) return;
     this.applyingLayouts = true;
     const world = this.deps.world;
-    const texturePixelSizes = this.deps.texturePixelSizes;
     try {
       for (const layer of world.getSceneLayers()) {
-        const view = this.viewBounds(layer);
-        const safeAreaInsets = {
-          left: this.safeAreaInsetsPixels.left * view.width / this.canvasWidth,
-          right: this.safeAreaInsetsPixels.right * view.width / this.canvasWidth,
-          top: this.safeAreaInsetsPixels.top * view.height / this.canvasHeight,
-          bottom: this.safeAreaInsetsPixels.bottom * view.height / this.canvasHeight,
-        };
-        const text = this.textLayout.layout();
-        const canvas = this.layoutCanvas(layer);
-        const update = () => this.layout.update(layer.guid, this.layerActors(layer.guid), texturePixelSizes, safeAreaInsets, text, canvas) !== null;
-        let laidOut = update();
+        let laidOut = this.layOut(layer);
         if (!this.layout.unchanged || !this.virtualized.has(layer.guid) || !this.virtualization.settled(layer.guid)) {
           this.virtualized.delete(layer.guid);
           // Only this layer's actors own its virtual items; the index holds them without scanning the World.
@@ -417,7 +438,7 @@ export class SceneLayerOverlay {
             (owner, classId, defaults) => this.spawnActor(owner, classId, defaults),
             (actor) => this.removeActorSubtree(actor), () => this.actorGuidIndex())) {
             // Syncing spawned or retired actors; layerActors re-reads the index they invalidated.
-            if (update()) laidOut = true;
+            if (this.layOut(layer)) laidOut = true;
           } else this.virtualized.add(layer.guid);
         }
         if (layer.destroyed) continue;
@@ -428,9 +449,11 @@ export class SceneLayerOverlay {
       // Glyphs this pass estimated: the host measures them once and the layouts run again.
       this.textLayout.flushGlyphRequests();
       // A Fill slot resized a text box, control or panel: send those visuals again with their laid-out size.
-      for (const actor of this.layout.takeResized()) {
+      for (const [actor, sent] of this.layout.takeResized()) {
         if (actor.destroyed) continue;
         for (const component of actor.components) if (!component.destroyed && isUIControl2DClass(component.classId)) this.deps.uiControls.refresh(component);
+        // Sent at that size already, or about to be.
+        if (sent || this.unsent.has(actor)) continue;
         const slotId = this.host.slot(actor);
         if (slotId !== undefined) this.deps.render.emitMeshAssignment(actor, slotId);
       }

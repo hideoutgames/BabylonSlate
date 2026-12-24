@@ -88,7 +88,7 @@ Every query has a **Channel** that limits what it can find. Channels are fixed c
 
 ## Notes
 
-- **Line Trace** draws its ray for one frame while **Draw Debug** is on (the default). Release exports never draw it.
+- **Line Trace** draws its ray for one frame while **Draw Debug** is on (off by default). Release exports never draw it.
 - A trace or sweep that starts inside a collider hits it at its start, at distance 0; a Line Trace's Normal then points back along the trace. **Ignore Self** keeps the calling actor's own colliders out of this.
 - Traces and overlaps find a collider whatever it blocks: one set to Overlap or Ignore for every layer is still found, unless the query's Channel leaves it out.
 - From [Event Begin Play](../scripting/class/event-begin-play.md) on, queries find every collider placed in the scene, and the actor's own body already exists, also for an actor spawned while the game runs.

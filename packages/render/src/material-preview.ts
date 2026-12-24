@@ -18,7 +18,6 @@ import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { Scene } from "@babylonjs/core/scene";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import type { MaterialDocument, MaterialPreviewMesh } from "@haptic/shader-graph";
-import { isEngineContextLost } from "./context-lost-error";
 import { createRttCanvasBlitter } from "./flip-read-pixels";
 import { adoptLoadedHierarchy } from "./glb-anim";
 import { loadModelContainer } from "./model-container";
@@ -932,8 +931,8 @@ export function createMaterialPreviewPresenter(
           // NullEngine has no GPU readback; its null result is expected.
           const engine = host.scene.getEngine();
           if (engine instanceof NullEngine) { reportFailure(); settle(frame); }
-          // A lost context has no pixels to read: the canvas keeps its image, and the frame is drawn again.
-          else if (!isEngineContextLost(engine)) reportReadback("The material preview readback returned no pixels.");
+          // No pixels at all mean that the context was lost, though it may be back: the canvas keeps its image, and the frame is drawn again.
+          else if (buffer) reportReadback("The material preview readback returned no pixels.");
           return;
         }
         if (canvas.width !== width) canvas.width = width;

@@ -37,6 +37,7 @@ import {
   type AnimStateAlias,
   type AnimTransition,
   type AnimVariableTypeId,
+  animTransitionLabel,
 } from "@haptic/anim-graph";
 import {
   AssetPicker,
@@ -215,17 +216,6 @@ function stateClipLabel(
   return catalogByGuid.get(assetGuid)?.name ?? "Missing Clip";
 }
 
-function transitionLabel(machine: AnimStateMachine, transition: AnimTransition): string {
-  const from =
-    machine.states.find((state) => state.id === transition.fromStateId)?.name ??
-    machine.aliases?.find((alias) => alias.id === transition.fromStateId)?.name ??
-    transition.fromStateId;
-  const to =
-    machine.states.find((state) => state.id === transition.toStateId)?.name ??
-    transition.toStateId;
-  return `${from} to ${to}`;
-}
-
 /** The open Animation Graph: its document (clips resolved), catalog, guid and the graph on show. */
 // eslint-disable-next-line react-refresh/only-export-components -- the graph's windows share it
 export function useAnimGraphDocument() {
@@ -244,7 +234,7 @@ function stateMachineBreakpointLabel(
   return {
     className: assetName,
     graphName: "State Machine",
-    nodeTitle: state?.name ?? (transition ? transitionLabel(machine, transition) : id),
+    nodeTitle: state?.name ?? (transition ? animTransitionLabel(machine, transition) : id),
   };
 }
 
@@ -850,7 +840,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
               className="min-w-0 truncate px-1 text-sm font-medium"
               data-testid="anim-rule-title"
             >
-              {transitionLabel(machine, openTransition)}
+              {animTransitionLabel(machine, openTransition)}
             </span>
           </ToolbarStrip>
           <GraphEditor
@@ -1194,7 +1184,7 @@ function transitionPropertyRows(
   );
   return {
     title: titleFromSource
-      ? transitionLabel(machine, transition)
+      ? animTransitionLabel(machine, transition)
       : `To ${target}`,
     summary: `${transition.blendSeconds} s, ${reverse ? "Both Ways" : "One Way"}`,
     rows: [

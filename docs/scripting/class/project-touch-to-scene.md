@@ -13,7 +13,7 @@ Casts a ray from the active camera through a touch and returns what it hits.
 | In | Exec |  |
 | Finger | Int | The finger number of the touch to cast through. |
 | Channel | CollisionChannel | Limits the trace to this collision channel. |
-| Draw Debug | Bool | Draws the ray and the hit point. |
+| Draw Debug | Bool | Off by default. Turn it on to draw the ray and the hit point. |
 | Duration | Float | How long the debug drawing stays visible, in seconds. |
 
 ## Outputs
