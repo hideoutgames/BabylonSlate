@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushTextDrafts } from "@haptic/editor-kit";
 import { PinDefaultEditor } from "./pin-default-editor";
 import type { PinDefaultEditorRequest } from "./pin-default-editor-context";
-import { pinDefaultPreview } from "./pin-default-preview";
+import { pinDefaultPreview, readPinDefaultValue } from "./pin-default-preview";
 
 afterEach(cleanup);
 
@@ -26,6 +26,38 @@ describe("inline default editing sessions", () => {
     fireEvent.blur(screen.getByRole("textbox", { name: "Value" }));
     expect((screen.getByRole("textbox", { name: "Value" }) as HTMLInputElement).value).toBe(String(incoming));
     expect(initial.onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["float", "Value", 0],
+    ["int", "Value", 0],
+    ["vec3", "Value Y", { x: 0, y: 0, z: 0 }],
+  ] as const)("starts an unset %s blank, and stores the 0 typed into it", (kind, field, stored) => {
+    const onChange = vi.fn();
+    const unset = (): PinDefaultEditorRequest => {
+      const base = request(kind, undefined, onChange);
+      return { ...base, value: readPinDefaultValue(base.pin, {}), preview: pinDefaultPreview(base.pin, {}, false)! };
+    };
+    render(<PinDefaultEditor {...unset()} />);
+    const input = () => screen.getByRole("textbox", { name: field }) as HTMLInputElement;
+    expect(screen.getAllByRole("textbox").map((entry) => (entry as HTMLInputElement).value).join("")).toBe("");
+    // A look inside changes nothing, nor does Escape or text deleted again.
+    act(() => input().focus());
+    fireEvent.blur(input());
+    act(() => input().focus());
+    fireEvent.change(input(), { target: { value: "5" } });
+    fireEvent.keyDown(input(), { key: "Escape" });
+    act(() => input().focus());
+    fireEvent.change(input(), { target: { value: "5" } });
+    fireEvent.change(input(), { target: { value: "" } });
+    fireEvent.blur(input());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input().value).toBe("");
+    expect(screen.queryByText(/Invalid/)).toBeNull();
+    act(() => input().focus());
+    fireEvent.change(input(), { target: { value: "0" } });
+    fireEvent.blur(input());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(stored);
   });
 
   it.each(["string", "float"])("cancels a %s edit with Escape", (kind) => {

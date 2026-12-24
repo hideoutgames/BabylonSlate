@@ -159,6 +159,11 @@ export type PropertyRow =
   | (PropertyRowBase & {
       kind: "number";
       value: number;
+      /**
+       * Whether the row has no value and nothing stands in for one: its field is blank (`value` is what is read
+       * meanwhile). Set, true or false, only on a row that can be blank; its `onReset` blanks it.
+       */
+      empty?: boolean;
       defaultValue?: number;
       min?: number;
       max?: number;
@@ -182,6 +187,8 @@ export type PropertyRow =
   | (PropertyRowBase & {
       kind: "vector3";
       value: Vector3Value;
+      /** As a number row's, for every axis. */
+      empty?: boolean;
       defaultValue?: Vector3Value;
       /** Axis labels; 2D mode hides the Z axis by passing two entries. */
       axes?: string[];
@@ -642,6 +649,8 @@ function NumberRowControl({ row }: { row: Extract<PropertyRow, { kind: "number" 
       id={`property-${row.id}`}
       value={row.value}
       mixed={row.mixed}
+      empty={row.empty}
+      onEmpty={row.empty === undefined ? undefined : row.onReset}
       itemValues={row.itemValues}
       onItemsChange={row.onItemValuesChange}
       onItemsEnd={row.onItemValuesCommit}
@@ -817,6 +826,8 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
             aria-label={`${name} ${axis}`}
             value={row.value[index] ?? 0}
             mixed={row.mixedAxes?.[index] ?? row.mixed}
+            empty={row.empty}
+            onEmpty={row.empty === undefined ? undefined : row.onReset}
             // An unlinked mixed axis moves each item's axis from its own value.
             itemValues={!linked && items ? items.map((item) => item[index] ?? 0) : undefined}
             onItemsChange={!linked && items && row.onItemValuesChange ? (values) => {

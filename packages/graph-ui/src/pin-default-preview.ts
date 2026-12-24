@@ -9,6 +9,7 @@ import {
   pinDefaultAsVec3Tuple,
   pinDefaultAsVec4Tuple,
   pinDefaultColorRgb,
+  pinHoldsNumbers,
   readPinDefaultForPin,
   type PinType,
 } from "@haptic/scripting";
@@ -44,6 +45,8 @@ export type PinDefaultPreview =
        * empty and must be wired (or is the implicit Self target).
        */
       placeholder?: boolean;
+      /** Nothing sets the number and its node declares no default: the field is blank, though the pin reads zero. */
+      unset?: boolean;
     };
 
 export function literalPinType(
@@ -127,6 +130,11 @@ export function readPinDefaultValue(
   const value = stored !== undefined ? stored : pin.defaultValue !== undefined
     ? pin.defaultValue : type ? defaultJsValue(type) : undefined;
   return type ? coerceLiteralValue(type, value) : value;
+}
+
+/** Whether nothing sets an input: no value was typed and its node declares no default. */
+function pinIsUnset(pin: SerializedPin, properties: Record<string, unknown>): boolean {
+  return readPinDefaultForPin(properties, pin) === undefined && pin.defaultValue === undefined;
 }
 
 function stripEnginePrefix(id: string): string {
@@ -216,6 +224,9 @@ export function pinDefaultPreview(
   if (constraint) return constraint;
   const type = literalPinType(pin);
   if (!type) return null;
+  if (pinHoldsNumbers(type) && pinIsUnset(pin, properties)) {
+    return { kind: type.kind, text: "", unset: true } as PinDefaultPreview;
+  }
   const stored = readPinDefaultValue(pin, properties);
   const value = coerceLiteralValue(
     type,

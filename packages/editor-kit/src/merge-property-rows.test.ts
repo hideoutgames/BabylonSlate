@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mergePropertyRows } from "./merge-property-rows";
 import { applyMarginEntry, formatMarginValue, parseMarginInput } from "./margin-values";
 import { evaluateNumericExpression } from "./numeric-expression";
-import type { PropertyRow } from "./property-grid";
+import { hasOwnValue, resetRow, type PropertyRow } from "./property-grid";
 
 function numberRow(id: string, value: number, onChange = vi.fn()): PropertyRow {
   return { kind: "number", id, label: id, value, onChange };
@@ -41,6 +41,22 @@ describe("mergePropertyRows", () => {
     expect(batch).toHaveBeenCalledOnce();
     scale!.onChange(3);
     expect(changes.slice(2)).toEqual([["1", 3], ["2", 3]]);
+  });
+
+  it("leaves rows blank while every item's is, mixes a blank with a 0, and Reset blanks each", () => {
+    const onReset = [vi.fn(), vi.fn()];
+    const row = (index: number, empty: boolean | undefined): PropertyRow =>
+      ({ ...numberRow("a", 0), empty, overridden: !empty, onReset: onReset[index]! } as PropertyRow);
+    const merge = (first: boolean | undefined, second: boolean | undefined) =>
+      mergePropertyRows([[row(0, first)], [row(1, second)]], { batch: (apply) => apply() })[0] as Extract<PropertyRow, { kind: "number" }>;
+    expect([merge(true, true).empty, merge(true, true).mixed, hasOwnValue(merge(true, true))]).toEqual([true, false, false]);
+    const mixed = merge(true, false);
+    expect([mixed.empty, mixed.mixed]).toEqual([false, true]);
+    resetRow(mixed);
+    // The blank one has nothing to reset.
+    expect(onReset.map((reset) => reset.mock.calls.length)).toEqual([0, 1]);
+    // Beside a row that is never blank (its node declares a default), the same number is no Mixed Values.
+    expect(merge(false, undefined).mixed).toBe(false);
   });
 
   it("marks each differing vector axis and edits one axis on every item", () => {

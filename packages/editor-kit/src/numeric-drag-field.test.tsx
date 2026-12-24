@@ -43,6 +43,32 @@ describe("NumericDragField", () => {
     cleanup();
   });
 
+  it("is blank while empty, sends a typed 0, and is empty again after Escape or when its text is deleted", () => {
+    const calls: Array<number | "empty"> = [];
+    function Host() {
+      const [value, setValue] = useState<number | undefined>(undefined);
+      return <NumericDragField value={value ?? 0} empty={value === undefined} data-testid="field"
+        onChange={(next) => { calls.push(next); setValue(next); }}
+        onEmpty={() => { calls.push("empty"); setValue(undefined); }} />;
+    }
+    render(<Host />);
+    const input = screen.getByTestId("field") as HTMLInputElement;
+    expect(input.value).toBe("");
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "7" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect([calls, input.value]).toEqual([[7, "empty"], ""]);
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "7" } });
+    fireEvent.change(input, { target: { value: "" } });
+    act(() => input.blur());
+    expect([calls.slice(2), input.value]).toEqual([[7, "empty"], ""]);
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "0" } });
+    act(() => input.blur());
+    expect([calls.slice(4), input.value]).toEqual([[0], "0"]);
+  });
+
   it("shows Mixed Values until a shared value is entered", () => {
     const onChange = vi.fn();
     render(

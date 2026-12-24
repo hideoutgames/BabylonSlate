@@ -57,8 +57,8 @@ function StringDefault({ value, disabled, onChange, label, testId }: {
     }} />;
 }
 
-function NumberDefault({ value, integer, disabled, onChange, label, testId, min, max, axis, accent, unit }: {
-  value: unknown; integer: boolean; disabled: boolean; onChange: (value: unknown) => void; label: string; testId: string;
+function NumberDefault({ value, unset = false, integer, disabled, onChange, label, testId, min, max, axis, accent, unit }: {
+  value: unknown; unset?: boolean; integer: boolean; disabled: boolean; onChange: (value: unknown) => void; label: string; testId: string;
   min?: number; max?: number; axis?: string; accent?: "x" | "y" | "z"; unit?: string;
 }) {
   const number = pinDefaultAsNumber(value);
@@ -73,12 +73,13 @@ function NumberDefault({ value, integer, disabled, onChange, label, testId, min,
     setRevision((current) => current + 1);
   };
   return <div className={axis ? "graph-pin-default-component w-16 min-w-0" : "graph-pin-default-number w-24"} onKeyDownCapture={cancel}>
-    <NumericDragField key={revision} value={draft ?? number} precision={integer ? 0 : undefined} label={axis} accent={accent}
+    <NumericDragField key={revision} value={draft ?? number} empty={unset && draft === null} onEmpty={() => setDraft(null)} precision={integer ? 0 : undefined} label={axis} accent={accent}
       sensitivity={integer ? 1 : 0.01} min={min} max={max} unit={unit} disabled={disabled} aria-label={label} data-testid={testId}
       onChange={(next) => setDraft(integer ? Math.trunc(next) : next)}
-      onDragEnd={(next) => {
+      onDragEnd={(next, source) => {
         const normalized = integer ? Math.trunc(next) : next;
-        if (!disabled && normalized !== number) onChange(normalized);
+        // On an unset input a typed or scrubbed 0 is a value too; a press on the handle alone is not.
+        if (!disabled && (normalized !== number || (unset && (source === "typed" || draft !== null)))) onChange(normalized);
         setDraft(null);
       }} />
   </div>;
@@ -94,7 +95,7 @@ function VectorDefault(request: PinDefaultEditorRequest & { testId: string }) {
   return <div className="graph-pin-default-vector flex items-center gap-1">
     {keys.map((key, index) => <NumberDefault
       key={JSON.stringify([request.nodeId, request.pin.id, request.pin.type, request.pin.min, request.pin.max, key, values[index], request.disabled])}
-      value={values[index]} integer={false} disabled={request.disabled}
+      value={values[index]} unset={"unset" in request.preview && request.preview.unset} integer={false} disabled={request.disabled}
       axis={kind === "rotator" ? ["P", "Y", "R"][index] : key.toUpperCase()}
       accent={index < 3 ? ["x", "y", "z"][index] as "x" | "y" | "z" : undefined}
       label={`${label} ${humanizePropertyLabel(key)}`} testId={`${request.testId}-${key}`}
@@ -116,7 +117,7 @@ export function PinDefaultEditor(request: EditorProps) {
   const label = humanizePropertyLabel(pin.name);
   const testId = `pin-default-${nodeId}-${pin.id}`;
   // An authoritative update discards local text and scalar drafts.
-  const draftKey = () => JSON.stringify([nodeId, pin.id, pin.type, preview.kind, pin.min, pin.max, value, disabled]);
+  const draftKey = () => JSON.stringify([nodeId, pin.id, pin.type, preview.kind, "unset" in preview, pin.min, pin.max, value, disabled]);
   let control;
   switch (preview.kind) {
     case "tag":
@@ -146,7 +147,7 @@ export function PinDefaultEditor(request: EditorProps) {
       break;
     case "int":
     case "float":
-      control = <NumberDefault key={draftKey()} value={value} integer={preview.kind === "int"} disabled={disabled} onChange={onChange} label={label} testId={testId}
+      control = <NumberDefault key={draftKey()} value={value} unset={"unset" in preview && preview.unset} integer={preview.kind === "int"} disabled={disabled} onChange={onChange} label={label} testId={testId}
         min={pin.min} max={pin.max} unit={pin.unit} />;
       break;
     case "vec2": case "vec3": case "vec4": case "quat": case "rotator":

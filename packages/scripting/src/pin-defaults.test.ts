@@ -124,9 +124,12 @@ describe("listUnconnectedLiteralPinDefaults", () => {
   it("lists unconnected applicable data inputs with stored or type defaults", () => {
     const listed = listUnconnectedLiteralPinDefaults(pins, { "default:a": 2 }, new Set());
     expect(listed).toEqual([
-      { pinId: "a", name: "a", type: FLOAT, value: 2 },
-      { pinId: "b", name: "b", type: FLOAT, value: 0 },
+      { pinId: "a", name: "a", type: FLOAT, value: 2, unset: false },
+      { pinId: "b", name: "b", type: FLOAT, value: 0, unset: true },
     ]);
+    // Only a number whose node declares no default can be blank.
+    const declared = listUnconnectedLiteralPinDefaults([{ ...pin("c", "c", "in", FLOAT), defaultValue: 1 }, pin("d", "d", "in", STRING)], {}, new Set());
+    expect(declared.map((entry) => "unset" in entry)).toEqual([false, false]);
   });
 
   it("omits connected pins and non-literal types", () => {
@@ -150,6 +153,7 @@ describe("listUnconnectedLiteralPinDefaults", () => {
         name: "Location",
         type: VEC3,
         value: { x: 1, y: 2, z: 3 },
+        unset: false,
       },
     ]);
   });
