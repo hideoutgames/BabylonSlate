@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode, type RefObject } from "react";
-import { actorSubtree, isSceneWorkspaceKind, type SerializedScene } from "@haptic/core";
+import { actorSubtrees, isSceneWorkspaceKind, type SerializedScene } from "@haptic/core";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -90,14 +90,14 @@ export function useSceneActorCommands({
   const duplicateActors = useCallback((ids: readonly string[]) => {
     const currentScene = sceneRef.current;
     if (!currentScene || ids.length === 0) return;
-    const group = new Set(ids.flatMap((id) => actorSubtree(currentScene, id).map((actor) => actor.id)));
     // In Scene order, which is the order a layout container places its children in.
-    const sourceIds = currentScene.actors.flatMap((actor) => group.has(actor.id) ? [actor.id] : []);
+    const sourceIds = actorSubtrees(currentScene, ids).map((actor) => actor.id);
     const copies = duplicateSceneActors(currentScene, sourceIds);
     if (copies.length === 0) return;
     const stack = getAppSettingsSnapshot().settings.viewportStackNewActors2D;
     void applySceneChange(documentId, addNewSceneActors(currentScene, copies, { copies: true, stack }));
-    setSelectedActorIds(ids.flatMap((id) => copies[sourceIds.indexOf(id)]?.id ?? []));
+    const copyOf = new Map(sourceIds.map((id, index) => [id, copies[index]?.id]));
+    setSelectedActorIds(ids.flatMap((id) => copyOf.get(id) ?? []));
   }, [applySceneChange, documentId, setSelectedActorIds]);
 
   // The selection drops the deleted actors when the document changes (SceneEditingProvider).
@@ -105,7 +105,7 @@ export function useSceneActorCommands({
     const currentScene = sceneRef.current;
     setDeleteChoice(null);
     if (!currentScene) return;
-    const doomed = new Set(ids.flatMap((id) => actorSubtree(currentScene, id).map((actor) => actor.id)));
+    const doomed = new Set(actorSubtrees(currentScene, ids).map((actor) => actor.id));
     void applySceneChange(documentId, withoutSceneActors(currentScene, doomed));
   }, [applySceneChange, documentId]);
 

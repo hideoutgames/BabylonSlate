@@ -40,6 +40,7 @@ import {
 import { ReorderFolderCommand, SetSceneScriptCommand } from "./scene-fields";
 import { SetTimelineClipCommand } from "./scene-timeline";
 import { diffSceneCommands, planSceneChange, sceneEditMergeKey } from "./scene-diff";
+import { applyCommands } from "../command";
 import { EditSession } from "../session";
 import { commandToJournalPayload, reviveCommand } from "../journal";
 
@@ -855,6 +856,50 @@ describe("diffSceneCommands round trip", () => {
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+describe("applyCommands", () => {
+  const editArb: fc.Arbitrary<SceneEditCommand> = fc.oneof(
+    fc.record({ actor: actorArb, index: fc.integer({ min: -1, max: 6 }) }).map(({ actor, index }) => new AddActorCommand(actor, index)),
+    actorArb.map((actor) => new RemoveActorCommand(actor)),
+    fc.record({ id: fc.constantFrom(...ACTOR_IDS), name: fc.constantFrom("A", "B") }).map(({ id, name }) => new RenameActorCommand(id, "", name)),
+    fc.record({ id: fc.constantFrom(...ACTOR_IDS), component: componentArb, index: fc.integer({ min: -1, max: 4 }) })
+      .map(({ id, component, index }) => new AddComponentCommand(id, component, index)),
+    fc.record({ id: fc.constantFrom(...ACTOR_IDS), componentId: fc.constantFrom(...COMPONENT_IDS), value: jsonValueArb })
+      .map(({ id, componentId, value }) => new SetComponentPropertyCommand(id, componentId, "speed", undefined, value)),
+  );
+
+  it("gives what applying the commands one after another gives, in any mix, and leaves the document alone", () => {
+    fc.assert(
+      fc.property(sceneArb, fc.array(editArb, { maxLength: 12 }), (scene, commands) => {
+        const original = structuredClone(scene);
+        const oneByOne = commands.reduce<SerializedScene>((doc, command) => command.apply(doc), scene);
+        expect(applyCommands<SerializedScene>(scene, commands)).toEqual(oneByOne);
+        expect(scene).toEqual(original);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("passes an actor an edit of many others leaves alone a few times, not once for each of them", () => {
+    let reads = 0;
+    const bystander = createActor("bystander", "Bystander");
+    Object.defineProperty(bystander, "id", { enumerable: true, get: () => { reads += 1; return "bystander"; } });
+    const edited = Array.from({ length: 200 }, (_, index) => createActor(`actor-${index}`, `Actor ${index}`));
+    const before = { ...createDefaultScene(), actors: [...edited, bystander] };
+    const afters: Array<SerializedScene["actors"]> = [
+      [...edited.map((actor) => ({ ...actor, visible: false })), bystander],
+      [bystander],
+      [...before.actors, ...edited.map((actor) => ({ ...actor, id: `${actor.id}-copy` }))],
+    ];
+    for (const actors of afters) {
+      const commands = diffSceneCommands(before, { ...before, actors });
+      expect(commands).toHaveLength(edited.length);
+      reads = 0;
+      applyCommands<SerializedScene>(before, commands);
+      expect(reads).toBeLessThanOrEqual(3);
+    }
   });
 });
 

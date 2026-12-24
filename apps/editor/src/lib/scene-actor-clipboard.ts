@@ -1,4 +1,4 @@
-import { actorSubtree, isFocusTargetClass, remapScenePropertyReferences, remapSceneStreamingReferences, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { actorSubtrees, isFocusTargetClass, remapScenePropertyReferences, remapSceneStreamingReferences, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { sceneObjectReferenceKeys } from "./component-clipboard";
 import { duplicateSceneActors } from "./place-actors";
 import { authoredActorWorldTransform } from "@haptic/render";
@@ -33,7 +33,7 @@ export function copySceneAttachments(scene: SerializedScene, copied: readonly Se
 
 /** Snapshot actor subtrees without references to objects outside the copy. */
 export function copySceneActors(scene: SerializedScene, selectedIds: readonly string[]): SerializedActor[] {
-  const ids = new Set(selectedIds.flatMap((id) => actorSubtree(scene, id).map((actor) => actor.id)));
+  const ids = new Set(actorSubtrees(scene, selectedIds).map((actor) => actor.id));
   const actors = structuredClone(scene.actors.filter((actor) => ids.has(actor.id)));
   const references = new Set([...ids, ...actors.flatMap((actor) => actor.components.map((component) => component.id))]);
   const actorReferences = new Map<string, string | null>(scene.actors.map((actor) => [actor.id, ids.has(actor.id) ? actor.id : null]));

@@ -1,4 +1,4 @@
-import type { EditCommand } from "./command";
+import { applyCommands, type EditCommand } from "./command";
 import {
   DocumentEditStack,
   type ApplyResult,
@@ -71,15 +71,9 @@ export class CommandBatch<TDoc> implements EditCommand<TDoc> {
   }
 
   apply(doc: TDoc): TDoc {
-    let current = doc;
-    if (this.#forward) {
-      const inverses = this.#parts.inverses;
-      for (let index = this.#length - 1; index >= 0; index--) current = inverses[index]!.apply(current);
-      return current;
-    }
-    const items = this.#parts.items;
-    for (let index = 0; index < this.#length; index++) current = items[index]!.apply(current);
-    return current;
+    return applyCommands(doc, this.#forward
+      ? this.#parts.inverses.slice(0, this.#length).reverse()
+      : this.#parts.items.slice(0, this.#length));
   }
 
   /**

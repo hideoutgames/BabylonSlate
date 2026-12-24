@@ -967,23 +967,21 @@ export function findActor(
   return scene.actors.find((actor) => actor.id === actorId);
 }
 
-/** Actor plus every descendant, in scene order. */
-export function actorSubtree(
+/** The actors plus every descendant of each, once each, in scene order. */
+export function actorSubtrees(
   scene: SerializedScene,
-  actorId: string,
+  actorIds: Iterable<string>,
 ): SerializedActor[] {
-  const ids = new Set<string>([actorId]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const actor of scene.actors) {
-      if (ids.has(actor.id)) continue;
-      if (actor.parentId !== null && ids.has(actor.parentId)) {
-        ids.add(actor.id);
-        grew = true;
-      }
-    }
+  const childrenOf = new Map<string, string[]>();
+  for (const { id, parentId } of scene.actors) {
+    if (parentId === null) continue;
+    const siblings = childrenOf.get(parentId);
+    if (siblings) siblings.push(id);
+    else childrenOf.set(parentId, [id]);
   }
+  // A Set visits what is added to it while it is walked, and an attachment loop only once.
+  const ids = new Set(actorIds);
+  for (const id of ids) for (const child of childrenOf.get(id) ?? []) ids.add(child);
   return scene.actors.filter((actor) => ids.has(actor.id));
 }
 

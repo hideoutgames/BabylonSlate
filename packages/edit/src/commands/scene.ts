@@ -8,7 +8,7 @@ import type {
   SerializedTransform,
   ViewportMode,
 } from "@haptic/core";
-import type { EditCommand } from "../command";
+import type { CommandRun, EditCommand } from "../command";
 import type { ReplaceSceneCommand } from "./replace-scene";
 import type { SetActorSuppressedComponentsCommand, SetComponentMaterialInstanceCommand } from "./scene-instance";
 import type {
@@ -30,7 +30,7 @@ import {
 } from "./scene-timeline";
 import { sameSnapshot } from "../changed-paths";
 import { retainedFieldBytes, snapshotBytes } from "../snapshot-bytes";
-import { replaceActor, replaceComponent } from "./scene-actor";
+import { ACTOR_EDIT_RUN, replaceActor, replaceComponent } from "./scene-actor";
 
 /** `undefined` clears the key, as saving to JSON would. */
 function withProperty(
@@ -72,6 +72,10 @@ export class AddActorCommand implements EditCommand<SerializedScene> {
     this.index = index;
   }
 
+  get run() {
+    return ADD_ACTORS_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     if (doc.actors.some((actor) => actor.id === this.actor.id)) {
       return doc;
@@ -93,6 +97,50 @@ export class AddActorCommand implements EditCommand<SerializedScene> {
 }
 
 /**
+ * Several added actors in one pass, each where adding them one by one puts it:
+ * at its index among the actors before it, or last.
+ */
+const ADD_ACTORS_RUN: CommandRun<SerializedScene> = {
+  apply(doc, commands) {
+    const ids = new Set(doc.actors.map((actor) => actor.id));
+    let rest: readonly SerializedActor[] = doc.actors;
+    let taken = 0;
+    let actors: SerializedActor[] = [];
+    const takeUpTo = (length: number) => {
+      const count = Math.min(rest.length - taken, length - actors.length);
+      for (let index = 0; index < count; index++) actors.push(rest[taken++]!);
+    };
+    let added = false;
+    for (const command of commands as readonly AddActorCommand[]) {
+      if (ids.has(command.actor.id)) continue;
+      ids.add(command.actor.id);
+      added = true;
+      // Usually the indexes rise and the list is copied once; one that goes back starts over on the list so far.
+      if (command.index >= 0 && command.index < actors.length) {
+        takeUpTo(Infinity);
+        rest = actors;
+        actors = [];
+        taken = 0;
+      }
+      const length = actors.length + rest.length - taken;
+      takeUpTo(command.index >= 0 && command.index <= length ? command.index : Infinity);
+      // A copy, as in `AddActorCommand.apply`.
+      actors.push(structuredClone(command.actor));
+    }
+    if (!added) return doc;
+    takeUpTo(Infinity);
+    return { ...doc, actors };
+  },
+};
+
+const REMOVE_ACTORS_RUN: CommandRun<SerializedScene> = {
+  apply(doc, commands) {
+    const ids = new Set((commands as readonly RemoveActorCommand[]).map((command) => command.actor.id));
+    return { ...doc, actors: doc.actors.filter((actor) => !ids.has(actor.id)) };
+  },
+};
+
+/**
  * Removing an actor keeps a snapshot of that actor so the inverse can restore
  * it; `byteSize` reports that capture to the stack's byte budget (engineplan §7.3).
  * Callers that delete a hierarchy must emit one RemoveActorCommand per actor
@@ -111,6 +159,10 @@ export class RemoveActorCommand implements EditCommand<SerializedScene> {
   constructor(actor: SerializedActor, index = -1) {
     this.actor = actor;
     this.index = index;
+  }
+
+  get run() {
+    return REMOVE_ACTORS_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -146,6 +198,10 @@ export class SetActorTransformCommand implements EditCommand<SerializedScene> {
     this.from = from;
     this.to = to;
     this.mergeKey = `transform:${actorId}`;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -275,6 +331,10 @@ export class RenameActorCommand implements EditCommand<SerializedScene> {
     this.mergeKey = `rename:${actorId}`;
   }
 
+  get run() {
+    return ACTOR_EDIT_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     return replaceActor(doc, this.actorId, (actor) => ({
       ...actor,
@@ -307,6 +367,10 @@ export class ReparentActorCommand implements EditCommand<SerializedScene> {
     this.actorId = actorId;
     this.from = from;
     this.to = to;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -378,6 +442,10 @@ export class SetActorFlagsCommand implements EditCommand<SerializedScene> {
     this.to = to;
   }
 
+  get run() {
+    return ACTOR_EDIT_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     return replaceActor(doc, this.actorId, (actor) => ({
       ...actor,
@@ -410,6 +478,10 @@ export class AddComponentCommand implements EditCommand<SerializedScene> {
     this.actorId = actorId;
     this.component = component;
     this.index = index;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -453,6 +525,10 @@ export class RemoveComponentCommand implements EditCommand<SerializedScene> {
     this.index = index;
   }
 
+  get run() {
+    return ACTOR_EDIT_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     return replaceActor(doc, this.actorId, (actor) => ({
       ...actor,
@@ -489,6 +565,10 @@ export class ReorderComponentCommand implements EditCommand<SerializedScene> {
     this.componentId = componentId;
     this.from = from;
     this.to = to;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -539,6 +619,10 @@ export class ReparentComponentCommand implements EditCommand<SerializedScene> {
     this.componentId = componentId;
     this.from = from;
     this.to = to;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -604,6 +688,10 @@ export class SetComponentLinkageCommand implements EditCommand<SerializedScene> 
     this.to = to;
   }
 
+  get run() {
+    return ACTOR_EDIT_RUN;
+  }
+
   apply(doc: SerializedScene): SerializedScene {
     return replaceComponent(doc, this.actorId, this.componentId, (component) =>
       withComponentLinkage(component, this.to));
@@ -650,6 +738,10 @@ export class SetComponentPropertyCommand
     this.from = from;
     this.to = to;
     this.mergeKey = `prop:${actorId}:${componentId}:${property}`;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -729,6 +821,10 @@ export class SetComponentTransformCommand
     this.to = to;
     this.mergeKey = `componentTransform:${actorId}:${componentId}`;
     this.linkage = linkage;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {
@@ -993,6 +1089,10 @@ export class SetActorFolderCommand implements EditCommand<SerializedScene> {
     this.actorId = actorId;
     this.from = from;
     this.to = to;
+  }
+
+  get run() {
+    return ACTOR_EDIT_RUN;
   }
 
   apply(doc: SerializedScene): SerializedScene {

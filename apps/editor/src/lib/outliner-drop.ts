@@ -1,6 +1,6 @@
 import { rangeSelectTreeIds, type TreeDropPlacement, type TreeSelectOptions } from "@haptic/editor-kit";
 import {
-  actorSubtree,
+  actorSubtrees,
   findActor,
   findFolder,
   folderSubtree,
@@ -262,10 +262,7 @@ export function outlinerTreeDropMoves(options: {
   const target = outlinerRowTarget(targetRowId);
 
   const movingFolders = coveredFolderIds(scene, folderRoots);
-  const movingActors = new Set<string>();
-  for (const actorId of actorRoots) {
-    for (const actor of actorSubtree(scene, actorId)) movingActors.add(actor.id);
-  }
+  const movingActors = new Set(actorSubtrees(scene, actorRoots).map((actor) => actor.id));
   if (target?.kind === "folder" && movingFolders.has(target.id)) return [];
   if (target?.kind === "actor" && movingActors.has(target.id)) return [];
 

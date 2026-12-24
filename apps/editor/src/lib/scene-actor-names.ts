@@ -1,4 +1,4 @@
-import type { SerializedScene } from "@haptic/core";
+import type { SerializedActor, SerializedScene } from "@haptic/core";
 
 /**
  * Keep saved names intact while telling apart actors that share one. Place and
@@ -35,7 +35,15 @@ export function createActorDisplayNamesSelector(): (scene: SerializedScene | nul
 }
 
 export function uniqueSceneActorName(scene: SerializedScene, preferred: string): string {
-  const names = new Set(scene.actors.map((actor) => actor.name));
+  return uniqueActorName(sceneActorNames(scene.actors), preferred);
+}
+
+export function sceneActorNames(actors: readonly SerializedActor[]): Set<string> {
+  return new Set(actors.map((actor) => actor.name));
+}
+
+/** `preferred`, numbered from 2 when `names` has it. */
+export function uniqueActorName(names: ReadonlySet<string>, preferred: string): string {
   let name = preferred;
   for (let suffix = 2; names.has(name); suffix += 1) name = `${preferred} ${suffix}`;
   return name;
