@@ -77,9 +77,12 @@ const axes = [
   ],
 ] as const;
 
+/** How often each of the six reads asks its fence, in ms: a load waits for them, and each ask can be a round trip (WebKit). */
+const FENCE_POLL_MS = 10;
+
 /** Reads the bound `target` (32 × 32 RGBA float) behind a fence (`readPixelsBehindFence`); other Engines than WebGL2 read synchronously. */
 function readBoundTarget(engine: AbstractEngine, target: RenderTargetWrapper): Promise<ArrayBufferView | null> {
-  if (hasGpuFences(engine)) return readPixelsBehindFence(engine, 32, 32, new Float32Array(32 * 32 * 4));
+  if (hasGpuFences(engine)) return readPixelsBehindFence(engine, 32, 32, new Float32Array(32 * 32 * 4), FENCE_POLL_MS);
   // Pinned BaseTexture.readPixels primitive: captures a 2D target and
   // restores its framebuffer synchronously.
   return engine._readTexturePixels(target.texture!, 32, 32, -1, 0, null, true);

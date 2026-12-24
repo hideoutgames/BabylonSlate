@@ -124,7 +124,10 @@ test("a paused game shows its whole picture again after its graphics context is 
       lost.loseContext();
       (globalThis as unknown as { __gpuBehind?: boolean }).__gpuBehind = false;
       await new Promise((resolve) => setTimeout(resolve, 200));
+      // Nothing below may look at the game while its context is still lost: that would let go of the fence unseen.
+      const restored = new Promise((resolve) => { (context.canvas as EventTarget).addEventListener("webglcontextrestored", resolve, { once: true }); });
       lost.restoreContext();
+      await restored;
     }));
   });
   await expect.poll(drawn, { timeout: 60_000 }).toBeGreaterThan(before);

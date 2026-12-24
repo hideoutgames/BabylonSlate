@@ -1,20 +1,21 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import type { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Observable } from "@babylonjs/core/Misc/observable";
 
 /**
- * The parts of an Engine a fence needs, on a WebGL2 context that can be lost and restored. As in a browser, a fence or
+ * A WebGL2 context that can be lost and restored, on `engine` or on the parts of one that a fence needs. As in a browser, a fence or
  * buffer belongs to the context it was made in: using or freeing it in a restored one is an error (`foreign`), and
  * nothing in a lost one is.
  */
-export function losableContext() {
+export function losableContext(on?: NullEngine) {
   const state = { lost: false, passed: false, restores: 0 };
   const foreign: string[] = [];
   /** The fences and buffers not freed yet, with the restore they were made after. */
   const live = new Map<object, number>();
+  /** A lost context still hands out an object, which no context ever knows. */
   const make = () => {
-    if (state.lost) return null;
     const made = {};
-    live.set(made, state.restores);
+    if (!state.lost) live.set(made, state.restores);
     return made;
   };
   const known = (call: string, object: object | null) => {
@@ -33,11 +34,14 @@ export function losableContext() {
     bindBuffer: (_target: number, buffer: object | null) => { known("bindBuffer", buffer); },
     getBufferSubData: (_target: number, _offset: number, out: Uint8Array | Float32Array) => { if (!state.lost) out.fill(1); },
     deleteSync: free("deleteSync"), deleteBuffer: free("deleteBuffer"),
+    // What a NullEngine calls of a context it has, for its programs.
+    getExtension: () => null, deleteProgram: () => {},
   };
-  const engine = {
-    _gl: gl, webGLVersion: 2, frameId: 0,
+  const engine = (on ?? {
+    frameId: 0,
     onContextLostObservable: new Observable<AbstractEngine>(), onEndFrameObservable: new Observable<AbstractEngine>(), onDisposeObservable: new Observable<AbstractEngine>(),
-  } as unknown as AbstractEngine & { frameId: number };
+  }) as AbstractEngine & { frameId: number };
+  Object.defineProperties(engine, { _gl: { value: gl, configurable: true }, webGLVersion: { value: 2, configurable: true } });
   return {
     engine, foreign, live,
     /** Lets the GPU reach every fence, those made later too. */

@@ -27,6 +27,16 @@ describe("a fence of a graphics context that is lost", () => {
     expect(live.size).toBe(0);
   });
 
+  it("is not made in a lost context, nor is a pixel read of one kept waiting", async () => {
+    const { engine, foreign, live, lose, restore } = losableContext();
+    lose();
+    expect(submitGpuFence(engine)).toBeNull();
+    const read = readPixelsBehindFence(engine, 1, 1, new Uint8Array(4));
+    expect(await read).toBeNull();
+    restore();
+    expect([foreign, live.size]).toEqual([[], 0]);
+  });
+
   it("holds back no frame of the restored context, though the last frames before the loss left theirs unfinished", () => {
     const { engine, foreign, live, lose, restore } = losableContext();
     const gate = engineFrameBackpressure(engine);

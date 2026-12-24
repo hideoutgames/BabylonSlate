@@ -25,8 +25,8 @@ function contextLosses(engine: AbstractEngine): { count: number } {
   if (!known) {
     const counted = known = { count: 0 };
     losses.set(engine, counted);
-    // Told before the context can be restored, so no fence of the lost one meets the restored one.
-    engine.onContextLostObservable.add(() => { counted.count += 1; });
+    // Told before the context can be restored, and before any other observer: no fence of the lost one meets the restored one.
+    engine.onContextLostObservable.add(() => { counted.count += 1; }, undefined, true);
   }
   return known;
 }
@@ -34,6 +34,8 @@ function contextLosses(engine: AbstractEngine): { count: number } {
 /** Submits a fence and flushes, so it can signal before the browser's end-of-task flush; null where none can be made. */
 export function submitGpuFence(engine: AbstractEngine): GpuFence | null {
   const gl = (engine as FenceEngine)._gl!;
+  // A lost context may hand out fences too, which no later context knows.
+  if (gl.isContextLost()) return null;
   const known = contextLosses(engine), made = known.count;
   const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   if (!sync) return null;
@@ -51,19 +53,19 @@ export function submitGpuFence(engine: AbstractEngine): GpuFence | null {
   };
 }
 
-/** How often a fenced read asks whether the GPU has reached it, in ms: a preview's read settles before its next frame. */
+/** How often a read asks whether the GPU has reached it, in ms, unless told: a preview's settles before its next frame. */
 const FENCE_POLL_MS = 2;
 
-/** Whether the GPU passed `fence`, once it has; false once its context is lost. */
-function fencePassed(fence: GpuFence): Promise<boolean> {
+/** Whether the GPU passed `fence`, once it has, asking every `pollMs`; false once its context is lost. */
+function fencePassed(fence: GpuFence, pollMs: number): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const check = () => {
       const status = fence.poll();
-      if (status === "pending") setTimeout(check, FENCE_POLL_MS);
+      if (status === "pending") setTimeout(check, pollMs);
       else if (status === "failed") reject(new Error("The GPU never reached a pixel read."));
       else resolve(status === "passed");
     };
-    setTimeout(check, FENCE_POLL_MS);
+    setTimeout(check, pollMs);
   });
 }
 
@@ -80,7 +82,7 @@ export function hasGpuFences(engine: AbstractEngine): boolean {
  * again or disposed at once: the copy is of what it held. Null when the context was lost meanwhile: there are no pixels.
  */
 export async function readPixelsBehindFence<T extends Uint8Array | Float32Array>(
-  engine: AbstractEngine, width: number, height: number, out: T,
+  engine: AbstractEngine, width: number, height: number, out: T, pollMs = FENCE_POLL_MS,
 ): Promise<T | null> {
   const native = engine as FenceEngine & { _lazyClearArmed?: boolean; _flushLazyClear(): void };
   const gl = native._gl!;
@@ -92,7 +94,7 @@ export async function readPixelsBehindFence<T extends Uint8Array | Float32Array>
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   const fence = submitGpuFence(engine);
   try {
-    if (fence && !await fencePassed(fence)) return null;
+    if (fence && !await fencePassed(fence, pollMs)) return null;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
