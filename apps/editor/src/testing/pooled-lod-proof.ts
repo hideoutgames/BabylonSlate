@@ -1,5 +1,6 @@
 /**
- * Test-build-only oracle for Auto LOD on pooled model leaves: two instances of a dense sphere model drawn through the
+ * Test-build-only oracles for Auto LOD on what draws in batches: primitives, light Models that many instances share
+ * (`runSharedLodProof`), and pooled model leaves: two instances of a dense sphere model drawn through the
  * instance pool, one near and one far, through a world view's Forward FrameGraph. Both draw; the far one draws its
  * group source's coarser level, in that level's batch.
  */
@@ -13,8 +14,10 @@ import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Scene } from "@babylonjs/core/scene";
-import { normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
-import { compileMaterialPlan, setSceneRenderSettings } from "@haptic/render";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { installAssetBytes } from "@haptic/assets";
+import { normalizeRenderingQuality, normalizeShadowSettings, packFoliageTransforms } from "@haptic/core";
+import { compileMaterialPlan, setSceneRenderSettings, updateFoliageDistances } from "@haptic/render";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { encodeUvSphereGlb } from "@haptic/render/glb-test-fixtures";
@@ -24,7 +27,7 @@ import { attachModelLods, generateModelLods } from "@haptic/render/editor-proofs
 import { poolModelLeaves } from "@haptic/render/editor-proofs";
 import { setDrawnMaterial } from "@haptic/render/editor-proofs";
 import { createPooledPrimitiveVisual, pooledLeafOf, setActorMeshMaterial, setScenePrimitiveLods } from "@haptic/render/editor-proofs";
-import { RENDERING_GROUP } from "@haptic/render/editor-proofs";
+import { createFoliageMesh, foliagePreparation, RENDERING_GROUP } from "@haptic/render/editor-proofs";
 
 /**
  * The engine's Sphere primitive, one filling the view and `FAR` in the distance, drawn with and without its levels
@@ -102,6 +105,148 @@ export async function runPrimitiveLodProof() {
     near: { full: nearFull.vertices, levelled: nearLevelled.vertices, ...difference(nearFull.pixels, nearLevelled.pixels) },
     all: difference(full.pixels, levelled.pixels),
   };
+}
+
+/** The GLB files a light Model proof draws, base64: the foliage Models and the plugin Sphere. */
+export interface SharedLodModels { foliage: string[]; sphere: string }
+
+const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+
+/**
+ * Meshes too light for levels of their own that many instances share (`sharedLevelsPay`): a foliage carpet of the given
+ * Models, and a field of plugin Spheres in one pool group. From a view up close and one far off, each drawn at full
+ * detail and with its levels: the vertices and draws of the frame, and how the pictures differ. `pictures` also returns
+ * each frame as a PNG.
+ */
+export async function runSharedLodProof(models: SharedLodModels, { width = 320, height = 180, pictures = false } = {}) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  document.getElementById("root")!.append(canvas);
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  engine.setSize(width, height);
+  const quality = (autoLod: boolean) => ({
+    quality: normalizeRenderingQuality({ geometry: { autoLod, lodDistanceScale: 1 } }), shadows: normalizeShadowSettings({ enabled: false }),
+  });
+  const world = () => {
+    const scene = new Scene(engine);
+    scene.clearColor = new Color4(0.2, 0.25, 0.35, 1);
+    setSceneInstancing(scene, true);
+    const camera = new FreeCamera("camera", Vector3.Zero(), scene);
+    camera.fov = Math.PI / 3;
+    camera.minZ = 10;
+    camera.maxZ = 100_000;
+    scene.activeCamera = camera;
+    setSceneRenderSettings(scene, quality(true));
+    new DirectionalLight("sun", new Vector3(0.5, -0.8, 0.6).normalize(), scene).intensity = 1.2;
+    new HemisphericLight("sky", new Vector3(0, 1, 0), scene).intensity = 0.5;
+    return { scene, camera, material: new StandardMaterial("stone", scene) };
+  };
+  type World = ReturnType<typeof world>;
+  const frame = async ({ scene, camera }: World, autoLod: boolean, eye: Vector3, target: Vector3) => {
+    setSceneRenderSettings(scene, quality(autoLod));
+    camera.position.copyFrom(eye);
+    camera.setTarget(target);
+    camera.getViewMatrix(true);
+    updateFoliageDistances(scene, camera, true);
+    await scene.whenReadyAsync();
+    const gl = engine._gl as WebGL2RenderingContext;
+    const drawInstanced = gl.drawElementsInstanced;
+    let vertices = 0, draws = 0;
+    gl.drawElementsInstanced = function (this: WebGL2RenderingContext, mode, count, type, offset, instances) {
+      vertices += count * instances;
+      draws++;
+      drawInstanced.call(this, mode, count, type, offset, instances);
+    };
+    engine.beginFrame();
+    scene.render();
+    engine.endFrame();
+    gl.drawElementsInstanced = drawInstanced;
+    const read = await engine.readPixels(0, 0, width, height);
+    return { vertices, draws, pixels: new Uint8Array(read.buffer, read.byteOffset, read.byteLength).slice(), picture: pictures ? canvas.toDataURL("image/png") : undefined };
+  };
+  /** Both ways from one view: `differing` pixels, and those only one of them covers (`outline`), of those either does. */
+  const compare = async (at: World, eye: Vector3, target: Vector3) => {
+    const full = await frame(at, false, eye, target), levelled = await frame(at, true, eye, target);
+    const a = full.pixels, b = levelled.pixels;
+    // The clear colour, from the view's top corner.
+    const sky = [...a.slice(-4)];
+    const covered = (pixels: Uint8Array, offset: number) => pixels[offset] !== sky[0] || pixels[offset + 1] !== sky[1] || pixels[offset + 2] !== sky[2];
+    let differing = 0, outline = 0, drawn = 0;
+    for (let offset = 0; offset < a.length; offset += 4) {
+      if (a[offset] !== b[offset] || a[offset + 1] !== b[offset + 1] || a[offset + 2] !== b[offset + 2]) differing++;
+      const inFull = covered(a, offset), inLevelled = covered(b, offset);
+      if (inFull || inLevelled) drawn++;
+      if (inFull !== inLevelled) outline++;
+    }
+    return {
+      full: { vertices: full.vertices, draws: full.draws, picture: full.picture },
+      levelled: { vertices: levelled.vertices, draws: levelled.draws, picture: levelled.picture }, differing, outline, drawn,
+    };
+  };
+  const until = async (done: () => boolean, what: string) => {
+    for (let wait = 0; !done(); wait++) {
+      if (wait > 600) throw new Error(`${what} received no levels`);
+      await new Promise<void>((resolve) => setTimeout(resolve, 16));
+    }
+  };
+  const worlds: World[] = [];
+  try {
+    // A carpet 30 m square of 1,600 plants, as the stress scene's: the Models in turn, turned and scaled apart.
+    const carpet = world();
+    worlds.push(carpet);
+    // The plants' matrices mirror, as a glTF model's do, and this Material does not turn with them: draw both sides.
+    carpet.material.backFaceCulling = false;
+    const SIDE = 40, STEP = 75;
+    const plants = models.foliage.map((): Array<{ position: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] }> => []);
+    for (let index = 0; index < SIDE * SIDE; index++) {
+      const turn = index * 2.4, scale = 0.45 + ((index * 7) % 11) * 0.035;
+      plants[index % plants.length]!.push({
+        position: [(index % SIDE) * STEP + 100, 0, Math.floor(index / SIDE) * STEP + 100], rotation: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)], scale: [scale, scale, scale],
+      });
+    }
+    const guid = (index: number) => `model-${index}`;
+    const root = createFoliageMesh(carpet.scene, "carpet", {
+      batches: plants.map((transforms, index) => ({ modelGuid: guid(index), materialGuid: "stone", cullDistance: 0, fadeRange: 0, shadowDistance: 0, transforms: packFoliageTransforms(transforms) })),
+    }, {
+      modelSources: new Map(models.foliage.map((model, index) => [guid(index), installAssetBytes(bytesOf(model), "model/gltf-binary")])),
+      resolveMaterial: () => carpet.material,
+    });
+    await foliagePreparation(root);
+    const middle = new Vector3(1_600, 0, 1_600), far = new Vector3(1_600, 4_000, -5_600);
+    carpet.camera.position.copyFrom(far);
+    carpet.camera.getViewMatrix(true);
+    await until(() => {
+      updateFoliageDistances(carpet.scene, carpet.camera, true);
+      return root.getChildMeshes().every((mesh) => !(mesh as Mesh).geometry || /:lod\d$/.test((mesh as Mesh).geometry!.id));
+    }, "The carpet");
+    const foliage = { near: await compare(carpet, new Vector3(1_600, 160, -200), new Vector3(1_600, 40, 600)), far: await compare(carpet, far, middle) };
+
+    const field = world();
+    worlds.push(field);
+    const container = await loadModelContainer(field.scene, bytesOf(models.sphere), "sphere.glb");
+    let member: InstancedMesh | undefined;
+    for (let index = 0; index < 400; index++) {
+      const sphere = new Mesh(`sphere-${index}`, field.scene);
+      for (const node of container.instantiateModelsToScene((source) => source, false, { doNotInstantiate: true }).rootNodes) node.parent = sphere;
+      sphere.scaling.setAll(100);
+      sphere.position.set(((index % 20) - 9.5) * 160, 0, Math.floor(index / 20) * 160);
+      const leaves = poolModelLeaves(sphere, container, { retain: () => () => {}, sharedLods: () => generateModelLods(container, undefined, undefined, undefined, true) });
+      for (const leaf of leaves) setDrawnMaterial(leaf, field.material);
+      member = leaves[0];
+    }
+    await until(() => member!.sourceMesh.hasLODLevels, "The Spheres");
+    const spheres = {
+      // One Sphere fills most of the view, and hides all behind it.
+      near: await compare(field, new Vector3(-80, 0, -110), new Vector3(-80, 0, 0)),
+      far: await compare(field, new Vector3(0, 900, -1_800), new Vector3(0, 0, 1_500)),
+    };
+    return { foliage, spheres };
+  } finally {
+    for (const each of worlds) each.scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
 }
 
 const WIDTH = 160;
