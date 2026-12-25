@@ -127,6 +127,7 @@ Once per iPad and Mac: pair the iPad over the cable, turn on Developer Mode on t
 | --- | --- |
 | `--check quick\|full\|benchmark\|breakdown\|profile\|soak` | Required |
 | `--minutes`, `--scene`, `--quality low\|medium\|high\|ultra`, `--row-seconds` | `soak` |
+| `--no-probes`, `--restart-play-at <minutes>` | `soak`: leave out the GPU-busy fences and synthetic loads, to tell a slowdown from what measuring it costs; stop Play and start it again in the same page, to tell Play's state from the page's |
 | `--breakdown-method`, `--all-scenes` | `breakdown` |
 | `--repeat <n>` | `benchmark`: runs it `n` times (30 at most), each from nominal heat, in numbered folders, and gives each scene's and profile's median, range and every sample. Use it for any figure to quote: an A16 iPad runs a scene at one of two speeds at random, in the same build, so one 5 s sample can read 60% slower. Samples that fall into two groups are marked `TWO SPEEDS`, never averaged |
 | `--scenes <a,b>` | `benchmark`, `full`: only these scenes |
@@ -174,7 +175,7 @@ A computer starts a [Feature Test check](feature-test.md#on-device-check-and-ben
 | `id` | `^[a-z0-9-]{1,40}$`; `invalid` is reserved |
 | `check` | `quick`, `full`, `benchmark`, `breakdown`, `profile` or `soak` |
 | `options.breakdownMethod`, `options.allScenes` | A Breakdown's method (`add-one`, `remove-one`, `water`, `shadows`) and whether it plays every scene |
-| `options.soak` | `scene` (a check scene's name, `main`), `minutes` (1 to 60, 15), `rowSeconds` (10 or more, 30), `quality` (`low` to `ultra`; none runs no tier command) |
+| `options.soak` | `scene` (a check scene's name, `main`), `minutes` (1 to 60, 15), `rowSeconds` (10 or more, 30), `quality` (`low` to `ultra`; none runs no tier command), `probes` (false: no GPU-busy fences or synthetic loads), `restartPlayAtMinutes` (1 to 60) |
 | `options.scenes`, `options.tiers`, `options.commands` | A Benchmark's or Full's scenes, a Benchmark's profiles, and console lines run before Play is measured and again after each profile's own commands (`FeatureTestCheckNarrowing`). The report says `NOT A PLAIN CHECK` with them and each line's answer; `gpuprobe on` instead runs a Profile's GPU probes on each Benchmark row |
 | `waitForThermal` | Waits on the Homepage until the thermal state is `state` (`nominal` or `fair`) or cooler, for `maxMinutes` at most. Where the host reports no thermal state the check starts at once and says so |
 

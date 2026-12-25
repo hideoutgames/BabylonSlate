@@ -18,7 +18,7 @@ export interface AutomationRequest {
     scenes?: string[];
     tiers?: QualityLevel[];
     commands?: string[];
-    soak?: { scene?: string; minutes?: number; rowSeconds?: number; quality?: QualityLevel };
+    soak?: { scene?: string; minutes?: number; rowSeconds?: number; quality?: QualityLevel; probes?: boolean; restartPlayAtMinutes?: number };
   };
   waitForThermal?: { state: Extract<ThermalState, "nominal" | "fair">; maxMinutes: number };
 }
@@ -100,11 +100,16 @@ export function parseAutomationRequest(text: string): { request: AutomationReque
               return line.trim();
             })),
             ...optional(options, "soak", (value) => {
-              const soak = fields(value, "options.soak", ["scene", "minutes", "rowSeconds", "quality"]);
+              const soak = fields(value, "options.soak", ["scene", "minutes", "rowSeconds", "quality", "probes", "restartPlayAtMinutes"]);
               return {
                 ...optional(soak, "scene", (scene) => oneOf(scene, "options.soak.scene", FEATURE_TEST_CHECK_SCENES.map((entry) => entry.name))),
                 ...optional(soak, "minutes", (minutes) => number(minutes, "options.soak.minutes", SOAK_MIN_MINUTES, SOAK_MAX_MINUTES)),
                 ...optional(soak, "rowSeconds", (seconds) => number(seconds, "options.soak.rowSeconds", SOAK_MIN_ROW_SECONDS, SOAK_MAX_MINUTES * 60)),
+                ...optional(soak, "probes", (on) => {
+                  if (typeof on !== "boolean") throw new RequestError("options.soak.probes is not true or false");
+                  return on;
+                }),
+                ...optional(soak, "restartPlayAtMinutes", (minutes) => number(minutes, "options.soak.restartPlayAtMinutes", SOAK_MIN_MINUTES, SOAK_MAX_MINUTES)),
                 ...optional(soak, "quality", (quality) => oneOf(quality, "options.soak.quality", QUALITIES)),
               };
             }),

@@ -15,7 +15,7 @@ import {
   type FeatureTestBenchmarkSample, type FeatureTestBreakdownInfo, type FeatureTestCheckDeps, type FeatureTestProfileState,
 } from "./feature-test-check";
 import type { HostDeviceState } from "@haptic/vfs";
-import { soakSummary, type FeatureTestSoakRow } from "./feature-test-soak";
+import { soakSummary, type FeatureTestSoakOptions, type FeatureTestSoakRow } from "./feature-test-soak";
 import type { PlaySessionResult } from "./play-session";
 import type { PlayProbe } from "./runtime-probes";
 import type { RenderDiagnostics } from "@haptic/render";
@@ -2072,8 +2072,8 @@ describe("Soak", () => {
     return { ...editor, deps, windows, attributions };
   }
   // The fake clock moves by a command's whole time limit: none here, so the rows keep their own time.
-  const soak = (editor: ReturnType<typeof soakEditor>, quality: QualityLevel | null = null) => runFeatureTestCheck({
-    mode: "soak", scenes: [scene("main")], deps: editor.deps, signal: new AbortController().signal, soak: { minutes: 2, rowSeconds: 20, quality },
+  const soak = (editor: ReturnType<typeof soakEditor>, quality: QualityLevel | null = null, more: Partial<FeatureTestSoakOptions> = {}, commands?: string[]) => runFeatureTestCheck({
+    mode: "soak", scenes: [scene("main")], deps: editor.deps, signal: new AbortController().signal, soak: { minutes: 2, rowSeconds: 20, quality, ...more }, narrowing: commands ? { commands } : undefined,
     timeouts: { commandMs: 0 },
   });
 
@@ -2121,6 +2121,30 @@ describe("Soak", () => {
     await soak(editor, "low");
     expect(editor.commands.indexOf("quality low")).toBeGreaterThanOrEqual(0);
     expect(editor.commands.indexOf("quality low")).toBeLessThan(editor.commands.indexOf("gpubusy on"));
+  });
+
+  it("runs nothing of its own on the GPU or CPU without its probes, and still measures frames and the game", async () => {
+    const editor = soakEditor();
+    const { soak: result } = (await soak(editor, null, { probes: false })).scenes[0]!.play;
+    expect(editor.commands.filter((line) => line.startsWith("gpu"))).toEqual([]);
+    expect(result!.rows).toHaveLength(6);
+    expect(result!.rows[0]).toMatchObject({ frames: { fps: 50 }, cpuMs: 4, gpuBusyMs: null, gpuSyntheticMs: null, cpuSyntheticMs: null, game: { live: { actors: 9 } } });
+  });
+
+  it("stops Play and starts it again once in the same scene, back at its tier and commands, and goes on with the rows", async () => {
+    const editor = soakEditor();
+    const report = await soak(editor, "low", { restartPlayAtMinutes: 1 }, ["framesinflight off"]);
+    const main = report.scenes[0]!;
+    expect(main.problems).toEqual([]);
+    expect(main.play.soak).toMatchObject({ ended: null, restart: { ms: expect.any(Number) } });
+    expect(main.play.soak!.restart!.atMs).toBeGreaterThanOrEqual(60_000);
+    expect(main.play.soak!.restart!.atMs).toBeLessThan(81_000);
+    expect(main.play.soak!.rows).toHaveLength(6);
+    expect(editor.started).toHaveLength(2);
+    // The restart's stop and the check's own.
+    expect(editor.stopped).toHaveLength(2);
+    expect(editor.commands.filter((line) => line === "quality low" || line === "framesinflight off")).toEqual(["framesinflight off", "quality low", "framesinflight off", "quality low"]);
+    expect(main.session).not.toBeNull();
   });
 
   it("ends as a failure soon after the graphics context is lost, with the rows so far", async () => {

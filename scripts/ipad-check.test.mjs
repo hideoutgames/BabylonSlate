@@ -196,6 +196,9 @@ test("options become the request of the file contract", () => {
       waitForThermal: { state: "nominal", maxMinutes: 20 },
     },
   );
+  assert.deepEqual(parseCheckArguments(["--check", "soak", "--no-probes", "--restart-play-at", "11", "--commands", "framesinflight off"]).request, {
+    check: "soak", options: { commands: ["framesinflight off"], soak: { probes: false, restartPlayAtMinutes: 11 } },
+  });
   assert.deepEqual(parseCheckArguments(["--check", "breakdown", "--breakdown-method", "water", "--all-scenes"]).request, {
     check: "breakdown", options: { breakdownMethod: "water", allScenes: true },
   });
@@ -217,7 +220,7 @@ test("the time limit leaves room for the soak and the wait to cool down", () => 
 test("wrong arguments are refused before the iPad is touched", async () => {
   for (const args of [
     [], ["--check", "nap"], ["--check", "quick", "--minutes", "5"], ["--check", "quick", "--all-scenes"],
-    ["--check", "soak", "--minutes", "0"], ["--check", "soak", "--minutes", "ten"], ["--check", "soak", "--minutes", "61"], ["--check", "soak", "--row-seconds", "5"],
+    ["--check", "soak", "--minutes", "0"], ["--check", "soak", "--minutes", "ten"], ["--check", "soak", "--minutes", "61"], ["--check", "soak", "--row-seconds", "5"], ["--check", "soak", "--restart-play-at", "15"], ["--check", "quick", "--no-probes"],
     ["--check", "soak", "--quality", "best"],
     ["--check", "quick", "--wait-for-thermal", "serious"], ["--check", "quick", "--max-wait-minutes", "5"],
     ["--check", "quick", "--scenes", "main"], ["--check", "full", "--tiers", "low"], ["--check", "benchmark", "--tiers", "best"], ["--check", "benchmark", "--scenes", "main,"],
@@ -428,6 +431,10 @@ test("a crashed run brings the crash logs since its start, looking again for one
   assert.deepEqual(asked, [[DEV, Date.parse(startedAt)], [DEV, Date.parse(startedAt)]]);
   assert.match(text, /Crash logs: JetsamEvent-2026-12-25-110500\.ips/);
   assert.deepEqual(JSON.parse(await readFile(join(out, "run.json"), "utf8")).crashLogs, ["JetsamEvent-2026-12-25-110500.ips"]);
+  // A Soak is looked over even when it finished, once: iOS reports a process it limited.
+  const limited = await check(t, fakeIPad({ script: () => ({ state: "finished", startedAt }), crashLogs: () => ["com.apple.WebKit.GPU.cpu_resource-2026-12-25-110500.ips"] }), ["--check", "soak"]);
+  assert.equal(limited.code, 0);
+  assert.match(limited.text, /Crash logs: com\.apple\.WebKit\.GPU\.cpu_resource/);
   const finished = fakeIPad({ script: () => ({ state: "finished" }), crashLogs: () => assert.fail("looked for crash logs") });
   assert.equal((await check(t, finished)).code, 0);
 });

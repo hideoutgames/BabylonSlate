@@ -1892,12 +1892,12 @@ async function checkScene(
       attempt = await startPlay(result, deps, signal, limits);
     }
   }
-  const { loaded, closed } = attempt;
+  const { loaded } = attempt;
   const closedEarly = () => attempt.closedEarly;
   const play = deps.play();
   if (loaded === "loaded" && play) {
     result.play.status = "loaded";
-    const run = (line: string) => runCommand(play, line, deps, signal, limits);
+    const run = (line: string) => runCommand(deps.play() ?? play, line, deps, signal, limits);
     for (const line of (narrowing.commands ?? []).filter((entry) => entry !== PROBE_COMMAND)) {
       deps.onProgress?.(`${scene.name}: running ${line}`);
       const command = await run(line);
@@ -1942,7 +1942,26 @@ async function checkScene(
     } else if (mode === "soak") {
       const rows: FeatureTestSoakResult = { options: soak.options, startMs: soak.startMs(), frameCap: null, rows: [], ended: null };
       result.play.soak = rows;
-      result.problems.push(...await soakScene(scene.name, rows, play, run, () => closedEarly() !== null, deps, signal, limits));
+      const restartPlay = async (): Promise<string | null> => {
+        const loadMs = result.play.ms;
+        deps.play()?.stop();
+        const ended = await timeout(attempt.closed, limits.playCloseMs, deps, signal);
+        if (ended === "timeout") return "Play did not close to start again";
+        await timeout(ended.released, limits.releaseMs, deps, signal);
+        await waitFor(deps, signal, limits.playCloseMs, () => deps.sessionIdle() || null);
+        await waitFor(deps, signal, limits.sceneOpenMs, () => {
+          const editor = deps.viewport(documentId);
+          return !editor || editor.ready() || editor.failed() ? true : null;
+        });
+        attempt = await startPlay(result, deps, signal, limits);
+        // The scene's own load time stays the first's.
+        result.play.ms = loadMs;
+        if (attempt.loaded !== "loaded" || !deps.play()) return "Play did not start again";
+        result.play.status = "loaded";
+        for (const line of (narrowing.commands ?? []).filter((entry) => entry !== PROBE_COMMAND)) result.play.commands.push(await run(line));
+        return null;
+      };
+      result.problems.push(...await soakScene(scene.name, rows, () => deps.play() ?? play, run, () => closedEarly() !== null, restartPlay, deps, signal, limits));
     } else {
       for (const line of featureTestCheckCommands(scene.name, mode)) {
         deps.onProgress?.(`${scene.name}: running ${line}`);
@@ -1959,11 +1978,12 @@ async function checkScene(
     result.play.status = "timeout";
     result.problems.push(`Play did not finish loading in ${seconds(limits.playLoadMs)} (stuck at ${result.play.phase}).`);
   }
-  if (play) result.play.logs = play.problemLogs();
+  if (play) result.play.logs = (deps.play() ?? play).problemLogs();
 
   deps.onProgress?.(`${scene.name}: stopping Play`);
   if (!closedEarly()) deps.play()?.stop();
-  const session = await timeout(closed, limits.playCloseMs, deps, signal);
+  // The last session's: a Soak may have started Play again.
+  const session = await timeout(attempt.closed, limits.playCloseMs, deps, signal);
   if (session === "timeout") {
     result.problems.push(`Play did not close in ${seconds(limits.playCloseMs)}.`);
   } else {
@@ -2014,15 +2034,16 @@ async function readGpuSynthetic(
 function soakScene(
   sceneName: string,
   result: FeatureTestSoakResult,
-  play: PlayProbe,
+  play: () => PlayProbe,
   run: (line: string) => Promise<FeatureTestCheckCommandResult>,
   playClosed: () => boolean,
+  restartPlay: () => Promise<string | null>,
   deps: FeatureTestCheckDeps,
   signal: AbortSignal,
   limits: FeatureTestCheckTimeouts,
 ): Promise<string[]> {
   return runSoak(sceneName, result, {
-    play, deps, run, playClosed,
+    play, deps, run, playClosed, restartPlay,
     sample: async (ms, stop, onRead) => {
       signal.throwIfAborted();
       // Either signal ends the window; only the check's own ends the check.
@@ -2031,18 +2052,18 @@ function soakScene(
       signal.addEventListener("abort", end, { once: true });
       stop.addEventListener("abort", end, { once: true });
       try {
-        const sampled = await sampleWithCounters(play, deps.sampleFrames(ms, window.signal), deps, signal, onRead);
+        const sampled = await sampleWithCounters(play(), deps.sampleFrames(ms, window.signal), deps, signal, onRead);
         return { frames: sampled.frames, cpuMs: sampled.cpu?.median ?? null, passMs: sampled.drawPassMs ?? null };
       } finally {
         signal.removeEventListener("abort", end);
       }
     },
     settle: async () => {
-      if (!await viewDrawsSteadily(play, deps, signal, limits.profileCompileMs)) return `The view did not draw steadily within ${seconds(limits.profileCompileMs)} of the tier change.`;
-      const settled = await settleView(play, deps, signal, limits.profileSettleMs, limits.profileCompileMs);
+      if (!await viewDrawsSteadily(play(), deps, signal, limits.profileCompileMs)) return `The view did not draw steadily within ${seconds(limits.profileCompileMs)} of the tier change.`;
+      const settled = await settleView(play(), deps, signal, limits.profileSettleMs, limits.profileCompileMs);
       return settled.quiet ? null : `Shaders were still first drawn or compiling ${seconds(settled.ms)} after the tier change; the first rows include them.`;
     },
-    gpuSyntheticMs: async () => (await readGpuSynthetic(play, run, deps, signal, limits))?.ms ?? null,
+    gpuSyntheticMs: async () => (await readGpuSynthetic(play(), run, deps, signal, limits))?.ms ?? null,
   });
 }
 

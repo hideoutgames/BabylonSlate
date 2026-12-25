@@ -7,7 +7,7 @@ describe("parseAutomationRequest", () => {
   it("takes a request with every field, and one with only what it needs", () => {
     const full = {
       id: "run-7", check: "soak",
-      options: { breakdownMethod: "water", allScenes: true, soak: { scene: "FT_World", minutes: 20, rowSeconds: 10, quality: "high" } },
+      options: { breakdownMethod: "water", allScenes: true, soak: { scene: "FT_World", minutes: 20, rowSeconds: 10, quality: "high", probes: false, restartPlayAtMinutes: 11 } },
       waitForThermal: { state: "fair", maxMinutes: 5 },
     };
     expect(parse(full)).toEqual({ request: full });
@@ -32,6 +32,7 @@ describe("parseAutomationRequest", () => {
     ["no scene in the list", { id: "a", check: "benchmark", options: { scenes: [] } }, "options.scenes is not a list of 1 to 32 entries"],
     ["two lines in a command", { id: "a", check: "quick", options: { commands: ["a\nb"] } }, "options.commands[0] is not a console line of 1 to 200 characters"],
     ["a soak too long", { id: "a", check: "soak", options: { soak: { minutes: 61 } } }, "options.soak.minutes is not a number from 1 to 60"],
+    ["a text switch", { id: "a", check: "soak", options: { soak: { probes: "off" } } }, "options.soak.probes is not true or false"],
     ["rows too close", { id: "a", check: "soak", options: { soak: { rowSeconds: 9 } } }, "options.soak.rowSeconds is not a number from 10 to 3600"],
     ["a hot target", { id: "a", check: "quick", waitForThermal: { state: "serious", maxMinutes: 5 } }, "waitForThermal.state is not one of nominal, fair"],
     ["no limit to the wait", { id: "a", check: "quick", waitForThermal: { state: "fair" } }, "waitForThermal.maxMinutes is not a number of at least 0"],

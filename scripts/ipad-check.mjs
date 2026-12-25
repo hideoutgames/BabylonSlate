@@ -84,7 +84,7 @@ export function parseCheckArguments(argv, env = {}) {
         check: string, minutes: string, scene: string, quality: string, "row-seconds": string, "breakdown-method": string,
         "all-scenes": { type: "boolean" }, "wait-for-thermal": string, "max-wait-minutes": string, "bundle-id": string,
         device: string, out: string, "timeout-minutes": string, baseline: string, "allow-interrupted": { type: "boolean" },
-        repeat: string, scenes: string, tiers: string, commands: { type: "string", multiple: true },
+        "no-probes": { type: "boolean" }, "restart-play-at": string, repeat: string, scenes: string, tiers: string, commands: { type: "string", multiple: true },
       },
     }));
   } catch (error) {
@@ -93,7 +93,7 @@ export function parseCheckArguments(argv, env = {}) {
   const check = values.check;
   if (!check) throw usage(`--check is required: ${CHECKS.join(", ")}.`);
   oneOf(check, CHECKS, "check");
-  for (const name of ["minutes", "scene", "quality", "row-seconds"]) {
+  for (const name of ["minutes", "scene", "quality", "row-seconds", "no-probes", "restart-play-at"]) {
     if (values[name] !== undefined && check !== "soak") throw usage(`--${name} applies only to --check soak.`);
   }
   for (const name of ["breakdown-method", "all-scenes"]) {
@@ -114,9 +114,12 @@ export function parseCheckArguments(argv, env = {}) {
     ...(values.scene !== undefined && { scene: values.scene }),
     ...(values.minutes !== undefined && { minutes: positive(values.minutes, "minutes") }),
     ...(values["row-seconds"] !== undefined && { rowSeconds: positive(values["row-seconds"], "row-seconds") }),
+    ...(values["no-probes"] && { probes: false }),
+    ...(values["restart-play-at"] !== undefined && { restartPlayAtMinutes: positive(values["restart-play-at"], "restart-play-at") }),
     ...(values.quality !== undefined && { quality: oneOf(values.quality, QUALITIES, "quality") }),
   };
   if (soak.minutes < 1 || soak.minutes > SOAK_MAX_MINUTES) throw usage(`--minutes must be 1 to ${SOAK_MAX_MINUTES}.`);
+  if (soak.restartPlayAtMinutes >= (soak.minutes ?? DEFAULT_SOAK_MINUTES) || soak.restartPlayAtMinutes < 1) throw usage("--restart-play-at must be 1 minute or more, and before the soak ends.");
   if (soak.rowSeconds < SOAK_MIN_ROW_SECONDS) throw usage(`--row-seconds must be ${SOAK_MIN_ROW_SECONDS} or more.`);
   const options = {
     ...(values["breakdown-method"] !== undefined && { breakdownMethod: values["breakdown-method"] }),
@@ -486,6 +489,9 @@ export function soakLines(document) {
   ]);
 }
 
+/** What a soak left out or did besides playing: two unlike ones are never compared as equals. */
+const soakKind = (document) => JSON.stringify(document?.request?.options?.soak ? { probes: document.request.options.soak.probes, restart: document.request.options.soak.restartPlayAtMinutes } : {});
+
 function compareSoaks(before, after) {
   const old = new Map(soakRuns(before).map((soak) => [soak.scene, soak]));
   return soakRuns(after).flatMap((soak) => {
@@ -527,6 +533,7 @@ export function compareRuns(before, after) {
   if (JSON.stringify(narrowing[0]) !== JSON.stringify(narrowing[1])) {
     lines.push(`WARNING: the runs are not alike: the baseline ran ${narrowing[0] ? JSON.stringify(narrowing[0]) : "plain"} and this run ${narrowing[1] ? JSON.stringify(narrowing[1]) : "plain"}.`);
   }
+  if (soakKind(before.document) !== soakKind(after.document)) lines.push(`WARNING: the soaks are not alike: ${soakKind(before.document)} and ${soakKind(after.document)}.`);
   if (modes[0] !== modes[1]) lines.push(`WARNING: the runs are different checks: ${modes[0]} and ${modes[1]}.`);
   // One 5 s sample says little on a device with two speeds: a Benchmark's rows are only ever compared as repeats.
   if (modes[0] === "benchmark" && modes[1] === "benchmark") return [...lines, ...compareBenchmarks([before.document], [after.document])];
@@ -687,12 +694,14 @@ async function runOnce(argv, { env = process.env, connect = connectIPad, log = c
     const hidden = hiddenTimes(document);
     const interrupted = hidden && hidden.length > 0;
     let crashLogs;
-    if (outcome === "crashed" || outcome === "heartbeat-lost") {
+    const stopped = outcome === "crashed" || outcome === "heartbeat-lost";
+    // A Soak that ran to its end too: iOS writes a resource report (`cpu_resource`) about a process it limited.
+    if (stopped || request.check === "soak") {
       // By the iPad's clock, as its log times are.
       const since = Date.parse(status?.startedAt) || 0;
       const copy = () => device.copyCrashLogs(options.bundleId, since, out).catch(() => null);
       crashLogs = await copy();
-      if (!crashLogs?.length) {
+      if (stopped && !crashLogs?.length) {
         await (sleep ?? delay)(CRASH_LOG_WAIT_MS);
         crashLogs = await copy();
       }

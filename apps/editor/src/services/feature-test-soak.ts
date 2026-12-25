@@ -18,6 +18,13 @@ export interface FeatureTestSoakOptions {
   rowSeconds: number;
   /** The tier it plays at; null runs no tier command (the session's own). */
   quality: QualityLevel | null;
+  /**
+   * False leaves out what the soak itself runs on the GPU and CPU: the GPU-busy fences, polled through the whole
+   * soak, and both synthetic loads. To tell a slowdown from what measuring it costs.
+   */
+  probes?: boolean;
+  /** Stops Play and starts it again at the first row past this many minutes, in the same page: a state of Play's ends with it. */
+  restartPlayAtMinutes?: number;
 }
 
 export const FEATURE_TEST_SOAK_DEFAULTS: FeatureTestSoakOptions = { minutes: 15, rowSeconds: 30, quality: null };
@@ -99,13 +106,18 @@ export interface FeatureTestSoakResult {
   /** Play's frame cap (`framecap`), which the soak leaves as it is; null unread. */
   frameCap: number | null;
   rows: FeatureTestSoakRow[];
+  /** When Play was stopped and started again (`restartPlayAtMinutes`), from the start of the soak, and how long it took. */
+  restart?: { atMs: number; ms: number };
   /** Why it stopped before its time; null when it ran to its end (or was cancelled). */
   ended: string | null;
 }
 
 /** What the runner measures a soak with, from its own samplers (`feature-test-check.ts`). */
 export interface FeatureTestSoakTools {
-  play: PlayProbe;
+  /** The session playing now: another after `restartPlay`. */
+  play: () => PlayProbe;
+  /** Stops Play and starts it again in the same page; what went wrong, or null. */
+  restartPlay: () => Promise<string | null>;
   deps: Pick<FeatureTestCheckDeps, "now" | "onProgress" | "cpuSyntheticLoad" | "hostState" | "hostMemory" | "sceneHoldings" | "attributeFrames" | "renderingContextLost">;
   run: (line: string) => Promise<FeatureTestCheckCommandResult>;
   /** Samples frames and the CPU cost for `ms`; `onRead` runs with every half-second reading, and `stop` ends it early. */
@@ -172,33 +184,50 @@ export function soakRowCount(options: Pick<FeatureTestSoakOptions, "minutes" | "
  * probes are expected to take. Returns what failed besides.
  */
 export async function runSoak(sceneName: string, result: FeatureTestSoakResult, tools: FeatureTestSoakTools): Promise<string[]> {
-  const { play, deps, run } = tools;
+  const { deps, run } = tools;
   const { options } = result;
   const problems: string[] = [];
-  const losses = () => play.snapshot().rendering?.presentation?.contextLosses ?? 0;
-  const lossesBefore = losses();
+  const losses = () => tools.play().snapshot().rendering?.presentation?.contextLosses ?? 0;
+  let lossesBefore = losses();
   const stopReason = (): string | null => {
     if (deps.renderingContextLost?.() || losses() > lossesBefore) return "the graphics context was lost";
     return tools.playClosed() ? "Play closed" : null;
   };
   const cap = /(\d+)/.exec((await run("framecap")).output)?.[1];
   result.frameCap = cap ? Number(cap) : null;
-  if (options.quality) {
+  const setQuality = async () => {
+    if (!options.quality) return;
     const line = `quality ${options.quality}`;
     deps.onProgress?.(`${sceneName}: running ${line}`);
     const command = await run(line);
     if (!command.success) problems.push(`Command ${line} failed: ${command.output || "no output"}`);
     const unsettled = await tools.settle();
     if (unsettled) problems.push(unsettled);
-  }
+  };
+  await setQuality();
+  const probes = options.probes !== false;
   const rowMs = options.rowSeconds * 1000;
   const count = soakRowCount(options);
   const started = deps.now();
   let probeMs = 0;
   for (let index = 1; index <= count; index++) {
+    if (options.restartPlayAtMinutes !== undefined && !result.restart && deps.now() - started >= options.restartPlayAtMinutes * 60_000) {
+      deps.onProgress?.(`${sceneName}: starting Play again, before row ${index} of ${count}`);
+      const restartedAt = deps.now();
+      const failure = await tools.restartPlay();
+      result.restart = { atMs: restartedAt - started, ms: deps.now() - restartedAt };
+      if (failure) {
+        result.ended = `${failure} ${soakClock(deps.now() - started)} into the soak`;
+        problems.push(`The soak ended early: ${result.ended}; ${result.rows.length} of ${count} rows were measured.`);
+        return problems;
+      }
+      // A session counts its own losses, and starts at its own tier.
+      lossesBefore = losses();
+      await setQuality();
+    }
     deps.onProgress?.(`${sceneName}: soaking, row ${index} of ${count}`);
     // Restarted per row, so its median is this window's.
-    const gpuBusy = (await run("gpubusy on")).success;
+    const gpuBusy = probes && (await run("gpubusy on")).success;
     const windowMs = Math.max(rowMs / 2, started + index * rowMs - deps.now() - probeMs);
     const stop = new AbortController();
     let ended = stopReason();
@@ -210,7 +239,7 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
     const sampled = ended ? null : await tools.sample(windowMs, stop.signal, () => {
       ended ??= stopReason();
       peakLag = Math.max(peakLag, deps.sceneHoldings?.().changeJournal?.maxLag ?? 0);
-      const thread = play.gameThread?.();
+      const thread = tools.play().gameThread?.();
       if (thread) game.push(thread);
       lastReadAt = deps.now();
       if (!attribution.from && windowStarted + windowMs - lastReadAt <= SOAK_ATTRIBUTION_MS) {
@@ -227,14 +256,14 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
       return problems;
     }
     const atMs = deps.now() - started;
-    const rendering = play.snapshot().rendering;
+    const rendering = tools.play().snapshot().rendering;
     const holdings = deps.sceneHoldings?.();
     const journal = holdings?.changeJournal;
     const memory = await deps.hostMemory?.().catch(() => null) ?? null;
     const device = await deps.hostState?.() ?? null;
     const probesStarted = deps.now();
-    const gpuSyntheticMs = await tools.gpuSyntheticMs();
-    const cpuSyntheticMs = deps.cpuSyntheticLoad?.().minMs ?? null;
+    const gpuSyntheticMs = probes ? await tools.gpuSyntheticMs() : null;
+    const cpuSyntheticMs = probes ? deps.cpuSyntheticLoad?.().minMs ?? null : null;
     probeMs = deps.now() - probesStarted;
     result.rows.push({
       atMs, frames: sampled.frames, cpuMs: sampled.cpuMs, gpuBusyMs: gpuBusy ? rendering?.gpuBusy?.medianMs ?? null : null,
@@ -246,7 +275,7 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
   }
   // The last row's step ends here, so it reaches the crash record too.
   deps.onProgress?.(`${sceneName}: soaked for ${soakClock(deps.now() - started)}`);
-  await run("gpubusy off");
+  if (probes) await run("gpubusy off");
   return problems;
 }
 

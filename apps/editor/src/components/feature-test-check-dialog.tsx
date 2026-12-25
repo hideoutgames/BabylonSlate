@@ -165,6 +165,8 @@ function automatedChoice({ request }: AutomatedRun): CheckChoice {
     soak: {
       minutes: soak?.minutes ?? FEATURE_TEST_SOAK_DEFAULTS.minutes, rowSeconds: soak?.rowSeconds ?? FEATURE_TEST_SOAK_DEFAULTS.rowSeconds,
       quality: soak?.quality ?? FEATURE_TEST_SOAK_DEFAULTS.quality,
+      ...(soak?.probes === false ? { probes: false } : {}),
+      ...(soak?.restartPlayAtMinutes !== undefined ? { restartPlayAtMinutes: soak.restartPlayAtMinutes } : {}),
     },
   };
 }
