@@ -1502,7 +1502,7 @@ export function copyCompiledMaterial(source: CompiledMaterial, options: CopyMate
   materialBuilds.set(material, ready);
   const registerShadowShape = () => { if (graph.cacheableShadowShape && source.buildState === "ready") registerCacheableShadowMaterial(material); };
   registerShadowShape();
-  let builtOnce = source.buildState !== "pending";
+  let builtOnce = nodeMaterialBuilt(built);
   const rebuilt = built.onBuildObservable.add(() => {
     graph.configureSurface(material);
     registerShadowShape();
