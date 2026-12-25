@@ -116,11 +116,11 @@ export async function generateThumbnailBytes(
   if (typeof createImageBitmap !== "function") {
     return null;
   }
-  const copy = source.slice();
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(
-      new Blob([copy], mime ? { type: mime } : undefined),
+      // The Blob copies the bytes it is made from.
+      new Blob([source as Uint8Array<ArrayBuffer>], mime ? { type: mime } : undefined),
     );
   } catch {
     return null;

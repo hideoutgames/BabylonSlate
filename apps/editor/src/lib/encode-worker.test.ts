@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { textureEncodeSize } from "@haptic/assets";
 import workerSource from "../../public/basis/encode-worker.js?raw";
 
-type WorkerReply = { type: string; id?: number; error?: string };
+type WorkerReply = { type: string; id?: number; error?: string; source?: ArrayBuffer; ktx2?: ArrayBuffer; pixels?: number };
 type EncodeSize = { width: number; height: number };
 
 afterEach(() => {
@@ -38,6 +41,7 @@ async function workerEncodeSize(
       setMipGen() {}
       setPerceptual() {}
       setSliceSourceImage(_slice: number, rgba: Uint8Array, width: number, height: number) {
+        // The encoder copies the pixels here; the worker empties its own after.
         encoded.push({ width, height, rgbaBytes: rgba.byteLength });
       }
       encode() {
@@ -74,7 +78,7 @@ async function workerEncodeSize(
       settings: { format: "uastc", quality: 2, generateMipmaps: true, ...settings },
     },
   });
-  await vi.waitFor(() => expect(replies.find((reply) => reply.id === 1)?.type).toBe("encoded"));
+  await vi.waitFor(() => expect(replies.filter((reply) => reply.id === 1).map((reply) => reply.type)).toEqual(["decoded", "encoded"]));
   const { rgbaBytes, ...size } = encoded[0]!;
   return { drawn: drawn[0]!, encoded: size, rgbaBytes };
 }
@@ -111,4 +115,39 @@ describe("Basis encode worker", () => {
       });
     }
   });
+
+  it("gives the same KTX2 for the same pixels with the real encoder, and gives an undecodable source back", async () => {
+    const basis = new URL("../../public/basis/", import.meta.url);
+    const factory = new Function("require", "__dirname", `${readFileSync(new URL("basis_encoder.js", basis), "utf8")};return BASIS;`)(createRequire(import.meta.url), "") as (options: object) => Promise<unknown>;
+    const wasmBinary = readFileSync(new URL("basis_encoder.wasm", basis));
+    const replies: WorkerReply[] = [];
+    const self = { location: { href: "https://editor.test/basis/encode-worker.js" }, postMessage: (message: WorkerReply) => replies.push(message), onmessage: (_event: { data: unknown }) => {} };
+    vi.stubGlobal("self", self);
+    vi.stubGlobal("importScripts", () => undefined);
+    vi.stubGlobal("BASIS", (options: object) => factory({ ...options, wasmBinary }));
+    vi.stubGlobal("createImageBitmap", async () => { throw new Error("not an image"); });
+    vi.stubGlobal("OffscreenCanvas", class {});
+    new Function(workerSource)();
+    self.onmessage({ data: { type: "init" } });
+    await vi.waitFor(() => expect(replies.map((reply) => reply.type)).toEqual(["loaded"]), { timeout: 20_000 });
+
+    // Numbers that do not compress away, as the encoder's input.
+    const rgba = new Uint8Array(64 * 64 * 4);
+    let state = 1;
+    for (let index = 0; index < rgba.length; index++) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      rgba[index] = state >>> 24;
+    }
+    const settings = { format: "uastc", quality: 2, maxDimension: 2048, generateMipmaps: true };
+    self.onmessage({ data: { type: "encode", id: 1, rgba: rgba.buffer, width: 64, height: 64, settings } });
+    const encoded = replies.at(-1)!;
+    expect(encoded).toMatchObject({ type: "encoded", id: 1, pixels: 64 * 64 });
+    expect(createHash("sha256").update(new Uint8Array(encoded.ktx2!)).digest("hex")).toBe("f145a9f2388da1a042d48c4b1b137b3a6e630fa36d5f8772b58a3669149f3ded");
+    // The worker's copy of the pixels is freed before the encode, not after.
+    expect(rgba.byteLength).toBe(0);
+
+    self.onmessage({ data: { type: "encode", id: 2, source: new Uint8Array([4, 5]).buffer, settings } });
+    await vi.waitFor(() => expect(replies.at(-1)).toMatchObject({ type: "decode_unavailable", id: 2 }));
+    expect(new Uint8Array(replies.at(-1)!.source!)).toEqual(new Uint8Array([4, 5]));
+  }, 60_000);
 });

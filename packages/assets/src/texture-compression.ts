@@ -195,6 +195,51 @@ export async function textureEncodeChunkId(
   return ktx2ChunkId(await encodeSettingsHash({ ...rest, ...(keyed ? { blockAlign: keyed } : {}) }));
 }
 
+const MIB = 1024 * 1024;
+/** What a Basis encoder's worker holds beside the texture. */
+const ENCODER_BASE_BYTES = 16 * MIB;
+/** What the encoder holds for each pixel it encodes: its copies of the image and mipmaps, and the blocks. */
+const ENCODER_BYTES_PER_PIXEL = 32;
+
+/** Time for the worker and its wasm to load and the source to decode, however small the texture. */
+const ENCODE_TIMEOUT_BASE_MS = 30_000;
+/** At effort 2; about six times what a fast desktop takes, so a slow computer's encode is not taken for a hung one. */
+const ENCODE_TIMEOUT_MS_PER_PIXEL = 0.02;
+/** How the encoder's time grows with its effort (`quality` 0 to 3), against effort 2. */
+const ENCODE_EFFORT_TIME = [0.1, 0.35, 1, 3] as const;
+
+/** What an encode may take: `EncodeQueue` admits jobs by the bytes and ends one that passes the time. */
+export interface TextureEncodeCost {
+  /** Held while the source is read, decoded at its full size and drawn at the encoded size. */
+  decodeBytes: number;
+  /** Held from then to the end of the encode. */
+  encodeBytes: number;
+  /** An encode running this long is hung. */
+  timeoutMs: number;
+}
+
+/**
+ * Estimates, measured with the vendored encoder. A source of unknown size counts as one that fills
+ * `settings.maxDimension`.
+ */
+export function textureEncodeCost(
+  settings: TextureEncodeSettings,
+  source: { width: number; height: number } | null | undefined,
+  sourceBytes = 0,
+): TextureEncodeCost {
+  const { width, height } = source ?? { width: settings.maxDimension, height: settings.maxDimension };
+  const encoded = textureEncodeSize(width, height, settings);
+  const pixels = encoded.width * encoded.height;
+  const effort = ENCODE_EFFORT_TIME[Math.max(0, Math.min(3, Math.trunc(settings.quality)))] ?? 1;
+  return {
+    // The decoded image, then the canvas and the pixels read from it.
+    decodeBytes: sourceBytes + 4 * width * height + 8 * pixels,
+    encodeBytes: ENCODER_BASE_BYTES + ENCODER_BYTES_PER_PIXEL * pixels,
+    // Mipmaps add a third to the pixels.
+    timeoutMs: ENCODE_TIMEOUT_BASE_MS + ENCODE_TIMEOUT_MS_PER_PIXEL * effort * pixels * (settings.generateMipmaps ? 4 / 3 : 1),
+  };
+}
+
 /**
  * Stub encoder for unit tests and hosts without Basis wasm yet. Writes a
  * recognizable marker payload; the real import Worker swaps this for Basis

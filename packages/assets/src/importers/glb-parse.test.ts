@@ -622,7 +622,8 @@ describe("parseGlbForBrowse", () => {
     expect(browse!.images).toHaveLength(1);
     expect(browse!.images[0]!.bytes.byteLength).toBe(png.byteLength);
     expect(browse!.images[0]!.bytes).toEqual(png);
-    expect(browse!.images[0]!.bytes.buffer).not.toBe(split!.bin.buffer);
+    // A view of the file, not a copy of each image.
+    expect(browse!.images[0]!.bytes.buffer).toBe(split!.bin.buffer);
     expect(browse!.rigKind).toBe("none");
   });
 

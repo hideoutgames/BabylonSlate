@@ -26,6 +26,37 @@ export function createLimiter(limit: number): <T>(task: () => Promise<T>) => Pro
 }
 
 /**
+ * Shares `limit` bytes between tasks: resolves, in the order asked, once `bytes` more fit beside those held, or none
+ * are held (a task over the limit runs alone). Call the returned function, any number of times, to give them back.
+ */
+export function createByteBudget(limit: number): (bytes: number) => Promise<() => void> {
+  let held = 0;
+  const waiting: Array<{ bytes: number; admit: () => void }> = [];
+  const pump = () => {
+    while (waiting.length > 0 && (held === 0 || held + waiting[0]!.bytes <= limit)) {
+      const { bytes, admit } = waiting.shift()!;
+      held += bytes;
+      admit();
+    }
+  };
+  return (bytes) => new Promise((resolve) => {
+    waiting.push({
+      bytes,
+      admit: () => {
+        let given = false;
+        resolve(() => {
+          if (given) return;
+          given = true;
+          held -= bytes;
+          pump();
+        });
+      },
+    });
+    pump();
+  });
+}
+
+/**
  * Map `items` with at most `limit` tasks in flight, in item order. Results keep
  * item order. After a failure no further task starts; the tasks already running
  * settle, and the failure of the lowest item index is thrown. That is the error a

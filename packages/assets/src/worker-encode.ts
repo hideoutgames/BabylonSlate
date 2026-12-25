@@ -7,9 +7,16 @@ import {
   type RgbaEncodeRequest,
   type SourceEncodeRequest,
 } from "./encode-worker-protocol";
+import { releaseBytes, takeBuffer } from "./bytes";
 import { isStraightAlphaPng } from "./straight-alpha-png";
 import type { StraightAlphaDecodeRequest } from "./straight-alpha-worker";
 import type { TextureEncodeSettings } from "./texture-compression";
+
+/**
+ * An encode of this many pixels ends its worker, whatever `recycleAfter` says: a wasm heap never shrinks, and this one
+ * grew past 60 MB. A new worker starts in a fraction of what such an encode takes.
+ */
+const LARGE_ENCODE_PIXELS = 2048 * 1024;
 
 export interface WorkerEncodeOptions {
   /** Absolute or site-root URL to encode-worker.js (default `/basis/encode-worker.js`). */
@@ -20,12 +27,15 @@ export interface WorkerEncodeOptions {
   decodeStraightAlpha?: (request: StraightAlphaDecodeRequest, signal: AbortSignal) => Promise<DecodedRgbaImage>;
 }
 
+interface EncodedByWorker { ktx2: Uint8Array; wallMs: number; pixels: number }
+
 interface PendingEncode {
-  resolve: (value: { ktx2: Uint8Array; wallMs: number }) => void;
+  resolve: (value: EncodedByWorker) => void;
   reject: (error: unknown) => void;
-  source: Uint8Array;
   settings: TextureEncodeSettings;
   mime?: string;
+  /** See `EncodeFn`'s `onDecoded`. */
+  onDecoded?: () => void;
   /** Ends the source's `decodeStraightAlpha`, when it has one. */
   decoding?: AbortController;
 }
@@ -36,6 +46,7 @@ interface PendingEncode {
  * to main-thread Image.decode when the worker reports decode_unavailable.
  * A PNG with transparency is decoded beside it and handed over as pixels: the
  * worker's canvas would turn the colour of its transparent texels black.
+ * Neither the source nor the pixels stay on this thread while the worker encodes.
  */
 export function createWorkerEncodeFn(
   options: WorkerEncodeOptions = {},
@@ -64,12 +75,11 @@ export function createWorkerEncodeFn(
     ready = null;
   };
 
-  const postSourceEncode = (id: number, job: PendingEncode) => {
-    const sourceCopy = job.source.slice();
+  const postSourceEncode = (id: number, job: PendingEncode, source: Uint8Array) => {
     const message: SourceEncodeRequest = {
       type: "encode",
       id,
-      source: sourceCopy.buffer,
+      source: takeBuffer(source),
       mime: job.mime,
       settings: job.settings,
     };
@@ -79,27 +89,28 @@ export function createWorkerEncodeFn(
   const postRgbaEncode = (
     id: number,
     decoded: { rgba: Uint8Array; width: number; height: number },
-    settings: TextureEncodeSettings,
+    { settings, onDecoded }: PendingEncode,
   ) => {
-    const rgbaCopy = decoded.rgba.slice();
+    const rgba = takeBuffer(decoded.rgba);
     const message: RgbaEncodeRequest = {
       type: "encode",
       id,
-      rgba: rgbaCopy.buffer,
+      rgba,
       width: decoded.width,
       height: decoded.height,
       settings,
     };
-    worker!.postMessage(message, [rgbaCopy.buffer]);
+    worker!.postMessage(message, [rgba]);
+    onDecoded?.();
   };
 
-  const fallbackDecode = (id: number, job: PendingEncode) => {
-    void decodeSourceToRgba(job.source, job.settings.maxDimension, job.mime, {
+  const fallbackDecode = (id: number, job: PendingEncode, source: Uint8Array) => {
+    void decodeSourceToRgba(source, job.settings.maxDimension, job.mime, {
       blockAlign: job.settings.blockAlign,
     })
       .then((decoded) => {
         if (!pending.has(id) || !worker) return;
-        postRgbaEncode(id, decoded, job.settings);
+        postRgbaEncode(id, decoded, job);
       })
       .catch((error) => {
         const entry = pending.get(id);
@@ -110,16 +121,17 @@ export function createWorkerEncodeFn(
   };
 
   /** Decode a PNG with transparency as it is stored, then encode its pixels; any failure leaves the file to the worker. */
-  const postStraightAlphaEncode = async (id: number, job: PendingEncode) => {
-    const { source, settings, mime } = job;
+  const postStraightAlphaEncode = async (id: number, job: PendingEncode, source: Uint8Array) => {
+    const { settings, mime } = job;
     const { maxDimension, blockAlign } = settings;
     const { signal } = job.decoding = new AbortController();
     let decoded = await options.decodeStraightAlpha?.({ source, mime, maxDimension, blockAlign }, signal).catch(() => null);
     if (!decoded && !signal.aborted) decoded = await decodeSourceToRgba(source, maxDimension, mime, { blockAlign, straightAlpha: true }).catch(() => null);
     // A job that ended meanwhile was already rejected.
     if (!pending.has(id) || !worker) return;
-    if (decoded) postRgbaEncode(id, decoded, settings);
-    else postSourceEncode(id, job);
+    if (!decoded) return postSourceEncode(id, job, source);
+    releaseBytes(source);
+    postRgbaEncode(id, decoded, job);
   };
 
   const ensureWorker = (): Promise<void> => {
@@ -146,13 +158,18 @@ export function createWorkerEncodeFn(
           entry.resolve({
             ktx2: new Uint8Array(msg.ktx2!),
             wallMs: msg.wallMs ?? 0,
+            pixels: msg.pixels,
           });
           return;
         }
         if (msg.type === ENCODE_WORKER_DECODE_UNAVAILABLE && msg.id != null) {
           const entry = pending.get(msg.id);
           if (!entry) return;
-          fallbackDecode(msg.id, entry);
+          fallbackDecode(msg.id, entry, new Uint8Array(msg.source));
+          return;
+        }
+        if (msg.type === "decoded") {
+          pending.get(msg.id)?.onDecoded?.();
           return;
         }
         if (msg.type === "error" && msg.id != null) {
@@ -174,9 +191,9 @@ export function createWorkerEncodeFn(
     return ready;
   };
 
-  const maybeRecycle = async () => {
+  const maybeRecycle = async (pixels: number) => {
     completed += 1;
-    if (completed < recycleAfter || !worker) return;
+    if ((completed < recycleAfter && pixels < LARGE_ENCODE_PIXELS) || !worker) return;
     if (pending.size > 0) return;
     completed = 0;
     recycled += 1;
@@ -190,6 +207,7 @@ export function createWorkerEncodeFn(
     settings: TextureEncodeSettings,
     mime?: string,
     signal?: AbortSignal,
+    onDecoded?: () => void,
   ) => {
     signal?.throwIfAborted();
     // An init that never loads (a stalled wasm fetch) is torn down on abort,
@@ -212,23 +230,23 @@ export function createWorkerEncodeFn(
     };
     signal?.addEventListener("abort", abort, { once: true });
     try {
-      const result = await new Promise<{ ktx2: Uint8Array; wallMs: number }>(
+      const { pixels, ...result } = await new Promise<EncodedByWorker>(
         (resolve, reject) => {
           const job: PendingEncode = {
             resolve,
             reject,
-            source,
             settings,
             mime,
+            onDecoded,
           };
           pending.set(id, job);
           if (isStraightAlphaPng(source)) {
-            postStraightAlphaEncode(id, job).catch((error: unknown) => { if (pending.delete(id)) reject(error); });
+            postStraightAlphaEncode(id, job, source).catch((error: unknown) => { if (pending.delete(id)) reject(error); });
           }
-          else postSourceEncode(id, job);
+          else postSourceEncode(id, job, source);
         },
       );
-      await maybeRecycle();
+      await maybeRecycle(pixels);
       return result;
     } finally {
       signal?.removeEventListener("abort", abort);

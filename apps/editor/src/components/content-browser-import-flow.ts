@@ -24,9 +24,10 @@ import {
 import { convertObjImportBatch } from "@haptic/render/convert-obj-to-glb";
 import { convertStlImportBatch } from "@haptic/render/convert-stl-to-glb";
 import { convertFbxImportBatch } from "@haptic/render/fbx-import";
-import { createAppSettingsStore, isMobilePlatform, pickImportFiles } from "@haptic/vfs";
+import { createAppSettingsStore, isMobilePlatform, pickFiles, type PickedFile } from "@haptic/vfs";
 import { DEFAULT_MSDF_ATLAS_OPTIONS } from "@haptic/assets/msdf-atlas-options";
 import { generateAndAttachMsdfAtlas, msdfAtlasWriteBlocker, msdfGenerationBlocker, msdfProgressFraction } from "../lib/font-msdf-atlas";
+import { readImportFiles, type ImportFileReads } from "../lib/import-file-reads";
 import type { LockLookup } from "../lib/locked-writes";
 import type { useDocumentActions } from "../context/document-context";
 import type { useOptionalPlay } from "../context/play-context";
@@ -293,12 +294,12 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
    * Before anything is written (ZIP folders included), the batch's `.hasset`
    * files are read for Execute Script; when any holds some, one dialog
    * lists them, and Cancel ends the import as a cancel does.
+   *
+   * A file left on disk (`readImportFiles`) is read when its turn comes, and
+   * every file's bytes are emptied once it is imported.
    */
   const importPickedFiles = useCallback(
-    async (
-      files: Array<{ name: string; bytes: Uint8Array }>,
-      controller: AbortController = new AbortController(),
-    ) => {
+    async ({ files, read }: ImportFileReads, controller: AbortController) => {
       if (!assetRegistry || !files.length || selectedRoot.readOnly || importRunningRef.current) return;
       importRunningRef.current = true;
       try {
@@ -364,6 +365,9 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                 ? await createAppSettingsStore().load()
                 : { modelImportDefaultScale: undefined, hdrImportFaceSize: undefined, fontImportGenerateMsdf: false };
               const createdFonts: string[] = [];
+              const importedMsdfFamilies = new Set(queue
+                .filter(({ file }) => isMsdfJsonFile(file.name, file.bytes))
+                .map(({ file }) => fontFamilyFromRepresentationFileName(file.name).toLowerCase()));
               const links = createImportLinks(queue.map(({ file }) => file.name));
               for (let index = 0; index < queue.length; index += 1) {
                 signal.throwIfAborted();
@@ -376,8 +380,9 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                     // Folders inside a ZIP are named by the file-name rule folders follow.
                     joinFolder(selectedRoot.relative, path.slice(0, Math.max(0, slash)).split("/").filter(Boolean).map(safeFolderName).join("/")),
                     path.slice(slash + 1),
-                    file.bytes,
+                    await read(file.bytes),
                     {
+                      ownsBytes: true,
                       modelImportScale: modelImportDefaultScale,
                       hdrFaceSize: hdrImportFaceSize,
                       nearestTextures,
@@ -416,9 +421,6 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                 }
               }
               if (fontImportGenerateMsdf && createdFonts.length > 0) {
-                const importedMsdfFamilies = new Set(queue
-                  .filter(({ file }) => isMsdfJsonFile(file.name, file.bytes))
-                  .map(({ file }) => fontFamilyFromRepresentationFileName(file.name).toLowerCase()));
                 await generateImportedFontAtlases(assetRegistry, createdFonts, importedMsdfFamilies, {
                   sourceControl,
                   signal,
@@ -464,49 +466,22 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
     [assetRegistry, existingFolderPaths, nearestTextures, play, refreshAssetRegistry, reviewExecuteScript, selectedRoot, setBusy, setImportErrors, sourceControl, updateImportProgress],
   );
 
-  const handleImport = useCallback(async () => {
-    if (isMobilePlatform()) {
-      try {
-        const files = await pickImportFiles({
-          multiple: true,
-          accept: pickerImportAccept(),
-        });
-        await importPickedFiles(files);
-      } catch (err) {
-        setImportErrors([
-          err instanceof Error ? err.message : String(err),
-        ]);
-      }
-      return;
-    }
-    importInputRef.current?.click();
-  }, [importPickedFiles, setImportErrors]);
-
-  const handleImportInputChange = useCallback(
-    async (fileList: FileList | null) => {
-      if (!fileList?.length || busy) return;
+  const importFromDisk = useCallback(
+    async (picked: readonly PickedFile[]) => {
+      if (!picked.length || busy) return;
       const controller = new AbortController();
       importAbortRef.current = controller;
       setBusy(true);
       setImportErrors(null);
-      let readingName: string | null = null;
       try {
-        const selected = Array.from(fileList);
-        const files: Array<{ name: string; bytes: Uint8Array }> = [];
-        for (const file of selected) {
-          controller.signal.throwIfAborted();
-          readingName = file.name;
-          updateImportProgress(controller.signal, { phase: `Reading ${file.name}`, completed: files.length, total: selected.length, fraction: null });
-          files.push({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
-        }
-        readingName = null;
+        const reads = await readImportFiles(picked, {
+          signal: controller.signal,
+          onRead: (name, index) => updateImportProgress(controller.signal, { phase: `Reading ${name}`, completed: index, total: picked.length, fraction: null }),
+        });
         controller.signal.throwIfAborted();
-        await importPickedFiles(files, controller);
+        await importPickedFiles(reads, controller);
       } catch (error) {
-        if (!controller.signal.aborted) {
-          const message = error instanceof Error ? error.message : String(error);
-          setImportErrors([readingName ? `${readingName}: ${message}` : message]);
-        }
+        if (!controller.signal.aborted) setImportErrors([errorMessage(error)]);
       } finally {
         if (importAbortRef.current === controller) importAbortRef.current = null;
         setImportProgress(null);
@@ -514,6 +489,26 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
       }
     },
     [busy, importPickedFiles, setBusy, setImportErrors, updateImportProgress],
+  );
+
+  const handleImport = useCallback(async () => {
+    if (isMobilePlatform()) {
+      try {
+        await importFromDisk(await pickFiles({
+          multiple: true,
+          accept: pickerImportAccept(),
+        }));
+      } catch (err) {
+        setImportErrors([errorMessage(err)]);
+      }
+      return;
+    }
+    importInputRef.current?.click();
+  }, [importFromDisk, setImportErrors]);
+
+  const handleImportInputChange = useCallback(
+    (fileList: FileList | null) => importFromDisk(Array.from(fileList ?? [], (file) => ({ name: file.name, file }))),
+    [importFromDisk],
   );
 
   const progressDialogProps: ImportProgressDialogProps = {

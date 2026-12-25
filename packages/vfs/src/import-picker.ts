@@ -5,6 +5,12 @@ export interface PickedImportFile {
   bytes: Uint8Array;
 }
 
+/** A picked file that is still on disk (`readPickedFile`). */
+export interface PickedFile {
+  name: string;
+  file: Blob;
+}
+
 /**
  * The `accept` a file input should use on this host. iOS and iPadOS turn each
  * extension into a system file type and grey out files of an extension with
@@ -24,16 +30,24 @@ export interface PickImportFilesOptions {
   maxTotalBytes?: number;
 }
 
+/** Picks files (`pickFiles`) and reads them all. */
+export async function pickImportFiles(options: PickImportFilesOptions = {}): Promise<PickedImportFile[]> {
+  const picked: PickedImportFile[] = [];
+  for (const { name, file } of await pickFiles(options)) picked.push({ name, bytes: await readPickedFile(file) });
+  return picked;
+}
+
 /**
- * Host-agnostic import picker (engineplan P2 Content Browser).
+ * Host-agnostic import picker (engineplan P2 Content Browser), which reads
+ * nothing: a caller that needs one file at a time reads each when it does.
  * UI must call this instead of Capacitor plugins or ad-hoc file inputs.
  *
  * Every host uses a hidden `<input type="file">`; on iOS, WKWebView presents
  * the system document picker for it.
  */
-export function pickImportFiles(
+export function pickFiles(
   options: PickImportFilesOptions = {},
-): Promise<PickedImportFile[]> {
+): Promise<PickedFile[]> {
   if (typeof document === "undefined") {
     return Promise.resolve([]);
   }
@@ -52,7 +66,7 @@ export function pickImportFiles(
     };
 
     let settled = false;
-    const finish = (picked: PickedImportFile[]) => {
+    const finish = (picked: PickedFile[]) => {
       if (settled) return;
       settled = true;
       cleanup();
@@ -60,7 +74,7 @@ export function pickImportFiles(
     };
 
     input.addEventListener("change", () => {
-      void (async () => {
+      try {
         const list = input.files;
         if (!list?.length) {
           finish([]);
@@ -72,22 +86,18 @@ export function pickImportFiles(
             options.maxTotalBytes
         )
           throw new Error("Selected files exceed the import size limit.");
-        const picked: PickedImportFile[] = [];
-        for (const file of Array.from(list)) {
-          picked.push({
-            name: options.directory
-              ? file.webkitRelativePath || file.name
-              : file.name,
-            bytes: await readFileBytes(file),
-          });
-        }
-        finish(picked);
-      })().catch((error: unknown) => {
+        finish(Array.from(list, (file) => ({
+          name: options.directory
+            ? file.webkitRelativePath || file.name
+            : file.name,
+          file,
+        })));
+      } catch (error) {
         if (settled) return;
         settled = true;
         cleanup();
         reject(error);
-      });
+      }
     });
 
     input.addEventListener("cancel", () => {
@@ -104,12 +114,12 @@ export function pickImportFiles(
   });
 }
 
-async function readFileBytes(file: File): Promise<Uint8Array> {
+export async function readPickedFile(file: Blob): Promise<Uint8Array> {
   if (typeof file.arrayBuffer === "function") {
     return new Uint8Array(await file.arrayBuffer());
   }
   // jsdom File stubs may only expose a raw buffer via the constructor bits.
-  const anyFile = file as File & { _buffer?: Uint8Array; buffer?: ArrayBuffer };
+  const anyFile = file as Blob & { _buffer?: Uint8Array; buffer?: ArrayBuffer };
   if (anyFile._buffer) return new Uint8Array(anyFile._buffer);
   if (anyFile.buffer) return new Uint8Array(anyFile.buffer);
   return new Uint8Array(await new Response(file).arrayBuffer());
