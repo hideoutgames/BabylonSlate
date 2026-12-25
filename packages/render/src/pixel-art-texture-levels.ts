@@ -10,7 +10,7 @@ import type { InternalTexture } from "@babylonjs/core/Materials/Textures/interna
  * and its shapes are finer than a level's texels, the mean of their alpha falls under a Material's cutoff and the whole
  * shape is clipped, so foliage, fences and grates vanish with distance; and the mean of a shape's color with the color
  * stored under its holes darkens what is left. `cutoutMipLevels` builds such a texture's levels itself: color is the
- * mean of the texels that are there, weighted by their alpha, and each level's alpha is scaled so that as much of it
+ * mean of the texels that are there, weighted by their alpha, and each level's alpha is set so that as much of it
  * passes a cutoff of one half as of the image itself.
  */
 
@@ -58,29 +58,40 @@ export function cutoutMipLevels(base: Uint8Array, width: number, height: number)
       level[to + 2] = Math.round(alpha ? blue / alpha : plainBlue / 4);
       level[to + 3] = Math.round(alpha / 4);
     }
-    // The next level is the mean of this one as it is, not as its alpha is scaled for the cutoff.
-    levels.push(cutout ? coverageKept(level, coverage) : level);
+    // The next level is the mean of this one as it is, not as its alpha is set for the cutoff.
+    levels.push(cutout ? coverageKept(level, levelWidth, coverage) : level);
     source = level; sourceWidth = levelWidth; sourceHeight = levelHeight;
   }
   return levels;
 }
 
-/** `level` with its alpha scaled so that at least `coverage` of its texels are there, and as few more as its values allow. */
-function coverageKept(level: Uint8Array, coverage: number): Uint8Array {
+/** A 4 x 4 ordered pattern, 0 to 15: among texels alike in alpha, the order in which they are there. */
+const ORDER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+/**
+ * `level` with as many texels there as `coverage` of it, and no more than its values allow: the ones with the most
+ * alpha, and among texels alike in alpha the ones the ordered pattern takes first, so a level too coarse to tell a
+ * shape from a hole shows the image's share of it as a steady pattern, not all of it or none. A texel there has at
+ * least the cutoff's alpha, every other less; a texel that holds nothing is never there.
+ */
+function coverageKept(level: Uint8Array, width: number, coverage: number): Uint8Array {
   const texels = level.length / 4;
-  const counts = new Uint32Array(256);
-  for (let at = 3; at < level.length; at += 4) counts[level[at]!]!++;
-  // The highest alpha from which enough texels are there.
-  let from = 255, reached = 0;
-  for (; from > 1; from--) {
+  const wanted = Math.ceil(coverage * texels - 1e-6);
+  const rank = (index: number) => level[index * 4 + 3]! * 16 + ORDER[(Math.floor(index / width) & 3) * 4 + (index % width & 3)]!;
+  const counts = new Uint32Array(256 * 16);
+  for (let index = 0; index < texels; index++) counts[rank(index)]!++;
+  // The lowest rank that is there: from the highest down, until enough are.
+  let from = counts.length - 1, reached = 0;
+  for (; from > 16; from--) {
     reached += counts[from]!;
-    if (reached >= coverage * texels) break;
+    if (reached >= wanted) break;
   }
-  if (!coverage || from === CUTOFF) return level;
-  const scale = (CUTOFF - 0.5) / (from - 0.5);
-  const scaled = level.slice();
-  for (let at = 3; at < scaled.length; at += 4) scaled[at] = Math.min(255, Math.round(scaled[at]! * scale));
-  return scaled;
+  const kept = level.slice();
+  for (let index = 0; index < texels; index++) {
+    const at = index * 4 + 3;
+    kept[at] = wanted > 0 && rank(index) >= from ? Math.max(CUTOFF, kept[at]!) : Math.min(CUTOFF - 1, kept[at]!);
+  }
+  return kept;
 }
 
 type GlEngine = AbstractEngine & {

@@ -26,12 +26,12 @@ describe("a cut-out texture's mip levels", () => {
     expect(kept(dots)).toBeCloseTo(0.375, 5);
     const levels = cutoutMipLevels(dots, 16, 16)!;
     expect(levels.map((level) => level.length / 4)).toEqual([64, 16, 4, 1]);
-    // Every level keeps at least the image's share: none is clipped away.
-    for (const level of levels) expect(kept(level)).toBeGreaterThanOrEqual(0.375);
-    // The first still tells a shape's texels from a hole's.
-    expect(kept(levels[0]!)).toBe(0.5);
-    // The second is the blocks' mean, 96, raised to the cutoff.
-    expect(levels[1]![3]).toBe(128);
+    // Every level keeps the image's share, to the texel: none is clipped away, and none fills in. The first holds
+    // texels that are whole shape, then half shape; from the second on every texel is the blocks' mean, and the ordered
+    // pattern says which are there.
+    expect(levels.map(kept)).toEqual([0.375, 0.375, 0.5, 1]);
+    // What is not there keeps its own alpha, under the cutoff.
+    expect(levels[1]![3]).toBe(96);
     // A dot's color, not darkened by what lies under the holes beside it.
     for (const level of levels) for (let at = 0; at < level.length; at += 4) {
       if (level[at + 3]! < 128) continue;
@@ -39,13 +39,14 @@ describe("a cut-out texture's mip levels", () => {
     }
   });
 
-  it("clips what the image clips: a level never shows more than it must", () => {
+  it("shows no more of a level than of the image, down to its last texel, and never a texel that holds nothing", () => {
     // One texel in sixteen is there.
     const sparse = image(8, 8, (x, y) => (x % 4 === 0 && y % 4 === 0 ? [200, 200, 200, 255] : [0, 0, 0, 0]));
-    const [half, quarter] = cutoutMipLevels(sparse, 8, 8)!;
-    // A quarter of the half-size level holds a texel that was there; that is as few as its values allow.
-    expect(kept(half!)).toBeCloseTo(0.25, 5);
-    expect(kept(quarter!)).toBe(1);
+    const levels = cutoutMipLevels(sparse, 8, 8)!;
+    // One of sixteen, one of four, then the one texel left.
+    expect(levels.map(kept)).toEqual([0.0625, 0.25, 1]);
+    const empty = image(4, 4, () => [0, 0, 0, 0]);
+    for (const level of cutoutMipLevels(empty, 4, 4)!) expect(kept(level)).toBe(0);
   });
 
   it("keeps the plain means of an image drawn blended, weighting its color by what is there", () => {
