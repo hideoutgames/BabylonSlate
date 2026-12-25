@@ -27,6 +27,7 @@ import { beginManagedRenderAllocation, type ManagedRenderLease } from "./managed
 import { hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { autoLodLevelMesh, isAutoLodMaster } from "./model-lod";
 import { retireOwnedEffect } from "./owned-effect-retirement";
+import { NodeTable } from "./node-table";
 import { isSmoothNormalShadowCaster } from "./shadow-bias";
 import type { CasterChanges } from "./shadow-caster-list";
 
@@ -165,8 +166,8 @@ type GeometryRange = {
 type Draw = { slot: number; part: SubMesh };
 
 type Caster = {
-  /** Whose entry it is: a mesh carries its entry (`entryOf`), and another Scene's or a later owner's is not this one's. */
-  readonly owner: object;
+  /** Whose entry it is (`entryOf`). */
+  readonly mesh: AbstractMesh;
   /** The walked frame that last asked the entry (`RetainedShadowCasters.beginFrame`), and whether its layers list it. */
   seen: number;
   listed: boolean;
@@ -197,12 +198,6 @@ type Caster = {
   group: number;
   uneven: boolean;
 };
-
-/**
- * A mesh's entry, on the mesh: every map layer asks each caster it lists for it, and the frame each caster that moved,
- * where a Map would hash each mesh.
- */
-type Described = { _hapticRetainedCaster?: Caster };
 
 type Layer = {
   /** Per cull state, the slots listed. */
@@ -265,6 +260,8 @@ export class RetainedShadowCasters {
   private readonly engine: ThinEngine;
   private readonly state: (mesh: AbstractMesh) => RetainedCasterState | undefined;
   private readonly casters = new Map<AbstractMesh, Caster>();
+  /** The same entries, for every map layer to ask of each caster it lists, and the frame of each that moved. */
+  private readonly entries = new NodeTable<Caster>();
   /** Indexed geometries' ranges, and those of geometries a mesh draws without indices (its vertices in order). */
   private readonly geometries = new Map<Geometry, GeometryRange>();
   private readonly unindexed = new Map<Geometry, GeometryRange>();
@@ -442,8 +439,8 @@ export class RetainedShadowCasters {
   }
 
   private entryOf(mesh: AbstractMesh): Caster | undefined {
-    const entry = (mesh as Described)._hapticRetainedCaster;
-    return entry?.owner === this ? entry : undefined;
+    const entry = this.entries.get(mesh);
+    return entry?.mesh === mesh ? entry : undefined;
   }
 
   /** The walked frame (`beginFrame`) while the Scene's frame it began in lasts, else 0. */
@@ -626,7 +623,7 @@ export class RetainedShadowCasters {
     const caster = this.casters.get(mesh);
     if (!caster) return;
     this.casters.delete(mesh);
-    (mesh as Described)._hapticRetainedCaster = undefined;
+    this.entries.set(mesh, undefined);
     this.freeDraws(caster);
     if (caster.range) this.leave(caster.range);
     caster.range = null;
@@ -656,7 +653,7 @@ export class RetainedShadowCasters {
     this.current = null;
     this.engine.onContextRestoredObservable.remove(this.restored);
     this.scene.onAfterRenderObservable.remove(this.frameEnd);
-    for (const mesh of this.casters.keys()) (mesh as Described)._hapticRetainedCaster = undefined;
+    this.entries.clear();
     this.casters.clear();
     this.sourceLodCounts.clear();
     this.countedSource = null;
@@ -695,11 +692,11 @@ export class RetainedShadowCasters {
     if (caster && caster.revision === state.revision && caster.levels === levels && caster.level === level) return caster.draws.length ? caster : null;
     if (!caster) {
       caster = {
-        owner: this, seen: 0, listed: false, resolved: false, revision: -1, drawRevision: -1, levels: 0, level: 0, source: null, range: null, draws: [], world: null, worldFlag: -1, stamp: -1, inOrder: false, culling: 0, side: 0,
+        mesh, seen: 0, listed: false, resolved: false, revision: -1, drawRevision: -1, levels: 0, level: 0, source: null, range: null, draws: [], world: null, worldFlag: -1, stamp: -1, inOrder: false, culling: 0, side: 0,
         group: 0, uneven: false,
       };
       this.casters.set(mesh, caster);
-      (mesh as Described)._hapticRetainedCaster = caster;
+      this.entries.set(mesh, caster);
     }
     caster.revision = state.revision;
     caster.drawRevision = state.drawRevision ?? -1;
