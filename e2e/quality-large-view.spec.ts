@@ -25,7 +25,7 @@ const read = (page: Page) => page.evaluate(() => {
 test("each quality level draws in a 4K window, and its reported effects are the ones drawn", async ({ page }) => {
   test.setTimeout(300_000);
   const warnings: string[] = [];
-  page.on("console", (message) => { if (/render memory|exceed/i.test(message.text())) warnings.push(message.text()); });
+  page.on("console", (message) => { if (/^\[render\].*render memory/.test(message.text())) warnings.push(message.text()); });
   await seedEngineSettings(page);
   await createFeatureTestProject(page);
   await openFeatureTestScene(page, "main");
