@@ -3,6 +3,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { noteRenderChange } from "./render-change-journal";
 import { hasDeformingShadowBounds } from "./shadow-mesh-policy";
+import type { RetainedCasterState } from "./shadow-retained-casters";
 import { worldBounds } from "./world-bounds";
 
 const distanceCulled = new WeakSet<AbstractMesh>();
@@ -43,7 +44,7 @@ export interface WalkedCaster {
 /** The caster walk's changes (`ShadowMapRefresh`), from which `prepare` reads only the casters that changed. */
 export interface CasterChanges {
   changeCursor(): number;
-  forEachChangeSince(cursor: number, visit: (mesh: AbstractMesh, removed: boolean) => void): boolean;
+  forEachChangeSince(cursor: number, visit: (mesh: AbstractMesh, removed: boolean, state?: WalkedCaster & RetainedCasterState) => void): boolean;
   stageCheck(): "verify" | "heal" | null;
   noteStageMiss(kind: string, count?: number): void;
   noteStale(kind: string, count: number): void;
@@ -86,12 +87,13 @@ export class ShadowCasterList {
   private changedWalked: ((mesh: AbstractMesh) => WalkedCaster | undefined) | undefined;
   private changedReads = 0;
   /** Reads a caster the walk changed or `add` added (`prepare`), made once: a frame's `prepare` makes no function. */
-  private readonly readChanged = (mesh: AbstractMesh): void => {
+  private readonly readChanged = (mesh: AbstractMesh, _removed: boolean, state?: WalkedCaster): void => {
     const place = this.places.get(mesh);
     if (place === undefined) return;
-    this.read(place, this.changedWalked);
+    this.read(place, state ?? this.changedWalked?.(mesh));
     this.changedReads++;
   };
+  private readonly readAdded = (mesh: AbstractMesh): void => this.readChanged(mesh, false);
 
   add(mesh: AbstractMesh): void {
     if (this.places.has(mesh)) return;
@@ -158,13 +160,13 @@ export class ShadowCasterList {
       this.changedReads = 0;
       kept = changes!.forEachChangeSince(this.cursor, this.readChanged);
       if (kept) {
-        this.added.forEach(this.readChanged);
+        this.added.forEach(this.readAdded);
         changes!.noteStage("prepared", this.changedReads);
       }
       this.changedWalked = undefined;
     }
     if (!kept) {
-      for (let index = 0; index < count; index += 1) this.read(index, walked);
+      for (let index = 0; index < count; index += 1) this.read(index, walked?.(meshes[index]!));
       changes?.noteStage("prepareScans");
     } else if (changes!.stageCheck()) {
       let misses = 0, undrawn = 0;
@@ -172,7 +174,7 @@ export class ShadowCasterList {
       for (let index = 0; index < count; index += 1) {
         const state = states[index]!, at = index * 6;
         for (let value = 0; value < 6; value += 1) box[value] = boxes[at + value]!;
-        this.read(index, walked, true);
+        this.read(index, walked?.(meshes[index]!), true);
         // Whether a caster that draws nothing is shown is not kept: no query reads it.
         const draws = this.draws[index] === 1;
         if (draws && states[index] !== state) misses++;
@@ -194,7 +196,7 @@ export class ShadowCasterList {
       for (let index = this.turn; index < count; index += CHECK_STRIDE) {
         const at = index * 6;
         for (let value = 0; value < 6; value += 1) box[value] = boxes[at + value]!;
-        this.read(index, walked, true);
+        this.read(index, walked?.(meshes[index]!), true);
         for (let value = 0; value < 6; value += 1)
           if (box[value] !== boxes[at + value]) {
             stale++;
@@ -211,16 +213,15 @@ export class ShadowCasterList {
   }
 
   /**
-   * Reads the caster at `index` into `boxes` and `states`. `full`: from the mesh itself, leaving nothing to what the walk
+   * Reads the caster at `index`, of which the walk found `seen`, into `boxes` and `states`. `full`: from the mesh itself, leaving nothing to what the walk
    * found or to `worldBounds` (the checks).
    */
-  private read(index: number, walked?: (mesh: AbstractMesh) => WalkedCaster | undefined, full = false): void {
+  private read(index: number, seen?: WalkedCaster, full = false): void {
     const mesh = this.meshes[index]!, states = this.states, boxes = this.boxes, at = index * 6;
     const bounds = full ? null : worldBounds(mesh);
     // A caster that draws nothing counts only in `bounds`: no query reads whether it is shown.
     if (full || this.draws[index]) {
       // The walk already asked whether the caster is enabled and visible; one it has not seen is asked here.
-      const seen = walked?.(mesh);
       const hidden = seen ? !seen.shown || mesh.isDisposed() : !mesh.isVisible || mesh.isDisposed() || !mesh.isEnabled() || isShadowDistanceCulled(mesh);
       states[index] = hidden ? 0 : (full || !seen?.rigid) && hasDeformingShadowBounds(mesh) ? 2 : 1;
       if (seen) seen.bounds = bounds;

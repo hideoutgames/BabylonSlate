@@ -608,13 +608,13 @@ describe("the render change journal it reads", () => {
     const scene = new Scene(engine);
     disposers.push(() => { scene.dispose(); engine.dispose(); });
     const meshes = Array.from({ length: 4 }, (_, index) => MeshBuilder.CreateBox(`box ${index}`, {}, scene));
-    const journal = () => (scene as unknown as { _hapticRenderChanges: { nodes: unknown[]; last: Map<unknown, number> } })._hapticRenderChanges;
+    const journal = () => (scene as unknown as { _hapticRenderChanges: { nodes: unknown[] } })._hapticRenderChanges;
     const hidden = openRenderChangeReader(scene, RenderChange.Visibility), shown = openRenderChangeReader(scene, RenderChange.Visibility);
     let most = 0;
     for (let round = 0; round < 200_000; round++) {
       meshes[round % 4]!.visibility = round % 8 < 4 ? 0.5 : 0.25;
       expect(shown.drain(() => {})).toBe(true);
-      most = Math.max(most, journal().nodes.length, journal().last.size);
+      most = Math.max(most, journal().nodes.length);
     }
     expect(most).toBeLessThanOrEqual(65_536);
     expect(hidden.drain(() => {})).toBe(false);
@@ -631,18 +631,38 @@ describe("the render change journal it reads", () => {
     const scene = new Scene(engine);
     disposers.push(() => { scene.dispose(); engine.dispose(); });
     const nodes = Array.from({ length: 3000 }, (_, index) => new TransformNode(`node ${index}`, scene));
-    const journal = () => (scene as unknown as { _hapticRenderChanges: { nodes: unknown[]; last: Map<unknown, number> } })._hapticRenderChanges;
+    const journal = () => (scene as unknown as { _hapticRenderChanges: { nodes: unknown[] } })._hapticRenderChanges;
     const early = openRenderChangeReader(scene, RenderChange.Other), late = openRenderChangeReader(scene, RenderChange.Other);
     for (let round = 0; round < 12_000; round++) {
       noteRenderChange(nodes[round % nodes.length]!);
       early.drain(() => {});
       noteRenderChange(nodes[(round * 7) % nodes.length]!);
       late.drain(() => {});
-      // Every node `last` names has an entry still in the log.
-      expect(journal().last.size).toBeLessThanOrEqual(journal().nodes.length);
+      // The log alone holds nodes, and what both have read leaves it.
+      expect(journal().nodes.length).toBeLessThanOrEqual(2048);
     }
     early.dispose();
     late.dispose();
+  });
+
+  it("hears a node that an earlier journal of its Scene had noted at the same place", () => {
+    const engine = nullEngine();
+    const scene = new Scene(engine);
+    disposers.push(() => { scene.dispose(); engine.dispose(); });
+    const [first, second] = ["first", "second"].map((name) => new TransformNode(name, scene));
+    const earlier = openRenderChangeReader(scene, RenderChange.Other);
+    noteRenderChange(first!);
+    noteRenderChange(second!);
+    // The Scene's last reader leaves, its entries unread, and its journal with it.
+    earlier.dispose();
+    const later = openRenderChangeReader(scene, RenderChange.Other);
+    const seen: string[] = [];
+    noteRenderChange(second!);
+    noteRenderChange(first!);
+    noteRenderChange(first!);
+    expect(later.drain((node) => seen.push(node.name))).toBe(true);
+    expect(seen).toEqual(["second", "first"]);
+    later.dispose();
   });
 
   it("reports a node noted again after the entries before it were dropped, with every kind noted since the reader's last drain", () => {

@@ -159,6 +159,8 @@ type GeometryRange = {
 type Draw = { slot: number; part: SubMesh };
 
 type Caster = {
+  /** Whose entry it is: a mesh carries its entry (`entryOf`), and another Scene's or a later owner's is not this one's. */
+  readonly owner: object;
   /** The walked frame that last asked the entry (`RetainedShadowCasters.beginFrame`), and whether its layers list it. */
   seen: number;
   listed: boolean;
@@ -187,6 +189,12 @@ type Caster = {
   group: number;
   uneven: boolean;
 };
+
+/**
+ * A mesh's entry, on the mesh: every map layer asks each caster it lists for it, and the frame each caster that moved,
+ * where a Map would hash each mesh.
+ */
+type Described = { _hapticRetainedCaster?: Caster };
 
 type Layer = {
   /** Per cull state, the slots listed. */
@@ -310,9 +318,8 @@ export class RetainedShadowCasters {
   private readonly sourceLodCounts = new Map<Mesh, number>();
   /** The source `describe` last counted there: a batch's casters come in runs, and count it once. */
   private countedSource: Mesh | null = null;
-  private readonly resolveChanged = (mesh: AbstractMesh): void => {
-    if (!this.casters.has(mesh)) return;
-    this.resolve(mesh, this.prepared);
+  private readonly resolveChanged = (mesh: AbstractMesh, _removed: boolean, state?: RetainedCasterState): void => {
+    if (this.entryOf(mesh)) this.resolve(mesh, this.prepared, state);
   };
   private readonly frameEnd: Nullable<Observer<Scene>>;
   private refused = false;
@@ -426,6 +433,11 @@ export class RetainedShadowCasters {
     this.upload();
   }
 
+  private entryOf(mesh: AbstractMesh): Caster | undefined {
+    const entry = (mesh as Described)._hapticRetainedCaster;
+    return entry?.owner === this ? entry : undefined;
+  }
+
   /** The walked frame (`beginFrame`) while the Scene's frame it began in lasts, else 0. */
   private walkedFrame(): number {
     return this.frame && this.scene.getFrameId() === this.sceneFrame ? this.frame : 0;
@@ -445,8 +457,7 @@ export class RetainedShadowCasters {
    * Describes `mesh` for walked frame `frame` (0 outside one) and writes its rows where they changed. Its entry when a
    * layer may list it now, else null; either way its entry remembers the answer for the frame's other layers.
    */
-  private resolve(mesh: AbstractMesh, frame: number): Caster | null {
-    const state = this.state(mesh);
+  private resolve(mesh: AbstractMesh, frame: number, state = this.state(mesh)): Caster | null {
     const caster = state ? this.describe(mesh, state) : null;
     // Babylon's own list draws nothing of a hidden mesh: left in it, the mesh stays undrawn.
     const listed = !!caster && ((frame && state!.shown) || (mesh.isEnabled() && mesh.isVisible)) && !mesh.isBlocked;
@@ -456,7 +467,7 @@ export class RetainedShadowCasters {
         this.writeWorld(mesh, caster, world);
     }
     // A caster that cannot be retained keeps its entry, without draws.
-    const entry = caster ?? this.casters.get(mesh);
+    const entry = caster ?? this.entryOf(mesh);
     if (entry) {
       entry.seen = frame;
       entry.listed = listed;
@@ -488,7 +499,7 @@ export class RetainedShadowCasters {
     if (!layer) return false;
     // A frame's layers ask the same casters: what the first found of one (or `prepareFrame`) holds for the others.
     const frame = this.walkedFrame();
-    let caster = frame ? this.casters.get(mesh) ?? null : null;
+    let caster = frame ? this.entryOf(mesh) ?? null : null;
     if (
       !caster ||
       !(caster.seen === frame || (this.prepared === frame && this.preparedStamp === this.stamp && caster.resolved)) ||
@@ -606,6 +617,7 @@ export class RetainedShadowCasters {
     const caster = this.casters.get(mesh);
     if (!caster) return;
     this.casters.delete(mesh);
+    (mesh as Described)._hapticRetainedCaster = undefined;
     this.freeDraws(caster);
     if (caster.range) this.leave(caster.range);
     caster.range = null;
@@ -635,6 +647,7 @@ export class RetainedShadowCasters {
     this.current = null;
     this.engine.onContextRestoredObservable.remove(this.restored);
     this.scene.onAfterRenderObservable.remove(this.frameEnd);
+    for (const mesh of this.casters.keys()) (mesh as Described)._hapticRetainedCaster = undefined;
     this.casters.clear();
     this.sourceLodCounts.clear();
     this.countedSource = null;
@@ -662,7 +675,7 @@ export class RetainedShadowCasters {
       this.sourceLodCounts.set(source, levels);
       this.countedSource = source;
     }
-    let caster = this.casters.get(mesh);
+    let caster = this.entryOf(mesh);
     // A caster that only moved draws what it drew: its rows alone change (`writeWorld`).
     if (caster && caster.levels === levels && caster.draws.length && caster.drawRevision !== -1 && caster.drawRevision === state.drawRevision) {
       caster.revision = state.revision;
@@ -671,10 +684,11 @@ export class RetainedShadowCasters {
     if (caster && caster.revision === state.revision && caster.levels === levels) return caster.draws.length ? caster : null;
     if (!caster) {
       caster = {
-        seen: 0, listed: false, resolved: false, revision: -1, drawRevision: -1, levels: 0, source: null, range: null, draws: [], world: null, worldFlag: -1, stamp: -1, inOrder: false, culling: 0, side: 0,
+        owner: this, seen: 0, listed: false, resolved: false, revision: -1, drawRevision: -1, levels: 0, source: null, range: null, draws: [], world: null, worldFlag: -1, stamp: -1, inOrder: false, culling: 0, side: 0,
         group: 0, uneven: false,
       };
       this.casters.set(mesh, caster);
+      (mesh as Described)._hapticRetainedCaster = caster;
     }
     caster.revision = state.revision;
     caster.drawRevision = state.drawRevision ?? -1;

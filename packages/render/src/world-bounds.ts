@@ -1,4 +1,3 @@
-import type { BoundingBox } from "@babylonjs/core/Culling/boundingBox";
 import type { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import type { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -29,8 +28,14 @@ type Lazy = {
   _worldMatrix: Matrix;
   _updateBoundingInfo: unknown;
 };
-/** The numbers of a box, and the `updateFlag` of the matrix they were computed with (-1: read again). */
-type KeptBox = BoundingBox & { _hapticWorld?: Float64Array; _hapticWorldFlag?: number };
+/**
+ * What is kept on a bounding info: its world numbers, the `updateFlag` of the matrix they were computed with (-1: none),
+ * and its local box, sphere centre and radius, read once until the box is written. A mesh that moves then costs its
+ * info, this and its matrix, not the nine objects its bounds are spread over.
+ */
+type Kept = { _hapticBounds?: Float64Array; _hapticBoundsFlag?: number; _hapticLocal?: Float64Array | null };
+type KeptInfo = BoundingInfo & Kept;
+type OwnedBox = { _hapticInfo?: Kept };
 
 const getBoundingInfo = AbstractMesh.prototype.getBoundingInfo;
 const updateMesh = (AbstractMesh.prototype as unknown as Lazy)._updateBoundingInfo;
@@ -44,7 +49,26 @@ export function hearBoundsWrites(): void {
 
 /** `box` was written: its local bounds may be others. */
 export function forgetWorldBounds(box: object): void {
-  if ((box as KeptBox)._hapticWorldFlag !== undefined) (box as KeptBox)._hapticWorldFlag = -1;
+  const info = (box as OwnedBox)._hapticInfo;
+  if (!info) return;
+  info._hapticLocal = null;
+  info._hapticBoundsFlag = -1;
+}
+
+/** `info`'s local minimum, maximum, sphere centre and sphere radius; null where they are not finite. */
+function localBounds(info: KeptInfo): Float64Array | null {
+  const { boundingBox: box, boundingSphere: sphere } = info;
+  const local = new Float64Array(WORLD_BOUNDS_LENGTH);
+  copy(local, box.minimum, 0);
+  copy(local, box.maximum, 3);
+  copy(local, sphere.center, 6);
+  local[9] = sphere.radius;
+  for (let index = 0; index < WORLD_BOUNDS_LENGTH; index++) if (!Number.isFinite(local[index])) return null;
+  if (heard) {
+    (box as OwnedBox)._hapticInfo = info;
+    info._hapticLocal = local;
+  }
+  return local;
 }
 
 /**
@@ -53,38 +77,38 @@ export function forgetWorldBounds(box: object): void {
  * bounds, a level of detail, a matrix that is not affine, or bounds that are not finite.
  */
 export function worldBounds(mesh: AbstractMesh): Float64Array | null {
-  const lazy = mesh as unknown as Lazy, info = lazy._boundingInfo;
+  const lazy = mesh as unknown as Lazy, info = lazy._boundingInfo as KeptInfo | null;
   if (!info || lazy._masterMesh || mesh.getBoundingInfo !== getBoundingInfo) return null;
-  const box = info.boundingBox as KeptBox, sphere = info.boundingSphere;
-  let out = box._hapticWorld;
+  let out = info._hapticBounds;
   if (!lazy._boundingInfoIsDirty) {
-    out ??= box._hapticWorld = new Float64Array(WORLD_BOUNDS_LENGTH);
+    const { boundingBox: box, boundingSphere: sphere } = info;
+    out ??= info._hapticBounds = new Float64Array(WORLD_BOUNDS_LENGTH);
     copy(out, box.minimumWorld, 0);
     copy(out, box.maximumWorld, 3);
     copy(out, sphere.centerWorld, 6);
     out[9] = sphere.radiusWorld;
-    box._hapticWorldFlag = -1;
+    info._hapticBoundsFlag = -1;
     return out;
   }
   const world = lazy._worldMatrix;
-  if (out && box._hapticWorldFlag === world.updateFlag) return out;
+  if (out && info._hapticBoundsFlag === world.updateFlag) return out;
   const update = lazy._updateBoundingInfo, m = world.m;
   if (info.isLocked || (update !== updateInstance && update !== updateMesh) || m[3] !== 0 || m[7] !== 0 || m[11] !== 0 || m[15] !== 1) return null;
-  const min = box.minimum, max = box.maximum, x0 = min.x, y0 = min.y, z0 = min.z, x1 = max.x, y1 = max.y, z1 = max.z;
-  if (!Number.isFinite(x0 + y0 + z0 + x1 + y1 + z1)) return null;
-  out ??= box._hapticWorld = new Float64Array(WORLD_BOUNDS_LENGTH);
-  const { x, y, z } = sphere.center;
+  const local = info._hapticLocal ?? localBounds(info);
+  if (!local) return null;
+  out ??= info._hapticBounds = new Float64Array(WORLD_BOUNDS_LENGTH);
+  const x = local[6]!, y = local[7]!, z = local[8]!, radius = local[9]!;
   for (let axis = 0; axis < 3; axis++) {
     const a = m[axis]!, b = m[4 + axis]!, c = m[8 + axis]!, d = m[12 + axis]!;
-    const xa = x0 * a, xb = x1 * a, ya = y0 * b, yb = y1 * b, za = z0 * c, zb = z1 * c;
+    const xa = local[0]! * a, xb = local[3]! * a, ya = local[1]! * b, yb = local[4]! * b, za = local[2]! * c, zb = local[5]! * c;
     out[axis] = (xa < xb ? xa : xb) + (ya < yb ? ya : yb) + (za < zb ? za : zb) + d;
     out[3 + axis] = (xa < xb ? xb : xa) + (ya < yb ? yb : ya) + (za < zb ? zb : za) + d;
     out[6 + axis] = x * a + y * b + z * c + d;
   }
   // Where the matrix sends the normal (1, 1, 1), by its largest coordinate.
   const scale = Math.max(Math.abs(m[0]! + m[4]! + m[8]!), Math.abs(m[1]! + m[5]! + m[9]!), Math.abs(m[2]! + m[6]! + m[10]!));
-  out[9] = coveredSphereRadius(m, sphere.radius, scale * sphere.radius);
-  box._hapticWorldFlag = heard ? world.updateFlag : -1;
+  out[9] = radius === 0 ? 0 : coveredSphereRadius(m, radius, scale * radius);
+  info._hapticBoundsFlag = heard ? world.updateFlag : -1;
   return out;
 }
 

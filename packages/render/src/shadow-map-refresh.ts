@@ -585,14 +585,15 @@ export class ShadowMapRefresh {
 
   /**
    * Visits each caster a walk found changed, moved, new or removed since `cursor` (a `changeCursor` reading), possibly
-   * more than once. False, visiting none, when the log no longer holds them all: the caller reads every caster.
+   * more than once, with what the walk holds of it (undefined once it left). False, visiting none, when the log no longer
+   * holds them all: the caller reads every caster.
    */
-  forEachChangeSince(cursor: number, visit: (mesh: AbstractMesh, removed: boolean) => void): boolean {
+  forEachChangeSince(cursor: number, visit: (mesh: AbstractMesh, removed: boolean, state: Caster | undefined) => void): boolean {
     if (cursor < this.logBase) return false;
     const log = this.changeLog;
     for (let at = cursor - this.logBase; at < log.length; at++) {
       const record = log[at]!;
-      visit(record.mesh, record.removed);
+      visit(record.mesh, record.removed, record.removed ? undefined : record);
     }
     return true;
   }

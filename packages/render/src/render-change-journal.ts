@@ -57,6 +57,8 @@ const MAX_ENTRIES = 1 << 16;
 /** Entries every reader has read are dropped once there are at least this many and they are half the log. */
 const TRIM_ENTRIES = 1024;
 
+/** The absolute position of a node's last entry in its Scene's journal, which holds only while the log has the node there. */
+type Noted = Node & { _hapticChangeAt?: number };
 type JournalScene = Scene & { _hapticRenderChanges?: Journal };
 /** What the hooks read of a node or geometry beyond its public API (Babylon 9.40 internals). */
 type Internals = {
@@ -85,8 +87,6 @@ class Journal {
   readonly kinds: number[] = [];
   /** The absolute position of `nodes[0]`. */
   base = 0;
-  /** Each node's last entry, absolute. */
-  readonly last = new Map<Node, number>();
   readonly readers = new Set<Reader>();
   /** The furthest reader cursor: an entry at or after it is unread by every reader. */
   frontier = 0;
@@ -100,8 +100,10 @@ class Journal {
   note(node: Node, kinds: number): void {
     const kind = kinds & this.wanted;
     if (!kind) return;
-    const at = this.last.get(node);
-    if (at !== undefined && at >= this.frontier) {
+    // The node carries its place, not a Map: thousands of movers are noted, and dropped, each frame. The log is what
+    // counts: a place it dropped, or one of a journal before this one, does not hold the node.
+    const at = (node as Noted)._hapticChangeAt;
+    if (at !== undefined && at >= this.frontier && this.nodes[at - this.base] === node) {
       const index = at - this.base;
       this.kinds[index] = this.kinds[index]! | kind;
       return;
@@ -113,7 +115,7 @@ class Journal {
       for (const reader of this.readers) if (reader.cursor < kept) reader.overflowed = true;
       this.settle();
     }
-    this.last.set(node, this.end);
+    (node as Noted)._hapticChangeAt = this.end;
     this.nodes.push(node);
     this.kinds.push(kind);
   }
@@ -121,12 +123,8 @@ class Journal {
   clear(): void {
     this.base = this.end;
     this.frontier = this.base;
-    // Every drain that every reader has caught up with ends here: an empty journal is left as it is, as clearing a Map
-    // makes it a new table.
-    if (!this.nodes.length) return;
     this.nodes.length = 0;
     this.kinds.length = 0;
-    this.last.clear();
   }
 
   /** After a reader moved or lost its place: drops what every reader that still has one has read. */
@@ -149,16 +147,12 @@ class Journal {
 
   /** Drops the first `count` entries, which every reader has read. */
   private trim(count: number): void {
-    const { nodes, kinds, last, base } = this;
-    for (let index = 0; index < count; index++) {
-      const node = nodes[index]!;
-      if (last.get(node) === base + index) last.delete(node);
-    }
+    const { nodes, kinds } = this;
     nodes.copyWithin(0, count);
     kinds.copyWithin(0, count);
     nodes.length -= count;
     kinds.length -= count;
-    this.base = base + count;
+    this.base += count;
   }
 }
 
