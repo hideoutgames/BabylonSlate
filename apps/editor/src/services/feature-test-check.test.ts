@@ -1946,10 +1946,10 @@ describe("Profile", { timeout: 120_000 }, () => {
     expect(quick.ticksPerSecond).toBe(0);
     expect(quick.firstDrawsBeforeSweep).toBeUndefined();
     // The fake first draws one shader per console line: before the sweep the frame-end fence sample's two, then the cap,
-    // four tiers and the cap.
+    // four tiers, each with the fixed GPU load's two after its window, and the cap.
     const benchmark = await run("benchmark");
     expect(benchmark.firstDrawsBeforeSweep!.draws).toBe(2);
-    expect(benchmark.firstDraws!.draws).toBe(9);
+    expect(benchmark.firstDraws!.draws).toBe(17);
   });
 
   it("still ends the sweep at a step after which the view draws no frame, and restores the session and the tour camera", async () => {
