@@ -98,10 +98,9 @@ let unpostedLayout: Extract<CommandMessage, { type: "snapshotLayout" }> | null =
 let stopConsoleCapture: (() => void) | null = null;
 
 function canUseSharedSnapshots(): boolean {
-  return (
-    (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true &&
-    typeof SharedArrayBuffer !== "undefined"
-  );
+  // Whether the memory itself can be shared is the pair's to say (`sharedBuffers`): the iOS app's page is isolated yet has
+  // no `SharedArrayBuffer` constructor.
+  return (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
 }
 
 // Plain commands leave as one `commands` message instead of one clone each. The

@@ -332,7 +332,7 @@ describe("Capacitor 8 iOS host", () => {
     expect(storyboard).toContain('customClass="BabylonSlateBridgeViewController" customModule="App"');
     expect(sceneDelegate).toContain("BabylonSlateBridgeViewController()");
     expect(scopedStoragePlugin).toMatch(
-      /class BabylonSlateBridgeViewController: CAPBridgeViewController \{[\s\S]*?super\.webViewConfiguration\(for: instanceConfiguration\)[\s\S]*?setURLSchemeHandler\(/,
+      /class BabylonSlateBridgeViewController: CAPBridgeViewController \{[\s\S]*?super\.webViewConfiguration\(for: instanceConfiguration\)[\s\S]*?setURLSchemeHandler\(BinaryStorageSchemeHandler\(\)/,
     );
     for (const header of ["X-Haptic-Revision", "X-Haptic-Total-Bytes", "X-Haptic-Actual-Bytes", "X-Haptic-Error", "BODY_MISSING"]) {
       expect(transport).toContain(`"${header}"`);

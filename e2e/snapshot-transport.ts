@@ -8,8 +8,8 @@ declare global {
 }
 
 /**
- * Keeps `page` out of cross-origin isolation, as the native iOS app's page is: its scheme sends no isolation headers and
- * runs no service worker. There is no `SharedArrayBuffer` then, so Play transfers its poses between the worker and the
+ * Keeps `page` out of cross-origin isolation, as a page is on a host that sends no isolation headers and runs no service
+ * worker (Android's WebView). There is no `SharedArrayBuffer` then, so Play transfers its poses between the worker and the
  * page instead of sharing them. Uses the isolation script's own switch. Call it before the page first loads.
  */
 export async function keepPageUnisolated(page: Page): Promise<void> {

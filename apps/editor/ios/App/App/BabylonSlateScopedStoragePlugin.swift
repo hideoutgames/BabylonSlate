@@ -932,13 +932,28 @@ public class BabylonSlateScopedStoragePlugin: CAPPlugin, CAPBridgedPlugin {
 
 /// The app's bridge view controller (Main.storyboard, SceneDelegate): Capacitor's, with the
 /// binary storage transport registered on the web view's configuration before the web view
-/// exists, beside Capacitor's own `capacitor://` handler, which it leaves alone.
+/// exists, and Capacitor's own `capacitor://` handler answering with the cross-origin isolation headers.
 class BabylonSlateBridgeViewController: CAPBridgeViewController {
+    private var instance: InstanceConfiguration?
+
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
-        let configuration = super.webViewConfiguration(for: instanceConfiguration)
+        instance = instanceConfiguration
+        return super.webViewConfiguration(for: instanceConfiguration)
+    }
+
+    /// Capacitor registers its asset handler on `configuration` after `webViewConfiguration(for:)` returns, and WebKit
+    /// lets no scheme's handler be replaced, so the web view gets a second configuration, made the same way.
+    override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
+        var configuration = configuration
+        if let instance, let scheme = instance.localURL.scheme, let assets = configuration.urlSchemeHandler(forURLScheme: scheme) {
+            let isolated = super.webViewConfiguration(for: instance)
+            isolated.userContentController = configuration.userContentController
+            isolated.setURLSchemeHandler(IsolatedAssetHandler(assets), forURLScheme: scheme)
+            configuration = isolated
+        }
         configuration.setURLSchemeHandler(BinaryStorageSchemeHandler(), forURLScheme: BinaryStorageBridge.scheme)
         BinaryStorageBridge.shared.markInstalled()
-        return configuration
+        return super.webView(with: frame, configuration: configuration)
     }
 
     /// The web view holds its delegate weakly.
@@ -951,6 +966,67 @@ class BabylonSlateBridgeViewController: CAPBridgeViewController {
         let watch = WebProcessWatch(before: delegate)
         webProcessWatch = watch
         webView.navigationDelegate = watch
+    }
+}
+
+/// Capacitor's asset handler with the cross-origin isolation headers on each of its HTTP answers: the app's pages, scripts,
+/// workers and wasm. `crossOriginIsolated` is then true, and memory can be shared with a worker. WebKit does not put a page
+/// from a scheme handler in an isolated process, so it still has no `SharedArrayBuffer` constructor there
+/// (`packages/bridge/src/shared-memory.ts`).
+private final class IsolatedAssetHandler: NSObject, WKURLSchemeHandler {
+    private let assets: WKURLSchemeHandler
+    /// The task Capacitor was given for each of WebKit's: it marks a stopped one on the object itself.
+    private var tasks: [ObjectIdentifier: IsolatedAssetTask] = [:]
+
+    init(_ assets: WKURLSchemeHandler) {
+        self.assets = assets
+    }
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        let id = ObjectIdentifier(urlSchemeTask)
+        let task = IsolatedAssetTask(urlSchemeTask) { [weak self] in self?.tasks[id] = nil }
+        tasks[id] = task
+        assets.webView(webView, start: task)
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        guard let task = tasks.removeValue(forKey: ObjectIdentifier(urlSchemeTask)) else { return }
+        assets.webView(webView, stop: task)
+    }
+}
+
+private final class IsolatedAssetTask: NSObject, WKURLSchemeTask {
+    private let task: WKURLSchemeTask
+    private let ended: () -> Void
+
+    init(_ task: WKURLSchemeTask, ended: @escaping () -> Void) {
+        self.task = task
+        self.ended = ended
+    }
+
+    var request: URLRequest { task.request }
+
+    func didReceive(_ response: URLResponse) {
+        guard let http = response as? HTTPURLResponse, let url = http.url else { return task.didReceive(response) }
+        var headers = http.allHeaderFields as? [String: String] ?? [:]
+        headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        headers["Cross-Origin-Embedder-Policy"] = "require-corp"
+        headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        task.didReceive(HTTPURLResponse(url: url, statusCode: http.statusCode, httpVersion: "HTTP/1.1", headerFields: headers) ?? response)
+    }
+
+    func didReceive(_ data: Data) {
+        task.didReceive(data)
+    }
+
+    func didFinish() {
+        ended()
+        task.didFinish()
+    }
+
+    func didFailWithError(_ error: Error) {
+        ended()
+        task.didFailWithError(error)
     }
 }
 
