@@ -65,6 +65,8 @@ import {
   setSceneFsrOutputDebug,
   updateSceneRenderingSettings,
 } from "./render-settings";
+import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
+import { followReflectiveParameters, noteReflectiveMaterial, refreshReflection } from "./reflective-materials";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
 import { managedRenderReservations } from "./managed-render-resources";
 import { setSceneWorldDebug } from "./world-debug";
@@ -248,7 +250,8 @@ it.each([
     expect(written).toHaveLength(1);
     expect(textureManager.isBackbufferColor(display.outputTexture)).toBe(into === "output");
     if (into === "upscaled")
-      expect(resource(written[0]!.colorTargets![0])).toMatchObject({ samples: 1, types: [type], width: sceneColor!.width, height: sceneColor!.height });
+      // Encoded for display by then (Scene Linear) or display colour throughout: eight bits either way.
+      expect(resource(written[0]!.colorTargets![0])).toMatchObject({ samples: 1, types: [Constants.TEXTURETYPE_UNSIGNED_BYTE], width: sceneColor!.width, height: sceneColor!.height });
     // The chain's targets: no full-size one holds the merged colour between bloom and the rest of the pass, and the pass
     // has a target of its own only when a stage follows it.
     const names = [...textureManager._textures.values()].filter((entry) => entry && !entry.refHandle).map((entry) => entry!.name);
@@ -1965,6 +1968,14 @@ it("gives the settings effect chain's offscreen scene color a real depth attachm
   }
 });
 
+/** A surface that may reflect, in front of the camera: the Scene plans Real-Time Reflections while its Material lives. */
+function addMirror(scene: Scene, name = "mirror"): Mesh {
+  const mesh = MeshBuilder.CreateBox(name, {}, scene);
+  mesh.material = new StandardMaterial(`${name} material`, scene);
+  noteReflectiveMaterial(mesh.material);
+  return mesh;
+}
+
 it("clears the spatial geometry attachments on their own target, never the backbuffer", async () => {
   const { engine, scene, camera } = host();
   // The spatial chain needs four float targets and depth sampling.
@@ -1984,6 +1995,7 @@ it("clears the spatial geometry attachments on their own target, never the backb
     if (!engine._currentRenderTarget && (attachments.length !== 1 || ![0x0405, 0].includes(attachments[0]!)))
       backbufferLayouts.push(attachments);
   };
+  addMirror(scene);
   const farClears: boolean[] = [];
   vi.mocked(engine.bindAttachments).mockImplementation(bind);
   vi.mocked(engine.clearAttachments).mockImplementation((color, attachments) => {
@@ -2015,6 +2027,7 @@ it("draws steady frames of a spatial geometry pass without a pass over every mes
     effects: { ...DEFAULT_RENDER_EFFECTS, reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } },
   });
   const box = MeshBuilder.CreateBox("box", {}, scene);
+  addMirror(scene);
   const graph = new ForwardSceneFrameGraph(scene);
   try {
     expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
@@ -2465,23 +2478,232 @@ it.each([["msaa4", true], ["fxaa", false]] as const)("with %s, a seeded Fog Volu
   graph.dispose();
 });
 
+const AMBIENT_OCCLUSION = { ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true } };
+const REFLECTIONS = { reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } };
+
+// Occlusion reads the scene's depth itself; of what that depth holds, only a surface that may reflect draws again.
 it.each([
-  ["ambient occlusion", { ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true } }, false],
-  ["reflections", { reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } }, false],
-  ["Screen-Space Shadows", {}, true],
-] as const)("keeps a geometry pass that also feeds %s before the objects with every mesh", async (_name, effects, screenShadows) => {
-  // No light here casts shadows: the march idles (the fog keeps the geometry pass running), yet stays planned.
-  // Normals, reflectivity and caster marks come only from the meshes' own draws, and the objects read the shadows.
-  const { graph, skipped } = await fogHost(effects, undefined, (scene) => {
+  ["ambient occlusion", AMBIENT_OCCLUSION, ["blended"]],
+  ["reflections", REFLECTIONS, ["blended", "mirror"]],
+  ["both", { ...AMBIENT_OCCLUSION, ...REFLECTIONS }, ["blended", "mirror"]],
+] as const)("starts a geometry pass that also feeds %s from the scene's depth, after the objects", async (_name, effects, meshes) => {
+  const { engine, graph, skipped } = await fogHost(effects, undefined, (scene) => {
     opaqueAndBlended(scene);
+    addMirror(scene);
+  }, { seedsFromSceneDepth: true });
+  const tasks = graph.taskNames();
+  expect(tasks.indexOf("Spatial Geometry")).toBeGreaterThan(tasks.indexOf("Forward objects"));
+  // A surface drawn over its own depth is offset toward the camera; the offset ends with the pass.
+  const offsets: Record<"pass" | "after", unknown[]> = { pass: [], after: [] };
+  let where: "pass" | "after" | null = null;
+  spatialGeometry(graph).onBeforeTaskExecute.add(() => { where = "pass"; });
+  spatialGeometry(graph).onAfterTaskExecute.add(() => { where = "after"; });
+  const setState = vi.spyOn(engine, "setState").mockImplementation((_culling, zOffset = 0, _force, _reverse, _back, _stencil, units = 0) => {
+    if (where) offsets[where].push(`${zOffset},${units}`);
+  });
+  expect(skipped()).toEqual([]);
+  expect(engine.setState).toBe(setState);
+  expect(offsets.pass.filter((offset) => offset === "-0.1,-16")).toHaveLength("reflections" in effects ? 2 : 0);
+  expect(new Set(offsets.after)).toEqual(new Set(["0,0"]));
+  expect(spatialGeometry(graph).objectList.meshes.map((mesh) => mesh.name)).toEqual(meshes);
+  graph.dispose();
+});
+
+it("takes the seeded pass's depth offset off the engine when one of its draws throws", async () => {
+  const { engine, camera, graph } = await fogHost(REFLECTIONS, undefined, (scene) => { addMirror(scene); }, { seedsFromSceneDepth: true });
+  const setState = engine.setState;
+  let inPass = false, thrown = false;
+  spatialGeometry(graph).onBeforeTaskExecute.add(() => { inPass = true; });
+  const draw = engine.drawElementsType.bind(engine);
+  vi.spyOn(engine, "drawElementsType").mockImplementation((...args) => {
+    if (inPass && engine.setState !== setState) { thrown = true; throw new Error("lost draw"); }
+    draw(...args);
+  });
+  try { graph.render(camera); } catch { /* However the view reports it. */ }
+  expect(thrown).toBe(true);
+  expect(engine.setState).toBe(setState);
+  graph.dispose();
+});
+
+it.each([
+  ["with Screen-Space Shadows, which the objects read", true, true],
+  ["in the editor's viewport, whose depth holds its helpers", false, false],
+] as const)("keeps the whole geometry pass before the objects %s", async (_name, screenShadows, game) => {
+  // No light here casts shadows: the march idles (the fog keeps the geometry pass running), yet stays planned.
+  const { graph, skipped } = await fogHost({ ...AMBIENT_OCCLUSION, ...REFLECTIONS }, undefined, (scene) => {
+    opaqueAndBlended(scene);
+    addMirror(scene);
     if (!screenShadows) return;
     allowSceneScreenShadows(scene, () => true);
     updateSceneRenderingSettings(scene, undefined, undefined, { screenShadows: "high" });
-  }, { seedsFromSceneDepth: true });
+  }, { seedsFromSceneDepth: game });
   const tasks = graph.taskNames();
   expect(tasks.indexOf("Spatial Geometry")).toBeLessThan(tasks.indexOf("Forward objects"));
   expect(skipped()).toEqual(screenShadows ? ["Screen shadows"] : []);
-  expect(spatialGeometry(graph).objectList.meshes.map((mesh) => mesh.name)).toEqual(["opaque", "blended"]);
+  expect(spatialGeometry(graph).seed).toBeUndefined();
+  expect(spatialGeometry(graph).objectList.meshes.map((mesh) => mesh.name)).toEqual(["opaque", "blended", "mirror"]);
+  graph.dispose();
+});
+
+it("draws a whole geometry pass's opaque surfaces of one Material nearest first, and its cut-out ones as created", async () => {
+  const { graph, skipped } = await fogHost(AMBIENT_OCCLUSION, undefined, (scene) => {
+    const opaque = new StandardMaterial("opaque", scene);
+    const cutout = new StandardMaterial("cutout", scene);
+    cutout.transparencyMode = StandardMaterial.MATERIAL_ALPHATEST;
+    vi.spyOn(cutout, "needAlphaTestingForMesh").mockReturnValue(true);
+    for (const [kind, material] of [["opaque", opaque], ["cutout", cutout]] as const)
+      for (const [place, z] of [["far", 200], ["near", 0], ["middle", 100]] as const) {
+        const mesh = MeshBuilder.CreateBox(`${kind} ${place}`, {}, scene);
+        mesh.material = material;
+        mesh.position.z = z;
+      }
+  });
+  const drawn: string[] = [];
+  let inPass = false;
+  spatialGeometry(graph).onBeforeTaskExecute.add(() => { inPass = true; });
+  spatialGeometry(graph).onAfterTaskExecute.add(() => { inPass = false; });
+  // The first frame fills the pass's list.
+  skipped();
+  for (const mesh of spatialGeometry(graph).objectList.meshes as unknown as Mesh[])
+    mesh.onBeforeDrawObservable.add(() => { if (inPass) drawn.push(mesh.name); });
+  skipped();
+  expect(drawn.filter((name) => name.startsWith("opaque"))).toEqual(["opaque near", "opaque middle", "opaque far"]);
+  expect(drawn.filter((name) => name.startsWith("cutout"))).toEqual(["cutout far", "cutout near", "cutout middle"]);
+  graph.dispose();
+});
+
+const REFLECTION_TASKS = ["Scene Reflections", "Scene Reflections Blur X", "Scene Reflections Blur Y"];
+
+// The Fog Volume lies ahead of the camera and is behind it here, so its march idles throughout.
+it.each([
+  // Seeded, occlusion asks the geometry pass for nothing; whole, it still reads that pass's normals.
+  ["a game's world view", true, AMBIENT_OCCLUSION, ["Spatial Geometry"]],
+  ["the editor's viewport", false, AMBIENT_OCCLUSION, []],
+  // Without occlusion nothing is left to compose either.
+  ["a view without occlusion", false, {}, ["Spatial Geometry", "Scene Effects Compose"]],
+] as const)("idles the reflections of %s while no surface that may reflect is in view, without rebuilding", async (_name, game, effects, alsoIdle) => {
+  let mirror!: Mesh;
+  const { camera, graph, skipped } = await fogHost({ ...effects, ...REFLECTIONS }, undefined, (scene) => {
+    opaqueAndBlended(scene);
+    mirror = addMirror(scene);
+  }, { seedsFromSceneDepth: game });
+  camera.rotation.y = Math.PI;
+  for (const mesh of camera.getScene().meshes) mesh.position.z = -800;
+  const builds = graph.diagnostics().graphBuilds;
+  expect(skipped()).toEqual(["Scene Volumetric Lighting"]);
+  mirror.position.z = 800;
+  expect(skipped().sort()).toEqual(["Scene Volumetric Lighting", ...REFLECTION_TASKS, ...alsoIdle].sort());
+  // Back in the very frame it shows again.
+  mirror.position.z = -800;
+  expect(skipped()).toEqual(["Scene Volumetric Lighting"]);
+  expect(graph.diagnostics().graphBuilds).toBe(builds);
+  graph.dispose();
+});
+
+const SCENE_LINEAR = { colorPipeline: { ...DEFAULT_RENDER_EFFECTS.colorPipeline, mode: "sceneLinear" as const } };
+
+// Scene Linear always has a Display Color pass: it applies every spatial effect, so none has a full-size pass of its own.
+it.each([
+  ["Scene Linear", false, SCENE_LINEAR],
+  ["Display Space", true, {}],
+] as const)("under %s, composes occlusion, reflections and fog in a pass of their own: %s", async (_name, apart, pipeline) => {
+  const { graph, skipped } = await fogHost({ ...pipeline, ...AMBIENT_OCCLUSION, ...REFLECTIONS, bloom: { ...DEFAULT_RENDER_EFFECTS.bloom, enabled: true, threshold: 0.5 } },
+    undefined, (scene) => { opaqueAndBlended(scene); addMirror(scene); }, { seedsFromSceneDepth: true });
+  const tasks = graph.taskNames();
+  expect(tasks.includes("Scene Effects Compose")).toBe(apart);
+  // Bloom takes its highlights after the marches either way; only their composition moved behind it.
+  expect(tasks.indexOf("Scene Effects Bloom")).toBeGreaterThan(tasks.indexOf("Scene Volumetric Lighting"));
+  const display = (graph as unknown as { effectsGraph: { displayColorEffect: Effect } }).effectsGraph.displayColorEffect;
+  const bound = vi.spyOn(display, "_bindTexture");
+  expect(skipped()).toEqual([]);
+  const samples = ["aoSampler", "sceneDepthSampler", "reflectionSampler", "normalSampler", "reflectivitySampler", "fogSampler"];
+  expect(samples.filter((name) => bound.mock.calls.some(([sampler]) => sampler === name))).toEqual(apart ? [] : samples);
+  graph.dispose();
+});
+
+it.each([
+  ["Scene Linear", SCENE_LINEAR, true],
+  ["Display Space, whose compose fogs the colour before bloom", {}, false],
+] as const)("takes bloom's highlights from the fogged colour under %s, and reads no fog of an idle march", async (_name, pipeline, applies) => {
+  const { camera, graph, skipped } = await fogHost({ ...pipeline, bloom: { ...DEFAULT_RENDER_EFFECTS.bloom, enabled: true, threshold: 0.5 } });
+  const { effectsGraph } = graph as unknown as { effectsGraph: { tasks: FrameGraphTask[] } };
+  const bloom = effectsGraph.tasks.find((task) => task instanceof FrameGraphBloomBlurTask) as FrameGraphBloomBlurTask;
+  const extract = bloom.effects[0]!;
+  const active = vi.spyOn(extract, "setFloat"), bound = vi.spyOn(extract, "_bindTexture");
+  const fogged = () => {
+    active.mockClear();
+    skipped();
+    return active.mock.calls.filter(([name]) => name === "fogActive").map(([, value]) => value);
+  };
+  expect(fogged()).toEqual(applies ? [1] : []);
+  expect(bound.mock.calls.some(([name]) => name === "fogSampler")).toBe(applies);
+  camera.rotation.y = Math.PI;
+  expect(fogged()).toEqual(applies ? [0] : []);
+  graph.dispose();
+});
+
+it("leaves out in the Display Color pass the terms of what idles this frame", async () => {
+  let mirror!: Mesh;
+  const { camera, graph, skipped } = await fogHost({ ...SCENE_LINEAR, ...AMBIENT_OCCLUSION, ...REFLECTIONS }, undefined,
+    (scene) => { mirror = addMirror(scene); }, { seedsFromSceneDepth: true });
+  const floats = vi.spyOn(Effect.prototype, "setFloat");
+  const active = () => {
+    floats.mockClear();
+    skipped();
+    return Object.fromEntries(["reflectionActive", "fogActive"].map((name) => [name, floats.mock.calls.filter((call) => call[0] === name).map((call) => call[1])]));
+  };
+  expect(active()).toEqual({ reflectionActive: [1], fogActive: [1] });
+  mirror.position.z = -800;
+  expect(active()).toEqual({ reflectionActive: [0], fogActive: [1] });
+  camera.rotation.y = Math.PI;
+  expect(active()).toEqual({ reflectionActive: [1], fogActive: [0] });
+  graph.dispose();
+});
+
+it("traces reflections from the very frame a script raises Metallic, and compiles nothing for it then", async () => {
+  let metallic = 0;
+  let mirror!: Mesh;
+  const { engine, graph, skipped } = await fogHost({ ...AMBIENT_OCCLUSION, ...REFLECTIONS }, undefined, (scene) => {
+    opaqueAndBlended(scene);
+    mirror = addMirror(scene);
+    followReflectiveParameters(mirror.material!, {
+      outputs: { metallic: { kind: "operation", operationId: "metallic", pinId: "out" } },
+      operations: [{ id: "metallic", nodeType: "param.float", inputs: {}, properties: { name: "Metallic", value: [0] }, source: { nodeId: "metallic", path: [] } }],
+    } as unknown as Parameters<typeof followReflectiveParameters>[1], () => ({ kind: "float", value: metallic }));
+  }, { seedsFromSceneDepth: true });
+  const drawn = () => spatialGeometry(graph).objectList.meshes.map((mesh) => mesh.name);
+  const builds = graph.diagnostics().graphBuilds;
+  expect(skipped()).toEqual(REFLECTION_TASKS);
+  expect(drawn()).toEqual(["blended"]);
+  metallic = 0.6;
+  refreshReflection(mirror.material!);
+  const compile = vi.spyOn(engine, "createEffect");
+  expect(skipped()).toEqual([]);
+  expect(drawn()).toEqual(["blended", "mirror"]);
+  expect(compile).not.toHaveBeenCalled();
+  expect(graph.diagnostics().graphBuilds).toBe(builds);
+  graph.dispose();
+});
+
+it("leaves occlusion alone, without a geometry pass, until a Material that may reflect loads, and prepares the view again then", async () => {
+  const { engine, scene, camera } = host();
+  Object.assign(engine.getCaps(), {
+    maxDrawBuffers: 4, drawBuffersExtension: true, depthTextureExtension: true,
+    textureHalfFloatRender: true, textureFloatRender: true, texelFetch: true,
+  });
+  updateSceneRenderingSettings(scene, { mode: "pbr", effects: { ...DEFAULT_RENDER_EFFECTS, ...AMBIENT_OCCLUSION, ...REFLECTIONS } });
+  opaqueAndBlended(scene);
+  const graph = new ForwardSceneFrameGraph(scene, { seedsFromSceneDepth: true });
+  await graph.prepare(camera);
+  expect(graph.taskNames()).not.toEqual(expect.arrayContaining(["Spatial Geometry"]));
+  expect(graph.taskNames()).not.toEqual(expect.arrayContaining(["Scene Reflections"]));
+  const mirror = addMirror(scene);
+  // No frame of the old graph is drawn as if it reflected, nor one of a half-built graph.
+  expect(graph.readiness(camera)).toMatchObject({ ready: false, preparationRequired: true });
+  await graph.prepare(camera);
+  expect(graph.taskNames()).toEqual(expect.arrayContaining(["Spatial Geometry", ...REFLECTION_TASKS]));
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect(spatialGeometry(graph).objectList.meshes.map((mesh) => mesh.name)).toContain(mirror.name);
   graph.dispose();
 });
 
@@ -2519,6 +2741,7 @@ async function screenShadowsHost(shadowed: boolean, effects: Partial<typeof DEFA
   updateSceneRenderingSettings(scene, undefined, undefined, { screenShadows: "high" });
   const sun = new DirectionalLight("sun", new Vector3(0, -1, 0.2), scene);
   MeshBuilder.CreatePlane("receiver", { size: 2 }, scene).position.z = 1;
+  addMirror(scene);
   const controller = sceneShadowController(scene);
   controller.register(sun, shadowed);
   controller.sync();
@@ -2677,6 +2900,7 @@ it.each([
     mode: "pbr",
     effects: { ...DEFAULT_RENDER_EFFECTS, colorPipeline: { ...DEFAULT_RENDER_EFFECTS.colorPipeline, mode: "sceneLinear" }, ...effects },
   });
+  addMirror(scene);
   const graph = new ForwardSceneFrameGraph(scene);
   expect(await graph.prepare(camera)).toMatchObject({ path: "frameGraph" });
   expect(graph.taskNames().includes(task)).toBe(built);
@@ -2784,6 +3008,7 @@ it("sizes every screen-space target of the world view from its render scale; onl
     }),
   });
   new PointLight("light", new Vector3(0, 2, 0), scene);
+  addMirror(scene);
   const graph = new ForwardSceneFrameGraph(scene);
   /** Every texture the graph creates (not imported or aliased), by name, as width x height. */
   const sizes = () => {

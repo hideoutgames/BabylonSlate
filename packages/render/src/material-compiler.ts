@@ -75,6 +75,7 @@ import { retainEnvironmentSample } from "./environment-lighting";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
+import { followReflectiveParameters, noteReflectiveMaterial, planCouldReflect, refreshReflection } from "./reflective-materials";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
 import {
   hasInPlaceShadowCutout, hasStaticShadowCutout, registerCacheableShadowMaterial, registerInPlaceShadowCutout, registerStaticShadowCutout,
@@ -447,6 +448,7 @@ export function compileMaterialPlan(
     // blocks), known before the build that `hasStockVertexStage` waits for (`instance-pool.ts` groups by it at once).
     material.metadata = { boundsPadding: plan.boundsPadding ?? 0, materialDomain: plan.domain, plannedStockVertexStage: cacheableShadowShape };
     if (!auxiliary && options.overlay) drawsLayer3DWithDepth(material, plan);
+    if (!auxiliary && planCouldReflect(plan)) noteReflectiveMaterial(material);
   };
   describe(material);
   // CEL and Screen-Space Shadows are HapticLightingBlock's scene-level defines, set from the Scene's settings.
@@ -1588,6 +1590,7 @@ function registerSurfaceVariants(
   let disposed = false;
   let registration: AuthoredVariantRegistration | undefined;
   const auxiliary = options.surfaceVariant !== undefined;
+  followReflectiveParameters(material, plan, parameters.getParameter);
   if ((plan.domain === "surface" || plan.domain === "landscape") && !auxiliary) {
     const acquireVariant = (kind: AuthoredVariantKind): AuthoredMaterialVariant => {
       if (disposed) throw new Error("Cannot retain a disposed authored material.");
@@ -1637,11 +1640,13 @@ function registerSurfaceVariants(
   return {
     setParameter: (name: string, value: MaterialParameterValue): boolean => {
       if (!parameters.setParameter(name, value)) return false;
+      refreshReflection(material);
       for (const { made } of variants.values()) made.compiled.setParameter(name, value);
       return true;
     },
     resetParameter: (name: string): boolean => {
       if (!parameters.resetParameter(name)) return false;
+      refreshReflection(material);
       const value = parameters.getParameter(name);
       if (value) for (const { made } of variants.values()) made.compiled.setParameter(name, value);
       return true;

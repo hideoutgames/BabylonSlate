@@ -73,3 +73,5 @@ export { retainWaterPlanarReflections } from "../water-planar-reflection";
 export { setSceneWorldDebug } from "../world-debug";
 export { setSceneWorldSpriteBatching, worldSpriteBatchStats } from "../world-sprite-batcher";
 export { engineGlyphAtlasTextures } from "../text2d-glyph-atlas";
+export { upsertFogVolumes } from "../fog-volumes";
+export { noteReflectiveMaterial } from "../reflective-materials";

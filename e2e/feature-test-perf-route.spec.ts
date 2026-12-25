@@ -95,6 +95,9 @@ import {
  *      HAPTIC_PERF_VARIANTS (with HAPTIC_PERF_VIEWS: a JSON list of `{ label, commands?, restore?, hooks?, restoreHooks? }`;
  *      `hooks` name boolean Play test hooks to call, such as `{ "unshareMirrorWork": true }`; each view measures its
  *      baseline, then each variant followed by its restore and the baseline again, A B A C A),
+ *      HAPTIC_PERF_VARIANT_SHOTS (an absolute folder, with HAPTIC_PERF_VARIANTS: at each view, paused, the canvas on the
+ *      baseline, again as the control, and on each variant, saved as `<scene>-<view>-<label>.png` and compared pixel by
+ *      pixel with the baseline: the steps' `shots`),
  *      HAPTIC_PERF_HOLD_MS (default 3000: each held view's measured window; it reports its animation frames' rate,
  *      `averageFps`, beside `drawnFps`, and the view's attempted, drawn and held frames, `view`),
  *      HAPTIC_PERF_MEMORY=1 (with HAPTIC_PERF_OUT: a memory timeline beside the report, `<out>.memory.json`: what the page
@@ -197,6 +200,8 @@ type Variant = {
   label: string; commands?: string[]; restore?: string[]; hooks?: Record<string, boolean>; restoreHooks?: Record<string, boolean>;
 };
 const VARIANTS = JSON.parse(process.env.HAPTIC_PERF_VARIANTS ?? "[]") as Variant[];
+/** Where each variant's paused picture is saved beside its baseline's; none taken without it. */
+const VARIANT_SHOTS = process.env.HAPTIC_PERF_VARIANT_SHOTS;
 if (DEVICE) test.use({ viewport: { width: Number(DEVICE[1]), height: Number(DEVICE[2]) }, deviceScaleFactor: Number(DEVICE[3]) });
 const MEMORY = process.env.HAPTIC_PERF_MEMORY === "1" && !!process.env.HAPTIC_PERF_OUT;
 /** Each settled editor view and Play reports the page's live heap (`liveHeapMegabytes`); `snapshot` also writes both heaps beside the report. */
@@ -241,6 +246,9 @@ type PlayHost = {
     verifyLeanPreparation: (enabled: boolean) => void;
     verifyKeptOcclusionBuffers: (enabled: boolean) => void;
     forceOcclusionEveryFrame: (enabled: boolean) => void;
+    drawWholeSpatialGeometry: (enabled: boolean) => void;
+    composeSpatialEffectsApart: (enabled: boolean) => void;
+    displayColorHalfFloat: (enabled: boolean) => void;
     requestPausedRedraw: () => { accepted: boolean; reason?: string } | null;
     verifyMirrorSharedWork: (enabled: boolean) => void;
     unshareMirrorWork: (enabled: boolean) => void;
@@ -612,7 +620,7 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
     await cdp.send("Profiler.setSamplingInterval", { interval: 500 });
     await cdp.send("Profiler.start");
   }
-  const views = VIEWS.length ? await measureViews(page) : null;
+  const views = VIEWS.length ? await measureViews(page, scene) : null;
   const windows = [];
   for (let index = 0; index < (views ? 0 : SAMPLES); index += 1) {
     if (GPU_BUSY) await runConsoleCommand(page, "gpubusy on");
@@ -906,10 +914,45 @@ async function occlusionParity(page: Page) {
   };
 }
 
+/**
+ * With the game paused, the canvas on the baseline, once more as the control, and on each variant: one moment of the
+ * game, so what differs is what the variant draws otherwise.
+ */
+async function variantShots(page: Page, scene: string, view: string, directory: string) {
+  await runConsoleCommand(page, "pause");
+  await page.waitForTimeout(1500);
+  const canvas = page.getByTestId("play-canvas");
+  const shoot = async (label: string) => {
+    // A changed plan prepares the view again before it draws, and refuses or drops requests meanwhile; the frames after
+    // it settle what it first draws with.
+    const before = await playDrawnFrames(page);
+    await expect.poll(async () => {
+      await page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest!.requestPausedRedraw());
+      return playDrawnFrames(page);
+    }, { timeout: 90_000, intervals: [250] }).toBeGreaterThan(before + 3);
+    const shot = await canvas.screenshot();
+    writeFileSync(`${directory}/${scene}-${view}-${label.replace(/\W+/g, "-")}.png`, shot);
+    return shot.toString("base64");
+  };
+  const baseline = await shoot("baseline");
+  const shots: Record<string, unknown> = { control: await comparePixels(page, baseline, await shoot("control")) };
+  for (const variant of VARIANTS) {
+    for (const command of variant.commands ?? []) await runConsoleCommand(page, command);
+    await callHooks(page, variant.hooks);
+    shots[variant.label] = await comparePixels(page, baseline, await shoot(variant.label));
+    for (const command of variant.restore ?? []) await runConsoleCommand(page, command);
+    await callHooks(page, variant.restoreHooks);
+  }
+  await runConsoleCommand(page, "resume");
+  return shots;
+}
+
 /** Each Profile view held in turn, its baseline and each variant between baselines (A B A C A). */
-async function measureViews(page: Page) {
+async function measureViews(page: Page, scene: string) {
   const results: Record<string, unknown> = {};
   for (const view of VIEWS) {
+    // The last command's console may still be closing, and is then neither open nor reopened.
+    await expect(page.locator("[data-tool]")).toBeHidden();
     if (view !== "own") await runConsoleCommand(page, `possess "${FEATURE_TEST_PROFILE_VIEWS[view].name}"`);
     const steps: Array<{ label: string } & Record<string, unknown>> = [{ label: "baseline", ...await measureHeld(page) }];
     if (OCCLUSION_PARITY) steps.push({ label: "occlusion parity", ...await occlusionParity(page) });
@@ -921,6 +964,7 @@ async function measureViews(page: Page) {
       await callHooks(page, variant.restoreHooks);
       steps.push({ label: "baseline", ...await measureHeld(page) });
     }
+    if (VARIANT_SHOTS) steps.push({ label: "shots", shots: await variantShots(page, scene, view, VARIANT_SHOTS) });
     results[view] = steps;
   }
   return results;

@@ -16,10 +16,10 @@ import "@babylonjs/core/Shaders/ShadersInclude/imageProcessingFunctions";
 import "@babylonjs/core/Shaders/postprocess.vertex";
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { EffectCompileFailure } from "./effect-compile-failure";
+import { sceneRenderingSettings } from "./render-settings";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
-import type { DisplayOcclusion } from "./spatial-effects-graph";
-import { OCCLUSION_DEPTH_UNIFORM } from "./ambient-occlusion-shader";
-import { occlusionUpsampleGlsl } from "./spatial-compose-shader";
+import type { DisplaySpatialEffects } from "./spatial-effects-graph";
+import { spatialTermsGlsl, type SpatialComposeTerms } from "./spatial-compose-shader";
 import {
   SHARED_OUTLINE_STROKE_INCLUDE, SHARED_OUTLINE_STROKE_SAMPLERS, SHARED_OUTLINE_STROKE_UNIFORMS,
 } from "./shared-outline-stroke";
@@ -28,9 +28,10 @@ export const DISPLAY_COLOR_SHADER = "hapticDisplayColor";
 
 /**
  * One full-screen pass, its stages in the order the separate passes they replace ran, each behind its define:
- * - `OCCLUSION`: ambient occlusion where it is the view's only spatial effect (`SpatialEffectsGraph.occlusion`), the
- *   compose's depth-weighted upsample of it (`occlusionUpsampleGlsl`), darkening the scene's light before anything
- *   is added to it.
+ * - The spatial effects' terms (`spatialTermsGlsl`, for a view that has any: `SpatialEffectsGraph.display`): ambient
+ *   occlusion, Real-Time Reflections and volumetric fog, as the compose applies them. They are code, not a define: what
+ *   they are varies too much, so each combination is its own source (`displayColorShader`). Bloom's highlights were taken
+ *   from the scene's colour before occlusion and reflections, with the fog applied (`BloomBlurSettings.fog`).
  * - `BLOOM`: Babylon's bloom merge (`bloomMerge.fragment`), the blurred highlights added at `bloomWeight`, then rounded
  *   as the merge pass's own target (of the source's type) stored it: clamped to [0, 1] and rounded half to even in 1/255
  *   steps for RGBA8 (`BLOOM_UNORM8`), to half floats for half-float (`BLOOM_HALF_FLOAT`). Later stages thus read what
@@ -46,11 +47,9 @@ export const DISPLAY_COLOR_SHADER = "hapticDisplayColor";
  *   the stage reads no texture and changes no pixel.
  * The result is written last, so a stage that follows image processing goes before that write.
  */
-ShaderStore.ShadersStore[`${DISPLAY_COLOR_SHADER}PixelShader`] = `
+const source = (spatial: ReturnType<typeof spatialTermsGlsl> | null): string => `
 varying vec2 vUV;
 uniform sampler2D textureSampler;
-#ifdef OCCLUSION
-${occlusionUpsampleGlsl("scene", "occlusionDepth")}#endif
 #ifdef BLOOM
 uniform sampler2D bloomBlur;
 uniform float bloomWeight;
@@ -60,15 +59,18 @@ uniform float bloomWeight;
 #include<helperFunctions>
 #include<imageProcessingFunctions>
 #endif
-#ifdef OUTLINE
+${spatial ? `${spatial.declarations}\n` : ""}#ifdef OUTLINE
 #include<${SHARED_OUTLINE_STROKE_INCLUDE}>
 #endif
 void main(void) {
   vec4 result = texture2D(textureSampler, vUV);
-#ifdef OCCLUSION
-  result.rgb = occluded(result.rgb, occlusionVisibility(vUV));
-#endif
-#ifdef BLOOM
+${spatial ? `{
+vec3 color = result.rgb;
+${spatial.reflectivity}
+${spatial.body}
+result.rgb = color;
+}
+` : ""}#ifdef BLOOM
   vec3 blurred = texture2D(bloomBlur, vUV).rgb;
   result.rgb = result.rgb + (blurred.rgb * bloomWeight);
 #ifdef BLOOM_UNORM8
@@ -106,6 +108,19 @@ void main(void) {
   gl_FragColor = result;
 }
 `;
+ShaderStore.ShadersStore[`${DISPLAY_COLOR_SHADER}PixelShader`] = source(null);
+
+/** The pass's fragment shader with `terms` applied, registered on its first use. */
+function displayColorShader(terms: SpatialComposeTerms | undefined): string {
+  if (!terms) return DISPLAY_COLOR_SHADER;
+  const { ambientOcclusion, reflections, volumetricLighting, sharedUpsample, occlusionDepth } = terms;
+  const key = `${DISPLAY_COLOR_SHADER}${ambientOcclusion ? `Occlusion${occlusionDepth ?? "geometry"}` : ""}` +
+    `${reflections ? `Reflections${reflections.orthographic ? "Ortho" : ""}${reflections.rightHanded ? "Right" : ""}` : ""}` +
+    `${volumetricLighting ? "Fog" : ""}${sharedUpsample ? "Shared" : ""}`;
+  // Reflections need `helperFunctions`, which image processing's includes bring.
+  ShaderStore.ShadersStore[`${key}PixelShader`] ??= source(spatialTermsGlsl({ ...terms, linear: true, geometryIdles: true }));
+  return key;
+}
 
 /** The stages a Display Color pass runs; at least one of bloom and image processing. */
 export interface DisplayColorStages {
@@ -118,8 +133,8 @@ export interface DisplayColorStages {
   imageProcessing: { configuration: ImageProcessingConfiguration; fromLinearSpace: boolean } | null;
   /** Composites the shared outline stroke last (`FrameGraphDisplayColorTask.outlines`). */
   outline?: boolean;
-  /** Applies the view's ambient occlusion first (`FrameGraphDisplayColorTask.occlusion`). */
-  occlusion?: boolean;
+  /** Applies the view's spatial effects first, to the linear colour image processing takes; only with that stage. */
+  spatial?: DisplaySpatialEffects;
 }
 
 /**
@@ -133,7 +148,7 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
   readonly bloom: DisplayColorStages["bloom"];
   readonly imageProcessing: DisplayColorStages["imageProcessing"];
   readonly outline: boolean;
-  readonly occlusion: boolean;
+  readonly spatial: DisplaySpatialEffects | undefined;
   /** Set once an Effect of this pass fails to compile. */
   readonly compileFailure: EffectCompileFailure;
   /** Effects replaced by a define change, each released once its compile settles. */
@@ -153,9 +168,10 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
 
   constructor(name: string, engine: AbstractEngine, stages: DisplayColorStages) {
     if (!stages.bloom && !stages.imageProcessing) throw new Error("A Display Color pass needs bloom or image processing.");
+    if (stages.spatial && !stages.imageProcessing?.fromLinearSpace) throw new Error("A Display Color pass applies spatial effects to linear colour.");
     const compileFailure = new EffectCompileFailure();
     super({
-      name, engine, useShaderStore: true, useAsPostProcess: true, fragmentShader: DISPLAY_COLOR_SHADER,
+      name, engine, useShaderStore: true, useAsPostProcess: true, fragmentShader: displayColorShader(stages.spatial?.terms),
       shaderLanguage: ShaderLanguage.GLSL,
       // Compiled by `compileFor` once the source is known.
       blockCompilation: true,
@@ -165,7 +181,7 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
     this.bloom = stages.bloom;
     this.imageProcessing = stages.imageProcessing;
     this.outline = stages.outline ?? false;
-    this.occlusion = stages.occlusion ?? false;
+    this.spatial = stages.spatial;
     const configuration = stages.imageProcessing?.configuration;
     if (configuration) {
       // Its defines are prepared for a post process only while it says it is applied by one.
@@ -189,10 +205,9 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
     let defines = "";
     const uniforms = ["scale"];
     const samplers = ["textureSampler"];
-    if (this.occlusion) {
-      defines += "#define OCCLUSION\n";
-      uniforms.push("aoTexelSize", OCCLUSION_DEPTH_UNIFORM);
-      samplers.push("aoSampler", "occlusionDepth");
+    if (this.spatial) {
+      uniforms.push(...this.spatial.uniforms);
+      samplers.push(...this.spatial.textures.map(({ name }) => name));
     }
     if (this.bloom) {
       defines += "#define BLOOM\n";
@@ -249,8 +264,8 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
  * The chain's Display Color stage as one full-resolution pass: bloom's merge of `bloomTexture` (a
  * `FrameGraphBloomBlurTask`'s output) into the source, then image processing, each when its stage is planned, then the
  * shared outline stroke with the outline stage. It writes what the separate merge, image-processing and outline
- * composition passes wrote, colour and alpha (the first two do not change alpha), into a target of the source's type
- * (single-sample), or into the target it is given.
+ * composition passes wrote, colour and alpha (the first two do not change alpha), into the target it is given, or into
+ * its own (single-sample): RGBA8 with image processing, else of the source's type.
  */
 export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
   declare readonly postProcess: ThinDisplayColorPostProcess;
@@ -261,8 +276,6 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
    * this pass's size; required with that stage.
    */
   outlines: FrameGraphSharedOutlineTask | undefined;
-  /** The occlusion stage's visibility and the depth it was made from; required with that stage. */
-  occlusion: DisplayOcclusion | undefined;
 
   constructor(name: string, frameGraph: FrameGraph, stages: DisplayColorStages) {
     super(name, frameGraph, new ThinDisplayColorPostProcess(name, frameGraph.engine, stages));
@@ -282,37 +295,42 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
     const outlines = this.postProcess.outline ? this.outlines : undefined;
     if (this.postProcess.outline && !outlines?.externalCompose)
       throw new Error(`FrameGraphDisplayColorTask "${this.name}": an externally composed outline task is required with the outline stage`);
-    const occlusion = this.postProcess.occlusion ? this.occlusion : undefined;
-    if (this.postProcess.occlusion && !occlusion)
-      throw new Error(`FrameGraphDisplayColorTask "${this.name}": occlusion is required with the occlusion stage`);
+    const spatial = this.postProcess.spatial;
     const textures = this._frameGraph.textureManager;
     const type = (handle: FrameGraphTextureHandle) =>
       textures.getTextureCreationOptions(handle).options.types?.[0] ?? Constants.TEXTURETYPE_UNSIGNED_BYTE;
-    // The target is the one given, or one of the source's type.
+    // The target is the one given, or this pass's own: eight bits hold what image processing wrote, encoded for display,
+    // clamped to [0, 1] and dithered, and all that reads it (FXAA, FSR, the outlines' blend, an output copy) takes such a
+    // colour; bloom's merge alone keeps the source's type.
+    const given = this.targetTexture;
+    const image = this.postProcess.imageProcessing;
+    if (given === undefined && image && !sceneRenderingSettings(this._frameGraph.scene).comparisons.has("halfFloatDisplay")) {
+      const own = textures.getTextureCreationOptions(this.sourceTexture);
+      own.options.types = [Constants.TEXTURETYPE_UNSIGNED_BYTE];
+      own.options.samples = 1;
+      this.targetTexture = textures.createRenderTargetTexture(this.name, own);
+    }
     this.postProcess.compileFor(type(this.sourceTexture), type(this.targetTexture ?? this.sourceTexture));
     const pass = super.record(skipCreationOfDisabledPasses, (context) => {
       // Bilinear, as the blurs sample: a new graph target starts with nearest sampling, and the blur target may alias
       // another target whose last reader chose otherwise.
       if (bloom !== undefined) context.setTextureSamplingMode(bloom, Constants.TEXTURE_BILINEAR_SAMPLINGMODE);
-      if (occlusion) {
-        context.setTextureSamplingMode(occlusion.texture, Constants.TEXTURE_BILINEAR_SAMPLINGMODE);
-        context.setTextureSamplingMode(occlusion.depth, Constants.TEXTURE_NEAREST_SAMPLINGMODE);
-      }
+      for (const { handle, bilinear } of spatial?.textures ?? [])
+        context.setTextureSamplingMode(handle, bilinear ? Constants.TEXTURE_BILINEAR_SAMPLINGMODE : Constants.TEXTURE_NEAREST_SAMPLINGMODE);
       outlines?.setStrokeSampling(context);
       additionalExecute?.(context);
     }, (context) => {
       const effect = this._postProcessDrawWrapper.effect!;
       if (bloom !== undefined) context.bindTextureHandle(effect, "bloomBlur", bloom);
-      if (occlusion) {
-        context.bindTextureHandle(effect, "aoSampler", occlusion.texture);
-        context.bindTextureHandle(effect, "occlusionDepth", occlusion.depth);
-        occlusion.bind(effect);
-      }
+      for (const { name, handle } of spatial?.textures ?? []) context.bindTextureHandle(effect, name, handle);
+      spatial?.bind(effect);
       outlines?.bindStroke(context, this._postProcessDrawWrapper.effect!);
       additionalBindings?.(context);
     });
+    // Each build creates it anew, at the size its source then has.
+    this.targetTexture = given;
     if (bloom !== undefined) pass.addDependencies(bloom);
-    if (occlusion) pass.addDependencies([occlusion.texture, occlusion.depth]);
+    if (spatial) pass.addDependencies(spatial.textures.map(({ handle }) => handle));
     if (outlines) {
       // The stroke reads its masks texel by texel at the size they were drawn at (`screenSize`): this pass's own.
       const masks = textures.getTextureDescription(outlines.targetTexture).size;

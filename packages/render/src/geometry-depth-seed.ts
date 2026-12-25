@@ -12,10 +12,10 @@ import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import "@babylonjs/core/Shaders/postprocess.vertex";
 
 /**
- * A geometry pass whose only attachment is the view depth, seeded from the scene's depth: one full-screen draw writes
- * each pixel's view depth, computed from the depth the view's object pass stored, and that depth itself, so the pass
- * then draws only the meshes that depth lacks (blended surfaces, drawn over it as they always were) instead of the
- * whole scene again. A pixel the object pass left clear takes the pass's far value (`far`), as its own clear gives it.
+ * A geometry pass seeded from the scene's depth: one full-screen draw writes each pixel's view depth, computed from the
+ * depth the view's object passes stored, and that depth itself, so the pass then draws only the meshes that depth lacks
+ * (blended surfaces, drawn over it as they always were) and those whose normals and reflectivity a reflection needs,
+ * instead of the whole scene again. Every other pixel keeps those attachments' clear: no reflectivity. A pixel the object pass left clear takes the pass's far value (`far`), as its own clear gives it.
  */
 export const GEOMETRY_DEPTH_SEED_SHADER = "hapticGeometryDepthSeed";
 

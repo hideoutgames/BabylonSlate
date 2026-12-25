@@ -102,6 +102,10 @@ type SceneRendering = {
   effectsEnabled: boolean;
   /** Local components request the shared fog pass without changing project settings. */
   fogVolumesPresent: boolean;
+  /** A Material that could show a reflection has loaded (`reflective-materials.ts`): until one does, the plan leaves reflections out. */
+  reflectiveMaterials: boolean;
+  /** Comparisons only (`drawWholeSpatialGeometry`, `composeSpatialEffectsApart`, `displayColorHalfFloat`): what the view draws the longer way. */
+  comparisons: ReadonlySet<SceneEffectsComparison>;
   /**
    * False for a Scene that never plans the spatial effects (`excludeSceneSpatialEffects`: a Scene Layer's editor view):
    * no ambient occlusion, reflections, volumetric lighting, Fog Volume pass or Screen-Space Shadows, so no geometry pass.
@@ -146,6 +150,8 @@ type SceneRendering = {
   /** The device's MSAA limit (`readMultisampleLimit`). */
   maxSamples: number;
 };
+type SceneEffectsComparison = "wholeGeometry" | "separateCompose" | "halfFloatDisplay";
+const NO_COMPARISONS: ReadonlySet<SceneEffectsComparison> = new Set();
 const scenes = new WeakMap<Scene, SceneRendering>();
 /** Scenes whose quality resolves through another Scene (SceneLayers follow the world). */
 const settingsOwners = new WeakMap<Scene, Scene>();
@@ -200,6 +206,8 @@ export function sceneRenderingSettings(scene: Scene): SceneRendering {
       effects,
       effectsEnabled: true,
       fogVolumesPresent: false,
+      reflectiveMaterials: false,
+      comparisons: NO_COMPARISONS,
       spatialEffects: true,
       worldPostEffects: true,
       effectAllowances: {
@@ -308,6 +316,7 @@ function replanSceneEffects(state: SceneRendering): void {
   const spatial = state.spatialEffects;
   const inputs = {
     fogVolumesPresent: spatial && state.fogVolumesPresent,
+    reflectiveMaterials: state.reflectiveMaterials || state.comparisons.has("wholeGeometry"),
     colorGradingTexture: state.colorGradingTexture,
     allowed: spatial ? state.effectAllowances : NO_SPATIAL_EFFECTS,
     detail: state.effectDetail,
@@ -316,7 +325,7 @@ function replanSceneEffects(state: SceneRendering): void {
   };
   // The scene targets' sample count is baked into the prepared graph.
   const samples = multisampleCount(state);
-  state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}`;
+  state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}${[...state.comparisons].map((part) => `:${part}`).join("")}`;
   state.effectsPlan = planSceneEffects(state.effects, state.mode, state.effectsEnabled, inputs);
   // The light block's scene-level defines: the render mode, Screen-Space Shadows support, and Contact Hardening (PCSS)
   // in PBR mode. The filter is the project's (or a Scene's or the session's), never a quality tier's, so a tier switch
@@ -457,6 +466,45 @@ export function setSceneFogVolumesPresent(scene: Scene, present: boolean): void 
   const state = sceneRenderingSettings(scene);
   if (state.fogVolumesPresent === present || scene.isDisposed) return;
   state.fogVolumesPresent = present;
+  replanSceneEffects(state);
+}
+
+/**
+ * A Material that could show a reflection has loaded: from now on, until the Scene is disposed, the plan holds
+ * Real-Time Reflections. It replans as Fog Volume presence does; `effectsKey` stays while the project or tier has them off.
+ */
+export function setSceneReflectiveMaterials(scene: Scene): void {
+  if (scene.isDisposed) return;
+  const state = sceneRenderingSettings(scene);
+  if (state.reflectiveMaterials) return;
+  state.reflectiveMaterials = true;
+  replanSceneEffects(state);
+}
+
+/**
+ * Comparisons only: `scene` plans reflections without asking its Materials, never idles their trace, and draws every
+ * mesh in the spatial geometry pass before the objects, as the editor's viewport and Ultra do.
+ */
+export function drawWholeSpatialGeometry(scene: Scene, enabled: boolean): void {
+  compareSceneEffects(scene, "wholeGeometry", enabled);
+}
+
+/** Comparisons only: the view composes its spatial effects in a pass of their own, before bloom, as Display Space does. */
+export function composeSpatialEffectsApart(scene: Scene, enabled: boolean): void {
+  compareSceneEffects(scene, "separateCompose", enabled);
+}
+
+/** Comparisons only: the Display Color pass's own target takes its source's type, half-float under Scene Linear. */
+export function displayColorHalfFloat(scene: Scene, enabled: boolean): void {
+  compareSceneEffects(scene, "halfFloatDisplay", enabled);
+}
+
+function compareSceneEffects(scene: Scene, part: SceneEffectsComparison, enabled: boolean): void {
+  const state = sceneRenderingSettings(scene);
+  if (state.comparisons.has(part) === enabled) return;
+  const next = new Set(state.comparisons);
+  if (enabled) next.add(part); else next.delete(part);
+  state.comparisons = next;
   replanSceneEffects(state);
 }
 

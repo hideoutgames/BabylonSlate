@@ -125,7 +125,7 @@ import { DEFAULT_CAMERA_PREVIEW_FRAME_RATE } from "./editor-debug-overlay";
 import { findSceneReflectionProbes } from "./reflection-probes";
 import { scene2DLighting } from "./lights-2d";
 import { isSceneStaticMesh } from "./scene-static-meshes";
-import { sceneMultisampleCount, sceneRenderingSettings, setSceneEffectsEnabled, updateSceneRenderingSettings } from "./render-settings";
+import { sceneMultisampleCount, sceneRenderingSettings, setSceneEffectsEnabled, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
 import { setNearestTextures } from "./nearest-textures";
 import { managedRenderReservations } from "./managed-render-resources";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
@@ -8028,6 +8028,7 @@ describe("Play createEngine view", () => {
       const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true, fullQuality });
       handles.push(handle);
       handle.setRenderSettings(normalizeRenderSettings(project));
+      setSceneReflectiveMaterials(handle.scene);
       updateSceneRenderingSettings(handle.scene, undefined, undefined, { screenShadows: "high" });
       return handle.scene;
     };

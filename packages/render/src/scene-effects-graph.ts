@@ -1,7 +1,7 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { SpatialEffectsGraph } from "./spatial-effects-graph";
-import { hasSpatialEffects, occludesFromSceneDepth, reserveSpatialEffects, spatialEffectsUnsupported } from "./spatial-effects";
+import { geometryStartsFromSceneDepth, hasSpatialEffects, occludesFromSceneDepth, reserveSpatialEffects, spatialEffectsUnsupported } from "./spatial-effects";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
@@ -14,6 +14,8 @@ import { disposeKeepingLinkingEffects } from "./owned-effect-retirement";
 import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { FrameGraphDisplayColorTask } from "./display-color-task";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
+import { SHARED_OUTLINE_STROKE_SAMPLERS } from "./shared-outline-stroke";
+import { sceneRenderingSettings } from "./render-settings";
 import {
   sceneEffectsImageProcessingConfiguration,
   type SceneEffectsPlan,
@@ -38,7 +40,8 @@ export interface SceneEffectsGraphOptions {
    * whether the task's composition is external (`FrameGraphSharedOutlineTask.externalCompose`); the caller creates the
    * task in that mode with its camera set, and owns it: it disposes it with the enclosing graph. The chain sets its
    * `targetTexture`. One rule: when the chain has a Display Color pass, the stage right before the outlines, that pass
-   * composites the stroke as its last stage and the task draws only the masks, before it (one full-screen pass fewer).
+   * composites the stroke as its last stage and the task draws only the masks, before it (one full-screen pass fewer),
+   * while the device has texture units for both (`strokeSamplersFit`).
    * Otherwise the task blends in place onto the image the stage before it wrote; with no FXAA or FSR after it, that
    * stage writes the view's output when it can (`rendersToOutput`), so the outlines blend onto the output.
    */
@@ -52,12 +55,14 @@ export interface SceneEffectsGraphOptions {
   /** Samples per pixel of the own scene colour and depth (MSAA); 1 when omitted. */
   samples?: number;
   /**
-   * A game's world view: a geometry pass that only feeds the view depth starts from the scene's depth
+   * A game's world view: its geometry pass starts from the scene's depth where the plan allows it
    * (`SpatialEffectsGraph.seeded`), the graph's own or, with an authored stack, that chain's (`authoredDepthTexture`).
    */
   geometryOverSceneDepth?: { authoredDepthTexture?: FrameGraphTextureHandle };
   /** The scene depth of the authored stack this chain follows, which occlusion alone reads (`occludesFromSceneDepth`). */
   authoredDepthTexture?: FrameGraphTextureHandle;
+  /** That stack's output is smaller than the render size (a scalable last entry at a reduced Post-Processing scale). */
+  authoredOutputReduced?: boolean;
   /** The view's output colour. When the chain's last own stage is one of its post processes at the output size,
    * followed by nothing or only the outlines' in-place composition, that stage renders straight into it
    * (`rendersToOutput`), so the caller needs no output copy. */
@@ -67,8 +72,8 @@ export interface SceneEffectsGraphOptions {
 /**
  * Settings-driven Display Color stage and display-space effects as FrameGraph
  * tasks: [authored stack output | own scene color] → spatial effects → bloom's
- * blurs → [outline masks] → Display Color (occlusion where it is the only spatial
- * effect, bloom's merge, image processing, then the outline stroke, in one pass) → [the outlines' own composition, without
+ * blurs → [outline masks] → Display Color (under Scene Linear the spatial effects'
+ * terms, then bloom's merge, image processing and the outline stroke, in one pass) → [the outlines' own composition, without
  * a Display Color pass] → FXAA → FSR 1 upscale and sharpen → the view's output,
  * written by the last own stage itself when it can, else by the caller's single
  * output copy. Every stage before the upscale runs at the internal render size.
@@ -146,20 +151,24 @@ export class SceneEffectsGraph {
       if (hasSpatialEffects(plan) && !spatialEffectsUnsupported(graph.scene)) {
         const camera = options.camera ?? graph.scene.activeCamera;
         if (!camera) throw new Error("Spatial effects require a camera.");
-        // Occlusion alone reads the depth the objects pass wrote, and where a Display Color pass follows, that pass
-        // applies it: neither a geometry pass nor a full-size compose.
+        // Occlusion alone reads the depth the objects pass wrote: no geometry pass.
         const occlusionDepth = occludesFromSceneDepth(plan) && !graph.engine.useReverseDepthBuffer
           ? this.depthTexture ?? options.authoredDepthTexture : undefined;
-        const occlude = occlusionDepth === undefined ? undefined : { depth: occlusionDepth, composedElsewhere: plan.sceneLinear };
+        // Where a Display Color pass takes linear colour, that pass applies the effects: no full-size compose. It draws at
+        // its source's size, which an authored stack may have reduced: the compose then brings it to the render size.
+        const composedElsewhere = plan.sceneLinear && !options.authoredOutputReduced &&
+          !sceneRenderingSettings(graph.scene).comparisons.has("separateCompose");
+        const geometryDepth = options.geometryOverSceneDepth ? this.depthTexture ?? options.geometryOverSceneDepth.authoredDepthTexture : undefined;
         const lease = reserveSpatialEffects(graph.scene, plan, options.width, options.height,
-          this.sceneColorTexture !== null ? samples : 1, occlude !== undefined, occlude?.composedElsewhere);
+          this.sceneColorTexture !== null ? samples : 1, occlusionDepth !== undefined, composedElsewhere,
+          geometryDepth !== undefined && geometryStartsFromSceneDepth(graph.scene, plan));
         if (lease) {
           this.spatial = new SpatialEffectsGraph(graph, camera, plan, source, options.width, options.height, lease,
             this.sceneColorTexture !== null && this.depthTexture !== null ? [
               { handle: this.sceneColorTexture, category: "sceneColor", samples },
               { handle: this.depthTexture, category: "depth", samples },
             ] : [],
-            options.geometryOverSceneDepth ? this.depthTexture ?? options.geometryOverSceneDepth.authoredDepthTexture : undefined, occlude);
+            geometryDepth === undefined ? undefined : { handle: geometryDepth, samples }, occlusionDepth, composedElsewhere);
           for (const task of this.spatial.tasks) {
             this.tasks.push(task);
             this.externalTasks.add(task);
@@ -174,13 +183,15 @@ export class SceneEffectsGraph {
         // `kernel` is relative to the source size; the task scales its targets and kernel through `scale` itself.
         bloom = new FrameGraphBloomBlurTask("Scene Effects Bloom", graph, {
           threshold: plan.bloom.threshold, kernel: plan.bloom.kernel, scale: plan.bloom.scale, hdr: plan.sceneLinear,
+          // The Display Color pass fogs the picture after this: the glow comes from the lamp as the fog shows it.
+          fog: this.spatial?.display?.fog,
         });
         bloom.sourceTexture = source;
         this.tasks.push(bloom);
       }
       // The Display Color pass, where there is one, is the stage right before the outlines: it composites their stroke.
       const display = plan.bloom || plan.imageProcessing;
-      if (display && options.outlines) {
+      if (display && options.outlines && this.strokeSamplersFit(plan, graph.engine.getCaps().maxTexturesImageUnits)) {
         // The masks draw before the pass that reads them.
         this.outlines = options.outlines(true);
         this.tasks.push(this.outlines);
@@ -188,7 +199,7 @@ export class SceneEffectsGraph {
       }
       if (display) {
         // Bloom's merge and image processing in one full-size pass, which compiles once: no merge target between them.
-        // Its target takes the source's type, single-sample over the multisampled scene colour. A dedicated image
+        // Its own target is single-sample over the multisampled scene colour, and RGBA8 with image processing. A dedicated image
         // processing configuration is required: the pass sets applyByPostProcess on it and resets it when disposed, so
         // the Scene's shared one must never be handed over. Without image processing (a Display Space plan's bloom) the
         // pass is bloom's merge alone.
@@ -202,10 +213,9 @@ export class SceneEffectsGraph {
               fromLinearSpace: plan.imageProcessing.sceneLinear,
             } : null,
             outline: this.outlines !== undefined,
-            occlusion: this.spatial?.occlusion !== undefined,
+            spatial: this.spatial?.display,
           },
         );
-        stage.occlusion = this.spatial?.occlusion;
         stage.sourceTexture = source;
         stage.bloomTexture = bloom?.outputTexture;
         stage.outlines = this.outlines;
@@ -287,6 +297,15 @@ export class SceneEffectsGraph {
       this.disposeTasks();
       throw error;
     }
+  }
+
+  /**
+   * Whether the Display Color pass can also sample the outline stroke's textures: with occlusion, reflections, fog, bloom
+   * and a LUT they pass WebGL2's guaranteed 16, and the outlines then blend onto its target in their own composition.
+   */
+  private strokeSamplersFit(plan: SceneEffectsPlan, units: number): boolean {
+    const others = 1 + (plan.bloom ? 1 : 0) + (plan.imageProcessing?.colorGrading ? 1 : 0) + (this.spatial?.display?.textures.length ?? 0);
+    return others + SHARED_OUTLINE_STROKE_SAMPLERS.length <= units;
   }
 
   /** The Display Color pass's current Effect; null without that pass. */
