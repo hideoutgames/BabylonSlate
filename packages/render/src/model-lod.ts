@@ -2,7 +2,6 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Material } from "@babylonjs/core/Materials/material";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
@@ -18,6 +17,7 @@ import type { ModelLodWorkerReply, ModelLodWorkerRequest } from "./model-lod.wor
 import { isPoolMember } from "./instance-pool";
 import { sceneRenderingSettings } from "./render-settings";
 import { sharedVertexBuffer } from "./shared-vertex-buffer";
+import { worldBounds } from "./world-bounds";
 
 /** Smaller meshes are dominated by per-draw cost; simplifying them saves nothing. */
 const AUTO_LOD_MIN_SOURCE_TRIANGLES = 1024;
@@ -412,8 +412,8 @@ function mirrorLodState(master: Mesh, lod: Mesh): void {
   if (lod.nonUniformScaling !== master.nonUniformScaling) lod.computeWorldMatrix(true);
 }
 
-/** Babylon screen coverage of a bounding sphere, independent of the bound render target. */
-function autoLodScreenCoverage(radius: number, center: Vector3, camera: Camera): number {
+/** Babylon screen coverage of a bounding sphere centred on (`x`, `y`, `z`), independent of the bound render target. */
+function autoLodScreenCoverage(radius: number, x: number, y: number, z: number, camera: Camera): number {
   if (radius <= 0) return 0;
   if (camera.mode === Camera.ORTHOGRAPHIC_CAMERA) {
     const half = camera.getEngine().getRenderHeight(true) / 2;
@@ -421,7 +421,8 @@ function autoLodScreenCoverage(radius: number, center: Vector3, camera: Camera):
     return height > 0 ? (Math.PI * radius * radius) / (height * height) : Infinity;
   }
   // Runs per master mesh and render pass, so it must not allocate.
-  const distance = Vector3.Distance(center, camera.globalPosition);
+  const eye = camera.globalPosition, dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
+  const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (distance <= radius) return Infinity;
   const tangent = Math.tan(camera.fov / 2);
   return (Math.PI * radius * radius) / (4 * distance * distance * tangent * tangent);
@@ -455,9 +456,16 @@ function selectLevel(binding: LodBinding, camera: Camera, commit: boolean, subje
     if (commit) current.delete(camera);
     return 0;
   }
-  const sphere = subject.getBoundingInfo().boundingSphere;
   const scale = settings.lodDistanceScale;
-  const coverage = autoLodScreenCoverage(sphere.radiusWorld, sphere.centerWorld, camera) * scale * scale;
+  // The bounds of a mesh that moved are read without bringing its whole bounding info up to date.
+  const bounds = worldBounds(subject);
+  let screen: number;
+  if (bounds) screen = autoLodScreenCoverage(bounds[9]!, bounds[6]!, bounds[7]!, bounds[8]!, camera);
+  else {
+    const { radiusWorld, centerWorld } = subject.getBoundingInfo().boundingSphere;
+    screen = autoLodScreenCoverage(radiusWorld, centerWorld.x, centerWorld.y, centerWorld.z, camera);
+  }
+  const coverage = screen * scale * scale;
   const level = levelForCoverage(binding, coverage, current.get(camera));
   if (commit) current.set(camera, level);
   return level;
@@ -521,8 +529,10 @@ function lodsFor(scene: Scene): SceneLods {
 
 /** The binding whose levels `mesh` draws: its own, or, for a pool member, its group source's. */
 function bindingOf(mesh: AbstractMesh): LodBinding | undefined {
-  const masters = sceneLods.get(mesh.getScene())?.masters;
-  return masters?.get(mesh) ?? (masters && mesh instanceof InstancedMesh ? masters.get(mesh.sourceMesh) : undefined);
+  const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
+  // Asked of every shadow caster each frame: every master has Babylon levels, and most meshes have none.
+  if (!(source instanceof Mesh) || !source.hasLODLevels) return undefined;
+  return sceneLods.get(source.getScene())?.masters.get(source);
 }
 
 /**
@@ -543,6 +553,12 @@ export function peekAutoLodLevel(mesh: AbstractMesh, camera: Camera | null): num
   if (!camera) return 0;
   return mesh === binding.master ? selectLevel(binding, camera, false)
     : selectLevel(binding, camera, false, mesh, memberLevels.get(mesh) ?? NO_LEVELS);
+}
+
+/** The mesh that holds `level` (`peekAutoLodLevel`) of `mesh`: its master for 0 and for a level it does not have. */
+export function autoLodLevelMesh(mesh: AbstractMesh, level: number): Mesh | undefined {
+  const binding = bindingOf(mesh);
+  return binding && (binding.levels[level - 1]?.mesh ?? binding.master);
 }
 
 /** Scene meshes other than automatic LOD levels, which draw in place of their master. */

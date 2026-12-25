@@ -1,6 +1,7 @@
 import "./babylon-registrations";
 import { isEngineContextLost, isRenderingContextLostError, RenderingContextLostError } from "./context-lost-error";
 import { existingSceneInstancePool, setSceneInstancing } from "./instance-pool";
+import { setScenePrimitiveLods } from "./pooled-primitive-visual";
 import { findWorldSpriteBatcher, setSceneWorldSpriteBatching } from "./world-sprite-batcher";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { ejectPooledLeaf } from "./pooled-visuals";
@@ -732,11 +733,15 @@ function initializeEngine(
     onRollback(installPlayViewCulling(scene));
     // Primitives that share geometry and Material draw as one batch of instances (`instance-pool.ts`).
     setSceneInstancing(scene, true);
+    setScenePrimitiveLods(scene, true);
     configureEditorRenderingGroups(scene);
   } else {
     scene.performancePriority = ScenePerformancePriority.BackwardCompatible;
     // The editor viewport's primitives batch too: picking, visibility, Material and nav writes reach the drawn leaf.
-    if (options.editor) setSceneInstancing(scene, true);
+    if (options.editor) {
+      setSceneInstancing(scene, true);
+      setScenePrimitiveLods(scene, true);
+    }
   }
   if (options.editor && !options.playMode && options.previewLighting) {
     createPreviewLighting(scene);

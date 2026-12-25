@@ -156,6 +156,8 @@ type Caster = {
   cageRevision: number;
   /** Visible with automatic levels of detail: the level the camera draws is read every walk (`lodLevels`). */
   lod: boolean;
+  /** The level it drew when last read (`readLevel`): 0 is its full detail. */
+  level: number;
   /**
    * The walk that found it among the casters, the walk that must walk it, and the walk that found only its world
    * matrix changed (`moveCaster`).
@@ -524,7 +526,7 @@ export class ShadowMapRefresh {
    */
   casterState(mesh: AbstractMesh): {
     readonly revision: number; readonly drawRevision: number; readonly safe: boolean; readonly cutout: boolean; readonly shown: boolean;
-    readonly world: Matrix | null; readonly rigid: boolean; bounds: Float64Array | null;
+    readonly world: Matrix | null; readonly rigid: boolean; readonly level: number; bounds: Float64Array | null;
   } | undefined {
     return this.casters.get(mesh);
   }
@@ -772,14 +774,13 @@ export class ShadowMapRefresh {
     const order = this.order;
     for (let index = 0; index < order.length; index++) {
       const record = order[index]!;
-      const mesh = record.mesh;
       if (!everything && record.dirty !== walk) {
         if (record.moved === walk) {
           this.moveCaster(record);
           this.logChange(record);
           moved++;
         }
-        if (record.lod) this.lodLevels.set(mesh, peekAutoLodLevel(mesh, scene.activeCamera) ?? 0);
+        if (record.lod) this.readLevel(scene, record);
         continue;
       }
       visited++;
@@ -851,6 +852,7 @@ export class ShadowMapRefresh {
         cage: null,
         cageRevision: 0,
         lod: false,
+        level: 0,
         seen: 0,
         dirty: walk,
         moved: 0,
@@ -1008,12 +1010,12 @@ export class ShadowMapRefresh {
     // Automatic LOD levels are immutable index buffers that mirror this
     // mesh's material. Only maps that can see this caster track its level.
     const autoLod = isAutoLodMaster(mesh);
-    // An instance of a mesh with levels of detail draws the level its source selects: it keeps refreshing.
+    // A pool member's is its own, tracked as a master's is; an instance of a mesh with any other levels keeps refreshing.
     const safeMesh =
       shared.rigid &&
       !mesh.infiniteDistance &&
       mesh.billboardMode === Mesh.BILLBOARDMODE_NONE &&
-      (source === mesh ? autoLod || !shared.levels : !shared.levels);
+      (autoLod || !shared.levels);
     state.value(safeMesh);
     state.value(cage);
     state.value(cageRevision);
@@ -1038,8 +1040,17 @@ export class ShadowMapRefresh {
     record.cage = cage;
     record.cageRevision = cageRevision;
     record.lod = visible && autoLod;
-    if (record.lod) this.lodLevels.set(mesh, peekAutoLodLevel(mesh, scene.activeCamera) ?? 0);
+    if (record.lod) this.readLevel(scene, record);
     return state.first;
+  }
+
+  /** Reads the level of detail the camera draws of `record`; a change of it is one of what the caster draws. */
+  private readLevel(scene: Scene, record: Caster): void {
+    const level = peekAutoLodLevel(record.mesh, scene.activeCamera) ?? 0;
+    this.lodLevels.set(record.mesh, level);
+    if (level === record.level) return;
+    record.level = level;
+    this.logChange(record);
   }
 
   /** The Scene's own part of every map's state. */

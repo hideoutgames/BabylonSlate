@@ -63,6 +63,7 @@ To play clips in a game, use an [Animation Graph](../assets/animation-graph.md) 
 Haptic simplifies eligible meshes when a model loads and switches to simpler versions as the model gets smaller on screen.
 
 - Turn it on or off per Model with **Auto LOD** under **Level of Detail** in the Model's editor. It is on by default.
+- The **Sphere** shape of a [Mesh](../components/mesh.md) component gets simpler levels the same way.
 - Eligible meshes have at least 1024 triangles. Each mesh gets up to three simpler levels.
 - Levels take over when the model's bounds shrink below 1/2, 1/4 and 1/8 of the view height. **LOD Distance Scale** moves these switch points.
 

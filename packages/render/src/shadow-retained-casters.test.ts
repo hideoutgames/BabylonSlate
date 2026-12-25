@@ -10,6 +10,7 @@ import { Plane } from "@babylonjs/core/Maths/math.plane";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
@@ -19,6 +20,7 @@ import { normalizeShadowSettings } from "@haptic/core";
 import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { updateSceneRenderingSettings } from "./render-settings";
 import { sceneShadowController } from "./shadow-controller";
+import { generateModelLods, provideTemplateLods } from "./model-lod";
 import { markSmoothNormalShadowCaster } from "./shadow-bias";
 import { setLatticeBinding } from "./lattice-deformer-binding";
 import { RETAINED_CALL_DRAWS, RetainedShadowCasters, setRetainedShadowCasters, type RetainedCasterState } from "./shadow-retained-casters";
@@ -727,6 +729,65 @@ describe("RetainedShadowCasters", () => {
     expect(pass([mesh]).taken).toEqual([true]);
     mesh.addLODLevel(40, null);
     expect(pass([mesh]).taken).toEqual([false]);
+  });
+
+  it("draws each caster at the automatic level the scheduler names, from its master's vertices", async () => {
+    const { scene, retained, vouched, pass, uploads, calls } = host();
+    const source = CreateSphere("source", { segments: 32 }, scene);
+    provideTemplateLods(source, await generateModelLods({ meshes: [source] }), [source]);
+    const levels = source.getLODLevels().map((level) => level.mesh!).sort((a, b) => b.getTotalIndices() - a.getTotalIndices());
+    expect(levels.length).toBeGreaterThan(1);
+    const members = ["a", "b", "c", "d"].map((name) => source.createInstance(name));
+    let revision = 0;
+    const at = (...chosen: number[]) => members.forEach((member, index) =>
+      vouched.set(member, { revision: ++revision, drawRevision: 1, safe: true, level: chosen[index]! }));
+    at(0, 1, 1, 2);
+    expect(pass(members).taken).toEqual([true, true, true, true]);
+    const full = source.getTotalIndices(), [one, two] = levels.map((level) => level.getTotalIndices()) as [number, number];
+    // A draw per level, each from its own indices, and the vertices once: a level's indices name its master's.
+    expect(calls.map(({ count, slots }) => [count, slots.length])).toEqual([[full, 1], [one, 2], [two, 1]]);
+    const sent = (offset: number) => uploads.filter(({ buffer, at: from }) => buffer === "indices" && from === offset).at(-1)!.data;
+    expect(calls.map(({ offset }) => sent(offset))).toEqual([source, levels[0]!, levels[1]!].map((mesh) => Array.from(mesh.getIndices()!)));
+    expect(retained.diagnostics()).toMatchObject({ casters: 4, vertices: source.getTotalVertices(), indices: full + one + two });
+
+    // Only its level changed: nothing else of the caster did (`drawRevision`).
+    calls.length = 0;
+    uploads.length = 0;
+    at(1, 1, 1, 2);
+    pass(members);
+    expect(calls.map(({ count, slots }) => [count, slots.length])).toEqual([[one, 3], [two, 1]]);
+    // With nobody at full detail the vertices stay for the levels, and full detail draws again without sending them.
+    at(0, 0, 0, 0);
+    calls.length = 0;
+    pass(members);
+    expect(calls.map(({ count, slots }) => [count, slots.length])).toEqual([[full, 4]]);
+    expect(uploads.filter(({ buffer }) => buffer === "vertices")).toEqual([]);
+  });
+
+  it("draws a level from where packing moved its master's vertices", async () => {
+    const { scene, retained, vouch, vouched, pass, uploads, calls } = host();
+    // Freed later, so that packing moves what follows it.
+    const large = new Mesh("large", scene), data = new VertexData();
+    data.positions = Array.from({ length: 3 * 40_000 }, (_, index) => index % 7);
+    data.indices = Array.from({ length: 39_999 }, (_, index) => index);
+    data.applyToMesh(large);
+    vouch(large);
+    const source = CreateSphere("source", { segments: 32 }, scene);
+    provideTemplateLods(source, await generateModelLods({ meshes: [source] }), [source]);
+    const member = source.createInstance("member");
+    vouched.set(member, { revision: 1, safe: true, level: 1 });
+    pass([large, member]);
+    retained.release(large);
+    uploads.length = 0;
+    calls.length = 0;
+    const next = CreateBox("next", { size: 1 }, scene);
+    vouch(next);
+    pass([next, member]);
+    const level = source.getLODLevels().map(({ mesh }) => mesh!).sort((a, b) => b.getTotalIndices() - a.getTotalIndices())[0]!;
+    // The vertices are at the buffer's start now, and the level's indices name them there.
+    expect(uploads.find(({ buffer, data: sent }) => buffer === "vertices" && sent.length === source.getTotalVertices() * 3)!.at).toBe(0);
+    const drawn = calls.find(({ count }) => count === level.getTotalIndices())!;
+    expect(uploads.filter(({ buffer, at }) => buffer === "indices" && at === drawn.offset).at(-1)!.data).toEqual(Array.from(level.getIndices()!));
   });
 
   it("draws a mesh without normals as Babylon does: no normal moves its vertices", () => {
