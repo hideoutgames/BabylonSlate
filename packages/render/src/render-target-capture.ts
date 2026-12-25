@@ -41,6 +41,7 @@ import { isInstanceSource } from "./instance-source";
 import { notePassListed, onPassListed } from "./pass-list-signal";
 import { buildViewProjectionMatrix, drawsInsidePlanes } from "./planar-mirror";
 import { drawBorrowedTarget } from "./framegraph-borrowed-draw";
+import { discardDepthAfterDraws } from "./render-target-depth";
 import { createRenderTargetDepthMaterial, createRenderTargetNormalMaterial } from "./render-target-normal-material";
 import type { ResourceLease } from "./resource-cache";
 import {
@@ -169,6 +170,7 @@ class CaptureRenderTarget extends RenderTargetTexture {
   configurePass(): void {
     this._objectRenderer.enableOutlineRendering = false;
     this._objectRenderer.disableDepthPrePass = true;
+    discardDepthAfterDraws(this._objectRenderer, this);
   }
   renderPrepared(): void {
     this.render(false);

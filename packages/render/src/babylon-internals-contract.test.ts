@@ -601,6 +601,9 @@ const INVENTORY: Record<string, Row[]> = {
     method("Geometry", "_releaseVertexArrayObject"), method("SubMesh", "_removeDrawWrapper"), field("BaseTexture", "_texture", "null"),
     field("DrawWrapper", "_wasPreviouslyReady", "boolean"),
   ],
+  "render-target-depth.ts": [
+    referenced("RenderTargetWrapper", "_generateDepthBuffer"), field("Engine", "_currentRenderTarget", "null"), referenced("Engine", "_gl"),
+  ],
   "render-target-resource-cost.ts": [
     referenced("WebGLHardwareTexture", "_MSAARenderBuffers"), referenced("WebGLRenderTargetWrapper", "_depthStencilBuffer"),
     referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("InternalTexture", "_hardwareTexture"),
@@ -612,6 +615,7 @@ const INVENTORY: Record<string, Row[]> = {
   "resource-cache.ts": [field("InternalTexture", "_references", "number"), field("InternalTexture", "_source", "number")],
   "sample-discard.ts": [
     referenced("WebGLRenderTargetWrapper", "_MSAAFramebuffer"), referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("Engine", "_gl"),
+    field("Engine", "_currentRenderTarget", "null"),
   ],
   // A sphere's world radius comes from here alone; the patch only raises it.
   "scaled-sphere-bounds.ts": [method("BoundingSphere", "_update", 1), field("BoundingSphere", "radiusWorld", "number")],

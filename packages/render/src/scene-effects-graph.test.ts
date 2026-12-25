@@ -91,6 +91,19 @@ const outlined = (scene: Scene, graph: FrameGraph) => {
   return { view, tasks, outlines };
 };
 
+it.each([
+  ["packed 11-11-10-bit float where the device renders it", LINEAR, true, Constants.TEXTURETYPE_UNSIGNED_INT_10F_11F_11F_REV, Constants.TEXTUREFORMAT_RGB],
+  ["half-float where it does not", LINEAR, false, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA],
+  ["bytes in Display Space", {}, true, Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTUREFORMAT_RGBA],
+] as const)("blurs bloom in %s", async (_name, pipeline, packed, type, format) => {
+  const { engine, graph, build } = host();
+  Object.assign(engine.getCaps(), { textureHalfFloatRender: true, rg11b10ufColorRenderable: packed });
+  const { chain } = build({ ...pipeline, bloom: BLOOM });
+  await graph.buildAsync();
+  const { types, formats } = graph.textureManager.getTextureDescription((chain.tasks[0] as FrameGraphBloomBlurTask).outputTexture).options;
+  expect([types, formats]).toEqual([[type], [format]]);
+});
+
 it("merges bloom inside the Display Color pass: three blur passes, one full-size pass, no merge target", async () => {
   const { graph, build, fragments, textureNames } = host();
   const { chain } = build({ ...LINEAR, bloom: BLOOM });

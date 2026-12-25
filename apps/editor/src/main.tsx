@@ -52,6 +52,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/geometry-pass-lighting-proof").then(({ runGeometryPassLightingProof }) => Object.assign(window, { __geometryPassLightingProof: runGeometryPassLightingProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("effectsComposeProof")) {
   void import("./testing/effects-compose-proof").then(({ runEffectsComposeProof }) => Object.assign(window, { __effectsComposeProof: runEffectsComposeProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("gpuTargetsProof")) {
+  void import("./testing/gpu-targets-proof").then(({ runBloomFormatProof, runGpuTargetsProof }) => Object.assign(window, { __gpuTargetsProof: runGpuTargetsProof, __bloomFormatProof: runBloomFormatProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("mainPassExactnessProof")) {
   void import("./testing/main-pass-exactness-proof").then(({ runMainPassExactnessProof }) => Object.assign(window, { __mainPassExactnessProof: runMainPassExactnessProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("colorGradingProof")) {

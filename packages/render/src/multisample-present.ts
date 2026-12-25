@@ -79,7 +79,7 @@ export class MultisamplePresentTask extends FrameGraphTask {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.framebuffer);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
       gl.blitFramebuffer(0, 0, texture.width, texture.height, 0, 0, texture.width, texture.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      // The objects pass left these samples unresolved for this blit, their last reader (`discardsamples`).
+      // The objects pass left these samples unresolved for this blit, their last reader (`sample-discard.ts`).
       discardPresentedSamples(engine, gl);
       if (scissor) gl.enable(gl.SCISSOR_TEST);
       // Babylon tracks the bound framebuffer itself: put back what it believes is bound.

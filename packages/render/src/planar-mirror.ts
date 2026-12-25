@@ -34,6 +34,7 @@ import { notePassListed } from "./pass-list-signal";
 import { markReflectionCamera } from "./reflection-camera";
 import { ReflectionSunShadows } from "./reflection-sun-shadows";
 import { isRenderTargetCaptureCandidate, renderTargetCaptureDrawing } from "./render-target-capture-state";
+import { discardDepthAfterDraws } from "./render-target-depth";
 import { renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { admittedSceneMeshes } from "./scene-stream-admission";
 import { isInPlanes } from "./world-bounds";
@@ -64,10 +65,37 @@ export class PlanarMirrorCamera extends Camera {
   override getClassName(): string { return "PlanarMirrorCamera"; }
 }
 
+/** A rectangle of a target, in its pixels from the bottom left. */
+export interface TargetArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export class PlanarMirrorTarget extends RenderTargetTexture {
+  /** The part a pass shades (a scissor), where anything samples it; null for all of it. */
+  drawnArea: TargetArea | null = null;
+
   configurePass(): void {
     this._objectRenderer.enableOutlineRendering = false;
     this._objectRenderer.disableDepthPrePass = true;
+    // The clear covers the whole target, so a tile-based GPU loads none of its last contents; only the draws are cut.
+    this.onClearObservable.add((engine) => {
+      engine.clear(this.clearColor, true, true, true);
+      const area = this.drawnArea;
+      if (area) engine.enableScissor(area.x, area.y, area.width, area.height);
+    });
+    discardDepthAfterDraws(this._objectRenderer, this);
+  }
+
+  /** `render(false)`; the scissor over `drawnArea` never outlives it, however the pass ends. */
+  renderArea(): void {
+    try {
+      this.render(false);
+    } finally {
+      if (this.drawnArea) this.getScene()!.getEngine().disableScissor();
+    }
   }
 
   /** Frees the colour and depth storage; the target, its object renderer and its render pass stay for reuse. */
@@ -398,6 +426,18 @@ export function cropToFootprint(
   Matrix.FromValuesToRef(sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, -cx * sx, -cy * sy, 0, 1, cropScratch);
   viewProjection.multiplyToRef(cropScratch, out);
   return true;
+}
+
+/**
+ * The pixels of a `width` × `height` target that `rect` (NDC min x, min y, max x, max y) touches, written into `out`:
+ * what a pass whose culling was cropped to that rectangle (`cropToFootprint`) needs to shade.
+ */
+export function footprintArea(rect: Float64Array, width: number, height: number, out: TargetArea): TargetArea {
+  out.x = Math.max(0, Math.floor((rect[0]! + 1) / 2 * width));
+  out.y = Math.max(0, Math.floor((rect[1]! + 1) / 2 * height));
+  out.width = Math.min(width, Math.ceil((rect[2]! + 1) / 2 * width)) - out.x;
+  out.height = Math.min(height, Math.ceil((rect[3]! + 1) / 2 * height)) - out.y;
+  return out;
 }
 
 /**

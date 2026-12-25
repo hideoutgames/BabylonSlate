@@ -73,16 +73,22 @@ export function nativeResolutionSceneLayers(
   return pixelatedUpscaling(render) && render!.nativeResolutionSceneLayers === true;
 }
 
+/** Whether Play locks the design size and the browser fits it smoothly: Custom Resolution, Black Bars, Upscaling Smooth. */
+function smoothDesignSize(render?: PlayOutputSettings | null, liveSize?: { width: number; height: number } | null): boolean {
+  return !!render?.customResolution && render.blackBars && !pixelatedUpscaling(render) && !liveSize;
+}
+
 /**
  * Whether the host sizes Play's locked framebuffer from its box, so it locks it again whenever the box or the output
- * settings change: a pixelated framebuffer extended past the design size (unless a live size locks it), and any
- * Native Resolution Scene Layers backbuffer, whose multiple follows the box.
+ * settings change: a pixelated framebuffer extended past the design size (unless a live size locks it), any
+ * Native Resolution Scene Layers backbuffer, whose multiple follows the box, and a design size fitted smoothly, whose
+ * world draws no larger than the box shows it (`lockedWorldScale`).
  */
 export function playFramebufferFollowsContainer(
   render?: PlayOutputSettings | null,
   liveSize?: { width: number; height: number } | null,
 ): boolean {
-  return (!liveSize && pixelatedExtend(render)) || nativeResolutionSceneLayers(render);
+  return (!liveSize && pixelatedExtend(render)) || nativeResolutionSceneLayers(render) || smoothDesignSize(render, liveSize);
 }
 
 /**
@@ -111,6 +117,45 @@ export function playFramebufferSize(
     width: clampRenderResolution(Math.ceil((container.width * ratio) / multiple)),
     height: clampRenderResolution(Math.ceil((container.height * ratio) / multiple)),
   };
+}
+
+/**
+ * The CSS pixels each design pixel shows at when Black Bars fit the design size smoothly (`smoothDesignSize`) into a
+ * smaller `container`, else 1: the world then draws at the size an unlocked view of the same rectangle would, CSS pixels
+ * at the device's Resolution Scale, never at device pixels and never above the design size. Exact design pixels keep
+ * the whole size: Pixelated, a host's live size, and `pixelMatched` cameras (`pixelMatchedCameras`),
+ * whose texels cover whole design pixels.
+ */
+export function lockedWorldScale(
+  render: PlayOutputSettings | null | undefined,
+  liveSize: { width: number; height: number } | null | undefined,
+  container: PlayContainer | null | undefined,
+  pixelMatched = false,
+): number {
+  if (pixelMatched || !container || container.width <= 0 || container.height <= 0 || !smoothDesignSize(render, liveSize)) return 1;
+  const design = designSize(render!);
+  return Math.min(1, container.width / design.width, container.height / design.height);
+}
+
+/** How far below the size asked for `wholeAspectScale` looks for one that keeps the aspect. */
+const ASPECT_SEARCH = 0.025;
+
+/**
+ * The scale nearest below `scale` at which `size` has whole pixels on both sides, or, where none within 2.5% has, the one
+ * whose width loses the smallest share to rounding: a view drawn at it keeps the aspect, and so the framing, of `size`.
+ */
+export function wholeAspectScale(size: { width: number; height: number }, scale: number): number {
+  const top = Math.floor(size.height * scale + 1e-6);
+  let best = scale, bestLoss = Number.POSITIVE_INFINITY;
+  for (let height = top; height >= 1 && height >= size.height * scale * (1 - ASPECT_SEARCH); height--) {
+    const width = size.width * height / size.height;
+    const loss = (width - Math.floor(width + 1e-6)) / width;
+    if (width < 1 || loss >= bestLoss - 1e-9) continue;
+    best = height / size.height;
+    bestLoss = loss;
+    if (loss < 1e-6) break;
+  }
+  return best;
 }
 
 /**

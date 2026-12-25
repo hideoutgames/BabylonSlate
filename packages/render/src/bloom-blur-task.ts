@@ -18,7 +18,7 @@ export interface BloomBlurSettings {
   kernel: number;
   /** The blur targets' size as a fraction of the source's. */
   scale: number;
-  /** Linear HDR input: the blur targets are half-float (float, then bytes, where the device cannot render those). */
+  /** Linear HDR input: the blur targets are packed 11-11-10-bit float (half-float, float, then bytes, where the device cannot render those). */
   hdr: boolean;
 }
 
@@ -39,15 +39,19 @@ export class FrameGraphBloomBlurTask extends FrameGraphTask implements FullTarge
   private readonly blurX: FrameGraphBlurTask;
   private readonly blurY: FrameGraphBlurTask;
   private readonly textureType: number;
+  private readonly textureFormat: number;
 
   constructor(name: string, frameGraph: FrameGraph, settings: BloomBlurSettings) {
     super(name, frameGraph);
     const engine = frameGraph.engine;
     this.scale = settings.scale;
-    // Babylon's bloom task's choice of its pipeline texture type.
+    // The highlights are positive colour without alpha: the packed float format holds them in half a half-float
+    // target's bytes. Then Babylon's bloom task's choice of its pipeline texture type.
     const caps = engine.getCaps();
+    const packed = settings.hdr && caps.rg11b10ufColorRenderable === true;
+    this.textureFormat = packed ? Constants.TEXTUREFORMAT_RGB : Constants.TEXTUREFORMAT_RGBA;
     this.textureType = !settings.hdr ? Constants.TEXTURETYPE_UNSIGNED_BYTE
-      : caps.textureHalfFloatRender ? Constants.TEXTURETYPE_HALF_FLOAT
+      : packed ? Constants.TEXTURETYPE_UNSIGNED_INT_10F_11F_11F_REV : caps.textureHalfFloatRender ? Constants.TEXTURETYPE_HALF_FLOAT
         : caps.textureFloatRender ? Constants.TEXTURETYPE_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE;
     const extract = new ThinExtractHighlightsPostProcess(`${name}_downscale`, engine);
     extract.threshold = settings.threshold;
@@ -93,7 +97,7 @@ export class FrameGraphBloomBlurTask extends FrameGraphTask implements FullTarge
       options: {
         createMipMaps: false,
         types: [this.textureType],
-        formats: [Constants.TEXTUREFORMAT_RGBA],
+        formats: [this.textureFormat],
         samples: 1,
         useSRGBBuffers: [false],
         labels: [""],
