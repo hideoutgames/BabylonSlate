@@ -67,6 +67,7 @@ import {
   type FeatureTestBreakdownInfo,
   type FeatureTestCheckDeps,
   type FeatureTestCheckMode,
+  type FeatureTestCheckNarrowing,
   type FeatureTestCheckReport,
   type FeatureTestCheckResources,
   type HostMemory,
@@ -145,6 +146,8 @@ interface CheckChoice {
   ab: boolean;
   soakScene: string;
   soak: FeatureTestSoakOptions;
+  /** An automated run's scenes, tiers and commands; the dialog offers none. */
+  narrowing?: FeatureTestCheckNarrowing;
 }
 
 const DEFAULT_CHOICE: CheckChoice = {
@@ -154,8 +157,9 @@ const DEFAULT_CHOICE: CheckChoice = {
 
 /** An automated run's choice; what its request leaves out is the dialog's default. It never reloads the editor. */
 function automatedChoice({ request }: AutomatedRun): CheckChoice {
-  const { breakdownMethod, allScenes, soak } = request.options ?? {};
+  const { breakdownMethod, allScenes, soak, scenes, tiers, commands } = request.options ?? {};
   return {
+    ...(scenes || tiers || commands ? { narrowing: { ...(scenes ? { scenes } : {}), ...(tiers ? { tiers } : {}), ...(commands ? { commands } : {}) } } : {}),
     ...DEFAULT_CHOICE, mode: request.check, method: breakdownMethod ?? DEFAULT_CHOICE.method, allScenes: allScenes ?? false,
     soakScene: soak?.scene ?? DEFAULT_CHOICE.soakScene,
     soak: {
@@ -324,8 +328,9 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     breakdown?: FeatureTestBreakdownInfo;
     earlier?: FeatureTestCheckReport;
     soak?: FeatureTestSoakOptions;
+    narrowing?: FeatureTestCheckNarrowing;
   }): Promise<{ report: FeatureTestCheckReport; error: string | null }> => {
-    const { mode, scenes, breakdown, earlier, soak } = options;
+    const { mode, scenes, breakdown, earlier, soak, narrowing } = options;
     const automation = automatedRef.current?.info;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -370,6 +375,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
       compiling: compilingEffects,
       hostMemory: async () => hostMemoryOf(await getHostMemoryStats()),
       sceneHoldings,
+      ...(automatedRef.current ? { savePicture: (name: string, picture: Blob) => automatedRef.current!.savePicture(name, picture) } : {}),
       hostState: getHostDeviceState,
       onHostStateChange: onHostDeviceStateChange,
       textureBytes: () => engineTextureMemory().bytes,
@@ -386,7 +392,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     };
     try {
       const report = await runFeatureTestCheck({
-        mode, scenes, deps, signal: controller.signal, pageErrors: () => [...pageErrors], breakdown, soak, automation,
+        mode, scenes, deps, signal: controller.signal, pageErrors: () => [...pageErrors], breakdown, soak, automation, narrowing,
         onStep: (step, partial) => {
           record.step = step;
           record.report = earlier ? mergeBreakdownPasses(earlier, partial) : partial;
@@ -446,16 +452,16 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
   }, [finish]);
 
   const start = useCallback(async (choice: CheckChoice) => {
-    const { mode, method, soak } = choice;
+    const { mode, method, soak, narrowing } = choice;
     const active = activeRef.current;
     const current = FEATURE_TEST_CHECK_SCENES.find((scene) => `scene:${scene.path}` === active);
     const scenes = mode === "quick" ? [current ?? FEATURE_TEST_CHECK_SCENES[0]]
       : mode === "profile" ? FEATURE_TEST_PROFILE_SCENES
         : mode === "breakdown" ? featureTestBreakdownScenes(method, choice.allScenes)
           : mode === "soak" ? FEATURE_TEST_CHECK_SCENES.filter((scene) => scene.name === choice.soakScene)
-            : FEATURE_TEST_CHECK_SCENES;
+            : FEATURE_TEST_CHECK_SCENES.filter((scene) => !narrowing?.scenes || narrowing.scenes.includes(scene.name));
     if (mode !== "breakdown") {
-      const { report, error } = await runCheck({ mode, scenes, ...(mode === "soak" ? { soak } : {}) });
+      const { report, error } = await runCheck({ mode, scenes, ...(mode === "soak" ? { soak } : {}), narrowing });
       finish(report, error);
       return;
     }
@@ -468,7 +474,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
       passes: [{ preserveDrawingBuffer: AB_DEPS.preserve() }],
       notes: [],
     };
-    const { report: first, error } = await runCheck({ mode, scenes, breakdown });
+    const { report: first, error } = await runCheck({ mode, scenes, breakdown, narrowing });
     // Without the A/B: one pass at the stored setting, no reload.
     if (error || !choice.ab) { finish(first, error); return; }
     const plan = planSecondPass(first, { project: currentProject(), scenes }, AB_DEPS);

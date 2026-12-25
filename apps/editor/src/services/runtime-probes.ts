@@ -22,6 +22,8 @@ export interface PlayProbe {
   };
   /** The next presented frame as the player sees it, downsampled; null when it cannot be read or Play stopped. */
   samplePresentedImage(): Promise<PresentedImageSample | null>;
+  /** The same frame as a JPEG, for a report a person looks at. */
+  presentedPicture?(): Promise<Blob | null>;
   /**
    * Turns the game view's draws, clears and uniform uploads into no-ops (`true`) or back, so a frame's CPU time without
    * them can be measured; whether it did (false once Play stopped).

@@ -419,6 +419,41 @@ describe("runFeatureTestCheck", () => {
     expect(editor.commands).not.toContain("ft_stats");
   });
 
+  it("runs a narrowed benchmark's commands before Play is measured and again after each tier, which would undo them", async () => {
+    const editor = fakeEditor({});
+    const pictures: string[] = [];
+    const play = editor.deps.play;
+    const report = await runFeatureTestCheck({
+      mode: "benchmark", scenes: [scene("FT_World")], signal: new AbortController().signal,
+      narrowing: { tiers: ["low", "high"], commands: ["quality postprocessing reflections off"] },
+      deps: {
+        ...editor.deps,
+        play: () => { const probe = play(); return probe && { ...probe, presentedPicture: async () => new Blob(["jpeg"]) }; },
+        savePicture: async (name) => { pictures.push(name); return `pictures/${name}.jpg`; },
+      },
+    });
+    const [world] = report.scenes;
+    expect(editor.commands.filter((line) => line.startsWith("quality"))).toEqual([
+      "quality postprocessing reflections off", "quality low", "quality postprocessing reflections off", "quality high", "quality postprocessing reflections off",
+    ]);
+    expect(world!.play.benchmark.map(({ label, picture, commands }) => [label, picture, commands?.map(({ line, success }) => [line, success])])).toEqual([
+      ["low", "pictures/FT_World-low.jpg", [["quality postprocessing reflections off", true]]],
+      ["high", "pictures/FT_World-high.jpg", [["quality postprocessing reflections off", true]]],
+    ]);
+    expect(pictures).toHaveLength(2);
+    // Nothing perturbs the frames unless the probes are asked for.
+    expect(editor.commands.some((line) => line.startsWith("gpuprobe"))).toBe(false);
+    expect(report.narrowing).toEqual({ tiers: ["low", "high"], commands: ["quality postprocessing reflections off"] });
+    const probed = fakeEditor({});
+    await runFeatureTestCheck({
+      mode: "benchmark", scenes: [scene("main")], deps: probed.deps, signal: new AbortController().signal, narrowing: { tiers: ["low"], commands: ["gpuprobe on"] },
+    });
+    // The probe's own on and off, around the row's window.
+    expect(probed.commands.filter((line) => line.startsWith("gpuprobe"))[0]).toBe("gpuprobe on");
+    expect(probed.commands.filter((line) => line.startsWith("gpuprobe")).at(-1)).toBe("gpuprobe off");
+    expect(probed.commands.indexOf("gpuprobe on")).toBeGreaterThan(probed.commands.indexOf("quality low"));
+  });
+
   it("warms up, then measures each remove-one step on its own at the 60 fps cap between baselines, undoing it before the next", async () => {
     const editor = fakeEditor({});
     const report = await runFeatureTestCheck({

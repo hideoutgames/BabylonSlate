@@ -83,6 +83,7 @@ export function parseCheckArguments(argv, env = {}) {
         check: string, minutes: string, scene: string, quality: string, "row-seconds": string, "breakdown-method": string,
         "all-scenes": { type: "boolean" }, "wait-for-thermal": string, "max-wait-minutes": string, "bundle-id": string,
         device: string, out: string, "timeout-minutes": string, baseline: string, "allow-interrupted": { type: "boolean" },
+        scenes: string, tiers: string, commands: { type: "string", multiple: true },
       },
     }));
   } catch (error) {
@@ -97,6 +98,14 @@ export function parseCheckArguments(argv, env = {}) {
   for (const name of ["breakdown-method", "all-scenes"]) {
     if (values[name] !== undefined && check !== "breakdown") throw usage(`--${name} applies only to --check breakdown.`);
   }
+  const list = (name) => values[name]?.split(",").map((entry) => entry.trim());
+  const scenes = list("scenes");
+  const tiers = list("tiers");
+  if (scenes && check !== "benchmark" && check !== "full") throw usage("--scenes applies only to --check benchmark or full.");
+  if (tiers && check !== "benchmark") throw usage("--tiers applies only to --check benchmark.");
+  if (scenes?.includes("")) throw usage("--scenes needs scene names separated by commas.");
+  for (const tier of tiers ?? []) oneOf(tier, QUALITIES, "tiers");
+  if (values.commands?.some((line) => !line.trim())) throw usage("--commands needs a console line.");
   for (const name of ["scene", "breakdown-method", "bundle-id", "device", "out", "baseline"]) {
     if (values[name] !== undefined && !values[name].trim()) throw usage(`--${name} needs a value.`);
   }
@@ -111,6 +120,9 @@ export function parseCheckArguments(argv, env = {}) {
   const options = {
     ...(values["breakdown-method"] !== undefined && { breakdownMethod: values["breakdown-method"] }),
     ...(values["all-scenes"] && { allScenes: true }),
+    ...(scenes && { scenes }),
+    ...(tiers && { tiers }),
+    ...(values.commands && { commands: values.commands }),
     ...(Object.keys(soak).length > 0 && { soak }),
   };
   const state = oneOf(values["wait-for-thermal"], ["nominal", "fair"], "wait-for-thermal");
@@ -412,6 +424,10 @@ export function compareRuns(before, after) {
     if (hidden === null) lines.push(`WARNING: ${name} does not say whether the app stayed on screen.`);
     else if (hidden.length > 0) lines.push(`WARNING: NOT A MEASUREMENT: during ${name} the app was off the screen ${hiddenText(hidden)}.`);
   }
+  const narrowing = [before, after].map(({ document }) => document?.report?.narrowing ?? null);
+  if (JSON.stringify(narrowing[0]) !== JSON.stringify(narrowing[1])) {
+    lines.push(`WARNING: the runs are not alike: the baseline ran ${narrowing[0] ? JSON.stringify(narrowing[0]) : "plain"} and this run ${narrowing[1] ? JSON.stringify(narrowing[1]) : "plain"}.`);
+  }
   if (modes[0] !== modes[1]) lines.push(`WARNING: the runs are different checks: ${modes[0]} and ${modes[1]}.`);
   const key = (row) => JSON.stringify([row.scene, row.label]);
   const old = new Map(reportRows(before.document).map((row) => [key(row), row]));
@@ -488,6 +504,13 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
       (copied ? collected : missing).push(name);
     }
     const document = collected.includes("report.json") ? await readJson(join(out, "report.json")).catch(() => null) : null;
+    const pictures = [];
+    for (const { picture } of (document?.report?.scenes ?? []).flatMap((scene) => scene.play?.benchmark ?? [])) {
+      // Written by the app; it may name nothing but a file of the pictures folder.
+      if (!/^pictures\/[A-Za-z0-9_-]+\.jpg$/.test(picture ?? "")) continue;
+      await mkdir(join(out, "pictures"), { recursive: true });
+      if (await device.copyFrom(options.bundleId, `${AUTOMATION}/runs/${request.id}/${picture}`, join(out, picture)).catch(() => false)) pictures.push(picture);
+    }
     const hidden = hiddenTimes(document);
     const interrupted = hidden && hidden.length > 0;
     let crashLogs;
@@ -506,6 +529,7 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
     const [code, message] = OUTCOMES[outcome];
     log(`${message}${error ? `: ${error}` : ""}`);
     log(`Files: ${out} (${[...collected, "run.json"].join(", ")})`);
+    if (pictures.length > 0) log(`Pictures: ${pictures.length} in ${join(out, "pictures")}`);
     if (missing.length > 0) log(`Not on the iPad: ${missing.join(", ")}`);
     if (thermal.length > 0) log(`Thermal state: ${thermal.map(({ seconds, state }) => `${state ?? "unknown"} at ${seconds} s`).join(", ")}; at the end ${status?.thermal ?? "unknown"}`);
     if (otherApps?.length > 0) log(`Other apps started during the run: ${otherApps.map(({ name, seenAtSeconds }) => `${name} (seen at ${seenAtSeconds} s)`).join(", ")}`);

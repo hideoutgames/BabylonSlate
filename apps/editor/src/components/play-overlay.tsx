@@ -1708,6 +1708,7 @@ function PlayOverlayView({
       .filter((entry) => entry.severity === "error" || entry.severity === "warning" || entry.severity === "warn")
       .map(({ severity, message }) => ({ severity, message })),
     samplePresentedImage: () => sessionRef.current?.handle.samplePresentedImage() ?? Promise.resolve(null),
+    presentedPicture: () => sessionRef.current?.handle.presentedPicture() ?? Promise.resolve(null),
     stubWebGlDraws: (on) => sessionRef.current?.handle.stubWebGlDraws(on) ?? false,
     timeWebGlCalls: (on) => sessionRef.current?.handle.timeWebGlCalls(on) ?? false,
     webGlCallTotals: () => sessionRef.current?.handle.webGlCallTotals() ?? null,

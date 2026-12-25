@@ -213,6 +213,14 @@ export class AutomatedRun {
     return true;
   }
 
+  /** Keeps a picture of the check in the run's folder; the file's path there. */
+  async savePicture(name: string, picture: Blob): Promise<string> {
+    const file = `pictures/${name.replace(/[^A-Za-z0-9_-]/g, "-")}.jpg`;
+    await this.storage.mkdir(`${RUNS}/${this.request.id}/pictures`, true);
+    await this.storage.writeBinary(`${RUNS}/${this.request.id}/${file}`, new Uint8Array(await picture.arrayBuffer()));
+    return file;
+  }
+
   /** Ends the run with its check's report, written before the status says so. */
   finish(result: {
     text: string; report: FeatureTestCheckReport; error: string | null;

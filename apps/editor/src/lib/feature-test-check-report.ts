@@ -36,6 +36,7 @@ import {
   type FeatureTestCheckSceneResult,
   type FeatureTestStoppedSession,
   type FeatureTestAutomationInfo,
+  type FeatureTestCheckNarrowing,
   type FeatureTestDeviceStates,
   type ProfileComparison,
   type SampledGpuProbe,
@@ -423,6 +424,24 @@ function hiddenText(hidden: FeatureTestAutomationInfo["hidden"]): string {
   return `; INTERRUPTED: not on screen ${hidden.map(({ atMs, ms }) => `from ${clock(atMs)} ${ms === null ? "on" : `for ${Math.round(ms / 1000)} s`}`).join(", ")} (m:ss into the run)`;
 }
 
+/** What makes the run no plain check of its mode: never compared with one. */
+function narrowingLine({ scenes, tiers, commands }: FeatureTestCheckNarrowing): string {
+  return `NOT A PLAIN CHECK: ${[
+    ...(scenes ? [`scenes ${scenes.join(", ")}`] : []), ...(tiers ? [`tiers ${tiers.join(", ")}`] : []),
+    ...(commands ? [`commands ${commands.map((line) => `"${line}"`).join(", ")}`] : []),
+  ].join("; ")}`;
+}
+
+/** A narrowed Benchmark row's own commands with their answers, and its GPU probes: time per stage and the frame's passes. */
+function narrowedRowLines(samples: readonly FeatureTestBenchmarkSample[]): string[] {
+  return samples.flatMap((sample) => [
+    ...(sample.commands ?? []).map((command) => `    ${sample.label} > ${command.line}: ${command.success ? "ok" : "FAILED"}${command.output ? `; ${clip(command.output.replace(/\s*\n\s*/g, " / "))}` : ""}`),
+    ...(sample.gpuProbe?.serial ? [`    ${sample.label} GPU per stage, ms: whole frame ${ms(sample.gpuProbe.serial.frameMs)}; ${sample.gpuProbe.serial.stages.map((stage) => `${stage.stage} ${stage.ms.toFixed(1)}${stage.censored ? " or less" : ""}`).join(", ")}`] : []),
+    ...(sample.gpuProbe?.burst?.periodMs ? [`    ${sample.label} GPU frame period with frames queued: ${ms(sample.gpuProbe.burst.periodMs)}`] : []),
+    ...(sample.gpuProbe?.signature?.structures[0]?.passes ?? []).map((pass, index) => `    ${sample.label} pass ${index + 1}: ${pass}`),
+  ]);
+}
+
 /** The automated run a check belongs to, and how long it waited for the device to cool. */
 function automationLine(automation: FeatureTestAutomationInfo): string {
   const wait = automation.thermalWait;
@@ -614,6 +633,7 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
       lines.push(`    ${pad(sample.label, 18)}${pad(sample.frames ? sample.frames.fps.toFixed(0) : "-", 6)}${pad(sample.frames ? `${sample.frames.p95Ms.toFixed(0)}ms` : "-", 8)}${pad(msText(sample.cpu), 20)}${pad(msText(sample.gpu), 20)}${pad(sample.draws ? rangeText(sample.draws, 0) : String(sample.drawCalls), 14)}${reported ? `${pad(sample.resolution ?? "-", 20)}${deviceText(sample.device) || "-"}` : sample.resolution ?? "-"}`);
     }
     lines.push(`  Highest tier at 60 fps: ${bestProfile([play.benchmark], SMOOTH) ?? "none"}; at 30 fps: ${bestProfile([play.benchmark], PLAYABLE) ?? "none"}`);
+    lines.push(...narrowedRowLines(play.benchmark));
     // What each tier draws, and what it compiled: a tier that draws as much as another scales pixels only.
     lines.push(...drawPassTable(play.benchmark, "Profile", 18), ...cpuPassTable(play.benchmark, "Profile", 18));
     const programs = play.benchmark.filter((sample) => sample.programs);
@@ -1206,6 +1226,7 @@ export function formatFeatureTestCheckReport(report: FeatureTestCheckReport, env
     `GPU: ${adapter ? `${adapter.vendor ?? "?"}; ${adapter.renderer ?? "?"}` : "unknown (no viewport or Play engine reported one)"}`,
     ...(report.deviceStates ? deviceStateLines(report.deviceStates) : []),
     ...(report.automation ? [automationLine(report.automation)] : []),
+    ...(report.narrowing ? [narrowingLine(report.narrowing)] : []),
   ];
   const sweeps = report.scenes.map((scene) => scene.play.benchmark).filter((sweep) => sweep.length);
   if (report.mode === "benchmark") {

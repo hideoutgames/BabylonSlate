@@ -14,6 +14,10 @@ export interface AutomationRequest {
   options?: {
     breakdownMethod?: FeatureTestBreakdownMethod;
     allScenes?: boolean;
+    /** Narrows or changes a check (`FeatureTestCheckNarrowing`): `scenes` a Benchmark's or Full's, `tiers` a Benchmark's. */
+    scenes?: string[];
+    tiers?: QualityLevel[];
+    commands?: string[];
     soak?: { scene?: string; minutes?: number; rowSeconds?: number; quality?: QualityLevel };
   };
   waitForThermal?: { state: Extract<ThermalState, "nominal" | "fair">; maxMinutes: number };
@@ -47,6 +51,15 @@ function number(value: unknown, name: string, min: number, max: number): number 
   return value;
 }
 
+/** Longest console line, and most entries of a list. */
+const MAX_COMMAND = 200;
+const MAX_LIST = 32;
+
+function list<T>(value: unknown, name: string, read: (entry: unknown, name: string) => T): T[] {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_LIST) throw new RequestError(`${name} is not a list of 1 to ${MAX_LIST} entries`);
+  return value.map((entry, index) => read(entry, `${name}[${index}]`));
+}
+
 /** Reads an optional field with `read`, absent when missing. */
 function optional<K extends string, T>(source: Fields, key: K, read: (value: unknown) => T): { [P in K]?: T } {
   return source[key] === undefined ? {} : { [key]: read(source[key]) } as { [P in K]?: T };
@@ -70,13 +83,22 @@ export function parseAutomationRequest(text: string): { request: AutomationReque
         id,
         check: oneOf(root.check, "check", FEATURE_TEST_CHECK_MODES),
         ...optional(root, "options", (value) => {
-          const options = fields(value, "options", ["breakdownMethod", "allScenes", "soak"]);
+          const options = fields(value, "options", ["breakdownMethod", "allScenes", "scenes", "tiers", "commands", "soak"]);
+          const check = root.check as FeatureTestCheckMode;
+          if (options.scenes !== undefined && check !== "benchmark" && check !== "full") throw new RequestError("options.scenes applies to a benchmark or a full check");
+          if (options.tiers !== undefined && check !== "benchmark") throw new RequestError("options.tiers applies to a benchmark");
           return {
             ...optional(options, "breakdownMethod", (method) => oneOf(method, "options.breakdownMethod", FEATURE_TEST_BREAKDOWN_METHODS)),
             ...optional(options, "allScenes", (all) => {
               if (typeof all !== "boolean") throw new RequestError("options.allScenes is not true or false");
               return all;
             }),
+            ...optional(options, "scenes", (value) => list(value, "options.scenes", (scene, name) => oneOf(scene, name, FEATURE_TEST_CHECK_SCENES.map((entry) => entry.name)))),
+            ...optional(options, "tiers", (value) => list(value, "options.tiers", (tier, name) => oneOf(tier, name, QUALITIES))),
+            ...optional(options, "commands", (value) => list(value, "options.commands", (line, name) => {
+              if (typeof line !== "string" || !line.trim() || line.length > MAX_COMMAND || /[\r\n]/.test(line)) throw new RequestError(`${name} is not a console line of 1 to ${MAX_COMMAND} characters`);
+              return line.trim();
+            })),
             ...optional(options, "soak", (value) => {
               const soak = fields(value, "options.soak", ["scene", "minutes", "rowSeconds", "quality"]);
               return {

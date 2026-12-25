@@ -228,6 +228,13 @@ describe("AutomatedRun", () => {
     }
   });
 
+  it("keeps a picture in the run's own folder, whatever its name", async () => {
+    const { app, run } = await started();
+    expect(await run.savePicture("FT_World-../low", new Blob(["jpeg"]))).toBe("pictures/FT_World----low.jpg");
+    expect(app.read("runs/run-1/pictures/FT_World----low.jpg")).toBe("jpeg");
+    await run.fail("done");
+  });
+
   it("leaves Debug Mode on for a user who has it on", async () => {
     settings.debugMode = true;
     const { run } = await started();

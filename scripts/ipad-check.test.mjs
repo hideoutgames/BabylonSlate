@@ -199,6 +199,9 @@ test("options become the request of the file contract", () => {
   assert.deepEqual(parseCheckArguments(["--check", "breakdown", "--breakdown-method", "water", "--all-scenes"]).request, {
     check: "breakdown", options: { breakdownMethod: "water", allScenes: true },
   });
+  assert.deepEqual(parseCheckArguments(["--check", "benchmark", "--scenes", "FT_World, main", "--tiers", "low,medium", "--commands", "discardsamples off", "--commands", "gpuprobe on"]).request, {
+    check: "benchmark", options: { scenes: ["FT_World", "main"], tiers: ["low", "medium"], commands: ["discardsamples off", "gpuprobe on"] },
+  });
   const plain = parseCheckArguments(["--check", "full"], { HAPTIC_IOS_DEVICE: "Bench" });
   assert.deepEqual([plain.request, plain.bundleId, plain.device], [{ check: "full" }, DEV, "Bench"]);
   assert.equal(parseCheckArguments(["--check", "full", "--device", "Other"], { HAPTIC_IOS_DEVICE: "Bench" }).device, "Other");
@@ -217,6 +220,7 @@ test("wrong arguments are refused before the iPad is touched", async () => {
     ["--check", "soak", "--minutes", "0"], ["--check", "soak", "--minutes", "ten"], ["--check", "soak", "--minutes", "61"], ["--check", "soak", "--row-seconds", "5"],
     ["--check", "soak", "--quality", "best"],
     ["--check", "quick", "--wait-for-thermal", "serious"], ["--check", "quick", "--max-wait-minutes", "5"],
+    ["--check", "quick", "--scenes", "main"], ["--check", "full", "--tiers", "low"], ["--check", "benchmark", "--tiers", "best"], ["--check", "benchmark", "--scenes", "main,"],
     ["--check", "quick", "--unknown"], ["--check", "quick", "--baseline", "/nonexistent"],
   ]) {
     const code = await runCheck(args, { env: {}, log: () => {}, connect: () => assert.fail("connected") });
@@ -308,6 +312,19 @@ test("two soaks are compared row by row, with each run's own trend", () => {
   assert.match(text, /3:00: only in the baseline/);
   assert.match(text, /Baseline: First 1 rows to last 1: fps 60\.0 to 30\.0/);
   assert.match(text, /This run: thermal state changes: 1:00 nominal to fair/);
+});
+
+test("a report's pictures come back, only from the run's own folder, and unlike runs are told apart", async (t) => {
+  const rows = [{ label: "low", picture: "pictures/main-low.jpg" }, { label: "high", picture: "../../request.json" }];
+  const document = report(rows);
+  document.report.narrowing = { commands: ["discardsamples off"] };
+  const ipad = fakeIPad({ script: () => ({ state: "finished" }), files: {
+    [`${ROOT}/runs/run-1/report.json`]: JSON.stringify(document), [`${ROOT}/runs/run-1/pictures/main-low.jpg`]: "jpeg",
+  } });
+  const { out, text } = await check(t, ipad);
+  assert.equal(await readFile(join(out, "pictures/main-low.jpg"), "utf8"), "jpeg");
+  assert.match(text, /Pictures: 1 in/);
+  assert.match(compareRuns({ document: report([]) }, { document }).join("\n"), /not alike: the baseline ran plain and this run \{"commands":\["discardsamples off"\]\}/);
 });
 
 test("a run during which the app left the screen is interrupted, and is compared only on request", async (t) => {
