@@ -79,7 +79,7 @@ const MAX_COLOR_ATTACHMENTS = 0x8cdf;
 const COLOR_ATTACHMENT0 = 0x8ce0;
 const DEPTH_ATTACHMENT = 0x8d00;
 
-interface Call { name: string; args: unknown[]; answer?: unknown }
+interface Call { name: string; readonly args: unknown[]; answer?: unknown }
 
 const copied = (value: unknown): unknown =>
   ArrayBuffer.isView(value) && !(value instanceof DataView) ? (value as unknown as { slice(): unknown }).slice() : Array.isArray(value) ? value.slice() : value;
@@ -239,8 +239,15 @@ export class RepeatedFrames {
   private readonly follower: Context;
   private phase: Phase = "off";
   private inFrame = false;
-  /** The recorded frame's calls. */
+  /**
+   * The recorded frame's calls, the first `count` of `frame`, and the bytes they upload, the first `bytes` of `store`.
+   * Both are written over by the next recording: a moving game records a frame every few seconds for as long as it
+   * runs, and copies made anew each time (megabytes) pile up until the browser collects them, which WebKit puts off for
+   * hundreds of megabytes on a large page.
+   */
   private readonly frame: Call[] = [];
+  private count = 0;
+  private store = new Uint8Array(0);
   /** The context's own functions that a follower stands before, as they were: Babylon gives it an extension's. */
   private readonly own = new Map<string, { original: Method; follower: Method }>();
   private cursor = 0;
@@ -311,7 +318,7 @@ export class RepeatedFrames {
       this.phase = "verify";
       return false;
     }
-    if (cursor !== this.frame.length) {
+    if (cursor !== this.count) {
       // It ended before the recorded one did: what it held back is all of it.
       if (this.phase === "hold") this.replay(cursor);
       this.stop(this.phase !== "hold", "fewer calls");
@@ -399,8 +406,13 @@ export class RepeatedFrames {
     this.ended = reason;
     this.stepAside();
     following.delete(this.context);
-    this.frame.length = 0;
-    this.bytes = this.equal = this.cursor = 0;
+    // The records stay for the next recording; the GPU objects they name do not.
+    for (let index = 0; index < this.count; index++) {
+      const call = this.frame[index]!;
+      call.args.length = 0;
+      call.answer = undefined;
+    }
+    this.count = this.bytes = this.equal = this.cursor = 0;
     this.feedback = null;
     this.retryAt = this.now + (moving ? this.retryMs : RETRY_MIN_MS);
     if (moving) this.retryMs = Math.min(RETRY_MAX_MS, this.retryMs * 2);
@@ -433,12 +445,11 @@ export class RepeatedFrames {
     if (this.phase === "off" || !this.inFrame) return asked();
     if (this.phase === "record") {
       const answer = asked();
-      this.keep(this.frame, name, args);
-      const call = this.frame.at(-1);
+      const call = this.keep(name, args);
       if (call) call.answer = copied(answer);
       return answer;
     }
-    const expected = this.frame[this.cursor];
+    const expected = this.recordedCall();
     if (!expected || !this.same(expected, name, args)) {
       this.differ(name);
       return asked();
@@ -466,10 +477,10 @@ export class RepeatedFrames {
       return false;
     }
     if (this.phase === "record") {
-      this.keep(this.frame, name, args);
+      this.keep(name, args);
       return false;
     }
-    const expected = this.frame[this.cursor];
+    const expected = this.recordedCall();
     if (!expected || !this.same(expected, name, args)) {
       this.differ(name);
       return false;
@@ -493,26 +504,47 @@ export class RepeatedFrames {
     return true;
   }
 
-  private keep(calls: Call[], name: string, args: readonly unknown[]): void {
-    const kept: unknown[] = [];
+  /** The recorded call at the cursor; undefined past the last. */
+  private recordedCall(): Call | undefined {
+    return this.cursor < this.count ? this.frame[this.cursor] : undefined;
+  }
+
+  /** Records a call; null when it ended the attempt. */
+  private keep(name: string, args: readonly unknown[]): Call | null {
+    const call = this.frame[this.count] ??= { name, args: [] };
+    this.count += 1;
+    call.name = name;
     for (const value of args) {
-      if (typeof value !== "object" || value === null) kept.push(value);
+      if (typeof value !== "object" || value === null) call.args.push(value);
       else if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
-        this.bytes += value.byteLength;
-        if (this.bytes > MAX_RECORDED_BYTES) {
+        const kept = this.keepBytes(value);
+        if (!kept) {
           this.stop(true, "too much uploaded");
           this.inFrame = false;
-          return;
+          return null;
         }
-        kept.push(copied(value));
-      } else if (Array.isArray(value)) kept.push(copied(value));
+        call.args.push(kept);
+      } else if (Array.isArray(value)) call.args.push(copied(value));
       // An image, a canvas or a video: its pixels may change with the object the same. A buffer without a view likewise.
       else if (value instanceof ArrayBuffer || value instanceof DataView || /Image|Canvas|Video|Bitmap|Frame$|^SharedArrayBuffer$/.test(value.constructor?.name ?? "")) {
         this.stop(true, `${name} from an image`);
         this.inFrame = false;
-        return;
-      } else kept.push(value);
+        return null;
+      } else call.args.push(value);
     }
-    calls.push({ name, args: kept });
+    return call;
+  }
+
+  /** A copy of `view` in the store, as the same kind of array; null past what one frame may upload. */
+  private keepBytes(view: ArrayBufferView): ArrayBufferView | null {
+    // Every kind of array starts at a multiple of its element's size, 8 bytes at most.
+    const start = (this.bytes + 7) & ~7, end = start + view.byteLength;
+    if (end > MAX_RECORDED_BYTES) return null;
+    // A store that grows leaves the views before in the old one, which goes with them at the next recording.
+    if (end > this.store.length) this.store = new Uint8Array(Math.max(end, Math.min(MAX_RECORDED_BYTES, this.store.length * 2)));
+    this.store.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength), start);
+    this.bytes = end;
+    const Kind = view.constructor as new (buffer: ArrayBufferLike, offset: number, length: number) => ArrayBufferView;
+    return new Kind(this.store.buffer, start, (view as unknown as { length: number }).length);
   }
 }

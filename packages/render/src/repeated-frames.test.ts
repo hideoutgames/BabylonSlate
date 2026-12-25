@@ -152,6 +152,53 @@ describe("frames that repeat the last one", () => {
     expect(frames.stats().recorded).toBeLessThan(25);
   });
 
+  it("copies every recorded frame of a game in motion into the same memory", () => {
+    const { frame, frames, wait } = harness();
+    const stores = new Set<ArrayBufferLike>();
+    let copies = 0;
+    // What the page copies uploads into: every array made while a frame is followed, over a buffer that is not the game's.
+    const upload = new Float32Array(50_000);
+    const set = vi.spyOn(Uint8Array.prototype, "set").mockImplementation(function (this: Uint8Array, source, offset) {
+      stores.add(this.buffer);
+      copies += 1;
+      for (let index = 0; index < 4; index++) this[(offset ?? 0) + index] = (source as Uint8Array)[index]!;
+    });
+    const slice = vi.spyOn(Float32Array.prototype, "slice");
+    try {
+      for (let attempt = 0; attempt < 50; attempt++) {
+        for (let index = 0; index < 3; index++) {
+          upload[0] = attempt * 3 + index;
+          frame((gl) => gl.bufferSubData(1, 0, upload));
+        }
+        wait(5000);
+      }
+      expect(frames.stats().recorded).toBe(50);
+      expect(copies).toBe(50);
+      expect(stores.size).toBe(1);
+      expect(slice).not.toHaveBeenCalled();
+    } finally {
+      set.mockRestore();
+      slice.mockRestore();
+    }
+  });
+
+  it("keeps each upload of a frame apart, whatever its kind and size, and holds and replays them", () => {
+    const { frame, rest } = harness();
+    const uploads = (last: number) => (gl: FakeContext) => {
+      gl.bindFramebuffer(FRAMEBUFFER, null);
+      gl.clear(COLOR_BUFFER_BIT);
+      gl.bufferSubData(1, 0, new Uint8Array([1, 2, 3]) as never);
+      gl.bufferSubData(1, 1, new Float64Array([0.1, 0.2]) as never);
+      gl.bufferSubData(1, 2, new Uint16Array([7, 8, 9]) as never);
+      gl.bufferSubData(1, 3, new Float32Array([4, 5]));
+      gl.drawArrays(4, 0, last);
+    };
+    // A shorter frame first, so what follows is written over an earlier recording.
+    frame(picture(1)); frame(picture(2));
+    expect(rest(uploads(3), 400)).toEqual({ made: [], repeated: true });
+    expect(frame(uploads(4))).toEqual({ made: made(uploads(4)), repeated: false });
+  });
+
   it("ends the hold for an upload made between two frames, and not for a fence", () => {
     const { frames, frame, gl } = harness();
     const between = () => { gl.fenceSync(); };
