@@ -250,7 +250,7 @@ async function rewriteTexture(
 }
 
 /** The stored header and chunks of a file about to be rewritten; see `rewriteTexture`. */
-async function readForRewrite(
+export async function readForRewrite(
   storage: ProjectStorage,
   blobs: BlobStore,
   path: string,

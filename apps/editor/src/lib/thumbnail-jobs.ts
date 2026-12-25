@@ -1,10 +1,13 @@
 import { isThumbnailableAssetType, type IndexedAsset } from "@haptic/assets";
+import type { FollowedModelFiles } from "../services/project-model-files";
 import { createAssetThumbnailRevisionIndex } from "./asset-thumbnail-revision";
 import { classDocumentShowsPrefab, classIdFromClassAsset, classParentLookup } from "./class-asset-lookup";
 import type { ModelThumbnailJob } from "./model-thumbnail-queue";
+import { tileThumbnailJobs } from "./tile-asset-thumbnails";
 
 /** Textures first, then the other assets drawn without the Engine, so a new project's grid fills fastest. */
 const ORDER: Record<string, number> = { Texture: 0, Sprite: 1, Tileset: 1, Tilemap: 1 };
+const inOrder = (a: ModelThumbnailJob, b: ModelThumbnailJob): number => (ORDER[a.type!] ?? 2) - (ORDER[b.type!] ?? 2);
 
 /**
  * Generation jobs for those of `guids` that have thumbnails: Textures, Models,
@@ -34,7 +37,7 @@ export async function thumbnailJobsFor(
       ...(options.onlyIfMissing ? { onlyIfMissing: true } : {}),
     });
   }
-  return jobs.sort((a, b) => (ORDER[a.type!] ?? 2) - (ORDER[b.type!] ?? 2));
+  return jobs.sort(inOrder);
 }
 
 /** How many Materials and actor Classes that only show a saved asset one save draws again. */
@@ -99,4 +102,31 @@ export async function savedThumbnailJobs(
     frontier = next;
   }
   return targets.length === 0 ? [] : thumbnailJobsFor(assets, targets, projectGuid, pixelsPerUnit);
+}
+
+/**
+ * Jobs for what following the project's model files made (`ProjectService.followModelFiles`): its new Models and
+ * Animations, as after an import; the Textures, Models and Animations it updated, whose stored thumbnails have no revision
+ * to tell; the other Animations of those Models, which show them; and, as after a save, the Materials, actor Classes and
+ * tile assets that show an updated one.
+ */
+export async function followedThumbnailJobs(
+  assets: readonly IndexedAsset[],
+  followed: FollowedModelFiles,
+  projectGuid: string,
+  pixelsPerUnit?: number,
+): Promise<ModelThumbnailJob[]> {
+  const guidsOf = (list: readonly IndexedAsset[]) => new Set(list.map(({ header }) => header.guid));
+  const created = guidsOf(followed.created), updated = guidsOf(followed.updated);
+  const isDrawn = ({ header: { guid, type, payload } }: IndexedAsset): boolean => {
+    if (type === "Texture") return updated.has(guid);
+    return (type === "Model" || type === "Animation") &&
+      (created.has(guid) || updated.has(guid) || (type === "Animation" && updated.has(String(payload.modelGuid))));
+  };
+  const jobs = assets.filter(isDrawn).map(({ path, header: { guid, type, payload } }) => ({ guid, path, payload, type, projectGuid }) as ModelThumbnailJob);
+  const showing = await Promise.all([
+    tileThumbnailJobs(assets, updated, projectGuid, pixelsPerUnit),
+    savedThumbnailJobs(assets, [...updated], projectGuid, pixelsPerUnit),
+  ]);
+  return [...jobs, ...showing.flat()].sort(inOrder);
 }

@@ -120,6 +120,8 @@ import {
   type ProjectTreeFile,
   type OwnAssetWrite,
   type OwnAssetSetChange,
+  type FollowModelFileOptions,
+  keptModelSource,
   isProjectFolderRoot,
   snapshotIndexedMtimes,
   type AssetMtimeMap,
@@ -162,6 +164,7 @@ import {
   withSavedTextureEncodeState,
 } from "./project-document-meta";
 import { ProjectTextureEncoding, type TextureEncodingOptions } from "./project-texture-encoding";
+import { ProjectModelFiles, type FollowedModelFiles } from "./project-model-files";
 import { ProjectPlugins, type PluginImportOptions, type PluginImportResult } from "./project-plugins";
 import { resetAreaEmissionPreparations } from "../lib/area-emission-preparation";
 import {
@@ -262,6 +265,11 @@ export class ProjectService {
   private projectSearchIndex: ProjectSearchIndex | null = null;
   private readonly textures: ProjectTextureEncoding;
   private readonly projectPlugins: ProjectPlugins;
+  private readonly modelFiles = new ProjectModelFiles({
+    registry: () => this.encodeRegistry(),
+    derived: () => this.derivedStorage && this.projectGuid ? { storage: this.derivedStorage, projectGuid: this.projectGuid } : null,
+    pushDiagnostic: (line) => this.pushDiagnostic(line),
+  });
   /** The last queued write of each file the registry does not index. */
   private readonly unindexedWrites = new Map<string, Promise<void>>();
   private derivedStorage: ProjectStorage | null = null;
@@ -421,7 +429,7 @@ export class ProjectService {
       "prepareAreaEmission", "reconvertHdrEnvironment", "deleteListedProject", "openProject", "createEmptyProject",
       "createFromTemplate", "openListedProject", "closeProject",
       "updateListedProject", "reconnect", "loadCurrentProject", "syncPlugins", "applyPluginOverrides",
-      "createProjectPlugin", "deleteProjectPlugin", "importPlugin", "remountRegistry",
+      "createProjectPlugin", "deleteProjectPlugin", "importPlugin", "remountRegistry", "followModelFiles",
       "replaceClassReferencesBeforeDelete", "rewriteAssetDocuments", "clearDeletedAssetReferences", "renameAsset", "saveDocument",
       "writeSceneNavmeshChunk", "writeSceneAudioReverbChunk", "writeAudioClipChunk",
       "removeAudioClipChunk", "saveProject", "saveLayouts", "saveUnsavedAssets",
@@ -1610,6 +1618,13 @@ export class ProjectService {
     return this.registry!;
   }
 
+  /** Takes over model files that other apps saved among the assets since the last scan (`ProjectModelFiles`). */
+  async followModelFiles(options: FollowModelFileOptions): Promise<FollowedModelFiles> {
+    const followed = await this.modelFiles.follow(options);
+    if (followed.created.length + followed.updated.length > 0) this.emitRegistryChange();
+    return followed;
+  }
+
   private referenceRepairHost(): ReferenceRepairHost {
     return {
       storage: this.storage,
@@ -2411,9 +2426,13 @@ export class ProjectService {
         // The references its source names: what stands in for the `.ts` while it is missing (`CODE_REFERENCES_META`).
         headerMeta: codeSave && code
           ? { ...codeSave.meta, [CODE_REFERENCES_META]: codeAssetReferences(code.source) }
-          : headerMetaForSave(type, content, type === "Class"
-            ? classHeaderContextForSave(classIdForAssetPath(path), content as SerializedGraph, parentClass, this.assetRegistry?.list())
-            : undefined),
+          : {
+            ...headerMetaForSave(type, content, type === "Class"
+              ? classHeaderContextForSave(classIdForAssetPath(path), content as SerializedGraph, parentClass, this.assetRegistry?.list())
+              : undefined),
+            // The file a Model follows is no part of its document.
+            ...(type === "Model" ? keptModelSource(existing?.payload) : {}),
+          },
         dependencyMetadata: {
           // A Code asset's stored dependencies leave out its source's literal references: the registry indexes those
           // from its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes

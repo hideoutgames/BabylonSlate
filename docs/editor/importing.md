@@ -44,6 +44,19 @@ Haptic skips these and lists them in **Import Partially Completed**:
 
 A ZIP can hold up to 10,000 files and folders, and the files Haptic imports from it can add up to 512 MB once unzipped. Split a larger pack into several ZIPs.
 
+## Models that follow their file
+
+Save a GLB file from another app, such as Tile3D or Blender, into your project's `assets` folder, and Haptic imports it into the folder it is in. The Model follows the file from then on: save a newer version under the same name, and Haptic updates the Model instead of making a second one. Every place that uses it shows the new version.
+
+- Haptic looks for these files when you open the project and each time you come back to it. On Mac, Windows and Linux it also notices them while you can see the editor.
+- On iPad and iPhone, choose the folder in the other app: **On My iPad**, **Haptic**, **Projects**, your project, then `assets` or a folder inside it.
+- What you set in Haptic stays: the Model's name, folder, **Import Scale** and levels of detail, the Materials on its slots, colliders you edited, a Texture's settings, Materials you edited, an Animation's **Duration** and events, and a Skeleton's sockets.
+- The rest comes from the file: the mesh, the images of its Textures, Materials nobody edited, and any new slots, clips and bones. Assets for parts the file no longer has stay in the project.
+- A Model you brought in with **Import** follows a file too, once you save one with its name beside it: `Rock.glb` next to the Model **Rock**.
+- Haptic leaves GLB files alone that were there when you first opened the project on this device, and does not bring back a Model you deleted. Save the file again to import it.
+
+Only GLB files are followed, as they hold everything in one file. The **Output Log** lists each file Haptic imported or updated from, and the reason when it could not. The files themselves are never part of an exported game.
+
 ## Assets from another project
 
 Import a `.hasset` file from another project's `assets` folder to get the same asset in yours.

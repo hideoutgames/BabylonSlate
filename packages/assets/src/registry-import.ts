@@ -59,17 +59,7 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
   const storedPayload = body
     ? JSON.parse(textDecoder.decode(body.data)) as Record<string, unknown>
     : result.payload;
-  const classes: AssetDependencyClass[] = host.list()
-    .filter((asset) => isClassAssetType(asset.header.type))
-    .map((asset) => ({
-      guid: asset.header.guid,
-      classId: typeof asset.header.payload.classId === "string" ? asset.header.payload.classId
-        : classIdForAssetPath(asset.path),
-      parentClassId: asset.header.parentClass,
-      requiredVariableNames: asset.header.requiredVariableNames,
-      members: Array.isArray(asset.header.payload.members) ? asset.header.payload.members as AssetDependencyClass["members"] : undefined,
-    }))
-    .filter((entry) => !importedClassIds?.has(entry.classId));
+  const classes = dependencyClasses(host).filter((entry) => !importedClassIds?.has(entry.classId));
   // A Code asset's stored payload holds no source, so its stored dependencies leave out the source's references:
   // those are indexed from its `.ts` (`codeHeaderWithSourceReferences`).
   const dependencies = collectAssetDependencyMetadata(result.type, storedPayload, {
@@ -121,6 +111,20 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
   const header = codeHeaderWithSourceReferences(catalog?.header ?? readHassetHeader(bytes), code?.source ?? null);
   const mtime = await host.statMtime(storage, path, written);
   return host.indexCreatedHeader(root.id, path, header, mtime, catalog?.locator);
+}
+
+/** The project's Classes, as an asset's dependencies resolve them. */
+export function dependencyClasses(host: Pick<RegistryHost, "list">): AssetDependencyClass[] {
+  return host.list()
+    .filter((asset) => isClassAssetType(asset.header.type))
+    .map((asset) => ({
+      guid: asset.header.guid,
+      classId: typeof asset.header.payload.classId === "string" ? asset.header.payload.classId
+        : classIdForAssetPath(asset.path),
+      parentClassId: asset.header.parentClass,
+      requiredVariableNames: asset.header.requiredVariableNames,
+      members: Array.isArray(asset.header.payload.members) ? asset.header.payload.members as AssetDependencyClass["members"] : undefined,
+    }));
 }
 
 /**
@@ -255,8 +259,37 @@ async function importFileBytes(
   }
 
   const links = extras?.links ?? createImportLinks([fileName]);
+  const { created, memberIds } = await writeImportResults(host, rootId, folderRelative, fileName, results, { links, signal });
+  const assets = created.map(({ asset }) => asset);
+  if (!isHassetFile(fileName)) return assets;
+  links.copies.push(...created.map(({ asset, source }) => ({ source, copy: asset })));
+  for (const [from, to] of memberIds) links.memberIds.set(from, to);
+  if (extras?.links) return assets;
+  await linkImportedAssets(host, links);
+  return assets.map((asset) => host.byGuid.get(asset.header.guid) ?? asset);
+}
+
+/** An asset an import made, with the result it was made from. */
+export interface CreatedImport {
+  asset: IndexedAsset;
+  result: ImportResult;
+  source: AssetCopy["source"];
+}
+
+/**
+ * Creates the assets of one file's results in a folder, all or none, and adds the results for an asset the project has
+ * (`attachToGuid`) to it. Thumbnails and Texture encodes are queued once everything is written.
+ */
+export async function writeImportResults(
+  host: RegistryHost,
+  rootId: string,
+  folderRelative: string,
+  fileName: string,
+  results: readonly ImportResult[],
+  { links, signal }: { links: ImportLinks; signal?: AbortSignal },
+): Promise<{ created: CreatedImport[]; memberIds: Map<string, string> }> {
   const memberIds = new Map<string, string>();
-  const created: Array<{ asset: IndexedAsset; result: ImportResult; source: AssetCopy["source"] }> = [];
+  const created: CreatedImport[] = [];
   try {
     for (const [index, result] of results.entries()) {
       if (result.attachToGuid) {
@@ -291,18 +324,12 @@ async function importFileBytes(
     await maybeWriteThumbnail(host, asset, result);
     await maybeEnqueueTextureEncode(host, asset);
   }
-  const assets = created.map(({ asset }) => asset);
   // After every result is indexed, so a bundled Tileset counts.
-  await alignCreatedTextures(host, assets);
-  if (!isHassetFile(fileName)) return assets;
-  links.copies.push(...created.map(({ asset, source }) => ({ source, copy: asset })));
-  for (const [from, to] of memberIds) links.memberIds.set(from, to);
-  if (extras?.links) return assets;
-  await linkImportedAssets(host, links);
-  return assets.map((asset) => host.byGuid.get(asset.header.guid) ?? asset);
+  await alignCreatedTextures(host, created.map(({ asset }) => asset));
+  return { created, memberIds };
 }
 
-async function maybeWriteThumbnail(
+export async function maybeWriteThumbnail(
   host: RegistryHost,
   asset: IndexedAsset,
   result: ImportResult,
@@ -348,7 +375,7 @@ function fontGuidsByName(host: RegistryHost, rootId: string, folderRelative: str
 }
 
 /** The Skeletons an imported rig may join: those in the import's own root, by name then guid so a tie is stable. */
-function importSkeletons(host: RegistryHost, rootId: string): NonNullable<ImportOptions["skeletons"]> {
+export function importSkeletons(host: RegistryHost, rootId: string): NonNullable<ImportOptions["skeletons"]> {
   return [...host.byGuid.values()]
     .filter((asset) => !asset.placeholder && asset.header.type === "Skeleton" && asset.rootId === rootId)
     .map((asset) => ({ guid: asset.header.guid, name: asset.header.name, payload: normalizeSkeletonPayload(asset.header.payload) }))
@@ -463,7 +490,7 @@ export async function detachFromExistingAsset(
  * The header summary and document chunk of an imported asset whose full payload is too heavy to hold in every
  * scanned header, or null for a type that keeps its payload in the header.
  */
-function importedHeaderSplit(type: string, payload: Record<string, unknown>): { header: Record<string, unknown>; document: ChunkInput } | null {
+export function importedHeaderSplit(type: string, payload: Record<string, unknown>): { header: Record<string, unknown>; document: ChunkInput } | null {
   let header: Record<string, unknown>;
   if (type === "Model") header = modelHeaderSummary(payload);
   else if (type === "Animation") header = animationHeaderSummary(payload);

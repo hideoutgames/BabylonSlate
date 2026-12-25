@@ -23,6 +23,8 @@ import {
 } from "./texture-compression";
 import type { AreaEmissionProgress } from "./area-emission";
 import { buildClassAliasIndex, resolveDependenciesWithClassAliases, type ClassAliasIndex } from "./catalog-class-dependencies";
+import { followModelFile, type FollowedModelFile, type FollowModelFileOptions } from "./registry-model-source";
+import type { ModelSourceEntry } from "./model-source-file";
 import { createAssetUnlocked, detachFromExistingAsset, importFile, linkImportedAssets, type CreateAssetOptions, type ImportFileExtras, type ImportLinks } from "./registry-import";
 import { withoutFontMsdfAtlas } from "./font-payload";
 import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
@@ -107,6 +109,8 @@ export class AssetRegistry {
    * asset whose `.ts` is not here is broken, and a `.ts` here takes its name from a new Code asset.
    */
   private readonly sourceFiles = new Set<string>();
+  /** Model files (`.glb`) the scans listed, by path. */
+  private readonly modelFiles = new Map<string, ModelSourceEntry>();
   /** guid -> guids of assets whose header `dependencies[]` names it. */
   private readonly inbound = new Map<string, Set<string>>();
   private encodeQueue: EncodeQueue | null = null;
@@ -230,6 +234,7 @@ export class AssetRegistry {
       blobsForAsset: (asset) => this.blobsForAsset(asset),
       statMtime: (storage, path, written) => this.statMtime(storage, path, written),
       noteCompanion: (path, present) => this.noteCompanion(path, present),
+      noteModelFile: (file) => { this.modelFiles.set(file.path, file); },
     };
   }
 
@@ -571,6 +576,9 @@ export class AssetRegistry {
     }
     for (const [path, unreadable] of [...this.unreadableAssets]) {
       if (unreadable.rootId === rootId) this.unreadableAssets.delete(path);
+    }
+    for (const [path, file] of [...this.modelFiles]) {
+      if (file.rootId === rootId) this.modelFiles.delete(path);
     }
     if (!root) return;
     for (const path of [...this.sourceFiles]) {
@@ -949,6 +957,24 @@ export class AssetRegistry {
     extras?: ImportFileExtras,
   ): Promise<IndexedAsset[]> {
     return importFile(this.host, rootId, folderRelative, fileName, bytes, extras);
+  }
+
+  /** The model files (`.glb`) that lie among the assets of writable roots, as the last scan listed them. */
+  modelSourceFiles(): ModelSourceEntry[] {
+    return [...this.modelFiles.values()];
+  }
+
+  /**
+   * Imports a model file that lies among the assets, or, given the Model that follows it (`matchModelSources`), updates
+   * that Model and what came with it to the version in `bytes`. Null when the Model has that version already.
+   */
+  followModelFile(
+    file: Pick<ModelSourceEntry, "rootId" | "path">,
+    modelGuid: string | null,
+    bytes: Uint8Array,
+    options?: FollowModelFileOptions,
+  ): Promise<FollowedModelFile | null> {
+    return followModelFile(this.host, file, modelGuid, bytes, options);
   }
 
   /** Points the assets of files imported with the same `links` at each other, once every file is in. */

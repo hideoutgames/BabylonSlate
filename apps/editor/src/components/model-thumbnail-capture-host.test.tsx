@@ -247,6 +247,15 @@ describe("ModelThumbnailCaptureHost", () => {
     expect(thumbnailJobsFor).toHaveBeenCalledOnce();
   });
 
+  it("draws what was queued for its project before it was there", async () => {
+    const job = (guid: string, of: string) => ({ guid, path: `assets/${guid}.hasset`, type: "Texture" as const, payload: {}, projectGuid: of });
+    enqueueModelThumbnailJobs([job("grass", "project-a"), job("sand", "project-b")]);
+    render(<ModelThumbnailCaptureHost />);
+    await waitFor(() => expect(writeAssetThumbnail).toHaveBeenCalledWith("grass", expect.any(Uint8Array)));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(writeAssetThumbnail).toHaveBeenCalledOnce();
+  });
+
   it("keeps a backfill job until the shared Engine is registered", async () => {
     sharedEngine.engine = null;
     sharedEngine.generation = 0;

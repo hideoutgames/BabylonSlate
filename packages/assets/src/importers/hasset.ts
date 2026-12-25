@@ -11,6 +11,7 @@ import {
   ImportLimitError,
   importLimitError,
 } from "../import-limits";
+import { withoutModelSource } from "../model-source-file";
 import { remapImportResultGuids } from "./guid-remap";
 import type { ImportOptions, ImportResult } from "./types";
 
@@ -142,7 +143,8 @@ async function collect(bytes: Uint8Array, readBlob: (sha256: string) => Promise<
     consoleCommand: decoded.header.consoleCommand,
     requiredVariableNames: decoded.header.requiredVariableNames ? [...decoded.header.requiredVariableNames] : undefined,
     parentClass: decoded.header.parentClass ?? null,
-    payload: decoded.header.payload,
+    // The model file a Model followed stays where it came from.
+    payload: withoutModelSource(decoded.header.payload),
     chunks,
   });
 

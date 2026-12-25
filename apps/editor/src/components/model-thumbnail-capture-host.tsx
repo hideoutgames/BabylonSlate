@@ -23,6 +23,7 @@ import {
   enqueueModelThumbnailJobs,
   setModelThumbnailWork,
   subscribeModelThumbnailJobs,
+  takeEarlyThumbnailJobs,
   takeProjectThumbnailRequest,
   type ModelThumbnailJob,
 } from "../lib/model-thumbnail-queue";
@@ -328,6 +329,7 @@ export function ModelThumbnailCaptureHost() {
         },
       ));
     }
+    if (thumbnailsEnabled && projectGuid) enqueueModelThumbnailJobs(takeEarlyThumbnailJobs(projectGuid));
     // A new project brings no thumbnails: queue every asset that has one, once.
     const registry = latest.current.assetRegistry;
     if (thumbnailsEnabled && projectGuid && registry && takeProjectThumbnailRequest(projectGuid)) {

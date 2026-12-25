@@ -1,4 +1,4 @@
-import { isAssetDocumentKind, isCodeAssetPath, PROJECT_FILE } from "@haptic/core";
+import { isAssetDocumentKind, isCodeAssetPath, nearestTextureFiltering, PROJECT_FILE } from "@haptic/core";
 import {
   useCallback,
   useEffect,
@@ -17,11 +17,14 @@ import {
 } from "@haptic/assets";
 import { journalDiscardLine, type EditSession } from "@haptic/edit";
 import { flushTextDrafts } from "@haptic/editor-kit";
+import type { createAppSettingsStore } from "@haptic/vfs";
 import { projectFolderAssetMtimes, readProjectJsonMtime } from "../lib/external-change";
 import type { JournalBuffer } from "../lib/journal-buffer";
+import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
 import type { ProjectFolderPresence } from "../lib/project-folder-presence";
 import type { ProjectSaveState } from "../lib/project-save-state";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
+import { followedThumbnailJobs } from "../lib/thumbnail-jobs";
 import type { DocumentService, OpenDocument } from "../services/document-service";
 import type { ProjectService } from "../services/project-service";
 import type { ProjectWriteLease } from "../services/project-write-admission";
@@ -85,6 +88,8 @@ export interface ExternalChangeDeps {
   filesChangedOnDiskRef: RefObject<(paths: readonly string[]) => void>;
   /** Resolves once every operation in the project write queue now (a running Save All) has ended; set by the save hook. */
   projectWritesSettledRef: RefObject<() => Promise<void>>;
+  /** The Import Scale of Models made from files that other apps saved into the project. */
+  settingsStore: Pick<ReturnType<typeof createAppSettingsStore>, "load">;
 }
 
 /**
@@ -163,6 +168,7 @@ export function useExternalChanges({
   documentsReloadedRef,
   filesChangedOnDiskRef,
   projectWritesSettledRef,
+  settingsStore,
 }: ExternalChangeDeps) {
   const [externalChangePrompt, setExternalChangePrompt] =
     useState<ExternalChangePrompt | null>(null);
@@ -297,12 +303,10 @@ export function useExternalChanges({
   );
 
   /**
-   * After the editor itself replaced the files in `folder` (a plugin or extension imported over the one the project had):
-   * an open document whose file changed takes it, or closes when it is gone. One with unsaved edits asks first, and so
-   * does every one while documents are read-only.
+   * After the editor itself replaced the files `within` names: an open document whose file changed takes it, or closes
+   * when it is gone. One with unsaved edits asks first, and so does every one while documents are read-only.
    */
-  const followReplacedFolder = useCallback(async (folder: string) => {
-    const within = (path: string) => path.startsWith(`${folder}/`);
+  const followReplacedFiles = useCallback(async (within: (path: string) => boolean) => {
     const open = documentService.getOpenDocumentsOrdered().filter(({ ref }) => within(ref.path));
     const pathOf = new Map(open.map(({ id, ref }) => [id, ref.path]));
     const reads = await readOpenDocuments([...pathOf.values()]);
@@ -323,6 +327,37 @@ export function useExternalChanges({
     }
     filesChangedOnDiskRef.current((projectService.registry?.list() ?? []).flatMap(({ path }) => within(path) ? [path] : []));
   }, [applyOpenDocuments, askAbout, documentService, filesChangedOnDiskRef, projectService, readOpenDocuments]);
+
+  /** The same for a plugin or extension imported over the one the project had. */
+  const followReplacedFolder = useCallback((folder: string) => followReplacedFiles((path) => path.startsWith(`${folder}/`)), [followReplacedFiles]);
+
+  /**
+   * Imports the model files that other apps saved into the project since it was last looked at, and updates the Models of
+   * those that changed. Runs once a project is open and after every rescan; while documents are read-only it waits for the
+   * next one.
+   */
+  const followModelFiles = useCallback(async () => {
+    const document = projectDocumentRef.current;
+    if (!document || documentService.getAuthoringLock().readOnly) return;
+    try {
+      const { modelImportDefaultScale } = await settingsStore.load();
+      const followed = await projectService.followModelFiles({
+        modelImportScale: modelImportDefaultScale, nearestTextures: nearestTextureFiltering(document.settings.twoD),
+      });
+      if (followed.created.length + followed.updated.length === 0) return;
+      const paths = new Set(followed.updated.map(({ path }) => path));
+      await followReplacedFiles((path) => paths.has(path));
+      bump();
+      const { registry, guid } = projectService;
+      if (!registry || !guid) return;
+      void followedThumbnailJobs(registry.list(), followed, guid, document.settings.twoD.pixelsPerUnit)
+        .then(enqueueModelThumbnailJobs)
+        // A thumbnail that cannot be queued stays as it is.
+        .catch(() => undefined);
+    } catch (error) {
+      console.warn("[editor] could not take over the model files in the project", error);
+    }
+  }, [bump, documentService, followReplacedFiles, projectDocumentRef, projectService, settingsStore]);
 
   /**
    * After a rename, move or delete rewrote or moved Code files from the text on disk (`only`: the file at that path): a
@@ -388,7 +423,7 @@ export function useExternalChanges({
     return failed !== null && failed.length === 0;
   }, [reloadDocumentsFromDisk]);
 
-  const runForegroundRescan = useCallback(async () => {
+  const rescan = useCallback(async () => {
     if (!projectDocumentRef.current) return;
     // The folder is gone (moved, deleted, unplugged): nothing to rescan, and every file would read as deleted.
     if (!(await folderPresence.check())) return;
@@ -444,6 +479,10 @@ export function useExternalChanges({
       rescansRef.current.delete(ownWrites);
     }
   }, [askAbout, bump, documentService, filesChangedOnDiskRef, folderPresence, noteRegistryReread, projectService, projectDocumentRef, projectWritesSettledRef, reloadDocumentsFromDisk, sourceControlRef]);
+  const runForegroundRescan = useCallback(async () => {
+    await rescan();
+    await followModelFiles();
+  }, [followModelFiles, rescan]);
   useLayoutEffect(() => {
     runForegroundRescanRef.current = runForegroundRescan;
   }, [runForegroundRescan]);
@@ -678,6 +717,7 @@ export function useExternalChanges({
     applyPulledChanges,
     askAboutCodeSourceConflicts,
     followCodeSources,
+    followModelFiles,
     actions,
   };
 }
