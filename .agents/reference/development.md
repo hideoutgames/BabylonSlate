@@ -73,7 +73,7 @@ CI runs fixed `tick()` frames on software GL and has no 60 or 120 Hz display, so
 | Script-set values | The Physics zone's `FT_PhysTickMeter` glow and `FT_HUD`'s `FT_UIFrameMeter` bar sweep without steps or stutter, one sweep every 4 s at every rate. |
 | Physics interpolation | `FT_PhysSpring`'s ball bobs smoothly and the dropped box falls and settles on the stack without judder at 120 Hz; a follow camera on a body (the Mannequin pushed into the Physics zone) does not shake. |
 | Physics rate | The spring's bob period and the stack's fall take the same time at 60 Hz, 120 Hz and in Low Power Mode. |
-| Shared memory in WKWebView | In the iOS app and Safari, the Web Inspector console reports `crossOriginIsolated` true and `typeof SharedArrayBuffer` `"function"`; with either missing, Play still runs (the transferable snapshot path), and the rows above still pass. |
+| Shared memory in WKWebView | Safari's Web Inspector console reports `crossOriginIsolated` true and `typeof SharedArrayBuffer` `"function"`; in the iOS app the first is true and the second `"undefined"` ([threading model](engine-plan.md#threading-model)). Where memory cannot be shared, Play still runs (the transferable snapshot path), and the rows above still pass. |
 | Heat and battery | Ten minutes at 120 Hz: no thermal throttling warning, and **Stats** script and physics times stay under the 7.3 ms frame budget. |
 
 ## Native storage checks (device or simulator)

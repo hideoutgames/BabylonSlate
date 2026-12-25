@@ -11,6 +11,7 @@ import {
   snapshotDirtyMetaOffset,
   snapshotFloatCount,
 } from "./layout";
+import { allocateSharedMemory, isSharedMemory } from "./shared-memory";
 import { isPublishedSnapshot, snapshotActiveFloatCount, snapshotDirtyView, snapshotFrameId } from "./snapshot-buffer";
 
 const SEQ_INDEX = 7;
@@ -83,23 +84,23 @@ export class SeqLockSnapshotPair {
       floats,
       seq: seqIntView(floats),
       dirty: snapshotDirtyView(floats, maxActors),
-      atomic: useAtomics && floats.buffer instanceof SharedArrayBuffer,
+      atomic: useAtomics && isSharedMemory(floats.buffer),
     });
     this.buffers = [entry(buffers[0]), entry(buffers[1])];
     this.control = control;
-    this.atomicControl = useAtomics && control.buffer instanceof SharedArrayBuffer;
+    this.atomicControl = useAtomics && isSharedMemory(control.buffer);
   }
 
   static create(maxActors: number, generation = 0): SeqLockSnapshotPair {
     const floats = snapshotFloatCount(maxActors);
     const bytes = floats * 4;
-    const canSab =
-      typeof SharedArrayBuffer !== "undefined" &&
-      typeof Atomics !== "undefined";
-    if (canSab) {
-      const a = new Float32Array(new SharedArrayBuffer(bytes));
-      const b = new Float32Array(new SharedArrayBuffer(bytes));
-      const control = new Int32Array(new SharedArrayBuffer(CTRL_WORDS * 4));
+    const bufferA = allocateSharedMemory(bytes);
+    const bufferB = bufferA && allocateSharedMemory(bytes);
+    const controlBuffer = bufferB && allocateSharedMemory(CTRL_WORDS * 4);
+    if (bufferA && bufferB && controlBuffer) {
+      const a = new Float32Array(bufferA, 0, floats);
+      const b = new Float32Array(bufferB, 0, floats);
+      const control = new Int32Array(controlBuffer, 0, CTRL_WORDS);
       control[CTRL_PUBLISHED_INDEX] = 1;
       control[CTRL_PUBLISH_SERIAL] = 0;
       control[CTRL_MAX_ACTORS] = maxActors;
@@ -140,12 +141,7 @@ export class SeqLockSnapshotPair {
     const a = this.buffers[0].floats.buffer;
     const b = this.buffers[1].floats.buffer;
     const ctrl = this.control.buffer;
-    if (
-      typeof SharedArrayBuffer !== "undefined" &&
-      a instanceof SharedArrayBuffer &&
-      b instanceof SharedArrayBuffer &&
-      ctrl instanceof SharedArrayBuffer
-    ) {
+    if (isSharedMemory(a) && isSharedMemory(b) && isSharedMemory(ctrl)) {
       return { bufferA: a, bufferB: b, control: ctrl };
     }
     return null;

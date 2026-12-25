@@ -14,10 +14,11 @@ Main thread ↔ game worker transport: snapshot buffer layout, channels, scene-l
 
 | Path | Mechanism |
 | --- | --- |
-| Worker → main when `crossOriginIsolated` and `SharedArrayBuffer` are available | Direct cross-thread `SeqLockSnapshotPair` (`SharedArrayBuffer` pair + 16-byte atomic control word) attached via `snapshotLayout.shared`. No per-frame pose `postMessage` or `recycleSnapshot` IPC during steady-state Play (the frame's `frameDone` is the only per-frame reply); `snapshotNotify` wakes paused frames and `afterPose` barriers. A host whose frames go to the worker reads a published pose only once its frame is answered (see [frame signals](#frame-signals)). |
+| Worker → main when `crossOriginIsolated` and memory can be shared | Direct cross-thread `SeqLockSnapshotPair` (`SharedArrayBuffer` pair + 16-byte atomic control word) attached via `snapshotLayout.shared`. No per-frame pose `postMessage` or `recycleSnapshot` IPC during steady-state Play (the frame's `frameDone` is the only per-frame reply); `snapshotNotify` wakes paused frames and `afterPose` barriers. A host whose frames go to the worker reads a published pose only once its frame is answered (see [frame signals](#frame-signals)). |
 | Worker → main fallback (non-isolated origins, CI / unit tests) | Copy the published snapshot into a recycled `ArrayBuffer` and transfer it (`TransferablePingPong`). Never require SAB. |
 | Inside the runtime (driver's published double buffer) | `SharedArrayBuffer` + `Atomics` seq-lock when available, plain `ArrayBuffer` otherwise. |
 
+- Shared memory comes from `allocateSharedMemory` ([`shared-memory.ts`](../../../packages/bridge/src/shared-memory.ts)): `SharedArrayBuffer`, or a shared `WebAssembly.Memory`'s buffer in the iOS app, whose page is isolated without that constructor ([engine-plan.md](../engine-plan.md#threading-model)). Test a buffer with `isSharedMemory`, never `instanceof SharedArrayBuffer`.
 - Both paths share one `Float32Array` layout including the dirty-row bitset tail, so both `pollShared()` and `push()` copy and apply only changed rows on steady-state frames.
 - No RPC / Comlink: typed control, command, input and snapshot messages only. Results must match between the in-process runtime and the worker path.
 - If Worker construction fails, Play falls back to `createInProcessRuntime` and logs a warning.
