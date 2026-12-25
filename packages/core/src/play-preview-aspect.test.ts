@@ -3,6 +3,7 @@ import {
   clampRenderResolution,
   fitContainedRect,
   fitWholeMultipleRect,
+  lockedWorldScale,
   nativeResolutionSceneLayers,
   nativeSceneLayerScale,
   pixelatedExtend,
@@ -11,6 +12,7 @@ import {
   playFramebufferFollowsContainer,
   playFramebufferSize,
   presentedFramebufferStyle,
+  wholeAspectScale,
 } from "./play-preview-aspect";
 
 describe("fitContainedRect", () => {
@@ -217,6 +219,71 @@ describe("Native Resolution Scene Layers", () => {
       playFramebufferFollowsContainer(nativeBars),
       playFramebufferFollowsContainer(nativeBars, live),
       playFramebufferFollowsContainer({ ...nativeBars, upscaling: "smooth" }),
-    ]).toEqual([false, true, false, true, true, false]);
+    ]).toEqual([false, true, false, true, true, true]);
+    // A design size fitted smoothly: what its world draws follows the box, unless a live size locks it.
+    const smooth = { ...bars, upscaling: "smooth" as const };
+    expect([
+      playFramebufferFollowsContainer(smooth), playFramebufferFollowsContainer(smooth, live),
+      playFramebufferFollowsContainer({ ...smooth, blackBars: false }), playFramebufferFollowsContainer({ ...smooth, customResolution: false }),
+    ]).toEqual([true, false, false, false]);
+  });
+});
+
+describe("the world's size under Black Bars", () => {
+  const bars = { customResolution: true, width: 1920, height: 1080, blackBars: true, upscaling: "smooth" as const };
+  const phone = { width: 844, height: 390, devicePixelRatio: 3 };
+  /** The world a screen draws at a tier's Resolution Scale. */
+  const world = (container: { width: number; height: number; devicePixelRatio?: number }, tier: number, render: Parameters<typeof lockedWorldScale>[0] = bars) => {
+    const shown = lockedWorldScale(render, null, container);
+    const scale = shown < 1 ? wholeAspectScale(render!, shown * tier) : tier;
+    return [render!.width * scale, render!.height * scale].map((side) => Math.floor(side + 1e-6));
+  };
+
+  it.each([
+    // The phone shows 1920 x 1080 at 693.3 x 390 CSS pixels: that at each tier's scale, on whole 16 x 9 pixels.
+    ["a phone at Low (75%)", phone, 0.75, [512, 288]],
+    ["a phone at Medium (85%)", phone, 0.85, [576, 324]],
+    ["a phone at Ultra (100%)", phone, 1, [688, 387]],
+    ["the phone held upright", { width: 390, height: 844, devicePixelRatio: 3 }, 1, [384, 216]],
+    // CSS pixels, whatever the density: the same with and without a high-density screen.
+    ["a tablet at Medium", { width: 1180, height: 820, devicePixelRatio: 2 }, 0.85, [992, 558]],
+    ["the tablet's size at 1x", { width: 1180, height: 820, devicePixelRatio: 1 }, 0.85, [992, 558]],
+    // As large as the design size or larger: the design size at the tier's scale, as ever.
+    ["a desktop at Medium", { width: 1920, height: 1080 }, 0.85, [1632, 918]],
+    ["a 4K desktop at Ultra", { width: 3840, height: 2160 }, 1, [1920, 1080]],
+  ])("draws no more than an unlocked view of the same rectangle would: %s", (_name, container, tier, size) => {
+    expect(world(container, tier)).toEqual(size);
+  });
+
+  it("follows a window as it is resized, and stops at the design size", () => {
+    const scales = [480, 960, 1920, 2560].map((width) => lockedWorldScale(bars, null, { width, height: 2000 }));
+    expect(scales).toEqual([0.25, 0.5, 1, 1]);
+  });
+
+  it("keeps the whole design size wherever its pixels must be exact, and where nothing is known of the screen", () => {
+    expect([
+      lockedWorldScale({ ...bars, upscaling: "pixelated" }, null, phone),
+      lockedWorldScale({ ...bars, upscaling: "pixelated", nativeResolutionSceneLayers: true }, null, phone),
+      // Pixel-matched cameras: a texel covers whole design pixels.
+      lockedWorldScale(bars, null, phone, true),
+      lockedWorldScale(bars, { width: 1920, height: 1080 }, phone),
+      lockedWorldScale(bars, null, null),
+      lockedWorldScale(bars, null, { width: 0, height: 0 }),
+      // Nothing is locked: the view fills the window at its own size.
+      lockedWorldScale({ ...bars, blackBars: false }, null, phone),
+      lockedWorldScale({ ...bars, customResolution: false }, null, phone),
+    ]).toEqual(Array(8).fill(1));
+    // Upscaling unset is Smooth.
+    expect(lockedWorldScale({ ...bars, upscaling: undefined }, null, phone)).toBeCloseTo(390 / 1080);
+  });
+
+  it("scales a size whose sides share no small ratio to within one part in a thousand of its aspect", () => {
+    for (const [width, height] of [[1170, 2532], [1366, 768], [2000, 1001]] as const) for (const asked of [0.31, 0.47, 0.83]) {
+      const scale = wholeAspectScale({ width, height }, asked);
+      const drawn = [Math.floor(width * scale + 1e-6), Math.floor(height * scale + 1e-6)] as const;
+      expect(scale).toBeLessThanOrEqual(asked);
+      expect(scale).toBeGreaterThan(asked * 0.97);
+      expect(Math.abs(drawn[0] / drawn[1] / (width / height) - 1)).toBeLessThan(1e-3);
+    }
   });
 });

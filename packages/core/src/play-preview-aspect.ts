@@ -123,7 +123,7 @@ export function playFramebufferSize(
  * The CSS pixels each design pixel shows at when Black Bars fit the design size smoothly (`smoothDesignSize`) into a
  * smaller `container`, else 1: the world then draws at the size an unlocked view of the same rectangle would, CSS pixels
  * at the device's Resolution Scale, never at device pixels and never above the design size. Exact design pixels keep
- * the whole size: Pixelated, a live Set Render Resolution size, and `pixelMatched` cameras (`pixelMatchedCameras`),
+ * the whole size: Pixelated, a host's live size, and `pixelMatched` cameras (`pixelMatchedCameras`),
  * whose texels cover whole design pixels.
  */
 export function lockedWorldScale(
