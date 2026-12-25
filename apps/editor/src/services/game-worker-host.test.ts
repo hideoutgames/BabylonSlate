@@ -1,5 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage } from "@haptic/bridge";
+import {
+  SNAPSHOT_DIRTY_FLAG_FULL,
+  SNAPSHOT_DIRTY_FLAG_TRACKED,
+  SnapshotMessageWriter,
+  actorSlotOffset,
+  markSnapshotDirtyRow,
+  readSnapshotHeader,
+  snapshotDirtyView,
+  snapshotFloatCount,
+  writeActorSlot,
+  writeSnapshotDirtyMeta,
+  writeSnapshotHeader,
+  type BridgeHostMessage,
+  type BridgeWorkerMessage,
+  type CommandMessage,
+} from "@haptic/bridge";
 import { resetSessionTrail, sessionTrailEvents } from "@haptic/core";
 import { createGameWorkerHost, disposePrewarmedGameWorker, preloadPrewarmedGameWorkerPhysics, prewarmGameWorker } from "./game-worker-host";
 
@@ -22,7 +37,8 @@ class FakeWorker {
 }
 
 const log = (message: string): CommandMessage => ({ type: "log", message, severity: "log", category: "console", frameId: 0 });
-const layout: CommandMessage = { type: "snapshotLayout", capacity: 64, generation: 3 };
+const CAPACITY = 64;
+const layout: CommandMessage = { type: "snapshotLayout", capacity: CAPACITY, generation: 3 };
 
 beforeEach(() => {
   FakeWorker.events = [];
@@ -46,12 +62,15 @@ it("dispatches a commands batch in order exactly as the same commands sent one b
   expect(FakeWorker.events).toEqual(alone);
 });
 
-it("hands back each snapshot and sends each frame signal in one reused envelope, moving that frame's own input", () => {
-  // The break: an envelope and a transfer list made for every snapshot handed back and every frame signal, each frame.
-  // A post clones and detaches before it returns, so the reuse is safe only if each post carries its own buffer.
+it("keeps the whole snapshot of a worker that sends what changed, answers every pose and moves only a frame's own input", () => {
+  // The breaks: a pose left unanswered, which stops the worker's poses; an envelope made for every answer and signal.
   const host = createGameWorkerHost();
-  const lengths: number[] = [];
-  host.onSnapshot((buffer) => lengths.push(buffer.length));
+  const seen: Array<{ length: number; x: number[]; tick: number }> = [];
+  let refuse = false;
+  host.onSnapshot((snapshot) => {
+    if (refuse) throw new Error("consumer");
+    seen.push({ length: snapshot.length, x: [0, 1, 2].map((row) => snapshot[actorSlotOffset(row) + 1]!), tick: readSnapshotHeader(snapshot).tickIndex });
+  });
   const worker = FakeWorker.instance;
   const carried: Array<{ channel: string; payload: unknown; moved: Transferable[] }> = [];
   const post = worker.postMessage.bind(worker);
@@ -62,22 +81,27 @@ it("hands back each snapshot and sends each frame signal in one reused envelope,
   worker.receive({ channel: "command", payload: layout });
   carried.length = 0;
   worker.posted.length = 0;
-  const first = new ArrayBuffer(8);
-  const second = new ArrayBuffer(16);
-  // A pose of an older layout goes straight back too.
-  const stale = new ArrayBuffer(4);
-  worker.receive({ channel: "snapshot", payload: first, generation: 3 });
-  worker.receive({ channel: "snapshot", payload: stale, generation: 2 });
-  worker.receive({ channel: "snapshot", payload: second, generation: 3 });
-  expect(lengths).toEqual([2, 4]);
-  expect(carried.map((entry) => entry.channel)).toEqual(["recycleSnapshot", "recycleSnapshot", "recycleSnapshot"]);
-  [first, stale, second].forEach((buffer, index) => {
-    expect(carried[index]!.payload).toBe(buffer);
-    expect(carried[index]!.moved).toHaveLength(1);
-    expect(carried[index]!.moved[0]).toBe(buffer);
-  });
+  const writer = new SnapshotMessageWriter(CAPACITY);
+  const message = (tick: number, xs: number[], changed: number[] | null): Extract<BridgeWorkerMessage, { channel: "snapshot" }> => {
+    const dirty = snapshotDirtyView(writer.snapshot, CAPACITY)!;
+    writeSnapshotHeader(writer.snapshot, { frameId: tick, tickIndex: tick, actorCount: 3, scriptMs: 0, physicsMs: 0, layoutGeneration: 3 });
+    xs.forEach((x, slotId) => writeActorSlot(writer.snapshot, slotId, { slotId, position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: 1 }));
+    writeSnapshotDirtyMeta(dirty, tick, changed ? SNAPSHOT_DIRTY_FLAG_TRACKED : SNAPSHOT_DIRTY_FLAG_TRACKED | SNAPSHOT_DIRTY_FLAG_FULL, 3, true);
+    for (const row of changed ?? []) markSnapshotDirtyRow(dirty, row);
+    const { payload, changedRows } = writer.write();
+    return { channel: "snapshot", payload: payload.slice(0), changedRows, generation: 3 };
+  };
+  worker.receive(message(1, [1, 2, 3], null));
+  worker.receive({ ...message(2, [1, 20, 3], [1]), generation: 2 });
+  worker.receive(message(3, [1, 20, 30], [1, 2]));
+  const length = snapshotFloatCount(CAPACITY);
+  expect(seen).toEqual([{ length, x: [1, 2, 3], tick: 1 }, { length, x: [1, 20, 30], tick: 3 }]);
+  refuse = true;
+  const refused = message(4, [1, 20, 31], [2]);
+  expect(() => worker.receive(refused)).toThrow("consumer");
+  expect(carried.map((entry) => entry.channel)).toEqual(Array(4).fill("snapshotReceived"));
+  expect(carried.every((entry) => entry.moved.length === 0)).toBe(true);
   expect(new Set(worker.posted.map((entry) => entry.message)).size).toBe(1);
-  expect(new Set(worker.posted.map((entry) => entry.transfer)).size).toBe(1);
 
   carried.length = 0;
   worker.posted.length = 0;

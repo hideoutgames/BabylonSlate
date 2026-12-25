@@ -121,7 +121,7 @@ export class CableWorldSync implements RuntimeSubsystem {
     }
     if (!floats) return;
     // One compact owned packet per tick, not one message/allocation per cable.
-    // Native workers transfer this packet; solver storage is never detached.
+    // A worker posts it as a copy, with the tick's other commands.
     const data = new Float32Array(floats);
     let offset = 0;
     for (const state of this.states.values()) {

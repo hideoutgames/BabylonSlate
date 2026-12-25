@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   SeqLockSnapshotPair,
-  TransferablePingPong,
+  SnapshotMessageReader,
+  SnapshotMessageWriter,
   readSnapshotHeader,
   snapshotFloatCount,
   writeActorSlot,
@@ -12,19 +13,19 @@ import { createInProcessRuntime } from "./driver";
 
 /**
  * P4 payload fidelity: one in-process run (actor transforms after N ticks)
- * republished over SAB seq-lock and transferable ping-pong must read back the
+ * republished over SAB seq-lock and as a snapshot message must read back the
  * same. It does not run three independent hosts (see testing.md).
  */
 describe("multi-transport scenario parity", () => {
-  it("matches SAB and transferable snapshot payloads to in-process", () => {
+  it("matches SAB and message snapshot payloads to in-process", () => {
     const inProcess = runAndCapture();
     const viaSab = publishViaSab(inProcess.buffer);
-    const viaTransfer = publishViaTransferable(inProcess.buffer);
+    const viaMessage = publishViaMessage(inProcess.buffer);
 
     expect(readSnapshotHeader(viaSab).actorCount).toBe(
       readSnapshotHeader(inProcess.buffer).actorCount,
     );
-    expect(readSnapshotHeader(viaTransfer).tickIndex).toBe(
+    expect(readSnapshotHeader(viaMessage).tickIndex).toBe(
       readSnapshotHeader(inProcess.buffer).tickIndex,
     );
     const count = readSnapshotHeader(inProcess.buffer).actorCount;
@@ -32,7 +33,7 @@ describe("multi-transport scenario parity", () => {
       expect(readActorSlot(viaSab, i).position).toEqual(
         readActorSlot(inProcess.buffer, i).position,
       );
-      expect(readActorSlot(viaTransfer, i).position).toEqual(
+      expect(readActorSlot(viaMessage, i).position).toEqual(
         readActorSlot(inProcess.buffer, i).position,
       );
     }
@@ -85,19 +86,9 @@ function publishViaSab(source: Float32Array): Float32Array {
   return out;
 }
 
-function publishViaTransferable(source: Float32Array): Float32Array {
-  const ping = new TransferablePingPong(16);
-  const writer = ping.beginWrite();
-  writeSnapshotHeader(writer, {
-    frameId: readSnapshotHeader(source).frameId,
-    tickIndex: readSnapshotHeader(source).tickIndex,
-    actorCount: readSnapshotHeader(source).actorCount,
-    scriptMs: readSnapshotHeader(source).scriptMs,
-    physicsMs: readSnapshotHeader(source).physicsMs,
-  });
-  for (let i = 0; i < readSnapshotHeader(source).actorCount; i++) {
-    writeActorSlot(writer, i, readActorSlot(source, i));
-  }
-  const ab = ping.commitWrite();
-  return new Float32Array(ab);
+function publishViaMessage(source: Float32Array): Float32Array {
+  const writer = new SnapshotMessageWriter(16);
+  writer.snapshot.set(source);
+  const { payload, changedRows } = writer.write();
+  return new SnapshotMessageReader(16).apply({ payload: payload.slice(0), changedRows });
 }
