@@ -8,6 +8,7 @@ import { webContentMemory, type ProcessMemory } from "./process-memory";
 import { expect, test } from "./profile-context";
 import type { SerializedScene } from "../packages/core/src/index.ts";
 import { keepPageUnisolated } from "./snapshot-transport";
+import { watchWebKitHeap, type WebKitHeap } from "./webkit-heap";
 import {
   createFeatureTestProject,
   FEATURE_TEST_SCENES,
@@ -34,6 +35,8 @@ import {
  *      HAPTIC_PERF_ALLOCATIONS_AFTER_MS (turn the `allocations` console command on this far into each Play, unset: never),
  *      HAPTIC_PERF_MEMORY_PROFILE=1 (Chromium: the page's allocations by function, plain objects and collected ones
  *      included, which no browser tells a page; names need a build that is not minified),
+ *      HAPTIC_PERF_MEMORY_WEBKIT_HEAP=1 (WebKit: its collections, its memory by kind and what is alive by class at both
+ *      ends of a Play, `webkit-heap.ts`),
  *      HAPTIC_PERF_MEMORY_SNAPSHOTS=1 with HAPTIC_PERF_OUT (Chromium: the page's heap snapshot at both ends),
  *      HAPTIC_PERF_MEMORY_ZONES (with the main scene: comma list of zones, `none` or their actor id prefix such as `phys`
  *      or `fx+audio`; each is then played for HAPTIC_PERF_MEMORY_ZONE_MS, default 180000, in a main scene that holds no
@@ -60,6 +63,8 @@ const ALLOCATIONS_AFTER_MS = process.env.HAPTIC_PERF_ALLOCATIONS_AFTER_MS === un
 const OUT = process.env.HAPTIC_PERF_OUT;
 /** Chromium: what each Play allocated from its first reading to its last, collected or not, by function. */
 const PROFILE = process.env.HAPTIC_PERF_MEMORY_PROFILE === "1";
+/** WebKit: its collections and memory by kind over the Play, and what is alive by class at both ends. */
+const WEBKIT_HEAP = process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "1";
 const SNAPSHOTS = process.env.HAPTIC_PERF_MEMORY_SNAPSHOTS === "1" && Boolean(OUT);
 
 type MessageCount = { count: number; bytes: number };
@@ -259,7 +264,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   const adapter = await graphicsAdapter(page);
 
   const executable = playwright[browserName].executablePath();
-  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; allocated: ReturnType<typeof topAllocators> | null; afterStop: Reading | null }> = [];
+  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
   const report = () => ({
     qualification: "Local observation of long Plays on this machine; compare runs of the same browser and build only. Heaps are read after a forced collection.",
     label: process.env.HAPTIC_PERF_LABEL ?? null,
@@ -281,7 +286,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
 
   /** One Play of the open scene, read every `everyMs` for `playMs`, and once more after Stop. */
   const measure = async (zone: string, playMs: number, everyMs: number, commands = COMMANDS) => {
-    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, afterStop: null };
+    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, afterStop: null };
     plays.push(play);
     await clickPlayAndWaitForOverlay(page);
     await waitForPlayLoaded(page, 300_000);
@@ -290,6 +295,11 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     for (const line of commands) await command(page, line);
     await page.waitForTimeout(WARMUP_MS);
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.first.heapsnapshot`);
+    let heap: WebKitHeap | null = null;
+    if (WEBKIT_HEAP && browserName === "webkit") {
+      heap = await watchWebKitHeap(page);
+      play.webkit = { first: (await heap.classes()).slice(0, 80), collections: heap.collections, memory: heap.memory };
+    }
     const startedAt = Date.now();
     let accounting = false;
     if (PROFILE && cdp)
@@ -312,6 +322,14 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     }
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.last.heapsnapshot`);
     if (accounting) await command(page, "allocations off");
+    if (heap && play.webkit) {
+      play.webkit.footprintBeforeCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
+      await heap.collect();
+      await page.waitForTimeout(5_000);
+      play.webkit.footprintAfterCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
+      play.webkit.last = (await heap.classes()).slice(0, 80);
+      save();
+    }
     // What each thread gives back tells garbage from memory held, and whose it is.
     const footprint = () => webContentMemory(executable)[0]?.footprintMb ?? null;
     play.collected.before = footprint();

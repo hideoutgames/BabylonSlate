@@ -303,6 +303,7 @@ The Homepage's boot intro holds clicks for 2.6 s from the start of the page, so 
 | `HAPTIC_PERF_MEMORY_BUDGET` | none | Footprint megabytes per minute the second half of the Play may grow before the route fails |
 | `HAPTIC_PERF_ALLOCATIONS_AFTER_MS` | never | How far into each Play to turn the `allocations` console command on ([console-commands.md](architecture/console-commands.md)); each reading then holds both threads' newest tables, beside the tour camera's position |
 | `HAPTIC_PERF_MEMORY_PROFILE` | off | `1`, Chromium: what the page allocated during each Play by function, plain objects and collected ones included (`allocated`); names need a build that is not minified |
+| `HAPTIC_PERF_MEMORY_WEBKIT_HEAP` | off | `1`, WebKit: its collections (full or partial), its memory by kind twice a second, and what is alive by class at both ends of each Play ([`webkit-heap.ts`](../../e2e/webkit-heap.ts)) |
 | `HAPTIC_PERF_MEMORY_SNAPSHOTS` | off | `1` with `HAPTIC_PERF_OUT`, Chromium: the page's heap snapshot at each end of a Play |
 | `HAPTIC_PERF_LABEL`, `HAPTIC_PERF_OUT` | none | Label; extra report path, rewritten at every reading |
 
