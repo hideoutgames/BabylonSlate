@@ -77,6 +77,7 @@ describe("Playwright iPad project filter", () => {
       expect.arrayContaining([
         "p2-accept.spec.ts",
         "p4-play.spec.ts",
+        "p16-audio.spec.ts",
         "p5-scripting.spec.ts",
         "p6-scene-editing.spec.ts",
         "p9-content.spec.ts",
@@ -109,6 +110,7 @@ describe("Playwright iPad project filter", () => {
       "graph-value-drop.spec.ts",
       "graph-wire-auto-pan.spec.ts",
       "p10-tilemap.spec.ts",
+      "p16-audio.spec.ts",
       "p5-scripting.spec.ts",
       "panel-header-touch-sizes.spec.ts",
       "play-touch-trace.spec.ts",
@@ -128,6 +130,7 @@ describe("Playwright iPad project filter", () => {
       "Duplicate, Delete and Undo act on an actor tapped in the viewport",
       "P10 tilemaps › 2D project paints tiles, binds a sprite and animation graph, and reports physics",
       "P10 tilemaps › the Select tool moves painted tiles with one finger in one undo step, and a second finger cancels the drag",
+      "P16 audio › a sound waiting at the start plays from the first click, tap or key, and nothing over the game says that it waits",
       "P5 visual scripting acceptance › the Compile Errors dialog keeps its buttons in view and scrolls a long list of errors",
       "Panel header touch sizes › Inspector searches, Add Component and the Scale link match the Outliner header and still respond to taps",
       "Scene Outliner folders › opens a row's menu when a finger holds the row",
