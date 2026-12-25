@@ -858,6 +858,9 @@ describe("device state and Soak in the report", () => {
       soak: { options: { minutes: 2, rowSeconds: 30, quality: null }, startMs: 20_000, frameCap: 60, rows, ended: null },
     }));
     expect(text).toContain("  Soak: 2 min, a row every 30 s, at the session's quality tier, the project's frame cap (60 fps)");
+    // A cap of 0 is the display's own rate, not no frames.
+    expect(lines(checked({ mode: "soak" }, { soak: { options: { minutes: 1, rowSeconds: 30, quality: "low" }, startMs: 0, frameCap: 0, rows: [], ended: null } })))
+      .toContain("  Soak: 1 min, a row every 30 s, at quality low, the project's frame cap (the display's refresh rate)");
     expect(text.find((line) => line.startsWith("    1:30 "))!.trim().split(/\s{2,}/)).toEqual([
       "1:30", "40.0", "25.0", "34", "50/25/25/0%", "8.0", "12.5", "8.0", "10.0", "480", "fair", "off", "84%, charging", "400 MB", "1180x788@2.00",
     ]);
