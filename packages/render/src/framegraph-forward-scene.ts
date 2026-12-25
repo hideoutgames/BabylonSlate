@@ -623,6 +623,18 @@ export class ForwardSceneFrameGraph {
     if (node instanceof AbstractMesh && this.knownMeshes.has(node)) this.followDrawable(node);
   };
   /**
+   * The meshes an auxiliary view heard change since it last drew, to follow when it next does. Its Scene draws on while
+   * it does not (a capture nothing shows, a manual one after its image), so it reads the journal every Scene frame: left
+   * unread, every other change of the Scene (each moving mesh, each frame) would wait for it, up to the journal's
+   * limit, past which it would ask every variant of the Scene again to draw once more.
+   */
+  private readonly heardDrawable = new Set<AbstractMesh>();
+  /** It fell behind before it heard: every mesh is followed again. */
+  private lostDrawable = false;
+  private readonly hearDrawableChange = (node: unknown): void => {
+    if (node instanceof AbstractMesh && !node.isDisposed()) this.heardDrawable.add(node);
+  };
+  /**
    * The last passing probe tolerated a mesh drawing its previous Effect while its new variant compiles. Steady frames
    * probe again each frame until every swap is drawn (`recheckVariantSwaps`); a probe that tolerates none re-probes.
    */
@@ -734,12 +746,14 @@ export class ForwardSceneFrameGraph {
       this.undrawn.delete(mesh);
       this.polledUndrawn.delete(mesh);
       this.knownMeshes.delete(mesh);
+      this.heardDrawable.delete(mesh);
       this.foundBeforeAnnounced.delete(mesh);
       this.removedMeshes += 1;
       // A mesh that leaves needs nothing compiled. An instance's source can: its batch may draw with another variant
       // once the instance is gone (its last one, so it draws without instancing again; a pool group's warm-up stand-in).
       if (mesh.isAnInstance) this.markReadinessDirty("meshRemoved", [(mesh as InstancedMesh).sourceMesh]);
     });
+    if (this.auxiliary) watch(scene.onBeforeRenderObservable, () => this.hearDrawable());
     watch(scene.onNewMaterialAddedObservable, mark("materialAdded"));
     watch(scene.onMaterialRemovedObservable, mark("materialRemoved"));
     watch(scene.onNewLightAddedObservable, (light) => { this.watchLight(light); this.markReadinessDirty("lightAdded"); });
@@ -1170,12 +1184,25 @@ export class ForwardSceneFrameGraph {
    * what a probe found drawable is what it asked. A frame that shows or hides nothing marks nothing.
    */
   private syncDrawable(): void {
-    if (!this.drawableChanges.drain(this.visitDrawableChange)) {
+    let heard: boolean;
+    if (this.auxiliary) {
+      this.hearDrawable();
+      heard = !this.lostDrawable;
+      this.lostDrawable = false;
+      if (heard) for (const mesh of this.heardDrawable) this.visitDrawableChange(mesh);
+      this.heardDrawable.clear();
+    } else heard = this.drawableChanges.drain(this.visitDrawableChange);
+    if (!heard) {
       // Fell too far behind: the changes it lost may have made any undrawn mesh drawable.
       for (const mesh of this.scene.meshes) this.followDrawable(mesh);
       this.markReadinessDirty("drawable");
     }
     for (const mesh of this.polledUndrawn) this.followDrawable(mesh);
+  }
+
+  /** Moves what the journal names into `heardDrawable`. */
+  private hearDrawable(): void {
+    if (this.drawableChanges.pending() && !this.drawableChanges.drain(this.hearDrawableChange)) this.lostDrawable = true;
   }
 
   /**
@@ -1602,6 +1629,7 @@ export class ForwardSceneFrameGraph {
     for (const detach of this.readinessDetach) detach();
     this.readinessDetach.length = 0;
     this.drawableChanges.dispose();
+    this.heardDrawable.clear();
     this.frustumCull?.dispose();
     this.polledUndrawn.clear();
     for (const [mesh, observer] of this.meshMaterialObservers)

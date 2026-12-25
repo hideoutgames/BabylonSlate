@@ -53,6 +53,7 @@ import { upsertFogVolumes } from "./fog-volumes";
 import { noteVariantSwap, probeVariantSwaps } from "./variant-swaps";
 import { isRevealPending } from "./reveal-pending";
 import { verifyScopedReadinessProbes } from "./readiness-scope";
+import { generateModelLods, provideTemplateLods } from "./model-lod";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { setSceneOutputScale } from "./scene-output-scale";
 import { ParticleService } from "./particle-service";
@@ -1460,6 +1461,86 @@ it("counts a scoped probe that a probe of every mesh disagrees with, while verif
     expect(graph.diagnostics().scopedReadinessMismatchCauses[1]).toMatch(/^the whole probe failed after particleBind \(0 scoped\)/);
   } finally {
     verifyScopedReadinessProbes(false);
+    graph.dispose();
+  }
+});
+
+/** A view over a pooled sphere's group whose far member draws its source's level of detail. */
+async function levelledGroup() {
+  const { engine, scene, camera } = host();
+  engine.getCaps().instancedArrays = true;
+  const template = MeshBuilder.CreateSphere("template", { segments: 32 }, scene);
+  template.setEnabled(false);
+  const source = new Mesh("source", scene);
+  template.geometry!.applyToMesh(source);
+  const material = source.material = new StandardMaterial("group", scene);
+  expect(provideTemplateLods(template, await generateModelLods({ meshes: [template] }), [source])).toBe(true);
+  source.isVisible = false;
+  const near = source.createInstance("near"), far = source.createInstance("far");
+  const direction = camera.getForwardRay().direction;
+  near.position.copyFrom(camera.globalPosition.add(direction.scale(2)));
+  far.position.copyFrom(camera.globalPosition.add(direction.scale(60)));
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  const draw = () => expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  draw();
+  const levels = source.getLODLevels().map((level) => level.mesh!);
+  const drawn = levels.find((level) => (far as unknown as { _currentLOD: Mesh })._currentLOD === level)!;
+  expect(drawn).toBeDefined();
+  const pass = scene.objectRenderers.find((renderer) => source.subMeshes[0]!._getDrawWrapper(renderer.renderPassId)?.effect)!.renderPassId;
+  const effect = (mesh: Mesh) => mesh.subMeshes[0]!._getDrawWrapper(pass)?.effect;
+  // As a steady frame of Play: a mesh whose new variant compiles draws its previous one.
+  const steady = <T>(run: () => T) => probeVariantSwaps(true, run);
+  const probe = () => steady(() => graph.sceneStrictlyReady(camera));
+  return { graph, material, source, levels, drawn, effect, draw: () => steady(draw), probe };
+}
+
+it("asks a pooled source's levels for the variant they draw: the source's own, which the Engine then holds", async () => {
+  const { graph, material, source, levels, drawn, effect, draw, probe } = await levelledGroup();
+  verifyScopedReadinessProbes(true);
+  try {
+    graph.diagnostics();
+    const asked = vi.spyOn(material, "isReadyForSubMesh");
+    graph.markReadinessDirty("other");
+    expect(probe()).toBe(true);
+    const ofLevels = asked.mock.calls.filter(([mesh]) => levels.includes(mesh as Mesh));
+    expect(ofLevels.length).toBeGreaterThan(0);
+    expect(ofLevels.every(([, , instanced]) => instanced === true)).toBe(true);
+    draw();
+    // One Effect for the source and its level: a level is ready to draw exactly when its source is.
+    expect(effect(drawn) === effect(source)).toBe(true);
+    expect(effect(drawn)!.defines).toContain("#define INSTANCES");
+    graph.markReadinessDirty("particleBind", []);
+    expect(probe()).toBe(true);
+    expect(graph.diagnostics()).toMatchObject({ scopedReadinessProbes: 1, scopedReadinessMismatches: 0, scopedReadinessMismatchCauses: [] });
+  } finally {
+    verifyScopedReadinessProbes(false);
+    graph.dispose();
+  }
+});
+
+it("keeps drawing a level's instances with an instanced Effect while the group's new variant compiles", async () => {
+  const { graph, material, drawn, effect, draw, probe } = await levelledGroup();
+  const compiling = vi.spyOn(Effect.prototype, "isReady").mockImplementation(function (this: Effect) {
+    return !(this.defines.includes("#define INSTANCES") && this.defines.includes("#define POINTSIZE"));
+  });
+  try {
+    const before = effect(drawn);
+    expect(before!.defines).toContain("#define INSTANCES");
+    material.pointsCloud = true;
+    graph.markReadinessDirty("other");
+    expect(probe()).toBe(true);
+    draw();
+    // A failure would print both Effects whole.
+    expect(effect(drawn) === before).toBe(true);
+    compiling.mockRestore();
+    graph.markReadinessDirty("other");
+    expect(probe()).toBe(true);
+    draw();
+    expect(effect(drawn)!.defines).toContain("#define INSTANCES");
+    expect(effect(drawn)!.defines).toContain("#define POINTSIZE");
+  } finally {
+    compiling.mockRestore();
     graph.dispose();
   }
 });

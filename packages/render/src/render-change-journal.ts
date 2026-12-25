@@ -247,15 +247,19 @@ export function openRenderChangeReader(scene: Scene, kinds: number = DEFAULT_KIN
 }
 
 /**
- * `scene`'s change log as it stands: its entries, its readers, and how far the slowest reader is behind (entries it has
- * not read); null while it has no reader. Reads three numbers per reader, for a Check's resource samples.
+ * `scene`'s change log as it stands: its entries, its readers, how far the slowest reader is behind (entries it has not
+ * read, so never more than the log's), and the readers that lost entries and start over at their next drain, which hold
+ * nothing back; null while it has no reader. Reads three numbers per reader, for a Check's resource samples.
  */
-export function renderChangeJournalStats(scene: Scene): { entries: number; readers: number; maxLag: number } | null {
+export function renderChangeJournalStats(scene: Scene): { entries: number; readers: number; maxLag: number; overflowed: number } | null {
   const journal = (scene as JournalScene)._hapticRenderChanges;
   if (!journal) return null;
-  let maxLag = 0;
-  for (const reader of journal.readers) maxLag = Math.max(maxLag, journal.end - reader.cursor);
-  return { entries: journal.nodes.length, readers: journal.readers.size, maxLag };
+  let maxLag = 0, overflowed = 0;
+  for (const reader of journal.readers) {
+    if (reader.overflowed) overflowed += 1;
+    else maxLag = Math.max(maxLag, journal.end - reader.cursor);
+  }
+  return { entries: journal.nodes.length, readers: journal.readers.size, maxLag, overflowed };
 }
 
 /** Records a change of Haptic-owned state that no Babylon write reaches (`RenderChange.Other` unless `kinds` says). */

@@ -788,6 +788,17 @@ export function levelBusyGroups(template: Mesh, request: () => Promise<ModelLodS
   };
 }
 
+/**
+ * A level's readiness, asked for the variant it draws: instanced where its master is an instanced source. Babylon's
+ * `Mesh.isReady` asks its levels too, but hands them whether it is instanced as `completeCheck`, and a level has no
+ * instance of its own: it would ask for the plain variant, which no pass draws, and leave it on the sub-mesh. The next
+ * draw then asks for the instanced one again, and while that compiles Babylon draws the batch with the plain one it finds.
+ */
+function levelIsReady(this: Mesh, completeCheck = false): boolean {
+  const master = this.parent;
+  return Mesh.prototype.isReady.call(this, completeCheck, master instanceof Mesh && master.instances.length > 0);
+}
+
 /** Gives `master` its generated `levels`, children it releases, which the Scene selector draws in its place. */
 function attachLevels(master: Mesh, levels: readonly SceneLevel[]): void {
   const scene = master.getScene();
@@ -801,6 +812,7 @@ function attachLevels(master: Mesh, levels: readonly SceneLevel[]): void {
     for (const part of level.data.subMeshes)
       new SubMesh(part.materialIndex, part.verticesStart, part.verticesCount, part.indexStart, part.indexCount, lod);
     lod.parent = master;
+    lod.isReady = levelIsReady;
     lod.isPickable = false;
     lod.hasVertexAlpha = master.hasVertexAlpha;
     lod.useVertexColors = master.useVertexColors;
