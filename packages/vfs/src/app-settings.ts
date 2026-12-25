@@ -31,9 +31,10 @@ export const MAX_VIEWPORT_FRAME_CAP = 240;
 export const MIN_CAMERA_PREVIEW_FRAME_RATE = 1;
 export const MAX_CAMERA_PREVIEW_FRAME_RATE = 60;
 export const DEFAULT_CAMERA_PREVIEW_FRAME_RATE = 30;
-/** Hardware scaling 1 is native resolution; 4 is the quarter-scale floor rendering quality accepts. */
-export const MIN_HARDWARE_SCALING_LEVEL = 1;
-export const MAX_HARDWARE_SCALING_LEVEL = 4;
+/** Rendering Overrides take what Scalability's own fields do: a fraction of the width and height, and a budget from 1 MiB. */
+export const MIN_EDITOR_RESOLUTION_SCALE = 0.25;
+export const MAX_EDITOR_RESOLUTION_SCALE = 1;
+export const MIN_EDITOR_TEXTURE_BYTE_BUDGET = MEBIBYTE;
 /** Large Pins: graph pin glyph, hit-area and wire scale, in tenths. */
 export const MIN_GRAPH_PIN_SCALE = 1;
 export const MAX_GRAPH_PIN_SCALE = 2;
@@ -65,6 +66,12 @@ export const AUTO_SAVE_INTERVAL_MINUTES = { min: 1, max: 60, default: 2 } as con
 /** Number Snap Strength: 0 Off, 1 Light, 2 Normal, 3 Strong. */
 export const MAX_NUMBER_SNAP_STRENGTH = 3;
 export const DEFAULT_NUMBER_SNAP_STRENGTH = 2;
+
+/** A number a device may set or leave out, held to its range. */
+function optionalNumber(min: number, max: number) {
+  return z.preprocess((value) => (typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : value),
+    z.number().min(min).max(max).optional());
+}
 
 /** A stepped number setting: rounds to its step and clamps to its range. */
 function steppedNumber(min: number, max: number, step: number, fallback: number) {
@@ -309,15 +316,17 @@ export const engineSettingsSchema = z.object({
    * Elsewhere placed actors take Z-Order 0 and copies keep theirs.
    */
   viewportStackNewActors2D: z.enum(STACK_NEW_ACTORS_2D_MODES).catch("disabled").default("disabled"),
-  renderingOverridesEnabled: z.boolean().default(false),
+  /**
+   * Rendering Overrides: what the editor's views and Play use on this device instead of its `scalability` (Post-Processing
+   * is on there). Each is left out while it follows Scalability. Packages and Preview Builds never take them.
+   */
+  editorResolutionScale: optionalNumber(MIN_EDITOR_RESOLUTION_SCALE, MAX_EDITOR_RESOLUTION_SCALE),
+  editorPostProcessing: z.boolean().optional(),
+  editorTextureByteBudget: optionalNumber(MIN_EDITOR_TEXTURE_BYTE_BUDGET, Number.MAX_SAFE_INTEGER),
   /** Shows developer diagnostics: the Feature Test starter, its device check, and Copy Error on load failures. */
   debugMode: z.boolean().default(false),
   /** Debug Mode only: check every WebGL call so load reports name the failing one. Slow. */
   traceGraphicsErrors: z.boolean().default(false),
-  hardwareScalingLevel: z.preprocess((value) => {
-    if (typeof value !== "number" || !Number.isFinite(value)) return value;
-    return Math.min(MAX_HARDWARE_SCALING_LEVEL, Math.max(MIN_HARDWARE_SCALING_LEVEL, value));
-  }, z.number().min(MIN_HARDWARE_SCALING_LEVEL).max(MAX_HARDWARE_SCALING_LEVEL).default(1)),
   modelImportDefaultScale: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.max(0.0001, value);
@@ -378,11 +387,10 @@ export const engineSettingsSchema = z.object({
     .default(null),
   /** Project and Engine Settings sub-categories collapsed on this device, as `scope:category:section`; the rest start open. */
   collapsedSettingsSections: z.array(z.string()).catch([]).default([]),
-  postProcessingEnabled: z.boolean().default(true),
   /**
    * This device's Scalability: every quality group and Shadows. Editor viewports, asset previews and Play use it with
-   * the open project's rendering settings, and a package or Preview Build starts with it unless the project sets its
-   * own (`exportScalability`). Medium in every group until changed.
+   * the open project's rendering settings, and a package or Preview Build starts with it, except the groups
+   * the project sets (`exportScalability`). Medium in every group until changed.
    */
   scalability: z.unknown().optional().transform(normalizeScalabilitySettings),
   /** Scene viewports skip what solid shapes hide, as Play does with Scalability's Occlusion Culling on. */
@@ -392,14 +400,6 @@ export const engineSettingsSchema = z.object({
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.min(1, Math.max(0.25, value));
   }, z.number().min(0.25).max(1).default(0.5)),
-  textureBudgetEnabled: z.boolean().default(true),
-  textureByteCeiling: z.preprocess((value) => {
-    if (typeof value !== "number" || !Number.isFinite(value)) return value;
-    return Math.min(
-      8 * 1024 * 1024 * 1024,
-      Math.max(256 * 1024 * 1024, value),
-    );
-  }, z.number().min(256 * 1024 * 1024).max(8 * 1024 * 1024 * 1024).default(2 * 1024 * 1024 * 1024)),
   audioBudgetEnabled: z.boolean().default(true),
   audioByteCeiling: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;

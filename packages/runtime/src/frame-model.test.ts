@@ -49,7 +49,7 @@ describe("one game frame per host frame", () => {
     source: `export function onTick(ctx) {
       const value = (ctx.getVariable("value") || 0) + ${SPEED} * ctx.getDeltaSeconds();
       ctx.setVariable("value", value);
-      const material = ctx.callComponentFunction(ctx.getComponentById(ctx.self, "mesh"), "getMaterialObject", {}).material;
+      const material = ctx.getVariableFrom(ctx.getComponentById(ctx.self, "mesh"), "materialObject");
       ctx.setMaterialFloatParameter(material, "Gain", value);
     }`,
     entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],

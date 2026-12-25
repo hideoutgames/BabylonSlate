@@ -362,7 +362,7 @@ export class ResourceCache {
   /** The most any budget may hold on this device class. */
   private readonly deviceCeiling = deviceProfile().textureByteCeiling;
   /** Each view's budget (`ResourceCacheOwner`); the cache has no budget of its own. */
-  private readonly clientBudgets = new Map<object, { bytes?: number; enabled?: boolean }>();
+  private readonly clientBudgets = new Map<object, number>();
   private readonly entries = new Map<string, CacheEntry>();
   private readonly blobs = new Map<string, Blob>();
   private readonly readiness = new WeakMap<BaseTexture, Promise<void>>();
@@ -446,18 +446,15 @@ export class ResourceCache {
     } };
   }
 
-  /** Null when any view disables budgeting; without a view's cap, `TEXTURE_BYTE_CEILING`. */
-  private effectiveCeiling(): number | null {
-    const policies = [...this.clientBudgets.values()];
-    if (policies.some((policy) => policy.enabled === false)) return null;
-    const caps = policies.flatMap((policy) => policy.bytes === undefined ? [] : [policy.bytes]);
+  /** The largest budget of any view, or `TEXTURE_BYTE_CEILING` without one, within the device's ceiling. */
+  private effectiveCeiling(): number {
+    const caps = [...this.clientBudgets.values()];
     return Math.min(caps.length ? Math.max(...caps) : TEXTURE_BYTE_CEILING, this.deviceCeiling);
   }
 
   private assertAdmitted(): void {
     this.evictToCeiling();
-    const ceiling = this.effectiveCeiling();
-    if (ceiling !== null && this.totalBytes > ceiling) throw new Error("Texture replacement exceeds the live texture byte budget");
+    if (this.totalBytes > this.effectiveCeiling()) throw new Error("Texture replacement exceeds the live texture byte budget");
   }
 
   /** The entry of `cache` whose wrapper uploads this native texture; static to keep the per-handle owner surface unchanged. */
@@ -532,8 +529,7 @@ export class ResourceCache {
       const entry = this.entries.get(key);
       if (entry) this.flushEntry(entry, "retained");
     }
-    const ceiling = this.effectiveCeiling();
-    const cap = Math.min(RETAINED_PLAY_TEXTURE_BYTES, ceiling === null ? Infinity : ceiling / 4);
+    const cap = Math.min(RETAINED_PLAY_TEXTURE_BYTES, this.effectiveCeiling() / 4);
     const kept = [...this.retained].flatMap((key) => this.entries.get(key) ?? []).sort((a, b) => b.lastUsed - a.lastUsed);
     let total = 0;
     for (const entry of kept) {
@@ -670,14 +666,8 @@ export class ResourceCache {
   setClientBudget(client: object, bytes: number | null): void {
     if (bytes === null) this.clientBudgets.delete(client);
     else if (Number.isFinite(bytes) && bytes > 0) {
-      this.clientBudgets.set(client, { ...this.clientBudgets.get(client), bytes });
+      this.clientBudgets.set(client, bytes);
     }
-    this.evictToCeiling();
-  }
-
-  /** Any live view that disables budgeting keeps shared eviction disabled. */
-  setClientBudgetEnabled(client: object, enabled: boolean): void {
-    this.clientBudgets.set(client, { ...this.clientBudgets.get(client), enabled });
     this.evictToCeiling();
   }
 
@@ -1032,7 +1022,7 @@ export class ResourceCache {
 
   evictToCeiling(): void {
     const ceiling = this.effectiveCeiling();
-    if (ceiling === null || this.totalBytes <= ceiling) return;
+    if (this.totalBytes <= ceiling) return;
     const target = ceiling * TEXTURE_EVICTION_TARGET_FACTOR;
     const candidates = [...this.entries.values()]
       .filter((e) => this.isUnreferenced(e))
@@ -1200,9 +1190,7 @@ export class ResourceCacheOwner implements TextureResources {
   acquireExisting<T extends BaseTexture | string>(resource: T) { return this.inner.acquireExisting(resource); }
   resourceKey(resource: string | BaseTexture) { return this.inner.resourceKey(resource); }
   setByteCeiling(bytes: number) { this.inner.setClientBudget(this, bytes); }
-  setBudgetEnabled(enabled: boolean) { this.inner.setClientBudgetEnabled(this, enabled); }
   setClientBudget(...args: Parameters<ResourceCache["setClientBudget"]>) { this.inner.setClientBudget(...args); }
-  setClientBudgetEnabled(...args: Parameters<ResourceCache["setClientBudgetEnabled"]>) { this.inner.setClientBudgetEnabled(...args); }
   accountedBytes() { return this.inner.accountedBytes(); }
   resourceStats() { return this.inner.resourceStats(); }
   evictToCeiling() { this.inner.evictToCeiling(); }

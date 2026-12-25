@@ -811,6 +811,49 @@ describe("player startup and Stop ownership", () => {
     expect(handle.acquireSceneSources).toHaveBeenCalledTimes(3);
   });
 
+  it("tells the game worker how far a Scene's files and their preparation are, rising, before it answers with the Scene", async () => {
+    const { game, canvas, handle } = await fixture();
+    const acquired = game.acquireScene!;
+    game.acquireScene = async (guid, request) => {
+      for (const completed of [0, 1, 2, 4]) request.onProgress!({ completed, total: 4 });
+      return acquired(guid, { consumer: request.consumer, signal: request.signal });
+    };
+    handle.acquireSceneSources.mockImplementation((async (_sources: unknown, options?: { onProgress?: (progress: number) => void }) => {
+      for (const progress of [0.5, 1]) options?.onProgress?.(progress);
+      return () => {};
+    }) as never);
+    sessions.push(startPlayer({ game, canvas }));
+    const worker = TestWorker.instances[0]!;
+    worker.command({ channel: "command", payload: { type: "sceneSourceRequested", requestId: 7, assetGuid: "world", consumer: "transition" } });
+    const controls = () => worker.messages.flatMap((message) => message.channel === "control" ? [message.payload] : []);
+    await vi.waitFor(() => expect(controls().at(-1)).toMatchObject({ type: "sceneSourceResponse", requestId: 7 }));
+    const progress = controls().flatMap((control) => control.type === "sceneSourceProgress" && control.requestId === 7 ? [control.progress] : []);
+    // The files take 0 to 0.7, their preparation the rest.
+    expect(progress.map((value) => Number(value.toFixed(3)))).toEqual([0.175, 0.35, 0.7, 0.85, 0.99]);
+  });
+
+  it("moves a preload's handle through its files and their preparation, and to 1 only once it is ready", async () => {
+    const { game, canvas, handle } = await fixture();
+    game.acquireAssets = async (_ids, request) => {
+      for (const completed of [1, 2]) request.onProgress!({ completed, total: 2 });
+      return { release() {} };
+    };
+    let prepared!: () => void;
+    sessions.push(startPlayer({ game, canvas }));
+    handle.acquireSceneSources.mockImplementation((async (_sources: unknown, options?: { onProgress?: (progress: number) => void }) => {
+      for (const progress of [0.5, 1]) options?.onProgress?.(progress);
+      await new Promise<void>((resolve) => { prepared = resolve; });
+      return () => {};
+    }) as never);
+    const worker = TestWorker.instances[0]!;
+    worker.command({ channel: "command", payload: { type: "assetPreload", preloadId: "scene", ownerId: "actor", assetGuids: ["world"], priority: "preload" } });
+    const progress = () => worker.messages.flatMap((message) => message.channel === "control" && message.payload.type === "assetPreloadResult" && message.payload.preloadId === "scene" && message.payload.success
+      ? [Number(message.payload.progress?.toFixed(3))] : []);
+    await vi.waitFor(() => expect(progress()).toEqual([0.35, 0.7, 0.85, 0.99]));
+    prepared();
+    await vi.waitFor(() => expect(progress()).toEqual([0.35, 0.7, 0.85, 0.99, 1]));
+  });
+
   it("keeps the Default Font for text without a Font when later sources, such as Input Actions, do not hold it", async () => {
     const { canvas, handle } = await fixture();
     const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -1160,6 +1203,13 @@ describe("player startup and Stop ownership", () => {
     });
     worker.command({ channel: "command", payload: { type: "activeScene", sceneAssetGuid: "world", sceneLoadId: 1 } });
     worker.command({ channel: "command", payload: { type: "sceneRealized", sceneAssetGuid: "world", sceneLoadId: 1 } });
+    // The main Scene's models, textures and shaders, as Get Scene Loading Progress reads them.
+    await vi.waitFor(() => {
+      const progress = worker.messages.flatMap((message) => message.channel === "control" && message.payload.type === "sceneLoadProgress" ? [message.payload] : []);
+      expect(progress.length).toBeGreaterThan(1);
+      expect(progress[0]).toMatchObject({ sceneAssetGuid: "world", sceneLoadId: 1 });
+      expect(progress.map((entry) => entry.progress)).toEqual(progress.map((entry) => entry.progress).sort((left, right) => left - right));
+    });
     // Each readiness step awaits a paint that completes on end-frame or after
     // two animation frames; keep feeding frames while the chain advances.
     await vi.waitFor(() => {

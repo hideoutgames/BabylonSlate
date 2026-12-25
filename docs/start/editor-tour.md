@@ -9,7 +9,7 @@ The toolbar runs along the top of the window, with the document tabs below it.
 | Area | Controls |
 | --- | --- |
 | Left | **Save All** (a dot means something is unsaved), **Undo** and **Redo**. A Class adds **Compile**; a Material adds **Render**; a scene adds the scene mode picker (**Design**, **Landscape**, **Foliage**, **Script**, **Timeline**). |
-| Centre | **Play** (it reads **Preview** or **Simulate** for those Play Modes) and the **Debug** menu with Play options. While a Simulation runs, **Simulate** becomes a red **Stop** with **Pause**, a **Game** / **Edit** input toggle and **Return to Scene** beside it, plus a **Debug Instance** picker while a Class, Behaviour Tree or Animation Graph is open ([Simulate controls](../debugging/index.md#simulate-controls)). |
+| Centre | **Play** (it reads **Preview** or **Simulate** for those Play Modes) and the **Debug** menu with Play options. While a Simulation runs, **Simulate** becomes a red **Stop** with **Pause**, a **Game** / **Edit** input toggle and **Return to Scene** beside it, plus a **Debug Instance** picker while a Class, Behaviour Tree or Animation Graph is open ([Simulate controls](../debugging/index.md#simulate-controls)). A red number on **Play** counts the [errors in your open documents](../scripting/index.md#compile-and-play). |
 | Right | **Windows**, **Focus**, **Search Project** and **Settings** (**Project Settings** and **Engine Settings**). |
 
 ### Narrow windows
@@ -23,7 +23,7 @@ Every asset you open becomes a document tab.
 - The **Content Browser** tab is always first and cannot be closed.
 - The open scene sits next to it. Only one scene is open at a time; opening another scene replaces it and asks you to save first if needed.
 - Other documents scroll to the right. Hold a tab, then drag it to reorder.
-- The **Open Documents** menu at the end of the strip lists every tab and has **Close** for the active document and **Close Open Tab(s)**.
+- The **Open Documents** menu at the end of the strip lists every tab and has **Close** for the active document and **Close All Tabs**.
 - A text property opened in its own tab (see [Long text and code](#long-text-and-code)) is a tab too. It is never saved with the project's layout and stays open until you close it.
 
 ## Content Browser
@@ -95,7 +95,7 @@ Drag a window's tab to dock it somewhere else. See [Windows and Layout](../edito
 
 ## Status bar
 
-The bar at the bottom shows the save state (for example **All Changes Saved** or **2 Unsaved Documents**), the number of errors and, at the right, the project's name. Phones do not show it.
+The bar at the bottom shows the save state (for example **All Changes Saved** or **2 Unsaved Documents**), the number of errors in your open documents and, at the right, the project's name. Point at the errors to see where they are, or press them to open the first one. Phones do not show this bar.
 
 ## On a phone
 

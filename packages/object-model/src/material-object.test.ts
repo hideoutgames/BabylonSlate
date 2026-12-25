@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Actor, ActorComponent, EngineObject, Scene, SceneLayerPostProcessing, getPostProcessMaterialObject } from "./objects";
 import { ClassRegistry } from "./class-registry";
 import { World } from "./world";
-import { engineScriptApiFor } from "./engine-script-api";
+import { ENGINE_CLASS_SCRIPT_APIS, engineScriptApiFor } from "./engine-script-api";
 
 it.each(["scene", "sceneLayers"] as const)("keeps %s pass handles isolated across reorder and rejects replacement or teardown", (kind) => {
   const stack = [
@@ -32,6 +32,13 @@ it.each(["scene", "sceneLayers"] as const)("keeps %s pass handles isolated acros
   owner.destroyed = true;
   expect(replacement.isCurrent()).toBe(false);
   expect(getPostProcessMaterialObject(owner, "second")).toBeNull();
+});
+
+it("offers the Material Object as a variable alone, never as a function that returns the same", () => {
+  expect(ENGINE_CLASS_SCRIPT_APIS.flatMap((api) => (api.functions ?? [])
+    .filter((fn) => fn.pins.some((pin) => pin.typeClassId === "MaterialObject")).map((fn) => `${api.classId}: ${fn.name}`))).toEqual([]);
+  expect(engineScriptApiFor("2DPostProcessingPanelComponent")?.variables).toContainEqual(
+    { name: "Material Object", typeId: "object", typeClassId: "MaterialObject", propertyKey: "materialObject", getOnly: true });
 });
 
 describe.each(["MeshComponent", "DynamicRuntimeMeshComponent"])("%s Material Object", (classId) => {

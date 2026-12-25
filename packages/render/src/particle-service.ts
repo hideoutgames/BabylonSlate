@@ -71,6 +71,7 @@ import {
   prewarmParticleMaterial,
 } from "./particle-system-factory";
 import { markSceneReadinessDirty } from "./scene-perf";
+import type { SceneLoadCount } from "./scene-resource-progress";
 import { applySortingToParticleSystem, resolveSortingLayer, type SortingLayerResolution } from "./sorting";
 import { drawWhateverTheView } from "./play-view-culling";
 import { isEditorHelperMesh } from "./helper-mesh";
@@ -880,7 +881,7 @@ export class ParticleService {
    * kept compiled for its spawns. A system an earlier load or preparation holds is held by `owner` too, not prepared
    * again. Resolves once every system `owner` holds has drawn, failed or was let go; `releaseWarmSystems(owner)` lets go.
    */
-  warmSpawnableSystems(owner: object, guids: Iterable<string>, added: ReadonlySet<string>): Promise<void> {
+  warmSpawnableSystems(owner: object, guids: Iterable<string>, added: ReadonlySet<string>, onProgress?: (count: SceneLoadCount) => void): Promise<void> {
     const waits: Promise<void>[] = [];
     const played = this.playedSystems();
     for (const guid of guids) {
@@ -892,7 +893,8 @@ export class ParticleService {
       } else if (added.has(guid) && !played.has(guid)) waits.push(this.holdWarmSystem(guid, owner, true).settled);
     }
     this.publishStats();
-    return Promise.all(waits).then(() => {});
+    let done = 0;
+    return Promise.all(waits.map((wait) => wait.then(() => { onProgress?.({ done: ++done, total: waits.length }); }))).then(() => {});
   }
 
   /**

@@ -22,7 +22,7 @@ import {
   type FeatureTestContext,
   type Vec3,
 } from "./context";
-import { classGraph, gExec, getVar, gNode, gWire, printString, setVar, varMember } from "./graph";
+import { classGraph, gExec, getComponentVar, getVar, gNode, gWire, printString, setVar, varMember } from "./graph";
 import { m, metrePoint, stressPoint, zonePoint, type FeatureTestZoneId } from "./layout";
 
 /**
@@ -441,15 +441,14 @@ function movementFunction(name: string): EngineScriptFunction {
   return fn;
 }
 
-/** Call node for an engine component function on a wired component reference; `pure` for a getter without exec pins. */
-function componentCall(id: string, x: number, y: number, classId: string, fn: EngineScriptFunction, pure = false) {
+/** Call node for an engine component function on a wired component reference. */
+function componentCall(id: string, x: number, y: number, classId: string, fn: EngineScriptFunction) {
   return gNode(id, "functions.call", x, y, {
     functionName: fn.name,
     classId,
     implicitSelf: false,
     pins: fn.pins.map((pin) => ({ ...pin })),
     runtime: fn.runtime,
-    ...(pure ? { pure: true } : {}),
   });
 }
 
@@ -806,8 +805,6 @@ async function saveSpring(ctx: FeatureTestContext, palette: Palette): Promise<Pl
 async function saveTickMeter(ctx: FeatureTestContext, palette: Palette): Promise<PlacedClass> {
   const phase = varMember("ft-phys-var-meter-phase", "Phase", "float", 0, { category: "Meter" });
   const rate = varMember("ft-phys-var-meter-rate", "Rate", "float", FEATURE_TEST_FRAME_METER_RATE, { category: "Meter" });
-  const getMaterial = engineScriptApiFor("MeshComponent")?.functions?.find((entry) => entry.name === "Get Material");
-  if (!getMaterial) throw new Error("MeshComponent has no Get Material function.");
   const components: SerializedComponent[] = [
     visual("prefab-pillar", "box", { position: [0, 0.8, 0], scale: fit(0.6, 1.6, 0.6), materialGuid: palette.emissive }),
   ];
@@ -822,8 +819,7 @@ async function saveTickMeter(ctx: FeatureTestContext, palette: Palette): Promise
       gNode("glow", "math.expression", 480, 260, { formula: "Strength = 0.5 + 4 * Fill" }),
       setVar("set-phase", phase, 480, 0),
       gNode("pillar", "component.getNamed", 480, 400, { componentClassId: "MeshComponent", implicitSelf: true }),
-      // Get Material has no exec pins: a Pure Call, read where Set Material Float Parameter needs it.
-      componentCall("material", 720, 400, "MeshComponent", getMaterial, true),
+      getComponentVar("material", "MeshComponent", "materialObject", 720, 400),
       gNode("set-glow", "material.setFloatParameter", 960, 0, { "default:name": "Emissive Strength" }),
     ],
     edges: [
@@ -835,7 +831,7 @@ async function saveTickMeter(ctx: FeatureTestContext, palette: Palette): Promise
       gWire("sweep", "out_Next", "set-phase", "value"),
       gWire("sweep", "out_Fill", "glow", "in_Fill"),
       gWire("pillar", "out", "material", "target"),
-      gWire("material", "material", "set-glow", "material"),
+      gWire("material", "value", "set-glow", "material"),
       gWire("glow", "out_Strength", "set-glow", "value"),
     ],
   });

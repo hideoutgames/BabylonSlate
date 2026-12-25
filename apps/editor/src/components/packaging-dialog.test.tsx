@@ -480,30 +480,36 @@ it("warns when the Resolution Scale is below what its quality level sets by itse
   expect(warning()).toBeNull();
 });
 
-it("says whether the packaged Scalability is this device's or the project's own, and warns where to change it", async () => {
-  const row = (label: string) => summary().getByText(label).parentElement!.querySelector("dd")!.textContent;
-  const own = (scale: number) => applyScalabilityPatch(applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra")), qualitySettingPatch("resolution", { scale }));
-  // Kept but off: the device's.
-  project.exportScalability = { enabled: false, ...own(0.6) };
+it("says which part of the packaged Scalability is this device's and which the project's own, and warns where to change it", async () => {
+  const row = (label: string) => summary().queryByText(label)?.parentElement!.querySelector("dd")!.textContent;
+  const rows = () => [row("Scalability From"), row("Follows This Device"), row("Overall Quality")];
+  const warning = () => screen.queryByTestId("packaging-resolution-scale")?.textContent;
+  const ultra = applyScalabilityPatch(applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra")), qualitySettingPatch("resolution", { scale: 0.6 }));
   await renderDialog();
-  expect([row("Scalability From"), row("Overall Quality")]).toEqual(["This Device", "Medium"]);
-  // The kept 60% is not what this package starts with.
-  expect(screen.queryByTestId("packaging-resolution-scale")).toBeNull();
+  expect(rows()).toEqual(["This Device", undefined, "Medium"]);
+  expect(warning()).toBeUndefined();
   cleanup();
 
-  project.exportScalability = { enabled: true, ...own(0.6) };
+  // Only its Resolution: against the project's level, not this device's Medium.
+  project.exportScalability = { quality: { resolution: ultra.quality.resolution } };
   await renderDialog();
-  expect([row("Scalability From"), row("Overall Quality")]).toEqual(["Project Override", "Custom"]);
-  expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Resolution Scale Is 60%");
-  // Against the project's level, not this device's Medium.
-  expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Ultra Resolution Quality sets 100%");
-  expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Project Settings > Export > Packaged Scalability");
+  expect(rows()).toEqual(["Project Override", "Shadows, Textures, Geometry, Water, Post-Processing, Lighting", "Custom"]);
+  expect(warning()).toContain("Resolution Scale Is 60%");
+  expect(warning()).toContain("Ultra Resolution Quality sets 100%");
+  expect(warning()).toContain("Project Settings > Export > Packaged Scalability");
   cleanup();
 
-  project.exportScalability = { enabled: true, ...applyScalabilityPatch(own(1), qualityPresetPatch("high")) };
+  project.exportScalability = applyScalabilityPatch(ultra, qualityPresetPatch("high"));
   await renderDialog();
-  expect([row("Scalability From"), row("Overall Quality")]).toEqual(["Project Override", "High"]);
-  expect(screen.queryByTestId("packaging-resolution-scale")).toBeNull();
+  expect(rows()).toEqual(["Project Override", undefined, "High"]);
+  expect(warning()).toBeUndefined();
+});
+
+it("sends a lowered Resolution Scale that follows this device to Engine Settings, though the project sets other groups", async () => {
+  project.exportScalability = { shadows: defaultScalabilitySettings().shadows };
+  await renderDialog();
+  await act(async () => { await updateAppSettings((latest) => { latest.scalability = applyScalabilityPatch(defaultScalabilitySettings(), qualitySettingPatch("resolution", { scale: 0.4 })); }); });
+  expect(screen.getByTestId("packaging-resolution-scale").textContent).toContain("Change it in Engine Settings > Scalability");
 });
 
 it("keeps Android packaging off until the build tools are found, and names the signing key", async () => {

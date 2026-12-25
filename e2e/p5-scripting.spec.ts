@@ -239,6 +239,14 @@ test.describe("P5 visual scripting acceptance", () => {
       "Compilation Error",
     );
 
+    // The Scene has no error of its own: Play and the status bar still count the open Class's, name it, and lead back.
+    await openMainScene(page);
+    await expect(page.getByTestId("compilation-error")).toHaveCount(0);
+    await expect(page.getByTestId("play-error-badge")).toHaveText("1");
+    await expect(page.getByTestId("play-preview")).toHaveAccessibleDescription("1 error in Mannequin");
+    await page.getByTestId("editor-status-errors").click();
+    await expect(page.locator('.react-flow__node.selected[data-id="branch"]')).toBeVisible({ timeout: 10_000 });
+
     await openMainScene(page);
     await page.getByTestId("play-preview").click();
     await expect(page.getByTestId("play-blocked-dialog")).toBeVisible({

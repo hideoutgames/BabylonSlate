@@ -100,6 +100,7 @@ import { prewarmMaterial, waterVariantBase } from "./material-compiler";
 import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary, ownedMaterialPreparation } from "./material-library";
 import { OwnedPostProcess } from "./owned-post-process";
+import { latentPreparationProgress } from "./scene-resource-progress";
 import { markSceneReadinessDirty, prewarmSceneMaterials, SCENE_DRIVER_COMPILE_TIMEOUT_MS, SCENE_FIRST_FRAME_TIMEOUT_MS, SCENE_SHADER_WARM_TIMEOUT_MS } from "./scene-perf";
 import { installTimerClock } from "./virtual-clock-test-fixtures";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -309,7 +310,10 @@ describe("Play createEngine view", () => {
     const environment = buildFloatDdsCubeFixture();
     const albedo = encodeRgbaPng(2, 2, new Uint8Array(16).fill(255));
     const sources = { assets: { modelBytes: models, textureBytes: new Map([["shared-environment", environment], ["shared-albedo", albedo]]) } };
-    const first = await handle.acquireSceneSources(sources, { prepare: true });
+    const progress: number[] = [];
+    const first = await handle.acquireSceneSources(sources, { prepare: true, onProgress: (value) => progress.push(value) });
+    // One step for each of the two textures and the Model.
+    expect(progress).toEqual([1 / 3, 2 / 3, 1]);
     const geometry = handle.accountedGeometryBytes();
     expect(geometry).toBeGreaterThan(0);
     const textureCount = handle.resourceCache.resourceStats().wrappers;
@@ -335,6 +339,29 @@ describe("Play createEngine view", () => {
     expect(isDisposedGpuTexture(cube)).toBe(true);
   });
 
+  it("moves a latent preparation's progress on through the shaders it compiles, which come after its sources", async () => {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
+    handles.push(handle);
+    const materialDocuments = new Map(["stone", "moss"].map((name) => [name, createDefaultMaterialDocument(name)]));
+    const compiling: number[] = [];
+    const compile = NodeMaterial.prototype.forceCompilationAsync;
+    const progress: number[] = [];
+    const spy = vi.spyOn(NodeMaterial.prototype, "forceCompilationAsync").mockImplementation(function (this: NodeMaterial, ...args) {
+      compiling.push(progress.at(-1)!);
+      return compile.apply(this, args);
+    });
+    try {
+      const release = await handle.acquireSceneSources({ materialDocuments }, { prepare: true, warm: true, onProgress: (value) => progress.push(value) });
+      // The two Materials are the sources; compiling starts where they end.
+      expect(progress.slice(0, 2)).toEqual([latentPreparationProgress("sources", 0.5), latentPreparationProgress("sources", 1)]);
+      expect(compiling.length).toBeGreaterThan(0);
+      expect(compiling[0]).toBe(latentPreparationProgress("shaders"));
+      expect(progress).toEqual([...progress].sort((left, right) => left - right));
+      expect(progress.at(-1)).toBe(latentPreparationProgress("shaders", 1));
+      release();
+    } finally { spy.mockRestore(); }
+  });
+
   it("accounts the geometry of primitives, once where actors share it, and lets it go when they despawn", async () => {
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
     handles.push(handle);
@@ -357,7 +384,9 @@ describe("Play createEngine view", () => {
     const prepared = handle.accountedGeometryBytes();
     expect(prepared).toBeGreaterThan(empty);
     for (const slotId of [3, 4]) spawn(slotId, "box", "model");
-    await handle.whenEditorModelsReady();
+    const models: Array<{ done: number; total: number }> = [];
+    await handle.whenEditorModelsReady(undefined, (count) => models.push(count));
+    expect(models).toEqual([{ done: 1, total: 2 }, { done: 2, total: 2 }]);
     for (const slotId of [3, 4]) expect(visualMeshes(handle.scene.getMeshByName(`actor-${slotId}`)!)).not.toEqual([]);
     expect(handle.accountedGeometryBytes()).toBe(prepared);
     release();
@@ -2121,8 +2150,8 @@ describe("Play createEngine view", () => {
     const retainedLease = sibling.resourceCache.acquireTexture("sibling-texture", engine, bytes);
     const retained = retainedLease.resource;
     const cache = resourceCacheForEngine(engine);
-    sibling.setTextureBudget(100, true);
-    hidden.setTextureBudget(100, true);
+    cache.setClientBudget(sibling, 100);
+    cache.setClientBudget(hidden, 100);
     const failedCanvas = new FakeCanvas();
     const failure = new Error("Injected late construction failure");
     // Cover partial loop registration and a later failure after context/pointer
@@ -2948,6 +2977,31 @@ describe("Play createEngine view", () => {
     await loaded;
     expect(ready).toBe(true);
     unrelated.dispose();
+  });
+
+  it("counts the textures a Scene still waits for as each becomes ready", async () => {
+    vi.useFakeTimers();
+    try {
+      const { handle } = playHandle(sharedEngine());
+      const pending = ["first", "second", "third"].map((name) => {
+        const texture = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, handle.scene, false);
+        texture.name = name;
+        texture.getInternalTexture()!.isReady = false;
+        return texture.getInternalTexture()!;
+      });
+      const counts: Array<{ done: number; total: number }> = [];
+      let ready = false;
+      const waiting = handle.whenMaterialTexturesReady(undefined, (count) => counts.push(count)).then(() => { ready = true; });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(counts.at(-1)).toEqual({ done: 0, total: 3 });
+      pending[1]!.isReady = true;
+      await vi.advanceTimersByTimeAsync(200);
+      expect(counts.at(-1)).toEqual({ done: 1, total: 3 });
+      for (const texture of pending) texture.isReady = true;
+      await vi.advanceTimersByTimeAsync(200);
+      await waiting;
+      expect(ready).toBe(true);
+    } finally { vi.useRealTimers(); }
   });
 
   it("finishes a scene load after a texture's last sprite goes, while another scope held it in the Materials' sampling", async () => {
@@ -4729,7 +4783,7 @@ describe("Play createEngine view", () => {
     const unsubscribe = engineCommandBus.subscribe((command) => {
       if (command.type === "log") logs.push(command.message);
     });
-    handle.scaling.setSettingsLevel(1.25);
+    handle.scaling.configureQuality({ scale: 0.8 });
     expect(handle.scaling.getLevel()).toBe(1.25);
     engine.onContextLostObservable.notifyObservers(engine);
     engine.onContextRestoredObservable.notifyObservers(engine);
@@ -7759,11 +7813,11 @@ describe("Play createEngine view", () => {
     handle.setSize(800, 450);
     const size = vi.spyOn(engine, "setSize");
     const view = engine.views!.find((entry) => entry.target === canvas)!;
-    handle.scaling.setSettingsLevel(2);
+    handle.scaling.configureQuality({ scale: 0.5 });
     view.customResize!(canvas);
     expect(size).toHaveBeenLastCalledWith(400, 225);
     expect([canvas.width, canvas.height]).toEqual([256, 256]);
-    handle.scaling.setSettingsLevel(1);
+    handle.scaling.configureQuality({ scale: 1 });
     view.customResize!(canvas);
     expect(size).toHaveBeenLastCalledWith(800, 450);
     expect([canvas.width, canvas.height]).toEqual([256, 256]);
@@ -7824,7 +7878,7 @@ describe("Play createEngine view", () => {
     expect(hardwareScaling).toBe(0.5);
     expect(world()).toEqual([200, 150]);
     // A level change scales the world alone.
-    handle.scaling.setSettingsLevel(2.5);
+    handle.scaling.configureQuality({ scale: 0.4 });
     expect(world()).toEqual([160, 120]);
     expect(hardwareScaling).toBe(0.5);
     handle.resize();

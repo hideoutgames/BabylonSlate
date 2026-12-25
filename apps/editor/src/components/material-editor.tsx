@@ -5,7 +5,7 @@ import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
-import { materialInstanceOverrideDiagnostics } from "../lib/material-instance-rows";
+import { useTextureExists } from "../lib/material-diagnostics";
 import { MaterialCustomGlsl, renderMaterialNodeBody } from "./material-custom-glsl";
 import { patchMaterialNodeProperties, type MaterialGraphDocument } from "../lib/material-node-properties";
 import { GlobalParameterNodePicker } from "./global-parameter-node-picker";
@@ -301,17 +301,6 @@ function useMaterialFunctionDocument(): {
     [applyAssetDocumentChange, documentId],
   );
   return { documentId, document, commit };
-}
-
-function useTextureExists(): (guid: string) => boolean {
-  const { assetRegistry } = useRegistryState();
-  return useCallback(
-    (guid: string) => {
-      const header = assetRegistry?.getByGuid(guid)?.header;
-      return header ? isMaterialSamplerTextureAsset(header) : false;
-    },
-    [assetRegistry],
-  );
 }
 
 const MATERIAL_PARAMETER_TYPE_OPTIONS: { value: MaterialParameterValueType; label: string }[] = [
@@ -1648,35 +1637,12 @@ function materialDiagnosticLocation(
 export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
   const { documentId } = useDocumentWorkspace();
   const editing = useMaterialEditing();
-  const textureExists = useTextureExists();
   const doc = useOpenDocument(documentId);
   const isFunction = doc?.ref.kind === "material-function";
   const isInstance = doc?.ref.kind === "material-instance";
   const revealGraph = useRevealResultWindow(props, primaryDockPanel(isFunction ? "material-function" : isInstance ? "material-instance" : "material"));
   const globalParameters = useGlobalParameterCatalog();
-
-  const diagnostics = useMemo(() => {
-    const payload = (doc?.content ?? {}) as Record<string, unknown>;
-    // An Instance has no graph: its warnings are the overrides it skips, once its root's parameters are known.
-    if (isInstance) {
-      const instance = editing.instance;
-      return instance?.status === "ready" ? materialInstanceOverrideDiagnostics(instance.document, instance.parameters) : [];
-    }
-    if (isFunction) {
-      return validateMaterialFunctionDocument(
-        normalizeMaterialFunctionDocument(payload),
-        { functions: editing.functions, textureExists, globalParameters },
-      );
-    }
-    return validateMaterialDocument(normalizeMaterialDocument(payload), {
-      functions: editing.functions,
-      textureExists,
-      warnPostProcessCost: true,
-      globalParameters,
-    });
-  }, [doc?.content, editing.functions, editing.instance, isFunction, isInstance, textureExists, globalParameters]);
-
-  const rows = [...diagnostics, ...editing.compileDiagnostics];
+  const rows = editing.diagnostics;
   useResultsDrawer(props, rows.length === 0);
   const graphNodes = useMemo(() => {
     if (isInstance) return [];

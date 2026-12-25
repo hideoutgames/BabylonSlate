@@ -7,7 +7,7 @@ import { ShadowSettingsFields } from "./shadow-settings-fields";
 /**
  * Engine Settings → Scalability: this device's quality presets, every group's fields and its Shadows. The editor's
  * viewports and previews and Play use them, and packaging and Preview Build bake them into the game as its starting
- * values, unless the project sets its own (`PackagedScalabilitySettings`). Edits save at once, as every Engine Setting does. What the project decides (its Anti-Aliasing Method, shadow
+ * values, except the groups the project sets (`PackagedScalabilitySettings`). Edits save at once, as every Engine Setting does. What the project decides (its Anti-Aliasing Method, shadow
  * look and Occlusion Culling) is in Project Settings → Rendering.
  */
 export function EngineScalabilitySettings({

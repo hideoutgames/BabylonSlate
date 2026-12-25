@@ -106,22 +106,25 @@ describe("Inspector operand type rows of the math nodes", () => {
   });
 });
 
-describe("Inspector Preload Class row of Spawn Actor", () => {
-  const spawn = (type: string, data: Record<string, unknown>): Node => ({ ...node("spawn", type), data });
+describe("Inspector preload row of a node whose pick can load on demand", () => {
+  const picking = (type: string, data: Record<string, unknown>): Node => ({ ...node("pick", type), data });
 
-  it("is on when the node stores nothing, and turning it off writes the setting the dependency policy reads", () => {
+  it.each([
+    { type: "actor.spawn", pick: { "default:classId": "Guard" }, label: "Preload Class", property: "preloadClass" },
+    { type: "scene.change", pick: { "default:scene": "level-two" }, label: "Preload Scene", property: "preloadScene" },
+  ])("$type: $label is on when the node stores nothing, and turning it off writes the setting the dependency policy reads", ({ type, pick, label, property }) => {
     const update = vi.fn();
-    const [row] = rows({ nodes: [spawn("actor.spawn", { "default:classId": "Guard" })], edges: [] }, "spawn", update).sections.spawn;
-    expect(row).toMatchObject({ kind: "boolean", label: "Preload Class", value: true, defaultValue: true });
-    if (row?.kind !== "boolean") throw new Error("Preload Class is a boolean row");
+    const [row] = rows({ nodes: [picking(type, pick)], edges: [] }, "pick", update).sections.preload;
+    expect(row).toMatchObject({ kind: "boolean", label, value: true, defaultValue: true });
+    if (row?.kind !== "boolean") throw new Error(`${label} is a boolean row`);
     row.onChange(false);
-    expect(update.mock.lastCall?.[0]).toStrictEqual({ preloadClass: false });
-    expect(rows({ nodes: [spawn("actor.spawn", { preloadClass: false })], edges: [] }, "spawn").sections.spawn)
+    expect(update.mock.lastCall?.[0]).toStrictEqual({ [property]: false });
+    expect(rows({ nodes: [picking(type, { ...pick, [property]: false })], edges: [] }, "pick").sections.preload)
       .toMatchObject([{ value: false }]);
   });
 
   it("is not offered on Spawn Actor Deferred", () => {
-    expect(rows({ nodes: [spawn("actor.deferredSpawn", { "default:classId": "Guard" })], edges: [] }, "spawn").sections.spawn)
+    expect(rows({ nodes: [picking("actor.deferredSpawn", { "default:classId": "Guard" })], edges: [] }, "pick").sections.preload)
       .toEqual([]);
   });
 });

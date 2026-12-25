@@ -732,6 +732,8 @@ async function acquirePlayAssetSourcesAttempt(
         const value = await readDocument(order, read);
         if (value.revision !== catalogRevisions.get(guid)) throw new SourceRevisionChangedError(`${describePlayAssetForMessage(host.registry, guid)} changed after resolving its dependencies; retry`);
         documents.set(guid, value);
+        // Each asset counts twice: its document here, its source chunks below.
+        options.onProgress?.({ completed: read + 1, total: order.length * 2 });
         await requireDocumentFonts(value.document.guid, value.document.payload);
         if (projectLut && value.document.type === "Scene" && sceneUsesProjectLut(value.document.payload)) {
           if (!referrers.has(projectLut) && !catalogRevisions.has(projectLut)) referrers.set(projectLut, guid);
@@ -956,7 +958,7 @@ async function acquirePlayAssetSourcesAttempt(
       if (navmesh) game.navmeshBytes.set(guid, navmesh);
       const reverb = value.chunks.get("audioReverb") ?? (type === "Scene" ? host.stagedSceneReverb?.(guid, document.payload) : null);
       if (reverb) game.audioReverbBytes.set(guid, reverb);
-      options.onProgress?.({ completed: ++completed, total: required.size });
+      options.onProgress?.({ completed: order.length + ++completed, total: order.length * 2 });
     }
     // In required order, so the containers fill as a serial pass fills them and the first failure is that order's.
     for (const [guid, cooking] of collisions) {

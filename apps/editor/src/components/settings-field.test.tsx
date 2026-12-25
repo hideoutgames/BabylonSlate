@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { FieldLabel } from "@haptic/ui/components/field";
 import { Switch } from "@haptic/ui/components/switch";
@@ -45,4 +45,23 @@ it("moves focus to the control after a key press, and leaves it after a tap", ()
 it("has no Reset while the control is disabled", () => {
   render(<Shadows initial={false} disabled />);
   expect(reset()).toBeNull();
+});
+
+it("marks a row that follows a value set elsewhere, which stays editable, and names a Reset for what it drops", () => {
+  const restore = vi.fn();
+  const row = (follows: boolean) => (
+    <SettingsField name="Water Refraction" reset={{ follows: true, changed: !follows, name: "Water Quality", restore }}>
+      <FieldLabel htmlFor="refraction">Water Refraction</FieldLabel>
+      <Switch id="refraction" checked />
+    </SettingsField>
+  );
+  const view = render(row(true));
+  const field = screen.getByRole("switch", { name: "Water Refraction" }).closest("[data-slot='field']")!;
+  expect(field.hasAttribute("data-inherited")).toBe(true);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByRole("switch").matches(":disabled, [data-disabled]")).toBe(false);
+  view.rerender(row(false));
+  expect(field.hasAttribute("data-inherited")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Reset Water Quality" }));
+  expect(restore).toHaveBeenCalledOnce();
 });

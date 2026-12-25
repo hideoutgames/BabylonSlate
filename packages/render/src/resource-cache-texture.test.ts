@@ -15,7 +15,6 @@ import {
   TEXTURE_HANDOVER_CLAIM_MS,
 } from "./resource-cache";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
-import { TEXTURE_BYTE_CEILING } from "./perf-ceilings";
 import { accountedEntry, setTestTextureBudget } from "./test-support/resource-cache-budget";
 import { packRawRgbaTexture } from "@haptic/assets";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
@@ -802,40 +801,17 @@ describe("resourceCacheForEngine", () => {
 });
 
 describe("bindResourceCacheToHandle", () => {
-  it.each(["enabled-first", "disabled-first"])("keeps a sibling's disabled budget policy regardless of update order (%s)", (order) => {
-    const inner = new ResourceCache();
-    const capped = bindResourceCacheToHandle(inner);
-    const uncapped = bindResourceCacheToHandle(inner);
-    const clients = order === "enabled-first" ? [capped, uncapped] : [uncapped, capped];
-    for (const client of clients) {
-      client.cache.setByteCeiling(100);
-      client.cache.setBudgetEnabled(client === capped);
-    }
-    accountedEntry(inner, "resident", 500).release();
-    capped.cache.setBudgetEnabled(true);
-    expect(inner.accountedBytes()).toBe(500);
-    uncapped.dispose();
-    accountedEntry(inner, "after-detach", 500).release();
-    inner.evictToCeiling();
-    expect(inner.accountedBytes()).toBe(0);
-    capped.dispose();
-    inner.dispose();
-  });
-
-  it("evicts at the default ceiling again once the last view that disabled its budget detaches", () => {
+  it("evicts at the default ceiling again once the last view with a budget detaches", () => {
     const inner = new ResourceCache();
     const bound = bindResourceCacheToHandle(inner);
     bound.cache.setByteCeiling(100);
-    bound.cache.setBudgetEnabled(false);
-    // Accounting only: no allocation. Past the default ceiling, which applies once no view sets a budget.
-    const pastDefault = TEXTURE_BYTE_CEILING + 1;
-    accountedEntry(inner, "while-attached", pastDefault).release();
-    inner.evictToCeiling();
-    expect(inner.accountedBytes()).toBe(pastDefault);
-    bound.dispose();
-    accountedEntry(inner, "after-detach", pastDefault).release();
+    accountedEntry(inner, "while-attached", 500).release();
     inner.evictToCeiling();
     expect(inner.accountedBytes()).toBe(0);
+    bound.dispose();
+    accountedEntry(inner, "after-detach", 500).release();
+    inner.evictToCeiling();
+    expect(inner.accountedBytes()).toBe(500);
     inner.dispose();
   });
 

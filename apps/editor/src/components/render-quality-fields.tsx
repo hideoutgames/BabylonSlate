@@ -100,12 +100,19 @@ const reflectionLabels: Record<WaterReflectionMode, string> = {
 export function RenderQualityFields({
   settings,
   onChange,
+  groupReset,
   pixelated = false,
   antiAliasingMethod = DEFAULT_ANTI_ALIASING_METHOD,
   hideTitle = false,
 }: {
   settings: ScalabilitySettings;
-  onChange: (settings: ScalabilitySettings) => void;
+  /** `groups`: those the edit is about. */
+  onChange: (settings: ScalabilitySettings, groups: readonly QualityGroup[]) => void;
+  /**
+   * The Reset of a group, or of all of them, where groups are set whole: every row of the group has it. Without, a field
+   * goes back to its group's level, and a level to the one every device starts at.
+   */
+  groupReset?: (group?: QualityGroup) => SettingReset;
   /** The open project's Upscaling is Pixelated, which overrides Resolution Scale. */
   pixelated?: boolean;
   /** The open project's Anti-Aliasing Method: only MSAA has qualities to choose between. */
@@ -116,6 +123,7 @@ export function RenderQualityFields({
   const apply = (level: QualityLevel, group?: QualityGroup) => {
     onChange(
       applyScalabilityPatch(settings, qualityPresetPatch(level, group)),
+      group ? [group] : QUALITY_GROUPS,
     );
   };
   const edit = <G extends QualityGroup>(
@@ -124,21 +132,28 @@ export function RenderQualityFields({
   ) =>
     onChange(
       applyScalabilityPatch(settings, qualitySettingPatch(group, patch)),
+      [group],
     );
+  // An edit taken back with Escape leaves a group following: no draft on the way makes it the project's.
+  const commitOnEnd = groupReset !== undefined;
   const displayLabel = (value: string) =>
     value[0]!.toUpperCase() + value.slice(1);
   const overall = overallQualityLabel(effective);
   /** A quality level goes back to the one every device starts at, which the group then follows. */
   const restoreLevel = (group: QualityGroup, level: QualityLevel) => {
-    if (level === DEFAULT_QUALITY_LEVEL) onChange(withoutQualityGroups(settings, [group]));
+    if (level === DEFAULT_QUALITY_LEVEL) onChange(withoutQualityGroups(settings, [group]), [group]);
     else apply(level, group);
   };
-  const levelReset = (group?: QualityGroup): SettingReset => ({
-    changed: (group ? qualityGroupLabel(effective, group) : overall) !== DEFAULT_QUALITY_LEVEL,
-    restore: () => onChange(withoutQualityGroups(settings, group ? [group] : QUALITY_GROUPS)),
-  });
+  const levelReset = (group?: QualityGroup): SettingReset => {
+    const groups = group ? [group] : QUALITY_GROUPS;
+    return groupReset?.(group) ?? {
+      changed: (group ? qualityGroupLabel(effective, group) : overall) !== DEFAULT_QUALITY_LEVEL,
+      restore: () => onChange(withoutQualityGroups(settings, groups), groups),
+    };
+  };
   /** A field goes back to its group's level, and the group with it once its last changed field is back. */
   const fieldReset = <G extends Exclude<QualityGroup, "shadows">>(group: G, key: keyof RenderingQuality[G]): SettingReset => {
+    if (groupReset) return groupReset(group);
     const level = effective[group].profile ?? DEFAULT_QUALITY_LEVEL;
     const expected = qualityPresetPatch(level, group)[group] as unknown as Record<PropertyKey, unknown>;
     const own = effective[group] as unknown as Record<PropertyKey, unknown>;
@@ -208,6 +223,7 @@ export function RenderQualityFields({
             </FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-resolution-scale"
             value={effective.resolution.scale}
             min={0.25}
@@ -228,6 +244,7 @@ export function RenderQualityFields({
             Texture LOD Bias
           </FieldLabel>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-textures-lod"
             min={0}
             max={8}
@@ -240,6 +257,7 @@ export function RenderQualityFields({
             Texture Anisotropy
           </FieldLabel>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-textures-anisotropy"
             min={1}
             max={16}
@@ -254,6 +272,7 @@ export function RenderQualityFields({
             </FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-textures-budget"
             min={1}
             value={effective.textures.byteBudget / 1024 ** 2}
@@ -280,6 +299,7 @@ export function RenderQualityFields({
             </FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-geometry-distance"
             min={LOD_DISTANCE_SCALE_MIN}
             max={LOD_DISTANCE_SCALE_MAX}
@@ -345,6 +365,7 @@ export function RenderQualityFields({
             <FieldLabel htmlFor="quality-water-mesh">Water Mesh Density</FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-mesh"
             min={WATER_MESH_DENSITY_MIN}
             max={WATER_MESH_DENSITY_MAX}
@@ -358,6 +379,7 @@ export function RenderQualityFields({
             <FieldLabel htmlFor="quality-water-contact">Contact Resolution</FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-contact"
             min={WATER_CONTACT_RESOLUTION_MIN}
             max={WATER_CONTACT_RESOLUTION_MAX}
@@ -380,6 +402,7 @@ export function RenderQualityFields({
             <FieldLabel htmlFor="quality-water-refraction-scale">Refraction Resolution</FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-refraction-scale"
             min={WATER_TARGET_SCALE_MIN}
             max={WATER_TARGET_SCALE_MAX}
@@ -417,6 +440,7 @@ export function RenderQualityFields({
         <SettingsField name="Reflection Steps" dependent disabled={water.reflections === "sky"} reset={fieldReset("water", "reflectionSteps")}>
           <FieldLabel htmlFor="quality-water-reflection-steps">Reflection Steps</FieldLabel>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-reflection-steps"
             min={WATER_REFLECTION_STEPS_MIN}
             max={WATER_REFLECTION_STEPS_MAX}
@@ -429,6 +453,7 @@ export function RenderQualityFields({
         <SettingsField name="Planar Resolution" dependent disabled={water.reflections !== "planar"} reset={fieldReset("water", "planarScale")}>
           <FieldLabel htmlFor="quality-water-planar-scale">Planar Resolution</FieldLabel>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-planar-scale"
             min={WATER_TARGET_SCALE_MIN}
             max={WATER_TARGET_SCALE_MAX}
@@ -465,6 +490,7 @@ export function RenderQualityFields({
             <FieldLabel htmlFor="quality-water-fft-cascades">FFT Cascades</FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-water-fft-cascades"
             min={WATER_FFT_CASCADES_MIN}
             max={WATER_FFT_CASCADES_MAX}
@@ -481,6 +507,7 @@ export function RenderQualityFields({
             </FieldLabel>
           </LabelHint>
           <NumberField
+            commitOnEnd={commitOnEnd}
             id="quality-postprocessing-scale"
             min={0.25}
             max={1}
@@ -601,6 +628,7 @@ export function RenderQualityFields({
               Local Light Budget
             </FieldLabel>
             <NumberField
+              commitOnEnd={commitOnEnd}
               id="quality-lighting-budget"
               min={0}
               value={effective.lighting.maxLocalLights}

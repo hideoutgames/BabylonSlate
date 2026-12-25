@@ -27,7 +27,7 @@ A Material that does not compile is a warning too, naming the Material and the n
 
 ## Quality in the packaged game
 
-The **Overall Quality** in the **Packaging** window is the quality players start with on every device: a game packaged at **High** opens at High on a phone too. It is this device's [Scalability](../editor/settings.md#scalability), or the project's own when you set one ([Packaged Scalability](#packaged-scalability)). **Scalability From** says which: **This Device** or **Project Override**.
+The **Overall Quality** in the **Packaging** window is the quality players start with on every device: a game packaged at **High** opens at High on a phone too. It comes from this device's [Scalability](../editor/settings.md#scalability) and the groups the project sets itself ([Packaged Scalability](#packaged-scalability)). **Scalability From** says **This Device** or **Project Override**; when the project sets only some groups, **Follows This Device** lists the others.
 
 - A device starts at **Medium**, so a game is packaged at Medium unless you change it in **Engine Settings > Scalability**.
 - A computer whose **Overall Quality** already shows High packages at High until you set it to **Medium** there.
@@ -36,13 +36,15 @@ The **Overall Quality** in the **Packaging** window is the quality players start
 
 ### Packaged Scalability
 
-By default a package takes the Scalability of the device that packages it, so the same project packaged on two devices can start at different quality. To fix it for the project, turn on **Project Settings > Export > Packaged Scalability > Override Device Scalability**, then set **Overall Quality**, a level per group or any single value, **Resolution Scale** and shadows included, as in **Engine Settings > Scalability**.
+By default a package takes the Scalability of the device that packages it, so the same project packaged on two devices can start at different quality. To fix it for the project, open **Project Settings > Export > Packaged Scalability**, which shows the same settings as **Engine Settings > Scalability**.
 
-- The first time, it starts from this device's values, so turning it on changes nothing until you edit one. The row always says what packages start with, and from where.
-- It is saved with the project, so it reaches your teammates through source control and every device packages the same quality.
+- A greyed group follows the device that packages. Pick a level for it, or change any of its values, and the whole group becomes the project's: a group's values belong together, so its other values are kept with it.
+- **Overall Quality** sets every group at once. To package alike on every device, choose a level there, also when it is the one already shown.
+- **Packages Start With** says the quality packages start at, and which groups still follow this device, such as **Follows this device: Water, Lighting**.
+- **Reset** on any setting of a group lets that group follow the packaging device again; **Reset** on **Overall Quality** does it for every group.
+- It is saved with the project, so it reaches your teammates through source control.
 - A group set to a level follows that level as later Haptic versions tune it. A **Custom** group keeps the values you changed, and its other values follow its level.
 - It applies to every platform and to [Preview Build](preview-build.md). The editor and **Play** keep using this device's Scalability.
-- Turning it off goes back to the packaging device's Scalability and keeps the project's values; turning it on again uses them. **Reset** turns it off and drops them.
 
 ## App icon
 

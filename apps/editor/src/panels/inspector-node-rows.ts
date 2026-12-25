@@ -14,11 +14,11 @@ import {
   inputTypeAssetTypes,
   inspectorLiteralPinDefaults,
   logNodePropertyRows,
+  nodePreloadPropertyRows,
   nodeStatePropertyRows,
   numericOperandPropertyRows,
   pinDefaultPropertyRows,
   sequencePropertyRows,
-  spawnActorPropertyRows,
   structNodePropertyRows,
   tagNodePropertyRows,
 } from "../lib/graph-inspector";
@@ -41,7 +41,7 @@ export const GRAPH_NODE_ROW_SECTIONS = [
   { section: "timelineProxy", testId: "inspector-timeline-proxy" },
   { section: "log", testId: "inspector-log-properties" },
   { section: "nodeState", testId: "inspector-node-state" },
-  { section: "spawn", testId: "inspector-spawn-actor" },
+  { section: "preload", testId: "inspector-preload" },
   { section: "enum", testId: "inspector-enum-properties" },
   { section: "struct", testId: "inspector-struct-properties" },
   { section: "data", testId: "inspector-data-properties" },
@@ -153,7 +153,7 @@ export function graphNodeInspectorRows(node: GraphNode, env: GraphNodeRowsEnv) {
     log: node.type === "debug.log" ? logNodePropertyRows(node.data, updateNodeData) : [],
     // A knot is compiled away, so it has no state.
     nodeState: knot ? [] : nodeStatePropertyRows(node.type, node.data, updateNodeData),
-    spawn: spawnActorPropertyRows(node.type, node.data, updateNodeData),
+    preload: nodePreloadPropertyRows(node.type, node.data, updateNodeData),
     enum: node.type.startsWith("enum.")
       ? enumNodePropertyRows(node.type, node.data, updateNodeData, {
           enums: typeCatalog.enums,

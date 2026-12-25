@@ -197,8 +197,8 @@ describe("Play quality changes", () => {
     expect(await step("quality reset")).toEqual(nothing);
     expect(session.snapshot()).toMatchObject({ appliedRevision: 2, effective: { render: { quality: { geometry: { mirrorReflections: "everything", preset: "high" } } } } });
     // A game's Set Scalability writes the Resolution Scale the level already has: the resolution group turns Custom,
-    // then back. The resolution level Engine Settings moved the view to since stays.
-    play.scaling.setSettingsLevel(1.25);
+    // then back. The resolution level the view moved to since stays.
+    play.scaling.configureQuality({ scale: 0.8 });
     await frames(10);
     expect(await step(() => session.request({ kind: "patch", render: { quality: { resolution: { scale: 1 } } } }))).toEqual(nothing);
     expect(session.snapshot()).toMatchObject({ appliedRevision: 3, effective: { render: { quality: { resolution: { preset: "custom" } } } } });

@@ -57,8 +57,8 @@ export interface ExportGameArtifactOptions {
   /** The platform the game is packaged for; Preview Build packs the web game. */
   platform: BuildPlatform;
   /**
-   * The packaging device's Scalability (Engine Settings), baked into the game as its starting values unless the project
-   * sets its own (`exportScalability`); Preview Build starts as a package does.
+   * The packaging device's Scalability (Engine Settings), baked into the game as its starting values except the groups the
+   * project sets (`exportScalability`); Preview Build starts as a package does.
    */
   scalability: ScalabilitySettings;
   projectSnapshot?: ProjectDocument;

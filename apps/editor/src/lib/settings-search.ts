@@ -111,7 +111,6 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["File Count Fail", "setting-export-file-fail"],
     ]],
     ["packagedScalability", "Packaged Scalability", [
-      ["Override Device Scalability", "setting-export-scalability"],
       ...SCALABILITY_QUALITY_ROWS,
       ...SCALABILITY_SHADOW_ROWS,
     ]],
@@ -347,9 +346,9 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
   ]),
   ...category("viewport", [
     ["renderingOverrides", "Rendering Overrides", [
-      ["Override Scalability", "setting-rendering-overrides"],
-      ["Hardware Scaling Level", "setting-hardware-scale"],
+      ["Resolution Scale", "setting-editor-resolution-scale"],
       ["Post-Processing", "setting-post-processing"],
+      ["Texture Budget (MiB)", "setting-texture-budget-mb"],
     ]],
     ["culling", "Culling", [
       ["Occlusion Culling", "setting-viewport-occlusion-culling"],
@@ -424,8 +423,6 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
     ["editorTextures", "Editor Textures", [
       ["Editor Texture LOD", "setting-editor-texture-lod"],
       ["Editor Texture Quality", "setting-editor-texture-lod-quality", "LOD"],
-      ["Texture Memory Budget", "setting-texture-budget"],
-      ["Texture Budget (MiB)", "setting-texture-budget-mb"],
     ]],
     ["audio", "Audio", [
       ["Audio Memory Budget", "setting-audio-budget"],

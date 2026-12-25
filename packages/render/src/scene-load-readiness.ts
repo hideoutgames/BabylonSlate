@@ -1,3 +1,8 @@
+import { risingProgress } from "@haptic/core";
+import { countFraction, openCountFraction, sceneResourceProgress, type SceneLoadCount, type SceneResourcePart } from "./scene-resource-progress";
+
+export type { SceneLoadCount } from "./scene-resource-progress";
+
 export interface SceneLoadIdentity {
   sceneAssetGuid: string;
   sceneLoadId: number;
@@ -9,11 +14,6 @@ export interface SceneLayerLoadIdentity {
 }
 
 export type SceneLoadPhase = "Preparing Scene" | "Removing Previous Scene" | "Realizing Scene" | "Loading Models" | "Loading Textures" | "Compiling Shaders" | "Presenting First Frame";
-/** How far a counted phase is: `done` of `total` (shader warm-up units). */
-export interface SceneLoadCount {
-  done: number;
-  total: number;
-}
 export interface SceneLoadProgress extends SceneLoadIdentity {
   layerId?: string;
   layerLoadId?: number;
@@ -83,13 +83,15 @@ interface PendingScene extends SceneLoadIdentity {
 /** Share complete-batch, warming, presentation, and loading ownership across hosts. */
 export function createSceneLoadReadiness(options: {
   handle: {
-    whenEditorModelsReady: (owner?: SceneLayerLoadIdentity) => Promise<void>;
-    whenMaterialTexturesReady: (owner?: SceneLayerLoadIdentity) => Promise<void>;
+    whenEditorModelsReady: (owner?: SceneLayerLoadIdentity, onProgress?: (count: SceneLoadCount) => void) => Promise<void>;
+    whenMaterialTexturesReady: (owner?: SceneLayerLoadIdentity, onProgress?: (count: SceneLoadCount) => void) => Promise<void>;
     prewarmSceneMaterials: (owner?: SceneLayerLoadIdentity, onProgress?: (count: SceneLoadCount) => void) => Promise<void>;
     presentFirstFrame: (owner?: SceneLayerLoadIdentity) => Promise<void>;
   };
   loading?: LoadingHost;
   activate: (scene: SceneLoadIdentity) => void;
+  /** The main Scene's progress through its models, textures, shaders and first frame, 0 to 1, rising; `onReady` ends it. */
+  onProgress?: (scene: SceneLoadIdentity, progress: number) => void;
   onReady: (scene: SceneLoadIdentity) => void;
   onLayerReady?: (layer: SceneLayerLoadIdentity) => void;
   onFailed: (scene: SceneLoadIdentity, error: unknown) => void;
@@ -146,20 +148,30 @@ export function createSceneLoadReadiness(options: {
   const schedule = (scene: PendingScene) => {
     if (!scene.activated || scene.scheduled || !isCurrent(scene)) return;
     scene.scheduled = true;
+    const report = risingProgress((value) => { if (!scene.layer && isCurrent(scene)) options.onProgress?.(scene, value); });
+    const through = (part: SceneResourcePart, fraction?: number) => report(sceneResourceProgress(part, fraction));
       void (async () => {
         progress(scene, 45, "Loading Models");
-        await options.handle.whenEditorModelsReady(scene.layer);
+        await options.handle.whenEditorModelsReady(scene.layer, (count) => through("models", countFraction(count)));
         if (!isCurrent(scene)) return;
         progress(scene, 60, "Loading Textures");
-        await options.handle.whenMaterialTexturesReady(scene.layer);
+        through("textures");
+        await options.handle.whenMaterialTexturesReady(scene.layer, (count) => through("textures", countFraction(count)));
         if (!isCurrent(scene)) return;
         progress(scene, 70, "Compiling Shaders");
-        await options.handle.prewarmSceneMaterials(scene.layer, (count) => progress(scene, 70, "Compiling Shaders", count));
+        through("shaders");
+        let first: number | undefined;
+        await options.handle.prewarmSceneMaterials(scene.layer, (count) => {
+          first ??= count.total;
+          progress(scene, 70, "Compiling Shaders", count);
+          through("shaders", openCountFraction(count, first));
+        });
         if (!isCurrent(scene)) return;
         // The loading UI is on screen already (painted when the load began, or shown by the host before a session's
         // first Scene), so the first frame presents without waiting for another paint, and the load acknowledges as
         // soon as it has: the presented frame is coherent whether or not the UI over it has been removed yet.
         progress(scene, 90, "Presenting First Frame");
+        through("firstFrame");
         await options.handle.presentFirstFrame(scene.layer);
         if (!isCurrent(scene)) return;
         scene.completed = true;

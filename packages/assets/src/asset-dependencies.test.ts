@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRichText2DComponent } from "@haptic/core";
+import { engineScriptApiFor } from "@haptic/object-model";
 import { collectAssetDependencyMetadata } from "./asset-dependencies";
 import { encodeAssetDocument } from "./asset-document";
 import { readHassetHeader } from "./hasset";
@@ -570,6 +571,45 @@ describe("typed asset dependencies", () => {
       expect(result.requiredDependencies).toEqual(["drone-class", "ghost-class", "guard-class"]);
       expect(result.requiredClassReferences).toEqual(["Drone", "Ghost", "Guard"]);
     }
+  });
+
+  it("loads the Scene picked on Change Scene with its owner, wired or not, unless Preload Scene is off", () => {
+    const graph = {
+      nodes: [
+        // Preload Scene stored nowhere is on.
+        { id: "next", type: "scene.change", data: { "default:scene": "cave" } },
+        { id: "on", type: "scene.change", data: { "default:scene": "town", preloadScene: true } },
+        { id: "off", type: "scene.change", data: { "default:scene": "main", preloadScene: false } },
+        // A wired Scene pin changes to what the wire gives, but its picked Scene still loads with the owner.
+        { id: "pick", type: "literal.makeAsset", data: {} },
+        { id: "wired", type: "scene.change", data: { "default:scene": "tower" } },
+        // Another node's setting of that name means nothing to its own pick.
+        { id: "layer", type: "scene-layer.create", data: { "default:asset": "hud", preloadScene: false } },
+      ],
+      edges: [{ source: "pick", sourceHandle: "out", target: "wired", targetHandle: "scene" }],
+    };
+    for (const [assetType, payload] of [
+      ["Class", graph],
+      ["Scene", { actors: [], settings: {}, script: graph }],
+      ["SceneLayer", { actors: [], settings: {}, script: graph }],
+    ] as const) {
+      const result = collectAssetDependencyMetadata(assetType, payload);
+      expect(result.dependencies).toEqual(["cave", "hud", "main", "tower", "town"]);
+      expect(result.requiredDependencies).toEqual(["cave", "hud", "tower", "town"]);
+    }
+  });
+
+  it("reads a node whose pins are stored by name without an id, as a Call of an engine function has, on any node type", () => {
+    // Set Movement Input, as Add Node stores it: its pins come from the engine script API.
+    const setInput = engineScriptApiFor("MovementComponent")!.functions!.find((fn) => fn.name === "Set Movement Input")!;
+    const pins = setInput.pins.map((pin) => ({ ...pin }));
+    expect(pins.length).toBeGreaterThan(0);
+    expect(pins.every((pin) => (pin as { id?: string }).id === undefined)).toBe(true);
+    const graph = (type: string, data: Record<string, unknown>) => collectAssetDependencyMetadata("Class", { nodes: [{ id: "node", type, data }], edges: [] });
+    expect(graph("functions.call", { functionName: setInput.name, classId: "MovementComponent", pins }).dependencies).toEqual([]);
+    // What such a pin holds by default loads with the owner, as on any pin.
+    const skin = { name: "Skin", type: { kind: "assetRef", assetType: "Material" }, direction: "in", defaultValue: "stone" };
+    expect(graph("functions.call", { pins: [skin] }).requiredDependencies).toEqual(["stone"]);
   });
 
   it("loads the Classes a Scene Layer Actor Switcher or a Virtualized List or Grid creates with their owner, wherever they are set", () => {

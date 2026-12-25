@@ -369,6 +369,7 @@ function handleControl(msg: ControlMessage): void {
     case "saveStorageResponse":
       saveStorage.receive(msg.response);
       return;
+    case "sceneSourceProgress":
     case "sceneSourceResponse":
       sceneSources.receive(msg);
       return;
@@ -638,6 +639,9 @@ function handleControl(msg: ControlMessage): void {
       return;
     case "sceneModelsReady":
       runtime?.notifySceneModelsReady(msg.sceneAssetGuid, msg.sceneLoadId);
+      return;
+    case "sceneLoadProgress":
+      runtime?.notifySceneLoadProgress(msg.sceneAssetGuid, msg.sceneLoadId, msg.progress);
       return;
     case "sceneStreamReady":
       runtime?.notifySceneStreamReady(msg.actorGuid, msg.streamLoadId);

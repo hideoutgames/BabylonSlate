@@ -5,6 +5,7 @@ import { SHADOW_PROFILES } from "./shadows";
 import {
   applyScalabilityPatch,
   defaultScalabilitySettings,
+  exportScalabilityGroups,
   normalizeExportScalability,
   normalizeRenderSettings,
   normalizeScalabilitySettings,
@@ -12,6 +13,8 @@ import {
   resolveRenderSettings,
   storedExportScalability,
   storedScalabilitySettings,
+  withExportGroups,
+  withoutExportGroups,
 } from "./scalability-settings";
 
 const labels = (settings: Parameters<typeof resolveRenderingQuality>[0]) => {
@@ -161,30 +164,43 @@ describe("device Scalability settings", () => {
 
 describe("the project's packaged Scalability", () => {
   const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
-  const project = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high"));
+  const high = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("high"));
 
-  it("is not set by default, and off unless it says it is on", () => {
-    for (const value of [undefined, null, [], "high", true]) expect(normalizeExportScalability(value), String(value)).toBeNull();
-    expect(normalizeExportScalability({})).toEqual({ enabled: false, ...defaultScalabilitySettings() });
-    expect(normalizeExportScalability({ enabled: "yes", ...project })).toEqual({ enabled: false, ...project });
-    const stored = { enabled: true, ...project };
-    expect(normalizeExportScalability(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+  it("has no group of its own until the project sets one, and never an empty set", () => {
+    for (const value of [undefined, null, [], "high", true, {}, { quality: {} }, { quality: { water: "high", unknown: {} } }]) {
+      expect(normalizeExportScalability(value), JSON.stringify(value)).toBeNull();
+    }
+    expect(exportScalabilityGroups(null)).toEqual([]);
+  });
+
+  it("holds whole groups: one edited group is the project's, the rest follow the packaging device", () => {
+    const own = withExportGroups(null, applyScalabilityPatch(device, qualitySettingPatch("water", { meshDensity: 0.7 })), ["water"])!;
+    expect(own).toEqual({ quality: { water: { ...device.quality.water, preset: "custom", meshDensity: 0.7 } } });
+    expect(exportScalabilityGroups(own)).toEqual(["water"]);
+    // Another device packages its own values, but for Water, which keeps its unedited neighbours too.
+    expect(packagedScalability(own, high)).toEqual({ ...high, quality: { ...high.quality, water: own.quality!.water } });
+    const both = withExportGroups(own, high, ["shadows"]);
+    expect(exportScalabilityGroups(both)).toEqual(["shadows", "water"]);
+    expect(packagedScalability(both, device)).toEqual({ quality: { ...device.quality, water: own.quality!.water }, shadows: high.shadows });
+    expect(withoutExportGroups(both, ["water"])).toEqual({ shadows: high.shadows });
+    expect(withoutExportGroups(both, ["water", "shadows"])).toBeNull();
+    expect(withoutExportGroups(null, ["water"])).toBeNull();
   });
 
   it("stores a level alone, which follows its later tuning, and a Custom group with the values that differ from its level", () => {
-    const custom = applyScalabilityPatch(project, qualitySettingPatch("water", { meshDensity: 0.7 }));
-    const stored = storedExportScalability({ enabled: true, ...custom })!;
-    expect(stored.quality!.textures).toEqual({ profile: "high", preset: "high" });
-    expect(stored.shadows).toEqual({ profile: "high", preset: "high" });
-    expect(stored.quality!.water).toEqual({ profile: "high", preset: "custom", meshDensity: 0.7 });
-    expect(normalizeExportScalability(JSON.parse(JSON.stringify(stored)))).toEqual({ enabled: true, ...custom });
+    const own = withExportGroups(null, applyScalabilityPatch(high, qualitySettingPatch("water", { meshDensity: 0.7 })), ["textures", "shadows", "water"]);
+    const stored = storedExportScalability(own)!;
+    expect(stored).toEqual({
+      quality: { textures: { profile: "high", preset: "high" }, water: { profile: "high", preset: "custom", meshDensity: 0.7 } },
+      shadows: { profile: "high", preset: "high" },
+    });
+    expect(normalizeExportScalability(JSON.parse(JSON.stringify(stored)))).toEqual(own);
     expect(storedExportScalability(null)).toBeNull();
   });
 
-  it("starts a package with the project's values only while it is on, and else with the packaging device's", () => {
+  it("starts a package with the packaging device's own settings while no group is the project's, and with the project's alone once all are", () => {
     expect(packagedScalability(null, device)).toBe(device);
     expect(packagedScalability(undefined, device)).toBe(device);
-    expect(packagedScalability({ enabled: false, ...project }, device)).toBe(device);
-    expect(packagedScalability({ enabled: true, ...project }, device)).toEqual(project);
+    expect(packagedScalability(withExportGroups(null, high, QUALITY_GROUPS), device)).toEqual(high);
   });
 });

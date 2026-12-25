@@ -18,26 +18,9 @@ describe("static resolution level", () => {
     expect(scaling.getLevel()).toBe(1);
   });
 
-  it("lets the last of Resolution Scale and Engine Settings decide the level", () => {
+  it("caps a coarse scale at a quarter resolution", () => {
     const { scaling } = controller();
-    scaling.configureQuality({ scale: 0.8 });
-    expect(scaling.getLevel()).toBe(1.25);
-    // Engine Settings may draw sharper or coarser than the scale.
-    scaling.setSettingsLevel(1);
-    expect(scaling.getLevel()).toBe(1);
-    scaling.setSettingsLevel(2);
-    expect(scaling.getLevel()).toBe(2);
-    scaling.configureQuality({ scale: 0.5 });
-    expect(scaling.getLevel()).toBe(2);
-    scaling.configureQuality({ scale: 0.8 });
-    expect(scaling.getLevel()).toBe(1.25);
-  });
-
-  it("ignores an invalid Engine Settings level and caps a coarse one at a quarter resolution", () => {
-    const { scaling } = controller(1.5);
-    for (const level of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) scaling.setSettingsLevel(level);
-    expect(scaling.getLevel()).toBe(1.5);
-    scaling.setSettingsLevel(6);
+    scaling.configureQuality({ scale: 0.1 });
     expect(scaling.getLevel()).toBe(4);
   });
 
@@ -48,8 +31,7 @@ describe("static resolution level", () => {
       initialLevel: 1.5, apply: (level) => applied.push(level),
     });
     scaling.configureQuality({ scale: 0.8 });
-    scaling.setSettingsLevel(3);
-    expect(applied).toEqual([1.5, 1.25, 3]);
+    expect(applied).toEqual([1.5, 1.25]);
     expect(setHardwareScalingLevel).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,7 @@ import { BT_DEBUG_GRAPH_ID } from "@haptic/bridge";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { BehaviourTreeDocumentProvider } from "../context/behaviour-tree-document-context";
 import { BehaviourTreeEditingProvider } from "../context/behaviour-tree-editing-context";
+import { ValidationProvider, useValidation } from "../context/validation-context";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import { BreakpointStoreProvider } from "../context/breakpoints-context";
 import { BreakpointStore } from "../services/breakpoint-store";
@@ -351,6 +352,38 @@ function treeWithSetBlackboard(
   task.properties = { key, value };
   return doc;
 }
+
+describe("a Behaviour Tree's errors beside Play's", () => {
+  it("clears a key error from Play's results only once its closed Blackboard has loaded", async () => {
+    let load!: (blackboard: unknown) => void;
+    loadAssetDocument.mockReturnValue(new Promise((resolve) => { load = resolve; }));
+    const doc = treeWithSetBlackboard("gone");
+    doc.blackboardGuid = "bb-scout";
+    store.reset(doc as unknown as Record<string, unknown>);
+    let shown!: ReturnType<typeof useValidation>;
+    function Probe() { shown = useValidation(); return null; }
+    const view = (scopeKey: string) => {
+      tabs.active = scopeKey;
+      return (
+        <ValidationProvider scopeKey={scopeKey} retainScopeKeys={["scene", DOC_ID]}>
+          <Probe />
+          <DocumentWorkspaceProvider documentId={DOC_ID}>
+            <BehaviourTreeEditingProvider><BehaviourTreeDocumentProvider>{null}</BehaviourTreeDocumentProvider></BehaviourTreeEditingProvider>
+          </DocumentWorkspaceProvider>
+        </ValidationProvider>
+      );
+    };
+    const played = validateBehaviourTree(doc, { assetGuid: "assets/Patrol.bt.hasset", graphId: DOC_ID, blackboardKeyEntries: [{ name: "hp", type: { kind: "float" } }] })
+      .filter((row) => row.severity === "error");
+    expect(played).toHaveLength(1);
+    const { rerender } = render(view("scene"));
+    act(() => shown.setDiagnostics(played));
+    rerender(view(DOC_ID));
+    expect(shown.openErrors.map(({ scopeKey }) => scopeKey)).toEqual(["scene"]);
+    await act(async () => load({ name: "Scout", keys: [{ name: "gone", type: { kind: "bool" } }] }));
+    expect(shown.openErrors).toEqual([]);
+  });
+});
 
 function treeWithMisorderedSiblings(): BehaviourTreeDocument {
   const doc = createDefaultBehaviourTree();

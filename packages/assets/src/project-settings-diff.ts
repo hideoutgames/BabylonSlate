@@ -2,9 +2,11 @@ import {
   PROJECT_FILE,
   collisionResponseTo,
   defaultExportPreset,
+  defaultScalabilitySettings,
+  exportScalabilityGroups,
+  packagedScalability,
   paletteColorToHex,
   humanizePropertyLabel,
-  overallQualityLabel,
   qualityGroupLabel,
   QUALITY_GROUP_LABELS,
   QUALITY_GROUPS,
@@ -15,10 +17,10 @@ import {
   type ColorPalette,
   type PaletteRgba,
   type ExportPreset,
-  type ExportScalability,
   type ProjectDocument,
   type QualityGroup,
   type RenderingQuality,
+  type ScalabilitySettings,
   type SceneLayerPostProcessEntry,
   type ShadowScalabilitySettings,
 } from "@haptic/core";
@@ -306,44 +308,48 @@ const SCALABILITY_FIELDS: { readonly [G in QualityGroup]: Readonly<Record<Exclud
   lighting: { localLightMode: ["Local Light Budget Mode"], maxLocalLights: ["Local Light Budget"] },
 };
 
-/** What a field holds; a light budget in Auto is its level's, which the stored count does not say. */
-function scalabilityValue(own: ExportScalability, group: QualityGroup, field: string): unknown {
-  if (field === "maxLocalLights" && group === "lighting" && own.quality.lighting.localLightMode === "auto") {
-    return `Auto (${resolveLocalLightBudget(own.quality.lighting)})`;
+/** What a field of a group holds; a light budget in Auto is its level's, which the stored count does not say. */
+function scalabilityValue({ quality, shadows }: ScalabilitySettings, group: QualityGroup, field: string): unknown {
+  if (field === "maxLocalLights" && group === "lighting" && quality.lighting.localLightMode === "auto") {
+    return `Auto (${resolveLocalLightBudget(quality.lighting)})`;
   }
-  if (field === "maxLocalLights" && group === "shadows" && own.shadows.localLightMode === "auto") {
-    return `Auto (${SHADOW_CAPACITY_PROFILES[own.shadows.profile].autoLocalLights})`;
+  if (field === "maxLocalLights" && group === "shadows" && shadows.localLightMode === "auto") {
+    return `Auto (${SHADOW_CAPACITY_PROFILES[shadows.profile].autoLocalLights})`;
   }
-  return ((group === "shadows" ? own.shadows : own.quality[group]) as unknown as Record<string, unknown>)[field];
+  return ((group === "shadows" ? shadows : quality[group]) as unknown as Record<string, unknown>)[field];
 }
 
 /**
- * The project's Packaged Scalability: whether it is on, then, once either version has values, the level of every group,
- * and the fields that say more: those that differ between two versions with values, and all of a Custom group's when
- * only one version has any.
+ * The project's Packaged Scalability: the level of every group either version sets, This Device where the other leaves it
+ * to the packaging device, then the fields that say more: those that differ between two versions that set the group, and
+ * all of a Custom group's when only one does.
  */
 function exportScalabilityRows(base: ProjectDocument | null, compare: ProjectDocument | null): PropertyDiffRow[] {
-  const row = (id: string, label: string, read: (own: ExportScalability | null) => unknown, format: (shown: unknown) => string) =>
-    valueRow(`exportScalability:${id}`, label, base ? read(base.settings.exportScalability) : undefined, compare ? read(compare.settings.exportScalability) : undefined, format);
-  const from = base?.settings.exportScalability;
-  const to = compare?.settings.exportScalability;
-  const rows = [row("enabled", "Override Device Scalability", (own) => own?.enabled === true, (shown) => (shown ? "On" : "Off"))];
-  const shownOwn = to ?? from;
-  if (!shownOwn) return rows;
-  const set = (format: (shown: unknown) => string) => (shown: unknown) => (shown === null ? "Not Set" : format(shown));
-  const level = set((shown) => humanizePropertyLabel(String(shown)));
-  const label = (name: string) => `Packaged Scalability › ${name}`;
-  rows.push(row("overall", label("Overall Quality"), (own) => (own ? overallQualityLabel(resolveRenderingQuality(own)) : null), level));
-  for (const group of QUALITY_GROUPS) {
-    rows.push(row(group, label(`${QUALITY_GROUP_LABELS[group]} Quality`), (own) => (own ? qualityGroupLabel(resolveRenderingQuality(own), group) : null), level));
-  }
-  for (const group of QUALITY_GROUPS) {
-    if (!(from && to) && qualityGroupLabel(resolveRenderingQuality(shownOwn), group) !== "custom") continue;
+  const version = (document: ProjectDocument | null) => {
+    const own = document?.settings.exportScalability;
+    const settings = packagedScalability(own, defaultScalabilitySettings());
+    const groups = exportScalabilityGroups(own);
+    return {
+      groups,
+      /** Undefined without the document, null for a group left to the device. */
+      read: <T>(group: QualityGroup, value: (settings: ScalabilitySettings) => T) => (document ? (groups.includes(group) ? value(settings) : null) : undefined),
+      custom: (group: QualityGroup) => groups.includes(group) && qualityGroupLabel(resolveRenderingQuality(settings), group) === "custom",
+    };
+  };
+  const [from, to] = [version(base), version(compare)];
+  const row = (id: string, name: string, group: QualityGroup, value: (settings: ScalabilitySettings) => unknown, format: (shown: unknown) => string) =>
+    valueRow(`exportScalability:${id}`, `Packaged Scalability › ${name}`, from.read(group, value), to.read(group, value), (shown) => (shown === null ? "This Device" : format(shown)));
+  const shown = QUALITY_GROUPS.filter((group) => from.groups.includes(group) || to.groups.includes(group));
+  const rows = shown.map((group) =>
+    row(group, `${QUALITY_GROUP_LABELS[group]} Quality`, group, (settings) => qualityGroupLabel(resolveRenderingQuality(settings), group), (level) => humanizePropertyLabel(String(level))));
+  for (const group of shown) {
+    const both = from.groups.includes(group) && to.groups.includes(group);
+    if (!both && !from.custom(group) && !to.custom(group)) continue;
     for (const [field, [name, format]] of Object.entries<ScalabilityField>(SCALABILITY_FIELDS[group])) {
-      if (from && to && scalabilityValue(from, group, field) === scalabilityValue(to, group, field)) continue;
-      const shown = format ?? ((value: unknown) => (typeof value === "boolean" ? (value ? "On" : "Off")
-        : typeof value === "number" ? formatSettingNumber(value) : humanizePropertyLabel(String(value))));
-      rows.push(row(`${group}.${field}`, label(name), (own) => (own ? scalabilityValue(own, group, field) : null), set(shown)));
+      const value = (settings: ScalabilitySettings) => scalabilityValue(settings, group, field);
+      if (both && from.read(group, value) === to.read(group, value)) continue;
+      rows.push(row(`${group}.${field}`, name, group, value, format ?? ((held) => (typeof held === "boolean" ? (held ? "On" : "Off")
+        : typeof held === "number" ? formatSettingNumber(held) : humanizePropertyLabel(String(held))))));
     }
   }
   return rows;

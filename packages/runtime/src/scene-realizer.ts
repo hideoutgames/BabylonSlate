@@ -9,6 +9,7 @@ import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { SceneLayers } from "./scene-layers";
+import { SCENE_ACTORS_PROGRESS, SCENE_FILES_PROGRESS, sceneActorsProgress, sceneFilesProgress, sceneResourcesProgress } from "./scene-load-progress";
 import { runSceneRealizationWork, sceneRealizationCancelled, waitForSceneWork, type CooperativeSceneLoadingOptions } from "./scene-realization-work";
 import type { AcquireRuntimeScene, RuntimeSceneSource } from "./scene-source";
 import type { ScriptHost } from "./script-host";
@@ -107,8 +108,8 @@ interface SceneRealizerHost {
  */
 export class SceneRealizer implements RuntimeSubsystem {
   private activeSceneSource?: RuntimeSceneSource;
-  /** The Scene source a Change Scene is waiting for: its Scene asset guid, its cancellation and the change it settles. */
-  private pendingSceneSource?: { guid: string; controller: AbortController; change: Promise<void> };
+  /** The Scene source a Change Scene is waiting for: its Scene asset guid, its cancellation, the change it settles and how much of its files is here. */
+  private pendingSceneSource?: { guid: string; controller: AbortController; change: Promise<void>; progress: number };
   private playWorldRealized = false;
   private sceneLoadingProgress = 1;
   private sceneLoadId = 0;
@@ -137,7 +138,10 @@ export class SceneRealizer implements RuntimeSubsystem {
   get loadId(): number { return this.sceneLoadId; }
   /** Main Scene work holds the Scene's owners until the host presents it. */
   get blocked(): boolean { return this.sceneWorkBlocked; }
-  get loadingProgress(): number { return this.sceneLoadingProgress; }
+  /** The main Scene's load, or while a Change Scene waits for the next one's files, that load (`scene-load-progress.ts`). */
+  get loadingProgress(): number {
+    return this.pendingSceneSource ? sceneFilesProgress(this.pendingSceneSource.progress) : this.sceneLoadingProgress;
+  }
   /** The current main Scene began realizing. */
   get realized(): boolean { return this.playWorldRealized; }
   /** A realization is in flight and has not finished its steps. */
@@ -274,7 +278,8 @@ export class SceneRealizer implements RuntimeSubsystem {
       refreshNavigation: departure !== null,
     };
     this.realization = work;
-    this.sceneLoadingProgress = 0;
+    // The files of a Scene acquired for this load took the first part.
+    this.sceneLoadingProgress = this.activeSceneSource ? SCENE_FILES_PROGRESS : 0;
     const steps = this.realizeSceneSteps(work);
     const retirement = this.retireSceneSteps(work);
     const nextKind = work.scene?.settings.physicsWorld ?? this.host.physics().kind;
@@ -438,7 +443,6 @@ export class SceneRealizer implements RuntimeSubsystem {
     if (scene) {
       // Scene actor ids become live guids; a repeated id is rejected before any object exists.
       assertUniqueSceneActorIds(scene.actors, name);
-      this.sceneLoadingProgress = 0;
       world.beginSceneLoad(name);
       checkpoint();
       const authoredGravity = scene.settings?.gravity;
@@ -470,11 +474,11 @@ export class SceneRealizer implements RuntimeSubsystem {
         this.host.scripts().bindInterfaceHandlers(actor);
         this.host.realizeActor(actor, checkpoint);
         checkpoint();
-        this.sceneLoadingProgress = (++realized / work.actors.length) * 0.5;
+        this.sceneLoadingProgress = sceneActorsProgress(++realized, work.actors.length);
         yield;
       }
       this.host.breakParentCycles(work.actors);
-      this.sceneLoadingProgress = 0.5;
+      this.sceneLoadingProgress = SCENE_ACTORS_PROGRESS;
     }
     checkpoint();
     this.host.navigation().registerAgents();
@@ -533,7 +537,7 @@ export class SceneRealizer implements RuntimeSubsystem {
     this.pendingSceneSource?.controller.abort(sceneRealizationCancelled());
     const controller = new AbortController();
     const change = this.changeToAcquiredScene(key, guid, controller);
-    this.pendingSceneSource = { guid, controller, change };
+    this.pendingSceneSource = { guid, controller, change, progress: 0 };
     return change;
   }
 
@@ -542,6 +546,10 @@ export class SceneRealizer implements RuntimeSubsystem {
     let acquired: RuntimeSceneSource | undefined;
     const acquisition = Promise.resolve().then(() => this.host.acquireScene()!(guid, {
       consumer: `Scene transition from ${this.host.playSceneGuid()}`, signal: controller.signal,
+      onProgress: (progress) => {
+        const pending = this.pendingSceneSource;
+        if (pending?.controller === controller) pending.progress = Math.max(pending.progress, progress);
+      },
     })).then((source) => {
       if (this.host.stopped() || controller.signal.aborted || this.pendingSceneSource?.controller !== controller) {
         source.release();
@@ -553,6 +561,8 @@ export class SceneRealizer implements RuntimeSubsystem {
     try {
       const source = await waitForSceneWork(acquisition, controller.signal);
       controller.signal.throwIfAborted();
+      // Read by a script the departing Scene's teardown runs: the new Scene's files are here, not its load complete.
+      this.sceneLoadingProgress = SCENE_FILES_PROGRESS;
       this.pendingSceneSource = undefined;
       this.commitSceneChange(key, source.scene, source);
       acquired = undefined;
@@ -646,6 +656,13 @@ export class SceneRealizer implements RuntimeSubsystem {
     if (!this.host.stopped() && owner && this.sceneLoadId === pending.sceneLoadId) this.admission.run(owner, () => {
       if (world.currentScene === owner && this.sceneLoadId === pending.sceneLoadId) world.finishSceneLoad(pending.name);
     });
+  }
+
+  /** The host's progress through the realized Scene's models, textures, shaders and first frame. */
+  notifyProgress(sceneAssetGuid: string, sceneLoadId: number, progress: number): void {
+    const pending = this.pendingSceneFinish;
+    if (!pending || pending.guid !== sceneAssetGuid || pending.sceneLoadId !== sceneLoadId || !Number.isFinite(progress)) return;
+    this.sceneLoadingProgress = Math.max(this.sceneLoadingProgress, sceneResourcesProgress(progress));
   }
 
   notifyModelsReady(sceneAssetGuid: string, sceneLoadId: number): void {

@@ -112,8 +112,7 @@ import {
 import {
   audioDebugOverlayText,
   audioStats,
-  PLAY_AUDIO_UNLOCK_HINT,
-  shouldShowPlayAudioUnlockHint,
+  audioUnlockHint,
   type FontAssetEntry,
 } from "@haptic/render";
 import { PLAY_BREAK_RESUME_FALLBACK_MS, PlayBreakResume } from "../lib/play-break-resume";
@@ -567,8 +566,7 @@ function PlayOverlayView({
   const moveXReadout = useLiveValueOwner<number | null>(null);
   const actorGuidsReadout = useLiveValueOwner<readonly string[]>([]);
   const actorYsReadout = useLiveValueOwner<readonly number[]>([]);
-  const [audioQueued, setAudioQueued] = useState(0);
-  const [audioUnlocked, setAudioUnlocked] = useState(false);
+  const [audioHint, setAudioHint] = useState<string | null>(null);
   const [audioDebugShown, setAudioDebugShown] = useState(false);
   const [freeCamEnabled, setFreeCamEnabled] = useState(false);
   const [paused, setPaused] = useState(pauseOnPlay);
@@ -1405,11 +1403,9 @@ function PlayOverlayView({
           applyLiveEngineSettings(
             session.handle,
             {
-              renderingOverridesEnabled: settings.renderingOverridesEnabled,
-              hardwareScalingLevel: settings.hardwareScalingLevel,
-              postProcessingEnabled: settings.postProcessingEnabled,
-              textureBudgetEnabled: settings.textureBudgetEnabled,
-              textureByteCeiling: settings.textureByteCeiling,
+              editorResolutionScale: settings.editorResolutionScale,
+              editorPostProcessing: settings.editorPostProcessing,
+              editorTextureByteBudget: settings.editorTextureByteBudget,
               audioBudgetEnabled: settings.audioBudgetEnabled,
               audioByteCeiling: settings.audioByteCeiling,
               audioMaxVoices: settings.audioMaxVoices,
@@ -1441,8 +1437,7 @@ function PlayOverlayView({
           update("guids", [...(current?.spawnedActorGuids() ?? [])], (guids) => actorGuidsReadout.set(guids));
           update("ys", (current?.lastActorPositions() ?? []).map((entry) => entry.y), (ys) => actorYsReadout.set(ys));
         }
-        update("audioQueued", audioStats.queued, setAudioQueued);
-        update("audioUnlocked", audioStats.unlocked, setAudioUnlocked);
+        update("audioHint", audioUnlockHint(audioStats), setAudioHint);
         // `audiodebug` is on while the audio service publishes voices; its readout then refreshes per frame.
         update("audioDebug", audioStats.debugVoices !== undefined, setAudioDebugShown);
         if (current) {
@@ -1776,19 +1771,9 @@ function PlayOverlayView({
               <SimulationTransformToolbar tool={transformTool} onToolChange={tool => { setTransformTool(tool); transformToolsRef.current?.setTool(tool); }} />
             </> : null}
             {testMode ? <PlayTestReadouts moveX={moveXReadout} actorGuids={actorGuidsReadout} actorYs={actorYsReadout} /> : null}
-            {shouldShowPlayAudioUnlockHint({
-              queued: audioQueued,
-              unlocked: audioUnlocked,
-            }) ? (
-              <p
-                data-testid="play-audio-unlock-hint"
-                className="text-sm text-muted-foreground"
-              >
-                <SelectableText>{PLAY_AUDIO_UNLOCK_HINT}</SelectableText>
-              </p>
-            ) : null}
           </>
         }
+        audioHint={audioHint}
       />
       <canvas
         ref={canvasRef}

@@ -64,11 +64,11 @@ describe("exportProjectGameArtifact Scalability", () => {
     return { quality, shadows };
   }
 
-  it.each([["a package", false], ["a Preview Build", true]])("starts %s with the project's own values while they are on, else with this device's", async (_name, previewBuild) => {
+  it.each([["a package", false], ["a Preview Build", true]])("starts %s with the groups the project sets, and this device's others", async (_name, previewBuild) => {
     const deviceStart = { quality: device.quality, shadows: device.shadows };
     expect(await startsWith(null, previewBuild)).toMatchObject(deviceStart);
-    expect(await startsWith({ enabled: false, ...own }, previewBuild)).toMatchObject(deviceStart);
-    expect(await startsWith({ enabled: true, ...own }, previewBuild)).toMatchObject({ quality: own.quality, shadows: own.shadows });
+    expect(await startsWith({ quality: { water: own.quality.water } }, previewBuild)).toMatchObject({ ...deviceStart, quality: { ...device.quality, water: own.quality.water } });
+    expect(await startsWith(own, previewBuild)).toMatchObject({ quality: own.quality, shadows: own.shadows });
   });
 });
 

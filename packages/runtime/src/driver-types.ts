@@ -303,6 +303,8 @@ export interface RuntimeDriver {
   /** Start Game Instance during cooperative boot, with scene phases suspended. */
   beginPlayLoading(): boolean;
   finishPlayLoading(): void;
+  /** How far the host is through the matching deferred load's models, textures, shaders and first frame, 0 to 1. */
+  notifySceneLoadProgress(sceneAssetGuid: string, sceneLoadId: number, progress: number): void;
   /** Complete the matching deferred load after the host presents its ready frame. */
   notifySceneModelsReady(sceneAssetGuid: string, sceneLoadId: number): void;
   loadSceneStream(target: unknown, blocking?: boolean): Promise<void>;

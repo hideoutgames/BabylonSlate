@@ -161,6 +161,8 @@ export type PlaySourcePreparation = {
 };
 export type PlaySceneSourceLoader = (guid: string, options: {
   consumer: string; signal: AbortSignal;
+  /** The share of the Scene's files read so far, 0 to 1. */
+  onProgress?: (progress: number) => void;
 }) => Promise<PlaySourcePreparation & { scene: SerializedScene; /** The Scene's baked reverb field, if any. */ audioReverb: Uint8Array | null }>;
 export type PlayAssetSourceLoader = (guids: string[], options: {
   consumer: string; signal: AbortSignal; onProgress?: (progress: number) => void;

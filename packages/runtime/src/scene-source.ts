@@ -11,6 +11,8 @@ export type AcquireRuntimeScene = (assetGuid: string, options: {
   consumer: string;
   signal: AbortSignal;
   stream?: { actorGuid: string; streamLoadId: number };
+  /** How much of the Scene's files is read and prepared, 0 to 1, while the load runs. */
+  onProgress?: (progress: number) => void;
 }) => Promise<RuntimeSceneSource>;
 
 // Never reuse request identities on worker project switches.
@@ -23,10 +25,11 @@ export function createSceneSourceClient(send: (command: CommandMessage) => void)
     reject: (error: unknown) => void;
     release: () => void;
     prepared: () => void;
+    onProgress?: (progress: number) => void;
   }>();
   const owned = new Map<number, () => void>();
   let disposed = false;
-  const acquireScene: AcquireRuntimeScene = (assetGuid, { consumer, signal, stream }) => {
+  const acquireScene: AcquireRuntimeScene = (assetGuid, { consumer, signal, stream, onProgress }) => {
     if (disposed || signal.aborted) return Promise.reject(signal.reason ?? new Error("Scene source client is closed."));
     return new Promise((resolve, reject) => {
       const requestId = ++nextRequestId;
@@ -40,7 +43,7 @@ export function createSceneSourceClient(send: (command: CommandMessage) => void)
         send({ type: "sceneSourceReleased", requestId });
       };
       const abort = () => { release(); reject(signal.reason ?? new Error("Scene source loading was cancelled.")); };
-      pending.set(requestId, { resolve, reject, release, prepared: () => signal.removeEventListener("abort", abort) });
+      pending.set(requestId, { resolve, reject, release, prepared: () => signal.removeEventListener("abort", abort), onProgress });
       owned.set(requestId, release);
       signal.addEventListener("abort", abort, { once: true });
       send({ type: "sceneSourceRequested", requestId, assetGuid, consumer,
@@ -49,9 +52,10 @@ export function createSceneSourceClient(send: (command: CommandMessage) => void)
   };
   return {
     acquireScene,
-    receive(message: Extract<ControlMessage, { type: "sceneSourceResponse" }>): void {
+    receive(message: Extract<ControlMessage, { type: "sceneSourceResponse" | "sceneSourceProgress" }>): void {
       const request = pending.get(message.requestId);
       if (!request) return;
+      if (message.type === "sceneSourceProgress") { request.onProgress?.(message.progress); return; }
       pending.delete(message.requestId);
       if (message.error !== undefined || !message.scene) {
         request.release();
@@ -97,6 +101,9 @@ export function createSceneSourceHost(options: {
       void Promise.resolve().then(() => {
         request.controller.signal.throwIfAborted();
         return options.acquireScene(assetGuid, { consumer, signal: request.controller.signal,
+          onProgress: (progress) => {
+            if (!disposed && requests.get(requestId) === request && !request.source) options.send({ type: "sceneSourceProgress", requestId, progress });
+          },
           ...(command.streamActorGuid !== undefined && command.streamLoadId !== undefined
             ? { stream: { actorGuid: command.streamActorGuid, streamLoadId: command.streamLoadId } } : {}) });
       }).then((source) => {

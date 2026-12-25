@@ -53,6 +53,7 @@ import { actorTransformDiagnostics } from "../lib/actor-transform-diagnostics";
 import { asRecord } from "../lib/as-record";
 import { asContentRow, contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
 import { belongsToDocument } from "../lib/graph-diagnostics-scope";
+import { diagnosticSource } from "../lib/open-errors";
 import { PROJECT_FILES_GRAPH_ID, projectPathDiagnostics, projectRootFilePaths } from "../lib/project-path-diagnostics";
 import { runtimeValueContext } from "../lib/runtime-document-values";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
@@ -258,7 +259,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
         type: mainScene ? "Scene" : "SceneLayer", path: scenePath!, graphId: documentId,
         name: assetRegistry?.getByPath?.(scenePath!)?.header.name ?? doc?.ref.label ?? scenePath!, payload: scene,
       }, contentContext),
-    ], { replaces });
+    ], { replaces, settles: true });
   }, [activeDocumentId, assetRegistry, contentContext, doc?.ref.label, documentId, mainScene, modelDocuments, registryEpoch, sceneContent, sceneKind, scenePath, setDiagnostics]);
 
   // A 2D or 3D Timeline Clip asset: its Timeline Asset and its proxies' names, Classes and placement.
@@ -270,7 +271,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     // Its Timeline Asset, proxies and tracks, and its stored Enum values, as Play checks them.
     setDiagnostics(contentDiagnostics({
       type: clipKind === "timeline-clip-2d" ? "TimelineClip2D" : "TimelineClip3D", path: scenePath!, graphId: documentId, name, payload: sceneContent,
-    }, contentContext), { replaces: ownLiveCheckRow(documentId, scenePath!) });
+    }, contentContext), { replaces: ownLiveCheckRow(documentId, scenePath!), settles: true });
   }, [activeDocumentId, assetRegistry, clipKind, contentContext, documentId, registryEpoch, sceneContent, scenePath, setDiagnostics]);
 
   // Project files whose paths break on Windows (on disk already, or arriving from outside): every document's list
@@ -363,18 +364,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
       // Another asset's row (Play or Compile reported it here). A tap shows its
       // details; Open opens that asset at the node, as a Session Report row does.
       if (open) {
-        void openSessionSource({
-          severity: d.severity,
-          code: d.code,
-          message: d.message,
-          assetGuid: d.assetGuid || parseDocumentId(d.graphId)?.path,
-          graphId: d.graphId,
-          nodeId: d.nodeId,
-          bodyLine: d.bodyLine,
-          actorId: d.actorId,
-          componentId: d.componentId,
-          memberId: d.memberId,
-        });
+        void openSessionSource(diagnosticSource(d));
       } else {
         void focusDiagnosticNode(focusHost, d);
       }
