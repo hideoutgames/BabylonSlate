@@ -57,7 +57,7 @@ function copiedBytes(value: unknown, moved: ReadonlySet<unknown>, depth = 0): nu
 }
 
 /** The stack's frames, innermost first: V8 heads them with a line that says "Error", JavaScriptCore does not. */
-const stackLines = (): string[] => (new Error().stack ?? "").split("\n").map((line) => line.trim()).filter((line) => line && line !== "Error");
+const stackLines = (): string[] => (new Error().stack ?? "").split("\n").map((line) => line.trim()).filter((line) => line && !/^Error:?$/.test(line));
 
 /** The allocation's callers, innermost first, without the `own` frames of this file or the page's address. */
 function callers(own: number): string {

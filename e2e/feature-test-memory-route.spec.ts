@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import type { CDPSession, Page } from "@playwright/test";
 import { writeHeapSnapshot } from "./live-heap";
-import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { graphicsAdapter } from "./play-performance-fixture";
 import { setPreviewScene } from "./preview-parity";
 import { webContentMemory, type ProcessMemory } from "./process-memory";
@@ -126,6 +126,25 @@ const readPage = (page: Page): Promise<PageReading> =>
     };
   });
 
+/** Runs a console command in the game, not through the console panel, whose layout differs by device. */
+async function command(page: Page, line: string): Promise<void> {
+  const result = await page.evaluate((text) => (globalThis as unknown as {
+    __hapticPlayTest: { executeConsoleCommand(line: string): Promise<{ success: boolean; output: string }> };
+  }).__hapticPlayTest.executeConsoleCommand(text), line);
+  expect(result, line).toMatchObject({ success: true });
+}
+
+/**
+ * Has a thread collect its garbage where no page can ask for it: it allocates and drops untouched buffers, which the
+ * collector counts and the process's footprint does not, until the collector runs. What goes was garbage.
+ */
+const collectByAllocating = async (): Promise<void> => {
+  for (let index = 0; index < 96; index += 1) {
+    void new ArrayBuffer(64 * 1024 * 1024).byteLength;
+    if (index % 8 === 7) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+};
+
 /** One DevTools session per thread: the page's and, attached as each starts, its workers'. */
 async function watchHeaps(page: Page, cdp: CDPSession) {
   const workers = new Map<string, { sessionId: string; url: string }>();
@@ -206,7 +225,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   const adapter = await graphicsAdapter(page);
 
   const executable = playwright[browserName].executablePath();
-  const plays: Array<{ zone: string; readings: Reading[]; afterStop: Reading | null }> = [];
+  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; afterStop: Reading | null }> = [];
   const report = () => ({
     qualification: "Local observation of long Plays on this machine; compare runs of the same browser and build only. Heaps are read after a forced collection.",
     label: process.env.HAPTIC_PERF_LABEL ?? null,
@@ -228,13 +247,13 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
 
   /** One Play of the open scene, read every `everyMs` for `playMs`, and once more after Stop. */
   const measure = async (zone: string, playMs: number, everyMs: number, commands = COMMANDS) => {
-    const play: (typeof plays)[number] = { zone, readings: [], afterStop: null };
+    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, afterStop: null };
     plays.push(play);
     await clickPlayAndWaitForOverlay(page);
     await waitForPlayLoaded(page, 300_000);
     await expect.poll(async () => (await readPage(page)).ticks ?? -1, { timeout: 180_000 }).toBeGreaterThan(30);
-    await runConsoleCommand(page, `quality ${QUALITY}`);
-    for (const command of commands) await runConsoleCommand(page, command);
+    await command(page, `quality ${QUALITY}`);
+    for (const line of commands) await command(page, line);
     await page.waitForTimeout(WARMUP_MS);
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.first.heapsnapshot`);
     const startedAt = Date.now();
@@ -243,7 +262,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       await page.waitForTimeout(Math.max(0, startedAt + next - Date.now()));
       if (ALLOCATIONS_AFTER_MS !== null && !accounting && next >= ALLOCATIONS_AFTER_MS) {
         accounting = true;
-        await runConsoleCommand(page, "allocations on");
+        await command(page, "allocations on");
       }
       const reading = await read(startedAt);
       play.readings.push(reading);
@@ -251,6 +270,20 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       console.log(`[memory] ${zone} ${Math.round(reading.atMs / 1000)} s: ${reading.processes[0]?.footprintMb ?? "?"} MB, tick ${reading.ticks}, heaps ${JSON.stringify(reading.heaps)}`);
     }
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.last.heapsnapshot`);
+    if (accounting) await command(page, "allocations off");
+    // What each thread gives back tells garbage from memory held, and whose it is.
+    const footprint = () => webContentMemory(executable)[0]?.footprintMb ?? null;
+    play.collected.before = footprint();
+    for (const worker of page.workers()) {
+      await worker.evaluate(collectByAllocating);
+      await page.waitForTimeout(4_000);
+      play.collected[`after worker ${worker.url().replace(/^.*\//, "")}`] = footprint();
+    }
+    await page.evaluate(collectByAllocating);
+    await page.waitForTimeout(4_000);
+    play.collected["after page"] = footprint();
+    console.log(`[memory] ${zone} collected ${JSON.stringify(play.collected)}`);
+    save();
     await page.getByTestId("play-overlay-close").click();
     await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 120_000 });
     await page.waitForTimeout(15_000);
@@ -268,10 +301,10 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     : null;
   for (const zone of ZONES) {
     await expect(page.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 180_000 });
-    const command = zone.startsWith("=") ? zone.slice(1) : null;
-    await setPreviewScene(page, command ? source! : onlyZone(source!, zone), 180_000);
+    const line = zone.startsWith("=") ? zone.slice(1) : null;
+    await setPreviewScene(page, line ? source! : onlyZone(source!, zone), 180_000);
     await expect(page.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 180_000 });
-    await measure(zone, ZONE_MS, Math.min(EVERY_MS, ZONE_MS / 6), command ? [...COMMANDS, command] : COMMANDS);
+    await measure(zone, ZONE_MS, Math.min(EVERY_MS, ZONE_MS / 6), line ? [...COMMANDS, line] : COMMANDS);
   }
   const body = JSON.stringify(report(), null, 2);
   await testInfo.attach("feature-test-memory", { body, contentType: "application/json" });
