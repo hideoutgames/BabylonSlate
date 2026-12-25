@@ -43,7 +43,7 @@ function withUnsavedEncodeSettings(asset: IndexedAsset, payload: Record<string, 
 export async function retryTextureEncoding(
   host: RegistryHost,
   guid: string,
-  options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown>; guard?: EncodeJobGuard; background?: boolean; signal?: AbortSignal },
+  options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown>; guard?: EncodeJobGuard; background?: boolean; skip?: (path: string) => boolean; signal?: AbortSignal },
 ): Promise<boolean> {
   const asset = host.byGuid.get(guid);
   if (!asset || asset.header.type !== "Texture" || !host.encodeQueue()) {
@@ -78,9 +78,11 @@ export async function retryTextureEncoding(
   const chunkId = await textureEncodeChunkId(settings, usage);
   const queue = host.encodeQueue();
   if (!queue || options?.signal?.aborted) return false;
+  const loadSource = lazySourcePixels(host, guid, source.sha256);
+  const skipped = () => { const current = host.byGuid.get(guid); return current !== undefined && options?.skip?.(current.path) === true; };
   const outcome = queue.enqueue({
     assetGuid: guid,
-    loadSource: lazySourcePixels(host, guid, source.sha256),
+    loadSource: options?.skip ? async () => (skipped() ? null : loadSource()) : loadSource,
     mime: source.mime,
     settings,
     chunkId,
@@ -106,7 +108,7 @@ export async function retryTextureEncoding(
 
 /** Options of `AssetRegistry.requeueUncompressedTextures`. */
 export interface RequeueUncompressedOptions {
-  /** Leaves a Texture pending. */
+  /** Leaves a Texture pending. Asked when the pass reaches it and again when its encode is about to start. */
   skip?: (path: string) => boolean;
   /** Ends the pass, queueing nothing more. */
   signal?: AbortSignal;
@@ -125,7 +127,7 @@ export async function requeueUncompressedTextures(host: RegistryHost, { skip, si
     const state = asset.header.payload.compressionState;
     if (state === "pending") {
       try {
-        if (await host.retryTextureEncoding(header.guid, { background: true, signal })) count += 1;
+        if (await host.retryTextureEncoding(header.guid, { background: true, skip, signal })) count += 1;
       } catch (error) {
         // One Texture replaced on disk mid-pass must not stop the others;
         // the next rescan indexes the new file. Any other failure is real.

@@ -1055,11 +1055,12 @@ export class AssetRegistry {
    * gives way to any job. Resolves false when nothing was requested (including
    * that last case), true when the Texture is queued, running or about to be
    * committed for this request. A `background` request waits behind every
-   * other job (`EncodeJob.background`); an aborted `signal` queues nothing.
+   * other job (`EncodeJob.background`); `skip`, asked when the job starts, drops
+   * it unencoded; an aborted `signal` queues nothing.
    */
   retryTextureEncoding(
     guid: string,
-    options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown>; guard?: EncodeJobGuard; background?: boolean; signal?: AbortSignal },
+    options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown>; guard?: EncodeJobGuard; background?: boolean; skip?: (path: string) => boolean; signal?: AbortSignal },
   ): Promise<boolean> {
     return retryTextureEncoding(this.host, guid, options);
   }
