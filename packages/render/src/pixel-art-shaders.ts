@@ -39,13 +39,16 @@ export const PIXEL_ART_OUTLINE_REACH = 4;
  * 2. Color. Only the surface's samples vote. A sample's group is every sample of its plane with its color, with a soft
  *    edge (`vote.xy`), and the group's color is their weighted mean: a gradient gives one calm color and a flat color
  *    stays exactly itself. The largest group wins.
- * 3. No majority. A group that holds less than `vote.w` of its surface fades towards the surface's mean, reaching it
- *    at `vote.z`: a distant texture, where every sample is another texel, is drawn as its average instead of boiling.
- * 4. Memory. The last picture's color for this game pixel wins against the largest group where a group would draw that
- *    color now (`memory.x`) and nearly ties (`memory.yz`). What is drawn is always this frame's group, never the
- *    remembered color, so nothing ghosts and a cut needs no reset. Each frame's choice is the best of the groups that
- *    match the last one, which include the last choice: an unchanged view can only move towards a better group and
- *    stops within a few frames, after which every frame repeats the last one exactly.
+ * 3. No majority. Where a surface's largest group holds less than `vote.w` of it, every group of that surface fades
+ *    towards the surface's mean, reaching it at `vote.z`: a distant texture, where every sample is another texel, is
+ *    drawn as its average instead of boiling. The fade is the surface's, not a group's, so two colors that share a
+ *    block about evenly both stay themselves.
+ * 4. Memory. The last picture's color for this game pixel wins against the largest group where a group that nearly
+ *    ties (`memory.yz`) could draw that color now: it lies within `memory.x` of the line from the group's mean to its
+ *    surface's, on which everything the group draws lies. What is drawn is always this frame's group, never the
+ *    remembered color, so nothing ghosts and a cut needs no reset. Each frame's choice is the largest of the groups
+ *    that match the last picture, which include the last choice: an unchanged view can only move to a larger group
+ *    and stops within a few frames, after which every frame repeats the last one exactly.
  *
  * Alpha holds which sample of the block stood for the choice (`index / 255`), for the outline to read its object from.
  */
@@ -127,12 +130,13 @@ void main(void) {
   float support[COUNT];
   float score[COUNT];
   float alike[COUNT];
-  vec3 drawn[COUNT];
+  vec3 mean[COUNT];
+  vec3 whole[COUNT];
   int members[COUNT];
   for (int i = 0; i < COUNT; ++i) {
     vec2 here = vec2(float(i - (i / N) * N), float(i / N));
     float on = 0.0, behind = 0.0, like = 0.0;
-    vec3 whole = vec3(0.0), group = vec3(0.0);
+    vec3 surface = vec3(0.0), group = vec3(0.0);
     int mask = 0;
     for (int j = 0; j < COUNT; ++j) {
       vec2 step = vec2(float(j - (j / N) * N), float(j / N)) - here;
@@ -141,7 +145,7 @@ void main(void) {
         float weight = pixelArtWeight(color[i], color[j]);
         mask |= 1 << j;
         on += 1.0;
-        whole += color[j];
+        surface += color[j];
         like += weight;
         group += weight * color[j];
       } else if (off * nearer > 0.0) behind += 1.0;
@@ -150,29 +154,33 @@ void main(void) {
     score[i] = on + memory.w * behind;
     alike[i] = like;
     members[i] = mask;
-    // The color this sample's group would draw: its mean, faded to its surface's where it holds too little of it.
-    drawn[i] = mix(whole / on, group / like, smoothstep(vote.z, vote.w, like / on));
+    mean[i] = group / like;
+    whole[i] = surface / on;
+  }
+  // The largest group on each sample's surface: by its share the surface's colors stay themselves or fade to its mean.
+  float largest[COUNT];
+  for (int i = 0; i < COUNT; ++i) {
+    float most = alike[i];
+    for (int j = 0; j < COUNT; ++j) if ((members[i] & (1 << j)) != 0) most = max(most, alike[j]);
+    largest[i] = most;
   }
   int seed = 0;
   for (int i = 1; i < COUNT; ++i) if (score[i] > score[seed]) seed = i;
   int chosen = seed;
   for (int j = 0; j < COUNT; ++j) if ((members[seed] & (1 << j)) != 0 && alike[j] > alike[chosen]) chosen = j;
-  // The last picture's color, where a group that nearly ties would draw it now: the best such group.
+  // The last picture's color, where a group that nearly ties could draw it now: the largest such group.
   vec3 last = texelFetch(historySampler, ivec2(gl_FragCoord.xy), 0).rgb;
   int kept = -1;
   for (int i = 0; i < COUNT; ++i) {
-    vec3 off = drawn[i] - last;
+    vec3 span = mean[i] - whole[i];
+    vec3 off = last - whole[i] - span * clamp(dot(last - whole[i], span) / max(dot(span, span), 1e-8), 0.0, 1.0);
     if (dot(off, off) > memory.x * memory.x || (kept >= 0 && alike[i] <= alike[kept])) continue;
-    if (i != chosen) {
-      if (score[i] < score[seed] - memory.y) continue;
-      float most = alike[i];
-      for (int j = 0; j < COUNT; ++j) if ((members[i] & (1 << j)) != 0) most = max(most, alike[j]);
-      if (alike[i] < most - memory.z * support[i]) continue;
-    }
+    if (i != chosen && (score[i] < score[seed] - memory.y || alike[i] < largest[i] - memory.z * support[i])) continue;
     kept = i;
   }
   if (kept >= 0) chosen = kept;
-  gl_FragColor = vec4(drawn[chosen], float(chosen) / 255.0);
+  vec3 drawn = mix(whole[chosen], mean[chosen], smoothstep(vote.z, vote.w, largest[chosen] / support[chosen]));
+  gl_FragColor = vec4(drawn, float(chosen) / 255.0);
 #endif
 }
 `;

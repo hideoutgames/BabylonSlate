@@ -32,10 +32,10 @@ const RESOLVE_TUNING = {
   /** A group's weight falls from 1 to 0 between these color distances (RGB, 0 to 1 a channel). */
   colorNear: 0.04,
   colorFar: 0.1,
-  /** A group fades to its surface's mean between these shares of the surface. */
+  /** A surface's groups fade to its mean while its largest holds between these shares of it. */
   majorityLow: 0.3,
   majorityHigh: 0.55,
-  /** The last picture's color counts as a group's within this color distance. */
+  /** The last picture's color counts as one a group could draw within this color distance. */
   memoryColor: 0.03,
   /** A remembered surface may trail the largest by this share of the block. */
   memorySurface: 0.15,

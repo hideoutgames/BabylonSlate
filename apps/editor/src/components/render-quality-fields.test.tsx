@@ -101,6 +101,21 @@ it("keeps a manually matched tier Custom through saved normalization until expli
   expect(selected("Textures Quality")).toBe("Ultra");
 });
 
+it("sets how many samples a Pixel Art game pixel is chosen from with the device's Resolution level, and by hand within 2 to 4", async () => {
+  render(<Fields />);
+  const samples = () => screen.getByLabelText<HTMLInputElement>("Pixel Art Samples").value;
+  expect(samples()).toBe("3");
+  await select("Resolution Quality", "Low");
+  expect(samples()).toBe("2");
+  await select("Resolution Quality", "Ultra");
+  expect(samples()).toBe("4");
+  fireEvent.change(screen.getByLabelText("Pixel Art Samples"), { target: { value: "3" } });
+  expect(selected("Resolution Quality")).toBe("Custom");
+  fireEvent.change(screen.getByLabelText("Pixel Art Samples"), { target: { value: "9" } });
+  fireEvent.blur(screen.getByLabelText("Pixel Art Samples"));
+  expect(samples()).toBe("4");
+});
+
 it("separates local illumination cost from shadow budgeting", async () => {
   render(<Fields />);
   await select("Lighting Quality", "Low");

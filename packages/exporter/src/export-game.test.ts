@@ -9,6 +9,7 @@ import {
   DEFAULT_RENDER_PROJECT_SETTINGS,
   defaultScalabilitySettings,
   normalizeCelShadingSettings,
+  normalizePixelArtSettings,
   normalizeShadowSettings,
   normalizeRenderingQuality,
   normalizeFocusNavigationSettings,
@@ -327,6 +328,8 @@ describe("exportGame", () => {
     const quality = normalizeRenderingQuality({
       textures: { anisotropy: 8 },
     });
+    // The exported game draws Pixel Art as the project set it.
+    const pixelArt = normalizePixelArtSettings({ enabled: true, height: 180, outlinesEnabled: true, outlineWidth: 2 });
     const result = await exportGame({
       platform: "web",
       bundleDebugger: false,
@@ -336,6 +339,7 @@ describe("exportGame", () => {
         mode: "cel",
         environmentLighting: { enabled: false, intensity: 2, rotationYDegrees: 45, celStrength: 0.5 },
         cel,
+        pixelArt,
         shadows,
         quality,
         customResolution: true,
@@ -367,6 +371,7 @@ describe("exportGame", () => {
       occlusionCulling: true,
       environmentLighting: { enabled: false, intensity: 2, rotationYDegrees: 45, celStrength: 0.5 },
       cel,
+      pixelArt,
       shadows,
       quality,
       customResolution: true,

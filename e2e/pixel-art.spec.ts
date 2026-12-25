@@ -152,6 +152,7 @@ test("writes its pictures and numbers", async ({ page }) => {
     ["fade sooner", { majorityLow: 0.45, majorityHigh: 0.7 }],
     ["no preference for the nearer surface", { nearer: 0 }],
     ["more preference for the nearer surface", { nearer: 0.6 }],
+    ["memory holds half as long", { memorySurface: 0.075, memoryGroup: 0.1 }],
     ["memory holds twice as long", { memorySurface: 0.3, memoryGroup: 0.4 }],
     ["tighter color groups", { colorNear: 0.02, colorFar: 0.05 }],
     ["wider color groups", { colorNear: 0.08, colorFar: 0.2 }],
