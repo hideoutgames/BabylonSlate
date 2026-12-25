@@ -1212,13 +1212,19 @@ export function formatFeatureTestCheckReport(report: FeatureTestCheckReport, env
 const MAX_TRAIL_LINES = 24;
 /** An event this long before the last sign of life is no cause of the stop: the page ran on after it. */
 const CAUSE_WINDOW_MS = 15_000;
+const NOTHING_RECORDED = "nothing recorded";
 
 /** The "Did not finish" line: the step it reached and, from its page's trail, the most specific cause recorded. */
 function unfinishedLine(report: FeatureTestCheckReport): string {
   const unfinished = report.unfinished!;
   const session = unfinished.page ? report.stoppedSessions?.find((entry) => entry.page === unfinished.page) : undefined;
+  if (unfinished.stoppedBy) {
+    // What the shell knows is what ended the page; the trail may still say what led to it.
+    const recorded = session ? stopCause(session) : NOTHING_RECORDED;
+    return `Did not finish: the app stopped while ${unfinished.step}: ${unfinished.stoppedBy}${recorded.startsWith(NOTHING_RECORDED) ? "" : `; recorded before it: ${recorded}`}.`;
+  }
   if (!session) return `Did not finish: the app stopped (a crash or reload) while ${unfinished.step}; its page left no trail to say why.`;
-  return `Did not finish: the app stopped while ${unfinished.step}: ${unfinished.stoppedBy ?? stopCause(session)}.`;
+  return `Did not finish: the app stopped while ${unfinished.step}: ${stopCause(session)}.`;
 }
 
 /** Whether a trail ended with the page's being hidden or closed in the ordinary way. */
@@ -1270,7 +1276,7 @@ export function stopCause(session: FeatureTestStoppedSession): string {
   if (last === "page: hidden") return "the page was put away (hidden) and did not come back";
   // A hang the page came back from is no stop; one shortly before the end tells what the page went through.
   const stall = lastEvents.findLast((event) => event.kind === "stall");
-  return `nothing recorded: the system stopped the page (no error, reload, close or hide was recorded before it; a WebKit content process killed for memory, or a crash, looks like this)${stall ? `; it had hung shortly before (${stall.detail}${before(stall.at)})` : ""}`;
+  return `${NOTHING_RECORDED}: the system stopped the page (no error, reload, close or hide was recorded before it; a WebKit content process killed for memory, or a crash, looks like this)${stall ? `; it had hung shortly before (${stall.detail}${before(stall.at)})` : ""}`;
 }
 
 /** An event as a stopped session lists it, with how often and since when it repeated. */

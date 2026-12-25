@@ -837,6 +837,17 @@ describe("device state and Soak in the report", () => {
     expect(lines({ ...checked({}, {}), unfinished: { step: "x", resources } }).at(-1)).toContain("thermal serious, low power on");
   });
 
+  it("puts what the shell knows stopped a check first, with what its trail recorded before it", () => {
+    const text = (events: { at: number; first: number; kind: string; detail: string; count: number }[]) => lines({
+      ...checked({}, {}),
+      unfinished: { step: "main: soaking", resources: [], page: "p", stoppedBy: "the system terminated the web content process" },
+      stoppedSessions: [{ page: "p", lastAliveAt: 100_000, marks: [{ at: 1, stage: "app: started" }], events }],
+    }).find((line) => line.startsWith("Did not finish"));
+    expect(text([])).toBe("Did not finish: the app stopped while main: soaking: the system terminated the web content process.");
+    expect(text([{ at: 99_000, first: 99_000, kind: "context lost", detail: "play", count: 1 }]))
+      .toBe("Did not finish: the app stopped while main: soaking: the system terminated the web content process; recorded before it: the WebGL context was lost (play), 1.0 s before the last sign of life.");
+  });
+
   it("says how an automated run waited for the device to cool", () => {
     const wait = { target: "nominal", waitedMs: 130_000, startedAt: "serious", endedAt: "fair", outcome: "timed-out" } as const;
     expect(lines(checked({ automation: { id: "run-1", project: "created", hidden: [], thermalWait: wait } }, {})))
