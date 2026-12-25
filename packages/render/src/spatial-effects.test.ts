@@ -32,7 +32,7 @@ function spatialChain(effects: Partial<typeof DEFAULT_RENDER_EFFECTS>, mode = Ca
     textureHalfFloatRender: true, textureFloatRender: true, texelFetch: true,
   });
   const scene = new Scene(engine);
-  setSceneReflectiveMaterials(scene, true);
+  setSceneReflectiveMaterials(scene);
   const camera = new FreeCamera("camera", new Vector3(0, 2, -6), scene);
   camera.mode = mode;
   updateSceneRenderingSettings(scene, {

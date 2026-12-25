@@ -114,10 +114,7 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
 
   constructor(...args: ConstructorParameters<typeof LightNeutralGeometryRendererTask>) {
     super(...args);
-    this.objectRenderer.onFinishRenderingObservable.add(() => {
-      this.endBias?.();
-      this.discardDepth();
-    });
+    this.objectRenderer.onFinishRenderingObservable.add(() => this.discardDepth());
   }
 
   override record(...args: Parameters<FrameGraphGeometryRendererTask["record"]>): FrameGraphRenderPass {
@@ -157,10 +154,13 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
     }
     // The seed's full-screen draw and the depth clear leave their own depth states: the meshes draw with the pass's.
     if (this.seed || this.clearsDepth) context.setDepthStates(this.depthTest && depthEnabled, this.depthWrite && depthEnabled);
-    // A pass that failed before it finished may have left its bias.
-    this.endBias?.();
     if (this.seed && this.seededBias) this.endBias = biasMaterialDraws(engine, this.seededBias, () => { this.endBias = undefined; });
     return layouts._colorAttachmentsLayout;
+  }
+
+  /** A draw that throws ends the graph's frame, and another view may draw before this pass runs again: its bias goes with it. */
+  override _execute(): void {
+    try { super._execute(); } finally { this.endBias?.(); }
   }
 
   /** Discards the depth attachment (`discardsDepth`) while the pass's target is still bound, after its draws. */

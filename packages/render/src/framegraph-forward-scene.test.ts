@@ -65,7 +65,8 @@ import {
   setSceneFsrOutputDebug,
   updateSceneRenderingSettings,
 } from "./render-settings";
-import { followReflectiveParameters, noteReflectiveMaterial } from "./reflective-materials";
+import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
+import { followReflectiveParameters, noteReflectiveMaterial, refreshReflection } from "./reflective-materials";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
 import { managedRenderReservations } from "./managed-render-resources";
 import { setSceneWorldDebug } from "./world-debug";
@@ -2508,6 +2509,22 @@ it.each([
   graph.dispose();
 });
 
+it("takes the seeded pass's depth offset off the engine when one of its draws throws", async () => {
+  const { engine, camera, graph } = await fogHost(REFLECTIONS, undefined, (scene) => { addMirror(scene); }, { seedsFromSceneDepth: true });
+  const setState = engine.setState;
+  let inPass = false, thrown = false;
+  spatialGeometry(graph).onBeforeTaskExecute.add(() => { inPass = true; });
+  const draw = engine.drawElementsType.bind(engine);
+  vi.spyOn(engine, "drawElementsType").mockImplementation((...args) => {
+    if (inPass && engine.setState !== setState) { thrown = true; throw new Error("lost draw"); }
+    draw(...args);
+  });
+  try { graph.render(camera); } catch { /* However the view reports it. */ }
+  expect(thrown).toBe(true);
+  expect(engine.setState).toBe(setState);
+  graph.dispose();
+});
+
 it.each([
   ["with Screen-Space Shadows, which the objects read", true, true],
   ["in the editor's viewport, whose depth holds its helpers", false, false],
@@ -2604,6 +2621,27 @@ it.each([
   graph.dispose();
 });
 
+it.each([
+  ["Scene Linear", SCENE_LINEAR, true],
+  ["Display Space, whose compose fogs the colour before bloom", {}, false],
+] as const)("takes bloom's highlights from the fogged colour under %s, and reads no fog of an idle march", async (_name, pipeline, applies) => {
+  const { camera, graph, skipped } = await fogHost({ ...pipeline, bloom: { ...DEFAULT_RENDER_EFFECTS.bloom, enabled: true, threshold: 0.5 } });
+  const { effectsGraph } = graph as unknown as { effectsGraph: { tasks: FrameGraphTask[] } };
+  const bloom = effectsGraph.tasks.find((task) => task instanceof FrameGraphBloomBlurTask) as FrameGraphBloomBlurTask;
+  const extract = bloom.effects[0]!;
+  const active = vi.spyOn(extract, "setFloat"), bound = vi.spyOn(extract, "_bindTexture");
+  const fogged = () => {
+    active.mockClear();
+    skipped();
+    return active.mock.calls.filter(([name]) => name === "fogActive").map(([, value]) => value);
+  };
+  expect(fogged()).toEqual(applies ? [1] : []);
+  expect(bound.mock.calls.some(([name]) => name === "fogSampler")).toBe(applies);
+  camera.rotation.y = Math.PI;
+  expect(fogged()).toEqual(applies ? [0] : []);
+  graph.dispose();
+});
+
 it("leaves out in the Display Color pass the terms of what idles this frame", async () => {
   let mirror!: Mesh;
   const { camera, graph, skipped } = await fogHost({ ...SCENE_LINEAR, ...AMBIENT_OCCLUSION, ...REFLECTIONS }, undefined,
@@ -2638,6 +2676,7 @@ it("traces reflections from the very frame a script raises Metallic, and compile
   expect(skipped()).toEqual(REFLECTION_TASKS);
   expect(drawn()).toEqual(["blended"]);
   metallic = 0.6;
+  refreshReflection(mirror.material!);
   const compile = vi.spyOn(engine, "createEffect");
   expect(skipped()).toEqual([]);
   expect(drawn()).toEqual(["blended", "mirror"]);

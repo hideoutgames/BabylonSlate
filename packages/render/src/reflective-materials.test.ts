@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -11,7 +11,7 @@ import {
 import { engineDefaultMaterialDocument } from "./default-material";
 import { compileMaterialPlan, copyCompiledMaterial } from "./material-compiler";
 import { sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
-import { couldReflect, mayReflectNow, noteReflectiveMaterial, planCouldReflect, REFLECTIVE_RELEASE_MS } from "./reflective-materials";
+import { anyReflectsNow, couldReflect, followReflectiveParameters, mayReflectNow, noteReflectiveMaterial, planCouldReflect, refreshReflection } from "./reflective-materials";
 
 type Wire = { type: string; properties?: Record<string, unknown> };
 
@@ -84,7 +84,6 @@ describe("a Scene's reflective Materials", () => {
   let engine: NullEngine, scene: Scene;
   const planned = () => sceneRenderingSettings(scene).effectsPlan?.reflections != null;
   beforeEach(() => {
-    vi.useFakeTimers();
     engine = new NullEngine();
     scene = new Scene(engine);
     updateSceneRenderingSettings(scene, { effects: { ...DEFAULT_RENDER_EFFECTS, reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } } });
@@ -92,7 +91,6 @@ describe("a Scene's reflective Materials", () => {
   afterEach(() => {
     scene.dispose();
     engine.dispose();
-    vi.useRealTimers();
   });
   const compile = (doc: MaterialDocument) => {
     const compiled = compileMaterialPlan(planOf(doc), { scene, name: "compiled" });
@@ -100,34 +98,17 @@ describe("a Scene's reflective Materials", () => {
     return compiled.material;
   };
 
-  it("plans reflections from the first Material compiled that could reflect until some time after the last is gone", () => {
+  it("plans reflections from the first Material compiled that could reflect, and keeps them once it is gone", () => {
     compile(surface({ metallic: 0 }));
     expect(planned()).toBe(false);
     const metal = compile(surface({ metallic: 1 }));
     expect(planned()).toBe(true);
-    const parameter = compile(surface({}, { metallic: { type: "param.float", properties: { name: "Metallic", value: [0] } } }));
+    // An actor with a metal of its own that comes and goes prepares its view once, not at every spawn.
+    const key = sceneRenderingSettings(scene).effectsKey;
     metal.dispose();
-    vi.advanceTimersByTime(REFLECTIVE_RELEASE_MS * 2);
-    expect(planned()).toBe(true);
-    parameter.dispose();
-    vi.advanceTimersByTime(REFLECTIVE_RELEASE_MS - 1);
-    expect(planned()).toBe(true);
-    vi.advanceTimersByTime(1);
-    expect(planned()).toBe(false);
-  });
-
-  it("keeps the plan through a despawn and respawn of the one actor whose Material reflects", () => {
-    const changes: string[] = [sceneRenderingSettings(scene).effectsKey];
-    const note = () => { const key = sceneRenderingSettings(scene).effectsKey; if (changes.at(-1) !== key) changes.push(key); };
-    for (let spawn = 0; spawn < 4; spawn++) {
-      const metal = compile(surface({ metallic: 1 }));
-      note();
-      vi.advanceTimersByTime(REFLECTIVE_RELEASE_MS / 2);
-      metal.dispose();
-      vi.advanceTimersByTime(REFLECTIVE_RELEASE_MS / 2);
-      note();
-    }
-    expect(changes).toHaveLength(2);
+    expect(sceneRenderingSettings(scene).effectsKey).toBe(key);
+    compile(surface({ metallic: 1 }));
+    expect(sceneRenderingSettings(scene).effectsKey).toBe(key);
   });
 
   it("follows a plain Metallic parameter: it may reflect only while the parameter holds more than 0", () => {
@@ -158,15 +139,26 @@ describe("a Scene's reflective Materials", () => {
     expect(mayReflectNow(compiled(importedMetallic(1)).mesh)).toBe(true);
   });
 
-  it("leaves no wait behind when the Scene goes", () => {
+  it("finds no mesh that reflects once every such Material is gone or holds a parameter that does not", () => {
+    const mesh = MeshBuilder.CreateBox("box", {}, scene);
     const metal = new StandardMaterial("metal", scene);
+    let metallic = 1;
     noteReflectiveMaterial(metal);
-    const waits = vi.spyOn(globalThis, "setTimeout");
+    followReflectiveParameters(metal, planOf(surface({}, { metallic: { type: "param.float", properties: { name: "Metallic", value: [1] } } })),
+      () => ({ kind: "float", value: metallic }));
+    expect(anyReflectsNow(scene, [mesh])).toBe(false);
+    mesh.material = metal;
+    expect(anyReflectsNow(scene, [mesh])).toBe(true);
+    metallic = 0;
+    refreshReflection(metal);
+    expect(anyReflectsNow(scene, [mesh])).toBe(false);
+    metallic = 1;
+    refreshReflection(metal);
+    // Disposed, it leaves the count at none, and a late write brings nothing back.
     metal.dispose();
-    const wait = waits.mock.results[waits.mock.calls.findIndex(([, delay]) => delay === REFLECTIVE_RELEASE_MS)]!.value as unknown;
-    const cleared = vi.spyOn(globalThis, "clearTimeout");
-    scene.dispose();
-    expect(cleared).toHaveBeenCalledWith(wait);
+    refreshReflection(metal);
+    mesh.material = new StandardMaterial("plain", scene);
+    expect(anyReflectsNow(scene, [mesh])).toBe(false);
   });
 
   it("knows a mesh by any Material it draws with, and one without a Material as the default's", () => {

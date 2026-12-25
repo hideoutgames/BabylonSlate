@@ -75,7 +75,7 @@ import { retainEnvironmentSample } from "./environment-lighting";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
-import { followReflectiveParameters, noteReflectiveMaterial, planCouldReflect } from "./reflective-materials";
+import { followReflectiveParameters, noteReflectiveMaterial, planCouldReflect, refreshReflection } from "./reflective-materials";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
 import {
   hasInPlaceShadowCutout, hasStaticShadowCutout, registerCacheableShadowMaterial, registerInPlaceShadowCutout, registerStaticShadowCutout,
@@ -1640,11 +1640,13 @@ function registerSurfaceVariants(
   return {
     setParameter: (name: string, value: MaterialParameterValue): boolean => {
       if (!parameters.setParameter(name, value)) return false;
+      refreshReflection(material);
       for (const { made } of variants.values()) made.compiled.setParameter(name, value);
       return true;
     },
     resetParameter: (name: string): boolean => {
       if (!parameters.resetParameter(name)) return false;
+      refreshReflection(material);
       const value = parameters.getParameter(name);
       if (value) for (const { made } of variants.values()) made.compiled.setParameter(name, value);
       return true;

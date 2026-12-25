@@ -100,6 +100,8 @@ export interface SpatialComposition {
   sceneDepth?: string;
   /** Stage outputs it samples, bilinear: sampler name to stage index. */
   reads: Record<string, number>;
+  /** With volumetric lighting: whether its march ran this frame, else its target (`fogSampler`) holds nothing to read. */
+  fogRuns?: () => boolean;
   bind(effect: Effect): void;
 }
 
@@ -586,6 +588,7 @@ export function createSpatialStages(
       geometry: composeSamplers,
       sceneDepth: composeSceneDepth,
       reads,
+      ...(volume ? { fogRuns: () => !marchIdle } : {}),
       bind: (effect) => { for (const bind of composeBinds) bind(effect); },
     };
     if (composition && from.composeInto) from.composeInto(composition);

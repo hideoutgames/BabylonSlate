@@ -102,7 +102,7 @@ type SceneRendering = {
   effectsEnabled: boolean;
   /** Local components request the shared fog pass without changing project settings. */
   fogVolumesPresent: boolean;
-  /** A loaded Material could show a reflection (`reflective-materials.ts`): without one the plan leaves reflections out. */
+  /** A Material that could show a reflection has loaded (`reflective-materials.ts`): until one does, the plan leaves reflections out. */
   reflectiveMaterials: boolean;
   /** Comparisons only (`drawWholeSpatialGeometry`, `composeSpatialEffectsApart`, `displayColorHalfFloat`): what the view draws the longer way. */
   comparisons: ReadonlySet<SceneEffectsComparison>;
@@ -470,14 +470,14 @@ export function setSceneFogVolumesPresent(scene: Scene, present: boolean): void 
 }
 
 /**
- * Whether a loaded Material could show a reflection. It decides whether the plan holds Real-Time Reflections, so a
- * change replans as Fog Volume presence does; `effectsKey` stays while the project or tier has them off.
+ * A Material that could show a reflection has loaded: from now on, until the Scene is disposed, the plan holds
+ * Real-Time Reflections. It replans as Fog Volume presence does; `effectsKey` stays while the project or tier has them off.
  */
-export function setSceneReflectiveMaterials(scene: Scene, present: boolean): void {
+export function setSceneReflectiveMaterials(scene: Scene): void {
   if (scene.isDisposed) return;
   const state = sceneRenderingSettings(scene);
-  if (state.reflectiveMaterials === present) return;
-  state.reflectiveMaterials = present;
+  if (state.reflectiveMaterials) return;
+  state.reflectiveMaterials = true;
   replanSceneEffects(state);
 }
 

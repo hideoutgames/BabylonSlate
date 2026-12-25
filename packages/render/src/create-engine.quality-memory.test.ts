@@ -108,7 +108,7 @@ describe("Play quality changes", () => {
     });
     handles.push(play);
     // The Feature Test main scene has metals: its plan holds Real-Time Reflections.
-    setSceneReflectiveMaterials(play.scene, true);
+    setSceneReflectiveMaterials(play.scene);
     const scene = createDefaultScene();
     if (postProcess) scene.settings.postProcessStack = POST_STACK;
     play.loadScene(scene, { sceneAssetGuid: "scene" });

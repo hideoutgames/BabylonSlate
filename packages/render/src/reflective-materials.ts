@@ -9,7 +9,7 @@ import { setSceneReflectiveMaterials } from "./render-settings";
 /*
  * Which Materials can show a Real-Time Reflection. The trace and the compose leave a pixel alone whose reflectance is
  * at most 0.04 (Babylon's threshold), and a non-metal of the default Specular, 0.5, writes just under it. So only a
- * metal or a higher Specular reflects: the Scene plans reflections while a Material that ever could is loaded
+ * metal or a higher Specular reflects: the Scene plans reflections once a Material that ever could has loaded
  * (`SceneEffectsInputs`), the trace idles while no mesh in view does now, and a geometry pass seeded from the scene's
  * depth draws these alone.
  */
@@ -47,52 +47,48 @@ function couldPass(plan: Pick<MaterialBuildPlan, "outputs" | "operations">): boo
   return highest(plan.outputs.metallic, 0) > 0 || highest(plan.outputs.specular, THRESHOLD_SPECULAR) > THRESHOLD_SPECULAR;
 }
 
-/**
- * How long a Scene keeps planning reflections once its last reflective Material is gone, in milliseconds. A plan change
- * builds the view's graph again, so an actor with a Material copy of its own that despawns and spawns again would
- * otherwise rebuild it each time.
- */
-export const REFLECTIVE_RELEASE_MS = 10_000;
+/** What a Material that may ever reflect does with its parameters' values now; `ask` answers it anew after a write. */
+type Reflection = { now: boolean; ask?: () => boolean; readonly scene: Scene };
+/** Kept on the Material itself: a frame asks it of every mesh in view. */
+const REFLECTION = Symbol("hapticReflection");
+type ReflectiveMaterial = Material & { [REFLECTION]?: Reflection };
+/** How many loaded Materials of a Scene reflect now: at 0 no view asks its meshes. */
+const reflectingNow = new WeakMap<Scene, number>();
 
-const reflective = new WeakSet<Material>();
-/** The loaded reflective Materials of each Scene, and the wait after the last one went. */
-type SceneReflective = { readonly loaded: Set<Material>; release?: ReturnType<typeof setTimeout> };
-const scenes = new WeakMap<Scene, SceneReflective>();
-
-function followScene(scene: Scene): SceneReflective {
-  const state: SceneReflective = { loaded: new Set() };
-  scenes.set(scene, state);
-  scene.onDisposeObservable.addOnce(() => { clearTimeout(state.release); scenes.delete(scene); });
-  return state;
+function setNow(reflection: Reflection, now: boolean): void {
+  if (reflection.now === now) return;
+  reflection.now = now;
+  reflectingNow.set(reflection.scene, (reflectingNow.get(reflection.scene) ?? 0) + (now ? 1 : -1));
 }
 
-/** Declares, as `material` is made, that what it draws may reflect (`planCouldReflect`), until it is disposed. */
+/**
+ * Declares, as `material` is made, that what it draws may reflect (`planCouldReflect`). Its Scene plans reflections from
+ * the first one on, for good: planned and idle they cost no frame time, while dropping them with the last such Material
+ * would build the view's graph again each time an actor with one comes and goes.
+ */
 export function noteReflectiveMaterial(material: Material): void {
-  if (reflective.has(material)) return;
-  reflective.add(material);
+  if ((material as ReflectiveMaterial)[REFLECTION]) return;
   const scene = material.getScene();
-  const state = scenes.get(scene) ?? followScene(scene);
-  state.loaded.add(material);
-  clearTimeout(state.release);
-  setSceneReflectiveMaterials(scene, true);
+  const reflection: Reflection = { now: false, scene };
+  (material as ReflectiveMaterial)[REFLECTION] = reflection;
+  setNow(reflection, true);
+  setSceneReflectiveMaterials(scene);
   material.onDisposeObservable.addOnce(() => {
-    state.loaded.delete(material);
-    if (state.loaded.size > 0 || scene.isDisposed || scenes.get(scene) !== state) return;
-    state.release = setTimeout(() => setSceneReflectiveMaterials(scene, false), REFLECTIVE_RELEASE_MS);
+    reflection.ask = undefined;
+    setNow(reflection, false);
   });
 }
 
-/** Whether a reflective Material reflects by its parameters' values now; one without an entry always may. */
-const reflectsNow = new WeakMap<Material, () => boolean>();
-
 /**
- * Where only plain parameters decide whether `material` reflects (a Metallic parameter at 0), has `reflects` ask what
- * they hold, `read` each time: the trace then idles until a script raises one, and runs in the frame it does.
+ * Where only plain parameters decide whether `material` reflects (a Metallic parameter at 0), it reflects while `read`
+ * gives one that does. Its owner calls `refreshReflection` after each write: the trace idles until a script raises one,
+ * and runs in the frame it does.
  */
 export function followReflectiveParameters(
   material: Material, plan: Pick<MaterialBuildPlan, "outputs" | "operations">, read: (name: string) => MaterialParameterValue | null,
 ): void {
-  if (!reflective.has(material)) return;
+  const reflection = (material as ReflectiveMaterial)[REFLECTION];
+  if (!reflection) return;
   /** The parameter wired straight to `pin`, null where the pin is a constant, undefined for anything else. */
   const parameter = (pin: string): string | null | undefined => {
     const operand = plan.outputs[pin];
@@ -114,25 +110,35 @@ export function followReflectiveParameters(
     const value = read(name);
     return value?.kind !== "float" || !(value.value <= limit);
   };
-  reflectsNow.set(material, () => above(metallic, 0) || above(specular, THRESHOLD_SPECULAR));
+  reflection.ask = () => above(metallic, 0) || above(specular, THRESHOLD_SPECULAR);
+  refreshReflection(material);
 }
 
-/** Whether any Material `mesh` draws with passes `test`; one with none draws the default, which never reflects. */
-function drawsWith(mesh: AbstractMesh, test: (material: Material) => boolean): boolean {
-  const material = mesh.material;
+/** Has `material` answer anew whether it reflects, after a write to its parameters. */
+export function refreshReflection(material: Material): void {
+  const reflection = (material as ReflectiveMaterial)[REFLECTION];
+  if (reflection?.ask) setNow(reflection, reflection.ask());
+}
+
+/** Whether a mesh with `material` draws with one that may reflect, or with `now` that does; none is the default's, which never does. */
+function reflects(material: Material | null, now: boolean): boolean {
   if (!material) return false;
-  return material instanceof MultiMaterial ? material.subMaterials.some((part) => part !== null && test(part)) : test(material);
+  const reflection = (material as ReflectiveMaterial)[REFLECTION];
+  if (reflection) return !now || reflection.now;
+  return material instanceof MultiMaterial && material.subMaterials.some((part) => reflects(part, now));
 }
-
-const mayEver = (material: Material): boolean => reflective.has(material);
-const doesNow = (material: Material): boolean => reflective.has(material) && (reflectsNow.get(material)?.() ?? true);
 
 /** Whether `mesh` draws with a Material that may ever reflect (`planCouldReflect`). */
 export function couldReflect(mesh: AbstractMesh): boolean {
-  return drawsWith(mesh, mayEver);
+  return reflects(mesh.material, false);
 }
 
 /** Whether `mesh` may reflect as its Materials' parameters stand (`followReflectiveParameters`). */
 export function mayReflectNow(mesh: AbstractMesh): boolean {
-  return drawsWith(mesh, doesNow);
+  return reflects(mesh.material, true);
+}
+
+/** Whether any of `meshes`, drawn in `scene`, may reflect now (`mayReflectNow`). */
+export function anyReflectsNow(scene: Scene, meshes: readonly AbstractMesh[]): boolean {
+  return (reflectingNow.get(scene) ?? 0) > 0 && meshes.some(mayReflectNow);
 }

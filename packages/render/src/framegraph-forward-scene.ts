@@ -20,7 +20,7 @@ import { scaledOutputSize, sceneOutputScale } from "./scene-output-scale";
 import { SceneOutputCopyTask } from "./scene-output-copy";
 import { liveSceneEffectsKey } from "./spatial-effects";
 import type { SpatialEffectsGraph } from "./spatial-effects-graph";
-import { couldReflect, mayReflectNow } from "./reflective-materials";
+import { anyReflectsNow, couldReflect, mayReflectNow } from "./reflective-materials";
 import type { SharedOutlineView } from "./shared-outline";
 import { writesSceneDepth } from "./shared-outline-occluders";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
@@ -426,7 +426,7 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
     const spatial = this.spatial;
     rewriteRenderList(world, this.outputObjectList.meshes ?? NO_CULLED_MESHES, spatialGeometryFilter(spatial));
     // The seeded list is the shorter one, and holds every mesh that may reflect.
-    if (spatial?.reflections) spatial.reflectsInView = world.some(mayReflectNow);
+    if (spatial?.reflections) spatial.reflectsInView = anyReflectsNow(this.camera.getScene(), world);
     this.worldObjectList.particleSystems = this.outputObjectList.particleSystems;
   }
 

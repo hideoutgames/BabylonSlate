@@ -7988,7 +7988,7 @@ describe("Play createEngine view", () => {
       const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true, fullQuality });
       handles.push(handle);
       handle.setRenderSettings(normalizeRenderSettings(project));
-      setSceneReflectiveMaterials(handle.scene, true);
+      setSceneReflectiveMaterials(handle.scene);
       updateSceneRenderingSettings(handle.scene, undefined, undefined, { screenShadows: "high" });
       return handle.scene;
     };

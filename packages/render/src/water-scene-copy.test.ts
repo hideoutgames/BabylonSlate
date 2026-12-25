@@ -755,7 +755,7 @@ it("links the transparent pass's water while an earlier geometry pass still link
     effects: { ...DEFAULT_RENDER_EFFECTS, reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } },
   });
   // A metal somewhere in the Scene: the plan holds the reflections.
-  setSceneReflectiveMaterials(scene, true);
+  setSceneReflectiveMaterials(scene);
   await threeWaterBodies(scene);
   const links = holdWaterLinks(engine);
   const graph = new ForwardSceneFrameGraph(scene);
@@ -780,7 +780,7 @@ it.each([["transparent", false], ["geometry", true]] as const)(
       quality: normalizeRenderingQuality({ water: { profile: "ultra" } }),
       ...(geometry ? { effects: { ...DEFAULT_RENDER_EFFECTS, reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } } } : {}),
     });
-    setSceneReflectiveMaterials(scene, geometry);
+    if (geometry) setSceneReflectiveMaterials(scene);
     const [first, second] = await threeWaterBodies(scene);
     const links = holdWaterLinks(engine);
     const graph = new ForwardSceneFrameGraph(scene);

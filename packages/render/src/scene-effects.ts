@@ -30,7 +30,7 @@ export interface SceneEffectsInputs {
    */
   fogVolumesPresent?: boolean;
   /**
-   * False while no loaded Material could show a reflection (`reflective-materials.ts`): Real-Time Reflections are then
+   * False until a Material that could show a reflection has loaded (`reflective-materials.ts`): Real-Time Reflections are then
    * left out, and with them the geometry pass where nothing else needs it. Omitted plans them.
    */
   reflectiveMaterials?: boolean;
@@ -98,8 +98,8 @@ export function upscaledRenderSize(
  * tone mapping, exposure and contrast) only applies to PBR projects; vignette,
  * bloom and the tier's FXAA remain available in every mode. Ambient occlusion is
  * PBR-only so CEL keeps its hard-stepped shading. Real-Time Reflections
- * follow the one Post-Processing setting in both modes, while a loaded Material
- * could show one.
+ * follow the one Post-Processing setting in both modes, once a Material that
+ * could show one has loaded.
  */
 export function planSceneEffects(
   effects: RenderEffectsSettings,

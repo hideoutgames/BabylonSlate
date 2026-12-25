@@ -151,8 +151,8 @@ for (const multisampled of [false, true]) {
   });
 }
 
-// Under Scene Linear the Display Color pass applies the effects. Bloom takes its highlights before them, so a lamp in fog
-// or mirrored in metal glows by its own light; the terms themselves are the compose's.
+// Under Scene Linear the Display Color pass applies the effects, and bloom fogs its own source: a lamp in a Fog Volume
+// glows as it does when a compose fogs the picture first. A light mirrored in metal adds no glow of its own.
 test("applies every effect in the Display Color pass, without a compose", async ({ page }) => {
   test.setTimeout(600_000);
   for (const [name, view] of [["seeded", { game: true }], ["whole", {}]] as const) {
@@ -166,8 +166,9 @@ test("applies every effect in the Display Color pass, without a compose", async 
     expect.soft(merged.result.passes, `${name} passes`).toBe(apart.result.passes - 1);
     const found = difference(apart.result, merged.result);
     console.log(`effects in the Display Color pass (${name}): ${JSON.stringify(found)}`);
-    // The glow alone differs: soft, and nowhere a different surface.
-    expect.soft(found.over32, name).toBeLessThan(0.02);
+    // Bloom's source reads the fog filtered, the picture by depth, and glows of no reflection: a soft difference.
+    expect.soft(found.over8, name).toBeLessThan(0.001);
+    expect.soft(found.largest, name).toBeLessThanOrEqual(32);
   }
 });
 

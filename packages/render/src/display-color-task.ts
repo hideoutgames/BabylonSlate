@@ -31,7 +31,7 @@ export const DISPLAY_COLOR_SHADER = "hapticDisplayColor";
  * - The spatial effects' terms (`spatialTermsGlsl`, for a view that has any: `SpatialEffectsGraph.display`): ambient
  *   occlusion, Real-Time Reflections and volumetric fog, as the compose applies them. They are code, not a define: what
  *   they are varies too much, so each combination is its own source (`displayColorShader`). Bloom's highlights were taken
- *   from the scene's colour before them.
+ *   from the scene's colour before occlusion and reflections, with the fog applied (`BloomBlurSettings.fog`).
  * - `BLOOM`: Babylon's bloom merge (`bloomMerge.fragment`), the blurred highlights added at `bloomWeight`, then rounded
  *   as the merge pass's own target (of the source's type) stored it: clamped to [0, 1] and rounded half to even in 1/255
  *   steps for RGBA8 (`BLOOM_UNORM8`), to half floats for half-float (`BLOOM_HALF_FLOAT`). Later stages thus read what

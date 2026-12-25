@@ -183,6 +183,8 @@ export class SceneEffectsGraph {
         // `kernel` is relative to the source size; the task scales its targets and kernel through `scale` itself.
         bloom = new FrameGraphBloomBlurTask("Scene Effects Bloom", graph, {
           threshold: plan.bloom.threshold, kernel: plan.bloom.kernel, scale: plan.bloom.scale, hdr: plan.sceneLinear,
+          // The Display Color pass fogs the picture after this: the glow comes from the lamp as the fog shows it.
+          fog: this.spatial?.display?.fog,
         });
         bloom.sourceTexture = source;
         this.tasks.push(bloom);

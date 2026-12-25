@@ -111,6 +111,8 @@ export interface DisplaySpatialEffects {
   uniforms: readonly string[];
   /** What it samples, by sampler name: the stages' reduced results bilinear, the full-size buffers they were made from nearest. */
   textures: readonly { name: string; handle: FrameGraphTextureHandle; bilinear: boolean }[];
+  /** The fog march's result, which bloom applies to its source, and whether the march ran this frame. */
+  fog?: { texture: FrameGraphTextureHandle; runs: () => boolean };
   bind(effect: Effect): void;
 }
 
@@ -353,9 +355,10 @@ export class SpatialEffectsGraph {
     if (!composition) return source;
     const nearest = composition.geometry.map((name) => ({ name, handle: buffers[name]!, bilinear: false }));
     if (composition.sceneDepth !== undefined) nearest.push({ name: composition.sceneDepth, handle: sceneDepth!, bilinear: false });
-    const { terms, uniforms, bind } = composition;
+    const { terms, uniforms, bind, fogRuns } = composition;
     this.display = {
       terms, uniforms, bind,
+      ...(fogRuns ? { fog: { texture: outputs[composition.reads.fogSampler!]!, runs: fogRuns } } : {}),
       textures: [...nearest, ...Object.entries(composition.reads).map(([name, index]) => ({ name, handle: outputs[index]!, bilinear: true }))],
     };
     return sceneColor;
