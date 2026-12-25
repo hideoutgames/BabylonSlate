@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Page } from "@playwright/test";
 import {
   QUALITY_LEVELS,
   RENDER_QUALITY_PROFILES,
@@ -26,10 +26,11 @@ import {
  * Env: HAPTIC_PERF_QUALITY (low|medium|high|ultra, default low),
  *      HAPTIC_PERF_WARMUP_MS (default 10000), HAPTIC_PERF_SAMPLE_MS (default 30000),
  *      HAPTIC_PERF_SAMPLES (default 2), HAPTIC_PERF_LABEL (free text recorded in output),
+ *      HAPTIC_PERF_UNCAPPED=1 (`playwright.perf.config.ts`: frames are not paced at 60 Hz, so the rate shows what a frame costs),
  *      HAPTIC_PERF_RENDER_MODE (cel) sets project.settings.render.mode for a CEL run,
  *      HAPTIC_PERF_MOVERS, HAPTIC_PERF_STILL and HAPTIC_PERF_SPAWNS (default 0: that many more actors whose Event Tick
  *      moves them, that never move, and that spawn every frame to live a second: the page's cost of applying a large
- *      game's frames), HAPTIC_PERF_PROFILE=1 (a CPU profile of the page's main thread), HAPTIC_PERF_VERIFY_SCOPED=1
+ *      game's frames), HAPTIC_PERF_PROFILE=1 (a CPU profile of the page's main thread, and one of each worker that ran beside it), HAPTIC_PERF_VERIFY_SCOPED=1
  *      (as in the Feature Test route) and HAPTIC_PERF_OUT (absolute path that also receives the JSON report, with the
  *      profile beside it).
  */
@@ -57,6 +58,38 @@ type Sample = {
   visibility: string;
   devicePixelRatio: number;
 };
+
+/** Starts a CPU profile of each worker the page runs; `stop` returns those with samples of their own. */
+async function workerProfilers(cdp: CDPSession) {
+  const sessions: string[] = [];
+  const answers = new Map<number, (result: unknown) => void>();
+  let id = 0;
+  cdp.on("Target.attachedToTarget", ({ sessionId, targetInfo }) => {
+    if (targetInfo.type === "worker") sessions.push(sessionId);
+  });
+  cdp.on("Target.receivedMessageFromTarget", ({ message }) => {
+    const answer = JSON.parse(message) as { id?: number; result?: unknown };
+    if (answer.id !== undefined) answers.get(answer.id)?.(answer.result);
+  });
+  const send = (sessionId: string, method: string, params = {}) => new Promise<unknown>((resolve, reject) => {
+    const message = JSON.stringify({ id: (id += 1), method, params });
+    answers.set(id, resolve);
+    cdp.send("Target.sendMessageToTarget", { sessionId, message }).catch(reject);
+  });
+  await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: false });
+  for (const session of sessions) {
+    await send(session, "Profiler.enable");
+    await send(session, "Profiler.setSamplingInterval", { interval: 250 });
+    await send(session, "Profiler.start");
+  }
+  return {
+    async stop() {
+      const profiles = [];
+      for (const session of sessions) profiles.push((await send(session, "Profiler.stop") as { profile: { samples?: unknown[] } }).profile);
+      return profiles.filter((profile) => (profile.samples?.length ?? 0) > 1);
+    },
+  };
+}
 
 async function samplePlay(page: Page, durationMs: number): Promise<Sample> {
   return page.evaluate(async (durationMs) => {
@@ -162,15 +195,18 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
   let profilePath: string | null = null;
   if (process.env.HAPTIC_PERF_PROFILE === "1") {
     const cdp = await page.context().newCDPSession(page);
+    const workers = await workerProfilers(cdp);
     await cdp.send("Profiler.enable");
     await cdp.send("Profiler.setSamplingInterval", { interval: 250 });
     await cdp.send("Profiler.start");
     await page.waitForTimeout(Number(process.env.HAPTIC_PERF_PROFILE_MS ?? 10_000));
     const { profile } = await cdp.send("Profiler.stop");
+    const workerProfiles = await workers.stop();
     await cdp.detach();
     profilePath = OUT ? `${OUT}.cpuprofile` : testInfo.outputPath("play.cpuprofile");
     const { writeFileSync } = await import("node:fs");
     writeFileSync(profilePath, JSON.stringify(profile));
+    workerProfiles.forEach((worker, index) => writeFileSync(`${profilePath}.worker-${index}.cpuprofile`, JSON.stringify(worker)));
     console.log(`[play-performance-route] cpuprofile ${profilePath}`);
   }
 

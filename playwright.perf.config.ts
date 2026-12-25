@@ -67,6 +67,8 @@ export default defineConfig({
             "--enable-gpu-rasterization",
             "--disable-background-timer-throttling",
             "--disable-renderer-backgrounding",
+            // Frames as fast as they are drawn: headless Chromium otherwise paces them at 60 Hz, which reads 17 ms of work as 30 fps.
+            ...(process.env.HAPTIC_PERF_UNCAPPED === "1" ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : []),
           ],
         },
       },

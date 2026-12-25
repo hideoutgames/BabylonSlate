@@ -702,10 +702,17 @@ export class RenderTargetCaptures {
       camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), this.shownViewProjection);
       Frustum.GetPlanesToRef(this.shownViewProjection, this.viewPlanes);
     }
+    // A pooled primitive's instances come in runs of one Material: its answer is looked up once for a run.
+    let last: Material | null = null, answer: readonly string[] | null = null;
     for (const mesh of this.scene.meshes) {
       const material = mesh.material;
       if (!material) continue;
-      const sampled = this.sampledTargets(mesh, material);
+      if (material !== last) {
+        // An unlit Material's image is its mesh's own: each mesh is asked.
+        last = isUnlitMaterial(material) ? null : material;
+        answer = this.sampledTargets(mesh, material);
+      }
+      const sampled = answer;
       if (!sampled) continue;
       this.consumers.set(mesh, sampled);
       for (const guid of sampled) this.placed.add(guid);

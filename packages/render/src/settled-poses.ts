@@ -41,6 +41,53 @@ function settled(node: Posed): boolean {
   }
 }
 
+/** What the rest of Babylon's `computeWorldMatrix` writes, for a node whose own pose is settled (9.40 internals). */
+type Followed = Posed & {
+  _masterMesh?: unknown;
+  _transformToBoneReferal: unknown;
+  scalingDeterminant: number;
+  ignoreNonUniformScaling: boolean;
+  _nonUniformScaling: boolean;
+  _scaling: Dirtied & { isNonUniformWithinEpsilon(epsilon: number): boolean };
+  _cache: Posed["_cache"] & { infiniteDistance: boolean; parent: unknown };
+  _currentRenderId: number;
+  _localMatrix: Matrix;
+  _worldMatrix: Matrix;
+  _absolutePosition: { copyFromFloats(x: number, y: number, z: number): unknown };
+  _isAbsoluteSynced: boolean;
+  _poseMatrix: unknown;
+  _worldMatrixDeterminantIsDirty: boolean;
+  onAfterWorldMatrixUpdateObservable: { hasObservers(): boolean };
+  _updateNonUniformScalingState(value: boolean): boolean;
+  _afterComputeWorldMatrix(): void;
+};
+
+/**
+ * Babylon's `computeWorldMatrix` for a node whose ancestor alone moved, its own pose and all above it being settled: its
+ * local matrix is the one it holds, so its world matrix is that times its parent's, and nothing of its own is composed
+ * again. An actor's mesh under its moving root is this case. False, with nothing written, for a node the rest of
+ * Babylon's function would treat otherwise: one that hangs from a bone, one somebody observes, one not computed before.
+ */
+function followParent(mesh: AbstractMesh, renderId: number): boolean {
+  const node = mesh as unknown as Followed, parent = node._parentNode as Followed;
+  if (node._transformToBoneReferal || node._masterMesh || node.scalingDeterminant !== 1 || !node._poseMatrix ||
+    node.onAfterWorldMatrixUpdateObservable.hasObservers()) return false;
+  const cache = node._cache, world = node._worldMatrix;
+  cache.infiniteDistance = false;
+  cache.parent = parent;
+  node._currentRenderId = renderId;
+  node._childUpdateId += 1;
+  node._localMatrix.multiplyToRef(parent._worldMatrix, world);
+  node._parentUpdateId = parent._childUpdateId;
+  node._updateNonUniformScalingState(!node.ignoreNonUniformScaling && (node._scaling.isNonUniformWithinEpsilon(0.000001) || parent._nonUniformScaling));
+  node._afterComputeWorldMatrix();
+  const m = world.m;
+  node._absolutePosition.copyFromFloats(m[12]!, m[13]!, m[14]!);
+  node._isAbsoluteSynced = false;
+  node._worldMatrixDeterminantIsDirty = true;
+  return true;
+}
+
 /**
  * The part of Babylon's per-frame mesh loop that draws read (`Scene._renderWithFrameGraph`): each of the first `count`
  * `meshes`, in order, whose world matrix is not the one its pose and ancestors give has it computed, unless `skips` it.
@@ -51,21 +98,25 @@ export function computeUnsettledPoses(meshes: ArrayLike<AbstractMesh>, count: nu
   restless?: Set<AbstractMesh>): void {
   /** The last ancestor found settled, which its other children need not ask again. */
   let holder: Posed | null = null;
+  const renderId = count > 0 ? meshes[0]!.getScene().getRenderId() : 0;
   for (let index = 0; index < count; index += 1) {
     const mesh = meshes[index]!, node = mesh as unknown as Posed;
+    let follows = false;
     if (!node._isDirty && node.computeWorldMatrix === poses.computeWorldMatrix) {
       if (node._isWorldMatrixFrozen) continue;
       const parent = node._parentNode;
-      if (node._cache.worldMatrixCamera === undefined && ownPoseSettled(node) &&
-        (!parent || (!parent._isDirty && node._parentUpdateId === parent._childUpdateId && (parent === holder || settled(parent))))) {
+      if (node._cache.worldMatrixCamera === undefined && ownPoseSettled(node) && (!parent || (!parent._isDirty && (parent === holder || settled(parent))))) {
         holder = parent ?? null;
-        continue;
+        if (!parent || node._parentUpdateId === parent._childUpdateId) continue;
+        follows = true;
       }
     }
     if (skips?.(mesh)) {
       restless?.add(mesh);
       continue;
     }
+    // It is settled then, as is `holder`: nothing observed it.
+    if (follows && followParent(mesh, renderId)) continue;
     mesh.computeWorldMatrix();
     if (restless && (node._isDirty || (!node._isWorldMatrixFrozen && (node._cache.worldMatrixCamera !== undefined || !settled(node))))) restless.add(mesh);
     // It may have recomputed ancestors, and an observer of it moved others.
