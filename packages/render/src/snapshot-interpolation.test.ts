@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   SNAPSHOT_DIRTY_FLAG_TRACKED,
   SNAPSHOT_FLAG_OVERLAY,
@@ -226,6 +226,20 @@ describe("snapshot interpolation", () => {
     sampler.present(EPOCH + (ticks - 1) * TICK_MS + TICK_MS * fraction);
     return sampled.actors.slice(0, sampled.actorCount).map((actor) => round(actor.position.x));
   }
+
+  it("copies a transferred pose's moved rows without a view for each", () => {
+    const sampler = new SnapshotSampler(CAPACITY);
+    const rows = (tick: number) => [0, 1, 2, 3].map((slotId) => ({ slotId, x: slotId * 10 + tick }));
+    frames(sampler, 2, rows, () => [0, 1, 2, 3]);
+    const views = vi.spyOn(Float32Array.prototype, "subarray");
+    sampler.push(snapshot(3, EPOCH + 2 * TICK_MS, rows(2), { serial: 3, rows: [0, 1, 3] }));
+    const made = views.mock.calls.length;
+    views.mockRestore();
+    expect(made).toBeLessThan(3);
+    const sampled = sampler.sample()!;
+    expect(sampled.full).toBe(false);
+    expect([0, 1, 3].map((row) => sampled.actors[row]!.position.x)).toEqual([2, 12, 32]);
+  });
 
   it("interpolates position and rotation between the two poses at the frame's time", () => {
     const sampler = new SnapshotSampler(CAPACITY);

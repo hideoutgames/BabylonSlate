@@ -1,17 +1,15 @@
 import {
-  SNAPSHOT_ACTOR_STRIDE,
   SNAPSHOT_DIRTY_FLAG_FULL,
   SNAPSHOT_DIRTY_FLAG_TRACKED,
   SNAPSHOT_DIRTY_META_WORDS,
   SNAPSHOT_HEADER_FLOATS,
   SNAPSHOT_LAYOUT_VERSION,
   SNAPSHOT_MAGIC_F32,
-  actorSlotOffset,
   snapshotDirtyBitsetWords,
   snapshotDirtyMetaOffset,
   snapshotFloatCount,
 } from "./layout";
-import { isPublishedSnapshot, snapshotActiveFloatCount, snapshotDirtyView, snapshotFrameId } from "./snapshot-buffer";
+import { copySnapshotRow, isPublishedSnapshot, snapshotActiveFloatCount, snapshotDirtyView, snapshotFrameId } from "./snapshot-buffer";
 
 const SEQ_INDEX = 7;
 const MAX_READ_RETRIES = 64;
@@ -301,8 +299,7 @@ export class SeqLockSnapshotPair {
             const bit = 31 - Math.clz32(lsb);
             const row = (w << 5) + bit;
             if (row < actorCount) {
-              const offset = actorSlotOffset(row);
-              out.set(src.subarray(offset, offset + SNAPSHOT_ACTOR_STRIDE), offset);
+              copySnapshotRow(src, out, row);
               dirtyRowsOut[dirtyCount++] = row;
             }
             bits ^= lsb;

@@ -232,7 +232,12 @@ describe("SAB seq-lock transport", () => {
     writeSnapshotHeader(buf3, { frameId: 3, tickIndex: 3, actorCount: 100, scriptMs: 0, physicsMs: 0 });
     writer.publish();
 
+    // The three moved rows are copied without a view for each: a game reads its moving actors at every frame.
+    const views = vi.spyOn(Float32Array.prototype, "subarray");
     const inc = reader.tryReadDirty(out, first.serial, first.actorCount, dirtyRows)!;
+    const made = views.mock.calls.length;
+    views.mockRestore();
+    expect(made).toBeLessThan(3);
     expect(inc).toMatchObject({ changed: true, full: false, dirtyCount: 3, serial: 3, actorCount: 100 });
     expect(Array.from(dirtyRows.subarray(0, inc.dirtyCount))).toEqual([3, 42, 99]);
     expect(readActorSlot(out, 3).position.x).toBe(503);

@@ -7,7 +7,7 @@ import {
   SNAPSHOT_FLAG_POSE_JUMP,
   SNAPSHOT_HEADER_FLOATS,
   SeqLockSnapshotPair,
-  actorSlotOffset,
+  copySnapshotRow,
   isPublishedSnapshot,
   readActorSlotInto,
   readSnapshotHeader,
@@ -319,8 +319,7 @@ export class SnapshotSampler {
           const bit = 31 - Math.clz32(lsb);
           const row = (w << 5) + bit;
           if (row < header.actorCount) {
-            const offset = actorSlotOffset(row);
-            dest.set(buffer.subarray(offset, offset + SNAPSHOT_ACTOR_STRIDE), offset);
+            copySnapshotRow(buffer, dest, row);
             this.dirtyRows[dirtyCount++] = row;
           }
           bits ^= lsb;
