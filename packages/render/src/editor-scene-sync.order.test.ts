@@ -116,7 +116,8 @@ describe("EditorSceneSync build order", () => {
         }
       }
     }
-  });
+    // 72 edited Scenes, each beside one opened afresh: about 7 s under coverage on a hosted runner.
+  }, 30_000);
 
   it("finishes an order a superseded load left half applied", async () => {
     const sync = createSync();
