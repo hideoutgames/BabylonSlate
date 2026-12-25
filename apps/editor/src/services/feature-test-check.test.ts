@@ -414,7 +414,8 @@ describe("runFeatureTestCheck", () => {
     expect(main.play.benchmark.map((sample) => sample.label)).toEqual(FEATURE_TEST_BENCHMARK_PROFILES.map((profile) => profile.label));
     expect(editor.commands.slice(0, 2)).toEqual(["framecap", "framecap 240"]);
     // Play is stopped next: a view about to be torn down is not asked to prepare the session's own tier again.
-    expect(editor.commands.slice(-2)).toEqual(["quality ultra", "framecap 30"]);
+    // After its window the last tier runs only the fixed GPU load, which leaves nothing on.
+    expect(editor.commands.slice(-4)).toEqual(["quality ultra", "gpuprobe serial", "gpuprobe off", "framecap 30"]);
     expect(editor.commands).not.toContain("quality reset");
     expect(editor.commands).not.toContain("ft_stats");
   });
@@ -441,8 +442,8 @@ describe("runFeatureTestCheck", () => {
       ["high", "pictures/FT_World-high.jpg", [["quality postprocessing reflections off", true]]],
     ]);
     expect(pictures).toHaveLength(2);
-    // Nothing perturbs the frames unless the probes are asked for.
-    expect(editor.commands.some((line) => line.startsWith("gpuprobe"))).toBe(false);
+    // The pass recorder, which wraps the context's calls during the window, runs only when asked for.
+    expect(editor.commands).not.toContain("gpuprobe on");
     expect(report.narrowing).toEqual({ tiers: ["low", "high"], commands: ["quality postprocessing reflections off"] });
     const probed = fakeEditor({});
     await runFeatureTestCheck({

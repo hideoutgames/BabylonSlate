@@ -7,7 +7,8 @@ import {
   type GlSignatureStats, type SerialProbeResult, type ShadowFrameStats,
 } from "./gpu-frame-probe";
 import { GpuPassTimers, webglPassTimerHost, type PassTimerHost, type PassTimerResult } from "./gpu-pass-timers";
-import { createGpuSyntheticLoad, type GpuSyntheticLoad } from "./gpu-synthetic-load";
+import { createGpuSyntheticLoad, SYNTHETIC_LOAD_ITERATIONS, SYNTHETIC_LOAD_TILED_ITERATIONS, type GpuSyntheticLoad } from "./gpu-synthetic-load";
+import { isTileBasedGpu } from "./device-profile";
 
 /** What the GPU probes report (`RenderDiagnostics.gpuProbe`): the window since `gpuprobe on`, and the last serial probe. */
 export interface GpuProbeSnapshot {
@@ -76,7 +77,7 @@ export class EngineGpuProbe {
 
   constructor(engine: AbstractEngine) {
     this.engine = engine;
-    this.synthetic = createGpuSyntheticLoad(engine);
+    this.synthetic = createGpuSyntheticLoad(engine, isTileBasedGpu(engine) ? SYNTHETIC_LOAD_TILED_ITERATIONS : SYNTHETIC_LOAD_ITERATIONS);
     const markers = engineFrameMarkers(engine);
     this.serialProbe = new SerialFrameProbe({
       fence: () => {

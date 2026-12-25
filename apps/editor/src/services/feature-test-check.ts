@@ -1161,6 +1161,8 @@ export interface FeatureTestBenchmarkSample {
    * how fast the CPU ran then, whatever the view asked of it; absent where not run.
    */
   cpuSynthetic?: CpuSyntheticLoad;
+  /** A Benchmark row's fixed GPU load, run after `cpuSynthetic`: the warm median, and the first run. */
+  gpuSynthetic?: { ms: number; coldMs: number | null };
   /** The device's thermal state, Low Power Mode and battery as the sample ended; absent where the host reports none. */
   device?: HostDeviceState;
 }
@@ -1985,6 +1987,29 @@ async function checkScene(
   result.passed = result.problems.length === 0;
 }
 
+/**
+ * Runs the GPU's fixed load (`gpuprobe serial`, eight frames one at a time and then the load) and takes the probe off
+ * again: the median of its warm runs, and its first, before the load itself can have raised the GPU's clock. Null where
+ * the Engine reports no probes or did not finish.
+ */
+async function readGpuSynthetic(
+  play: PlayProbe, run: (line: string) => Promise<FeatureTestCheckCommandResult>, deps: FeatureTestCheckDeps, signal: AbortSignal, limits: FeatureTestCheckTimeouts,
+): Promise<{ ms: number; coldMs: number | null } | null> {
+  const before = play.snapshot().rendering?.gpuProbe?.serial?.id ?? 0;
+  if (!(await run("gpuprobe serial")).success) return null;
+  try {
+    // An Engine that reports no probes answers none.
+    if (!play.snapshot().rendering?.gpuProbe) return null;
+    const serial = await waitFor(deps, signal, limits.profileSerialMs, () => {
+      const latest = play.snapshot().rendering?.gpuProbe?.serial;
+      return latest && latest.id !== before ? latest : null;
+    });
+    return serial && serial.syntheticMs !== null ? { ms: serial.syntheticMs, coldMs: serial.syntheticColdMs } : null;
+  } finally {
+    if (!signal.aborted) await run("gpuprobe off");
+  }
+}
+
 /** Runs a Soak (`runSoak`) with the sweeps' own samplers: their counters, waits and GPU probe. */
 function soakScene(
   sceneName: string,
@@ -2017,21 +2042,7 @@ function soakScene(
       const settled = await settleView(play, deps, signal, limits.profileSettleMs, limits.profileCompileMs);
       return settled.quiet ? null : `Shaders were still first drawn or compiling ${seconds(settled.ms)} after the tier change; the first rows include them.`;
     },
-    gpuSyntheticMs: async () => {
-      const before = play.snapshot().rendering?.gpuProbe?.serial?.id ?? 0;
-      if (!(await run("gpuprobe serial")).success) return null;
-      try {
-        // An Engine that reports no probes answers none.
-        if (!play.snapshot().rendering?.gpuProbe) return null;
-        const serial = await waitFor(deps, signal, limits.profileSerialMs, () => {
-          const latest = play.snapshot().rendering?.gpuProbe?.serial;
-          return latest && latest.id !== before ? latest : null;
-        });
-        return serial?.syntheticMs ?? null;
-      } finally {
-        if (!signal.aborted) await run("gpuprobe off");
-      }
-    },
+    gpuSyntheticMs: async () => (await readGpuSynthetic(play, run, deps, signal, limits))?.ms ?? null,
   });
 }
 
@@ -2697,6 +2708,14 @@ async function benchmarkProfiles(
       const sample = await measure(step.label, failed, mode === "profile" ? limits.profileStepSampleMs : limits.playSampleMs, settled, true, step.samplersOff === true);
       if (switched) sample.switched = switched;
       if (commands.length) sample.commands = commands;
+      // How fast the device itself ran right after the window: a slow row with slow loads is a slow device.
+      if (mode === "benchmark" && steady) {
+        if (deps.cpuSyntheticLoad) sample.cpuSynthetic = deps.cpuSyntheticLoad();
+        const synthetic = sample.gpuProbe?.serial
+          ? { ms: sample.gpuProbe.serial.syntheticMs, coldMs: sample.gpuProbe.serial.syntheticColdMs }
+          : await readGpuSynthetic(play, run, deps, signal, limits);
+        if (synthetic?.ms != null) sample.gpuSynthetic = { ms: synthetic.ms, coldMs: synthetic.coldMs };
+      }
       if (mode === "benchmark" && steady && deps.savePicture && play.presentedPicture) {
         const picture = await timeout(play.presentedPicture(), PRESENTED_IMAGE_WAIT_MS, deps, signal);
         if (picture && picture !== "timeout") {

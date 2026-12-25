@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceError } from "./ios-device-control.mjs";
 import { recordInstalled } from "./ios-installed.mjs";
-import { compareRuns, createRunId, parseCheckArguments, reportRows, runCheck, soakLines } from "./ipad-check.mjs";
+import { compareBenchmarks, compareRuns, createRunId, parseCheckArguments, reportRows, runCheck, soakLines, speedGroups } from "./ipad-check.mjs";
 
 const ROOT = "Library/Application Support/Haptic/Automation";
 const DEV = "no.hideout.babylonslate.dev";
@@ -221,7 +221,7 @@ test("wrong arguments are refused before the iPad is touched", async () => {
     ["--check", "soak", "--quality", "best"],
     ["--check", "quick", "--wait-for-thermal", "serious"], ["--check", "quick", "--max-wait-minutes", "5"],
     ["--check", "quick", "--scenes", "main"], ["--check", "full", "--tiers", "low"], ["--check", "benchmark", "--tiers", "best"], ["--check", "benchmark", "--scenes", "main,"],
-    ["--check", "quick", "--unknown"], ["--check", "quick", "--baseline", "/nonexistent"],
+    ["--check", "quick", "--repeat", "3"], ["--check", "benchmark", "--repeat", "1.5"], ["--check", "quick", "--unknown"], ["--check", "quick", "--baseline", "/nonexistent"],
   ]) {
     const code = await runCheck(args, { env: {}, log: () => {}, connect: () => assert.fail("connected") });
     assert.equal(code, 2, args.join(" "));
@@ -253,12 +253,12 @@ test("the comparison pairs rows by scene and label and shows both values with th
     { label: "high", frames: frames(40, 30), gpuBusy: { medianMs: 20 }, device: cool },
     { label: "baseline", frames: frames(50, 20) }, { label: "baseline", frames: frames(48, 21) },
     { label: "ultra", frames: frames(20, 60) },
-  ]), run: null };
+  ], { mode: "breakdown" }), run: null };
   const after = { document: report([
     { label: "high", frames: frames(50, 24), gpuBusy: { medianMs: 15 }, device: hot },
     { label: "baseline", frames: frames(50, 20) }, { label: "baseline", frames: frames(60, 21) },
     { label: "low", frames: frames(60, 17) },
-  ]), run: null };
+  ], { mode: "breakdown" }), run: null };
   assert.deepEqual(compareRuns(before, after), [
     "Compared with the baseline (before to after):",
     "Both runs started at thermal state nominal.",
@@ -270,6 +270,67 @@ test("the comparison pairs rows by scene and label and shows both values with th
     "  low: only in this run",
     "  ultra: only in the baseline",
   ]);
+});
+
+/** A Benchmark's report: FT_World with these fps by tier. */
+const benchmark = (tiers, extra = {}) => ({
+  thermalAtStart: "nominal", report: { mode: "benchmark", automation: { hidden: [] }, ...extra, scenes: [{
+    name: "FT_World", play: { benchmark: Object.entries(tiers).map(([label, fps]) => ({ label, frames: frames(fps, 1500 / fps), cpuSynthetic: { minMs: 14 }, gpuSynthetic: { ms: 40 } })) },
+  }] },
+});
+
+test("samples at two speeds are told apart, and a plain spread or trend is not", () => {
+  // An A16 iPad's own runs of one build.
+  assert.deepEqual(speedGroups([15.2, 41.2, 39.3, 39.6, 40.7, 14.9, 38.3]), [[14.9, 15.2], [38.3, 39.3, 39.6, 40.7, 41.2]]);
+  assert.deepEqual(speedGroups([34.5, 43.3, 46.5, 41.4, 46.3, 44.2, 44.9]), [[34.5], [41.4, 43.3, 44.2, 44.9, 46.3, 46.5]]);
+  for (const values of [[45], [44, 45, 46], [30, 36, 42, 48], [59, 60, 60, 59.4]]) assert.equal(speedGroups(values).length, 1, values.join(" "));
+});
+
+test("a difference counts only past both sides' own ranges, between like speeds and with three samples a side", () => {
+  const compare = (before, after) => compareBenchmarks(before.map((fps) => benchmark({ low: fps })), after.map((fps) => benchmark({ low: fps })))[1];
+  assert.match(compare([44, 45, 46], [45, 46, 47]), /fps 45\.0 \(44\.0 to 46\.0, 3 samples\) to 46\.0 .*: no change shown \(\+2\.2%, within the runs' own ranges\)/);
+  assert.match(compare([21, 22, 22], [37, 38, 38]), /: FASTER \+72\.7%$/);
+  assert.match(compare([37, 38, 38], [21, 22, 22]), /: SLOWER -42\.1%$/);
+  assert.match(compare([45], [34]), /too few samples/);
+  // One side was slow in every other run: no regression.
+  assert.match(compare([44, 45, 46], [34, 45, 34, 46, 44]), /TWO SPEEDS: 34\.0 .* and 45\.0 .*: of the faster groups, no change shown \(\+0\.0%/);
+});
+
+test("--repeat runs the whole Benchmark again and again, each from nominal heat, and compares medians", async (t) => {
+  const out = await mkdtemp(join(tmpdir(), "ipad-repeat-"));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const repeat = async (folder, speeds, args = []) => {
+    const lines = [];
+    const requests = [];
+    let run = 0;
+    const code = await runCheck(["--check", "benchmark", "--repeat", String(speeds.length), "--tiers", "low", "--out", join(out, folder), ...args], {
+      env: {}, id: "rep", installedPath: join(out, "none.json"), log: (line) => lines.push(line),
+      sleep: async (ms) => { await ipad.sleep(ms); }, now: () => ipad.now(),
+      connect: async () => {
+        run += 1;
+        const extra = speeds[run - 1] === null ? { automation: { hidden: [{ atMs: 1, ms: 2 }] } } : {};
+        ipad = fakeIPad({ script: () => ({ state: "finished" }), files: {
+          [`${ROOT}/runs/rep-${run}/report.json`]: JSON.stringify(benchmark({ low: speeds[run - 1] ?? 5 }, extra)),
+        } });
+        const device = await ipad.connect();
+        return { ...device, launch: async (...launch) => { requests.push(JSON.parse(ipad.state.requests[0])); return device.launch(...launch); } };
+      },
+    });
+    return { code, text: lines.join("\n"), requests };
+  };
+  let ipad = fakeIPad();
+  const first = await repeat("before", [44, 45, 46]);
+  assert.equal(first.code, 0);
+  assert.deepEqual(first.requests.map(({ id }) => id), ["rep-1", "rep-2", "rep-3"]);
+  assert.ok(first.requests.every(({ waitForThermal, options }) => waitForThermal.state === "nominal" && options.tiers[0] === "low"));
+  assert.match(first.text, /low: fps 45\.0 \(44\.0 to 46\.0, 3 samples\)/);
+  assert.match(first.text, /each run, fps: 44\.0, 45\.0, 46\.0/);
+  assert.match(first.text, /each run, GPU load ms: 40\.0, 40\.0, 40\.0/);
+  // An interrupted run keeps its code and stays out of the figures.
+  const second = await repeat("after", [60, null, 61, 62], ["--baseline", join(out, "before")]);
+  assert.equal(second.code, 12);
+  assert.match(second.text, /3 of 4 runs/);
+  assert.match(second.text, /low: fps 45\.0 .* to 61\.0 .*: FASTER \+35\.6%/);
 });
 
 test("runs that started at different or unknown heat, or are different checks, are called out", () => {

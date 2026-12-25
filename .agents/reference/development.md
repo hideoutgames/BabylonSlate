@@ -128,12 +128,13 @@ Once per iPad and Mac: pair the iPad over the cable, turn on Developer Mode on t
 | `--check quick\|full\|benchmark\|breakdown\|profile\|soak` | Required |
 | `--minutes`, `--scene`, `--quality low\|medium\|high\|ultra`, `--row-seconds` | `soak` |
 | `--breakdown-method`, `--all-scenes` | `breakdown` |
+| `--repeat <n>` | `benchmark`: runs it `n` times (30 at most), each from nominal heat, in numbered folders, and gives each scene's and profile's median, range and every sample. Use it for any figure to quote: an A16 iPad runs a scene at one of two speeds at random, in the same build, so one 5 s sample can read 60% slower. Samples that fall into two groups are marked `TWO SPEEDS`, never averaged |
 | `--scenes <a,b>` | `benchmark`, `full`: only these scenes |
 | `--tiers <low,medium>` | `benchmark`: only these profiles |
 | `--commands "<line>"` (repeatable) | Console lines to run first, to measure a suspect. `gpuprobe on` adds each Benchmark row's passes and GPU time per stage instead |
 | `--wait-for-thermal nominal\|fair`, `--max-wait-minutes` (20) | Let the iPad cool down before the check |
 | `--timeout-minutes` | Limit from launch to the end; the default depends on the check and includes the soak and the wait |
-| `--baseline <folder>` | Compare with an earlier run's folder: fps, p95 and GPU busy per scene and row; for a Soak also CPU, both synthetic loads, heat and battery per row, the first three and last three rows, and each thermal state change. Warns when the runs started, or a row ran, at different heat |
+| `--baseline <folder>` | Compare with an earlier run's folder: a Benchmark's medians (a difference counts only past both sides' own ranges, with three samples a side, between the faster groups where there are two); fps, p95 and GPU busy per scene and row of other checks; for a Soak also CPU, both synthetic loads, heat and battery per row, the first three and last three rows, and each thermal state change. Warns when the runs started, or a row ran, at different heat |
 | `--allow-interrupted` | Compare although one of the two runs was interrupted; refused without it |
 | `--bundle-id` | Another build of the app |
 

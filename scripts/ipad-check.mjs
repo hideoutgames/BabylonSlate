@@ -1,7 +1,7 @@
 // Runs a Feature Test check on a connected iPad and brings its report back.
 // Usage and the file contract with the app: .agents/reference/development.md, "Automated checks on a device".
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -51,6 +51,7 @@ const DEFAULT_SOAK_MINUTES = 15;
 const SOAK_MAX_MINUTES = 60;
 const SOAK_MIN_ROW_SECONDS = 10;
 const DEFAULT_MAX_WAIT_MINUTES = 20;
+const MAX_REPEATS = 30;
 const TERMINAL = new Set(["finished", "failed", "crashed"]);
 
 const usage = (message) => new CheckError("usage", message);
@@ -83,7 +84,7 @@ export function parseCheckArguments(argv, env = {}) {
         check: string, minutes: string, scene: string, quality: string, "row-seconds": string, "breakdown-method": string,
         "all-scenes": { type: "boolean" }, "wait-for-thermal": string, "max-wait-minutes": string, "bundle-id": string,
         device: string, out: string, "timeout-minutes": string, baseline: string, "allow-interrupted": { type: "boolean" },
-        scenes: string, tiers: string, commands: { type: "string", multiple: true },
+        repeat: string, scenes: string, tiers: string, commands: { type: "string", multiple: true },
       },
     }));
   } catch (error) {
@@ -127,8 +128,11 @@ export function parseCheckArguments(argv, env = {}) {
   };
   const state = oneOf(values["wait-for-thermal"], ["nominal", "fair"], "wait-for-thermal");
   const maxWait = positive(values["max-wait-minutes"], "max-wait-minutes");
-  if (maxWait !== undefined && !state) throw usage("--max-wait-minutes needs --wait-for-thermal.");
-  const waitForThermal = state && { state, maxMinutes: maxWait ?? DEFAULT_MAX_WAIT_MINUTES };
+  if (maxWait !== undefined && !state && values.repeat === undefined) throw usage("--max-wait-minutes needs --wait-for-thermal.");
+  const repeat = positive(values.repeat, "repeat") ?? 1;
+  if (!Number.isInteger(repeat) || repeat > MAX_REPEATS) throw usage(`--repeat needs a whole number from 1 to ${MAX_REPEATS}.`);
+  if (repeat > 1 && check !== "benchmark") throw usage("--repeat applies only to --check benchmark.");
+  const waitForThermal = (state || repeat > 1) && { state: state || "nominal", maxMinutes: maxWait ?? DEFAULT_MAX_WAIT_MINUTES };
   if (values["allow-interrupted"] && !values.baseline) throw usage("--allow-interrupted needs --baseline.");
   const timeoutMinutes = positive(values["timeout-minutes"], "timeout-minutes")
     ?? DEFAULT_TIMEOUT_MINUTES[check] + (check === "soak" ? soak.minutes ?? DEFAULT_SOAK_MINUTES : 0) + (waitForThermal?.maxMinutes ?? 0);
@@ -137,6 +141,7 @@ export function parseCheckArguments(argv, env = {}) {
     bundleId: values["bundle-id"] ?? DEV_BUNDLE_ID,
     device: values.device ?? (env.HAPTIC_IOS_DEVICE || undefined),
     out: values.out,
+    repeat,
     baseline: values.baseline,
     allowInterrupted: values["allow-interrupted"] === true,
     timeoutMinutes,
@@ -332,6 +337,100 @@ function change(before, after) {
 
 const clock = (ms) => `${Math.floor(Math.round(ms / 1000) / 60)}:${String(Math.round(ms / 1000) % 60).padStart(2, "0")}`;
 
+/** Fewest samples a side for a difference to count. */
+const MIN_SAMPLES = 3;
+
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+const range = (values) => Math.max(...values) - Math.min(...values);
+
+/**
+ * `values` as one group, or as two where they fall apart: the widest gap between neighbours is at least 15% of the
+ * larger one and wider than either group's own range. A device that changes its speed between runs reads like this, and the
+ * mean or median of both groups is a speed it never ran at. Slowest first.
+ */
+export function speedGroups(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  let at = 0;
+  for (let index = 1; index < sorted.length; index++) if (sorted[index] - sorted[index - 1] > (at ? sorted[at] - sorted[at - 1] : 0)) at = index;
+  if (!at) return [sorted];
+  const [slow, fast] = [sorted.slice(0, at), sorted.slice(at)];
+  const gap = fast[0] - slow.at(-1);
+  return gap >= 0.15 * fast[0] && gap > Math.max(range(slow), range(fast)) ? [slow, fast] : [sorted];
+}
+
+/** Each scene's and profile's samples over the reports of a repeated Benchmark, in the order they ran. */
+export function benchmarkCells(documents) {
+  const cells = new Map();
+  for (const document of documents) {
+    for (const scene of document?.report?.scenes ?? []) {
+      for (const sample of scene.play?.benchmark ?? []) {
+        const fps = number(sample.frames?.fps);
+        if (fps === null) continue;
+        const key = `${scene.name} ${sample.label}`;
+        const cell = cells.get(key) ?? { scene: scene.name, label: sample.label, fps: [], p95: [], cpuLoad: [], gpuLoad: [] };
+        cell.fps.push(fps);
+        cell.p95.push(number(sample.frames.p95Ms));
+        cell.cpuLoad.push(number(sample.cpuSynthetic?.minMs));
+        cell.gpuLoad.push(number(sample.gpuSynthetic?.ms));
+        cells.set(key, cell);
+      }
+    }
+  }
+  return cells;
+}
+
+const spreadText = (values) => (values.length === 1 ? `${values[0].toFixed(1)} (one sample)`
+  : `${median(values).toFixed(1)} (${Math.min(...values).toFixed(1)} to ${Math.max(...values).toFixed(1)}, ${values.length} samples)`);
+
+/** `45.0 (43.3 to 46.5, 7 samples)`, or both groups of a cell that has two speeds. */
+function cellText(values) {
+  const groups = speedGroups(values);
+  return groups.length === 1 ? spreadText(values) : `TWO SPEEDS: ${groups.map((group) => `${spreadText(group)}`).join(" and ")}`;
+}
+
+/** The repeated Benchmark's cells: median and range of fps, and every sample. */
+export function benchmarkLines(documents) {
+  const lines = [];
+  let scene = null;
+  for (const cell of benchmarkCells(documents).values()) {
+    if (cell.scene !== scene) lines.push((scene = cell.scene));
+    lines.push(`  ${cell.label}: fps ${cellText(cell.fps)}; p95 ms ${spreadText(cell.p95.filter((value) => value !== null))}`, `    each run, fps: ${cell.fps.map((value) => value.toFixed(1)).join(", ")}`);
+    for (const [name, values] of [["CPU", cell.cpuLoad], ["GPU", cell.gpuLoad]]) {
+      if (values.some((value) => value !== null)) lines.push(`    each run, ${name} load ms: ${values.map(shownValue).join(", ")}`);
+    }
+  }
+  return lines;
+}
+
+/** Medians compared per scene and profile. A difference counts only past both sides' own ranges, with enough samples. */
+export function compareBenchmarks(before, after) {
+  const old = benchmarkCells(before);
+  const lines = [];
+  let scene = null;
+  for (const [key, cell] of benchmarkCells(after)) {
+    if (cell.scene !== scene) lines.push((scene = cell.scene));
+    const match = old.get(key);
+    if (!match) { lines.push(`  ${cell.label}: only in this run`); continue; }
+    old.delete(key);
+    const groups = [speedGroups(match.fps), speedGroups(cell.fps)];
+    const twoSpeeds = groups.some((entry) => entry.length > 1);
+    // Like with like: the faster group of each side, which one group alone is taken to be.
+    const [was, is] = groups.map((entry) => entry.at(-1));
+    const delta = median(is) - median(was);
+    const percent = `${delta >= 0 ? "+" : ""}${((delta / median(was)) * 100).toFixed(1)}%`;
+    const verdict = Math.min(was.length, is.length) < MIN_SAMPLES ? `too few samples to compare (${MIN_SAMPLES} a side at least)`
+      : Math.abs(delta) <= Math.max(range(was), range(is)) ? `no change shown (${percent}, within the runs' own ranges)`
+        : `${delta > 0 ? "FASTER" : "SLOWER"} ${percent}`;
+    lines.push(`  ${cell.label}: fps ${cellText(match.fps)} to ${cellText(cell.fps)}: ${twoSpeeds ? "of the faster groups, " : ""}${verdict}`);
+  }
+  for (const cell of old.values()) lines.push(`  ${cell.scene} ${cell.label}: only in the baseline`);
+  return lines;
+}
+
 const SOAK_MEASURES = [
   ["fps", (row) => number(row.frames?.fps)],
   ["p95 ms", (row) => number(row.frames?.p95Ms)],
@@ -429,6 +528,8 @@ export function compareRuns(before, after) {
     lines.push(`WARNING: the runs are not alike: the baseline ran ${narrowing[0] ? JSON.stringify(narrowing[0]) : "plain"} and this run ${narrowing[1] ? JSON.stringify(narrowing[1]) : "plain"}.`);
   }
   if (modes[0] !== modes[1]) lines.push(`WARNING: the runs are different checks: ${modes[0]} and ${modes[1]}.`);
+  // One 5 s sample says little on a device with two speeds: a Benchmark's rows are only ever compared as repeats.
+  if (modes[0] === "benchmark" && modes[1] === "benchmark") return [...lines, ...compareBenchmarks([before.document], [after.document])];
   const key = (row) => JSON.stringify([row.scene, row.label]);
   const old = new Map(reportRows(before.document).map((row) => [key(row), row]));
   let scene = null;
@@ -466,8 +567,80 @@ const OUTCOMES = {
   "connection-lost": ["connection-lost", "The iPad could not be reached for 60 seconds; the check may still be running on it"],
 };
 
-/** Runs the whole command and returns its exit code. */
-export async function runCheck(argv, { env = process.env, connect = connectIPad, log = console.log, sleep, now, id, installedPath = INSTALLED_PATH } = {}) {
+/** The runs in `directory`: a repeated Benchmark's numbered folders, or the one run it holds. An interrupted one is left out. */
+async function readRuns(directory) {
+  const numbered = (await readdir(directory)).filter((name) => /^\d+$/.test(name)).sort((a, b) => a - b);
+  if (numbered.length === 0) return [await readRun(directory)];
+  const runs = await Promise.all(numbered.map((name) => readRun(join(directory, name)).catch(() => null)));
+  return runs.filter((entry) => entry?.document?.report && !hiddenTimes(entry.document)?.length);
+}
+
+/** Runs the whole command, `--repeat` times over where asked, and returns its exit code. */
+export async function runCheck(argv, options = {}) {
+  const { env = process.env, log = console.log, id } = options;
+  let parsed;
+  try {
+    parsed = parseCheckArguments(argv, env);
+  } catch (error) {
+    if (!(error instanceof CheckError)) throw error;
+    log(error.message);
+    return error.exitCode;
+  }
+  const { repeat, baseline } = parsed;
+  if (repeat === 1 && !(baseline && await isRepeated(resolve(baseline)))) return runOnce(argv, options);
+  // Each run is a whole one, without --repeat, --baseline or --out, which this one answers for.
+  const args = withoutOptions(argv[0] === "--" ? argv.slice(1) : argv, ["repeat", "baseline", "out", "allow-interrupted", "wait-for-thermal"]);
+  const name = id ?? createRunId(parsed.request.check);
+  const out = parsed.out ? resolve(parsed.out) : join(repoRoot, ".cache/ipad", name);
+  let earlier;
+  try {
+    if ((await readdir(out).catch(() => [])).length > 0) throw usage(`${out} already holds files; choose another --out.`);
+    earlier = baseline && await readRuns(resolve(baseline)).catch(() => {
+      throw usage(`--baseline needs the folder of an earlier run or repeat: ${baseline}`);
+    });
+  } catch (error) {
+    if (!(error instanceof CheckError)) throw error;
+    log(error.message);
+    return error.exitCode;
+  }
+  let worst = EXIT.success;
+  for (let index = 1; index <= repeat; index++) {
+    log(`Run ${index} of ${repeat}`);
+    const code = await runOnce([...args, "--wait-for-thermal", parsed.request.waitForThermal?.state ?? "nominal", "--out", join(out, String(index))], { ...options, id: `${name}-${index}` });
+    if (code === EXIT.success) continue;
+    worst = code;
+    if (code === EXIT.interrupted) log("This run is left out of the figures.");
+    else { log(`Stopped after run ${index}.`); break; }
+  }
+  const runs = await readRuns(out).catch(() => []);
+  const documents = runs.map(({ document }) => document);
+  if (documents.length === 0) return worst;
+  log(`${documents.length} of ${repeat} runs, in ${out}:`);
+  for (const line of benchmarkLines(documents)) log(line);
+  if (earlier) {
+    log(`Compared with the baseline's ${earlier.length} run${earlier.length === 1 ? "" : "s"} (baseline to this):`);
+    const kinds = [earlier[0]?.document, documents[0]].map((document) => JSON.stringify(document?.report?.narrowing?.commands ?? null));
+    if (kinds[0] !== kinds[1]) log(`WARNING: the runs are not alike: commands ${kinds[0]} and ${kinds[1]}.`);
+    for (const line of compareBenchmarks(earlier.map(({ document }) => document), documents)) log(line);
+  }
+  return worst;
+}
+
+const isRepeated = async (directory) => (await readdir(directory).catch(() => [])).some((name) => /^\d+$/.test(name));
+
+/** `argv` without the named options and their values. */
+function withoutOptions(argv, names) {
+  const kept = [];
+  for (let index = 0; index < argv.length; index++) {
+    const name = names.find((entry) => argv[index] === `--${entry}` || argv[index].startsWith(`--${entry}=`));
+    if (name === undefined) kept.push(argv[index]);
+    else if (argv[index] === `--${name}` && name !== "allow-interrupted") index++;
+  }
+  return kept;
+}
+
+/** One run, and its comparison with one baseline run; returns the exit code. */
+async function runOnce(argv, { env = process.env, connect = connectIPad, log = console.log, sleep, now, id, installedPath = INSTALLED_PATH } = {}) {
   try {
     const options = parseCheckArguments(argv, env);
     const request = { id: id ?? createRunId(options.request.check), ...options.request };

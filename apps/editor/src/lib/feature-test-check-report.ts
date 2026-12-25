@@ -432,9 +432,10 @@ function narrowingLine({ scenes, tiers, commands }: FeatureTestCheckNarrowing): 
   ].join("; ")}`;
 }
 
-/** A narrowed Benchmark row's own commands with their answers, and its GPU probes: time per stage and the frame's passes. */
+/** A Benchmark row's fixed loads, a narrowed one's own commands with their answers, and its GPU probes: time per stage and the frame's passes. */
 function narrowedRowLines(samples: readonly FeatureTestBenchmarkSample[]): string[] {
   return samples.flatMap((sample) => [
+    ...(sample.cpuSynthetic || sample.gpuSynthetic ? [`    ${sample.label} fixed loads after the window (longer = a slower device): cpu ${ms(sample.cpuSynthetic?.minMs ?? null)}; gpu ${ms(sample.gpuSynthetic?.ms ?? null)}${sample.gpuSynthetic?.coldMs != null ? ` (first run ${ms(sample.gpuSynthetic.coldMs)})` : ""}`] : []),
     ...(sample.commands ?? []).map((command) => `    ${sample.label} > ${command.line}: ${command.success ? "ok" : "FAILED"}${command.output ? `; ${clip(command.output.replace(/\s*\n\s*/g, " / "))}` : ""}`),
     ...(sample.gpuProbe?.serial ? [`    ${sample.label} GPU per stage, ms: whole frame ${ms(sample.gpuProbe.serial.frameMs)}; ${sample.gpuProbe.serial.stages.map((stage) => `${stage.stage} ${stage.ms.toFixed(1)}${stage.censored ? " or less" : ""}`).join(", ")}`] : []),
     ...(sample.gpuProbe?.burst?.periodMs ? [`    ${sample.label} GPU frame period with frames queued: ${ms(sample.gpuProbe.burst.periodMs)}`] : []),
