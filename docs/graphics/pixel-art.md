@@ -43,7 +43,7 @@ Pixel Art has outlines of its own. A line is whole game pixels of one color, sit
 
 ## Textures
 
-Textures that are sampled without filtering keep their hard texels: a texture with **Filter** set to **Nearest** on its Texture Sample, or every Material texture when **Nearest Texture Filtering** is on in **Project Settings > Game > 2D**. While Pixel Art is on, such textures also use smaller versions of themselves at a distance, so a tiled floor does not sparkle towards the horizon. Up close they look the same.
+Textures that are sampled without filtering keep their hard texels: a texture with **Filter** set to **Nearest** on its Texture Sample, or every Material texture when **Nearest Texture Filtering** is on in **Project Settings > Game > 2D**. While Pixel Art is on, such textures also use smaller versions of themselves at a distance, so a tiled floor does not sparkle towards the horizon. Up close they look the same. A cut-out texture, such as leaves or a fence on a Material whose **Blend Mode** is **Masked**, keeps about as much of its shapes at a distance as up close, so it thins out into blocks instead of disappearing.
 
 Sprites, tiles and 2D images are drawn as before.
 
