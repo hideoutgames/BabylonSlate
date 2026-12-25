@@ -37,7 +37,8 @@ export function scaledOutputSize(width: number, height: number, scale: number): 
   if (divisor > 1 && Math.abs(1 / scale - divisor) < 1e-9) {
     return { width: Math.max(1, Math.floor(width / divisor)), height: Math.max(1, Math.floor(height / divisor)) };
   }
-  return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+  // A scale made from a whole size gives that size back, whatever its rounding.
+  return { width: Math.max(1, Math.floor(width * scale + 1e-6)), height: Math.max(1, Math.floor(height * scale + 1e-6)) };
 }
 
 /**
