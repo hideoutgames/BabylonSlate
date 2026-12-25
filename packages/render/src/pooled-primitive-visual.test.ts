@@ -192,6 +192,21 @@ describe("a pooled primitive's levels of detail", () => {
     expect([box.sourceMesh.hasLODLevels, plain.sourceMesh.hasLODLevels]).toEqual([false, false]);
   });
 
+  it("never draws a level itself, only the members at it, whichever way a pass is rendered", async () => {
+    // The break: a pass outside Babylon's intermediate rendering drew each level once more, at the world's origin.
+    const { scene, box } = setup();
+    setScenePrimitiveLods(scene, true);
+    viewed(scene);
+    const source = place(box(1, { meshKind: "sphere" }), 20_000).sourceMesh;
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    const drawsItself = (mesh: Mesh) => [true, false].map((intermediate) => {
+      (scene as unknown as { _intermediateRendering: boolean })._intermediateRendering = intermediate;
+      return (mesh as unknown as { _getInstancesRenderList(subMesh: number): { renderSelf: boolean[] } })._getInstancesRenderList(0).renderSelf[0];
+    });
+    for (const mesh of [source, ...source.getLODLevels().map((level) => level.mesh!)]) expect(drawsItself(mesh)).toEqual([false, false]);
+  });
+
   it("levels a light primitive once its group is busy enough to share them, and no other group of it", async () => {
     const { scene, box, assign } = setup();
     setScenePrimitiveLods(scene, true);

@@ -17,6 +17,7 @@ import type { ModelLodWorkerReply, ModelLodWorkerRequest } from "./model-lod.wor
 import { isPoolMember } from "./instance-pool";
 import { sceneRenderingSettings } from "./render-settings";
 import { sharedVertexBuffer } from "./shared-vertex-buffer";
+import { NodeTable } from "./node-table";
 import { worldBounds } from "./world-bounds";
 
 /** A mesh drawn on its own is dominated by its draw below this many triangles; simplifying it saves nothing. */
@@ -414,6 +415,8 @@ type LodBinding = {
 type SceneLods = {
   bindings: Set<LodBinding>;
   masters: WeakMap<AbstractMesh, LodBinding>;
+  /** The level each pool member draws (`memberLevel`). */
+  members: NodeTable<MemberLevel>;
 };
 
 const sceneLods = new WeakMap<Scene, SceneLods>();
@@ -428,6 +431,8 @@ function mirrorLodState(master: Mesh, lod: Mesh): void {
   if (lod.renderingGroupId !== master.renderingGroupId) lod.renderingGroupId = master.renderingGroupId;
   if (lod.alphaIndex !== master.alphaIndex) lod.alphaIndex = master.alphaIndex;
   if (lod.visibility !== master.visibility) lod.visibility = master.visibility;
+  // A pool group's source is hidden, and so are its levels: they draw its members, never themselves.
+  if (lod.isVisible !== master.isVisible) lod.isVisible = master.isVisible;
   if (lod.layerMask !== master.layerMask) lod.layerMask = master.layerMask;
   if (lod.sideOrientation !== master.sideOrientation) lod.sideOrientation = master.sideOrientation;
   if (lod.skeleton !== master.skeleton) lod.skeleton = master.skeleton;
@@ -529,38 +534,61 @@ export function autoLodLens(camera: Camera): number {
   return -((camera.orthoTop ?? half) - (camera.orthoBottom ?? -half));
 }
 
-/** The level a pool member was last given, for a view, a world matrix and a source: another of any selects again. */
-type MemberLevel = { view: AutoLodView; stamp: number; matrix: number; binding: LodBinding; level: number; drawn: Mesh };
-type Levelled = { _hapticLevel?: MemberLevel; _worldMatrix: { updateFlag: number } };
+/**
+ * The level pool member `member` was last given, for a view, a world matrix and a source: another of any selects again.
+ * One record per member, kept beside it: a field on the mesh would give levelled meshes another shape than the rest.
+ */
+export interface MemberLevel {
+  readonly member: InstancedMesh;
+  view: AutoLodView | null;
+  stamp: number;
+  matrix: number;
+  binding: LodBinding | null;
+  level: number;
+  drawn: Mesh;
+}
 
-/** Selects the level pool member `member` of `binding`'s group draws from `view`, and keeps it on the member. */
-function selectMember(binding: LodBinding, member: InstancedMesh, view: AutoLodView): MemberLevel {
+const worldFlag = (mesh: AbstractMesh): number => (mesh as unknown as { _worldMatrix: { updateFlag: number } })._worldMatrix.updateFlag;
+
+/** The record of the level `member`, whose source has automatic levels, draws; nothing is selected yet for a new one. */
+export function memberLevel(member: InstancedMesh): MemberLevel {
+  const { members } = lodsFor(member.getScene());
+  let record = members.get(member);
+  if (record?.member !== member) {
+    record = { member, view: null, stamp: 0, matrix: 0, binding: null, level: 0, drawn: member.sourceMesh };
+    members.set(member, record);
+    member.onDisposeObservable.addOnce(() => { if (members.get(member) === record) members.set(member, undefined); });
+  }
+  return record;
+}
+
+/** Selects the level `record`'s member, of `binding`'s group, draws from `view`, and keeps it. */
+function selectMember(binding: LodBinding, record: MemberLevel, view: AutoLodView): Mesh {
+  const { member } = record;
   let current = memberLevels.get(member);
   if (!current) memberLevels.set(member, (current = new WeakMap()));
   const level = selectLevel(binding, view.camera, true, member, current);
   view.selections++;
-  const drawn = level === 0 ? binding.master : binding.levels[level - 1]!.mesh;
-  const mesh = member as unknown as Levelled, matrix = mesh._worldMatrix.updateFlag;
-  const kept = mesh._hapticLevel;
-  if (!kept) return (mesh._hapticLevel = { view, stamp: view.stamp, matrix, binding, level, drawn });
-  kept.view = view; kept.stamp = view.stamp; kept.matrix = matrix; kept.binding = binding; kept.level = level; kept.drawn = drawn;
-  return kept;
+  record.view = view;
+  record.stamp = view.stamp;
+  record.matrix = worldFlag(member);
+  record.binding = binding;
+  record.level = level;
+  return (record.drawn = level === 0 ? binding.master : binding.levels[level - 1]!.mesh);
 }
 
-/** The level kept for `member` from `view`, unless it, the view or its source changed since. */
-function keptLevel(member: InstancedMesh, view: AutoLodView): MemberLevel | undefined {
-  const mesh = member as unknown as Levelled, kept = mesh._hapticLevel;
-  return kept && kept.view === view && kept.stamp === view.stamp && kept.matrix === mesh._worldMatrix.updateFlag &&
-    kept.binding.master === member.sourceMesh ? kept : undefined;
+/** Whether `record` still says what its member draws from `view`: it, the view and its source are as they were. */
+function levelStands(record: MemberLevel, view: AutoLodView): boolean {
+  return record.view === view && record.stamp === view.stamp && record.matrix === worldFlag(record.member) &&
+    record.binding!.master === record.member.sourceMesh;
 }
 
 /**
- * The mesh `member`, a pool member whose source has automatic levels, draws through from `view`: what the Scene
- * selector gives, selected again only when the member, the view or the member's group changed. `fresh` selects anyway.
+ * The mesh `record`'s member draws through from `view`: what the Scene selector gives, selected again only when the
+ * member, the view or the member's group changed. `fresh` selects anyway.
  */
-export function memberLevelMesh(member: InstancedMesh, view: AutoLodView, fresh = false): Mesh {
-  const kept = fresh ? undefined : keptLevel(member, view);
-  return (kept ?? selectMember(bindingOf(member)!, member, view)).drawn;
+export function memberLevelMesh(record: MemberLevel, view: AutoLodView, fresh = false): Mesh {
+  return !fresh && levelStands(record, view) ? record.drawn : selectMember(bindingOf(record.member)!, record, view);
 }
 
 const autoLodSelectors = new WeakSet<object>();
@@ -576,7 +604,7 @@ export function isAutoLodSelector(selector: unknown): boolean {
 function lodsFor(scene: Scene): SceneLods {
   const lods = sceneLods.get(scene);
   if (lods) return lods;
-  const state: SceneLods = { bindings: new Set(), masters: new WeakMap() };
+  const state: SceneLods = { bindings: new Set(), masters: new WeakMap(), members: new NodeTable() };
   sceneLods.set(scene, state);
   // Babylon consults the Scene selector in direct Scene.render calls and in
   // every ObjectRenderer pass (FrameGraph, shadow maps, outline masks).
@@ -586,7 +614,7 @@ function lodsFor(scene: Scene): SceneLods {
       // A pool member draws in the batch of the level chosen for its own bounds, which Babylon reads from it.
       const source = state.masters.get(mesh.sourceMesh);
       if (!source) return mesh.getLOD(camera);
-      const drawn = selectMember(source, mesh, autoLodView(camera)).drawn;
+      const drawn = selectMember(source, memberLevel(mesh), autoLodView(camera));
       (mesh as unknown as { _currentLOD: AbstractMesh })._currentLOD = drawn;
       return drawn;
     }
@@ -641,8 +669,9 @@ export function peekAutoLodLevel(mesh: AbstractMesh, camera: Camera | null): num
   if (!binding) return undefined;
   if (!camera) return 0;
   if (mesh === binding.master) return selectLevel(binding, camera, false);
-  return keptLevel(mesh as InstancedMesh, autoLodView(camera))?.level ??
-    selectLevel(binding, camera, false, mesh, memberLevels.get(mesh) ?? NO_LEVELS);
+  const record = memberLevel(mesh as InstancedMesh);
+  return levelStands(record, autoLodView(camera)) ? record.level
+    : selectLevel(binding, camera, false, mesh, memberLevels.get(mesh) ?? NO_LEVELS);
 }
 
 /** The mesh that holds `level` (`peekAutoLodLevel`) of `mesh`: its master for 0 and for a level it does not have. */

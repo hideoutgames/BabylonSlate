@@ -399,6 +399,7 @@ const INVENTORY: Record<string, Row[]> = {
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
   ],
   "instance-uploads.ts": [
+    field("AbstractMesh", "_masterMesh", "null"),
     // The rows are written, and uploaded with `updateDirectly`, as `_updateInstancedBuffers` writes them.
     field("TransformNode", "_worldMatrix", "object"), referenced("Mesh", "instancesData"),
     patched("Mesh", "_updateInstancedBuffers", "a batch's rows fill and upload only when `Scene._instanceUploads` does not keep them",
