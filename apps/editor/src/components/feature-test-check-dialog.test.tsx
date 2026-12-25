@@ -6,6 +6,8 @@ import { saveFinishedCheck } from "../lib/feature-test-check-record";
 import { FeatureTestCheckDialog } from "./feature-test-check-dialog";
 
 const harness = vi.hoisted(() => ({
+  released: vi.fn(),
+  claim: vi.fn<() => unknown>(() => null),
   run: vi.fn<typeof runFeatureTestCheck>(),
   requestPlay: vi.fn(async () => {}),
   format: vi.fn<typeof formatFeatureTestCheckReport>(),
@@ -21,6 +23,11 @@ vi.mock("../services/feature-test-check", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/feature-test-check")>(),
   runFeatureTestCheck: harness.run,
 }));
+// The native shell is the external side: the screen's hold, and the run a computer asked for.
+vi.mock("@haptic/vfs", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@haptic/vfs")>(), holdScreenAwake: async () => harness.released,
+}));
+vi.mock("../lib/feature-test-automation", () => ({ claimAutomatedRun: harness.claim }));
 vi.mock("../context/document-context", async () =>
   (await import("../testing/document-context-mock")).documentContextMock(() => ({ projectName: "Feature Test", listedProjects: [] })));
 vi.mock("../context/play-context", () => ({
@@ -32,6 +39,8 @@ describe("FeatureTestCheckDialog", () => {
     localStorage.clear();
     harness.run.mockReset();
     harness.format.mockClear();
+    harness.released.mockClear();
+    harness.claim.mockReset().mockReturnValue(null);
   });
   afterEach(() => {
     cleanup();
@@ -132,5 +141,47 @@ describe("FeatureTestCheckDialog", () => {
     const options = harness.run.mock.calls[0]![0];
     expect(options.scenes.map((scene) => scene.name)).toEqual(["FT_World"]);
     expect(options.breakdown).toMatchObject({ method: "water", tier: "medium at resolution 0.5" });
+  });
+
+  it("offers a Soak of the chosen scene and minutes, and holds the screen on until the check ends", async () => {
+    let finish!: (report: FeatureTestCheckReport) => void;
+    harness.run.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    render(<FeatureTestCheckDialog open onOpenChange={vi.fn()} />);
+    expect(screen.queryByTestId("feature-test-check-soak-minutes")).toBeNull();
+    fireEvent.click(screen.getByTestId("feature-test-check-soak"));
+    expect(screen.getByTestId("feature-test-check-soak-scene").textContent).toContain("main");
+    fireEvent.change(screen.getByTestId("feature-test-check-soak-minutes"), { target: { value: "5" } });
+    fireEvent.click(screen.getByTestId("feature-test-check-start"));
+    await waitFor(() => expect(harness.run).toHaveBeenCalledTimes(1));
+    expect(harness.run.mock.calls[0]![0]).toMatchObject({
+      mode: "soak", scenes: [{ name: "main" }], soak: { minutes: 5, rowSeconds: 30, quality: null },
+    });
+    expect(harness.released).not.toHaveBeenCalled();
+    finish({ mode: "soak", startedAt: 1_000, durationMs: 1_000, cancelled: false, scenes: [], pageErrors: [] });
+    await waitFor(() => expect(harness.released).toHaveBeenCalledTimes(1));
+  });
+
+  it("starts the automated run its project was opened for without a tap, and hands it the text Copy Report gives", async () => {
+    const run = {
+      request: { id: "run-1", check: "soak", options: { soak: { scene: "FT_World", quality: "low" } } },
+      info: { id: "run-1", project: "reused" }, progress: vi.fn(), finish: vi.fn(),
+    };
+    harness.claim.mockReturnValueOnce(run);
+    harness.run.mockImplementation(async (options) => {
+      options.deps.onProgress!("FT_World: soaking, row 1 of 30");
+      return { mode: "soak", startedAt: 1_000, durationMs: 1_000, cancelled: false, scenes: [], pageErrors: [], automation: options.automation };
+    });
+    const { rerender } = render(<FeatureTestCheckDialog open={false} onOpenChange={vi.fn()} />);
+    await waitFor(() => expect(run.finish).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+    expect(harness.run.mock.calls[0]![0]).toMatchObject({
+      mode: "soak", scenes: [{ name: "FT_World" }], soak: { minutes: 15, rowSeconds: 30, quality: "low" }, automation: { id: "run-1" },
+    });
+    expect(run.progress).toHaveBeenCalledWith("FT_World: soaking, row 1 of 30");
+    const { text, error } = run.finish.mock.calls[0]![0] as { text: string; error: string | null };
+    expect(error).toBeNull();
+    expect(text).toMatch(/^Haptic Feature Test Check \(Soak\)/);
+    expect(text).toContain("Automated run run-1: used the project it found");
+    rerender(<FeatureTestCheckDialog open onOpenChange={vi.fn()} />);
+    expect((screen.getByTestId("feature-test-check-report") as HTMLTextAreaElement).value).toBe(text);
   });
 });

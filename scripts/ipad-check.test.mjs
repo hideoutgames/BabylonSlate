@@ -4,7 +4,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceError } from "./ios-device-control.mjs";
-import { compareRuns, createRunId, parseCheckArguments, reportRows, runCheck } from "./ipad-check.mjs";
+import { recordInstalled } from "./ios-installed.mjs";
+import { compareRuns, createRunId, parseCheckArguments, reportRows, runCheck, soakLines } from "./ipad-check.mjs";
 
 const ROOT = "Library/Application Support/Haptic/Automation";
 const DEV = "no.hideout.babylonslate.dev";
@@ -26,7 +27,7 @@ function fakeIPad({ script = () => null, files = {}, installed = true, locked = 
   };
   const device = {
     model: "iPad",
-    app: async (bundleId) => (installed ? { bundleIdentifier: bundleId } : null),
+    app: async (bundleId) => (installed ? { bundleIdentifier: bundleId, url: "file:///install-1/" } : null),
     locked: async () => locked,
     launch: async (bundleId) => {
       reach();
@@ -58,7 +59,7 @@ async function check(t, ipad, args = ["--check", "quick"], extra = {}) {
   const out = await mkdtemp(join(tmpdir(), "ipad-check-"));
   t.after(() => rm(out, { recursive: true, force: true }));
   const lines = [];
-  const code = await runCheck([...args, "--out", out], { env: {}, id: "run-1", log: (line) => lines.push(line), ...ipad, ...extra });
+  const code = await runCheck([...args, "--out", out], { env: {}, id: "run-1", installedPath: join(out, "no-record.json"), log: (line) => lines.push(line), ...ipad, ...extra });
   return { code, out, lines, text: lines.join("\n") };
 }
 
@@ -69,7 +70,7 @@ test("a finished run sends the request, starts the app once and brings the files
     script: (seconds) => (seconds < 10 ? running("main") : seconds < 20 ? running("main", "fair") : { state: "finished", stage: "done", thermal: "fair" }),
     files: {
       [`${ROOT}/runs/run-1/report.txt`]: "report",
-      [`${ROOT}/runs/run-1/report.json`]: JSON.stringify({ mode: "quick", scenes: [{ name: "main", passed: true }, { name: "FT_2D", passed: false }] }),
+      [`${ROOT}/runs/run-1/report.json`]: JSON.stringify({ report: { mode: "quick", scenes: [{ name: "main", passed: true }, { name: "FT_2D", passed: false }] } }),
     },
   });
   const { code, out, lines, text } = await check(t, ipad);
@@ -200,7 +201,7 @@ test("options become the request of the file contract", () => {
 
 test("the time limit leaves room for the soak and the wait to cool down", () => {
   const limit = (...args) => parseCheckArguments(["--check", ...args]).timeoutMinutes;
-  assert.ok(limit("soak", "--minutes", "120") > 120);
+  assert.ok(limit("soak", "--minutes", "60") > 60);
   assert.equal(limit("quick", "--wait-for-thermal", "fair", "--max-wait-minutes", "45") - limit("quick"), 45);
   assert.equal(limit("quick", "--timeout-minutes", "2"), 2);
 });
@@ -208,7 +209,8 @@ test("the time limit leaves room for the soak and the wait to cool down", () => 
 test("wrong arguments are refused before the iPad is touched", async () => {
   for (const args of [
     [], ["--check", "nap"], ["--check", "quick", "--minutes", "5"], ["--check", "quick", "--all-scenes"],
-    ["--check", "soak", "--minutes", "0"], ["--check", "soak", "--minutes", "ten"], ["--check", "soak", "--quality", "best"],
+    ["--check", "soak", "--minutes", "0"], ["--check", "soak", "--minutes", "ten"], ["--check", "soak", "--minutes", "61"], ["--check", "soak", "--row-seconds", "5"],
+    ["--check", "soak", "--quality", "best"],
     ["--check", "quick", "--wait-for-thermal", "serious"], ["--check", "quick", "--max-wait-minutes", "5"],
     ["--check", "quick", "--unknown"], ["--check", "quick", "--baseline", "/nonexistent"],
   ]) {
@@ -231,27 +233,29 @@ test("run ids fit the contract and differ within one second", () => {
 });
 
 const frames = (fps, p95Ms) => ({ fps, p95Ms });
-const report = (rows, mode = "benchmark") => ({
-  mode, scenes: [{ name: "main", play: { frames: frames(60, 17), benchmark: rows } }],
+const report = (rows, { mode = "benchmark", thermalAtStart = "nominal" } = {}) => ({
+  thermalAtStart, report: { mode, scenes: [{ name: "main", play: { frames: frames(60, 17), benchmark: rows } }] },
 });
+const hot = { thermal: "serious" };
+const cool = { thermal: "nominal" };
 
 test("the comparison pairs rows by scene and label and shows both values with the change", () => {
-  const before = { report: report([
-    { label: "high", frames: frames(40, 30), gpuBusy: { medianMs: 20 } },
+  const before = { document: report([
+    { label: "high", frames: frames(40, 30), gpuBusy: { medianMs: 20 }, device: cool },
     { label: "baseline", frames: frames(50, 20) }, { label: "baseline", frames: frames(48, 21) },
     { label: "ultra", frames: frames(20, 60) },
-  ]), run: { thermal: [{ state: "nominal" }] } };
-  const after = { report: report([
-    { label: "high", frames: frames(50, 24), gpuBusy: { medianMs: 15 } },
+  ]), run: null };
+  const after = { document: report([
+    { label: "high", frames: frames(50, 24), gpuBusy: { medianMs: 15 }, device: hot },
     { label: "baseline", frames: frames(50, 20) }, { label: "baseline", frames: frames(60, 21) },
     { label: "low", frames: frames(60, 17) },
-  ]), run: { thermal: [{ state: "nominal" }, { state: "serious" }] } };
+  ]), run: null };
   assert.deepEqual(compareRuns(before, after), [
     "Compared with the baseline (before to after):",
     "Both runs started at thermal state nominal.",
     "main",
     "  Play: fps 60.0 to 60.0 (+0.0, +0.0%); p95 ms 17.0 to 17.0 (+0.0, +0.0%); GPU busy ms n/a to n/a",
-    "  high: fps 40.0 to 50.0 (+10.0, +25.0%); p95 ms 30.0 to 24.0 (-6.0, -20.0%); GPU busy ms 20.0 to 15.0 (-5.0, -25.0%)",
+    "  high: fps 40.0 to 50.0 (+10.0, +25.0%); p95 ms 30.0 to 24.0 (-6.0, -20.0%); GPU busy ms 20.0 to 15.0 (-5.0, -25.0%); DIFFERENT HEAT: thermal nominal to serious",
     "  baseline: fps 50.0 to 50.0 (+0.0, +0.0%); p95 ms 20.0 to 20.0 (+0.0, +0.0%); GPU busy ms n/a to n/a",
     "  baseline #2: fps 48.0 to 60.0 (+12.0, +25.0%); p95 ms 21.0 to 21.0 (+0.0, +0.0%); GPU busy ms n/a to n/a",
     "  low: only in this run",
@@ -260,18 +264,67 @@ test("the comparison pairs rows by scene and label and shows both values with th
 });
 
 test("runs that started at different or unknown heat, or are different checks, are called out", () => {
-  const at = (state, mode) => ({ report: report([], mode), run: state && { thermal: [{ state }] } });
+  const at = (thermalAtStart, mode, seen) => ({ document: report([], { mode, thermalAtStart }), run: seen ? { thermal: [{ state: seen }] } : null });
   assert.match(compareRuns(at("nominal"), at("serious"))[1], /NOT COMPARABLE.*nominal.*serious/);
   assert.match(compareRuns(at(null), at("fair"))[1], /unknown for the baseline/);
+  // The app's own reading wins over the first one this script saw, which can be later and hotter.
+  assert.match(compareRuns(at("nominal", "quick", "fair"), at("nominal"))[1], /Both runs started at thermal state nominal/);
+  assert.match(compareRuns(at(null, "quick", "fair"), at("fair"))[1], /Both runs started at thermal state fair/);
   assert.match(compareRuns(at("fair", "quick"), at("fair", "full"))[2], /different checks: quick and full/);
+});
+
+const soakRow = (minute, fps, load, thermal, batteryLevel = 0.8) => ({
+  atMs: minute * 60_000, frames: frames(fps, 20), cpuMs: 8, gpuBusyMs: 12, cpuSyntheticMs: load, gpuSyntheticMs: load / 2,
+  device: { thermal, lowPowerMode: false, batteryLevel, charging: true },
+});
+const soak = (rows, changes = []) => ({
+  thermalAtStart: "nominal",
+  report: { mode: "soak", deviceStates: { changes }, scenes: [{ name: "main", play: { benchmark: [], soak: { startMs: 30_000, ended: null, rows } } }] },
+});
+const heatChange = (atMs, from, to) => ({ atMs, from: { thermal: from }, to: { thermal: to } });
+
+test("a soak shows each row, its first three rows against its last three, and when the heat changed", () => {
+  const rows = [soakRow(1, 60, 10, "nominal"), soakRow(2, 60, 10, "nominal"), soakRow(3, 60, 10, "fair"), soakRow(4, 45, 12, "fair"),
+    soakRow(5, 30, 15, "serious"), soakRow(6, 30, 15, "serious"), soakRow(7, 30, 15, "serious", 0.75)];
+  // The first change came while the scene loaded, before the soak; the last changed only Low Power Mode.
+  const lines = soakLines(soak(rows, [heatChange(10_000, "fair", "nominal"), heatChange(180_000, "nominal", "fair"), heatChange(300_000, "fair", "serious"), heatChange(310_000, "serious", "serious")]));
+  assert.equal(lines.length, 1 + 7 + 2);
+  assert.equal(lines[7], "  7:00: fps 30.0, p95 ms 20.0, CPU ms 8.0, GPU busy ms 12.0, CPU load ms 15.0, GPU load ms 7.5, thermal serious, battery 75% charging");
+  assert.match(lines[8], /First 3 rows to last 3: fps 60\.0 to 30\.0 \(-30\.0, -50\.0%\).*CPU load ms 10\.0 to 15\.0 \(\+5\.0, \+50\.0%\)/);
+  assert.equal(lines[9], "  Thermal state changes: 2:30 nominal to fair; 4:30 fair to serious");
+});
+
+test("two soaks are compared row by row, with each run's own trend", () => {
+  const before = { document: soak([soakRow(1, 60, 10, "nominal"), soakRow(2, 30, 15, "serious"), soakRow(3, 30, 15, "serious")]), run: null };
+  const after = { document: soak([soakRow(1, 60, 10, "nominal"), soakRow(2, 45, 12, "fair")], [heatChange(90_000, "nominal", "fair")]), run: null };
+  const text = compareRuns(before, after).join("\n");
+  assert.match(text, /2:00 and 2:00: fps 30\.0 to 45\.0 \(\+15\.0, \+50\.0%\).*thermal serious to fair/);
+  assert.match(text, /3:00: only in the baseline/);
+  assert.match(text, /Baseline: First 1 rows to last 1: fps 60\.0 to 30\.0/);
+  assert.match(text, /This run: thermal state changes: 1:00 nominal to fair/);
+});
+
+test("a run keeps the commit of the installed build, unless the app was installed by something else", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "ipad-installed-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const installedPath = join(directory, "installed.json");
+  const kept = async () => {
+    const { out } = await check(t, fakeIPad({ script: () => ({ state: "finished" }) }), undefined, { installedPath });
+    return JSON.parse(await readFile(join(out, "run.json"), "utf8")).installed;
+  };
+  const source = { commit: "abc123", dirty: true };
+  await recordInstalled({ url: "file:///install-1/" }, source, { path: installedPath, now: new Date("2026-12-25T10:00:00.000Z") });
+  assert.deepEqual(await kept(), { ...source, installedAt: "2026-12-25T10:00:00.000Z" });
+  await recordInstalled({ url: "file:///install-0/" }, source, { path: installedPath });
+  assert.equal(await kept(), null);
 });
 
 test("the passes of a Breakdown's A/B and the views of a Profile stay separate rows", () => {
   const sample = { label: "shadows off", frames: frames(60, 17) };
-  const rows = reportRows({ scenes: [
+  const rows = reportRows({ report: { scenes: [
     { name: "FT_World", pass: 1, play: { benchmark: [sample] } },
     { name: "FT_World", pass: 2, play: { benchmark: [{ ...sample, view: "Rooms" }, { ...sample, view: "Rooms", label: "Rooms shadows off" }] } },
-  ] });
+  ] } });
   assert.deepEqual(rows.map(({ scene, label }) => `${scene}: ${label}`), [
     "FT_World (pass 1): shadows off", "FT_World (pass 2): Rooms shadows off", "FT_World (pass 2): Rooms shadows off #2",
   ]);

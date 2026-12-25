@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { connectIPad } from "../../../scripts/ios-device-control.mjs";
+import { DEV_BUNDLE_ID as BUNDLE_ID, forgetInstalled, recordInstalled, sourceOf } from "../../../scripts/ios-installed.mjs";
 import { resolveDeveloperDir } from "./ios-developer-dir.mjs";
 
-const BUNDLE_ID = "no.hideout.babylonslate.dev";
 const DISPLAY_NAME = "Haptic Dev";
 const MEMORY_ENTITLEMENTS = [
   "com.apple.developer.kernel.increased-memory-limit",
@@ -50,6 +50,7 @@ async function main() {
   if (!ipad.developerMode) throw new Error("Developer Mode is off on the iPad: turn it on under Settings > Privacy & Security.");
   const team = signingTeam(values.team ?? process.env.HAPTIC_IOS_TEAM);
 
+  const source = sourceOf(editor);
   const started = Date.now();
   const elapsed = () => `${Math.round((Date.now() - started) / 1000)} s`;
   run("pnpm", ["run", "ios:sync", "--demo"], env);
@@ -79,8 +80,12 @@ async function main() {
   const absent = MEMORY_ENTITLEMENTS.filter((name) => !entitlements.includes(name));
   if (absent.length > 0) throw new Error(`The app was signed without ${absent.join(" and ")}, which benchmarks depend on, so it was not installed.`);
 
+  await forgetInstalled();
   await ipad.install(app);
-  console.log(`${DISPLAY_NAME} is installed on the iPad (${ipad.model}) after ${elapsed()}.`);
+  const installed = await ipad.app(BUNDLE_ID);
+  if (!installed) throw new Error(`${DISPLAY_NAME} is not on the iPad after installing it.`);
+  await recordInstalled(installed, source);
+  console.log(`${DISPLAY_NAME} is installed on the iPad (${ipad.model}) after ${elapsed()}: ${source.commit}${source.dirty ? " with uncommitted changes" : ""}.`);
 }
 
 try {

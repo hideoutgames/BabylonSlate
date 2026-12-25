@@ -7,9 +7,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { connectIPad, DeviceError } from "./ios-device-control.mjs";
+import { DEV_BUNDLE_ID, INSTALLED_PATH, readInstalled } from "./ios-installed.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-export const DEV_BUNDLE_ID = "no.hideout.babylonslate.dev";
 const AUTOMATION = "Library/Application Support/Haptic/Automation";
 const REQUEST = `${AUTOMATION}/request.json`;
 const POLL_MS = 5_000;
@@ -42,7 +42,10 @@ const CHECKS = ["quick", "full", "benchmark", "breakdown", "profile", "soak"];
 const QUALITIES = ["low", "medium", "high", "ultra"];
 /** Generous limits: a run that is merely slow must finish. A soak adds its own minutes. */
 const DEFAULT_TIMEOUT_MINUTES = { quick: 15, full: 60, benchmark: 90, breakdown: 90, profile: 60, soak: 30 };
-const DEFAULT_SOAK_MINUTES = 30;
+/** The app's own default and range (`feature-test-soak.ts`). */
+const DEFAULT_SOAK_MINUTES = 15;
+const SOAK_MAX_MINUTES = 60;
+const SOAK_MIN_ROW_SECONDS = 10;
 const DEFAULT_MAX_WAIT_MINUTES = 20;
 const TERMINAL = new Set(["finished", "failed", "crashed"]);
 
@@ -99,6 +102,8 @@ export function parseCheckArguments(argv, env = {}) {
     ...(values["row-seconds"] !== undefined && { rowSeconds: positive(values["row-seconds"], "row-seconds") }),
     ...(values.quality !== undefined && { quality: oneOf(values.quality, QUALITIES, "quality") }),
   };
+  if (soak.minutes < 1 || soak.minutes > SOAK_MAX_MINUTES) throw usage(`--minutes must be 1 to ${SOAK_MAX_MINUTES}.`);
+  if (soak.rowSeconds < SOAK_MIN_ROW_SECONDS) throw usage(`--row-seconds must be ${SOAK_MIN_ROW_SECONDS} or more.`);
   const options = {
     ...(values["breakdown-method"] !== undefined && { breakdownMethod: values["breakdown-method"] }),
     ...(values["all-scenes"] && { allScenes: true }),
@@ -217,7 +222,7 @@ export async function followRun({ device, bundleId, request, timeoutMs, log, sle
   }
 }
 
-/** devicectl cannot delete a file, so a request nobody took is replaced by one the app rejects: no check starts later. */
+/** devicectl cannot delete a file, so a request nobody took is replaced by `{}`, which the app deletes: no check starts later. */
 async function withdrawRequest(device, bundleId, log) {
   try {
     await device.writeText(bundleId, REQUEST, "{}\n");
@@ -228,27 +233,30 @@ async function withdrawRequest(device, bundleId, log) {
 
 const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
-/** Every measured row of a report: the editor's and Play's samples, then the check's own rows. */
-export function reportRows(report) {
+/**
+ * Every measured row of a run's `report.json` (`{ request, build, thermalAtStart, report }`): the editor's and Play's
+ * samples, then the check's own rows. A Soak's rows are in `soakRuns`.
+ */
+export function reportRows(document) {
   const rows = [];
-  for (const scene of report?.scenes ?? []) {
+  for (const scene of document?.report?.scenes ?? []) {
     const name = scene.pass ? `${scene.name} (pass ${scene.pass})` : scene.name;
     const seen = new Map();
-    const add = (label, frames, gpuBusy) => {
+    const add = (label, frames, gpuBusy, device) => {
       if (!frames && !gpuBusy) return;
       // A Breakdown and a Profile repeat labels (their baselines): the nth of one run is compared with the nth of the other.
       const count = (seen.get(label) ?? 0) + 1;
       seen.set(label, count);
       rows.push({
         scene: name, label: count > 1 ? `${label} #${count}` : label,
-        fps: number(frames?.fps), p95: number(frames?.p95Ms), gpuBusy: number(gpuBusy?.medianMs),
+        fps: number(frames?.fps), p95: number(frames?.p95Ms), gpuBusy: number(gpuBusy?.medianMs), thermal: device?.thermal ?? null,
       });
     };
     add("Editor", scene.editor?.frames);
     add("Play", scene.play?.frames);
     for (const sample of scene.play?.benchmark ?? []) {
       const label = sample.view && !sample.label.startsWith(sample.view) ? `${sample.view} ${sample.label}` : sample.label;
-      add(label, sample.frames, sample.gpuBusy);
+      add(label, sample.frames, sample.gpuBusy, sample.device);
     }
   }
   return rows;
@@ -263,43 +271,111 @@ function change(before, after) {
   return `${shownValue(before)} to ${shownValue(after)} (${delta >= 0 ? "+" : ""}${delta.toFixed(1)}${percent})`;
 }
 
-/** `before` and `after`: `{ report, run }`, the run's `report.json` and this script's `run.json` (null when absent). */
+const clock = (ms) => `${Math.floor(Math.round(ms / 1000) / 60)}:${String(Math.round(ms / 1000) % 60).padStart(2, "0")}`;
+
+const SOAK_MEASURES = [
+  ["fps", (row) => number(row.frames?.fps)],
+  ["p95 ms", (row) => number(row.frames?.p95Ms)],
+  ["CPU ms", (row) => number(row.cpuMs)],
+  ["GPU busy ms", (row) => number(row.gpuBusyMs)],
+  ["CPU load ms", (row) => number(row.cpuSyntheticMs)],
+  ["GPU load ms", (row) => number(row.gpuSyntheticMs)],
+];
+const heatOf = (row) => row.device?.thermal ?? "unknown";
+const batteryOf = (row) => (number(row.device?.batteryLevel) === null ? "unknown" : `${Math.round(row.device.batteryLevel * 100)}%${row.device.charging ? " charging" : ""}`);
+
+/** Each scene's Soak: its rows, and the changes of thermal state timed from the start of the soak. */
+export function soakRuns(document) {
+  return (document?.report?.scenes ?? []).filter((scene) => scene.play?.soak).map((scene) => {
+    const { rows = [], startMs = 0, ended = null } = scene.play.soak;
+    const changes = (document.report.deviceStates?.changes ?? [])
+      .filter((entry) => entry.atMs >= startMs && entry.from?.thermal !== entry.to?.thermal)
+      .map((entry) => ({ atMs: entry.atMs - startMs, from: entry.from?.thermal ?? "unknown", to: entry.to?.thermal ?? "unknown" }));
+    return { scene: scene.name, rows, changes, ended };
+  });
+}
+
+const changesText = (changes) => changes.map((entry) => `${clock(entry.atMs)} ${entry.from} to ${entry.to}`).join("; ") || "none";
+
+/** The first rows against the last, three a side or half of a short soak: what the heat cost within the run. */
+function soakTrend(rows) {
+  const count = Math.min(3, Math.floor(rows.length / 2));
+  if (count === 0) return "First rows to last rows: too few rows";
+  const mean = (part, read) => {
+    const values = part.map(read).filter((value) => value !== null);
+    return values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  };
+  return `First ${count} rows to last ${count}: ${SOAK_MEASURES.map(([label, read]) => `${label} ${change(mean(rows.slice(0, count), read), mean(rows.slice(-count), read))}`).join("; ")}`;
+}
+
+export function soakLines(document) {
+  return soakRuns(document).flatMap(({ scene, rows, changes, ended }) => [
+    `Soak of ${scene} (the CPU and GPU loads are fixed work: more ms means a slower device)${ended ? `, ENDED EARLY: ${ended}` : ""}`,
+    ...rows.map((row) => `  ${clock(row.atMs)}: ${SOAK_MEASURES.map(([label, read]) => `${label} ${shownValue(read(row))}`).join(", ")}, thermal ${heatOf(row)}, battery ${batteryOf(row)}`),
+    `  ${soakTrend(rows)}`,
+    `  Thermal state changes: ${changesText(changes)}`,
+  ]);
+}
+
+function compareSoaks(before, after) {
+  const old = new Map(soakRuns(before).map((soak) => [soak.scene, soak]));
+  return soakRuns(after).flatMap((soak) => {
+    const match = old.get(soak.scene);
+    if (!match) return [`Soak of ${soak.scene}: only in this run`];
+    const lines = [`Soak of ${soak.scene}`];
+    for (let index = 0; index < Math.max(match.rows.length, soak.rows.length); index++) {
+      const [was, is] = [match.rows[index], soak.rows[index]];
+      lines.push(was && is
+        ? `  ${clock(was.atMs)} and ${clock(is.atMs)}: ${SOAK_MEASURES.map(([label, read]) => `${label} ${change(read(was), read(is))}`).join("; ")}; thermal ${heatOf(was)} to ${heatOf(is)}; battery ${batteryOf(was)} to ${batteryOf(is)}`
+        : `  ${clock((was ?? is).atMs)}: only in ${was ? "the baseline" : "this run"}`);
+    }
+    for (const [name, run] of [["Baseline", match], ["This run", soak]]) {
+      lines.push(`  ${name}: ${soakTrend(run.rows)}`, `  ${name}: thermal state changes: ${changesText(run.changes)}${run.ended ? `; ENDED EARLY: ${run.ended}` : ""}`);
+    }
+    return lines;
+  });
+}
+
+/** The heat a run started at: the app's own reading, else the first this script saw while the check ran. */
+const startHeat = ({ document, run }) => document?.thermalAtStart ?? run?.thermal?.[0]?.state ?? null;
+
+/** `before` and `after`: `{ document, run }`, the run's `report.json` and this script's `run.json` (null when absent). */
 export function compareRuns(before, after) {
   const lines = ["Compared with the baseline (before to after):"];
-  const heat = [before, after].map(({ run }) => run?.thermal?.[0]?.state ?? null);
+  const heat = [startHeat(before), startHeat(after)];
   if (heat[0] === null || heat[1] === null) {
     lines.push(`WARNING: the heat at the start is unknown for ${heat[0] === null ? "the baseline" : "this run"}, so the runs may not be comparable.`);
   } else if (heat[0] !== heat[1]) {
     lines.push(`WARNING: NOT COMPARABLE: the baseline started at thermal state ${heat[0]} and this run at ${heat[1]}. Repeat them at the same heat (--wait-for-thermal).`);
   } else lines.push(`Both runs started at thermal state ${heat[0]}.`);
-  if (before.report?.mode !== after.report?.mode) {
-    lines.push(`WARNING: the runs are different checks: ${before.report?.mode ?? "unknown"} and ${after.report?.mode ?? "unknown"}.`);
-  }
+  const modes = [before, after].map(({ document }) => document?.report?.mode ?? "unknown");
+  if (modes[0] !== modes[1]) lines.push(`WARNING: the runs are different checks: ${modes[0]} and ${modes[1]}.`);
   const key = (row) => JSON.stringify([row.scene, row.label]);
-  const old = new Map(reportRows(before.report).map((row) => [key(row), row]));
+  const old = new Map(reportRows(before.document).map((row) => [key(row), row]));
   let scene = null;
   const heading = (row) => {
     if (row.scene !== scene) lines.push((scene = row.scene));
   };
-  for (const row of reportRows(after.report)) {
+  for (const row of reportRows(after.document)) {
     heading(row);
     const match = old.get(key(row));
     old.delete(key(row));
+    const hotter = match && match.thermal !== row.thermal ? `; DIFFERENT HEAT: thermal ${match.thermal ?? "unknown"} to ${row.thermal ?? "unknown"}` : "";
     lines.push(match
-      ? `  ${row.label}: fps ${change(match.fps, row.fps)}; p95 ms ${change(match.p95, row.p95)}; GPU busy ms ${change(match.gpuBusy, row.gpuBusy)}`
+      ? `  ${row.label}: fps ${change(match.fps, row.fps)}; p95 ms ${change(match.p95, row.p95)}; GPU busy ms ${change(match.gpuBusy, row.gpuBusy)}${hotter}`
       : `  ${row.label}: only in this run`);
   }
   for (const row of old.values()) {
     heading(row);
     lines.push(`  ${row.label}: only in the baseline`);
   }
-  return lines;
+  return [...lines, ...compareSoaks(before.document, after.document)];
 }
 
 const readJson = async (path) => JSON.parse(await readFile(path, "utf8"));
 
 async function readRun(directory) {
-  return { report: await readJson(join(directory, "report.json")), run: await readJson(join(directory, "run.json")).catch(() => null) };
+  return { document: await readJson(join(directory, "report.json")), run: await readJson(join(directory, "run.json")).catch(() => null) };
 }
 
 const OUTCOMES = {
@@ -312,7 +388,7 @@ const OUTCOMES = {
 };
 
 /** Runs the whole command and returns its exit code. */
-export async function runCheck(argv, { env = process.env, connect = connectIPad, log = console.log, sleep, now, id } = {}) {
+export async function runCheck(argv, { env = process.env, connect = connectIPad, log = console.log, sleep, now, id, installedPath = INSTALLED_PATH } = {}) {
   try {
     const options = parseCheckArguments(argv, env);
     const request = { id: id ?? createRunId(options.request.check), ...options.request };
@@ -324,12 +400,16 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
     });
 
     const device = await connect(options.device);
-    if (!(await device.app(options.bundleId))) {
+    const app = await device.app(options.bundleId);
+    if (!app) {
       throw new DeviceError("not-installed", `${options.bundleId} is not installed on the iPad.`);
     }
     if (await device.locked()) throw new DeviceError("locked", "The iPad is locked.");
 
+    const installed = options.bundleId === DEV_BUNDLE_ID ? await readInstalled(app, installedPath) : null;
     log(`Starting ${request.id} on the iPad (${device.model}).`);
+    if (installed) log(`Installed build: ${installed.commit}${installed.dirty ? " with uncommitted changes" : ""}, ${installed.installedAt}`);
+    else log("The commit of the installed build is unknown: it was not installed from this checkout.");
     const { outcome, status, thermal, error } = await followRun({
       device, bundleId: options.bundleId, request, timeoutMs: options.timeoutMinutes * 60_000, log, sleep, now,
     });
@@ -341,21 +421,23 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
       const copied = await device.copyFrom(options.bundleId, `${AUTOMATION}/runs/${request.id}/${name}`, join(out, name)).catch(() => false);
       (copied ? collected : missing).push(name);
     }
-    await writeFile(join(out, "run.json"), `${JSON.stringify({ request, bundleId: options.bundleId, outcome, thermal }, null, 2)}\n`);
+    await writeFile(join(out, "run.json"), `${JSON.stringify({ request, bundleId: options.bundleId, installed, outcome, thermal }, null, 2)}\n`);
 
     const [code, message] = OUTCOMES[outcome];
     log(`${message}${error ? `: ${error}` : ""}`);
     log(`Files: ${out} (${[...collected, "run.json"].join(", ")})`);
     if (missing.length > 0) log(`Not on the iPad: ${missing.join(", ")}`);
     if (thermal.length > 0) log(`Thermal state: ${thermal.map(({ seconds, state }) => `${state ?? "unknown"} at ${seconds} s`).join(", ")}; at the end ${status?.thermal ?? "unknown"}`);
-    const report = collected.includes("report.json") ? await readJson(join(out, "report.json")).catch(() => null) : null;
-    if (report?.scenes) {
-      const failing = report.scenes.filter((scene) => scene.passed === false);
-      log(`Scenes: ${report.scenes.length - failing.length} of ${report.scenes.length} passed${failing.length > 0 ? `; failed: ${failing.map((scene) => scene.name).join(", ")}` : ""}`);
+    const document = collected.includes("report.json") ? await readJson(join(out, "report.json")).catch(() => null) : null;
+    if (document?.report?.scenes) {
+      const { scenes } = document.report;
+      const failing = scenes.filter((scene) => scene.passed === false);
+      log(`Scenes: ${scenes.length - failing.length} of ${scenes.length} passed${failing.length > 0 ? `; failed: ${failing.map((scene) => scene.name).join(", ")}` : ""}`);
+      for (const line of soakLines(document)) log(line);
     }
     if (baseline) {
-      if (report) for (const line of compareRuns(baseline, { report, run: { thermal } })) log(line);
-      else log("No comparison: this run brought back no readable report.json.");
+      if (document?.report) for (const line of compareRuns(baseline, { document, run: { thermal } })) log(line);
+      else log("No comparison: this run brought back no readable report.");
     }
     return EXIT[code];
   } catch (error) {

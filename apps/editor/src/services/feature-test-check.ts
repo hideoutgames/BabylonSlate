@@ -3,9 +3,11 @@ import type { PlaySessionResult } from "./play-session";
 import type { FrameAttribution, LongFrameAttribution } from "./frame-attribution";
 import type { PlayProbe, ViewportProbe } from "./runtime-probes";
 import { RENDER_QUALITY_PROFILES, SHADOW_PROFILES } from "@haptic/core";
+import type { HostDeviceState, ThermalState } from "@haptic/vfs";
 import { describeError } from "../lib/diagnostic-info";
 import type { CpuSyntheticLoad } from "../lib/cpu-synthetic-load";
 import { FEATURE_TEST_CHECK_SCENES } from "./feature-test-check-scenes";
+import { FEATURE_TEST_SOAK_DEFAULTS, runSoak, type FeatureTestSoakOptions, type FeatureTestSoakResult } from "./feature-test-soak";
 import { FEATURE_TEST_MAIN_CAMERA, FEATURE_TEST_PROFILE_VIEWS } from "../lib/feature-test/layout";
 
 /** Console commands each scene runs in Play; the main scene exercises the full set. */
@@ -16,7 +18,9 @@ function featureTestCheckCommands(sceneName: string, mode: FeatureTestCheckMode)
   return ["ft_stats"];
 }
 
-export type FeatureTestCheckMode = "quick" | "full" | "benchmark" | "breakdown" | "profile";
+/** Every check, in the order the dialog offers them. */
+export const FEATURE_TEST_CHECK_MODES = ["quick", "full", "benchmark", "breakdown", "profile", "soak"] as const;
+export type FeatureTestCheckMode = (typeof FEATURE_TEST_CHECK_MODES)[number];
 
 /**
  * Performance profiles a Benchmark sweeps per scene: each quality tier. A
@@ -1153,6 +1157,8 @@ export interface FeatureTestBenchmarkSample {
    * how fast the CPU ran then, whatever the view asked of it; absent where not run.
    */
   cpuSynthetic?: CpuSyntheticLoad;
+  /** The device's thermal state, Low Power Mode and battery as the sample ended; absent where the host reports none. */
+  device?: HostDeviceState;
 }
 
 type GpuProbeDiagnostics = NonNullable<RenderDiagnostics["gpuProbe"]>;
@@ -1356,6 +1362,8 @@ export interface FeatureTestCheckSceneResult {
     benchmark: FeatureTestBenchmarkSample[];
     /** A Profile's instance pool and end-of-run restore check; absent for other modes. */
     profile?: FeatureTestProfileResult;
+    /** A Soak's rows, in place of `benchmark`; absent for other modes. */
+    soak?: FeatureTestSoakResult;
     logs: Array<{ severity: string; message: string }>;
   };
   session: {
@@ -1414,6 +1422,8 @@ export interface FeatureTestCheckResources {
   sceneObjects?: { meshes: number; materials: number; textures: number } | null;
   /** The render change journals of those Scenes: entries held, and how far their slowest reader is behind. */
   changeJournal?: { entries: number; maxLag: number } | null;
+  /** The device's thermal state, Low Power Mode and battery then; null where the host reports none. */
+  device?: HostDeviceState | null;
   /** The size of the check's stored record as last written (characters of its JSON), which grows with the report. */
   recordChars?: number | null;
 }
@@ -1425,6 +1435,29 @@ export interface FeatureTestCheckResources {
 export interface HostMemory {
   deviceAvailableBytes: number | null;
   appAvailableBytes: number | null;
+}
+
+/** What the native host said of the device over a check: `atStart` null where it reports nothing. */
+export interface FeatureTestDeviceStates {
+  atStart: HostDeviceState | null;
+  /** Each change of thermal state or Low Power Mode, from the start of the check. */
+  changes: { atMs: number; from: HostDeviceState; to: HostDeviceState }[];
+}
+
+/** A check an automation request started (`feature-test-automation.ts`), and how it waited for the device to cool. */
+export interface FeatureTestAutomationInfo {
+  id: string;
+  /** Whether this run made the project it checked, or found it. */
+  project: "created" | "reused";
+  /** The request's `waitForThermal`; absent without one. */
+  thermalWait?: {
+    target: ThermalState;
+    waitedMs: number;
+    startedAt: ThermalState | null;
+    endedAt: ThermalState | null;
+    /** `unreported`: the host tells no thermal state, so the check started at once. */
+    outcome: "reached" | "timed-out" | "unreported";
+  };
 }
 
 export interface FeatureTestCheckReport {
@@ -1445,6 +1478,10 @@ export interface FeatureTestCheckReport {
   stoppedSessions?: FeatureTestStoppedSession[];
   /** A Breakdown's measurement context; absent for other modes. */
   breakdown?: FeatureTestBreakdownInfo;
+  /** The device's thermal state and Low Power Mode over the check; absent where nothing asked for them. */
+  deviceStates?: FeatureTestDeviceStates;
+  /** The automated run the check belongs to; absent for one a person started. */
+  automation?: FeatureTestAutomationInfo;
 }
 
 /** What a Breakdown measured under: its tier, the device's warmth, and its preserveDrawingBuffer A/B. */
@@ -1484,6 +1521,10 @@ export interface FeatureTestCheckDeps {
   compiling?: () => number;
   /** The native host's memory counters; absent, or null, where it reports none. */
   hostMemory?: () => Promise<HostMemory | null>;
+  /** The device's thermal state, Low Power Mode and battery; absent, or null, where the host reports none. */
+  hostState?: () => Promise<HostDeviceState | null>;
+  /** Calls back as the thermal state or Low Power Mode changes, where the host tells; returns the unsubscribe. */
+  onHostStateChange?: (listener: (state: HostDeviceState) => void) => () => void;
   /** Estimated GPU bytes of every Engine's textures, render targets included (`estimateTextureMemory`); absent where unknown. */
   textureBytes?: () => number;
   /**
@@ -1627,6 +1668,34 @@ async function waitFor<T>(deps: FeatureTestCheckDeps, signal: AbortSignal, ms: n
 }
 
 /**
+ * Follows the device's state over a check: every change of thermal state or Low Power Mode, whether the host announced
+ * it or a reading found it.
+ */
+async function followDeviceState(deps: FeatureTestCheckDeps, startedAt: number): Promise<{
+  states: FeatureTestDeviceStates; read: () => Promise<HostDeviceState | null>; stop: () => void;
+} | null> {
+  const { hostState } = deps;
+  if (!hostState) return null;
+  const states: FeatureTestDeviceStates = { atStart: await hostState().catch(() => null), changes: [] };
+  let last = states.atStart;
+  const note = (state: HostDeviceState | null) => {
+    if (state && last && (state.thermal !== last.thermal || state.lowPowerMode !== last.lowPowerMode)) {
+      states.changes.push({ atMs: deps.now() - startedAt, from: last, to: state });
+    }
+    last = state ?? last;
+  };
+  const stop = deps.onHostStateChange?.(note) ?? (() => {});
+  return {
+    states, stop,
+    read: async () => {
+      const state = await hostState().catch(() => null);
+      note(state);
+      return state;
+    },
+  };
+}
+
+/**
  * Walks Feature Test scenes in the editor and in Play and records what a
  * developer needs to debug a device remotely. Never throws for a scene
  * failure; cancellation stops Play and returns the partial report.
@@ -1643,22 +1712,30 @@ export async function runFeatureTestCheck(options: {
   onStep?: (step: string, report: FeatureTestCheckReport) => void;
   /** A Breakdown's context, kept in the report; its scenes belong to the last of its `passes`. */
   breakdown?: FeatureTestBreakdownInfo;
+  /** A Soak's length, row spacing and tier (`FEATURE_TEST_SOAK_DEFAULTS`). */
+  soak?: FeatureTestSoakOptions;
+  /** The automated run this check belongs to, kept in the report. */
+  automation?: FeatureTestAutomationInfo;
 }): Promise<FeatureTestCheckReport> {
   const { signal, mode, breakdown } = options;
   const limits = { ...DEFAULT_FEATURE_TEST_CHECK_TIMEOUTS, ...options.timeouts };
   const startedAt = options.deps.now();
   const wallClock = Date.now();
   const scenes: FeatureTestCheckSceneResult[] = [];
+  const device = await followDeviceState(options.deps, startedAt);
   const report = (cancelled: boolean): FeatureTestCheckReport => ({
     mode, startedAt: wallClock, durationMs: options.deps.now() - startedAt, cancelled, scenes, pageErrors: options.pageErrors?.() ?? [],
     ...(breakdown ? { breakdown } : {}),
+    ...(device ? { deviceStates: device.states } : {}),
+    ...(options.automation ? { automation: options.automation } : {}),
   });
   const partial = () => report(false);
   // What ran in long frames, wrapped only while the Check runs.
   // A browser that refuses a wrap leaves the long frames unmeasured; the Check itself still runs.
   let attribution: FrameAttribution | null = null;
   try {
-    attribution = options.deps.attributeFrames?.() ?? null;
+    // A Soak reports no long frames, and wrapping every callback for up to an hour would cost it.
+    if (mode !== "soak") attribution = options.deps.attributeFrames?.() ?? null;
   } catch {
     attribution = null;
   }
@@ -1669,6 +1746,7 @@ export async function runFeatureTestCheck(options: {
       options.onStep?.(message, partial());
     },
     ...(attribution ? { longFrames: (fromMs: number, toMs: number) => attribution.read(fromMs, toMs) } : {}),
+    ...(device ? { hostState: device.read } : {}),
   };
   let cancelled = false;
   try {
@@ -1678,7 +1756,9 @@ export async function runFeatureTestCheck(options: {
       if (breakdown?.passes.length) result.pass = breakdown.passes.length;
       scenes.push(result);
       try {
-        await checkScene(result, mode, deps, signal, limits, breakdown?.method ?? FEATURE_TEST_BREAKDOWN_DEFAULT_METHOD);
+        await checkScene(result, mode, deps, signal, limits, breakdown?.method ?? FEATURE_TEST_BREAKDOWN_DEFAULT_METHOD, {
+          options: options.soak ?? FEATURE_TEST_SOAK_DEFAULTS, startMs: () => options.deps.now() - startedAt,
+        });
       } catch (error) {
         if (!signal.aborted) throw error;
         cancelled = true;
@@ -1689,6 +1769,7 @@ export async function runFeatureTestCheck(options: {
     }
   } finally {
     attribution?.stop();
+    device?.stop();
   }
   return report(cancelled);
 }
@@ -1713,6 +1794,7 @@ async function checkScene(
   signal: AbortSignal,
   limits: FeatureTestCheckTimeouts,
   method: FeatureTestBreakdownMethod,
+  soak: { options: FeatureTestSoakOptions; startMs: () => number },
 ): Promise<void> {
   const scene = result;
   const documentId = `scene:${scene.path}`;
@@ -1791,12 +1873,15 @@ async function checkScene(
     result.play.work = sampledWork && before && drawnAfter ? { drawn: drawnAfter.drawn - before.drawn, work: sampledWork } : null;
     result.play.presentation = await samplePresentation(play, before, deps, signal);
     result.problems.push(...presentationProblems(result.play.presentation));
-    deps.onProgress?.(`${scene.name}: measuring Play without draws`);
-    result.play.counters.cpuMsWithoutDraws = await sampleCpuWithoutDraws(play, deps, signal);
-    deps.onProgress?.(`${scene.name}: measuring Play without the frame-end fence`);
-    result.play.counters.cpuMsWithoutFrameFence = await sampleCpuWithoutFrameFence(play, deps, signal);
-    deps.onProgress?.(`${scene.name}: timing Play's WebGL calls`);
-    result.play.counters.webGl = await sampleWebGlCalls(play, deps, signal);
+    // A Soak goes straight to its rows: these would warm the device before the first one.
+    if (mode !== "soak") {
+      deps.onProgress?.(`${scene.name}: measuring Play without draws`);
+      result.play.counters.cpuMsWithoutDraws = await sampleCpuWithoutDraws(play, deps, signal);
+      deps.onProgress?.(`${scene.name}: measuring Play without the frame-end fence`);
+      result.play.counters.cpuMsWithoutFrameFence = await sampleCpuWithoutFrameFence(play, deps, signal);
+      deps.onProgress?.(`${scene.name}: timing Play's WebGL calls`);
+      result.play.counters.webGl = await sampleWebGlCalls(play, deps, signal);
+    }
     const run = (line: string) => runCommand(play, line, deps, signal, limits);
     if (mode === "benchmark" || mode === "breakdown" || mode === "profile") {
       result.play.firstDrawsBeforeSweep = play.snapshot().rendering?.firstDraws ?? null;
@@ -1805,6 +1890,10 @@ async function checkScene(
       for (const sample of result.play.benchmark) {
         for (const failure of sample.failed) result.problems.push(`${sample.label}: ${failure}`);
       }
+    } else if (mode === "soak") {
+      const rows: FeatureTestSoakResult = { options: soak.options, startMs: soak.startMs(), frameCap: null, rows: [], ended: null };
+      result.play.soak = rows;
+      result.problems.push(...await soakScene(scene.name, rows, play, run, () => closedEarly() !== null, deps, signal, limits));
     } else {
       for (const line of featureTestCheckCommands(scene.name, mode)) {
         deps.onProgress?.(`${scene.name}: running ${line}`);
@@ -1847,6 +1936,56 @@ async function checkScene(
   }
   await waitFor(deps, signal, limits.playCloseMs, () => deps.sessionIdle() || null);
   result.passed = result.problems.length === 0;
+}
+
+/** Runs a Soak (`runSoak`) with the sweeps' own samplers: their counters, waits and GPU probe. */
+function soakScene(
+  sceneName: string,
+  result: FeatureTestSoakResult,
+  play: PlayProbe,
+  run: (line: string) => Promise<FeatureTestCheckCommandResult>,
+  playClosed: () => boolean,
+  deps: FeatureTestCheckDeps,
+  signal: AbortSignal,
+  limits: FeatureTestCheckTimeouts,
+): Promise<string[]> {
+  return runSoak(sceneName, result, {
+    play, deps, run, playClosed,
+    sample: async (ms, stop, onRead) => {
+      signal.throwIfAborted();
+      // Either signal ends the window; only the check's own ends the check.
+      const window = new AbortController();
+      const end = () => window.abort();
+      signal.addEventListener("abort", end, { once: true });
+      stop.addEventListener("abort", end, { once: true });
+      try {
+        const sampled = await sampleWithCounters(play, deps.sampleFrames(ms, window.signal), deps, signal, onRead);
+        return { frames: sampled.frames, cpuMs: sampled.cpu?.median ?? null };
+      } finally {
+        signal.removeEventListener("abort", end);
+      }
+    },
+    settle: async () => {
+      if (!await viewDrawsSteadily(play, deps, signal, limits.profileCompileMs)) return `The view did not draw steadily within ${seconds(limits.profileCompileMs)} of the tier change.`;
+      const settled = await settleView(play, deps, signal, limits.profileSettleMs, limits.profileCompileMs);
+      return settled.quiet ? null : `Shaders were still first drawn or compiling ${seconds(settled.ms)} after the tier change; the first rows include them.`;
+    },
+    gpuSyntheticMs: async () => {
+      const before = play.snapshot().rendering?.gpuProbe?.serial?.id ?? 0;
+      if (!(await run("gpuprobe serial")).success) return null;
+      try {
+        // An Engine that reports no probes answers none.
+        if (!play.snapshot().rendering?.gpuProbe) return null;
+        const serial = await waitFor(deps, signal, limits.profileSerialMs, () => {
+          const latest = play.snapshot().rendering?.gpuProbe?.serial;
+          return latest && latest.id !== before ? latest : null;
+        });
+        return serial?.syntheticMs ?? null;
+      } finally {
+        if (!signal.aborted) await run("gpuprobe off");
+      }
+    },
+  });
 }
 
 /** Where a starting Play stands: its load phase, or why it has not ticked since its first frame. */
@@ -2361,6 +2500,7 @@ async function benchmarkProfiles(
     const presentedAfter = presentationCounts(play);
     const sampleMsTaken = sampleEnded - sampleStarted;
     const memory = await readHostMemory(deps);
+    const device = await deps.hostState?.() ?? null;
     const snapshot = play.snapshot();
     const rendering = snapshot.rendering;
     const work = rendererWorkSince(workBefore, rendering?.rendererWork);
@@ -2392,6 +2532,7 @@ async function benchmarkProfiles(
       } : {}),
       ...(work ? { work } : {}),
       ...(memory ? { memory } : {}),
+      ...(device ? { device } : {}),
       ...(sampled.drawPasses ? { drawPasses: sampled.drawPasses } : {}),
       ...(sampled.drawPassMs ? { drawPassMs: sampled.drawPassMs } : {}),
       ...(rendering?.programs ? { programs: rendering.programs } : {}),
@@ -2683,9 +2824,9 @@ export async function sampleWebGlCalls(play: PlayProbe, deps: FeatureTestCheckDe
   };
 }
 
-/** Reads the per-frame counters every half second while `frames` samples the frame intervals. */
+/** Reads the per-frame counters every half second while `frames` samples the frame intervals; `onRead` runs with each reading. */
 async function sampleWithCounters(
-  play: PlayProbe, frames: Promise<FrameStats | null>, deps: FeatureTestCheckDeps, signal: AbortSignal,
+  play: PlayProbe, frames: Promise<FrameStats | null>, deps: FeatureTestCheckDeps, signal: AbortSignal, onRead?: () => void,
 ): Promise<{
   frames: FrameStats | null; draws: CounterStats | null; cpu: CounterStats | null; gpu: CounterStats | null; compiling: number;
   occlusion: FeatureTestBenchmarkSample["occlusion"] | null;
@@ -2702,6 +2843,7 @@ async function sampleWithCounters(
   let sampling = true;
   const done = frames.finally(() => { sampling = false; });
   while (sampling) {
+    onRead?.();
     const snapshot = play.snapshot();
     draws.push(snapshot.drawCalls);
     compiling = Math.max(compiling, deps.compiling?.() ?? 0);
