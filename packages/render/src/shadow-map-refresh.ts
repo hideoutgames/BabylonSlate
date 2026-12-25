@@ -30,7 +30,7 @@ import { framePoses, heldWorldMatrix, type FramePoses } from "./settled-poses";
 import { shadowMapChanges, type ShadowChangeRegion } from "./shadow-change-journal";
 import { ShadowTileChanges } from "./shadow-tile-changes";
 import {
-  casterWithinShadowRange, deformsWithinBounds, hasDeformingShadowBounds, posesWithinBounds, sphereTouchesCone, spotShadowCone, type ShadowCone,
+  boundsWithinShadowRange, casterWithinShadowRange, deformsWithinBounds, hasDeformingShadowBounds, posesWithinBounds, spotShadowCone, type ShadowCone,
 } from "./shadow-mesh-policy";
 
 /** Reused scalar/object snapshot; unchanged frames allocate no signature arrays. */
@@ -1724,9 +1724,7 @@ export class ShadowMapRefresh {
   private withinRange(record: Caster, position: Vector3, range: number, cone: ShadowCone | null): boolean {
     const bounds = this.heldBounds(record);
     if (!bounds) return casterWithinShadowRange(record.mesh, position, range, cone);
-    const radius = bounds[9]!;
-    const x = bounds[6]! - position.x, y = bounds[7]! - position.y, z = bounds[8]! - position.z;
-    return Math.sqrt(x * x + y * y + z * z) <= range + radius && (!cone || sphereTouchesCone(x, y, z, radius, cone));
+    return boundsWithinShadowRange(bounds, position, range, cone);
   }
 
   /** Reads one caster for a local map's kept casters (`applyLocal`); true when they changed. */

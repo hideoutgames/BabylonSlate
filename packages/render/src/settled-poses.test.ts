@@ -75,6 +75,45 @@ describe("the frame's mesh loop", () => {
     expect(run(true)).toEqual(run(false));
   });
 
+  it("leaves a mesh whose ancestors alone moved all that Babylon's own computation leaves it", () => {
+    const state = (mesh: AbstractMesh) => {
+      const node = mesh as unknown as { nonUniformScaling: boolean; _getWorldMatrixDeterminant(): number; _childUpdateId: number; _isAbsoluteSynced: boolean };
+      return [...heldWorldMatrix(mesh).m, ...mesh.absolutePosition.asArray(), node.nonUniformScaling, node._getWorldMatrixDeterminant(),
+        node._childUpdateId, mesh.isSynchronized(), ...mesh.getBoundingInfo().boundingBox.maximumWorld.asArray()];
+    };
+    const run = (lean: boolean) => {
+      const { scene, root, boxes, frame } = world(lean);
+      const middle = new TransformNode("middle", scene);
+      middle.parent = root;
+      boxes.leaf.parent = boxes.free;
+      boxes.free.parent = middle;
+      boxes.free.position.set(1, 2, 3);
+      boxes.free.rotation.y = 0.7;
+      boxes.child.scaling.set(1, 2, 3);
+      boxes.under.parent = root;
+      boxes.under.setPivotPoint(new Vector3(0, 4, 0));
+      boxes.hidden.parent = root;
+      boxes.hidden.scalingDeterminant = -1;
+      const seen: string[] = [];
+      boxes.flat.parent = root;
+      boxes.flat.onAfterWorldMatrixUpdateObservable.add((mesh) => { seen.push(mesh.name); });
+      frame();
+      return [
+        () => { root.position.x = 4; },
+        () => { root.rotationQuaternion = Quaternion.RotationAxis(new Vector3(1, 1, 0).normalize(), 0.9); },
+        () => { root.scaling.set(1, 3, 1); },
+        () => { root.scaling.set(-1, 1, 1); },
+        () => { middle.position.y = 8; },
+        () => { boxes.free.ignoreNonUniformScaling = true; root.scaling.y = 2; },
+      ].map((change) => {
+        change();
+        frame();
+        return [...Object.values(boxes).map(state), [...seen]];
+      });
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+
   it("computes only what moved, a parent's descendants included", () => {
     const { scene, root, boxes, frame } = world(true);
     boxes.facing.billboardMode = 0;
