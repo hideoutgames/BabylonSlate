@@ -139,7 +139,7 @@ export class SpatialEffectsGraph {
   readonly screenShadows?: ScreenShadowsGraph;
   /**
    * The geometry pass starts from the scene's depth (`sceneDepth`, `geometryStartsFromSceneDepth`): it draws only the
-   * meshes that depth lacks and, for reflections, those that may reflect (`couldReflect`), over their own depth with a
+   * meshes that depth lacks and, for reflections, those that may reflect (`mayReflectNow`), over their own depth with a
    * small bias. Occlusion reads the scene's depth itself. The owner then adds the geometry tasks after its object pass
    * and gives the pass that narrower list.
    */

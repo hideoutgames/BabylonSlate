@@ -951,6 +951,8 @@ async function variantShots(page: Page, scene: string, view: string, directory: 
 async function measureViews(page: Page, scene: string) {
   const results: Record<string, unknown> = {};
   for (const view of VIEWS) {
+    // The last command's console may still be closing, and is then neither open nor reopened.
+    await expect(page.locator("[data-tool]")).toBeHidden();
     if (view !== "own") await runConsoleCommand(page, `possess "${FEATURE_TEST_PROFILE_VIEWS[view].name}"`);
     const steps: Array<{ label: string } & Record<string, unknown>> = [{ label: "baseline", ...await measureHeld(page) }];
     if (OCCLUSION_PARITY) steps.push({ label: "occlusion parity", ...await occlusionParity(page) });

@@ -20,7 +20,7 @@ import { scaledOutputSize, sceneOutputScale } from "./scene-output-scale";
 import { SceneOutputCopyTask } from "./scene-output-copy";
 import { liveSceneEffectsKey } from "./spatial-effects";
 import type { SpatialEffectsGraph } from "./spatial-effects-graph";
-import { couldReflect } from "./reflective-materials";
+import { couldReflect, mayReflectNow } from "./reflective-materials";
 import type { SharedOutlineView } from "./shared-outline";
 import { writesSceneDepth } from "./shared-outline-occluders";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
@@ -287,8 +287,10 @@ const writesColourOnly = (material: Material | null): boolean => {
 const isWorldMesh = (mesh: AbstractMesh): boolean => !isEditorHelperMesh(mesh) && !writesColourOnly(mesh.material) && (mesh.isAnInstance || !atmosphereSkyOf(mesh));
 /** What a spatial geometry pass seeded from the scene's depth draws of them: the meshes that depth lacks. */
 const isWorldMeshSceneDepthLacks = (mesh: AbstractMesh): boolean => isWorldMesh(mesh) && !writesSceneDepth(mesh);
-/** With reflections in the plan, those that may reflect too: only their own draws give their normals and reflectivity. */
-const isWorldMeshReflectionsNeed = (mesh: AbstractMesh): boolean => isWorldMesh(mesh) && (couldReflect(mesh) || !writesSceneDepth(mesh));
+/** With reflections in the plan, those that may reflect now too: only their own draws give their normals and reflectivity. */
+const isWorldMeshReflectionsNeed = (mesh: AbstractMesh): boolean => isWorldMesh(mesh) && (mayReflectNow(mesh) || !writesSceneDepth(mesh));
+/** What that pass's readiness asks for: those a script may have reflect in any later frame are ready to draw in it. */
+const isWorldMeshReflectionsMayNeed = (mesh: AbstractMesh): boolean => isWorldMesh(mesh) && (couldReflect(mesh) || !writesSceneDepth(mesh));
 const isShown = (mesh: AbstractMesh): boolean => !isRevealPending(mesh);
 
 /** Native camera frustum calculation reads the currently bound target's aspect. */
@@ -424,7 +426,7 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
     const spatial = this.spatial;
     rewriteRenderList(world, this.outputObjectList.meshes ?? NO_CULLED_MESHES, spatialGeometryFilter(spatial));
     // The seeded list is the shorter one, and holds every mesh that may reflect.
-    if (spatial?.reflections) spatial.reflectsInView = world.some(couldReflect);
+    if (spatial?.reflections) spatial.reflectsInView = world.some(mayReflectNow);
     this.worldObjectList.particleSystems = this.outputObjectList.particleSystems;
   }
 
@@ -2400,7 +2402,7 @@ export class ForwardSceneFrameGraph {
 
   /** `candidates` narrowed to what a seeded spatial geometry pass draws, so its probe compiles no variant it never draws. */
   private seededGeometryObjects(candidates: FrameGraphObjectList): FrameGraphObjectList {
-    const draws = spatialGeometryFilter(this.effectsGraph?.spatial);
+    const draws = this.effectsGraph?.spatial?.reflections ? isWorldMeshReflectionsMayNeed : isWorldMeshSceneDepthLacks;
     const meshes = this.seededProbeList.meshes!;
     meshes.length = 0;
     for (const mesh of candidates.meshes ?? NO_CULLED_MESHES) if (draws(mesh)) meshes.push(mesh);

@@ -65,7 +65,7 @@ import {
   setSceneFsrOutputDebug,
   updateSceneRenderingSettings,
 } from "./render-settings";
-import { noteReflectiveMaterial } from "./reflective-materials";
+import { followReflectiveParameters, noteReflectiveMaterial } from "./reflective-materials";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
 import { managedRenderReservations } from "./managed-render-resources";
 import { setSceneWorldDebug } from "./world-debug";
@@ -2619,6 +2619,30 @@ it("leaves out in the Display Color pass the terms of what idles this frame", as
   expect(active()).toEqual({ reflectionActive: [0], fogActive: [1] });
   camera.rotation.y = Math.PI;
   expect(active()).toEqual({ reflectionActive: [1], fogActive: [0] });
+  graph.dispose();
+});
+
+it("traces reflections from the very frame a script raises Metallic, and compiles nothing for it then", async () => {
+  let metallic = 0;
+  let mirror!: Mesh;
+  const { engine, graph, skipped } = await fogHost({ ...AMBIENT_OCCLUSION, ...REFLECTIONS }, undefined, (scene) => {
+    opaqueAndBlended(scene);
+    mirror = addMirror(scene);
+    followReflectiveParameters(mirror.material!, {
+      outputs: { metallic: { kind: "operation", operationId: "metallic", pinId: "out" } },
+      operations: [{ id: "metallic", nodeType: "param.float", inputs: {}, properties: { name: "Metallic", value: [0] }, source: { nodeId: "metallic", path: [] } }],
+    } as unknown as Parameters<typeof followReflectiveParameters>[1], () => ({ kind: "float", value: metallic }));
+  }, { seedsFromSceneDepth: true });
+  const drawn = () => spatialGeometry(graph).objectList.meshes.map((mesh) => mesh.name);
+  const builds = graph.diagnostics().graphBuilds;
+  expect(skipped()).toEqual(REFLECTION_TASKS);
+  expect(drawn()).toEqual(["blended"]);
+  metallic = 0.6;
+  const compile = vi.spyOn(engine, "createEffect");
+  expect(skipped()).toEqual([]);
+  expect(drawn()).toEqual(["blended", "mirror"]);
+  expect(compile).not.toHaveBeenCalled();
+  expect(graph.diagnostics().graphBuilds).toBe(builds);
   graph.dispose();
 });
 

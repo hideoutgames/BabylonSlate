@@ -9,9 +9,9 @@ import {
   createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, type MaterialDocument,
 } from "@haptic/shader-graph";
 import { engineDefaultMaterialDocument } from "./default-material";
-import { compileMaterialPlan } from "./material-compiler";
+import { compileMaterialPlan, copyCompiledMaterial } from "./material-compiler";
 import { sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
-import { couldReflect, noteReflectiveMaterial, planCouldReflect, REFLECTIVE_RELEASE_MS } from "./reflective-materials";
+import { couldReflect, mayReflectNow, noteReflectiveMaterial, planCouldReflect, REFLECTIVE_RELEASE_MS } from "./reflective-materials";
 
 type Wire = { type: string; properties?: Record<string, unknown> };
 
@@ -128,6 +128,34 @@ describe("a Scene's reflective Materials", () => {
       note();
     }
     expect(changes).toHaveLength(2);
+  });
+
+  it("follows a plain Metallic parameter: it may reflect only while the parameter holds more than 0", () => {
+    const compiled = (doc: MaterialDocument) => {
+      const result = compileMaterialPlan(planOf(doc), { scene, name: "compiled" });
+      if (!result.ok) throw new Error("It does not compile.");
+      const mesh = MeshBuilder.CreateBox("box", {}, scene);
+      mesh.material = result.material;
+      return { result, mesh };
+    };
+    const metallic = (properties: Record<string, unknown>) =>
+      ({ metallic: { type: "param.float", properties: { name: "Metallic", value: [0], ...properties } } });
+    const { result, mesh } = compiled(surface({}, metallic({})));
+    expect([couldReflect(mesh), mayReflectNow(mesh)]).toEqual([true, false]);
+    result.setParameter("Metallic", { kind: "float", value: 0.3 });
+    expect(mayReflectNow(mesh)).toBe(true);
+    result.resetParameter("Metallic");
+    expect(mayReflectNow(mesh)).toBe(false);
+    // A copy of the Material holds a value of its own.
+    const copy = copyCompiledMaterial(result, { name: "copy" })!;
+    const other = MeshBuilder.CreateBox("other", {}, scene);
+    other.material = copy.material;
+    copy.setParameter("Metallic", { kind: "float", value: 1 });
+    expect([mayReflectNow(mesh), mayReflectNow(other)]).toEqual([false, true]);
+    // Each instance's own value, a high constant Specular, and a computed Metallic are not the parameter's to answer.
+    expect(mayReflectNow(compiled(surface({}, metallic({ perInstance: true }))).mesh)).toBe(true);
+    expect(mayReflectNow(compiled(surface({ specular: 0.9 }, metallic({}))).mesh)).toBe(true);
+    expect(mayReflectNow(compiled(importedMetallic(1)).mesh)).toBe(true);
   });
 
   it("leaves no wait behind when the Scene goes", () => {

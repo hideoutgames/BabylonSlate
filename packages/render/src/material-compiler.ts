@@ -75,7 +75,7 @@ import { retainEnvironmentSample } from "./environment-lighting";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
-import { noteReflectiveMaterial, planCouldReflect } from "./reflective-materials";
+import { followReflectiveParameters, noteReflectiveMaterial, planCouldReflect } from "./reflective-materials";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
 import {
   hasInPlaceShadowCutout, hasStaticShadowCutout, registerCacheableShadowMaterial, registerInPlaceShadowCutout, registerStaticShadowCutout,
@@ -1590,6 +1590,7 @@ function registerSurfaceVariants(
   let disposed = false;
   let registration: AuthoredVariantRegistration | undefined;
   const auxiliary = options.surfaceVariant !== undefined;
+  followReflectiveParameters(material, plan, parameters.getParameter);
   if ((plan.domain === "surface" || plan.domain === "landscape") && !auxiliary) {
     const acquireVariant = (kind: AuthoredVariantKind): AuthoredMaterialVariant => {
       if (disposed) throw new Error("Cannot retain a disposed authored material.");

@@ -301,7 +301,7 @@ export function createSpatialStages(
   failure?: EffectCompileFailure,
   /**
    * Occlusion's depth is the scene's own; with `composeInto` another pass applies the results. `reflects`, asked
-   * each frame before the stages run: whether the view shows a surface that may reflect (`couldReflect`).
+   * each frame before the stages run: whether the view shows a surface that may reflect (`mayReflectNow`).
    */
   from: { sceneDepth?: boolean; composeInto?: (composition: SpatialComposition) => void; reflects?: () => boolean } = {},
 ): SpatialStage[] {
