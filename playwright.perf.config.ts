@@ -39,7 +39,7 @@ export function gpuAngleBackend(host: NodeJS.Platform = process.platform): "d3d1
  */
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap)-route|large-project-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|shadow-atlas-pages|effects-compose|material-records|large-world)\.spec\.ts$/,
+  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap)-route|large-project-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|shadow-atlas-pages|effects-compose|material-records|large-world|pixel-art)\.spec\.ts$/,
   timeout: 600_000,
   fullyParallel: false,
   retries: 0,
