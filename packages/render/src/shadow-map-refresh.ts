@@ -154,7 +154,7 @@ type Caster = {
    */
   cage: LatticeBinding | null;
   cageRevision: number;
-  /** Visible with automatic levels of detail: the level the camera draws is read every walk (`lodLevels`). */
+  /** Visible with automatic levels of detail: the level the camera draws is read every walk (`level`). */
   lod: boolean;
   /** The level it drew when last read (`readLevel`): 0 is its full detail. */
   level: number;
@@ -334,6 +334,9 @@ function sameBox(a: Float64Array, b: Float64Array): boolean {
   return true;
 }
 
+/** The level of detail the camera draws of a caster with automatic ones, as the last walk read it; undefined for any other. */
+const drawnLevel = (record: Caster): number | undefined => record.lod ? record.level : undefined;
+
 /** What the walk found of a caster beside its snapshot, as bits. */
 const casterFlags = (record: Caster): number =>
   +record.shown | (+record.safe << 1) | (+record.unsafe << 2) | (+record.bounded << 3) | (+record.rigid << 4);
@@ -431,8 +434,6 @@ export class ShadowMapRefresh {
   private readonly seen = new WeakMap<RenderTargetTexture, Map<AbstractMesh, SeenCaster>>();
   private stamp = 0;
   private readonly box = new Float64Array(6);
-  /** Drawn level of each visible automatic-LOD caster for the scene camera. */
-  private readonly lodLevels = new Map<AbstractMesh, number>();
   private readonly sceneState = new Snapshot();
   private revision = 0;
   private continuous = false;
@@ -542,7 +543,6 @@ export class ShadowMapRefresh {
    * reports only what changed in between.
    */
   dropRemovedCasters(meshes: ReadonlySet<AbstractMesh>, walks = false): void {
-    this.lodLevels.clear();
     // Its removals list again even for a caster this epoch listed already: a stage may have read past that entry.
     this.epoch++;
     // Removed casters leave each map's in-range list, which refreshes that map.
@@ -702,14 +702,13 @@ export class ShadowMapRefresh {
 
   /** Walks a caster the journal walk left as it was, or just walked, in full: whether that found a change, which it names and logs. */
   private misses(scene: Scene, record: Caster, walk: number): boolean {
-    const mesh = record.mesh, revision = record.revision, level = this.lodLevels.get(mesh);
+    const revision = record.revision, level = drawnLevel(record);
     const flags = casterFlags(record);
-    if (level !== undefined) this.lodLevels.delete(mesh);
     const first = this.walkCaster(scene, record, walk);
     let kind: string | null = null;
     if (record.revision !== revision) kind = CASTER_VALUES[first] ?? "transform";
     else if (flags !== casterFlags(record)) kind = "flags";
-    else if (level !== this.lodLevels.get(mesh)) kind = "lodLevel";
+    else if (level !== drawnLevel(record)) kind = "lodLevel";
     if (!kind) return false;
     this.noteMissed(kind);
     this.logChange(record);
@@ -743,8 +742,6 @@ export class ShadowMapRefresh {
     this.uncached = !journal;
     const stale = this.staleCaches;
     const stats = this.stats;
-    // A full walk compares each level with the one the journal walk left (`misses`).
-    if (journal && this.lodLevels.size) this.lodLevels.clear();
     let everything = !journal;
     if (journal) {
       const reader = this.readerFor(scene);
@@ -1047,7 +1044,6 @@ export class ShadowMapRefresh {
   /** Reads the level of detail the camera draws of `record`; a change of it is one of what the caster draws. */
   private readLevel(scene: Scene, record: Caster): void {
     const level = peekAutoLodLevel(record.mesh, scene.activeCamera) ?? 0;
-    this.lodLevels.set(record.mesh, level);
     if (level === record.level) return;
     record.level = level;
     this.logChange(record);
@@ -1564,12 +1560,10 @@ export class ShadowMapRefresh {
     const orthographic = camera?.mode === Camera.ORTHOGRAPHIC_CAMERA;
     const canReuseReach = !everywhere && !this.check && matrices.length > 0 && !quiet;
     const casters = this.listCasters();
-    // Most Scenes hold no automatic level of detail: then no caster is looked up for one.
-    const levels = this.lodLevels.size > 0;
     for (let index = 0; index < casters.length; index++) {
       const record = casters[index]!;
       const mesh = record.mesh;
-      const level = levels ? this.lodLevels.get(mesh) : undefined;
+      const level = drawnLevel(record);
       const existingSeen = seen.get(mesh);
       if (quiet && record.unsafe && deformsWithinBounds(mesh)) poseLost = true;
       let reach: number;
@@ -1760,7 +1754,7 @@ export class ShadowMapRefresh {
       }
       return true;
     }
-    const level = this.lodLevels.get(mesh);
+    const level = drawnLevel(record);
     this.note(seen, mesh, record, level, region);
     if (record.unsafe || level !== undefined) kept.live.add(record);
     else kept.live.delete(record);
@@ -1790,7 +1784,7 @@ export class ShadowMapRefresh {
       const mesh = record.mesh;
       if (!this.withinRange(record, position, range, cone)) continue;
       inRange++;
-      const level = this.lodLevels.get(mesh);
+      const level = drawnLevel(record);
       this.note(seen, mesh, record, level, region);
       if (record.unsafe || level !== undefined) kept.live.add(record);
       const member = members.get(record);
@@ -1831,7 +1825,7 @@ export class ShadowMapRefresh {
       if (!casterWithinShadowRange(mesh, position, range, cone)) continue;
       members++;
       const member = kept.members.get(record);
-      if (!member || member.revision !== record.revision || member.level !== this.lodLevels.get(mesh)) {
+      if (!member || member.revision !== record.revision || member.level !== drawnLevel(record)) {
         misses++;
         continue;
       }
@@ -1983,7 +1977,6 @@ export class ShadowMapRefresh {
     this.spareSeen.length = 0;
     this.sources.clear();
     this.materials.clear();
-    this.lodLevels.clear();
     this.reader?.dispose();
     this.reader = this.readerScene = null;
   }
