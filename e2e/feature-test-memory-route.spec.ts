@@ -31,6 +31,7 @@ import {
  *      HAPTIC_PERF_MEMORY_EVERY_MS (default 30000), HAPTIC_PERF_WARMUP_MS (Play before the first reading, default 15000),
  *      HAPTIC_PERF_QUALITY (default medium), HAPTIC_PERF_COMMANDS (console commands before the warm-up, `;` between),
  *      HAPTIC_PERF_MEMORY_BUDGET (footprint megabytes per minute over the second half, unset: no limit),
+ *      HAPTIC_PERF_ALLOCATIONS_AFTER_MS (turn the `allocations` console command on this far into each Play, unset: never),
  *      HAPTIC_PERF_MEMORY_SNAPSHOTS=1 with HAPTIC_PERF_OUT (Chromium: the page's heap snapshot at both ends),
  *      HAPTIC_PERF_MEMORY_ZONES (with the main scene: comma list of zones, `none` or their actor id prefix such as `phys`
  *      or `fx+audio`; each is then played for HAPTIC_PERF_MEMORY_ZONE_MS, default 180000, in a main scene that holds no
@@ -52,6 +53,8 @@ const COMMANDS = (process.env.HAPTIC_PERF_COMMANDS ?? "").split(";").map((comman
 const BUDGET = process.env.HAPTIC_PERF_MEMORY_BUDGET === undefined ? null : number("HAPTIC_PERF_MEMORY_BUDGET", Infinity);
 const ZONES = (process.env.HAPTIC_PERF_MEMORY_ZONES ?? "").split(",").map((zone) => zone.trim()).filter(Boolean);
 const ZONE_MS = number("HAPTIC_PERF_MEMORY_ZONE_MS", 180_000);
+/** When the `allocations` console command is turned on, into each Play; unset: never. */
+const ALLOCATIONS_AFTER_MS = process.env.HAPTIC_PERF_ALLOCATIONS_AFTER_MS === undefined ? null : number("HAPTIC_PERF_ALLOCATIONS_AFTER_MS", 0);
 const OUT = process.env.HAPTIC_PERF_OUT;
 const SNAPSHOTS = process.env.HAPTIC_PERF_MEMORY_SNAPSHOTS === "1" && Boolean(OUT);
 
@@ -63,6 +66,10 @@ type PageReading = {
   objects: Record<string, number> | null;
   received: Record<string, MessageCount>;
   repeatedFrames: unknown;
+  /** Where the view's camera is, which the main scene moves along its tour. */
+  camera: number[] | null;
+  /** Each thread's newest table of the `allocations` console command. */
+  allocations: Record<string, string>;
 };
 type Reading = PageReading & { atMs: number; processes: ProcessMemory[]; heaps: Record<string, HeapUsage> };
 
@@ -100,17 +107,22 @@ const readPage = (page: Page): Promise<PageReading> =>
     const host = globalThis as unknown as {
       __hapticPlayTest?: {
         tickIndex(): number | null;
+        measuredScene(): { activeCamera?: { globalPosition: { x: number; y: number; z: number } } | null } | null;
+        allocationReports(): Record<string, string>;
         liveObjectCounts(): Record<string, number>;
         rendering(): { presentation?: { drawn: number }; repeatedFrames?: unknown } | null;
       };
       __memoryMessages: Record<string, { count: number; bytes: number }>;
     };
+    const position = host.__hapticPlayTest?.measuredScene()?.activeCamera?.globalPosition;
     return {
       ticks: host.__hapticPlayTest?.tickIndex() ?? null,
       drawn: host.__hapticPlayTest?.rendering()?.presentation?.drawn ?? null,
       objects: host.__hapticPlayTest?.liveObjectCounts() ?? null,
       received: structuredClone(host.__memoryMessages),
       repeatedFrames: host.__hapticPlayTest?.rendering()?.repeatedFrames ?? null,
+      camera: position ? [position.x, position.y, position.z].map((value) => Math.round(value * 10) / 10) : null,
+      allocations: { ...host.__hapticPlayTest?.allocationReports() },
     };
   });
 
@@ -200,7 +212,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     label: process.env.HAPTIC_PERF_LABEL ?? null,
     browser: browserName,
     adapter,
-    env: { SCENE, TRANSPORT, PLAY_MS, EVERY_MS, WARMUP_MS, QUALITY, COMMANDS, ZONES, ZONE_MS, BUDGET },
+    env: { SCENE, TRANSPORT, PLAY_MS, EVERY_MS, WARMUP_MS, QUALITY, COMMANDS, ZONES, ZONE_MS, BUDGET, ALLOCATIONS_AFTER_MS },
     plays: plays.map((play) => ({
       ...play,
       footprintGrowthMbPerMinute: { whole: footprintGrowth(play.readings), secondHalf: footprintGrowth(play.readings.slice(play.readings.length >> 1)) },
@@ -226,8 +238,13 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     await page.waitForTimeout(WARMUP_MS);
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.first.heapsnapshot`);
     const startedAt = Date.now();
+    let accounting = false;
     for (let next = 0; next <= playMs; next += everyMs) {
       await page.waitForTimeout(Math.max(0, startedAt + next - Date.now()));
+      if (ALLOCATIONS_AFTER_MS !== null && !accounting && next >= ALLOCATIONS_AFTER_MS) {
+        accounting = true;
+        await runConsoleCommand(page, "allocations on");
+      }
       const reading = await read(startedAt);
       play.readings.push(reading);
       save();

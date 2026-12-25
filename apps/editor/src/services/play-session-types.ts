@@ -116,6 +116,8 @@ export interface PlaySession {
    * snapshot verification (`snapshot-verification-setting.ts`). The runtime reports it with its throttled `stats`.
    */
   snapshotMismatches: () => number | null;
+  /** The newest table of each thread the `allocations` console command accounts for, by thread. */
+  allocationReports: () => Readonly<Record<string, string>>;
   /** Session-only Play/Preview fps cap; does not write `project.json`. */
   setFrameCap: (fps: number) => void;
   /** Actor guids spawned this session (authored scene + explicit runtime spawns); kept in test builds only, else empty. */

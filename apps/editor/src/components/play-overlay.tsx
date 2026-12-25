@@ -1525,6 +1525,7 @@ function PlayOverlayView({
         executeConsoleCommand: PlaySession["executeConsoleCommand"];
         /** Published frames that differed from a whole-World pass (must stay 0); null unless the session verifies them. */
         snapshotMismatches: () => number | null;
+        allocationReports: () => Readonly<Record<string, string>>;
         inspectWorld: PlaySession["inspectWorld"];
         runtimeMode: () => PlaySession["runtimeMode"] | null;
         /** Play's error and warning log lines (the Debug Console's), oldest first. */
@@ -1660,6 +1661,7 @@ function PlayOverlayView({
       executeConsoleCommand: (line) => sessionRef.current?.executeConsoleCommand(line)
         ?? Promise.resolve({ success: false, output: "Play is not running." }),
       snapshotMismatches: () => sessionRef.current?.snapshotMismatches() ?? null,
+      allocationReports: () => sessionRef.current?.allocationReports() ?? {},
       inspectWorld: () => sessionRef.current?.inspectWorld() ?? Promise.resolve({ tickIndex: 0, nodes: [] }),
       runtimeMode: () => sessionRef.current?.runtimeMode ?? null,
       problemLogs: () => playProbes.get(PLAY_PROBE_KEY)?.problemLogs() ?? [],

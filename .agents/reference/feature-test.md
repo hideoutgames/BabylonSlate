@@ -301,6 +301,7 @@ The Homepage's boot intro holds clicks for 2.6 s from the start of the page, so 
 | `HAPTIC_PERF_MEMORY_MS` / `HAPTIC_PERF_MEMORY_EVERY_MS` / `HAPTIC_PERF_WARMUP_MS` | 600000 / 30000 / 15000 | Length of the Play, time between readings, Play before the first |
 | `HAPTIC_PERF_MEMORY_ZONES` / `HAPTIC_PERF_MEMORY_ZONE_MS` | none / 180000 | Further Plays of the main scene, to find what grows: each entry is `none` or zones by actor id prefix (`phys`, `fx+audio`), which leaves out every other zone, or `=<console command>` (`=holdframes off`) for the whole scene with that command |
 | `HAPTIC_PERF_MEMORY_BUDGET` | none | Footprint megabytes per minute the second half of the Play may grow before the route fails |
+| `HAPTIC_PERF_ALLOCATIONS_AFTER_MS` | never | How far into each Play to turn the `allocations` console command on ([console-commands.md](architecture/console-commands.md)); each reading then holds both threads' newest tables, beside the tour camera's position |
 | `HAPTIC_PERF_MEMORY_SNAPSHOTS` | off | `1` with `HAPTIC_PERF_OUT`, Chromium: the page's heap snapshot at each end of a Play |
 | `HAPTIC_PERF_LABEL`, `HAPTIC_PERF_OUT` | none | Label; extra report path, rewritten at every reading |
 

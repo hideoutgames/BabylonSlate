@@ -47,9 +47,12 @@ import {
   editorMeshoptPublicBase,
 } from "../lib/public-engine-assets";
 import {
+  ALLOCATION_REPORT_MS,
+  AllocationAccount,
   SessionDiagnostics,
   createDiagnosticOperationClient,
   createMessageRateMeter,
+  formatAllocationReport,
   observeBrowserLongTasks,
   type TracePayload,
 } from "@haptic/debugger";
@@ -504,6 +507,25 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   let hudStats: PlayHudStats | undefined;
   /** The runtime's count of published frames that differed from a whole-World pass; null while verification is off. */
   let snapshotMismatches: number | null = null;
+  let stopAllocationAccount: (() => void) | null = null;
+  /** Each thread's newest table, for tests and routes. */
+  const allocationReports: Record<string, string> = {};
+  const reportAllocations = (thread: string, text: string) => {
+    allocationReports[thread] = text;
+    options.onLog?.(text, "log");
+  };
+  /** `allocations`: this page's own account; the worker sends its reports. */
+  const accountPageAllocations = (enabled: boolean) => {
+    stopAllocationAccount?.();
+    stopAllocationAccount = null;
+    if (!enabled) return;
+    const account = new AllocationAccount();
+    const timer = setInterval(() => reportAllocations("page", formatAllocationReport("page", account.report())), ALLOCATION_REPORT_MS);
+    stopAllocationAccount = () => {
+      clearInterval(timer);
+      account.stop();
+    };
+  };
   let lastWorkerTickIndex = 0;
   /** The worker runtime's frame id (one per tick) as of the last frame it answered. */
   let answeredWorkerFrameId = 0;
@@ -676,6 +698,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     if (command.type === "executionTrace") { options.onExecutionTrace?.(command); return; }
     if (command.type === "debugVariables") { options.onDebugVariables?.(command); return; }
     if (command.type === "btState") { options.onBtState?.(command); return; }
+    if (command.type === "setAllocationAccountDebug") { accountPageAllocations(command.enabled); return; }
+    if (command.type === "allocationReport") { reportAllocations("worker", command.text); return; }
     if (captureFenceActive && shouldForwardPlayEngineCommand(command.type)) captureFenceChanged = true;
     if (materialEditHost.receive(command)) return;
     if (command.type === "sessionBoundaryResult") { boundaryClient.receive(command); return; }
@@ -1007,6 +1031,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     lastActorPositions: () => handle.lastActorPositions(),
     lastTickIndex: () => runtime?.getWorld().clock.tickIndex ?? lastWorkerTickIndex,
     snapshotMismatches: () => snapshotMismatches,
+    allocationReports: () => allocationReports,
     setFrameCap: (fps: number) => {
       handle.scheduler.setFrameCap(fps);
     },
@@ -1068,6 +1093,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       pauseGate?.reset();
       sceneLoads.dispose();
       stopped = true;
+      accountPageAllocations(false);
       boundaryClient.dispose();
       inspectorClient.dispose();
       captureAbort?.abort();

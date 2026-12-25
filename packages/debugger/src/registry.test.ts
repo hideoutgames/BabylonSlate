@@ -185,6 +185,16 @@ describe("createCommandRegistry", () => {
     expect(host.calls).toEqual(["discard:true", "discard:false"]);
   });
 
+  it("starts and stops the allocation account, in debug registries only", () => {
+    const host = recordingHost();
+    host.setAllocationAccount = (enabled) => host.calls.push(`allocations:${enabled}`);
+    const debug = createCommandRegistry({ includeDebug: true });
+    expect(debug.execute("allocations on", host)).toEqual({ success: true, output: "allocations on" });
+    expect(debug.execute("allocations off", host)).toEqual({ success: true, output: "allocations off" });
+    expect(createCommandRegistry({ includeDebug: false }).execute("allocations on", host).success).toBe(false);
+    expect(host.calls).toEqual(["allocations:true", "allocations:false"]);
+  });
+
   it("submits every frame and holds repeated ones again, in debug registries only", () => {
     const host = recordingHost();
     host.setHoldFrames = (enabled) => host.calls.push(`hold:${enabled}`);
