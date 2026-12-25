@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { applyScalabilityPatch, defaultScalabilitySettings, qualityPresetPatch, type QualityLevel } from "../packages/core/src/index";
 import { acceptUnsavedPlayPrompts } from "./unsaved-play";
 import { saveAllIfEnabled } from "./save-all";
+import { waitForIsolation } from "./snapshot-transport";
 
 const PROJECT_BOOT_TIMEOUT_MS = 30_000;
 
@@ -77,9 +78,7 @@ export async function openTestProject(
 ): Promise<void> {
   await page.goto(path);
   // COI bootstrap can reload twice; wait before starting project creation.
-  await page.waitForFunction(() => window.crossOriginIsolated, undefined, {
-    timeout: 15_000,
-  });
+  await waitForIsolation(page);
   await expect(page.getByTestId("homepage")).toBeVisible();
   const listed = page.getByTestId("open-listed-project-TestProject");
   if ((await listed.count()) > 0) {
