@@ -30,7 +30,7 @@ import {
   projectionUnprojectParams,
   sceneDepthTerms,
 } from "./ambient-occlusion-shader";
-import { spatialComposeShader } from "./spatial-compose-shader";
+import { spatialComposeShader, type SpatialComposeTerms } from "./spatial-compose-shader";
 import { retireOwnedEffect } from "./owned-effect-retirement";
 import { beginManagedRenderAllocation } from "./managed-render-resources";
 import { geometryRepeat } from "./world-debug";
@@ -90,6 +90,19 @@ export interface SpatialStage {
   bind(effect: Effect): void;
 }
 
+/** What applies the spatial effects to a colour: the compose's own pass, or the Display Color pass (`composeInto`). */
+export interface SpatialComposition {
+  terms: SpatialComposeTerms;
+  uniforms: string[];
+  /** The geometry pass's buffers it samples, by sampler name. */
+  geometry: string[];
+  /** The sampler of the scene's own depth, where the occlusion was made from it. */
+  sceneDepth?: string;
+  /** Stage outputs it samples, bilinear: sampler name to stage index. */
+  reads: Record<string, number>;
+  bind(effect: Effect): void;
+}
+
 export function spatialEffectsUnsupported(scene: Scene): string | undefined {
   const caps = scene.getEngine().getCaps();
   if (
@@ -132,7 +145,7 @@ export function occludesFromSceneDepth(plan: SceneEffectsPlan | null): boolean {
  * draws give. Occlusion's terms take no reversed depth (`sceneDepthTerms`).
  */
 export function geometryStartsFromSceneDepth(scene: Scene, plan: SceneEffectsPlan): boolean {
-  return !plan.screenShadows && !sceneRenderingSettings(scene).wholeSpatialGeometry &&
+  return !plan.screenShadows && !sceneRenderingSettings(scene).comparisons.has("wholeGeometry") &&
     !(plan.ambientOcclusion && scene.getEngine().useReverseDepthBuffer);
 }
 
@@ -153,7 +166,7 @@ export function reserveSpatialEffects(
   sceneSamples = 1,
   /** Occlusion reads the scene's own depth (`occludesFromSceneDepth`): no geometry targets. */
   sceneDepth = false,
-  /** The Display Color pass applies the occlusion: no compose target. */
+  /** The Display Color pass applies the effects: no compose target. */
   composedElsewhere = false,
   /** The geometry pass starts from the scene's depth (`geometryStartsFromSceneDepth`): no normals for occlusion. */
   seeded = false,
@@ -287,10 +300,10 @@ export function createSpatialStages(
   height: number,
   failure?: EffectCompileFailure,
   /**
-   * Occlusion's depth is the scene's own; with `composedElsewhere` another pass applies its result. `reflects`, asked
+   * Occlusion's depth is the scene's own; with `composeInto` another pass applies the results. `reflects`, asked
    * each frame before the stages run: whether the view shows a surface that may reflect (`couldReflect`).
    */
-  from: { sceneDepth?: boolean; composedElsewhere?: boolean; reflects?: () => boolean } = {},
+  from: { sceneDepth?: boolean; composeInto?: (composition: SpatialComposition) => void; reflects?: () => boolean } = {},
 ): SpatialStage[] {
   if (spatialEffectsUnsupported(scene)) return [];
   const depthFrom = from.sceneDepth ? "scene" as const : "geometry" as const;
@@ -306,10 +319,11 @@ export function createSpatialStages(
   const reflections = plan.reflections;
   // The one compose's inputs, which each effect adds: earlier stages' outputs, samplers, uniforms and their binding.
   const reads: Record<string, number> = {};
-  const occlusionAlone = !!plan.ambientOcclusion && !reflections && !plan.volumetricLighting;
-  /** The compose's sampler of the depth its occlusion was made from; beside another effect the geometry's has its name. */
-  const composeSceneDepth = !from.sceneDepth || !plan.ambientOcclusion ? undefined : occlusionAlone ? "depthSampler" : "sceneDepthSampler";
-  const composeSamplers = occlusionAlone && composeSceneDepth ? [] : ["depthSampler"];
+  /** The compose's sampler of the depth its occlusion was made from; the geometry pass's own is `depthSampler`. */
+  const composeSceneDepth = from.sceneDepth && plan.ambientOcclusion ? "sceneDepthSampler" : undefined;
+  // The geometry pass may idle while the compose runs.
+  const geometryIdles = composeSceneDepth !== undefined || from.composeInto !== undefined;
+  const composeSamplers = composeSceneDepth && !reflections && !plan.volumetricLighting ? [] : ["depthSampler"];
   const composeUniforms: string[] = [];
   const composeBinds: ((effect: Effect) => void)[] = [];
   let fogIdle: (() => boolean) | undefined;
@@ -454,9 +468,9 @@ export function createSpatialStages(
         effect.setMatrix("projection", projection);
         effect.setMatrix("invProjectionMatrix", inverseProjection);
         effect.setMatrix("view", camera.getViewMatrix());
-        if (composeSceneDepth) effect.setFloat("reflectionActive", traceIdle ? 0 : 1);
+        if (geometryIdles) effect.setFloat("reflectionActive", traceIdle ? 0 : 1);
       });
-      if (composeSceneDepth) composeUniforms.push("reflectionActive");
+      if (geometryIdles) composeUniforms.push("reflectionActive");
     }
     const volume = plan.volumetricLighting;
     if (volume) {
@@ -556,21 +570,31 @@ export function createSpatialStages(
     const composeIdle = plan.ambientOcclusion || (reflections && !reflectionsIdle) ? undefined
       : reflections && volume ? () => traceIdle && marchIdle
       : reflectionsIdle ?? fogIdle;
-    if (!from.composedElsewhere && (plan.ambientOcclusion || reflections || volume)) {
+    const composition: SpatialComposition | null = !plan.ambientOcclusion && !reflections && !volume ? null : {
+      terms: {
+        ambientOcclusion: !!plan.ambientOcclusion,
+        reflections: reflections
+          ? { orthographic: camera.mode === Camera.ORTHOGRAPHIC_CAMERA, rightHanded: scene.useRightHandedSystem }
+          : null,
+        volumetricLighting: !!volume,
+        linear: plan.sceneLinear,
+        sharedUpsample: !from.sceneDepth && occlusionScale !== null && occlusionScale === fogScale,
+        occlusionDepth: depthFrom,
+        geometryIdles,
+      },
+      uniforms: composeUniforms,
+      geometry: composeSamplers,
+      sceneDepth: composeSceneDepth,
+      reads,
+      bind: (effect) => { for (const bind of composeBinds) bind(effect); },
+    };
+    if (composition && from.composeInto) from.composeInto(composition);
+    else if (composition) {
       const compose = own(
         customWrapper(
           scene,
           "Scene Effects Compose",
-          spatialComposeShader({
-            ambientOcclusion: !!plan.ambientOcclusion,
-            reflections: reflections
-              ? { orthographic: camera.mode === Camera.ORTHOGRAPHIC_CAMERA, rightHanded: scene.useRightHandedSystem }
-              : null,
-            volumetricLighting: !!volume,
-            linear: plan.sceneLinear,
-            sharedUpsample: !from.sceneDepth && occlusionScale !== null && occlusionScale === fogScale,
-            occlusionDepth: depthFrom,
-          }),
+          spatialComposeShader(composition.terms),
           composeUniforms,
           [...composeSamplers, ...(composeSceneDepth ? [composeSceneDepth] : []), ...Object.keys(reads)],
           failure,
@@ -583,10 +607,10 @@ export function createSpatialStages(
         source: "scene",
         reads,
         color: true,
-        geometry: occlusionAlone && from.sceneDepth ? false : composeSceneDepth ? "follows" : true,
+        geometry: composeSamplers.length === 0 ? false : composeSceneDepth ? "follows" : true,
         ...(composeSceneDepth ? { sceneDepth: composeSceneDepth } : {}),
         idle: composeIdle,
-        bind: (effect) => { for (const bind of composeBinds) bind(effect); },
+        bind: composition.bind,
       });
     }
     return stages;

@@ -2555,6 +2555,45 @@ it.each([
   graph.dispose();
 });
 
+const SCENE_LINEAR = { colorPipeline: { ...DEFAULT_RENDER_EFFECTS.colorPipeline, mode: "sceneLinear" as const } };
+
+// Scene Linear always has a Display Color pass: it applies every spatial effect, so none has a full-size pass of its own.
+it.each([
+  ["Scene Linear", false, SCENE_LINEAR],
+  ["Display Space", true, {}],
+] as const)("under %s, composes occlusion, reflections and fog in a pass of their own: %s", async (_name, apart, pipeline) => {
+  const { graph, skipped } = await fogHost({ ...pipeline, ...AMBIENT_OCCLUSION, ...REFLECTIONS, bloom: { ...DEFAULT_RENDER_EFFECTS.bloom, enabled: true, threshold: 0.5 } },
+    undefined, (scene) => { opaqueAndBlended(scene); addMirror(scene); }, { seedsFromSceneDepth: true });
+  const tasks = graph.taskNames();
+  expect(tasks.includes("Scene Effects Compose")).toBe(apart);
+  // Bloom takes its highlights after the marches either way; only their composition moved behind it.
+  expect(tasks.indexOf("Scene Effects Bloom")).toBeGreaterThan(tasks.indexOf("Scene Volumetric Lighting"));
+  const display = (graph as unknown as { effectsGraph: { displayColorEffect: Effect } }).effectsGraph.displayColorEffect;
+  const bound = vi.spyOn(display, "_bindTexture");
+  expect(skipped()).toEqual([]);
+  const samples = ["aoSampler", "sceneDepthSampler", "reflectionSampler", "normalSampler", "reflectivitySampler", "fogSampler"];
+  expect(samples.filter((name) => bound.mock.calls.some(([sampler]) => sampler === name))).toEqual(apart ? [] : samples);
+  graph.dispose();
+});
+
+it("leaves out in the Display Color pass the terms of what idles this frame", async () => {
+  let mirror!: Mesh;
+  const { camera, graph, skipped } = await fogHost({ ...SCENE_LINEAR, ...AMBIENT_OCCLUSION, ...REFLECTIONS }, undefined,
+    (scene) => { mirror = addMirror(scene); }, { seedsFromSceneDepth: true });
+  const floats = vi.spyOn(Effect.prototype, "setFloat");
+  const active = () => {
+    floats.mockClear();
+    skipped();
+    return Object.fromEntries(["reflectionActive", "fogActive"].map((name) => [name, floats.mock.calls.filter((call) => call[0] === name).map((call) => call[1])]));
+  };
+  expect(active()).toEqual({ reflectionActive: [1], fogActive: [1] });
+  mirror.position.z = -800;
+  expect(active()).toEqual({ reflectionActive: [0], fogActive: [1] });
+  camera.rotation.y = Math.PI;
+  expect(active()).toEqual({ reflectionActive: [1], fogActive: [0] });
+  graph.dispose();
+});
+
 it("leaves occlusion alone, without a geometry pass, until a Material that may reflect loads, and prepares the view again then", async () => {
   const { engine, scene, camera } = host();
   Object.assign(engine.getCaps(), {

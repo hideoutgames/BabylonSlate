@@ -15,7 +15,7 @@ import {
   captureShadowDiagnostics, currentGlobalParameterCatalog, drawOcclusionOverlay, globalParameterDefaults, lightsDebugText, verifyRenderChangeJournal, verifyRetainedOverlayBatches,
   verifyCaptureActorLists, verifyLayerDrawLists, verifyMirrorContentPolls, verifyMirrorFootprintCrops, verifyScopedReadinessProbes, verifySharedOutlineCulls,
   verifyLeanPreparation, drawLayersFullPath, forceClusterRebuilds, verifyLightClusterSlots, verifyMirrorSharedCulls, walkMirrorCullsUnshared,
-  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, drawWholeSpatialGeometry, redrawMirrorReflections, publishGameSceneLoading,
+  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, drawWholeSpatialGeometry, composeSpatialEffectsApart, redrawMirrorReflections, publishGameSceneLoading,
 } from "@haptic/render";
 import { CopyDetailsButton } from "./scene-loading-dialog";
 import { useBlockingSceneLoad } from "../lib/blocking-scene-loads";
@@ -1585,6 +1585,8 @@ function PlayOverlayView({
         forceOcclusionEveryFrame: (enabled: boolean) => void;
         /** Has the world view plan reflections whatever its Materials and draw every mesh in its geometry pass (comparisons). */
         drawWholeSpatialGeometry: (enabled: boolean) => void;
+        /** Has the world view compose its spatial effects in a pass of their own, before bloom (comparisons). */
+        composeSpatialEffectsApart: (enabled: boolean) => void;
         /** Draws one frame of the paused session's view (`requestPausedRedraw`), as after a render-only change. */
         requestPausedRedraw: () => { accepted: boolean; reason?: string } | null;
         /** Fly Play's free camera along a path and record per-frame render events (perf routes only). */
@@ -1629,6 +1631,10 @@ function PlayOverlayView({
       drawWholeSpatialGeometry: (enabled) => {
         const scene = sessionRef.current?.handle.scene;
         if (scene) drawWholeSpatialGeometry(scene, enabled);
+      },
+      composeSpatialEffectsApart: (enabled) => {
+        const scene = sessionRef.current?.handle.scene;
+        if (scene) composeSpatialEffectsApart(scene, enabled);
       },
       requestPausedRedraw: () => sessionRef.current?.handle.requestPausedRedraw() ?? null,
       visuals: () => sessionRef.current?.handle.playVisualStates() ?? [],

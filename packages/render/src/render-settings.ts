@@ -104,8 +104,8 @@ type SceneRendering = {
   fogVolumesPresent: boolean;
   /** A loaded Material could show a reflection (`reflective-materials.ts`): without one the plan leaves reflections out. */
   reflectiveMaterials: boolean;
-  /** Comparisons only (`drawWholeSpatialGeometry`): reflections and the whole geometry pass, whatever the Materials. */
-  wholeSpatialGeometry: boolean;
+  /** Comparisons only (`drawWholeSpatialGeometry`, `composeSpatialEffectsApart`): what the view draws the longer way. */
+  comparisons: ReadonlySet<SceneEffectsComparison>;
   /**
    * False for a Scene that never plans the spatial effects (`excludeSceneSpatialEffects`: a Scene Layer's editor view):
    * no ambient occlusion, reflections, volumetric lighting, Fog Volume pass or Screen-Space Shadows, so no geometry pass.
@@ -150,6 +150,8 @@ type SceneRendering = {
   /** The device's MSAA limit (`readMultisampleLimit`). */
   maxSamples: number;
 };
+type SceneEffectsComparison = "wholeGeometry" | "separateCompose";
+const NO_COMPARISONS: ReadonlySet<SceneEffectsComparison> = new Set();
 const scenes = new WeakMap<Scene, SceneRendering>();
 /** Scenes whose quality resolves through another Scene (SceneLayers follow the world). */
 const settingsOwners = new WeakMap<Scene, Scene>();
@@ -205,7 +207,7 @@ export function sceneRenderingSettings(scene: Scene): SceneRendering {
       effectsEnabled: true,
       fogVolumesPresent: false,
       reflectiveMaterials: false,
-      wholeSpatialGeometry: false,
+      comparisons: NO_COMPARISONS,
       spatialEffects: true,
       worldPostEffects: true,
       effectAllowances: {
@@ -314,7 +316,7 @@ function replanSceneEffects(state: SceneRendering): void {
   const spatial = state.spatialEffects;
   const inputs = {
     fogVolumesPresent: spatial && state.fogVolumesPresent,
-    reflectiveMaterials: state.reflectiveMaterials || state.wholeSpatialGeometry,
+    reflectiveMaterials: state.reflectiveMaterials || state.comparisons.has("wholeGeometry"),
     colorGradingTexture: state.colorGradingTexture,
     allowed: spatial ? state.effectAllowances : NO_SPATIAL_EFFECTS,
     detail: state.effectDetail,
@@ -323,7 +325,7 @@ function replanSceneEffects(state: SceneRendering): void {
   };
   // The scene targets' sample count is baked into the prepared graph.
   const samples = multisampleCount(state);
-  state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}${state.wholeSpatialGeometry ? ":wholegeometry" : ""}`;
+  state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}${[...state.comparisons].map((part) => `:${part}`).join("")}`;
   state.effectsPlan = planSceneEffects(state.effects, state.mode, state.effectsEnabled, inputs);
   // The light block's scene-level defines: the render mode, Screen-Space Shadows support, and Contact Hardening (PCSS)
   // in PBR mode. The filter is the project's (or a Scene's or the session's), never a quality tier's, so a tier switch
@@ -484,9 +486,20 @@ export function setSceneReflectiveMaterials(scene: Scene, present: boolean): voi
  * mesh in the spatial geometry pass before the objects, as the editor's viewport and Ultra do.
  */
 export function drawWholeSpatialGeometry(scene: Scene, enabled: boolean): void {
+  compareSceneEffects(scene, "wholeGeometry", enabled);
+}
+
+/** Comparisons only: the view composes its spatial effects in a pass of their own, before bloom, as Display Space does. */
+export function composeSpatialEffectsApart(scene: Scene, enabled: boolean): void {
+  compareSceneEffects(scene, "separateCompose", enabled);
+}
+
+function compareSceneEffects(scene: Scene, part: SceneEffectsComparison, enabled: boolean): void {
   const state = sceneRenderingSettings(scene);
-  if (state.wholeSpatialGeometry === enabled) return;
-  state.wholeSpatialGeometry = enabled;
+  if (state.comparisons.has(part) === enabled) return;
+  const next = new Set(state.comparisons);
+  if (enabled) next.add(part); else next.delete(part);
+  state.comparisons = next;
   replanSceneEffects(state);
 }
 

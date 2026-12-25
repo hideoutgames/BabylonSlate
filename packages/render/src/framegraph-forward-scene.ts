@@ -1859,6 +1859,7 @@ export class ForwardSceneFrameGraph {
             samples,
             geometryOverSceneDepth: this.seedsFromSceneDepth ? { authoredDepthTexture: this.postProcessGraph?.depthTexture ?? undefined } : undefined,
             authoredDepthTexture: this.postProcessGraph?.depthTexture ?? undefined,
+            authoredOutputReduced: this.postProcessGraph?.outputReduced,
             // The outlines land on the chain's display image before antialiasing: composited by its Display Color pass
             // where it has one, else blended onto that image by their own pass, onto the view's output itself when no
             // FXAA or FSR follows and the stage before them can draw into it (`SceneEffectsGraph.outputWriter`).

@@ -12,14 +12,15 @@ import { geometryRepeat } from "./world-debug";
 import { registerSpatialGeometryPass, unregisterSpatialGeometryPass } from "./spatial-geometry-passes";
 // Unlit Standard surfaces write no reflectivity: installed before any reflectivity geometry pass compiles.
 import {
-  bindSceneDepthTerms,
   createSpatialStages,
   geometryStartsFromSceneDepth,
   occludesFromSceneDepth,
   spatialEffectsUnsupported,
+  type SpatialComposition,
   type SpatialStage,
 } from "./spatial-effects";
 import type { SceneEffectsPlan } from "./scene-effects";
+import type { SpatialComposeTerms } from "./spatial-compose-shader";
 import { sceneRenderingSettings } from "./render-settings";
 import { ScreenShadowsGraph } from "./screen-shadows";
 import {
@@ -103,11 +104,12 @@ class SpatialTask extends FrameGraphPostProcessTask {
   }
 }
 
-/** The occlusion a Display Color pass applies in place of a compose of its own (`SpatialEffectsGraph.occlusion`). */
-export interface DisplayOcclusion {
-  /** The blurred visibility at occlusion resolution, and the scene depth it was made from. */
-  texture: FrameGraphTextureHandle;
-  depth: FrameGraphTextureHandle;
+/** The spatial effects as a Display Color pass applies them, in place of a compose of their own (`SpatialEffectsGraph.display`). */
+export interface DisplaySpatialEffects {
+  terms: SpatialComposeTerms;
+  uniforms: readonly string[];
+  /** What it samples, by sampler name: the stages' reduced results bilinear, the full-size buffers they were made from nearest. */
+  textures: readonly { name: string; handle: FrameGraphTextureHandle; bilinear: boolean }[];
   bind(effect: Effect): void;
 }
 
@@ -118,8 +120,8 @@ export class SpatialEffectsGraph {
   private readonly graph: FrameGraph;
   /** Draws the scene's depth, normals and reflectivity for the stages; absent where they read the scene's own depth. */
   readonly geometry?: LogicalGeometryTask;
-  /** Set where the enclosing chain's Display Color pass applies the occlusion: `output` is then the chain's input. */
-  readonly occlusion?: DisplayOcclusion;
+  /** Set where the enclosing chain's Display Color pass applies the effects: `output` is then the chain's input. */
+  display?: DisplaySpatialEffects;
   /** The stages read the depth the view's objects pass wrote, which it must resolve under MSAA. */
   readonly readsSceneDepth: boolean = false;
   /**
@@ -173,18 +175,21 @@ export class SpatialEffectsGraph {
     /** The view's scene depth, resolved from `samples` once its object passes have run; undefined keeps the pass's own draws. */
     sceneDepth?: { handle: FrameGraphTextureHandle; samples: number },
     /**
-     * That depth for occlusion alone (`occludesFromSceneDepth`), which no geometry pass then draws again; with
-     * `composedElsewhere` the chain's Display Color pass applies the result.
+     * That depth for occlusion alone (`occludesFromSceneDepth`), which no geometry pass then draws again.
      */
-    occlude?: { depth: FrameGraphTextureHandle; composedElsewhere: boolean },
+    occlusionDepth?: FrameGraphTextureHandle,
+    /** The chain's Display Color pass applies the effects (`display`). */
+    composedElsewhere = false,
   ) {
     this.graph = graph;
     this.reflections = plan.reflections !== null;
-    const reflects = sceneRenderingSettings(graph.scene).wholeSpatialGeometry ? undefined : () => this.reflectsInView;
+    const reflects = sceneRenderingSettings(graph.scene).comparisons.has("wholeGeometry") ? undefined : () => this.reflectsInView;
     const reason = spatialEffectsUnsupported(graph.scene);
     if (reason) throw new Error(reason);
     this.lease = lease;
     this.handles.push(...sceneTargets);
+    let composition: SpatialComposition | undefined;
+    const composeInto = composedElsewhere ? (made: SpatialComposition) => { composition = made; } : undefined;
     const unattached = new Set<SpatialStage>();
     try {
       const target = (name: string, scale = 1, depth = false, format = Constants.TEXTUREFORMAT_RGBA) => {
@@ -212,24 +217,12 @@ export class SpatialEffectsGraph {
         });
         return handle;
       };
-      if (occlude && occludesFromSceneDepth(plan)) {
+      if (occlusionDepth !== undefined && occludesFromSceneDepth(plan)) {
         this.readsSceneDepth = true;
         this.stages = createSpatialStages(graph.scene, camera, plan, width, height, this.compileFailure,
-          { sceneDepth: true, composedElsewhere: occlude.composedElsewhere });
+          { sceneDepth: true, composeInto });
         for (const stage of this.stages) unattached.add(stage);
-        this.output = this.attachStages(source, {}, occlude.depth, unattached, target);
-        if (occlude.composedElsewhere) {
-          const texture = this.output, stage = this.stages[0]!;
-          const texel = [1 / Math.max(1, Math.round(width * stage.scale)), 1 / Math.max(1, Math.round(height * stage.scale))] as const;
-          this.occlusion = {
-            texture, depth: occlude.depth,
-            bind: (effect) => {
-              effect.setFloat2("aoTexelSize", texel[0], texel[1]);
-              bindSceneDepthTerms(effect, camera);
-            },
-          };
-          this.output = source;
-        }
+        this.output = this.attachStages(source, {}, occlusionDepth, unattached, target, composition);
         return;
       }
       this.geometry = new LogicalGeometryTask(
@@ -311,7 +304,7 @@ export class SpatialEffectsGraph {
         width,
         height,
         this.compileFailure,
-        { sceneDepth: this.seeded, reflects },
+        { sceneDepth: this.seeded, reflects, composeInto },
       );
       this.stages = stages;
       for (const stage of stages) unattached.add(stage);
@@ -320,7 +313,7 @@ export class SpatialEffectsGraph {
           width, height, this.compileFailure);
         this.handles.push({ handle: this.screenShadows.output, category: "geometry" });
       }
-      this.output = this.attachStages(source, buffers, sceneDepth?.handle, unattached, target);
+      this.output = this.attachStages(source, buffers, sceneDepth?.handle, unattached, target, composition);
     } catch (error) {
       for (const { wrapper } of unattached)
         retireOwnedEffect(wrapper.effect, () => wrapper.dispose());
@@ -333,11 +326,12 @@ export class SpatialEffectsGraph {
       throw error;
     }
   }
-  /** Creates every stage's pass over `source` in chain order; the last one's output. */
+  /** Creates every stage's pass over `source` in chain order; the last one's output, or `source` with `display` set. */
   private attachStages(
     source: FrameGraphTextureHandle, buffers: Record<string, FrameGraphTextureHandle>, sceneDepth: FrameGraphTextureHandle | undefined,
     unattached: Set<SpatialStage>,
     target: (name: string, scale: number, depth: boolean, format?: number) => FrameGraphTextureHandle,
+    composition: SpatialComposition | undefined,
   ): FrameGraphTextureHandle {
     const sceneColor = source;
     const outputs: FrameGraphTextureHandle[] = [];
@@ -352,7 +346,15 @@ export class SpatialEffectsGraph {
       outputs.push(task.outputTexture);
       source = task.outputTexture;
     }
-    return source;
+    if (!composition) return source;
+    const nearest = composition.geometry.map((name) => ({ name, handle: buffers[name]!, bilinear: false }));
+    if (composition.sceneDepth !== undefined) nearest.push({ name: composition.sceneDepth, handle: sceneDepth!, bilinear: false });
+    const { terms, uniforms, bind } = composition;
+    this.display = {
+      terms, uniforms, bind,
+      textures: [...nearest, ...Object.entries(composition.reads).map(([name, index]) => ({ name, handle: outputs[index]!, bilinear: true }))],
+    };
+    return sceneColor;
   }
   /**
    * Run each frame once the view's cull has its list, before any spatial task. Skips the stages that would change
