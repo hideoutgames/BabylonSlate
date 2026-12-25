@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
+import { liveHeapMegabytes, writeHeapSnapshot } from "./live-heap";
 import type { SerializedScene } from "../packages/core/src/index.ts";
 import { FEATURE_TEST_PROFILE_VIEWS } from "../apps/editor/src/lib/feature-test/layout";
 import { glLiveObjects, installGlMemoryLedger, readGlMemoryLedger } from "./gl-memory-ledger";
@@ -198,6 +199,9 @@ type Variant = {
 const VARIANTS = JSON.parse(process.env.HAPTIC_PERF_VARIANTS ?? "[]") as Variant[];
 if (DEVICE) test.use({ viewport: { width: Number(DEVICE[1]), height: Number(DEVICE[2]) }, deviceScaleFactor: Number(DEVICE[3]) });
 const MEMORY = process.env.HAPTIC_PERF_MEMORY === "1" && !!process.env.HAPTIC_PERF_OUT;
+/** Each settled editor view and Play reports the page's live heap (`liveHeapMegabytes`); `snapshot` also writes both heaps beside the report. */
+const LIVE_HEAP = process.env.HAPTIC_PERF_LIVE_HEAP === "1" || process.env.HAPTIC_PERF_LIVE_HEAP === "snapshot";
+const HEAP_SNAPSHOT = process.env.HAPTIC_PERF_LIVE_HEAP === "snapshot" && !!process.env.HAPTIC_PERF_OUT;
 /** Phase marks of the memory timeline, in epoch milliseconds, with the live WebGL objects of 4 MiB or more at some. */
 const marks: Array<{ label: string; epochMs: number; live?: unknown }> = [];
 async function mark(page: Page, label: string, live = false): Promise<void> {
@@ -545,6 +549,14 @@ async function samplePlay(page: Page, durationMs: number) {
   };
 }
 
+/** The live heap at `label`, or null unless `HAPTIC_PERF_LIVE_HEAP` asks for it. */
+async function readLiveHeap(cdp: CDPSession, label: string): Promise<number | null> {
+  if (!LIVE_HEAP) return null;
+  const megabytes = await liveHeapMegabytes(cdp);
+  if (HEAP_SNAPSHOT) await writeHeapSnapshot(cdp, `${process.env.HAPTIC_PERF_OUT}.${label}.heapsnapshot`);
+  return megabytes;
+}
+
 async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   const started = Date.now();
   const linksSince = await pageNow(page);
@@ -619,6 +631,7 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   // The page's whole heap, the editor's own included: compare two counts of one workload.
   const jsHeapMegabytes = await page.evaluate(() =>
     Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1024 ** 2) || null);
+  const playLiveHeapMegabytes = await readLiveHeap(cdp, `${scene}-play`);
   const liveObjects = await page.evaluate(
     () => (globalThis as unknown as PlayHost).__hapticPlayTest?.liveObjectCounts() ?? null,
   );
@@ -636,7 +649,7 @@ async function measurePlay(page: Page, cdp: CDPSession, scene: string) {
   await mark(page, "play: closed", true);
   await expect(page.getByTestId("preview-session-report")).toHaveCount(0);
   return {
-    playBootMs, overlayShownMs, sceneLoadedMs, bootTimings, settingsHoldMs, spawnableWarm, programs, windows, views, liveObjects, jsHeapMegabytes, worldDebug, glCalls, snapshotMismatches,
+    playBootMs, overlayShownMs, sceneLoadedMs, bootTimings, settingsHoldMs, spawnableWarm, programs, windows, views, liveObjects, jsHeapMegabytes, liveHeapMegabytes: playLiveHeapMegabytes, worldDebug, glCalls, snapshotMismatches,
     ...(parity ? { layerParity: parity } : {}), ...(mirror ? { mirrorParity: mirror } : {}),
   };
 }
@@ -1055,6 +1068,7 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
         viewport.push({ ...result, mainThreadBusy: busy });
       }
       await page.getByTestId("viewport-canvas").screenshot({ path: testInfo.outputPath(`${scene}-viewport.png`) });
+      const editorLiveHeapMegabytes = await readLiveHeap(cdp, `${scene}-editor`);
       const plays = [];
       const editorRestoreMs: number[] = [];
       const editorRestoreTimings: unknown[] = [];
@@ -1085,7 +1099,7 @@ test("FeatureTest performance route", async ({ page }, testInfo) => {
         await page.waitForTimeout(SETTLE_MS);
         await mark(page, "editor: settled after Play", true);
       }
-      scenes[scene] = { sceneReadyMs, loadRetries, viewport, play: plays[0], editorRestoreMs, editorRestoreTimings, ...(PLAYS > 1 ? { repeatPlays: plays.slice(1) } : {}) };
+      scenes[scene] = { sceneReadyMs, loadRetries, viewport, editorLiveHeapMegabytes, play: plays[0], editorRestoreMs, editorRestoreTimings, ...(PLAYS > 1 ? { repeatPlays: plays.slice(1) } : {}) };
     } catch (error) {
       console.log(`[feature-test-perf] ${scene}: ${step} failed; last console problems:\n${consoleProblems.join("\n")}`);
       if (MEMORY) await writeMemoryTimeline(page, stopSampler).catch(() => {});

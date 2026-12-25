@@ -32,6 +32,7 @@ import { VectorSplitterBlock } from "@babylonjs/core/Materials/Node/Blocks/vecto
 import { MorphTargetsBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/morphTargetsBlock";
 import { NodeMaterialBlockConnectionPointTypes as Types } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
+import type { Material } from "@babylonjs/core/Materials/material";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 
@@ -219,7 +220,8 @@ function evaluate(point: NodeMaterialConnectionPoint, memo: Map<NodeMaterialConn
   const block = point.ownerBlock;
   const read = (target: NodeMaterialConnectionPoint) => input(target, memo, depth);
   if (block instanceof InputBlock) return inputValue(block);
-  if (block instanceof MaterialRecordReadBlock) return heldValue(block);
+  if (block instanceof MaterialRecordReadBlock)
+    return heldValue({ value: drawing ? block.valueIn(drawing) : block.value, convertToLinearSpace: block.convertToLinearSpace });
   if (block instanceof MorphTargetsBlock) {
     // A mesh's attributes plus its morph targets' weighted deltas (the surface plumbing's UV and position): finite, unbounded.
     const width = widthOf(point);
@@ -313,14 +315,19 @@ export function boundOutput(point: NodeMaterialConnectionPoint): Interval | null
   return output(point, new Map(), 0);
 }
 
+/** The Material `offsetReach` asks for: Materials drawing one graph hold their own values of its record slots. */
+let drawing: Material | null = null;
+
 /**
- * How far, in texture units per axis, an Offset input reaches from zero, widened by the margins: written into `out`.
- * False (leaving `out` unwritten) when it cannot be bounded. An unconnected Offset reaches nowhere.
+ * How far, in texture units per axis, an Offset input reaches from zero as `material` draws it, widened by the margins:
+ * written into `out`. False (leaving `out` unwritten) when it cannot be bounded. An unconnected Offset reaches nowhere.
  */
-export function offsetReach(offset: NodeMaterialConnectionPoint, out: { x: number; y: number }): boolean {
+export function offsetReach(offset: NodeMaterialConnectionPoint, out: { x: number; y: number }, material: Material | null = null): boolean {
   const source = offset.connectedPoint;
   if (!source) { out.x = out.y = 0; return true; }
-  const bound = boundOutput(source);
+  drawing = material;
+  let bound: Interval | null;
+  try { bound = boundOutput(source); } finally { drawing = null; }
   if (!bound || (bound.lo.length !== 2 && bound.lo.length !== 1)) return false;
   const x = Math.max(Math.abs(bound.lo[0]!), Math.abs(bound.hi[0]!));
   const y = Math.max(Math.abs(bound.lo.at(-1)!), Math.abs(bound.hi.at(-1)!));
