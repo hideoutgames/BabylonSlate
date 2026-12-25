@@ -35,6 +35,8 @@ import {
   type FeatureTestCheckResources,
   type FeatureTestCheckSceneResult,
   type FeatureTestStoppedSession,
+  type FeatureTestAutomationInfo,
+  type FeatureTestDeviceStates,
   type ProfileComparison,
   type SampledGpuProbe,
   type CounterStats,
@@ -43,6 +45,8 @@ import {
   type PlayPresentation,
   type WebGlCallSample,
 } from "../services/feature-test-check";
+import type { HostDeviceState } from "@haptic/vfs";
+import { soakClock, soakRowCount, soakSummary, type FeatureTestSoakResult, type FeatureTestSoakRow, type SoakTrend } from "../services/feature-test-soak";
 import { DRAW_PASSES, type OverlayAloneReason, type RenderDiagnostics, type SceneReadinessDirtyReason, type WebGlCallGroup } from "@haptic/render";
 import { clipText, formatDiagnosticEnvironment, type DiagnosticEnvironment } from "./diagnostic-info";
 import { LONG_FRAME_CAUSES, type LongFrameAttribution, type LongFrameCause } from "../services/frame-attribution";
@@ -76,7 +80,7 @@ type LongFrame = FirstDraws["longest"][number];
 
 const MAX_LOG_LINES = 8;
 const MAX_LONG_FRAMES = 4;
-const MODE_LABELS = { quick: "Quick", full: "Full", benchmark: "Benchmark", breakdown: "Breakdown", profile: "Profile" } as const;
+const MODE_LABELS = { quick: "Quick", full: "Full", benchmark: "Benchmark", breakdown: "Breakdown", profile: "Profile", soak: "Soak" } as const;
 
 const clip = clipText;
 
@@ -379,6 +383,97 @@ function presentationText(presentation: PlayPresentation): string {
   return `${counts}; context losses ${presentation.contextLosses}; image near-black ${images || "not sampled"}`;
 }
 
+/** A device's thermal state and Low Power Mode, each where the host tells: `thermal fair, low power off`. */
+function deviceText(state: HostDeviceState | null | undefined): string {
+  if (!state) return "";
+  return [
+    ...(state.thermal !== null ? [`thermal ${state.thermal}`] : []),
+    ...(state.lowPowerMode !== null ? [`low power ${state.lowPowerMode ? "on" : "off"}`] : []),
+  ].join(", ");
+}
+
+/** `84%, charging`; empty where the host reports no battery. */
+function batteryText(state: HostDeviceState | null | undefined): string {
+  if (!state || state.batteryLevel === null) return "";
+  return `${Math.round(state.batteryLevel * 100)}%${state.charging ? ", charging" : ""}`;
+}
+
+/** What changed between two device states: `thermal nominal > fair, low power off > on`. */
+function deviceChangeText({ from, to }: FeatureTestDeviceStates["changes"][number]): string {
+  const power = (on: boolean | null) => (on === null ? "?" : on ? "on" : "off");
+  return [
+    ...(from.thermal !== to.thermal ? [`thermal ${from.thermal ?? "?"} > ${to.thermal ?? "?"}`] : []),
+    ...(from.lowPowerMode !== to.lowPowerMode ? [`low power ${power(from.lowPowerMode)} > ${power(to.lowPowerMode)}`] : []),
+  ].join(", ");
+}
+
+/** The header's device lines: the state at the start, then every change with its time into the check. */
+function deviceStateLines(states: FeatureTestDeviceStates): string[] {
+  if (!states.atStart && !states.changes.length) return ["Thermal state and Low Power Mode: not reported by this host"];
+  const battery = batteryText(states.atStart);
+  return [
+    `Device state at start: ${deviceText(states.atStart) || "unknown"}${battery ? `; battery ${battery}` : ""}`,
+    `Device state changes (m:ss into the check): ${states.changes.map((change) => `${clock(change.atMs)} ${deviceChangeText(change)}`).join("; ") || "none"}`,
+  ];
+}
+
+/** The automated run a check belongs to, and how long it waited for the device to cool. */
+function automationLine(automation: FeatureTestAutomationInfo): string {
+  const wait = automation.thermalWait;
+  const waited = !wait ? "no wait for a thermal state"
+    : wait.outcome === "unreported" ? `asked to wait for thermal ${wait.target}, which this host does not report, so it started at once`
+      : `waited ${clock(wait.waitedMs)} for thermal ${wait.target}: ${wait.startedAt ?? "?"} > ${wait.endedAt ?? "?"}${wait.outcome === "timed-out" ? " (its limit passed first)" : ""}`;
+  return `Automated run ${automation.id}: ${automation.project === "created" ? "made its project" : "used the project it found"}; ${waited}`;
+}
+
+/** The first rows against the last: `52.0 > 31.0 (-40%)`. */
+function trendText(trend: SoakTrend | null, unit = "", what = ""): string {
+  if (!trend) return "unmeasured";
+  return `${trend.first.toFixed(1)} > ${trend.last.toFixed(1)}${unit} (${what}${trend.percent >= 0 ? "+" : ""}${trend.percent.toFixed(0)}%)`;
+}
+
+/** A Soak's section: how it ran, its rows, and what changed from its first rows to its last. */
+function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates | undefined): string[] {
+  const { options, rows } = soak;
+  const reported = rows.some((row) => row.device);
+  const one = (value: number | null) => (value === null ? "-" : value.toFixed(1));
+  const columns: { title: string; width: number; text: (row: FeatureTestSoakRow) => string }[] = [
+    { title: "at", width: 7, text: (row) => clock(row.atMs) },
+    { title: "fps", width: 6, text: (row) => row.frames ? row.frames.fps.toFixed(1) : "-" },
+    { title: "mean", width: 7, text: (row) => one(meanFrameMs(row.frames)) },
+    { title: "p95", width: 6, text: (row) => row.frames ? row.frames.p95Ms.toFixed(0) : "-" },
+    { title: "intervals 1/2/3/4+", width: 19, text: (row) => intervalsText(row.frames) },
+    { title: "cpu", width: 7, text: (row) => one(row.cpuMs) },
+    { title: "gpu busy", width: 9, text: (row) => one(row.gpuBusyMs) },
+    { title: "gpu synth", width: 10, text: (row) => one(row.gpuSyntheticMs) },
+    { title: "cpu synth", width: 10, text: (row) => one(row.cpuSyntheticMs) },
+    { title: "probes", width: 8, text: (row) => row.probeMs.toFixed(0) },
+    ...(reported ? [
+      { title: "thermal", width: 10, text: (row: FeatureTestSoakRow) => row.device?.thermal ?? "-" },
+      { title: "low power", width: 10, text: (row: FeatureTestSoakRow) => row.device?.lowPowerMode === null || !row.device ? "-" : row.device.lowPowerMode ? "on" : "off" },
+      { title: "battery", width: 15, text: (row: FeatureTestSoakRow) => batteryText(row.device) || "-" },
+    ] : []),
+    ...(rows.some((row) => row.appAvailableBytes !== null)
+      ? [{ title: "headroom", width: 10, text: (row: FeatureTestSoakRow) => mb(row.appAvailableBytes) ?? "-" }] : []),
+    { title: "world", width: 0, text: (row) => row.resolution ?? "-" },
+  ];
+  const line = (texts: string[]) => `    ${texts.map((text, index) => pad(text, columns[index]!.width)).join("")}`.trimEnd();
+  const summary = soakSummary(rows);
+  const changes = (states?.changes ?? []).filter((change) => change.atMs >= soak.startMs);
+  return [
+    `  Soak: ${options.minutes} min, a row every ${options.rowSeconds} s, ${options.quality ? `at quality ${options.quality}` : "at the session's quality tier"}, the project's frame cap (${soak.frameCap ?? "?"} fps)`,
+    ...(soak.ended ? [`  ENDED EARLY: ${soak.ended}; ${rows.length} of ${soakRowCount(options)} rows measured`] : []),
+    "  Legend: at = m:ss into the soak as the row's window ended; mean, p95 = frame time in ms; intervals 1/2/3/4+ = % of the window's animation frames lasting 1, 2, 3, 4 or more 60 Hz display intervals; cpu = median CPU frame cost in ms; gpu busy = median GPU time per frame from fences in ms; gpu synth, cpu synth = a fixed load that draws or computes the same every time, run on each processor after the window, in ms: longer means the device itself slowed down, whatever the scene asked; probes = how long both loads held the row, in ms (outside its window); world = the world's render size @ its scaling level",
+    line(columns.map((column) => column.title)),
+    ...rows.map((row) => line(columns.map((column) => column.text(row)))),
+    ...(reported ? [`  Changes during the soak: ${changes.map((change) => `${clock(change.atMs - soak.startMs)} ${deviceChangeText(change)}`).join("; ") || "none"}`] : []),
+    summary.rows
+      ? `  First ${summary.rows} rows > last ${summary.rows}: fps ${trendText(summary.fps)}; gpu synth ${trendText(summary.gpuSynthetic, " ms", "speed ")}; cpu synth ${trendText(summary.cpuSynthetic, " ms", "speed ")}`
+      : "  First rows > last: unmeasured (fewer than two rows)",
+    ...(summary.lowest ? [`  Lowest row: ${summary.lowest.frames!.fps.toFixed(1)} fps at ${clock(summary.lowest.atMs)}${deviceText(summary.lowest.device) ? `, ${deviceText(summary.lowest.device)}` : ""}`] : []),
+  ];
+}
+
 function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheckReport): string[] {
   const mode = report.mode;
   const lines = [`[${scene.passed ? "PASS" : "FAIL"}] ${scene.name}`];
@@ -448,7 +543,7 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
       ...verdicts.nonAdditive.map((text) => `  NON-ADDITIVE: ${text}; the changes do not add up, so do not sum them`),
       ...(verdicts.saturated ? [`  SATURATED: ${verdicts.saturated}; the GPU is saturated, so a change is not that feature's own cost`] : []),
       ...(verdicts.overCap ? [`  OVER CAP: ${verdicts.overCap}; the GPU may change speed there, so changes are not costs`] : []),
-      `  Legend: gpu busy = median (p95) GPU time per frame from fences, unaffected by display pacing; change = gpu busy against the baselines of the same camera around the step (a baseline's: against that camera's first; ${method === "add-one" ? "a step's is the feature's cost" : "a step's is what the feature saves"}), or mean frame time where gpu busy is missing (marked *); vsync 1/2/3/4+ = % of frames lasting 1, 2, 3, 4+ display intervals; bound = gpu (frames over 1.5x the CPU cost), vsync (at the cap) or cpu; notes = settings the step changed and occlusion culled/tested; occluder tris; culling ms; UNEXPECTED, NOT RESTORED, COMPILING (shaders first drawn or compiling while sampled), RESTORE LINKED (a later baseline whose restore gained programs) and OVER mark a sample not to trust`,
+      `  Legend: gpu busy = median (p95) GPU time per frame from fences, unaffected by display pacing; change = gpu busy against the baselines of the same camera around the step (a baseline's: against that camera's first; ${method === "add-one" ? "a step's is the feature's cost" : "a step's is what the feature saves"}), or mean frame time where gpu busy is missing (marked *); vsync 1/2/3/4+ = % of frames lasting 1, 2, 3, 4+ display intervals; bound = gpu (frames over 1.5x the CPU cost), vsync (at the cap) or cpu; notes = settings the step changed and occlusion culled/tested; occluder tris; culling ms; the device's thermal state and Low Power Mode as the sample ended, where the host reports them; UNEXPECTED, NOT RESTORED, COMPILING (shaders first drawn or compiling while sampled), RESTORE LINKED (a later baseline whose restore gained programs) and OVER mark a sample not to trust`,
       `  Timing: ${timed?.gpuBusy ? `gpu busy read as each Engine frame starts, every ${timed.gpuBusy.pollMs.toFixed(1)} ms (completion read at frame granularity: a frame whose GPU work ends before the next frame starts reads at least the time to that start)` : "no gpu busy (no fences)"}`,
       `    ${pad("Step", 22)}${pad("fps", 5)}${pad("mean", 8)}${pad("p95", 7)}${pad("vsync 1/2/3/4+", 16)}${pad("gpu busy", 14)}${pad("change", 18)}${pad("cpu", 8)}${pad("bound", 6)}${pad("draws", 14)}notes`);
     for (const sample of play.benchmark) {
@@ -461,16 +556,20 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
       const busy = sample.gpuBusy ? `${sample.gpuBusy.medianMs.toFixed(1)} (${sample.gpuBusy.p95Ms.toFixed(0)})` : "-";
       const viewFirst = play.benchmark.find((entry) => isBreakdownBaseline(entry) && entry.view === sample.view) ?? first;
       const notes = [
-        sample.warmup ? "warm-up" : "", breakdownNotes(scene.name, method, play.benchmark, sample, viewFirst), occlusionText(sample),
+        sample.warmup ? "warm-up" : "", breakdownNotes(scene.name, method, play.benchmark, sample, viewFirst), occlusionText(sample), deviceText(sample.device),
       ].filter(Boolean).join("; ");
       lines.push(`    ${pad(sample.label, 22)}${pad(sample.frames ? sample.frames.fps.toFixed(0) : "-", 5)}${pad(mean !== null ? `${mean.toFixed(1)}ms` : "-", 8)}${pad(sample.frames ? `${sample.frames.p95Ms.toFixed(0)}ms` : "-", 7)}${pad(vsync, 16)}${pad(busy, 14)}${pad(change, 18)}${pad(ms(sample.cpuMs), 8)}${pad(frameBound(sample.frames, sample.cpuMs) ?? "-", 6)}${pad(sample.skipped ? "-" : sample.draws ? rangeText(sample.draws, 0) : String(sample.drawCalls), 14)}${notes}`.trimEnd());
     }
   } else if (play.benchmark.length && mode === "profile") {
     lines.push(...profileLines(scene));
+  } else if (play.soak) {
+    lines.push(...soakLines(play.soak, report.deviceStates));
   } else if (play.benchmark.length) {
-    lines.push("  Benchmark (frame cap lifted):", `  Frames in flight: ${framesInFlightText(play.benchmark)}`, `    ${pad("Profile", 18)}${pad("fps", 6)}${pad("p95", 8)}${pad("cpu", 20)}${pad("gpu", 20)}${pad("draws", 14)}resolution`);
+    // The device's column only where the host reports it: the header says so once where it does not.
+    const reported = play.benchmark.some((sample) => sample.device);
+    lines.push("  Benchmark (frame cap lifted):", `  Frames in flight: ${framesInFlightText(play.benchmark)}`, `    ${pad("Profile", 18)}${pad("fps", 6)}${pad("p95", 8)}${pad("cpu", 20)}${pad("gpu", 20)}${pad("draws", 14)}${reported ? `${pad("resolution", 20)}device` : "resolution"}`);
     for (const sample of play.benchmark) {
-      lines.push(`    ${pad(sample.label, 18)}${pad(sample.frames ? sample.frames.fps.toFixed(0) : "-", 6)}${pad(sample.frames ? `${sample.frames.p95Ms.toFixed(0)}ms` : "-", 8)}${pad(msText(sample.cpu), 20)}${pad(msText(sample.gpu), 20)}${pad(sample.draws ? rangeText(sample.draws, 0) : String(sample.drawCalls), 14)}${sample.resolution ?? "-"}`);
+      lines.push(`    ${pad(sample.label, 18)}${pad(sample.frames ? sample.frames.fps.toFixed(0) : "-", 6)}${pad(sample.frames ? `${sample.frames.p95Ms.toFixed(0)}ms` : "-", 8)}${pad(msText(sample.cpu), 20)}${pad(msText(sample.gpu), 20)}${pad(sample.draws ? rangeText(sample.draws, 0) : String(sample.drawCalls), 14)}${reported ? `${pad(sample.resolution ?? "-", 20)}${deviceText(sample.device) || "-"}` : sample.resolution ?? "-"}`);
     }
     lines.push(`  Highest tier at 60 fps: ${bestProfile([play.benchmark], SMOOTH) ?? "none"}; at 30 fps: ${bestProfile([play.benchmark], PLAYABLE) ?? "none"}`);
     // What each tier draws, and what it compiled: a tier that draws as much as another scales pixels only.
@@ -508,6 +607,7 @@ function resourceLine(sample: FeatureTestCheckResources): string {
     ...(sample.appFootprintBytes !== null ? [`app ${mb(sample.appFootprintBytes)}`] : []),
     ...(sample.deviceAvailableBytes != null ? [`device free ${mb(sample.deviceAvailableBytes)}`] : []),
     ...(sample.appAvailableBytes != null ? [`app headroom ${mb(sample.appAvailableBytes)}`] : []),
+    ...(deviceText(sample.device) ? [deviceText(sample.device)] : []),
     ...(sample.sceneObjects ? [`Scenes ${sample.sceneObjects.meshes} meshes, ${sample.sceneObjects.materials} materials, ${sample.sceneObjects.textures} textures`] : []),
     ...(sample.changeJournal ? [`change journal ${sample.changeJournal.entries} (lag ${sample.changeJournal.maxLag})`] : []),
     ...(sample.recordChars != null ? [`record ${Math.round(sample.recordChars / 1024)} KB`] : []),
@@ -673,7 +773,7 @@ function profileNotes(samples: readonly FeatureTestBenchmarkSample[], sample: Fe
     structureNote(samples, sample),
     beyond !== null ? `${beyond >= 0 ? "+" : ""}${beyond.toFixed(1)}ms beyond ${step!.includes}` : "",
     shadows ? shadowAtlasText(sample) : "",
-    occlusionText(sample), workText(sample), memoryText(sample), reasons ? `held: ${reasons}` : "",
+    occlusionText(sample), workText(sample), memoryText(sample), deviceText(sample.device), reasons ? `held: ${reasons}` : "",
   ].filter(Boolean).join("; ");
 }
 
@@ -708,9 +808,7 @@ function heldResolutionText(held: NonNullable<FeatureTestCheckSceneResult["play"
 
 /** Minutes and seconds into the sweep: `2:05`. */
 function clock(ms: number | null): string {
-  if (ms === null) return "?";
-  const seconds = Math.round(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return ms === null ? "?" : soakClock(ms);
 }
 
 /** The control view's visits (`profileDrift`), and its change from the first visit to the last in GPU busy and CPU. */
@@ -909,7 +1007,7 @@ function profileLines(scene: FeatureTestCheckSceneResult): string[] {
     profile?.endChanges
       ? profile.endChanges.length ? `  NOT RESTORED at the end: ${profile.endChanges.join(", ")}` : "  Restored: every setting as before the first step"
       : "  Restored: not checked",
-    "  Legend: step labels start with their view (light: few draws; heavy: many draws, no Mirror on screen, the control view; mirror: Mirrors and capture monitors on screen); mean, p95 = frame time (it lands on whole display intervals: read gpu busy); intervals 1/2/3/4+ = % of the window's animation frames (rAF callbacks, held and skipped renders included) lasting 1, 2, 3, 4 or more display intervals, each rounded to the nearest whole interval of 16.7 ms (60 Hz): an even 40 fps reads about 50/50/0/0, 60 fps broken by long frames mostly 1 with a 3 or 4+ tail; cpu = median CPU frame cost; cpu synth = the fixed synthetic CPU load run on the main thread after the row's window, fastest/median of its repeats in ms: the CPU's own speed then (CPU SLOW in notes = more than " + `${Math.round(PROFILE_CPU_SLOW_SHARE * 100)}` + "% slower than the run's fastest); gpu busy = median (p95) GPU time per frame from fences (with a frame already queued it equals the frame period, in whole display intervals: a step's change in it is then not a cost); serial = the serial probe's whole-frame GPU time, each frame rendered alone after the GPU finished the last; bound = gpu (frames over 1.5x the CPU cost), vsync (at 60 Hz) or cpu; draws = median (range) per frame; held = share of the view's attempts it held while sampled (notes: the top reasons); change = gpu busy against the baselines of its view around the step (a baseline's: against its view's first), or mean frame time where gpu busy is missing (marked *); cpu change = the same in CPU cost; work/frame = the world renderer's strict readiness checks, outline checks and shadow admissions (their ms) per drawn frame, and its graph builds while sampled; device free, app headroom = the device's free and inactive memory and what the app process may still allocate, as the sample ended; world / backbuffer = the world's render size @ its scaling level, and the backbuffer's size (Scene Layers and the output's upscale draw there); atlas, maps = the shadow atlas edge and each map's size x tiles; overlaps = its saving is part of another step's; UNEXPECTED, NOT RESTORED, COMPILING and UNSETTLED (its two baselines differ by more than its change) mark a row not to trust",
+    "  Legend: step labels start with their view (light: few draws; heavy: many draws, no Mirror on screen, the control view; mirror: Mirrors and capture monitors on screen); mean, p95 = frame time (it lands on whole display intervals: read gpu busy); intervals 1/2/3/4+ = % of the window's animation frames (rAF callbacks, held and skipped renders included) lasting 1, 2, 3, 4 or more display intervals, each rounded to the nearest whole interval of 16.7 ms (60 Hz): an even 40 fps reads about 50/50/0/0, 60 fps broken by long frames mostly 1 with a 3 or 4+ tail; cpu = median CPU frame cost; cpu synth = the fixed synthetic CPU load run on the main thread after the row's window, fastest/median of its repeats in ms: the CPU's own speed then (CPU SLOW in notes = more than " + `${Math.round(PROFILE_CPU_SLOW_SHARE * 100)}` + "% slower than the run's fastest); gpu busy = median (p95) GPU time per frame from fences (with a frame already queued it equals the frame period, in whole display intervals: a step's change in it is then not a cost); serial = the serial probe's whole-frame GPU time, each frame rendered alone after the GPU finished the last; bound = gpu (frames over 1.5x the CPU cost), vsync (at 60 Hz) or cpu; draws = median (range) per frame; held = share of the view's attempts it held while sampled (notes: the top reasons); change = gpu busy against the baselines of its view around the step (a baseline's: against its view's first), or mean frame time where gpu busy is missing (marked *); cpu change = the same in CPU cost; work/frame = the world renderer's strict readiness checks, outline checks and shadow admissions (their ms) per drawn frame, and its graph builds while sampled; device free, app headroom = the device's free and inactive memory and what the app process may still allocate, as the sample ended; thermal, low power = the device's thermal state and Low Power Mode then; world / backbuffer = the world's render size @ its scaling level, and the backbuffer's size (Scene Layers and the output's upscale draw there); atlas, maps = the shadow atlas edge and each map's size x tiles; overlaps = its saving is part of another step's; UNEXPECTED, NOT RESTORED, COMPILING and UNSETTLED (its two baselines differ by more than its change) mark a row not to trust",
     `  Timing: ${timed?.gpuBusy ? `gpu busy read as each Engine frame starts, every ${timed.gpuBusy.pollMs.toFixed(1)} ms (completion read at frame granularity: a frame whose GPU work ends before the next frame starts reads at least the time to that start)` : "no gpu busy (no fences)"}`,
     `    ${pad("Step", 28)}${pad("fps", 5)}${pad("mean", 8)}${pad("p95", 7)}${pad("intervals 1/2/3/4+", 19)}${pad("cpu", 8)}${pad("cpu synth", 11)}${pad("gpu busy", 14)}${pad("serial", 8)}${pad("bound", 6)}${pad("draws", 14)}${pad("held", 6)}${pad("state", 6)}${pad("change", 16)}${pad("cpu change", 16)}${pad("world / backbuffer", 26)}notes`,
   ];
@@ -1064,6 +1162,8 @@ export function formatFeatureTestCheckReport(report: FeatureTestCheckReport, env
       ? [`WARM DEVICE: previous run ended ${breakdown.warmMinutes} min ago`] : []),
     ...formatDiagnosticEnvironment(environment),
     `GPU: ${adapter ? `${adapter.vendor ?? "?"}; ${adapter.renderer ?? "?"}` : "unknown (no viewport or Play engine reported one)"}`,
+    ...(report.deviceStates ? deviceStateLines(report.deviceStates) : []),
+    ...(report.automation ? [automationLine(report.automation)] : []),
   ];
   const sweeps = report.scenes.map((scene) => scene.play.benchmark).filter((sweep) => sweep.length);
   if (report.mode === "benchmark") {

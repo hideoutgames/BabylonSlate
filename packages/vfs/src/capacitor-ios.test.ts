@@ -47,6 +47,10 @@ const memoryPlugin = readFileSync(
   join(repoRoot, "apps/editor/ios/App/App/BabylonSlateMemoryPlugin.swift"),
   "utf8",
 );
+const deviceStatePlugin = readFileSync(
+  join(repoRoot, "apps/editor/ios/App/App/BabylonSlateDeviceStatePlugin.swift"),
+  "utf8",
+);
 const fileExportPlugin = readFileSync(
   join(repoRoot, "apps/editor/ios/App/App/BabylonSlateFileExportPlugin.swift"),
   "utf8",
@@ -194,6 +198,9 @@ describe("Capacitor 8 iOS host", () => {
       /packageClassList\.add\("BabylonSlateMemoryPlugin"\)/,
     );
     expect(iosSyncScript).toMatch(
+      /packageClassList\.add\("BabylonSlateDeviceStatePlugin"\)/,
+    );
+    expect(iosSyncScript).toMatch(
       /packageClassList\.add\("BabylonSlateFileExportPlugin"\)/,
     );
     expect(iosSyncScript).toMatch(
@@ -228,6 +235,10 @@ describe("Capacitor 8 iOS host", () => {
     expect(pbxproj).toMatch(/BabylonSlateMemoryPlugin\.swift in Sources/);
     expect(pbxproj).toMatch(
       /BabylonSlateMemoryPlugin\.swift \*\/ = \{isa = PBXFileReference/,
+    );
+    expect(pbxproj).toMatch(/BabylonSlateDeviceStatePlugin\.swift in Sources/);
+    expect(pbxproj).toMatch(
+      /BabylonSlateDeviceStatePlugin\.swift \*\/ = \{isa = PBXFileReference/,
     );
     expect(pbxproj).toMatch(/BabylonSlateFileExportPlugin\.swift in Sources/);
     expect(pbxproj).toMatch(
@@ -330,6 +341,21 @@ describe("Capacitor 8 iOS host", () => {
     expect(sceneDelegate).toMatch(
       /func keyboardFrameChanged[\s\S]*?DispatchQueue\.main\.async[\s\S]*?NotificationCenter\.default\.post\(\s*name: UIResponder\.keyboardDidChangeFrameNotification/,
     );
+  });
+
+  // The Swift cannot be compiled here: an unregistered method would reject on a device only.
+  it("registers the device state methods and sends the change event the TypeScript side listens to", () => {
+    const typescript = readFileSync(join(vfsDir, "device-state-mobile.ts"), "utf8");
+    expect(typescript).toContain('registerPlugin<BabylonSlateDeviceStatePlugin>("BabylonSlateDeviceState")');
+    expect(deviceStatePlugin).toContain('jsName = "BabylonSlateDeviceState"');
+    for (const method of ["read", "setKeepAwake"]) {
+      expect(deviceStatePlugin).toContain(`CAPPluginMethod(name: "${method}"`);
+      expect(deviceStatePlugin).toContain(`@objc func ${method}(_ call: CAPPluginCall)`);
+    }
+    expect(typescript).toContain('"deviceStateChanged"');
+    expect(deviceStatePlugin).toContain('notifyListeners("deviceStateChanged"');
+    expect(deviceStatePlugin).toContain("ProcessInfo.thermalStateDidChangeNotification");
+    expect(deviceStatePlugin).toContain("NSNotification.Name.NSProcessInfoPowerStateDidChange");
   });
 
   it("streams Git LFS transfers over HTTPS only, following no redirect and keeping no cookie or cache", () => {

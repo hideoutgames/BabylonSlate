@@ -56,6 +56,7 @@ packageClassList.add("BabylonSlateSecretsPlugin");
 packageClassList.add("BabylonSlateScopedStoragePlugin");
 packageClassList.add("BabylonSlateAudioLifecyclePlugin");
 packageClassList.add("BabylonSlateMemoryPlugin");
+packageClassList.add("BabylonSlateDeviceStatePlugin");
 packageClassList.add("BabylonSlateFileExportPlugin");
 packageClassList.add("BabylonSlateAuthSessionPlugin");
 config.packageClassList = [...packageClassList];
