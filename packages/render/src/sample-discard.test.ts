@@ -3,7 +3,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWrapper";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import {
-  discardPresentedSamples, discardsSamples, installSampleDiscard, lastSampleWriters, markLastSampleWriters, setDiscardSamples,
+  discardPresentedSamples, discardsSamples, installSampleDiscard, markSampleWriters, setDiscardSamples,
   type SampleWriterPass, type SampleWriterTask,
 } from "./sample-discard";
 
@@ -26,7 +26,8 @@ function pass(name: string, colors: FrameGraphTextureHandle[], depth?: FrameGrap
     frameGraphRenderTarget: { renderTargetWrapper: target },
   } satisfies SampleWriterPass;
 }
-const task = (passes: SampleWriterPass[], passesDisabled: SampleWriterPass[] = []): SampleWriterTask => ({ passes, passesDisabled });
+const task = (passes: SampleWriterPass[], passesDisabled: SampleWriterPass[] = [], disabled = false) => ({ passes, passesDisabled, disabled });
+const idle = () => true;
 
 /** An Engine whose multisampled resolve is recorded, with a context that records invalidations. */
 function engine() {
@@ -37,61 +38,108 @@ function engine() {
   };
   const handle = {
     _gl: gl,
+    _currentRenderTarget: null as unknown,
     resolveMultiFramebuffer(texture: { name: string }) { calls.push(`resolve ${texture.name}`); },
   };
-  return { engine: handle as unknown as AbstractEngine, gl: gl as unknown as WebGL2RenderingContext, calls };
+  const resolve = (pass: SampleWriterPass, current: SampleWriterPass | null = null) => {
+    handle._currentRenderTarget = current?.frameGraphRenderTarget!.renderTargetWrapper ?? null;
+    handle.resolveMultiFramebuffer(pass.frameGraphRenderTarget!.renderTargetWrapper as unknown as { name: string });
+    return calls.splice(0);
+  };
+  return { engine: handle as unknown as AbstractEngine, resolve, gl: gl as unknown as WebGL2RenderingContext, calls };
 }
 
+const COLOR0 = `invalidate ${GL.FRAMEBUFFER} ${GL.COLOR_ATTACHMENT0}`;
+const DEPTH_ONLY = `invalidate ${GL.FRAMEBUFFER} ${GL.DEPTH_ATTACHMENT}`;
+const BOTH = `invalidate ${GL.FRAMEBUFFER} ${GL.COLOR_ATTACHMENT0},${GL.DEPTH_ATTACHMENT}`;
+
 describe("Discarding multisampled samples after their last resolve", () => {
-  // The scene's frame: a clear, the objects, water's transparent pass drawing into the same samples again, a copy
-  // into a single-sample target, and a disabled task's pass that might draw into the depth.
-  const clear = pass("clear", [COLOR], DEPTH);
-  const objects = pass("objects", [CLEARED_COLOR], CLEARED_DEPTH);
-  const transparent = pass("transparent", [DRAWN_COLOR]);
-  const copy = pass("copy", [SINGLE]);
-  const fallback = pass("fallback", [SINGLE], DEPTH);
+  /** The scene's frame as Babylon records it: each objects task has a disabled pass over the same targets. */
+  function frame() {
+    const objects = pass("objects", [COLOR], DEPTH), decals = pass("decals", [COLOR]);
+    const transparent = pass("transparent", [DRAWN_COLOR], CLEARED_DEPTH), copy = pass("copy", [SINGLE]);
+    const split = [task([decals], [pass("decals off", [COLOR])]), task([transparent], [pass("transparent off", [DRAWN_COLOR], CLEARED_DEPTH)])];
+    const tasks: SampleWriterTask[] = [task([objects], [pass("objects off", [COLOR], DEPTH)]), ...split, task([copy], [pass("copy off", [SINGLE])])];
+    return { objects, decals, transparent, copy, split, tasks };
+  }
 
-  it("chooses, per multisampled texture whatever handle names it, the pass that draws into it last, a disabled pass counting as one that might", () => {
-    expect(lastSampleWriters([task([clear]), task([objects]), task([transparent]), task([copy])], multisampled))
-      .toEqual(new Map([[transparent, { colors: [0], depth: false }], [objects, { colors: [], depth: true }]]));
-    expect(lastSampleWriters([task([clear]), task([objects]), task([copy], [fallback])], multisampled))
-      .toEqual(new Map([[objects, { colors: [0], depth: false }], [fallback, { colors: [], depth: true }]]));
-    // A pass that draws into no multisampled texture discards nothing; a non-render pass is no writer.
-    expect(lastSampleWriters([task([copy, {} as SampleWriterPass])], multisampled)).toEqual(new Map());
+  it("discards, by default, colour and depth after the last pass that draws into them in this frame, split or not", () => {
+    const { engine: host, resolve } = engine();
+    const { objects, decals, transparent, copy, split, tasks } = frame();
+    installSampleDiscard(host);
+    installSampleDiscard(host);
+    markSampleWriters(tasks, multisampled, idle);
+    expect(discardsSamples(host)).toBe(true);
+    // Water or decals split the frame: the transparent pass loads the samples again, colour and depth.
+    expect(resolve(objects)).toEqual(["resolve objects"]);
+    expect(resolve(decals)).toEqual(["resolve decals"]);
+    expect(resolve(transparent)).toEqual(["resolve transparent", BOTH]);
+    expect(resolve(copy)).toEqual(["resolve copy"]);
+    // Neither in view: the same graph's objects pass is the last.
+    for (const later of split) later.disabled = true;
+    expect(resolve(objects)).toEqual(["resolve objects", BOTH]);
+    // Decals without a depth of their own leave the depth to the objects pass.
+    split[0]!.disabled = false;
+    expect(resolve(objects)).toEqual(["resolve objects", DEPTH_ONLY]);
+    expect(resolve(decals)).toEqual(["resolve decals", COLOR0]);
   });
 
-  it("invalidates, while on, only what the last writer's resolve leaves unread, and nothing once off again", () => {
-    const { engine: host, calls } = engine();
+  it("keeps samples that a disabled task's own passes may draw into, and those of all but a task's last pass", () => {
+    const { engine: host, resolve } = engine();
+    const first = pass("first", [COLOR], DEPTH), second = pass("second", [COLOR]);
+    const fallback = task([pass("on", [SINGLE])], [pass("fallback", [SINGLE], DEPTH)]);
     installSampleDiscard(host);
+    markSampleWriters([task([first, second]), fallback], multisampled, () => false);
+    expect(resolve(second)).toEqual(["resolve second", COLOR0]);
+    expect(resolve(first)).toEqual(["resolve first", DEPTH_ONLY]);
+    fallback.disabled = true;
+    expect(resolve(first)).toEqual(["resolve first"]);
+    // A task without disabled passes runs its others while disabled.
+    const always = task([pass("always", [COLOR], DEPTH)], [], true);
+    markSampleWriters([task([first]), always], multisampled, idle);
+    expect(resolve(first)).toEqual(["resolve first"]);
+  });
+
+  it("discards a single-sample depth that nothing reads as its pass ends, and never one that was meant to be multisampled", () => {
+    const { engine: host, resolve } = engine();
+    const depth = { samples: 1 }, capture = pass("capture", [SINGLE], DEPTH), later = pass("later", [SINGLE], DEPTH), blended = task([later], [], false);
     installSampleDiscard(host);
-    markLastSampleWriters([task([clear]), task([objects]), task([transparent])], multisampled);
-    const resolve = (target: SampleWriterPass) =>
-      (host as unknown as { resolveMultiFramebuffer(texture: unknown): void }).resolveMultiFramebuffer(target.frameGraphRenderTarget!.renderTargetWrapper);
+    const only = (handle: FrameGraphTextureHandle) => handle === DEPTH ? depth : null;
+    (capture.frameGraphRenderTarget.renderTargetWrapper as unknown as { _MSAAFramebuffer: null })._MSAAFramebuffer = null;
+    markSampleWriters([task([capture])], only, idle);
+    expect(resolve(capture)).toEqual(["resolve capture", DEPTH_ONLY]);
+    // A blended pass of the same capture tests that depth.
+    markSampleWriters([task([capture]), blended], only, idle);
+    expect(resolve(capture)).toEqual(["resolve capture"]);
+    // A driver that gave no samples draws into the texture later passes read.
+    markSampleWriters([task([capture])], multisampled, idle);
+    expect(resolve(capture)).toEqual(["resolve capture"]);
+  });
+
+  it("keeps the samples of a target that another is bound over in the middle of its pass", () => {
+    const { engine: host, resolve } = engine();
+    const { objects } = frame();
+    installSampleDiscard(host);
+    markSampleWriters([task([objects])], multisampled, idle);
+    expect(resolve(objects, objects)).toEqual(["resolve objects"]);
+    expect(resolve(objects)).toEqual(["resolve objects", BOTH]);
+  });
+
+  it("keeps an unresolved colour until the multisampled present blit has read it, and everything once off", () => {
+    const { engine: host, gl, calls, resolve } = engine();
+    const { objects } = frame();
+    installSampleDiscard(host);
+    markSampleWriters([task([objects])], multisampled, idle);
+    (objects.frameGraphRenderTarget.renderTargetWrapper as unknown as { resolveMSAAColors: boolean }).resolveMSAAColors = false;
+    expect(resolve(objects)).toEqual(["resolve objects", DEPTH_ONLY]);
+    discardPresentedSamples(host, gl);
+    expect(calls.splice(0)).toEqual([`invalidate ${GL.READ_FRAMEBUFFER} ${GL.COLOR_ATTACHMENT0}`]);
+    expect([setDiscardSamples(host, false), setDiscardSamples(host, false)]).toEqual([true, false]);
     expect(discardsSamples(host)).toBe(false);
-    resolve(objects);
-    expect(calls.splice(0)).toEqual(["resolve objects"]);
-    expect([setDiscardSamples(host, true), setDiscardSamples(host, true)]).toEqual([true, false]);
-    // The clear's samples are drawn on; the objects' colour is reloaded by the transparent pass, which discards it.
-    for (const target of [clear, objects, transparent]) resolve(target);
-    expect(calls.splice(0)).toEqual([
-      "resolve clear",
-      "resolve objects", `invalidate ${GL.FRAMEBUFFER} ${GL.DEPTH_ATTACHMENT}`,
-      "resolve transparent", `invalidate ${GL.FRAMEBUFFER} ${GL.COLOR_ATTACHMENT0}`,
-    ]);
-    // A colour left unresolved for the multisampled present blit keeps its samples until that blit.
-    (transparent.frameGraphRenderTarget.renderTargetWrapper as unknown as { resolveMSAAColors: boolean }).resolveMSAAColors = false;
-    resolve(transparent);
-    expect(calls.splice(0)).toEqual(["resolve transparent"]);
-    expect(setDiscardSamples(host, false)).toBe(true);
-    for (const target of [clear, objects, transparent]) resolve(target);
-    expect(calls.splice(0)).toEqual(["resolve clear", "resolve objects", "resolve transparent"]);
-  });
-
-  it("discards the presented colour after the multisampled present blit only while on", () => {
-    const { engine: host, gl, calls } = engine();
+    expect(resolve(objects)).toEqual(["resolve objects"]);
     discardPresentedSamples(host, gl);
-    setDiscardSamples(host, true);
-    discardPresentedSamples(host, gl);
-    expect(calls).toEqual([`invalidate ${GL.READ_FRAMEBUFFER} ${GL.COLOR_ATTACHMENT0}`]);
+    expect(calls).toEqual([]);
+    expect(setDiscardSamples(host, true)).toBe(true);
+    expect(resolve(objects)).toEqual(["resolve objects", DEPTH_ONLY]);
   });
 });

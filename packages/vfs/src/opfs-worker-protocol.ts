@@ -62,6 +62,12 @@ async function answer(endpoint: OpfsWorkerEndpoint, ops: OpfsFileOps, request: O
   } catch (error) {
     endpoint.postMessage({ id, ok: false, failure: failureData(error) });
   }
+  if (op === "writeBinary") releaseWritten(args[2] as Uint8Array<ArrayBuffer>);
+}
+
+/** Frees the written bytes, which came here by transfer: a large file's would otherwise wait for a garbage collection. */
+function releaseWritten({ buffer }: Uint8Array<ArrayBuffer>): void {
+  (buffer as ArrayBuffer & { transfer?: (byteLength: number) => ArrayBuffer }).transfer?.(0);
 }
 
 function failureData(error: unknown): OpfsFailureData {

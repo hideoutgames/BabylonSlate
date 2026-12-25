@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLimiter, createReadAhead, mapBounded } from "./bounded-concurrency";
+import { createByteBudget, createLimiter, createReadAhead, mapBounded } from "./bounded-concurrency";
 
 /** A task whose completion the test controls. */
 function gate<T = void>() {
@@ -10,6 +10,28 @@ function gate<T = void>() {
 }
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe("createByteBudget", () => {
+  it("admits what fits, in order, and one over the limit alone", async () => {
+    const take = createByteBudget(10);
+    const admitted: string[] = [];
+    const ask = async (name: string, bytes: number) => { const give = await take(bytes); admitted.push(name); return give; };
+    const first = ask("4", 4), second = ask("6", 6), large = ask("20", 20), small = ask("1", 1);
+    await tick();
+    expect(admitted).toEqual(["4", "6"]);
+    (await first)();
+    // Giving back twice counts once, and the small one does not overtake.
+    (await first)();
+    await tick();
+    expect(admitted).toEqual(["4", "6"]);
+    (await second)();
+    await tick();
+    expect(admitted).toEqual(["4", "6", "20"]);
+    (await large)();
+    await small;
+    expect(admitted).toEqual(["4", "6", "20", "1"]);
+  });
+});
 
 describe("createLimiter", () => {
   it("never runs more tasks than its limit and starts waiting tasks in submission order", async () => {

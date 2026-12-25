@@ -238,15 +238,15 @@ function PreviewChrome() {
           </Button>
         </div>
         <div className="editor-global-toolbar-center">
-          <div className="editor-play-island">
+          <div className="editor-play-island toolbar-segmented">
             <Button size="sm" tabIndex={-1} className="chrome-action-button chrome-play-button">
               <PlayIcon data-icon="inline-start" fill="currentColor" />
               Play
             </Button>
-            <Button size="sm" variant="outline" tabIndex={-1} className="chrome-action-button">
+            <Button size="sm" variant="ghost" tabIndex={-1} className="chrome-action-button chrome-subordinate-button">
               <BugIcon data-icon="inline-start" />
               Debug
-              <ChevronDownIcon data-icon="inline-end" />
+              <ChevronDownIcon data-icon="inline-end" className="chrome-menu-caret" />
             </Button>
           </div>
         </div>

@@ -53,6 +53,35 @@ export function discardPassDepth(passEngine: AbstractEngine, pass: FrameGraphRen
 }
 
 /**
+ * The polygon offset of a draw over its own depth copied from the scene's. Single-sample, both programs compute one
+ * depth, up to rounding. A multisampled scene's depth is one sample's, which lies up to 3/8 and 1/8 of a pixel (4x), or
+ * a quarter each way (2x), from the centre this pass draws at: half the slope. A larger one lets the ground win pixels of
+ * what stands on it.
+ */
+export function seededDepthBias(samples: number): { slope: number; units: number } {
+  return { slope: samples > 1 ? 0.6 : 0.1, units: 16 };
+}
+
+/**
+ * Draws every Material on `engine` closer to the camera by `bias`, on top of its own offset, until the returned function
+ * runs (`ended` with it). Babylon has no offset per pass: each draw sets its Material's through `setState`.
+ */
+function biasMaterialDraws(engine: AbstractEngine, bias: { slope: number; units: number }, ended: () => void): () => void {
+  const setState = engine.setState;
+  const biased: AbstractEngine["setState"] = function (this: AbstractEngine, culling, zOffset = 0, force, reverseSide, cullBackFaces, stencil, zOffsetUnits = 0) {
+    setState.call(this, culling, zOffset - bias.slope, force, reverseSide, cullBackFaces, stencil, zOffsetUnits - bias.units);
+  };
+  const own = Object.prototype.hasOwnProperty.call(engine, "setState");
+  engine.setState = biased;
+  return () => {
+    ended();
+    if (engine.setState !== biased) return;
+    if (own) engine.setState = setState;
+    else delete (engine as Partial<AbstractEngine>).setState;
+  };
+}
+
+/**
  * Pinned native task adapters; the caller's FrameGraph owns the attachments.
  * Its attachments never depend on lighting, so it skips the per-pass light
  * flag toggles ([light-neutral-tasks](./light-neutral-tasks.ts)).
@@ -60,10 +89,16 @@ export function discardPassDepth(passEngine: AbstractEngine, pass: FrameGraphRen
 export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
   private pass: FrameGraphRenderPass | undefined;
   /**
-   * Set before the task records, on a pass whose only attachment is the view depth: the pass starts from the scene's
-   * depth (`geometry-depth-seed.ts`) and its object list holds only the meshes that depth lacks.
+   * Set before the task records: the pass starts from the scene's depth (`geometry-depth-seed.ts`), its view depth
+   * attachment filled from it and its others cleared, and its object list holds only the meshes it still needs.
    */
   seed: GeometryDepthSeed | undefined;
+  /**
+   * That list also holds meshes the seeded depth has already, for their normals and reflectivity: every draw is biased
+   * toward the camera by this (`seededDepthBias`), so such a surface passes its own depth.
+   */
+  seededBias: { slope: number; units: number } | undefined;
+  private endBias: (() => void) | undefined;
   /**
    * The pass clears its own depth as it starts, in its own render pass, instead of a clear task before it (a pass of
    * its own that stores the cleared depth for this one to load). A seeded pass needs no clear: its seed writes every
@@ -109,6 +144,7 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
     const targets = this.targetTexture === undefined ? 0 : Array.isArray(this.targetTexture) ? this.targetTexture.length : 1;
     const depthLayout = engine.buildTextureLayout(new Array<boolean>(targets).fill(false).concat(viewDepth));
     if (this.seed) {
+      // Leaves the view depth the only bound attachment, the one the seed's program writes.
       context.clearColorAttachments(farColor, depthLayout);
       drawGeometryDepthSeed(context, engine, this.seed, this.camera, far);
     } else {
@@ -118,7 +154,13 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
     }
     // The seed's full-screen draw and the depth clear leave their own depth states: the meshes draw with the pass's.
     if (this.seed || this.clearsDepth) context.setDepthStates(this.depthTest && depthEnabled, this.depthWrite && depthEnabled);
+    if (this.seed && this.seededBias) this.endBias = biasMaterialDraws(engine, this.seededBias, () => { this.endBias = undefined; });
     return layouts._colorAttachmentsLayout;
+  }
+
+  /** A draw that throws ends the graph's frame, and another view may draw before this pass runs again: its bias goes with it. */
+  override _execute(): void {
+    try { super._execute(); } finally { this.endBias?.(); }
   }
 
   /** Discards the depth attachment (`discardsDepth`) while the pass's target is still bound, after its draws. */

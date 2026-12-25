@@ -50,6 +50,8 @@ import { setPreviewScene } from "./preview-parity";
  *
  * Scale scenarios run only when named: scene-scale (one Scene of
  * HAPTIC_PERF_ACTORS actors, editing one and HAPTIC_PERF_SELECTION of them),
+ * scene-delete-scale (the same Scene: only the delete of HAPTIC_PERF_SELECTION
+ * actors near its front, then three rounds of its Undo and Redo),
  * graph-scale (a Class graph of HAPTIC_PERF_GRAPH_NODES nodes) and
  * content-browser-scale (a folder of HAPTIC_PERF_ASSETS assets). Each window
  * also reports input latency, long tasks and main-thread time.
@@ -64,7 +66,7 @@ function envInteger(name: string, fallback: number, min: number): number {
 /** Scenario ids accepted by HAPTIC_PERF_SCENARIOS, in run order. */
 const SCENARIO_IDS = ["idle", "scene", "graph", "content-browser", "tilemap"] as const;
 /** Scenarios on their own large fixtures, run after the others and only when named. */
-const SCALE_SCENARIO_IDS = ["scene-scale", "graph-scale", "content-browser-scale"] as const;
+const SCALE_SCENARIO_IDS = ["scene-scale", "scene-delete-scale", "graph-scale", "content-browser-scale"] as const;
 const ALL_SCENARIO_IDS = [...SCENARIO_IDS, ...SCALE_SCENARIO_IDS] as const;
 type ScenarioId = (typeof ALL_SCENARIO_IDS)[number];
 type ScaleScenarioId = (typeof SCALE_SCENARIO_IDS)[number];
@@ -344,7 +346,7 @@ async function addScaleFiles(files: Map<string, Uint8Array>) {
       ),
     );
   };
-  if (SCALE.includes("scene-scale")) await add(SCALE_SCENE_FILE, 910, "Scene", scaleScene());
+  if (SCALE.includes("scene-scale") || SCALE.includes("scene-delete-scale")) await add(SCALE_SCENE_FILE, 910, "Scene", scaleScene());
   if (SCALE.includes("graph-scale")) await add(SCALE_GRAPH_FILE, 911, "Class", scaleGraph());
   if (SCALE.includes("content-browser-scale")) {
     for (let index = 0; index < SCALE_ASSETS; index += 1) {
@@ -748,6 +750,46 @@ async function sceneScale(page: Page, window: ScaleWindow) {
   });
 }
 
+/**
+ * Deleting SCALE_SELECTION actors from the front of a Scene of SCALE_ACTORS (the rest follow them in the document),
+ * then undoing and redoing that delete. Reports timing only, but fails when a round loses the document order.
+ */
+async function sceneDeleteScale(page: Page, window: ScaleWindow) {
+  const timeout = SCALE_ACTION_TIMEOUT_MS;
+  const tree = page.getByTestId("outliner-tree");
+  const row = (index: number) => page.getByTestId(`tree-row-actor:scale-${index}`);
+  const order = () => page.evaluate(() =>
+    ((globalThis as unknown as ProfileHost).__hapticTest.activeSceneContent()?.actors ?? []).map(({ id }) => id).join());
+  await openAssetFromBrowser(page, SCALE_SCENE_FILE);
+  await expect(page.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout });
+  await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout });
+  const reveal = (index: number) => expect(async () => {
+    if ((await row(index).count()) === 0) {
+      await tree.evaluate((element, fraction) => { element.scrollTop = fraction * element.scrollHeight; }, index / SCALE_ACTORS);
+    }
+    await expect(row(index)).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout });
+  await reveal(2);
+  await row(2).click({ timeout });
+  await reveal(SCALE_SELECTION + 1);
+  await row(SCALE_SELECTION + 1).click({ modifiers: ["Shift"], timeout });
+  await expect(page.getByTestId("scene-details-panel").getByText(`${SCALE_SELECTION} Actors`, { exact: true })).toBeVisible({ timeout });
+
+  const before = await order();
+  await window("delete", "edit", 1, async () => {
+    await page.keyboard.press("Delete");
+    await page.getByRole("button", { name: /^Delete Selected/ }).click({ timeout });
+  });
+  const deleted = await order();
+  expect(deleted).not.toBe(before);
+  for (let round = 1; round <= 3; round += 1) {
+    await window(`delete-undo-${round}`, "step", 1, () => page.getByTestId("undo-document").click({ timeout }));
+    await expect.poll(order, { timeout }).toBe(before);
+    await window(`delete-redo-${round}`, "step", 1, () => page.getByTestId("redo-document").click({ timeout }));
+    await expect.poll(order, { timeout }).toBe(deleted);
+  }
+}
+
 /** Opening, moving around and editing a Class graph of SCALE_GRAPH_NODES nodes. */
 async function graphScale(page: Page, window: ScaleWindow) {
   const timeout = SCALE_ACTION_TIMEOUT_MS;
@@ -1077,6 +1119,7 @@ test("editor-edit profiling route", async ({ page }, testInfo) => {
     },
 
     "scene-scale": () => sceneScale(page, scaleWindow),
+    "scene-delete-scale": () => sceneDeleteScale(page, scaleWindow),
     "graph-scale": () => graphScale(page, scaleWindow),
     "content-browser-scale": () => contentBrowserScale(page, scaleWindow),
   };

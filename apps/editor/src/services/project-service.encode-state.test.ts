@@ -1,5 +1,6 @@
 import { installMinimalProject } from "@haptic/assets/test-support/minimal-project";
-import { describe, expect, it, vi } from "vitest";
+import { PROJECT_FILE } from "@haptic/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readAssetDocumentHeader,
   sniffImageSize,
@@ -11,6 +12,7 @@ import {
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
+import { RESUME_PENDING_DELAY_MS } from "./project-texture-encoding";
 import { pauseTextureEncodes, textureEncodeQueue } from "../testing/texture-encode-queue";
 
 /** KTX2 identifier plus pixelWidth / pixelHeight. */
@@ -381,6 +383,185 @@ describe("texture encode state writes", () => {
       expect(fixture.loads()).toBe(1);
       expect(fixture.encodes).toEqual([]);
       expect(textureEncodeQueue(fixture.service).depth).toBe(0);
+    });
+  });
+});
+
+describe("Textures an earlier session left pending", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** A Texture file as an import leaves it (`pending`), or as a failed encode does. */
+  async function writeTexture(storage: MemoryStorageAdapter, guid: string, compressionState: "pending" | "encode_failed" = "pending"): Promise<void> {
+    await storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({
+      header: {
+        dependencyMetadataVersion: 1, requiredDependencies: [],
+        guid, type: "Texture", name: guid, engineVersion: "0.0.0", version: 1, mode: "thin", dependencies: [], parentClass: null,
+        payload: { usage: "albedo", compressionState, width: 4, height: 4 },
+      },
+      chunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: pngHeader(4, 4) }],
+    }));
+  }
+  const stateOf = (service: ProjectService, guid: string) => service.registry!.getByGuid(guid)!.header.payload.compressionState;
+  /** Past the wait, and the work it starts. */
+  const passDelay = () => vi.advanceTimersByTimeAsync(RESUME_PENDING_DELAY_MS + 100);
+
+  it("encode by themselves a moment after the project opens, behind an import made meanwhile; a failed one does not", async () => {
+    const { encode, calls } = gatedEncode();
+    const { storage, service } = await openService(encode, async (seeded) => {
+      await writeTexture(seeded, "first");
+      await writeTexture(seeded, "second");
+      await writeTexture(seeded, "failed", "encode_failed");
+    });
+    const writes = recordTextureWrites(storage);
+    await vi.advanceTimersByTimeAsync(RESUME_PENDING_DELAY_MS - 100);
+    expect(textureEncodeQueue(service).depth).toBe(0);
+    await passDelay();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(textureEncodeQueue(service).depth).toBe(2);
+    const [imported] = await service.registry!.importFile("project", "", "new.png", pngHeader(8, 8));
+
+    calls[0]!.finish();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    calls[1]!.finish();
+    await vi.waitFor(() => expect(stateOf(service, imported!.header.guid)).toBe("compressed"));
+    expect(["first", "second"].map((guid) => stateOf(service, guid)).sort()).toEqual(["compressed", "pending"]);
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    calls[2]!.finish();
+    await vi.waitFor(() => expect(["first", "second", "failed"].map((guid) => stateOf(service, guid))).toEqual(["compressed", "compressed", "encode_failed"]));
+    // The import's own mark, then each encode's one commit.
+    expect(writes.map((write) => write.state)).toEqual(["pending", "compressed", "compressed", "compressed"]);
+  });
+
+  it("are tried once: one that fails is marked failed and left to Retry Encoding, also by the next open", async () => {
+    const encode = vi.fn(failingEncode);
+    const { storage, service } = await openService(encode, (seeded) => writeTexture(seeded, "broken"));
+    await passDelay();
+    await vi.waitFor(() => expect(stateOf(service, "broken")).toBe("encode_failed"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(encode).toHaveBeenCalledTimes(1);
+
+    await service.closeProject();
+    await storage.openDocumentsProject("EncodeState.hproject");
+    await service.loadCurrentProject();
+    await passDelay();
+    expect(encode).toHaveBeenCalledTimes(1);
+    expect(await service.retryAllFailedTextureEncoding()).toBe(1);
+    await vi.waitFor(() => expect(encode).toHaveBeenCalledTimes(2));
+  });
+
+  it("write nothing to a project that has none", async () => {
+    const encode = vi.fn(standInEncode);
+    const { storage, service } = await openService(encode, async (seeded) => {
+      await writeLegacyOddTexture(seeded, "assets/odd.hasset", "odd");
+      await writeTexture(seeded, "failed", "encode_failed");
+    });
+    const write = vi.spyOn(storage, "writeBinary"), writeText = vi.spyOn(storage, "writeText");
+    await passDelay();
+    await writesSettled(service);
+    expect(encode).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("are left alone once the project closes, before the wait ends or while they encode, and hold nothing up", async () => {
+    const { encode, calls } = gatedEncode();
+    const { storage, service } = await openService(encode, async (seeded) => {
+      await writeTexture(seeded, "first");
+      await writeTexture(seeded, "second");
+    });
+    await service.closeProject();
+    await passDelay();
+    expect([calls.length, textureEncodeQueue(service).depth]).toEqual([0, 0]);
+
+    await storage.openDocumentsProject("EncodeState.hproject");
+    await service.loadCurrentProject();
+    await passDelay();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const writes = recordTextureWrites(storage);
+    await service.closeProject();
+    calls[0]!.finish();
+    await vi.waitFor(() => expect(textureEncodeQueue(service).depth).toBe(0));
+    await passDelay();
+    expect(calls).toHaveLength(1);
+    expect(writes).toEqual([]);
+
+    // The next open finds both still pending and finishes them.
+    await storage.openDocumentsProject("EncodeState.hproject");
+    await service.loadCurrentProject();
+    await passDelay();
+    for (const index of [1, 2]) {
+      await vi.waitFor(() => expect(calls.length).toBeGreaterThan(index));
+      calls[index]!.finish();
+    }
+    await vi.waitFor(() => expect(["first", "second"].map((guid) => stateOf(service, guid))).toEqual(["compressed", "compressed"]));
+    await writesSettled(service);
+  });
+
+  it("wait while a lock holds the project's writes", async () => {
+    const encode = vi.fn(standInEncode);
+    const { service } = await openService(encode, (seeded) => writeTexture(seeded, "first"));
+    const lease = service.lockAuthoringWrites("Simulating");
+    await passDelay();
+    expect(encode).not.toHaveBeenCalled();
+    lease.release();
+    await vi.waitFor(() => expect(stateOf(service, "first")).toBe("compressed"));
+  });
+
+  describe("under source control", () => {
+    const withSourceControl = async (storage: MemoryStorageAdapter) => {
+      const project = JSON.parse(await storage.readText(PROJECT_FILE)) as { settings: Record<string, unknown> };
+      project.settings.sourceControl = { mode: "manual" };
+      await storage.writeText(PROJECT_FILE, JSON.stringify(project));
+    };
+
+    it("encode too, while a compressed Texture the alignment pass would change stays as it is", async () => {
+      const { storage, service } = await openService(standInEncode, async (seeded) => {
+        await withSourceControl(seeded);
+        await writeTexture(seeded, "shared");
+        await writeLegacyOddTexture(seeded, "assets/odd.hasset", "odd");
+      });
+      const odd = await storage.readBinary("assets/odd.hasset");
+      await passDelay();
+      await vi.waitFor(() => expect(stateOf(service, "shared")).toBe("compressed"));
+      await writesSettled(service);
+      expect(await service.reconcileTextureAlignment()).toBe(0);
+      expect(await storage.readBinary("assets/odd.hasset")).toEqual(odd);
+    });
+
+    it("write nothing to a project that has none", async () => {
+      const encode = vi.fn(standInEncode);
+      const { storage, service } = await openService(encode, async (seeded) => {
+        await withSourceControl(seeded);
+        await writeLegacyOddTexture(seeded, "assets/odd.hasset", "odd");
+        await writeTexture(seeded, "failed", "encode_failed");
+      });
+      const changes = (["writeBinary", "writeText", "mkdir", "remove"] as const).map((name) => vi.spyOn(storage, name));
+      await passDelay();
+      await writesSettled(service);
+      expect(encode).not.toHaveBeenCalled();
+      for (const change of changes) expect(change).not.toHaveBeenCalled();
+    });
+
+    it("stay pending while someone else has them locked, also when the lock comes while they wait their turn", async () => {
+      const { encode, calls } = gatedEncode();
+      const locked = new Set(["assets/theirs.hasset"]);
+      const { storage, service } = await openService(encode, async (seeded) => {
+        await withSourceControl(seeded);
+        for (const guid of ["free1", "free2", "theirs"]) await writeTexture(seeded, guid);
+      });
+      service.setAssetWriteRefusal((path) => (locked.has(path) ? "Locked by Ada." : null));
+      const writes = recordTextureWrites(storage);
+      await passDelay();
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      const [first, second] = service.textureEncodingGuids.has("free1") ? ["free1", "free2"] : ["free2", "free1"];
+      locked.add(`assets/${second}.hasset`);
+      calls[0]!.finish();
+      await vi.waitFor(() => expect(textureEncodeQueue(service).depth).toBe(0));
+      await writesSettled(service);
+      expect(calls).toHaveLength(1);
+      expect([first, second, "theirs"].map((guid) => stateOf(service, guid!))).toEqual(["compressed", "pending", "pending"]);
+      expect(writes.map((write) => write.state)).toEqual(["compressed"]);
     });
   });
 });

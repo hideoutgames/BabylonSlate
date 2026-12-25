@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import { readEnvironmentTextureInfo } from "./environment-texture";
-import { createImportWorkerClient, IMPORT_WORKER_ACCEPT_MS, IMPORT_WORKER_LINGER_MS, type ImportWorkerHandle } from "./import-worker-client";
+import { createImportWorkerClient, IMPORT_WORKER_READY_MS, IMPORT_WORKER_LINGER_MS, type ImportWorkerHandle } from "./import-worker-client";
 import { runImportWorkerRequest, type ImportWorkerReply, type ImportWorkerRequest } from "./import-worker-protocol";
-import { buildMinimalGlbFixture } from "./test-support/glb-fixtures";
+import { buildMinimalGlbFixture, ONE_BY_ONE_PNG } from "./test-support/glb-fixtures";
 import { importByExtension } from "./importers";
 
 /** Stands in for a module Worker: messages are structured-cloned both ways, as across a real thread. */
@@ -12,13 +12,14 @@ class FakeWorker implements ImportWorkerHandle {
   onerror: ImportWorkerHandle["onerror"] = null;
   onmessageerror: ImportWorkerHandle["onmessageerror"] = null;
   terminated = false;
-  readonly requests: ImportWorkerRequest[] = [];
+  /** The files it was given, pings left out. */
+  readonly requests: Exclude<ImportWorkerRequest, { type: "ping" }>[] = [];
 
   constructor(private readonly run: boolean) {}
 
-  postMessage(message: unknown): void {
-    const request = structuredClone(message) as ImportWorkerRequest;
-    this.requests.push(request);
+  postMessage(message: unknown, transfer: Transferable[] | StructuredSerializeOptions = []): void {
+    const request = structuredClone(message, Array.isArray(transfer) ? { transfer } : transfer) as ImportWorkerRequest;
+    if (request.type !== "ping") this.requests.push(request);
     if (this.run) void runImportWorkerRequest(request, (reply) => this.reply(reply));
   }
 
@@ -113,21 +114,42 @@ describe("import worker client", () => {
       await runImport("a.glb", glb, importOptions("a.glb"));
       workers[0]!.terminated = true;
       const pending = runImport("b.glb", glb, importOptions("b.glb"));
-      await vi.advanceTimersByTimeAsync(IMPORT_WORKER_ACCEPT_MS);
+      await vi.advanceTimersByTimeAsync(IMPORT_WORKER_READY_MS);
       expect((await pending)[0]!.name).toBe("b");
       expect(workers).toHaveLength(2);
-      // One that accepted the request may take as long as it needs.
+      // One that answered may take as long as it needs over the file.
       workers[1]!.postMessage = function (this: FakeWorker, message: unknown) {
-        this.reply({ type: "accepted" });
-        setTimeout(() => void runImportWorkerRequest(structuredClone(message) as ImportWorkerRequest, (reply) => this.reply(reply)), 10 * IMPORT_WORKER_ACCEPT_MS);
+        if ((message as ImportWorkerRequest).type === "ping") return this.reply({ type: "ready" });
+        setTimeout(() => void runImportWorkerRequest(structuredClone(message) as ImportWorkerRequest, (reply) => this.reply(reply)), 10 * IMPORT_WORKER_READY_MS);
       };
       const slow = runImport("c.glb", glb, importOptions("c.glb"));
-      await vi.advanceTimersByTimeAsync(10 * IMPORT_WORKER_ACCEPT_MS);
+      await vi.advanceTimersByTimeAsync(10 * IMPORT_WORKER_READY_MS);
       expect((await slow)[0]!.name).toBe("c");
       expect(workers).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("hands over bytes the caller owns no more, also to a worker that waited, and copies the others", async () => {
+    const { runImport, workers } = client();
+    const kept = buildMinimalGlbFixture(), first = buildMinimalGlbFixture(), second = buildMinimalGlbFixture();
+    const [a] = await runImport("a.glb", first, { ...importOptions("a.glb"), ownsBytes: true });
+    const [b] = await runImport("b.glb", second, { ...importOptions("b.glb"), ownsBytes: true });
+    await runImport("c.glb", kept, importOptions("c.glb"));
+    expect(workers).toHaveLength(1);
+    expect([first.byteLength, second.byteLength, kept.byteLength]).toEqual([0, 0, buildMinimalGlbFixture().byteLength]);
+    // The Model's stored file is whole either way.
+    for (const model of [a!, b!]) expect(model.chunks[0]!.data).toEqual(kept);
+  });
+
+  it("ends the worker after a large file at once, with all it parsed", async () => {
+    const { runImport, workers } = client();
+    await runImport("small.glb", buildMinimalGlbFixture(), importOptions("small.glb"));
+    const image = new Uint8Array(8 * 1024 * 1024);
+    image.set(ONE_BY_ONE_PNG);
+    await runImport("large.glb", buildMinimalGlbFixture({ imageRgba: image }), importOptions("large.glb"));
+    expect(workers.map((worker) => worker.terminated)).toEqual([true]);
   });
 
   it("terminates the worker and rejects as aborted when the import is cancelled", async () => {

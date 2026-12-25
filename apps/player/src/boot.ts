@@ -38,7 +38,7 @@ import {
   type SceneLoadProgress,
 } from "@haptic/render";
 import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
-import { nativeSceneLayerScale, playFramebufferFollowsContainer, playFramebufferSize, type SerializedScene } from "@haptic/core";
+import { lockedWorldScale, nativeSceneLayerScale, playFramebufferFollowsContainer, playFramebufferSize, type SerializedScene } from "@haptic/core";
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
@@ -512,14 +512,16 @@ function initializePlayer(
   // Under Stats, in the page's overlay column (`index.html`).
   const printHud = mountPlayerPrintOverlay(document.getElementById("player-overlays") ?? canvas.parentElement ?? canvas);
   own(() => printHud.dispose());
+  const pixelMatched = content.pixelPerfect === true && content.nearestTextures === true;
   /**
-   * Locks the framebuffer the output settings ask for (a pixelated one extended past the design size follows the root),
+   * Locks the framebuffer the output settings ask for (one that follows the root's box again whenever that changes),
    * or sizes the backing store to the CSS-sized canvas.
    */
   const syncFramebuffer = (output: RenderProjectSettings) => {
     const container = playerContainer(canvas.parentElement ?? canvas);
     const framebuffer = playFramebufferSize(output, null, container);
-    if (framebuffer) handle.setSize(framebuffer.width, framebuffer.height, nativeSceneLayerScale(output, framebuffer, container));
+    if (framebuffer) handle.setSize(framebuffer.width, framebuffer.height,
+      nativeSceneLayerScale(output, framebuffer, container), lockedWorldScale(output, null, container, pixelMatched));
     else if (canvas.clientWidth > 0 && canvas.clientHeight > 0) handle.resize();
   };
   syncFramebuffer(manifest.render);
@@ -578,7 +580,7 @@ function initializePlayer(
     focusNavigation: manifest.focusNavigation,
     sceneLayerPostProcessStack: manifest.sceneLayerPostProcessStack,
     pixelsPerUnit: content.pixelsPerUnit,
-    ...(content.pixelPerfect === true && content.nearestTextures === true ? { pixelMatchedCameras: true } : {}),
+    ...(pixelMatched ? { pixelMatchedCameras: true } : {}),
     texturePixelSizes: Object.fromEntries(content.texturePixelSizes),
     // This page measures the layout fonts once its Font faces load, after the game starts (below): layers wait for them.
     text2dLayoutFontsPending: true,

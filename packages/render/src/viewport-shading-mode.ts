@@ -19,7 +19,9 @@ type ShadingRestore = {
   pointsCloud: boolean;
   unlit?: boolean;
   disableLighting?: boolean;
-  lightingBlocks: { block: HapticLightingBlock; unlit: boolean }[];
+  lightingBlocks: HapticLightingBlock[];
+  /** Whether the Material was last asked for the unlit look of its lighting blocks. */
+  drawsUnlit: boolean;
 };
 
 /** Viewport modes restyle authored world meshes only, never editor or debug helpers. */
@@ -39,6 +41,8 @@ function lightingMaterial(material: Material): LightingMaterial {
 export class ViewportShadingOverlay {
   private current: ViewportShadingMode = "pbr";
   private readonly originals = new WeakMap<Material, ShadingRestore>();
+  /** Each lighting block's authored look. Materials drawing one graph share its block, and each has defines of its own. */
+  private readonly authoredUnlit = new WeakMap<HapticLightingBlock, boolean>();
   private lightsEnabledRestore = true;
   private capturedLights = false;
   private readonly scene: Scene;
@@ -87,8 +91,8 @@ export class ViewportShadingOverlay {
         material instanceof NodeMaterial
           ? material.attachedBlocks
               .filter((block): block is HapticLightingBlock => block instanceof HapticLightingBlock)
-              .map((block) => ({ block, unlit: block.unlit }))
           : [],
+      drawsUnlit: false,
     });
   }
 
@@ -120,12 +124,14 @@ export class ViewportShadingOverlay {
       lit.unlit !== previousUnlit ||
       lit.disableLighting !== previousDisableLighting;
     setEngineDefaultMaterialViewportUnlit(material, this.current === "unlit");
-    for (const { block, unlit } of original.lightingBlocks) {
-      const next = this.current === "unlit" ? true : unlit;
-      if (block.unlit === next) continue;
-      block.unlit = next;
-      changed = true;
+    const drawsUnlit = this.current === "unlit";
+    for (const block of original.lightingBlocks) {
+      if (!this.authoredUnlit.has(block)) this.authoredUnlit.set(block, block.unlit);
+      block.unlit = drawsUnlit || this.authoredUnlit.get(block)!;
     }
+    // Another Material drawing the same graph may have switched the block already: this one's defines still follow.
+    if (original.lightingBlocks.length > 0 && original.drawsUnlit !== drawsUnlit) changed = true;
+    original.drawsUnlit = drawsUnlit;
     if (!changed) return;
     // Block properties have no invalidating setter. Frozen materials also
     // cache readiness, so refresh both defines and readiness without unfreezing.

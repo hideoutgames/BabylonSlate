@@ -105,8 +105,10 @@ export interface EngineHandle {
    * Locks Play's framebuffer at `width` x `height`. `nativeLayerScale` (Native Resolution Scene Layers,
    * `nativeSceneLayerScale`) makes the backbuffer that many device pixels per locked pixel while Scene Layers draw:
    * the world keeps the locked size, enlarged nearest-neighbour. 1 (the default) keeps the backbuffer the locked size.
+   * `worldScale` (`lockedWorldScale`, 1 by default) draws the world alone at that share of the locked size, times the
+   * Resolution Scale: everything measured in the locked size's pixels stays.
    */
-  setSize: (width: number, height: number, nativeLayerScale?: number) => void;
+  setSize: (width: number, height: number, nativeLayerScale?: number, worldScale?: number) => void;
   loadScene: (
     sceneData: SerializedScene,
     options?: { sceneAssetGuid?: string },

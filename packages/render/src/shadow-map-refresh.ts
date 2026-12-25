@@ -30,7 +30,7 @@ import { framePoses, heldWorldMatrix, type FramePoses } from "./settled-poses";
 import { shadowMapChanges, type ShadowChangeRegion } from "./shadow-change-journal";
 import { ShadowTileChanges } from "./shadow-tile-changes";
 import {
-  casterWithinShadowRange, deformsWithinBounds, hasDeformingShadowBounds, posesWithinBounds, spotShadowCone, type ShadowCone,
+  boundsWithinShadowRange, casterWithinShadowRange, deformsWithinBounds, hasDeformingShadowBounds, posesWithinBounds, spotShadowCone, type ShadowCone,
 } from "./shadow-mesh-policy";
 
 /** Reused scalar/object snapshot; unchanged frames allocate no signature arrays. */
@@ -154,8 +154,10 @@ type Caster = {
    */
   cage: LatticeBinding | null;
   cageRevision: number;
-  /** Visible with automatic levels of detail: the level the camera draws is read every walk (`lodLevels`). */
+  /** Visible with automatic levels of detail: the level the camera draws is read every walk (`level`). */
   lod: boolean;
+  /** The level it drew when last read (`readLevel`): 0 is its full detail. */
+  level: number;
   /**
    * The walk that found it among the casters, the walk that must walk it, and the walk that found only its world
    * matrix changed (`moveCaster`).
@@ -176,6 +178,8 @@ type Caster = {
   transformRevision: number;
   /** Bumped whenever this caster's shadow-relevant state changes. */
   revision: number;
+  /** Its revision when anything but its world matrix last changed: what it draws, wherever it stands. */
+  drawRevision: number;
   /** Its mesh and Material draw what its static geometry holds, so a tracked state change is the only way its shadow changes. */
   safe: boolean;
   /**
@@ -189,6 +193,10 @@ type Caster = {
   bounded: boolean;
   /** As the walk found it: enabled and visible, so a map layer may list it (`ShadowCasterList.prepare`). */
   shown: boolean;
+  /** It is `safe`, and its bounding info holds what it draws as it is (`hasDeformingShadowBounds` is false): `bounds` may stand for it. */
+  rigid: boolean;
+  /** Its world bounds as `ShadowCasterList.prepare` last read them (`worldBounds`); null where the mesh is to be asked. */
+  bounds: Float64Array | null;
 };
 
 /**
@@ -270,11 +278,13 @@ function reachesCascadeRectangle(
   m: ArrayLike<number>,
   scales: Float64Array,
   cascade: number,
-  center: Vector3,
+  centerX: number,
+  centerY: number,
+  centerZ: number,
   radius: number,
 ): boolean {
-  const x = center.x * m[0]! + center.y * m[4]! + center.z * m[8]! + m[12]!;
-  const y = center.x * m[1]! + center.y * m[5]! + center.z * m[9]! + m[13]!;
+  const x = centerX * m[0]! + centerY * m[4]! + centerZ * m[8]! + m[12]!;
+  const y = centerX * m[1]! + centerY * m[5]! + centerZ * m[9]! + m[13]!;
   // Negated so a non-finite value stays inside, never wrongly outside.
   return !(Math.abs(x) > 1 + radius * scales[2 * cascade]! || Math.abs(y) > 1 + radius * scales[2 * cascade + 1]!);
 }
@@ -290,7 +300,7 @@ function reachesCascade(
   radius: number,
 ): boolean {
   for (let cascade = 0; cascade < matrices.length; cascade++)
-    if (reachesCascadeRectangle(matrices[cascade]!, scales, cascade, center, radius)) return true;
+    if (reachesCascadeRectangle(matrices[cascade]!, scales, cascade, center.x, center.y, center.z, radius)) return true;
   return false;
 }
 
@@ -302,14 +312,16 @@ function reachesCascade(
 function cascadesDrawnInto(
   matrices: readonly ArrayLike<number>[],
   scales: Float64Array,
-  center: Vector3,
+  centerX: number,
+  centerY: number,
+  centerZ: number,
   radius: number,
   sizes: readonly number[],
   minTexels: number,
 ): number {
   let reached = 0;
   for (let cascade = 0; cascade < matrices.length; cascade++)
-    if (reachesCascadeRectangle(matrices[cascade]!, scales, cascade, center, radius) &&
+    if (reachesCascadeRectangle(matrices[cascade]!, scales, cascade, centerX, centerY, centerZ, radius) &&
       // The cascade's axis scales are those `castsIntoCascade` takes the larger of (`cascadeTexelScale`).
       (!minTexels || cascade === 0 || castsIntoCascade(Math.max(scales[2 * cascade]!, scales[2 * cascade + 1]!), radius, sizes[cascade]!, minTexels)))
       reached |= 1 << cascade;
@@ -321,6 +333,13 @@ function sameBox(a: Float64Array, b: Float64Array): boolean {
   for (let index = 0; index < 6; index++) if (a[index] !== b[index]) return false;
   return true;
 }
+
+/** The level of detail the camera draws of a caster with automatic ones, as the last walk read it; undefined for any other. */
+const drawnLevel = (record: Caster): number | undefined => record.lod ? record.level : undefined;
+
+/** What the walk found of a caster beside its snapshot, as bits. */
+const casterFlags = (record: Caster): number =>
+  +record.shown | (+record.safe << 1) | (+record.unsafe << 2) | (+record.bounded << 3) | (+record.rigid << 4);
 
 /** Seen-caster entries kept for reuse (`ShadowMapRefresh.releaseSeen`); more are left to the collector. */
 const MAX_SPARE_SEEN = 4096;
@@ -415,8 +434,6 @@ export class ShadowMapRefresh {
   private readonly seen = new WeakMap<RenderTargetTexture, Map<AbstractMesh, SeenCaster>>();
   private stamp = 0;
   private readonly box = new Float64Array(6);
-  /** Drawn level of each visible automatic-LOD caster for the scene camera. */
-  private readonly lodLevels = new Map<AbstractMesh, number>();
   private readonly sceneState = new Snapshot();
   private revision = 0;
   private continuous = false;
@@ -430,6 +447,11 @@ export class ShadowMapRefresh {
   private readonly spareSeen: SeenCaster[] = [];
   /** The read of every caster `scanLocal` runs: the members it did not find in range leave. */
   private localScan = 0;
+  /**
+   * From the frame's `ShadowCasterList.prepare` (`boundsRead`) to the end of that Scene render: each `rigid` caster's
+   * `bounds` are its bounding info's world values, which the maps' refreshes then read instead.
+   */
+  private boundsCurrent = false;
   /** Whether the reader `readerFor` returned was opened by that call. */
   private readerFresh = false;
   /**
@@ -503,8 +525,16 @@ export class ShadowMapRefresh {
    * What the last walk found of a caster: a revision that moves with anything its shadow depends on, and whether its
    * mesh and Material draw what its static geometry holds (`safe`), shown or hidden. Undefined before its first walk.
    */
-  casterState(mesh: AbstractMesh): { readonly revision: number; readonly safe: boolean; readonly cutout: boolean; readonly shown: boolean; readonly world: Matrix | null } | undefined {
+  casterState(mesh: AbstractMesh): {
+    readonly revision: number; readonly drawRevision: number; readonly safe: boolean; readonly cutout: boolean; readonly shown: boolean;
+    readonly world: Matrix | null; readonly rigid: boolean; readonly level: number; bounds: Float64Array | null;
+  } | undefined {
     return this.casters.get(mesh);
+  }
+
+  /** Whether each caster's `bounds` are its bounding info's now: set once the caster list has read them, until the Scene's render ends. */
+  boundsRead(current: boolean): void {
+    this.boundsCurrent = current;
   }
 
   /**
@@ -513,7 +543,6 @@ export class ShadowMapRefresh {
    * reports only what changed in between.
    */
   dropRemovedCasters(meshes: ReadonlySet<AbstractMesh>, walks = false): void {
-    this.lodLevels.clear();
     // Its removals list again even for a caster this epoch listed already: a stage may have read past that entry.
     this.epoch++;
     // Removed casters leave each map's in-range list, which refreshes that map.
@@ -558,14 +587,15 @@ export class ShadowMapRefresh {
 
   /**
    * Visits each caster a walk found changed, moved, new or removed since `cursor` (a `changeCursor` reading), possibly
-   * more than once. False, visiting none, when the log no longer holds them all: the caller reads every caster.
+   * more than once, with what the walk holds of it (undefined once it left). False, visiting none, when the log no longer
+   * holds them all: the caller reads every caster.
    */
-  forEachChangeSince(cursor: number, visit: (mesh: AbstractMesh, removed: boolean) => void): boolean {
+  forEachChangeSince(cursor: number, visit: (mesh: AbstractMesh, removed: boolean, state: Caster | undefined) => void): boolean {
     if (cursor < this.logBase) return false;
     const log = this.changeLog;
     for (let at = cursor - this.logBase; at < log.length; at++) {
       const record = log[at]!;
-      visit(record.mesh, record.removed);
+      visit(record.mesh, record.removed, record.removed ? undefined : record);
     }
     return true;
   }
@@ -633,6 +663,7 @@ export class ShadowMapRefresh {
    * counts what it still found changed (`journalDiagnostics`).
    */
   syncCasters(scene: Scene, meshes: ReadonlySet<AbstractMesh>): void {
+    this.boundsCurrent = false;
     this.epoch++;
     this.walkCasters(scene, meshes, true);
     const verifying = verifiesRenderChangeJournal();
@@ -671,14 +702,13 @@ export class ShadowMapRefresh {
 
   /** Walks a caster the journal walk left as it was, or just walked, in full: whether that found a change, which it names and logs. */
   private misses(scene: Scene, record: Caster, walk: number): boolean {
-    const mesh = record.mesh, revision = record.revision, level = this.lodLevels.get(mesh);
-    const flags = +record.shown | (+record.safe << 1) | (+record.unsafe << 2) | (+record.bounded << 3);
-    if (level !== undefined) this.lodLevels.delete(mesh);
+    const revision = record.revision, level = drawnLevel(record);
+    const flags = casterFlags(record);
     const first = this.walkCaster(scene, record, walk);
     let kind: string | null = null;
     if (record.revision !== revision) kind = CASTER_VALUES[first] ?? "transform";
-    else if (flags !== (+record.shown | (+record.safe << 1) | (+record.unsafe << 2) | (+record.bounded << 3))) kind = "flags";
-    else if (level !== this.lodLevels.get(mesh)) kind = "lodLevel";
+    else if (flags !== casterFlags(record)) kind = "flags";
+    else if (level !== drawnLevel(record)) kind = "lodLevel";
     if (!kind) return false;
     this.noteMissed(kind);
     this.logChange(record);
@@ -712,8 +742,6 @@ export class ShadowMapRefresh {
     this.uncached = !journal;
     const stale = this.staleCaches;
     const stats = this.stats;
-    // A full walk compares each level with the one the journal walk left (`misses`).
-    if (journal && this.lodLevels.size) this.lodLevels.clear();
     let everything = !journal;
     if (journal) {
       const reader = this.readerFor(scene);
@@ -743,14 +771,13 @@ export class ShadowMapRefresh {
     const order = this.order;
     for (let index = 0; index < order.length; index++) {
       const record = order[index]!;
-      const mesh = record.mesh;
       if (!everything && record.dirty !== walk) {
         if (record.moved === walk) {
           this.moveCaster(record);
           this.logChange(record);
           moved++;
         }
-        if (record.lod) this.lodLevels.set(mesh, peekAutoLodLevel(mesh, scene.activeCamera) ?? 0);
+        if (record.lod) this.readLevel(scene, record);
         continue;
       }
       visited++;
@@ -822,6 +849,7 @@ export class ShadowMapRefresh {
         cage: null,
         cageRevision: 0,
         lod: false,
+        level: 0,
         seen: 0,
         dirty: walk,
         moved: 0,
@@ -835,11 +863,14 @@ export class ShadowMapRefresh {
         worldValue: Matrix.Identity(),
         transformRevision: 0,
         revision: 0,
+        drawRevision: 0,
         safe: false,
         cutout: false,
         unsafe: false,
         bounded: false,
         shown: false,
+        rigid: false,
+        bounds: null,
       };
       this.casters.set(mesh, record);
       this.casterListValid = false;
@@ -976,23 +1007,25 @@ export class ShadowMapRefresh {
     // Automatic LOD levels are immutable index buffers that mirror this
     // mesh's material. Only maps that can see this caster track its level.
     const autoLod = isAutoLodMaster(mesh);
-    // An instance of a mesh with levels of detail draws the level its source selects: it keeps refreshing.
+    // A pool member's is its own, tracked as a master's is; an instance of a mesh with any other levels keeps refreshing.
     const safeMesh =
       shared.rigid &&
       !mesh.infiniteDistance &&
       mesh.billboardMode === Mesh.BILLBOARDMODE_NONE &&
-      (source === mesh ? autoLod || !shared.levels : !shared.levels);
+      (autoLod || !shared.levels);
     state.value(safeMesh);
     state.value(cage);
     state.value(cageRevision);
     state.end();
     if (state.changed) {
-      record.revision = ++this.casterRevision;
+      record.revision = record.drawRevision = ++this.casterRevision;
       this.casterChanged?.(mesh);
     }
     record.shown = enabled && mesh.isVisible && !distanceCulled;
     const visible = record.shown && mesh.visibility > 0;
     record.safe = safeMesh && safeMaterial;
+    // Its cage, skeleton, morphs and Material's padding are followed above: nothing makes it deform without a walk.
+    record.rigid = record.safe && !hasDeformingShadowBounds(mesh);
     // Fixed for a Material (registered when it compiled), so the snapshot's Material value covers it.
     record.cutout = isStaticShadowCutout(material);
     record.unsafe = visible && !record.safe;
@@ -1004,8 +1037,16 @@ export class ShadowMapRefresh {
     record.cage = cage;
     record.cageRevision = cageRevision;
     record.lod = visible && autoLod;
-    if (record.lod) this.lodLevels.set(mesh, peekAutoLodLevel(mesh, scene.activeCamera) ?? 0);
+    if (record.lod) this.readLevel(scene, record);
     return state.first;
+  }
+
+  /** Reads the level of detail the camera draws of `record`; a change of it is one of what the caster draws. */
+  private readLevel(scene: Scene, record: Caster): void {
+    const level = peekAutoLodLevel(record.mesh, scene.activeCamera) ?? 0;
+    if (level === record.level) return;
+    record.level = level;
+    this.logChange(record);
   }
 
   /** The Scene's own part of every map's state. */
@@ -1522,7 +1563,7 @@ export class ShadowMapRefresh {
     for (let index = 0; index < casters.length; index++) {
       const record = casters[index]!;
       const mesh = record.mesh;
-      const level = this.lodLevels.get(mesh);
+      const level = drawnLevel(record);
       const existingSeen = seen.get(mesh);
       if (quiet && record.unsafe && deformsWithinBounds(mesh)) poseLost = true;
       let reach: number;
@@ -1538,11 +1579,17 @@ export class ShadowMapRefresh {
         existingSeen.stamp = this.stamp;
       } else {
         reach = all;
-        if (matrices.length) {
+        const bounds = matrices.length ? this.heldBounds(record) : null;
+        if (bounds) {
+          reach = cascadesDrawnInto(matrices, this.cascadeScales, bounds[6]!, bounds[7]!, bounds[8]!, bounds[9]!, sizes, minTexels);
+          // As below: it is safe and rigid, so out of reach it is not drawn, and only its thin instances leave its bounds.
+          if (!reach) continue;
+          if (record.sourceShared?.thin) reach = all;
+        } else if (matrices.length) {
           const sphere = mesh.getBoundingInfo().boundingSphere;
           const center = sphere.centerWorld;
           const radius = sphere.radiusWorld;
-          reach = cascadesDrawnInto(matrices, this.cascadeScales, center, radius, sizes, minTexels);
+          reach = cascadesDrawnInto(matrices, this.cascadeScales, center.x, center.y, center.z, radius, sizes, minTexels);
           if (!reach) {
             // Deforming geometry is drawn into the cascades whatever its bounds: no
             // plane culls it, and its skin can leave its bind-pose bounds anywhere.
@@ -1674,6 +1721,18 @@ export class ShadowMapRefresh {
     return light instanceof SpotLight && direction ? spotShadowCone(direction, light.angle * (light.shadowAngleScale || 1)) : null;
   }
 
+  /** `record.bounds` where they stand for its mesh's bounding info now; a frame whose walk ran the full path reads the mesh. */
+  private heldBounds(record: Caster): Float64Array | null {
+    return this.boundsCurrent && record.rigid && !this.check ? record.bounds : null;
+  }
+
+  /** `casterWithinShadowRange`, from the caster's `bounds` where they stand for it: a rigid one is in range only within its own radius. */
+  private withinRange(record: Caster, position: Vector3, range: number, cone: ShadowCone | null): boolean {
+    const bounds = this.heldBounds(record);
+    if (!bounds) return casterWithinShadowRange(record.mesh, position, range, cone);
+    return boundsWithinShadowRange(bounds, position, range, cone);
+  }
+
   /** Reads one caster for a local map's kept casters (`applyLocal`); true when they changed. */
   private readLocal(
     kept: LocalRange, record: Caster, position: Vector3, range: number, cone: ShadowCone | null, seen: Map<AbstractMesh, SeenCaster>,
@@ -1682,7 +1741,7 @@ export class ShadowMapRefresh {
     const mesh = record.mesh;
     const current = !record.removed && this.casters.get(mesh) === record;
     const member = kept.members.get(record);
-    if (!current || !casterWithinShadowRange(mesh, position, range, cone)) {
+    if (!current || !this.withinRange(record, position, range, cone)) {
       if (!member) return false;
       kept.members.delete(record);
       kept.live.delete(record);
@@ -1695,7 +1754,7 @@ export class ShadowMapRefresh {
       }
       return true;
     }
-    const level = this.lodLevels.get(mesh);
+    const level = drawnLevel(record);
     this.note(seen, mesh, record, level, region);
     if (record.unsafe || level !== undefined) kept.live.add(record);
     else kept.live.delete(record);
@@ -1723,9 +1782,9 @@ export class ShadowMapRefresh {
     for (let index = 0; index < casters.length; index++) {
       const record = casters[index]!;
       const mesh = record.mesh;
-      if (!casterWithinShadowRange(mesh, position, range, cone)) continue;
+      if (!this.withinRange(record, position, range, cone)) continue;
       inRange++;
-      const level = this.lodLevels.get(mesh);
+      const level = drawnLevel(record);
       this.note(seen, mesh, record, level, region);
       if (record.unsafe || level !== undefined) kept.live.add(record);
       const member = members.get(record);
@@ -1766,7 +1825,7 @@ export class ShadowMapRefresh {
       if (!casterWithinShadowRange(mesh, position, range, cone)) continue;
       members++;
       const member = kept.members.get(record);
-      if (!member || member.revision !== record.revision || member.level !== this.lodLevels.get(mesh)) {
+      if (!member || member.revision !== record.revision || member.level !== drawnLevel(record)) {
         misses++;
         continue;
       }
@@ -1843,10 +1902,12 @@ export class ShadowMapRefresh {
       entry.reach = reach;
       return;
     }
-    const box = this.box;
-    const posed = this.posesInBounds(mesh, record);
-    const bounded = this.casterBox(mesh, record, box, posed);
-    const exact = bounded && this.drawsInsideBox(mesh, record, posed);
+    // A rigid caster draws inside its box, which the caster list read; any other is asked.
+    const held = this.heldBounds(record);
+    const box = held ?? this.box;
+    const posed = !held && this.posesInBounds(mesh, record);
+    const bounded = held ? record.bounded : this.casterBox(mesh, record, box, posed);
+    const exact = bounded && (!!held || this.drawsInsideBox(mesh, record, posed));
     // Without a region, what the map saw is only noted (a quiet frame after skipped ones, `trackCascades`).
     if (region && (!entry || record.unsafe || entry.revision !== record.revision || entry.level !== level)) {
       if (entry) this.addSeen(entry, region);
@@ -1863,7 +1924,7 @@ export class ShadowMapRefresh {
     entry.bounded = bounded;
     entry.exact = exact;
     entry.reach = reach;
-    entry.box.set(box);
+    for (let index = 0; index < 6; index++) entry.box[index] = box[index]!;
   }
 
   /** The map changed where `entry`'s caster was when it last saw it. */
@@ -1916,7 +1977,6 @@ export class ShadowMapRefresh {
     this.spareSeen.length = 0;
     this.sources.clear();
     this.materials.clear();
-    this.lodLevels.clear();
     this.reader?.dispose();
     this.reader = this.readerScene = null;
   }

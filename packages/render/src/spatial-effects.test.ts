@@ -9,7 +9,7 @@ import type { WebGLPipelineContext } from "@babylonjs/core/Engines/WebGL/webGLPi
 import { DEFAULT_RENDER_EFFECTS, normalizeRenderingQuality, qualityPresetPatch, type QualityLevel } from "@haptic/core";
 import { projectionUnprojectParams } from "./ambient-occlusion-shader";
 import { EffectCompileFailure } from "./effect-compile-failure";
-import { sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
+import { sceneRenderingSettings, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
 import { createSpatialStages, type SpatialStage } from "./spatial-effects";
 import { occlusionUpsampleGlsl } from "./spatial-compose-shader";
 
@@ -32,6 +32,7 @@ function spatialChain(effects: Partial<typeof DEFAULT_RENDER_EFFECTS>, mode = Ca
     textureHalfFloatRender: true, textureFloatRender: true, texelFetch: true,
   });
   const scene = new Scene(engine);
+  setSceneReflectiveMaterials(scene);
   const camera = new FreeCamera("camera", new Vector3(0, 2, -6), scene);
   camera.mode = mode;
   updateSceneRenderingSettings(scene, {

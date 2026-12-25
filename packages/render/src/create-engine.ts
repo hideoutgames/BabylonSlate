@@ -1,6 +1,7 @@
 import "./babylon-registrations";
 import { isEngineContextLost, isRenderingContextLostError, RenderingContextLostError } from "./context-lost-error";
 import { existingSceneInstancePool, setSceneInstancing } from "./instance-pool";
+import { setScenePrimitiveLods } from "./pooled-primitive-visual";
 import { findWorldSpriteBatcher, setSceneWorldSpriteBatching } from "./world-sprite-batcher";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { ejectPooledLeaf } from "./pooled-visuals";
@@ -47,7 +48,7 @@ import { discardsSamples, setDiscardSamples } from "./sample-discard";
 import { RuntimeScalability } from "./runtime-scalability";
 import { RagdollPoseController } from "./ragdoll-pose";
 import { updateBoneAttachments } from "./bone-attachment";
-import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizePlayFrameCap, pixelatedExtend, pixelatedLensExtent, playFramebufferFollowsContainer, pixelatedUpscaling, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
+import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizePlayFrameCap, pixelatedExtend, pixelatedLensExtent, playFramebufferFollowsContainer, pixelatedUpscaling, wholeAspectScale, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { applyPostProcessParameterCommand } from "./post-process-parameter-command";
@@ -183,7 +184,7 @@ import {
 import { largeWorldEngineOptions } from "./large-world";
 import { shareEnvironmentBrdf } from "./shared-environment-brdf";
 import { HardwareScalingController } from "./hardware-scaling";
-import { sceneViewRenderSize, setSceneOutputScale } from "./scene-output-scale";
+import { scaledOutputSize, sceneViewRenderSize, setSceneOutputScale } from "./scene-output-scale";
 import { scenePixelArt } from "./render-settings";
 import {
   applyPlayFreeCamCommand,
@@ -733,11 +734,15 @@ function initializeEngine(
     onRollback(installPlayViewCulling(scene));
     // Primitives that share geometry and Material draw as one batch of instances (`instance-pool.ts`).
     setSceneInstancing(scene, true);
+    setScenePrimitiveLods(scene, true);
     configureEditorRenderingGroups(scene);
   } else {
     scene.performancePriority = ScenePerformancePriority.BackwardCompatible;
     // The editor viewport's primitives batch too: picking, visibility, Material and nav writes reach the drawn leaf.
-    if (options.editor) setSceneInstancing(scene, true);
+    if (options.editor) {
+      setSceneInstancing(scene, true);
+      setScenePrimitiveLods(scene, true);
+    }
   }
   if (options.editor && !options.playMode && options.previewLighting) {
     createPreviewLighting(scene);
@@ -816,6 +821,11 @@ function initializeEngine(
    * and the world draws at the locked size (`nativeScale`).
    */
   let lockedNativeScale = 1;
+  /**
+   * The share of the locked size the host shows it at, in CSS pixels, where the world need not draw it whole
+   * (`lockedWorldScale`: Black Bars with Upscaling Smooth on a smaller screen); 1 otherwise.
+   */
+  let lockedShownScale = 1;
   /** Play's output settings (resolution, Black Bars, Upscaling) as the runtime last applied them. */
   let playOutput: RenderProjectSettings | null = options.playMode ? normalizeRenderProjectSettings(options.renderSettings) : null;
   /** Upscaling Pixelated draws the world at the full design size: Resolution Scale does not apply. */
@@ -826,10 +836,7 @@ function initializeEngine(
     const native = nativeScale();
     // Exact whole multiples: the world's output scale divides them back to the locked size.
     if (native > 1) return { width: lockedViewSize.width * native, height: lockedViewSize.height * native };
-    return {
-      width: Math.max(1, Math.floor(lockedViewSize.width / engine.getHardwareScalingLevel())),
-      height: Math.max(1, Math.floor(lockedViewSize.height / engine.getHardwareScalingLevel())),
-    };
+    return scaledOutputSize(lockedViewSize.width, lockedViewSize.height, 1 / engine.getHardwareScalingLevel());
   };
   /**
    * Play's world scale: the `HardwareScalingController` level (Resolution
@@ -842,6 +849,18 @@ function initializeEngine(
    */
   let worldLevel = options.hardwareScalingLevel ?? 1;
   let composited = false;
+  let shownLevel = { asked: 1, width: 0, height: 0, level: 1 };
+  /**
+   * `worldLevel`, or, over a locked size shown smaller, the level that draws what is shown at it: at whole pixels on
+   * both sides, so cameras keep the locked size's aspect.
+   */
+  const drawnLevel = () => {
+    if (!lockedViewSize || lockedShownScale >= 1) return worldLevel;
+    const asked = lockedShownScale / worldLevel, { width, height } = lockedViewSize;
+    if (shownLevel.asked !== asked || shownLevel.width !== width || shownLevel.height !== height)
+      shownLevel = { asked, width, height, level: 1 / wholeAspectScale(lockedViewSize, asked) };
+    return shownLevel.level;
+  };
   /**
    * Native Resolution Scene Layers in effect: the backbuffer's device pixels per locked pixel while Scene Layers
    * composite over a locked size, else 1. Without layers nothing needs the device pixels, so the backbuffer stays the
@@ -898,12 +917,12 @@ function initializeEngine(
     setPixelArtTextures(engine, scene, pixelArt);
     const full = composited || pixelArt;
     // The Engine level maps CSS pixels onto the backbuffer, which picking reads.
-    const level = full ? 1 / ratio : worldLevel;
+    const level = full ? 1 / ratio : drawnLevel();
     if (engine.getHardwareScalingLevel() !== level) engine.setHardwareScalingLevel(level);
     // Native Resolution Scene Layers: the world draws at the locked size and its output pass enlarges it to the
     // device-pixel backbuffer by a whole multiple, nearest-neighbour, as CSS `image-rendering: pixelated` did.
     const native = nativeScale();
-    setSceneOutputScale(scene, full ? 1 / (worldLevel * ratio * native) : 1, { nearest: native > 1 });
+    setSceneOutputScale(scene, full ? 1 / (drawnLevel() * ratio * native) : 1, { nearest: native > 1 });
   };
   /** An editor view follows its Scene into and out of Pixel Art (`pixelArtView`): the backbuffer's size and what its world may cost. */
   const syncEditorPixelArt = () => {
@@ -2366,6 +2385,7 @@ function initializeEngine(
     scheduler.noteActivity();
     lockedViewSize = null;
     lockedNativeScale = 1;
+    lockedShownScale = 1;
     syncPlayOutput();
     if (presentRtt) {
       // Resize owned GPU targets while keeping the last completed canvas copy.
@@ -2416,9 +2436,10 @@ function initializeEngine(
     if (!registeredView) resize();
   };
 
-  const setSize = (width: number, height: number, nativeLayerScale = 1) => {
+  const setSize = (width: number, height: number, nativeLayerScale = 1, worldScale = 1) => {
       lockedViewSize = { width: Math.max(1, Math.floor(width)), height: Math.max(1, Math.floor(height)) };
       lockedNativeScale = Number.isFinite(nativeLayerScale) && nativeLayerScale > 1 ? Math.floor(nativeLayerScale) : 1;
+      lockedShownScale = worldScale > 0 && worldScale < 1 ? worldScale : 1;
       syncPlayOutput();
       const { width: nextWidth, height: nextHeight } = scaledLockedViewSize()!;
       if (registeredView) {
@@ -2912,8 +2933,9 @@ function initializeEngine(
           playOutput = output;
           if (appliedQuality && wasPixelated !== pixelatedUpscaling(output)) scaling.configureQuality(effectiveResolution(appliedQuality.resolution));
           options.onRuntimeOutputChanged?.(output);
-          // The host sizes a framebuffer that follows its box (it alone measures the box): one extended to fill it, and
-          // a Native Resolution Scene Layers backbuffer, whose multiple the box decides.
+          // The host sizes a framebuffer that follows its box (it alone measures the box): one extended to fill it, a
+          // Native Resolution Scene Layers backbuffer, whose multiple the box decides, and a design size fitted
+          // smoothly, whose world draws no larger than shown.
           const followsHost = playFramebufferFollowsContainer(output);
           const framebuffer = followsHost ? null : playFramebufferSize(output);
           if (framebuffer) setSize(framebuffer.width, framebuffer.height);

@@ -27,7 +27,7 @@ import { COMPILE_AHEAD_LIMIT } from "./driver-compile";
 import { setSceneOutputScale } from "./scene-output-scale";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
-import { allowSceneScreenShadows, updateSceneRenderingSettings } from "./render-settings";
+import { allowSceneScreenShadows, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
 import { prewarmSceneMaterials } from "./scene-perf";
 import { SharedOutlineOwner } from "./shared-outline";
 import { setOutlineContribution } from "./test-support/shared-outline-contributions";
@@ -754,6 +754,8 @@ it("links the transparent pass's water while an earlier geometry pass still link
     quality: normalizeRenderingQuality({ water: { profile: "ultra" } }),
     effects: { ...DEFAULT_RENDER_EFFECTS, reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } },
   });
+  // A metal somewhere in the Scene: the plan holds the reflections.
+  setSceneReflectiveMaterials(scene);
   await threeWaterBodies(scene);
   const links = holdWaterLinks(engine);
   const graph = new ForwardSceneFrameGraph(scene);
@@ -778,6 +780,7 @@ it.each([["transparent", false], ["geometry", true]] as const)(
       quality: normalizeRenderingQuality({ water: { profile: "ultra" } }),
       ...(geometry ? { effects: { ...DEFAULT_RENDER_EFFECTS, reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } } } : {}),
     });
+    if (geometry) setSceneReflectiveMaterials(scene);
     const [first, second] = await threeWaterBodies(scene);
     const links = holdWaterLinks(engine);
     const graph = new ForwardSceneFrameGraph(scene);

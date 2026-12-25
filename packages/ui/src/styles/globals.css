@@ -708,15 +708,23 @@
   background: color-mix(in oklch, var(--foreground) 16%, transparent);
 }
 
-/* A two-way mode switch inside an island: one button, a flat track with a
- * neutral fill on the active option; orange stays for selected tools. */
+/* The segmented look, a flat neutral panel holding quiet parts, shared by two
+ * controls: a two-way mode switch inside an island (one button,
+ * `toolbar-island-segmented`, whose active option takes a neutral fill; orange
+ * stays for selected tools) and separate buttons joined into one control
+ * (`toolbar-segmented`, the global toolbar's Play and Debug, whose panel is a
+ * layer of its own so that a filled button can lie over it). */
+.toolbar-segmented::before,
+.toolbar-island button.toolbar-island-segmented {
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+}
+
 .toolbar-island button.toolbar-island-segmented {
   display: inline-flex;
   align-items: center;
   gap: 1px;
   padding: 2px;
-  border-radius: 8px;
-  background: color-mix(in oklch, var(--foreground) 6%, transparent);
   cursor: pointer;
 }
 
@@ -724,6 +732,7 @@
   background: color-mix(in oklch, var(--foreground) 9%, transparent);
 }
 
+.toolbar-segmented button,
 .toolbar-island .toolbar-island-segmented > span {
   display: inline-flex;
   align-items: center;
@@ -732,9 +741,12 @@
   min-width: 30px;
   padding-inline: 8px;
   border-radius: 6px;
+  color: var(--muted-foreground);
+}
+
+.toolbar-island .toolbar-island-segmented > span {
   font-size: 11px;
   font-weight: 600;
-  color: var(--muted-foreground);
 }
 
 .toolbar-island .toolbar-island-segmented > span[data-active="true"] {

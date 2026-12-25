@@ -7,6 +7,7 @@ import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBl
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import type { Material } from "@babylonjs/core/Materials/material";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
@@ -57,14 +58,15 @@ export function planMaterialRecord(
   return slots === 0 || slots > MATERIAL_RECORD_MAX_SLOTS ? null : { slots, slotOf, operandSlot };
 }
 
+/** Whether `plan`'s record, or a per-instance attribute, holds every scalar, vector and colour parameter it reads. */
+export function materialRecordHoldsParameters(plan: MaterialBuildPlan, perInstance: (operation: MaterialOperation) => boolean): boolean {
+  return planMaterialRecord(plan, perInstance) !== null ||
+    !plan.operations.some((operation) => RECORD_PARAMETERS.has(operation.nodeType) && !perInstance(operation));
+}
+
 /** A value a record slot holds, as the Babylon block it replaces held it. */
 export type MaterialRecordValue = number | Vector2 | Vector3 | Vector4 | Color3 | Color4;
 
-/**
- * One Material's record: one `vec4` slot per value it reads (`layout(std140) uniform HapticMaterial { vec4
- * hapticMaterial[N]; }`), in a uniform buffer of its own. The slot layout is the program's (the plan's shape decides
- * it), the bytes are the Material's: Materials sharing a program bind their own record on every draw.
- */
 /**
  * Per Engine, the shared record buffers by their bytes, with how many records bind each, and how many times its
  * context was restored: a restore leaves every record buffer made before it dead (Babylon rebuilds `UniformBuffer`
@@ -100,7 +102,9 @@ function recordKey(data: Float32Array): string {
 }
 
 /**
- * One Material's record. Records holding the same bytes (a Material and its outline, capture, shadow and water variants,
+ * One Material's record: one `vec4` slot per value it reads (`layout(std140) uniform HapticMaterial { vec4
+ * hapticMaterial[N]; }`). The slot layout is the program's (the plan's shape decides it), the bytes are the Material's:
+ * Materials sharing a program, or a whole graph (`copyCompiledMaterial`), bind their own record on every draw. Records holding the same bytes (a Material and its outline, capture, shadow and water variants,
  * its Instances that override nothing, Materials of one graph and values) bind one shared buffer per Engine, so
  * consecutive draws of them keep the buffer at the binding point and Babylon's binding cache skips the bind. A record
  * written after its first bind (a parameter edit) leaves the shared buffer for one of its own, which later writes
@@ -108,6 +112,8 @@ function recordKey(data: Float32Array): string {
  */
 export class MaterialRecord {
   readonly data: Float32Array;
+  /** Each slot's value as authored (a Color before its conversion to linear space). Replaced, never changed in place. */
+  readonly values: MaterialRecordValue[];
   private buffer: DataBuffer | null = null;
   /** The shared buffer's key while the record binds one; null for a buffer of its own. */
   private sharedKey: string | null = null;
@@ -126,6 +132,15 @@ export class MaterialRecord {
     this.records = recordsOf(engine);
     this.slots = slots;
     this.data = new Float32Array(slots * 4);
+    this.values = new Array<MaterialRecordValue>(slots).fill(0);
+  }
+
+  /** A record of its own holding the same values. */
+  copy(): MaterialRecord {
+    const copy = new MaterialRecord(this.engine, this.slots);
+    copy.data.set(this.data);
+    this.values.forEach((value, slot) => { copy.values[slot] = value; });
+    return copy;
   }
 
   /** Forgets a buffer of a context since lost: it is gone with that context, and so is its shared entry. */
@@ -203,6 +218,14 @@ export class MaterialRecord {
   }
 }
 
+/** The records of Materials that draw another Material's graph (`copyCompiledMaterial`), whose blocks hold another record. */
+const copyRecords = new WeakMap<Material, MaterialRecord>();
+
+/** Has every draw of `material`, a copy drawing a shared graph, bind `record` instead of the graph's own. */
+export function setCopyRecord(material: Material, record: MaterialRecord): void {
+  copyRecords.set(material, record);
+}
+
 /** The GLSL declaration of a record of `slots` slots. A declaration only: nothing is a function. */
 export function materialRecordDeclaration(slots: number): string {
   return `layout(std140) uniform ${MATERIAL_RECORD_BLOCK} {\n  vec4 hapticMaterial[${slots}];\n};\n`;
@@ -223,7 +246,6 @@ const SWIZZLES: Partial<Record<NodeMaterialBlockConnectionPointTypes, string>> =
  * the record on every change: a Color's RGB goes to linear space by the Engine's rule, as an `InputBlock` transmits it.
  */
 export class MaterialRecordReadBlock extends NodeMaterialBlock {
-  private current: MaterialRecordValue = 0;
   /** A Color picked in sRGB: the record holds its RGB in linear space. */
   readonly convertToLinearSpace: boolean;
   readonly type: NodeMaterialBlockConnectionPointTypes;
@@ -258,13 +280,24 @@ export class MaterialRecordReadBlock extends NodeMaterialBlock {
     return this._outputs[0]!;
   }
 
+  /** The value of the Material this block was built for; a copy drawing the same graph holds its own (`valueIn`). */
   get value(): MaterialRecordValue {
-    return this.current;
+    return this.record.values[this.slot]!;
   }
 
   set value(value: MaterialRecordValue) {
-    this.current = value;
-    this.record.write(this.slot, this.components(value));
+    this.writeTo(this.record, value);
+  }
+
+  /** The value `material`, which draws this block's graph, holds in the slot. */
+  valueIn(material: Material): MaterialRecordValue {
+    return (copyRecords.get(material) ?? this.record).values[this.slot]!;
+  }
+
+  /** Writes `value` into the slot of `record`, a record of this block's layout. */
+  writeTo(record: MaterialRecord, value: MaterialRecordValue): void {
+    record.values[this.slot] = value;
+    record.write(this.slot, this.components(value));
   }
 
   private components(value: MaterialRecordValue): number[] {
@@ -290,8 +323,8 @@ export class MaterialRecordReadBlock extends NodeMaterialBlock {
    * Every draw binds the Material's record (a forced bindable block): one binding point serves every program's record,
    * and a draw with another, smaller buffer there fails on ANGLE.
    */
-  override bind(effect: Effect): void {
-    this.record.bind(effect);
+  override bind(effect: Effect, material?: NodeMaterial): void {
+    ((material && copyRecords.get(material)) ?? this.record).bind(effect);
   }
 
   protected override _buildBlock(state: NodeMaterialBuildState) {

@@ -37,7 +37,7 @@ describe("ScriptHost physics query resolution", () => {
     const start = { x: 0, y: 10, z: 0 };
     const end = { x: 0, y: 0, z: 0 };
     expect(ctx.lineTrace(start, end, undefined, {
-      actorsToIgnore: [ignored, null, ignored],
+      actorsToIgnore: [ignored, null, ignored], drawDebug: true,
     }).actor).toBe(target);
     expect(lineTrace).toHaveBeenCalledWith(start, end, {
       ignoreActorIds: ["ignored"],
@@ -53,18 +53,20 @@ describe("ScriptHost physics query resolution", () => {
       }),
     ]);
     draws.length = 0;
+    ctx.lineTrace(start, end);
+    ctx.lineTrace(start, end, undefined, { actorsToIgnore: [ignored] });
     ctx.lineTrace(start, end, undefined, { drawDebug: false });
     expect(draws).toEqual([]);
   });
 
-  it("draws a red full-length miss by default", () => {
+  it("draws a red full-length miss when asked to", () => {
     const draws: Record<string, unknown>[] = [];
     const ctx = new ScriptHost(stubServices({
       drawDebug: (draw) => draws.push(draw),
     })).createContext(null, 0, 0);
     const start = { x: 0, y: 1, z: 0 };
     const end = { x: 0, y: 5, z: 0 };
-    expect(ctx.lineTrace(start, end).hit).toBe(false);
+    expect(ctx.lineTrace(start, end, undefined, { drawDebug: true }).hit).toBe(false);
     expect(draws).toEqual([
       expect.objectContaining({
         kind: "line", start, end,

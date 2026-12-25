@@ -13,7 +13,7 @@ import {
 } from "@haptic/shader-graph";
 import { compileMaterialPlan, MATERIAL_BLOCK_PREFIX } from "./material-compiler";
 import { MaterialRecordReadBlock } from "./material-record";
-import { nodeBlockName } from "./test-support/material-node-blocks";
+import { drawnBlock, nodeBlockName } from "./test-support/material-node-blocks";
 import { materialParameterRevision } from "./material-parameters";
 import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary } from "./material-library";
@@ -282,17 +282,17 @@ describe("material parameter bindings", () => {
       ),
     ).toBe(true);
     expect(
-      (first.material.getBlockByName(ROUGHNESS) as InputBlock).value,
+      drawnBlock(first.material, ROUGHNESS).value,
     ).toBe(0.9);
     expect(
-      (second.material.getBlockByName(ROUGHNESS) as InputBlock).value,
+      drawnBlock(second.material, ROUGHNESS).value,
     ).toBe(0.5);
     expect(
-      (shared.material.getBlockByName(ROUGHNESS) as InputBlock).value,
+      drawnBlock(shared.material, ROUGHNESS).value,
     ).toBe(0.5);
     expect(library.getParameter(scene, "mat", "Roughness", { instanceKey: "1|body" })).toEqual({ kind: "float", value: 0.9 });
     expect(library.resetParameter(scene, "mat", "Roughness", { instanceKey: "1|body" })).toBe(true);
-    expect((first.material.getBlockByName(ROUGHNESS) as InputBlock).value).toBe(0.5);
+    expect(drawnBlock(first.material, ROUGHNESS).value).toBe(0.5);
     expect(library.resetParameter(scene, "mat", "Missing", { instanceKey: "1|body" })).toBe(false);
     library.releaseInstance("1|body");
     expect(
@@ -444,10 +444,10 @@ describe("runtime material parameters", () => {
     const second = binding.meshes.get(2)!.material!;
     expect(first).not.toBe(second);
     expect(
-      (first as import("@babylonjs/core").NodeMaterial).getBlockByName(ROUGHNESS),
+      drawnBlock(first, ROUGHNESS),
     ).toMatchObject({ value: 0.7 });
     expect(
-      (second as import("@babylonjs/core").NodeMaterial).getBlockByName(ROUGHNESS),
+      drawnBlock(second, ROUGHNESS),
     ).toMatchObject({ value: 0.5 });
     snapshots.applyAssignMesh(scene, binding, {
       type: "assignMesh",
@@ -467,7 +467,7 @@ describe("runtime material parameters", () => {
     const write = (value: number) => snapshots.applySetMaterialParameter(binding, {
       type: "setMaterialParameter", slotId: 1, materialAssetGuid: "mat", parameterName: "Roughness", parameter: { kind: "float", value },
     });
-    const roughness = () => (binding.meshes.get(1)!.material as import("@babylonjs/core").NodeMaterial).getBlockByName(ROUGHNESS);
+    const roughness = () => drawnBlock(binding.meshes.get(1)!.material, ROUGHNESS);
     // The first write gives the actor a Material of its own.
     write(0.7);
     const own = binding.meshes.get(1)!.material!;
@@ -560,7 +560,7 @@ describe("runtime material parameters", () => {
       library.materialFor(scene, "mat", { instanceKey: "1|body" }),
     ).toBeNull();
     expect(
-      (body.material as import("@babylonjs/core").NodeMaterial).getBlockByName(ROUGHNESS),
+      drawnBlock(body.material, ROUGHNESS),
     ).toMatchObject({ value: 0.5 });
   });
 
@@ -588,7 +588,7 @@ describe("runtime material parameters", () => {
     assign("hat");
     const meshes = [root, body, imported, hat, stray];
     const roughness = (mesh: Mesh) =>
-      (mesh.material as import("@babylonjs/core").NodeMaterial).getBlockByName(ROUGHNESS);
+      drawnBlock(mesh.material, ROUGHNESS);
     const resolved: Array<string | undefined> = [];
     const resolve = binding.resolveMaterial!;
     binding.resolveMaterial = (guid, options) => {
@@ -659,7 +659,7 @@ describe("runtime material parameters", () => {
     for (const mesh of [root, hull, turret, late]) {
       expect(mesh.material).toBe(root.material);
       expect(
-        (mesh.material as import("@babylonjs/core").NodeMaterial).getBlockByName(ROUGHNESS),
+        drawnBlock(mesh.material, ROUGHNESS),
       ).toMatchObject({ value: 0.3 });
     }
   });
@@ -723,10 +723,7 @@ describe("runtime material parameters", () => {
     library.invalidate();
     snapshots.applyMaterialToActorMeshes(binding, 1, binding.meshes.get(1)!);
     expect(
-      (
-        binding.meshes.get(1)!
-          .material as import("@babylonjs/core").NodeMaterial
-      ).getBlockByName(ROUGHNESS),
+      drawnBlock(binding.meshes.get(1)!.material, ROUGHNESS),
     ).toMatchObject({ value: 0.8 });
   });
 });

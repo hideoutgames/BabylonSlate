@@ -7,7 +7,7 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
  * source); each one is further multiplied by the mesh defines it draws with (`ProgramInventory.mostVariants`).
  */
 export type MaterialProgramCensus = {
-  /** Live NodeMaterials the Material compiler built: Materials, Instances and private copies, surface and water variants. */
+  /** Live NodeMaterials the Material compiler built: Materials, Instances, the graphs private copies share, surface and water variants. */
   builds: number;
   /** Distinct programs (build ids) among them. */
   programs: number;

@@ -399,6 +399,7 @@ const INVENTORY: Record<string, Row[]> = {
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
   ],
   "instance-uploads.ts": [
+    field("AbstractMesh", "_masterMesh", "null"),
     // The rows are written, and uploaded with `updateDirectly`, as `_updateInstancedBuffers` writes them.
     field("TransformNode", "_worldMatrix", "object"), referenced("Mesh", "instancesData"),
     patched("Mesh", "_updateInstancedBuffers", "a batch's rows fill and upload only when `Scene._instanceUploads` does not keep them",
@@ -460,6 +461,14 @@ const INVENTORY: Record<string, Row[]> = {
     statics("NodeMaterial", "_BuildIdGenerator", "number"), field("NodeMaterial", "_buildIsInProgress", "boolean"),
     field("NodeMaterial", "_buildWasSuccessful", "boolean"),
   ],
+  "material-graph-copy.ts": [
+    referenced("NodeMaterial", "_sharedData"), referenced("NodeMaterial", "_vertexCompilationState"), referenced("NodeMaterial", "_fragmentCompilationState"),
+    field("NodeMaterial", "_vertexOutputNodes", "array"), field("NodeMaterial", "_fragmentOutputNodes", "array"), field("NodeMaterial", "_optimizers", "array"),
+    field("NodeMaterial", "_buildId", "number"), field("NodeMaterial", "_buildWasSuccessful", "boolean"), field("NodeMaterial", "_buildIsInProgress", "boolean"),
+    field("NodeMaterial", "_animationFrame", "number"), field("NodeMaterial", "attachedBlocks", "array"),
+    accessor("NodeMaterialConnectionPoint", "_connectedPoint"), field("NodeMaterialConnectionPoint", "_ownerBlock", "object"),
+    referenced("TextureBlock", "_texture"),
+  ],
   "mesh-environment.ts": [
     method("PBRBaseMaterial", "isReadyForSubMesh"), method("PBRBaseMaterial", "bindForSubMesh", 3),
     method("NodeMaterial", "isReadyForSubMesh"), method("NodeMaterial", "bindForSubMesh", 3),
@@ -474,7 +483,11 @@ const INVENTORY: Record<string, Row[]> = {
   ],
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
-  "model-lod.ts": [referenced("InstancedMesh", "_currentLOD")],
+  "model-lod.ts": [
+    referenced("InstancedMesh", "_currentLOD"), field("TransformNode", "_worldMatrix"),
+    patched("ObjectRenderer", "_prepareRenderingManager", "an instance registers by its own camera's level when another camera of the frame selected another",
+      ["mesh._currentLOD = meshToRender"]),
+  ],
   "multisample-present.ts": [
     referenced("Engine", "_gl"), field("Engine", "_currentFramebuffer", "null"), field("FrameGraphTask", "_frameGraph", "object"),
     referenced("InternalTexture", "_hardwareTexture"),
@@ -593,6 +606,9 @@ const INVENTORY: Record<string, Row[]> = {
     method("Geometry", "_releaseVertexArrayObject"), method("SubMesh", "_removeDrawWrapper"), field("BaseTexture", "_texture", "null"),
     field("DrawWrapper", "_wasPreviouslyReady", "boolean"),
   ],
+  "render-target-depth.ts": [
+    referenced("RenderTargetWrapper", "_generateDepthBuffer"), field("Engine", "_currentRenderTarget", "null"), referenced("Engine", "_gl"),
+  ],
   "render-target-resource-cost.ts": [
     referenced("WebGLHardwareTexture", "_MSAARenderBuffers"), referenced("WebGLRenderTargetWrapper", "_depthStencilBuffer"),
     referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("InternalTexture", "_hardwareTexture"),
@@ -604,6 +620,7 @@ const INVENTORY: Record<string, Row[]> = {
   "resource-cache.ts": [field("InternalTexture", "_references", "number"), field("InternalTexture", "_source", "number")],
   "sample-discard.ts": [
     referenced("WebGLRenderTargetWrapper", "_MSAAFramebuffer"), referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("Engine", "_gl"),
+    field("Engine", "_currentRenderTarget", "null"),
   ],
   // A sphere's world radius comes from here alone; the patch only raises it.
   "scaled-sphere-bounds.ts": [method("BoundingSphere", "_update", 1), field("BoundingSphere", "radiusWorld", "number")],

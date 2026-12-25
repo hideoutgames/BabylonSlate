@@ -6,6 +6,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { applyMaterialBounds } from "./material-bounds";
+import { renewBuildOrder, sortBuiltSince } from "./mesh-build-order";
 import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
@@ -183,6 +184,8 @@ export class EditorSceneSync {
   private sortingLayers: string[] = [...DEFAULT_SORTING_LAYERS];
   /** The live actors of the last apply, in document order: the order their visuals were built in. */
   private liveOrder: readonly string[] = [];
+  /** An apply that moves kept visuals to a new build order has begun and not finished (`reorderedActors`). */
+  private buildOrderOwed = false;
   private assets: MeshAssetContext | undefined;
   private readonly layerPreviewTexture: MeshAssetContext["layerPreviewTexture"];
   /** Remembers the serialized Sprite, Tilemap, Tileset and Water payloads by revision, across installs. */
@@ -698,7 +701,8 @@ export class EditorSceneSync {
       if (this.builtVisuals.get(actor.id)?.kind !== kind) retired.add(actor.id);
       yield 0.1 * ++index / actorCount;
     }
-    this.retireReordered(sceneData, order, liveIds, retired);
+    const reordered = this.reorderedActors(sceneData, order, liveIds);
+    const builtSince = this.scene.getUniqueId();
     index = 0;
     for (const [actorId] of oldMeshes) {
       if (!liveIds.has(actorId)) retired.add(actorId);
@@ -816,11 +820,15 @@ export class EditorSceneSync {
         }
       }
       if (!mesh) continue;
+      // Kept (one built or staged again above has its place already, and ends this iteration or is `prepared`).
+      if (!prepared && reordered.has(actor.id)) renewBuildOrder(this.ownMeshesOfActor(mesh));
       this.beginEditorModelLoad(actor, mesh);
       this.trackFoliagePreparation(actor, mesh);
       if (!prepared) this.prepareActorVisual(actor, mesh);
       yield 0.2 + 0.3 * ++index / actorCount;
     }
+    if (reordered.size > 0) sortBuiltSince(this.scene, builtSince);
+    this.buildOrderOwed = false;
     index = 0;
     for (const [actorId, mesh] of oldMeshes) {
       if (!liveIds.has(actorId)) {
@@ -1388,27 +1396,48 @@ export class EditorSceneSync {
   /**
    * Visuals at the same depth draw in the order they were built (opaque by mesh `uniqueId`, blended by dispatch order),
    * and Play builds them in document order. So when the document order of actors that already have visuals changes
-   * (an Outliner move or reparent, an undo or redo of one, a paste or duplicate inserted between them), every actor
-   * from the first place the order differs on is rebuilt, in document order, and the tab draws ties as Play will.
-   * Actors added at the end, and removals, keep the others' order and rebuild nothing. Model actors are kept: a model
-   * draws with depth, where build order cannot change what shows.
+   * (an Outliner move or reparent, an undo or redo of one, an undone delete, a paste or duplicate inserted between
+   * them), every actor from the first place the order differs on takes the build order it would have if it were built
+   * again, in document order (`mesh-build-order.ts`), and the tab draws ties as Play will. Its visual itself is kept.
+   * Actors added at the end, and removals, keep the others' order. Model actors keep their place: a model draws with
+   * depth, where build order cannot change what shows.
    */
-  private retireReordered(sceneData: SerializedScene, order: readonly string[], liveIds: ReadonlySet<string>, retired: Set<string>): void {
+  private reorderedActors(sceneData: SerializedScene, order: readonly string[], liveIds: ReadonlySet<string>): ReadonlySet<string> {
     const previous = this.liveOrder;
     this.liveOrder = order;
+    const reordered = new Set<string>();
     let kept = 0, at = 0;
-    for (; at < order.length; at++) {
-      while (kept < previous.length && !liveIds.has(previous[kept]!)) kept++;
-      if (kept >= previous.length || previous[kept] !== order[at]) break;
-      kept++;
+    // An apply superseded part way left some visuals in its order: every actor takes its place again.
+    if (!this.buildOrderOwed) {
+      for (; at < order.length; at++) {
+        while (kept < previous.length && !liveIds.has(previous[kept]!)) kept++;
+        if (kept >= previous.length || previous[kept] !== order[at]) break;
+        kept++;
+      }
+      if (at >= order.length || kept >= previous.length) return reordered;
     }
-    if (at >= order.length || kept >= previous.length) return;
+    this.buildOrderOwed = true;
     const byId = new Map(sceneData.actors.map((actor) => [actor.id, actor]));
     for (let i = at; i < order.length; i++) {
       const id = order[i]!;
       const actor = byId.get(id);
-      if (this.meshes.has(id) && actor && modelMeshComponentsOf(actor).length === 0) retired.add(id);
+      if (this.meshes.has(id) && actor && modelMeshComponentsOf(actor).length === 0) reordered.add(id);
     }
+    return reordered;
+  }
+
+  /** The actor root and the meshes under it, less its child actors'. */
+  private ownMeshesOfActor(root: Mesh): AbstractMesh[] {
+    const own: AbstractMesh[] = [root];
+    const visit = (node: Node) => {
+      for (const child of node.getChildren(undefined, true)) {
+        if (child instanceof Mesh && this.rootEntries.has(child)) continue;
+        if (child instanceof AbstractMesh) own.push(child);
+        visit(child);
+      }
+    };
+    visit(root);
+    return own;
   }
 
   pendingModelLoadCount(): number {

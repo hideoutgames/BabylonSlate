@@ -9,16 +9,20 @@ Open **Project Settings > Rendering > Post-Processing**. New 3D projects start w
 | Effect | Settings | Description |
 | --- | --- | --- |
 | **Ambient Occlusion** | **Occlusion Radius**, **Occlusion Strength**, **Occlusion Distance**, **Occlusion Resolution Scale**, **Occlusion Samples** | Darkens creases and contact points between PBR surfaces, most of all in shade: a surface in direct light keeps most of its light. |
-| **Real-Time Reflections** | **Reflection Resolution Scale**, **Reflection Steps**, **Reflection Distance**, **Reflection Thickness**, **Reflection Strength** | Reflects visible objects on lit metal and smooth surfaces; unlit surfaces never reflect. It applies in PBR and CEL alike. Environment lighting still covers what is off screen. Built-in water keeps its own [Water Reflections](water.md#water-quality) instead. |
+| **Real-Time Reflections** | **Reflection Resolution Scale**, **Reflection Steps**, **Reflection Distance**, **Reflection Thickness**, **Reflection Strength** | Reflects visible objects on lit surfaces whose Material has **Metallic** above 0 or **Specular** above 0.5; unlit surfaces never reflect. It applies in PBR and CEL alike. Environment lighting still covers what is off screen. Built-in water keeps its own [Water Reflections](water.md#water-quality) instead. |
 | **Volumetric Fog** | See [Sky and Fog](sky-and-fog.md#volumetric-fog) | Fog lit by scene lights. |
 | **Bloom** | **Bloom Threshold** (0.9), **Bloom Weight** (0.15), **Bloom Kernel** (64), **Bloom Scale** (0.5) | Glow around bright surfaces. A new 3D project's glow starts at white (Threshold 1). In CEL and **Display Space** nothing is brighter than white, so a Threshold of 1 or more shows no glow there. |
 | **Vignette** | **Vignette Weight** (1.5), **Vignette Color** (black) | Darkens the frame edges. |
 | **Color Grading** | **LUT Texture** | Remaps final colors through a lookup table. |
 | **FSR Upscaling** | **Render Scale** (0.67), **Sharpness** (0.2) | Renders at a lower resolution, then upscales and sharpens with AMD FSR 1. In Play with Scene Layers on a high-density screen, it upscales to the view's size and the result is stretched to the device's pixels; Scene Layers stay at the device's resolution. Stays off while **Upscaling** is **Pixelated**, even when a scene turns it on. |
 
-Reflections, volumetric fog and [Screen-Space Shadows](shadows.md#screen-space-shadows) share one extra depth pass of the scene, which draws every visible object once more. Ambient occlusion uses that pass when one of them is on; on its own it reads the depth the scene already drew and adds no draws.
+Reflections, volumetric fog and [Screen-Space Shadows](shadows.md#screen-space-shadows) share one extra depth pass. With Screen-Space Shadows, and in the editor's Scene view, it draws every visible object once more. In a game without them it starts from the depth the scene already drew, and draws again only see-through objects and those that can reflect. Ambient occlusion on its own needs no such pass.
+
+Reflections cost nothing until a Material that can reflect has loaded in the scene, and almost nothing while no surface in view reflects. A Material can reflect when its **Metallic** is above 0 or its **Specular** above 0.5, or when either comes from a parameter, a texture or other nodes. A **Metallic** parameter at 0 costs nothing until a script raises it; the reflection then shows at once. The first Material that can reflect to load during Play makes the view prepare its effects again, so load it with the scene where you can.
 
 Ambient occlusion, reflections and volumetric fog are applied to the image together, in one full-screen pass. Reflections show the scene as it was before ambient occlusion darkened it, so a reflected crease or contact is not darkened in the reflection.
+
+In **Scene Linear**, **Bloom** takes its glow from the scene with its fog, before occlusion and reflections: a lamp inside fog glows as dimly as the fog shows it, and a reflection of a bright light adds no glow of its own. In **Display Space** and CEL, Bloom sees the image with all three effects applied.
 
 For **Color Grading**, use a horizontal strip of square slices, such as 256×16 or 1024×32. Open the Texture and set **Usage** to **Color Grading LUT** so it stays uncompressed.
 

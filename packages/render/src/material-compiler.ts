@@ -68,12 +68,14 @@ import {
 } from "./gpu-resource-live";
 import { OwnedPostProcess } from "./owned-post-process";
 import { PostProcessRetirement } from "./post-process-retirement";
-import { createMaterialParameterBindings } from "./material-parameters";
+import { createMaterialParameterBindings, graphParameterStore } from "./material-parameters";
+import { MaterialGraphCopy } from "./material-graph-copy";
 import { syncSceneLighting } from "./scene-lighting";
 import { retainEnvironmentSample } from "./environment-lighting";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
+import { followReflectiveParameters, noteReflectiveMaterial, planCouldReflect, refreshReflection } from "./reflective-materials";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
 import {
   hasInPlaceShadowCutout, hasStaticShadowCutout, registerCacheableShadowMaterial, registerInPlaceShadowCutout, registerStaticShadowCutout,
@@ -95,7 +97,9 @@ import { markBoundedMaterial, markDrawBatchMaterial } from "./draw-batch-world-b
 import { OverlayStyleBlock } from "./overlay-style-block";
 import { SceneFogBlock } from "./scene-fog-block";
 import { createDecalPlumbing } from "./decal-projection-block";
-import { MATERIAL_RECORD_BLOCK, MaterialRecord, MaterialRecordReadBlock, planMaterialRecord, type MaterialRecordValue } from "./material-record";
+import {
+  MATERIAL_RECORD_BLOCK, MaterialRecord, MaterialRecordReadBlock, materialRecordHoldsParameters, planMaterialRecord, setCopyRecord, type MaterialRecordValue,
+} from "./material-record";
 import { LayerMultiplyBlock, MultiplyBlendFactorBlock, MultiplyFactorOutputBlock } from "./multiply-blend-block";
 import { followLayerMultiplyAlphaMode } from "./layer-composite";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS, type HeldThreadBound } from "./stall-deadline";
@@ -437,12 +441,19 @@ export function compileMaterialPlan(
   const material = new NodeMaterial(options.name, scene, {
     shaderLanguage: ShaderLanguage.GLSL,
   });
-  if (auxiliary) material.allowShaderHotSwapping = false;
-  // `plannedStockVertexStage`: its plan's vertex stage is Babylon's own (identity World Position Offset, no custom
-  // blocks), known before the build that `hasStockVertexStage` waits for (`instance-pool.ts` groups by it at once).
-  material.metadata = { boundsPadding: plan.boundsPadding ?? 0, materialDomain: plan.domain, plannedStockVertexStage: cacheableShadowShape };
-  if (!auxiliary && options.overlay) drawsLayer3DWithDepth(material, plan);
-  const configureSurface = () => {
+  /** What the Materials drawing this graph, the built one and its copies, carry before it is built. */
+  const describe = (material: NodeMaterial) => {
+    if (auxiliary) material.allowShaderHotSwapping = false;
+    // `plannedStockVertexStage`: its plan's vertex stage is Babylon's own (identity World Position Offset, no custom
+    // blocks), known before the build that `hasStockVertexStage` waits for (`instance-pool.ts` groups by it at once).
+    material.metadata = { boundsPadding: plan.boundsPadding ?? 0, materialDomain: plan.domain, plannedStockVertexStage: cacheableShadowShape };
+    if (!auxiliary && options.overlay) drawsLayer3DWithDepth(material, plan);
+    if (!auxiliary && planCouldReflect(plan)) noteReflectiveMaterial(material);
+  };
+  describe(material);
+  // CEL and Screen-Space Shadows are HapticLightingBlock's scene-level defines, set from the Scene's settings.
+  const readsSceneLighting = (plan.domain === "surface" || plan.domain === "landscape" || plan.domain === "decal") && !auxiliary && plan.shadingModel !== "unlit";
+  const configureSurface = (material: NodeMaterial) => {
     if (auxiliary) {
       material.backFaceCulling = plan.twoSided !== true;
       material.transparencyMode = Material.MATERIAL_OPAQUE;
@@ -490,8 +501,7 @@ export function compileMaterialPlan(
   const blockNameOf = (operation: MaterialOperation): string => blockNames.get(operation.id)!;
   // A root-level parameter marked Per Instance reads each mesh's value from an instanced attribute. A decal's box
   // carries only the decal's own instance rows, so in the Decal domain it stays a uniform.
-  const isPerInstance = (operation: MaterialOperation) =>
-    operation.source.callPath.length === 0 && plan.domain !== "decal" && isPerInstanceParameter(operation.nodeType, operation.properties);
+  const isPerInstance = (operation: MaterialOperation) => isPerInstanceOperation(plan, operation);
   // Every Material-mode program reads its parameters and hoisted literals from the Material's record
   // (`material-record.ts`); Particle and Post-Process programs, and a plan past the safe record slot limit, keep plain
   // uniforms.
@@ -994,10 +1004,7 @@ export function compileMaterialPlan(
       }
     }
     for (const node of outputNodes) material.addOutputNode(node);
-    if ((plan.domain === "surface" || plan.domain === "landscape" || plan.domain === "decal") && !auxiliary && plan.shadingModel !== "unlit") {
-      // CEL and Screen-Space Shadows are HapticLightingBlock's scene-level defines, set from the Scene's settings.
-      followLightingDefines(material);
-    }
+    if (readsSceneLighting) followLightingDefines(material);
   } catch (error) {
     diagnostics.push({
       code: "material.compile.buildFailed",
@@ -1092,7 +1099,7 @@ export function compileMaterialPlan(
     }
   });
   const buildObserver = material.onBuildObservable.add(() => {
-    configureSurface();
+    configureSurface(material);
     if (ownRebuilds > 0) {
       ownRebuilds--;
       const before = rebuiltFrom.shift();
@@ -1209,17 +1216,21 @@ export function compileMaterialPlan(
   // blocks, and no World Position Offset (which is also how a graph's water waves move them).
   const bounded = (plan.domain === "surface" || plan.domain === "text" || plan.domain === "ui") && plan.cost.customBlocks === 0 &&
     plan.outputFlags.identityWorldPositionOffset;
-  if (bounded) markBoundedMaterial(material);
+  const batches = bounded && (options.overlay || plan.domain === "text" || plan.domain === "ui") && created.every(bindsAsABatchDoes);
   // A Scene Layer Material with the stock vertex stage draws every mesh the same but for its world matrix, its overlay
   // style and Receive Shadows, so its draws may batch, provided nothing else it binds can depend on the mesh. A text's
   // Material binds each glyph's own rectangles, colour and visibility, which a batch of glyphs carries with them. A
   // User Interface Material is a Scene Layer's whether or not it compiles with `overlay`.
-  if (bounded && (options.overlay || plan.domain === "text" || plan.domain === "ui") && created.every(bindsAsABatchDoes))
-    markDrawBatchMaterial(material, plan.domain === "text");
+  const markDraws = (material: NodeMaterial) => {
+    if (bounded) markBoundedMaterial(material);
+    if (batches) markDrawBatchMaterial(material, plan.domain === "text");
+  };
+  markDraws(material);
   // The light block rebinds only its receiver terms.
   const lightingBlocks = created.filter((block): block is HapticLightingBlock => block instanceof HapticLightingBlock);
   const waterBlocks = created.filter((block): block is WaterNodeBlock => block instanceof WaterNodeBlock);
-  if (perMeshBlocks.length > 0 || lightingBlocks.length > 0 || waterBlocks.length > 0 || record) {
+  const bindFrozenDraws = (material: NodeMaterial, record: MaterialRecord | null) => {
+    if (perMeshBlocks.length === 0 && lightingBlocks.length === 0 && waterBlocks.length === 0 && !record) return;
     material.onBindObservable.add((mesh) => {
       // A pool member Babylon draws on its own (`_actAsRegularMesh`, its handedness apart from its source's) binds as
       // itself: an instance carries no bones, morphs or per-mesh text, so it rebinds as a rigid mesh does.
@@ -1237,7 +1248,8 @@ export function compileMaterialPlan(
         if (record && effect.getUniformBuffersNames().includes(MATERIAL_RECORD_BLOCK)) record.bind(effect);
       }
     });
-  }
+  };
+  bindFrozenDraws(material, record);
   // Custom GLSL keeps its own readiness probe; everything else in Material mode may reuse a byte-identical program
   // compiled for another material, whatever its name. Particle and post-process programs share only under one name:
   // Babylon names their Effect after the material and its build id.
@@ -1269,7 +1281,7 @@ export function compileMaterialPlan(
     return fail();
   }
 
-  configureSurface();
+  configureSurface(material);
   noteMaterialBuild(material);
 
   const loadObservers: Array<() => void> = [];
@@ -1297,7 +1309,7 @@ export function compileMaterialPlan(
     ownRebuilds++;
     try {
       material.build();
-      configureSurface();
+      configureSurface(material);
       markCompiledMaterialDirty(material);
     } catch (error) {
       ownRebuilds = 0;
@@ -1349,79 +1361,26 @@ export function compileMaterialPlan(
   attachInstanceParameters(material, instanceParameters);
   const parameters = createMaterialParameterBindings(
     plan,
-    realized,
+    graphParameterStore(realized),
     material,
     options.resolveTexture,
   );
-  const variants = new Map<AuthoredVariantKind, { compiled: CompiledMaterial; references: number }>();
-  const setParameter: CompiledMaterial["setParameter"] = (name, value) => {
-    if (!parameters.setParameter(name, value)) return false;
-    for (const variant of variants.values()) variant.compiled.setParameter(name, value);
-    return true;
-  };
-  const resetParameter: CompiledMaterial["resetParameter"] = (name) => {
-    if (!parameters.resetParameter(name)) return false;
-    const value = parameters.getParameter(name);
-    if (value) for (const variant of variants.values()) variant.compiled.setParameter(name, value);
-    return true;
-  };
-  let registration: AuthoredVariantRegistration | undefined;
-  if ((plan.domain === "surface" || plan.domain === "landscape") && !auxiliary) {
-    const acquireVariant = (kind: AuthoredVariantKind): AuthoredMaterialVariant => {
-      if (disposed) throw new Error("Cannot retain a disposed authored material.");
-      let variant = variants.get(kind);
-      if (!variant) {
-        // A variant that cannot link would never be ready for its pass (outline, capture, shadow, water) while the surface
-        // stays bound, so its failure reaches the owner like the surface's own: the owner retires the generation.
-        const compiled = kind === "water"
-          ? compileMaterialPlan(plan, { ...options, name: `${options.name}:water`, water: true })
-          : compileMaterialPlan(plan, { ...options, name: `${options.name}:${kind}`, surfaceVariant: kind });
-        if (materialCompileFailed(compiled)) throw new Error(compiled.diagnostics.map((entry) => entry.message).join("; "));
-        for (const operation of plan.operations) if (operation.nodeType.startsWith("param.") && operation.source.callPath.length === 0) {
-          const name = String(operation.properties.name ?? "").trim();
-          const value = parameters.getParameter(name);
-          if (value) compiled.setParameter(name, value);
-        }
-        variant = { compiled, references: 0 };
-        variants.set(kind, variant);
-        if (kind === "water") waterVariantBases.set(compiled.material, material);
-      }
-      const retained = variant;
-      retained.references++;
-      let released = false;
-      return { compiled: retained.compiled, release: async () => {
-        if (released) return; released = true;
-        if (--retained.references === 0) {
-          if (variants.get(kind) === retained) variants.delete(kind);
-          await retained.compiled.whenReleased();
-        }
-      } };
-    };
-    const variantRegistration = registration = registerAuthoredVariants(material, acquireVariant);
-    if (plan.domain === "surface" && !options.water) waterVariantFactories.set(material, () => acquireVariant("water"));
-    // Static opaque surfaces retain Babylon's cheap native/cached path. Water never casts, so a water variant needs none.
-    if (!options.water && (!plan.outputFlags.identityWorldPositionOffset || plan.blendMode === "masked"))
-      ensureAuthoredShadowDepthWrapper(material);
-    // A cutout built only from inputs the shadow refresh observes caches its maps as an opaque caster does.
-    if (!options.water && !options.overlay && hasStaticShadowCutout(plan)) registerStaticShadowCutout(material);
-    // Any other one on the mesh's own shape redraws only where its casters stand (`ShadowMapRefresh.trackCascades`).
-    else if (!options.water && !options.overlay && hasInPlaceShadowCutout(plan)) registerInPlaceShadowCutout(material);
-    material.onDisposeObservable.addOnce(() => {
-      waterVariantFactories.delete(material);
-      variantRegistration.unregister();
-    });
-  }
+  const surface = registerSurfaceVariants(material, plan, options, parameters, (kind) => {
+    // A variant that cannot link would never be ready for its pass (outline, capture, shadow, water) while the surface
+    // stays bound, so its failure reaches the owner like the surface's own: the owner retires the generation.
+    const compiled = kind === "water"
+      ? compileMaterialPlan(plan, { ...options, name: `${options.name}:water`, water: true })
+      : compileMaterialPlan(plan, { ...options, name: `${options.name}:${kind}`, surfaceVariant: kind });
+    if (materialCompileFailed(compiled)) throw new Error(compiled.diagnostics.map((entry) => entry.message).join("; "));
+    return { compiled, release: () => compiled.whenReleased() };
+  });
   // The NodeMaterial stays quarantined until every owned compile-time pass
   // confirms actual native release; a release failure keeps it alive.
   let released: Promise<void> | null = null;
   const disposeCompiled = () => {
     if (disposed) return;
     disposed = true;
-    waterVariantFactories.delete(material);
-    // A water mesh still holding this generation's water variant (its library entry retired without a successor)
-    // falls back as a mesh holding the retired generation does; its holder's release finds the variant disposed.
-    variants.get("water")?.compiled.dispose();
-    registration?.unregister();
+    surface.dispose();
     finishShaderCheck();
     if (buildState === "pending") {
       buildState = "failed";
@@ -1445,19 +1404,264 @@ export function compileMaterialPlan(
       });
     }
   };
-  return {
+  const compiled: CompiledMaterial = {
     ok: true,
     material,
     ready,
     get buildState() { return buildState; },
-    setParameter,
+    setParameter: surface.setParameter,
     getParameter: parameters.getParameter,
-    resetParameter,
+    resetParameter: surface.resetParameter,
     dispose: disposeCompiled,
     whenReleased: () => {
       disposeCompiled();
-      return Promise.all([released, registration?.shadowReleased()]).then(() => {});
+      return Promise.all([released, surface.shadowReleased()]).then(() => {});
     },
+  };
+  if (sharesMaterialGraph(plan)) materialGraphs.set(compiled, {
+    plan, options, realized, record, instanceParameters, reportLinkFailure,
+    cacheableShadowShape,
+    describe,
+    dress: (copy, copyRecord) => {
+      markDraws(copy);
+      if (readsSceneLighting) followLightingDefines(copy);
+      bindFrozenDraws(copy, copyRecord);
+    },
+    configureSurface,
+  });
+  return compiled;
+}
+
+/** What a compiled Material lends the Materials that draw its graph (`copyCompiledMaterial`). */
+interface MaterialGraph {
+  readonly plan: MaterialBuildPlan;
+  readonly options: CompileMaterialOptions;
+  readonly realized: ReadonlyMap<string, BlockRealization>;
+  readonly record: MaterialRecord | null;
+  readonly instanceParameters: ReadonlyArray<InstanceParameter & { value: MaterialParameterValue }>;
+  readonly cacheableShadowShape: boolean;
+  /** Reports a program of the graph that cannot link to its owner, once. */
+  readonly reportLinkFailure: (effect: Effect | null, errors: string) => void;
+  /** Gives a Material drawing the graph its metadata and the predicates its blending asks. */
+  readonly describe: (material: NodeMaterial) => void;
+  /** Marks and observes a copy as the compiler does the Material it built. */
+  readonly dress: (copy: NodeMaterial, record: MaterialRecord | null) => void;
+  /** Gives a Material drawing the graph the plan's blend, culling and depth state. */
+  readonly configureSurface: (material: NodeMaterial) => void;
+}
+const materialGraphs = new WeakMap<CompiledMaterial, MaterialGraph>();
+
+/**
+ * Whether Materials of `plan` that differ only in parameter values can draw one built graph (`copyCompiledMaterial`):
+ * a Material-mode plan whose values all sit in its record or in per-instance attributes. A plan past the record's size
+ * holds them in its blocks, and a Particle or Post-Process pass takes its shader from the Material itself.
+ */
+export function sharesMaterialGraph(plan: MaterialBuildPlan): boolean {
+  return plan.domain !== "particle" && plan.domain !== "postProcess" && materialRecordHoldsParameters(plan, (operation) => isPerInstanceOperation(plan, operation));
+}
+
+/** A root-level parameter marked Per Instance; a decal's box carries only the decal's own instance rows, so there it stays a value. */
+function isPerInstanceOperation(plan: MaterialBuildPlan, operation: MaterialOperation): boolean {
+  return operation.source.callPath.length === 0 && plan.domain !== "decal" && isPerInstanceParameter(operation.nodeType, operation.properties);
+}
+
+interface CopyMaterialOptions {
+  name: string;
+  resolveTexture?: CompileMaterialOptions["resolveTexture"];
+  /** The graph's program failed to link after `ready` accepted it (`CompileMaterialOptions.onLinkError` of its owner). */
+  onLinkError?: CompileMaterialOptions["onLinkError"];
+  /** Runs once the copy, and every pass variant of it, no longer draws the graph. */
+  onReleased?: () => void;
+}
+
+/**
+ * A Material of its own that draws `source`'s built graph: blocks, shader code and programs are `source`'s, the
+ * parameter values, per-instance defaults, render state and pass variants are the copy's, and the values start as the
+ * plan's. `source` must outlive its copies; nothing should set its parameters. Null when `source` cannot be shared
+ * (`sharesMaterialGraph`).
+ */
+export function copyCompiledMaterial(source: CompiledMaterial, options: CopyMaterialOptions): CompiledMaterial | null {
+  const graph = materialGraphs.get(source);
+  if (!graph) return null;
+  const { plan, realized } = graph;
+  const built = source.material;
+  const { scene } = graph.options;
+  const material = new MaterialGraphCopy(options.name, scene, built);
+  graph.describe(material);
+  const record = graph.record?.copy() ?? null;
+  if (record) setCopyRecord(material, record);
+  // Babylon asks the Material that requests an Effect; the graph's owner tells every copy (`onLinkError`).
+  material.onError = (effect, errors) => { graph.reportLinkFailure(effect, errors); };
+  if (options.onLinkError) linkFailureOwners.set(material, (errors) => graph.reportLinkFailure(null, errors));
+  graph.dress(material, record);
+  graph.configureSurface(material);
+
+  let disposed = false;
+  let settle: ((errors: readonly MaterialDiagnostic[]) => void) | undefined;
+  const ready = source.buildState === "pending"
+    ? new Promise<readonly MaterialDiagnostic[]>((resolve) => { settle = resolve; void source.ready.then(resolve); })
+    : source.ready;
+  materialBuilds.set(material, ready);
+  const registerShadowShape = () => { if (graph.cacheableShadowShape && source.buildState === "ready") registerCacheableShadowMaterial(material); };
+  registerShadowShape();
+  let builtOnce = nodeMaterialBuilt(built);
+  const rebuilt = built.onBuildObservable.add(() => {
+    graph.configureSurface(material);
+    registerShadowShape();
+    if (!builtOnce) {
+      // Nothing drew before the first build: no mesh has defines to start over, and many copies share the graph.
+      builtOnce = true;
+      material.onBuildObservable.notifyObservers(material);
+      return;
+    }
+    // A rebuild for a texture that arrived: as Babylon does for the Material it built, the defines of what the copy
+    // draws start over.
+    for (const mesh of scene.meshes) for (const subMesh of mesh.subMeshes ?? []) {
+      if (subMesh.getMaterial() !== material || !subMesh.materialDefines) continue;
+      subMesh.materialDefines.markAllAsDirty();
+      subMesh.materialDefines.reset();
+    }
+    markCompiledMaterialDirty(material);
+    material.onBuildObservable.notifyObservers(material);
+  });
+
+  attachInstanceParameters(material, graph.instanceParameters);
+  const recordRead = (operation: MaterialOperation): MaterialRecordReadBlock | null => {
+    const block = realized.get(operation.id)?.blocks[0];
+    return block instanceof MaterialRecordReadBlock ? block : null;
+  };
+  const parameters = createMaterialParameterBindings(plan, {
+    read: (operation) => recordRead(operation)?.valueIn(material),
+    write: (operation, value) => { if (record) recordRead(operation)?.writeTo(record, value); },
+    texture: (operation) => {
+      const block = realized.get(operation.id)?.outputs.out?.ownerBlock;
+      return block ? material.textureOf(block) : null;
+    },
+  }, material, options.resolveTexture);
+  const surface = registerSurfaceVariants(material, plan, graph.options, parameters, (kind) => {
+    // The pass program's graph is shared too: `source`'s own variant lends it for as long as the copy's draws.
+    const lent = kind === "water" ? acquireWaterVariant(built) : acquireAuthoredMaterialVariant(built, kind);
+    const compiled = lent && copyCompiledMaterial(lent.compiled, { name: `${options.name}:${kind}`, resolveTexture: options.resolveTexture, onLinkError: options.onLinkError });
+    if (!compiled) throw new Error("A copy's pass variant has no graph to draw.");
+    return { compiled, release: async () => { await compiled.whenReleased(); await lent.release(); } };
+  });
+
+  let released: Promise<void> | undefined;
+  const disposeCopy = () => {
+    if (disposed) return;
+    disposed = true;
+    settle?.([{ code: "material.compile.cancelled", message: "Material build was cancelled", severity: "error" }]);
+    built.onBuildObservable.remove(rebuilt);
+    surface.dispose();
+    parameters.dispose();
+    if (!isDisposedNodeMaterial(material, scene)) material.dispose(false, false);
+    record?.dispose();
+    released = surface.drained().then(() => options.onReleased?.());
+  };
+  // A Material disposed directly (Babylon's own teardown, a mesh disposed with its materials) leaves the graph too.
+  material.onDisposeObservable.addOnce(disposeCopy);
+  return {
+    ok: true,
+    material,
+    ready,
+    get buildState() { return disposed ? "failed" : source.buildState; },
+    setParameter: surface.setParameter,
+    getParameter: parameters.getParameter,
+    resetParameter: surface.resetParameter,
+    dispose: disposeCopy,
+    whenReleased: () => { disposeCopy(); return released!; },
+  };
+}
+
+type ParameterBindings = ReturnType<typeof createMaterialParameterBindings>;
+
+/**
+ * The pass and water variants of a Surface or Landscape Material (none for any other domain or for a variant itself),
+ * made by `make` on first use, shared and counted, and its parameter writes, which reach the variants made.
+ */
+function registerSurfaceVariants(
+  material: NodeMaterial, plan: MaterialBuildPlan, options: Pick<CompileMaterialOptions, "surfaceVariant" | "water" | "overlay">,
+  parameters: ParameterBindings, make: (kind: AuthoredVariantKind) => AuthoredMaterialVariant,
+) {
+  const variants = new Map<AuthoredVariantKind, { made: AuthoredMaterialVariant; references: number }>();
+  /** Variants whose last holder let go and which have not confirmed their release. */
+  let releasing = 0;
+  let noteDrained: (() => void) | undefined;
+  let disposed = false;
+  let registration: AuthoredVariantRegistration | undefined;
+  const auxiliary = options.surfaceVariant !== undefined;
+  followReflectiveParameters(material, plan, parameters.getParameter);
+  if ((plan.domain === "surface" || plan.domain === "landscape") && !auxiliary) {
+    const acquireVariant = (kind: AuthoredVariantKind): AuthoredMaterialVariant => {
+      if (disposed) throw new Error("Cannot retain a disposed authored material.");
+      let variant = variants.get(kind);
+      if (!variant) {
+        const made = make(kind);
+        for (const operation of plan.operations) if (operation.nodeType.startsWith("param.") && operation.source.callPath.length === 0) {
+          const name = String(operation.properties.name ?? "").trim();
+          const value = parameters.getParameter(name);
+          if (value) made.compiled.setParameter(name, value);
+        }
+        variant = { made, references: 0 };
+        variants.set(kind, variant);
+        if (kind === "water") waterVariantBases.set(made.compiled.material, material);
+      }
+      const retained = variant;
+      retained.references++;
+      let released = false;
+      return { compiled: retained.made.compiled, release: async () => {
+        if (released) return; released = true;
+        if (--retained.references === 0) {
+          if (variants.get(kind) === retained) variants.delete(kind);
+          releasing += 1;
+          try {
+            await retained.made.release();
+          } finally {
+            releasing -= 1;
+            if (variants.size === 0 && releasing === 0) noteDrained?.();
+          }
+        }
+      } };
+    };
+    const variantRegistration = registration = registerAuthoredVariants(material, acquireVariant);
+    if (plan.domain === "surface" && !options.water) waterVariantFactories.set(material, () => acquireVariant("water"));
+    // Static opaque surfaces retain Babylon's cheap native/cached path. Water never casts, so a water variant needs none.
+    if (!options.water && (!plan.outputFlags.identityWorldPositionOffset || plan.blendMode === "masked"))
+      ensureAuthoredShadowDepthWrapper(material);
+    // A cutout built only from inputs the shadow refresh observes caches its maps as an opaque caster does.
+    if (!options.water && !options.overlay && hasStaticShadowCutout(plan)) registerStaticShadowCutout(material);
+    // Any other one on the mesh's own shape redraws only where its casters stand (`ShadowMapRefresh.trackCascades`).
+    else if (!options.water && !options.overlay && hasInPlaceShadowCutout(plan)) registerInPlaceShadowCutout(material);
+    material.onDisposeObservable.addOnce(() => {
+      waterVariantFactories.delete(material);
+      variantRegistration.unregister();
+    });
+  }
+  return {
+    setParameter: (name: string, value: MaterialParameterValue): boolean => {
+      if (!parameters.setParameter(name, value)) return false;
+      refreshReflection(material);
+      for (const { made } of variants.values()) made.compiled.setParameter(name, value);
+      return true;
+    },
+    resetParameter: (name: string): boolean => {
+      if (!parameters.resetParameter(name)) return false;
+      refreshReflection(material);
+      const value = parameters.getParameter(name);
+      if (value) for (const { made } of variants.values()) made.compiled.setParameter(name, value);
+      return true;
+    },
+    dispose: () => {
+      disposed = true;
+      waterVariantFactories.delete(material);
+      // A water mesh still holding this generation's water variant (its library entry retired without a successor)
+      // falls back as a mesh holding the retired generation does; its holder's release finds the variant disposed.
+      variants.get("water")?.made.compiled.dispose();
+      registration?.unregister();
+    },
+    shadowReleased: () => registration?.shadowReleased() ?? Promise.resolve(),
+    /** Settles once no pass holds a variant and each has confirmed its release. Call after `dispose`. */
+    drained: () => variants.size === 0 && releasing === 0 ? Promise.resolve() : new Promise<void>((resolve) => { noteDrained = resolve; }),
   };
 }
 

@@ -25,8 +25,9 @@ import "@babylonjs/core/Shaders/shadowMap.fragment";
 import "@babylonjs/core/Shaders/shadowMap.vertex";
 import { beginManagedRenderAllocation, type ManagedRenderLease } from "./managed-render-resources";
 import { hasMeshLatticeDeformer } from "./lattice-deformer-binding";
-import { isAutoLodMaster } from "./model-lod";
+import { autoLodLevelMesh, isAutoLodMaster } from "./model-lod";
 import { retireOwnedEffect } from "./owned-effect-retirement";
+import { NodeTable } from "./node-table";
 import { isSmoothNormalShadowCaster } from "./shadow-bias";
 import type { CasterChanges } from "./shadow-caster-list";
 
@@ -52,8 +53,11 @@ import type { CasterChanges } from "./shadow-caster-list";
  * The rows a frame's maps read are written and uploaded before its first map binds its target (`prepareFrame`), so no
  * upload lands inside a render pass after a draw sampled the texture (a driver may end the pass to blit it).
  *
- * Everything else keeps Babylon's path: skinned, morphed and cut-out casters, thin instances, levels of detail and a
- * Material with its own depth variant.
+ * An automatic level of detail is an index list over its master's vertices: a caster drawing one is retained at the level
+ * the walk found (`RetainedCasterState.level`), whose indices join the shared buffer beside its master's.
+ *
+ * Everything else keeps Babylon's path: skinned, morphed and cut-out casters, thin instances, any other levels of detail
+ * and a Material with its own depth variant.
  */
 
 const VERTEX = "hapticRetainedShadow";
@@ -133,9 +137,11 @@ export function setRetainedShadowCasters(scene: Scene, enabled: boolean): void {
  * What the scheduler's walk found of a caster. `world` is the world matrix the walk computed, which a walked frame's
  * layers read in place of asking the mesh again (Babylon re-checks a world matrix once per render id, and every map
  * layer is one); absent where the scheduler gives none. `cutout`: a safe caster whose Material's own depth variant cuts
- * its shadow (a static cutout), which the shared buffer's plain depth cannot draw.
+ * its shadow (a static cutout), which the shared buffer's plain depth cannot draw. `drawRevision` stays while the caster
+ * only moves, so its entry is then not described again; `shown`: enabled and visible, which need not be asked again.
+ * `level`: the automatic level of detail it draws (`peekAutoLodLevel`), full detail where the scheduler gives none.
  */
-export type RetainedCasterState = { readonly revision: number; readonly safe: boolean; readonly cutout?: boolean; readonly world?: Matrix | null };
+export type RetainedCasterState = { readonly level?: number; readonly revision: number; readonly drawRevision?: number; readonly shown?: boolean; readonly safe: boolean; readonly cutout?: boolean; readonly world?: Matrix | null };
 
 type GeometryRange = {
   geometry: Geometry;
@@ -146,6 +152,8 @@ type GeometryRange = {
   indexData: Nullable<IndicesArray>;
   positionData: FloatArray;
   normalData: Nullable<FloatArray>;
+  /** A level of detail's: the range of its master, whose vertices its indices name; it holds none of its own. */
+  shares: GeometryRange | null;
   vertexBase: number;
   vertexCount: number;
   indexBase: number;
@@ -158,6 +166,8 @@ type GeometryRange = {
 type Draw = { slot: number; part: SubMesh };
 
 type Caster = {
+  /** Whose entry it is (`entryOf`). */
+  readonly mesh: AbstractMesh;
   /** The walked frame that last asked the entry (`RetainedShadowCasters.beginFrame`), and whether its layers list it. */
   seen: number;
   listed: boolean;
@@ -165,7 +175,11 @@ type Caster = {
   resolved: boolean;
   /** The scheduler's revision and the source's count of levels of detail this entry describes; -1 before the first. */
   revision: number;
+  /** The scheduler's `drawRevision` it was described at; -1 where the scheduler gives none. */
+  drawRevision: number;
   levels: number;
+  /** The automatic level of detail its draws are of. */
+  level: number;
   /** The mesh an instance draws; null for a mesh of its own. */
   source: Mesh | null;
   /** Held while the entry has draws, and while it is parked without them (so a caster that fades keeps its geometry). */
@@ -246,6 +260,8 @@ export class RetainedShadowCasters {
   private readonly engine: ThinEngine;
   private readonly state: (mesh: AbstractMesh) => RetainedCasterState | undefined;
   private readonly casters = new Map<AbstractMesh, Caster>();
+  /** The same entries, for every map layer to ask of each caster it lists, and the frame of each that moved. */
+  private readonly entries = new NodeTable<Caster>();
   /** Indexed geometries' ranges, and those of geometries a mesh draws without indices (its vertices in order). */
   private readonly geometries = new Map<Geometry, GeometryRange>();
   private readonly unindexed = new Map<Geometry, GeometryRange>();
@@ -305,9 +321,10 @@ export class RetainedShadowCasters {
   /** Where the rotating share stands (`prepareFrame`). */
   private checking: IterableIterator<AbstractMesh> | null = null;
   private readonly sourceLodCounts = new Map<Mesh, number>();
-  private readonly resolveChanged = (mesh: AbstractMesh): void => {
-    if (!this.casters.has(mesh)) return;
-    this.resolve(mesh, this.prepared);
+  /** The source `describe` last counted there: a batch's casters come in runs, and count it once. */
+  private countedSource: Mesh | null = null;
+  private readonly resolveChanged = (mesh: AbstractMesh, _removed: boolean, state?: RetainedCasterState): void => {
+    if (this.entryOf(mesh)) this.resolve(mesh, this.prepared, state);
   };
   private readonly frameEnd: Nullable<Observer<Scene>>;
   private refused = false;
@@ -387,6 +404,7 @@ export class RetainedShadowCasters {
       for (const [source, count] of this.sourceLodCounts) {
         if (source.isDisposed()) {
           this.sourceLodCounts.delete(source);
+          this.countedSource = null;
           continue;
         }
         if (source.getLODLevels().length !== count) {
@@ -400,6 +418,7 @@ export class RetainedShadowCasters {
     }
     if (!incremental) {
       this.sourceLodCounts.clear();
+      this.countedSource = null;
       for (const [mesh, caster] of this.casters)
         if (caster.seen !== frame || (caster.listed && caster.stamp !== this.stamp)) this.resolve(mesh, frame);
     }
@@ -417,6 +436,11 @@ export class RetainedShadowCasters {
     this.preparedKept = !!changes;
     if (changes) this.preparedCursor = changes.changeCursor();
     this.upload();
+  }
+
+  private entryOf(mesh: AbstractMesh): Caster | undefined {
+    const entry = this.entries.get(mesh);
+    return entry?.mesh === mesh ? entry : undefined;
   }
 
   /** The walked frame (`beginFrame`) while the Scene's frame it began in lasts, else 0. */
@@ -438,17 +462,17 @@ export class RetainedShadowCasters {
    * Describes `mesh` for walked frame `frame` (0 outside one) and writes its rows where they changed. Its entry when a
    * layer may list it now, else null; either way its entry remembers the answer for the frame's other layers.
    */
-  private resolve(mesh: AbstractMesh, frame: number): Caster | null {
-    const caster = this.describe(mesh);
+  private resolve(mesh: AbstractMesh, frame: number, state = this.state(mesh)): Caster | null {
+    const caster = state ? this.describe(mesh, state) : null;
     // Babylon's own list draws nothing of a hidden mesh: left in it, the mesh stays undrawn.
-    const listed = !!caster && mesh.isEnabled() && mesh.isVisible && !mesh.isBlocked;
+    const listed = !!caster && ((frame && state!.shown) || (mesh.isEnabled() && mesh.isVisible)) && !mesh.isBlocked;
     if (listed) {
-      const world = (frame ? this.state(mesh)?.world : null) ?? mesh.getWorldMatrix();
+      const world = (frame ? state!.world : null) ?? mesh.getWorldMatrix();
       if (world !== caster.world || world.updateFlag !== caster.worldFlag || caster.stamp !== this.stamp || this.unevenFor(mesh, caster) !== caster.uneven)
         this.writeWorld(mesh, caster, world);
     }
     // A caster that cannot be retained keeps its entry, without draws.
-    const entry = caster ?? this.casters.get(mesh);
+    const entry = caster ?? this.entryOf(mesh);
     if (entry) {
       entry.seen = frame;
       entry.listed = listed;
@@ -480,7 +504,7 @@ export class RetainedShadowCasters {
     if (!layer) return false;
     // A frame's layers ask the same casters: what the first found of one (or `prepareFrame`) holds for the others.
     const frame = this.walkedFrame();
-    let caster = frame ? this.casters.get(mesh) ?? null : null;
+    let caster = frame ? this.entryOf(mesh) ?? null : null;
     if (
       !caster ||
       !(caster.seen === frame || (this.prepared === frame && this.preparedStamp === this.stamp && caster.resolved)) ||
@@ -490,8 +514,9 @@ export class RetainedShadowCasters {
       if (!caster) return false;
     } else if (!caster.listed) return false;
     const group = caster.group;
-    // A mesh of several parts leaves out those outside the map; an instance's parts carry its source's boxes.
-    const planes = caster.draws.length > 1 && !caster.source ? layer.planes : null;
+    // A mesh of several parts leaves out those outside the map; an instance's parts carry its source's boxes, and a
+    // level's follow only a camera that draws it.
+    const planes = caster.draws.length > 1 && !caster.source && !caster.level ? layer.planes : null;
     for (const draw of caster.draws) {
       if (planes && outside(draw.part, planes)) continue;
       let slots = layer.slots[group]!;
@@ -598,6 +623,7 @@ export class RetainedShadowCasters {
     const caster = this.casters.get(mesh);
     if (!caster) return;
     this.casters.delete(mesh);
+    this.entries.set(mesh, undefined);
     this.freeDraws(caster);
     if (caster.range) this.leave(caster.range);
     caster.range = null;
@@ -627,8 +653,10 @@ export class RetainedShadowCasters {
     this.current = null;
     this.engine.onContextRestoredObservable.remove(this.restored);
     this.scene.onAfterRenderObservable.remove(this.frameEnd);
+    this.entries.clear();
     this.casters.clear();
     this.sourceLodCounts.clear();
+    this.countedSource = null;
     this.changes = null;
     this.preparedKept = false;
     this.geometries.clear();
@@ -642,38 +670,51 @@ export class RetainedShadowCasters {
   /**
    * `mesh`'s entry when its draws can be retained, described again only when the scheduler saw it change. Retained:
    * a rigid mesh, or an instance of one, with static geometry held on the CPU, one opaque Material with the stock
-   * vertex stage (the scheduler's safe caster), triangles, no levels of detail, no lattice cage and the map's own
-   * normal bias.
+   * vertex stage (the scheduler's safe caster), triangles, no levels of detail but automatic ones, no lattice cage and
+   * the map's own normal bias.
    */
-  private describe(mesh: AbstractMesh): Caster | null {
-    const state = this.state(mesh);
-    if (!state) return null;
+  private describe(mesh: AbstractMesh, state: RetainedCasterState): Caster | null {
     const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
     // Levels of detail can arrive without the scheduler's revision moving (an automatic level mirrors its master).
     const levels = source instanceof Mesh ? source.getLODLevels().length : 0;
-    if (source instanceof Mesh) this.sourceLodCounts.set(source, levels);
-    let caster = this.casters.get(mesh);
-    if (caster && caster.revision === state.revision && caster.levels === levels) return caster.draws.length ? caster : null;
+    if (source instanceof Mesh && source !== this.countedSource) {
+      this.sourceLodCounts.set(source, levels);
+      this.countedSource = source;
+    }
+    const levelled = levels > 0 && isAutoLodMaster(source);
+    const level = levelled ? state.level ?? 0 : 0;
+    let caster = this.entryOf(mesh);
+    // A caster that only moved draws what it drew: its rows alone change (`writeWorld`).
+    if (caster && caster.levels === levels && caster.level === level && caster.draws.length && caster.drawRevision !== -1 && caster.drawRevision === state.drawRevision) {
+      caster.revision = state.revision;
+      return caster;
+    }
+    if (caster && caster.revision === state.revision && caster.levels === levels && caster.level === level) return caster.draws.length ? caster : null;
     if (!caster) {
       caster = {
-        seen: 0, listed: false, resolved: false, revision: -1, levels: 0, source: null, range: null, draws: [], world: null, worldFlag: -1, stamp: -1, inOrder: false, culling: 0, side: 0,
+        mesh, seen: 0, listed: false, resolved: false, revision: -1, drawRevision: -1, levels: 0, level: 0, source: null, range: null, draws: [], world: null, worldFlag: -1, stamp: -1, inOrder: false, culling: 0, side: 0,
         group: 0, uneven: false,
       };
       this.casters.set(mesh, caster);
+      this.entries.set(mesh, caster);
     }
     caster.revision = state.revision;
+    caster.drawRevision = state.drawRevision ?? -1;
     caster.levels = levels;
+    caster.level = level;
     const geometry = source instanceof Mesh ? source.geometry : null;
     const material = mesh.material ?? this.scene.defaultMaterial;
-    const parts = source.subMeshes;
+    const drawn = level ? autoLodLevelMesh(source, level) : undefined;
+    const parts = (drawn ?? source).subMeshes;
     // A caged caster can be safe (its cage is tracked), but the shared buffer draws its undeformed geometry: the cage's
     // depth is drawn by its Material's lattice wrapper. A cage's arrival or departure moves the caster's revision.
-    const retainable = state.safe && !state.cutout && source instanceof Mesh && !!geometry && !!parts?.length && !levels && !isAutoLodMaster(source) &&
+    const retainable = state.safe && !state.cutout && source instanceof Mesh && !!geometry && !!parts?.length && (!levels || levelled) &&
       !hasMeshLatticeDeformer(mesh) && !hasMeshLatticeDeformer(source) &&
       !source.hasThinInstances && source.overrideRenderingFillMode === null &&
       material.fillMode === Material.TriangleFillMode && !isSmoothNormalShadowCaster(mesh) && !isSmoothNormalShadowCaster(source);
     const inOrder = retainable && (source as Mesh).isUnIndexed;
-    const range = retainable ? this.rangeFor(geometry, inOrder) : null;
+    const range = !retainable ? null
+      : drawn && drawn !== source ? this.levelRangeFor(drawn.geometry, geometry) : this.rangeFor(geometry, inOrder);
     if (!range) {
       // Parked: without draws, and with the range it had, which a caster that only fades soon uses again. A range its
       // geometry has left is freed.
@@ -740,7 +781,9 @@ export class RetainedShadowCasters {
       (range.inOrder ? this.unindexed : this.geometries).delete(range.geometry);
       range.mapped = false;
     }
-    if (this.live.delete(range)) this.wasted += range.vertexCount + range.indexCount;
+    if (!this.live.delete(range)) return;
+    this.wasted += range.vertexCount + range.indexCount;
+    if (range.shares) this.leave(range.shares);
   }
 
   /** A free row of the data texture, or -1 when the rendering budget has no room for another. */
@@ -819,18 +862,51 @@ export class RetainedShadowCasters {
     if (!vertexCount || (normalData && normalData.length < vertexCount * 3)) return null;
     const indexCount = indexData ? indexData.length : vertexCount;
     if (indexData) for (let index = 0; index < indexCount; index += 1) if (indexData[index]! >= vertexCount) return null;
+    return this.place({
+      geometry, inOrder, buffer, indexData, positionData, normalData, shares: null, vertexBase: 0, vertexCount, indexBase: 0, indexCount,
+      users: 0, mapped: true,
+    });
+  }
+
+  /**
+   * The place in the shared indices of `geometry`, a level of detail of `master`'s (`attachModelLods`): an index list
+   * over `master`'s vertices, which it draws from `master`'s range. Null as `rangeFor`.
+   */
+  private levelRangeFor(geometry: Nullable<Geometry>, master: Geometry): GeometryRange | null {
+    const shares = this.rangeFor(master, false);
+    const indexData = geometry?.getIndices();
+    if (!shares || !geometry || !indexData?.length) return null;
+    const held = this.geometries.get(geometry);
+    if (held && held.shares === shares && held.indexData === indexData) return held;
+    if (held) {
+      this.geometries.delete(geometry);
+      held.mapped = false;
+      if (held.users <= 0) this.retire(held);
+    }
+    const indexCount = indexData.length;
+    for (let index = 0; index < indexCount; index += 1) if (indexData[index]! >= shares.vertexCount) return null;
+    // Held first: packing keeps only the ranges in use.
+    shares.users += 1;
+    const range = this.place({
+      geometry, inOrder: false, buffer: shares.buffer, indexData, positionData: shares.positionData, normalData: shares.normalData, shares,
+      vertexBase: 0, vertexCount: 0, indexBase: 0, indexCount, users: 0, mapped: true,
+    });
+    if (!range) this.leave(shares);
+    return range;
+  }
+
+  /** Gives `range` its place at the end of the shared buffers and writes it; null when the rendering budget has no room. */
+  private place(range: GeometryRange): GeometryRange | null {
     if (this.wasted > PACK_FLOOR && this.wasted > (this.vertices + this.indexCount) / 2) this.pack();
-    const vertices = this.vertices + vertexCount, indices = this.indexCount + indexCount;
+    const vertices = this.vertices + range.vertexCount, indices = this.indexCount + range.indexCount;
     if ((!this.gpu || vertices > this.gpu.vertexCapacity || indices > this.gpu.indexCapacity) &&
       !this.allocate(room(vertices, FIRST_VERTICES), room(indices, FIRST_INDICES))) return null;
-    const range: GeometryRange = {
-      geometry, inOrder, buffer, indexData, positionData, normalData, vertexBase: this.vertices, vertexCount, indexBase: this.indexCount, indexCount,
-      users: 0, mapped: true,
-    };
+    range.vertexBase = this.vertices;
+    range.indexBase = this.indexCount;
     this.vertices = vertices;
     this.indexCount = indices;
     this.live.add(range);
-    ranges.set(geometry, range);
+    (range.inOrder ? this.unindexed : this.geometries).set(range.geometry, range);
     this.write(range);
     return range;
   }
@@ -900,6 +976,20 @@ export class RetainedShadowCasters {
     const gpu = this.gpu;
     if (!gpu) return;
     const engine = this.engine, gl = engine._gl, internals = engine as unknown as EngineInternals;
+    if (!range.shares) this.writeVertices(gpu, range);
+    const scratch = this.scratch = grown(this.scratch, range.indexCount);
+    const indexData = range.indexData, base = (range.shares ?? range).vertexBase;
+    for (let index = 0; index < range.indexCount; index += 1) scratch[index] = (indexData ? indexData[index]! : index) + base;
+    // A draw recorded earlier in the frame left Babylon's record at these indices, which only its vertex array binds:
+    // cleared first, or a geometry met by a later cascade binds nothing and is never written.
+    internals._resetIndexBufferBinding();
+    internals.bindIndexBuffer(gpu.indices);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, range.indexBase * 4, scratch, 0, range.indexCount);
+    internals._resetIndexBufferBinding();
+  }
+
+  private writeVertices(gpu: Gpu, range: GeometryRange): void {
+    const engine = this.engine, gl = engine._gl;
     const floats = range.vertexCount * 3;
     const positions = range.positionData instanceof Float32Array ? range.positionData : new Float32Array(range.positionData);
     // A mesh without normals reads zeros: its row says so, and no bias moves it.
@@ -908,16 +998,7 @@ export class RetainedShadowCasters {
     gl.bufferSubData(gl.ARRAY_BUFFER, range.vertexBase * 12, positions, 0, floats);
     engine.bindArrayBuffer(gpu.normals.getBuffer());
     gl.bufferSubData(gl.ARRAY_BUFFER, range.vertexBase * 12, normals, 0, floats);
-    internals._resetVertexBufferBinding();
-    const scratch = this.scratch = grown(this.scratch, range.indexCount);
-    const indexData = range.indexData, base = range.vertexBase;
-    for (let index = 0; index < range.indexCount; index += 1) scratch[index] = (indexData ? indexData[index]! : index) + base;
-    // A draw recorded earlier in the frame left Babylon's record at these indices, which only its vertex array binds:
-    // cleared first, or a geometry met by a later cascade binds nothing and is never written.
-    internals._resetIndexBufferBinding();
-    internals.bindIndexBuffer(gpu.indices);
-    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, range.indexBase * 4, scratch, 0, range.indexCount);
-    internals._resetIndexBufferBinding();
+    (engine as unknown as EngineInternals)._resetVertexBufferBinding();
   }
 
   /** Whether Babylon's draw of `mesh` takes its normals through the inverse transpose of its matrix. */
@@ -943,7 +1024,7 @@ export class RetainedShadowCasters {
     const m = world.m, rows = this.rows;
     for (const draw of caster.draws) {
       const at = draw.slot * TEXELS * 4;
-      rows.set(m, at);
+      for (let value = 0; value < 16; value += 1) rows[at + value] = m[value]!;
       // Subtracted before the value narrows to 32 bits, as Babylon's own upload of a world matrix does.
       rows[at + 12] = m[12]! - this.originX;
       rows[at + 13] = m[13]! - this.originY;
@@ -1011,11 +1092,12 @@ export class RetainedShadowCasters {
     this.frame = 0;
     this.preparedKept = false;
     this.sourceLodCounts.clear();
+    this.countedSource = null;
     // Every caster describes itself again, into buffers and a texture built for the context there is now.
     for (const caster of this.casters.values()) {
       caster.draws.length = 0;
       caster.range = null;
-      caster.revision = -1;
+      caster.revision = caster.drawRevision = -1;
       caster.resolved = false;
     }
     this.geometries.clear();

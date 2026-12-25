@@ -10,6 +10,7 @@ import {
   shouldCompressTexture,
   stubEncodeKtx2,
   textureEncodeChunkId,
+  textureEncodeCost,
   textureEncodePadding,
   textureEncodeSize,
   type TextureEncodeSettings,
@@ -30,6 +31,26 @@ describe("texture compression policy", () => {
     expect(shouldCompressTexture("font")).toBe(false);
     expect(shouldCompressTexture("skybox")).toBe(false);
     expect(shouldCompressTexture("particle")).toBe(true);
+  });
+
+  it("gives an encode time and memory by the pixels it encodes, with minutes for a 4K texture and half of one for a small one", () => {
+    const cost = (edge: number, settings: Partial<TextureEncodeSettings> = {}) =>
+      textureEncodeCost({ ...DEFAULT_TEXTURE_ENCODE_SETTINGS, quality: 2, maxDimension: 4096, ...settings }, { width: edge, height: edge });
+    const seconds = (edge: number, settings?: Partial<TextureEncodeSettings>) => cost(edge, settings).timeoutMs / 1000;
+    // An encode of 4096 px takes a fast desktop 62 to 78 s, and one of 2048 px about 15 s.
+    expect(seconds(4096)).toBeGreaterThan(6 * 60);
+    expect(seconds(4096)).toBeLessThan(10 * 60);
+    expect(seconds(2048)).toBeGreaterThan(6 * 15);
+    expect(seconds(256)).toBeLessThan(35);
+    // The default quality takes about a quarter of that, and still gets minutes at 4096 px.
+    expect(seconds(4096, { quality: DEFAULT_TEXTURE_ENCODE_SETTINGS.quality })).toBeGreaterThan(2 * 60);
+    // Quality 3 takes about 2.7 times as long, and mipmaps add a third of the pixels; the encoded size counts, not the source's.
+    expect(seconds(4096, { quality: 3 })).toBeGreaterThan(2.7 * seconds(4096) - 60);
+    expect(seconds(4096, { generateMipmaps: false })).toBeLessThan(seconds(4096));
+    expect(seconds(4096, { maxDimension: 2048 })).toBe(seconds(2048));
+    // Decoding holds the whole source; unknown, it counts as one that fills the limit.
+    expect(cost(4096, { maxDimension: 2048 }).decodeBytes).toBeGreaterThan(cost(2048).decodeBytes);
+    expect(textureEncodeCost(DEFAULT_TEXTURE_ENCODE_SETTINGS, null)).toEqual(textureEncodeCost(DEFAULT_TEXTURE_ENCODE_SETTINGS, { width: 2048, height: 2048 }));
   });
 
   it("rounds encode sizes up to the block after the max-dimension clamp", () => {
@@ -73,15 +94,16 @@ describe("texture compression policy", () => {
   it("keys block alignment for Particle only, so a padded encode keeps today's chunk id", async () => {
     // Padding is encode-only: it never changes a Usage's chunk id, so ids on
     // disk and the resolver's preferred id stay valid.
-    expect(await encodeSettingsHash(DEFAULT_TEXTURE_ENCODE_SETTINGS)).toBe("34dad383eac5f9b6");
-    const unaligned: TextureEncodeSettings = { ...DEFAULT_TEXTURE_ENCODE_SETTINGS, blockAlign: undefined };
+    const settings: TextureEncodeSettings = { ...DEFAULT_TEXTURE_ENCODE_SETTINGS, quality: 2 };
+    expect(await encodeSettingsHash(settings)).toBe("34dad383eac5f9b6");
+    const unaligned: TextureEncodeSettings = { ...settings, blockAlign: undefined };
     expect(await encodeSettingsHash(unaligned)).toBe("34dad383eac5f9b6");
-    const padded: TextureEncodeSettings = { ...DEFAULT_TEXTURE_ENCODE_SETTINGS, blockAlign: 4 };
+    const padded: TextureEncodeSettings = { ...settings, blockAlign: 4 };
     expect(await textureEncodeChunkId(padded, "albedo")).toBe("ktx2:34dad383eac5f9b6");
-    expect(await textureEncodeChunkId(DEFAULT_TEXTURE_ENCODE_SETTINGS, "normal")).toBe("ktx2:34dad383eac5f9b6");
+    expect(await textureEncodeChunkId(settings, "normal")).toBe("ktx2:34dad383eac5f9b6");
     // Particle encodes have always keyed blockAlign; their ids stay too.
     expect(await textureEncodeChunkId(padded, "particle")).toBe("ktx2:be8efeb598b80ecc");
-    expect(await textureEncodeChunkId(DEFAULT_TEXTURE_ENCODE_SETTINGS, "particle")).toBe("ktx2:be8efeb598b80ecc");
+    expect(await textureEncodeChunkId(settings, "particle")).toBe("ktx2:be8efeb598b80ecc");
   });
 
   it("clamps dimensions to the project max", () => {
@@ -175,6 +197,22 @@ describe("EncodeQueue", () => {
     queue.resume();
     await vi.advanceTimersByTimeAsync(0);
     expect(completed).toEqual(["paused"]);
+  });
+
+  it("gives each encode the time its cost allows", async ({ onTestFinished }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const failed: string[] = [];
+    const queue = new EncodeQueue({ concurrency: 2, encode: () => new Promise(() => undefined), onError: (guid) => { failed.push(guid); } });
+    for (const [assetGuid, timeoutMs] of [["large", 400_000], ["small", 30_000]] as const) {
+      queue.enqueue({ assetGuid, loadSource: () => Promise.resolve(new Uint8Array(1)), settings: DEFAULT_TEXTURE_ENCODE_SETTINGS, cost: { encodeBytes: 0, decodeBytes: 0, timeoutMs } });
+    }
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(failed).toEqual(["small"]);
+    await vi.advanceTimersByTimeAsync(369_000);
+    expect(failed).toEqual(["small"]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(failed).toEqual(["small", "large"]);
   });
 
   it("fails a hung encode on timeout, aborts its encoder and pumps the next job", async () => {
@@ -293,6 +331,66 @@ describe("EncodeQueue", () => {
     finish.get(4)!();
     await vi.waitFor(() => expect(idle).toBe(true));
     expect(completed).toEqual(["t2", "t1", "t3", "t4"]);
+  });
+
+  it("starts background jobs after every other one, and at once with the others when the user asks for the same encode", async () => {
+    const started: string[] = [];
+    const queue = new EncodeQueue({ encode: async (source, settings, name) => { started.push(name!); return stubEncodeKtx2(source, settings); } });
+    queue.pause();
+    const enqueue = (name: string, background?: boolean) => queue.enqueue({
+      assetGuid: name, mime: name, sourceSha256: name, settings: DEFAULT_TEXTURE_ENCODE_SETTINGS, loadSource: async () => new Uint8Array(1), ...(background ? { background } : {}),
+    });
+    for (const name of ["old1", "old2", "old3"]) enqueue(name, true);
+    enqueue("import");
+    void queue.enqueueDerived(async () => { started.push("derived"); });
+    expect(enqueue("old2")).toBe("duplicate");
+    expect(enqueue("import", true)).toBe("duplicate");
+    queue.resume();
+    await queue.whenIdle();
+    expect(started).toEqual(["import", "derived", "old2", "old1", "old3"]);
+  });
+
+  it("runs small textures as wide as its concurrency, large ones within its memory budget, and decodes one at a time", async () => {
+    const settings = { format: "uastc", quality: 2, maxDimension: 2048, generateMipmaps: true } as const;
+    const running = new Map<string, { decoded: () => void; finish: (error?: Error) => void }>();
+    const loading: string[] = [];
+    const queue = new EncodeQueue({
+      concurrency: 4,
+      memoryBudget: 100,
+      decodeBudget: 10,
+      encode: (source, _settings, name, _signal, onDecoded) => new Promise((resolve, reject) => {
+        running.set(name!, { decoded: onDecoded!, finish: (error) => { running.delete(name!); if (error) reject(error); else resolve({ ktx2: source, wallMs: 0 }); } });
+      }),
+    });
+    const enqueue = (name: string, encodeBytes: number, decodeBytes: number) => queue.enqueue({
+      assetGuid: name, mime: name, settings, cost: { encodeBytes, decodeBytes, timeoutMs: 0 },
+      loadSource: async () => { loading.push(name); return new Uint8Array(1); },
+    });
+    for (const name of ["a", "b", "c"]) enqueue(name, 50, 10);
+    for (const name of ["s1", "s2", "s3"]) enqueue(name, 1, 1);
+    // Two large ones fit the memory; the second one's source is not even read until the first is decoded.
+    await vi.waitFor(() => expect([...running.keys()]).toEqual(["a"]));
+    expect(loading).toEqual(["a"]);
+    running.get("a")!.decoded();
+    await vi.waitFor(() => expect([...running.keys()]).toEqual(["a", "b"]));
+    running.get("b")!.decoded();
+    // The third waits for memory, and the small ones for their turn after it.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(loading).toEqual(["a", "b"]);
+    // A failed encode gives back all it held.
+    running.get("a")!.finish(new Error("failed"));
+    await vi.waitFor(() => expect([...running.keys()]).toEqual(["b", "c"]));
+    // One that never says that it decoded holds its share until it ends.
+    running.get("c")!.finish();
+    await vi.waitFor(() => expect([...running.keys()]).toEqual(["b", "s1", "s2", "s3"]));
+
+    // So does a cleared queue's encode, for the next project's.
+    queue.clear();
+    enqueue("next", 60, 10);
+    for (const name of ["s1", "s2", "s3", "b"]) running.get(name)!.finish();
+    await vi.waitFor(() => expect([...running.keys()]).toEqual(["next"]));
+    running.get("next")!.finish();
+    await queue.whenIdle();
   });
 
   it("drops every running encode's result on clear and commits only the newest of two running requests for one asset", async () => {

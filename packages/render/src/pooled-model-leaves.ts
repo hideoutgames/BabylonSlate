@@ -7,7 +7,7 @@ import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { Scene } from "@babylonjs/core/scene";
 import { carryInstanceParameters } from "./instance-parameters";
 import { instancingIneligibility, mirrorsWorld, sceneInstancePool, sceneInstancing, type InstanceGeometry } from "./instance-pool";
-import { attachTemplateLods } from "./model-lod";
+import { attachTemplateLods, levelBusyGroups, type ModelLodSet } from "./model-lod";
 import { animatesOnlyTransform, handOverNode } from "./node-handover";
 
 /** Each Scene's model leaf geometries, by the container geometry their clones share. */
@@ -17,11 +17,16 @@ const geometries = new WeakMap<Scene, WeakMap<Geometry, InstanceGeometry>>();
  * The pool geometry of a container mesh: its group sources clone it, sharing its geometry, and each group holds the
  * container (`retain`) so that geometry outlives the instance that first joined it.
  */
-function leafGeometry(scene: Scene, template: Mesh, retain: () => () => void): InstanceGeometry {
+function leafGeometry(
+  scene: Scene, template: Mesh, retain: () => () => void, sharedLods?: () => Promise<ModelLodSet | null>,
+): InstanceGeometry {
   let byGeometry = geometries.get(scene);
   if (!byGeometry) geometries.set(scene, (byGeometry = new WeakMap()));
   const shared = template.geometry!;
   let geometry = byGeometry.get(shared);
+  // A Model whose Auto LOD is switched keeps its geometry: later members decide by the switch as it is now.
+  if (geometry && !sharedLods) geometry.joined = undefined;
+  else if (geometry) geometry.joined ??= levelBusyGroups(template, sharedLods!);
   if (!geometry) {
     geometry = {
       key: `model:${shared.uniqueId}`,
@@ -33,6 +38,7 @@ function leafGeometry(scene: Scene, template: Mesh, retain: () => () => void): I
         return source;
       },
       retain,
+      joined: sharedLods && levelBusyGroups(template, sharedLods),
     };
     byGeometry.set(shared, geometry);
   }
@@ -43,7 +49,7 @@ function leafGeometry(scene: Scene, template: Mesh, retain: () => () => void): I
  * Whether the model mesh `mesh` may draw as a pool member: a visible, rigid mesh whose geometry a container mesh holds,
  * with no skeleton or morphs, and whose animations in `groups` move only its transform (a member's own). Its children
  * move to the member. The rest is `instancingIneligibility`. Auto LOD gives its group's source the levels
- * (`attachModelLods`).
+ * (`attachModelLods`; for a light mesh, once the group is busy: `levelBusyGroups`).
  */
 function poolsLeaf(mesh: AbstractMesh, groups: readonly AnimationGroup[]): mesh is Mesh {
   if (!(mesh instanceof Mesh) || !mesh.geometry || !mesh.isVisible) return false;
@@ -61,6 +67,8 @@ function poolsLeaf(mesh: AbstractMesh, groups: readonly AnimationGroup[]): mesh 
 export function poolModelLeaves(root: AbstractMesh, container: AssetContainer, options: {
   /** Takes a hold on the container for a group (a lease of the cached GLB); returns its release. */
   retain: () => () => void;
+  /** The levels of the model's meshes too light for their own, for groups busy enough to share them; none with Auto LOD off. */
+  sharedLods?: () => Promise<ModelLodSet | null>;
   /** The instance's animation groups, whose channels target its own nodes. */
   animationGroups?: readonly AnimationGroup[];
 }): InstancedMesh[] {
@@ -76,7 +84,7 @@ export function poolModelLeaves(root: AbstractMesh, container: AssetContainer, o
     const template = templates.get(leaf.geometry!);
     if (!template) continue;
     const member = pool.join({
-      geometry: leafGeometry(scene, template, options.retain),
+      geometry: leafGeometry(scene, template, options.retain, options.sharedLods),
       material: leaf.material,
       receiveShadows: leaf.receiveShadows,
       renderingGroupId: leaf.renderingGroupId,

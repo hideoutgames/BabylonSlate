@@ -1,5 +1,4 @@
 import { afterEach, expect, it } from "vitest";
-import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
@@ -13,6 +12,7 @@ import { drainFinalAuthoringResources, waitForFinalAuthoringPreparation } from "
 import { applyUserInterfaceFallback } from "./overlay-texture-quad";
 import { MATERIAL_BLOCK_PREFIX } from "./material-compiler";
 import type { HapticLightingBlock } from "./haptic-lighting-block";
+import { drawnBlock } from "./test-support/material-node-blocks";
 
 const disposers: (() => void)[] = [];
 afterEach(() => { while (disposers.length) disposers.pop()?.(); });
@@ -68,7 +68,7 @@ async function fixture(textureOptions?: ConstructorParameters<typeof MaterialLib
 }
 /** The Roughness parameter's value: the uniform the light block's roughness reads. */
 const roughness = (material: NodeMaterial) =>
-  ((material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_lighting`) as HapticLightingBlock).roughness.connectedPoint!.ownerBlock as InputBlock).value;
+  drawnBlock(material, (material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_lighting`) as HapticLightingBlock).roughness.connectedPoint!.ownerBlock.name).value;
 
 it("prepares a private candidate without changing the visual, then adopts its exact native owner", async () => {
   const f = await fixture();

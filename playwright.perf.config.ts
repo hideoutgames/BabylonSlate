@@ -39,7 +39,7 @@ export function gpuAngleBackend(host: NodeJS.Platform = process.platform): "d3d1
  */
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap)-route|large-project-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|shadow-atlas-pages|effects-compose|material-records|large-world|pixel-art)\.spec\.ts$/,
+  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap)-route|large-project-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|gpu-targets|shadow-atlas-pages|effects-compose|material-records|material-copies|large-world|pixel-art)\.spec\.ts$/,
   timeout: 600_000,
   fullyParallel: false,
   retries: 0,
@@ -67,6 +67,8 @@ export default defineConfig({
             "--enable-gpu-rasterization",
             "--disable-background-timer-throttling",
             "--disable-renderer-backgrounding",
+            // Frames as fast as they are drawn: headless Chromium otherwise paces them at 60 Hz, which reads 17 ms of work as 30 fps.
+            ...(process.env.HAPTIC_PERF_UNCAPPED === "1" ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : []),
           ],
         },
       },

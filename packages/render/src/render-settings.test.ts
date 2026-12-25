@@ -12,7 +12,7 @@ import {
 import {
   applyMaterialTextureAnisotropy, followSceneRenderSettings, sceneEffectsQualityLimits, sceneRenderingSettings, sceneWaterQuality, setSceneEffectsEnabled,
   allowSceneScreenShadows, sceneMultisampleCount, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, updateSceneRenderingSettings, pinFullRenderQuality,
-  resolveSceneRenderingQuality,
+  resolveSceneRenderingQuality, setSceneReflectiveMaterials,
 } from "./render-settings";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
 import { onSceneReadinessDirty } from "./scene-readiness-signal";
@@ -228,6 +228,7 @@ it("replans screen-space effects when the session quality tier changes and repor
     ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true },
     reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true },
   } });
+  setSceneReflectiveMaterials(scene);
   const state = sceneRenderingSettings(scene);
   expect(state.effectsPlan).toMatchObject({ ambientOcclusion: { enabled: true }, reflections: { enabled: true } });
   expect(sceneEffectsQualityLimits(scene)).toEqual([]);
@@ -241,6 +242,32 @@ it("replans screen-space effects when the session quality tier changes and repor
   updateSceneRenderingSettings(scene);
   expect(state.effectsPlan).toBeNull();
   expect(sceneEffectsQualityLimits(scene)).toEqual(["post-processing quality skips ambient occlusion, reflections"]);
+});
+
+it("replans for the first Material that may reflect only where the project and the tier have reflections on", () => {
+  const scene = fixture();
+  const state = sceneRenderingSettings(scene);
+  updateSceneRenderingSettings(scene, {});
+  const reflections = { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true };
+  // Off in the project: a metal loading changes no key, so no view is prepared again.
+  const off = state.effectsKey;
+  setSceneReflectiveMaterials(scene);
+  expect(state.effectsKey).toBe(off);
+  // Off in the tier (Low): the same.
+  const low = fixture();
+  sceneRenderingSettings(low).qualityOverrides = qualityPresetPatch("low");
+  updateSceneRenderingSettings(low, { effects: { ...DEFAULT_RENDER_EFFECTS, reflections } });
+  const lowKey = sceneRenderingSettings(low).effectsKey;
+  setSceneReflectiveMaterials(low);
+  expect(sceneRenderingSettings(low).effectsKey).toBe(lowKey);
+  // On in both.
+  const on = fixture();
+  updateSceneRenderingSettings(on, { effects: { ...DEFAULT_RENDER_EFFECTS, reflections } });
+  expect(sceneRenderingSettings(on).effectsPlan).toBeNull();
+  const none = sceneRenderingSettings(on).effectsKey;
+  setSceneReflectiveMaterials(on);
+  expect(sceneRenderingSettings(on).effectsPlan).toMatchObject({ reflections: { enabled: true } });
+  expect(sceneRenderingSettings(on).effectsKey).not.toBe(none);
 });
 
 it("plans Screen-Space Shadows only for a world view's Scene, and tells listeners once, when its device comes to draw them", () => {
@@ -384,6 +411,7 @@ it("tells listeners of each render-mode change once, after the plan is current, 
   const scene = fixture();
   const state = sceneRenderingSettings(scene);
   const seen: [string, boolean][] = [];
+  setSceneReflectiveMaterials(scene);
   state.listeners.add((mode) => seen.push([mode, state.effectsPlan?.reflections != null]));
   const effects = { ...DEFAULT_RENDER_EFFECTS, reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } };
   state.qualityOverrides = qualityPresetPatch("high");

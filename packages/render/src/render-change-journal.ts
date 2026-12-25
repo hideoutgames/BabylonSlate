@@ -8,6 +8,8 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
+import { NodeTable } from "./node-table";
+import { forgetWorldBounds, hearBoundsWrites } from "./world-bounds";
 
 /**
  * What changed about a node, as bits of one number (`noteRenderChange`, `RenderChangeReader.drain`). Not where a map's
@@ -81,11 +83,11 @@ function journalOf(target: object): Journal | undefined {
  */
 class Journal {
   readonly nodes: Node[] = [];
+  /** The absolute position of each node's last entry, which holds only while the log has the node there. */
+  private readonly places = new NodeTable<number>();
   readonly kinds: number[] = [];
   /** The absolute position of `nodes[0]`. */
   base = 0;
-  /** Each node's last entry, absolute. */
-  readonly last = new Map<Node, number>();
   readonly readers = new Set<Reader>();
   /** The furthest reader cursor: an entry at or after it is unread by every reader. */
   frontier = 0;
@@ -99,8 +101,10 @@ class Journal {
   note(node: Node, kinds: number): void {
     const kind = kinds & this.wanted;
     if (!kind) return;
-    const at = this.last.get(node);
-    if (at !== undefined && at >= this.frontier) {
+    // Not a Map, which would hash and drop thousands of movers each frame. The log is what counts: a place it dropped, or
+    // one of another node that had this id, does not hold the node.
+    const at = this.places.get(node);
+    if (at !== undefined && at >= this.frontier && this.nodes[at - this.base] === node) {
       const index = at - this.base;
       this.kinds[index] = this.kinds[index]! | kind;
       return;
@@ -112,7 +116,7 @@ class Journal {
       for (const reader of this.readers) if (reader.cursor < kept) reader.overflowed = true;
       this.settle();
     }
-    this.last.set(node, this.end);
+    this.places.set(node, this.end);
     this.nodes.push(node);
     this.kinds.push(kind);
   }
@@ -120,12 +124,8 @@ class Journal {
   clear(): void {
     this.base = this.end;
     this.frontier = this.base;
-    // Every drain that every reader has caught up with ends here: an empty journal is left as it is, as clearing a Map
-    // makes it a new table.
-    if (!this.nodes.length) return;
     this.nodes.length = 0;
     this.kinds.length = 0;
-    this.last.clear();
   }
 
   /** After a reader moved or lost its place: drops what every reader that still has one has read. */
@@ -148,16 +148,12 @@ class Journal {
 
   /** Drops the first `count` entries, which every reader has read. */
   private trim(count: number): void {
-    const { nodes, kinds, last, base } = this;
-    for (let index = 0; index < count; index++) {
-      const node = nodes[index]!;
-      if (last.get(node) === base + index) last.delete(node);
-    }
+    const { nodes, kinds } = this;
     nodes.copyWithin(0, count);
     kinds.copyWithin(0, count);
     nodes.length -= count;
     kinds.length -= count;
-    this.base = base + count;
+    this.base += count;
   }
 }
 
@@ -251,15 +247,19 @@ export function openRenderChangeReader(scene: Scene, kinds: number = DEFAULT_KIN
 }
 
 /**
- * `scene`'s change log as it stands: its entries, its readers, and how far the slowest reader is behind (entries it has
- * not read); null while it has no reader. Reads three numbers per reader, for a Check's resource samples.
+ * `scene`'s change log as it stands: its entries, its readers, how far the slowest reader is behind (entries it has not
+ * read, so never more than the log's), and the readers that lost entries and start over at their next drain, which hold
+ * nothing back; null while it has no reader. Reads three numbers per reader, for a Check's resource samples.
  */
-export function renderChangeJournalStats(scene: Scene): { entries: number; readers: number; maxLag: number } | null {
+export function renderChangeJournalStats(scene: Scene): { entries: number; readers: number; maxLag: number; overflowed: number } | null {
   const journal = (scene as JournalScene)._hapticRenderChanges;
   if (!journal) return null;
-  let maxLag = 0;
-  for (const reader of journal.readers) maxLag = Math.max(maxLag, journal.end - reader.cursor);
-  return { entries: journal.nodes.length, readers: journal.readers.size, maxLag };
+  let maxLag = 0, overflowed = 0;
+  for (const reader of journal.readers) {
+    if (reader.overflowed) overflowed += 1;
+    else maxLag = Math.max(maxLag, journal.end - reader.cursor);
+  }
+  return { entries: journal.nodes.length, readers: journal.readers.size, maxLag, overflowed };
 }
 
 /** Records a change of Haptic-owned state that no Babylon write reaches (`RenderChange.Other` unless `kinds` says). */
@@ -601,11 +601,13 @@ function hook(): void {
   }
   // Every write of a bounding box's or sphere's world values: `BoundingInfo.update`, `reConstruct` (the constructor,
   // `centerOn`, `encapsulate`) and `scale` all end in these.
+  hearBoundsWrites();
   for (const prototype of [BoundingBox.prototype, BoundingSphere.prototype] as unknown as Array<{ _update: (this: object, world: unknown) => void }>) {
     const update = prototype._update;
     if (typeof update !== "function") throw new Error("Babylon 9.40 bounding _update not found");
     prototype._update = function (this: object, world: unknown) {
       update.call(this, world);
+      forgetWorldBounds(this);
       if (boundsReaders > 0) noteBoundsWrite(this);
     };
   }

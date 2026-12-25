@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { runInstancingParityProof } from "../apps/editor/src/testing/instancing-parity-proof";
+import type { runInstancingParityProof, runMovingCrowdProof } from "../apps/editor/src/testing/instancing-parity-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -51,4 +51,29 @@ test("pooled primitives draw the same image as meshes of their own, in fewer dra
   expect(report.pool.groups).toBeLessThanOrEqual(6);
   expect(report.draws.pooled.visible).toBeLessThan(report.draws.unpooled.visible);
   expect(report.draws.pooled.occluded).toBeLessThanOrEqual(report.draws.unpooled.occluded);
+});
+
+test("a crowd that walked to its places draws the image of one built standing there", async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/?test=1&instancingParityProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __movingCrowdProof?: unknown }).__movingCrowdProof === "function");
+  const { walked, stood, started, checked } = await page.evaluate(() =>
+    (window as unknown as { __movingCrowdProof: typeof runMovingCrowdProof }).__movingCrowdProof());
+  const report = {
+    walked: { ...compare(walked.pixels, stood.pixels), ...walked.work }, checked: { ...compare(checked.pixels, stood.pixels), ...checked.work },
+    walk: compare(started.pixels, stood.pixels),
+  };
+  await testInfo.attach("moving-crowd", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
+  console.log(JSON.stringify(report));
+  expect(errors).toEqual([]);
+  // The walk shows, and the frame that ends it draws every crate and shadow where it stands.
+  expect(report.walk.over).toBeGreaterThan(500);
+  expect(report.walked.over).toBe(0);
+  expect(report.checked.over).toBe(0);
+  // Every caster was read by its move alone, the cull asked each mesh, and no kept answer was stale.
+  expect(report.walked.moved).toBeGreaterThanOrEqual(720 * 12);
+  expect(report.walked.directFrames).toBeGreaterThan(0);
+  for (const work of [walked.work, checked.work]) expect(work).toMatchObject({ heals: 0, mismatches: 0, missedKinds: [], cullHeals: 0, leanHeals: 0 });
 });

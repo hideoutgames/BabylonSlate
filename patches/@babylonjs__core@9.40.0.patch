@@ -1195,6 +1195,21 @@ index e09679e9b0dc08a4d481ec3c2d825c71b073a58a..b724b31e96339ca2425b397d0b754946
              this._update(emitterWM);
          }
          let outparticles = 0;
+diff --git a/Rendering/objectRenderer.js b/Rendering/objectRenderer.js
+index fd246a28148e137932f584b1ba0a625517bf4b42..4d775789c5cf2093921dabe28e0a1a9b944cf53a 100644
+--- a/Rendering/objectRenderer.js
++++ b/Rendering/objectRenderer.js
+@@ -848,6 +848,10 @@ export class ObjectRenderer {
+                         }
+                         else {
+                             meshToRender = meshToRenderAndFrameId[0];
++                            // Haptic: an instance registers through the level last selected for it, which another camera of the frame may have been.
++                            if (mesh.isAnInstance) {
++                                mesh._currentLOD = meshToRender;
++                            }
+                         }
+                     }
+                     else {
 diff --git a/Shaders/particles.vertex.js b/Shaders/particles.vertex.js
 index 7b31cf7b7346a75ef2454e19770130d44c4e1fcd..d3e1c50bb70b89aa1c41a244f2dd7282e86da4eb 100644
 --- a/Shaders/particles.vertex.js

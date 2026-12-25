@@ -15,12 +15,19 @@ test("shadow maps drawn from the shared caster buffer match Babylon's own draws 
   await page.waitForFunction(() => typeof (window as unknown as { __retainedShadowProof?: unknown }).__retainedShadowProof === "function");
   const result = await page.evaluate(() => (window as unknown as { __retainedShadowProof: Proof }).__retainedShadowProof());
   await testInfo.attach("retained-shadow-proof", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
+  console.log(`[retained-shadow] ${JSON.stringify({ levels: result.levels, retained: result.retained, drawnByBabylon: result.drawnByBabylon })}`);
   expect(errors).toEqual([]);
-  // Five stages: the settled scene; a caster moved; casters added, removed, hidden, mirrored and stretched; the hidden
-  // one shown and another faded (Babylon draws it); the faded one back in the shared buffer and a caster moved. Each
+  // Six stages: the settled scene; a caster moved; casters added, removed, hidden, mirrored and stretched; the hidden
+  // one shown and another faded (Babylon draws it); the faded one back in the shared buffer and a caster moved; two Spheres at other levels. Each
   // differs from the one before it.
-  expect(result.compared).toHaveLength(5);
-  expect(result.changed).toEqual([true, true, true, true]);
+  expect(result.compared).toHaveLength(6);
+  expect(result.changed).toEqual([true, true, true, true, true]);
+  // The Spheres with levels (two pool members, one mesh of its own) drew simpler ones, and the members traded theirs.
+  const [first, last] = [result.levels[0]!, result.levels.at(-1)!];
+  expect(first[0]).toBeGreaterThan(first[1]!);
+  expect(last[1]).toBeGreaterThan(last[0]!);
+  expect(Math.max(...first, ...last)).toBeGreaterThan(0);
+  expect(first[2]).toBeGreaterThan(0);
   for (const image of result.compared) {
     // The scene does cast shadows: a blank or unshadowed pair would match too.
     expect(image.dark).toBeGreaterThan(500);
@@ -29,9 +36,9 @@ test("shadow maps drawn from the shared caster buffer match Babylon's own draws 
     expect(image.atlasWritten).toBeGreaterThan(0);
     expect(image.atlasDiffering).toBe(0);
   }
-  // Every caster of the scene is rigid and opaque, the two instances too: at the end all ten are retained (nine, two
-  // arrivals, one gone), and none in the run that turns it off.
-  expect(result.retained.casters).toMatchObject({ casters: 10, draws: 10 });
+  // Every caster of the scene is rigid and opaque, the two instances and the three Spheres with levels too: at the end all thirteen are retained
+  // (twelve, two arrivals, one gone), and none in the run that turns it off.
+  expect(result.retained.casters).toMatchObject({ casters: 13, draws: 13 });
   // The arrivals outgrew the buffers' first room, so the images after them were drawn from rebuilt buffers.
   expect(result.retained.casters!.vertices).toBeGreaterThan(4096);
   expect(result.retained.casters!.drawn).toBeGreaterThan(result.retained.casters!.calls);

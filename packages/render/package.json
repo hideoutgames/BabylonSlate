@@ -6,6 +6,7 @@
   "sideEffects": [
     "./src/alpha-to-coverage.ts",
     "./src/babylon-registrations.ts",
+    "./src/bloom-blur-task.ts",
     "./src/color-encoding-block.ts",
     "./src/decal-projection-block.ts",
     "./src/display-color-task.ts",
@@ -24,6 +25,7 @@
     "./src/layer-image-atlas.ts",
     "./src/material-block-registry.ts",
     "./src/material-compiler.ts",
+    "./src/material-graph-copy.ts",
     "./src/material-plugin-registration.ts",
     "./src/material-record.ts",
     "./src/mirror-reflection-block.ts",

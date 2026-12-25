@@ -33,6 +33,9 @@ function ktx2(width: number, height: number): Uint8Array {
   return bytes;
 }
 
+/** Project settings at a fixed quality, which the recorded chunk ids below were made with. */
+const SETTINGS: TextureEncodeSettings = { ...DEFAULT_TEXTURE_ENCODE_SETTINGS, quality: 2 };
+
 // Chunk ids today's registry commits, by encode settings (uastc, quality 2, mips).
 const KEY_MAX_1 = "ktx2:30d6ee4fb9bf2d2e";
 const KEY_MAX_64 = "ktx2:e733358fdabe67c2";
@@ -41,7 +44,7 @@ const KEY_MAX_2048 = "ktx2:34dad383eac5f9b6";
 /** The id a 1x1 Particle encode commits under (its `blockAlign` is keyed). */
 function particleKeyMax1(): Promise<string> {
   return textureEncodeChunkId(
-    textureEncodeSettingsFor({ usage: "particle", width: 1, height: 1 }, DEFAULT_TEXTURE_ENCODE_SETTINGS, "particle"),
+    textureEncodeSettingsFor({ usage: "particle", width: 1, height: 1 }, SETTINGS, "particle"),
     "particle",
   );
 }
@@ -98,7 +101,7 @@ async function writeTexture(
 async function mount(
   storage: MemoryStorageAdapter,
   extraRoots: ContentRoot[] = [],
-  projectSettings: TextureEncodeSettings = DEFAULT_TEXTURE_ENCODE_SETTINGS,
+  projectSettings: TextureEncodeSettings = SETTINGS,
   onEncode: (sourceSize: { width: number; height: number }) => void = () => {},
 ) {
   const registry = new AssetRegistry(storage);
@@ -428,8 +431,8 @@ describe("texture encode alignment", () => {
     // project max became 15. The resolver keys ids with the default max, so it
     // prefers the older full-size encode, which is still in the file.
     const payload = { usage: "albedo", width: 30, height: 20 };
-    const full = await textureEncodeChunkId(textureEncodeSettingsFor(payload, DEFAULT_TEXTURE_ENCODE_SETTINGS), "albedo");
-    const projectSettings = { ...DEFAULT_TEXTURE_ENCODE_SETTINGS, maxDimension: 15 };
+    const full = await textureEncodeChunkId(textureEncodeSettingsFor(payload, SETTINGS), "albedo");
+    const projectSettings = { ...SETTINGS, maxDimension: 15 };
     const clamped = await textureEncodeChunkId(textureEncodeSettingsFor(payload, projectSettings), "albedo");
     await storage.writeBinary("assets/retained.hasset", await encodeHasset({
       header: {
@@ -485,7 +488,7 @@ describe("texture encode alignment", () => {
     const storage = await storageWithProject("unsaved-settings");
     // The tab's 1/2 makes a 64x60 source 32x30, off the block grid; the saved settings have no Downsample.
     const id = await textureEncodeChunkId(
-      textureEncodeSettingsFor({ usage: "albedo", width: 64, height: 60, downsample: 2, compressionQuality: 4 }, DEFAULT_TEXTURE_ENCODE_SETTINGS),
+      textureEncodeSettingsFor({ usage: "albedo", width: 64, height: 60, downsample: 2, compressionQuality: 4 }, SETTINGS),
       "albedo",
     );
     await writeTexture(storage, "assets/odd.hasset", "odd", { source: [64, 60], committed: { id, size: [32, 30] } });
@@ -502,11 +505,11 @@ describe("texture encode alignment", () => {
     await writeTexture(storage, "assets/free.hasset", "free", { source: [1, 1], committed: { id: KEY_MAX_1, size: [1, 1] } });
     await writeTexture(storage, "assets/refused-queued.hasset", "refused-queued", { source: [1, 1], committed: { id: KEY_MAX_1, size: [1, 1] } });
     // Its own source size, so the encoder can tell its job apart.
-    const key5 = await textureEncodeChunkId(textureEncodeSettingsFor({ usage: "albedo", width: 5, height: 5 }, DEFAULT_TEXTURE_ENCODE_SETTINGS), "albedo");
+    const key5 = await textureEncodeChunkId(textureEncodeSettingsFor({ usage: "albedo", width: 5, height: 5 }, SETTINGS), "albedo");
     await writeTexture(storage, "assets/refused-encoding.hasset", "refused-encoding", { source: [5, 5], committed: { id: key5, size: [5, 5] } });
     const refused = new Set<string>();
     const encoded: number[] = [];
-    const { registry, queue } = await mount(storage, [], DEFAULT_TEXTURE_ENCODE_SETTINGS, (size) => {
+    const { registry, queue } = await mount(storage, [], SETTINGS, (size) => {
       encoded.push(size.width);
       // The editor refuses it (source control turned on) while this one encodes.
       if (size.width === 5) refused.add("refused-encoding");

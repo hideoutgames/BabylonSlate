@@ -17,8 +17,13 @@ export interface SpatialComposeTerms {
    * takes from the occlusion's reads instead of fetching them again (the same values, so the same image).
    */
   sharedUpsample?: boolean;
-  /** Where the occlusion's depth comes from; the scene's own only with occlusion alone. */
+  /**
+   * Where the occlusion's depth comes from: the scene's own is read as `sceneDepthSampler`, the geometry pass's staying
+   * `depthSampler`.
+   */
   occlusionDepth?: OcclusionDepth;
+  /** The geometry pass may not have drawn while no effect needs it: `reflectionActive` 0 leaves its buffers unread. */
+  geometryIdles?: boolean;
 }
 
 /** A depth-weighted four-tap upsample of `sampler` (at `texel`) around the full-resolution pixel of depth `depth`. */
@@ -68,7 +73,7 @@ ${upsampleTaps("aoTexelSize", (at) => `textureLod(aoSampler, ${at}, 0.0).r`, (at
 }
 
 /**
- * The one full-resolution pass composing ambient occlusion, Real-Time Reflections and volumetric lighting onto the
+ * The full-resolution pass, where no Display Color pass applies them (`spatialTermsGlsl`), composing ambient occlusion, Real-Time Reflections and volumetric lighting onto the
  * scene colour (`textureSampler`), in that order, in linear colour: occlusion darkens it, the reflection blends
  * over it by Fresnel where the surface reflects, and the fog attenuates and adds. Each term is the one its own pass
  * applied before the passes merged: the occlusion's and fog's depth-weighted four-tap upsamples of their
@@ -77,46 +82,60 @@ ${upsampleTaps("aoTexelSize", (at) => `textureLod(aoSampler, ${at}, 0.0).r`, (at
  * half-float target, nor, in Display Space, through the 2.2 power between each term.
  *
  * Uniforms: `aoTexelSize`; `reflectionTerms` (strength, specular falloff exponent, reflectivity threshold),
- * `projection`, `invProjectionMatrix`, `view`; `fogTexelSize`, `cameraFar`, `fogActive` (0 while the march idles: its
+ * `projection`, `invProjectionMatrix`, `view`, `reflectionActive`; `fogTexelSize`, `cameraFar`, `fogActive` (0 while the march idles: its
  * target then holds nothing to read).
  */
 export function spatialComposeShader(terms: SpatialComposeTerms): string {
   const { ambientOcclusion: ao, reflections, volumetricLighting: fog, linear } = terms;
-  if (terms.occlusionDepth === "scene") {
-    const encode = linear ? "" : "  color = pow(color, vec3(1.0 / 2.2));\n";
-    return `varying vec2 vUV;
+  // Display Space reflections alone leave a pixel that does not reflect as it was, unconverted (Babylon's combiner).
+  const reflectionsAlone = !!reflections && !ao && !fog;
+  const { declarations, reflectivity, body } = spatialTermsGlsl(terms);
+  const decoded = linear ? "base.rgb" : reflectionsAlone ? "pow(base.rgb, vec3(2.2))" : "pow(max(base.rgb, vec3(0.0)), vec3(2.2))";
+  const encoded = linear ? "color" : fog ? "pow(max(color, vec3(0.0)), vec3(1.0 / 2.2))" : "pow(color, vec3(1.0 / 2.2))";
+  return `${reflections ? "#include<helperFunctions>\n" : ""}varying vec2 vUV;
 uniform sampler2D textureSampler;
-${occlusionUpsampleGlsl("scene")}void main() {
-  vec4 base = texture2D(textureSampler, vUV);
-  vec3 color = occluded(${linear ? "base.rgb" : "pow(max(base.rgb, vec3(0.0)), vec3(2.2))"}, occlusionVisibility(vUV));
-${encode}  gl_FragColor = vec4(color, base.a);
+${declarations}
+void main() {
+vec4 base = texture2D(textureSampler, vUV);
+${reflectivity}
+${reflectionsAlone ? "if (!reflects) { gl_FragColor = base; return; }" : ""}
+vec3 color = ${decoded};
+${body}
+gl_FragColor = vec4(${encoded}, base.a);
 }
 `;
-  }
-  const declarations = ["varying vec2 vUV;", "uniform sampler2D textureSampler;", "uniform sampler2D depthSampler;"];
-  if (ao) declarations.push("uniform sampler2D aoSampler;", "uniform vec2 aoTexelSize;", OCCLUDED_GLSL);
+}
+
+/**
+ * The compose's terms for any pass that applies them, over a linear `vec3 color` at `vUV`: `declarations` (outside
+ * `main`; with reflections they need Babylon's `helperFunctions` before them), then in `main` `reflectivity`, which
+ * declares `reflects`, and `body`, which changes `color`.
+ */
+export function spatialTermsGlsl(terms: SpatialComposeTerms): { declarations: string; reflectivity: string; body: string } {
+  const { ambientOcclusion: ao, reflections, volumetricLighting: fog } = terms;
+  const sceneDepth = ao && terms.occlusionDepth === "scene";
+  const declarations = reflections || fog || (ao && !sceneDepth) ? ["uniform sampler2D depthSampler;"] : [];
+  if (sceneDepth) declarations.push(occlusionUpsampleGlsl("scene", "sceneDepthSampler"));
+  else if (ao) declarations.push("uniform sampler2D aoSampler;", "uniform vec2 aoTexelSize;", OCCLUDED_GLSL);
   if (fog) declarations.push("uniform sampler2D fogSampler;", "uniform vec2 fogTexelSize;", "uniform float cameraFar;", "uniform float fogActive;");
   if (reflections) {
+    if (terms.geometryIdles) declarations.push("uniform float reflectionActive;");
     if (reflections.orthographic) declarations.unshift("#define ORTHOGRAPHIC_CAMERA");
     if (reflections.rightHanded) declarations.unshift("#define SSRAYTRACE_RIGHT_HANDED_SCENE");
     declarations.push(
       "uniform sampler2D reflectionSampler;", "uniform sampler2D normalSampler;", "uniform sampler2D reflectivitySampler;",
       "uniform vec4 reflectionTerms;", "uniform mat4 projection;", "uniform mat4 invProjectionMatrix;", "uniform mat4 view;",
-      "#include<helperFunctions>", "#include<pbrBRDFFunctions>", "#include<screenSpaceRayTrace>",
+      "#include<pbrBRDFFunctions>", "#include<screenSpaceRayTrace>",
     );
   }
-  // Display Space reflections alone leave a pixel that does not reflect as it was, unconverted (Babylon's combiner).
-  const reflectionsAlone = !!reflections && !ao && !fog;
-  const body: string[] = ["vec4 base = texture2D(textureSampler, vUV);"];
-  if (reflections)
-    body.push(`vec4 reflectivity = texture2D(reflectivitySampler, vUV);
-bool reflects = max(reflectivity.r, max(reflectivity.g, reflectivity.b)) > reflectionTerms.z;`);
-  if (reflectionsAlone) body.push("if (!reflects) { gl_FragColor = base; return; }");
-  body.push(`vec3 color = ${linear ? "base.rgb" : reflectionsAlone ? "pow(base.rgb, vec3(2.2))" : "pow(max(base.rgb, vec3(0.0)), vec3(2.2))"};`);
+  const reflectivity = reflections ? `vec4 reflectivity = texture2D(reflectivitySampler, vUV);
+bool reflects = ${terms.geometryIdles ? "reflectionActive > 0.5 && " : ""}max(reflectivity.r, max(reflectivity.g, reflectivity.b)) > reflectionTerms.z;` : "";
+  const body: string[] = [];
   // The occlusion's depth reads, kept for the fog's upsample at the same resolution.
-  const shared = !!terms.sharedUpsample && ao && fog;
+  const shared = !!terms.sharedUpsample && ao && fog && !sceneDepth;
   if (shared) body.push("float sharedDepth = abs(texture2D(depthSampler, vUV).r);\nfloat sharedTapDepth0 = 0.0;\nfloat sharedTapDepth1 = 0.0;\nfloat sharedTapDepth2 = 0.0;\nfloat sharedTapDepth3 = 0.0;");
-  if (ao)
+  if (sceneDepth) body.push("color = occluded(color, occlusionVisibility(vUV));");
+  else if (ao)
     body.push(`// The filtered read covers the four texels the upsample taps.
 if (textureLod(aoSampler, vUV, 0.0).r <= ${OCCLUSION_VISIBLE}${shared ? " || fogActive > 0.5" : ""}) {
 float depth = ${shared ? "sharedDepth" : "abs(textureLod(depthSampler, vUV, 0.0).r)"};
@@ -160,7 +179,5 @@ ${upsampleTaps("fogTexelSize", (at) => `textureLod(fogSampler, ${at}, 0.0)`, (at
 fog /= max(total, 0.000001);
 color = color * fog.a + fog.rgb;
 }`);
-  const encoded = linear ? "color" : fog ? "pow(max(color, vec3(0.0)), vec3(1.0 / 2.2))" : "pow(color, vec3(1.0 / 2.2))";
-  body.push(`gl_FragColor = vec4(${encoded}, base.a);`);
-  return `${declarations.join("\n")}\nvoid main() {\n${body.join("\n")}\n}\n`;
+  return { declarations: declarations.join("\n"), reflectivity, body: body.join("\n") };
 }

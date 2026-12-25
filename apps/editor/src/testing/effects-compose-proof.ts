@@ -11,25 +11,52 @@ import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import "@babylonjs/core/Engines/Extensions/engine.readTexture";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
+import type { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import {
+  fogVolumeBindings,
   normalizeCelShadingSettings,
   normalizeRenderEffectsSettings,
   normalizeRenderingQuality,
   normalizeShadowSettings,
 } from "@haptic/core";
-import { applyAuthoredLightProperties, compileMaterialPlan, setSceneRenderSettings, largeWorldEngineOptions } from "@haptic/render";
+import { applyAuthoredLightProperties, compileMaterialPlan, composeSpatialEffectsApart, displayColorHalfFloat, drawWholeSpatialGeometry, setSceneRenderSettings, largeWorldEngineOptions } from "@haptic/render";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, type MaterialBlendMode } from "@haptic/shader-graph";
 import { GlSignatureRecorder, installGlSignature } from "@haptic/render/editor-proofs";
 import { allowSceneScreenShadows } from "@haptic/render/render-settings";
 import type { SpatialEffectsGraph } from "@haptic/render/editor-proofs";
-import { setUnlitMaterial } from "@haptic/render/editor-proofs";
+import { setUnlitMaterial, upsertFogVolumes } from "@haptic/render/editor-proofs";
+
+/** How the proof's view draws its spatial geometry pass, and what its scene holds that may reflect. */
+export type EffectsComposeView = {
+  /** A game's world view: the pass starts from the scene's depth. */
+  game?: boolean;
+  /** Reflections planned and never idled, over the whole geometry pass (`drawWholeSpatialGeometry`): the comparison. */
+  whole?: boolean;
+  multisampled?: boolean;
+  /**
+   * `mirrors`: the metal floor, with a metal and a high-Specular block among the others; `behind`: such surfaces only
+   * behind the camera; `none`: no Material that may reflect; `raised`: the floor's Metallic is a parameter, 0 in the
+   * first frames, then raised to 1; `parameter`: the same, never raised.
+   */
+  reflective?: "mirrors" | "behind" | "none" | "raised" | "parameter";
+  /** Scene Linear with bloom, a Fog Volume over the scene and a surface that glows: the Display Color pass applies the effects. */
+  glowing?: boolean;
+  /** The effects composed apart from the Display Color pass (`composeSpatialEffectsApart`), and that pass's target half-float. */
+  apart?: boolean;
+  halfFloat?: boolean;
+  /** FSR after the Display Color pass, which then writes a target of its own. */
+  upscaled?: boolean;
+  /** Leaves out the translucent pane. */
+  opaque?: boolean;
+};
 
 export type EffectsComposeVariant = "ao" | "fog" | "reflections" | "ao-fog" | "all" | "screen-shadows";
 
@@ -46,6 +73,8 @@ export type EffectsComposeCapture = {
   composed: EffectsReadback | null;
   reflectivity: EffectsReadback | null;
   screenShadows: EffectsReadback | null;
+  /** What the Display Color pass wrote into a target of its own (`upscaled`). */
+  display: EffectsReadback | null;
   /** The frame's GL passes and texels covered, and its graph tasks. */
   passes: number;
   texelsCovered: number;
@@ -80,7 +109,7 @@ function png(pixels: Uint8Array): string {
   return canvas.toDataURL("image/png");
 }
 
-export async function runEffectsComposeProof(variant: EffectsComposeVariant, largeWorld = false): Promise<EffectsComposeCapture> {
+export async function runEffectsComposeProof(variant: EffectsComposeVariant, largeWorld = false, view: EffectsComposeView = {}): Promise<EffectsComposeCapture> {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -104,18 +133,20 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
       ambientOcclusion: { enabled: ao, resolutionScale: 0.5, radius: 60, strength: 2 },
       reflections: { enabled: reflections, maxSteps: 64, thickness: 30 },
       volumetricLighting: { enabled: fog, resolutionScale: 0.5, steps: 16, density: 0.0004, maxDistance: 2000, intensity: 1 },
+      ...(view.glowing ? { colorPipeline: { mode: "sceneLinear" as const }, bloom: { enabled: true, threshold: 1, weight: 0.15, kernel: 64, scale: 0.5 } } : {}),
+      ...(view.upscaled ? { upscaling: { enabled: true, renderScale: 0.8, sharpness: 0.2 } } : {}),
     });
     setSceneRenderSettings(scene, {
       mode: "pbr",
       effects,
       cel: normalizeCelShadingSettings({ outlinesEnabled: false }),
-      antiAliasing: { method: "off" },
+      antiAliasing: { method: view.multisampled ? "msaa" : "off" },
       quality: normalizeRenderingQuality({
         resolution: { scale: 1, dynamic: false },
         // Each effect's full work, so the frames compare the compose alone.
         postprocessing: {
           resolutionScale: 1, ambientOcclusion: true, reflections: true, volumetricLighting: true,
-          ambientOcclusionDetail: "full", volumetricDetail: "full",
+          ambientOcclusionDetail: "full", volumetricDetail: "full", antiAliasingQuality: "high",
         },
       }),
       // Screen-Space Shadows over a coarse sun map, which leaves the contacts to them.
@@ -124,23 +155,32 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
         : normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 3000, screenShadows: "off" }),
     });
 
-    const material = async (name: string, color: number[], metallic: number, roughness: number, blendMode: MaterialBlendMode = "opaque", opacity = 1) => {
+    let raise = () => {};
+    const material = async (name: string, color: number[], metallic: number, roughness: number, blendMode: MaterialBlendMode = "opaque", opacity = 1, specular = 0.5, emissive?: number[], parameter = false) => {
       const doc = createDefaultMaterialDocument(name);
       doc.blendMode = blendMode;
       doc.nodes.find((node) => node.id === "baseColor")!.properties.value = color;
       const output = doc.nodes.find((node) => node.id === "output")!.properties;
       output[materialPinDefaultPropertyKey("metallic")] = [metallic];
       output[materialPinDefaultPropertyKey("roughness")] = [roughness];
+      if (emissive) output[materialPinDefaultPropertyKey("emissive")] = emissive;
+      if (specular !== 0.5) output[materialPinDefaultPropertyKey("specular")] = [specular];
       if (blendMode !== "opaque") output[materialPinDefaultPropertyKey("opacity")] = [opacity];
+      if (parameter) {
+        doc.nodes.push({ id: "metal", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Metallic", value: [metallic] } });
+        doc.edges.push({ id: "metal", sourceNodeId: "metal", sourcePinId: "out", targetNodeId: "output", targetPinId: "metallic" });
+      }
       const lowered = lowerMaterialDocument(doc);
       if (!lowered.ok) throw new Error(`${name} did not lower`);
       const compiled = compileMaterialPlan(lowered.plan, { scene, name });
       if (!compiled.ok) throw new Error(`${name} did not compile`);
       await compiled.ready;
+      if (parameter) raise = () => { compiled.setParameter("Metallic", { kind: "float", value: 1 }); };
       return compiled.material;
     };
     const rough = await material("rough", [0.8, 0.8, 0.8], 0, 0.7);
-    const mirror = await material("mirror", [0.9, 0.9, 0.9], 1, 0.05);
+    const mirror = await material("mirror", [0.9, 0.9, 0.9], view.reflective && view.reflective !== "mirrors" ? 0 : 1, 0.05,
+      "opaque", 1, 0.5, undefined, view.reflective === "raised" || view.reflective === "parameter");
     const clipped = await material("clipped", [0.3, 0.7, 0.3], 0, 0.4, "masked", 0.8);
     const glass = await material("glass", [0.6, 0.8, 1], 0, 0.1, "translucent", 0.3);
 
@@ -161,18 +201,41 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
     const pane = MeshBuilder.CreatePlane("pane", { width: 100, height: 70 }, scene);
     pane.position.set(-20, 50, -40);
     pane.material = glass;
+    if (view.opaque) pane.dispose();
     const pillar = MeshBuilder.CreateCylinder("pillar", { diameter: 50, height: 160, tessellation: 16 }, scene);
     pillar.position.set(20, 80, 240);
     setUnlitMaterial(pillar, { textured: false, backFaceCulling: true, fog: true, role: "world", lighting: "3d" }, {
       texture: null, color: [0.9, 0.4, 0.2], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
     });
 
+    if (view.reflective === "mirrors" || view.reflective === "behind") {
+      const steel = await material("steel", [0.7, 0.7, 0.75], 1, 0.2);
+      const lacquer = await material("lacquer", [0.5, 0.1, 0.1], 0, 0.1, "opaque", 1, 1);
+      for (const [name, x, surface] of [["steel", -60, steel], ["lacquer", 200, lacquer]] as const) {
+        const shape = MeshBuilder.CreateSphere(name, { diameter: 70 }, scene);
+        shape.position.set(x, 60, view.reflective === "behind" ? -2000 : 20);
+        shape.material = surface;
+      }
+    }
+    if (view.glowing) {
+      const lamp = await material("lamp", [1, 1, 1], 0, 0.5, "opaque", 1, 0.5, [40, 28, 12]);
+      const globe = MeshBuilder.CreateSphere("lamp", { diameter: 40 }, scene);
+      globe.position.set(-250, 90, 400);
+      globe.material = lamp;
+      const root = new TransformNode("fog", scene);
+      root.position.set(-150, 80, 350);
+      upsertFogVolumes(scene, "fog", root, fogVolumeBindings([{ id: "fog", classId: "FogVolumeComponent", properties: { size: [600, 300, 500], density: 0.004 } }]));
+    }
+    if (view.whole) drawWholeSpatialGeometry(scene, true);
+    if (view.apart) composeSpatialEffectsApart(scene, true);
+    if (view.halfFloat) displayColorHalfFloat(scene, true);
+
     const sun = new DirectionalLight("sun", new Vector3(0.45, -0.5, 0.6).normalize(), scene);
     applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
     const lamp = new PointLight("lamp", new Vector3(100, 200, 0), scene);
     applyAuthoredLightProperties(lamp, { color: [0.6, 0.7, 1], intensity: 8, castShadows: false, range: 1000, outerAngle: 70, innerAngle: 40 });
 
-    const graph = new ForwardSceneFrameGraph(scene);
+    const graph = new ForwardSceneFrameGraph(scene, { seedsFromSceneDepth: view.game === true });
     const internals = graph as unknown as { graph?: FrameGraph; effectsGraph?: { spatial?: SpatialEffectsGraph } };
     const deadline = performance.now() + 60_000;
     await graph.prepare(camera);
@@ -183,26 +246,31 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
     }
     const spatial = internals.effectsGraph?.spatial;
     const frameGraph = internals.graph;
-    if (!spatial || !frameGraph) throw new Error(`${variant}: the view has no spatial effects`);
+    if (!frameGraph || (!spatial && view.reflective !== "none")) throw new Error(`${variant}: the view has no spatial effects`);
     const read = (handle: number): EffectsReadback => {
       const texture = frameGraph.textureManager.getTextureFromHandle(handle)!;
       return readback(engine._readTexturePixelsSync(texture, texture.width, texture.height) as ArrayBufferView, texture.width, texture.height);
     };
-    let composed: EffectsReadback | null = null, reflectivity: EffectsReadback | null = null, screenShadows: EffectsReadback | null = null;
+    let composed: EffectsReadback | null = null, reflectivity: EffectsReadback | null = null, screenShadows: EffectsReadback | null = null, display: EffectsReadback | null = null;
     // Read as each pass leaves its target: later passes may reuse it within the frame.
     const observers: (() => void)[] = [];
-    const last = spatial.tasks[spatial.tasks.length - 1];
+    const last = spatial?.tasks[spatial.tasks.length - 1];
     if (last) {
-      const observer = last.onAfterTaskExecute.add(() => { composed = read(spatial.output); });
+      const observer = last.onAfterTaskExecute.add(() => { composed = read(spatial!.output); });
       observers.push(() => last.onAfterTaskExecute.remove(observer));
     }
-    if (reflections) {
-      const { geometry } = spatial;
-      if (!geometry) throw new Error(`${variant}: the view has no spatial geometry pass`);
+    const geometry = spatial?.geometry;
+    if (reflections && !geometry && !view.reflective) throw new Error(`${variant}: the view has no spatial geometry pass`);
+    if (spatial?.reflections && geometry) {
       const observer = geometry.onAfterTaskExecute.add(() => { reflectivity = read(geometry.geometryReflectivityTexture); });
       observers.push(() => geometry.onAfterTaskExecute.remove(observer));
     }
-    const shadows = spatial.screenShadows;
+    const displayTask = view.upscaled ? frameGraph.getTaskByName<FrameGraphPostProcessTask>("Scene Effects Display Color") : undefined;
+    if (displayTask) {
+      const observer = displayTask.onAfterTaskExecute.add(() => { display = read(displayTask.outputTexture); });
+      observers.push(() => displayTask.onAfterTaskExecute.remove(observer));
+    }
+    const shadows = spatial?.screenShadows;
     if (shadows) {
       const observer = shadows.task.onAfterTaskExecute.add(() => { screenShadows = read(shadows.output); });
       observers.push(() => shadows.task.onAfterTaskExecute.remove(observer));
@@ -214,6 +282,7 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
       // are the frame's structure.
       for (let presented = 0; presented < 6;) {
         const capture = presented === 5;
+        if (presented === 3 && view.reflective === "raised") raise();
         const uninstall = capture ? installGlSignature(engine._gl as WebGL2RenderingContext, recorder) : null;
         if (capture) { recorder.start(); recorder.beginFrame(); }
         engine.beginFrame();
@@ -242,6 +311,7 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
       composed,
       reflectivity,
       screenShadows,
+      display,
       passes: frameRecord?.passes ?? 0,
       texelsCovered: frameRecord?.texelsCovered ?? 0,
       passList: recorder.stats()?.structures[0]?.passes ?? [],

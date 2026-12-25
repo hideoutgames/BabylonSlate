@@ -1,4 +1,5 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Material } from "@babylonjs/core/Materials/material";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 
 export type MaterialViewportTestSnapshot = {
@@ -19,7 +20,10 @@ export function materialViewportTestSnapshot(
     material?.getClassName() === "NodeMaterial"
       ? [
         ...(material as NodeMaterial).getInputBlocks(),
-        ...(material as NodeMaterial).attachedBlocks.filter((block) => block.getClassName() === "MaterialRecordReadBlock") as unknown as Array<{ name: string; value: unknown }>,
+        // Materials drawing one graph hold their own values of its slots.
+        ...((material as NodeMaterial).attachedBlocks as unknown as Array<{ name: string; getClassName(): string; valueIn(material: Material): unknown }>)
+          .filter((block) => block.getClassName() === "MaterialRecordReadBlock")
+          .map((block) => ({ name: block.name, value: block.valueIn(material!) })),
       ]
       : [];
   return {

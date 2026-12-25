@@ -46,7 +46,7 @@ const CUSTOM_RESOLUTION_HINT = "Sets the design size for Play and exported games
 const BLACK_BARS_HINT = "Adds bars to preserve the design size. Off fills the window without stretching.";
 const LARGE_WORLD_HINT = "Keeps worlds that reach kilometres from the origin steady, at a small cost every frame; changing it restarts rendering.";
 const NATIVE_LAYERS_HINT = "With Pixelated Upscaling, Scene Layers draw at the screen's full resolution so text and menus stay sharp, while the world keeps its game pixels.";
-const UPSCALING_HINT = "Pixelated enlarges the design size by the largest whole multiple that fits, with sharp square pixels, at full resolution. Without Black Bars the view extends to fill the window.";
+const UPSCALING_HINT = "Smooth draws the world no larger than the screen shows it. Pixelated enlarges the design size by the largest whole multiple that fits, with sharp square pixels, at full resolution. Without Black Bars the view extends to fill the window.";
 
 const PLAY_FRAME_CAP_HINT = "Runs the game once per display refresh, or at most this often: a cap paces at the fastest even division of the display's refresh rate at or below it.";
 /** The cap a switch from Display Refresh Rate to a cap starts at. */

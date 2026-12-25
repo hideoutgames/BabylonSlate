@@ -1,5 +1,6 @@
 import type { HassetHeader } from "./hasset";
-import type { TextureEncodeSettings } from "./texture-compression";
+import { createByteBudget } from "./bounded-concurrency";
+import type { TextureEncodeCost, TextureEncodeSettings } from "./texture-compression";
 import {
   DEFAULT_TEXTURE_ENCODE_SETTINGS,
   stubEncodeKtx2,
@@ -37,6 +38,13 @@ export interface EncodeJob {
   /** Usage the job encodes for, which an unsaved Details edit may override. */
   usage?: string;
   guard?: EncodeJobGuard;
+  /** Work nobody waits for (Textures an earlier session left pending): it starts after every other waiting job. */
+  background?: boolean;
+  /**
+   * What the job's encode may take (`textureEncodeCost`); without it the job counts as nothing against the queue's
+   * budgets and has the queue's own timeout.
+   */
+  cost?: TextureEncodeCost;
   /** sha256 of `source`: the job writes only while the file's `pixels` chunk still has it. */
   sourceSha256?: string;
   /**
@@ -91,12 +99,18 @@ export function encodeJobMayWrite(
  * Encode one source. `signal` aborts when the queue gives up on the job (its
  * timeout): an encoder that can stop should, so a hung encode does not hold
  * the next job behind it.
+ *
+ * The encoder owns `source` and may transfer or empty it. It calls `onDecoded`
+ * once it holds neither the source nor its full-size pixels any more, so the
+ * queue may start to decode another; one that never does holds its share of
+ * `EncodeQueueOptions.decodeBudget` until it settles.
  */
 export type EncodeFn = (
   source: Uint8Array,
   settings: TextureEncodeSettings,
   mime?: string,
   signal?: AbortSignal,
+  onDecoded?: () => void,
 ) => Promise<{ ktx2: Uint8Array; wallMs: number }>;
 
 const DEFAULT_ENCODE_JOB_TIMEOUT_MS = 120_000;
@@ -105,9 +119,22 @@ export interface EncodeQueueOptions {
   encode?: EncodeFn;
   /** Encodes that may run at once (default 1); `encode` is then called that many times over before one settles. */
   concurrency?: number;
+  /**
+   * Bytes the running encodes may hold together (`EncodeJob.cost.encodeBytes`), so many small textures run as wide as
+   * `concurrency` and a few large ones do not. A job over it on its own still runs, alone. Default: no limit.
+   */
+  memoryBudget?: number;
+  /**
+   * Bytes the sources being read and decoded may hold together (`EncodeJob.cost.decodeBytes`): a decode is short beside
+   * its encode, but holds as much. Default: no limit.
+   */
+  decodeBudget?: number;
   /** Recycle the worker/encoder after this many completed jobs (iOS wasm heap). */
   recycleAfter?: number;
-  /** Fail the in-flight job so a hung worker cannot deadlock the queue. */
+  /**
+   * Fail the in-flight job after this long, so a hung worker cannot deadlock the queue; 0 never does. Default: what
+   * the job's `cost` says, else two minutes.
+   */
   jobTimeoutMs?: number;
   onState?: (
     assetGuid: string,
@@ -157,16 +184,18 @@ function sameEncodeRequest(existing: EncodeJob, next: EncodeJob): boolean {
 }
 
 /**
- * Main-thread encode scheduler: up to `concurrency` jobs at a time, started in
- * the order they were queued, pauseable for Preview / background, recycles
+ * Main-thread encode scheduler: up to `concurrency` jobs at a time within a
+ * memory budget, started in the order they were queued (`background` ones last), pauseable for Preview / background, recycles
  * after N jobs (engineplan §3.5). Results are committed as they finish.
  */
 export class EncodeQueue {
   private readonly queue: Array<EncodeJob | DerivedJob> = [];
   private readonly encode: EncodeFn;
   private readonly concurrency: number;
+  private readonly memoryBudget: number;
+  private readonly decodes: ReturnType<typeof createByteBudget>;
   private readonly recycleAfter: number;
-  private readonly jobTimeoutMs: number;
+  private readonly jobTimeoutMs: number | undefined;
   private readonly onState?: EncodeQueueOptions["onState"];
   private readonly onComplete?: EncodeQueueOptions["onComplete"];
   private readonly onError?: EncodeQueueOptions["onError"];
@@ -177,6 +206,8 @@ export class EncodeQueue {
   private paused = false;
   /** Jobs started and not yet done with their callbacks. */
   private running = 0;
+  /** The bytes those jobs hold (`EncodeJob.cost.encodeBytes`). */
+  private held = 0;
   /** A derived job runs: one at a time, so it never competes with another for memory. */
   private derivedRunning = false;
   /** The jobs being encoded, each until its result or error is reported or `clear()` drops it. */
@@ -195,9 +226,10 @@ export class EncodeQueue {
   constructor(options: EncodeQueueOptions = {}) {
     this.encode = options.encode ?? stubEncodeKtx2;
     this.concurrency = Math.max(1, Math.floor(options.concurrency ?? 1));
+    this.memoryBudget = options.memoryBudget ?? Infinity;
+    this.decodes = createByteBudget(options.decodeBudget ?? Infinity);
     this.recycleAfter = options.recycleAfter ?? 5;
-    this.jobTimeoutMs =
-      options.jobTimeoutMs ?? DEFAULT_ENCODE_JOB_TIMEOUT_MS;
+    this.jobTimeoutMs = options.jobTimeoutMs;
     this.onState = options.onState;
     this.onComplete = options.onComplete;
     this.onError = options.onError;
@@ -273,13 +305,30 @@ export class EncodeQueue {
     let outcome: EncodeEnqueueOutcome = "queued";
     if (existing) {
       if (next.guard) return "yielded";
-      if (sameEncodeRequest(existing, next)) return "duplicate";
+      if (sameEncodeRequest(existing, next)) {
+        const waiting = this.queue.indexOf(existing);
+        if (existing.background && !next.background && waiting >= 0) {
+          // Asked for now: it waits with the others no longer.
+          this.queue.splice(waiting, 1);
+          existing.background = false;
+          this.addWaiting(existing);
+        }
+        return "duplicate";
+      }
       this.supersede(existing);
       outcome = "replaced";
     }
-    this.queue.push(next);
+    this.addWaiting(next);
     this.pump();
     return outcome;
+  }
+
+  /** Puts a job last, but before the `background` ones unless it is one. */
+  private addWaiting(job: EncodeJob | DerivedJob): void {
+    const isBackground = (waiting: EncodeJob | DerivedJob) => "assetGuid" in waiting && waiting.background === true;
+    const first = isBackground(job) ? -1 : this.queue.findIndex(isBackground);
+    if (first < 0) this.queue.push(job);
+    else this.queue.splice(first, 0, job);
   }
 
   /** The job an asset's request would meet: waiting, encoding, or (if asked) reporting. */
@@ -319,7 +368,8 @@ export class EncodeQueue {
         reject(reason);
       }, run: async () => {
         started = true;
-        const timer = this.jobTimeoutMs > 0 ? setTimeout(() => controller.abort(new Error("Derived texture processing timed out.")), this.jobTimeoutMs) : undefined;
+        const timeoutMs = this.jobTimeoutMs ?? DEFAULT_ENCODE_JOB_TIMEOUT_MS;
+        const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(new Error("Derived texture processing timed out.")), timeoutMs) : undefined;
         try {
           controller.signal.throwIfAborted();
           const value = await run(controller.signal);
@@ -330,7 +380,7 @@ export class EncodeQueue {
       } };
       if (signal?.aborted) { cancel(); return; }
       signal?.addEventListener("abort", cancel, { once: true });
-      this.queue.push(job);
+      this.addWaiting(job);
       this.pump();
     });
   }
@@ -361,14 +411,14 @@ export class EncodeQueue {
     this.pump();
   }
 
-  private encodeWithTimeout(job: EncodeJob, source: Uint8Array): Promise<{
+  private encodeWithTimeout(job: EncodeJob, source: Uint8Array, onDecoded: () => void): Promise<{
     ktx2: Uint8Array;
     wallMs: number;
   }> {
-    const timeoutMs = this.jobTimeoutMs;
-    if (!timeoutMs || timeoutMs <= 0) return this.encode(source, job.settings, job.mime);
+    const timeoutMs = this.jobTimeoutMs ?? job.cost?.timeoutMs ?? DEFAULT_ENCODE_JOB_TIMEOUT_MS;
+    if (!timeoutMs || timeoutMs <= 0) return this.encode(source, job.settings, job.mime, undefined, onDecoded);
     const controller = new AbortController();
-    const encodePromise = this.encode(source, job.settings, job.mime, controller.signal);
+    const encodePromise = this.encode(source, job.settings, job.mime, controller.signal, onDecoded);
     return new Promise((resolve, reject) => {
       let settled = false;
       const timer = setTimeout(() => {
@@ -397,19 +447,26 @@ export class EncodeQueue {
   }
 
   /**
-   * The job's source is read only here and referenced only by this frame and
-   * the encoder, so its bytes can be collected once the encode settles, before
-   * the result is committed. Null: the source is gone or changed, or the job
-   * was superseded or cleared while it loaded.
+   * The job's source is read only here, once the decodes under way leave room
+   * for its own, and belongs to the encoder from then on. Null: the source is
+   * gone or changed, or the job was superseded or cleared before it was read
+   * or while it loaded.
    */
   private async loadAndEncode(
     job: EncodeJob,
     generation: number,
   ): Promise<{ ktx2: Uint8Array; wallMs: number } | null> {
-    const source = await job.loadSource();
-    if (source === null || generation !== this.generation || this.supersededJobs.has(job)) return null;
-    this.onState?.(job.assetGuid, "encoding", job);
-    return this.encodeWithTimeout(job, source);
+    const dropped = () => generation !== this.generation || this.supersededJobs.has(job);
+    const decoded = await this.decodes(job.cost?.decodeBytes ?? 0);
+    try {
+      if (dropped()) return null;
+      const source = await job.loadSource();
+      if (source === null || dropped()) return null;
+      this.onState?.(job.assetGuid, "encoding", job);
+      return await this.encodeWithTimeout(job, source, decoded);
+    } finally {
+      decoded();
+    }
   }
 
   /** Starts waiting jobs, in order, while there is room for one more. */
@@ -417,6 +474,8 @@ export class EncodeQueue {
     while (this.running < this.concurrency && !this.paused && !this.hold) {
       const job = this.queue[0];
       if (!job || ("run" in job && this.derivedRunning)) break;
+      const bytes = "run" in job ? 0 : job.cost?.encodeBytes ?? 0;
+      if (this.held > 0 && this.held + bytes > this.memoryBudget) break;
       this.queue.shift();
       // A guarded job its guard now refuses is dropped before any work or write.
       if ("assetGuid" in job && job.guard && !job.guard.canWrite(job.assetGuid)) {
@@ -424,8 +483,10 @@ export class EncodeQueue {
         continue;
       }
       this.running += 1;
+      this.held += bytes;
       void this.runJob(job).finally(() => {
         this.running -= 1;
+        this.held -= bytes;
         this.pump();
       });
     }

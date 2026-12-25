@@ -169,7 +169,8 @@ describe("createWorkerEncodeFn", () => {
   });
 
   describe("a PNG with transparency", () => {
-    const leaf = pngFixture({ width: 1, height: 1, colorType: 6, bitDepth: 8, rows: [[20, 200, 40, 0]] });
+    /** A copy for each encode, which empties it. */
+    const leaf = () => pngFixture({ width: 1, height: 1, colorType: 6, bitDepth: 8, rows: [[20, 200, 40, 0]] });
     const settings = { format: "uastc", quality: 2, maxDimension: 64, generateMipmaps: true, blockAlign: 4 } as const;
     const pixels = { rgba: new Uint8Array(64).fill(7), width: 4, height: 4, clamped: false };
     const options = { workerUrl: "/basis/encode-worker.js", decodeStraightAlpha: decodeStraightAlphaInWorker };
@@ -185,7 +186,7 @@ describe("createWorkerEncodeFn", () => {
             const init = worker.postMessage.getMockImplementation()!;
             worker.postMessage.mockImplementation((msg) => {
               init(msg);
-              if (msg.type === "encode") queueMicrotask(() => worker.dispatchEvent(new MessageEvent("message", { data: { type: "encoded", id: msg.id, ktx2: new ArrayBuffer(1) } })));
+              if (msg.type === "encode") queueMicrotask(() => worker.dispatchEvent(new MessageEvent("message", { data: { type: "encoded", id: msg.id, ktx2: new ArrayBuffer(1), pixels: 16 } })));
             });
             basis.push(worker);
             return worker;
@@ -203,8 +204,8 @@ describe("createWorkerEncodeFn", () => {
     it("is decoded in its own worker and handed to Basis as pixels, so its transparent texels keep their colour", async () => {
       const { basis, decoders } = stubWorkers(pixels);
       const encode = createWorkerEncodeFn(options);
-      await encode(leaf, settings, "image/png");
-      expect(decoders[0]!.postMessage).toHaveBeenCalledWith({ source: leaf, mime: "image/png", maxDimension: 64, blockAlign: 4 }, [expect.any(ArrayBuffer)]);
+      await encode(leaf(), settings, "image/png");
+      expect(decoders[0]!.postMessage).toHaveBeenCalledWith({ source: leaf(), mime: "image/png", maxDimension: 64, blockAlign: 4 }, [expect.any(ArrayBuffer)]);
       expect(decoders[0]!.terminate).toHaveBeenCalledTimes(1);
       const message = basis[0]!.postMessage.mock.calls.map(([msg]) => msg).find((msg) => msg.type === "encode") as RgbaEncodeRequest;
       expect([new Uint8Array(message.rgba), message.width, message.height]).toEqual([pixels.rgba, 4, 4]);
@@ -216,11 +217,11 @@ describe("createWorkerEncodeFn", () => {
       const { basis } = stubWorkers("broken");
       const encode = createWorkerEncodeFn(options);
       const encodes = () => basis.flatMap((worker) => worker.postMessage.mock.calls.map(([msg]) => msg).filter((msg) => msg.type === "encode"));
-      await encode(leaf, settings, "image/png");
-      expect(decodeSourceToRgba).toHaveBeenCalledWith(leaf, 64, "image/png", { blockAlign: 4, straightAlpha: true });
+      await encode(leaf(), settings, "image/png");
+      expect(decodeSourceToRgba).toHaveBeenCalledWith(expect.any(Uint8Array), 64, "image/png", { blockAlign: 4, straightAlpha: true });
       expect(encodes().map(isRgba)).toEqual([true]);
       decodeSourceToRgba.mockRejectedValueOnce(new Error("no canvas"));
-      await encode(leaf, settings, "image/png");
+      await encode(leaf(), settings, "image/png");
       expect(encodes().map(isRgba)).toEqual([true, false]);
       encode.dispose();
     });
@@ -228,12 +229,12 @@ describe("createWorkerEncodeFn", () => {
     it("fails at once when its pixels cannot be handed over, leaving the next encode free", async () => {
       const { basis } = stubWorkers(pixels);
       const encode = createWorkerEncodeFn(options);
-      await encode(leaf, settings, "image/png");
+      await encode(leaf(), settings, "image/png");
       const post = basis[0]!.postMessage.getMockImplementation()!;
       basis[0]!.postMessage.mockImplementationOnce(() => { throw new RangeError("Array buffer allocation failed"); });
-      await expect(encode(leaf, settings, "image/png")).rejects.toThrow("Array buffer allocation failed");
+      await expect(encode(leaf(), settings, "image/png")).rejects.toThrow("Array buffer allocation failed");
       basis[0]!.postMessage.mockImplementation(post);
-      await encode(leaf, settings, "image/png");
+      await encode(leaf(), settings, "image/png");
       encode.dispose();
     });
 
@@ -241,7 +242,7 @@ describe("createWorkerEncodeFn", () => {
       const { basis, decoders } = stubWorkers();
       const encode = createWorkerEncodeFn(options);
       const abort = new AbortController();
-      const pending = encode(leaf, settings, "image/png", abort.signal);
+      const pending = encode(leaf(), settings, "image/png", abort.signal);
       await vi.waitFor(() => expect(decoders).toHaveLength(1));
       abort.abort(new Error("superseded"));
       await expect(pending).rejects.toThrow("superseded");
@@ -275,6 +276,7 @@ describe("createWorkerEncodeFn", () => {
                       type: "decode_unavailable",
                       id: msg.id,
                       error: "createImageBitmap rejected",
+                      source: "source" in msg ? msg.source : undefined,
                     },
                   }),
                 );
@@ -301,7 +303,8 @@ describe("createWorkerEncodeFn", () => {
     await vi.waitFor(
       () => {
         expect(decodeSourceToRgba).toHaveBeenCalledWith(
-          expect.any(Uint8Array),
+          // The source, which the worker gave back.
+          new Uint8Array([0xff, 0xd8]),
           64,
           "image/jpeg",
           { blockAlign: 4 },
@@ -364,6 +367,7 @@ describe("createWorkerEncodeFn", () => {
           id: firstId,
           ktx2: new Uint8Array([9]).buffer,
           wallMs: 1,
+          pixels: 4096,
         },
       }),
     );
@@ -377,6 +381,42 @@ describe("createWorkerEncodeFn", () => {
     expect(worker!.terminate).not.toHaveBeenCalled();
     encode.dispose();
     await second.catch(() => undefined);
+  });
+
+  it("keeps no copy of the source, says when the worker has decoded it, and ends the worker of a large texture", async () => {
+    const workers: FakeWorker[] = [];
+    vi.stubGlobal("Worker", class {
+      constructor() {
+        const worker = new FakeWorker();
+        const init = worker.postMessage.getMockImplementation()!;
+        // Transferred, as a real worker's message is.
+        worker.postMessage.mockImplementation((msg, transfer = []) => { init(structuredClone(msg, { transfer })); });
+        workers.push(worker);
+        return worker;
+      }
+    });
+    const encode = createWorkerEncodeFn({ workerUrl: "/basis/encode-worker.js" });
+    const settings = { format: "uastc" as const, quality: 2, maxDimension: 2048, generateMipmaps: true };
+    const reply = (data: object) => workers.at(-1)!.dispatchEvent(new MessageEvent("message", { data }));
+    const run = async (id: number, pixels: number) => {
+      const source = new Uint8Array([1, 2, 3]);
+      const decoded = vi.fn();
+      const pending = encode(source, settings, "image/jpeg", undefined, decoded);
+      await vi.waitFor(() => expect(source.byteLength).toBe(0));
+      expect(decoded).not.toHaveBeenCalled();
+      reply({ type: "decoded", id });
+      expect(decoded).toHaveBeenCalledTimes(1);
+      reply({ type: "encoded", id, ktx2: new ArrayBuffer(1), wallMs: 1, pixels });
+      await pending;
+    };
+    await run(1, 1024 * 1024);
+    expect(workers[0]!.terminate).not.toHaveBeenCalled();
+    await run(2, 2048 * 2048);
+    // Its wasm heap would stay as large as this texture made it.
+    expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+    await run(3, 64);
+    expect(workers).toHaveLength(2);
+    encode.dispose();
   });
 
   it("terminates a hung worker when its encode is aborted and starts a fresh one next", async () => {
@@ -440,7 +480,7 @@ describe("createWorkerEncodeFn", () => {
     const request = workers[1]!.postMessage.mock.calls.find((call) => call[0].type === "encode")![0];
     if (request.type !== "encode") throw new Error("expected an encode request");
     workers[1]!.dispatchEvent(new MessageEvent("message", {
-      data: { type: "encoded", id: request.id, ktx2: new Uint8Array([9]).buffer, wallMs: 1 },
+      data: { type: "encoded", id: request.id, ktx2: new Uint8Array([9]).buffer, wallMs: 1, pixels: 4096 },
     }));
     await expect(next).resolves.toMatchObject({ wallMs: 1 });
     encode.dispose();
@@ -465,7 +505,7 @@ describe("createWorkerEncodePool", () => {
     vi.stubGlobal("Worker", class { constructor() { const worker = new FakeWorker(); workers.push(worker); return worker; } });
     const encoding = (worker: FakeWorker) => worker.postMessage.mock.calls.flatMap(([message]) => message.type === "encode" ? [message] : []);
     const reply = (worker: FakeWorker) => worker.dispatchEvent(new MessageEvent("message", {
-      data: { type: "encoded", id: encoding(worker).at(-1)!.id, ktx2: new Uint8Array([7]).buffer, wallMs: 1 },
+      data: { type: "encoded", id: encoding(worker).at(-1)!.id, ktx2: new Uint8Array([7]).buffer, wallMs: 1, pixels: 4096 },
     }));
     const encode = createWorkerEncodePool(2, () => createWorkerEncodeFn());
 
