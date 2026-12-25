@@ -8,6 +8,7 @@ import {
   lookAtRotation,
   NEW_3D_PROJECT_EFFECTS,
   normalizeCelShadingSettings,
+  normalizePixelArtSettings,
   normalizeRenderEffectsSettings,
   normalizeShadowProjectSettings,
   parseAreaRectLightProperties,
@@ -681,8 +682,8 @@ async function saveManualCapture(ctx: FeatureTestContext, renderTargetGuid: stri
 }
 
 /**
- * Console commands perf agents use to flip shading, the Anti-Aliasing Method and occlusion culling mid-run: each a
- * session override of a project setting, as a game's settings menu would make it.
+ * Console commands perf agents use to flip shading, the Anti-Aliasing Method, occlusion culling and Pixel Art mid-run:
+ * each a session override of a project setting, as a game's settings menu would make it.
  */
 async function saveScalabilityCommands(ctx: FeatureTestContext): Promise<void> {
   const commands = [
@@ -701,6 +702,15 @@ async function saveScalabilityCommands(ctx: FeatureTestContext): Promise<void> {
     {
       name: "FT_RenderOcclusionCommand", command: "ft_occlusion", node: "scalability.setOcclusionCulling",
       data: { "default:enabled": true }, report: "Turned occlusion culling on",
+    },
+    // The project draws without Pixel Art; these draw the world as few, large, hard pixels and back, in either shading.
+    {
+      name: "FT_RenderPixelArtCommand", command: "ft_pixelart", node: "scalability.setPixelArtEnabled",
+      data: { "default:enabled": true }, report: "Requested Pixel Art",
+    },
+    {
+      name: "FT_RenderPixelArtOffCommand", command: "ft_pixelart_off", node: "scalability.setPixelArtEnabled",
+      data: { "default:enabled": false }, report: "Requested the world without Pixel Art",
     },
   ];
   for (const entry of commands) {
@@ -1258,6 +1268,8 @@ function applyRenderSettings(settings: ProjectSettings, lut: string | null): Pro
       occlusionCulling: true,
       shadows: normalizeShadowProjectSettings({ filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: m(0.005), fadeFraction: 0.1 }),
       cel: normalizeCelShadingSettings(render.cel),
+      // Off, at its defaults: `ft_pixelart` draws with it for a session.
+      pixelArt: normalizePixelArtSettings(render.pixelArt),
       effects: {
         ...effects,
         colorPipeline: { mode: "sceneLinear" },

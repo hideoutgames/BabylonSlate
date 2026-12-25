@@ -1094,6 +1094,8 @@ describe("FeatureTest starter", () => {
       ft_fxaa: { node: "scalability.setAntiAliasingMethod", "default:method": "fxaa" },
       ft_msaa: { node: "scalability.setAntiAliasingMethod", "default:method": "msaa" },
       ft_occlusion: { node: "scalability.setOcclusionCulling", "default:enabled": true },
+      ft_pixelart: { node: "scalability.setPixelArtEnabled", "default:enabled": true },
+      ft_pixelart_off: { node: "scalability.setPixelArtEnabled", "default:enabled": false },
     });
   });
 

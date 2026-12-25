@@ -25,6 +25,7 @@ Select an actor, then choose **Add Component > Rendering > Outline**.
 - The outline follows the geometry of the actor it is on, such as a [Mesh](mesh.md).
 - Global CEL outlines stay hidden behind other geometry. Only this component can draw through meshes.
 - For outlines on every object in a CEL project, use the project's CEL Shading settings.
+- While the world draws as [Pixel Art](../graphics/pixel-art.md#outlines), the outline is hard game pixels of its color, and Width counts game pixels, rounded to a whole number from 1 to 4.
 
 ## Related
 

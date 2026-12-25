@@ -146,6 +146,7 @@ What the project decides and what the device decides:
 | **Anti-Aliasing Method**: MSAA, FXAA or Off | **Anti-Aliasing Quality**: Low, Medium or High (see [Anti-aliasing](../graphics/post-processing.md#anti-aliasing)) |
 | **Shadow Filter**, **Contact Hardening Size**, **Automatic Shadow Bias**, **Shadow Depth Bias**, **Shadow Normal Bias** and **Shadow Distance Fade** | Every other shadow setting: distance, map sizes, cascades, **Shadow Filter Quality**, Screen-Space and Reflection Shadows, local shadow budget |
 | **Occlusion Culling** | Auto LOD, LOD Distance Scale and Mirror Reflections |
+| **Pixel Art**: whether the world draws as pixel art, its **Picture Height** and outlines (see [Pixel art](../graphics/pixel-art.md)) | **Pixel Art Samples**: 2, 3 or 4 samples a side for each game pixel |
 
 ## Project Settings pages
 

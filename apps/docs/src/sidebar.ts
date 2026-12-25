@@ -141,6 +141,7 @@ function guideSidebar(): SidebarItem[] {
       "cameras",
       "sky-and-fog",
       "post-processing",
+      "pixel-art",
       "materials",
       "water",
       "particles",

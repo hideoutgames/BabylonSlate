@@ -118,6 +118,7 @@ The scene spawns the `FT_HUD`, `FT_OverlayPhysics` and `FT_Badge` Scene Layers i
 | --- | --- |
 | `ft_cel` / `ft_pbr` | Switch the shading mode |
 | `ft_occlusion` | Turn occlusion culling on for the session with Set Occlusion Culling (the starter's project setting is on; this keeps it on where a session turned it off); `stat draws` shows what it culls |
+| `ft_pixelart` / `ft_pixelart_off` | Draw the world as Pixel Art for the session with Set Pixel Art Enabled, at the project's Picture Height (240) and the device's Pixel Art Samples, and back; in either shading mode. Not part of a check's default commands, so its numbers stay comparable |
 | `ft_fxaa` / `ft_msaa` | Override the project's Anti-Aliasing Method (MSAA) for the session with Set Anti-Aliasing Method; the device's Anti-Aliasing Quality still sets MSAA's samples |
 | `ft_spawn [count]` | Spawn `FT_ScriptSpawned` actors (default 10) with Preload Class off; other Classes pick `FT_ScriptSpawned` on pins, so it is already loaded (see Known gaps); exercises the per-mesh hide of a missed one |
 | `ft_stream` | Toggle loading `FT_StreamedRoom` |

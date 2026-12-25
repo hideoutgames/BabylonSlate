@@ -1,0 +1,87 @@
+# Pixel art
+
+**Pixel Art** draws the 3D world as few, large, hard pixels, like a low-resolution game enlarged on a modern screen. It works in both render modes, PBR and CEL, and with every Material, light, effect and camera you already use.
+
+Turn it on in **Project Settings > Rendering > Pixel Art**. It is off for new and existing projects.
+
+## How it draws
+
+Haptic first draws the world finer than the picture you see, then decides each game pixel from the samples it covers:
+
+- The surface that covers most of a game pixel wins, so a thin object in front of a wall does not disappear into it and does not grow either. Of two surfaces that cover about as much, the nearer one shows.
+- Of that surface, the color that covers most wins. A game pixel is never a blend of two different things, so edges stay hard.
+- Where no color has a majority, as on a detailed texture far away, the pixel takes the surface's average instead of flickering between texels.
+- Each game pixel remembers its last color and keeps it while that color is still there and nearly tied, so edges do not flip back and forth as the camera drifts.
+
+The picture is then enlarged by a whole number, so every game pixel is the same sharp square. The grid is fixed to the screen: the camera moves freely and smoothly, in perspective and orthographic views alike, and nothing snaps to the grid.
+
+[Scene Layers](../scenes/scene-layers.md) are not part of the picture. Menus, text and HUDs draw on top at the screen's full resolution.
+
+## Settings
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| **Pixel Art** | Off | Draws the world as few, large, hard pixels. |
+| **Picture Height** | 240 | How many game pixels tall the picture is, 48 to 1,080. A game pixel is always a whole number of screen pixels, so the picture is exactly this tall only where the screen's height divides by it: on a 1,440 pixel screen 240 gives game pixels of 6 by 6, on a 1,080 pixel screen game pixels of 5 by 5 and a picture 216 tall. |
+| **Outlines** | Off | Hard outlines around scene geometry, in whole game pixels. |
+| **Outline Color** | Near black | The line's color. |
+| **Outline Width** | 1 | The line's width in game pixels, 1 to 4. |
+| **Outline Surface Tint** | 0 | How much of the outlined surface's own color the line takes. 0 draws the Outline Color; 0.5 gives each object a darker line of its own color when the Outline Color is dark. |
+| **Outline Distance Fade**, **Outline Fade Start**, **Outline Fade End** | Off, 5,000, 10,000 | Fades outlines out with camera distance instead of thinning them, since a line cannot be thinner than a game pixel. Distances from the camera, in world units (centimetres): the default fade runs from 50 m to 100 m. |
+
+Each scene can override every field in the **Inspector** when nothing is selected, under **Pixel Art**: one scene of a game can be pixel art and the next not, or use another height.
+
+A number or a color of the outline shows in the Scene view as you change it. Turning Pixel Art or its outlines on or off, or changing the **Picture Height**, rebuilds the view.
+
+## Outlines
+
+Pixel Art has outlines of its own. A line is whole game pixels of one color, sits on the pixels just outside an object, and is drawn where that object is in front of what lies beside it.
+
+- While Pixel Art is on, its **Outlines** setting takes the place of CEL's outlines, in CEL and in PBR, so there are never two.
+- An [Outline](../components/outline.md) component draws in game pixels too, with its own color. Its **Width** counts game pixels, rounded to a whole number from 1 to 4.
+- The editor's selection outline and gizmos stay at the screen's resolution.
+
+## Textures
+
+Textures that are sampled without filtering keep their hard texels: a texture with **Filter** set to **Nearest** on its Texture Sample, or every Material texture when **Nearest Texture Filtering** is on in **Project Settings > Game > 2D**. While Pixel Art is on, such textures also use smaller versions of themselves at a distance, so a tiled floor does not sparkle towards the horizon. Up close they look the same.
+
+Sprites, tiles and 2D images are drawn as before.
+
+## What does not apply
+
+Pixel Art decides the size of the picture and keeps its pixels hard, so these have no effect while it is on:
+
+- **Anti-Aliasing Method**: the world draws without MSAA or FXAA.
+- **FSR Upscaling** in Post-Processing.
+- **Resolution Scale** does not scale the picture. It only limits **Pixel Art Samples**, so that the mode never draws more than the same view would without it.
+
+Bloom, fog, tone mapping, color grading, ambient occlusion, reflections, water, particles, decals and your own post-process passes are all drawn before the picture is reduced to game pixels, and keep working.
+
+Render Target Captures, Mirrors, thumbnails and asset previews are drawn as without Pixel Art.
+
+## Screen size
+
+With **Custom Resolution** off, the picture fills the window and each game pixel is a whole number of the screen's own pixels. Where the window's size is not a multiple of the game pixel, the last column and row show only in part.
+
+With **Custom Resolution** on, game pixels are whole pixels of the design size:
+
+- With **Upscaling** set to **Pixelated**, the design size is already enlarged by a whole multiple, so Pixel Art's pixels stay square on screen. A **Picture Height** at or above the design height keeps the design size's own pixels and decides each of them from several samples instead of one, which is steadier in motion.
+- With **Upscaling** set to **Smooth**, the browser fits the picture to the window with filtering, which softens the pixels' edges unless the window is a whole multiple of the design size. Choose **Pixelated** for hard pixels.
+
+## Cost
+
+Each device decides how many samples a game pixel is chosen from with **Pixel Art Samples** in **Engine Settings > Scalability > Resolution**: 2, 3 or 4 a side (Low 2, Medium 3, High and Ultra 4). More samples hold a moving picture steadier and draw more.
+
+The world never draws more samples than the same view draws pixels without Pixel Art, except that it always draws at least 2 a side. With a small **Picture Height** on a large screen the mode draws fewer pixels than the plain view.
+
+In Play, `quality resolution pixelArtSamples 4` changes the sample count for the session.
+
+## In the editor
+
+The Scene viewport shows Pixel Art as the game does. To edit at the screen's resolution, clear **Show Pixel Art** in the viewport's **View** menu. The switch appears while the project or the open scene has Pixel Art on, and it only changes that viewport: Play and exported games follow the settings.
+
+## From scripts
+
+- [Set Pixel Art Enabled](../scripting/class/set-pixel-art-enabled.md) turns the mode on or off for the session.
+- [Set Pixel Art Outlines](../scripting/class/set-pixel-art-outlines.md) turns its outlines on or off and sets their color and width.
+- [Set Pixel Art](../scripting/class/set-pixel-art.md) sets every field at once.

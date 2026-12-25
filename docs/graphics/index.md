@@ -13,6 +13,10 @@ Open **Settings > Project Settings** and choose **Rendering**. Rendering changes
 
 When **Render Mode** is **CEL**, a **CEL Shading** section appears in Project Settings, and each scene can override its values. See [Lighting](lighting.md#cel-shading).
 
+## Pixel art
+
+**Pixel Art** in Project Settings draws the world as few, large, hard pixels, in either render mode, with optional outlines in whole game pixels. Each scene can override it. See [Pixel art](pixel-art.md).
+
 ## Large worlds
 
 Turn on **Large World Rendering** in the **Pipeline** section when your world reaches kilometres from the origin, such as a long road, a flight or an open map. Far from the origin, positions lose precision, and without it objects and shadows there shake as the camera moves. With it on, Haptic draws everything relative to the camera, so the world stays steady wherever the camera goes.
@@ -109,6 +113,8 @@ The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Setting
 ## Viewport Mode
 
 The viewport's **View** menu chooses how the editor draws the scene: **PBR** (or **CEL**), **Unlit** or **Wireframe**. The **View** button shows the current choice. This only changes how the editor draws the scene. Play and exported games always use the project's Render Mode.
+
+In a project or scene that draws [Pixel Art](pixel-art.md), the same menu has **Show Pixel Art**: clear it to edit at the screen's resolution.
 
 ## Change quality from scripts
 
