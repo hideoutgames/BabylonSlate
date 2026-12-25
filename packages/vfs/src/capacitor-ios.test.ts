@@ -262,6 +262,21 @@ describe("Capacitor 8 iOS host", () => {
     }
   });
 
+  // `ios:device` overrides these settings on the command line; every other build uses the project's own.
+  it("builds as Haptic by default, and the development app differs only by its identity and push", () => {
+    expect(plist).toContain("<string>$(HAPTIC_DISPLAY_NAME)</string>");
+    const values = (name: string) => [...pbxproj.matchAll(new RegExp(`\\t${name} = (.+);`, "g"))].map((match) => match[1]);
+    expect(values("HAPTIC_DISPLAY_NAME")).toEqual(["Haptic", "Haptic"]);
+    expect(values("HAPTIC_BUNDLE_ID")).toEqual(["no.hideout.babylonslate", "no.hideout.babylonslate"]);
+    expect(values("PRODUCT_BUNDLE_IDENTIFIER")).toEqual(['"$(HAPTIC_BUNDLE_ID)"', '"$(HAPTIC_BUNDLE_ID)"']);
+    expect(values("HAPTIC_ENTITLEMENTS")).toEqual(["App/App.entitlements", "App/App.entitlements"]);
+    // Two installed apps claiming haptic:// would leave the sign-in callback to chance.
+    expect(plist).not.toContain("CFBundleURLTypes");
+    const entitlements = (file: string) =>
+      [...readFileSync(join(repoRoot, "apps/editor/ios/App/App", file), "utf8").matchAll(/<key>(.+)<\/key>/g)].map((match) => match[1]);
+    expect(entitlements("App.entitlements").filter((name) => name !== "aps-environment")).toEqual(entitlements("AppDevelopment.entitlements"));
+  });
+
   it("confines scoped-storage operations to the selected folder and surfaces revoked access", () => {
     expect(scopedStoragePlugin).toContain("case accessRevoked");
     expect(scopedStoragePlugin).toContain('"ACCESS_REVOKED"');

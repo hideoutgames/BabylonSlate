@@ -99,6 +99,55 @@ pnpm --filter editor android:sync && pnpm --filter editor exec cap open android 
 - Social sign-in returns through `haptic://sso-callback` ([accounts](architecture/accounts.md#social-sign-in)): simulator and emulator builds receive it, the Electron app only when packaged on macOS and Linux, and every Clerk instance needs the redirect on its mobile SSO allowlist.
 - `ios:build` / `android:build` add an unsigned simulator build / debug APK. Signing, archives and uploads are distribution operations: [distribution.md](distribution.md) and [the distribution rule](../rules/distribution.md).
 
+## Automated checks on a device
+
+Runs a Feature Test check ([modes](feature-test.md#on-device-check-and-benchmark)) on an iPad without touching it. The Mac and the app talk only through files in the app's data container, under `Library/Application Support/Haptic/Automation/`.
+
+### From the Mac
+
+```bash
+pnpm --filter editor ios:device                        # build this checkout as "Haptic Dev" and install it
+pnpm ipad:check --check benchmark                      # run a check, bring the report back
+pnpm ipad:check --check benchmark --wait-for-thermal nominal --baseline .cache/ipad/<earlier run>
+```
+
+Once per iPad and Mac: pair the iPad over the cable, turn on Developer Mode on the iPad (Settings > Privacy & Security), and sign in to an Apple account that can provision apps in Xcode (Settings > Accounts). Keep the iPad unlocked for the whole run: a locked iPad starts no app and suspends a running one. The Ruby in `.ruby-version` must come first on `PATH` (`ios:sync` runs CocoaPods through Bundler, and Capacitor's sync first installs whatever `Gemfile.lock` names and that Ruby lacks).
+
+**The iPad**: `--device <name or id>` or `HAPTIC_IOS_DEVICE`, else the only paired iPad in reach. Both commands refuse anything but a physical iPad.
+
+**`ios:device`** ([`ios-device.mjs`](../../apps/editor/scripts/ios-device.mjs)) runs `ios:sync --demo` (no sign-in), builds Release for the iPad with automatic development signing into `.cache/ios-device/`, checks the built app's identity and entitlements, then installs it.
+
+- The app is separate from the TestFlight one: display name Haptic Dev, bundle ID `no.hideout.babylonslate.dev`, its own projects. The project's `HAPTIC_DISPLAY_NAME`, `HAPTIC_BUNDLE_ID` and `HAPTIC_ENTITLEMENTS` build settings are overridden on the command line; every other build keeps their defaults.
+- `AppDevelopment.entitlements` is `App.entitlements` without push. It keeps the memory entitlements, which change what a benchmark measures. No iOS build declares the `haptic://` scheme.
+- The signing team is private and never in the project: `--team` or `HAPTIC_IOS_TEAM`, else the only team of Xcode's accounts.
+
+**`ipad:check`** ([`ipad-check.mjs`](../../scripts/ipad-check.mjs)) writes `request.json`, restarts the app, follows `runs/<id>/status.json` every 5 s and copies `report.txt`, `report.json` and `status.json` to `.cache/ipad/<id>/` (`--out`), with a `run.json` of its own that keeps the thermal states it saw.
+
+| Option | For |
+| --- | --- |
+| `--check quick\|full\|benchmark\|breakdown\|profile\|soak` | Required |
+| `--minutes`, `--scene`, `--quality low\|medium\|high\|ultra`, `--row-seconds` | `soak` |
+| `--breakdown-method`, `--all-scenes` | `breakdown` |
+| `--wait-for-thermal nominal\|fair`, `--max-wait-minutes` (20) | Let the iPad cool down before the check |
+| `--timeout-minutes` | Limit from launch to the end; the default depends on the check and includes the soak and the wait |
+| `--baseline <folder>` | Compare fps, p95 and GPU busy per scene and row with an earlier run's folder; warns when the two started at different heat |
+| `--bundle-id` | Another build of the app |
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Finished |
+| 1, 2 | Unexpected failure; wrong arguments |
+| 3, 4, 5 | No iPad; locked; app not installed |
+| 6 | Request not picked up within 60 s: the build has no automation or is a release build |
+| 7 | No heartbeat for 60 s: the app was started once more, without a request, to write the report of the run that stopped |
+| 8 | Not finished in time (the check may still be running) |
+| 9, 10 | The check failed; the app stopped during it |
+| 11 | iPad unreachable for 60 s |
+
+**TestFlight**: a test-channel TestFlight build also honours request files, and its container is reachable the same way (`--bundle-id no.hideout.babylonslate`); a release build ignores them. It measures only merged, uploaded builds. These tools never install over, remove or write to the TestFlight app beyond its Automation folder.
+
+**`devicectl`** is used only through [`ios-device-control.mjs`](../../scripts/ios-device-control.mjs). Never pass `--remove-existing-content` to `device copy to`: it emptied the whole container, not only the destination folder. No command deletes a single file, so a request nobody picked up is overwritten with `{}`, which the app rejects.
+
 ## Desktop host (Electron)
 
 ```bash

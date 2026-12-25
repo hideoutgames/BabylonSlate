@@ -1,0 +1,278 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DeviceError } from "./ios-device-control.mjs";
+import { compareRuns, createRunId, parseCheckArguments, reportRows, runCheck } from "./ipad-check.mjs";
+
+const ROOT = "Library/Application Support/Haptic/Automation";
+const DEV = "no.hideout.babylonslate.dev";
+
+/** An iPad whose app follows `script`: called with the seconds since the last launch, it returns the status or null. */
+function fakeIPad({ script = () => null, files = {}, installed = true, locked = false, relaunch, unreachableFrom = Infinity } = {}) {
+  let time = 1_000_000;
+  let launchedAt = null;
+  const state = { files: new Map(Object.entries(files)), launches: [], writes: [], requests: [] };
+  const request = () => JSON.parse(state.requests[0]);
+  const advance = () => {
+    if (launchedAt === null) return;
+    const seconds = (time - launchedAt) / 1000;
+    const status = (state.launches.length > 1 && relaunch ? relaunch : script)(seconds, state);
+    if (status) state.files.set(`${ROOT}/runs/${request().id}/status.json`, JSON.stringify({ id: request().id, updatedAt: String(time), ...status }));
+  };
+  const reach = () => {
+    if (launchedAt !== null && time - launchedAt >= unreachableFrom * 1000) throw new DeviceError("device", "The connection was lost.");
+  };
+  const device = {
+    model: "iPad",
+    app: async (bundleId) => (installed ? { bundleIdentifier: bundleId } : null),
+    locked: async () => locked,
+    launch: async (bundleId) => {
+      reach();
+      state.launches.push(bundleId);
+      launchedAt = time;
+    },
+    readText: async (bundleId, path) => {
+      reach();
+      advance();
+      return state.files.get(path) ?? null;
+    },
+    writeText: async (bundleId, path, text) => {
+      reach();
+      state.writes.push([bundleId, path, text]);
+      if (path === `${ROOT}/request.json`) state.requests.push(text);
+      state.files.set(path, text);
+    },
+    copyFrom: async (bundleId, path, destination) => {
+      reach();
+      if (!state.files.has(path)) return false;
+      await writeFile(destination, state.files.get(path));
+      return true;
+    },
+  };
+  return { state, connect: async () => device, now: () => time, sleep: async (ms) => { time += ms; } };
+}
+
+async function check(t, ipad, args = ["--check", "quick"], extra = {}) {
+  const out = await mkdtemp(join(tmpdir(), "ipad-check-"));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const lines = [];
+  const code = await runCheck([...args, "--out", out], { env: {}, id: "run-1", log: (line) => lines.push(line), ...ipad, ...extra });
+  return { code, out, lines, text: lines.join("\n") };
+}
+
+const running = (stage, thermal = "nominal") => ({ state: "running", stage, thermal });
+
+test("a finished run sends the request, starts the app once and brings the files back", async (t) => {
+  const ipad = fakeIPad({
+    script: (seconds) => (seconds < 10 ? running("main") : seconds < 20 ? running("main", "fair") : { state: "finished", stage: "done", thermal: "fair" }),
+    files: {
+      [`${ROOT}/runs/run-1/report.txt`]: "report",
+      [`${ROOT}/runs/run-1/report.json`]: JSON.stringify({ mode: "quick", scenes: [{ name: "main", passed: true }, { name: "FT_2D", passed: false }] }),
+    },
+  });
+  const { code, out, lines, text } = await check(t, ipad);
+  assert.equal(code, 0);
+  assert.deepEqual(ipad.state.launches, [DEV]);
+  assert.deepEqual(ipad.state.writes.map(([bundleId, path]) => [bundleId, path]), [[DEV, `${ROOT}/request.json`]]);
+  assert.deepEqual(JSON.parse(ipad.state.requests[0]), { id: "run-1", check: "quick" });
+  assert.equal(await readFile(join(out, "report.txt"), "utf8"), "report");
+  assert.equal(JSON.parse(await readFile(join(out, "status.json"), "utf8")).state, "finished");
+  assert.deepEqual(JSON.parse(await readFile(join(out, "run.json"), "utf8")).thermal, [{ seconds: 5, state: "nominal" }, { seconds: 10, state: "fair" }]);
+  // One line per change of state, stage or heat, not per poll.
+  assert.deepEqual(lines.filter((line) => line.startsWith("[")), [
+    "[5 s] running: main (thermal nominal)", "[10 s] running: main (thermal fair)", "[20 s] finished: done (thermal fair)",
+  ]);
+  assert.match(text, /1 of 2 passed; failed: FT_2D/);
+});
+
+test("nothing is written or started when there is no iPad, it is locked, or the app is missing", async (t) => {
+  const none = await check(t, { connect: async () => { throw new DeviceError("no-device", "No paired iPad is connected."); } });
+  assert.deepEqual([none.code, none.text], [3, "No paired iPad is connected."]);
+  for (const [options, code, message] of [
+    [{ locked: true }, 4, /locked. Unlock it/],
+    [{ installed: false }, 5, /not installed.*ios:device/],
+  ]) {
+    const ipad = fakeIPad(options);
+    const result = await check(t, ipad);
+    assert.equal(result.code, code);
+    assert.match(result.text, message);
+    assert.deepEqual([ipad.state.writes, ipad.state.launches], [[], []]);
+  }
+});
+
+test("a request nobody takes in 60 seconds is withdrawn, so no check starts later", async (t) => {
+  const ipad = fakeIPad();
+  const { code, text } = await check(t, ipad);
+  assert.equal(code, 6);
+  assert.match(text, /no automation, or is a release build/);
+  assert.equal(ipad.state.files.get(`${ROOT}/request.json`), "{}\n");
+  assert.equal(ipad.state.launches.length, 1);
+});
+
+test("a launch that fails withdraws the request and keeps its own reason", async (t) => {
+  const ipad = fakeIPad();
+  const device = await ipad.connect();
+  device.launch = async () => { throw new DeviceError("locked", "The iPad is locked."); };
+  assert.equal((await check(t, ipad)).code, 4);
+  assert.equal(ipad.state.files.get(`${ROOT}/request.json`), "{}\n");
+});
+
+test("a rejected request fails with the app's reason, and an older rejection is ignored", async (t) => {
+  const invalid = `${ROOT}/runs/invalid/status.json`;
+  const files = { [invalid]: JSON.stringify({ state: "failed", error: "old", updatedAt: "1" }) };
+  const rejecting = fakeIPad({
+    files,
+    script: (seconds, state) => { if (seconds >= 10) state.files.set(invalid, JSON.stringify({ state: "failed", error: "unknown check", updatedAt: "2" })); },
+  });
+  const rejected = await check(t, rejecting);
+  assert.equal(rejected.code, 9);
+  assert.match(rejected.text, /rejected the request: unknown check/);
+  assert.equal((await check(t, fakeIPad({ files }))).code, 6);
+});
+
+test("a heartbeat that stops for 60 seconds starts the app once more without a request and collects the partial report", async (t) => {
+  const stopped = { updatedAt: "same", ...running("FT_World") };
+  const ipad = fakeIPad({
+    script: () => stopped,
+    relaunch: (seconds, state) => {
+      if (seconds < 10) return null;
+      state.files.set(`${ROOT}/runs/run-1/report.txt`, "partial");
+      return { state: "crashed", stage: "FT_World", thermal: "serious" };
+    },
+  });
+  const { code, out } = await check(t, ipad);
+  assert.equal(code, 7);
+  assert.equal(ipad.state.launches.length, 2);
+  assert.equal(ipad.state.requests.length, 1);
+  assert.equal(await readFile(join(out, "report.txt"), "utf8"), "partial");
+
+  const silent = fakeIPad({ script: () => stopped, relaunch: () => null });
+  assert.equal((await check(t, silent)).code, 7);
+  assert.equal(silent.state.launches.length, 2);
+});
+
+test("failed, crashed and timed out runs, and a lost connection, have their own exit codes", async (t) => {
+  for (const [options, args, code, message] of [
+    [{ script: () => ({ state: "failed", error: "scene missing" }) }, [], 9, /The check failed: scene missing/],
+    [{ script: () => ({ state: "crashed" }) }, [], 10, /stopped during the check/],
+    [{ script: () => running("main") }, ["--timeout-minutes", "3"], 8, /did not finish in time/],
+    [{ script: () => running("main"), unreachableFrom: 30 }, [], 11, /could not be reached for 60 seconds.*connection was lost/],
+  ]) {
+    const ipad = fakeIPad(options);
+    const result = await check(t, ipad, ["--check", "quick", ...args]);
+    assert.equal(result.code, code);
+    assert.match(result.text, message);
+    assert.equal(ipad.state.launches.length, 1);
+  }
+});
+
+test("a connection that drops for less than a minute does not end the run", async (t) => {
+  const ipad = fakeIPad({ script: (seconds) => (seconds < 80 ? running("main") : { state: "finished" }) });
+  const device = await ipad.connect();
+  const read = device.readText;
+  const start = ipad.now();
+  device.readText = async (...args) => {
+    const seconds = (ipad.now() - start) / 1000;
+    if (seconds >= 20 && seconds < 70) throw new DeviceError("device", "dropped");
+    return read(...args);
+  };
+  assert.equal((await check(t, ipad)).code, 0);
+});
+
+test("options become the request of the file contract", () => {
+  assert.deepEqual(
+    parseCheckArguments(["--", "--check", "soak", "--minutes", "12", "--scene", "FT_World", "--quality", "high", "--row-seconds", "30", "--wait-for-thermal", "nominal"]).request,
+    {
+      check: "soak",
+      options: { soak: { scene: "FT_World", minutes: 12, rowSeconds: 30, quality: "high" } },
+      waitForThermal: { state: "nominal", maxMinutes: 20 },
+    },
+  );
+  assert.deepEqual(parseCheckArguments(["--check", "breakdown", "--breakdown-method", "water", "--all-scenes"]).request, {
+    check: "breakdown", options: { breakdownMethod: "water", allScenes: true },
+  });
+  const plain = parseCheckArguments(["--check", "full"], { HAPTIC_IOS_DEVICE: "Bench" });
+  assert.deepEqual([plain.request, plain.bundleId, plain.device], [{ check: "full" }, DEV, "Bench"]);
+  assert.equal(parseCheckArguments(["--check", "full", "--device", "Other"], { HAPTIC_IOS_DEVICE: "Bench" }).device, "Other");
+});
+
+test("the time limit leaves room for the soak and the wait to cool down", () => {
+  const limit = (...args) => parseCheckArguments(["--check", ...args]).timeoutMinutes;
+  assert.ok(limit("soak", "--minutes", "120") > 120);
+  assert.equal(limit("quick", "--wait-for-thermal", "fair", "--max-wait-minutes", "45") - limit("quick"), 45);
+  assert.equal(limit("quick", "--timeout-minutes", "2"), 2);
+});
+
+test("wrong arguments are refused before the iPad is touched", async () => {
+  for (const args of [
+    [], ["--check", "nap"], ["--check", "quick", "--minutes", "5"], ["--check", "quick", "--all-scenes"],
+    ["--check", "soak", "--minutes", "0"], ["--check", "soak", "--minutes", "ten"], ["--check", "soak", "--quality", "best"],
+    ["--check", "quick", "--wait-for-thermal", "serious"], ["--check", "quick", "--max-wait-minutes", "5"],
+    ["--check", "quick", "--unknown"], ["--check", "quick", "--baseline", "/nonexistent"],
+  ]) {
+    const code = await runCheck(args, { env: {}, log: () => {}, connect: () => assert.fail("connected") });
+    assert.equal(code, 2, args.join(" "));
+  }
+});
+
+test("a run never overwrites an earlier run's folder", async (t) => {
+  const ipad = fakeIPad({ script: () => ({ state: "finished" }) });
+  const { out } = await check(t, ipad);
+  assert.equal(await runCheck(["--check", "quick", "--out", out], { env: {}, log: () => {}, connect: () => assert.fail("connected") }), 2);
+});
+
+test("run ids fit the contract and differ within one second", () => {
+  const now = new Date("2026-12-25T09:08:07.000Z");
+  assert.equal(createRunId("breakdown", now, "ab12"), "breakdown-20261225-090807-ab12");
+  assert.match(createRunId("breakdown", now), /^[a-z0-9-]{1,40}$/);
+  assert.ok(new Set(Array.from({ length: 20 }, () => createRunId("quick", now))).size > 1);
+});
+
+const frames = (fps, p95Ms) => ({ fps, p95Ms });
+const report = (rows, mode = "benchmark") => ({
+  mode, scenes: [{ name: "main", play: { frames: frames(60, 17), benchmark: rows } }],
+});
+
+test("the comparison pairs rows by scene and label and shows both values with the change", () => {
+  const before = { report: report([
+    { label: "high", frames: frames(40, 30), gpuBusy: { medianMs: 20 } },
+    { label: "baseline", frames: frames(50, 20) }, { label: "baseline", frames: frames(48, 21) },
+    { label: "ultra", frames: frames(20, 60) },
+  ]), run: { thermal: [{ state: "nominal" }] } };
+  const after = { report: report([
+    { label: "high", frames: frames(50, 24), gpuBusy: { medianMs: 15 } },
+    { label: "baseline", frames: frames(50, 20) }, { label: "baseline", frames: frames(60, 21) },
+    { label: "low", frames: frames(60, 17) },
+  ]), run: { thermal: [{ state: "nominal" }, { state: "serious" }] } };
+  assert.deepEqual(compareRuns(before, after), [
+    "Compared with the baseline (before to after):",
+    "Both runs started at thermal state nominal.",
+    "main",
+    "  Play: fps 60.0 to 60.0 (+0.0, +0.0%); p95 ms 17.0 to 17.0 (+0.0, +0.0%); GPU busy ms n/a to n/a",
+    "  high: fps 40.0 to 50.0 (+10.0, +25.0%); p95 ms 30.0 to 24.0 (-6.0, -20.0%); GPU busy ms 20.0 to 15.0 (-5.0, -25.0%)",
+    "  baseline: fps 50.0 to 50.0 (+0.0, +0.0%); p95 ms 20.0 to 20.0 (+0.0, +0.0%); GPU busy ms n/a to n/a",
+    "  baseline #2: fps 48.0 to 60.0 (+12.0, +25.0%); p95 ms 21.0 to 21.0 (+0.0, +0.0%); GPU busy ms n/a to n/a",
+    "  low: only in this run",
+    "  ultra: only in the baseline",
+  ]);
+});
+
+test("runs that started at different or unknown heat, or are different checks, are called out", () => {
+  const at = (state, mode) => ({ report: report([], mode), run: state && { thermal: [{ state }] } });
+  assert.match(compareRuns(at("nominal"), at("serious"))[1], /NOT COMPARABLE.*nominal.*serious/);
+  assert.match(compareRuns(at(null), at("fair"))[1], /unknown for the baseline/);
+  assert.match(compareRuns(at("fair", "quick"), at("fair", "full"))[2], /different checks: quick and full/);
+});
+
+test("the passes of a Breakdown's A/B and the views of a Profile stay separate rows", () => {
+  const sample = { label: "shadows off", frames: frames(60, 17) };
+  const rows = reportRows({ scenes: [
+    { name: "FT_World", pass: 1, play: { benchmark: [sample] } },
+    { name: "FT_World", pass: 2, play: { benchmark: [{ ...sample, view: "Rooms" }, { ...sample, view: "Rooms", label: "Rooms shadows off" }] } },
+  ] });
+  assert.deepEqual(rows.map(({ scene, label }) => `${scene}: ${label}`), [
+    "FT_World (pass 1): shadows off", "FT_World (pass 2): Rooms shadows off", "FT_World (pass 2): Rooms shadows off #2",
+  ]);
+});
