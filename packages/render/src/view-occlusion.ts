@@ -16,6 +16,7 @@ import { sceneRenderingSettings } from "./render-settings";
 import { verifiesRetainedFrustumCull } from "./retained-frustum-cull";
 import { hasDeformingShadowBounds } from "./shadow-mesh-policy";
 import { RENDERING_GROUP } from "./sorting";
+import { worldBounds } from "./world-bounds";
 
 /**
  * Occlusion culling for a world view's camera: after the camera's frustum cull, meshes wholly hidden behind occluders
@@ -65,11 +66,16 @@ export interface OccluderShape {
 export type OccluderMode = "auto" | "always" | "never";
 
 const modes = new WeakMap<Node, OccluderMode>();
+/** Whether any node was ever given a mode: until then no mesh's ancestors are looked up. */
+let modesSet = false;
 
 /** Sets the Occluder mode of `node` and the meshes under it (a component's root, from its Occluder property). */
 export function setOccluderMode(node: Node, mode: OccluderMode): void {
   if (mode === "auto") modes.delete(node);
-  else modes.set(node, mode);
+  else {
+    modesSet = true;
+    modes.set(node, mode);
+  }
 }
 
 /** Sets `node`'s Occluder mode from an authored Occluder property value ("auto" when absent or unknown). */
@@ -79,6 +85,7 @@ export function applyOccluderProperty(node: Node, value: unknown): void {
 
 /** The Occluder mode set on `mesh` or its nearest ancestor. */
 function occluderMode(mesh: AbstractMesh): OccluderMode {
+  if (!modesSet) return "auto";
   for (let node: Node | null = mesh; node; node = node.parent) {
     const mode = modes.get(node);
     if (mode) return mode;
@@ -396,14 +403,18 @@ export class ViewOcclusion {
     // Buffer texels per unit of radius over distance.
     const texelScale = projection[5]! * BUFFER_HEIGHT * 0.5;
     for (const mesh of meshes) {
-      if (!occluderShape(mesh) || !occludes(mesh)) continue;
+      if (!occluderShape(mesh)) continue;
       const mode = occluderMode(mesh);
       if (mode === "never") continue;
-      const sphere = mesh.getBoundingInfo().boundingSphere;
-      const distance = Math.max(Vector3.Distance(sphere.centerWorld, eye) - sphere.radiusWorld, camera.minZ);
+      const bounds = worldBounds(mesh), sphere = bounds ? null : mesh.getBoundingInfo().boundingSphere;
+      const radius = bounds ? bounds[9]! : sphere!.radiusWorld;
+      const away = bounds ? Math.sqrt((bounds[6]! - eye.x) ** 2 + (bounds[7]! - eye.y) ** 2 + (bounds[8]! - eye.z) ** 2)
+        : Vector3.Distance(sphere!.centerWorld, eye);
+      const distance = Math.max(away - radius, camera.minZ);
       // "always" draws whatever its size, first.
-      const size = mode === "always" ? Infinity : (sphere.radiusWorld / distance) * texelScale;
-      if (size < MIN_OCCLUDER_TEXELS) continue;
+      const size = mode === "always" ? Infinity : (radius / distance) * texelScale;
+      // Its size first: a crowd of small meshes is mostly refused by it, and what `occludes` asks costs far more.
+      if (size < MIN_OCCLUDER_TEXELS || !occludes(mesh)) continue;
       order.push(candidates.length);
       candidates.push(mesh);
       coverage.push(size);
@@ -541,9 +552,16 @@ export class ViewOcclusion {
     const kept = this.kept;
     let count = 0;
     const diagnostics = this.diagnostics;
+    // The instances of one source come in runs, and its first draw is asked once for a run.
+    let asked: AbstractMesh | null = null, pending = false;
     for (let index = 0; index < meshes.length; index++) {
       const mesh = meshes[index]!;
-      if (occludable(mesh) && !firstDrawPending(mesh, engine, renderPassId)) {
+      const source = drawingMesh(mesh);
+      if (source !== asked) {
+        asked = source;
+        pending = firstDrawPending(source, engine, renderPassId);
+      }
+      if (!pending && occludable(mesh)) {
         diagnostics.tested += 1;
         const slot = bounds ? bounds.slots[index]! : -1;
         let hidden: boolean;
@@ -553,9 +571,12 @@ export class ViewOcclusion {
           if (verifiesRetainedFrustumCull()) checkBoundsCopy(mesh, boxes, at);
           hidden = this.buffer.occluded(boxes[at]!, boxes[at + 1]!, boxes[at + 2]!, boxes[at + 3]!, boxes[at + 4]!, boxes[at + 5]!);
         } else {
-          const box = mesh.getBoundingInfo().boundingBox;
-          const min = box.minimumWorld, max = box.maximumWorld;
-          hidden = this.buffer.occluded(min.x, min.y, min.z, max.x, max.y, max.z);
+          const own = worldBounds(mesh);
+          if (own) hidden = this.buffer.occluded(own[0]!, own[1]!, own[2]!, own[3]!, own[4]!, own[5]!);
+          else {
+            const box = mesh.getBoundingInfo().boundingBox, min = box.minimumWorld, max = box.maximumWorld;
+            hidden = this.buffer.occluded(min.x, min.y, min.z, max.x, max.y, max.z);
+          }
         }
         if (hidden) {
           // The first hidden mesh starts the own list with every mesh before it.
@@ -632,9 +653,8 @@ function occludable(mesh: AbstractMesh): boolean {
   return (mesh.material?.depthFunction ?? 0) === 0;
 }
 
-/** Some colour pass Effect of `mesh` has not drawn yet (its first draw links it). */
-function firstDrawPending(mesh: AbstractMesh, engine: AbstractEngine, renderPassId: number): boolean {
-  const source = drawingMesh(mesh);
+/** Some colour pass Effect of `source` (a mesh that draws itself, `drawingMesh`) has not drawn yet (its first draw links it). */
+function firstDrawPending(source: AbstractMesh, engine: AbstractEngine, renderPassId: number): boolean {
   for (const subMesh of source.subMeshes ?? []) {
     const effect = subMesh._getDrawWrapper(renderPassId)?.effect;
     if (!effect || effectDrawnOn(engine, effect) === false) return true;

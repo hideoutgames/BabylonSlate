@@ -1303,7 +1303,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             distance: 0,
             bodyId: null,
           };
-          if (services.traceDebugDraw !== false && options?.drawDebug !== false) {
+          if (services.traceDebugDraw !== false && options?.drawDebug === true) {
             const location = hit.hit === true ? hit.location : null;
             services.drawDebug?.({
               kind: "line",

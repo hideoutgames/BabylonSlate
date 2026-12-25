@@ -3,7 +3,8 @@
  * shadowed sun, spot light and point light, drawn through the Forward FrameGraph twice, once with its maps drawing the
  * casters from the shared buffer and once with Babylon drawing each. The two images and the two shadow atlases (every
  * texel's depth bits) must be the same at every stage (the settled scene; a caster moved; casters added, removed,
- * hidden, mirrored and stretched; a caster faded, which Babylon then draws; that caster back in the shared buffer), and
+ * hidden, mirrored and stretched; a caster faded, which Babylon then draws; that caster back in the shared buffer; a
+ * Sphere drawn at another level of detail), and
  * the retained run must spend no more draw calls on its maps.
  *
  * The scene sits kilometres from the origin, so the floating origin's offset is in every matrix a map reads.
@@ -19,12 +20,15 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Scene } from "@babylonjs/core/scene";
 import { normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
-import { applyAuthoredLightProperties, compileMaterialPlan, createPrimitiveMesh, setSceneRenderSettings } from "@haptic/render";
+import { applyAuthoredLightProperties, compileMaterialPlan, createPrimitiveMesh, installEngineDefaultMaterial, setSceneRenderSettings } from "@haptic/render";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { sceneShadowController } from "@haptic/render/editor-proofs";
 import { setRetainedShadowCasters, type RetainedShadowDiagnostics } from "@haptic/render/editor-proofs";
-import { setSceneBindsPreviousEffects } from "@haptic/render/editor-proofs";
+import {
+  createPooledPrimitiveVisual, generateModelLods, peekAutoLodLevel, pooledLeafOf, provideTemplateLods, setActorMeshMaterial,
+  setSceneBindsPreviousEffects, setSceneInstancing, setScenePrimitiveLods,
+} from "@haptic/render/editor-proofs";
 import { readShadowAtlasPages, type ShadowAtlasPageDigest } from "./shadow-atlas-readback";
 
 const WIDTH = 200;
@@ -39,6 +43,8 @@ type Run = {
   retained: RetainedShadowDiagnostics | null;
   /** Draw calls the maps made over the frames after the first stage settled. */
   mapDraws: number;
+  /** The level of detail each Sphere with levels drew at each stage. */
+  levels: number[][];
 };
 
 async function drawRun(engine: AbstractEngine, retain: boolean): Promise<Run> {
@@ -49,6 +55,8 @@ async function drawRun(engine: AbstractEngine, retain: boolean): Promise<Run> {
   const scene = new Scene(engine);
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
+    // As every view does: a pool's template draws with it.
+    installEngineDefaultMaterial(scene);
     setRetainedShadowCasters(scene, retain);
     const camera = new FreeCamera("camera", PLACE.add(new Vector3(0, 500, -900)), scene);
     camera.setTarget(PLACE.add(new Vector3(0, 60, 50)));
@@ -92,6 +100,25 @@ async function drawRun(engine: AbstractEngine, retain: boolean): Promise<Run> {
     const round = own("round", "sphere", 220, 70, -220);
     const ground = own("ground", "box", 0, -10, 0);
     ground.scaling.set(16, 0.2, 16);
+    // Spheres with levels of detail: two members of one instance pool group and a mesh of its own, of several sizes.
+    setSceneInstancing(scene, true);
+    setScenePrimitiveLods(scene, true);
+    const pooled = [[-60, 70, 330, 1], [130, 130, -30, 2.2]].map(([x, y, z, scale], index) => {
+      const root = createPooledPrimitiveVisual(scene, `pooled ${index}`, "sphere")!;
+      setActorMeshMaterial(root, material);
+      root.position.copyFrom(PLACE).addInPlaceFromFloats(x!, y!, z!);
+      root.scaling.setAll(scale!);
+      return root;
+    });
+    const single = own("single", "sphere", -330, 60, 120);
+    single.scaling.set(1.2, 0.8, -1);
+    provideTemplateLods(single, await generateModelLods({ meshes: [single] }), [single]);
+    const members = pooled.map((root) => pooledLeafOf(root)!);
+    for (let wait = 0; !members[0]!.sourceMesh.hasLODLevels; wait++) {
+      if (wait > 600) throw new Error("The Sphere received no levels");
+      await new Promise<void>((resolve) => setTimeout(resolve, 16));
+    }
+    const levels: number[][] = [];
     const sun = new DirectionalLight("sun", new Vector3(0.4, -0.7, 0.58).normalize(), scene);
     applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 2, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
     const spot = new SpotLight("spot", PLACE.add(new Vector3(-400, 500, -200)), new Vector3(0.5, -1, 0.4).normalize(), 1.2, 1, scene);
@@ -120,6 +147,7 @@ async function drawRun(engine: AbstractEngine, retain: boolean): Promise<Run> {
       let last = await draw();
       for (let frame = 0; frame < 12; frame++) last = await draw();
       atlases.push(await readShadowAtlasPages(scene));
+      levels.push([...members, single].map((mesh) => peekAutoLodLevel(mesh, camera) ?? -1));
       return last;
     };
     const atlases: ShadowAtlasPageDigest[][] = [];
@@ -147,13 +175,17 @@ async function drawRun(engine: AbstractEngine, retain: boolean): Promise<Run> {
     turned.visibility = 1;
     pillar.position.x -= 90;
     images.push(await settle());
+    // The large pooled Sphere shrinks to a simpler level, and the other grows to a finer one.
+    pooled[0]!.scaling.setAll(2.6);
+    pooled[1]!.scaling.setAll(0.7);
+    images.push(await settle());
     const retained = controller.retainedCasters();
     graph.dispose();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     engine.beginFrame();
     engine.endFrame();
     await graph.whenReleased();
-    return { images, atlases, retained, mapDraws };
+    return { images, atlases, retained, mapDraws, levels };
   } finally {
     scene.dispose();
   }
@@ -189,7 +221,7 @@ export async function runRetainedShadowProof() {
     // Each stage changes the image: a run whose stages drew alike would compare equal too.
     const changed = retained.images.slice(1).map((image, index) => image.some((value, at) => value !== retained.images[index]![at]));
     return {
-      width: WIDTH, height: HEIGHT, compared, changed,
+      width: WIDTH, height: HEIGHT, compared, changed, levels: retained.levels,
       retained: { casters: retained.retained, mapDraws: retained.mapDraws },
       drawnByBabylon: { casters: drawnByBabylon.retained, mapDraws: drawnByBabylon.mapDraws },
     };

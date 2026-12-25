@@ -19,7 +19,7 @@ import {
 } from "./shadow-atlas";
 import { readinessProbeListScope } from "./readiness-scope";
 import { shadowDebugOff } from "./shadow-debug";
-import { casterWithinShadowRange, castsNoShadowDepth, deformsWithinBounds, hasDeformingShadowBounds } from "./shadow-mesh-policy";
+import { boundsWithinShadowRange, casterWithinShadowRange, castsNoShadowDepth, deformsWithinBounds, hasDeformingShadowBounds } from "./shadow-mesh-policy";
 import { cascadeTexelScale, castsIntoCascade } from "./shadow-caster-size";
 import type { ShadowCasterList } from "./shadow-caster-list";
 import type { RetainedShadowCasters } from "./shadow-retained-casters";
@@ -39,6 +39,7 @@ import { CASCADE_LOG_ANCHOR, CASCADE_UNIFORM_LAMBDA, cascadeSplit } from "./casc
 
 // Every Babylon 9.40 shadow filter returns fully lit at darkness 1.
 export const NEUTRAL_DARKNESS = 1;
+import { boundsInNumbers, worldBounds } from "./world-bounds";
 
 /** The list of a map layer that draws no caster; Babylon only reads a custom render list. */
 const NO_CASTERS: AbstractMesh[] = Object.freeze([]) as unknown as AbstractMesh[];
@@ -383,17 +384,19 @@ export function createShadowGenerator(
       // A retained caster is drawn from the shared buffer (the observer below): Babylon's list leaves it out.
       const retained = context.retained?.begin(generator, activePlanes) ? context.retained : null;
       const list = (listed[layer] ??= []);
-      const hides = hasRevealPending(context.scene);
+      const hides = hasRevealPending(context.scene), numbers = boundsInNumbers(context.scene);
       const rigid = !asked && context.spatial.rigid.known ? context.spatial.rigid.flags : null;
       for (let index = 0; index < casters.length; index++) {
         const mesh = casters[index]!;
         // One that does not deform is neither posed nor out of its own bounds, which `deformsWithinBounds` would ask.
         const still = rigid !== null && rigid[index] === 1;
         const posed = !still && deformsWithinBounds(mesh);
+        // A moved one's numbers, read by the frame's caster walk, leave its bounding info's update due.
+        const bounds = numbers && still && (position || minTexels) ? worldBounds(mesh) : null;
         if (!(hides && isRevealPending(mesh)) &&
-          (!position || casterWithinShadowRange(mesh, position, range!)) &&
+          (!position || (bounds ? boundsWithinShadowRange(bounds, position, range!) : casterWithinShadowRange(mesh, position, range!))) &&
           (!posed || !boxOutside(mesh.getBoundingInfo().boundingBox, activePlanes)) &&
-          (!minTexels || castsIntoCascade(scale, mesh.getBoundingInfo().boundingSphere.radiusWorld, size, minTexels) ||
+          (!minTexels || castsIntoCascade(scale, bounds ? bounds[9]! : mesh.getBoundingInfo().boundingSphere.radiusWorld, size, minTexels) ||
             (!posed && !still && hasDeformingShadowBounds(mesh))) &&
           !retained?.take(mesh)) list[kept++] = mesh;
       }

@@ -4,11 +4,20 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Scene } from "@babylonjs/core/scene";
 import { afterEach, expect, it } from "vitest";
-import { drawPlanarMirrorPass, PlanarMirrorMath, projectHullInFront, type MirrorPlane } from "./planar-mirror";
+import { drawPlanarMirrorPass, footprintArea, PlanarMirrorMath, projectHullInFront, type MirrorPlane } from "./planar-mirror";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
   while (engines.length) engines.pop()!.dispose();
+});
+
+it("covers every target pixel a footprint touches, from the bottom left, and none outside the target", () => {
+  const area = (rect: number[]) => footprintArea(Float64Array.from(rect), 200, 100, { x: 0, y: 0, width: 0, height: 0 });
+  // A quarter to a half across, the lower half: exact pixel edges.
+  expect(area([-0.5, -1, 0, 0])).toEqual({ x: 50, y: 0, width: 50, height: 50 });
+  // Edges inside a pixel take the whole pixel on both sides.
+  expect(area([-0.496, -0.99, 0.004, 0.01])).toEqual({ x: 50, y: 0, width: 51, height: 51 });
+  expect(area([-1, -1, 1, 1])).toEqual({ x: 0, y: 0, width: 200, height: 100 });
 });
 
 it("bounds on screen the part of a box in front of the eye, its edges cut where they cross the eye plane", () => {

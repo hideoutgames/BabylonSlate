@@ -41,6 +41,26 @@ function subdividedCube(n: number) {
   };
 }
 
+/** A sphere of flat facets: three vertices of its own and one normal for each triangle. */
+function facetedBall(rings: number, segments: number) {
+  const at = (ring: number, segment: number) => {
+    const polar = (ring / rings) * Math.PI, turn = (segment / segments) * 2 * Math.PI;
+    return [Math.sin(polar) * Math.cos(turn), Math.cos(polar), Math.sin(polar) * Math.sin(turn)];
+  };
+  const positions: number[] = [], normals: number[] = [];
+  const facet = (...corners: number[][]) => {
+    const middle = [0, 1, 2].map((axis) => corners[0]![axis]! + corners[1]![axis]! + corners[2]![axis]!);
+    const length = Math.hypot(...middle);
+    for (const corner of corners) { positions.push(...corner); normals.push(...middle.map((value) => value / length)); }
+  };
+  for (let ring = 0; ring < rings; ring++) for (let segment = 0; segment < segments; segment++) {
+    const [a, b, c, d] = [at(ring, segment), at(ring, (segment + 1) % segments), at(ring + 1, segment), at(ring + 1, (segment + 1) % segments)];
+    if (ring > 0) facet(a, b, c);
+    if (ring < rings - 1) facet(b, d, c);
+  }
+  return { positions: Float32Array.from(positions), normals: Float32Array.from(normals), indices: Uint32Array.from(positions.map((_, index) => index).slice(0, positions.length / 3)) };
+}
+
 describe("automatic LOD simplification", () => {
   it("keeps the levels of over-tessellated flat parts that reach the triangle floor", async () => {
     await MeshoptSimplifier.ready;
@@ -52,6 +72,36 @@ describe("automatic LOD simplification", () => {
       // Flat faces collapse to a small fraction of the source triangles.
       expect(levels.at(-1)!.triangles).toBeLessThan(cube.indices.length / 3 / 10);
     }
+  });
+
+  it("levels a flat-shaded mesh, whose every facet has vertices of its own, once it is small on screen", async () => {
+    await MeshoptSimplifier.ready;
+    const ball = facetedBall(12, 16);
+    const triangles = ball.indices.length / 3;
+    const levels = simplifyLevels(MeshoptSimplifier, { ...ball, uvs: null, ranges: [ball.indices], deforming: false, alone: true });
+    // Up close it keeps every facet; below 38 pixels of 1080 it loses half of them, and more after that.
+    expect(levels.length).toBeGreaterThanOrEqual(2);
+    expect(levels[0]!.screenSize).toBeLessThan(0.125);
+    expect(levels.find((level) => level.screenSize <= 0.035)!.triangles).toBeLessThanOrEqual(triangles / 2);
+    let previous = triangles;
+    for (const level of levels) {
+      expect(level.triangles).toBeLessThanOrEqual(previous * 0.75);
+      previous = level.triangles;
+    }
+    // Deforming meshes, measured in bind pose, keep to the strict levels.
+    expect(simplifyLevels(MeshoptSimplifier, { ...ball, uvs: null, ranges: [ball.indices], deforming: true, alone: true })
+      .every((level) => level.screenSize >= 0.125)).toBe(true);
+  });
+
+  it("keeps open edges in place where another mesh of the model may meet them", async () => {
+    await MeshoptSimplifier.ready;
+    // A finely cut disc: its rim is all that has triangles to give.
+    const segments = 64, positions = [0, 0, 0], indices: number[] = [];
+    for (let at = 0; at < segments; at++) positions.push(Math.cos((at / segments) * 2 * Math.PI), Math.sin((at / segments) * 2 * Math.PI), 0);
+    for (let at = 0; at < segments; at++) indices.push(0, at + 1, ((at + 1) % segments) + 1);
+    const disc = { positions: Float32Array.from(positions), normals: null, uvs: null, ranges: [Uint32Array.from(indices)], deforming: false };
+    expect(simplifyLevels(MeshoptSimplifier, { ...disc, alone: true }).length).toBeGreaterThan(0);
+    expect(simplifyLevels(MeshoptSimplifier, { ...disc, alone: false })).toEqual([]);
   });
 
   it("stops before a level that would remove every triangle of a deforming mesh", async () => {

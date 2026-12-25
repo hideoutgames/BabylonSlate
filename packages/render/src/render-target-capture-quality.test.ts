@@ -27,6 +27,7 @@ import { SceneOutlineHost } from "./scene-outline-host";
 import { managedRenderReservations } from "./managed-render-resources";
 import { RenderTargetCaptures } from "./render-target-capture";
 import { updateSceneRenderingSettings } from "./render-settings";
+import { openRenderChangeReader, renderChangeJournalStats } from "./render-change-journal";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { sceneShadowController } from "./shadow-controller";
 import { AtlasCascadedShadowGenerator, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasBytes } from "./shadow-atlas";
@@ -650,4 +651,46 @@ it("releases a Full Quality view's graph, output and ledger charge on disable, r
   scene.dispose();
   await captures.whenReleased();
   expect(managedRenderReservations(engine)).toMatchObject({ resourceBytes: 0, pendingBytes: 0 });
+});
+
+it("reads the Scene's changes while nothing shows it, so none waits for it and its next draw asks only what changed", async () => {
+  const { scene, camera, view, captures, pier, output } = host("highQuality");
+  // A screen that shows the output: the capture draws while the view sees it.
+  const screen = MeshBuilder.CreateBox("screen", { size: 100 }, scene);
+  const shows = new StandardMaterial("screen", scene);
+  shows.emissiveTexture = output;
+  screen.material = shows;
+  screen.position.y = 100;
+  await untilPublished(scene, view, captures);
+  const row = () => captures.diagnostics()[0]!;
+  const movers = Array.from({ length: 200 }, (_, index) => new Mesh(`mover ${index}`, scene));
+  // The Scene records moves only for a reader of them, as Play's cull, shadows and instance uploads are.
+  const moves = openRenderChangeReader(scene);
+  let moved = 0;
+  const frame = () => {
+    for (const mover of movers) { mover.position.x += 1; mover.computeWorldMatrix(true); }
+    view.render();
+    moves.drain(() => { moved++; });
+  };
+  for (let count = 0; count < 5; count++) frame();
+  screen.setEnabled(false);
+  for (let count = 0; count < 3; count++) frame();
+  expect(row().shownBy).toBeNull();
+  const { draws, strictReadinessChecks } = row();
+  // Far past the journal's limit for a reader that is behind (65,536 entries).
+  for (let count = 0; count < 500; count++) frame();
+  expect(row().draws).toBe(draws);
+  expect(moved).toBeGreaterThan(1 << 16);
+  expect(renderChangeJournalStats(scene)).toMatchObject({ overflowed: 0 });
+  expect(renderChangeJournalStats(scene)!.maxLag).toBeLessThan(5_000);
+  // A mesh hidden and shown meanwhile was heard, and one removed is not held.
+  pier.setEnabled(false);
+  frame();
+  pier.setEnabled(true);
+  movers.pop()!.dispose();
+  screen.setEnabled(true);
+  await vi.waitFor(() => { frame(); expect(row().draws).toBeGreaterThan(draws); }, { timeout: 5000 });
+  expect(row().strictReadinessChecks - strictReadinessChecks).toBeLessThanOrEqual(2);
+  expect(camera).toBe(scene.activeCamera);
+  view.dispose();
 });

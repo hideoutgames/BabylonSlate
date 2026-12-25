@@ -54,6 +54,8 @@ export interface ImportOptions {
   nearestTextures?: boolean;
   /** Largest cube face edge for an `.hdr` panorama (128, 256 or 512; default 256). */
   hdrFaceSize?: number;
+  /** The caller is done with the file's bytes: they may be transferred to a worker or emptied, whether or not the import succeeds. */
+  ownsBytes?: boolean;
   /** Aborts a slow conversion; the importer rejects with the signal's reason. */
   signal?: AbortSignal;
   /** Fraction of this file's import done, from 0 to 1, for importers that can tell. */

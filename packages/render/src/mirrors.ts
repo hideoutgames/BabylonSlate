@@ -14,7 +14,7 @@
  * surface and its target are as they were drawn, and nothing the pass draws has changed (`ReflectedContent`: the culled
  * meshes, their placement, geometry and materials, and the scene's lights, shadow passes that change a shadow it shows, environment, fog and render
  * settings). A pass culls with the mirrored frustum cropped to the surface's footprint on screen (where its Material can
- * sample the reflection), so content no reflection can show is neither drawn nor followed. Content that changes on its own (skinning, time-driven materials, textures updated in place) keeps its
+ * sample the reflection) and shades only that part of the target, so content no reflection can show is neither drawn nor followed. Content that changes on its own (skinning, time-driven materials, textures updated in place) keeps its
  * surface due on every render while it is reflected, within the same budget. A target allocates on a surface's first draw and lives with the surface (resized
  * when the size the view draws at, which FSR Upscaling lowers, or Resolution Scale changes), so a skipped surface always has its last image to show.
  *
@@ -60,7 +60,7 @@ import {
 } from "./mirror-surface-state";
 import {
   beginPlanarMirrorPassState, buildViewProjectionMatrix, clipFrustumAtMirror, collectPlanarMirrorCandidates, collectPlanarMirrorMeshes,
-  createPlanarMirrorTarget, cropToFootprint, cullPlanarMirrorCandidates, disposePlanarMirrorTarget, drawPlanarMirrorPass, planarFootprintCulling, planarMirrorTargetSize, PlanarMirrorMath,
+  createPlanarMirrorTarget, cropToFootprint, cullPlanarMirrorCandidates, disposePlanarMirrorTarget, drawPlanarMirrorPass, footprintArea, planarFootprintCulling, planarMirrorTargetSize, PlanarMirrorMath,
   projectHullInFront, resizePlanarMirrorTarget,
   type MirrorPlane, type PlanarMirrorTargetState,
 } from "./planar-mirror";
@@ -238,7 +238,7 @@ function sampleReach(material: Material | null): { x: number; y: number } | null
   if (!(material instanceof NodeMaterial)) return null;
   for (const block of material.attachedBlocks) {
     if (!(block instanceof MirrorReflectionBlock)) continue;
-    if (!offsetReach(block.offset, nodeReach)) return null;
+    if (!offsetReach(block.offset, nodeReach, material)) return null;
     reach.x = Math.max(reach.x, nodeReach.x);
     reach.y = Math.max(reach.y, nodeReach.y);
   }
@@ -339,7 +339,7 @@ class SceneMirrors {
     }
     enterDrawPass(engine, "mirrors", true);
     try {
-      target.texture.render(false);
+      target.texture.renderArea();
     } finally {
       leaveDrawPass(engine);
       if (alpha) alpha.alphaBlend = false;
@@ -628,6 +628,9 @@ class SceneMirrors {
     // mirror plane.
     target.mirror.mirrorView.multiplyToRef(this.projection, this.cullViewProjection);
     const cropped = this.cropToSurface(surface, target);
+    // The pass shades what the crop keeps: a floor or wall that reaches into it is drawn there alone.
+    target.texture.drawnArea = cropped
+      ? footprintArea(this.footprint, target.width, target.height, target.texture.drawnArea ?? { x: 0, y: 0, width: 0, height: 0 }) : null;
     clipFrustumAtMirror(cropped ? this.cropViewProjection : this.cullViewProjection, surface.plane, this.reflectionPlanes);
     const still = this.mode(surface) === "movingActors";
     const excluded = still ? this.excludedStill : excludedFromMirrors;

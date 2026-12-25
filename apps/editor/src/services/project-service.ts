@@ -421,6 +421,7 @@ export class ProjectService {
       sourceSession: () => this.sourceSession,
       registryMounts: () => this.registryMounts,
       plugins: () => this.projectPlugins.descriptors,
+      writeRefusal: (path) => this.assetWriteRefusal?.(path) ?? null,
       emitRegistryChange: () => this.emitRegistryChange(),
       pushDiagnostic: (line) => this.pushDiagnostic(line),
     }, options);
@@ -651,7 +652,10 @@ export class ProjectService {
     };
   }
 
-  /** Why an import must not add to the asset at a path now (someone else's lock), or null (`AssetRegistryOptions.writeRefusal`). */
+  /**
+   * Why an import must not add to the asset at a path now (someone else's lock), or null
+   * (`AssetRegistryOptions.writeRefusal`). A pending Texture it refuses is not resumed either.
+   */
   setAssetWriteRefusal(refusalFor: ((path: string) => string | null) | null): void {
     this.assetWriteRefusal = refusalFor;
   }
@@ -1368,6 +1372,7 @@ export class ProjectService {
 
     const withDocuments = await this.ensureDocuments(document);
     const layouts = await this.loadLayouts();
+    if (document.settings.textures.autoRequeueUncompressed) this.textures.resumePending();
 
     return {
       document: withDocuments,
@@ -1501,8 +1506,8 @@ export class ProjectService {
       extensionAssetTypeTitle: (type) => findExtensionAssetType(this.extensions.getSnapshot().assetTypes, type)?.title,
     });
     this.bindThumbnailWriter();
-    // Opening a project only builds its catalog; bulk texture processing is an
-    // explicit maintenance operation.
+    // Mounting only builds the catalog: `loadCurrentProject` resumes pending encodes, and re-encoding what is
+    // compressed is an explicit maintenance operation.
     registry.setAtlasStatusListener((guids) => {
       this.textures.reconcileInBackground(guids);
     });

@@ -31,6 +31,33 @@ function draw(
 }
 
 describe("play debug draw", () => {
+  it("runs nothing after a frame until the first draw, which the tick it came in shows and the next drops", () => {
+    const { engine, scene } = createTestEngine();
+    setupDefaultViewport(scene);
+    const observers = () => scene.onAfterRenderObservable.observers.length;
+    const before = observers();
+    const overlay = createPlayDebugDraw(scene);
+    for (let tick = 1; tick <= 3; tick++) {
+      overlay.applyCommand({ type: "print", message: "", key: "", duration: 0 } as unknown as CommandMessage);
+      overlay.noteSimTick(tick);
+      scene.render();
+    }
+    expect(observers()).toBe(before);
+    overlay.applyCommand(draw({ kind: "line", duration: 0, frameId: 4, start: { x: 0, y: 0, z: 0 }, end: { x: 1, y: 0, z: 0 } }));
+    overlay.noteSimTick(4);
+    expect(observers()).toBe(before + 1);
+    expect(overlayMeshes(scene)).toHaveLength(1);
+    scene.render();
+    expect(overlayMeshes(scene)).toHaveLength(1);
+    overlay.noteSimTick(5);
+    expect(overlayMeshes(scene)).toHaveLength(0);
+    overlay.dispose();
+    // Babylon takes a removed observer off its list on a later task.
+    expect(scene.onAfterRenderObservable.hasObservers()).toBe(before > 0);
+    scene.dispose();
+    engine.dispose();
+  });
+
   it("draws duration-0 lines in the world group and keeps them across extra presents", () => {
     const { engine, scene } = createTestEngine();
     setupDefaultViewport(scene);

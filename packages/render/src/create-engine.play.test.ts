@@ -125,7 +125,7 @@ import { DEFAULT_CAMERA_PREVIEW_FRAME_RATE } from "./editor-debug-overlay";
 import { findSceneReflectionProbes } from "./reflection-probes";
 import { scene2DLighting } from "./lights-2d";
 import { isSceneStaticMesh } from "./scene-static-meshes";
-import { sceneMultisampleCount, sceneRenderingSettings, setSceneEffectsEnabled, updateSceneRenderingSettings } from "./render-settings";
+import { sceneMultisampleCount, sceneRenderingSettings, setSceneEffectsEnabled, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
 import { setNearestTextures } from "./nearest-textures";
 import { managedRenderReservations } from "./managed-render-resources";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
@@ -7891,6 +7891,46 @@ describe("Play createEngine view", () => {
     expect(sceneOutputScale(handle.scene)).toBe(1);
   });
 
+  it("draws the world alone at the size Black Bars show it, with and without Scene Layers, and measures everything in the design size", () => {
+    const engine = sharedEngine();
+    let hardwareScaling = 1, width = 256, height = 256;
+    vi.spyOn(engine, "getHardwareScalingLevel").mockImplementation(() => hardwareScaling);
+    vi.spyOn(engine, "setHardwareScalingLevel").mockImplementation((level) => { hardwareScaling = level; });
+    vi.spyOn(engine, "getRenderWidth").mockImplementation(() => width);
+    vi.spyOn(engine, "getRenderHeight").mockImplementation(() => height);
+    const setSize = vi.spyOn(engine, "setSize").mockImplementation((nextWidth, nextHeight) => {
+      const changed = nextWidth !== width || nextHeight !== height;
+      width = nextWidth; height = nextHeight;
+      return changed;
+    });
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    Object.assign(canvas, { clientWidth: 693, clientHeight: 390, ownerDocument: { defaultView: { devicePixelRatio: 3 } } });
+    const outputs: Array<{ outputWidth: number; outputHeight: number }> = [];
+    const handle = createEngine(canvas, {
+      sharedEngine: engine, playMode: true, onSceneLayerResize: (size) => outputs.push(size),
+      renderSettings: normalizeRenderSettings({ customResolution: true, width: 1920, height: 1080, blackBars: true }),
+    });
+    handles.push(handle);
+    const world = () => { const { width, height } = handle.renderDiagnostics(); return [width, height]; };
+    handle.scaling.configureQuality({ scale: 0.85 });
+    handle.setSize(1920, 1080, 1, 390 / 1080);
+    expect(setSize).toHaveBeenLastCalledWith(576, 324);
+    expect(world()).toEqual([576, 324]);
+    // Picking maps the canvas onto the design size through the Engine's level.
+    expect(width * hardwareScaling).toBeCloseTo(1920);
+    expect(handle.renderDiagnostics().scalingLevel).toBeCloseTo(1 / 0.85);
+    // Scene Layers draw at the whole design size; only the world's size is cut.
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+    handle.setSize(1920, 1080, 1, 390 / 1080);
+    expect(setSize).toHaveBeenLastCalledWith(1920, 1080);
+    expect(hardwareScaling).toBe(1);
+    expect(world()).toEqual([576, 324]);
+    expect(outputs.at(-1)).toMatchObject({ outputWidth: 1920, outputHeight: 1080 });
+    // Shown whole (a larger window), the design size at the Resolution Scale again.
+    handle.setSize(1920, 1080);
+    expect(world()).toEqual([1632, 918]);
+  });
+
   it.each([
     // Native Resolution Scene Layers: the host passes x4 for 320 x 180 in a 1280 x 720 box.
     ["on", 4, [1280, 720], 0.25, true],
@@ -7988,6 +8028,7 @@ describe("Play createEngine view", () => {
       const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true, fullQuality });
       handles.push(handle);
       handle.setRenderSettings(normalizeRenderSettings(project));
+      setSceneReflectiveMaterials(handle.scene);
       updateSceneRenderingSettings(handle.scene, undefined, undefined, { screenShadows: "high" });
       return handle.scene;
     };

@@ -20,15 +20,20 @@ export function coverScaledMeshesWithSpheres(): void {
   if (typeof update !== "function") throw new Error("Babylon 9.40 BoundingSphere._update not found");
   prototype._update = function (world) {
     update.call(this, world);
-    const m = world.m;
-    const x = m[0]! * m[0]! + m[1]! * m[1]! + m[2]! * m[2]!;
-    const y = m[4]! * m[4]! + m[5]! * m[5]! + m[6]! * m[6]!;
-    const z = m[8]! * m[8]! + m[9]! * m[9]! + m[10]! * m[10]!;
-    // The axes stand at right angles unless a turned child of a stretched parent shears them: then what they share adds.
-    const xy = Math.abs(m[0]! * m[4]! + m[1]! * m[5]! + m[2]! * m[6]!);
-    const xz = Math.abs(m[0]! * m[8]! + m[1]! * m[9]! + m[2]! * m[10]!);
-    const yz = Math.abs(m[4]! * m[8]! + m[5]! * m[9]! + m[6]! * m[10]!);
-    const reach = Math.sqrt(Math.max(x + xy + xz, y + xy + yz, z + xz + yz)) * this.radius;
-    if (reach > this.radiusWorld * (1 + 1e-6)) this.radiusWorld = reach;
+    this.radiusWorld = coveredSphereRadius(world.m, this.radius, this.radiusWorld);
   };
+}
+
+/** The world radius of a sphere of `radius` under the matrix `m`, for which Babylon says `radiusWorld`; that until `coverScaledMeshesWithSpheres` ran. */
+export function coveredSphereRadius(m: ArrayLike<number>, radius: number, radiusWorld: number): number {
+  if (!installed) return radiusWorld;
+  const x = m[0]! * m[0]! + m[1]! * m[1]! + m[2]! * m[2]!;
+  const y = m[4]! * m[4]! + m[5]! * m[5]! + m[6]! * m[6]!;
+  const z = m[8]! * m[8]! + m[9]! * m[9]! + m[10]! * m[10]!;
+  // The axes stand at right angles unless a turned child of a stretched parent shears them: then what they share adds.
+  const xy = Math.abs(m[0]! * m[4]! + m[1]! * m[5]! + m[2]! * m[6]!);
+  const xz = Math.abs(m[0]! * m[8]! + m[1]! * m[9]! + m[2]! * m[10]!);
+  const yz = Math.abs(m[4]! * m[8]! + m[5]! * m[9]! + m[6]! * m[10]!);
+  const reach = Math.sqrt(Math.max(x + xy + xz, y + xy + yz, z + xz + yz)) * radius;
+  return reach > radiusWorld * (1 + 1e-6) ? reach : radiusWorld;
 }

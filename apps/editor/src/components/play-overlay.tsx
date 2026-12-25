@@ -15,7 +15,7 @@ import {
   captureShadowDiagnostics, currentGlobalParameterCatalog, drawOcclusionOverlay, globalParameterDefaults, lightsDebugText, verifyRenderChangeJournal, verifyRetainedOverlayBatches,
   verifyCaptureActorLists, verifyLayerDrawLists, verifyMirrorContentPolls, verifyMirrorFootprintCrops, verifyScopedReadinessProbes, verifySharedOutlineCulls,
   verifyLeanPreparation, drawLayersFullPath, forceClusterRebuilds, verifyLightClusterSlots, verifyMirrorSharedCulls, walkMirrorCullsUnshared,
-  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, redrawMirrorReflections, publishGameSceneLoading,
+  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, drawWholeSpatialGeometry, composeSpatialEffectsApart, displayColorHalfFloat, redrawMirrorReflections, publishGameSceneLoading,
 } from "@haptic/render";
 import { CopyDetailsButton } from "./scene-loading-dialog";
 import { useBlockingSceneLoad } from "../lib/blocking-scene-loads";
@@ -30,7 +30,9 @@ import type { RenderDiagnostics } from "@haptic/render";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   clampRenderResolution,
+  lockedWorldScale,
   nativeSceneLayerScale,
+  pixelatedUpscaling,
   playFramebufferFollowsContainer,
   playFramebufferSize,
   resolveRenderingQuality,
@@ -1067,18 +1069,19 @@ function PlayOverlayView({
           liveSize: liveSizeRef.current,
         });
       };
-      const resizeIfSized = createCanvasResizeGuard(
-        () => {
-          sessionRef.current?.handle.resize();
+      const holdWhileResizing = {
+        onHoldChange: (holding: boolean) => {
+          sessionRef.current?.handle.scheduler.setResizing(holding);
         },
-        {
-          onHoldChange: (holding) => {
-            sessionRef.current?.handle.scheduler.setResizing(holding);
-          },
-        },
-      );
+      };
+      const resizeIfSized = createCanvasResizeGuard(() => {
+        sessionRef.current?.handle.resize();
+      }, holdWhileResizing);
+      const lockIfSized = createCanvasResizeGuard(() => {
+        if (sessionRef.current) syncFramebuffer(sessionRef.current.handle);
+      }, holdWhileResizing);
       const syncFramebuffer = (sessionHandle: {
-        setSize: (w: number, h: number, nativeLayerScale?: number) => void;
+        setSize: (w: number, h: number, nativeLayerScale?: number, worldScale?: number) => void;
         resize: () => void;
       }) => {
         const container = playOverlayContainer(overlay);
@@ -1089,7 +1092,8 @@ function PlayOverlayView({
         );
         if (framebuffer) {
           sessionHandle.setSize(framebuffer.width, framebuffer.height,
-            nativeSceneLayerScale(runtimeRenderRef.current, framebuffer, container));
+            nativeSceneLayerScale(runtimeRenderRef.current, framebuffer, container),
+            lockedWorldScale(runtimeRenderRef.current, liveSizeRef.current, container, pixelMatchedCamerasRef.current === true));
           return;
         }
         resizeIfSized(canvas);
@@ -1416,12 +1420,11 @@ function PlayOverlayView({
       const resizeObserver = new ResizeObserver(() => {
         layoutPlay();
         syncTransformVisibilityRef.current();
-        // A locked design size keeps its framebuffer; one extended to fill the window, or a Native Resolution Scene
-        // Layers backbuffer, follows it.
-        if (!playFramebufferSize(runtimeRenderRef.current, liveSizeRef.current) ||
-          playFramebufferFollowsContainer(runtimeRenderRef.current, liveSizeRef.current)) {
-          syncFramebuffer(session.handle);
-        }
+        // A locked size keeps its framebuffer, unless what it draws follows the window: a design size extended to fill
+        // it, a Native Resolution Scene Layers backbuffer, or a world drawn no larger than Black Bars show it.
+        const render = runtimeRenderRef.current;
+        if (!playFramebufferSize(render, liveSizeRef.current) || pixelatedUpscaling(render)) syncFramebuffer(session.handle);
+        else if (playFramebufferFollowsContainer(render, liveSizeRef.current)) lockIfSized(canvas);
       });
       resizeObserver.observe(overlay);
       const detachLifecycle = attachLifecyclePause((hidden) => {
@@ -1486,6 +1489,7 @@ function PlayOverlayView({
       disposePresentation = () => {
         window.removeEventListener(ENGINE_SETTINGS_CHANGED_EVENT, onSettings);
         resizeIfSized.dispose();
+        lockIfSized.dispose();
         resizeObserver.disconnect();
         window.clearInterval(movePoll);
         detachLifecycle();
@@ -1583,6 +1587,14 @@ function PlayOverlayView({
         verifyKeptOcclusionBuffers: (enabled: boolean) => void;
         /** Has the world view run its occlusion filter on every frame instead of backing off while it culls nothing (comparisons). */
         forceOcclusionEveryFrame: (enabled: boolean) => void;
+        /** Has the world view plan reflections whatever its Materials and draw every mesh in its geometry pass (comparisons). */
+        drawWholeSpatialGeometry: (enabled: boolean) => void;
+        /** Has the world view compose its spatial effects in a pass of their own, before bloom (comparisons). */
+        composeSpatialEffectsApart: (enabled: boolean) => void;
+        /** Has the world view's Display Color pass keep a half-float target of its own (comparisons). */
+        displayColorHalfFloat: (enabled: boolean) => void;
+        /** Test builds only: the played world's Scene, for a measurement that hides or patches what no command reaches. */
+        measuredScene: () => PlaySession["handle"]["scene"] | null;
         /** Draws one frame of the paused session's view (`requestPausedRedraw`), as after a render-only change. */
         requestPausedRedraw: () => { accepted: boolean; reason?: string } | null;
         /** Fly Play's free camera along a path and record per-frame render events (perf routes only). */
@@ -1624,6 +1636,19 @@ function PlayOverlayView({
       verifyLeanPreparation,
       verifyKeptOcclusionBuffers,
       forceOcclusionEveryFrame,
+      drawWholeSpatialGeometry: (enabled) => {
+        const scene = sessionRef.current?.handle.scene;
+        if (scene) drawWholeSpatialGeometry(scene, enabled);
+      },
+      composeSpatialEffectsApart: (enabled) => {
+        const scene = sessionRef.current?.handle.scene;
+        if (scene) composeSpatialEffectsApart(scene, enabled);
+      },
+      displayColorHalfFloat: (enabled) => {
+        const scene = sessionRef.current?.handle.scene;
+        if (scene) displayColorHalfFloat(scene, enabled);
+      },
+      measuredScene: () => import.meta.env.VITE_TEST_MODE === "true" ? sessionRef.current?.handle.scene ?? null : null,
       requestPausedRedraw: () => sessionRef.current?.handle.requestPausedRedraw() ?? null,
       visuals: () => sessionRef.current?.handle.playVisualStates() ?? [],
       text2dLayouts: () => sessionRef.current?.handle.playText2DLayouts() ?? [],

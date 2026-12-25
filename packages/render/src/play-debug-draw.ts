@@ -608,6 +608,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
   };
 
   const disposeSpare = (): void => {
+    if (!spare.size) return;
     for (const pool of spare.values()) for (const mesh of pool) mesh.dispose();
     spare.clear();
   };
@@ -626,7 +627,9 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
     }
   };
 
-  const observer: Observer<Scene> = scene.onAfterRenderObservable.add(() => {
+  /** Null until the first debug draw: a Play that draws none runs nothing of this after a frame or a tick. */
+  let observer: Observer<Scene> | null = null;
+  const afterRender = (): void => {
     disposeSpare();
     const dt = scene.getEngine().getDeltaTime();
     for (let i = entries.length - 1; i >= 0; i--) {
@@ -640,11 +643,12 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
       }
     }
     dropExpiredSimDraws(false);
-  })!;
+  };
 
   return {
     applyCommand(command) {
       if (command.type !== "debugDraw") return false;
+      observer ??= scene.onAfterRenderObservable.add(afterRender);
       const duration = asNumber(command.duration, 0);
       const frameId =
         typeof command.frameId === "number" && Number.isFinite(command.frameId)
@@ -679,7 +683,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
     },
     noteSimTick(tickIndex) {
       lastSimTick = tickIndex;
-      dropExpiredSimDraws(true);
+      if (observer) dropExpiredSimDraws(true);
     },
     dispose() {
       scene.onAfterRenderObservable.remove(observer);

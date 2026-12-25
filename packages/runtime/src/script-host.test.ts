@@ -364,6 +364,31 @@ describe("script host runs compiled graphs", () => {
     runtime.stop();
   });
 
+  it("sends no debugDraw command until a script draws, then every one from that tick on", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts([{
+      assetGuid: "late-painter", classId: "LatePainter", parentClassId: "Actor",
+      source: `let tick = 0;
+        export function onTick(ctx) {
+          tick += 1;
+          ctx.lineTrace({ x: 0, y: 5, z: 0 }, { x: 0, y: -5, z: 0 }, undefined, { drawDebug: tick >= 4 });
+          if (tick >= 4) ctx.drawDebug({ kind: "point", position: { x: tick, y: 0, z: 0 }, color: { x: 1, y: 1, z: 1, w: 1 }, duration: 0 });
+        }`,
+      anchors: [],
+      entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
+    }]);
+    runtime.spawnScriptedActor({ classId: "LatePainter" });
+    runtime.start();
+    const drawnBy = () => {
+      runtime.tick();
+      return commands.splice(0).filter((command) => command.type === "debugDraw").map((command) => (command as { kind: string }).kind);
+    };
+    expect([drawnBy(), drawnBy(), drawnBy()]).toEqual([[], [], []]);
+    expect([drawnBy(), drawnBy()]).toEqual([["line", "point"], ["line", "point"]]);
+    runtime.stop();
+  });
+
   it("Call Parent Event invokes the parent class Begin Play handler", async () => {
     const registry = createDefaultNodeRegistry();
     const parentGraph: LogicGraph = {
@@ -2398,7 +2423,8 @@ describe("script host runs compiled graphs", () => {
   it.each([
     { name: "a release player draws no unset trace", traceDebugDraw: false, options: "undefined", drawn: false },
     { name: "a release player draws no explicit trace", traceDebugDraw: false, options: "{ drawDebug: true }", drawn: false },
-    { name: "Play draws an unset trace", traceDebugDraw: undefined, options: "undefined", drawn: true },
+    { name: "Play draws no unset trace", traceDebugDraw: undefined, options: "undefined", drawn: false },
+    { name: "Play draws no trace whose options leave it out", traceDebugDraw: undefined, options: "{ duration: 1 }", drawn: false },
     { name: "Play draws an explicit trace", traceDebugDraw: true, options: "{ drawDebug: true }", drawn: true },
     { name: "Play honors drawDebug false", traceDebugDraw: true, options: "{ drawDebug: false }", drawn: false },
   ])("$name", async ({ traceDebugDraw, options, drawn }) => {

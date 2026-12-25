@@ -1,4 +1,4 @@
-import { memberNameError, nextCopyName, shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS } from "@haptic/assets";
+import { DEFAULT_TEXTURE_ENCODE_SETTINGS, memberNameError, nextCopyName, shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS } from "@haptic/assets";
 import { jsIdent, newGuid } from "@haptic/core";
 import { ENUM_VALUE_MAX, enumMemberId, structFieldKey } from "@haptic/scripting";
 import type {
@@ -320,7 +320,7 @@ export function applyTextureCompressionQualityChange(
   payload: Record<string, unknown>;
   shouldRequeue: boolean;
 } {
-  const quality = Number.isFinite(value) ? value : 2;
+  const quality = Number.isFinite(value) ? value : DEFAULT_TEXTURE_ENCODE_SETTINGS.quality;
   const usage = String(payload.usage ?? "albedo");
   return {
     payload: { ...payload, compressionQuality: quality },

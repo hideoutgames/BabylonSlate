@@ -165,6 +165,12 @@ export function casterWithinShadowRange(mesh: AbstractMesh, position: Vector3, r
   return !cone || sphereTouchesCone(center.x - position.x, center.y - position.y, center.z - position.z, reach, cone);
 }
 
+/** `casterWithinShadowRange` for a caster whose own bounds hold what it draws, from the numbers of them (`worldBounds`). */
+export function boundsWithinShadowRange(bounds: Float64Array, position: Vector3, range: number, cone?: ShadowCone | null): boolean {
+  const radius = bounds[9]!, x = bounds[6]! - position.x, y = bounds[7]! - position.y, z = bounds[8]! - position.z;
+  return Math.sqrt(x * x + y * y + z * z) <= range + radius && (!cone || sphereTouchesCone(x, y, z, radius, cone));
+}
+
 /**
  * The cone a spot light's shadow map can hold anything in, from the light's position: around its unit shadow direction
  * (`x`, `y`, `z`), the half-angle (as its cosine and sine) of the corners of the map's square frustum, whose full field of

@@ -363,6 +363,11 @@ export class ScenePostProcessGraph {
     this.outputTexture = sourceTexture;
   }
 
+  /** The last entry draws at a reduced scale, so the stack's output is smaller than the view. */
+  get outputReduced(): boolean {
+    return this.recipe.scale < 1 && this.recipe.entries.at(-1)?.entry.scalable === true;
+  }
+
   /** After successful build, before publishing/drawing the replacement graph. */
   reconcile(): void {
     if (this.tasksDisposed)

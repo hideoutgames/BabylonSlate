@@ -10,7 +10,9 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
+import { writeRenderListEntry } from "./observed-render-list";
 import { followBounds, journalFollows, openRenderChangeReader, readBounds, RenderChange, type RenderChangeReader } from "./render-change-journal";
+import { isInPlanes, setBoundsInNumbers } from "./world-bounds";
 
 /**
  * A view's frustum cull over retained state: Babylon 9.40's `FrameGraphCullObjectsTask` loop, with what its tests read of
@@ -60,9 +62,9 @@ export const RETAINED_CULL_MIN_MESHES = 512;
 
 /**
  * A frame whose drain finds more than this share of the list's bounds changed (most meshes moving each frame) costs more
- * kept than Babylon's loop costs: after `BUSY_FRAMES` such frames in a row the copies are released (the journal stops
- * recording for them) and Babylon's loop culls for `FIRST_BACK_OFF` frames, then the copies are read again to look;
- * each look that finds the list still busy doubles the wait, up to `MAX_BACK_OFF`.
+ * kept than asking each mesh costs: after `BUSY_FRAMES` such frames in a row the copies are released (the journal stops
+ * recording for them) and the direct loop (`cullDirect`) culls for `FIRST_BACK_OFF` frames, then the copies are read
+ * again to look; each look that finds the list still busy doubles the wait, up to `MAX_BACK_OFF`.
  */
 export const BUSY_SHARE = 0.35;
 const BUSY_FRAMES = 3;
@@ -152,6 +154,7 @@ function boundsFollowed(mesh: AbstractMesh): boolean {
 const drawsNothing = (mesh: AbstractMesh, emitters: ReadonlySet<unknown>): boolean =>
   !mesh.subMeshes?.length && !mesh.showBoundingBox && !(emitters.size && emitters.has(mesh));
 
+const INSTANCE_IS_READY = InstancedMesh.prototype.isReady;
 /** The cull task's lists, as Babylon's `FrameGraphCullObjectsTask` holds them. */
 export interface RetainedCullTask {
   readonly objectList: FrameGraphObjectList;
@@ -161,8 +164,12 @@ export interface RetainedCullTask {
 
 /** How a view's frustum cull ran (`ForwardSceneFrameGraph.diagnostics().frustumCull`). */
 export interface RetainedFrustumCullWork {
-  /** Frames culled over the copies, and by Babylon's loop (a short list, a list holding a mesh twice, frozen meshes). */
+  /**
+   * Frames culled over the copies, by asking each mesh while most of the list moves (`cullDirect`), and by Babylon's
+   * loop (a short list, a list holding a mesh twice, frozen meshes).
+   */
   retainedFrames: number;
+  directFrames: number;
   stockFrames: number;
   /**
    * The last retained frame: meshes in the list; frustum tests on copies; meshes whose own gate or test was read
@@ -212,7 +219,7 @@ const ALL_OUT = 0;
  */
 export class RetainedFrustumCull {
   readonly work: RetainedFrustumCullWork = {
-    retainedFrames: 0, stockFrames: 0, listed: 0, tested: 0, live: 0, flagReads: 0, boundsReads: 0, fieldReads: 0,
+    retainedFrames: 0, directFrames: 0, stockFrames: 0, listed: 0, tested: 0, live: 0, flagReads: 0, boundsReads: 0, fieldReads: 0,
     resyncs: 0, busyReleases: 0, fullReads: 0, checks: 0, heals: 0,
   };
   private readonly scene: Scene;
@@ -248,6 +255,8 @@ export class RetainedFrustumCull {
   private duplicated = false;
   /** The kept meshes, written by place and length (never pushed): renderers observe it once they draw it. */
   readonly output: AbstractMesh[] = [];
+  /** The meshes `cullDirect` kept, written as `output` is. */
+  private readonly direct: AbstractMesh[] = [];
   /** What the Scene's particle systems emit from: Babylon draws a system only in a pass that lists its emitter. */
   private readonly emitters = new Set<unknown>();
   private readonly planes = new Float64Array(24);
@@ -258,6 +267,8 @@ export class RetainedFrustumCull {
   private busyFrames = 0;
   private backOff = 0;
   private waitLeft = 0;
+  /** This frame waits out a busy list (`busy`): it is culled by asking each mesh (`cullDirect`). */
+  private waiting = false;
   private readonly removed: Observer<AbstractMesh>;
   private readonly disposed: Observer<Scene>;
 
@@ -271,10 +282,18 @@ export class RetainedFrustumCull {
   /**
    * Runs `task`'s cull: over the copies, or with `stock` (Babylon's own pass) for frozen active meshes, a list shorter
    * than `RETAINED_CULL_MIN_MESHES` (unless verifying) or one holding a mesh twice. While verifying, `stock` also runs
-   * after the retained pass, and a list that differs, or a copy that differs from what Babylon's loop read, throws.
+   * after the retained pass, and a list that differs, or a copy that differs from what Babylon's loop read, throws; so
+   * does one the direct loop would have kept otherwise.
    */
   execute(task: RetainedCullTask, stock: () => void): void {
-    if (!this.cull(task)) {
+    const retained = this.cull(task);
+    // While each mesh is asked, nothing brings a mover's bounds up to date: the frame's passes read them in numbers.
+    setBoundsInNumbers(this.scene, !retained && this.waiting);
+    if (!retained) {
+      if (this.waiting && this.cullDirect(task)) {
+        this.work.directFrames += 1;
+        return;
+      }
       this.work.stockFrames += 1;
       stock();
       return;
@@ -283,7 +302,14 @@ export class RetainedFrustumCull {
     const kept = task.outputObjectList.meshes!;
     stock();
     const expected = task.outputObjectList.meshes ?? [];
+    this.compareKept(kept, expected, "Retained");
+    this.verifyCopies(task);
+    if (this.cullDirect(task)) this.compareKept(this.direct, expected, "Direct");
     task.outputObjectList.meshes = kept;
+  }
+
+  /** Throws where `kept` is not `expected`, the list Babylon's loop gave, less the meshes nothing draws through. */
+  private compareKept(kept: readonly AbstractMesh[], expected: readonly AbstractMesh[], what: string): void {
     // A mesh on a shared bounding info is left out of the comparison: the pass asked it itself, in Babylon's order, and
     // Babylon's second loop reads that info after every owner's lazy update of this frame, not as one loop alone would.
     let at = 0, from = 0;
@@ -295,9 +321,53 @@ export class RetainedFrustumCull {
       from++;
     }
     if (at < kept.length || from < expected.length)
-      throw new Error(`Retained frustum cull differs from Babylon's at ${at}: kept ${kept.length} (${kept[at]?.name ?? "end"}), ` +
+      throw new Error(`${what} frustum cull differs from Babylon's at ${at}: kept ${kept.length} (${kept[at]?.name ?? "end"}), ` +
         `Babylon kept ${expected.length} (${expected[from]?.name ?? "end"}).`);
-    this.verifyCopies(task);
+  }
+
+  /**
+   * Babylon 9.40's `FrameGraphCullObjectsTask` loop, asking each mesh, less the meshes nothing draws through
+   * (`drawsNothing`), which are left out before anything brings their bounds up to date: every actor's root is one, so a
+   * Scene of moving actors would otherwise transform twice the bounds it draws and have every pass visit twice the
+   * meshes. False while active meshes are frozen, when Babylon keeps the last list.
+   */
+  private cullDirect(task: RetainedCullTask): boolean {
+    const scene = this.scene as CullScene;
+    if (scene._activeMeshesFrozen) return false;
+    task.outputObjectList.particleSystems = task.objectList.particleSystems;
+    task.outputObjectList.spriteManagers = task.objectList.spriteManagers;
+    const output = this.direct;
+    task.outputObjectList.meshes = output;
+    const camera = task.camera as CullCamera;
+    camera._updateFrustumPlanes();
+    const frustum = camera._frustumPlanes, layerMask = camera.layerMask, skip = scene.skipFrustumClipping;
+    const emitters = this.readEmitters();
+    const input = task.objectList.meshes || scene.meshes;
+    let count = 0;
+    // An instance is ready as its source is: asked once for a run of one source's instances.
+    let source: Mesh | null = null, ready = false;
+    for (let index = 0; index < input.length; index++) {
+      const mesh = input[index]!;
+      // Every read before the frustum test is pure, so their order does not matter.
+      if (drawsNothing(mesh, emitters)) continue;
+      if (mesh.isReady !== INSTANCE_IS_READY) source = null;
+      else if ((mesh as InstancedMesh).sourceMesh !== source) {
+        source = (mesh as InstancedMesh).sourceMesh;
+        ready = source.isReady();
+      }
+      if (mesh.isBlocked || !(source ? ready : mesh.isReady()) || !mesh.isEnabled() || mesh.scaling.hasAZeroComponent) continue;
+      if (mesh.isVisible && mesh.visibility > 0 && (mesh.layerMask & layerMask) !== 0 &&
+        (skip || mesh.alwaysSelectAsActiveMesh || isInPlanes(mesh, frustum))) writeRenderListEntry(output, count++, mesh);
+    }
+    output.length = count;
+    return true;
+  }
+
+  private readEmitters(): ReadonlySet<unknown> {
+    const emitters = this.emitters;
+    if (emitters.size) emitters.clear();
+    for (const { emitter } of this.scene.particleSystems) if (emitter) emitters.add(emitter);
+    return emitters;
   }
 
   private sharedMesh(mesh: AbstractMesh): boolean {
@@ -330,18 +400,24 @@ export class RetainedFrustumCull {
     const scene = this.scene as CullScene;
     const input = task.objectList.meshes || scene.meshes;
     if (!verifying && input.length < RETAINED_CULL_MIN_MESHES) {
+      this.waiting = false;
       if (input.length < RETAINED_CULL_MIN_MESHES / 2) this.release();
       else this.drain();
       return false;
     }
     if (!verifying && this.waitLeft > 0) {
       this.waitLeft -= 1;
+      this.waiting = true;
       return false;
     }
+    this.waiting = false;
     if (!this.reader) this.open();
     this.changed = 0;
     this.drain();
-    if (!verifying && this.busy(input.length)) return false;
+    if (!verifying && this.busy(input.length)) {
+      this.waiting = true;
+      return false;
+    }
     if (!this.sync(input) || scene._activeMeshesFrozen) return false;
     task.outputObjectList.particleSystems = task.objectList.particleSystems;
     task.outputObjectList.spriteManagers = task.objectList.spriteManagers;
@@ -364,9 +440,8 @@ export class RetainedFrustumCull {
     const slotAt = this.slotAt, layerMasks = this.layerMasks, scalings = this.scalings;
     if (this.outputSlots.length < input.length)
       this.bounds.slots = this.outputSlots = new Int32Array(Math.max(64, 2 ** Math.ceil(Math.log2(input.length))));
-    const outputSlots = this.outputSlots, emitters = this.emitters;
-    if (emitters.size) emitters.clear();
-    for (const { emitter } of scene.particleSystems) if (emitter) emitters.add(emitter);
+    const outputSlots = this.outputSlots, emitters = this.readEmitters();
+    if (this.direct.length) this.direct.length = 0;
     let count = 0;
     for (let index = 0; index < input.length; index++) {
       const mesh = input[index]!, slot = slotAt[index]!, checked = (index & (HEAL_INTERVAL - 1)) === phase;
@@ -825,6 +900,8 @@ export class RetainedFrustumCull {
 
   dispose(): void {
     this.release();
+    setBoundsInNumbers(this.scene, false);
+    this.direct.length = 0;
     this.scene.onMeshRemovedObservable.remove(this.removed);
     this.scene.onDisposeObservable.remove(this.disposed);
   }

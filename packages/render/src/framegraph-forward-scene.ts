@@ -19,10 +19,13 @@ import { displayEncodingEffects, planWithoutScreenEffects, upscaledRenderSize, w
 import { scaledOutputSize, sceneOutputScale } from "./scene-output-scale";
 import { SceneOutputCopyTask } from "./scene-output-copy";
 import { liveSceneEffectsKey } from "./spatial-effects";
+import type { SpatialEffectsGraph } from "./spatial-effects-graph";
+import { anyReflectsNow, couldReflect, mayReflectNow } from "./reflective-materials";
 import type { SharedOutlineView } from "./shared-outline";
 import { writesSceneDepth } from "./shared-outline-occluders";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
+import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
 import { sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
@@ -89,7 +92,7 @@ import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { enterDrawPass, leaveDrawPass, observeTaskDrawPass, type DrawPass } from "./draw-passes";
 import { worldDebugOff } from "./world-debug";
 import { timeParticleAnimation } from "./particle-animation-pass";
-import { installSampleDiscard, markLastSampleWriters } from "./sample-discard";
+import { installSampleDiscard, markSampleWriters } from "./sample-discard";
 import { startFullScreenPassesWithClear } from "./full-target-clear";
 import { installInstanceUploads } from "./instance-uploads";
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
@@ -127,8 +130,9 @@ type ForwardSceneFrameGraphOptions = {
   /**
    * A game's world view (Play's, the player's): its passes that draw the scene again only for its depth start from
    * the depth the object pass stored, where that is a texture, and draw only what it lacks. The strict outline mask
-   * draws the outlined meshes and the occluders that depth lacks (`FrameGraphSharedOutlineTask.sceneDepthTexture`); a
-   * spatial geometry pass that only feeds the view depth draws the meshes it lacks (`SpatialEffectsGraph.seeded`).
+   * draws the outlined meshes and the occluders that depth lacks (`FrameGraphSharedOutlineTask.sceneDepthTexture`); the
+   * spatial geometry pass draws the meshes it lacks and those that may reflect (`SpatialEffectsGraph.seeded`), unless
+   * Screen-Space Shadows need it before the objects draw.
    * Not the editor's viewport, whose depth also holds its helper visuals. Never with `auxiliary`.
    */
   seedsFromSceneDepth?: boolean;
@@ -284,11 +288,19 @@ const writesColourOnly = (material: Material | null): boolean => {
 const isWorldMesh = (mesh: AbstractMesh): boolean => !isEditorHelperMesh(mesh) && !writesColourOnly(mesh.material) && (mesh.isAnInstance || !atmosphereSkyOf(mesh));
 /** What a spatial geometry pass seeded from the scene's depth draws of them: the meshes that depth lacks. */
 const isWorldMeshSceneDepthLacks = (mesh: AbstractMesh): boolean => isWorldMesh(mesh) && !writesSceneDepth(mesh);
+/** With reflections in the plan, those that may reflect now too: only their own draws give their normals and reflectivity. */
+const isWorldMeshReflectionsNeed = (mesh: AbstractMesh): boolean => isWorldMesh(mesh) && (mayReflectNow(mesh) || !writesSceneDepth(mesh));
+/** What that pass's readiness asks for: those a script may have reflect in any later frame are ready to draw in it. */
+const isWorldMeshReflectionsMayNeed = (mesh: AbstractMesh): boolean => isWorldMesh(mesh) && (couldReflect(mesh) || !writesSceneDepth(mesh));
 const isShown = (mesh: AbstractMesh): boolean => !isRevealPending(mesh);
 
 /** Native camera frustum calculation reads the currently bound target's aspect. */
 /** The cull's output while `worlddebug world` is off. */
 const NO_WORLD_MESHES: AbstractMesh[] = [];
+
+/** What `spatial`'s geometry pass draws of the culled meshes. */
+const spatialGeometryFilter = (spatial: SpatialEffectsGraph | null | undefined): ((mesh: AbstractMesh) => boolean) =>
+  !spatial?.seeded ? isWorldMesh : spatial.reflections ? isWorldMeshReflectionsNeed : isWorldMeshSceneDepthLacks;
 
 class CameraOutputCullTask extends FrameGraphCullObjectsTask {
   /** The output list without hidden meshes when culling is off (its output is then the input list itself). */
@@ -301,8 +313,8 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
   readonly worldObjectList: FrameGraphObjectList = { meshes: this.world, particleSystems: null };
   /** Whether a spatial geometry pass draws `worldObjectList`; without one the cull builds no world list. */
   publishesWorld = false;
-  /** That pass starts from the scene's depth (`SpatialEffectsGraph.seeded`): the list holds only the meshes it lacks. */
-  worldOverSceneDepth = false;
+  /** The view's spatial effects: their geometry pass's list and `reflectsInView` follow each cull, then `syncIdle`. */
+  spatial: SpatialEffectsGraph | null = null;
   /** A world view's occlusion culling, and the colour pass whose first draws keep a mesh in the list. */
   occlusion: { view: ViewOcclusion; colourPass: () => number } | null = null;
   /** A Scene Layer's retained draw list (`layer-draw-list.ts`): a frame drawn from it culls no mesh. */
@@ -332,6 +344,9 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
     enterDrawPass(engine, "cull");
     try {
       this.cullFrame();
+      // Babylon has updated cameras, animations and world matrices by now, and every spatial task follows the cull: the
+      // stages' demand is this frame's.
+      this.spatial?.syncIdle();
     } finally {
       leaveDrawPass(engine);
     }
@@ -353,6 +368,7 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
       this.outputObjectList.particleSystems = null;
       this.world.length = 0;
       this.worldObjectList.particleSystems = null;
+      if (this.spatial) this.spatial.reflectsInView = false;
       return;
     }
     // Play: the meshes added since the last cull leave Intermediate's always-drawn mark first (`play-view-culling.ts`).
@@ -408,8 +424,10 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
       return;
     }
     // The geometry pass's renderer observes this list, so a frame's cull must not empty and refill it.
-    rewriteRenderList(world, this.outputObjectList.meshes ?? NO_CULLED_MESHES,
-      this.worldOverSceneDepth ? isWorldMeshSceneDepthLacks : isWorldMesh);
+    const spatial = this.spatial;
+    rewriteRenderList(world, this.outputObjectList.meshes ?? NO_CULLED_MESHES, spatialGeometryFilter(spatial));
+    // The seeded list is the shorter one, and holds every mesh that may reflect.
+    if (spatial?.reflections) spatial.reflectsInView = anyReflectsNow(this.camera.getScene(), world);
     this.worldObjectList.particleSystems = this.outputObjectList.particleSystems;
   }
 
@@ -550,7 +568,7 @@ export class ForwardSceneFrameGraph {
   private readonly scopedStrictProbes: boolean;
   /** `ForwardSceneFrameGraphOptions.leanPreparation`. */
   private readonly leanPreparation: boolean;
-  /** The candidates a seeded spatial geometry pass's readiness probe asks (`sceneDepthLacks`). */
+  /** The candidates a seeded spatial geometry pass's readiness probe asks (`seededGeometryObjects`). */
   private readonly seededProbeList: FrameGraphObjectList = { meshes: [], particleSystems: null };
   private clear: FrameGraphClearTextureTask | undefined;
   /** The clear colour of a Scene Linear view, decoded each frame; undefined for a display-space one. */
@@ -603,6 +621,18 @@ export class ForwardSceneFrameGraph {
   private readonly visitDrawableChange = (node: unknown): void => {
     // Only the Scene's meshes: a draw batch's slot mesh, refilled as its batch changes, is in no probe's list.
     if (node instanceof AbstractMesh && this.knownMeshes.has(node)) this.followDrawable(node);
+  };
+  /**
+   * The meshes an auxiliary view heard change since it last drew, to follow when it next does. Its Scene draws on while
+   * it does not (a capture nothing shows, a manual one after its image), so it reads the journal every Scene frame: left
+   * unread, every other change of the Scene (each moving mesh, each frame) would wait for it, up to the journal's
+   * limit, past which it would ask every variant of the Scene again to draw once more.
+   */
+  private readonly heardDrawable = new Set<AbstractMesh>();
+  /** It fell behind before it heard: every mesh is followed again. */
+  private lostDrawable = false;
+  private readonly hearDrawableChange = (node: unknown): void => {
+    if (node instanceof AbstractMesh && !node.isDisposed()) this.heardDrawable.add(node);
   };
   /**
    * The last passing probe tolerated a mesh drawing its previous Effect while its new variant compiles. Steady frames
@@ -716,12 +746,14 @@ export class ForwardSceneFrameGraph {
       this.undrawn.delete(mesh);
       this.polledUndrawn.delete(mesh);
       this.knownMeshes.delete(mesh);
+      this.heardDrawable.delete(mesh);
       this.foundBeforeAnnounced.delete(mesh);
       this.removedMeshes += 1;
       // A mesh that leaves needs nothing compiled. An instance's source can: its batch may draw with another variant
       // once the instance is gone (its last one, so it draws without instancing again; a pool group's warm-up stand-in).
       if (mesh.isAnInstance) this.markReadinessDirty("meshRemoved", [(mesh as InstancedMesh).sourceMesh]);
     });
+    if (this.auxiliary) watch(scene.onBeforeRenderObservable, () => this.hearDrawable());
     watch(scene.onNewMaterialAddedObservable, mark("materialAdded"));
     watch(scene.onMaterialRemovedObservable, mark("materialRemoved"));
     watch(scene.onNewLightAddedObservable, (light) => { this.watchLight(light); this.markReadinessDirty("lightAdded"); });
@@ -1152,12 +1184,25 @@ export class ForwardSceneFrameGraph {
    * what a probe found drawable is what it asked. A frame that shows or hides nothing marks nothing.
    */
   private syncDrawable(): void {
-    if (!this.drawableChanges.drain(this.visitDrawableChange)) {
+    let heard: boolean;
+    if (this.auxiliary) {
+      this.hearDrawable();
+      heard = !this.lostDrawable;
+      this.lostDrawable = false;
+      if (heard) for (const mesh of this.heardDrawable) this.visitDrawableChange(mesh);
+      this.heardDrawable.clear();
+    } else heard = this.drawableChanges.drain(this.visitDrawableChange);
+    if (!heard) {
       // Fell too far behind: the changes it lost may have made any undrawn mesh drawable.
       for (const mesh of this.scene.meshes) this.followDrawable(mesh);
       this.markReadinessDirty("drawable");
     }
     for (const mesh of this.polledUndrawn) this.followDrawable(mesh);
+  }
+
+  /** Moves what the journal names into `heardDrawable`. */
+  private hearDrawable(): void {
+    if (this.drawableChanges.pending() && !this.drawableChanges.drain(this.hearDrawableChange)) this.lostDrawable = true;
   }
 
   /**
@@ -1584,6 +1629,7 @@ export class ForwardSceneFrameGraph {
     for (const detach of this.readinessDetach) detach();
     this.readinessDetach.length = 0;
     this.drawableChanges.dispose();
+    this.heardDrawable.clear();
     this.frustumCull?.dispose();
     this.polledUndrawn.clear();
     for (const [mesh, observer] of this.meshMaterialObservers)
@@ -1844,6 +1890,7 @@ export class ForwardSceneFrameGraph {
             samples,
             geometryOverSceneDepth: this.seedsFromSceneDepth ? { authoredDepthTexture: this.postProcessGraph?.depthTexture ?? undefined } : undefined,
             authoredDepthTexture: this.postProcessGraph?.depthTexture ?? undefined,
+            authoredOutputReduced: this.postProcessGraph?.outputReduced,
             // The outlines land on the chain's display image before antialiasing: composited by its Display Color pass
             // where it has one, else blended onto that image by their own pass, onto the view's output itself when no
             // FXAA or FSR follows and the stage before them can draw into it (`SceneEffectsGraph.outputWriter`).
@@ -1879,11 +1926,7 @@ export class ForwardSceneFrameGraph {
         );
         const occlusion = this.occlusion;
         if (occlusion) this.cull.occlusion = { view: occlusion, colourPass: () => this.objects!.objectRenderer.renderPassId };
-        // Babylon updates cameras, animations and world matrices after render()
-        // begins, so the spatial stages' demand follows them from inside the
-        // graph run: the first task every spatial task follows.
-        const spatial = this.effectsGraph?.spatial;
-        if (spatial) this.cull.onBeforeTaskExecute.add(() => spatial.syncIdle());
+        this.cull.spatial = this.effectsGraph?.spatial ?? null;
         this.objects = new ManagedShadowObjectRendererTask(
           "Forward objects",
           this.graph,
@@ -2091,13 +2134,14 @@ export class ForwardSceneFrameGraph {
         this.outlineTask?.reconcileResources();
         this.water?.reconcile();
         this.commitOwnSceneTargets();
-        // Which pass writes each multisampled target last, for `discardsamples` (read at each resolve, not here).
+        // Which passes write each multisampled target, so its last writer in a frame discards the samples.
         const textures = this.graph.textureManager;
+        const captureDepth = this.unreadCaptureDepth();
         installSampleDiscard(scene.getEngine());
-        markLastSampleWriters(this.graph.tasks, (handle) => {
+        markSampleWriters(this.graph.tasks, (handle) => {
           const texture = textures.getTextureFromHandle(handle);
-          return texture && texture.samples > 1 ? texture : null;
-        });
+          return texture && (texture.samples > 1 || texture === captureDepth) ? texture : null;
+        }, (task) => task instanceof FrameGraphObjectRendererTask || task instanceof FrameGraphDecalTask);
         // Full-screen passes start from a clear of their colour target, not a load of it (`full-target-clear.ts`).
         startFullScreenPassesWithClear(this.graph.tasks);
       }
@@ -2220,6 +2264,23 @@ export class ForwardSceneFrameGraph {
       samples,
       colorType,
     };
+  }
+
+  /**
+   * An auxiliary view's single-sample scene depth when no pass of its graph samples it, so its last writer discards it.
+   * A pass names what it samples as a dependency: the graph reuses a texture's storage after its last dependent pass.
+   */
+  private unreadCaptureDepth(): InternalTexture | null {
+    const textures = this.graph!.textureManager, handle = this.objects?.depthTexture;
+    const depth = this.auxiliary && handle !== undefined && !textures.isBackbuffer(handle) ? textures.getTextureFromHandle(handle) : null;
+    if (!depth || depth.samples !== 1) return null;
+    const used = new Set<FrameGraphTextureHandle>();
+    for (const task of this.graph!.tasks) for (const pass of [...task.passes, ...task.passesDisabled] as Partial<FrameGraphRenderPass>[]) {
+      used.clear();
+      pass.collectDependencies?.(used);
+      for (const read of used) if (read !== pass.renderTargetDepth && !textures.isBackbuffer(read) && textures.getTextureFromHandle(read) === depth) return null;
+    }
+    return depth;
   }
 
   /** Charge the built graph's actual own-target allocations. */
@@ -2387,10 +2448,11 @@ export class ForwardSceneFrameGraph {
   }
 
   /** `candidates` narrowed to what a seeded spatial geometry pass draws, so its probe compiles no variant it never draws. */
-  private sceneDepthLacks(candidates: FrameGraphObjectList): FrameGraphObjectList {
+  private seededGeometryObjects(candidates: FrameGraphObjectList): FrameGraphObjectList {
+    const draws = this.effectsGraph?.spatial?.reflections ? isWorldMeshReflectionsMayNeed : isWorldMeshSceneDepthLacks;
     const meshes = this.seededProbeList.meshes!;
     meshes.length = 0;
-    for (const mesh of candidates.meshes ?? NO_CULLED_MESHES) if (isWorldMeshSceneDepthLacks(mesh)) meshes.push(mesh);
+    for (const mesh of candidates.meshes ?? NO_CULLED_MESHES) if (draws(mesh)) meshes.push(mesh);
     this.seededProbeList.particleSystems = candidates.particleSystems;
     return this.seededProbeList;
   }
@@ -2418,7 +2480,7 @@ export class ForwardSceneFrameGraph {
       // all current candidates before presenting; culling itself never draws.
       this.objects!.objectList = this.cull!.objectList;
       if (geometry) geometry.objectList = this.cull!.objectList;
-      if (spatial) spatial.objectList = spatial.seed ? this.sceneDepthLacks(this.cull!.objectList) : this.cull!.objectList;
+      if (spatial) spatial.objectList = spatial.seed ? this.seededGeometryObjects(this.cull!.objectList) : this.cull!.objectList;
       this.water?.beginProbe(this.cull!.objectList);
       this.decalSplit?.beginProbe(this.cull!.objectList);
       const passed = withSceneReadinessState(this.scene, () => {
@@ -2579,7 +2641,6 @@ export class ForwardSceneFrameGraph {
     }
     const spatialGeometry = this.effectsGraph?.spatial?.geometry;
     this.cull!.publishesWorld = !!spatialGeometry;
-    this.cull!.worldOverSceneDepth = this.effectsGraph?.spatial?.seeded === true;
     if (spatialGeometry) {
       spatialGeometry.objectList = this.cull!.worldObjectList;
       spatialGeometry.camera = this.objects!.camera;

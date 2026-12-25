@@ -57,11 +57,11 @@ function host(install = true) {
    * One pass drawing the batch as a frame graph pass does: a render id of its own, its visible instances registered for
    * it, then Babylon's instanced draw of the box's sub-mesh (no Effect: the buffers are filled and uploaded, nothing drawn).
    */
-  const draw = () => {
+  const draw = (drawn: Mesh = box) => {
     scene.incrementRenderId();
-    const internals = box as unknown as Internals;
+    const internals = drawn as unknown as Internals;
     for (const instance of instances) if (instance.isVisible) internals._registerInstanceForRenderId(instance, scene.getRenderId());
-    const subMesh = box.subMeshes[0]!;
+    const subMesh = drawn.subMeshes[0]!;
     internals._renderWithInstances(subMesh, Material.TriangleFillMode, internals._getInstancesRenderList(subMesh._id), undefined, engine);
   };
   /** What a frame's mesh loop does before its passes: it computes the world matrix of every mesh that moved. */
@@ -71,6 +71,32 @@ function host(install = true) {
 }
 
 describe("instance uploads", () => {
+  it("uploads the rows of instances drawn at a level of detail when one moves, and nothing while they stand still", () => {
+    // The break: a moved instance names its source, whose level's rows then stayed where they were for up to 32 draws.
+    const { scene, box, instances, evaluate, draw, nextFrame } = host();
+    computeOnlyUnsettledPoses(scene);
+    const level = MeshBuilder.CreateBox("level", {}, scene);
+    box.addLODLevel(5, level);
+    // As a pool group's levels are: they draw the members alone.
+    level.isVisible = false;
+    const rows = () => (level as unknown as { _instanceDataStorage: { dataStorageRenderPass: Storage } })._instanceDataStorage.dataStorageRenderPass.instancesData;
+    const recorded = vi.spyOn(instanceUploads, "uploaded");
+    const heals = instanceUploadHeals();
+    evaluate();
+    draw(level);
+    for (let frame = 0; frame < 3; frame++) { nextFrame(); evaluate(); draw(level); }
+    expect(recorded).toHaveBeenCalledTimes(1);
+    for (let step = 1; step <= 3; step++) {
+      instances[1]!.position.x = 10 * step;
+      nextFrame();
+      evaluate();
+      draw(level);
+      expect(rows()[16 + 12]).toBe(10 * step);
+    }
+    expect(recorded).toHaveBeenCalledTimes(4);
+    expect(instanceUploadHeals()).toBe(heals);
+  });
+
   it("uploads nothing for a batch that stands still, in the same frame or a later one, and every draw without the record", () => {
     for (const install of [true, false]) {
       const { uploads, draw, nextFrame, instances, evaluate } = host(install);

@@ -52,6 +52,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/geometry-pass-lighting-proof").then(({ runGeometryPassLightingProof }) => Object.assign(window, { __geometryPassLightingProof: runGeometryPassLightingProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("effectsComposeProof")) {
   void import("./testing/effects-compose-proof").then(({ runEffectsComposeProof }) => Object.assign(window, { __effectsComposeProof: runEffectsComposeProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("gpuTargetsProof")) {
+  void import("./testing/gpu-targets-proof").then(({ runBloomFormatProof, runGpuTargetsProof }) => Object.assign(window, { __gpuTargetsProof: runGpuTargetsProof, __bloomFormatProof: runBloomFormatProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("mainPassExactnessProof")) {
   void import("./testing/main-pass-exactness-proof").then(({ runMainPassExactnessProof }) => Object.assign(window, { __mainPassExactnessProof: runMainPassExactnessProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("colorGradingProof")) {
@@ -73,10 +75,13 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/cascade-shimmer-proof").then(({ runCascadeShimmerProof }) => Object.assign(window, { __cascadeShimmerProof: runCascadeShimmerProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("occlusionCullingProof")) {
   void import("./testing/occlusion-culling-proof").then(({ runOcclusionCullingProof }) => Object.assign(window, { __occlusionCullingProof: runOcclusionCullingProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialCopiesProof")) {
+  void import("./testing/material-copies-proof").then(({ runMaterialCopiesProof }) => Object.assign(window, { __materialCopiesProof: runMaterialCopiesProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("instanceParametersProof")) {
   void import("./testing/instance-parameters-proof").then(({ runInstanceParametersProof }) => Object.assign(window, { __instanceParametersProof: runInstanceParametersProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("pooledLodProof")) {
-  void import("./testing/pooled-lod-proof").then(({ runPooledLodProof }) => Object.assign(window, { __pooledLodProof: runPooledLodProof }));
+  void import("./testing/pooled-lod-proof").then(({ runPooledLodProof, runPrimitiveLodProof, runSharedLodProof }) =>
+    Object.assign(window, { __pooledLodProof: runPooledLodProof, __primitiveLodProof: runPrimitiveLodProof, __sharedLodProof: runSharedLodProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("sceneLayerBatchingProof")) {
   void import("./testing/scene-layer-batching-proof").then(({ runSceneLayerBatchingProof, runSceneLayerBatchingRandom }) => Object.assign(window, { __sceneLayerBatchingProof: runSceneLayerBatchingProof, __sceneLayerBatchingRandom: runSceneLayerBatchingRandom }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("textEdgeProof")) {
@@ -93,7 +98,7 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("contextRestoreProof")) {
   void import("./testing/context-restore-proof").then(({ runContextRestoreProof }) => Object.assign(window, { __contextRestoreProof: runContextRestoreProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("instancingParityProof")) {
-  void import("./testing/instancing-parity-proof").then(({ runInstancingParityProof }) => Object.assign(window, { __instancingParityProof: runInstancingParityProof }));
+  void import("./testing/instancing-parity-proof").then(({ runInstancingParityProof, runMovingCrowdProof }) => Object.assign(window, { __instancingParityProof: runInstancingParityProof, __movingCrowdProof: runMovingCrowdProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("shadowFilterProof")) {
   void import("./testing/shadow-filter-proof").then(({ runShadowFilterProof }) => Object.assign(window, { __shadowFilterProof: runShadowFilterProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("poseBoundsProof")) {

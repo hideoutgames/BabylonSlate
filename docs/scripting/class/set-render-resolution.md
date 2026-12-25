@@ -24,4 +24,5 @@ Locks the rendered output to a fixed width and height, with black bars if needed
 ## Notes
 
 - Width and Height are in pixels.
+- With **Smooth** [Upscaling](../../graphics/index.md#resolution-and-frame-rate), a screen smaller than this size draws the world at the size it shows, not more. **Pixelated** draws every pixel.
 - [**Reset Scalability to Defaults**](reset-scalability-to-defaults.md) restores the output size set in the project.

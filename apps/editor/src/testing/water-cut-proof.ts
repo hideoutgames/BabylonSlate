@@ -8,6 +8,7 @@
  * Water Scene Color's Available and Water Depth Fade's Fade, without and with a box hovering above it; and a faint
  * translucent Material three times brighter than white, whose coverage rises.
  */
+import { noteReflectiveMaterial } from "@haptic/render/editor-proofs";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
@@ -154,6 +155,9 @@ export async function runWaterCutProof() {
       mode: "pbr", shadows, effects: normalizeRenderEffectsSettings({ ambientOcclusion: { enabled: true }, reflections: { enabled: true } }),
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
     });
+    // A metal elsewhere in the Scene: the plan holds the reflections, whose reflectivity the water's geometry pass writes.
+    const metal = new StandardMaterial("metal", scene);
+    noteReflectiveMaterial(metal);
     const starterPlan = lowerMaterialDocument(createWaterMaterialDocument("Starter"));
     if (!starterPlan.ok) throw new Error("The water starter did not lower");
     const starter = compileMaterialPlan(starterPlan.plan, { scene, name: "starter" });
@@ -166,6 +170,7 @@ export async function runWaterCutProof() {
     const geometryEffects = Object.values(compiled).filter((effect) => /#define HAPTIC_WATER_EFFECTS_GEOMETRY/.test(effect.defines)).length;
     // It refracted through the view's scene copy.
     const starterCopied = Object.values(compiled).some((effect) => /#define HAPTIC_WATER_NODE_COPY/.test(effect.defines));
+    metal.dispose();
     starterWater.dispose();
     starter.dispose();
     // Dense fog over a floor below the water, all of it seen through the water: the copy holds the floor fogged once,

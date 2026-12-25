@@ -4,10 +4,15 @@ import { Logger } from "@babylonjs/core/Misc/logger";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { normalizeRenderingQuality } from "@haptic/core";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { sceneInstancePool, setSceneInstancing } from "./instance-pool";
 import { actorMeshName } from "./picking";
+import { setScenePrimitiveLods } from "./pooled-primitive-visual";
+import { updateSceneRenderingSettings } from "./render-settings";
 import { onPooledLeafEjected, pooledLeafOf } from "./pooled-visuals";
 import { sceneShadowController } from "./shadow-controller";
 import * as snapshots from "./snapshot-apply";
@@ -139,5 +144,102 @@ describe("a Play primitive drawn through the instance pool", () => {
     const root = box(1);
     root.dispose();
     expect(sceneInstancePool(scene).diagnostics()).toMatchObject({ groups: 0, pooled: 0 });
+  });
+});
+
+describe("a pooled primitive's levels of detail", () => {
+  const viewed = (scene: Scene) => {
+    updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality({ geometry: { autoLod: true, lodDistanceScale: 1 } }) });
+    return new FreeCamera("camera", new Vector3(0, 0, -200), scene);
+  };
+  const place = (root: Mesh, z: number) => {
+    root.position.z = z;
+    root.computeWorldMatrix(true);
+    const leaf = pooledLeafOf(root)!;
+    leaf.computeWorldMatrix(true);
+    return leaf;
+  };
+
+  it("draws a near Sphere from its source and a far one from a simpler level, in every Material's group", async () => {
+    const { scene, box, assign } = setup();
+    setScenePrimitiveLods(scene, true);
+    const camera = viewed(scene);
+    const near = place(box(1, { meshKind: "sphere" }), 0);
+    const far = place(box(2, { meshKind: "sphere" }), 20_000);
+    const source = near.sourceMesh;
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    expect(scene.customLODSelector!(near, camera)).toBe(source);
+    const drawn = scene.customLODSelector!(far, camera) as Mesh;
+    expect(source.getLODLevels().map(({ mesh }) => mesh)).toContain(drawn);
+    expect(drawn.getTotalIndices()).toBeLessThan(source.getTotalIndices() / 4);
+    // The levels are index lists over the Sphere's own vertices.
+    expect(drawn.getVertexBuffer("position")!.getWrapperBuffer()).toBe(source.getVertexBuffer("position")!.getWrapperBuffer());
+
+    // A group made later has them from the start.
+    assign(2, "stone");
+    const stone = pooledLeafOf(scene.getMeshByName("actor-2")!)!;
+    expect(stone.sourceMesh).not.toBe(source);
+    expect((scene.customLODSelector!(stone, camera) as Mesh).getTotalIndices()).toBe(drawn.getTotalIndices());
+  });
+
+  it("leaves a Box, which is too light to simplify, and every primitive of a Scene that did not ask, at full detail", async () => {
+    const asked = setup(), other = setup();
+    setScenePrimitiveLods(asked.scene, true);
+    const sphere = pooledLeafOf(asked.box(1, { meshKind: "sphere" }))!;
+    const box = pooledLeafOf(asked.box(2))!;
+    const plain = pooledLeafOf(other.box(1, { meshKind: "sphere" }))!;
+    await vi.waitFor(() => expect(sphere.sourceMesh.hasLODLevels).toBe(true));
+    expect([box.sourceMesh.hasLODLevels, plain.sourceMesh.hasLODLevels]).toEqual([false, false]);
+  });
+
+  it("never draws a level itself, only the members at it, whichever way a pass is rendered", async () => {
+    // The break: a pass outside Babylon's intermediate rendering drew each level once more, at the world's origin.
+    const { scene, box } = setup();
+    setScenePrimitiveLods(scene, true);
+    viewed(scene);
+    const source = place(box(1, { meshKind: "sphere" }), 20_000).sourceMesh;
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    const drawsItself = (mesh: Mesh) => [true, false].map((intermediate) => {
+      (scene as unknown as { _intermediateRendering: boolean })._intermediateRendering = intermediate;
+      return (mesh as unknown as { _getInstancesRenderList(subMesh: number): { renderSelf: boolean[] } })._getInstancesRenderList(0).renderSelf[0];
+    });
+    for (const mesh of [source, ...source.getLODLevels().map((level) => level.mesh!)]) expect(drawsItself(mesh)).toEqual([false, false]);
+  });
+
+  it("levels a light primitive once its group is busy enough to share them, and no other group of it", async () => {
+    const { scene, box, assign } = setup();
+    setScenePrimitiveLods(scene, true);
+    const camera = viewed(scene);
+    const first = box(1, { meshKind: "cylinder" });
+    const quiet = box(2, { meshKind: "cylinder" });
+    assign(2, "stone");
+    const source = pooledLeafOf(first)!.sourceMesh;
+    // 32,768 triangles between them, less one Cylinder's.
+    const needed = Math.ceil(32_768 / (source.getTotalIndices() / 3));
+    for (let slot = 0; slot < needed - 2; slot++) box(10 + slot, { meshKind: "cylinder" });
+    expect(source.instances.length).toBe(needed - 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(source.hasLODLevels).toBe(false);
+    box(9, { meshKind: "cylinder" });
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    const far = place(first, 20_000);
+    expect((scene.customLODSelector!(far, camera) as Mesh).getTotalIndices()).toBeLessThan(source.getTotalIndices());
+    expect(pooledLeafOf(quiet)!.sourceMesh.hasLODLevels).toBe(false);
+  });
+
+  it("gives a Sphere that leaves the pool the levels too", async () => {
+    const { scene, box, assign } = setup();
+    setScenePrimitiveLods(scene, true);
+    const camera = viewed(scene);
+    const root = box(1, { meshKind: "sphere" });
+    const source = place(root, 20_000).sourceMesh;
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    assign(1, "glass");
+    const own = root.getChildMeshes(true).find((mesh): mesh is Mesh => mesh.getClassName() === "Mesh" && mesh.getTotalVertices() > 0)!;
+    own.computeWorldMatrix(true);
+    const drawn = scene.customLODSelector!(own, camera) as Mesh;
+    expect(own.getLODLevels().map(({ mesh }) => mesh)).toContain(drawn);
+    expect(drawn.material?.name).toContain("glass");
   });
 });

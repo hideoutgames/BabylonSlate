@@ -36,7 +36,10 @@ import {
   materialCompileFailed,
   prewarmMaterial,
   acquireWaterVariant,
+  copyCompiledMaterial,
+  sharesMaterialGraph,
   type AuthoredMaterialVariant,
+  type CompiledMaterial,
   waterVariantBase,
 } from "./material-compiler";
 
@@ -145,6 +148,41 @@ function rebindMaterial(scene: Scene, from: Material, to: Material): void {
   }
 }
 
+/**
+ * The built graph that the private Materials (`instanceKey`) of one Material generation in a Scene draw: a build of its
+ * own, with the plan's values, that no mesh draws. It lives as long as they do.
+ */
+interface SharedGraph {
+  key: string;
+  compiled: CompiledMaterial;
+  textures: ReturnType<typeof materialTextureBindings>;
+  /** Settles once the build and its textures' admission do. */
+  ready: Promise<readonly MaterialDiagnostic[]>;
+  users: number;
+  /** What each copy does when a program of the graph cannot link. */
+  linkErrors: Set<(diagnostics: readonly MaterialDiagnostic[]) => void>;
+}
+
+function disposeGraph(graph: SharedGraph): void {
+  graph.compiled.dispose();
+  graph.textures.dispose();
+}
+
+const textureFailure = (error: unknown): MaterialDiagnostic => ({
+  code: "material.missingTexture",
+  message: error instanceof Error ? error.message : "Material texture preparation failed",
+  severity: "error",
+});
+
+/** `built` once the leased textures of `plan` are admitted too, or their failure. */
+function withTexturePreparations(
+  built: Promise<readonly MaterialDiagnostic[]>, plan: MaterialBuildPlan, textures: ReturnType<typeof materialTextureBindings>,
+): Promise<readonly MaterialDiagnostic[]> {
+  const preparations = plan.textures.flatMap((binding) => textures.ready(binding.textureGuid, binding.filter) ?? []);
+  if (!preparations.length) return built;
+  return Promise.all([built, Promise.all(preparations)]).then(([diagnostics]) => diagnostics, (error: unknown) => [textureFailure(error)]);
+}
+
 /** Whether nothing can draw `entry`'s material any more: its owner or the Scene disposed it. */
 function isRetired(entry: CacheEntry, scene: Scene): boolean {
   return entry.retired === true || isDisposedNodeMaterial(entry.material, scene);
@@ -217,6 +255,12 @@ export class MaterialLibrary {
   private readonly failures = new WeakMap<Scene, Map<string, { hash: string; diagnostics: readonly MaterialDiagnostic[] }>>();
   /** The checkerboards that draw instead of failed Materials, by asset and shading variant, kept until the Scene goes. */
   private readonly fallbacks = new WeakMap<Scene, Map<string, { material: NodeMaterial; dispose: () => void }>>();
+  /**
+   * The graphs that further copies may draw, by asset, shading variant and generation. One that failed or that
+   * `markDirty` dropped stays with the copies drawing it (`liveGraphs`) and serves no new one.
+   */
+  private readonly graphs = new WeakMap<Scene, Map<string, SharedGraph>>();
+  private readonly liveGraphs = new WeakMap<Scene, Set<SharedGraph>>();
   private readonly tracked = new Set<Scene>();
   private readonly disposeObservers = new WeakMap<Scene, Observer<Scene>>();
   private readonly receiverSubscriptions = new WeakMap<Scene, () => void>();
@@ -241,6 +285,8 @@ export class MaterialLibrary {
     this.pending.set(scene, new Map());
     this.failures.set(scene, new Map());
     this.fallbacks.set(scene, new Map());
+    this.graphs.set(scene, new Map());
+    this.liveGraphs.set(scene, new Set());
     this.tracked.add(scene);
     // SceneLayer scenes are disposed without releaseScene. Babylon notifies
     // before it disposes materials, so the library retires its own first.
@@ -379,6 +425,71 @@ export class MaterialLibrary {
     return this.acquirePlan(scene, assetGuid, doc, this.planFor(doc, options?.unlit === true), options);
   }
 
+  private textureBindings(scene: Scene): ReturnType<typeof materialTextureBindings> {
+    return materialTextureBindings(
+      this.options.acquireTexture ? (guid, filter) => this.options.acquireTexture!(guid, scene, filter) : undefined, this.options.textureIdentity);
+  }
+
+  private compile(
+    scene: Scene, assetGuid: string, plan: MaterialBuildPlan, name: string, resolveTexture: MaterialLibraryOptions["resolveTexture"],
+    onLinkError: (diagnostics: readonly MaterialDiagnostic[]) => void, options?: MaterialAcquireOptions,
+  ): ReturnType<typeof compileMaterialPlan> {
+    return compileMaterialPlan(plan, {
+      scene,
+      name,
+      particlePreview: this.options.particlePreview,
+      overlay: options?.unlit === true,
+      logicalSceneBuffers: options?.logicalSceneBuffers,
+      resolveTexture,
+      onTextureError: (diagnostic) => this.options.onTextureError?.(diagnostic, assetGuid),
+      onLinkError,
+      globalParameters: this.options.globalParameters,
+    });
+  }
+
+  /** The shared graph of a generation for one more copy, built for the first; or why it does not build. */
+  private retainGraph(
+    scene: Scene, assetGuid: string, plan: MaterialBuildPlan, hash: string, name: string, options?: MaterialAcquireOptions,
+  ): SharedGraph | Extract<ReturnType<typeof compileMaterialPlan>, { ok: false }> {
+    const graphs = this.graphs.get(scene)!;
+    const key = JSON.stringify([assetGuid, options?.unlit === true, options?.logicalSceneBuffers === true, hash]);
+    const known = graphs.get(key);
+    if (known && !isDisposedNodeMaterial(known.compiled.material, scene)) {
+      known.users += 1;
+      return known;
+    }
+    const textures = this.textureBindings(scene);
+    const linkErrors: SharedGraph["linkErrors"] = new Set();
+    const withdraw = () => { if (graphs.get(key) === graph) graphs.delete(key); };
+    let compiled: ReturnType<typeof compileMaterialPlan>;
+    try {
+      compiled = this.compile(scene, assetGuid, plan, `${name}:graph`, this.options.acquireTexture ? textures.resolve : this.options.resolveTexture,
+        // The program is dead for every copy, and none may adopt it again.
+        (diagnostics) => { withdraw(); for (const report of [...linkErrors]) report(diagnostics); }, options);
+    } catch (error) {
+      textures.dispose();
+      throw error;
+    }
+    if (materialCompileFailed(compiled)) {
+      textures.dispose();
+      return compiled;
+    }
+    const graph: SharedGraph = { key, compiled, textures, ready: withTexturePreparations(compiled.ready, plan, textures), users: 1, linkErrors };
+    void graph.ready.then((diagnostics) => { if (diagnostics.length) withdraw(); });
+    graphs.set(key, graph);
+    this.liveGraphs.get(scene)!.add(graph);
+    return graph;
+  }
+
+  private releaseGraph(scene: Scene, graph: SharedGraph): void {
+    graph.users -= 1;
+    if (graph.users > 0) return;
+    const graphs = this.graphs.get(scene);
+    if (graphs?.get(graph.key) === graph) graphs.delete(graph.key);
+    // The Scene's release disposed it already.
+    if (this.liveGraphs.get(scene)?.delete(graph)) disposeGraph(graph);
+  }
+
   /** `acquire` with the document's plan already resolved. */
   private acquirePlan(
     scene: Scene,
@@ -438,25 +549,30 @@ export class MaterialLibrary {
       return { ok: false, diagnostics: [...failed.diagnostics] };
     }
 
-    const textures = materialTextureBindings(this.options.acquireTexture ? (guid, filter) => this.options.acquireTexture!(guid, scene, filter) : undefined, this.options.textureIdentity);
+    const textures = this.textureBindings(scene);
     let compiled: ReturnType<typeof compileMaterialPlan>;
     // Any two Materials of one graph shape and values share a GPU program (the compiler names no block after its
     // Material). Instances still compile under their root Material's name: a particle build shares its program only
     // with builds of the same name (`shareNamedProgram`).
-    const programGuid = doc.instanceOf ?? assetGuid;
+    const programName = `material:${doc.instanceOf ?? assetGuid}${unlit ? ":unlit" : ""}`;
     const materialName = unlit ? `material:${assetGuid}:unlit` : `material:${assetGuid}`;
     let retireUnlinkable: (diagnostics: readonly MaterialDiagnostic[]) => void = () => {};
-    try { compiled = compileMaterialPlan(lowered.plan, {
-      scene,
-      name: unlit ? `material:${programGuid}:unlit` : `material:${programGuid}`,
-      particlePreview: this.options.particlePreview,
-      overlay: unlit,
-      logicalSceneBuffers: options?.logicalSceneBuffers,
-      resolveTexture: this.options.acquireTexture ? textures.resolve : this.options.resolveTexture,
-      onTextureError: (diagnostic) => this.options.onTextureError?.(diagnostic, assetGuid),
-      onLinkError: (diagnostics) => retireUnlinkable(diagnostics),
-      globalParameters: this.options.globalParameters,
-    }); } catch (error) {
+    const onLinkError = (diagnostics: readonly MaterialDiagnostic[]) => retireUnlinkable(diagnostics);
+    const resolveTexture = this.options.acquireTexture ? textures.resolve : this.options.resolveTexture;
+    // A private Material differs from its asset's in parameter values only: it draws a graph all of them share.
+    let graph: SharedGraph | null = null;
+    try {
+      const shared = options?.instanceKey !== undefined && sharesMaterialGraph(lowered.plan)
+        ? this.retainGraph(scene, assetGuid, lowered.plan, hash, programName, options) : null;
+      if (shared && "compiled" in shared) {
+        const retained = graph = shared;
+        retained.linkErrors.add(onLinkError);
+        compiled = copyCompiledMaterial(retained.compiled, {
+          name: programName, resolveTexture, onLinkError,
+          onReleased: () => { retained.linkErrors.delete(onLinkError); this.releaseGraph(scene, retained); },
+        })!;
+      } else compiled = shared ?? this.compile(scene, assetGuid, lowered.plan, programName, resolveTexture, onLinkError, options);
+    } catch (error) {
       textures.dispose();
       throw error;
     }
@@ -474,15 +590,6 @@ export class MaterialLibrary {
       return { ok: false, diagnostics: compiled.diagnostics };
     }
     compiled.material.name = compiled.material.id = materialName;
-    const texturePreparations = lowered.plan.textures.flatMap((binding) => {
-      const preparation = textures.ready(binding.textureGuid, binding.filter);
-      return preparation ? [preparation] : [];
-    });
-    const textureFailure = (error: unknown): MaterialDiagnostic => ({
-      code: "material.missingTexture",
-      message: error instanceof Error ? error.message : "Material texture preparation failed",
-      severity: "error",
-    });
     // Native sample readiness can precede asynchronous byte accounting/admission.
     // Keep the working generation until both compilation and its owned leases settle.
     let cancelPreparation = () => {};
@@ -494,12 +601,7 @@ export class MaterialLibrary {
       warmedWater = null;
       void held?.release().catch((error: unknown) => console.warn(`[render] Water variant release failed: ${String(error)}`));
     };
-    const prepared: Promise<readonly MaterialDiagnostic[]> = texturePreparations.length
-      ? Promise.all([compiled.ready, Promise.all(texturePreparations)]).then(
-          ([diagnostics]) => diagnostics,
-          (error: unknown) => [textureFailure(error)],
-        )
-      : compiled.ready;
+    const prepared = graph ? graph.ready : withTexturePreparations(compiled.ready, lowered.plan, textures);
     const nativePrepared = prepared.then(async (diagnostics) => {
       if (diagnostics.length) return diagnostics;
       const parameters = await prepareParameters();
@@ -774,6 +876,11 @@ export class MaterialLibrary {
     const pending = this.pending.get(scene);
     if (pending) { for (const entry of pending.values()) entry.dispose(); pending.clear(); }
     entries.clear();
+    // A pass may still hold a copy's variant, which its Scene no longer draws.
+    const live = this.liveGraphs.get(scene)!;
+    this.liveGraphs.delete(scene);
+    this.graphs.delete(scene);
+    for (const graph of live) disposeGraph(graph);
     this.scenes.delete(scene);
     this.pending.delete(scene);
     this.failures.delete(scene);
@@ -922,6 +1029,8 @@ export class MaterialLibrary {
         entry.dispose();
       }
       pending?.clear();
+      // The next copy builds a graph with what changed; those drawing the old one keep it.
+      this.graphs.get(scene)?.clear();
       // A changed dependency may let a plan that failed compile.
       this.failures.get(scene)?.clear();
     }

@@ -10,6 +10,7 @@ import { NullEngine, NullEngineOptions } from "@babylonjs/core/Engines/nullEngin
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Scene } from "@babylonjs/core/scene";
 import { Skeleton } from "@babylonjs/core/Bones/skeleton";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -20,10 +21,18 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 // Registers thin instances, which the fixture adds.
 import "@babylonjs/core/Meshes/thinInstanceMesh";
-import { DynamicRuntimeMeshGeometry, normalizeShadowSettings, SHADOW_FAR_CASTER_MIN_TEXELS } from "@haptic/core";
+import { installAssetBytes } from "@haptic/assets";
+import { DynamicRuntimeMeshGeometry, normalizeShadowSettings, packFoliageTransforms, SHADOW_FAR_CASTER_MIN_TEXELS, type SerializedTransform } from "@haptic/core";
+import { createFoliageMesh, foliagePreparation, updateFoliageDistances } from "./foliage-mesh";
 import { applyDynamicRuntimeMeshUpdate, createDynamicRuntimeMesh } from "./dynamic-runtime-mesh";
 import { sceneShadowController, type SceneShadowController } from "./shadow-controller";
-import { attachModelLods, generateModelLods } from "./model-lod";
+import { attachModelLods, generateModelLods, peekAutoLodLevel } from "./model-lod";
+import { setSceneInstancing } from "./instance-pool";
+import { createPooledPrimitiveVisual, setScenePrimitiveLods } from "./pooled-primitive-visual";
+import { poolModelLeaves } from "./pooled-model-leaves";
+import { pooledLeafOf } from "./pooled-visuals";
+import { loadModelContainer } from "./model-container";
+import { encodeUvSphereGlb } from "./glb-test-fixtures";
 import { updateSceneRenderingSettings } from "./render-settings";
 import { applyCableFrame, createCableMesh } from "./cable-mesh";
 import { createLandscapeMesh, updateLandscapeMesh } from "./landscape-mesh";
@@ -589,6 +598,79 @@ describe("local shadow refresh", () => {
     expect(scene.customLODSelector!(part, camera)).not.toBe(near);
     expect(render()).toBe(6);
     expect(render()).toBe(0);
+  });
+
+  it.each(["model", "sphere primitive"])("caches a pooled %s's shadow by the level of its own bounds", async (kind) => {
+    // The break: a member of a source with levels redrew every map it reached, every frame.
+    const { scene, camera, material, controller, render } = await fixture();
+    camera.maxZ = 100_000;
+    scene.getEngine().getCaps().instancedArrays = true;
+    setSceneInstancing(scene, true);
+    setScenePrimitiveLods(scene, true);
+    const container = kind === "model" ? await loadModelContainer(scene, encodeUvSphereGlb(), "sphere.glb") : null;
+    const lods = container ? await generateModelLods(container) : null;
+    const placed = async (name: string, x: number) => {
+      let leaf: AbstractMesh, root: Mesh;
+      if (container) {
+        root = new Mesh(name, scene);
+        for (const node of container.instantiateModelsToScene((source) => source, false, { doNotInstantiate: true }).rootNodes) node.parent = root;
+        for (const part of root.getChildMeshes()) part.material = material;
+        leaf = poolModelLeaves(root, container, { retain: () => () => {} })[0]!;
+        attachModelLods(root, lods!);
+      } else {
+        root = createPooledPrimitiveVisual(scene, name, "sphere")!;
+        root.scaling.setAll(0.02);
+        leaf = pooledLeafOf(root)!;
+      }
+      root.position.x = x;
+      const { sourceMesh } = leaf as InstancedMesh;
+      await vi.waitFor(() => expect(sourceMesh.hasLODLevels).toBe(true));
+      controller.setParticipation(leaf, { castShadows: true });
+      return leaf;
+    };
+    const leaf = await placed("one", 2);
+    expect(render()).toBe(6);
+    expect([render(), render(), render()]).toEqual([0, 0, 0]);
+    const near = peekAutoLodLevel(leaf, camera)!;
+    camera.position.z -= 500;
+    camera.getViewMatrix(true);
+    expect(render()).toBe(6);
+    expect(peekAutoLodLevel(leaf, camera)).toBeGreaterThan(near);
+    expect([render(), render(), render()]).toEqual([0, 0, 0]);
+    // One of two members moves: the maps draw again for it, and rest again.
+    const other = await placed("two", -2);
+    expect(render()).toBe(6);
+    expect(render()).toBe(0);
+    (other.parent as Mesh).position.y = 1;
+    expect(render()).toBe(6);
+    expect([render(), render()]).toEqual([0, 0]);
+  });
+
+  it("rests on still foliage drawn at a level of detail, and draws it once when its level changes", async () => {
+    const { scene, camera, light, material, controller, render } = await fixture();
+    camera.maxZ = 100_000;
+    light.range = 100_000;
+    const plants = Array.from({ length: 80 }, (_, index) => ({ position: [(index % 10) * 100, 0, Math.floor(index / 10) * 100], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }));
+    const root = createFoliageMesh(scene, "grove", {
+      batches: [{ modelGuid: "ball", materialGuid: "leaves", cullDistance: 0, fadeRange: 0, shadowDistance: 0, transforms: packFoliageTransforms(plants as SerializedTransform[]) }],
+    }, { modelSources: new Map([["ball", installAssetBytes(encodeUvSphereGlb(11, 24), "model/gltf-binary")]]), resolveMaterial: () => material });
+    await foliagePreparation(root);
+    const cell = root.getChildMeshes().find((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances)!;
+    controller.setParticipation(cell, { castShadows: true });
+    const level = () => cell.geometry!.id.split(":").at(-1);
+    // 80 plants of 528 triangles: enough for a light Model's levels.
+    camera.position.set(0, 0, -20_000);
+    camera.getViewMatrix(true);
+    await vi.waitFor(() => { updateFoliageDistances(scene, camera, true); expect(level()).toMatch(/^lod/); });
+    const far = level();
+    expect(render()).toBe(6);
+    expect([render(), render(), render()]).toEqual([0, 0, 0]);
+    camera.position.z = -200;
+    camera.getViewMatrix(true);
+    updateFoliageDistances(scene, camera);
+    expect(level()).not.toBe(far);
+    expect(render()).toBe(6);
+    expect([render(), render(), render()]).toEqual([0, 0, 0]);
   });
 
   it("ignores level changes of automatic LOD casters outside a local light's range", async () => {

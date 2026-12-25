@@ -12,15 +12,17 @@ import { extensionOf } from "./importers/util";
  */
 
 /** Import options that cross to the worker: everything but the signal and progress callback. */
-export type WorkerImportOptions = Omit<ImportOptions, "signal" | "onProgress">;
+export type WorkerImportOptions = Omit<ImportOptions, "signal" | "onProgress" | "ownsBytes">;
 
 export type ImportWorkerRequest =
+  /** Asks a worker that waited whether it still runs, before a file is handed over to it. */
+  | { type: "ping" }
   | { type: "import"; fileName: string; bytes: Uint8Array; options: WorkerImportOptions }
   | { type: "convertHdr"; bytes: Uint8Array; faceSize: number };
 
 export type ImportWorkerReply =
-  /** The worker has the request and starts on it. */
-  | { type: "accepted" }
+  /** Answers a `ping`. */
+  | { type: "ready" }
   | { type: "progress"; fraction: number }
   | { type: "imported"; results: ImportResult[] }
   | { type: "converted"; bytes: Uint8Array }
@@ -34,9 +36,10 @@ export function importRunsInWorker(fileName: string): boolean {
 }
 
 export function workerImportOptions(options: ImportOptions): WorkerImportOptions {
-  const { signal, onProgress, ...rest } = options;
+  const { signal, onProgress, ownsBytes, ...rest } = options;
   void signal;
   void onProgress;
+  void ownsBytes;
   return rest;
 }
 
@@ -61,6 +64,7 @@ export async function runImportWorkerRequest(
   request: ImportWorkerRequest,
   post: (reply: ImportWorkerReply, transfer?: Transferable[]) => void,
 ): Promise<void> {
+  if (request.type === "ping") return post({ type: "ready" });
   let lastProgress = -Infinity;
   const onProgress = (fraction: number) => {
     const now = performance.now();

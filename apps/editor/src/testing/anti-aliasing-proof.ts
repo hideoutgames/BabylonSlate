@@ -20,7 +20,7 @@ import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaul
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { managedRenderReservations } from "@haptic/render/managed-render-resources";
 import { allowSceneScreenShadows, sceneMultisampleCount } from "@haptic/render/render-settings";
-import { antiAliasingSettingsFor, setUnlitMaterial } from "@haptic/render/editor-proofs";
+import { antiAliasingSettingsFor, setUnlitMaterial, noteReflectiveMaterial } from "@haptic/render/editor-proofs";
 
 const WIDTH = 96;
 const HEIGHT = 64;
@@ -219,6 +219,8 @@ export async function runAntiAliasingHaloProof() {
     floor.material = await matte(scene, "Halo Floor", new Color3(0.9, 0.12, 0.08), 0.2);
     floor.position.y = -120;
     const grey = await matte(scene, "Halo Grey", new Color3(0.8, 0.8, 0.8));
+    // Matte, but declared as a surface that may reflect: the frame keeps the reflections' passes over its depth.
+    noteReflectiveMaterial(grey);
     const pier = MeshBuilder.CreateBox("Halo Pier", { width: 100, height: 300, depth: 100 }, scene);
     pier.material = grey;
     pier.position.set(150, 0, 100);

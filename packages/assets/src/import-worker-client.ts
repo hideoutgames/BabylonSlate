@@ -1,3 +1,4 @@
+import { takeBuffer } from "./bytes";
 import { convertRadianceHdrToEnvironmentDds, type HdrEnvironmentConverter } from "./hdr-environment";
 import { importByExtension, type ImportOptions, type ImportResult, type ImportRunner } from "./importers";
 import {
@@ -14,13 +15,15 @@ function createModuleWorker(): ImportWorkerHandle {
   return new Worker(new URL("./import-worker.ts", import.meta.url), { type: "module" });
 }
 
+/** A worker ends after a file this large: what it parsed (several times the file's size) would stay in its heap while it waits. */
+const LARGE_REQUEST_BYTES = 8 * 1024 * 1024;
 /** How long a worker that finished waits for the next request before it ends. */
 export const IMPORT_WORKER_LINGER_MS = 3_000;
 /**
- * How long a worker that waited has to accept its next request. WebKit can end an idle worker without an error; the
- * request then starts over on a new one.
+ * How long a worker that waited has to answer that it still runs. WebKit can end an idle worker without an error; the
+ * request then goes to a new one.
  */
-export const IMPORT_WORKER_ACCEPT_MS = 2_000;
+export const IMPORT_WORKER_READY_MS = 2_000;
 
 /**
  * A client's workers. Each request has one to itself, and one that finished takes the next: files are mostly imported
@@ -43,9 +46,9 @@ class ImportWorkers {
     return worker ? { worker, waited: true } : { worker: this.create(), waited: false };
   }
 
-  /** Takes back a worker whose request finished. One waits for the next request; another ends. */
-  release(worker: ImportWorkerHandle): void {
-    if (this.idle) { worker.terminate(); return; }
+  /** Takes back a worker whose request, a file of `byteLength`, finished. One waits for the next request; another ends. */
+  release(worker: ImportWorkerHandle, byteLength: number): void {
+    if (this.idle || byteLength >= LARGE_REQUEST_BYTES) { worker.terminate(); return; }
     this.idle = worker;
     const end = () => {
       if (this.idle !== worker) return;
@@ -64,20 +67,22 @@ class ImportWorkers {
 /**
  * Runs one request on a worker of its own. Abort terminates the worker at once, so
  * a cancelled conversion stops using the CPU and nothing it made is returned; so does an error.
+ * The request's bytes leave this thread with `ownsBytes`; without it a copy does, and the caller's stay readable.
  */
 function runOnWorker(
   workers: ImportWorkers,
-  request: ImportWorkerRequest,
-  { signal, onProgress }: Pick<ImportOptions, "signal" | "onProgress">,
+  request: Exclude<ImportWorkerRequest, { type: "ping" }>,
+  { signal, onProgress, ownsBytes }: Pick<ImportOptions, "signal" | "onProgress" | "ownsBytes">,
 ): Promise<Extract<ImportWorkerReply, { type: "imported" | "converted" }>> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const { worker, waited } = workers.take();
     let settled = false;
-    let accepting: ReturnType<typeof setTimeout> | undefined;
+    const { byteLength } = request.bytes;
+    let answering: ReturnType<typeof setTimeout> | undefined = undefined;
     const settle = () => {
       settled = true;
-      clearTimeout(accepting);
+      clearTimeout(answering);
       signal?.removeEventListener("abort", cancel);
     };
     const fail = (error: unknown) => {
@@ -90,29 +95,33 @@ function runOnWorker(
     signal?.addEventListener("abort", cancel, { once: true });
     worker.onmessage = (event: MessageEvent<ImportWorkerReply>) => {
       if (settled) return;
-      clearTimeout(accepting);
       const reply = event.data;
-      if (reply.type === "accepted") return;
-      if (reply.type === "progress") {
+      if (reply.type === "ready") {
+        clearTimeout(answering);
+        send();
+      } else if (reply.type === "progress") {
         try { onProgress?.(reply.fraction); } catch (error) { fail(error); }
       } else if (reply.type === "error") fail(new Error(reply.message));
       else {
         settle();
-        workers.release(worker);
+        workers.release(worker, byteLength);
         resolve(reply);
       }
     };
     worker.onerror = (event) => fail(new Error(event.message || "The import worker failed."));
     worker.onmessageerror = () => fail(new Error("The import worker returned an invalid message."));
-    if (waited) accepting = setTimeout(() => {
+    const send = () => {
+      const bytes = new Uint8Array(ownsBytes ? takeBuffer(request.bytes) : new Uint8Array(request.bytes).buffer);
+      try { worker.postMessage({ ...request, bytes }, [bytes.buffer]); }
+      catch (error) { fail(error); }
+    };
+    if (!waited) return send();
+    answering = setTimeout(() => {
       settle();
       worker.terminate();
-      void Promise.resolve().then(() => runOnWorker(workers, request, { signal, onProgress })).then(resolve, reject);
-    }, IMPORT_WORKER_ACCEPT_MS);
-    // A copy moves to the worker, so the caller's bytes stay readable.
-    const bytes = request.bytes.slice();
-    try { worker.postMessage({ ...request, bytes }, [bytes.buffer]); }
-    catch (error) { fail(error); }
+      void Promise.resolve().then(() => runOnWorker(workers, request, { signal, onProgress, ownsBytes })).then(resolve, reject);
+    }, IMPORT_WORKER_READY_MS);
+    worker.postMessage({ type: "ping" });
   });
 }
 

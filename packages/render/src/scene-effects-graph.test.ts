@@ -91,6 +91,19 @@ const outlined = (scene: Scene, graph: FrameGraph) => {
   return { view, tasks, outlines };
 };
 
+it.each([
+  ["packed 11-11-10-bit float where the device renders it", LINEAR, true, Constants.TEXTURETYPE_UNSIGNED_INT_10F_11F_11F_REV, Constants.TEXTUREFORMAT_RGB],
+  ["half-float where it does not", LINEAR, false, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA],
+  ["bytes in Display Space", {}, true, Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTUREFORMAT_RGBA],
+] as const)("blurs bloom in %s", async (_name, pipeline, packed, type, format) => {
+  const { engine, graph, build } = host();
+  Object.assign(engine.getCaps(), { textureHalfFloatRender: true, rg11b10ufColorRenderable: packed });
+  const { chain } = build({ ...pipeline, bloom: BLOOM });
+  await graph.buildAsync();
+  const { types, formats } = graph.textureManager.getTextureDescription((chain.tasks[0] as FrameGraphBloomBlurTask).outputTexture).options;
+  expect([types, formats]).toEqual([[type], [format]]);
+});
+
 it("merges bloom inside the Display Color pass: three blur passes, one full-size pass, no merge target", async () => {
   const { graph, build, fragments, textureNames } = host();
   const { chain } = build({ ...LINEAR, bloom: BLOOM });
@@ -170,8 +183,8 @@ const FSR = { upscaling: { enabled: true, renderScale: 0.5, sharpness: 0.2 } };
 
 it.each([
   ["neither FXAA nor FSR", {}, ["Scene Effects Display Color"], "OUTLINE_UNORM8"],
-  ["FXAA", { fxaa: true }, ["Scene Effects Display Color", "Scene Effects FXAA"], "OUTLINE_HALF_FLOAT"],
-  ["FSR", FSR, ["Scene Effects Display Color", "Scene Effects FSR Upscale", "Scene Effects FSR Sharpen"], "OUTLINE_HALF_FLOAT"],
+  ["FXAA", { fxaa: true }, ["Scene Effects Display Color", "Scene Effects FXAA"], "OUTLINE_UNORM8"],
+  ["FSR", FSR, ["Scene Effects Display Color", "Scene Effects FSR Upscale", "Scene Effects FSR Sharpen"], "OUTLINE_UNORM8"],
 ] as const)("composites the outline stroke inside the Display Color pass with %s after it: the masks, then one full-size pass", async (_, extra, after, stored) => {
   const { scene, graph, build, fragments, requests } = host();
   const { tasks, outlines } = outlined(scene, graph);
@@ -197,7 +210,7 @@ it.each([
   const pass = display.passes[0] as unknown as { _dependencies: Set<FrameGraphTextureHandle> };
   for (const handle of task!.strokeTextures) expect(pass._dependencies.has(handle)).toBe(true);
   // One program: bloom's merge, image processing and the stroke, rounding where a stroke lands as the target it writes
-  // stores: the RGBA8 output, or its half-float intermediate (the Scene Linear source's type) before FXAA or FSR.
+  // stores: the RGBA8 output, or its own RGBA8 target before FXAA or FSR.
   const [effect] = fragments(DISPLAY_COLOR_SHADER);
   expect(fragments(DISPLAY_COLOR_SHADER)).toHaveLength(1);
   expect(effect!.defines).toContain("#define OUTLINE\n");
@@ -230,7 +243,7 @@ it.each([
   // The caller's output copy reads the pass's own target, the stroke on it; the masks are that target's size.
   expect(chain.outputTexture).toBe(display.outputTexture);
   expect(textures.getTextureDescription(task.strokeTextures[0]!).size).toEqual({ width: 64, height: 32 });
-  expect(fragments(DISPLAY_COLOR_SHADER)[0]!.defines).toContain("#define OUTLINE_HALF_FLOAT\n");
+  expect(fragments(DISPLAY_COLOR_SHADER)[0]!.defines).toContain("#define OUTLINE_UNORM8\n");
   chain.disposeTasks();
 });
 
@@ -270,7 +283,8 @@ it.each([
   ["the RGBA8 output, over a half-float source", LINEAR, {}, "OUTLINE_UNORM8"],
   ["a half-float output, over an RGBA8 source", VIGNETTE, { output: "half" }, "OUTLINE_HALF_FLOAT"],
   ["its own RGBA8 intermediate before FXAA", VIGNETTE, { fxaa: true }, "OUTLINE_UNORM8"],
-  ["its own half-float intermediate before FXAA", LINEAR, { fxaa: true }, "OUTLINE_HALF_FLOAT"],
+  // Image processing has encoded the linear colour for display by then: eight bits hold it.
+  ["its own RGBA8 intermediate before FXAA, over a half-float source", LINEAR, { fxaa: true }, "OUTLINE_UNORM8"],
 ] as const)("composites the stroke as written into %s", async (_, settings, extra, stored) => {
   const { scene, graph, build, fragments } = host();
   const { outlines } = outlined(scene, graph);

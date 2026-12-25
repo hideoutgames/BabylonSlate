@@ -2,7 +2,6 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Material } from "@babylonjs/core/Materials/material";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
@@ -18,9 +17,18 @@ import type { ModelLodWorkerReply, ModelLodWorkerRequest } from "./model-lod.wor
 import { isPoolMember } from "./instance-pool";
 import { sceneRenderingSettings } from "./render-settings";
 import { sharedVertexBuffer } from "./shared-vertex-buffer";
+import { NodeTable } from "./node-table";
+import { worldBounds } from "./world-bounds";
 
-/** Smaller meshes are dominated by per-draw cost; simplifying them saves nothing. */
+/** A mesh drawn on its own is dominated by its draw below this many triangles; simplifying it saves nothing. */
 const AUTO_LOD_MIN_SOURCE_TRIANGLES = 1024;
+/** The fewest triangles the simplifier makes a useful level of: a Cube, Wedge or Pyramid has none to spare. */
+const AUTO_LOD_MIN_SHARED_TRIANGLES = 32;
+/**
+ * The triangles a lighter mesh's instances must draw together for its levels to pay: a level about halves them, and
+ * costs a pool group one more draw in each pass.
+ */
+const AUTO_LOD_MIN_BATCH_TRIANGLES = 32_768;
 /** Screen-size band that keeps a mesh on its current level near a threshold. */
 const AUTO_LOD_HYSTERESIS = 0.1;
 /** Keep each main-thread fallback step short so views keep presenting frames. */
@@ -100,11 +108,24 @@ function drawsOwnLevels(mesh: AbstractMesh): mesh is Mesh {
   return !(mesh.skeleton && !mesh.computeBonesUsingShaders);
 }
 
-/** Dense triangle-list model meshes worth simplifying. */
-function eligible(mesh: AbstractMesh): mesh is Mesh {
+/**
+ * Whether a mesh of `triangles`, too light for levels on its own, gets them because `instances` of it draw together
+ * (foliage of one Model, a pool group). A denser mesh has its levels whatever its count.
+ */
+export function sharedLevelsPay(triangles: number, instances: number): boolean {
+  return lightMesh(triangles) && triangles * instances >= AUTO_LOD_MIN_BATCH_TRIANGLES;
+}
+
+function lightMesh(triangles: number): boolean {
+  return triangles >= AUTO_LOD_MIN_SHARED_TRIANGLES && triangles < AUTO_LOD_MIN_SOURCE_TRIANGLES;
+}
+
+/** Triangle-list model meshes worth simplifying: the dense ones, or the `light` ones many instances share. */
+function eligible(mesh: AbstractMesh, light: boolean): mesh is Mesh {
   if (!drawsOwnLevels(mesh)) return false;
   if (materialsOf(mesh.material).some((material) => material.fillMode !== Material.TriangleFillMode)) return false;
-  return mesh.getTotalIndices() / 3 >= AUTO_LOD_MIN_SOURCE_TRIANGLES;
+  const triangles = mesh.getTotalIndices() / 3;
+  return light ? lightMesh(triangles) : triangles >= AUTO_LOD_MIN_SOURCE_TRIANGLES;
 }
 
 type PreparedMesh = {
@@ -117,7 +138,7 @@ type PreparedMesh = {
 };
 
 /** Copy one mesh's vertex streams and submesh index ranges out of Babylon. */
-function prepareMesh(mesh: Mesh, index: number): PreparedMesh | null {
+function prepareMesh(mesh: Mesh, index: number, alone: boolean): PreparedMesh | null {
   const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
   const indices = mesh.getIndices();
   const vertexCount = mesh.getTotalVertices();
@@ -142,6 +163,7 @@ function prepareMesh(mesh: Mesh, index: number): PreparedMesh | null {
       ranges: mesh.subMeshes.map((subMesh) =>
         Uint32Array.from(indices.slice(subMesh.indexStart, subMesh.indexStart + subMesh.indexCount))),
       deforming: Boolean(mesh.skeleton || mesh.morphTargetManager),
+      alone,
     },
   };
 }
@@ -303,15 +325,19 @@ function releaseModel(cached: CachedModel): void {
  * sets stay valid. `cacheKey` identifies the model bytes, so other Scenes that
  * load the same model reuse the generated indices, waiting for a generation in
  * progress without a turn or admission of their own. `admit` wraps the work of
- * the model's turn.
+ * the model's turn. `light` simplifies the meshes too light for levels on their
+ * own instead, for a model whose instances share them (`sharedLevelsPay`).
  */
 export async function generateModelLods(
   container: Pick<AssetContainer, "meshes">,
   assertCurrent: () => void = () => {},
   cacheKey?: string,
   admit: ModelLodAdmission = (work) => work(),
+  light = false,
 ): Promise<ModelLodSet> {
-  const candidates = container.meshes.flatMap((mesh, index) => eligible(mesh) ? [{ mesh, index }] : []);
+  const candidates = container.meshes.flatMap((mesh, index) => eligible(mesh, light) ? [{ mesh, index }] : []);
+  const alone = container.meshes.filter((mesh) => mesh.getTotalVertices() > 0).length === 1;
+  if (cacheKey && light) cacheKey = `${cacheKey}:light`;
   let models: ModelLevels = new Map();
   let cached: CachedModel | undefined;
   // Low-poly models never load the simplifier.
@@ -324,7 +350,7 @@ export async function generateModelLods(
         cached = cacheKey ? takeCachedModel(cacheKey) : undefined;
         if (cached) return cached.levels;
         return admit(async () => {
-          const levels = generateLevels(candidates.flatMap(({ mesh, index }) => prepareMesh(mesh, index) ?? []));
+          const levels = generateLevels(candidates.flatMap(({ mesh, index }) => prepareMesh(mesh, index, alone) ?? []));
           if (cacheKey) cached = cacheModel(cacheKey, levels);
           return levels;
         });
@@ -389,11 +415,15 @@ type LodBinding = {
 type SceneLods = {
   bindings: Set<LodBinding>;
   masters: WeakMap<AbstractMesh, LodBinding>;
+  /** The level each pool member draws (`memberLevel`). */
+  members: NodeTable<MemberLevel>;
 };
 
 const sceneLods = new WeakMap<Scene, SceneLods>();
 /** Each pool member's last selected level per camera, for hysteresis (the master's own is `LodBinding.current`). */
 const memberLevels = new WeakMap<AbstractMesh, WeakMap<Camera, number>>();
+/** The levels of a member no camera has drawn yet (never written). */
+const NO_LEVELS = new WeakMap<Camera, number>();
 /** Render state Babylon reads from the drawn LOD mesh rather than its master. */
 function mirrorLodState(master: Mesh, lod: Mesh): void {
   if (lod.material !== master.material) lod.material = master.material;
@@ -401,6 +431,8 @@ function mirrorLodState(master: Mesh, lod: Mesh): void {
   if (lod.renderingGroupId !== master.renderingGroupId) lod.renderingGroupId = master.renderingGroupId;
   if (lod.alphaIndex !== master.alphaIndex) lod.alphaIndex = master.alphaIndex;
   if (lod.visibility !== master.visibility) lod.visibility = master.visibility;
+  // A pool group's source is hidden, and so are its levels: they draw its members, never themselves.
+  if (lod.isVisible !== master.isVisible) lod.isVisible = master.isVisible;
   if (lod.layerMask !== master.layerMask) lod.layerMask = master.layerMask;
   if (lod.sideOrientation !== master.sideOrientation) lod.sideOrientation = master.sideOrientation;
   if (lod.skeleton !== master.skeleton) lod.skeleton = master.skeleton;
@@ -410,8 +442,8 @@ function mirrorLodState(master: Mesh, lod: Mesh): void {
   if (lod.nonUniformScaling !== master.nonUniformScaling) lod.computeWorldMatrix(true);
 }
 
-/** Babylon screen coverage of a bounding sphere, independent of the bound render target. */
-function autoLodScreenCoverage(radius: number, center: Vector3, camera: Camera): number {
+/** Babylon screen coverage of a bounding sphere centred on (`x`, `y`, `z`), independent of the bound render target. */
+export function autoLodScreenCoverage(radius: number, x: number, y: number, z: number, camera: Camera): number {
   if (radius <= 0) return 0;
   if (camera.mode === Camera.ORTHOGRAPHIC_CAMERA) {
     const half = camera.getEngine().getRenderHeight(true) / 2;
@@ -419,14 +451,15 @@ function autoLodScreenCoverage(radius: number, center: Vector3, camera: Camera):
     return height > 0 ? (Math.PI * radius * radius) / (height * height) : Infinity;
   }
   // Runs per master mesh and render pass, so it must not allocate.
-  const distance = Vector3.Distance(center, camera.globalPosition);
+  const eye = camera.globalPosition, dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
+  const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (distance <= radius) return Infinity;
   const tangent = Math.tan(camera.fov / 2);
   return (Math.PI * radius * radius) / (4 * distance * distance * tangent * tangent);
 }
 
-function levelForCoverage(binding: LodBinding, coverage: number, previous: number | undefined): number {
-  const levels = binding.levels;
+/** The level of `levels`, finest first (0: the source), for a screen `coverage`; `previous` holds near a threshold. */
+export function levelForCoverage(levels: readonly { coverage: number }[], coverage: number, previous: number | undefined): number {
   if (previous === undefined) {
     let level = 0;
     while (level < levels.length && coverage < levels[level]!.coverage) level++;
@@ -453,12 +486,109 @@ function selectLevel(binding: LodBinding, camera: Camera, commit: boolean, subje
     if (commit) current.delete(camera);
     return 0;
   }
-  const sphere = subject.getBoundingInfo().boundingSphere;
   const scale = settings.lodDistanceScale;
-  const coverage = autoLodScreenCoverage(sphere.radiusWorld, sphere.centerWorld, camera) * scale * scale;
-  const level = levelForCoverage(binding, coverage, current.get(camera));
+  // The bounds of a mesh that moved are read without bringing its whole bounding info up to date.
+  const bounds = worldBounds(subject);
+  let screen: number;
+  if (bounds) screen = autoLodScreenCoverage(bounds[9]!, bounds[6]!, bounds[7]!, bounds[8]!, camera);
+  else {
+    const { radiusWorld, centerWorld } = subject.getBoundingInfo().boundingSphere;
+    screen = autoLodScreenCoverage(radiusWorld, centerWorld.x, centerWorld.y, centerWorld.z, camera);
+  }
+  const coverage = screen * scale * scale;
+  const level = levelForCoverage(binding.levels, coverage, current.get(camera));
   if (commit) current.set(camera, level);
   return level;
+}
+
+/** What a camera's levels follow from besides each mesh's bounds; `stamp` is another whenever any of it is. */
+export interface AutoLodView {
+  readonly camera: Camera;
+  stamp: number;
+  /** Levels selected from it so far; a kept one is not selected again. */
+  selections: number;
+}
+type ViewInputs = AutoLodView & { x: number; y: number; z: number; lens: number; scale: number };
+const lodViews = new WeakMap<Camera, ViewInputs>();
+let viewStamps = 0;
+
+/** `camera`'s view as its levels read it now. */
+export function autoLodView(camera: Camera): AutoLodView {
+  let view = lodViews.get(camera);
+  if (!view) lodViews.set(camera, (view = { camera, stamp: 0, selections: 0, x: NaN, y: NaN, z: NaN, lens: NaN, scale: NaN }));
+  const { x, y, z } = camera.globalPosition;
+  const settings = sceneRenderingSettings(camera.getScene());
+  const scale = settings.autoLod ? settings.lodDistanceScale : 0;
+  const lens = autoLodLens(camera);
+  if (view.x !== x || view.y !== y || view.z !== z || view.lens !== lens || view.scale !== scale) {
+    view.x = x; view.y = y; view.z = z; view.lens = lens; view.scale = scale;
+    view.stamp = ++viewStamps;
+  }
+  return view;
+}
+
+/** What a camera's coverage follows from besides its place: its field of view, or, below zero, its orthographic height. */
+export function autoLodLens(camera: Camera): number {
+  if (camera.mode !== Camera.ORTHOGRAPHIC_CAMERA) return camera.fov;
+  const half = camera.getEngine().getRenderHeight(true) / 2;
+  return -((camera.orthoTop ?? half) - (camera.orthoBottom ?? -half));
+}
+
+/**
+ * The level pool member `member` was last given, for a view, a world matrix and a source: another of any selects again.
+ * One record per member, kept beside it: a field on the mesh would give levelled meshes another shape than the rest.
+ */
+export interface MemberLevel {
+  readonly member: InstancedMesh;
+  view: AutoLodView | null;
+  stamp: number;
+  matrix: number;
+  binding: LodBinding | null;
+  level: number;
+  drawn: Mesh;
+}
+
+const worldFlag = (mesh: AbstractMesh): number => (mesh as unknown as { _worldMatrix: { updateFlag: number } })._worldMatrix.updateFlag;
+
+/** The record of the level `member`, whose source has automatic levels, draws; nothing is selected yet for a new one. */
+export function memberLevel(member: InstancedMesh): MemberLevel {
+  const { members } = lodsFor(member.getScene());
+  let record = members.get(member);
+  if (record?.member !== member) {
+    record = { member, view: null, stamp: 0, matrix: 0, binding: null, level: 0, drawn: member.sourceMesh };
+    members.set(member, record);
+    member.onDisposeObservable.addOnce(() => { if (members.get(member) === record) members.set(member, undefined); });
+  }
+  return record;
+}
+
+/** Selects the level `record`'s member, of `binding`'s group, draws from `view`, and keeps it. */
+function selectMember(binding: LodBinding, record: MemberLevel, view: AutoLodView): Mesh {
+  const { member } = record;
+  let current = memberLevels.get(member);
+  if (!current) memberLevels.set(member, (current = new WeakMap()));
+  const level = selectLevel(binding, view.camera, true, member, current);
+  view.selections++;
+  record.view = view;
+  record.stamp = view.stamp;
+  record.matrix = worldFlag(member);
+  record.binding = binding;
+  record.level = level;
+  return (record.drawn = level === 0 ? binding.master : binding.levels[level - 1]!.mesh);
+}
+
+/** Whether `record` still says what its member draws from `view`: it, the view and its source are as they were. */
+function levelStands(record: MemberLevel, view: AutoLodView): boolean {
+  return record.view === view && record.stamp === view.stamp && record.matrix === worldFlag(record.member) &&
+    record.binding!.master === record.member.sourceMesh;
+}
+
+/**
+ * The mesh `record`'s member draws through from `view`: what the Scene selector gives, selected again only when the
+ * member, the view or the member's group changed. `fresh` selects anyway.
+ */
+export function memberLevelMesh(record: MemberLevel, view: AutoLodView, fresh = false): Mesh {
+  return !fresh && levelStands(record, view) ? record.drawn : selectMember(bindingOf(record.member)!, record, view);
 }
 
 const autoLodSelectors = new WeakSet<object>();
@@ -474,7 +604,7 @@ export function isAutoLodSelector(selector: unknown): boolean {
 function lodsFor(scene: Scene): SceneLods {
   const lods = sceneLods.get(scene);
   if (lods) return lods;
-  const state: SceneLods = { bindings: new Set(), masters: new WeakMap() };
+  const state: SceneLods = { bindings: new Set(), masters: new WeakMap(), members: new NodeTable() };
   sceneLods.set(scene, state);
   // Babylon consults the Scene selector in direct Scene.render calls and in
   // every ObjectRenderer pass (FrameGraph, shadow maps, outline masks).
@@ -484,10 +614,7 @@ function lodsFor(scene: Scene): SceneLods {
       // A pool member draws in the batch of the level chosen for its own bounds, which Babylon reads from it.
       const source = state.masters.get(mesh.sourceMesh);
       if (!source) return mesh.getLOD(camera);
-      let current = memberLevels.get(mesh);
-      if (!current) memberLevels.set(mesh, (current = new WeakMap()));
-      const level = selectLevel(source, camera, true, mesh, current);
-      const drawn = level === 0 ? source.master : source.levels[level - 1]!.mesh;
+      const drawn = selectMember(source, memberLevel(mesh), autoLodView(camera));
       (mesh as unknown as { _currentLOD: AbstractMesh })._currentLOD = drawn;
       return drawn;
     }
@@ -517,19 +644,40 @@ function lodsFor(scene: Scene): SceneLods {
   return state;
 }
 
-/** Master meshes whose levels were attached by automatic LOD. */
+/** The binding whose levels `mesh` draws: its own, or, for a pool member, its group source's. */
+function bindingOf(mesh: AbstractMesh): LodBinding | undefined {
+  const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
+  // Asked of every shadow caster each frame: every master has Babylon levels, and most meshes have none.
+  if (!(source instanceof Mesh) || !source.hasLODLevels) return undefined;
+  return sceneLods.get(source.getScene())?.masters.get(source);
+}
+
+/**
+ * Whether automatic LOD chooses the level `mesh` draws: a master, whose levels it attached, or a pool member, which
+ * draws a level of its group's source chosen for its own bounds.
+ */
 export function isAutoLodMaster(mesh: AbstractMesh): boolean {
-  return sceneLods.get(mesh.getScene())?.masters.has(mesh) ?? false;
+  return bindingOf(mesh) !== undefined;
 }
 
 /**
  * The level the Scene selector will draw for this camera, without advancing
- * its hysteresis. 0 is the master; undefined for meshes without automatic LOD.
+ * its hysteresis. 0 is the master (a pool member's source); undefined for meshes without automatic LOD.
  */
 export function peekAutoLodLevel(mesh: AbstractMesh, camera: Camera | null): number | undefined {
-  const binding = sceneLods.get(mesh.getScene())?.masters.get(mesh);
+  const binding = bindingOf(mesh);
   if (!binding) return undefined;
-  return camera ? selectLevel(binding, camera, false) : 0;
+  if (!camera) return 0;
+  if (mesh === binding.master) return selectLevel(binding, camera, false);
+  const record = memberLevel(mesh as InstancedMesh);
+  return levelStands(record, autoLodView(camera)) ? record.level
+    : selectLevel(binding, camera, false, mesh, memberLevels.get(mesh) ?? NO_LEVELS);
+}
+
+/** The mesh that holds `level` (`peekAutoLodLevel`) of `mesh`: its master for 0 and for a level it does not have. */
+export function autoLodLevelMesh(mesh: AbstractMesh, level: number): Mesh | undefined {
+  const binding = bindingOf(mesh);
+  return binding && (binding.levels[level - 1]?.mesh ?? binding.master);
 }
 
 /** Scene meshes other than automatic LOD levels, which draw in place of their master. */
@@ -547,12 +695,15 @@ export function autoLodDiagnostics(scene: Scene): { meshes: number; reduced: num
   let trianglesSaved = 0;
   if (!lods) return { meshes, reduced, trianglesSaved };
   for (const binding of lods.bindings) {
-    if (!binding.master.isEnabled() || !binding.master.isVisible) continue;
-    meshes++;
-    const level = peekAutoLodLevel(binding.master, scene.activeCamera) ?? 0;
-    if (level === 0) continue;
-    reduced++;
-    trianglesSaved += binding.master.getTotalIndices() / 3 - binding.levels[level - 1]!.triangles;
+    // A pool group's source is hidden: its members draw.
+    for (const mesh of [binding.master, ...binding.master.instances]) {
+      if (!mesh.isEnabled() || !mesh.isVisible) continue;
+      meshes++;
+      const level = peekAutoLodLevel(mesh, scene.activeCamera) ?? 0;
+      if (level === 0) continue;
+      reduced++;
+      trianglesSaved += binding.master.getTotalIndices() / 3 - binding.levels[level - 1]!.triangles;
+    }
   }
   return { meshes, reduced, trianglesSaved };
 }
@@ -594,6 +745,60 @@ export function attachTemplateLods(source: Mesh, template: Mesh): void {
   if (levels && !source.hasLODLevels) attachLevels(source, levels);
 }
 
+/**
+ * Records `lods`' levels of the pool template `template`, for the group sources built from it afterwards
+ * (`attachTemplateLods`), and gives them to `sources`, those built already. False when it has none.
+ */
+export function provideTemplateLods(template: Mesh, lods: ModelLodSet, sources: Iterable<Mesh>): boolean {
+  const levels = lods.levelsFor(template);
+  if (!levels?.length) return false;
+  templateLevels.set(template, levels);
+  for (const source of sources) if (!source.isDisposed()) attachTemplateLods(source, template);
+  return true;
+}
+
+/**
+ * Gives the busy group sources of a pool geometry too light for levels on its own (`template`) the levels `request`
+ * generates, once some group needs them. Returns what to call with a group's source whenever a member joins it
+ * (`InstanceGeometry.joined`): a group whose members pay for the levels (`sharedLevelsPay`) gets them, and keeps them.
+ */
+export function levelBusyGroups(template: Mesh, request: () => Promise<ModelLodSet | null>): (source: Mesh) => void {
+  const triangles = template.getTotalIndices() / 3;
+  const waiting = new Set<Mesh>();
+  let levels: readonly SceneLevel[] | undefined;
+  let requested = false;
+  const give = (source: Mesh) => {
+    if (levels?.length && !source.isDisposed() && !source.hasLODLevels) attachLevels(source, levels);
+  };
+  return (source) => {
+    if (source.hasLODLevels || !sharedLevelsPay(triangles, source.instances.length)) return;
+    if (levels) return give(source);
+    waiting.add(source);
+    if (requested) return;
+    requested = true;
+    void request().then((lods) => {
+      levels = lods?.levelsFor(template) ?? [];
+    }, (error: unknown) => {
+      levels = [];
+      if (!template.isDisposed()) console.warn(`[render] ${template.name} draws at full detail: ${String(error)}`);
+    }).then(() => {
+      for (const each of waiting) give(each);
+      waiting.clear();
+    });
+  };
+}
+
+/**
+ * A level's readiness, asked for the variant it draws: instanced where its master is an instanced source. Babylon's
+ * `Mesh.isReady` asks its levels too, but hands them whether it is instanced as `completeCheck`, and a level has no
+ * instance of its own: it would ask for the plain variant, which no pass draws, and leave it on the sub-mesh. The next
+ * draw then asks for the instanced one again, and while that compiles Babylon draws the batch with the plain one it finds.
+ */
+function levelIsReady(this: Mesh, completeCheck = false): boolean {
+  const master = this.parent;
+  return Mesh.prototype.isReady.call(this, completeCheck, master instanceof Mesh && master.instances.length > 0);
+}
+
 /** Gives `master` its generated `levels`, children it releases, which the Scene selector draws in its place. */
 function attachLevels(master: Mesh, levels: readonly SceneLevel[]): void {
   const scene = master.getScene();
@@ -602,11 +807,12 @@ function attachLevels(master: Mesh, levels: readonly SceneLevel[]): void {
   master.useLODScreenCoverage = true;
   for (const [index, level] of levels.entries()) {
     const lod = new Mesh(`${master.name} LOD${index + 1}`, scene);
-    levelGeometry(master.source!, level, index).applyToMesh(lod);
+    levelGeometry(master, level, index).applyToMesh(lod);
     lod.subMeshes = [];
     for (const part of level.data.subMeshes)
       new SubMesh(part.materialIndex, part.verticesStart, part.verticesCount, part.indexStart, part.indexCount, lod);
     lod.parent = master;
+    lod.isReady = levelIsReady;
     lod.isPickable = false;
     lod.hasVertexAlpha = master.hasVertexAlpha;
     lod.useVertexColors = master.useVertexColors;
