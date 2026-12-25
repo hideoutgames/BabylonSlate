@@ -13,11 +13,12 @@ export interface SavedCheck {
  * The report a check the app stopped during, or a finished one not yet shown, left behind; null without one. The
  * dialog mounts with the project, so a stored report of this build that cannot be formatted is discarded rather than
  * breaking it. Another build's record is always kept, marked as such, as text when this build cannot format it
- * (`formatOtherBuildCheck`).
+ * (`formatOtherBuildCheck`). `stoppedBy`: what stopped the check, where the host knows it.
  */
-export function savedCheck(): SavedCheck | null {
+export function savedCheck(stoppedBy?: string): SavedCheck | null {
   const saved = loadSavedCheckRecord();
   if (!saved) return null;
+  if (stoppedBy && saved.report?.unfinished) saved.report.unfinished.stoppedBy = stoppedBy;
   const format = (report: FeatureTestCheckReport) => formatFeatureTestCheckReport(report, collectDiagnosticEnvironment());
   if (saved.kind === "other build") return formatOtherBuildCheck(saved, format);
   try {

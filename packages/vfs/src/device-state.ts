@@ -44,6 +44,36 @@ export async function getHostDeviceState(): Promise<HostDeviceState | null> {
   }
 }
 
+/**
+ * Whether the system ended the page's own process, which the iOS app outlives (it reloads the page): known only to the
+ * app process, so it is forgotten with it. Times as `Date.now()`.
+ */
+export interface HostWebProcess {
+  /** When the app process started. */
+  launchedAt: number;
+  /** When the system last ended the web view's process under it; null when it never did. */
+  terminatedAt: number | null;
+  /** Whether the app was in front then. */
+  active: boolean | null;
+}
+
+/** Null where no shell tells (a browser, the desktop app, Android). */
+export async function getHostWebProcess(): Promise<HostWebProcess | null> {
+  if (!hasNativeShell()) return null;
+  try {
+    const native = await (await import("./device-state-mobile")).nativeDeviceState().plugin.webProcess();
+    if (typeof native.launchedAt !== "number") return null;
+    return {
+      launchedAt: native.launchedAt,
+      terminatedAt: typeof native.terminatedAt === "number" ? native.terminatedAt : null,
+      active: typeof native.active === "boolean" ? native.active : null,
+    };
+  } catch {
+    // A shell without it.
+    return null;
+  }
+}
+
 /** Calls `listener` as the thermal state or Low Power Mode changes, where the shell tells; returns the unsubscribe. */
 export function onHostDeviceStateChange(listener: (state: HostDeviceState) => void): () => void {
   if (!hasNativeShell()) return () => {};

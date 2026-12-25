@@ -15,6 +15,9 @@ const REQUEST = `${AUTOMATION}/request.json`;
 const POLL_MS = 5_000;
 const PICKUP_MS = 60_000;
 const HEARTBEAT_MS = 60_000;
+const PROCESSES_MS = 30_000;
+/** A crash log can take a while to be written. */
+const CRASH_LOG_WAIT_MS = 30_000;
 
 export const EXIT = {
   success: 0,
@@ -139,12 +142,13 @@ function parseStatus(text) {
 
 /**
  * Sends the request, starts the app and follows its status to the end.
- * Resolves `{ outcome, status, thermal, error, longestGapSeconds }`: `outcome` is a terminal state, `timeout`, `heartbeat-lost` or
+ * Resolves `{ outcome, status, thermal, error, longestGapSeconds, otherApps }`: `outcome` is a terminal state, `timeout`, `heartbeat-lost` or
  * `connection-lost`, and `thermal` the changes seen while the check ran, its first entry being the heat at the start.
  */
-export async function followRun({ device, bundleId, request, timeoutMs, log, sleep = delay, now = Date.now }) {
+export async function followRun({ device, app, bundleId, request, timeoutMs, log, sleep = delay, now = Date.now }) {
   const run = `${AUTOMATION}/runs/${request.id}/status.json`;
   const invalid = `${AUTOMATION}/runs/invalid/status.json`;
+  const apps = await watchApps(device, decodeURI(app.url ?? "").replace(/\/?$/, "/"), log);
   const earlierInvalid = await device.readText(bundleId, invalid);
   await device.writeText(bundleId, REQUEST, `${JSON.stringify(request, null, 2)}\n`);
   try {
@@ -161,10 +165,11 @@ export async function followRun({ device, bundleId, request, timeoutMs, log, sle
   let lastBeat = started;
   let lastContact = started;
   let relaunchedAt = null;
+  let looked = started;
   let contactError = null;
   const thermal = [];
   let longestGap = 0;
-  const result = (outcome, error) => ({ outcome, status, thermal, error, longestGapSeconds: Math.round(longestGap / 1000) });
+  const result = (outcome, error) => ({ otherApps: apps.started, outcome, status, thermal, error, longestGapSeconds: Math.round(longestGap / 1000) });
 
   for (;;) {
     await sleep(POLL_MS);
@@ -186,6 +191,10 @@ export async function followRun({ device, bundleId, request, timeoutMs, log, sle
       reached = false;
       contactError = error;
     }
+    if (reached && now() - looked >= PROCESSES_MS) {
+      looked = now();
+      await apps.look(Math.round((looked - started) / 1000));
+    }
     if (next) {
       if (next.updatedAt !== status?.updatedAt) lastBeat = now();
       // Between two statuses the iPad wrote, by its own clock. Polling every 5 s can miss one, so up to 15 s is ordinary.
@@ -197,6 +206,7 @@ export async function followRun({ device, bundleId, request, timeoutMs, log, sle
       if (status.state === "running" && status.thermal !== thermal.at(-1)?.state) {
         thermal.push({ seconds: Math.round((now() - started) / 1000), state: status.thermal ?? null });
       }
+      if (TERMINAL.has(status.state)) await apps.look(Math.round((now() - started) / 1000));
       if (TERMINAL.has(status.state)) return result(relaunchedAt === null ? status.state : "heartbeat-lost", status.error);
     }
     const time = now();
@@ -226,6 +236,33 @@ export async function followRun({ device, bundleId, request, timeoutMs, log, sle
       relaunchedAt = now();
     }
   }
+}
+
+/**
+ * Notes the other apps that start while a check runs, by name: one that comes to the front spoils it. devicectl tells no
+ * start times, so an app counts from the first list that shows a process of it the list before the run did not.
+ */
+async function watchApps(device, own, log) {
+  const read = () => device.appProcesses().catch((error) => {
+    if (error instanceof DeviceError) return null;
+    throw error;
+  });
+  const before = await read();
+  const known = new Set(before?.map(({ pid }) => pid));
+  const started = [];
+  return {
+    /** Null when the iPad's processes could not be read before the run. */
+    started: before && started,
+    look: async (seconds) => {
+      if (!before) return;
+      for (const { name, path, pid } of await read() ?? []) {
+        if (known.has(pid) || path.startsWith(own)) continue;
+        known.add(pid);
+        started.push({ name, seenAtSeconds: seconds });
+        log(`[${seconds} s] Another app started on the iPad: ${name}`);
+      }
+    },
+  };
 }
 
 /** devicectl cannot delete a file, so a request nobody took is replaced by `{}`, which the app deletes: no check starts later. */
@@ -290,6 +327,9 @@ const SOAK_MEASURES = [
   ["GPU busy ms", (row) => number(row.gpuBusyMs)],
   ["CPU load ms", (row) => number(row.cpuSyntheticMs)],
   ["GPU load ms", (row) => number(row.gpuSyntheticMs)],
+  ["share at 4+ intervals %", (row) => { const share = number(row.frames?.vsync?.[3]); return share === null ? null : share * 100; }],
+  ["journal peak lag", (row) => number(row.changeJournal?.peakLag)],
+  ["device free MB", (row) => { const bytes = number(row.deviceAvailableBytes); return bytes === null ? null : bytes / 1048576; }],
 ];
 const heatOf = (row) => row.device?.thermal ?? "unknown";
 const batteryOf = (row) => (number(row.device?.batteryLevel) === null ? "unknown" : `${Math.round(row.device.batteryLevel * 100)}%${row.device.charging ? " charging" : ""}`);
@@ -428,8 +468,8 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
     log(`Starting ${request.id} on the iPad (${device.model}).`);
     if (installed) log(`Installed build: ${installed.commit}${installed.dirty ? " with uncommitted changes" : ""}, ${installed.installedAt}`);
     else log("The commit of the installed build is unknown: it was not installed from this checkout.");
-    const { outcome, status, thermal, error, longestGapSeconds } = await followRun({
-      device, bundleId: options.bundleId, request, timeoutMs: options.timeoutMinutes * 60_000, log, sleep, now,
+    const { outcome, status, thermal, error, longestGapSeconds, otherApps } = await followRun({
+      device, app, bundleId: options.bundleId, request, timeoutMs: options.timeoutMinutes * 60_000, log, sleep, now,
     });
 
     await mkdir(out, { recursive: true });
@@ -442,13 +482,29 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
     const document = collected.includes("report.json") ? await readJson(join(out, "report.json")).catch(() => null) : null;
     const hidden = hiddenTimes(document);
     const interrupted = hidden && hidden.length > 0;
-    await writeFile(join(out, "run.json"), `${JSON.stringify({ request, bundleId: options.bundleId, installed, outcome, interrupted, hidden, longestGapSeconds, thermal }, null, 2)}\n`);
+    let crashLogs;
+    if (outcome === "crashed" || outcome === "heartbeat-lost") {
+      // By the iPad's clock, as its log times are.
+      const since = Date.parse(status?.startedAt) || 0;
+      const copy = () => device.copyCrashLogs(options.bundleId, since, out).catch(() => null);
+      crashLogs = await copy();
+      if (!crashLogs?.length) {
+        await (sleep ?? delay)(CRASH_LOG_WAIT_MS);
+        crashLogs = await copy();
+      }
+    }
+    await writeFile(join(out, "run.json"), `${JSON.stringify({ request, bundleId: options.bundleId, installed, outcome, interrupted, hidden, longestGapSeconds, otherApps, ...(crashLogs !== undefined && { crashLogs }), thermal }, null, 2)}\n`);
 
     const [code, message] = OUTCOMES[outcome];
     log(`${message}${error ? `: ${error}` : ""}`);
     log(`Files: ${out} (${[...collected, "run.json"].join(", ")})`);
     if (missing.length > 0) log(`Not on the iPad: ${missing.join(", ")}`);
     if (thermal.length > 0) log(`Thermal state: ${thermal.map(({ seconds, state }) => `${state ?? "unknown"} at ${seconds} s`).join(", ")}; at the end ${status?.thermal ?? "unknown"}`);
+    if (otherApps?.length > 0) log(`Other apps started during the run: ${otherApps.map(({ name, seenAtSeconds }) => `${name} (seen at ${seenAtSeconds} s)`).join(", ")}`);
+    if (crashLogs !== undefined) {
+      log(crashLogs === null ? "The iPad's crash logs could not be read."
+        : crashLogs.length > 0 ? `Crash logs: ${crashLogs.join(", ")}` : "The iPad has no crash or memory log of our app or WebKit since the run started.");
+    }
     if (interrupted) log(`INTERRUPTED: the app was off the screen ${hiddenText(hidden)} (m:ss into the run), so this run is no measurement.`);
     else if (hidden === null) log(`The report does not say whether the app stayed on screen; the longest gap between two statuses was ${longestGapSeconds} s.`);
     if (document?.report?.scenes) {

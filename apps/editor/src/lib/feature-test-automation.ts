@@ -1,6 +1,6 @@
 import { isStorageNotFound, type ProjectStorage } from "@haptic/core";
 import {
-  createAutomationStorage, getHostDeviceState, holdScreenAwake, THERMAL_STATES, type HostDeviceState, type ThermalState,
+  createAutomationStorage, getHostDeviceState, getHostWebProcess, holdScreenAwake, THERMAL_STATES, type HostDeviceState, type HostWebProcess, type ThermalState,
 } from "@haptic/vfs";
 import { updateAppSettings } from "../context/app-settings-context";
 import type { FeatureTestAutomationInfo, FeatureTestCheckReport } from "../services/feature-test-check";
@@ -50,6 +50,7 @@ export interface AutomationStatus {
 export interface AutomationHost {
   storage: () => Promise<ProjectStorage | null>;
   deviceState: () => Promise<HostDeviceState | null>;
+  webProcess: () => Promise<HostWebProcess | null>;
   holdScreenAwake: () => Promise<() => void>;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -58,6 +59,7 @@ export interface AutomationHost {
 const HOST: AutomationHost = {
   storage: createAutomationStorage,
   deviceState: getHostDeviceState,
+  webProcess: getHostWebProcess,
   holdScreenAwake,
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -282,9 +284,25 @@ async function restoreDebugMode(): Promise<void> {
   );
 }
 
+/**
+ * What stopped a run whose page is gone, from what the app process knows: it outlives the web view's process and forgets
+ * everything with its own end. Null where the host cannot tell.
+ */
+function stoppedBy(web: HostWebProcess | null, startedAt: string | undefined): string | null {
+  const started = Date.parse(startedAt ?? "");
+  if (!web || Number.isNaN(started)) return null;
+  const at = (ms: number) => new Date(ms).toISOString();
+  if (web.launchedAt > started) return `the whole app was stopped, not only its page (the app process started again at ${at(web.launchedAt)})`;
+  if (web.terminatedAt !== null && web.terminatedAt >= started) {
+    return `the system terminated the web content process at ${at(web.terminatedAt)}${web.active === null ? "" : web.active ? ", with the app in front" : ", with the app not in front"}; the app itself went on`;
+  }
+  return "the page was reloaded; the system terminated neither the app nor its web content process";
+}
+
 /** Marks every run the app stopped during as crashed, with what its check had kept (`loadSavedCheckRecord`) as its report. */
 async function settleCrashedRuns(storage: ProjectStorage, host: AutomationHost): Promise<void> {
   if (!await storage.exists(RUNS)) return;
+  const web = await host.webProcess().catch(() => null);
   for (const entry of await storage.readdir(RUNS)) {
     if (!entry.isDir || entry.name === INVALID_RUN) continue;
     const folder = `${RUNS}/${entry.name}`;
@@ -296,13 +314,14 @@ async function settleCrashedRuns(storage: ProjectStorage, host: AutomationHost):
     }
     if (status?.state && ENDED.includes(status.state)) continue;
     const stage = status?.stage ?? "starting";
+    const cause = stoppedBy(web, status?.startedAt);
     const saved = loadSavedCheckRecord();
     // The record is of the last check this device ran, which may be another.
     const own = saved && (saved.report ? saved.report.automation?.id === entry.name : saved.stored.includes(`"id": "${entry.name}"`));
     // The report's formatter loads only here, and the request's reader only for a request: most launches need neither.
-    const kept = own ? (await import("./feature-test-check-saved")).savedCheck() : null;
+    const kept = own ? (await import("./feature-test-check-saved")).savedCheck(cause ?? undefined) : null;
     const text = kept?.text
-      ?? `Haptic Feature Test Check did not finish: the app stopped while ${stage}, before its check kept anything.`;
+      ?? `Haptic Feature Test Check did not finish: the app stopped while ${stage}, before its check kept anything${cause ? `: ${cause}` : ""}.`;
     await storage.writeText(`${folder}/report.txt`, text);
     // Another build's report would be told as this build's.
     if (kept?.report && saved?.kind === "this build") {
@@ -313,7 +332,7 @@ async function settleCrashedRuns(storage: ProjectStorage, host: AutomationHost):
     await storage.writeText(`${folder}/status.json`, json({
       id: entry.name, state: "crashed", stage, updatedAt: now, startedAt: status?.startedAt ?? now,
       thermal: status?.thermal ?? null, lowPowerMode: status?.lowPowerMode ?? null,
-      error: `the app stopped while ${stage}${status?.updatedAt ? `, last alive ${status.updatedAt}` : ""}`,
+      error: `the app stopped while ${stage}${status?.updatedAt ? `, last alive ${status.updatedAt}` : ""}${cause ? `: ${cause}` : ""}`,
     } satisfies AutomationStatus));
   }
 }

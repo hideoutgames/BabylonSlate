@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DocumentsStorageAdapter, type HostDeviceState, type ThermalState } from "@haptic/vfs";
+import { DocumentsStorageAdapter, type HostDeviceState, type HostWebProcess, type ThermalState } from "@haptic/vfs";
 import { createFakeDocumentsFs } from "@haptic/vfs/fake-documents-fs";
 import type { FeatureTestCheckReport } from "../services/feature-test-check";
 import type { AutomationHost } from "./feature-test-automation";
@@ -24,6 +24,7 @@ function device(files: Record<string, unknown> = {}) {
   }
   let now = Date.UTC(2026, 0, 1);
   const state: { thermal: ThermalState | null } = { thermal: "nominal" };
+  const web: { process: HostWebProcess | null } = { process: null };
   const released = vi.fn();
   const host: AutomationHost = {
     storage: async () => {
@@ -33,6 +34,7 @@ function device(files: Record<string, unknown> = {}) {
     },
     deviceState: async (): Promise<HostDeviceState | null> =>
       state.thermal && { thermal: state.thermal, lowPowerMode: false, batteryLevel: 1, charging: true },
+    webProcess: async () => web.process,
     holdScreenAwake: vi.fn(async () => released),
     now: () => now,
     sleep: async (ms) => { now += ms; },
@@ -41,7 +43,7 @@ function device(files: Record<string, unknown> = {}) {
     const data = fs.tree.get(`${ROOT}/${path}`)?.data;
     return data ? new TextDecoder().decode(data) : null;
   };
-  return { fs, host, state, released, read, status: (id: string) => JSON.parse(read(`runs/${id}/status.json`) ?? "null") as Record<string, unknown> | null };
+  return { fs, host, state, web, released, read, status: (id: string) => JSON.parse(read(`runs/${id}/status.json`) ?? "null") as Record<string, unknown> | null };
 }
 
 /** The module as a freshly launched app holds it. */
@@ -131,6 +133,26 @@ describe("takeAutomatedRun", () => {
     // Debug Mode, which the dead run had turned on.
     expect(settings.debugMode).toBe(false);
     // The report's formatter loads with the first crashed run.
+  }, 30_000);
+
+  it.each<[string, HostWebProcess | null, string]>([
+    ["the page's process ended by the system", { launchedAt: 1, terminatedAt: Date.UTC(2025, 11, 31, 23, 10, 5), active: true },
+      "the system terminated the web content process at 2025-12-31T23:10:05.000Z, with the app in front; the app itself went on"],
+    ["the whole app stopped", { launchedAt: Date.UTC(2025, 11, 31, 23, 20), terminatedAt: null, active: null },
+      "the whole app was stopped, not only its page (the app process started again at 2025-12-31T23:20:00.000Z)"],
+    ["an earlier page's end, before the run", { launchedAt: 1, terminatedAt: Date.UTC(2025, 11, 31, 22), active: true },
+      "the page was reloaded; the system terminated neither the app nor its web content process"],
+  ])("tells a crashed run's cause: %s", async (_, process, cause) => {
+    const app = device({ "runs/dead/request.json": { id: "dead", check: "soak" }, "runs/dead/status.json": {
+      id: "dead", state: "running", stage: "main: soaking, row 3 of 30", startedAt: "2025-12-31T23:00:00.000Z", updatedAt: "2025-12-31T23:10:00.000Z",
+    } });
+    app.web.process = process;
+    const { saveUnfinishedCheck } = await import("./feature-test-check-record");
+    saveUnfinishedCheck({ step: "main: soaking, row 3 of 30", report: report({ mode: "soak", automation: { id: "dead", project: "reused", hidden: [] } }), resources: [] });
+    expect(await (await launch()).takeAutomatedRun(true, app.host)).toBeNull();
+    expect(app.status("dead")!.error).toContain(`last alive 2025-12-31T23:10:00.000Z: ${cause}`);
+    expect(app.read("runs/dead/report.txt")).toContain(`the app stopped while main: soaking, row 3 of 30: ${cause}.`);
+    expect(JSON.parse(app.read("runs/dead/report.json")!).report.unfinished.stoppedBy).toBe(cause);
   }, 30_000);
 });
 

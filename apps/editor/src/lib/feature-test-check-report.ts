@@ -461,6 +461,12 @@ function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates 
     ] : []),
     ...(rows.some((row) => row.appAvailableBytes !== null)
       ? [{ title: "headroom", width: 10, text: (row: FeatureTestSoakRow) => mb(row.appAvailableBytes) ?? "-" }] : []),
+    ...(rows.some((row) => row.deviceAvailableBytes !== null)
+      ? [{ title: "device free", width: 13, text: (row: FeatureTestSoakRow) => mb(row.deviceAvailableBytes) ?? "-" }] : []),
+    ...(rows.some((row) => row.sceneObjects)
+      ? [{ title: "mesh/mat/tex", width: 14, text: (row: FeatureTestSoakRow) => row.sceneObjects ? `${row.sceneObjects.meshes}/${row.sceneObjects.materials}/${row.sceneObjects.textures}` : "-" }] : []),
+    ...(rows.some((row) => row.changeJournal)
+      ? [{ title: "journal lag (peak)", width: 21, text: (row: FeatureTestSoakRow) => row.changeJournal ? `${row.changeJournal.maxLag} (${row.changeJournal.peakLag})` : "-" }] : []),
     { title: "world", width: 0, text: (row) => row.resolution ?? "-" },
   ];
   const line = (texts: string[]) => `    ${texts.map((text, index) => pad(text, columns[index]!.width)).join("")}`.trimEnd();
@@ -469,7 +475,7 @@ function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates 
   return [
     `  Soak: ${options.minutes} min, a row every ${options.rowSeconds} s, ${options.quality ? `at quality ${options.quality}` : "at the session's quality tier"}, the project's frame cap (${soak.frameCap === 0 ? "the display's refresh rate" : `${soak.frameCap ?? "?"} fps`})`,
     ...(soak.ended ? [`  ENDED EARLY: ${soak.ended}; ${rows.length} of ${soakRowCount(options)} rows measured`] : []),
-    "  Legend: at = m:ss into the soak as the row's window ended; mean, p95 = frame time in ms; intervals 1/2/3/4+ = % of the window's animation frames lasting 1, 2, 3, 4 or more 60 Hz display intervals; cpu = median CPU frame cost in ms; gpu busy = median GPU time per frame from fences in ms; gpu synth, cpu synth = a fixed load that draws or computes the same every time, run on each processor after the window, in ms: longer means the device itself slowed down, whatever the scene asked (Safari's clock steps in about 1 ms, so a change of one step says nothing); probes = how long both loads held the row, in ms (outside its window); world = the world's render size @ its scaling level",
+    "  Legend: at = m:ss into the soak as the row's window ended; mean, p95 = frame time in ms; intervals 1/2/3/4+ = % of the window's animation frames lasting 1, 2, 3, 4 or more 60 Hz display intervals; cpu = median CPU frame cost in ms; gpu busy = median GPU time per frame from fences in ms; gpu synth, cpu synth = a fixed load that draws or computes the same every time, run on each processor after the window, in ms: longer means the device itself slowed down, whatever the scene asked (Safari's clock steps in about 1 ms, so a change of one step says nothing); probes = how long both loads held the row, in ms (outside its window); mesh/mat/tex = what every Scene holds; journal lag = how many render changes the slowest reader had not read as the row ended (the most during it); world = the world's render size @ its scaling level",
     line(columns.map((column) => column.title)),
     ...rows.map((row) => line(columns.map((column) => column.text(row)))),
     ...(reported ? [`  Changes during the soak: ${changes.map((change) => `${clock(change.atMs - soak.startMs)} ${deviceChangeText(change)}`).join("; ") || "none"}`] : []),
@@ -1212,7 +1218,7 @@ function unfinishedLine(report: FeatureTestCheckReport): string {
   const unfinished = report.unfinished!;
   const session = unfinished.page ? report.stoppedSessions?.find((entry) => entry.page === unfinished.page) : undefined;
   if (!session) return `Did not finish: the app stopped (a crash or reload) while ${unfinished.step}; its page left no trail to say why.`;
-  return `Did not finish: the app stopped while ${unfinished.step}: ${stopCause(session)}.`;
+  return `Did not finish: the app stopped while ${unfinished.step}: ${unfinished.stoppedBy ?? stopCause(session)}.`;
 }
 
 /** Whether a trail ended with the page's being hidden or closed in the ordinary way. */

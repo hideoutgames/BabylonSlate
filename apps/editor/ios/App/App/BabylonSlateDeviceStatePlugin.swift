@@ -1,6 +1,33 @@
 import Capacitor
 import Foundation
 import UIKit
+import WebKit
+
+/// Notes when iOS ends the web view's process (its memory limit, a crash), then lets Capacitor reload the page as it
+/// does by itself. It stands before Capacitor's own navigation delegate and passes every other call on. What it knows
+/// lives in this app process, so a page that finds nothing here after a crash knows the whole app was stopped.
+final class WebProcessWatch: NSObject, WKNavigationDelegate {
+    static let launchedAt = Date()
+    /// Written and read on the main thread.
+    static private(set) var last: (at: Date, active: Bool)?
+
+    private weak var next: (NSObject & WKNavigationDelegate)?
+
+    init(before next: NSObject & WKNavigationDelegate) {
+        self.next = next
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        WebProcessWatch.last = (Date(), UIApplication.shared.applicationState == .active)
+        next?.webViewWebContentProcessDidTerminate?(webView)
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || next?.responds(to: selector) == true
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? { next }
+}
 
 /// The device's thermal state, Low Power Mode and battery for the Feature Test Check's report, and the
 /// idle timer that keeps the screen on while a check runs where the web view has no Screen Wake Lock.
@@ -11,6 +38,7 @@ public class BabylonSlateDeviceStatePlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setKeepAwake", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "webProcess", returnType: CAPPluginReturnPromise),
     ]
 
     override public func load() {
@@ -34,6 +62,18 @@ public class BabylonSlateDeviceStatePlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             UIApplication.shared.isIdleTimerDisabled = on
             call.resolve()
+        }
+    }
+
+    /// Times in milliseconds since 1970, as `Date.now()`.
+    @objc func webProcess(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let last = WebProcessWatch.last
+            call.resolve([
+                "launchedAt": WebProcessWatch.launchedAt.timeIntervalSince1970 * 1000,
+                "terminatedAt": last.map { $0.at.timeIntervalSince1970 * 1000 } ?? NSNull(),
+                "active": last?.active ?? NSNull(),
+            ])
         }
     }
 

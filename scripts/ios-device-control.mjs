@@ -5,7 +5,7 @@
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 /** `kind`: no-device, locked, not-installed, missing-file, or device for anything else (a dropped connection included). */
 export class DeviceError extends Error {
@@ -82,6 +82,20 @@ export async function devicectl(args, { timeoutSeconds = 60, env = process.env, 
   }
 }
 
+const APP_EXECUTABLE = /\/(?:Containers\/Bundle\/Application\/[^/]+|Applications)\/([^/]+)\.app\/[^/]+$/i;
+
+/** The apps among devicectl's processes, by bundle folder name; not their extensions, nor the system's own daemons. */
+export function appProcesses(processes) {
+  return processes.flatMap(({ executable, processIdentifier }) => {
+    const path = decodeURI(executable ?? "");
+    const name = APP_EXECUTABLE.exec(path)?.[1];
+    return name ? [{ name, path, pid: processIdentifier }] : [];
+  });
+}
+
+/** Crash and memory logs that can concern our app: its own (`App`), WebKit's, and the system's memory kills. */
+const CRASH_LOG = /^(?:JetsamEvent|com\.apple\.WebKit\.|(?:ExcUserFault_|ExcResource_)?App[-_.])/;
+
 /** The device layer `ipad-check.mjs` and `ios-device.mjs` use. */
 export async function connectIPad(wanted, options = {}) {
   const control = (args, extra = {}) => devicectl(args, { ...options, ...extra });
@@ -89,15 +103,17 @@ export async function connectIPad(wanted, options = {}) {
   const ipad = selectIPad(devices, wanted);
   const id = ipad.hardwareProperties.udid;
   const container = (bundleId) => ["--device", id, "--domain-type", "appDataContainer", "--domain-identifier", bundleId];
-  const copyFrom = async (bundleId, source, destination) => {
+  const copyFile = async (domain, source, destination) => {
     try {
-      await control(["device", "copy", "from", ...container(bundleId), "--source", source, "--destination", destination]);
+      await control(["device", "copy", "from", ...domain, "--source", source, "--destination", destination]);
       return true;
     } catch (error) {
       if (error.kind === "missing-file") return false;
       throw error;
     }
   };
+  const copyFrom = (bundleId, source, destination) => copyFile(container(bundleId), source, destination);
+  const crashLogDomain = ["--device", id, "--domain-type", "systemCrashLogs"];
   const inTemporaryFile = async (use) => {
     const directory = await mkdtemp(join(tmpdir(), "haptic-ipad-file-"));
     try {
@@ -118,6 +134,25 @@ export async function connectIPad(wanted, options = {}) {
     },
     install: (path) => control(["device", "install", "app", "--device", id, path], { timeoutSeconds: 600 }),
     launch: (bundleId) => control(["device", "process", "launch", "--device", id, "--terminate-existing", bundleId]),
+    /** The apps running now, ours included. devicectl gives no start times. */
+    appProcesses: async () => appProcesses((await control(["device", "info", "processes", "--device", id])).runningProcesses ?? []),
+    /**
+     * Copies the crash logs written since `since` (ms) that concern `bundleId`, WebKit or a memory kill into
+     * `directory`, and returns their names. Another app can be called App too: its log is read, then dropped.
+     */
+    copyCrashLogs: async (bundleId, since, directory) => {
+      const { files = [] } = await control(["device", "info", "files", ...crashLogDomain]);
+      const names = [];
+      for (const { relativePath, name, metadata } of files) {
+        const file = basename(relativePath ?? name);
+        if (!CRASH_LOG.test(file) || !(Date.parse(metadata?.lastModDate) >= since)) continue;
+        const text = await inTemporaryFile(async (path) => (await copyFile(crashLogDomain, relativePath ?? name, path)) ? readFile(path, "utf8") : null);
+        if (text === null || (/App[-_.]/.test(file) && !text.includes(`"${bundleId}"`))) continue;
+        await writeFile(join(directory, file), text);
+        names.push(file);
+      }
+      return names;
+    },
     /** Copies a file out of the app's container; false when it is not there. */
     copyFrom,
     readText: (bundleId, source) => inTemporaryFile(async (path) => (await copyFrom(bundleId, source, path)) ? readFile(path, "utf8") : null),

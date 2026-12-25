@@ -6,7 +6,7 @@ export * from "./create-app-settings";
 export * from "./create-storage";
 export * from "./derived-storage";
 export * from "./device-memory";
-export { THERMAL_STATES, getHostDeviceState, holdScreenAwake, onHostDeviceStateChange, type HostDeviceState, type ThermalState } from "./device-state";
+export { THERMAL_STATES, getHostDeviceState, getHostWebProcess, holdScreenAwake, onHostDeviceStateChange, type HostDeviceState, type HostWebProcess, type ThermalState } from "./device-state";
 export * from "./automation-storage";
 export * from "./app-updates";
 export * from "./documents-adapter";

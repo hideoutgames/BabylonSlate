@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
-import { classifyDeviceError, connectIPad, selectIPad } from "./ios-device-control.mjs";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { appProcesses, classifyDeviceError, connectIPad, selectIPad } from "./ios-device-control.mjs";
 
 const device = (name, overrides = {}) => ({
   identifier: `id-${name}`,
@@ -68,6 +70,45 @@ test("a missing file reads as absent, and no copy ever asks devicectl to remove 
   assert.equal(copy[copy.indexOf("--destination") + 1], "Library/x.json");
   // It empties the whole app container, the user's projects included.
   assert.ok(commands.every((args) => !args.some((arg) => arg.startsWith("--remove-existing-content") || arg === "-r")));
+});
+
+test("apps are told from the system's processes and from extensions", () => {
+  const container = "file:///private/var/containers/Bundle/Application/1A2B";
+  assert.deepEqual(appProcesses([
+    { processIdentifier: 1, executable: "file:///sbin/launchd" },
+    { processIdentifier: 2, executable: `${container}/My%20Game.app/My%20Game` },
+    { processIdentifier: 3, executable: `${container}/My%20Game.app/PlugIns/Widget.appex/Widget` },
+    { processIdentifier: 4, executable: "file:///Applications/MobileSafari.app/MobileSafari" },
+    { processIdentifier: 5 },
+  ]).map(({ name, pid }) => [name, pid]), [["My Game", 2], ["MobileSafari", 4]]);
+});
+
+test("only new crash logs of our app, WebKit or a memory kill are copied, never another app's", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "ipad-logs-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const contents = {
+    "JetsamEvent-2026-12-25-110000.ips": "{}", "JetsamEvent-2026-12-01-110000.ips": "{}", "com.apple.WebKit.WebContent-2026-12-25-110000.ips": "{}",
+    "App-2026-12-25-110000.ips": '{"bundleID":"our.app"}', "App-2026-12-25-120000.ips": '{"bundleID":"other.app"}', "Notes-2026-12-25-110000.ips": "{}",
+  };
+  const copied = [];
+  const run = async (args) => {
+    let result = {};
+    if (args[0] === "list") result = { devices: [device("One")] };
+    else if (args.includes("files")) {
+      result = { files: Object.keys(contents).map((name) => ({ name, relativePath: name, metadata: { lastModDate: `${/2026-12-\d\d/.exec(name)[0]}T11:00:00.000Z` } })) };
+    } else {
+      const source = args[args.indexOf("--source") + 1];
+      copied.push(source);
+      await writeFile(args[args.indexOf("--destination") + 1], contents[source]);
+    }
+    await writeFile(args[args.indexOf("--json-output") + 1], JSON.stringify({ result }));
+    return { failed: false, stderr: "" };
+  };
+  const ipad = await connectIPad(undefined, { run });
+  const names = await ipad.copyCrashLogs("our.app", Date.parse("2026-12-25T10:00:00.000Z"), directory);
+  assert.deepEqual(names, ["JetsamEvent-2026-12-25-110000.ips", "com.apple.WebKit.WebContent-2026-12-25-110000.ips", "App-2026-12-25-110000.ips"]);
+  assert.deepEqual((await readdir(directory)).sort(), [...names].sort());
+  assert.ok(!copied.includes("Notes-2026-12-25-110000.ips"));
 });
 
 test("a command that dies without a JSON document is an error, never an empty result", async () => {

@@ -121,7 +121,7 @@ Once per iPad and Mac: pair the iPad over the cable, turn on Developer Mode on t
 - `AppDevelopment.entitlements` is `App.entitlements` without push. It keeps the memory entitlements, which change what a benchmark measures. No iOS build declares the `haptic://` scheme.
 - The signing team is private and never in the project: `--team` or `HAPTIC_IOS_TEAM`, else the only team of Xcode's accounts.
 
-**`ipad:check`** ([`ipad-check.mjs`](../../scripts/ipad-check.mjs)) writes `request.json`, restarts the app, follows `runs/<id>/status.json` every 5 s and copies `report.txt`, `report.json` and `status.json` to `.cache/ipad/<id>/` (`--out`), with a `run.json` of its own: the outcome, whether and when the app was off the screen, the longest gap between two statuses, the thermal states it saw, and the `installed` commit from `.cache/ios-device/installed.json` (a development build reports no commit itself; null when the app on the iPad was not installed from this checkout).
+**`ipad:check`** ([`ipad-check.mjs`](../../scripts/ipad-check.mjs)) writes `request.json`, restarts the app, follows `runs/<id>/status.json` every 5 s and copies `report.txt`, `report.json` and `status.json` to `.cache/ipad/<id>/` (`--out`), with a `run.json` of its own: the outcome, whether and when the app was off the screen, the longest gap between two statuses, other apps that started meanwhile (`otherApps`, by name; `devicectl` gives no start times, so the processes are compared every 30 s), the thermal states it saw, and the `installed` commit from `.cache/ios-device/installed.json` (a development build reports no commit itself; null when the app on the iPad was not installed from this checkout).
 
 | Option | For |
 | --- | --- |
@@ -142,7 +142,7 @@ Once per iPad and Mac: pair the iPad over the cable, turn on Developer Mode on t
 | 6 | Request not picked up within 60 s: the build has no automation or is a release build |
 | 7 | No heartbeat for 60 s: the app was started once more, without a request, to write the report of the run that stopped |
 | 8 | Not finished in time (the check may still be running) |
-| 9, 10 | The check failed; the app stopped during it |
+| 9, 10 | The check failed; the app stopped during it (new crash logs of our app and WebKit and memory-kill logs, `JetsamEvent`, are copied beside the report; another app's never) |
 | 11 | iPad unreachable for 60 s |
 | 12 | Finished, but interrupted: the app was off the screen for part of it (another app came to the front), so it is no measurement |
 
@@ -180,6 +180,7 @@ A computer starts a [Feature Test check](feature-test.md#on-device-check-and-ben
 - **Results**, written before the state becomes `finished` or `failed`: `report.txt`, the text **Copy Report** gives, and `report.json`, `{ request, build, thermalAtStart, report }`, where `report` is the `FeatureTestCheckReport` the text is rendered from (null when the check never started). Sweep rows are in `report.scenes[].play.benchmark`, a Soak's in `report.scenes[].play.soak.rows`. `report.automation.hidden` lists when the app was off the screen, `{ atMs, ms }` from the start of the run (`ms` null while it lasts): such a run is no measurement.
 - **`finished`** means the check ran to its end, whatever it found: failed scenes are in the report. A cancelled check, a project that did not open and a Soak that ended early are `failed`, with `error`.
 - **Crash**: at the next launch, a run whose state never ended becomes `crashed`, and `report.txt` and `report.json` hold what the unfinished check had kept, its rows so far included (`report.unfinished` marks it; no `report.json` when it had kept nothing). A web page the system killed reloads by itself, so this can come seconds after the crash, with no launch.
+- **Cause of a crash**: `WebProcessWatch` ([`BabylonSlateDeviceStatePlugin.swift`](../../apps/editor/ios/App/App/BabylonSlateDeviceStatePlugin.swift)) stands before Capacitor's navigation delegate and notes `webViewWebContentProcessDidTerminate` in the app process's memory, which the reloaded page reads. So the status and report say as a fact whether the system terminated the web content process, the whole app stopped, or the page was only reloaded; iOS gives no reason for a termination.
 - **Screen**: kept on from the moment the request is taken. The computer cannot unlock the device or wake it before that.
 
 ## Desktop host (Electron)

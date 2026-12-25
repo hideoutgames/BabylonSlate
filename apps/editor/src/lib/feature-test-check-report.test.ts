@@ -848,7 +848,8 @@ describe("device state and Soak in the report", () => {
   it("prints a Soak's rows, the changes during it by its own clock, its first rows against its last and its lowest", () => {
     const soakRow = (index: number, fps: number, load: number, thermal: "nominal" | "fair") => ({
       atMs: index * 30_000, frames: frames(fps), cpuMs: 8, gpuBusyMs: 12.5, cpuSyntheticMs: 10, gpuSyntheticMs: load, probeMs: 480,
-      device: state(thermal), appAvailableBytes: 400 * 1048576, resolution: "1180x788@2.00",
+      device: state(thermal), appAvailableBytes: 400 * 1048576, deviceAvailableBytes: 2000 * 1048576, resolution: "1180x788@2.00",
+      sceneObjects: { meshes: 900, materials: 80, textures: 40 }, changeJournal: { entries: 12, maxLag: 5, peakLag: 7000 },
     });
     const rows = [soakRow(1, 60, 6, "nominal"), soakRow(2, 60, 6, "nominal"), soakRow(3, 40, 8, "fair"), soakRow(4, 45, 8, "fair")];
     const changes = [
@@ -862,7 +863,7 @@ describe("device state and Soak in the report", () => {
     expect(lines(checked({ mode: "soak" }, { soak: { options: { minutes: 1, rowSeconds: 30, quality: "low" }, startMs: 0, frameCap: 0, rows: [], ended: null } })))
       .toContain("  Soak: 1 min, a row every 30 s, at quality low, the project's frame cap (the display's refresh rate)");
     expect(text.find((line) => line.startsWith("    1:30 "))!.trim().split(/\s{2,}/)).toEqual([
-      "1:30", "40.0", "25.0", "34", "50/25/25/0%", "8.0", "12.5", "8.0", "10.0", "480", "fair", "off", "84%, charging", "400 MB", "1180x788@2.00",
+      "1:30", "40.0", "25.0", "34", "50/25/25/0%", "8.0", "12.5", "8.0", "10.0", "480", "fair", "off", "84%, charging", "400 MB", "2000 MB", "900/80/40", "5 (7000)", "1180x788@2.00",
     ]);
     expect(text).toContain("  Changes during the soak: 1:05 thermal nominal > fair");
     // Two rows a side: 60 against 42.5 fps, and a load a third longer is a quarter of the speed gone.

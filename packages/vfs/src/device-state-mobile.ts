@@ -9,10 +9,19 @@ export interface NativeDeviceState {
   charging?: boolean | null;
 }
 
+/** What the iOS app process knows of its web view's process; times as `Date.now()`. */
+export interface NativeWebProcess {
+  launchedAt?: number;
+  terminatedAt?: number | null;
+  active?: boolean | null;
+}
+
 export interface BabylonSlateDeviceStatePlugin {
   read(): Promise<NativeDeviceState>;
   /** Keeps the screen from turning off by itself (`on`), or lets it again. */
   setKeepAwake(options: { on: boolean }): Promise<void>;
+  /** iOS only. */
+  webProcess(): Promise<NativeWebProcess>;
   /** iOS: the thermal state or Low Power Mode changed. Android sends none: its readers poll. */
   addListener(event: "deviceStateChanged", listener: (state: NativeDeviceState) => void): Promise<PluginListenerHandle>;
 }

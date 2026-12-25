@@ -359,11 +359,18 @@ describe("Capacitor 8 iOS host", () => {
   });
 
   // The Swift cannot be compiled here: an unregistered method would reject on a device only.
+  it("notes a terminated web process before Capacitor's delegate reloads the page, and keeps that delegate working", () => {
+    const watch = deviceStatePlugin.match(/final class WebProcessWatch[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(watch).toMatch(/func webViewWebContentProcessDidTerminate[\s\S]*?WebProcessWatch\.last = [\s\S]*?next\?\.webViewWebContentProcessDidTerminate\?\(webView\)/);
+    expect(watch).toContain("override func forwardingTarget(for selector: Selector!) -> Any? { next }");
+    expect(scopedStoragePlugin).toMatch(/override func capacitorDidLoad\(\) \{\s*super\.capacitorDidLoad\(\)[\s\S]*?webView\.navigationDelegate = watch/);
+  });
+
   it("registers the device state methods and sends the change event the TypeScript side listens to", () => {
     const typescript = readFileSync(join(vfsDir, "device-state-mobile.ts"), "utf8");
     expect(typescript).toContain('registerPlugin<BabylonSlateDeviceStatePlugin>("BabylonSlateDeviceState")');
     expect(deviceStatePlugin).toContain('jsName = "BabylonSlateDeviceState"');
-    for (const method of ["read", "setKeepAwake"]) {
+    for (const method of ["read", "setKeepAwake", "webProcess"]) {
       expect(deviceStatePlugin).toContain(`CAPPluginMethod(name: "${method}"`);
       expect(deviceStatePlugin).toContain(`@objc func ${method}(_ call: CAPPluginCall)`);
     }

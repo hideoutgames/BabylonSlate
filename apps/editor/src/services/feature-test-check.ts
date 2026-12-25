@@ -1476,6 +1476,8 @@ export interface FeatureTestCheckReport {
   unfinished?: {
     step: string;
     resources: FeatureTestCheckResources[];
+    /** What stopped it, as the native shell knows it; absent where it is only guessed from the session trail (`stopCause`). */
+    stoppedBy?: string;
     /** The session trail page the check ran in (`stoppedSessions`), whose events tell why it stopped. */
     page?: string;
   };
@@ -1526,6 +1528,8 @@ export interface FeatureTestCheckDeps {
   compiling?: () => number;
   /** The native host's memory counters; absent, or null, where it reports none. */
   hostMemory?: () => Promise<HostMemory | null>;
+  /** What the Scenes and their render change journals hold now: list lengths and counters. */
+  sceneHoldings?: () => Pick<FeatureTestCheckResources, "sceneObjects" | "changeJournal">;
   /** The device's thermal state, Low Power Mode and battery; absent, or null, where the host reports none. */
   hostState?: () => Promise<HostDeviceState | null>;
   /** Calls back as the thermal state or Low Power Mode changes, where the host tells; returns the unsubscribe. */

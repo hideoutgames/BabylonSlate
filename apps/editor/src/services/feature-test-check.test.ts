@@ -2012,7 +2012,12 @@ describe("Soak", () => {
         return frameStats(Array.from({ length: Math.floor((editor.now() - started) / 20) }, () => 20));
       },
       hostState: async () => device(options.fairAt !== undefined && editor.now() >= options.fairAt ? "fair" : "nominal"),
-      hostMemory: async () => ({ deviceAvailableBytes: null, appAvailableBytes: 512 }),
+      hostMemory: async () => ({ deviceAvailableBytes: 2048, appAvailableBytes: 512 }),
+      // The slowest reader is far behind in the middle of each row and has caught up by its end.
+      sceneHoldings: () => {
+        const lag = editor.now() % 20_000 > 8_000 && editor.now() % 20_000 < 12_000 ? 900 : 3;
+        return { sceneObjects: { meshes: 7, materials: 5, textures: 2 }, changeJournal: { entries: 10, maxLag: lag } };
+      },
       cpuSyntheticLoad: () => ({ minMs: 4, medianMs: 5, memoryMs: 6, value: 1 }),
     };
     return { ...editor, deps, windows };
@@ -2033,9 +2038,11 @@ describe("Soak", () => {
     // Each row ends on its place in the grid, within a reading.
     result!.rows.forEach((row, index) => expect(Math.abs(row.atMs - (index + 1) * 20_000)).toBeLessThanOrEqual(1000));
     expect(result!.rows[0]).toMatchObject({
-      cpuMs: 4, gpuBusyMs: 9, cpuSyntheticMs: 4, gpuSyntheticMs: 6, device: { thermal: "nominal" }, appAvailableBytes: 512, resolution: "100x100@1.00",
+      cpuMs: 4, gpuBusyMs: 9, cpuSyntheticMs: 4, gpuSyntheticMs: 6, device: { thermal: "nominal" }, appAvailableBytes: 512, deviceAvailableBytes: 2048, resolution: "100x100@1.00",
+      sceneObjects: { meshes: 7, materials: 5, textures: 2 },
       frames: { fps: 50, vsync: [1, 0, 0, 0] },
     });
+    expect(result!.rows[2]!.changeJournal!.peakLag).toBe(900);
     expect(result!.rows.at(-1)!.device!.thermal).toBe("fair");
     // The change is timed from the start of the check, as the soak's own start is.
     expect(report.deviceStates!.atStart!.thermal).toBe("nominal");
@@ -2090,7 +2097,7 @@ describe("Soak", () => {
   it("compares the first three rows with the last three, a slower load as a loss of speed, and finds the lowest row", () => {
     const row = (atMs: number, fps: number, load: number): FeatureTestSoakRow => ({
       atMs, frames: { ...frameStats([1000 / fps])!, fps }, cpuMs: null, gpuBusyMs: null, cpuSyntheticMs: null, gpuSyntheticMs: load,
-      probeMs: 0, device: null, appAvailableBytes: null, resolution: null,
+      probeMs: 0, device: null, appAvailableBytes: null, deviceAvailableBytes: null, sceneObjects: null, changeJournal: null, resolution: null,
     });
     const rows = [row(1, 60, 5), row(2, 60, 5), row(3, 60, 5), row(4, 20, 10), row(5, 30, 10), row(6, 30, 10), row(7, 30, 10)];
     const summary = soakSummary(rows);

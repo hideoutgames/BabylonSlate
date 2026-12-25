@@ -11,7 +11,7 @@ const ROOT = "Library/Application Support/Haptic/Automation";
 const DEV = "no.hideout.babylonslate.dev";
 
 /** An iPad whose app follows `script`: called with the seconds since the last launch, it returns the status or null. */
-function fakeIPad({ script = () => null, files = {}, installed = true, locked = false, relaunch, unreachableFrom = Infinity } = {}) {
+function fakeIPad({ script = () => null, files = {}, installed = true, locked = false, relaunch, unreachableFrom = Infinity, apps = () => [], crashLogs = () => [] } = {}) {
   let time = 1_000_000;
   let launchedAt = null;
   const state = { files: new Map(Object.entries(files)), launches: [], writes: [], requests: [] };
@@ -34,6 +34,11 @@ function fakeIPad({ script = () => null, files = {}, installed = true, locked = 
       state.launches.push(bundleId);
       launchedAt = time;
     },
+    appProcesses: async () => [
+      { name: "App", path: "file:///install-1/App", pid: 1 + state.launches.length }, { name: "Notes", path: "file:///notes/Notes", pid: 100 },
+      ...apps(launchedAt === null ? -1 : (time - launchedAt) / 1000),
+    ],
+    copyCrashLogs: async (...args) => crashLogs((time - launchedAt) / 1000, ...args),
     readText: async (bundleId, path) => {
       reach();
       advance();
@@ -274,7 +279,7 @@ test("runs that started at different or unknown heat, or are different checks, a
 });
 
 const soakRow = (minute, fps, load, thermal, batteryLevel = 0.8) => ({
-  atMs: minute * 60_000, frames: frames(fps, 20), cpuMs: 8, gpuBusyMs: 12, cpuSyntheticMs: load, gpuSyntheticMs: load / 2,
+  atMs: minute * 60_000, frames: { ...frames(fps, 20), vsync: [0.5, 0.25, 0, 0.25] }, cpuMs: 8, gpuBusyMs: 12, cpuSyntheticMs: load, gpuSyntheticMs: load / 2, changeJournal: { entries: 5, maxLag: 3, peakLag: 900 }, deviceAvailableBytes: 2000 * 1048576,
   device: { thermal, lowPowerMode: false, batteryLevel, charging: true },
 });
 const soak = (rows, changes = []) => ({
@@ -289,7 +294,7 @@ test("a soak shows each row, its first three rows against its last three, and wh
   // The first change came while the scene loaded, before the soak; the last changed only Low Power Mode.
   const lines = soakLines(soak(rows, [heatChange(10_000, "fair", "nominal"), heatChange(180_000, "nominal", "fair"), heatChange(300_000, "fair", "serious"), heatChange(310_000, "serious", "serious")]));
   assert.equal(lines.length, 1 + 7 + 2);
-  assert.equal(lines[7], "  7:00: fps 30.0, p95 ms 20.0, CPU ms 8.0, GPU busy ms 12.0, CPU load ms 15.0, GPU load ms 7.5, thermal serious, battery 75% charging");
+  assert.equal(lines[7], "  7:00: fps 30.0, p95 ms 20.0, CPU ms 8.0, GPU busy ms 12.0, CPU load ms 15.0, GPU load ms 7.5, share at 4+ intervals % 25.0, journal peak lag 900.0, device free MB 2000.0, thermal serious, battery 75% charging");
   assert.match(lines[8], /First 3 rows to last 3: fps 60\.0 to 30\.0 \(-30\.0, -50\.0%\).*CPU load ms 10\.0 to 15\.0 \(\+5\.0, \+50\.0%\)/);
   assert.equal(lines[9], "  Thermal state changes: 2:30 nominal to fair; 4:30 fair to serious");
 });
@@ -322,6 +327,30 @@ test("a run during which the app left the screen is interrupted, and is compared
   const allowed = await run(JSON.stringify(report([])), ["--baseline", broken.out, "--allow-interrupted"]);
   assert.equal(allowed.code, 0);
   assert.match(allowed.text, /NOT A MEASUREMENT: during the baseline/);
+});
+
+test("other apps that start during the run are kept by name; ours and those already running are not", async (t) => {
+  const mail = { name: "Mail", path: "file:///mail/Mail", pid: 200 };
+  const ipad = fakeIPad({ script: (seconds) => (seconds < 95 ? running("main") : { state: "finished" }), apps: (seconds) => (seconds >= 50 ? [mail] : []) });
+  const { out, text } = await check(t, ipad);
+  assert.deepEqual(JSON.parse(await readFile(join(out, "run.json"), "utf8")).otherApps, [{ name: "Mail", seenAtSeconds: 60 }]);
+  assert.match(text, /Other apps started during the run: Mail \(seen at 60 s\)/);
+});
+
+test("a crashed run brings the crash logs since its start, looking again for one written late", async (t) => {
+  const startedAt = "2026-12-25T10:00:00.000Z";
+  const asked = [];
+  const crashLogs = (seconds, bundleId, since) => {
+    asked.push([bundleId, since]);
+    return seconds >= 30 ? ["JetsamEvent-2026-12-25-110500.ips"] : [];
+  };
+  const { code, out, text } = await check(t, fakeIPad({ script: () => ({ state: "crashed", startedAt }), crashLogs }));
+  assert.equal(code, 10);
+  assert.deepEqual(asked, [[DEV, Date.parse(startedAt)], [DEV, Date.parse(startedAt)]]);
+  assert.match(text, /Crash logs: JetsamEvent-2026-12-25-110500\.ips/);
+  assert.deepEqual(JSON.parse(await readFile(join(out, "run.json"), "utf8")).crashLogs, ["JetsamEvent-2026-12-25-110500.ips"]);
+  const finished = fakeIPad({ script: () => ({ state: "finished" }), crashLogs: () => assert.fail("looked for crash logs") });
+  assert.equal((await check(t, finished)).code, 0);
 });
 
 test("a run's longest silence is kept, by the iPad's clock", async (t) => {

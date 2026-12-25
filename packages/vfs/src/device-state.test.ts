@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getPlatform = vi.fn(() => "ios");
 const native = {
   read: vi.fn<() => Promise<unknown>>(),
+  webProcess: vi.fn<() => Promise<unknown>>(),
   setKeepAwake: vi.fn<(options: { on: boolean }) => Promise<void>>(async () => {}),
   addListener: vi.fn<(event: string, listener: (state: unknown) => void) => Promise<{ remove: () => Promise<void> }>>(),
 };
@@ -13,7 +14,7 @@ vi.mock("@capacitor/core", () => ({
 }));
 (globalThis as { Capacitor?: unknown }).Capacitor = { getPlatform: () => getPlatform() };
 
-const { getHostDeviceState, holdScreenAwake, onHostDeviceStateChange } = await import("./device-state");
+const { getHostDeviceState, getHostWebProcess, holdScreenAwake, onHostDeviceStateChange } = await import("./device-state");
 
 beforeEach(() => {
   getPlatform.mockReturnValue("ios");
@@ -44,6 +45,15 @@ describe("host device state", () => {
     vi.stubGlobal("window", { parent: {} });
     expect(await getHostDeviceState()).toBeNull();
     expect(native.read).not.toHaveBeenCalled();
+  });
+
+  it("tells when the system ended the page's process, and nothing from a shell that cannot", async () => {
+    native.webProcess.mockResolvedValueOnce({ launchedAt: 1_000, terminatedAt: 5_000, active: true });
+    expect(await getHostWebProcess()).toEqual({ launchedAt: 1_000, terminatedAt: 5_000, active: true });
+    native.webProcess.mockResolvedValueOnce({ launchedAt: 1_000, terminatedAt: null, active: null });
+    expect(await getHostWebProcess()).toEqual({ launchedAt: 1_000, terminatedAt: null, active: null });
+    native.webProcess.mockRejectedValueOnce(new Error("not implemented"));
+    expect(await getHostWebProcess()).toBeNull();
   });
 
   it("hands on the shell's change events until unsubscribed", async () => {

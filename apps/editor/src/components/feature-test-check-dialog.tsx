@@ -369,6 +369,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
       sampleFrames,
       compiling: compilingEffects,
       hostMemory: async () => hostMemoryOf(await getHostMemoryStats()),
+      sceneHoldings,
       hostState: getHostDeviceState,
       onHostStateChange: onHostDeviceStateChange,
       textureBytes: () => engineTextureMemory().bytes,

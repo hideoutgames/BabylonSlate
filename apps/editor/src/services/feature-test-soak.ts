@@ -40,6 +40,15 @@ export interface FeatureTestSoakRow {
   device: HostDeviceState | null;
   /** How much more the app may allocate (iOS); null where unreported. */
   appAvailableBytes: number | null;
+  /** The device's free and inactive memory, which falls as the page's own process grows (iOS); null where unreported. */
+  deviceAvailableBytes: number | null;
+  /** What every Engine's Scenes hold as the row ended; null where unread. */
+  sceneObjects: { meshes: number; materials: number; textures: number } | null;
+  /**
+   * Their render change journals as the row ended: entries, and how far the slowest reader is behind; `peakLag` the most
+   * it was behind at any half-second reading of the window. Null where there is none.
+   */
+  changeJournal: { entries: number; maxLag: number; peakLag: number } | null;
   /** The world's render size and scaling level. */
   resolution: string | null;
 }
@@ -58,7 +67,7 @@ export interface FeatureTestSoakResult {
 /** What the runner measures a soak with, from its own samplers (`feature-test-check.ts`). */
 export interface FeatureTestSoakTools {
   play: PlayProbe;
-  deps: Pick<FeatureTestCheckDeps, "now" | "onProgress" | "cpuSyntheticLoad" | "hostState" | "hostMemory" | "renderingContextLost">;
+  deps: Pick<FeatureTestCheckDeps, "now" | "onProgress" | "cpuSyntheticLoad" | "hostState" | "hostMemory" | "sceneHoldings" | "renderingContextLost">;
   run: (line: string) => Promise<FeatureTestCheckCommandResult>;
   /** Samples frames and the CPU cost for `ms`; `onRead` runs with every half-second reading, and `stop` ends it early. */
   sample: (ms: number, stop: AbortSignal, onRead: () => void) => Promise<{ frames: FrameStats | null; cpuMs: number | null }>;
@@ -117,8 +126,10 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
     const windowMs = Math.max(rowMs / 2, started + index * rowMs - deps.now() - probeMs);
     const stop = new AbortController();
     let ended = stopReason();
+    let peakLag = 0;
     const sampled = ended ? null : await tools.sample(windowMs, stop.signal, () => {
       ended ??= stopReason();
+      peakLag = Math.max(peakLag, deps.sceneHoldings?.().changeJournal?.maxLag ?? 0);
       if (ended) stop.abort();
     });
     ended ??= stopReason();
@@ -129,6 +140,8 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
     }
     const atMs = deps.now() - started;
     const rendering = play.snapshot().rendering;
+    const holdings = deps.sceneHoldings?.();
+    const journal = holdings?.changeJournal;
     const memory = await deps.hostMemory?.().catch(() => null) ?? null;
     const device = await deps.hostState?.() ?? null;
     const probesStarted = deps.now();
@@ -137,7 +150,8 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
     probeMs = deps.now() - probesStarted;
     result.rows.push({
       atMs, frames: sampled.frames, cpuMs: sampled.cpuMs, gpuBusyMs: gpuBusy ? rendering?.gpuBusy?.medianMs ?? null : null,
-      cpuSyntheticMs, gpuSyntheticMs, probeMs, device, appAvailableBytes: memory?.appAvailableBytes ?? null,
+      cpuSyntheticMs, gpuSyntheticMs, probeMs, device, appAvailableBytes: memory?.appAvailableBytes ?? null, deviceAvailableBytes: memory?.deviceAvailableBytes ?? null,
+      sceneObjects: holdings?.sceneObjects ?? null, changeJournal: journal ? { ...journal, peakLag: Math.max(peakLag, journal.maxLag) } : null,
       resolution: rendering ? `${rendering.width}x${rendering.height}@${rendering.scalingLevel.toFixed(2)}` : null,
     });
   }
