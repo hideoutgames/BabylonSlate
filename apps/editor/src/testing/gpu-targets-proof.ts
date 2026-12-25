@@ -362,6 +362,12 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
       }
       return readBackbuffer(engine, WIDTH, HEIGHT);
     };
+    const own = engine as unknown as { enableScissor(x: number, y: number, width: number, height: number): void };
+    /** The Mirror's target being drawn, if one is. */
+    const mirrorTarget = () => {
+      const target = engine._currentRenderTarget;
+      return target && (target.label ?? target.texture?.label ?? "").startsWith("mirror:") ? target : null;
+    };
     const counts = (): DiscardCounts => ({ calls: 0, multisampledBytes: 0, depthBytes: 0, mirrorAreas: [] });
     /** The frame as the engine draws it, its discards overwritten. */
     const current = async () => {
@@ -370,11 +376,11 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
     };
     /** The frame with every sample and depth kept, and Mirrors shading their whole targets. */
     const reference = async () => {
-      const own = engine as unknown as { enableScissor(...area: number[]): void };
       const enableScissor = own.enableScissor, invalidate = gl.invalidateFramebuffer;
       setDiscardSamples(engine, false);
       gl.invalidateFramebuffer = () => {};
-      own.enableScissor = () => {};
+      // Mirrors alone: a Scene Layer cuts its scrolled content with a scissor of its own.
+      own.enableScissor = function (x, y, width, height) { if (!mirrorTarget()) enableScissor.call(this, x, y, width, height); };
       try { return await settle(); } finally {
         setDiscardSamples(engine, true);
         gl.invalidateFramebuffer = invalidate;
@@ -399,11 +405,10 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
     // One frame's discards, the Mirrors' areas and the passes they fall in.
     const measured = counts();
     const recorder = new GlSignatureRecorder();
-    const own = engine as unknown as { enableScissor(x: number, y: number, width: number, height: number): void };
     const enableScissor = own.enableScissor;
     own.enableScissor = function (x, y, width, height) {
-      const target = engine._currentRenderTarget;
-      if (target?.label?.startsWith("mirror:") || target?.texture?.label?.startsWith("mirror:")) measured.mirrorAreas.push(width * height / (target.width * target.height));
+      const target = mirrorTarget();
+      if (target) measured.mirrorAreas.push(width * height / (target.width * target.height));
       enableScissor.call(this, x, y, width, height);
     };
     const uninstall = installGlSignature(gl, recorder);
@@ -418,6 +423,10 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
     own.enableScissor = enableScissor;
     const tasks = view.taskNames();
     await loseAndRestoreContext(engine);
+    // What draws once and keeps (the environment, the layer's images) comes back over the first frames.
+    await settle();
+    await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
+    await settle();
     await compare("restored, ");
     const samples = Math.max(...engine.getLoadedTexturesCache().map((texture) => texture.samples));
     return { renderer: engine.getGlInfo().renderer, samples, tasks, poses, frame: measured, passes: recorder.stats()?.structures[0]?.passes ?? [], glErrors };
@@ -452,7 +461,7 @@ export async function runBloomFormatProof(packed: boolean, scale = 0.5): Promise
     allowSceneScreenShadows(scene, () => false);
     setSceneRenderSettings(scene, {
       mode: "pbr",
-      effects: normalizeRenderEffectsSettings({ bloom: { enabled: true, threshold: 0.8, weight: 0.6, kernel: 96, scale } }),
+      effects: normalizeRenderEffectsSettings({ colorPipeline: { mode: "sceneLinear" }, bloom: { enabled: true, threshold: 0.8, weight: 0.6, kernel: 96, scale } }),
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
       shadows: normalizeShadowSettings({}),
     });

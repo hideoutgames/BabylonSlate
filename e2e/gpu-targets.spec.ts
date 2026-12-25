@@ -29,7 +29,6 @@ function keep(name: string, image: string) {
   writeFileSync(join(OUT, `${name}.png`), Buffer.from(image.slice(image.indexOf(",") + 1), "base64"));
 }
 
-/** Discards per frame of the scene's own multisampled targets: the present blit discards colour apart from depth. */
 const WORLDS: readonly GpuTargetsWorld[] = ["split", "whole", "display", "effects"];
 
 for (const world of WORLDS) for (const samples of [2, 4] as const) {
@@ -40,7 +39,7 @@ for (const world of WORLDS) for (const samples of [2, 4] as const) {
     for (const pose of result.poses) keep(`${world}-${samples}-${pose.name.replaceAll(/\W+/g, "-")}`, pose.image);
     const { poses, ...summary } = result;
     console.log(`${world} at ${samples} samples on ${result.renderer}: ${JSON.stringify(summary.frame)}\n${summary.passes.join("\n")}`);
-    if (OUT) writeFileSync(join(OUT, `${world}-${samples}.json`), JSON.stringify({ ...summary, poses: poses.map(({ image: _image, ...pose }) => pose) }, null, 2));
+    if (OUT) writeFileSync(join(OUT, `${world}-${samples}.json`), JSON.stringify({ ...summary, poses: poses.map((pose) => ({ ...pose, image: undefined })) }, null, 2));
     expect(result.samples).toBe(samples);
     expect(poses.length).toBe(8);
     for (const pose of poses) {
