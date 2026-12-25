@@ -121,7 +121,7 @@ describe("Basis encode worker", () => {
     const factory = new Function("require", "__dirname", `${readFileSync(new URL("basis_encoder.js", basis), "utf8")};return BASIS;`)(createRequire(import.meta.url), "") as (options: object) => Promise<unknown>;
     const wasmBinary = readFileSync(new URL("basis_encoder.wasm", basis));
     const replies: WorkerReply[] = [];
-    const self = { location: { href: "https://editor.test/basis/encode-worker.js" }, postMessage: (message: WorkerReply) => replies.push(message), onmessage: (_event: { data: unknown }) => {} };
+    const self = { location: { href: "https://editor.test/basis/encode-worker.js" }, postMessage: (message: WorkerReply) => replies.push(message), onmessage: (event: { data: unknown }): void => { throw new Error(`Not started: ${String(event.data)}`); } };
     vi.stubGlobal("self", self);
     vi.stubGlobal("importScripts", () => undefined);
     vi.stubGlobal("BASIS", (options: object) => factory({ ...options, wasmBinary }));

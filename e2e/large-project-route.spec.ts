@@ -167,7 +167,7 @@ async function watchMemory(browser: Browser) {
   const dumps: MemoryDump[] = [];
   let origin = 0;
   session.on("Tracing.dataCollected", ({ value }) => {
-    for (const event of value as Array<{ ph: string; pid: number; ts: number; args?: { dumps?: { allocators?: Record<string, { attrs?: { size?: { value: string } } }> } } }>) {
+    for (const event of value as unknown as Array<{ ph: string; pid: number; ts: number; args?: { dumps?: { allocators?: Record<string, { attrs?: { size?: { value: string } } }> } } }>) {
       const allocators = event.ph === "v" ? event.args?.dumps?.allocators : undefined;
       if (!allocators) continue;
       dumps.push({ pid: event.pid, at: event.ts / 1000, megabytes: Object.fromEntries(Object.entries(HELD).map(([name, key]) => [name, Math.round(Number.parseInt(allocators[key]?.attrs?.size?.value ?? "0", 16) / 1024 ** 2)])) });
@@ -194,7 +194,11 @@ async function watchMemory(browser: Browser) {
   const sampling = sample().catch(() => undefined);
   const startTrace = () => session.send("Tracing.start", {
     transferMode: "ReportEvents",
-    traceConfig: { recordMode: "recordAsMuchAsPossible", includedCategories: ["disabled-by-default-memory-infra"], excludedCategories: ["*"], memoryDumpConfig: { triggers: [{ mode: "light", periodic_interval_ms: 250 }] } },
+    traceConfig: {
+      recordMode: "recordAsMuchAsPossible", includedCategories: ["disabled-by-default-memory-infra"], excludedCategories: ["*"],
+      // Typed as text by the protocol, which passes the object on.
+      memoryDumpConfig: { triggers: [{ mode: "light", periodic_interval_ms: 250 }] } as unknown as Record<string, string>,
+    },
   });
   return {
     /** Starts a step's dumps. */

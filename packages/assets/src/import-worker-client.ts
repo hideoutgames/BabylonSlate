@@ -15,6 +15,8 @@ function createModuleWorker(): ImportWorkerHandle {
   return new Worker(new URL("./import-worker.ts", import.meta.url), { type: "module" });
 }
 
+/** A worker ends after a file this large: what it parsed (several times the file's size) would stay in its heap while it waits. */
+const LARGE_REQUEST_BYTES = 8 * 1024 * 1024;
 /** How long a worker that finished waits for the next request before it ends. */
 export const IMPORT_WORKER_LINGER_MS = 3_000;
 /**
@@ -44,9 +46,9 @@ class ImportWorkers {
     return worker ? { worker, waited: true } : { worker: this.create(), waited: false };
   }
 
-  /** Takes back a worker whose request finished. One waits for the next request; another ends. */
-  release(worker: ImportWorkerHandle): void {
-    if (this.idle) { worker.terminate(); return; }
+  /** Takes back a worker whose request, a file of `byteLength`, finished. One waits for the next request; another ends. */
+  release(worker: ImportWorkerHandle, byteLength: number): void {
+    if (this.idle || byteLength >= LARGE_REQUEST_BYTES) { worker.terminate(); return; }
     this.idle = worker;
     const end = () => {
       if (this.idle !== worker) return;
@@ -76,7 +78,8 @@ function runOnWorker(
   return new Promise((resolve, reject) => {
     const { worker, waited } = workers.take();
     let settled = false;
-    let answering: ReturnType<typeof setTimeout> | undefined;
+    const { byteLength } = request.bytes;
+    let answering: ReturnType<typeof setTimeout> | undefined = undefined;
     const settle = () => {
       settled = true;
       clearTimeout(answering);
@@ -101,7 +104,7 @@ function runOnWorker(
       } else if (reply.type === "error") fail(new Error(reply.message));
       else {
         settle();
-        workers.release(worker);
+        workers.release(worker, byteLength);
         resolve(reply);
       }
     };

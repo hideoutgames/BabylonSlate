@@ -9,7 +9,6 @@
  * editor may start to decode the next texture; `decode_unavailable` gives the
  * source back, which the editor transferred here and no longer holds.
  */
-/* eslint-disable no-undef */
 let moduleInstance = null;
 
 function post(msg, transfer) {
@@ -101,7 +100,8 @@ function encodeRgba(id, rgba, width, height, settings) {
         ? moduleInstance.ldr_image_type.cRGBA32.value
         : false;
     encoder.setSliceSourceImage(0, rgba, width | 0, height | 0, imgType);
-    const outBytes = Math.max(1024 * 1024 * 8, rgba.byteLength);
+    // UASTC stores a byte for each pixel and the mipmaps a third more; the rest covers block rounding and headers.
+    const outBytes = Math.ceil(width * height * 1.5) + 1024 * 1024;
     // The encoder has its own copy of the pixels.
     release(rgba.buffer);
     const out = new Uint8Array(outBytes);

@@ -3,7 +3,7 @@ import { buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import { readEnvironmentTextureInfo } from "./environment-texture";
 import { createImportWorkerClient, IMPORT_WORKER_READY_MS, IMPORT_WORKER_LINGER_MS, type ImportWorkerHandle } from "./import-worker-client";
 import { runImportWorkerRequest, type ImportWorkerReply, type ImportWorkerRequest } from "./import-worker-protocol";
-import { buildMinimalGlbFixture } from "./test-support/glb-fixtures";
+import { buildMinimalGlbFixture, ONE_BY_ONE_PNG } from "./test-support/glb-fixtures";
 import { importByExtension } from "./importers";
 
 /** Stands in for a module Worker: messages are structured-cloned both ways, as across a real thread. */
@@ -141,6 +141,15 @@ describe("import worker client", () => {
     expect([first.byteLength, second.byteLength, kept.byteLength]).toEqual([0, 0, buildMinimalGlbFixture().byteLength]);
     // The Model's stored file is whole either way.
     for (const model of [a!, b!]) expect(model.chunks[0]!.data).toEqual(kept);
+  });
+
+  it("ends the worker after a large file at once, with all it parsed", async () => {
+    const { runImport, workers } = client();
+    await runImport("small.glb", buildMinimalGlbFixture(), importOptions("small.glb"));
+    const image = new Uint8Array(8 * 1024 * 1024);
+    image.set(ONE_BY_ONE_PNG);
+    await runImport("large.glb", buildMinimalGlbFixture({ imageRgba: image }), importOptions("large.glb"));
+    expect(workers.map((worker) => worker.terminated)).toEqual([true]);
   });
 
   it("terminates the worker and rejects as aborted when the import is cancelled", async () => {
