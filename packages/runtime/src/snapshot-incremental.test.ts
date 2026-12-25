@@ -4,6 +4,8 @@ import {
   SNAPSHOT_ACTOR_STRIDE,
   SNAPSHOT_FLAG_POSE_JUMP,
   SNAPSHOT_HEADER_FLOATS,
+  SnapshotMessageReader,
+  SnapshotMessageWriter,
   readActorSlotInto,
   readSnapshotHeader,
   snapshotFloatCount,
@@ -254,6 +256,42 @@ function expectSameFrames(ops: readonly Op[]): void {
   reference.publisher.dispose();
 }
 
+/**
+ * The same edits seen by a host without shared memory: each publish posted as a message, unless the host was too busy
+ * for it (`busy`), must leave its snapshot with the words the worker's has. Returns how the messages went.
+ */
+function expectMessagesMatch(ops: readonly Op[], busy: (publish: number) => boolean): { changedRowsOnly: number; whole: number } {
+  const session = new Session(2);
+  const actors = new Map<string, Actor[]>();
+  // Actors no edit touches: among a few rows only, all of them would always be the smaller message.
+  for (let index = 0; index < 40; index++) {
+    const still = session.create(`still-${index}`, null, index);
+    session.slots.allocate(still);
+    session.world.spawnActorNow(still);
+  }
+  let writer = new SnapshotMessageWriter(2), reader = new SnapshotMessageReader(2);
+  let publishes = 0;
+  const sent = { changedRowsOnly: 0, whole: 0 };
+  for (const [step, edit] of [...ops, { kind: "publish" as const }].entries()) {
+    apply(session, actors, edit);
+    // Another publisher counts its publishes anew, as another session's does.
+    if (edit.kind === "restart") writer.restart();
+    if (edit.kind !== "publish" || (busy(publishes++) && step < ops.length)) continue;
+    const { capacity } = session.publisher;
+    // A layout change starts both sides over.
+    if (writer.maxActors !== capacity) { writer = new SnapshotMessageWriter(capacity); reader = new SnapshotMessageReader(capacity); }
+    expect(session.publisher.copy(writer.snapshot)).toBe(true);
+    const { payload, changedRows } = writer.write();
+    if (changedRows < 0) sent.whole++; else sent.changedRowsOnly++;
+    const received = reader.apply({ payload: payload.slice(0), changedRows });
+    const live = SNAPSHOT_HEADER_FLOATS + readSnapshotHeader(writer.snapshot).actorCount * SNAPSHOT_ACTOR_STRIDE;
+    const words = (snapshot: Float32Array) => Array.from(new Uint32Array(snapshot.buffer, 0, live));
+    expect({ step, words: words(received) }).toEqual({ step, words: words(writer.snapshot) });
+  }
+  session.publisher.dispose();
+  return sent;
+}
+
 afterEach(() => {
   vi.mocked(writeActorSlot).mockClear();
 });
@@ -264,6 +302,22 @@ describe("incremental snapshot publishing", () => {
       // `size: "max"` lets sequences reach their full length, so most frames take the incremental path.
       await fc.assert(fc.property(fc.array(op, { minLength: 1, maxLength: 120, size: "max" }), expectSameFrames), { seed, numRuns: 100 });
     }
+  });
+
+  it("leaves a host without shared memory with the same snapshot, for every seeded edit sequence and however often it was busy", async () => {
+    let changedRowsOnly = 0, whole = 0;
+    for (const [seed, every] of [[11, 0], [2026, 3], [90210, 5]] as const) {
+      // Runs of one to three publishes the host has no time for.
+      const busy = (publish: number) => every > 0 && publish % (every + 2) >= every - (publish % 2);
+      await fc.assert(fc.property(fc.array(op, { minLength: 1, maxLength: 120, size: "max" }), (ops) => {
+        const sent = expectMessagesMatch(ops, busy);
+        changedRowsOnly += sent.changedRowsOnly;
+        whole += sent.whole;
+      }), { seed, numRuns: 100 });
+    }
+    // Both kinds of message were on trial.
+    expect(changedRowsOnly).toBeGreaterThan(200);
+    expect(whole).toBeGreaterThan(200);
   });
 
   it("matches a whole-World pass through edits that share one frame", () => {

@@ -39,7 +39,7 @@ export {
   type DirtySnapshotReadResult,
   type SharedSnapshotBuffers,
 } from "./seq-lock";
-export { TransferablePingPong } from "./transferable";
+export { SnapshotMessageReader, SnapshotMessageWriter, type SnapshotMessageContent } from "./snapshot-message";
 export {
   FRAME_WATCHDOG_MS,
   FrameCredit,
