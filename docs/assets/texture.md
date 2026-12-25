@@ -23,7 +23,7 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 | --- | --- |
 | Usage | **Albedo**, **Normal**, **Pixel Art**, **UI**, **Skybox**, **Particle** or **Color Grading LUT**. Changing it can start a new compression. |
 | Downsample | Store the texture at **Full**, **1/2**, **1/4**, **1/8** or **1/16** size. |
-| Compression Quality | Quality of the GPU compression. Shown for Albedo, Normal and Particle only. |
+| Compression Quality | Effort of the GPU compression, from 0 (fastest) to 3 (best); 1 by default. 2 takes three to four times as long as 1 and is only slightly closer to the source. Shown for Albedo, Normal and Particle only. |
 | Dependencies | How many assets this Texture depends on. Read-only; shown when there are any. |
 
 **Compression** shows a state: **Not Compressed**, **Queued**, **Encoding**, **Compressed** or **Failed**. Albedo, Normal and Particle Textures are compressed in the background. The other usages stay uncompressed so their pixels are exact. If encoding fails, the Inspector shows the error and **Retry Encoding**.

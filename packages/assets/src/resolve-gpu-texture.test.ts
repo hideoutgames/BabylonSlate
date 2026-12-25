@@ -255,6 +255,8 @@ describe("resolveGpuTexture", () => {
     const resolved = await resolveGpuTexture({
       header: asset,
       readChunk: async (id) => byId[id] ?? null,
+      // The quality `committed` was made with.
+      encodeSettings: { ...DEFAULT_TEXTURE_ENCODE_SETTINGS, quality: 2 },
       editorLod: { enabled: true, quality: 1 },
     });
     expect(resolved?.kind).toBe("ktx2");

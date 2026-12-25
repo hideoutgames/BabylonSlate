@@ -1360,6 +1360,7 @@ export class ProjectService {
 
     const withDocuments = await this.ensureDocuments(document);
     const layouts = await this.loadLayouts();
+    if (document.settings.textures.autoRequeueUncompressed) this.textures.resumePending();
 
     return {
       document: withDocuments,
@@ -1493,8 +1494,8 @@ export class ProjectService {
       extensionAssetTypeTitle: (type) => findExtensionAssetType(this.extensions.getSnapshot().assetTypes, type)?.title,
     });
     this.bindThumbnailWriter();
-    // Opening a project only builds its catalog; bulk texture processing is an
-    // explicit maintenance operation.
+    // Mounting only builds the catalog: `loadCurrentProject` resumes pending encodes, and re-encoding what is
+    // compressed is an explicit maintenance operation.
     registry.setAtlasStatusListener((guids) => {
       this.textures.reconcileInBackground(guids);
     });

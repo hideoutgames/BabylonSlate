@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { deflateSync, crc32 } from "node:zlib";
 import { expect, test, type Browser, type CDPSession, type Page } from "@playwright/test";
 import { seedEngineSettings, waitForThumbnails } from "./feature-test-project";
-import { closeSettings, openAssetFromBrowser, openContentBrowser, selectContentBrowserAssetsFolder } from "./open-test-project";
+import { openAssetFromBrowser, openContentBrowser, selectContentBrowserAssetsFolder } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
 import { acceptUnsavedPlayPrompts } from "./unsaved-play";
 
@@ -485,18 +485,13 @@ test("large project route", async ({ page }, testInfo) => {
   const noise4K = (count: number, name: string, seed: number) => Array.from({ length: count }, (_, index) => ({ name: `${name}${index}.png`, mimeType: "image/png", buffer: noisePng(4096, index + seed) }));
   if (asked("import-4k-folder")) await imports("import-4k-folder", noise4K(24, "Folder4K", 201));
   if (asked("import-textured-model")) await imports("import-textured-model", [{ name: "TexturedModel.glb", mimeType: "model/gltf-binary", buffer: gridGlb(707, noise4K(4, "Embedded", 301).map(({ buffer }) => buffer)) }]);
-  // A project opened with textures still to encode, all asked for at once: the reload leaves these pending.
+  // A project opened with textures still to encode, which the reload leaves pending: it resumes them by itself.
   if (asked("open-encodes")) {
     await imports("pending-textures", noise4K(12, "Pending4K", 401), false);
     await page.reload();
     await homepage();
     await step("open-encodes", async () => {
       const stages = await open();
-      await page.getByTestId("settings-menu").click();
-      await page.getByTestId("project-settings").click();
-      await page.getByTestId("settings-modal-category-textures").click();
-      await page.getByTestId("retry-texture-encoding").click();
-      await closeSettings(page);
       await page.waitForFunction(() => ((globalThis as unknown as RouteHost).__hapticTest!.pendingTextureEncodes!() as string[]).length === 0, undefined, { timeout: LONG_MS });
       return stages;
     });

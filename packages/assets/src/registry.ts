@@ -36,6 +36,7 @@ import {
   reconcileTextureAlignment,
   requeueUncompressedTextures,
   retryTextureEncoding,
+  type RequeueUncompressedOptions,
   type TextureAlignmentOptions,
 } from "./registry-texture-encoding";
 import { commitCompressedTexture, prepareAreaEmission, reconvertHdrEnvironment, setCompressionState } from "./registry-texture-rewrite";
@@ -1027,11 +1028,12 @@ export class AssetRegistry {
    * supersedes the older job (`EncodeQueue.enqueue`), and a guarded request
    * gives way to any job. Resolves false when nothing was requested (including
    * that last case), true when the Texture is queued, running or about to be
-   * committed for this request.
+   * committed for this request. A `background` request waits behind every
+   * other job (`EncodeJob.background`); an aborted `signal` queues nothing.
    */
   retryTextureEncoding(
     guid: string,
-    options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown>; guard?: EncodeJobGuard },
+    options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown>; guard?: EncodeJobGuard; background?: boolean; signal?: AbortSignal },
   ): Promise<boolean> {
     return retryTextureEncoding(this.host, guid, options);
   }
@@ -1039,9 +1041,10 @@ export class AssetRegistry {
   /**
    * Re-queue textures whose `pending` job an earlier session left behind. A
    * Texture the queue already holds a job for is left to it (a remount rescans).
+   * They wait behind every other job, and a failed one is left to the user.
    */
-  requeueUncompressedTextures(): Promise<number> {
-    return requeueUncompressedTextures(this.host);
+  requeueUncompressedTextures(options?: RequeueUncompressedOptions): Promise<number> {
+    return requeueUncompressedTextures(this.host, options);
   }
 
   /** Paths of Scene and Class assets for ProjectDocument reconciliation. */

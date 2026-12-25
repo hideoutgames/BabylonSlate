@@ -27,6 +27,7 @@ import {
 } from "@haptic/ui/components/toggle-group";
 import { cn } from "@haptic/ui/lib/utils";
 import {
+  DEFAULT_TEXTURE_ENCODE_SETTINGS,
   currentAreaEmissionChunk,
   HDR_ENVIRONMENT_FACE_SIZES,
   HDR_SOURCE_CHUNK_ID,
@@ -541,7 +542,7 @@ export function TextureDetails({
       id: "compressionQuality",
       kind: "number",
       label: "Compression Quality",
-      value: typeof payload.compressionQuality === "number" ? payload.compressionQuality : 2,
+      value: typeof payload.compressionQuality === "number" ? payload.compressionQuality : DEFAULT_TEXTURE_ENCODE_SETTINGS.quality,
       onChange: (value) => {
         const { payload: next, shouldRequeue } = applyTextureCompressionQualityChange(payload, value);
         onChange(next, "texture:compressionQuality");

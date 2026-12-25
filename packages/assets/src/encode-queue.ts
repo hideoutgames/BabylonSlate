@@ -38,6 +38,8 @@ export interface EncodeJob {
   /** Usage the job encodes for, which an unsaved Details edit may override. */
   usage?: string;
   guard?: EncodeJobGuard;
+  /** Work nobody waits for (Textures an earlier session left pending): it starts after every other waiting job. */
+  background?: boolean;
   /**
    * What the job's encode may take (`textureEncodeCost`); without it the job counts as nothing against the queue's
    * budgets and has the queue's own timeout.
@@ -183,7 +185,7 @@ function sameEncodeRequest(existing: EncodeJob, next: EncodeJob): boolean {
 
 /**
  * Main-thread encode scheduler: up to `concurrency` jobs at a time within a
- * memory budget, started in the order they were queued, pauseable for Preview / background, recycles
+ * memory budget, started in the order they were queued (`background` ones last), pauseable for Preview / background, recycles
  * after N jobs (engineplan §3.5). Results are committed as they finish.
  */
 export class EncodeQueue {
@@ -303,13 +305,30 @@ export class EncodeQueue {
     let outcome: EncodeEnqueueOutcome = "queued";
     if (existing) {
       if (next.guard) return "yielded";
-      if (sameEncodeRequest(existing, next)) return "duplicate";
+      if (sameEncodeRequest(existing, next)) {
+        const waiting = this.queue.indexOf(existing);
+        if (existing.background && !next.background && waiting >= 0) {
+          // Asked for now: it waits with the others no longer.
+          this.queue.splice(waiting, 1);
+          existing.background = false;
+          this.addWaiting(existing);
+        }
+        return "duplicate";
+      }
       this.supersede(existing);
       outcome = "replaced";
     }
-    this.queue.push(next);
+    this.addWaiting(next);
     this.pump();
     return outcome;
+  }
+
+  /** Puts a job last, but before the `background` ones unless it is one. */
+  private addWaiting(job: EncodeJob | DerivedJob): void {
+    const isBackground = (waiting: EncodeJob | DerivedJob) => "assetGuid" in waiting && waiting.background === true;
+    const first = isBackground(job) ? -1 : this.queue.findIndex(isBackground);
+    if (first < 0) this.queue.push(job);
+    else this.queue.splice(first, 0, job);
   }
 
   /** The job an asset's request would meet: waiting, encoding, or (if asked) reporting. */
@@ -361,7 +380,7 @@ export class EncodeQueue {
       } };
       if (signal?.aborted) { cancel(); return; }
       signal?.addEventListener("abort", cancel, { once: true });
-      this.queue.push(job);
+      this.addWaiting(job);
       this.pump();
     });
   }

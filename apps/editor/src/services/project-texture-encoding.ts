@@ -37,7 +37,7 @@ const MIB = 1024 * 1024;
 
 /**
  * Textures encoded at once, and the memory they may hold together. Each takes a core for seconds (a 2048 px one about
- * 15 s on a fast desktop) and about 150 MB, so a desktop gives them half its cores and leaves the rest to the editor, a
+ * 4 s on a fast desktop, or 15 s at Compression Quality 2) and about 150 MB, so a desktop gives them half its cores and leaves the rest to the editor, a
  * computer with little memory runs two of that size (or more small ones), and a phone or tablet one: iOS ends a page
  * that takes that much. Sources are read and decoded within `decodeBudget`, which one 4K image fills.
  */
@@ -51,6 +51,9 @@ function textureEncodeLimits(): { concurrency: number; memoryBudget: number; dec
     decodeBudget,
   };
 }
+
+/** After a project opens, before the Textures an earlier session left pending encode: its Scene loads first. */
+export const RESUME_PENDING_DELAY_MS = 5_000;
 
 /** What the texture pipeline reads from the project session that owns it. */
 export interface TextureEncodingHost {
@@ -87,6 +90,8 @@ export class ProjectTextureEncoding {
    */
   private readonly textureStateWrites = new Set<Promise<unknown>>();
   private readonly emissionJobs = new Set<AbortController>();
+  /** Ends the wait and the pass that resume the open project's pending Textures. */
+  private resuming: AbortController | null = null;
   private readonly processAreaEmission: AreaEmissionProcessor;
   private workerEncode: WorkerEncode | null = null;
   private encodeQueuePauseUnsubscribe: (() => void) | null = null;
@@ -261,6 +266,7 @@ export class ProjectTextureEncoding {
   /** Release provider-lifetime resources. */
   dispose(): void {
     this.cancelEmissionJobs();
+    this.resuming?.abort();
     this.encodeQueuePauseUnsubscribe?.();
     this.encodeQueuePauseUnsubscribe = null;
     this.workerEncode?.dispose();
@@ -270,9 +276,10 @@ export class ProjectTextureEncoding {
   /**
    * Close Project, first step: queued encodes belong to this project's
    * registry, and none may commit into the next one. Their Textures stay
-   * pending for Retry Encoding.
+   * pending, and encode when the project opens again (`resumePending`).
    */
   dropQueued(): void {
+    this.resuming?.abort();
     this.queue.clear();
     // The dropped encode ends its own mark when it settles; none is shown meanwhile.
     this.encodingJobs.clear();
@@ -395,6 +402,45 @@ export class ProjectTextureEncoding {
       // A metadata refresh failure must not overwrite a successfully committed encode with encode_failed.
       if (session === host.sourceSession()) this.emitTextureEncodeDiagnostic(guid, error);
       return null;
+    }
+  }
+
+  /**
+   * The project just opened: soon, encodes the Textures an earlier session
+   * left pending, behind anything asked for meanwhile. A failed one waits for
+   * Retry Encoding. Nothing pending writes nothing. Under source control they
+   * stay pending, as nothing there changes a shared Texture unasked. Close
+   * Project, another load and `dispose` end it.
+   */
+  resumePending(): void {
+    this.resuming?.abort();
+    if (this.sourceControlEnabled) return;
+    const controller = this.resuming = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      this.requeuePending(signal).catch((error: unknown) => {
+        if (!signal.aborted) this.host.pushDiagnostic(`Pending Textures could not be queued: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    }, RESUME_PENDING_DELAY_MS);
+    signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  }
+
+  private async requeuePending(signal: AbortSignal): Promise<void> {
+    const { host } = this;
+    // A Texture whose source cannot be read is marked failed, so the pass is a write like any other.
+    while (!signal.aborted) {
+      await host.writeAdmission.whenUnlocked();
+      if (signal.aborted || this.sourceControlEnabled) return;
+      try {
+        await this.trackTextureStateWrite(host.writeAdmission.run(async () => {
+          await host.encodeRegistry()?.requeueUncompressedTextures({ signal, skip: (path) => isPluginDocumentReadOnly(host.plugins(), path) });
+        }));
+        return;
+      } catch (error) {
+        // A lock that still waits for running writes refuses too: it is tried again once that lock is over.
+        if (!isProjectWritesLocked(error)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
     }
   }
 
