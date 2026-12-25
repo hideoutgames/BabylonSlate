@@ -1,6 +1,7 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import { givePixelArtMipLevels } from "./pixel-art-texture-levels";
 
 /**
  * Nearest Texture Filtering (`nearestTextureFiltering` of the project's 2D settings): every texture a Material samples
@@ -16,8 +17,10 @@ import { Constants } from "@babylonjs/core/Engines/constants";
  * samples nearest, by this switch or by its own Filter, takes its nearest mip level as well. Texels stay hard, but a
  * surface far away is drawn from a level whose texels are about a game pixel wide instead of from the full image, one
  * arbitrary texel a sample, which is the largest source of shimmer in a 3D picture. A texture loaded without mip
- * levels (a Texture Sample's Filter Nearest) gets them generated then and keeps them; compressed textures, which
- * cannot be given any, sample as before. Sprites, tiles and 2D images are not tracked and stay as they are.
+ * levels (a Texture Sample's Filter Nearest) is given them then and keeps them, a cut-out's so that its shapes keep
+ * their share of the image (`pixel-art-texture-levels.ts`); a block-compressed texture takes the levels it was
+ * imported with, and without any samples as before, as none can be generated for it. Sprites, tiles and 2D images are
+ * not tracked and stay as they are.
  */
 interface EngineNearestTextures {
   enabled: boolean;
@@ -51,10 +54,12 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
   const internal = texture.getInternalTexture();
   if (!internal) return;
   let mode = state.enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own;
-  if (state.pixelArt.size && mode === Constants.TEXTURE_NEAREST_SAMPLINGMODE && !internal._compression) {
-    mode = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
-    // Loaded without mip levels: this generates them with the new filter.
-    if (!internal.useMipMaps) engine.updateTextureSamplingMode(mode, internal, true);
+  if (state.pixelArt.size && mode === Constants.TEXTURE_NEAREST_SAMPLINGMODE) {
+    // Loaded without mip levels: given here, before the filter that reads them is set. Babylon's own sampling update
+    // generates them only for the modes that blend two levels, and a filter that asks for levels a texture lacks
+    // samples black.
+    if (!internal.useMipMaps && givePixelArtMipLevels(engine, internal)) internal.generateMipMaps = true;
+    if (internal.useMipMaps) mode = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
   }
   if (texture.samplingMode !== mode) texture.updateSamplingMode(mode);
 }

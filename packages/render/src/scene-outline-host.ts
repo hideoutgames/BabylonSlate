@@ -261,7 +261,9 @@ export class SceneOutlineHost {
     // Settings updates replace the resolved CEL and Pixel Art objects; they never mutate them.
     if (mode === this.settingsMode && cel === this.settingsCel && pixelArt === this.settingsPixelArt) return;
     const global = globalOutline(this.scene);
-    const key = global ? `${global.width}|${global.color.join(",")}|${global.surfaceTint ?? 0}|${global.distanceFade?.start}|${global.distanceFade?.end}` : "";
+    // Never the empty key the host starts with: its first settings publish what it holds, which asks an editor view
+    // for its first frame.
+    const key = global ? `${global.width}|${global.color.join(",")}|${global.surfaceTint ?? 0}|${global.distanceFade?.start}|${global.distanceFade?.end}` : "none";
     if (key !== this.settingsKey) {
       this.sync();
       this.settingsKey = key;
