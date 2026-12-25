@@ -10,7 +10,7 @@ function setter(id: string, title: string, inputs: GraphPin[], request: (ctx: Co
 }
 function setting(id: string, title: string, type: string, path: string[]): NodeDefinition {
   return setter(id, title, [input("settings", "Settings", structRef(`engine:${type}`))], (ctx) => {
-    const settings = type === "CelShading" ? `((s) => ({ ...s, ...(s?.outlineColor === undefined ? {} : { outlineColor: Array.isArray(s.outlineColor) ? s.outlineColor : [s.outlineColor.x, s.outlineColor.y, s.outlineColor.z] }) }))(${ctx.input("settings")})` : ctx.input("settings");
+    const settings = type === "CelShading" || type === "PixelArt" ? `((s) => ({ ...s, ...(s?.outlineColor === undefined ? {} : { outlineColor: Array.isArray(s.outlineColor) ? s.outlineColor : [s.outlineColor.x, s.outlineColor.y, s.outlineColor.z] }) }))(${ctx.input("settings")})` : ctx.input("settings");
     const body = path.reduceRight((value, key) => `{ ${key}: ${value} }`, settings);
     return `{ kind: "patch", render: ${body} }`;
   });
@@ -18,7 +18,7 @@ function setting(id: string, title: string, type: string, path: string[]): NodeD
 /** RGB tuple of a graph Color, reading the color once. */
 const rgbTuple = (color: string) => `((c) => [c.x, c.y, c.z])(${color})`;
 /** Core serializes RGB tuples; graph Color fields use the native x/y/z/w value. */
-const graphSnapshot = (expression: string) => `((s) => { if (!s) return s; const value = (v) => !v ? v : ({ ...v, render: { ...v.render, cel: { ...v.render.cel, outlineColor: ((c) => ({ x: c?.[0] ?? 0.03, y: c?.[1] ?? 0.03, z: c?.[2] ?? 0.03, w: 1 }))(v.render.cel?.outlineColor) } } }); return { ...s, requested: value(s.requested), effective: value(s.effective) }; })(${expression})`;
+const graphSnapshot = (expression: string) => `((s) => { if (!s) return s; const color = (c) => ({ x: c?.[0] ?? 0.03, y: c?.[1] ?? 0.03, z: c?.[2] ?? 0.03, w: 1 }); const value = (v) => !v ? v : ({ ...v, render: { ...v.render, cel: { ...v.render.cel, outlineColor: color(v.render.cel?.outlineColor) }, pixelArt: { ...v.render.pixelArt, outlineColor: color(v.render.pixelArt?.outlineColor) } } }); return { ...s, requested: value(s.requested), effective: value(s.effective) }; })(${expression})`;
 export const scalabilityNodes: NodeDefinition[] = [
   { id: "scalability.getEffective", title: "Get Effective Scalability", category: "scalability", pure: true,
     pins: () => [pin("settings", "Settings", "out", structRef("engine:ScalabilitySnapshot")), pin("ready", "Ready", "out", BOOL),
@@ -65,6 +65,12 @@ export const scalabilityNodes: NodeDefinition[] = [
   setter("setCelOutlines", "Set CEL Outlines",
     [input("enabled", "Enabled", BOOL, true), input("color", "Color", COLOR, { x: 0.03, y: 0.03, z: 0.03, w: 1 }), input("width", "Width", FLOAT, 1)],
     (ctx) => `{ kind: "patch", render: { cel: { outlinesEnabled: ${ctx.input("enabled")}, outlineColor: ${rgbTuple(ctx.input("color"))}, outlineWidth: ${ctx.input("width")} } } }`),
+  setting("setPixelArt", "Set Pixel Art", "PixelArt", ["pixelArt"]),
+  setter("setPixelArtEnabled", "Set Pixel Art Enabled",
+    [input("enabled", "Enabled", BOOL, true)], (ctx) => `{ kind: "patch", render: { pixelArt: { enabled: ${ctx.input("enabled")} } } }`),
+  setter("setPixelArtOutlines", "Set Pixel Art Outlines",
+    [input("enabled", "Enabled", BOOL, true), input("color", "Color", COLOR, { x: 0.03, y: 0.03, z: 0.03, w: 1 }), input("width", "Width", INT, 1)],
+    (ctx) => `{ kind: "patch", render: { pixelArt: { outlinesEnabled: ${ctx.input("enabled")}, outlineColor: ${rgbTuple(ctx.input("color"))}, outlineWidth: ${ctx.input("width")} } } }`),
   setting("setEnvironmentLighting", "Set Environment Lighting", "EnvironmentLighting", ["environmentLighting"]),
   setter("reset", "Reset Scalability to Defaults", [], () => `{ kind: "reset" }`),
   { id: "flow.event.scalabilityChanged", title: "Event On Scalability Changed", category: "scalability", pure: true,

@@ -712,6 +712,9 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setRenderingEffects`](class/set-rendering-effects.md)`(settings: RenderEffects)` | `ScalabilityResult` | Sets the color pipeline, tone mapping, exposure, bloom and vignette. Anti-aliasing is set with Set Anti-Aliasing Method and Set Anti-Aliasing Quality. |
 | [`setCelShading`](class/set-cel-shading.md)`(settings: CelShading)` | `ScalabilityResult` | Changes CEL banding, specular highlights, light mixing and outlines. |
 | [`setCelOutlines`](class/set-cel-outlines.md)`(enabled?: Bool, color?: Color, width?: Float)` | `ScalabilityResult` | Turns global CEL outlines on or off and sets their color and width. |
+| [`setPixelArt`](class/set-pixel-art.md)`(settings: PixelArt)` | `ScalabilityResult` | Changes whether the world draws as Pixel Art, the picture's height and its outlines. |
+| [`setPixelArtEnabled`](class/set-pixel-art-enabled.md)`(enabled?: Bool)` | `ScalabilityResult` | Turns drawing the world as Pixel Art on or off for the current session. |
+| [`setPixelArtOutlines`](class/set-pixel-art-outlines.md)`(enabled?: Bool, color?: Color, width?: Int)` | `ScalabilityResult` | Turns Pixel Art's outlines on or off and sets their color and width in game pixels. |
 | [`setEnvironmentLighting`](class/set-environment-lighting.md)`(settings: EnvironmentLighting)` | `ScalabilityResult` | Changes image-based lighting: whether it is on, its intensity, rotation and CEL strength. |
 | [`resetScalabilityToDefaults`](class/reset-scalability-to-defaults.md)`()` | `ScalabilityResult` | Clears all temporary quality and rendering changes made during this session, so the game returns to the values it started with. |
 

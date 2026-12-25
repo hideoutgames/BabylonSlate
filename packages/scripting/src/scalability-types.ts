@@ -1,4 +1,4 @@
-import { ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, DEFAULT_ANTI_ALIASING_METHOD, DEFAULT_RENDER_PROJECT_SETTINGS, DEFAULT_SHADOW_SETTINGS, normalizeCelShadingSettings, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES } from "@haptic/core";
+import { ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, DEFAULT_ANTI_ALIASING_METHOD, DEFAULT_RENDER_PROJECT_SETTINGS, DEFAULT_SHADOW_SETTINGS, normalizeCelShadingSettings, normalizePixelArtSettings, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES } from "@haptic/core";
 import type { EngineEnum, EngineStructDefinition, EngineStructField } from "./engine-types";
 
 const enumeration = (name: string, members: string[]): EngineEnum => ({
@@ -29,7 +29,8 @@ const choice = (name: string, type: string, value: string) => field(name, "enum"
 const structure = (name: string, type: string) => field(name, "struct", undefined, type);
 const define = (name: string, fields: EngineStructField[]): EngineStructDefinition => ({ id: `engine:${name}`, name: name.replace(/([a-z])([A-Z])/g, "$1 $2"), fields });
 /** Quality structs default to the Medium tier. */
-const medium = RENDER_QUALITY_PROFILES.medium, shadows = DEFAULT_SHADOW_SETTINGS, cel = normalizeCelShadingSettings(undefined);
+const medium = RENDER_QUALITY_PROFILES.medium, shadows = DEFAULT_SHADOW_SETTINGS, cel = normalizeCelShadingSettings(undefined),
+  pixelArt = normalizePixelArtSettings(undefined);
 const shadowQualityFields = [bool("enabled", shadows.enabled), number("distance", shadows.distance),
   number("mapSize", shadows.mapSize), number("firstCascadeScale", shadows.firstCascadeScale), number("cascades", shadows.cascades),
   choice("filterQuality", "ShadowFilterQuality", shadows.filterQuality), choice("localLightMode", "LightBudgetMode", shadows.localLightMode),
@@ -42,7 +43,7 @@ const shadowAppearanceFields = [choice("filter", "ShadowFilter", shadows.filter)
 /** Stable built-in types use the same property keys as runtime readback. */
 export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
   define("ScalabilityResult", [number("revision", 0), choice("status", "ScalabilityStatus", "rebuildPending"), field("message", "string", "")]),
-  define("ResolutionQuality", [number("scale", medium.resolution.scale)]),
+  define("ResolutionQuality", [number("scale", medium.resolution.scale), number("pixelArtSamples", medium.resolution.pixelArtSamples)]),
   define("TextureQuality", [number("lodBias", medium.textures.lodBias), number("anisotropy", medium.textures.anisotropy),
     number("byteBudget", medium.textures.byteBudget)]),
   define("GeometryQuality", [bool("autoLod", medium.geometry.autoLod), number("lodDistanceScale", medium.geometry.lodDistanceScale),
@@ -66,6 +67,10 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
     number("specularStrength", 0.2), number("specularSize", 0.2), number("lightColorInfluence", 1), choice("lightMixing", "CelLightMixing", "strongest"),
     bool("outlinesEnabled", true), field("outlineColor", "color", { x: 0.03, y: 0.03, z: 0.03, w: 1 }), number("outlineWidth", cel.outlineWidth),
     bool("outlineDistanceFadeEnabled", false), number("outlineFadeStart", cel.outlineFadeStart), number("outlineFadeEnd", cel.outlineFadeEnd)]),
+  define("PixelArt", [bool("enabled", pixelArt.enabled), number("height", pixelArt.height), bool("outlinesEnabled", pixelArt.outlinesEnabled),
+    field("outlineColor", "color", { x: 0.03, y: 0.03, z: 0.03, w: 1 }), number("outlineWidth", pixelArt.outlineWidth),
+    number("outlineSurfaceTint", pixelArt.outlineSurfaceTint), bool("outlineDistanceFadeEnabled", pixelArt.outlineDistanceFadeEnabled),
+    number("outlineFadeStart", pixelArt.outlineFadeStart), number("outlineFadeEnd", pixelArt.outlineFadeEnd)]),
   define("EnvironmentLighting", [bool("enabled", true), number("intensity", 1), number("rotationYDegrees", 0), number("celStrength", 0)]),
   define("BloomSettings", [bool("enabled", false), number("threshold", 0.9), number("weight", 0.15), number("kernel", 64), number("scale", 0.5)]),
   define("VignetteSettings", [bool("enabled", false), number("weight", 1.5)]),
@@ -76,7 +81,7 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
     structure("geometry", "GeometryQuality"), structure("water", "WaterQuality"), structure("lighting", "LightingQuality"),
     structure("postprocessing", "PostProcessingQuality")]),
   define("RenderSettings", [choice("mode", "RenderMode", "pbr"),
-    structure("quality", "RenderingQuality"), structure("shadows", "ShadowSettings"), structure("cel", "CelShading"), structure("effects", "RenderEffects"),
+    structure("quality", "RenderingQuality"), structure("shadows", "ShadowSettings"), structure("cel", "CelShading"), structure("pixelArt", "PixelArt"), structure("effects", "RenderEffects"),
     structure("environmentLighting", "EnvironmentLighting"), structure("antiAliasing", "AntiAliasingSettings"),
     bool("occlusionCulling", DEFAULT_RENDER_PROJECT_SETTINGS.occlusionCulling !== false),
     bool("customResolution", false), number("width", 1920), number("height", 1080), bool("blackBars", false)]),
