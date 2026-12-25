@@ -6,6 +6,7 @@ import { liveHeapMegabytes, writeHeapSnapshot } from "./live-heap";
 import type { SerializedScene } from "../packages/core/src/index.ts";
 import { FEATURE_TEST_PROFILE_VIEWS } from "../apps/editor/src/lib/feature-test/layout";
 import { glLiveObjects, installGlMemoryLedger, readGlMemoryLedger } from "./gl-memory-ledger";
+import { replayFrames } from "./gl-frame-replay";
 import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
 import { distribution, graphicsAdapter } from "./play-performance-fixture";
 import { setPreviewScene } from "./preview-parity";
@@ -92,9 +93,14 @@ import {
  *      HAPTIC_PERF_VIEWS (comma list of the Feature Test Check's Profile views, light|heavy|mirror, all in the main
  *      scene, or own for the camera any scene starts with: Play holds each in turn with `possess` instead of sampling the camera tour, and each view reports its GL pass structure and, with
  *      HAPTIC_PERF_GPU_PASSES=1, its GPU time per stage and pass from timer queries, `gpuprobe timers`),
- *      HAPTIC_PERF_VARIANTS (with HAPTIC_PERF_VIEWS: a JSON list of `{ label, commands?, restore?, hooks?, restoreHooks? }`;
- *      `hooks` name boolean Play test hooks to call, such as `{ "unshareMirrorWork": true }`; each view measures its
+ *      HAPTIC_PERF_VARIANTS (with HAPTIC_PERF_VIEWS: a JSON list of `{ label, commands?, restore?, hooks?, restoreHooks?, page?, restorePage? }`;
+ *      `page` is the body of a page function given `scene` (the played world's), `hooks` (`__hapticPlayTest`) and `effects`
+ *      (a patch over the render effects in use), such as `effects({ bloom: { enabled: false } })`; it may return a value
+ *      for the step's `page`; `hooks` name boolean Play test hooks to call, such as `{ "unshareMirrorWork": true }`; each view measures its
  *      baseline, then each variant followed by its restore and the baseline again, A B A C A),
+ *      HAPTIC_PERF_SIGNATURE=0 (held views leave out their GL pass structure, to shorten a long list of variants),
+ *      HAPTIC_PERF_REPLAY=frame|targets (each held view's GPU time per frame from replaying its recorded WebGL calls, and per
+ *      target drawn into: `gl-frame-replay.ts`; run it with HAPTIC_PERF_COMMANDS="holdframes off"),
  *      HAPTIC_PERF_HOLD_MS (default 3000: each held view's measured window; it reports its animation frames' rate,
  *      `averageFps`, beside `drawnFps`, and the view's attempted, drawn and held frames, `view`),
  *      HAPTIC_PERF_MEMORY=1 (with HAPTIC_PERF_OUT: a memory timeline beside the report, `<out>.memory.json`: what the page
@@ -192,9 +198,14 @@ type ProfileViewName = keyof typeof FEATURE_TEST_PROFILE_VIEWS | "own";
 const VIEWS = (process.env.HAPTIC_PERF_VIEWS ?? "").split(",").map((view) => view.trim())
   .filter((view): view is ProfileViewName => view === "own" || view in FEATURE_TEST_PROFILE_VIEWS);
 const GPU_PASSES = process.env.HAPTIC_PERF_GPU_PASSES === "1";
+/** Off: a held view leaves out its GL pass structure (`gpuprobe on`), about a third of a step's time in a long list of variants. */
+const SIGNATURE = process.env.HAPTIC_PERF_SIGNATURE !== "0";
+/** Each held view also replays its recorded frames (`gl-frame-replay.ts`): `frame` the whole frame, `targets` each target too. */
+const REPLAY = process.env.HAPTIC_PERF_REPLAY === "frame" || process.env.HAPTIC_PERF_REPLAY === "targets" ? process.env.HAPTIC_PERF_REPLAY : null;
 const HOLD_MS = number("HAPTIC_PERF_HOLD_MS", 3_000, 1_000);
 type Variant = {
   label: string; commands?: string[]; restore?: string[]; hooks?: Record<string, boolean>; restoreHooks?: Record<string, boolean>;
+  page?: string; restorePage?: string;
 };
 const VARIANTS = JSON.parse(process.env.HAPTIC_PERF_VARIANTS ?? "[]") as Variant[];
 if (DEVICE) test.use({ viewport: { width: Number(DEVICE[1]), height: Number(DEVICE[2]) }, deviceScaleFactor: Number(DEVICE[3]) });
@@ -255,6 +266,31 @@ async function callHooks(page: Page, hooks: Record<string, boolean> | undefined)
     const host = (globalThis as unknown as { __hapticPlayTest: Record<string, (value: boolean) => void> }).__hapticPlayTest;
     for (const [name, value] of entries) host[name]!(value);
   }, Object.entries(hooks));
+}
+
+/**
+ * Runs a variant's own page code (`Variant.page`) and returns what it returns: for what no console command switches,
+ * such as one post effect of the project's or the meshes of one kind.
+ */
+async function runVariantCode(page: Page, body: string | undefined): Promise<unknown> {
+  if (!body) return undefined;
+  return page.evaluate(async (source) => {
+    type Render = { effects: Record<string, unknown> } & Record<string, unknown>;
+    type Hooks = {
+      measuredScene(): unknown; setRenderSettings(settings: Render): void;
+      scalability(): { effective: { render: Render } } | undefined;
+    };
+    const hooks = (globalThis as unknown as { __hapticPlayTest: Hooks }).__hapticPlayTest;
+    const effects = (patch: Record<string, Record<string, unknown> | string | number>) => {
+      const render = hooks.scalability()?.effective.render;
+      if (!render) throw new Error("No render settings yet: run a quality command first.");
+      const merged = Object.fromEntries(Object.entries(patch).map(([name, value]) =>
+        [name, typeof value === "object" ? { ...(render.effects[name] as object), ...value } : value]));
+      hooks.setRenderSettings({ ...render, effects: { ...render.effects, ...merged } });
+    };
+    const run = new Function("scene", "hooks", "effects", `return (async () => { ${source} })();`) as (...args: unknown[]) => Promise<unknown>;
+    return run(hooks.measuredScene(), hooks, effects);
+  }, body);
 }
 
 /** Snapshot verification stored before the editor boots (`snapshot-verification-setting.ts`), so every Play session starts with it. */
@@ -848,27 +884,30 @@ async function measureHeld(page: Page) {
   await waitForViewDrawing(page);
   await page.waitForTimeout(SETTLE_MS);
   const window = await samplePlay(page, HOLD_MS);
-  await runConsoleCommand(page, "gpuprobe on");
-  await page.waitForTimeout(1_000);
-  const reading = (await gpuProbeReading(page)) as (GpuProbeReading & { shadows?: unknown }) | null;
+  if (SIGNATURE) {
+    await runConsoleCommand(page, "gpuprobe on");
+    await page.waitForTimeout(1_000);
+  }
+  const reading = SIGNATURE ? (await gpuProbeReading(page)) as (GpuProbeReading & { shadows?: unknown }) | null : null;
   const signature = reading?.signature ?? null;
   // The shadow maps' work per frame over the probe's second: maps held, redrawn and redrawing every frame, tiles, texels.
   const shadows = reading?.shadows ?? null;
-  await runConsoleCommand(page, "gpuprobe off");
+  if (SIGNATURE) await runConsoleCommand(page, "gpuprobe off");
   const timers = GPU_PASSES ? [await probeRun(page, "timers"), await probeRun(page, "timers")] : null;
   const burst = GPU_PASSES ? await probeRun(page, "burst") : null;
   // A frame alone on the GPU, by stage, beside a fixed synthetic load: a GPU that clocked down for a light frame runs that slower too.
   const serial = GPU_PASSES ? await probeRun(page, "serial") : null;
   // The session's first draws so far (cumulative): consecutive steps' difference is what a step's commands first drew.
   const firstDraws = await page.evaluate(() => ((globalThis as unknown as PlayHost).__hapticPlayTest?.rendering()?.firstDraws ?? null) as unknown);
+  const replay = REPLAY ? await replayFrames(page, { rounds: 7, targets: REPLAY === "targets" }) : null;
   // Counted after the timed window and probes: the wrappers cost the frame.
   const glCalls = await glCallsPerFrame(page, 1_000);
   return {
     glCalls,
-    averageFps: window.averageFps, drawnFps: window.drawnFps, view: window.view, frameCpu: window.frameCpu.medianMs, frameDraws: window.frameDraws, drawsPerPass: window.drawsPerPass,
+    averageFps: window.averageFps, drawnFps: window.drawnFps, view: window.view, frameCpu: window.frameCpu.medianMs, frameGpu: window.frameGpu.medianMs, frameDraws: window.frameDraws, drawsPerPass: window.drawsPerPass,
     cpuMsPerPass: window.cpuMsPerPass,
     width: window.rendering.width, height: window.rendering.height, settings: window.rendering.settings, signature, shadows,
-    occlusion: window.rendering.occlusion, firstDraws, timers, burst, serial,
+    occlusion: window.rendering.occlusion, firstDraws, timers, burst, serial, replay,
   };
 }
 
@@ -916,10 +955,14 @@ async function measureViews(page: Page) {
     for (const variant of VARIANTS) {
       for (const command of variant.commands ?? []) await runConsoleCommand(page, command);
       await callHooks(page, variant.hooks);
-      steps.push({ label: variant.label, ...await measureHeld(page) });
+      const returned = await runVariantCode(page, variant.page);
+      steps.push({ label: variant.label, ...(returned === undefined ? {} : { page: returned }), ...await measureHeld(page) });
       for (const command of variant.restore ?? []) await runConsoleCommand(page, command);
       await callHooks(page, variant.restoreHooks);
+      await runVariantCode(page, variant.restorePage);
       steps.push({ label: "baseline", ...await measureHeld(page) });
+      // A long list of variants that ends early keeps the steps it measured.
+      if (process.env.HAPTIC_PERF_OUT) writeFileSync(`${process.env.HAPTIC_PERF_OUT}.partial.json`, JSON.stringify({ views: { ...results, [view]: steps } }, null, 2));
     }
     results[view] = steps;
   }
@@ -1011,7 +1054,8 @@ async function turnOnLargeWorldRendering(page: Page): Promise<void> {
   await expect(page.getByRole("dialog", { name: "Project Settings" })).toBeHidden();
 }
 test("FeatureTest performance route", async ({ page }, testInfo) => {
-  test.setTimeout(20 * 60_000 + (SCENES.length + WORKLOADS.length) * PLAYS * (SAMPLES * SAMPLE_MS * 2 + WARMUP_MS + SETTLE_MS + 5 * 60_000));
+  test.setTimeout(20 * 60_000 + (SCENES.length + WORKLOADS.length) * PLAYS * (SAMPLES * SAMPLE_MS * 2 + WARMUP_MS + SETTLE_MS + 5 * 60_000 +
+    VIEWS.length * VARIANTS.length * 2 * (SETTLE_MS + HOLD_MS + 30_000)));
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   // A failed load reports itself on the console, not as a page error: keep the last ones for the failure message.
