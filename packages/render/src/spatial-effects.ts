@@ -32,7 +32,6 @@ import {
 } from "./ambient-occlusion-shader";
 import { spatialComposeShader, type SpatialComposeTerms } from "./spatial-compose-shader";
 import { retireOwnedEffect } from "./owned-effect-retirement";
-import { beginManagedRenderAllocation } from "./managed-render-resources";
 import { geometryRepeat } from "./world-debug";
 import { bindFogVolumes, hasFogVolumes, selectFogVolumes } from "./fog-volumes";
 import type { EffectCompileFailure } from "./effect-compile-failure";
@@ -157,9 +156,9 @@ export function bindSceneDepthTerms(effect: Effect, camera: Camera): void {
   effect.setFloat4(OCCLUSION_DEPTH_UNIFORM, terms[0], terms[1], terms[2], terms[3]);
 }
 
-/** Reserve MRTs, color/depth and effect targets before any native allocation.
+/** The bytes of the plan's MRTs, color/depth and effect targets, reserved before any native allocation.
  * Scaled targets use rounded dimensions, just like their allocation recipes. */
-export function reserveSpatialEffects(
+export function spatialEffectsBytes(
   scene: Scene,
   plan: SceneEffectsPlan,
   width: number,
@@ -172,7 +171,9 @@ export function reserveSpatialEffects(
   composedElsewhere = false,
   /** The geometry pass starts from the scene's depth (`geometryStartsFromSceneDepth`): no normals for occlusion. */
   seeded = false,
-) {
+  /** The chain draws into its own scene colour and depth; an authored stack before it holds (and reserved) its own. */
+  ownsScene = true,
+): number {
   const pixels = width * height;
   const quality =
     resolveSceneRenderingQuality(scene).postprocessing.resolutionScale;
@@ -181,7 +182,7 @@ export function reserveSpatialEffects(
     Math.max(1, Math.round(height * Math.max(0.25, scale * quality))) *
     pixelBytes;
   // The graph's scene color/depth and geometry Z with its view depth.
-  let bytes = pixels * (sceneDepth ? 12 : 20);
+  let bytes = pixels * ((ownsScene ? 12 : 0) + (sceneDepth ? 0 : 8));
   // Multisampled scene colour (at most half-float) and depth32 store every sample.
   if (sceneSamples > 1) bytes += pixels * sceneSamples * (8 + 4);
   // Reflections and occlusion share the encoded world-normal attachment.
@@ -201,7 +202,7 @@ export function reserveSpatialEffects(
   // The geometry repeat's scratch targets (`worlddebug geometryonce off`): its depth32, view depth (at most float, with
   // the caster mark) and the normal and reflectivity attachments the real pass has.
   if (geometryRepeat(scene) !== "none") bytes += pixels * (4 + 8 + (occlusionNormals || plan.reflections ? 4 : 0) + (plan.reflections ? 4 : 0));
-  return beginManagedRenderAllocation(scene.getEngine(), bytes);
+  return bytes;
 }
 
 /**

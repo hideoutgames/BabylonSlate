@@ -435,6 +435,10 @@ export class SpatialEffectsGraph {
     return Promise.all([...this.tasks.map((task) => task.whenReleased()), this.screenShadows?.whenReleased(),
       this.seedRetirement?.released]).then(() => {});
   }
+  /** The graph has freed the targets (cleared or disposed): their room is the replacement's. */
+  releaseTargets(): void {
+    this.lease.release();
+  }
   releaseAfterGraphDisposal(): Promise<void> {
     if (!this.disposed)
       throw new Error(

@@ -93,13 +93,18 @@ uniform vec3 activeGroups;
 uniform vec3 tileReach;
 uniform vec4 strokeAreas[${SHARED_OUTLINE_GROUPS.length}];
 ${SHARED_OUTLINE_GROUPS.map((group) => `uniform sampler2D ${group}Mask;`).join("\n")}
-// Whether the mask holds more than one identity, or one and none, in the block at \`first\` and \`reach\` around it.
+vec3 outlineTexelOff(sampler2D mask, ivec2 at, vec3 own) { return abs(texelFetch(mask, clamp(at, ivec2(0), ivec2(screenSize) - 1), 0).rgb - own); }
+// Whether the mask holds more than one identity, or one and none, in the block at \`first\` and \`reach\` around it. The
+// reads of a row stand written out and are judged together: a read that a loop or a test waits for alone holds the GPU
+// for its whole latency, and a block inside one shape needs every read.
 float outlineTileMark(sampler2D mask, ivec2 first, int reach) {
-  ivec2 last = ivec2(screenSize) - 1;
-  vec3 own = texelFetch(mask, clamp(first, ivec2(0), last), 0).rgb;
-  for (int y = -reach; y < ${SHARED_OUTLINE_TILE} + reach; ++y)
-    for (int x = -reach; x < ${SHARED_OUTLINE_TILE} + reach; ++x)
-      if (texelFetch(mask, clamp(first + ivec2(x, y), ivec2(0), last), 0).rgb != own) return 1.0;
+  vec3 own = texelFetch(mask, clamp(first, ivec2(0), ivec2(screenSize) - 1), 0).rgb;
+  for (int y = -reach; y < ${SHARED_OUTLINE_TILE} + reach; ++y) {
+    vec3 off = ${Array.from({ length: SHARED_OUTLINE_TILE + 2 }, (_, column) => `outlineTexelOff(mask, first + ivec2(${column - 1}, y), own)`).join("\n      + ")};
+    for (int x = 2; x <= reach; ++x)
+      off += outlineTexelOff(mask, first + ivec2(-x, y), own) + outlineTexelOff(mask, first + ivec2(${SHARED_OUTLINE_TILE - 1} + x, y), own);
+    if (off != vec3(0.0)) return 1.0;
+  }
   return 0.0;
 }
 void main(void) {

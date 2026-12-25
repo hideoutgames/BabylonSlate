@@ -42,6 +42,8 @@ export type ShadowAdmissionBudget = {
    * admitted by its area; the atlas, allocated whole, takes its bytes from `bytes` once one is.
    */
   readonly atlasEdge: number;
+  /** The quality level's own edge, where the ledger's room made `atlasEdge` smaller or left no room for one at all. */
+  readonly levelEdge?: number;
   /** The largest edge the atlas may grow to for a planned sun's tiles (`shadowAtlasEdgeLimit`, `sunShadowAtlasEdge`). */
   readonly atlasEdgeLimit: number;
   /**
@@ -95,7 +97,14 @@ export type ShadowAdmissionPlan = {
   readonly atlasEdge: number;
 };
 
-/** The shared ledger's room for this scene's maps, and the shadow atlas's edge. */
+/** The smallest atlas a scene is given for lack of room (4 MiB); with less than that free it has no shadow maps. */
+const SMALLEST_ATLAS_EDGE = 1024;
+
+/**
+ * The shared ledger's room for this scene's maps, and the shadow atlas's edge: the quality level's, halved until the
+ * whole atlas fits that room (its own atlas counts as room). A sun then grows it no further: growth is exempt from the
+ * ledger, so it would take back what the ledger does not have.
+ */
 export function readShadowAdmissionBudget(
   scene: Scene,
   settings: ShadowSettings,
@@ -110,15 +119,21 @@ export function readShadowAdmissionBudget(
       availableSceneShadowBytes(scene),
     ),
   );
-  const passBudget = Math.max(
+  const levelEdge = shadowAtlasEdge(scene.getEngine(), settings.profile);
+  const room = availableSceneShadowBytes(scene);
+  let atlasEdge = levelEdge;
+  while (atlasEdge > SMALLEST_ATLAS_EDGE && atlasEdge ** 2 * SHADOW_ATLAS_BYTES_PER_TEXEL > room) atlasEdge /= 2;
+  const none = atlasEdge ** 2 * SHADOW_ATLAS_BYTES_PER_TEXEL > room;
+  const passBudget = none ? 0 : Math.max(
     0,
     Math.min(profile.passes, ENGINE_SHADOW_BUDGET.passes - other.passes),
   );
   return {
     bytes: byteBudget,
     passes: passBudget,
-    atlasEdge: shadowAtlasEdge(scene.getEngine(), settings.profile),
-    atlasEdgeLimit: shadowAtlasEdgeLimit(scene.getEngine()),
+    atlasEdge,
+    atlasEdgeLimit: atlasEdge < levelEdge ? atlasEdge : shadowAtlasEdgeLimit(scene.getEngine()),
+    ...(none || atlasEdge < levelEdge ? { levelEdge } : {}),
     ...(shadowDebugOff(scene, "atlasfit") ? { oversizedAtlas: true } : {}),
     ...(shadowDebugOff(scene, "fulltiles") ? { halfTiles: true } : {}),
   };

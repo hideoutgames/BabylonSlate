@@ -904,12 +904,12 @@ it("still draws decals when the shared budget refuses the water's scene copy", a
   const draws = vi.spyOn(sceneDecalHost(scene), "render").mockReturnValue(1);
   const graph = new ForwardSceneFrameGraph(scene);
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
-  // Room for the replaced graph's targets and a second set of them, not for the copy.
+  // Room for the replaced graph's targets again, which go before the new ones come, not for the copy.
   const { reservedBytes } = managedRenderReservations(engine);
-  limitManagedRenderBytes(engine, 2 * reservedBytes - AREA_LIGHT_LOOKUP_BYTES + 1024);
+  limitManagedRenderBytes(engine, reservedBytes + 1024);
   lake(scene);
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
-  expect(warn).toHaveBeenCalledWith("Water scene copy disabled: shared Engine render-target budget is exhausted.");
+  expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Left out for lack of render memory: Water Refraction/));
   await settle(graph, camera);
   draws.mockClear();
   expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
@@ -925,7 +925,7 @@ it("degrades to the plain graph with a warning when the shared budget refuses th
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const graph = new ForwardSceneFrameGraph(scene);
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
-  expect(warn).toHaveBeenCalledWith(expect.stringContaining("Water scene copy disabled"));
+  expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Left out for lack of render memory: Water Refraction/));
   expect(graph.taskNames()).toEqual(DEFAULT_TASKS);
   // The refusal is part of the prepared plan: frames keep rendering without re-planning.
   await settle(graph, camera);

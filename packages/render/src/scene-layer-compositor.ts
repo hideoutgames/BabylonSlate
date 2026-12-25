@@ -908,6 +908,12 @@ export class SceneLayerCompositor {
     }
   }
 
+  /** An explicit settings change may retry a preparation that failed before (`SceneRenderCoordinator.clearFailure`). */
+  clearFailures(): void {
+    for (const layer of this.byId.values()) layer.renderer.clearFailure();
+    this.stack?.renderer?.clearFailure();
+  }
+
   /**
    * The layers' work that changes the bound framebuffer or uploads textures, done before the world draws so none of it
    * falls inside the backbuffer's pass after the world's output: each layer that may draw this frame (ready, or

@@ -70,7 +70,9 @@ import {
   cameraDistanceSquared,
   planShadowAdmission,
   readShadowAdmissionBudget,
+  type ShadowAdmissionBudget,
   type ShadowAdmissionDecision,
+  type ShadowAdmissionPlan,
 } from "./shadow-admission-plan";
 import {
   NEUTRAL_DARKNESS,
@@ -191,6 +193,8 @@ export class SceneShadowController {
    * built until a later frame, so the old and the resized atlas never live in the same frame.
    */
   private atlasReleasedFrame = -1;
+  /** Why the shadows are smaller than the quality level's, or off (`noteRoom`); undefined with room for them. */
+  roomLimit: string | undefined;
   /** `resetAllocations` was called: the next sync releases every map and the atlas. */
   private resetRequested = false;
   /** Per-map closures read their current owner; a local map can move between lights. */
@@ -586,10 +590,20 @@ export class SceneShadowController {
     });
   }
   limits(): string[] {
-    const limits = new Set<string>();
+    const limits = new Set<string>(this.roomLimit ? [this.roomLimit] : []);
     for (const entry of this.entries.values())
       if (entry.reason) limits.add(entry.reason);
     return [...limits];
+  }
+  /** What the shared ledger's room made of the shadows the lights ask for; warns once as it changes. */
+  private noteRoom(budget: ShadowAdmissionBudget, plan: ShadowAdmissionPlan): void {
+    const { levelEdge } = budget;
+    const asked = levelEdge !== undefined && plan.decisions.some(({ status }) => status === "active" || status === "budget-limited");
+    const limit = !asked ? undefined : budget.passes === 0
+      ? "Shadows are off for lack of render memory."
+      : `Shadow maps are smaller for lack of render memory: a ${budget.atlasEdge} atlas instead of ${levelEdge}.`;
+    if (limit && limit !== this.roomLimit) console.warn(`[render] ${limit}`);
+    this.roomLimit = limit;
   }
   /** Faces drawn and bytes held: the scene view's maps and every view's own. */
   metrics(): { passes: number; bytes: number } {
@@ -765,6 +779,7 @@ export class SceneShadowController {
     this.resetRequested = false;
     applyShadowAdmission(plan);
     const { planned, admitted, atlasEdge } = plan;
+    this.noteRoom(budget, plan);
     // CSM freezes caster bounds; retained owners refresh them every sync.
     const maintainCascades = (entry: Entry) => {
       if (!(entry.generator instanceof CascadedShadowGenerator)) return;
@@ -1054,7 +1069,8 @@ export class SceneShadowController {
       if (!entry.generator) continue;
       if (!entry.standby) live.passes += generatorPasses(entry.generator);
     }
-    reserveSceneShadows(scene, live);
+    // An atlas that waits for the next frame keeps its room meanwhile: a view's graph built now must not take it.
+    reserveSceneShadows(scene, atlasResizing ? { ...admitted, passes: live.passes } : live);
     for (const entry of this.entries.values())
       if (entry.generator && !entry.standby) {
         fitLocalShadowDepth(entry.generator.getLight(), scene.activeCamera);

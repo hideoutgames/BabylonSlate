@@ -14,7 +14,7 @@ import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { createEngine } from "./editor-engine";
 import { keptEffectCount, releaseBridgedEffects, releaseKeptEffects } from "./effect-bridge";
 import { setSceneReflectiveMaterials } from "./render-settings";
-import { managedRenderReservations } from "./managed-render-resources";
+import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { parkedShadowAtlasTextures } from "./shadow-atlas";
 import { estimateTextureBytes } from "./texture-memory-estimate";
 
@@ -173,6 +173,67 @@ describe("Play quality changes", () => {
     await frames(20);
     return { engine, play, session, frames, run, work };
   }
+
+  /** What Medium and Ultra reserve on an Engine with room for anything: the ledger's figures the limits below are set by. */
+  async function reservedAt(...levels: string[]): Promise<number[]> {
+    const { engine, frames, run } = await startPlay(undefined, true);
+    const reserved: number[] = [];
+    for (const level of levels) {
+      run(`quality ${level}`);
+      await frames(30);
+      reserved.push(managedRenderReservations(engine).reservedBytes);
+    }
+    return reserved;
+  }
+  const spatial = (render?: RenderSettings) => render && {
+    reflections: render.effects!.reflections.enabled, screenShadows: render.shadows.screenShadows !== "off",
+    fog: render.effects!.volumetricLighting.enabled, occlusion: render.effects!.ambientOcclusion.enabled,
+  };
+
+  it("applies a level that fits alone but not beside the one it replaces, back and forth", async () => {
+    const [medium, ultra] = await reservedAt("medium", "ultra") as [number, number];
+    const { engine, session, frames, run, work } = await startPlay(undefined, true);
+    run("quality medium");
+    await frames(30);
+    // A little over Ultra's own targets, far less than what Medium's come to beside them.
+    const slack = 2 * 1024 ** 2;
+    expect(medium - 4096 ** 2 * 4).toBeGreaterThan(slack);
+    limitManagedRenderBytes(engine, ultra + slack);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const level of ["ultra", "high", "ultra", "medium"]) {
+      run(`quality ${level}`);
+      const before = work().drawn;
+      await frames(30);
+      expect(session.snapshot(), level).toMatchObject({
+        appliedRevision: session.snapshot().result.revision, result: { message: "Rendering settings presented." },
+        effective: { render: { quality: { lighting: { profile: level } } } } });
+      expect(work().drawn, level).toBeGreaterThan(before);
+    }
+    expect(warn.mock.calls.flat().filter((text) => /render memory/.test(String(text)))).toEqual([]);
+  });
+
+  it("draws a level that does not fit without the effects it names, and all of the next one that does", async () => {
+    const [ultra] = await reservedAt("ultra") as [number];
+    const { engine, session, frames, run, work } = await startPlay(undefined, true);
+    run("quality medium");
+    await frames(30);
+    limitManagedRenderBytes(engine, ultra - 512 * 1024);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    run("quality ultra");
+    let before = work().drawn;
+    await frames(30);
+    expect(work().drawn).toBeGreaterThan(before);
+    const { result, effective } = session.snapshot();
+    expect(result).toMatchObject({ status: "clamped", message: expect.stringMatching(/Left out for lack of render memory: Real-Time Reflections.*needs \d+ MiB, \d+ MiB free/) });
+    // Only what has no room goes, and what is left out reads off.
+    expect(spatial(effective!.render)).toMatchObject({ reflections: false, occlusion: true });
+    expect(warn.mock.calls.flat().filter((text) => /Left out for lack of render memory/.test(String(text)))).toHaveLength(1);
+    run("quality medium");
+    before = work().drawn;
+    await frames(30);
+    expect(work().drawn).toBeGreaterThan(before);
+    expect(session.snapshot()).toMatchObject({ result: { message: "Rendering settings presented." }, effective: { render: { effects: { reflections: { enabled: true } } } } });
+  });
 
   it("applies a change that changes no drawn setting with no texture, no graph build and no held frame", async () => {
     const { engine, play, session, frames, run, work } = await startPlay();

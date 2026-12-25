@@ -30,6 +30,8 @@ export class RuntimeScalability {
   private rollback = false;
   private initialPresented = false;
   private restorationFailed = false;
+  /** The view holds what the last applied transaction prepared; false from a failure until a preparation succeeds. */
+  private prepared = true;
   private releaseRetained: (() => void) | undefined;
   private readonly host: RuntimeScalabilityHost;
   constructor(initial: ScalabilityTransaction, host: RuntimeScalabilityHost) {
@@ -62,7 +64,7 @@ export class RuntimeScalability {
     const rollback = !this.queued;
     this.queued = undefined;
     this.rollback = false;
-    if (!rollback && this.initialPresented && this.applied === this.committed && drawsAlike(transaction, this.committed)) {
+    if (!rollback && this.prepared && this.initialPresented && this.applied === this.committed && drawsAlike(transaction, this.committed)) {
       // Nothing to prepare, retain or hold: the host takes the new labels and pacing, and the view keeps drawing.
       try {
         this.host.apply(transaction);
@@ -84,12 +86,15 @@ export class RuntimeScalability {
       if (this.disposed || this.active !== active) return;
       this.active = undefined;
       if (!(error instanceof SupersededSettings)) {
+        this.prepared = false;
         if (!rollback) {
           this.rollback = true;
           this.host.publish({ revision: transaction.revision, status: "failed", message: error instanceof Error ? error.message : String(error) });
         } else {
           // A restoration failure must not present partly prepared resources.
           this.restorationFailed = true;
+          // Nothing is left to give the retained resources back to; the next request prepares with their room.
+          this.release();
           this.host.publish({ revision: this.latestRevision, status: "failed", message: `Restoring rendering settings failed: ${String(error)}` });
         }
       }
@@ -102,6 +107,7 @@ export class RuntimeScalability {
       void this.host.prepare(assertCurrent).then(() => {
         assertCurrent();
         active.ready = true;
+        this.prepared = true;
         this.host.invalidate();
       }).catch(failed);
     } catch (error) { failed(error); }
@@ -112,8 +118,7 @@ export class RuntimeScalability {
     const active = this.active;
     if (active?.ready) {
       this.active = undefined;
-      this.releaseRetained?.();
-      this.releaseRetained = undefined;
+      this.release();
       if (!active.rollback) {
         this.committed = active.transaction;
         this.initialPresented = true;
@@ -128,6 +133,19 @@ export class RuntimeScalability {
   }
   dispose(): void {
     this.disposed = true; this.queued = this.active = undefined;
-    this.releaseRetained?.(); this.releaseRetained = undefined;
+    this.release();
+  }
+  private release(): void {
+    const release = this.releaseRetained;
+    this.releaseRetained = undefined;
+    release?.();
+  }
+  /**
+   * What the view draws of the confirmed settings changed without a transaction (a resize left an effect out for lack of
+   * room, or took it back): the next ready presented frame confirms them again, as read then. Not over the word that a
+   * later request failed.
+   */
+  reread(): void {
+    if (!this.disposed && this.latestRevision === this.committed.revision && !this.active && !this.queued && !this.rollback && !this.restorationFailed) this.unacknowledged = true;
   }
 }
