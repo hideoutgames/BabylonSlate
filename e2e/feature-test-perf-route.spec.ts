@@ -7,7 +7,7 @@ import type { SerializedScene } from "../packages/core/src/index.ts";
 import { FEATURE_TEST_PROFILE_VIEWS } from "../apps/editor/src/lib/feature-test/layout";
 import { glLiveObjects, installGlMemoryLedger, readGlMemoryLedger } from "./gl-memory-ledger";
 import { replayFrames } from "./gl-frame-replay";
-import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, runConsoleCommand as sendConsoleCommand, waitForPlayLoaded } from "./play";
 import { distribution, graphicsAdapter } from "./play-performance-fixture";
 import { setPreviewScene } from "./preview-parity";
 import { renderScaleWorkloads } from "./render-scale-workloads";
@@ -127,6 +127,12 @@ import {
  * and every `uniform*` call together), counted outside the timed windows.
  */
 const ENABLED = process.env.HAPTIC_PERF_FEATURE_TEST === "1";
+
+/** Runs a console command and waits until the console has closed: at a paced frame rate the next one otherwise finds it closing. */
+async function runConsoleCommand(page: Page, command: string): Promise<void> {
+  await sendConsoleCommand(page, command);
+  await expect(page.locator("[data-tool]")).toBeHidden();
+}
 
 type EditorLoadHost = { __hapticEditorLoadTimings?: unknown; __perfMarkedEditorLoad?: unknown };
 /** Marks the editor's last Scene viewport load before a Play. */
@@ -1108,6 +1114,8 @@ async function turnOnLargeWorldRendering(page: Page): Promise<void> {
   await expect(page.getByRole("dialog", { name: "Project Settings" })).toBeHidden();
 }
 test("FeatureTest performance route", async ({ page }, testInfo) => {
+  // A step that hangs fails here, not at the test's own limit of many minutes: the machine's browser runs take turns.
+  page.setDefaultTimeout(60_000);
   test.setTimeout(20 * 60_000 + (SCENES.length + WORKLOADS.length) * PLAYS * (SAMPLES * SAMPLE_MS * 2 + WARMUP_MS + SETTLE_MS + 5 * 60_000 +
     VIEWS.length * VARIANTS.length * 2 * (SETTLE_MS + HOLD_MS + 30_000)));
   const pageErrors: string[] = [];
