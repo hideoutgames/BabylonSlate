@@ -37,7 +37,8 @@ export interface TextureEncodeSettings {
 
 export const DEFAULT_TEXTURE_ENCODE_SETTINGS: TextureEncodeSettings = {
   format: "uastc",
-  quality: 2,
+  // Three to four times faster than 2, for about a quarter of a decibel (PSNR) at most.
+  quality: 1,
   maxDimension: 2048,
   generateMipmaps: true,
 };

@@ -121,7 +121,7 @@ async function writeLegacyOddTexture(storage: MemoryStorageAdapter, path: string
     header: {
       dependencyMetadataVersion: 1, requiredDependencies: [],
       guid, type: "Texture", name: guid, engineVersion: "0.0.0", version: 1, mode: "thin", dependencies: [], parentClass: null,
-      payload: { usage: "albedo", compressionState: "compressed", ktx2ChunkId: KTX2_KEY_MAX_1, width: 1, height: 1 },
+      payload: { usage: "albedo", compressionState: "compressed", ktx2ChunkId: KTX2_KEY_MAX_1, compressionQuality: 2, width: 1, height: 1 },
     },
     chunks: [
       { id: "pixels", kind: "pixels", mime: "image/png", data: pngHeader(1, 1) },
