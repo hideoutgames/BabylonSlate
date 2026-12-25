@@ -7,10 +7,10 @@ import { Scene } from "@babylonjs/core/scene";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
-  DEFAULT_RENDER_EFFECTS, normalizeCelShadingSettings, normalizeRenderingQuality, qualityPresetPatch, qualitySettingPatch, RENDER_QUALITY_PROFILES, normalizeRenderSettings, ScalabilitySession, type QualityLevel,
+  GPU_DEBUG_PARTS, DEFAULT_RENDER_EFFECTS, normalizeCelShadingSettings, normalizeRenderingQuality, qualityPresetPatch, qualitySettingPatch, RENDER_QUALITY_PROFILES, normalizeRenderSettings, ScalabilitySession, type QualityLevel,
 } from "@haptic/core";
 import {
-  applyMaterialTextureAnisotropy, followSceneRenderSettings, sceneEffectsQualityLimits, sceneRenderingSettings, sceneWaterQuality, setSceneEffectsEnabled,
+  applyMaterialTextureAnisotropy, followSceneRenderSettings, sceneEffectsQualityLimits, gpuDebugFingerprint, gpuDebugOff, setSceneGpuDebug, sceneRenderingSettings, sceneWaterQuality, setSceneEffectsEnabled,
   allowSceneScreenShadows, sceneMultisampleCount, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, updateSceneRenderingSettings, pinFullRenderQuality,
   resolveSceneRenderingQuality, setSceneReflectiveMaterials,
 } from "./render-settings";
@@ -268,6 +268,36 @@ it("replans for the first Material that may reflect only where the project and t
   setSceneReflectiveMaterials(on);
   expect(sceneRenderingSettings(on).effectsPlan).toMatchObject({ reflections: { enabled: true } });
   expect(sceneRenderingSettings(on).effectsKey).not.toBe(none);
+});
+
+it("prepares a view again for a gpudebug part of its graph, for no other, and returns to the default key", () => {
+  const scene = fixture();
+  const state = sceneRenderingSettings(scene);
+  updateSceneRenderingSettings(scene, { effects: { ...DEFAULT_RENDER_EFFECTS, reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } } });
+  const { effectsKey, comparisons } = state;
+  expect([gpuDebugFingerprint(scene), state.effectsPlan]).toEqual(["none", null]);
+  const keys = GPU_DEBUG_PARTS.map((part) => {
+    expect([setSceneGpuDebug(scene, part, false), setSceneGpuDebug(scene, part, false), gpuDebugOff(scene, part)]).toEqual([true, false, true]);
+    expect(gpuDebugFingerprint(scene)).toBe(part);
+    const off = { key: state.effectsKey, reflections: state.effectsPlan?.reflections != null };
+    expect(setSceneGpuDebug(scene, part, true)).toBe(true);
+    // The same key and the same empty set as before any switch.
+    expect([part, state.effectsKey, state.effectsPlan, state.comparisons === comparisons]).toEqual([part, effectsKey, null, true]);
+    return [part, off] as const;
+  });
+  const changed = keys.filter(([, off]) => off.key !== effectsKey).map(([part]) => part);
+  expect(changed).toEqual(["leangeometry", "geometryseed", "reflectiongate", "mergedcompose", "bytedisplay", "packedbloom", "foggedbloom", "blendeddepth"]);
+  expect(new Set(keys.map(([, off]) => off.key)).size).toBe(changed.length + 1);
+  // Reflections are planned with no Material that shows one.
+  expect(keys.filter(([, off]) => off.reflections).map(([part]) => part)).toEqual(["leangeometry", "reflectiongate"]);
+  // Two at once: one key and one report whatever the order.
+  setSceneGpuDebug(scene, "packedbloom", false);
+  setSceneGpuDebug(scene, "leangeometry", false);
+  const both = state.effectsKey;
+  expect(gpuDebugFingerprint(scene)).toBe("leangeometry,packedbloom");
+  setSceneGpuDebug(scene, "packedbloom", true);
+  setSceneGpuDebug(scene, "packedbloom", false);
+  expect(state.effectsKey).toBe(both);
 });
 
 it("plans Screen-Space Shadows only for a world view's Scene, and tells listeners once, when its device comes to draw them", () => {

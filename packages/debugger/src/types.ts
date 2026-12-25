@@ -1,4 +1,4 @@
-import type { QualityGroup, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
+import type { GpuDebugPart, QualityGroup, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
 export type CommandTier = "core" | "debug";
 
 export type CommandParamType = "string" | "float" | "int" | "bool" | "enum";
@@ -66,6 +66,8 @@ export type ConsoleCommandHost = {
   setWaterDebug?(part: WaterDebugPart, enabled: boolean): void;
   /** `worlddebug`: switch one share of the world's main colour pass off (to measure it) or back on. */
   setWorldDebug?(part: WorldDebugPart, enabled: boolean): void;
+  /** `gpudebug`: draw with one of the frame's GPU savings (on, the default), or the longer way it replaced (off). */
+  setGpuDebug?(part: GpuDebugPart, enabled: boolean): void;
   /** `shadowdebug`: switch one part of shadow drawing off or back on for the session, to measure what it costs. */
   setShadowDebug?(part: ShadowDebugPart, enabled: boolean): void;
   /** `discardsamples`: discard multisampled samples after a frame's last resolve of them (the default), or keep them to compare. */

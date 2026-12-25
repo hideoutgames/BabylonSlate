@@ -41,7 +41,8 @@ for (const world of WORLDS) for (const samples of [2, 4] as const) {
       keep(`${name}-before`, pose.reference);
       keep(`${name}-after`, pose.image);
     }
-    const { poses, ...summary } = result;
+    const { poses, switches: _switches, ...summary } = result;
+    void _switches;
     console.log(`${world} at ${samples} samples on ${result.renderer}: ${JSON.stringify(summary.frame)}\n${summary.passes.join("\n")}`);
     if (OUT) writeFileSync(join(OUT, `${world}-${samples}.json`), JSON.stringify({ ...summary, poses: poses.map((pose) => ({ ...pose, image: undefined, reference: undefined })) }, null, 2));
     expect(result.samples).toBe(samples);
@@ -58,6 +59,9 @@ for (const world of WORLDS) for (const samples of [2, 4] as const) {
     expect(result.frame.depthBytes).toBeGreaterThan(0);
     expect(result.frame.mirrorAreas).toHaveLength(2);
     for (const area of result.frame.mirrorAreas) expect(area).toBeLessThan(0.5);
+    // `discardsamples off`, `gpudebug targetdepth off` and `gpudebug mirrorscissor off` keep and shade it all: the captures' depth too.
+    expect(result.referenceFrame).toMatchObject({ multisampledBytes: 0, depthBytes: 0, mirrorAreas: [] });
+    expect(result.referenceFrame.calls).toBeLessThan(result.frame.calls);
     expect(result.glErrors).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -68,9 +72,11 @@ for (const light of ["usual", "strong"] as const) {
     test.setTimeout(180_000);
     const errors = await open(page);
     const captures = [];
-    for (const packed of [true, false])
-      captures.push(await page.evaluate(({ packed, light }) => (window as unknown as Proofs).__bloomFormatProof(packed, light), { packed, light }));
-    const [packed, half] = captures as [Awaited<ReturnType<typeof runBloomFormatProof>>, Awaited<ReturnType<typeof runBloomFormatProof>>];
+    for (const [packed, by] of [[true, "device"], [false, "device"], [false, "switch"]] as const)
+      captures.push(await page.evaluate(({ packed, light, by }) => (window as unknown as Proofs).__bloomFormatProof(packed, light, by), { packed, light, by }));
+    const [packed, half, switched] = captures as [Awaited<ReturnType<typeof runBloomFormatProof>>, Awaited<ReturnType<typeof runBloomFormatProof>>, Awaited<ReturnType<typeof runBloomFormatProof>>];
+    // `gpudebug packedbloom off` draws what a device without the format does.
+    expect([switched.formats, switched.pixels === half.pixels]).toEqual([half.formats, true]);
     keep(`bloom-${light}-before-half-float`, half.image);
     keep(`bloom-${light}-after-packed-float`, packed.image);
     const a = Buffer.from(packed.pixels, "base64"), b = Buffer.from(half.pixels, "base64"), pixels = a.length / 4;
@@ -100,3 +106,39 @@ for (const light of ["usual", "strong"] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+/** What each `gpudebug` part changes in the graph while off, and the most it may change the picture. */
+const HALF_FLOAT = 2;
+const COMPOSE = "Scene Effects Compose";
+
+test("each gpudebug switch draws the longer way while off, and the same picture once on again", async ({ page }) => {
+  test.setTimeout(600_000);
+  const errors = await open(page);
+  const { switches, glErrors, renderer } = await page.evaluate(() =>
+    (window as unknown as Proofs).__gpuTargetsProof({ world: "effects", samples: 2, switches: true }));
+  for (const { part, image, off, back } of switches) {
+    keep(`switch-${part}-off`, image);
+    console.log(`gpudebug ${part} on ${renderer}: off ${JSON.stringify(off)}, on again ${JSON.stringify(back)}`);
+  }
+  if (OUT) writeFileSync(join(OUT, "switches.json"), JSON.stringify(switches.map((entry) => ({ ...entry, image: undefined })), null, 2));
+  const at = (tasks: string[], name: string) => tasks.indexOf(name);
+  for (const { part, off, back, tasks, types } of switches) {
+    expect({ part, ...back }).toEqual({ part, pixels: 0, largest: 0, mean: 0 });
+    expect([part, tasks.back, types.back]).toEqual([part, tasks.before, types.before]);
+    // The default: the geometry pass starts from the objects' depth, and nothing composes the effects apart.
+    expect(at(tasks.before, "Spatial Geometry")).toBeGreaterThan(at(tasks.before, "Forward objects"));
+    expect(tasks.before).not.toContain(COMPOSE);
+    const wholeGeometry = part === "leangeometry" || part === "geometryseed";
+    expect([part, at(tasks.off, "Spatial Geometry") < at(tasks.off, "Forward objects")]).toEqual([part, wholeGeometry]);
+    expect([part, tasks.off.includes(COMPOSE)]).toEqual([part, part === "mergedcompose"]);
+    // Bloom's target, then the Display Color pass's own.
+    expect([part, types.off]).toEqual([part, part === "packedbloom" ? [HALF_FLOAT, types.before[1]] : part === "bytedisplay" ? [types.before[0], HALF_FLOAT] : types.before]);
+    if (["reflectiongate", "mirrorscissor", "targetdepth", "sharedlevels"].includes(part)) expect({ part, ...off }).toEqual({ part, pixels: 0, largest: 0, mean: 0 });
+    // Water leaves the depth occlusion and fog read; bloom's source loses the fog: neither is the same picture.
+    if (part === "blendeddepth" || part === "foggedbloom") expect([part, off.pixels > 0]).toEqual([part, true]);
+    else expect([part, off.mean < 0.5]).toEqual([part, true]);
+  }
+  expect(switches.map(({ part }) => part)).toHaveLength(11);
+  expect(glErrors).toEqual([]);
+  expect(errors).toEqual([]);
+});

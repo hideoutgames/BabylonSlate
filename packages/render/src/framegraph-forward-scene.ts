@@ -27,7 +27,7 @@ import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
-import { sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision } from "./render-settings";
+import { gpuDebugOff, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
 import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
@@ -1974,7 +1974,7 @@ export class ForwardSceneFrameGraph {
         // Water and other blended surfaces with a depth of their own draw in the split's later pass. Whatever reads the
         // scene's depth after both needs that one resolved too: until then the water is missing from it.
         const blended = this.water?.transparent ?? this.decalSplit?.transparent;
-        if (blended && samples > 1 && (outlineDepth !== undefined || spatialReadsDepth)) blended.resolveMSAADepth = true;
+        if (blended && samples > 1 && (outlineDepth !== undefined || (spatialReadsDepth && !gpuDebugOff(scene, "blendeddepth")))) blended.resolveMSAADepth = true;
         this.water?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
         this.decalSplit?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
         this.objects.neverDraws = this.water && this.skipCopyWater;

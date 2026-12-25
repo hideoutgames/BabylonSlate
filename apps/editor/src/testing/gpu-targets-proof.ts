@@ -9,6 +9,9 @@
  * scissor (`reference`). In the first, whatever the engine discards is overwritten at once (`poisonDiscards`: colour with
  * a loud value, depth with the near plane), so a pass that still reads it shows it on every driver, also one that
  * ignores `invalidateFramebuffer`. Then the graphics context is lost and restored, and the poses compared again.
+ *
+ * The reference is what the console gives: `gpudebug mirrorscissor off`, `gpudebug targetdepth off` and `discardsamples
+ * off`. `switches` instead takes each part of `gpudebug` off and on again in one view with every effect.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -25,7 +28,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import {
-  createDefaultRenderTargetCaptureProperties, createDefaultWaterDefinition, decalBindings, normalizeRenderEffectsSettings, normalizeRenderingQuality,
+  createDefaultRenderTargetCaptureProperties, createDefaultWaterDefinition, decalBindings, GPU_DEBUG_PARTS, type GpuDebugPart, normalizeRenderEffectsSettings, normalizeRenderingQuality,
   normalizeShadowSettings, normalizeWaterBody, parseMirrorProperties, type RenderTargetCaptureQuality,
 } from "@haptic/core";
 import {
@@ -34,7 +37,8 @@ import {
 } from "@haptic/render";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { setOutlineContribution } from "@haptic/render/shared-outline-contributions";
-import { allowSceneScreenShadows } from "@haptic/render/render-settings";
+import { allowSceneScreenShadows, setSceneGpuDebug } from "@haptic/render/render-settings";
+import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
@@ -69,8 +73,19 @@ export type DiscardCounts = {
   /** Per Mirror pass, the scissor's share of its target. */
   mirrorAreas: number[];
 };
+/** A view before a switch went off, while it was off and once it was on again. */
+export type GpuSwitchResult = {
+  part: GpuDebugPart; off: ImageDifference; back: ImageDifference;
+  tasks: { before: string[]; off: string[]; back: string[] };
+  /** The texture types of the bloom blurs' and the Display Color pass's own targets. */
+  types: { before: number[]; off: number[]; back: number[] };
+  image: string;
+};
 export type GpuTargetsProof = {
-  renderer: string; samples: number; tasks: string[]; poses: GpuTargetsPose[]; frame: DiscardCounts; passes: string[]; glErrors: number[];
+  renderer: string; samples: number; tasks: string[]; poses: GpuTargetsPose[]; frame: DiscardCounts;
+  /** The same counts in a reference frame, with every switch off. */
+  referenceFrame: DiscardCounts;
+  switches: GpuSwitchResult[]; passes: string[]; glErrors: number[];
 };
 
 const native = (engine: AbstractEngine) => (engine as unknown as { _gl: WebGL2RenderingContext })._gl;
@@ -194,7 +209,7 @@ const POSES: ReadonlyArray<{ name: string; position: [number, number, number]; t
   { name: "close", position: [-40, 160, 60], target: [-40, 140, 380] },
 ];
 
-export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samples: 2 | 4 }): Promise<GpuTargetsProof> {
+export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samples: 2 | 4; switches?: boolean }): Promise<GpuTargetsProof> {
   const { world } = options;
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
@@ -214,7 +229,11 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
       mode: "pbr",
       effects: normalizeRenderEffectsSettings({
         colorPipeline: { mode: world === "display" ? "displaySpace" : "sceneLinear" },
-        ...(world === "effects" ? { ambientOcclusion: { enabled: true }, bloom: { enabled: true }, reflections: { enabled: true } } : {}),
+        ...(world === "effects" ? {
+          ambientOcclusion: { enabled: true }, bloom: { enabled: true, threshold: 0.6 }, reflections: { enabled: true }, volumetricLighting: { enabled: true, density: 0.0004 },
+        } : {}),
+        // The Display Color pass then writes a target of its own.
+        ...(options.switches ? { upscaling: { enabled: true, renderScale: 0.75 } } : {}),
       }),
       antiAliasing: { method },
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high", antiAliasingQuality: quality } }),
@@ -226,7 +245,7 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
     scene.activeCamera = camera;
 
     const rough = await material(scene, "rough", [0.8, 0.78, 0.75], 0, 0.75);
-    const glossy = await material(scene, "glossy", [0.9, 0.55, 0.2], 0, 0.3);
+    const glossy = await material(scene, "glossy", [0.9, 0.55, 0.2], world === "effects" ? 1 : 0, 0.3);
     const floor = MeshBuilder.CreateGround("floor", { width: 2400, height: 2400 }, scene);
     floor.position.z = 300;
     floor.material = rough;
@@ -333,7 +352,7 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
     let presented = false;
 
     const outlines = SharedOutlineOwner.forScene(scene).createView("gpu-targets-proof");
-    const view = new SceneRenderCoordinator(scene, { leanPreparation: true });
+    const view = new SceneRenderCoordinator(scene, { leanPreparation: true, seedsFromSceneDepth: true });
     disposers.push(() => view.dispose());
     const detach = view.attachSharedOutline(outlines);
     disposers.push(detach);
@@ -377,18 +396,15 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
       const restore = poisonDiscards(gl, counts());
       try { return await settle(); } finally { restore(); }
     };
+    const switchReference = (on: boolean) => {
+      setDiscardSamples(engine, on);
+      setSceneGpuDebug(scene, "mirrorscissor", on);
+      setSceneGpuDebug(scene, "targetdepth", on);
+    };
     /** The frame with every sample and depth kept, and Mirrors shading their whole targets. */
     const reference = async () => {
-      const enableScissor = own.enableScissor, invalidate = gl.invalidateFramebuffer;
-      setDiscardSamples(engine, false);
-      gl.invalidateFramebuffer = () => {};
-      // Mirrors alone: a Scene Layer cuts its scrolled content with a scissor of its own.
-      own.enableScissor = function (x, y, width, height) { if (!mirrorTarget()) enableScissor.call(this, x, y, width, height); };
-      try { return await settle(); } finally {
-        setDiscardSamples(engine, true);
-        gl.invalidateFramebuffer = invalidate;
-        own.enableScissor = enableScissor;
-      }
+      switchReference(false);
+      try { return await settle(); } finally { switchReference(true); }
     };
     const poses: GpuTargetsPose[] = [];
     const compare = async (prefix: string) => {
@@ -401,29 +417,65 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
         poses.push({ name: `${prefix}${pose.name}`, difference: difference(kept, drawn), repeat: difference(kept, again), image: png(drawn, WIDTH, HEIGHT), reference: png(kept, WIDTH, HEIGHT), colours: colours.size });
       }
     };
+    const switches: GpuSwitchResult[] = [];
+    if (options.switches) {
+      camera.position.set(...POSES[0]!.position);
+      camera.setTarget(new Vector3(...POSES[0]!.target));
+      const targets = () => {
+        const { tasks, textureManager } = (view as unknown as { graph: { graph: FrameGraph } }).graph.graph;
+        return tasks.flatMap((task) => {
+          const output = ["Scene Effects Bloom", "Scene Effects Display Color"].includes(task.name) ? (task as unknown as { outputTexture: number }).outputTexture : undefined;
+          return output === undefined || textureManager.isBackbuffer(output) ? [] : [textureManager.getTextureFromHandle(output)!.type];
+        });
+      };
+      for (const part of GPU_DEBUG_PARTS) {
+        const before = await settle(), beforeTasks = view.taskNames(), beforeTypes = targets();
+        setSceneGpuDebug(scene, part, false);
+        const off = await settle(), offTasks = view.taskNames(), offTypes = targets();
+        setSceneGpuDebug(scene, part, true);
+        const back = await settle();
+        switches.push({
+          part, off: difference(before, off), back: difference(before, back), tasks: { before: beforeTasks, off: offTasks, back: view.taskNames() },
+          types: { before: beforeTypes, off: offTypes, back: targets() }, image: png(off, WIDTH, HEIGHT),
+        });
+      }
+      return {
+        renderer: engine.getGlInfo().renderer, samples: options.samples, tasks: view.taskNames(), poses: [], frame: counts(), referenceFrame: counts(),
+        passes: [], glErrors, switches,
+      };
+    }
     await compare("");
     camera.position.set(...POSES[0]!.position);
     camera.setTarget(new Vector3(...POSES[0]!.target));
     await settle();
-    // One frame's discards, the Mirrors' areas and the passes they fall in.
-    const measured = counts();
-    const recorder = new GlSignatureRecorder();
-    const enableScissor = own.enableScissor;
-    own.enableScissor = function (x, y, width, height) {
-      const target = mirrorTarget();
-      if (target) measured.mirrorAreas.push(width * height / (target.width * target.height));
-      enableScissor.call(this, x, y, width, height);
+    /** One frame's discards, the Mirrors' areas and the passes they fall in. */
+    const measure = () => {
+      const measured = counts();
+      const recorder = new GlSignatureRecorder();
+      const enableScissor = own.enableScissor;
+      own.enableScissor = function (x, y, width, height) {
+        const target = mirrorTarget();
+        if (target) measured.mirrorAreas.push(width * height / (target.width * target.height));
+        enableScissor.call(this, x, y, width, height);
+      };
+      const uninstall = installGlSignature(gl, recorder);
+      const restore = poisonDiscards(gl, measured);
+      recorder.start();
+      recorder.beginFrame();
+      redrawMirrorReflections();
+      frame();
+      recorder.endFrame();
+      restore();
+      uninstall();
+      own.enableScissor = enableScissor;
+      return { measured, passes: recorder.stats()?.structures[0]?.passes ?? [] };
     };
-    const uninstall = installGlSignature(gl, recorder);
-    const restore = poisonDiscards(gl, measured);
-    recorder.start();
-    recorder.beginFrame();
-    redrawMirrorReflections();
-    frame();
-    recorder.endFrame();
-    restore();
-    uninstall();
-    own.enableScissor = enableScissor;
+    const { measured, passes } = measure();
+    switchReference(false);
+    await settle();
+    const referenceFrame = measure().measured;
+    switchReference(true);
+    await settle();
     const tasks = view.taskNames();
     await loseAndRestoreContext(engine);
     // What draws once and keeps (the environment, the layer's images) comes back over the first frames.
@@ -432,7 +484,7 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
     await settle();
     await compare("restored, ");
     const samples = Math.max(...engine.getLoadedTexturesCache().map((texture) => texture.samples));
-    return { renderer: engine.getGlInfo().renderer, samples, tasks, poses, frame: measured, passes: recorder.stats()?.structures[0]?.passes ?? [], glErrors };
+    return { renderer: engine.getGlInfo().renderer, samples, tasks, poses, frame: measured, referenceFrame, passes, glErrors, switches };
   } finally {
     for (const dispose of disposers.reverse()) await dispose();
     scene.dispose();
@@ -448,7 +500,7 @@ export type BloomFormatCapture = { packed: boolean; renderer: string; pixels: st
  * bars of saturated and near-white colours over a dark floor. `strong`: from just above the threshold to 40 times white
  * under a heavy bloom, the worst case for a format of few bits; `usual`: up to 6 times white under bloom's defaults.
  */
-export async function runBloomFormatProof(packed: boolean, light: "strong" | "usual"): Promise<BloomFormatCapture> {
+export async function runBloomFormatProof(packed: boolean, light: "strong" | "usual", by: "device" | "switch" = "device"): Promise<BloomFormatCapture> {
   const width = 960, height = 540;
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -456,7 +508,7 @@ export async function runBloomFormatProof(packed: boolean, light: "strong" | "us
   document.getElementById("root")!.append(canvas);
   const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
   engine.setSize(width, height);
-  if (!packed) engine.getCaps().rg11b10ufColorRenderable = false;
+  if (!packed && by === "device") engine.getCaps().rg11b10ufColorRenderable = false;
   const scene = new Scene(engine);
   let view: SceneRenderCoordinator | undefined;
   try {
@@ -469,6 +521,7 @@ export async function runBloomFormatProof(packed: boolean, light: "strong" | "us
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
       shadows: normalizeShadowSettings({}),
     });
+    if (!packed && by === "switch") setSceneGpuDebug(scene, "packedbloom", false);
     const camera = new FreeCamera("Main Camera", new Vector3(0, 150, -900), scene);
     camera.setTarget(new Vector3(0, 120, 0));
     camera.minZ = 10;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionReportEntry } from "@haptic/runtime";
 import {
   antiAliasingSamples, normalizeRenderSettings, QUALITY_GROUPS, qualitySettingsFingerprint, RENDER_QUALITY_PROFILES, resolveAntiAliasingMode, ScalabilitySession,
-  SHADOW_DEBUG_PARTS, SHADOW_PROFILES, WATER_DEBUG_PARTS, WORLD_DEBUG_PARTS, type QualityGroup, type QualityLevel,
+  GPU_DEBUG_PARTS, SHADOW_DEBUG_PARTS, SHADOW_PROFILES, WATER_DEBUG_PARTS, WORLD_DEBUG_PARTS, type QualityGroup, type QualityLevel,
 } from "@haptic/core";
 import {
   ADD_ONE_CAP_MS, breakdownAdditivity, breakdownDelta, breakdownOverCap, breakdownSaturation, breakdownSequence, breakdownSkip,
@@ -190,6 +190,7 @@ function replayFingerprint(
   let layerSkipClears = "on";
   const waterOff = new Set<string>();
   const shadowOff = new Set<string>();
+  const gpuOff = new Set<string>();
   // The parts switched off away from their default.
   const worldSwitched = new Set<string>();
   for (const line of commands) {
@@ -207,6 +208,7 @@ function replayFingerprint(
     else if (name === "layerdebug") { if (first === "skipclears") layerSkipClears = second!; else layerClears = second!; }
     else if (name === "waterdebug") { if (second === "off") waterOff.add(first!); else waterOff.delete(first!); }
     else if (name === "shadowdebug") { if (second === "off") shadowOff.add(first!); else shadowOff.delete(first!); }
+    else if (name === "gpudebug") { if (second === "off") gpuOff.add(first!); else gpuOff.delete(first!); }
     else if (name === "worlddebug") { if (second === "off") worldSwitched.add(first!); else worldSwitched.delete(first!); }
   }
   const { render } = session.requested;
@@ -220,6 +222,7 @@ function replayFingerprint(
     "shadows.debug": SHADOW_DEBUG_PARTS.filter((part) => shadowOff.has(part)).join(",") || "none",
     "world.debug": WORLD_DEBUG_PARTS.filter((part) => worldSwitched.has(part)).join(",") || "none",
     "presentation.framesInFlight": framesInFlight,
+    "gpu.debug": GPU_DEBUG_PARTS.filter((part) => gpuOff.has(part)).join(",") || "none",
     "msaa.discard": discard ? "on" : "off",
     layers: layers ? "shown" : "hidden",
     "upscale.output": fsrOutput,

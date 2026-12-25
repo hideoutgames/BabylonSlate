@@ -115,7 +115,7 @@ import { engineCommandBus, markSessionTrail, resolvePixelsPerUnit, recordSession
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
-import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, pinFullRenderQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
+import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, gpuDebugFingerprint, setSceneGpuDebug, pinFullRenderQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
 import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
 import {
   isPublishedSnapshot,
@@ -1541,6 +1541,7 @@ function initializeEngine(
       captures: renderTargetCaptures.isEveryFrameSuspended() ? "suspended" : "on",
       "water.debug": waterDebugFingerprint(scene),
       "world.debug": worldDebugFingerprint(scene),
+      "gpu.debug": gpuDebugFingerprint(scene),
       "shadows.debug": shadowDebugFingerprint(scene),
       // Engine-wide and kept across Play sessions, so a change that is not undone shows.
       "presentation.framesInFlight": String(frameBackpressure.mode),
@@ -4301,6 +4302,7 @@ function initializeEngine(
         syncWorldSpriteBatching();
         scheduler.invalidate("asset");
       }
+      if (command.type === "setGpuDebug" && setSceneGpuDebug(scene, command.part, command.enabled)) scheduler.invalidate("asset");
       if (command.type === "setShadowDebug" && findSceneShadowController(scene)?.setDebug(command.part, command.enabled)) scheduler.invalidate("asset");
       if (command.type === "tilemapAnimationTime") {
         binding.tilemapAnimationTimeMs = command.elapsedMs;

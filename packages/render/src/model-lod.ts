@@ -21,7 +21,7 @@ import { NodeTable } from "./node-table";
 import { worldBounds } from "./world-bounds";
 
 /** A mesh drawn on its own is dominated by its draw below this many triangles; simplifying it saves nothing. */
-const AUTO_LOD_MIN_SOURCE_TRIANGLES = 1024;
+export const AUTO_LOD_MIN_SOURCE_TRIANGLES = 1024;
 /** The fewest triangles the simplifier makes a useful level of: a Cube, Wedge or Pyramid has none to spare. */
 const AUTO_LOD_MIN_SHARED_TRIANGLES = 32;
 /**
@@ -410,6 +410,8 @@ type LodBinding = {
   levels: { mesh: Mesh; coverage: number; triangles: number }[];
   /** Level last selected per camera, for hysteresis. */
   current: WeakMap<Camera, number>;
+  /** A pooled primitive's levels, or a light mesh's, which draws its source while `gpudebug sharedlevels` is off. */
+  shared: boolean;
 };
 
 type SceneLods = {
@@ -482,7 +484,7 @@ function selectLevel(binding: LodBinding, camera: Camera, commit: boolean, subje
   const scene = binding.master.getScene();
   // A Scene's own Geometry quality: SceneLayers keep full detail (`pinFullRenderQuality`).
   const settings = sceneRenderingSettings(scene);
-  if (!settings.autoLod) {
+  if (!settings.autoLod || (binding.shared && settings.comparisons.has("sharedlevels"))) {
     if (commit) current.delete(camera);
     return 0;
   }
@@ -518,7 +520,8 @@ export function autoLodView(camera: Camera): AutoLodView {
   if (!view) lodViews.set(camera, (view = { camera, stamp: 0, selections: 0, x: NaN, y: NaN, z: NaN, lens: NaN, scale: NaN }));
   const { x, y, z } = camera.globalPosition;
   const settings = sceneRenderingSettings(camera.getScene());
-  const scale = settings.autoLod ? settings.lodDistanceScale : 0;
+  // Negative while `gpudebug sharedlevels` is off: another view to every member's kept level.
+  const scale = !settings.autoLod ? 0 : settings.comparisons.has("sharedlevels") ? -settings.lodDistanceScale : settings.lodDistanceScale;
   const lens = autoLodLens(camera);
   if (view.x !== x || view.y !== y || view.z !== z || view.lens !== lens || view.scale !== scale) {
     view.x = x; view.y = y; view.z = z; view.lens = lens; view.scale = scale;
@@ -735,6 +738,8 @@ export function attachModelLods(root: TransformNode, lods: ModelLodSet): number 
 
 /** The levels of each container mesh some pool source drew, for the group sources built from it afterwards. */
 const templateLevels = new WeakMap<Mesh, readonly SceneLevel[]>();
+/** The pooled primitives among them (`LodBinding.shared`). */
+const sharedTemplates = new WeakSet<Mesh>();
 
 /**
  * Gives a pool group's new `source`, built from container mesh `template`, the levels a source of the same mesh was
@@ -742,7 +747,7 @@ const templateLevels = new WeakMap<Mesh, readonly SceneLevel[]>();
  */
 export function attachTemplateLods(source: Mesh, template: Mesh): void {
   const levels = templateLevels.get(template);
-  if (levels && !source.hasLODLevels) attachLevels(source, levels);
+  if (levels && !source.hasLODLevels) attachLevels(source, levels, sharedTemplates.has(template));
 }
 
 /**
@@ -753,6 +758,7 @@ export function provideTemplateLods(template: Mesh, lods: ModelLodSet, sources: 
   const levels = lods.levelsFor(template);
   if (!levels?.length) return false;
   templateLevels.set(template, levels);
+  sharedTemplates.add(template);
   for (const source of sources) if (!source.isDisposed()) attachTemplateLods(source, template);
   return true;
 }
@@ -768,7 +774,7 @@ export function levelBusyGroups(template: Mesh, request: () => Promise<ModelLodS
   let levels: readonly SceneLevel[] | undefined;
   let requested = false;
   const give = (source: Mesh) => {
-    if (levels?.length && !source.isDisposed() && !source.hasLODLevels) attachLevels(source, levels);
+    if (levels?.length && !source.isDisposed() && !source.hasLODLevels) attachLevels(source, levels, true);
   };
   return (source) => {
     if (source.hasLODLevels || !sharedLevelsPay(triangles, source.instances.length)) return;
@@ -789,10 +795,10 @@ export function levelBusyGroups(template: Mesh, request: () => Promise<ModelLodS
 }
 
 /** Gives `master` its generated `levels`, children it releases, which the Scene selector draws in its place. */
-function attachLevels(master: Mesh, levels: readonly SceneLevel[]): void {
+function attachLevels(master: Mesh, levels: readonly SceneLevel[], shared = false): void {
   const scene = master.getScene();
   const state = lodsFor(scene);
-  const binding: LodBinding = { master, levels: [], current: new WeakMap() };
+  const binding: LodBinding = { master, levels: [], current: new WeakMap(), shared };
   master.useLODScreenCoverage = true;
   for (const [index, level] of levels.entries()) {
     const lod = new Mesh(`${master.name} LOD${index + 1}`, scene);

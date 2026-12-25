@@ -55,6 +55,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "setRenderTargetCapturesDebug",
   "setWaterDebug",
   "setWorldDebug",
+  "setGpuDebug",
   "setShadowDebug",
   "setDiscardSamplesDebug",
   "setHoldFramesDebug",
