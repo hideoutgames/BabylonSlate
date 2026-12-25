@@ -18,10 +18,8 @@ const POOLED_KINDS = new Set(["box", "sphere", "cylinder", "plane", "quad", "gro
 const levelled = new WeakSet<Scene>();
 
 /**
- * Turns automatic levels of detail on or off for the pooled primitives `scene` builds from now on (off by default: no
- * view turns it on yet). The shadow map refresh takes an instance whose source has levels for a caster that changes
- * every frame (`ShadowMapRefresh`), so each map a still Sphere reaches would draw again every frame; views may turn it
- * on once the refresh follows a pool member's level (`isAutoLodMaster`, `peekAutoLodLevel`) as it does a master's.
+ * Turns automatic levels of detail on or off for the pooled primitives `scene` builds from now on (off by default). The
+ * editor's Scene viewports and Play turn it on.
  */
 export function setScenePrimitiveLods(scene: Scene, enabled: boolean): void {
   if (enabled) levelled.add(scene);

@@ -33,7 +33,7 @@ export { compileMaterialPlan } from "../material-compiler";
 export { ownedVisualTexturePreparation } from "../mesh-assets";
 export { createMirrorSurfaceMesh, mirrorDiagnostics } from "../mirrors";
 export { loadModelContainer } from "../model-container";
-export { attachModelLods, generateModelLods } from "../model-lod";
+export { attachModelLods, generateModelLods, peekAutoLodLevel, provideTemplateLods } from "../model-lod";
 export { createBackgroundBlurMesh } from "../overlay-background-blur";
 export { applyOverlayUnlitMaterial } from "../overlay-texture-quad";
 export { OverlayLayoutRenderer } from "../overlay-layout-render";
