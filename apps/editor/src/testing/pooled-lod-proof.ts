@@ -118,7 +118,9 @@ const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (character) =>
  * detail and with its levels: the vertices and draws of the frame, and how the pictures differ. `pictures` also returns
  * each frame as a PNG.
  */
-export async function runSharedLodProof(models: SharedLodModels, { width = 320, height = 180, pictures = false } = {}) {
+export async function runSharedLodProof(models: SharedLodModels, { pictures = false } = {}) {
+  // Large enough that a far plant, about 20 pixels tall, has an outline to compare.
+  const width = 1280, height = 720;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
