@@ -1502,11 +1502,18 @@ export function copyCompiledMaterial(source: CompiledMaterial, options: CopyMate
   materialBuilds.set(material, ready);
   const registerShadowShape = () => { if (graph.cacheableShadowShape && source.buildState === "ready") registerCacheableShadowMaterial(material); };
   registerShadowShape();
-  // The graph's first build, or a rebuild for a texture that arrived: as Babylon does for the Material it built, the
-  // defines of what the copy draws start over.
+  let builtOnce = source.buildState !== "pending";
   const rebuilt = built.onBuildObservable.add(() => {
     graph.configureSurface(material);
     registerShadowShape();
+    if (!builtOnce) {
+      // Nothing drew before the first build: no mesh has defines to start over, and many copies share the graph.
+      builtOnce = true;
+      material.onBuildObservable.notifyObservers(material);
+      return;
+    }
+    // A rebuild for a texture that arrived: as Babylon does for the Material it built, the defines of what the copy
+    // draws start over.
     for (const mesh of scene.meshes) for (const subMesh of mesh.subMeshes ?? []) {
       if (subMesh.getMaterial() !== material || !subMesh.materialDefines) continue;
       subMesh.materialDefines.markAllAsDirty();
