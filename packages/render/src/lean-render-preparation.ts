@@ -12,7 +12,7 @@ import { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
 import type { Scene } from "@babylonjs/core/scene";
 import type { Nullable } from "@babylonjs/core/types";
 import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
-import { autoLodView, isAutoLodMaster, isAutoLodSelector, memberLevelMesh, type AutoLodView } from "./model-lod";
+import { autoLodView, drawMemberThrough, isAutoLodMaster, isAutoLodSelector, memberLevelMesh, type AutoLodView } from "./model-lod";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 
 /**
@@ -590,7 +590,8 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
         (mesh as unknown as Determined)._getWorldMatrixDeterminant() >= 0 === batch.positive) {
         batched++;
         if (!entry!.shows || (checkLayerMask && camera && (mesh.layerMask & camera.layerMask) === 0)) continue;
-        hidden(mesh)._currentLOD = source;
+        if (entry!.levelled) drawMemberThrough(mesh as unknown as InstancedMesh, source);
+        else hidden(mesh)._currentLOD = source;
         mesh._renderId = renderId;
         active.push(mesh);
         batch.list.push(mesh);
@@ -619,7 +620,8 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
     const lod = (entry.levelled ? memberLevelMesh(mesh as unknown as InstancedMesh, view, !kept) : entry.lod) as MeshInternals;
     if (lod !== mesh) {
       // InstancedMesh.getLOD's write, which `_activate` registers the instance through.
-      hidden(mesh)._currentLOD = lod;
+      if (entry.levelled) drawMemberThrough(mesh as unknown as InstancedMesh, lod);
+      else hidden(mesh)._currentLOD = lod;
       if (lod.billboardMode !== 0) lod.computeWorldMatrix();
     }
     lod._preActivateForIntermediateRendering(renderId);

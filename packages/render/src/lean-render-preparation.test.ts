@@ -444,6 +444,53 @@ describe("lean render preparation", () => {
     expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0 });
   });
 
+  it("draws a pool member at each camera's own level when a mirror's camera selects between two passes of the view", async () => {
+    // The break: Babylon keeps a level per camera for the frame but registers an instance through the last one selected,
+    // so the view's second pass drew the member in the batch the other camera had chosen.
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    setSceneInstancing(w.scene, true);
+    setScenePrimitiveLods(w.scene, true);
+    updateSceneRenderingSettings(w.scene, { quality: normalizeRenderingQuality({ geometry: { autoLod: true, lodDistanceScale: 1 } }) });
+    const leaf = pooledLeafOf(createPooledPrimitiveVisual(w.scene, "ball", "sphere")!)!;
+    (leaf.parent as Mesh).position.set(0, 0, 300);
+    leaf.computeWorldMatrix(true);
+    w.list.push(leaf);
+    const source = leaf.sourceMesh;
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    const mirror = new FreeCamera("mirror", new Vector3(0, 0, -100_000), w.scene);
+    mirror.getViewMatrix(true);
+    /** A pass outside the lean preparation, as a shadow map's or a mirror's, listing the member for `camera`. */
+    const other = new ObjectRenderer("other", w.scene);
+    other.renderList = w.list;
+    const pass = (renderer: ObjectRenderer, camera: FreeCamera) => {
+      const internals = renderer as unknown as Internals;
+      renderer.cameraForLOD = camera;
+      w.scene.incrementRenderId();
+      w.engine.currentRenderPassId = internals._renderPassIds[0]!;
+      internals._defaultRenderListPrepared = false;
+      internals._prepareRenderingManager(0);
+      const drawn = (leaf as unknown as { _currentLOD: Mesh })._currentLOD;
+      for (const mesh of w.scene.meshes) (mesh as unknown as { _internalAbstractMeshDataInfo: { _isActiveIntermediate: boolean } })._internalAbstractMeshDataInfo._isActiveIntermediate = false;
+      return drawn;
+    };
+    for (const verified of [false, true]) {
+      verifyLeanPreparation(verified);
+      for (let frame = 0; frame < 3; frame++) {
+        w.engine.beginFrame();
+        (w.scene as unknown as { _frameId: number })._frameId++;
+        // The view's shadows, a mirror, the view, the mirror again, the shadows again.
+        expect(pass(other, w.camera)).toBe(source);
+        expect(pass(other, mirror)).not.toBe(source);
+        expect(pass(w.renderer, w.camera)).toBe(source);
+        expect(pass(other, mirror)).not.toBe(source);
+        expect(pass(other, w.camera)).toBe(source);
+        w.engine.endFrame();
+      }
+    }
+    expect(w.work()).toMatchObject({ verifiedPasses: 3, mismatches: 0, mismatchExamples: [] });
+  });
+
   it("keeps no entry of a disposed renderer, whose place another takes", () => {
     const w = world();
     const a = w.box("a");

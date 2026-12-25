@@ -482,7 +482,11 @@ const INVENTORY: Record<string, Row[]> = {
   ],
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
-  "model-lod.ts": [referenced("InstancedMesh", "_currentLOD")],
+  "model-lod.ts": [
+    // The levels each camera selected this frame, dropped when an instance draws through another.
+    referenced("InstancedMesh", "_currentLOD"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"),
+    field("AbstractMeshDataInfo", "_currentLOD", "map"), field("TransformNode", "_worldMatrix"),
+  ],
   "multisample-present.ts": [
     referenced("Engine", "_gl"), field("Engine", "_currentFramebuffer", "null"), field("FrameGraphTask", "_frameGraph", "object"),
     referenced("InternalTexture", "_hardwareTexture"),
