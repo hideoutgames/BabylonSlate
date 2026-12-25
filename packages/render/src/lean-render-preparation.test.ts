@@ -436,6 +436,38 @@ describe("lean render preparation", () => {
     expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0, verifiedPasses: changes.length * 3 + SELF_CHECK_STRIDE });
   });
 
+  it("lists an instance by its own camera's level after another camera of the frame selected another", () => {
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    const source = w.box("source"), far = w.box("far");
+    far.material = source.material;
+    w.list.length = 0;
+    source.addLODLevel(20, far);
+    const instance = source.createInstance("instance");
+    const other = new FreeCamera("other", new Vector3(0, 0, -100), w.scene);
+    other.getViewMatrix(true);
+    w.list.push(instance);
+    const lists = () => [source, far].map((of) => registered(of, w.scene.getRenderId()));
+    const passes = () => {
+      w.prepare();
+      const frame = (w.scene as unknown as { _frameId: number });
+      // Another view of the same frame selects the level, then the first camera's next pass finds its own memo.
+      frame._frameId--;
+      w.renderer.cameraForLOD = other;
+      w.prepare();
+      expect(lists()).toEqual([0, 1]);
+      frame._frameId--;
+      w.renderer.cameraForLOD = null;
+      w.prepare();
+      expect(w.opaque()).toEqual(["source"]);
+      expect(lists()).toEqual([1, 0]);
+    };
+    passes();
+    verifyLeanPreparation(true);
+    passes();
+    expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0 });
+  });
+
   it("keeps no entry of a disposed renderer, whose place another takes", () => {
     const w = world();
     const a = w.box("a");

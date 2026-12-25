@@ -309,8 +309,9 @@ interface Entry {
 interface Readied { serial: number }
 
 /**
- * An instanced source (or a level of detail of one) as one renderer's passes draw it. Once an instance of it went through a pass's full path (its
- * source ready, activated and queued), what is left for each further instance is its place in that pass's list.
+ * An instanced source (or a level of detail of one) as one renderer's passes draw it. Once an instance of it went through
+ * a pass's full path (its source ready, activated and queued), what is left for each further instance is its place in
+ * that pass's list.
  */
 interface Batch {
   /** The prepare (`serial`) that queued it, and the instance list of that pass's render id. */
@@ -366,7 +367,12 @@ function makeEntry(mesh: AbstractMesh, scene: Scene, epoch: number, lean: Render
   };
 }
 
-/** The mesh `mesh` draws for `camera` this frame, as Babylon selects it: its memo of the frame, else the selector or `getLOD`. */
+/**
+ * The mesh `mesh` draws for `camera` this frame, as Babylon selects it: its memo of the frame, else the selector or
+ * `getLOD`. Those also write an instance's `_currentLOD`, whose batch it registers in, and Babylon leaves that as it is
+ * when it finds a memo: where another camera selected since (a mirror's), it then lists the instance with a level this
+ * view may not draw. So the caller writes it.
+ */
 function levelOf(mesh: MeshInternals, camera: Camera, scene: Scene): Nullable<MeshInternals> {
   const memos = mesh._internalAbstractMeshDataInfo._currentLOD, frameId = scene.getFrameId(), memo = memos.get(camera);
   if (memo && memo[1] === frameId) return memo[0] as Nullable<MeshInternals>;
@@ -736,6 +742,7 @@ function prepareMeshLive(renderer: RendererInternals, mesh: MeshInternals, rende
   const scene = renderer._scene as SceneInternals;
   let lod = levelOf(mesh, cameraForLOD, scene);
   if (!lod) return;
+  if (mesh.isAnInstance) hidden(mesh)._currentLOD = lod;
   if (lod !== mesh && lod.billboardMode !== 0) lod.computeWorldMatrix();
   lod._preActivateForIntermediateRendering(renderId);
   const masked = checkLayerMask && camera ? (mesh.layerMask & camera.layerMask) === 0 : false;
@@ -842,12 +849,22 @@ function describe(subMesh: SubMesh | AbstractMesh | undefined): string {
   return `"${subMesh.getMesh().name}" sub-mesh ${subMesh.getMesh().subMeshes.indexOf(subMesh)}`;
 }
 
+/** Gives each instance the level its memo of the frame names, which Babylon's preparation does not (`levelOf`). */
+function selectMemos(list: readonly AbstractMesh[], camera: Camera, frameId: number): void {
+  for (const mesh of list) {
+    if (!mesh?.isAnInstance) continue;
+    const memo = (mesh as MeshInternals)._internalAbstractMeshDataInfo._currentLOD.get(camera);
+    if (memo && memo[1] === frameId && memo[0]) hidden(mesh)._currentLOD = memo[0];
+  }
+}
+
 /** Babylon's preparation draws; the lean one runs into scratch and must queue the same, in order. */
 function verifyPass(lean: RendererLean, passIndex: number, list: AbstractMesh[], checkLayerMask: boolean,
   camera: Nullable<Camera>, cameraForLOD: Camera): Nullable<AbstractMesh[]> {
   const renderer = lean.renderer;
   const work = lean.scene.work;
   const touched = touchedBy(list);
+  selectMemos(list, cameraForLOD, renderer._scene.getFrameId());
   const before = save(touched, cameraForLOD);
   const result = lean.original.call(renderer, passIndex, false);
   if (touched.some((mesh) => mesh._edgesRenderer)) { work.unverifiedPasses++; return result; }
