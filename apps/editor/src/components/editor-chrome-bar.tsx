@@ -607,7 +607,7 @@ export function EditorChromeBar({
         render={
           <Button
             size="sm"
-            variant="outline"
+            variant={phone ? "outline" : "ghost"}
             data-testid="debug-menu"
             className="chrome-action-button"
             aria-label="Debug"
@@ -617,7 +617,7 @@ export function EditorChromeBar({
       >
         <BugIcon data-icon="inline-start" />
         Debug
-        <ChevronDownIcon data-icon="inline-end" />
+        <ChevronDownIcon data-icon="inline-end" className="chrome-menu-caret" />
       </DropdownMenuTrigger>
       <PlayDebugMenuItems
         mode={launchMode}
@@ -1092,7 +1092,7 @@ export function EditorChromeBar({
 
         <ToolbarOverflowTrack className="editor-global-toolbar-center">
           {debugStepControls ? (
-            <div className="editor-play-island editor-debug-island" role="group" aria-label="Debugging" data-testid="debug-step-island">
+            <div className="editor-debug-island" role="group" aria-label="Debugging" data-testid="debug-step-island">
               <DebugStepToolbarControls
                 controls={debugStepControls}
                 stopping={sessionState.lifecycle === "stopping"}
@@ -1104,11 +1104,18 @@ export function EditorChromeBar({
             </div>
           ) : null}
           {simulationRunning && !debugStepControls ? (
-            <div className="editor-play-island editor-debug-island invisible" aria-hidden="true" inert data-testid="debug-step-reserve">
+            <div className="editor-debug-island invisible" aria-hidden="true" inert data-testid="debug-step-reserve">
               <DebugStepToolbarReserve stepping={graphDebug !== null} />
             </div>
           ) : null}
-          <div className="editor-play-island" data-testid="play-debug-island">
+          {/* One control in the 2D / 3D switch's look, not a toggle: Play leads and Debug sits beside it. */}
+          <div
+            className="editor-play-island toolbar-segmented"
+            data-play-look="neutral"
+            role="group"
+            aria-label={phone ? "Play" : "Play and Debug"}
+            data-testid="play-debug-island"
+          >
             {simulationRunning ? (
               <>
                 <SimulationToolbarControls
@@ -1146,7 +1153,7 @@ export function EditorChromeBar({
                   <Button
                     size="sm"
                     data-testid="play-preview"
-                    className="chrome-action-button chrome-play-button"
+                    className="chrome-action-button chrome-play-button toolbar-segment-lead"
                     aria-label={simulating
                       ? simulationUnavailableReason ? `Simulate (${simulationUnavailableReason})` : "Simulate"
                       : playChromeLaunchAriaLabel(previewBuild, canPlay, { playFromScene })}

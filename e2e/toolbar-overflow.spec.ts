@@ -120,6 +120,14 @@ test.describe("Global toolbar overflow", () => {
       for (const control of await page.getByTestId("editor-global-toolbar").locator("button:visible").all()) {
         expect((await control.boundingBox())!.height).toBeLessThanOrEqual(44.5);
       }
+      // The session's controls share one track; a press at its very edge still reaches the control there.
+      for (const id of PINNED.slice(1)) {
+        expect(await page.getByTestId(id).evaluate((button) => {
+          const { left, width } = button.getBoundingClientRect();
+          const track = button.closest('[data-testid="play-debug-island"]')!.getBoundingClientRect();
+          return [track.top + 1, track.bottom - 1].every((y) => button.contains(document.elementFromPoint(left + width / 2, y)));
+        }), `${id} takes a press at the track's edges`).toBe(true);
+      }
       await expectPauseStaysPut(page, `at 390 px on the ${where}`);
     }
 
@@ -144,6 +152,10 @@ test.describe("Global toolbar overflow", () => {
       await expect(page.getByTestId(id), id).toBeVisible();
     }
     await expectNoOverlap(page);
+    // Play and Debug are parts of one control, sized as the viewport's 2D / 3D switch and its segments.
+    const height = async (id: string) => (await page.getByTestId(id).boundingBox())!.height;
+    expect(await height("play-debug-island")).toBe(await height("viewport-mode-toggle"));
+    for (const id of ["play-preview", "debug-menu"]) expect(await height(id), id).toBe(await height("viewport-mode-3d"));
 
     await startSimulation(page);
     await expect(page.getByTestId("toolbar-overflow")).toBeHidden();
