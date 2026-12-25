@@ -36,6 +36,7 @@ import { ReflectionSunShadows } from "./reflection-sun-shadows";
 import { isRenderTargetCaptureCandidate, renderTargetCaptureDrawing } from "./render-target-capture-state";
 import { renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { admittedSceneMeshes } from "./scene-stream-admission";
+import { isInPlanes } from "./world-bounds";
 
 /** A world plane `n·x + d = 0` with unit normal n; the reflective side is `n·x + d > 0`. */
 export interface MirrorPlane {
@@ -441,7 +442,7 @@ export function projectHullInFront(viewProjection: Matrix, points: readonly Vect
 export function drawsInsidePlanes(mesh: AbstractMesh, planes: Plane[]): boolean {
   if (mesh.infiniteDistance || mesh.alwaysSelectAsActiveMesh) return true;
   mesh.computeWorldMatrix();
-  return mesh.isInFrustum(planes);
+  return isInPlanes(mesh, planes);
 }
 
 /**

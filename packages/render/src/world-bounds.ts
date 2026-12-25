@@ -1,7 +1,9 @@
 import type { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
+import type { Plane } from "@babylonjs/core/Maths/math.plane";
 import type { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { coveredSphereRadius } from "./scaled-sphere-bounds";
 
 /**
@@ -116,4 +118,39 @@ function copy(out: Float64Array, from: Vector3, at: number): void {
   out[at] = from.x;
   out[at + 1] = from.y;
   out[at + 2] = from.z;
+}
+
+const inFrustum = AbstractMesh.prototype.isInFrustum;
+const meshInFrustum = Mesh.prototype.isInFrustum;
+/** Whether `mesh.isInFrustum` could start no load of `mesh` or its geometry (Babylon's delay loading). */
+const loaded = (mesh: Mesh): boolean => (mesh.delayLoadState === 0 || mesh.delayLoadState === 1) && mesh.geometry?.delayLoadState !== 4;
+
+/**
+ * `mesh.isInFrustum(planes)`, answered from its sphere's numbers where the sphere decides, as it does for all but the few
+ * meshes a plane crosses: Babylon 9.40's `BoundingInfo.isInFrustum` up to its box test, the same sums with the same
+ * comparisons. A moved mesh's bounds update stays due (`worldBounds`).
+ */
+export function isInPlanes(mesh: AbstractMesh, planes: Plane[]): boolean {
+  const test = mesh.isInFrustum, lazy = mesh as unknown as Lazy, info = lazy._boundingInfo;
+  if (!info || lazy._masterMesh || planes.length !== 6 || mesh.getBoundingInfo !== getBoundingInfo ||
+    !(test === inFrustum || (test === meshInFrustum && loaded(mesh as Mesh)))) return mesh.isInFrustum(planes);
+  let x: number, y: number, z: number, radius: number;
+  if (lazy._boundingInfoIsDirty) {
+    const bounds = worldBounds(mesh);
+    if (!bounds) return mesh.isInFrustum(planes);
+    x = bounds[6]!; y = bounds[7]!; z = bounds[8]!; radius = bounds[9]!;
+  } else {
+    const sphere = info.boundingSphere, centre = sphere.centerWorld;
+    x = centre.x; y = centre.y; z = centre.z; radius = sphere.radiusWorld;
+  }
+  const strategy = mesh.cullingStrategy, optimistic = strategy === 2 || strategy === 3;
+  let centreIn = true, sphereOut = false;
+  for (let index = 0; index < 6; index++) {
+    const plane = planes[index]!, normal = plane.normal, distance = normal.x * x + normal.y * y + normal.z * z + plane.d;
+    if (distance < 0) centreIn = false;
+    if (distance <= -radius) sphereOut = true;
+    if (sphereOut && !(optimistic && centreIn)) return false;
+  }
+  if (centreIn && optimistic) return true;
+  return strategy === 1 || strategy === 3 || mesh.isInFrustum(planes);
 }

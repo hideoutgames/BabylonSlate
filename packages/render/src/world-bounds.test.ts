@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -9,7 +10,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { openRenderChangeReader } from "./render-change-journal";
 import { coverScaledMeshesWithSpheres } from "./scaled-sphere-bounds";
-import { worldBounds } from "./world-bounds";
+import { isInPlanes, worldBounds } from "./world-bounds";
 
 let engine: NullEngine;
 let scene: Scene;
@@ -101,5 +102,37 @@ describe("worldBounds", () => {
     const own = moved("own");
     own._updateBoundingInfo = () => own;
     expect(worldBounds(own)).toBeNull();
+  });
+});
+
+describe("isInPlanes", () => {
+  it("answers as Babylon's isInFrustum for every strategy, moved and settled, in, out and across the planes", () => {
+    const next = sequence(11);
+    const planes = Frustum.GetPlanes(Matrix.LookAtLH(new Vector3(3, 2, -20), new Vector3(0, 0, 10), Vector3.Up()).multiply(Matrix.PerspectiveFovLH(0.9, 1.6, 0.5, 120)));
+    const box = MeshBuilder.CreateBox("box", { width: 1, height: 30, depth: 2 }, scene), instance = box.createInstance("instance");
+    const answers = { shown: 0, hidden: 0, spared: 0 };
+    for (let step = 0; step < 3_000; step++) {
+      const mesh = step % 2 ? box : instance;
+      mesh.position.set(next() * 60, next() * 40, 40 + next() * 90);
+      mesh.rotationQuaternion = new Quaternion(next(), next(), next(), next()).normalize();
+      mesh.cullingStrategy = step % 4;
+      mesh.computeWorldMatrix(true);
+      // One in three was already brought up to date.
+      if (step % 3 === 0) mesh.getBoundingInfo();
+      const moved = due(mesh), shown = isInPlanes(mesh, planes);
+      if (moved && due(mesh)) answers.spared++;
+      expect(shown).toBe(mesh.isInFrustum(planes));
+      answers[shown ? "shown" : "hidden"]++;
+    }
+    expect(answers.shown).toBeGreaterThan(300);
+    expect(answers.hidden).toBeGreaterThan(300);
+    // Its bounding info was left alone where the sphere decided.
+    expect(answers.spared).toBeGreaterThan(1_000);
+  });
+
+  it("asks a mesh whose class tests itself", () => {
+    const mesh = MeshBuilder.CreateBox("own", {}, scene);
+    mesh.isInFrustum = () => false;
+    expect(isInPlanes(mesh, Frustum.GetPlanes(Matrix.Identity()))).toBe(false);
   });
 });

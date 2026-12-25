@@ -12,7 +12,7 @@ import { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { writeRenderListEntry } from "./observed-render-list";
 import { followBounds, journalFollows, openRenderChangeReader, readBounds, RenderChange, type RenderChangeReader } from "./render-change-journal";
-import { worldBounds } from "./world-bounds";
+import { isInPlanes } from "./world-bounds";
 
 /**
  * A view's frustum cull over retained state: Babylon 9.40's `FrameGraphCullObjectsTask` loop, with what its tests read of
@@ -155,31 +155,6 @@ const drawsNothing = (mesh: AbstractMesh, emitters: ReadonlySet<unknown>): boole
   !mesh.subMeshes?.length && !mesh.showBoundingBox && !(emitters.size && emitters.has(mesh));
 
 const INSTANCE_IS_READY = InstancedMesh.prototype.isReady;
-const STOCK_IN_FRUSTUM = AbstractMesh.prototype.isInFrustum;
-const MESH_IN_FRUSTUM = Mesh.prototype.isInFrustum;
-
-/**
- * `mesh.isInFrustum(planes)`, answered from its `worldBounds` where its sphere decides, which leaves its bounding info's
- * update due: Babylon 9.40's `BoundingInfo.isInFrustum` up to its box test, the same sums with the same comparisons.
- */
-function shownIn(mesh: AbstractMesh, planes: readonly Plane[]): boolean {
-  const test = mesh.isInFrustum;
-  const bounds = test === STOCK_IN_FRUSTUM || (test === MESH_IN_FRUSTUM && settledLoad(mesh as Mesh) && (mesh as Mesh).geometry?.delayLoadState !== 4)
-    ? worldBounds(mesh) : null;
-  if (!bounds) return mesh.isInFrustum(planes as Plane[]);
-  const x = bounds[6]!, y = bounds[7]!, z = bounds[8]!, radius = bounds[9]!;
-  let centreIn = true, sphereOut = false;
-  for (let index = 0; index < 6; index++) {
-    const plane = planes[index]!, normal = plane.normal, distance = normal.x * x + normal.y * y + normal.z * z + plane.d;
-    if (distance < 0) centreIn = false;
-    if (distance <= -radius) sphereOut = true;
-  }
-  const strategy = mesh.cullingStrategy;
-  if (centreIn && (strategy === 2 || strategy === 3)) return true;
-  if (sphereOut) return false;
-  return strategy === 1 || strategy === 3 || mesh.isInFrustum(planes as Plane[]);
-}
-
 /** The cull task's lists, as Babylon's `FrameGraphCullObjectsTask` holds them. */
 export interface RetainedCullTask {
   readonly objectList: FrameGraphObjectList;
@@ -379,7 +354,7 @@ export class RetainedFrustumCull {
       }
       if (mesh.isBlocked || !(source ? ready : mesh.isReady()) || !mesh.isEnabled() || mesh.scaling.hasAZeroComponent) continue;
       if (mesh.isVisible && mesh.visibility > 0 && (mesh.layerMask & layerMask) !== 0 &&
-        (skip || mesh.alwaysSelectAsActiveMesh || shownIn(mesh, frustum))) writeRenderListEntry(output, count++, mesh);
+        (skip || mesh.alwaysSelectAsActiveMesh || isInPlanes(mesh, frustum))) writeRenderListEntry(output, count++, mesh);
     }
     output.length = count;
     return true;
