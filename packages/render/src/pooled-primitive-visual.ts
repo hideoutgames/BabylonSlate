@@ -3,6 +3,7 @@ import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { materialIneligibility, sceneInstancePool, sceneInstancing, type InstanceGeometry } from "./instance-pool";
+import { attachTemplateLods, generateModelLods, provideTemplateLods } from "./model-lod";
 import { RENDERING_GROUP } from "./sorting";
 import { attachPooledLeaf } from "./pooled-visuals";
 import { createPrimitiveMesh } from "./scene-component-mesh";
@@ -13,6 +14,29 @@ export const POOLED_LEAF_SUFFIX = ":drawn";
 
 /** The primitive kinds a pool group can draw (`createPrimitiveMesh`'s 3D shapes). */
 const POOLED_KINDS = new Set(["box", "sphere", "cylinder", "plane", "quad", "ground"]);
+
+const levelled = new WeakSet<Scene>();
+
+/**
+ * Turns automatic levels of detail on or off for the pooled primitives `scene` builds from now on (off by default: no
+ * view turns it on yet). The shadow map refresh takes an instance whose source has levels for a caster that changes
+ * every frame (`ShadowMapRefresh`), so each map a still Sphere reaches would draw again every frame; views may turn it
+ * on once the refresh follows a pool member's level (`isAutoLodMaster`, `peekAutoLodLevel`) as it does a master's.
+ */
+export function setScenePrimitiveLods(scene: Scene, enabled: boolean): void {
+  if (enabled) levelled.add(scene);
+  else levelled.delete(scene);
+}
+
+/**
+ * Generates `template`'s levels, once per kind for every Scene, and gives them to its group sources, built (`sources`)
+ * and to come. Until then, and for a kind too light to simplify, members draw at full detail.
+ */
+async function levelPrimitive(scene: Scene, kind: string, template: Mesh, sources: ReadonlySet<Mesh>): Promise<void> {
+  const lods = await generateModelLods({ meshes: [template] }, undefined, `primitive:${kind}`);
+  if (scene.isDisposed || template.isDisposed() || !provideTemplateLods(template, lods, sources)) lods.dispose();
+  else scene.onDisposeObservable.addOnce(() => lods.dispose());
+}
 
 const templates = new WeakMap<Scene, Map<string, InstanceGeometry>>();
 
@@ -26,6 +50,7 @@ function primitiveGeometry(scene: Scene, kind: string): InstanceGeometry {
     template.setEnabled(false);
     template.isPickable = false;
     template.doNotSerialize = true;
+    const sources = new Set<Mesh>();
     geometry = {
       key: `primitive:${kind}`,
       build: (targetScene, name) => {
@@ -37,10 +62,16 @@ function primitiveGeometry(scene: Scene, kind: string): InstanceGeometry {
         // A member occludes as the primitive does (`occluderShape` reads an instance's source): the source itself, hidden,
         // is in no view's list, so it neither occludes nor is occluded.
         registerOccluderShape(source, occluderShape(template) ?? null);
+        attachTemplateLods(source, template);
+        sources.add(source);
+        source.onDisposeObservable.addOnce(() => sources.delete(source));
         return source;
       },
     };
     byKind.set(kind, geometry);
+    if (levelled.has(scene)) void levelPrimitive(scene, kind, template, sources).catch((error: unknown) => {
+      if (!scene.isDisposed) console.warn(`[render] A ${kind} primitive draws at full detail: ${String(error)}`);
+    });
   }
   return geometry;
 }
