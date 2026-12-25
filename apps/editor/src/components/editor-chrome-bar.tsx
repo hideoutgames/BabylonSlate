@@ -609,7 +609,7 @@ export function EditorChromeBar({
             size="sm"
             variant={phone ? "outline" : "ghost"}
             data-testid="debug-menu"
-            className="chrome-action-button"
+            className="chrome-action-button chrome-subordinate-button"
             aria-label="Debug"
             disabled={!projectName}
           />
@@ -1108,10 +1108,9 @@ export function EditorChromeBar({
               <DebugStepToolbarReserve stepping={graphDebug !== null} />
             </div>
           ) : null}
-          {/* One control in the 2D / 3D switch's look, not a toggle: Play leads and Debug sits beside it. */}
+          {/* One control, not a toggle: Play lies over a panel that holds Debug. */}
           <div
             className="editor-play-island toolbar-segmented"
-            data-play-look="neutral"
             role="group"
             aria-label={phone ? "Play" : "Play and Debug"}
             data-testid="play-debug-island"
@@ -1153,7 +1152,7 @@ export function EditorChromeBar({
                   <Button
                     size="sm"
                     data-testid="play-preview"
-                    className="chrome-action-button chrome-play-button toolbar-segment-lead"
+                    className="chrome-action-button chrome-play-button"
                     aria-label={simulating
                       ? simulationUnavailableReason ? `Simulate (${simulationUnavailableReason})` : "Simulate"
                       : playChromeLaunchAriaLabel(previewBuild, canPlay, { playFromScene })}
