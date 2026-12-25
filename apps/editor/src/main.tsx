@@ -93,7 +93,7 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("contextRestoreProof")) {
   void import("./testing/context-restore-proof").then(({ runContextRestoreProof }) => Object.assign(window, { __contextRestoreProof: runContextRestoreProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("instancingParityProof")) {
-  void import("./testing/instancing-parity-proof").then(({ runInstancingParityProof }) => Object.assign(window, { __instancingParityProof: runInstancingParityProof }));
+  void import("./testing/instancing-parity-proof").then(({ runInstancingParityProof, runMovingCrowdProof }) => Object.assign(window, { __instancingParityProof: runInstancingParityProof, __movingCrowdProof: runMovingCrowdProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("shadowFilterProof")) {
   void import("./testing/shadow-filter-proof").then(({ runShadowFilterProof }) => Object.assign(window, { __shadowFilterProof: runShadowFilterProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("poseBoundsProof")) {

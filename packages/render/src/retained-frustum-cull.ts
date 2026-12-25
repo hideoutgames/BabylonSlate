@@ -154,6 +154,7 @@ function boundsFollowed(mesh: AbstractMesh): boolean {
 const drawsNothing = (mesh: AbstractMesh, emitters: ReadonlySet<unknown>): boolean =>
   !mesh.subMeshes?.length && !mesh.showBoundingBox && !(emitters.size && emitters.has(mesh));
 
+const INSTANCE_IS_READY = InstancedMesh.prototype.isReady;
 const STOCK_IN_FRUSTUM = AbstractMesh.prototype.isInFrustum;
 const MESH_IN_FRUSTUM = Mesh.prototype.isInFrustum;
 
@@ -365,11 +366,18 @@ export class RetainedFrustumCull {
     const emitters = this.readEmitters();
     const input = task.objectList.meshes || scene.meshes;
     let count = 0;
+    // An instance is ready as its source is: asked once for a run of one source's instances.
+    let source: Mesh | null = null, ready = false;
     for (let index = 0; index < input.length; index++) {
       const mesh = input[index]!;
       // Every read before the frustum test is pure, so their order does not matter.
       if (drawsNothing(mesh, emitters)) continue;
-      if (mesh.isBlocked || !mesh.isReady() || !mesh.isEnabled() || mesh.scaling.hasAZeroComponent) continue;
+      if (mesh.isReady !== INSTANCE_IS_READY) source = null;
+      else if ((mesh as InstancedMesh).sourceMesh !== source) {
+        source = (mesh as InstancedMesh).sourceMesh;
+        ready = source.isReady();
+      }
+      if (mesh.isBlocked || !(source ? ready : mesh.isReady()) || !mesh.isEnabled() || mesh.scaling.hasAZeroComponent) continue;
       if (mesh.isVisible && mesh.visibility > 0 && (mesh.layerMask & layerMask) !== 0 &&
         (skip || mesh.alwaysSelectAsActiveMesh || shownIn(mesh, frustum))) writeRenderListEntry(output, count++, mesh);
     }
