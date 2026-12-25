@@ -110,7 +110,7 @@ describe("takeAutomatedRun", () => {
 
   it("settles a run the app stopped during with what its own check had kept, and leaves ended runs alone", async () => {
     const dead = { id: "dead", state: "running", stage: "main: soaking, row 3 of 30", startedAt: "2025-12-31T23:00:00.000Z", updatedAt: "2025-12-31T23:10:00.000Z" };
-    const app = device({ "runs/dead/status.json": dead, "runs/early/request.json": {}, "runs/done/status.json": { id: "done", state: "finished" } });
+    const app = device({ "runs/dead/request.json": { id: "dead", check: "soak" }, "runs/dead/status.json": dead, "runs/early/request.json": {}, "runs/done/status.json": { id: "done", state: "finished" } });
     const { saveUnfinishedCheck } = await import("./feature-test-check-record");
     saveUnfinishedCheck({ step: "main: soaking, row 3 of 30", report: report({ mode: "soak", automation: { id: "dead", project: "reused", hidden: [] } }), resources: [] });
     localStorage.setItem("haptic:feature-test-check:automation-restore-debug", "1");
@@ -118,6 +118,12 @@ describe("takeAutomatedRun", () => {
     expect(await (await launch()).takeAutomatedRun(true, app.host)).toBeNull();
     expect(app.status("dead")).toMatchObject({ state: "crashed", stage: "main: soaking, row 3 of 30", startedAt: dead.startedAt });
     expect(app.read("runs/dead/report.txt")).toContain("DID NOT FINISH");
+    // The rows it had, for a computer to compare.
+    expect(JSON.parse(app.read("runs/dead/report.json")!)).toMatchObject({
+      request: { id: "dead", check: "soak" }, build: { channel: "development" },
+      report: { mode: "soak", automation: { id: "dead" }, unfinished: { step: "main: soaking, row 3 of 30" } },
+    });
+    expect(app.read("runs/early/report.json")).toBeNull();
     // Another run's record is not this one's.
     expect(app.status("early")).toMatchObject({ state: "crashed", stage: "starting" });
     expect(app.read("runs/early/report.txt")).toContain("before its check kept anything");

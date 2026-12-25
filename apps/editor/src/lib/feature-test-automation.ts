@@ -65,6 +65,28 @@ const HOST: AutomationHost = {
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
+function parseOrNull(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** `runs/<id>/report.json`. `thermalAtStart` is as the check began; `fallback` for a run whose check says nothing of it. */
+function reportJson(request: unknown, report: FeatureTestCheckReport | null, fallback: ThermalState | null): string {
+  const identity = getBuildIdentity();
+  return json({
+    request,
+    build: {
+      label: getBuildLabel(), channel: identity?.channel ?? "development",
+      packageVersion: identity?.packageVersion ?? null, appleBuildNumber: identity?.appleBuildNumber ?? null, sourceSha: identity?.sourceSha ?? null,
+    },
+    thermalAtStart: report?.deviceStates ? report.deviceStates.atStart?.thermal ?? null : fallback,
+    report,
+  });
+}
+
 async function readOrNull(storage: ProjectStorage, path: string): Promise<string | null> {
   try {
     return await storage.readText(path);
@@ -214,17 +236,7 @@ export class AutomatedRun {
       const folder = `${RUNS}/${this.request.id}`;
       try {
         await this.storage.writeText(`${folder}/report.txt`, result?.text ?? `Haptic Feature Test Check did not run: ${error}.`);
-        const identity = getBuildIdentity();
-        await this.storage.writeText(`${folder}/report.json`, json({
-          request: this.request,
-          build: {
-            label: getBuildLabel(), channel: identity?.channel ?? "development",
-            packageVersion: identity?.packageVersion ?? null, appleBuildNumber: identity?.appleBuildNumber ?? null, sourceSha: identity?.sourceSha ?? null,
-          },
-          // As the check began; for a run that had none, as the run did.
-          thermalAtStart: result?.report.deviceStates ? result.report.deviceStates.atStart?.thermal ?? null : this.thermalAtStart,
-          report: result?.report ?? null,
-        }));
+        await this.storage.writeText(`${folder}/report.json`, reportJson(this.request, result?.report ?? null, this.thermalAtStart));
       } catch (cause) {
         error = `its report could not be written: ${cause instanceof Error ? cause.message : String(cause)}${error ? ` (${error})` : ""}`;
       }
@@ -288,9 +300,15 @@ async function settleCrashedRuns(storage: ProjectStorage, host: AutomationHost):
     // The record is of the last check this device ran, which may be another.
     const own = saved && (saved.report ? saved.report.automation?.id === entry.name : saved.stored.includes(`"id": "${entry.name}"`));
     // The report's formatter loads only here, and the request's reader only for a request: most launches need neither.
-    const text = (own ? (await import("./feature-test-check-saved")).savedCheck()?.text : undefined)
+    const kept = own ? (await import("./feature-test-check-saved")).savedCheck() : null;
+    const text = kept?.text
       ?? `Haptic Feature Test Check did not finish: the app stopped while ${stage}, before its check kept anything.`;
     await storage.writeText(`${folder}/report.txt`, text);
+    // Another build's report would be told as this build's.
+    if (kept?.report && saved?.kind === "this build") {
+      const request = await readOrNull(storage, `${folder}/${REQUEST}`);
+      await storage.writeText(`${folder}/report.json`, reportJson(request === null ? null : parseOrNull(request), kept.report, null));
+    }
     const now = new Date(host.now()).toISOString();
     await storage.writeText(`${folder}/status.json`, json({
       id: entry.name, state: "crashed", stage, updatedAt: now, startedAt: status?.startedAt ?? now,
