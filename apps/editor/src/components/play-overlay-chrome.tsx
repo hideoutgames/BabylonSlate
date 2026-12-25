@@ -27,8 +27,6 @@ export type PlayOverlayChromeProps = {
   onClose: () => void;
   stats: ReactNode;
   extras?: ReactNode;
-  /** What to do for sound while the browser holds the game's back, or null. */
-  audioHint?: string | null;
 };
 
 /** Play's own controls over the game: Stats at the left, the toolbar at the right. */
@@ -46,7 +44,6 @@ export function PlayOverlayChrome({
   onClose,
   stats,
   extras,
-  audioHint = null,
 }: PlayOverlayChromeProps) {
   const { tools, fullScreen, height } = usePlayTools();
   return (
@@ -92,15 +89,6 @@ export function PlayOverlayChrome({
           />
         ) : null}
       </div>
-      {audioHint ? (
-        // Over any game: its own plate, not the editor's colors. A click on it reaches the game, which starts the sound.
-        <div className="safe-overlay-chrome absolute inset-x-0 bottom-0 flex justify-center">
-          <p role="status" data-testid="play-audio-unlock-hint"
-            className="mb-3 rounded-lg border border-white/20 bg-[rgba(17,17,17,0.86)] px-3 py-1.5 text-center text-sm font-medium text-white">
-            {audioHint}
-          </p>
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -125,7 +125,7 @@ export * from "./audio-lifecycle";
 export * from "./lifecycle-pause";
 export * from "./audio-service";
 export * from "./audio-debug";
-export * from "./audio-unlock-hint";
+export * from "./audio-unlock";
 export { BabylonAudioPlaybackBackend } from "./babylon-audio-backend";
 export * from "./particle-service";
 export * from "./particle-graph-realize";

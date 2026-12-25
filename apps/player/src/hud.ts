@@ -17,7 +17,6 @@ import {
 import {
   audioDebugOverlayText,
   audioStats,
-  audioUnlockHint,
   drawCallCeilingWarning,
   drawOcclusionOverlay,
   geometryByteCeilingWarning,
@@ -386,29 +385,5 @@ export function mountPlayerDebuggerOverlays(
     debugEl.remove();
     lightsEl.remove();
     occlusionEl.remove();
-  };
-}
-
-/** A Preview Build's audio hint, drawn as Play draws its own. Exported games never mount it. */
-export function mountPreviewAudioHint(parent: HTMLElement): () => void {
-  const hint = document.createElement("p");
-  hint.dataset.testid = "play-audio-unlock-hint";
-  hint.setAttribute("role", "status");
-  hint.style.cssText =
-    "position:fixed;z-index:40;bottom:calc(env(safe-area-inset-bottom) + 24px);left:50%;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - 24px);margin:0;padding:6px 12px;border:1px solid rgba(255,255,255,0.2);border-radius:8px;background:rgba(17,17,17,0.86);color:#fff;font:500 14px/20px ui-sans-serif,system-ui,sans-serif;text-align:center;pointer-events:none;";
-  let raf = 0;
-  const tick = () => {
-    const text = audioUnlockHint(audioStats);
-    if (text === null) hint.remove();
-    else {
-      if (hint.textContent !== text) hint.textContent = text;
-      if (!hint.parentNode) parent.appendChild(hint);
-    }
-    raf = requestAnimationFrame(tick);
-  };
-  raf = requestAnimationFrame(tick);
-  return () => {
-    cancelAnimationFrame(raf);
-    hint.remove();
   };
 }
