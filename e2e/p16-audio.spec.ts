@@ -34,13 +34,31 @@ async function placeBeepActor(page: Page): Promise<void> {
   await expect(page.getByTestId("details-asset-picker")).toHaveCount(0);
 }
 
-type AudioStats = { unlocked: boolean; queued: number; voices: number };
+type AudioWindow = Window & {
+  __hapticAudioStats?: { unlocked: boolean; queued: number; voices: number };
+  __audioContexts?: AudioContext[];
+};
 
-/** What the audio service of Play, or of a Preview Build's player, reports. */
-function audioState(root: Locator): Promise<{ started: boolean; waiting: boolean; playing: number }> {
+/** Keeps every AudioContext a frame makes, whose state is the browser's own word on whether it lets sound out. */
+async function recordAudioContexts(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const contexts: AudioContext[] = [];
+    (window as AudioWindow).__audioContexts = contexts;
+    window.AudioContext = class extends AudioContext {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        contexts.push(this);
+      }
+    };
+  });
+}
+
+/** What the audio service of Play, or of a Preview Build's player, reports, and whether the browser plays its output. */
+function audioState(root: Locator): Promise<{ started: boolean; waiting: boolean; playing: number; heard: boolean }> {
   return root.evaluate(() => {
-    const { unlocked, queued, voices } = (window as { __hapticAudioStats?: AudioStats }).__hapticAudioStats!;
-    return { started: unlocked, waiting: queued > 0, playing: voices };
+    const { __hapticAudioStats, __audioContexts } = window as AudioWindow;
+    const { unlocked, queued, voices } = __hapticAudioStats!;
+    return { started: unlocked, waiting: queued > 0, playing: voices, heard: voices > 0 && __audioContexts!.some((context) => context.state === "running") };
   });
 }
 
@@ -298,6 +316,7 @@ test.describe("P16 audio", () => {
   // The iPad profile taps where the desktop one clicks.
   test("a sound waiting at the start plays from the first click, tap or key, and nothing over the game says that it waits", { tag: IPAD_TEST_TAG }, async ({ page, hasTouch }) => {
     test.setTimeout(240_000);
+    await recordAudioContexts(page);
     await openAudioTestProject(page);
     await openMainScene(page);
     await placeBeepActor(page);
@@ -305,10 +324,14 @@ test.describe("P16 audio", () => {
     const press = (view: Locator) => (hasTouch ? view.tap({ position: { x: 200, y: 200 } }) : view.click({ position: { x: 200, y: 200 } }));
     /** The game's sound waits, unannounced, until `gesture`, which starts it. */
     const startsWith = async (game: Locator, gesture: () => Promise<void>) => {
-      await expect.poll(() => audioState(game), { timeout: 15_000 }).toEqual({ started: false, waiting: true, playing: 0 });
-      await expect(game).not.toContainText(/sound|audio/i);
+      const waiting = { started: false, waiting: true, playing: 0, heard: false };
+      await expect.poll(() => audioState(game), { timeout: 15_000 }).toEqual(waiting);
+      // Overlays refresh a few times a second: a text about it would show by now, and it has waited long enough.
+      await page.waitForTimeout(1_000);
+      expect(await audioState(game)).toEqual(waiting);
+      expect(await game.innerText()).not.toMatch(/sound|audio/i);
       await gesture();
-      await expect.poll(() => audioState(game), { timeout: 15_000 }).toEqual({ started: true, waiting: false, playing: 1 });
+      await expect.poll(() => audioState(game), { timeout: 15_000 }).toEqual({ started: true, waiting: false, playing: 1, heard: true });
     };
 
     for (const [name, gesture] of [
