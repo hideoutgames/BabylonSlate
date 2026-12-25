@@ -42,6 +42,12 @@ test("a moving Pixel Art picture flickers far less than one sample a game pixel,
       (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtShimmer(request),
     { look, motion, samples: 4, filter: "nearest" as const, frames: 48 }));
   }
+  // The textures as they loaded, without the mip levels the mode gives them.
+  for (const motion of MOTIONS) {
+    rows.push(await page.evaluate((request) =>
+      (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtShimmer(request),
+    { look: "oneSample" as const, motion, samples: 4, filter: "nearest" as const, frames: 48, mips: false }));
+  }
   // Fewer samples a side, as a device with less to spend draws it.
   for (const samples of [2, 3]) for (const motion of MOTIONS) {
     rows.push(await page.evaluate((request) =>
@@ -50,15 +56,20 @@ test("a moving Pixel Art picture flickers far less than one sample a game pixel,
   }
   await testInfo.attach("pixel-art-shimmer", { body: JSON.stringify(rows, null, 2), contentType: "application/json" });
   expect(errors).toEqual([]);
-  const flickers = (look: string, samples = 4) => rows.filter((row) => row.look === look && row.samples === samples)
+  const flickers = (look: string, samples = 4, mips = true) => rows.filter((row) => row.look === look && row.samples === samples && (row.mips !== false) === mips)
     .reduce((sum, row) => sum + row.flickersPerThousand, 0) / MOTIONS.length;
-  // One sample a game pixel is what a picture drawn at the game's size, enlarged, shows.
-  expect(flickers("oneSample")).toBeGreaterThan(1);
-  expect(flickers("final")).toBeLessThan(flickers("oneSample") * 0.25);
-  // Choosing by surface, fading where nothing has a majority and remembering beat the plain vote.
-  expect(flickers("final")).toBeLessThan(flickers("voteOnly") * 0.6);
-  // And every sample count stays far below one sample.
-  for (const samples of [2, 3]) expect(flickers("final", samples)).toBeLessThan(flickers("oneSample") * 0.5);
+  // One sample a game pixel of textures as they loaded is what a picture drawn at the game's size, enlarged, shows.
+  const plain = flickers("oneSample", 4, false);
+  expect(plain).toBeGreaterThan(2);
+  // Measured on the software rasteriser: 5.2 a thousand pixel frames for that picture, 1.1 with the mode's mip levels,
+  // 2.6 for the plain vote, 0.6 for the average and 0.08 for the picture the mode draws. Each bound leaves it room.
+  expect(flickers("final")).toBeLessThan(plain * 0.1);
+  expect(flickers("final")).toBeLessThan(flickers("oneSample") * 0.4);
+  // Choosing by surface, fading where nothing has a majority and remembering beat the plain vote, and the average too.
+  expect(flickers("final")).toBeLessThan(flickers("voteOnly") * 0.2);
+  expect(flickers("final")).toBeLessThan(flickers("average"));
+  // And every sample count stays far below that picture.
+  for (const samples of [2, 3]) expect(flickers("final", samples)).toBeLessThan(plain * 0.4);
 });
 
 test("every color of the picture comes from its block's samples, also right after a cut, and an unchanged view repeats", async ({ page }, testInfo) => {
@@ -74,9 +85,11 @@ test("every color of the picture comes from its block's samples, also right afte
   for (const result of results) {
     // Nothing remembered from the view before the cut shows, and nothing is invented.
     expect({ samples: result.samples, afterCut: result.afterCut.outside, settled: result.settled.outside }).toEqual({ samples: result.samples, afterCut: 0, settled: 0 });
-    // Hard pixels: most are one of their samples' colors, which an average's are not along any edge.
-    expect(result.settled.ofASample).toBeGreaterThan(0.9);
-    expect(result.settled.ofASample).toBeGreaterThan(result.average.ofASample + 0.03);
+    // The picture is the view's colors: a texture that lost its texels, or a surface its light, would move the mean.
+    for (let channel = 0; channel < 3; channel++) expect(Math.abs(result.pictureMean[channel]! - result.plainMean[channel]!)).toBeLessThan(10);
+    // Hard pixels: most are one of their samples' colors (the rest the mean of samples alike), more than of an average's.
+    expect(result.settled.ofASample).toBeGreaterThan(0.8);
+    expect(result.settled.ofASample).toBeGreaterThan(result.average.ofASample);
     // The memory settles within a few frames, and then every frame is the same picture: a view at rest can be held.
     expect(result.settledAfter).toBeLessThanOrEqual(4);
     expect(result.repeats).toBe(true);
@@ -90,10 +103,29 @@ test("the picture lies on the output where the game's projection says, with its 
   await testInfo.attach("pixel-art-placement", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
   expect(errors).toEqual([]);
   expect(result.grid).toMatchObject({ pixel: 8, width: 81, height: 46 });
-  // Within half a game pixel of where the game's own projection puts each sphere: the corner one, 7 output pixels from
-  // the picture's overhang, lands 6 away without the picture's wider projection.
-  for (const error of result.errors) expect(error).toBeLessThan(3);
-  expect({ firstBlockFlat: result.firstBlockFlat, blocksFlat: result.blocksFlat }).toEqual({ firstBlockFlat: true, blocksFlat: true });
+  // The proof's spheres stand where it aimed them, give or take what a lens does to a sphere off its axis (the last is
+  // cut by the output's bottom edge, which moves its middle).
+  for (const error of result.plainErrors.slice(0, 4)) expect(error).toBeLessThan(5);
+  // And the picture shows each within a quarter of a game pixel of where the same view shows it without Pixel Art: the
+  // corner one, 7 output pixels from the picture's overhang, lands 9 away without the picture's wider projection.
+  for (const error of result.errors) expect(error).toBeLessThan(2);
+  expect({ cornerShown: result.cornerShown, firstBlockFlat: result.firstBlockFlat, blocksFlat: result.blocksFlat })
+    .toEqual({ cornerShown: true, firstBlockFlat: true, blocksFlat: true });
+});
+
+test("cut-out textures keep their shapes from a distance", async ({ page }, testInfo) => {
+  test.setTimeout(300_000);
+  const errors = await open(page);
+  const result = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtCutouts());
+  await testInfo.attach("pixel-art-cutouts", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
+  expect(errors).toEqual([]);
+  for (const view of [result.near, result.far]) {
+    expect(view.plain).toBeGreaterThan(0.002);
+    // As much of the view as without Pixel Art, give or take: mip levels that are plain means clip the cards whole, and
+    // the far ones may fill in to whole cards, about twice what their dots cover.
+    expect(view.picture).toBeGreaterThan(view.plain * 0.6);
+    expect(view.picture).toBeLessThan(view.plain * 3);
+  }
 });
 
 test("off draws the frame it drew before: no Pixel Art task, target or shader", async ({ page }, testInfo) => {
@@ -124,6 +156,12 @@ test("writes its pictures and numbers", async ({ page }) => {
       { view, look, width: 1280, height: 720, rows: 180 });
     writeFileSync(path.join(folder!, `${view}-${look}.png`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
   }
+  // One sample a game pixel with the textures as they loaded, without mip levels: a picture drawn at the game's size.
+  for (const view of ["near", "far"] as const) {
+    const url = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPicture(request),
+      { view, look: "oneSample" as const, width: 1280, height: 720, rows: 180, mips: false });
+    writeFileSync(path.join(folder!, `${view}-oneSample-no-mips.png`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+  }
   // CEL with its bands, outlined: the look the mode is for.
   const cel = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPicture(request),
     { view: "near" as const, look: "outlined" as const, width: 1280, height: 720, rows: 180, mode: "cel" as const });
@@ -140,6 +178,8 @@ test("writes its pictures and numbers", async ({ page }) => {
   const frames = 64;
   const shimmers = [];
   for (const motion of MOTIONS) for (const look of LOOKS) shimmers.push(await shimmer({ look, motion, samples: 4, filter: "nearest", frames }));
+  // The textures as they loaded, without the mip levels the mode gives them: what those are worth to each way of choosing.
+  for (const motion of MOTIONS) for (const look of ["oneSample", "final"] as const) shimmers.push(await shimmer({ look, motion, samples: 4, filter: "nearest", frames, mips: false }));
   // Filtered textures, which are steady before any resolve: what the mode adds there.
   for (const motion of MOTIONS) for (const look of ["oneSample", "final"] as const) shimmers.push(await shimmer({ look, motion, samples: 4, filter: "linear", frames }));
   for (const samples of [2, 3]) for (const motion of MOTIONS) shimmers.push(await shimmer({ look: "final", motion, samples, filter: "nearest", frames }));
@@ -160,6 +200,11 @@ test("writes its pictures and numbers", async ({ page }) => {
   ] as const) {
     for (const motion of MOTIONS) sweep.push({ name, ...await shimmer({ look: "final", motion, samples: 4, filter: "nearest", frames, tuning }) });
   }
-  writeFileSync(path.join(folder!, "numbers.json"), JSON.stringify({ native, costs, shimmers, sweep }, null, 2));
+  const colors = [];
+  for (const samples of [2, 3, 4]) colors.push(await page.evaluate((request) =>
+    (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtColors(request), { samples, filter: "nearest" as const }));
+  const placement = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPlacement());
+  const cutouts = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtCutouts());
+  writeFileSync(path.join(folder!, "numbers.json"), JSON.stringify({ native, costs, shimmers, sweep, colors, placement, cutouts }, null, 2));
   expect(errors).toEqual([]);
 });

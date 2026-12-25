@@ -35,6 +35,7 @@ const projectRender = normalizeRenderProjectSettings({
   shadows: { filter: "pcss", normalBias: 0.02 },
   environmentLighting: { enabled: true },
   cel: { outlinesEnabled: true, outlineDistanceFadeEnabled: true, specularEnabled: true },
+  pixelArt: { enabled: true, outlinesEnabled: true, outlineDistanceFadeEnabled: true },
   effects: {
     ...DEFAULT_RENDER_EFFECTS,
     colorPipeline: { mode: "sceneLinear" },
@@ -87,7 +88,7 @@ function owner(section: RenderingSettingsSection): ReactNode {
 }
 
 it("lets a Scene override the Project Settings sections that carry scene overrides", () => {
-  expect(overridable.map(([title]) => title)).toEqual(["Shadows", "Environment Lighting", "Post-Processing", "CEL Shading"]);
+  expect(overridable.map(([title]) => title)).toEqual(["Shadows", "Environment Lighting", "Post-Processing", "CEL Shading", "Pixel Art"]);
   expect(RENDERING_SETTINGS_SECTIONS.filter((section) => !section.project).map((section) => section.id)).toEqual([]);
 });
 

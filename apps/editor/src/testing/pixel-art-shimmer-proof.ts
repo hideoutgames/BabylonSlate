@@ -77,7 +77,7 @@ interface Stage {
   /** Draws one frame of the current view and returns the backbuffer, bottom row first. */
   frame(): Promise<Uint8Array>;
   /** Applies a look: Pixel Art off, or on with a way of choosing, at a height and sample count. */
-  look(look: PixelArtProofLook, options?: { samples?: number; height?: number; mode?: RenderMode; pixelArt?: Partial<PixelArtSettings> }): void;
+  look(look: PixelArtProofLook, options?: { samples?: number; height?: number; mode?: RenderMode; pixelArt?: Partial<PixelArtSettings>; mips?: boolean }): void;
   dispose(): Promise<void>;
 }
 
@@ -218,8 +218,9 @@ async function stage(width: number, height: number, filter: "nearest" | "linear"
       const pixelArt = normalizePixelArtSettings({ enabled: look !== "off", height: rows, ...options.pixelArt });
       setScenePixelArtResolveMode(scene, look === "off" ? "final" : look);
       apply(pixelArt, options.mode);
-      // As a view's host does while it draws Pixel Art.
-      setPixelArtTextures(engine, scene, look !== "off");
+      // As a view's host does while it draws Pixel Art; `mips: false` leaves the textures as they loaded, to measure
+      // what their mip levels are worth.
+      setPixelArtTextures(engine, scene, look !== "off" && options.mips !== false);
       // The world's outlines, as its host publishes them: every mesh one object.
       const global = pixelArt.enabled && pixelArt.outlinesEnabled;
       view.replaceContributions(global ? new Map([["global", {
@@ -252,6 +253,9 @@ function gamePixels(backbuffer: Uint8Array, width: number, height: number, pixel
   return out;
 }
 
+/** Whether a backbuffer pixel is the magenta a measurement cleared to, which nothing it draws is. */
+const isBackdrop = (backbuffer: Uint8Array, at: number) => backbuffer[at]! > 215 && backbuffer[at + 1]! < 40 && backbuffer[at + 2]! > 215;
+
 const differs = (a: Uint8Array, b: Uint8Array, at: number, by: number) =>
   Math.abs(a[at]! - b[at]!) > by || Math.abs(a[at + 1]! - b[at + 1]!) > by || Math.abs(a[at + 2]! - b[at + 2]!) > by;
 
@@ -274,6 +278,8 @@ export interface PixelArtShimmerRequest {
   frames: number;
   /** Other constants for the resolve than the shipped ones, to compare. */
   tuning?: Partial<PixelArtResolveTuning>;
+  /** False leaves nearest-sampled textures without the mip levels the mode gives them. */
+  mips?: boolean;
 }
 
 /**
@@ -285,7 +291,7 @@ export async function runPixelArtShimmer(request: PixelArtShimmerRequest) {
   const held = await stage(width, height, request.filter);
   try {
     setPixelArtResolveTuning(request.tuning ?? null);
-    held.look(request.look, { samples: request.samples, height: rows });
+    held.look(request.look, { samples: request.samples, height: rows, mips: request.mips });
     const pixel = pixelArtGrid({ width, height }, rows, request.samples).pixel;
     move(held.camera, request.motion, 0);
     for (let warm = 0; warm < 4; warm++) await held.frame();
@@ -319,7 +325,8 @@ export async function runPixelArtShimmer(request: PixelArtShimmerRequest) {
  * - `ofASample`: the share of game pixels within 2 of 255 of one of their samples, which is what a hard pixel is.
  * Both right after a cut from another view, when the memory holds that view's picture, and once the view has settled.
  * `settledAfter` is the frame from which an unchanged view repeats its picture exactly, `repeats` whether every later
- * frame is that picture.
+ * frame is that picture. `pictureMean` and `plainMean` are the mean color of the settled picture and of the same view
+ * without Pixel Art (0 to 255 a channel): the picture is that view's colors, on the whole.
  */
 export async function runPixelArtColors(request: { samples: number; filter: "nearest" | "linear" }) {
   const width = 640, height = 360, rows = 90;
@@ -367,8 +374,16 @@ export async function runPixelArtColors(request: { samples: number; filter: "nea
     held.look("average", { samples: request.samples, height: rows });
     await held.frame();
     const average = await picture();
+    const mean = (colors: Uint8Array, stride: number) => {
+      const sum = [0, 0, 0];
+      for (let at = 0; at < colors.length; at += stride) for (let channel = 0; channel < 3; channel++) sum[channel]! += colors[at + channel]!;
+      return sum.map((value) => value / (colors.length / stride));
+    };
+    held.look("off");
+    await held.frame();
+    const plainMean = mean(await held.frame(), 4);
     return {
-      ...request, pixels: last.length / 3,
+      ...request, pixels: last.length / 3, pictureMean: mean(last, 3), plainMean,
       afterCut: judge(afterCut), settled: judge(last), average: judge(average),
       settledAfter, repeats: later.slice(settledAfter - 1).every((frame) => same(frame, last)),
       changedByMemory: afterCut.reduce((sum, _value, index) => index % 3 === 0 && differs(afterCut, last, index, 2) ? sum + 1 : sum, 0),
@@ -380,9 +395,11 @@ export async function runPixelArtColors(request: { samples: number; filter: "nea
 
 /**
  * An output its game pixel does not divide: 641 x 361 at 8 output pixels a game pixel is 81 x 46 game pixels, 648 x 368
- * output pixels of picture. Five small white spheres stand where the game's own projection, as it reads it between
- * frames, puts them: the centre and near each corner. Returns, for each, how far the drawn sphere's centre lies from
- * there in output pixels; and whether the picture's first game pixel fills the output's top left corner whole.
+ * output pixels of picture. Five white spheres stand where the game's own projection, as it reads it between frames,
+ * puts them: the centre and near each corner. Returns, for each, how far the middle of the sphere the picture shows
+ * lies from the middle of the sphere the same view shows without Pixel Art, in output pixels (`errors`), and how far
+ * that one lies from where the projection aimed it (`plainErrors`); and whether the picture's first game pixel fills
+ * the output's top left corner whole.
  */
 export async function runPixelArtPlacement() {
   const width = 641, height = 361, rows = 48;
@@ -391,29 +408,40 @@ export async function runPixelArtPlacement() {
     held.look("final", { samples: 4, height: rows });
     const grid = pixelArtGrid({ width, height }, rows, 4);
     for (const mesh of held.scene.meshes) mesh.setEnabled(false);
-    held.scene.clearColor = new Color4(0, 0, 0, 1);
+    // A color no part of a sphere has, its unlit side included: what is not it is the sphere.
+    held.scene.clearColor = new Color4(1, 0, 1, 1);
     const camera = held.camera;
     const projection = () => camera.getViewMatrix().multiply(camera.getProjectionMatrix(true));
     const inverse = Matrix.Invert(projection());
-    // Where each sphere should show, in output pixels from the top left.
+    // Where each sphere should show, in output pixels from the top left. The last reaches the output's bottom edge,
+    // 7 output pixels short of where the picture ends.
     const wanted = [[320.5, 180.5], [60, 50], [590, 50], [60, 320], [596, 326]] as const;
-    const errors: number[] = [];
+    /** The middle of the sphere the frame shows, in output pixels from the top left. */
+    const middle = async () => {
+      for (let frame = 0; frame < 3; frame++) await held.frame();
+      const backbuffer = await held.frame();
+      let sumX = 0, sumY = 0, count = 0;
+      for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
+        if (isBackdrop(backbuffer, (row * width + column) * 4)) continue;
+        sumX += column + 0.5; sumY += height - row - 0.5; count++;
+      }
+      return count ? [sumX / count, sumY / count] as const : [Number.NaN, Number.NaN] as const;
+    };
+    const errors: number[] = [], plainErrors: number[] = [];
     for (const [x, y] of wanted) {
       // A point 12 m along the ray through that output pixel, by the camera's own projection.
       const ndc = new Vector3(x / width * 2 - 1, 1 - y / height * 2, 0.5);
       const far = Vector3.TransformCoordinates(ndc, inverse), direction = far.subtract(camera.position).normalize();
-      const ball = MeshBuilder.CreateSphere("marker", { diameter: 90, segments: 16 }, held.scene);
+      const ball = MeshBuilder.CreateSphere("marker", { diameter: 200, segments: 24 }, held.scene);
       ball.position = camera.position.add(direction.scale(1200));
       ball.material = held.outlined.at(-1)!.material;
-      for (let frame = 0; frame < 3; frame++) await held.frame();
-      const backbuffer = await held.frame();
-      let sumX = 0, sumY = 0, lit = 0;
-      for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
-        const at = (row * width + column) * 4;
-        if (backbuffer[at]! + backbuffer[at + 1]! + backbuffer[at + 2]! < 60) continue;
-        sumX += column + 0.5; sumY += height - row - 0.5; lit++;
-      }
-      errors.push(lit ? Math.hypot(sumX / lit - x, sumY / lit - y) : Number.POSITIVE_INFINITY);
+      // The same view without Pixel Art is where the game's projection puts the sphere, cut by the same output edge.
+      held.look("off");
+      const plain = await middle();
+      held.look("final", { samples: 4, height: rows });
+      const art = await middle();
+      plainErrors.push(Math.hypot(plain[0] - x, plain[1] - y));
+      errors.push(Math.hypot(art[0] - plain[0], art[1] - plain[1]));
       ball.dispose();
     }
     // A sphere over the top left corner: its first game pixel is one flat block of the grid's size.
@@ -424,13 +452,50 @@ export async function runPixelArtPlacement() {
     for (let frame = 0; frame < 3; frame++) await held.frame();
     const backbuffer = await held.frame();
     const at = (column: number, fromTop: number) => { const index = ((height - 1 - fromTop) * width + column) * 4; return [backbuffer[index]!, backbuffer[index + 1]!, backbuffer[index + 2]!].join(","); };
+    // The corner sphere is there: the block is its color, not the backdrop's.
+    const cornerShown = !isBackdrop(backbuffer, (height - 1) * width * 4);
     let firstBlockFlat = true;
     for (let y = 0; y < grid.pixel; y++) for (let x = 0; x < grid.pixel; x++) if (at(x, y) !== at(0, 0)) firstBlockFlat = false;
     // Every block of the picture is one color, the last column and row included, which show in part.
     let blocksFlat = true;
     for (let row = 0; row < height; row++) for (let column = 0; column < width; column++)
       if (at(column, row) !== at(Math.floor(column / grid.pixel) * grid.pixel, Math.floor(row / grid.pixel) * grid.pixel)) blocksFlat = false;
-    return { grid, output: { width, height }, errors, firstBlockFlat, blocksFlat };
+    return { grid, output: { width, height }, errors, plainErrors, cornerShown, firstBlockFlat, blocksFlat };
+  } finally {
+    await held.dispose();
+  }
+}
+
+/**
+ * Cut-out textures at two distances: the share of the view the cut-out cards cover, without Pixel Art (`plain`), as
+ * Pixel Art draws them (`picture`), and as it would with the mip levels a plain mean gives (`fromOneSample`: none, one
+ * sample a game pixel, which is what a texture without levels shows). A cut-out whose levels were plain means is
+ * clipped whole from a distance, and its share falls to nothing.
+ */
+export async function runPixelArtCutouts() {
+  const width = 640, height = 360, rows = 90;
+  const held = await stage(width, height, "nearest");
+  try {
+    for (const mesh of held.scene.meshes) mesh.setEnabled(mesh.name.startsWith("card "));
+    held.scene.clearColor = new Color4(1, 0, 1, 1);
+    const share = async () => {
+      for (let frame = 0; frame < 3; frame++) await held.frame();
+      const backbuffer = await held.frame();
+      let covered = 0;
+      for (let at = 0; at < backbuffer.length; at += 4) if (!isBackdrop(backbuffer, at)) covered++;
+      return covered / (width * height);
+    };
+    const measure = async (position: Vector3) => {
+      held.camera.position.copyFrom(position);
+      held.camera.setTarget(NEAR.target);
+      held.look("off");
+      const plain = await share();
+      held.look("oneSample", { samples: 4, height: rows, mips: false });
+      const fromOneSample = await share();
+      held.look("final", { samples: 4, height: rows });
+      return { plain, fromOneSample, picture: await share() };
+    };
+    return { near: await measure(NEAR.position), far: await measure(new Vector3(0, 170, -2600)) };
   } finally {
     await held.dispose();
   }
@@ -482,7 +547,7 @@ export async function runPixelArtCost(request: { width: number; height: number; 
 /** One view as a PNG data URL: near or far, without the mode, with one sample a game pixel, final, or final with outlines. */
 export async function runPixelArtPicture(request: {
   view: "near" | "far"; look: "off" | "oneSample" | "final" | "outlined"; width: number; height: number; rows: number;
-  samples?: number; mode?: RenderMode; filter?: "nearest" | "linear";
+  samples?: number; mode?: RenderMode; filter?: "nearest" | "linear"; mips?: boolean;
 }): Promise<string> {
   const held = await stage(request.width, request.height, request.filter ?? "nearest");
   try {
@@ -490,7 +555,7 @@ export async function runPixelArtPicture(request: {
     held.camera.position.copyFrom(view.position);
     held.camera.setTarget(view.target);
     held.look(request.look === "outlined" ? "final" : request.look, {
-      samples: request.samples ?? 4, height: request.rows, mode: request.mode,
+      samples: request.samples ?? 4, height: request.rows, mode: request.mode, mips: request.mips,
       pixelArt: { outlinesEnabled: request.look === "outlined", outlineColor: [0.08, 0.06, 0.1], outlineWidth: 1 },
     });
     for (let frame = 0; frame < 8; frame++) await held.frame();
