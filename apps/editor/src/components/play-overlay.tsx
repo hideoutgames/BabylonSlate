@@ -1593,6 +1593,8 @@ function PlayOverlayView({
         composeSpatialEffectsApart: (enabled: boolean) => void;
         /** Has the world view's Display Color pass keep a half-float target of its own (comparisons). */
         displayColorHalfFloat: (enabled: boolean) => void;
+        /** Test builds only: the played world's Scene, for a measurement that hides or patches what no command reaches. */
+        measuredScene: () => PlaySession["handle"]["scene"] | null;
         /** Draws one frame of the paused session's view (`requestPausedRedraw`), as after a render-only change. */
         requestPausedRedraw: () => { accepted: boolean; reason?: string } | null;
         /** Fly Play's free camera along a path and record per-frame render events (perf routes only). */
@@ -1646,6 +1648,7 @@ function PlayOverlayView({
         const scene = sessionRef.current?.handle.scene;
         if (scene) displayColorHalfFloat(scene, enabled);
       },
+      measuredScene: () => import.meta.env.VITE_TEST_MODE === "true" ? sessionRef.current?.handle.scene ?? null : null,
       requestPausedRedraw: () => sessionRef.current?.handle.requestPausedRedraw() ?? null,
       visuals: () => sessionRef.current?.handle.playVisualStates() ?? [],
       text2dLayouts: () => sessionRef.current?.handle.playText2DLayouts() ?? [],
