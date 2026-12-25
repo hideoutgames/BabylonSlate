@@ -8,7 +8,9 @@
  * keeps its picture. At the first call that differs, the calls held back so far, which are the recorded ones, are made,
  * and the rest of the frame goes to the GPU as it comes: the GPU gets the frame it would have had.
  *
- * Phases: `off` (the context is untouched), `record` (one frame's calls are made and kept), `verify` (made and
+ * Phases: `off` (the context is untouched), `watch` (after an attempt found the game moving: only the call that changed
+ * then is kept, and one that changes again ends the attempt, so a game that keeps moving copies one call, not a frame),
+ * `record` (one frame's calls are made and kept), `verify` (made and
  * compared; the first difference ends the attempt, so a game in motion pays for one recorded frame every few seconds)
  * and `hold` (compared, not made). Calls between two frames (the frame end's, another view's, an upload that finished)
  * are always made, and one that is not a question or a fence ends the attempt: it works from the state the frame before
@@ -38,19 +40,23 @@ export interface RepeatedFrameStats {
   repeated: number;
   /** Frames recorded to look for a repeat. */
   recorded: number;
+  /** Attempts that watched the call that last changed first; those that saw it change again recorded no frame. */
+  watched: number;
   /** Whether frames are held back now. */
   holding: boolean;
   /** Why frames were last followed no further: the call that differed, or what kept a frame from being held. */
   ended: string | null;
 }
 
-type Phase = "off" | "record" | "verify" | "hold";
+type Phase = "off" | "watch" | "record" | "verify" | "hold";
 
 /** Frames in a row that must repeat before one is held back: reads across frames the check cannot see settle within it. */
 const EQUAL_FRAMES = 30;
 /** The wait before the next attempt: after a hold, and doubled after each attempt in a row that found the game moving. */
 const RETRY_MIN_MS = 250;
 const RETRY_MAX_MS = 4000;
+/** How much sooner an attempt that watches first begins, so its two frames of watching hold a game at rest no later. */
+const WATCH_LEAD_MS = 50;
 /** Bytes one recorded frame may upload: past it a copy costs more than an attempt is worth. */
 const MAX_RECORDED_BYTES = 8 * 1024 * 1024;
 
@@ -259,6 +265,11 @@ export class RepeatedFrames {
   private now = 0;
   private repeated = 0;
   private recorded = 0;
+  private watched = 0;
+  /** The place in the frame of the call that ended the last attempt, which the next one watches; -1 for none. */
+  private changedAt = -1;
+  /** The watched call came out the same: the next frame is recorded. */
+  private recordNext = false;
   private ended: string | null = null;
   /** Debug (`holdframes off`): no frame is followed, and nothing stands before the context's calls. */
   private enabled = true;
@@ -298,13 +309,20 @@ export class RepeatedFrames {
       if (now < this.retryAt || following.has(this.context)) return;
       this.stand();
       following.set(this.context, this);
-      this.phase = "record";
-      this.recorded += 1;
+      if (this.changedAt >= 0) {
+        this.phase = "watch";
+        this.watched += 1;
+      } else this.record();
     }
     this.cursor = 0;
     this.inFrame = true;
     // The second frame that repeats is read for feedback; a game in motion never gets there.
     this.feedback = this.phase === "verify" && this.equal === 1 ? new FeedbackCheck(this.nativeCalls(), this.engine) : null;
+  }
+
+  private record(): void {
+    this.phase = "record";
+    this.recorded += 1;
   }
 
   /** The frame's calls have ended. True when it repeated the last submitted frame and nothing of it was submitted. */
@@ -314,6 +332,15 @@ export class RepeatedFrames {
     if (this.phase === "off") return false;
     const cursor = this.cursor;
     this.cursor = 0;
+    if (this.phase === "watch") {
+      // The call came out the same, or the frame was too short to reach it (another picture): record the next.
+      if (this.recordNext || cursor <= this.changedAt) {
+        this.recordNext = false;
+        this.clearFrame();
+        this.record();
+      }
+      return false;
+    }
     if (this.phase === "record") {
       this.phase = "verify";
       return false;
@@ -357,7 +384,7 @@ export class RepeatedFrames {
   }
 
   stats(): RepeatedFrameStats {
-    return { repeated: this.repeated, recorded: this.recorded, holding: this.phase === "hold", ended: this.ended };
+    return { repeated: this.repeated, recorded: this.recorded, watched: this.watched, holding: this.phase === "hold", ended: this.ended };
   }
 
   /** The context's own calls, for the feedback check's questions, whatever stands before them. */
@@ -401,21 +428,29 @@ export class RepeatedFrames {
     Object.setPrototypeOf(context, this.native);
   }
 
-  private stop(moving: boolean, reason: string): void {
+  /** Ends the attempt; `changedAt` is the place of the call that changed, for the next one to watch. */
+  private stop(moving: boolean, reason: string, changedAt = -1): void {
     this.phase = "off";
+    this.changedAt = changedAt;
+    this.recordNext = false;
     this.ended = reason;
     this.stepAside();
     following.delete(this.context);
+    this.clearFrame();
+    this.equal = this.cursor = 0;
+    this.feedback = null;
+    this.retryAt = this.now + (moving ? this.retryMs : RETRY_MIN_MS) - (changedAt >= 0 ? WATCH_LEAD_MS : 0);
+    if (moving) this.retryMs = Math.min(RETRY_MAX_MS, this.retryMs * 2);
+  }
+
+  private clearFrame(): void {
     // The records stay for the next recording; the GPU objects they name do not.
     for (let index = 0; index < this.count; index++) {
       const call = this.frame[index]!;
       call.args.length = 0;
       call.answer = undefined;
     }
-    this.count = this.bytes = this.equal = this.cursor = 0;
-    this.feedback = null;
-    this.retryAt = this.now + (moving ? this.retryMs : RETRY_MIN_MS);
-    if (moving) this.retryMs = Math.min(RETRY_MAX_MS, this.retryMs * 2);
+    this.count = this.bytes = 0;
   }
 
   /** Makes the first `count` calls of the recorded frame: the ones held back, which were the same. */
@@ -443,6 +478,10 @@ export class RepeatedFrames {
   private ask(name: string, args: unknown[], make: (args: unknown[]) => unknown): unknown {
     const asked = () => make(args);
     if (this.phase === "off" || !this.inFrame) return asked();
+    if (this.phase === "watch") {
+      this.watch(name, args);
+      return asked();
+    }
     if (this.phase === "record") {
       const answer = asked();
       const call = this.keep(name, args);
@@ -476,6 +515,10 @@ export class RepeatedFrames {
       this.differ(name);
       return false;
     }
+    if (this.phase === "watch") {
+      this.watch(name, args);
+      return false;
+    }
     if (this.phase === "record") {
       this.keep(name, args);
       return false;
@@ -494,8 +537,26 @@ export class RepeatedFrames {
   private differ(name: string): void {
     const held = this.phase === "hold";
     if (held) this.replay(this.cursor);
-    this.stop(!held, `${name} in ${held ? "a held" : "a followed"} frame`);
+    this.stop(!held, `${name} in ${held ? "a held" : "a followed"} frame`, this.phase === "verify" ? this.cursor : -1);
     this.inFrame = false;
+  }
+
+  /** Watches a call: keeps the one that last changed, and at the next frame ends the attempt or, unchanged, records. */
+  private watch(name: string, args: unknown[]): void {
+    const at = this.cursor++;
+    if (at !== this.changedAt) return;
+    if (this.count === 0) {
+      this.keep(name, args);
+      return;
+    }
+    if (!this.same(this.frame[0]!, name, args)) {
+      this.stop(true, `${name} changes at every look`, at);
+      this.inFrame = false;
+      return;
+    }
+    // The rest of this frame goes unrecorded: the next one is recorded from its first call.
+    this.clearFrame();
+    this.recordNext = true;
   }
 
   private same(expected: Call, name: string, args: readonly unknown[]): boolean {
