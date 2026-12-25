@@ -7,7 +7,7 @@ export function guardProjectAssetRegistry(registry: AssetRegistry, admission: Pr
   const owner = admitOwnerWrites(registry, admission, [
     "createAsset", "deleteAsset", "deleteFolder", "createFolder", "moveAsset",
     "renameAsset", "duplicateAsset", "copyAsset", "copyFolder", "duplicateFolder",
-    "moveFolder", "importFile", "linkImportedAssets", "setCompressionState", "commitCompressedTexture",
+    "moveFolder", "importFile", "followModelFile", "linkImportedAssets", "setCompressionState", "commitCompressedTexture",
     "prepareAreaEmission", "reconvertHdrEnvironment", "retryTextureEncoding", "requeueUncompressedTextures",
     "reconcileTextureAlignment", "withAssetWrite", "withFolderWrite", "mountRoot", "reindexPath", "indexWrittenPath",
   ]);

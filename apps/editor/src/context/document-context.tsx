@@ -436,6 +436,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     applyPulledChanges,
     askAboutCodeSourceConflicts,
     followCodeSources,
+    followModelFiles,
     actions: externalChangeActions,
   } = useExternalChanges({
     folderPresence,
@@ -453,6 +454,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     documentsReloadedRef,
     filesChangedOnDiskRef,
     projectWritesSettledRef,
+    settingsStore,
   });
   // Asset writes that are not saves (a new asset, an import, a move or delete,
   // a Texture encode) advance the registry: Integrated status follows them too.
@@ -774,6 +776,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     templatesRef,
     captureMtimeSnapshot,
     resetExternalChanges: resetProjectFileState,
+    followModelFiles,
     setAutoSaveStatus,
     dismissSaveFailed,
     cancelDebouncedSave,

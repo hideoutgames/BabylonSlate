@@ -108,6 +108,8 @@ export interface ProjectLifecycleDeps {
   // External changes.
   captureMtimeSnapshot: () => Promise<void>;
   resetExternalChanges: () => void;
+  /** Takes over model files that other apps saved into the project while it was closed. */
+  followModelFiles: () => Promise<void>;
   // Save.
   setAutoSaveStatus: (status: DocumentContextValue["autoSaveStatus"]) => void;
   dismissSaveFailed: () => void;
@@ -157,6 +159,7 @@ export function useProjectLifecycle({
   templatesRef,
   captureMtimeSnapshot,
   resetExternalChanges,
+  followModelFiles,
   setAutoSaveStatus,
   dismissSaveFailed,
   cancelDebouncedSave,
@@ -242,6 +245,8 @@ export function useProjectLifecycle({
       await refreshProjectList();
       await captureMtimeSnapshot();
       bump();
+      // After the snapshot, so what it writes is known as the editor's own. The project is ready to work in meanwhile.
+      void followModelFiles();
     },
     [
       bump,
@@ -253,6 +258,7 @@ export function useProjectLifecycle({
       resetDockLayouts,
       refreshProjectList,
       captureMtimeSnapshot,
+      followModelFiles,
       cancelSceneDocumentLoad,
       editing,
       playContent,
