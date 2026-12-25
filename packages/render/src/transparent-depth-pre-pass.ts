@@ -10,6 +10,7 @@ import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import { isPresortedPass, isRetiredQueueEntry, noteSortedPass, sceneDrawBatcher } from "./draw-batching";
 import { drawsInOverlayPaintOrder, overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { isMeshFrameReady } from "./scene-perf";
+import { waterCutByDepth } from "./water-cut-by-depth";
 import { waterDebugOff } from "./water-debug";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 
@@ -107,8 +108,9 @@ export class TransparentDepthPrePass {
   }
 
   /**
-   * Draws one blended submesh: its depth pre-pass first when its Material has one, then its colour. An entry its mesh
-   * released after it was queued (a draw's observer disposed it) is not drawn, as Babylon's loop skips it.
+   * Draws one blended submesh: its depth pre-pass first when its Material has one, then its colour, water's at the
+   * pre-pass's own depth (`waterCutByDepth`). An entry its mesh released after it was queued (a draw's observer disposed
+   * it) is not drawn, as Babylon's loop skips it.
    */
   private readonly drawOne = (subMesh: SubMesh): void => {
     if (isRetiredQueueEntry(subMesh)) return;
@@ -123,6 +125,17 @@ export class TransparentDepthPrePass {
       } finally {
         engine.currentRenderPassId = pass;
         engine.setColorWrite(true);
+      }
+      if (waterCutByDepth(this.scene, pass, subMesh.getMaterial()!, subMesh.getMesh())) {
+        // Only where the pre-pass left this water's own depth: what it cut, or lies behind a nearer wave, never shades.
+        const depth = engine.depthCullingState, func = depth.depthFunc;
+        depth.depthFunc = Constants.EQUAL;
+        try {
+          subMesh.render(true);
+        } finally {
+          depth.depthFunc = func;
+        }
+        return;
       }
     }
     subMesh.render(true);

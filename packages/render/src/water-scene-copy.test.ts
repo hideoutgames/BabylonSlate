@@ -1,3 +1,4 @@
+import { Constants } from "@babylonjs/core/Engines/constants";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -450,6 +451,38 @@ it("draws water without its depth pre-pass only while `waterdebug prepass` is of
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
   await settle(graph, camera);
   expect(frame()).toEqual(["Forward transparent depth pre-pass → texture", "Forward transparent → texture"]);
+  graph.dispose();
+});
+
+it("draws water's colour only at the depth its pre-pass left, and cuts it whole again without the pre-pass", async () => {
+  const { engine, scene, camera } = host();
+  const water = lake(scene), glass = box(scene, "glass", 0.5);
+  glass.material!.needDepthPrePass = true;
+  const draws: Array<{ mesh: string; colour: boolean; equal: boolean; cutByDepth: boolean }> = [];
+  for (const mesh of [water, glass]) mesh.onAfterRenderObservable.add(() => draws.push({
+    mesh: mesh.name, colour: engine.getColorWrite(), equal: engine.depthCullingState.depthFunc === Constants.EQUAL,
+    cutByDepth: (mesh.subMeshes[0]!.effect?.defines ?? "").includes("#define HAPTIC_WATER_CUT_BY_DEPTH\n"),
+  }));
+  const graph = new ForwardSceneFrameGraph(scene);
+  const frame = async () => {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    await settle(graph, camera);
+    draws.length = 0;
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    return [...draws];
+  };
+  const others = [{ mesh: "glass", colour: false, equal: false, cutByDepth: false }, { mesh: "glass", colour: true, equal: false, cutByDepth: false }];
+  const cut = [{ mesh: "lake", colour: false, equal: false, cutByDepth: false }, { mesh: "lake", colour: true, equal: true, cutByDepth: true }, ...others];
+  expect(await frame()).toEqual(cut);
+  // Without the pre-pass no depth of its own is there to test for: the colour draw cuts the water itself.
+  setSceneWaterDebug(scene, "prepass", false);
+  expect(await frame()).toEqual([{ mesh: "lake", colour: true, equal: false, cutByDepth: false }, ...others]);
+  setSceneWaterDebug(scene, "prepass", true);
+  expect(await frame()).toEqual(cut);
+  // Without a scene copy the water's one colour variant, which a probe outside the pass may ask for, cuts it whole.
+  updateSceneRenderingSettings(scene, { quality: noCopyQuality() });
+  expect((await frame()).filter((draw) => draw.mesh === "lake")).toEqual([
+    { mesh: "lake", colour: false, equal: false, cutByDepth: false }, { mesh: "lake", colour: true, equal: false, cutByDepth: false }]);
   graph.dispose();
 });
 

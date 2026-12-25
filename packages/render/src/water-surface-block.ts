@@ -18,6 +18,13 @@ export const WATER_SURFACE_DEFINE = "HAPTIC_WATER_SURFACE";
  */
 export const WATER_DEPTH_PRE_PASS_DEFINE = "DEPTHPREPASS";
 
+/**
+ * Set by the Water Cut block for a colour draw at its depth pre-pass's own depth (`waterCutByDepth`): the pre-pass has cut
+ * the removal volumes and the terrain, so the colour draw tests neither. Both programs compute the same position
+ * (`invariant gl_Position`).
+ */
+export const WATER_CUT_BY_DEPTH_DEFINE = "HAPTIC_WATER_CUT_BY_DEPTH";
+
 /** Whether `mesh` is a water surface carrying the per-vertex data the water nodes read. */
 export function isWaterSurfaceMesh(mesh?: AbstractMesh): boolean {
   return mesh?.isVerticesDataPresent("hapticWaterData") === true && mesh.isVerticesDataPresent("hapticWaterFlow");

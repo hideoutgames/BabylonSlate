@@ -99,8 +99,8 @@ import {
  *      for the step's `page`; `hooks` name boolean Play test hooks to call, such as `{ "unshareMirrorWork": true }`; each view measures its
  *      baseline, then each variant followed by its restore and the baseline again, A B A C A),
  *      HAPTIC_PERF_VARIANT_SHOTS (an absolute folder, with HAPTIC_PERF_VARIANTS: at each view, paused, the canvas on the
- *      baseline, again as the control, and on each variant, saved as `<scene>-<view>-<label>.png` and compared pixel by
- *      pixel with the baseline: the steps' `shots`),
+ *      baseline, again as the control, and on each variant (its `page` code included), saved as `<scene>-<view>-<label>.png`
+ *      and compared pixel by pixel with the baseline (how many differ, the largest and the mean difference): the steps' `shots`),
  *      HAPTIC_PERF_SIGNATURE=0 (held views leave out their GL pass structure, to shorten a long list of variants),
  *      HAPTIC_PERF_REPLAY=frame|targets (each held view's GPU time per frame from replaying its recorded WebGL calls, and per
  *      target drawn into: `gl-frame-replay.ts`; run it with HAPTIC_PERF_COMMANDS="holdframes off"),
@@ -792,7 +792,10 @@ async function layerParity(page: Page) {
   };
 }
 
-/** Pixels whose colour differs between two PNG screenshots (base64), compared in the page. */
+/**
+ * Pixels whose colour differs between two PNG screenshots (base64), compared in the page, with the largest difference of a
+ * channel and the mean over every channel (0 to 255).
+ */
 function comparePixels(page: Page, a: string, b: string) {
   return page.evaluate(async ([first, second]) => {
     const load = async (base64: string) => {
@@ -803,10 +806,15 @@ function comparePixels(page: Page, a: string, b: string) {
       return context.getImageData(0, 0, bitmap.width, bitmap.height);
     };
     const [x, y] = await Promise.all([load(first!), load(second!)]);
-    let differing = 0;
-    for (let index = 0; index < x.data.length; index += 4)
-      if (x.data[index] !== y.data[index] || x.data[index + 1] !== y.data[index + 1] || x.data[index + 2] !== y.data[index + 2]) differing += 1;
-    return { pixels: x.width * x.height, differing };
+    let differing = 0, largest = 0, sum = 0;
+    for (let index = 0; index < x.data.length; index += 4) {
+      const pixel = [0, 1, 2].map((channel) => Math.abs(x.data[index + channel]! - y.data[index + channel]!));
+      const most = Math.max(...pixel);
+      if (most > 0) differing += 1;
+      largest = Math.max(largest, most);
+      sum += pixel[0]! + pixel[1]! + pixel[2]!;
+    }
+    return { pixels: x.width * x.height, differing, largest, mean: sum / (x.width * x.height * 3) };
   }, [a, b]);
 }
 
@@ -978,9 +986,11 @@ async function variantShots(page: Page, scene: string, view: string, directory: 
   for (const variant of VARIANTS) {
     for (const command of variant.commands ?? []) await runConsoleCommand(page, command);
     await callHooks(page, variant.hooks);
+    await runVariantCode(page, variant.page);
     shots[variant.label] = await comparePixels(page, baseline, await shoot(variant.label));
     for (const command of variant.restore ?? []) await runConsoleCommand(page, command);
     await callHooks(page, variant.restoreHooks);
+    await runVariantCode(page, variant.restorePage);
   }
   await runConsoleCommand(page, "resume");
   return shots;
@@ -1002,8 +1012,8 @@ async function measureViews(page: Page, scene: string) {
       steps.push({ label: variant.label, ...(returned === undefined ? {} : { page: returned }), ...await measureHeld(page) });
       for (const command of variant.restore ?? []) await runConsoleCommand(page, command);
       await callHooks(page, variant.restoreHooks);
-      await runVariantCode(page, variant.restorePage);
-      steps.push({ label: "baseline", ...await measureHeld(page) });
+      const restored = await runVariantCode(page, variant.restorePage);
+      steps.push({ label: "baseline", ...(restored === undefined ? {} : { page: restored }), ...await measureHeld(page) });
       // A long list of variants that ends early keeps the steps it measured.
       if (process.env.HAPTIC_PERF_OUT) writeFileSync(`${process.env.HAPTIC_PERF_OUT}.partial.json`, JSON.stringify({ views: { ...results, [view]: steps } }, null, 2));
     }

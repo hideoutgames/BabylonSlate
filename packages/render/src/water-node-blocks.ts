@@ -44,9 +44,10 @@ import { isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { WATER_SCENE_COPY_SKY_DEPTH, isMainWaterPass, waterSceneCopyForPass } from "./water-scene-copy";
 import { ownershipSource, WATER_OWNERSHIP_DEFINE, WATER_OWNERSHIP_UNIFORMS } from "./water-blend-ownership";
 import {
-  declareWaterAttributes, emitWaterSurfaceVaryings, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DATA_VARYING, WATER_DEPTH_PRE_PASS_DEFINE,
+  declareWaterAttributes, emitWaterSurfaceVaryings, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_CUT_BY_DEPTH_DEFINE, WATER_DATA_VARYING, WATER_DEPTH_PRE_PASS_DEFINE,
   WATER_FLOW_VARYING, WATER_SURFACE_DEFINE,
 } from "./water-surface-block";
+import { waterCutByDepth } from "./water-cut-by-depth";
 import { WATER_DEBUG_NO_FOAM_DEFINE, waterDebugOff } from "./water-debug";
 import { unfittedCameraPlanes } from "./ortho-depth-fit";
 
@@ -1064,8 +1065,11 @@ function meshRemovals(scene: Scene, mesh: AbstractMesh): readonly WaterRemovalCa
  * (`selectWaterRemovals`), over known terrain above the geometry's waterline (Wave Height: the Water Waves node's
  * vertex height on the GPU path, the displaced vertices' own otherwise), or, on a blending surface, water a neighbour
  * owns. The depth pre-pass (colour writes off, under its own render pass: `WATER_DEPTH_PRE_PASS_DEFINE`) discards it at
- * once and returns before the look; the colour pass discards it at the very end, after every derivative of the look was
- * taken with the whole quad running. A blending GPU-path surface also culls vertices deep in water it never draws
+ * once and returns before the look. The colour pass then draws only at the depth the pre-pass left
+ * (`WATER_CUT_BY_DEPTH_DEFINE`), so removed water is rejected before it shades and its program tests neither the volumes
+ * nor the terrain; it still discards what a neighbour owns, whose surface can lie at the very same depth. A colour pass
+ * elsewhere (a view without the scene copy, a mirror) tests it all. Either discards at the very end, after every derivative of the
+ * look was taken with the whole quad running. A blending GPU-path surface also culls vertices deep in water it never draws
  * (`waterBlendCullSource`). In the scene effects' geometry pass (`WATER_EFFECTS_GEOMETRY_DEFINE`) the water writes no
  * normal or reflectivity, as built-in water writes none, so ambient occlusion and Real-Time Reflections skip it.
  */
@@ -1085,7 +1089,9 @@ export class WaterCutBlock extends WaterNodeBlock {
     const blending = isBlendingWaterSurface(mesh);
     defines.setValue(WATER_BLEND_DEFINE, blending, true);
     defines.setValue(WATER_OWNERSHIP_DEFINE, blending && (meshWaterNodeSurface(mesh)?.ownership ?? null) !== null, true);
-    defines.setValue(WATER_DEPTH_PRE_PASS_DEFINE, water && !engine.getColorWrite(), true);
+    const prePass = water && !engine.getColorWrite();
+    defines.setValue(WATER_DEPTH_PRE_PASS_DEFINE, prePass, true);
+    defines.setValue(WATER_CUT_BY_DEPTH_DEFINE, !prePass && waterCutByDepth(scene, engine.currentRenderPassId, material, mesh), true);
     // Registered with the pass's geometry task before its first readiness probe, so it never changes for the pass.
     defines.setValue(WATER_EFFECTS_GEOMETRY_DEFINE, water && isSpatialGeometryPass(scene, engine.currentRenderPassId), true);
   }
@@ -1124,6 +1130,8 @@ export class WaterCutBlock extends WaterNodeBlock {
     // The ownership margin, and on the GPU path (only a graph with Water Waves has one) the blend cull, once the vertex
     // program has written its clip position.
     declareWaterAttributes(vertex, WATER_BLEND_ATTRIBUTE_CONDITION, [["hapticWaterBlend", 4]]);
+    // The colour pass draws at the pre-pass's depth: the two programs must compute it bit for bit alike.
+    vertex._emitFunction("hapticWaterInvariant", `#ifdef ${WATER_SURFACE_DEFINE}\ninvariant gl_Position;\n#endif\n`, "");
     const gpu = this.waveHeight.isConnected;
     if (vertex._emitVaryingFromString(CUT_MARGIN_VARYING, Types.Float, WATER_BLEND_DEFINE)) {
       vertex.compilationString += `#ifdef ${WATER_BLEND_DEFINE}\n${CUT_MARGIN_VARYING} = hapticWaterBlend.z;\n#endif\n`;
@@ -1142,8 +1150,9 @@ export class WaterCutBlock extends WaterNodeBlock {
       + `#ifdef ${WATER_BLEND_DEFINE}\n#ifdef ${WATER_OWNERSHIP_DEFINE}\n`
       + bind("float swnOwn = swOwnership(swnPos.xz);\nswnKeep = min(swnData.y, swnOwn + fwidth(swnOwn));\n") + "#else\n"
       + `swnKeep = min(swnData.y, ${CUT_MARGIN_VARYING} + ${fm(0.015)});\n#endif\n#endif\n`
+      + `#ifdef ${WATER_CUT_BY_DEPTH_DEFINE}\n${removed} = swnKeep < 0.0;\n#else\n`
       + bind(`vec4 swnGround = swnField(swnPos.xz);\nfloat swnCut = ${cut};\n`)
-      + `${removed} = swnCut < 0.0 || swnKeep < 0.0 || (swnGround.w > ${f(WATER_FIELD_TERRAIN_ALPHA)} && swnGround.y + swnHeight <= 0.0);\n}\n`
+      + `${removed} = swnCut < 0.0 || swnKeep < 0.0 || (swnGround.w > ${f(WATER_FIELD_TERRAIN_ALPHA)} && swnGround.y + swnHeight <= 0.0);\n#endif\n}\n`
       + `#ifdef ${WATER_DEPTH_PRE_PASS_DEFINE}\nif (${removed}) { discard; }\nreturn;\n#endif\n#endif\n`;
     state._injectAtEnd += `#if defined(${WATER_SURFACE_DEFINE}) && !defined(${WATER_DEPTH_PRE_PASS_DEFINE})\nif (${removed}) { discard; }\n#endif\n`;
     // After the output's geometry writes: the encoded zero normal and zero reflectivity those effects skip.
