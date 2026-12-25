@@ -4,6 +4,7 @@ import type { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { Scene } from "@babylonjs/core/scene";
 import { coveredSphereRadius } from "./scaled-sphere-bounds";
 
 /**
@@ -14,9 +15,12 @@ import { coveredSphereRadius } from "./scaled-sphere-bounds";
  * still due has its numbers computed from its local bounds and world matrix, once a move, and the update stays due: a
  * reader that asks Babylon still gets it.
  *
+ * It pays only where nothing else asks Babylon for the mover's bounds in the frame, and the retained frustum cull does:
+ * so it answers only in a Scene whose view has let the retained copies go because most of its list moves
+ * (`setBoundsInNumbers`), and leaves every mesh to its bounding info in any other.
+ *
  * The numbers are the doubles Babylon's update would write (`world-bounds.test.ts`). A coordinate's least corner is the
- * sum of its least products, exactly: rounding never turns a sum's order around. A mesh whose update is not due is
- * copied from its `BoundingInfo`.
+ * sum of its least products, exactly: rounding never turns a sum's order around.
  */
 
 /** Places in what `worldBounds` gives: the box's minimum and maximum (x, y, z each), the sphere's centre, its radius. */
@@ -29,7 +33,9 @@ type Lazy = {
   _masterMesh?: unknown;
   _worldMatrix: Matrix;
   _updateBoundingInfo: unknown;
+  _scene: NumberedScene;
 };
+type NumberedScene = { _hapticBoundsInNumbers?: boolean };
 /**
  * What is kept on a bounding info: its world numbers, the `updateFlag` of the matrix they were computed with (-1: none),
  * and its local box, sphere centre and radius, read once until the box is written. A mesh that moves then costs its
@@ -43,6 +49,16 @@ const getBoundingInfo = AbstractMesh.prototype.getBoundingInfo;
 const updateMesh = (AbstractMesh.prototype as unknown as Lazy)._updateBoundingInfo;
 const updateInstance = (InstancedMesh.prototype as unknown as Lazy)._updateBoundingInfo;
 
+/** Whether `worldBounds` answers for `scene`'s moved meshes: its view's cull says so each frame it runs (`RetainedFrustumCull`). */
+export function setBoundsInNumbers(scene: Scene, on: boolean): void {
+  if (((scene as unknown as NumberedScene)._hapticBoundsInNumbers ?? false) !== on) (scene as unknown as NumberedScene)._hapticBoundsInNumbers = on;
+}
+export function boundsInNumbers(scene: Scene): boolean {
+  return (scene as unknown as NumberedScene)._hapticBoundsInNumbers === true;
+}
+
+/** Whether any bounding info has numbers kept: until then a write of a box forgets nothing. */
+let keeping = false;
 let heard = false;
 /** Says that every write of a bounding box runs `forgetWorldBounds` from now on; `worldBounds` keeps nothing before. */
 export function hearBoundsWrites(): void {
@@ -51,6 +67,7 @@ export function hearBoundsWrites(): void {
 
 /** `box` was written: its local bounds may be others. */
 export function forgetWorldBounds(box: object): void {
+  if (!keeping) return;
   const info = (box as OwnedBox)._hapticInfo;
   if (!info) return;
   info._hapticLocal = null;
@@ -67,6 +84,7 @@ function localBounds(info: KeptInfo): Float64Array | null {
   local[9] = sphere.radius;
   for (let index = 0; index < WORLD_BOUNDS_LENGTH; index++) if (!Number.isFinite(local[index])) return null;
   if (heard) {
+    keeping = true;
     (box as OwnedBox)._hapticInfo = info;
     info._hapticLocal = local;
   }
@@ -75,23 +93,16 @@ function localBounds(info: KeptInfo): Float64Array | null {
 
 /**
  * `mesh`'s world bounds as `getBoundingInfo()` would hold them now, in one array per bounding info, written over at its
- * next move; null for a mesh to ask itself: one whose class updates its bounds another way, one without or with locked
+ * next move; null for a mesh to ask itself: one of a Scene that is not read in numbers (`setBoundsInNumbers`), one whose
+ * update is not due, which its bounding info answers for as it is, one whose class updates its bounds another way, one without or with locked
  * bounds, a level of detail, a matrix that is not affine, or bounds that are not finite.
  */
 export function worldBounds(mesh: AbstractMesh): Float64Array | null {
-  const lazy = mesh as unknown as Lazy, info = lazy._boundingInfo as KeptInfo | null;
+  const lazy = mesh as unknown as Lazy;
+  if (!lazy._boundingInfoIsDirty || lazy._scene._hapticBoundsInNumbers !== true) return null;
+  const info = lazy._boundingInfo as KeptInfo | null;
   if (!info || lazy._masterMesh || mesh.getBoundingInfo !== getBoundingInfo) return null;
   let out = info._hapticBounds;
-  if (!lazy._boundingInfoIsDirty) {
-    const { boundingBox: box, boundingSphere: sphere } = info;
-    out ??= info._hapticBounds = new Float64Array(WORLD_BOUNDS_LENGTH);
-    copy(out, box.minimumWorld, 0);
-    copy(out, box.maximumWorld, 3);
-    copy(out, sphere.centerWorld, 6);
-    out[9] = sphere.radiusWorld;
-    info._hapticBoundsFlag = -1;
-    return out;
-  }
   const world = lazy._worldMatrix;
   if (out && info._hapticBoundsFlag === world.updateFlag) return out;
   const update = lazy._updateBoundingInfo, m = world.m;
@@ -113,6 +124,22 @@ export function worldBounds(mesh: AbstractMesh): Float64Array | null {
   info._hapticBoundsFlag = heard ? world.updateFlag : -1;
   return out;
 }
+
+/**
+ * The world matrix whose translation is the whole world box of `mesh`: a plain `Mesh` without geometry (an actor's root)
+ * whose bounds are the point at its origin, as Babylon makes them for one, and not brought up to its last move. Null for
+ * any other. Nothing but the shadow casters' union reads such a mesh's box, so its update stays due.
+ */
+export function pointBounds(mesh: AbstractMesh): ArrayLike<number> | null {
+  const lazy = mesh as unknown as Lazy;
+  if (!lazy._boundingInfoIsDirty || Object.getPrototypeOf(mesh) !== Mesh.prototype || (mesh as Mesh).geometry || lazy._masterMesh) return null;
+  const info = lazy._boundingInfo;
+  if (info && (info.isLocked || !isOrigin(info.boundingBox.minimum) || !isOrigin(info.boundingBox.maximum))) return null;
+  const m = lazy._worldMatrix.m;
+  return m[3] === 0 && m[7] === 0 && m[11] === 0 && m[15] === 1 ? m : null;
+}
+
+const isOrigin = (point: Vector3): boolean => point.x === 0 && point.y === 0 && point.z === 0;
 
 function copy(out: Float64Array, from: Vector3, at: number): void {
   out[at] = from.x;

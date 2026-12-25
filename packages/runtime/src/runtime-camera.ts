@@ -281,7 +281,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
     // reparented earlier this tick reach the ray after the next step, so a
     // script aiming every tick does not pay a whole-world pass per call.
     const hit = this.host.physics().main.lineTrace(ray.origin, ray.end, { channel, passStartInside: true });
-    const drawDebug = this.host.traceDebugDraw !== false && options?.drawDebug !== false;
+    const drawDebug = this.host.traceDebugDraw !== false && options?.drawDebug === true;
     if (drawDebug) {
       const duration =
         typeof options?.duration === "number" && Number.isFinite(options.duration)

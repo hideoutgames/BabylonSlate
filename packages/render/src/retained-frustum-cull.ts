@@ -12,7 +12,7 @@ import { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { writeRenderListEntry } from "./observed-render-list";
 import { followBounds, journalFollows, openRenderChangeReader, readBounds, RenderChange, type RenderChangeReader } from "./render-change-journal";
-import { isInPlanes } from "./world-bounds";
+import { isInPlanes, setBoundsInNumbers } from "./world-bounds";
 
 /**
  * A view's frustum cull over retained state: Babylon 9.40's `FrameGraphCullObjectsTask` loop, with what its tests read of
@@ -286,7 +286,10 @@ export class RetainedFrustumCull {
    * does one the direct loop would have kept otherwise.
    */
   execute(task: RetainedCullTask, stock: () => void): void {
-    if (!this.cull(task)) {
+    const retained = this.cull(task);
+    // While each mesh is asked, nothing brings a mover's bounds up to date: the frame's passes read them in numbers.
+    setBoundsInNumbers(this.scene, !retained && this.waiting);
+    if (!retained) {
       if (this.waiting && this.cullDirect(task)) {
         this.work.directFrames += 1;
         return;
@@ -897,6 +900,7 @@ export class RetainedFrustumCull {
 
   dispose(): void {
     this.release();
+    setBoundsInNumbers(this.scene, false);
     this.direct.length = 0;
     this.scene.onMeshRemovedObservable.remove(this.removed);
     this.scene.onDisposeObservable.remove(this.disposed);

@@ -2423,7 +2423,8 @@ describe("script host runs compiled graphs", () => {
   it.each([
     { name: "a release player draws no unset trace", traceDebugDraw: false, options: "undefined", drawn: false },
     { name: "a release player draws no explicit trace", traceDebugDraw: false, options: "{ drawDebug: true }", drawn: false },
-    { name: "Play draws an unset trace", traceDebugDraw: undefined, options: "undefined", drawn: true },
+    { name: "Play draws no unset trace", traceDebugDraw: undefined, options: "undefined", drawn: false },
+    { name: "Play draws no trace whose options leave it out", traceDebugDraw: undefined, options: "{ duration: 1 }", drawn: false },
     { name: "Play draws an explicit trace", traceDebugDraw: true, options: "{ drawDebug: true }", drawn: true },
     { name: "Play honors drawDebug false", traceDebugDraw: true, options: "{ drawDebug: false }", drawn: false },
   ])("$name", async ({ traceDebugDraw, options, drawn }) => {

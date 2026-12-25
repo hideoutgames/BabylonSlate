@@ -4,7 +4,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { noteRenderChange } from "./render-change-journal";
 import { hasDeformingShadowBounds } from "./shadow-mesh-policy";
 import type { RetainedCasterState } from "./shadow-retained-casters";
-import { worldBounds } from "./world-bounds";
+import { pointBounds, worldBounds } from "./world-bounds";
 
 const distanceCulled = new WeakSet<AbstractMesh>();
 
@@ -218,6 +218,17 @@ export class ShadowCasterList {
    */
   private read(index: number, seen?: WalkedCaster, full = false): void {
     const mesh = this.meshes[index]!, states = this.states, boxes = this.boxes, at = index * 6;
+    if (!full && !this.draws[index]) {
+      const point = pointBounds(mesh);
+      if (point) {
+        // Where it is shown is read by no query.
+        states[index] = 0;
+        boxes[at] = boxes[at + 3] = point[12]!;
+        boxes[at + 1] = boxes[at + 4] = point[13]!;
+        boxes[at + 2] = boxes[at + 5] = point[14]!;
+        return;
+      }
+    }
     const bounds = full ? null : worldBounds(mesh);
     // A caster that draws nothing counts only in `bounds`: no query reads whether it is shown.
     if (full || this.draws[index]) {
