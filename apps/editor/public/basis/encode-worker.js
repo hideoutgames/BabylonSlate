@@ -4,13 +4,23 @@
  *   { type: "init" }
  *   { type: "encode", id, source, mime, settings }  // preferred — decode+clamp+align here
  *   { type: "encode", id, rgba, width, height, settings }  // Safari fallback
- * Replies: loaded | encoded | error | decode_unavailable
+ * Replies: loaded | decoded | encoded | error | decode_unavailable
+ * `decoded` says that the source and its full-size pixels are released, so the
+ * editor may start to decode the next texture; `decode_unavailable` gives the
+ * source back, which the editor transferred here and no longer holds.
  */
-/* eslint-disable no-undef */
 let moduleInstance = null;
 
 function post(msg, transfer) {
   self.postMessage(msg, transfer);
+}
+
+/**
+ * Frees a buffer's memory now rather than at the next garbage collection: an
+ * encode blocks this thread for seconds, and nothing is collected meanwhile.
+ */
+function release(buffer) {
+  if (buffer && typeof buffer.transfer === "function" && !buffer.detached) buffer.transfer(0);
 }
 
 function clampSize(width, height, maxDimension) {
@@ -59,8 +69,11 @@ function decodeSourceInWorker(sourceBuffer, settings, mime) {
     ctx.drawImage(bitmap, 0, 0, size.width, size.height);
     const imageData = ctx.getImageData(0, 0, size.width, size.height);
     bitmap.close();
+    // An empty canvas holds no pixels of its own.
+    canvas.width = 0;
+    canvas.height = 0;
     return {
-      rgba: new Uint8Array(imageData.data.buffer.slice(0)),
+      rgba: new Uint8Array(imageData.data.buffer),
       width: size.width,
       height: size.height,
     };
@@ -87,7 +100,11 @@ function encodeRgba(id, rgba, width, height, settings) {
         ? moduleInstance.ldr_image_type.cRGBA32.value
         : false;
     encoder.setSliceSourceImage(0, rgba, width | 0, height | 0, imgType);
-    const out = new Uint8Array(Math.max(1024 * 1024 * 8, rgba.byteLength));
+    // UASTC stores a byte for each pixel and the mipmaps a third more; the rest covers block rounding and headers.
+    const outBytes = Math.ceil(width * height * 1.5) + 1024 * 1024;
+    // The encoder has its own copy of the pixels.
+    release(rgba.buffer);
+    const out = new Uint8Array(outBytes);
     const started = performance.now();
     const len = encoder.encode(out);
     const wallMs = performance.now() - started;
@@ -96,11 +113,13 @@ function encodeRgba(id, rgba, width, height, settings) {
       return;
     }
     const ktx2 = out.slice(0, len);
+    release(out.buffer);
     post(
       {
         type: "encoded",
         id: id,
         wallMs: wallMs,
+        pixels: width * height,
         ktx2: ktx2.buffer,
       },
       [ktx2.buffer],
@@ -159,17 +178,24 @@ self.onmessage = function (event) {
     }
     const settings = msg.settings || {};
     if (msg.source) {
-      decodeSourceInWorker(msg.source, settings, msg.mime)
-        .then(function (decoded) {
+      decodeSourceInWorker(msg.source, settings, msg.mime).then(
+        function (decoded) {
+          release(msg.source);
+          post({ type: "decoded", id: msg.id });
           encodeRgba(msg.id, decoded.rgba, decoded.width, decoded.height, settings);
-        })
-        .catch(function (err) {
-          post({
-            type: "decode_unavailable",
-            id: msg.id,
-            error: String(err && err.message ? err.message : err),
-          });
-        });
+        },
+        function (err) {
+          post(
+            {
+              type: "decode_unavailable",
+              id: msg.id,
+              error: String(err && err.message ? err.message : err),
+              source: msg.source,
+            },
+            [msg.source],
+          );
+        },
+      );
       return;
     }
     if (msg.rgba) {

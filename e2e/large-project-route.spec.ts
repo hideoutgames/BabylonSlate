@@ -1,9 +1,11 @@
+import { execFile } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import { deflateSync, crc32 } from "node:zlib";
-import { expect, test, type CDPSession, type Page } from "@playwright/test";
+import { expect, test, type Browser, type CDPSession, type Page } from "@playwright/test";
 import { seedEngineSettings, waitForThumbnails } from "./feature-test-project";
-import { openAssetFromBrowser, openContentBrowser, selectContentBrowserAssetsFolder } from "./open-test-project";
+import { closeSettings, openAssetFromBrowser, openContentBrowser, selectContentBrowserAssetsFolder } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
 import { acceptUnsavedPlayPrompts } from "./unsaved-play";
 
@@ -19,14 +21,19 @@ import { acceptUnsavedPlayPrompts } from "./unsaved-play";
  * Env: HAPTIC_RENDER_NATIVE_GPU=1 (keep the project's launch arguments: perf-gpu), HAPTIC_PERF_SCENE (the Scene opened
  *      and played, default assets/main.scene.hasset), HAPTIC_PERF_STEPS (comma list, default every step),
  *      HAPTIC_PERF_LABEL, HAPTIC_PERF_OUT (extra report path), HAPTIC_PERF_PROFILE=1 (with HAPTIC_PERF_OUT: a CPU
- *      profile of each step's main thread, `<HAPTIC_PERF_OUT>.<step>.cpuprofile`).
+ *      profile of each step's main thread, `<HAPTIC_PERF_OUT>.<step>.cpuprofile`), HAPTIC_PERF_MEMORY=1 (each step's
+ *      peak memory of the page's process, its workers included, and what held it; slows the page a little, so compare
+ *      times only with other runs that have it).
  */
 const FOLDER = process.env.HAPTIC_PERF_PROJECT;
 const SCENE = process.env.HAPTIC_PERF_SCENE ?? "assets/main.scene.hasset";
 const STEPS = process.env.HAPTIC_PERF_STEPS?.split(",").map((step) => step.trim());
 const OUT = process.env.HAPTIC_PERF_OUT;
 const PROFILE = process.env.HAPTIC_PERF_PROFILE === "1" && !!OUT;
+const MEMORY = process.env.HAPTIC_PERF_MEMORY === "1";
 const PROJECT_ID = "opfs:LargeProject";
+/** The steps that need no open Scene: a run of these alone leaves its memory out of theirs. */
+const WITHOUT_SCENE = new Set(["import-4k-folder", "import-textured-model", "open-encodes"]);
 const LONG_MS = 300_000;
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1")
@@ -144,6 +151,75 @@ async function seedProject(page: Page, folder: string): Promise<{ files: number;
   return { files: files.length, megabytes: Math.round(total / 1024 ** 2) };
 }
 
+interface MemoryDump { pid: number; at: number; megabytes: Record<string, number> }
+interface StepMemory { from: number; to: number; peakMegabytes: number; startMegabytes: number; peakAt: number; heldMegabytes: Record<string, number> }
+
+/** What Chromium's memory dumps name that an import can fill; what the process holds beyond them is WebAssembly memory and decoded images. */
+const HELD = { arrayBuffers: "partition_alloc/partitions/array_buffer", scripts: "v8", malloc: "malloc", blinkBuffers: "partition_alloc/partitions/buffer" };
+
+/**
+ * Samples the resident memory of the browser's renderer processes ten times a second (a page's workers live in its
+ * process), and takes Chromium's own memory dumps four times a second to say what filled it.
+ */
+async function watchMemory(browser: Browser) {
+  const session = await browser.newBrowserCDPSession();
+  const samples: Array<{ at: number; pid: number; megabytes: number }> = [];
+  const dumps: MemoryDump[] = [];
+  let origin = 0;
+  session.on("Tracing.dataCollected", ({ value }) => {
+    for (const event of value as unknown as Array<{ ph: string; pid: number; ts: number; args?: { dumps?: { allocators?: Record<string, { attrs?: { size?: { value: string } } }> } } }>) {
+      const allocators = event.ph === "v" ? event.args?.dumps?.allocators : undefined;
+      if (!allocators) continue;
+      dumps.push({ pid: event.pid, at: event.ts / 1000, megabytes: Object.fromEntries(Object.entries(HELD).map(([name, key]) => [name, Math.round(Number.parseInt(allocators[key]?.attrs?.size?.value ?? "0", 16) / 1024 ** 2)])) });
+    }
+  });
+  // The dumps' clock is monotonic; `mark` ties it to the samples'.
+  const run = promisify(execFile);
+  let watching = true;
+  const sample = async () => {
+    while (watching) {
+      const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+      const pids = processInfo.filter(({ type }) => type === "renderer").map(({ id }) => id);
+      for (let turn = 0; turn < 10 && watching; turn++) {
+        const { stdout } = await run("ps", ["-o", "pid=,rss=", "-p", pids.join(",")]).catch(() => ({ stdout: "" }));
+        const at = Date.now();
+        for (const line of stdout.trim().split("\n").filter(Boolean)) {
+          const [pid, kilobytes] = line.trim().split(/\s+/).map(Number);
+          samples.push({ at, pid: pid!, megabytes: Math.round(kilobytes! / 1024) });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+  };
+  const sampling = sample().catch(() => undefined);
+  const startTrace = () => session.send("Tracing.start", {
+    transferMode: "ReportEvents",
+    traceConfig: {
+      recordMode: "recordAsMuchAsPossible", includedCategories: ["disabled-by-default-memory-infra"], excludedCategories: ["*"],
+      // Typed as text by the protocol, which passes the object on.
+      memoryDumpConfig: { triggers: [{ mode: "light", periodic_interval_ms: 250 }] } as unknown as Record<string, string>,
+    },
+  });
+  return {
+    /** Starts a step's dumps. */
+    start: async () => { dumps.length = 0; await startTrace(); origin = Date.now(); },
+    /** Ends them: the step's peak, and what the page's process held in the dump nearest it. */
+    stop: async (): Promise<StepMemory> => {
+      const to = Date.now();
+      const complete = new Promise<void>((resolve) => session.once("Tracing.tracingComplete", () => resolve()));
+      await session.send("Tracing.end");
+      await complete;
+      const during = samples.filter(({ at }) => at >= origin && at <= to);
+      const peak = during.reduce((most, next) => (next.megabytes > most.megabytes ? next : most), { at: origin, pid: 0, megabytes: 0 });
+      const first = Math.min(...dumps.map(({ at }) => at));
+      const nearest = dumps.filter(({ pid }) => pid === peak.pid).reduce<MemoryDump | null>((best, next) =>
+        !best || Math.abs(next.at - first + origin - peak.at) < Math.abs(best.at - first + origin - peak.at) ? next : best, null);
+      return { from: origin, to, startMegabytes: during.find(({ pid }) => pid === peak.pid)?.megabytes ?? 0, peakMegabytes: peak.megabytes, peakAt: peak.at - origin, heldMegabytes: nearest?.megabytes ?? {} };
+    },
+    end: async () => { watching = false; await sampling; },
+  };
+}
+
 /** Numeric test data, no picture: RGB values that a texture encoder cannot collapse, in a real PNG. */
 function noisePng(size: number, seed: number): Buffer {
   const rows = Buffer.alloc((size * 3 + 1) * size);
@@ -168,8 +244,8 @@ function noisePng(size: number, seed: number): Buffer {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
 }
 
-/** One mesh of `side` x `side` quads (two triangles each) as a GLB: positions, normals, UVs and indices. */
-function gridGlb(side: number): Buffer {
+/** One mesh of `side` x `side` quads (two triangles each) as a GLB: positions, normals, UVs, indices and a Material for each embedded image. */
+function gridGlb(side: number, images: readonly Buffer[] = []): Buffer {
   const across = side + 1;
   const vertices = across * across;
   const positions = new Float32Array(vertices * 3), normals = new Float32Array(vertices * 3), uvs = new Float32Array(vertices * 2);
@@ -184,16 +260,25 @@ function gridGlb(side: number): Buffer {
     const corner = Math.floor(quad / side) * across + (quad % side);
     indices.set([corner, corner + across, corner + 1, corner + 1, corner + across, corner + across + 1], quad * 6);
   }
-  const views = [positions, normals, uvs, indices].map((view) => Buffer.from(view.buffer));
+  const views = [
+    ...[positions, normals, uvs, indices].map((view) => Buffer.from(view.buffer)),
+    ...images.map((image) => Buffer.concat([image, Buffer.alloc((4 - (image.length % 4)) % 4)])),
+  ];
   let offset = 0;
   const bufferViews = views.map((view, index) => {
     const at = offset;
     offset += view.length;
+    if (index > 3) return { buffer: 0, byteOffset: at, byteLength: images[index - 4]!.length };
     return { buffer: 0, byteOffset: at, byteLength: view.length, target: index === 3 ? 34963 : 34962 };
   });
   const json = Buffer.from(JSON.stringify({
     asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "Grid" }],
-    meshes: [{ name: "Grid", primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3 }] }],
+    meshes: [{ name: "Grid", primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, ...(images.length > 0 ? { material: 0 } : {}) }] }],
+    ...(images.length > 0 ? {
+      images: images.map((_, index) => ({ bufferView: index + 4, mimeType: "image/png", name: `Image${index}` })),
+      textures: images.map((_, index) => ({ source: index })),
+      materials: images.map((_, index) => ({ name: `Surface${index}`, pbrMetallicRoughness: { baseColorTexture: { index } } })),
+    } : {}),
     accessors: [
       { bufferView: 0, componentType: 5126, count: vertices, type: "VEC3", min: [0, -1, 0], max: [side / 10, 1, side / 10] },
       { bufferView: 1, componentType: 5126, count: vertices, type: "VEC3" }, { bufferView: 2, componentType: 5126, count: vertices, type: "VEC2" },
@@ -228,6 +313,7 @@ test("large project route", async ({ page }, testInfo) => {
   const size = await seedProject(page, FOLDER!);
   const cdp: CDPSession = await page.context().newCDPSession(page);
   await cdp.send("Profiler.enable");
+  const memory = MEMORY ? await watchMemory(page.context().browser()!) : null;
 
   const steps: Record<string, unknown> = {};
   const write = () => {
@@ -242,6 +328,7 @@ test("large project route", async ({ page }, testInfo) => {
   /** Runs one step and reports it; `since` 0 counts from the page's navigation. */
   const step = async (name: string, run: () => Promise<Record<string, unknown> | void>, fromNavigation = false): Promise<void> => {
     if (PROFILE) await cdp.send("Profiler.start");
+    await memory?.start();
     const since = fromNavigation ? 0 : await page.evaluate(() => performance.now());
     const extra = await run();
     const measured = await page.evaluate((from) => {
@@ -266,7 +353,7 @@ test("large project route", async ({ page }, testInfo) => {
       };
     }, since);
     if (PROFILE) writeFileSync(`${OUT}.${name}.cpuprofile`, JSON.stringify((await cdp.send("Profiler.stop")).profile));
-    steps[name] = { ...measured, ...extra };
+    steps[name] = { ...measured, ...(memory ? { memory: await memory.stop() } : {}), ...extra };
     console.log(`[large-project] ${name} ${JSON.stringify(steps[name])}`);
     write();
   };
@@ -320,7 +407,7 @@ test("large project route", async ({ page }, testInfo) => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("global-search-dialog")).toHaveCount(0);
   }
-  await step("open-scene", async () => {
+  if (!STEPS?.every((name) => WITHOUT_SCENE.has(name))) await step("open-scene", async () => {
     await openAssetFromBrowser(page, SCENE);
     await page.waitForFunction(() => {
       const panel = document.querySelector('[data-testid="viewport-panel"]');
@@ -369,8 +456,8 @@ test("large project route", async ({ page }, testInfo) => {
     await expect(page.getByTestId("preview-build-overlay")).toHaveCount(0, { timeout: 60_000 });
   }
   /** Imports files into the Content folder: until the assets are there, then until their textures are encoded. */
-  const imports = async (name: string, files: Array<{ name: string; mimeType: string; buffer: Buffer }>) => {
-    if (!wanted(name)) return;
+  const imports = async (name: string, files: Array<{ name: string; mimeType: string; buffer: Buffer }>, encodes = true) => {
+    if (encodes && !wanted(name)) return;
     await openContentBrowser(page);
     await selectContentBrowserAssetsFolder(page);
     const folder = path.join(testInfo.outputPath(name));
@@ -385,7 +472,7 @@ test("large project route", async ({ page }, testInfo) => {
           document.querySelector('[data-testid="importing-overlay"]') === null;
       }, assets, { timeout: LONG_MS });
     });
-    await step(`${name}-encodes`, async () => {
+    if (encodes) await step(`${name}-encodes`, async () => {
       await page.waitForFunction(() => ((globalThis as unknown as RouteHost).__hapticTest!.pendingTextureEncodes!() as string[]).length === 0, undefined, { timeout: LONG_MS });
     });
   };
@@ -393,6 +480,27 @@ test("large project route", async ({ page }, testInfo) => {
     ...Array.from({ length: 16 }, (_, index) => ({ name: `Noise2K${index}.png`, mimeType: "image/png", buffer: noisePng(2048, index + 1) })),
     ...Array.from({ length: 2 }, (_, index) => ({ name: `Noise4K${index}.png`, mimeType: "image/png", buffer: noisePng(4096, index + 101) })),
   ]);
+  // Asked for by name: what a folder of 4K textures and a large model that carries its own hold in memory.
+  const asked = (name: string) => STEPS?.includes(name) === true;
+  const noise4K = (count: number, name: string, seed: number) => Array.from({ length: count }, (_, index) => ({ name: `${name}${index}.png`, mimeType: "image/png", buffer: noisePng(4096, index + seed) }));
+  if (asked("import-4k-folder")) await imports("import-4k-folder", noise4K(24, "Folder4K", 201));
+  if (asked("import-textured-model")) await imports("import-textured-model", [{ name: "TexturedModel.glb", mimeType: "model/gltf-binary", buffer: gridGlb(707, noise4K(4, "Embedded", 301).map(({ buffer }) => buffer)) }]);
+  // A project opened with textures still to encode, all asked for at once: the reload leaves these pending.
+  if (asked("open-encodes")) {
+    await imports("pending-textures", noise4K(12, "Pending4K", 401), false);
+    await page.reload();
+    await homepage();
+    await step("open-encodes", async () => {
+      const stages = await open();
+      await page.getByTestId("settings-menu").click();
+      await page.getByTestId("project-settings").click();
+      await page.getByTestId("settings-modal-category-textures").click();
+      await page.getByTestId("retry-texture-encoding").click();
+      await closeSettings(page);
+      await page.waitForFunction(() => ((globalThis as unknown as RouteHost).__hapticTest!.pendingTextureEncodes!() as string[]).length === 0, undefined, { timeout: LONG_MS });
+      return stages;
+    });
+  }
   await imports("import-model", [{ name: "GridModel.glb", mimeType: "model/gltf-binary", buffer: gridGlb(700) }]);
   const tile = async (assetPath: string) => {
     await openContentBrowser(page);
@@ -433,6 +541,7 @@ test("large project route", async ({ page }, testInfo) => {
     await homepage();
     await step("reopen", open);
   }
+  await memory?.end();
   await testInfo.attach("large-project", { body: write(), contentType: "application/json" });
   expect(pageErrors).toEqual([]);
 });

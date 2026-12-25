@@ -596,8 +596,8 @@ function browseFromGltfJson(
         images.push({
           name,
           mime,
-          // Copy out of the GLB BIN so Texture pixels do not alias Model.source.
-          bytes: bin.slice(byteOffset, byteOffset + byteLength),
+          // A view: the Model's `source` chunk holds the same bytes, and storage copies what it writes.
+          bytes: bin.subarray(byteOffset, byteOffset + byteLength),
         });
         continue;
       }

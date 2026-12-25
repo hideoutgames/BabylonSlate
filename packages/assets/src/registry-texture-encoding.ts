@@ -13,6 +13,8 @@ import {
   effectiveTextureMaxDimension,
   shouldCompressTexture,
   textureEncodeChunkId,
+  textureEncodeCost,
+  type TextureEncodeCost,
   type TextureEncodeSettings,
 } from "./texture-compression";
 
@@ -83,6 +85,7 @@ export async function retryTextureEncoding(
     settings,
     chunkId,
     usage,
+    cost: encodeCost(latest, settings, source.bytes),
     sourceSha256: source.sha256,
     ...(options?.guard ? { guard: options.guard } : {}),
   });
@@ -145,8 +148,15 @@ export async function maybeEnqueueTextureEncode(host: RegistryHost, asset: Index
     settings,
     chunkId,
     usage,
+    cost: encodeCost(asset, settings, source.bytes),
     sourceSha256: source.sha256,
   });
+}
+
+/** What the encode of a Texture's source may take; `source` when it was read to be sized. */
+function encodeCost(asset: IndexedAsset, settings: TextureEncodeSettings, source?: Uint8Array): TextureEncodeCost {
+  const pixels = asset.header.chunks.find((chunk) => chunk.kind === "pixels");
+  return textureEncodeCost(settings, payloadPixelSize(asset.header.payload) ?? (source ? sniffSourceImageSize(source) : null), pixels?.byteLength);
 }
 
 /** Encode settings with the texture's current atlas status. */

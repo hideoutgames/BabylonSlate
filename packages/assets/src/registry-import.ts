@@ -4,7 +4,7 @@ import { encodeCodeSource } from "./code-asset-files";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
 import { executeScriptInImportResults, UnconfirmedExecuteScriptError } from "./execute-script-scan";
-import { stableStringify } from "./bytes";
+import { releaseBytes, stableStringify } from "./bytes";
 import type { ContentRoot } from "./content-root";
 import { mergeFontAttachPayload } from "./font-payload";
 import { normalizeSkeletonPayload } from "./skeleton-payload";
@@ -140,6 +140,8 @@ function splitCodeResult(result: ImportResult): { result: ImportResult; source: 
 
 /** What `importFile` takes besides the file: its importer's options, progress and cancellation. */
 export type ImportFileExtras = AssetImportControl & {
+  /** See `ImportOptions.ownsBytes`: the import empties `bytes`, and what it made of them, as soon as it is done with them. */
+  ownsBytes?: boolean;
   modelImportScale?: number;
   sidecars?: ReadonlyMap<string, Uint8Array> | Record<string, Uint8Array>;
   attachToGuid?: string;
@@ -197,6 +199,25 @@ export async function importFile(
   bytes: Uint8Array,
   extras?: ImportFileExtras,
 ): Promise<IndexedAsset[]> {
+  if (!extras?.ownsBytes) return importFileBytes(host, rootId, folderRelative, fileName, bytes, extras);
+  const owned = new Set([bytes]);
+  try {
+    return await importFileBytes(host, rootId, folderRelative, fileName, bytes, extras, owned);
+  } finally {
+    for (const data of owned) releaseBytes(data);
+  }
+}
+
+/** `owned` collects the bytes the import made, for `importFile` to empty. */
+async function importFileBytes(
+  host: RegistryHost,
+  rootId: string,
+  folderRelative: string,
+  fileName: string,
+  bytes: Uint8Array,
+  extras?: ImportFileExtras,
+  owned?: Set<Uint8Array>,
+): Promise<IndexedAsset[]> {
   const signal = extras?.signal;
   signal?.throwIfAborted();
   host.assertWritable(host.getRootOrThrow(rootId));
@@ -210,10 +231,15 @@ export async function importFile(
     attachToGuid: extras?.attachToGuid,
     hdrFaceSize: extras?.hdrFaceSize,
     nearestTextures: extras?.nearestTextures,
+    ownsBytes: extras?.ownsBytes,
     signal,
     onProgress: extras?.onProgress,
   };
   const rawResults = await host.runImport(fileName, bytes, options);
+  if (owned) {
+    const sidecars = new Set(extras?.sidecars instanceof Map ? extras.sidecars.values() : Object.values(extras?.sidecars ?? {}));
+    for (const { chunks } of rawResults) for (const { data } of chunks) if (!sidecars.has(data)) owned.add(data);
+  }
   // Nothing is written for an import cancelled during its conversion.
   signal?.throwIfAborted();
   const results = remapImportResultGuids(rawResults, options.existingGuids).map(

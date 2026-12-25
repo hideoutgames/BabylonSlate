@@ -33,15 +33,23 @@ export interface TextureEncodingOptions {
   createWorkerEncode?: () => WorkerEncode | null;
 }
 
+const MIB = 1024 * 1024;
+
 /**
- * Textures encoded at once. Each takes a core for seconds (a 2048 px one about 15 s on a fast desktop) and about 200 MB,
- * so a desktop gives them half its cores and leaves the rest to the editor, a computer with little memory gives two, and
- * a phone or tablet one: iOS ends a page that takes that much.
+ * Textures encoded at once, and the memory they may hold together. Each takes a core for seconds (a 2048 px one about
+ * 15 s on a fast desktop) and about 150 MB, so a desktop gives them half its cores and leaves the rest to the editor, a
+ * computer with little memory runs two of that size (or more small ones), and a phone or tablet one: iOS ends a page
+ * that takes that much. Sources are read and decoded within `decodeBudget`, which one 4K image fills.
  */
-function textureEncodeLanes(): number {
-  if (isMobilePlatform() || isAppleMobileOperatingSystem()) return 1;
+function textureEncodeLimits(): { concurrency: number; memoryBudget: number; decodeBudget: number } {
+  const decodeBudget = 128 * MIB;
+  if (isMobilePlatform() || isAppleMobileOperatingSystem()) return { concurrency: 1, memoryBudget: 160 * MIB, decodeBudget };
   const { hardwareConcurrency = 2, deviceMemory = 8 } = navigator as Navigator & { deviceMemory?: number };
-  return Math.max(1, Math.min(deviceMemory < 8 ? 2 : 6, Math.floor(hardwareConcurrency / 2)));
+  return {
+    concurrency: Math.max(1, Math.min(6, Math.floor(hardwareConcurrency / 2))),
+    memoryBudget: (deviceMemory < 8 ? 320 : 1152) * MIB,
+    decodeBudget,
+  };
 }
 
 /** What the texture pipeline reads from the project session that owns it. */
@@ -115,20 +123,21 @@ export class ProjectTextureEncoding {
     this.configuredEncode = options.encode;
     this.processAreaEmission = options.processAreaEmission ?? processAreaEmissionInWorker;
     // The caller's own encoder, and the stub of a host without workers, take one Texture at a time.
-    const lanes = options.encode || !canUseWorkerEncode() ? 1 : textureEncodeLanes();
+    const limits = options.encode || !canUseWorkerEncode() ? { concurrency: 1 } : textureEncodeLimits();
     this.createWorkerEncode = options.createWorkerEncode ?? (() =>
       canUseWorkerEncode()
-        ? createWorkerEncodePool(lanes, () => createWorkerEncodeFn({ workerUrl: editorEncodeWorkerUrl(), decodeStraightAlpha: decodeStraightAlphaInWorker }))
+        ? createWorkerEncodePool(limits.concurrency, () => createWorkerEncodeFn({ workerUrl: editorEncodeWorkerUrl(), decodeStraightAlpha: decodeStraightAlphaInWorker }))
         : null);
     this.queue = new EncodeQueue({
-      concurrency: lanes,
+      ...limits,
       // The signal aborts a timed-out job, so the worker encoder can end a hung encode.
-      encode: (source, settings, mime, signal) =>
+      encode: (source, settings, mime, signal, onDecoded) =>
         (this.configuredEncode ?? this.workerEncode ?? stubEncodeKtx2)(
           source,
           settings,
           mime,
           signal,
+          onDecoded,
         ),
       // A running encode writes nothing: the file stays `pending` until the
       // job commits `compressed` (onComplete) or `encode_failed` with its

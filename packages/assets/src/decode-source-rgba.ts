@@ -47,8 +47,8 @@ export async function decodeSourceToRgba(
     const pixels = decodeStraightAlpha(source, maxDimension, options.blockAlign);
     if (pixels) return pixels;
   }
-  const copy = source.slice();
-  const blob = new Blob([copy], mime ? { type: mime } : undefined);
+  // The Blob copies the bytes it is made from.
+  const blob = new Blob([source as Uint8Array<ArrayBuffer>], mime ? { type: mime } : undefined);
   const drawable = await decodeToDrawable(blob);
   try {
     return rasterizeDrawable(drawable, maxDimension, options.blockAlign);
@@ -134,7 +134,7 @@ function rasterizeDrawable(
   ctx.drawImage(drawable.source, 0, 0, width, height);
   const imageData = ctx.getImageData(0, 0, width, height);
   return {
-    rgba: new Uint8Array(imageData.data.buffer.slice(0)),
+    rgba: new Uint8Array(imageData.data.buffer),
     width,
     height,
     clamped,

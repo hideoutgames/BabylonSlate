@@ -31,6 +31,24 @@ export async function sha256Hex(data: Uint8Array): Promise<string> {
   return hex;
 }
 
+/**
+ * The buffer behind bytes the caller gives up, to transfer: their own when they fill it, else a copy (a view into a
+ * larger buffer, which others may still read).
+ */
+export function takeBuffer(bytes: Uint8Array): ArrayBuffer {
+  const { buffer, byteOffset, byteLength } = bytes;
+  return buffer instanceof ArrayBuffer && byteOffset === 0 && byteLength === buffer.byteLength ? buffer : new Uint8Array(bytes).buffer;
+}
+
+/**
+ * Frees bytes their owner has no more use for at once, where the host can, rather than at the next garbage collection:
+ * for images and models, whose bytes outweigh everything the collector counts. A view into a larger buffer is left.
+ */
+export function releaseBytes(bytes: Uint8Array): void {
+  const buffer = bytes.buffer as ArrayBuffer & { transfer?: (byteLength: number) => ArrayBuffer };
+  if (buffer.byteLength > 0 && bytes.byteLength === buffer.byteLength) buffer.transfer?.(0);
+}
+
 export function concatBytes(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const total = parts.reduce((n, p) => n + p.byteLength, 0);
   const out = new Uint8Array(total);
