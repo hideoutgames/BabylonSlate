@@ -1,5 +1,4 @@
 import { instanceParameterOf, instanceParameterValue, setInstanceParameterValue } from "./instance-parameters";
-import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
@@ -9,10 +8,10 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import { copyMaterialParameterValue } from "@haptic/core";
-import type { MaterialBuildPlan } from "@haptic/shader-graph";
+import type { MaterialBuildPlan, MaterialOperation } from "@haptic/shader-graph";
 import type { BlockRealization } from "./material-block-registry";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
-import { MaterialRecordReadBlock } from "./material-record";
+import { MaterialRecordReadBlock, type MaterialRecordValue } from "./material-record";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 
 /** Reject invalid writes before replacing a component's replayable value. */
@@ -42,6 +41,31 @@ export function validMaterialParameterValue(
   }
 }
 
+type ValueParameter = Exclude<MaterialParameterValue, { kind: "texture" }>;
+
+/** A scalar, vector or colour parameter's value as its block holds it. */
+function blockValue(parameter: ValueParameter): MaterialRecordValue {
+  switch (parameter.kind) {
+    case "float": return parameter.value;
+    case "vec2": return new Vector2(...parameter.value);
+    case "vec3": return new Vector3(...parameter.value);
+    case "vec4": return new Vector4(...parameter.value);
+    case "color": return new Color4(...parameter.value);
+  }
+}
+
+/** Whether a block holding `current` already draws `parameter`. */
+function sameValue(current: MaterialRecordValue, parameter: ValueParameter): boolean {
+  if (typeof current === "number" || parameter.kind === "float") return current === parameter.value;
+  const [x, y, z, w] = parameter.value;
+  switch (parameter.kind) {
+    case "vec2": return current instanceof Vector2 && current.x === x && current.y === y;
+    case "vec3": return current instanceof Vector3 && current.x === x && current.y === y && current.z === z;
+    case "vec4": return current instanceof Vector4 && current.x === x && current.y === y && current.z === z && current.w === w;
+    case "color": return current instanceof Color4 && current.r === x && current.g === y && current.b === z && current.a === w;
+  }
+}
+
 /** Per compiled Material: how many times a parameter value, texture or deferred texture load has changed it. */
 const parameterRevisions = new WeakMap<NodeMaterial, number>();
 
@@ -62,10 +86,36 @@ export function isParameterPlaceholderTexture(texture: unknown): boolean {
   return placeholderTextures.has(texture as Texture);
 }
 
-/** Bind authored parameter names to uniforms and to every sample of a Texture Parameter. */
+/** Where one Material keeps its parameters' values: the blocks of its own graph, or a copy's own (`copyCompiledMaterial`). */
+export interface MaterialParameterStore {
+  /** A scalar, vector or colour parameter's value; undefined when nothing holds one. */
+  read(operation: MaterialOperation): MaterialRecordValue | undefined;
+  /** Gives the parameter's holder `value`, which the next bind uploads. */
+  write(operation: MaterialOperation, value: MaterialRecordValue): void;
+  /** What a Texture Parameter samples from; null when nothing samples it. */
+  texture(operation: MaterialOperation): { texture: Texture | null } | null;
+}
+
+/** The parameters of a Material whose graph is its own: record slots (`MaterialRecordReadBlock`), uniforms and samplers. */
+export function graphParameterStore(realized: ReadonlyMap<string, BlockRealization>): MaterialParameterStore {
+  const holder = (operation: MaterialOperation) => {
+    const block: unknown = realized.get(operation.id)?.blocks[0];
+    return block instanceof InputBlock || block instanceof MaterialRecordReadBlock ? block : null;
+  };
+  return {
+    read: (operation) => holder(operation)?.value as MaterialRecordValue | undefined,
+    write: (operation, value) => {
+      const block = holder(operation);
+      if (block) block.value = value;
+    },
+    texture: (operation) => (realized.get(operation.id)?.outputs.out?.ownerBlock as { texture: Texture | null } | undefined) ?? null,
+  };
+}
+
+/** Bind authored parameter names to what `store` keeps and to every sample of a Texture Parameter. */
 export function createMaterialParameterBindings(
   plan: MaterialBuildPlan,
-  realized: ReadonlyMap<string, BlockRealization>,
+  store: MaterialParameterStore,
   material: NodeMaterial,
   resolveTexture?: (guid: string) => Texture | null,
 ) {
@@ -84,10 +134,8 @@ export function createMaterialParameterBindings(
   const textureObservers = new Map<string, () => void>();
   const copy = copyMaterialParameterValue;
   const defaults = new Map<string, MaterialParameterValue>();
-  /** The block holding a parameter's value: a record slot (`MaterialRecordReadBlock`) or a uniform. */
-  const valueBlock = (block: unknown) => block instanceof InputBlock || block instanceof MaterialRecordReadBlock ? block : null;
   for (const [name, operation] of parameters) {
-    const block = valueBlock(realized.get(operation.id)?.blocks[0]);
+    const held = store.read(operation);
     // A per-instance parameter's attribute block holds no value: the Material's is recorded with it.
     const perInstance = instanceParameterValue(material, name);
     if (perInstance) {
@@ -95,21 +143,22 @@ export function createMaterialParameterBindings(
     } else if (operation.nodeType === "param.texture") {
       defaults.set(name, { kind: "texture", textureAssetGuid:
         typeof operation.properties.textureGuid === "string" ? operation.properties.textureGuid : null });
-    } else if (block && operation.nodeType === "param.float") {
-      defaults.set(name, { kind: "float", value: block.value as number });
-    } else if (block && block.value instanceof Vector2) {
-      defaults.set(name, { kind: "vec2", value: [block.value.x, block.value.y] });
-    } else if (block && block.value instanceof Vector3) {
-      defaults.set(name, { kind: "vec3", value: [block.value.x, block.value.y, block.value.z] });
-    } else if (block && block.value instanceof Vector4) {
-      defaults.set(name, { kind: "vec4", value: [block.value.x, block.value.y, block.value.z, block.value.w] });
-    } else if (block && block.value instanceof Color4) {
-      const color = block.value;
-      defaults.set(name, { kind: "color", value: [color.r, color.g, color.b, color.a] });
+    } else if (typeof held === "number" && operation.nodeType === "param.float") {
+      defaults.set(name, { kind: "float", value: held });
+    } else if (held instanceof Vector2) {
+      defaults.set(name, { kind: "vec2", value: [held.x, held.y] });
+    } else if (held instanceof Vector3) {
+      defaults.set(name, { kind: "vec3", value: [held.x, held.y, held.z] });
+    } else if (held instanceof Vector4) {
+      defaults.set(name, { kind: "vec4", value: [held.x, held.y, held.z, held.w] });
+    } else if (held instanceof Color4) {
+      defaults.set(name, { kind: "color", value: [held.r, held.g, held.b, held.a] });
     }
   }
   const values = new Map([...defaults].map(([name, value]) => [name, copy(value)]));
   let emptyTexture: RawTexture | null = null;
+  /** What samples `emptyTexture`. */
+  const blank = new Set<{ texture: Texture | null }>();
   let disposed = false;
 
   const whiteTexture = (): RawTexture => {
@@ -174,11 +223,12 @@ export function createMaterialParameterBindings(
         const texture = parameter.textureAssetGuid
           ? (resolveTexture?.(parameter.textureAssetGuid) ?? null)
           : whiteTexture();
-        const block = realized.get(operation.id)?.outputs.out?.ownerBlock as
-          { texture?: Texture | null } | undefined;
+        const block = store.texture(operation);
         if (!block) return false;
         if (block.texture === texture) { values.set(name, copy(parameter)); return true; }
         block.texture = texture;
+        if (texture !== null && texture === emptyTexture) blank.add(block);
+        else blank.delete(block);
         textureObservers.get(name)?.();
         textureObservers.delete(name);
         if (texture && texture !== emptyTexture && !texture.isReady()) {
@@ -198,44 +248,14 @@ export function createMaterialParameterBindings(
         parameterRevisions.set(material, (parameterRevisions.get(material) ?? 0) + 1);
         return true;
       }
-      const block = valueBlock(realized.get(operation.id)?.blocks[0]);
-      if (!block) return false;
+      const current = store.read(operation);
+      if (current === undefined) return false;
       // Resolve replays every stored value; an unchanged uniform must not
       // reset readiness for every mesh using this material.
-      const current: unknown = block.value;
-      if (parameter.kind === "float") {
-        if (current === parameter.value) { values.set(name, copy(parameter)); return true; }
-        block.value = parameter.value;
-      } else if (parameter.kind === "vec2") {
-        const [x, y] = parameter.value;
-        if (current instanceof Vector2 && current.x === x && current.y === y) {
-          values.set(name, copy(parameter));
-          return true;
-        }
-        block.value = new Vector2(x, y);
-      } else if (parameter.kind === "vec3") {
-        const [x, y, z] = parameter.value;
-        if (current instanceof Vector3 && current.x === x && current.y === y && current.z === z) {
-          values.set(name, copy(parameter));
-          return true;
-        }
-        block.value = new Vector3(x, y, z);
-      } else if (parameter.kind === "vec4") {
-        const [x, y, z, w] = parameter.value;
-        if (current instanceof Vector4 && current.x === x && current.y === y && current.z === z && current.w === w) {
-          values.set(name, copy(parameter));
-          return true;
-        }
-        block.value = new Vector4(x, y, z, w);
-      } else {
-        const [r, g, b, a] = parameter.value;
-        if (current instanceof Color4 && current.r === r && current.g === g && current.b === b && current.a === a) {
-          values.set(name, copy(parameter));
-          return true;
-        }
-        block.value = new Color4(r, g, b, a);
+      if (!sameValue(current, parameter)) {
+        store.write(operation, blockValue(parameter));
+        dirty();
       }
-      dirty();
       values.set(name, copy(parameter));
       return true;
     },
@@ -246,14 +266,8 @@ export function createMaterialParameterBindings(
       for (const remove of textureObservers.values()) remove();
       textureObservers.clear();
       if (emptyTexture) {
-        for (const realization of realized.values()) {
-          for (const block of realization.blocks) {
-            // ImageSourceBlock owns the texture behind connected sample getters.
-            if (block instanceof TextureBlock && block.hasImageSource) continue;
-            const textured = block as { texture?: Texture | null };
-            if (textured.texture === emptyTexture) textured.texture = null;
-          }
-        }
+        for (const block of blank) if (block.texture === emptyTexture) block.texture = null;
+        blank.clear();
         emptyTexture.dispose();
         emptyTexture = null;
       }

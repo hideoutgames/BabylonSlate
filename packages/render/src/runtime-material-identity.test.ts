@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
@@ -13,7 +12,7 @@ import {
   applySetMaterialParameter,
   createSnapshotSceneBinding,
 } from "./snapshot-apply";
-import { nodeBlockName } from "./test-support/material-node-blocks";
+import { drawnBlock, nodeBlockName } from "./test-support/material-node-blocks";
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -99,9 +98,7 @@ function setup() {
 
 function roughness(mesh: Mesh): number {
   expect(mesh.material).toBeInstanceOf(NodeMaterial);
-  return (
-    (mesh.material as NodeMaterial).getBlockByName(nodeBlockName(roughnessDocument(), "roughness")) as InputBlock
-  ).value as number;
+  return drawnBlock(mesh.material, nodeBlockName(roughnessDocument(), "roughness")).value as number;
 }
 
 describe("runtime material component identity", () => {

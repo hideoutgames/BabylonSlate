@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
@@ -22,7 +21,7 @@ import { authoredMaterialInstancePreparation } from "./authored-material-instanc
 import type { MeshAssetContext } from "./mesh-assets";
 import { isUnlitMaterial } from "./unlit-material";
 import { visualMeshes } from "./visual-meshes";
-import { nodeBlockName } from "./test-support/material-node-blocks";
+import { drawnBlock, nodeBlockName } from "./test-support/material-node-blocks";
 
 const disposers: Array<() => void> = [];
 afterEach(() => { while (disposers.length) disposers.pop()?.(); vi.restoreAllMocks(); });
@@ -73,9 +72,9 @@ describe("saved component material instances", () => {
     const shared = f.library.materialFor(f.scene, "material")!;
     expect(firstMaterial).not.toBe(shared);
     expect(firstMaterial).not.toBe(otherMaterial);
-    expect((firstMaterial.getBlockByName(nodeBlockName(parameterDocument(), "roughness")) as InputBlock).value).toBe(0.2);
-    expect((otherMaterial.getBlockByName(nodeBlockName(parameterDocument(), "roughness")) as InputBlock).value).toBe(0.8);
-    expect((shared.getBlockByName(nodeBlockName(parameterDocument(), "roughness")) as InputBlock).value).toBe(0.5);
+    expect(drawnBlock(firstMaterial, nodeBlockName(parameterDocument(), "roughness")).value).toBe(0.2);
+    expect(drawnBlock(otherMaterial, nodeBlockName(parameterDocument(), "roughness")).value).toBe(0.8);
+    expect(drawnBlock(shared, nodeBlockName(parameterDocument(), "roughness")).value).toBe(0.5);
     expect(JSON.stringify(authored)).toBe(before);
 
     const restored = structuredClone(authored);
@@ -165,7 +164,7 @@ describe("saved component material instances", () => {
       expect(leaf).toBeInstanceOf(InstancedMesh);
       const parameter = instanceParameterOf(leaf.material!, "Roughness");
       return parameter ? leaf.instancedBuffers[parameter.attribute]
-        : ((leaf.material as NodeMaterial).getBlockByName(nodeBlockName(document, "roughness")) as InputBlock).value;
+        : drawnBlock(leaf.material, nodeBlockName(document, "roughness")).value;
     };
     f.sync.apply(statue(0.2));
     await f.sync.whenEditorModelsReady();
@@ -192,7 +191,7 @@ describe("saved component material instances", () => {
     const material = f.sync.meshForActor("actor")!.material;
     if (domain === "ui") {
       expect(material).not.toBe(f.library.materialFor(f.scene, "material", { unlit: true }));
-      expect(((material as NodeMaterial).getBlockByName(nodeBlockName(document, "fade")) as InputBlock).value).toBe(0.2);
+      expect(drawnBlock(material, nodeBlockName(document, "fade")).value).toBe(0.2);
     } else {
       // Not drawn, and no private copy made for it: the plane keeps its unlit look.
       expect(isUnlitMaterial(material)).toBe(true);
@@ -207,7 +206,7 @@ describe("saved component material instances", () => {
     const visual = f.scene.getMeshByName(editorMeshName("actor"))!;
     await authoredMaterialInstancePreparation(visual as import("@babylonjs/core").Mesh);
     const material = visual.material as NodeMaterial;
-    expect((material.getBlockByName(nodeBlockName(parameterDocument(), "roughness")) as InputBlock).value).toBe(0.3);
+    expect(drawnBlock(material, nodeBlockName(parameterDocument(), "roughness")).value).toBe(0.3);
     applySceneToBabylonScene(f.scene, { ...authored, actors: [] }, f.assets);
     expect(f.scene.materials).not.toContain(material);
 
@@ -215,7 +214,7 @@ describe("saved component material instances", () => {
     f.sync.apply(authored);
     await f.sync.whenEditorModelsReady();
     expect(f.sync.meshForActor("actor")!.material).toBe(f.library.materialFor(f.scene, "material"));
-    expect((f.library.materialFor(f.scene, "material")!.getBlockByName(nodeBlockName(parameterDocument(), "roughness")) as InputBlock).value).toBe(0.5);
+    expect(drawnBlock(f.library.materialFor(f.scene, "material")!, nodeBlockName(parameterDocument(), "roughness")).value).toBe(0.5);
   });
 
   it("keeps the working private material on texture failure and cancels a superseded texture lease", async () => {

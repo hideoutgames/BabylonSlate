@@ -460,6 +460,14 @@ const INVENTORY: Record<string, Row[]> = {
     statics("NodeMaterial", "_BuildIdGenerator", "number"), field("NodeMaterial", "_buildIsInProgress", "boolean"),
     field("NodeMaterial", "_buildWasSuccessful", "boolean"),
   ],
+  "material-graph-copy.ts": [
+    referenced("NodeMaterial", "_sharedData"), referenced("NodeMaterial", "_vertexCompilationState"), referenced("NodeMaterial", "_fragmentCompilationState"),
+    field("NodeMaterial", "_vertexOutputNodes", "array"), field("NodeMaterial", "_fragmentOutputNodes", "array"), field("NodeMaterial", "_optimizers", "array"),
+    field("NodeMaterial", "_buildId", "number"), field("NodeMaterial", "_buildWasSuccessful", "boolean"), field("NodeMaterial", "_buildIsInProgress", "boolean"),
+    field("NodeMaterial", "_animationFrame", "number"), field("NodeMaterial", "attachedBlocks", "array"),
+    accessor("NodeMaterialConnectionPoint", "_connectedPoint"), field("NodeMaterialConnectionPoint", "_ownerBlock", "object"),
+    referenced("TextureBlock", "_texture"),
+  ],
   "mesh-environment.ts": [
     method("PBRBaseMaterial", "isReadyForSubMesh"), method("PBRBaseMaterial", "bindForSubMesh", 3),
     method("NodeMaterial", "isReadyForSubMesh"), method("NodeMaterial", "bindForSubMesh", 3),

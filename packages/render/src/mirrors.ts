@@ -238,7 +238,7 @@ function sampleReach(material: Material | null): { x: number; y: number } | null
   if (!(material instanceof NodeMaterial)) return null;
   for (const block of material.attachedBlocks) {
     if (!(block instanceof MirrorReflectionBlock)) continue;
-    if (!offsetReach(block.offset, nodeReach)) return null;
+    if (!offsetReach(block.offset, nodeReach, material)) return null;
     reach.x = Math.max(reach.x, nodeReach.x);
     reach.y = Math.max(reach.y, nodeReach.y);
   }
