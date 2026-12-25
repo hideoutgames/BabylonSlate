@@ -221,6 +221,33 @@ it("distance-culls, shadow-culls and fades Play's foliage cells from the frame's
   expect(readiness).toEqual([]);
 });
 
+it("culls and fades foliage from where it stands once its actor is placed or moved, under a camera that stands still", async () => {
+  // What a user sees: distant foliage drawn whole, without its fade, until the camera moved or a setting changed.
+  const { scene, root, near, mid, far, casts, fade } = await meadow(false);
+  scene.render();
+  // Placed 45 m further off: at Low quality the near cell stands in the fade band, past its shadows, the others past the cull.
+  root.position.x = 4500;
+  scene.render();
+  expect([near, mid, far].map((cell) => cell.isEnabled())).toEqual([true, false, false]);
+  expect([near, mid, far].map(casts)).toEqual([false, false, false]);
+  expect(fade(near)).toEqual([4500, 6000]);
+  // What the foliage is attached to moves it as well: back to where it was made.
+  const carrier = new Mesh("carrier", scene);
+  root.parent = carrier;
+  carrier.position.x = -4500;
+  scene.render();
+  expect([near, mid, far].map((cell) => cell.isEnabled())).toEqual([true, true, false]);
+  expect(casts(near)).toBe(true);
+  expect(fade(near)).toEqual([0, 0]);
+  // Standing still again, its cells are not considered each frame.
+  scene.render();
+  const bounds = vi.spyOn(near, "computeWorldMatrix");
+  mid.setEnabled(false);
+  scene.render();
+  expect(mid.isEnabled(false)).toBe(false);
+  expect(bounds).not.toHaveBeenCalledWith(true);
+});
+
 it("applies new distances to Play's existing cells in the next frame", async () => {
   const { applyFoliageDistances } = await import("./foliage-mesh");
   const { scene, root, near, mid, far, casts, fade } = await meadow(false);

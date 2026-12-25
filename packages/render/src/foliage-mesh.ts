@@ -59,6 +59,8 @@ type FoliageCellRecord = {
 
 type FoliageDistanceState = {
   cells: Set<FoliageCellRecord>;
+  /** Each foliage visual with cells, and the `updateFlag` of the world matrix they were last evaluated under. */
+  roots: Map<Mesh, number>;
   observer: Observer<Scene> | null;
   lastCamX: number;
   lastCamY: number;
@@ -164,6 +166,7 @@ function foliageDistanceState(scene: Scene): FoliageDistanceState {
   if (state) return state;
   state = {
     cells: new Set(),
+    roots: new Map(),
     observer: null,
     lastCamX: Number.NaN,
     lastCamY: Number.NaN,
@@ -190,9 +193,17 @@ function foliageDistanceState(scene: Scene): FoliageDistanceState {
     }
     engine.onContextRestoredObservable.remove(restored);
     state!.cells.clear();
+    state!.roots.clear();
   });
   foliageDistancesByScene.set(scene, state);
   return state;
+}
+
+/** Whether a foliage visual was placed or moved, by itself or with what it is attached to, since the last evaluation. */
+function foliageMoved(state: FoliageDistanceState): boolean {
+  for (const [root, flag] of state.roots)
+    if (!root.isSynchronized() || root.getWorldMatrix().updateFlag !== flag) return true;
+  return false;
 }
 
 const editorViews = new WeakSet<Scene>();
@@ -232,6 +243,7 @@ export function updateFoliageDistances(
   const scale = settings.lodDistanceScale;
   const autoLod = settings.autoLod;
   const lens = autoLodLens(camera);
+  const moved = foliageMoved(state);
   const cam = camera.globalPosition ?? camera.position;
   const dx = cam.x - state.lastCamX;
   const dy = cam.y - state.lastCamY;
@@ -239,6 +251,7 @@ export function updateFoliageDistances(
   if (
     !force &&
     !state.dirty &&
+    !moved &&
     lens === state.lastLens &&
     scale === state.lastScale &&
     autoLod === state.lastAutoLod &&
@@ -260,6 +273,9 @@ export function updateFoliageDistances(
       state.cells.delete(cell);
       continue;
     }
+    // Forced: until the frame's render id moves on, Babylon answers with the matrix it has, and the frame's mesh loop,
+    // which runs later, leaves a culled cell where it was.
+    if (moved) cell.mesh.computeWorldMatrix(true);
     const sphere = cell.mesh.getBoundingInfo().boundingSphere;
     const center = sphere.centerWorld;
     const radius = sphere.radiusWorld;
@@ -291,6 +307,7 @@ export function updateFoliageDistances(
       applyCellLod(cell, targetLod);
     }
   }
+  if (moved) for (const root of state.roots.keys()) state.roots.set(root, root.computeWorldMatrix(!root.isSynchronized()).updateFlag);
 }
 
 const reportedLodFailures = new WeakMap<Scene, Set<string>>();
@@ -480,6 +497,8 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
   });
   const ready = (async () => {
     const distanceState = foliageDistanceState(scene);
+    distanceState.roots.set(root, -1);
+    root.onDisposeObservable.addOnce(() => distanceState.roots.delete(root));
     const lodPending: Array<{ modelGuid: string; loadLods: () => Promise<ModelLodSet | null>; cells: FoliageCellRecord[] }> = [];
     for (const [batchIndex, batch] of data.batches.entries()) {
       if (root.isDisposed()) return;
