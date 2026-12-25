@@ -421,6 +421,7 @@ export class ProjectService {
       sourceSession: () => this.sourceSession,
       registryMounts: () => this.registryMounts,
       plugins: () => this.projectPlugins.descriptors,
+      writeRefusal: (path) => this.assetWriteRefusal?.(path) ?? null,
       emitRegistryChange: () => this.emitRegistryChange(),
       pushDiagnostic: (line) => this.pushDiagnostic(line),
     }, options);
@@ -651,7 +652,10 @@ export class ProjectService {
     };
   }
 
-  /** Why an import must not add to the asset at a path now (someone else's lock), or null (`AssetRegistryOptions.writeRefusal`). */
+  /**
+   * Why an import must not add to the asset at a path now (someone else's lock), or null
+   * (`AssetRegistryOptions.writeRefusal`). A pending Texture it refuses is not resumed either.
+   */
   setAssetWriteRefusal(refusalFor: ((path: string) => string | null) | null): void {
     this.assetWriteRefusal = refusalFor;
   }

@@ -498,25 +498,70 @@ describe("Textures an earlier session left pending", () => {
     await writesSettled(service);
   });
 
-  it("wait while a lock holds the project's writes, and stay pending under source control", async () => {
+  it("wait while a lock holds the project's writes", async () => {
     const encode = vi.fn(standInEncode);
-    const { storage, service } = await openService(encode, (seeded) => writeTexture(seeded, "first"));
+    const { service } = await openService(encode, (seeded) => writeTexture(seeded, "first"));
     const lease = service.lockAuthoringWrites("Simulating");
     await passDelay();
     expect(encode).not.toHaveBeenCalled();
     lease.release();
     await vi.waitFor(() => expect(stateOf(service, "first")).toBe("compressed"));
-    await service.closeProject();
+  });
 
-    await storage.openDocumentsProject("EncodeState.hproject");
-    const project = JSON.parse(await storage.readText(PROJECT_FILE)) as { settings: Record<string, unknown> };
-    project.settings.sourceControl = { mode: "manual" };
-    await storage.writeText(PROJECT_FILE, JSON.stringify(project));
-    await writeTexture(storage, "shared");
-    await service.loadCurrentProject();
-    encode.mockClear();
-    await passDelay();
-    expect(encode).not.toHaveBeenCalled();
-    expect(stateOf(service, "shared")).toBe("pending");
+  describe("under source control", () => {
+    const withSourceControl = async (storage: MemoryStorageAdapter) => {
+      const project = JSON.parse(await storage.readText(PROJECT_FILE)) as { settings: Record<string, unknown> };
+      project.settings.sourceControl = { mode: "manual" };
+      await storage.writeText(PROJECT_FILE, JSON.stringify(project));
+    };
+
+    it("encode too, while a compressed Texture the alignment pass would change stays as it is", async () => {
+      const { storage, service } = await openService(standInEncode, async (seeded) => {
+        await withSourceControl(seeded);
+        await writeTexture(seeded, "shared");
+        await writeLegacyOddTexture(seeded, "assets/odd.hasset", "odd");
+      });
+      const odd = await storage.readBinary("assets/odd.hasset");
+      await passDelay();
+      await vi.waitFor(() => expect(stateOf(service, "shared")).toBe("compressed"));
+      await writesSettled(service);
+      expect(await service.reconcileTextureAlignment()).toBe(0);
+      expect(await storage.readBinary("assets/odd.hasset")).toEqual(odd);
+    });
+
+    it("write nothing to a project that has none", async () => {
+      const encode = vi.fn(standInEncode);
+      const { storage, service } = await openService(encode, async (seeded) => {
+        await withSourceControl(seeded);
+        await writeLegacyOddTexture(seeded, "assets/odd.hasset", "odd");
+        await writeTexture(seeded, "failed", "encode_failed");
+      });
+      const changes = (["writeBinary", "writeText", "mkdir", "remove"] as const).map((name) => vi.spyOn(storage, name));
+      await passDelay();
+      await writesSettled(service);
+      expect(encode).not.toHaveBeenCalled();
+      for (const change of changes) expect(change).not.toHaveBeenCalled();
+    });
+
+    it("stay pending while someone else has them locked, also when the lock comes while they wait their turn", async () => {
+      const { encode, calls } = gatedEncode();
+      const locked = new Set(["assets/theirs.hasset"]);
+      const { storage, service } = await openService(encode, async (seeded) => {
+        await withSourceControl(seeded);
+        for (const guid of ["free1", "free2", "theirs"]) await writeTexture(seeded, guid);
+      });
+      service.setAssetWriteRefusal((path) => (locked.has(path) ? "Locked by Ada." : null));
+      const writes = recordTextureWrites(storage);
+      await passDelay();
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      const [first, second] = service.textureEncodingGuids.has("free1") ? ["free1", "free2"] : ["free2", "free1"];
+      locked.add(`assets/${second}.hasset`);
+      calls[0]!.finish();
+      await vi.waitFor(() => expect(textureEncodeQueue(service).depth).toBe(0));
+      await writesSettled(service);
+      expect(calls).toHaveLength(1);
+      expect([first, second, "theirs"].map((guid) => stateOf(service, guid!))).toEqual(["compressed", "pending", "pending"]);
+      expect(writes.map((write) => write.state)).toEqual(["compressed"]);
+    });
   });
 });
