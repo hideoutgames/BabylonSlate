@@ -41,7 +41,7 @@ export { sceneImagePages, setSceneDrawBatching, setSceneImagePages } from "../ov
 export { applyOverlayVisualStyle, enableOverlayVisualMaterial, overlayVisualStyle } from "../overlay-visual-style";
 export { encodeRgbaPng } from "../png-encode";
 export { poolModelLeaves } from "../pooled-model-leaves";
-export { createPooledPrimitiveVisual } from "../pooled-primitive-visual";
+export { createPooledPrimitiveVisual, setScenePrimitiveLods } from "../pooled-primitive-visual";
 export { pooledLeafOf, setActorMeshMaterial, setDrawnMaterial } from "../pooled-visuals";
 export { followPose, followsPose, setScenePoseBounds } from "../pose-bounds";
 export { sceneReflectionProbes } from "../reflection-probes";

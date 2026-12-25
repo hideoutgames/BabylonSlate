@@ -394,6 +394,8 @@ type SceneLods = {
 const sceneLods = new WeakMap<Scene, SceneLods>();
 /** Each pool member's last selected level per camera, for hysteresis (the master's own is `LodBinding.current`). */
 const memberLevels = new WeakMap<AbstractMesh, WeakMap<Camera, number>>();
+/** The levels of a member no camera has drawn yet (never written). */
+const NO_LEVELS = new WeakMap<Camera, number>();
 /** Render state Babylon reads from the drawn LOD mesh rather than its master. */
 function mirrorLodState(master: Mesh, lod: Mesh): void {
   if (lod.material !== master.material) lod.material = master.material;
@@ -517,19 +519,30 @@ function lodsFor(scene: Scene): SceneLods {
   return state;
 }
 
-/** Master meshes whose levels were attached by automatic LOD. */
+/** The binding whose levels `mesh` draws: its own, or, for a pool member, its group source's. */
+function bindingOf(mesh: AbstractMesh): LodBinding | undefined {
+  const masters = sceneLods.get(mesh.getScene())?.masters;
+  return masters?.get(mesh) ?? (masters && mesh instanceof InstancedMesh ? masters.get(mesh.sourceMesh) : undefined);
+}
+
+/**
+ * Whether automatic LOD chooses the level `mesh` draws: a master, whose levels it attached, or a pool member, which
+ * draws a level of its group's source chosen for its own bounds.
+ */
 export function isAutoLodMaster(mesh: AbstractMesh): boolean {
-  return sceneLods.get(mesh.getScene())?.masters.has(mesh) ?? false;
+  return bindingOf(mesh) !== undefined;
 }
 
 /**
  * The level the Scene selector will draw for this camera, without advancing
- * its hysteresis. 0 is the master; undefined for meshes without automatic LOD.
+ * its hysteresis. 0 is the master (a pool member's source); undefined for meshes without automatic LOD.
  */
 export function peekAutoLodLevel(mesh: AbstractMesh, camera: Camera | null): number | undefined {
-  const binding = sceneLods.get(mesh.getScene())?.masters.get(mesh);
+  const binding = bindingOf(mesh);
   if (!binding) return undefined;
-  return camera ? selectLevel(binding, camera, false) : 0;
+  if (!camera) return 0;
+  return mesh === binding.master ? selectLevel(binding, camera, false)
+    : selectLevel(binding, camera, false, mesh, memberLevels.get(mesh) ?? NO_LEVELS);
 }
 
 /** Scene meshes other than automatic LOD levels, which draw in place of their master. */
@@ -547,12 +560,15 @@ export function autoLodDiagnostics(scene: Scene): { meshes: number; reduced: num
   let trianglesSaved = 0;
   if (!lods) return { meshes, reduced, trianglesSaved };
   for (const binding of lods.bindings) {
-    if (!binding.master.isEnabled() || !binding.master.isVisible) continue;
-    meshes++;
-    const level = peekAutoLodLevel(binding.master, scene.activeCamera) ?? 0;
-    if (level === 0) continue;
-    reduced++;
-    trianglesSaved += binding.master.getTotalIndices() / 3 - binding.levels[level - 1]!.triangles;
+    // A pool group's source is hidden: its members draw.
+    for (const mesh of [binding.master, ...binding.master.instances]) {
+      if (!mesh.isEnabled() || !mesh.isVisible) continue;
+      meshes++;
+      const level = peekAutoLodLevel(mesh, scene.activeCamera) ?? 0;
+      if (level === 0) continue;
+      reduced++;
+      trianglesSaved += binding.master.getTotalIndices() / 3 - binding.levels[level - 1]!.triangles;
+    }
   }
   return { meshes, reduced, trianglesSaved };
 }
@@ -594,6 +610,18 @@ export function attachTemplateLods(source: Mesh, template: Mesh): void {
   if (levels && !source.hasLODLevels) attachLevels(source, levels);
 }
 
+/**
+ * Records `lods`' levels of the pool template `template`, for the group sources built from it afterwards
+ * (`attachTemplateLods`), and gives them to `sources`, those built already. False when it has none.
+ */
+export function provideTemplateLods(template: Mesh, lods: ModelLodSet, sources: Iterable<Mesh>): boolean {
+  const levels = lods.levelsFor(template);
+  if (!levels?.length) return false;
+  templateLevels.set(template, levels);
+  for (const source of sources) if (!source.isDisposed()) attachTemplateLods(source, template);
+  return true;
+}
+
 /** Gives `master` its generated `levels`, children it releases, which the Scene selector draws in its place. */
 function attachLevels(master: Mesh, levels: readonly SceneLevel[]): void {
   const scene = master.getScene();
@@ -602,7 +630,7 @@ function attachLevels(master: Mesh, levels: readonly SceneLevel[]): void {
   master.useLODScreenCoverage = true;
   for (const [index, level] of levels.entries()) {
     const lod = new Mesh(`${master.name} LOD${index + 1}`, scene);
-    levelGeometry(master.source!, level, index).applyToMesh(lod);
+    levelGeometry(master, level, index).applyToMesh(lod);
     lod.subMeshes = [];
     for (const part of level.data.subMeshes)
       new SubMesh(part.materialIndex, part.verticesStart, part.verticesCount, part.indexStart, part.indexCount, lod);

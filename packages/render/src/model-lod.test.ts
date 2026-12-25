@@ -23,6 +23,7 @@ import {
   autoLodDiagnostics,
   generateModelLods,
   isAutoLodMaster,
+  peekAutoLodLevel,
 } from "./model-lod";
 import { followSceneRenderSettings, updateSceneRenderingSettings, pinFullRenderQuality } from "./render-settings";
 import { participatesInShadows } from "./shadow-mesh-policy";
@@ -152,6 +153,26 @@ describe("automatic model LOD", () => {
     expect(drawn[0]).toBe(source);
     expect(source.getLODLevels().map((level) => level.mesh)).toContain(drawn[1]);
     expect([near.member, far.member].map((member) => (member as unknown as { _currentLOD: unknown })._currentLOD)).toEqual(drawn);
+    // Read without drawing (the shadow map refresh does): each member's own level, not its source's.
+    expect([near.member, far.member].map(isAutoLodMaster)).toEqual([true, true]);
+    const beside = (name: string) => {
+      const view = new FreeCamera(name, camera.position.clone(), scene);
+      view.getViewMatrix(true);
+      return view;
+    };
+    for (const view of [camera, beside("fresh")]) {
+      expect(peekAutoLodLevel(near.member, view)).toBe(0);
+      expect(peekAutoLodLevel(far.member, view)).toBeGreaterThan(0);
+    }
+    expect(peekAutoLodLevel(far.member, null)).toBe(0);
+    // The hidden source draws nothing; its two members do, one of them simplified.
+    source.isVisible = false;
+    expect(autoLodDiagnostics(scene)).toMatchObject({ meshes: 2, reduced: 1 });
+    // Peeking leaves the hysteresis where the last draw put it.
+    cameraAt(scene, near.member as unknown as Mesh, 0.475, camera);
+    expect(peekAutoLodLevel(near.member, camera)).toBe(0);
+    expect(peekAutoLodLevel(near.member, beside("undrawn"))).toBe(1);
+    expect(scene.customLODSelector!(near.member, camera)).toBe(source);
   });
 
   it("renders the selected level in place of its master", async () => {
