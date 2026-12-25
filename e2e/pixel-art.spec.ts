@@ -56,8 +56,17 @@ test("a moving Pixel Art picture flickers far less than one sample a game pixel,
   }
   await testInfo.attach("pixel-art-shimmer", { body: JSON.stringify(rows, null, 2), contentType: "application/json" });
   expect(errors).toEqual([]);
-  const flickers = (look: string, samples = 4, mips = true) => rows.filter((row) => row.look === look && row.samples === samples && (row.mips !== false) === mips)
+  // Through an orthographic lens, as a side-on or top-down game draws: a dolly changes nothing there.
+  const FLAT_MOTIONS = ["pan", "orbit"] as const;
+  for (const motion of FLAT_MOTIONS) for (const [look, mips] of [["oneSample", false], ["final", true]] as const) {
+    rows.push(await page.evaluate((request) =>
+      (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtShimmer(request),
+    { look, motion, samples: 4, filter: "nearest" as const, frames: 48, mips, orthographic: true }));
+  }
+  const flickers = (look: string, samples = 4, mips = true) => rows.filter((row) => !row.orthographic && row.look === look && row.samples === samples && (row.mips !== false) === mips)
     .reduce((sum, row) => sum + row.flickersPerThousand, 0) / MOTIONS.length;
+  const flat = (look: string) => rows.filter((row) => row.orthographic && row.look === look)
+    .reduce((sum, row) => sum + row.flickersPerThousand, 0) / FLAT_MOTIONS.length;
   // One sample a game pixel of textures as they loaded is what a picture drawn at the game's size, enlarged, shows.
   const plain = flickers("oneSample", 4, false);
   expect(plain).toBeGreaterThan(1);
@@ -71,15 +80,17 @@ test("a moving Pixel Art picture flickers far less than one sample a game pixel,
   expect(flickers("final")).toBeLessThan(flickers("average"));
   // And every sample count stays far below that picture.
   for (const samples of [2, 3]) expect(flickers("final", samples)).toBeLessThan(plain * 0.4);
+  // An orthographic view minifies no texture with distance, so there is less to calm: the picture is no worse.
+  expect(flat("final")).toBeLessThanOrEqual(flat("oneSample"));
 });
 
 test("every color of the picture comes from its block's samples, also right after a cut, and an unchanged view repeats", async ({ page }, testInfo) => {
   test.setTimeout(600_000);
   const errors = await open(page);
   const results: Awaited<ReturnType<Proof["runPixelArtColors"]>>[] = [];
-  for (const samples of [2, 3, 4]) {
-    results.push(await page.evaluate((request) =>
-      (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtColors(request), { samples, filter: "nearest" as const }));
+  for (const request of [{ samples: 2, orthographic: false }, { samples: 3, orthographic: false }, { samples: 4, orthographic: false }, { samples: 4, orthographic: true }]) {
+    results.push(await page.evaluate((sent) =>
+      (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtColors(sent), { ...request, filter: "nearest" as const }));
   }
   await testInfo.attach("pixel-art-colors", { body: JSON.stringify(results, null, 2), contentType: "application/json" });
   expect(errors).toEqual([]);
@@ -89,7 +100,7 @@ test("every color of the picture comes from its block's samples, also right afte
     // The picture is the view's colors: a texture that lost its texels, or a surface its light, would move the mean.
     for (let channel = 0; channel < 3; channel++) expect(Math.abs(result.pictureMean[channel]! - result.plainMean[channel]!)).toBeLessThan(10);
     // Hard pixels: most are one of their samples' colors (the rest the mean of samples alike), more than of an average's.
-    expect(result.settled.ofASample).toBeGreaterThan(0.8);
+    expect(result.settled.ofASample).toBeGreaterThan(result.orthographic ? 0.6 : 0.8);
     expect(result.settled.ofASample).toBeGreaterThan(result.average.ofASample);
     // The memory settles within a few frames, and then every frame is the same picture: a view at rest can be held.
     expect(result.settledAfter).toBeLessThanOrEqual(4);
@@ -100,18 +111,20 @@ test("every color of the picture comes from its block's samples, also right afte
 test("the picture lies on the output where the game's projection says, with its last row and column cut off", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const errors = await open(page);
-  const result = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPlacement());
-  await testInfo.attach("pixel-art-placement", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
+  for (const orthographic of [false, true]) {
+    const result = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPlacement(request), { orthographic });
+    await testInfo.attach(`pixel-art-placement${orthographic ? "-orthographic" : ""}`, { body: JSON.stringify(result, null, 2), contentType: "application/json" });
+    expect(result.grid).toMatchObject({ pixel: 8, width: 81, height: 46 });
+    // The proof's spheres stand where it aimed them, give or take what a perspective lens does to a sphere off its axis
+    // (the last is cut by the output's bottom edge, which moves its middle).
+    for (const error of result.plainErrors.slice(0, 4)) expect(error).toBeLessThan(5);
+    // And the picture shows each within a quarter of a game pixel of where the same view shows it without Pixel Art: the
+    // corner one, 7 output pixels from the picture's overhang, lands 9 away without the picture's wider projection.
+    for (const error of result.errors) expect(error).toBeLessThan(2);
+    expect({ cornerShown: result.cornerShown, firstBlockFlat: result.firstBlockFlat, blocksFlat: result.blocksFlat })
+      .toEqual({ cornerShown: true, firstBlockFlat: true, blocksFlat: true });
+  }
   expect(errors).toEqual([]);
-  expect(result.grid).toMatchObject({ pixel: 8, width: 81, height: 46 });
-  // The proof's spheres stand where it aimed them, give or take what a lens does to a sphere off its axis (the last is
-  // cut by the output's bottom edge, which moves its middle).
-  for (const error of result.plainErrors.slice(0, 4)) expect(error).toBeLessThan(5);
-  // And the picture shows each within a quarter of a game pixel of where the same view shows it without Pixel Art: the
-  // corner one, 7 output pixels from the picture's overhang, lands 9 away without the picture's wider projection.
-  for (const error of result.errors) expect(error).toBeLessThan(2);
-  expect({ cornerShown: result.cornerShown, firstBlockFlat: result.firstBlockFlat, blocksFlat: result.blocksFlat })
-    .toEqual({ cornerShown: true, firstBlockFlat: true, blocksFlat: true });
 });
 
 test("cut-out textures keep their shapes from a distance", async ({ page }, testInfo) => {
@@ -164,6 +177,12 @@ test("writes its pictures and numbers", async ({ page }) => {
       { view, look: "oneSample" as const, width: 1280, height: 720, rows: 180, mips: false });
     writeFileSync(path.join(folder!, `${view}-oneSample-no-mips.png`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
   }
+  // Through an orthographic lens.
+  for (const look of ["off", "final", "outlined"] as const) {
+    const url = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPicture(request),
+      { view: "near" as const, look, width: 1280, height: 720, rows: 180, orthographic: true });
+    writeFileSync(path.join(folder!, `orthographic-${look}.png`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+  }
   // CEL with its bands, outlined: the look the mode is for.
   const cel = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPicture(request),
     { view: "near" as const, look: "outlined" as const, width: 1280, height: 720, rows: 180, mode: "cel" as const });
@@ -185,6 +204,11 @@ test("writes its pictures and numbers", async ({ page }) => {
   // Filtered textures, which are steady before any resolve: what the mode adds there.
   for (const motion of MOTIONS) for (const look of ["oneSample", "final"] as const) shimmers.push(await shimmer({ look, motion, samples: 4, filter: "linear", frames }));
   for (const samples of [2, 3]) for (const motion of MOTIONS) shimmers.push(await shimmer({ look: "final", motion, samples, filter: "nearest", frames }));
+  // Through an orthographic lens: a dolly changes nothing there.
+  for (const motion of ["pan", "orbit"] as const) {
+    shimmers.push(await shimmer({ look: "oneSample", motion, samples: 4, filter: "nearest", frames, mips: false, orthographic: true }));
+    for (const look of LOOKS) shimmers.push(await shimmer({ look, motion, samples: 4, filter: "nearest", frames, orthographic: true }));
+  }
   // The resolve's constants, one changed at a time: what each part of it is worth.
   const sweep = [];
   for (const [name, tuning] of [
@@ -203,9 +227,11 @@ test("writes its pictures and numbers", async ({ page }) => {
     for (const motion of MOTIONS) sweep.push({ name, ...await shimmer({ look: "final", motion, samples: 4, filter: "nearest", frames, tuning }) });
   }
   const colors = [];
-  for (const samples of [2, 3, 4]) colors.push(await page.evaluate((request) =>
-    (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtColors(request), { samples, filter: "nearest" as const }));
-  const placement = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPlacement());
+  for (const request of [{ samples: 2, orthographic: false }, { samples: 3, orthographic: false }, { samples: 4, orthographic: false }, { samples: 4, orthographic: true }]) colors.push(await page.evaluate((sent) =>
+    (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtColors(sent), { ...request, filter: "nearest" as const }));
+  const placement = [];
+  for (const orthographic of [false, true]) placement.push(await page.evaluate((request) =>
+    (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPlacement(request), { orthographic }));
   const cutouts = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtCutouts());
   writeFileSync(path.join(folder!, "numbers.json"), JSON.stringify({ native, costs, shimmers, sweep, colors, placement, cutouts }, null, 2));
   expect(errors).toEqual([]);

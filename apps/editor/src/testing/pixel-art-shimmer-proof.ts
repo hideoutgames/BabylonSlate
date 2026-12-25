@@ -8,6 +8,7 @@
  * wide, cards with cut-outs, and a lit sphere.
  */
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -78,6 +79,8 @@ interface Stage {
   frame(): Promise<Uint8Array>;
   /** Applies a look: Pixel Art off, or on with a way of choosing, at a height and sample count. */
   look(look: PixelArtProofLook, options?: { samples?: number; height?: number; mode?: RenderMode; pixelArt?: Partial<PixelArtSettings>; mips?: boolean }): void;
+  /** From now on the view is through an orthographic lens 8.4 m tall, as a side-on or top-down game draws. */
+  orthographic(): void;
   dispose(): Promise<void>;
 }
 
@@ -228,6 +231,12 @@ async function stage(width: number, height: number, filter: "nearest" | "linear"
         targets: outlined.map((mesh) => ({ key: mesh.name, meshes: [mesh] })),
       }]]) : new Map(), global ? scene.meshes : []);
     },
+    orthographic() {
+      const half = 420, aspect = width / height;
+      camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+      camera.orthoTop = half; camera.orthoBottom = -half;
+      camera.orthoLeft = -half * aspect; camera.orthoRight = half * aspect;
+    },
     async dispose() {
       setPixelArtTextures(engine, scene, false);
       detachOutlines();
@@ -280,6 +289,8 @@ export interface PixelArtShimmerRequest {
   tuning?: Partial<PixelArtResolveTuning>;
   /** False leaves nearest-sampled textures without the mip levels the mode gives them. */
   mips?: boolean;
+  /** Through an orthographic lens instead of the perspective one. */
+  orthographic?: boolean;
 }
 
 /**
@@ -291,6 +302,7 @@ export async function runPixelArtShimmer(request: PixelArtShimmerRequest) {
   const held = await stage(width, height, request.filter);
   try {
     setPixelArtResolveTuning(request.tuning ?? null);
+    if (request.orthographic) held.orthographic();
     held.look(request.look, { samples: request.samples, height: rows, mips: request.mips });
     const pixel = pixelArtGrid({ width, height }, rows, request.samples).pixel;
     move(held.camera, request.motion, 0);
@@ -328,10 +340,11 @@ export async function runPixelArtShimmer(request: PixelArtShimmerRequest) {
  * frame is that picture. `pictureMean` and `plainMean` are the mean color of the settled picture and of the same view
  * without Pixel Art (0 to 255 a channel): the picture is that view's colors, on the whole.
  */
-export async function runPixelArtColors(request: { samples: number; filter: "nearest" | "linear" }) {
+export async function runPixelArtColors(request: { samples: number; filter: "nearest" | "linear"; orthographic?: boolean }) {
   const width = 640, height = 360, rows = 90;
   const held = await stage(width, height, request.filter);
   try {
+    if (request.orthographic) held.orthographic();
     const { pixel } = pixelArtGrid({ width, height }, rows, request.samples);
     const picture = async () => gamePixels(await held.frame(), width, height, pixel);
     const pose = (view: typeof NEAR) => { held.camera.position.copyFrom(view.position); held.camera.setTarget(view.target); };
@@ -396,15 +409,16 @@ export async function runPixelArtColors(request: { samples: number; filter: "nea
 /**
  * An output its game pixel does not divide: 641 x 361 at 8 output pixels a game pixel is 81 x 46 game pixels, 648 x 368
  * output pixels of picture. Five white spheres stand where the game's own projection, as it reads it between frames,
- * puts them: the centre and near each corner. Returns, for each, how far the middle of the sphere the picture shows
+ * puts them, through a perspective lens or an orthographic one: the centre and near each corner. Returns, for each, how far the middle of the sphere the picture shows
  * lies from the middle of the sphere the same view shows without Pixel Art, in output pixels (`errors`), and how far
  * that one lies from where the projection aimed it (`plainErrors`); and whether the picture's first game pixel fills
  * the output's top left corner whole.
  */
-export async function runPixelArtPlacement() {
+export async function runPixelArtPlacement(request: { orthographic?: boolean } = {}) {
   const width = 641, height = 361, rows = 48;
   const held = await stage(width, height, "nearest");
   try {
+    if (request.orthographic) held.orthographic();
     held.look("final", { samples: 4, height: rows });
     const grid = pixelArtGrid({ width, height }, rows, 4);
     for (const mesh of held.scene.meshes) mesh.setEnabled(false);
@@ -427,13 +441,18 @@ export async function runPixelArtPlacement() {
       }
       return count ? [sumX / count, sumY / count] as const : [Number.NaN, Number.NaN] as const;
     };
+    /** The point 12 m in front of the camera that its own projection puts at an output pixel, through either lens. */
+    const forward = camera.getTarget().subtract(camera.position).normalize();
+    const aimed = (x: number, y: number) => {
+      const at = (depth: number) => Vector3.TransformCoordinates(new Vector3(x / width * 2 - 1, 1 - y / height * 2, depth), inverse);
+      const along = (point: Vector3) => Vector3.Dot(point.subtract(camera.position), forward);
+      const near = at(0.25), far = at(0.75);
+      return Vector3.Lerp(near, far, (1200 - along(near)) / (along(far) - along(near)));
+    };
     const errors: number[] = [], plainErrors: number[] = [];
     for (const [x, y] of wanted) {
-      // A point 12 m along the ray through that output pixel, by the camera's own projection.
-      const ndc = new Vector3(x / width * 2 - 1, 1 - y / height * 2, 0.5);
-      const far = Vector3.TransformCoordinates(ndc, inverse), direction = far.subtract(camera.position).normalize();
       const ball = MeshBuilder.CreateSphere("marker", { diameter: 200, segments: 24 }, held.scene);
-      ball.position = camera.position.add(direction.scale(1200));
+      ball.position = aimed(x, y);
       ball.material = held.outlined.at(-1)!.material;
       // The same view without Pixel Art is where the game's projection puts the sphere, cut by the same output edge.
       held.look("off");
@@ -446,8 +465,7 @@ export async function runPixelArtPlacement() {
     }
     // A sphere over the top left corner: its first game pixel is one flat block of the grid's size.
     const corner = MeshBuilder.CreateSphere("corner", { diameter: 400, segments: 16 }, held.scene);
-    const ndc = new Vector3(-1, 1, 0.5);
-    corner.position = camera.position.add(Vector3.TransformCoordinates(ndc, inverse).subtract(camera.position).normalize().scale(1200));
+    corner.position = aimed(0, 0);
     corner.material = held.outlined.at(-1)!.material;
     for (let frame = 0; frame < 3; frame++) await held.frame();
     const backbuffer = await held.frame();
@@ -460,7 +478,7 @@ export async function runPixelArtPlacement() {
     let blocksFlat = true;
     for (let row = 0; row < height; row++) for (let column = 0; column < width; column++)
       if (at(column, row) !== at(Math.floor(column / grid.pixel) * grid.pixel, Math.floor(row / grid.pixel) * grid.pixel)) blocksFlat = false;
-    return { grid, output: { width, height }, errors, plainErrors, cornerShown, firstBlockFlat, blocksFlat };
+    return { ...request, grid, output: { width, height }, errors, plainErrors, cornerShown, firstBlockFlat, blocksFlat };
   } finally {
     await held.dispose();
   }
@@ -547,10 +565,11 @@ export async function runPixelArtCost(request: { width: number; height: number; 
 /** One view as a PNG data URL: near or far, without the mode, with one sample a game pixel, final, or final with outlines. */
 export async function runPixelArtPicture(request: {
   view: "near" | "far"; look: "off" | "oneSample" | "final" | "outlined"; width: number; height: number; rows: number;
-  samples?: number; mode?: RenderMode; filter?: "nearest" | "linear"; mips?: boolean;
+  samples?: number; mode?: RenderMode; filter?: "nearest" | "linear"; mips?: boolean; orthographic?: boolean;
 }): Promise<string> {
   const held = await stage(request.width, request.height, request.filter ?? "nearest");
   try {
+    if (request.orthographic) held.orthographic();
     const view = request.view === "near" ? NEAR : FAR;
     held.camera.position.copyFrom(view.position);
     held.camera.setTarget(view.target);
