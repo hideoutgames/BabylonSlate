@@ -116,9 +116,9 @@ test("each gpudebug switch draws the longer way while off, and the same picture 
   const errors = await open(page);
   const { switches, glErrors, renderer } = await page.evaluate(() =>
     (window as unknown as Proofs).__gpuTargetsProof({ world: "effects", samples: 2, switches: true }));
-  for (const { part, image, off, back } of switches) {
+  for (const { part, image, off, back, backBox } of switches) {
     keep(`switch-${part}-off`, image);
-    console.log(`gpudebug ${part} on ${renderer}: off ${JSON.stringify(off)}, on again ${JSON.stringify(back)}`);
+    console.log(`gpudebug ${part} on ${renderer}: off ${JSON.stringify(off)}, on again ${JSON.stringify(back)}${backBox ? ` within ${backBox}` : ""}`);
   }
   if (OUT) writeFileSync(join(OUT, "switches.json"), JSON.stringify(switches.map((entry) => ({ ...entry, image: undefined })), null, 2));
   const at = (tasks: string[], name: string) => tasks.indexOf(name);

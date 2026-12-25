@@ -62,6 +62,8 @@ export type GpuTargetsWorld = (typeof GPU_TARGETS_WORLDS)[number];
 
 /** How two images of one pose differ, over their colour channels. */
 export type ImageDifference = { pixels: number; largest: number; mean: number };
+/** The box of the pixels that differ, from the bottom left; null when none does. */
+export type DifferenceBox = [x0: number, y0: number, x1: number, y1: number] | null;
 export type GpuTargetsPose = { name: string; difference: ImageDifference; repeat: ImageDifference; image: string; reference: string; colours: number };
 export type DiscardCounts = {
   /** Discards per frame, and the bytes of the renderbuffers they name (samples included). */
@@ -75,7 +77,7 @@ export type DiscardCounts = {
 };
 /** A view before a switch went off, while it was off and once it was on again. */
 export type GpuSwitchResult = {
-  part: GpuDebugPart; off: ImageDifference; back: ImageDifference;
+  part: GpuDebugPart; off: ImageDifference; back: ImageDifference; backBox: DifferenceBox;
   tasks: { before: string[]; off: string[]; back: string[] };
   /** The texture types of the bloom blurs' and the Display Color pass's own targets. */
   types: { before: number[]; off: number[]; back: number[] };
@@ -161,6 +163,16 @@ function difference(a: Uint8Array, b: Uint8Array): ImageDifference {
     if (differs) pixels += 1;
   }
   return { pixels, largest, mean: sum / (a.length / 4 * 3) };
+}
+
+function differenceBox(a: Uint8Array, b: Uint8Array): DifferenceBox {
+  let box: DifferenceBox = null;
+  for (let at = 0; at < a.length; at += 4) {
+    if (a[at] === b[at] && a[at + 1] === b[at + 1] && a[at + 2] === b[at + 2]) continue;
+    const x = (at / 4) % WIDTH, y = Math.floor(at / 4 / WIDTH);
+    box = box ? [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)] : [x, y, x, y];
+  }
+  return box;
 }
 
 /** `pixels` (bottom row first) as a PNG data URL. */
@@ -324,6 +336,9 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
       }, () => lens);
       const screen = MeshBuilder.CreatePlane(`${quality} screen`, { size: 150 }, scene);
       screen.position.set(index ? 200 : -280, 300, 420);
+      // Each capture films Mirrors that show these screens: a loop through 8-bit images, which comes to rest at a picture
+      // that depends on the ones before it. The switched view must come back to its own, so it leaves the screens out.
+      if (options.switches) screen.setEnabled(false);
       setUnlitMaterial(screen, { textured: true, backFaceCulling: true, fog: false, role: "world" },
         { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false });
     }
@@ -450,7 +465,7 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
         setSceneGpuDebug(scene, part, true);
         const back = await steady();
         switches.push({
-          part, off: difference(before, off), back: difference(before, back), tasks: { before: beforeTasks, off: offTasks, back: view.taskNames() },
+          part, off: difference(before, off), back: difference(before, back), backBox: differenceBox(before, back), tasks: { before: beforeTasks, off: offTasks, back: view.taskNames() },
           types: { before: beforeTypes, off: offTypes, back: targets() }, image: png(off, WIDTH, HEIGHT),
         });
       }

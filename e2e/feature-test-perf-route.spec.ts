@@ -973,16 +973,21 @@ async function variantShots(page: Page, scene: string, view: string, directory: 
     writeFileSync(`${directory}/${scene}-${view}-${label.replace(/\W+/g, "-")}.png`, shot);
     return shot.toString("base64");
   };
+  /** The last command's console may still be closing, and is then neither open nor reopened: the next would wait for it. */
+  const run = async (command: string) => {
+    await expect(page.locator("[data-tool]")).toBeHidden();
+    await runConsoleCommand(page, command);
+  };
   const baseline = await shoot("baseline");
   const shots: Record<string, unknown> = { control: await comparePixels(page, baseline, await shoot("control")) };
   for (const variant of VARIANTS) {
-    for (const command of variant.commands ?? []) await runConsoleCommand(page, command);
+    for (const command of variant.commands ?? []) await run(command);
     await callHooks(page, variant.hooks);
     shots[variant.label] = await comparePixels(page, baseline, await shoot(variant.label));
-    for (const command of variant.restore ?? []) await runConsoleCommand(page, command);
+    for (const command of variant.restore ?? []) await run(command);
     await callHooks(page, variant.restoreHooks);
   }
-  await runConsoleCommand(page, "resume");
+  await run("resume");
   return shots;
 }
 
