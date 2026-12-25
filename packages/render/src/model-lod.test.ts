@@ -24,6 +24,7 @@ import {
   generateModelLods,
   isAutoLodMaster,
   peekAutoLodLevel,
+  sharedLevelsPay,
 } from "./model-lod";
 import { followSceneRenderSettings, updateSceneRenderingSettings, pinFullRenderQuality } from "./render-settings";
 import { participatesInShadows } from "./shadow-mesh-policy";
@@ -117,7 +118,7 @@ describe("automatic model LOD", () => {
     expect(select(0.44)).toBe(levels[0]);
     expect(select(0.52)).toBe(levels[0]);
     expect(select(0.56)).toBe(master);
-    expect(select(0.02)).toBe(levels.at(-1));
+    expect(select(0.005)).toBe(levels.at(-1));
 
     updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality({ geometry: { autoLod: true, lodDistanceScale: 2 } }) });
     const scaled = new FreeCamera("scaled", Vector3.Zero(), scene);
@@ -125,7 +126,7 @@ describe("automatic model LOD", () => {
     expect(select(0.2, scaled)).toBe(levels[0]);
 
     updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality({ geometry: { autoLod: false, lodDistanceScale: 1 } }) });
-    expect(select(0.02, scaled)).toBe(master);
+    expect(select(0.005, scaled)).toBe(master);
   });
 
   it("gives a pooled model's group source the levels once, and draws each member at the level of its own bounds", async () => {
@@ -182,7 +183,7 @@ describe("automatic model LOD", () => {
     await scene.whenReadyAsync();
     scene.render();
     expect(scene.getActiveIndices()).toBe(master.getTotalIndices());
-    cameraAt(scene, master, 0.02, scene.activeCamera as FreeCamera);
+    cameraAt(scene, master, 0.005, scene.activeCamera as FreeCamera);
     scene.render();
     expect(scene.getActiveIndices()).toBe(levels.at(-1)!.getTotalIndices());
   });
@@ -265,7 +266,7 @@ describe("automatic model LOD", () => {
     expect(select(0.44)).toBe(levels[0]);
     expect(select(0.44, 200)).toBe(levels[0]);
     expect(select(0.44, sphere.radiusWorld * 2)).toBe(levels[0]);
-    expect(select(0.02)).toBe(levels.at(-1));
+    expect(select(0.005)).toBe(levels.at(-1));
   });
 
   it("keeps ratio floors for deforming meshes, whose levels are measured in bind pose", async () => {
@@ -321,6 +322,41 @@ describe("automatic model LOD", () => {
     for (const node of instance.rootNodes) node.parent = root;
     expect(attachModelLods(root, lods)).toBe(0);
   });
+  it.each([
+    // [triangles, instances, pays]: a level about halves what a group of 32,768 triangles or more draws.
+    [32, 1024, true], [32, 1023, false], [378, 87, true], [378, 86, false], [1023, 33, true], [1023, 32, false],
+    // Too few triangles to simplify, whatever the count; dense enough for levels of its own.
+    [31, 1_000_000, false], [12, 1_000_000, false], [1024, 1_000_000, false],
+  ])("a mesh of %i triangles drawn %i times shares levels: %s", (triangles, instances, pays) => {
+    expect(sharedLevelsPay(triangles, instances)).toBe(pays);
+  });
+
+  it("simplifies a light mesh only when asked for the levels its instances share", async () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const { scene } = handle;
+    // 11 rings of 24 segments: 528 triangles.
+    const container = await loadModelContainer(scene, encodeUvSphereGlb(11, 24), "light.glb");
+    const mesh = container.meshes.find((each) => each.getTotalIndices() > 0) as Mesh;
+    const levels = async (light: boolean) => (await generateModelLods(container, undefined, undefined, undefined, light)).levelsFor(mesh);
+    expect(await levels(false)).toBeUndefined();
+    expect((await levels(true))!.at(-1)!.data.triangles).toBeLessThan(mesh.getTotalIndices() / 3 / 2);
+    // What keeps a dense mesh at full detail keeps a light one there too.
+    const wire = new StandardMaterial("wire", scene);
+    wire.wireframe = true;
+    mesh.material = wire;
+    expect(await levels(true)).toBeUndefined();
+    mesh.material = null;
+    mesh.skeleton = new Skeleton("rig", "rig", scene);
+    mesh.computeBonesUsingShaders = false;
+    expect(await levels(true)).toBeUndefined();
+    mesh.skeleton = null;
+    expect(await levels(true)).toBeDefined();
+    const dense = await loadModelContainer(scene, encodeUvSphereGlb(), "dense.glb");
+    const denseMesh = dense.meshes.find((each) => each.getTotalIndices() > 0) as Mesh;
+    expect((await generateModelLods(dense, undefined, undefined, undefined, true)).levelsFor(denseMesh)).toBeUndefined();
+  });
+
   it("sizes levels by screen-space error, so denser meshes keep a similar triangle count", async () => {
     const { instantiate } = await sphereModel(undefined, 96, 192);
     const { master, levels } = instantiate();
@@ -365,7 +401,7 @@ describe("automatic model LOD", () => {
   it("draws a full-quality Scene (a SceneLayer) at full detail whatever the Scene it follows", async () => {
     const { scene, instantiate } = await sphereModel();
     const { master, levels } = instantiate();
-    const camera = cameraAt(scene, master, 0.02);
+    const camera = cameraAt(scene, master, 0.005);
     expect(scene.customLODSelector!(master, camera)).toBe(levels.at(-1));
 
     const owner = createTestEngine();
@@ -381,7 +417,7 @@ describe("automatic model LOD", () => {
     const { master, levels } = instantiate();
     cameraAt(scene, master, 0.9);
     expect(autoLodDiagnostics(scene)).toEqual({ meshes: 1, reduced: 0, trianglesSaved: 0 });
-    cameraAt(scene, master, 0.02, scene.activeCamera as FreeCamera);
+    cameraAt(scene, master, 0.005, scene.activeCamera as FreeCamera);
     expect(autoLodDiagnostics(scene)).toEqual({
       meshes: 1,
       reduced: 1,

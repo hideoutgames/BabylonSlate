@@ -21,7 +21,9 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 // Registers thin instances, which the fixture adds.
 import "@babylonjs/core/Meshes/thinInstanceMesh";
-import { DynamicRuntimeMeshGeometry, normalizeShadowSettings, SHADOW_FAR_CASTER_MIN_TEXELS } from "@haptic/core";
+import { installAssetBytes } from "@haptic/assets";
+import { DynamicRuntimeMeshGeometry, normalizeShadowSettings, packFoliageTransforms, SHADOW_FAR_CASTER_MIN_TEXELS, type SerializedTransform } from "@haptic/core";
+import { createFoliageMesh, foliagePreparation, updateFoliageDistances } from "./foliage-mesh";
 import { applyDynamicRuntimeMeshUpdate, createDynamicRuntimeMesh } from "./dynamic-runtime-mesh";
 import { sceneShadowController, type SceneShadowController } from "./shadow-controller";
 import { attachModelLods, generateModelLods, peekAutoLodLevel } from "./model-lod";
@@ -642,6 +644,33 @@ describe("local shadow refresh", () => {
     (other.parent as Mesh).position.y = 1;
     expect(render()).toBe(6);
     expect([render(), render()]).toEqual([0, 0]);
+  });
+
+  it("rests on still foliage drawn at a level of detail, and draws it once when its level changes", async () => {
+    const { scene, camera, light, material, controller, render } = await fixture();
+    camera.maxZ = 100_000;
+    light.range = 100_000;
+    const plants = Array.from({ length: 80 }, (_, index) => ({ position: [(index % 10) * 100, 0, Math.floor(index / 10) * 100], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }));
+    const root = createFoliageMesh(scene, "grove", {
+      batches: [{ modelGuid: "ball", materialGuid: "leaves", cullDistance: 0, fadeRange: 0, shadowDistance: 0, transforms: packFoliageTransforms(plants as SerializedTransform[]) }],
+    }, { modelSources: new Map([["ball", installAssetBytes(encodeUvSphereGlb(11, 24), "model/gltf-binary")]]), resolveMaterial: () => material });
+    await foliagePreparation(root);
+    const cell = root.getChildMeshes().find((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances)!;
+    controller.setParticipation(cell, { castShadows: true });
+    const level = () => cell.geometry!.id.split(":").at(-1);
+    // 80 plants of 528 triangles: enough for a light Model's levels.
+    camera.position.set(0, 0, -20_000);
+    camera.getViewMatrix(true);
+    await vi.waitFor(() => { updateFoliageDistances(scene, camera, true); expect(level()).toMatch(/^lod/); });
+    const far = level();
+    expect(render()).toBe(6);
+    expect([render(), render(), render()]).toEqual([0, 0, 0]);
+    camera.position.z = -200;
+    camera.getViewMatrix(true);
+    updateFoliageDistances(scene, camera);
+    expect(level()).not.toBe(far);
+    expect(render()).toBe(6);
+    expect([render(), render(), render()]).toEqual([0, 0, 0]);
   });
 
   it("ignores level changes of automatic LOD casters outside a local light's range", async () => {

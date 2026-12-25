@@ -12,9 +12,13 @@ import type { SubMesh as SubMeshType } from "@babylonjs/core/Meshes/subMesh";
 import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import "@babylonjs/core/Rendering/boundingBoxRenderer";
 import { Scene } from "@babylonjs/core/scene";
-import { afterEach, describe, expect, it } from "vitest";
+import { normalizeRenderingQuality } from "@haptic/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachLeanPreparation, leanPreparationDiagnostics, SELF_CHECK_STRIDE, verifyLeanPreparation } from "./lean-render-preparation";
-import { sceneInstancePool } from "./instance-pool";
+import { sceneInstancePool, setSceneInstancing } from "./instance-pool";
+import { createPooledPrimitiveVisual, setScenePrimitiveLods } from "./pooled-primitive-visual";
+import { pooledLeafOf } from "./pooled-visuals";
+import { updateSceneRenderingSettings } from "./render-settings";
 import { noteRenderChange } from "./render-change-journal";
 
 type Internals = {
@@ -466,6 +470,101 @@ describe("lean render preparation", () => {
     verifyLeanPreparation(true);
     passes();
     expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0 });
+  });
+
+  it("batches a pool's members per level of detail, selecting again only for what moved", async () => {
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    setSceneInstancing(w.scene, true);
+    setScenePrimitiveLods(w.scene, true);
+    updateSceneRenderingSettings(w.scene, { quality: normalizeRenderingQuality({ geometry: { autoLod: true, lodDistanceScale: 1 } }) });
+    w.camera.maxZ = 1e6;
+    // A Sphere is 150 units across: three near and three far.
+    const members = [0, 100_000].flatMap((z) => [0, 200, 400].map((x) => {
+      const root = createPooledPrimitiveVisual(w.scene, `${z ? "far" : "near"} ${x}`, "sphere")!;
+      root.position.set(x, 0, z + 300);
+      const leaf = pooledLeafOf(root)!;
+      leaf.computeWorldMatrix(true);
+      w.list.push(leaf);
+      return leaf;
+    }));
+    const source = members[0]!.sourceMesh;
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    const drawnBy = (mesh: Mesh) => (mesh as unknown as { _instanceDataStorage: { dataStorageRenderPass?: { visibleInstances?: Record<number, AbstractMesh[]> } } })
+      ._instanceDataStorage.dataStorageRenderPass?.visibleInstances?.[w.scene.getRenderId()]?.map((mesh) => mesh.name.replace(":drawn", "")) ?? [];
+    const coarsest = source.getLODLevels().reduce((least, level) => level.distanceOrScreenCoverage < least.distanceOrScreenCoverage ? level : least).mesh!;
+    const spread = () => [drawnBy(source), drawnBy(coarsest)];
+    w.prepare();
+    w.prepare();
+    const settled = w.work();
+    for (let frame = 0; frame < 10; frame++) w.prepare();
+    expect(spread()).toEqual([["near 0", "near 200", "near 400"], ["far 0", "far 200", "far 400"]]);
+    expect(w.opaque()).toHaveLength(2);
+    // Four of six joined a queued batch each frame; the rotating check alone selected a level again.
+    expect(w.work().liveMeshes).toBe(0);
+    expect(w.work().batchedMeshes - settled.batchedMeshes).toBeGreaterThanOrEqual(10 * 4 - 6);
+    expect(w.work().levelSelections - settled.levelSelections).toBeLessThanOrEqual(6);
+
+    verifyLeanPreparation(true);
+    const moved = members[4]!.parent as Mesh;
+    moved.position.z = 300;
+    members[4]!.computeWorldMatrix(true);
+    w.prepare();
+    expect(spread()).toEqual([["near 0", "near 200", "near 400", "far 200"], ["far 0", "far 400"]]);
+    // The camera leaves: every member selects, and all are far.
+    w.camera.position.z = -200_000;
+    w.camera.getViewMatrix(true);
+    w.prepare();
+    expect(spread().map((names) => names.length)).toEqual([0, 6]);
+    for (let frame = 0; frame < SELF_CHECK_STRIDE; frame++) w.prepare();
+    expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0 });
+  });
+
+  it("draws a pool member at each camera's own level when a mirror's camera selects between two passes of the view", async () => {
+    // The break: Babylon keeps a level per camera for the frame but registers an instance through the last one selected,
+    // so the view's second pass drew the member in the batch the other camera had chosen.
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    setSceneInstancing(w.scene, true);
+    setScenePrimitiveLods(w.scene, true);
+    updateSceneRenderingSettings(w.scene, { quality: normalizeRenderingQuality({ geometry: { autoLod: true, lodDistanceScale: 1 } }) });
+    const leaf = pooledLeafOf(createPooledPrimitiveVisual(w.scene, "ball", "sphere")!)!;
+    (leaf.parent as Mesh).position.set(0, 0, 300);
+    leaf.computeWorldMatrix(true);
+    w.list.push(leaf);
+    const source = leaf.sourceMesh;
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    const mirror = new FreeCamera("mirror", new Vector3(0, 0, -100_000), w.scene);
+    mirror.getViewMatrix(true);
+    /** A pass outside the lean preparation, as a shadow map's or a mirror's, listing the member for `camera`. */
+    const other = new ObjectRenderer("other", w.scene);
+    other.renderList = w.list;
+    const pass = (renderer: ObjectRenderer, camera: FreeCamera) => {
+      const internals = renderer as unknown as Internals;
+      renderer.cameraForLOD = camera;
+      w.scene.incrementRenderId();
+      w.engine.currentRenderPassId = internals._renderPassIds[0]!;
+      internals._defaultRenderListPrepared = false;
+      internals._prepareRenderingManager(0);
+      const drawn = (leaf as unknown as { _currentLOD: Mesh })._currentLOD;
+      for (const mesh of w.scene.meshes) (mesh as unknown as { _internalAbstractMeshDataInfo: { _isActiveIntermediate: boolean } })._internalAbstractMeshDataInfo._isActiveIntermediate = false;
+      return drawn;
+    };
+    for (const verified of [false, true]) {
+      verifyLeanPreparation(verified);
+      for (let frame = 0; frame < 3; frame++) {
+        w.engine.beginFrame();
+        (w.scene as unknown as { _frameId: number })._frameId++;
+        // The view's shadows, a mirror, the view, the mirror again, the shadows again.
+        expect(pass(other, w.camera)).toBe(source);
+        expect(pass(other, mirror)).not.toBe(source);
+        expect(pass(w.renderer, w.camera)).toBe(source);
+        expect(pass(other, mirror)).not.toBe(source);
+        expect(pass(other, w.camera)).toBe(source);
+        w.engine.endFrame();
+      }
+    }
+    expect(w.work()).toMatchObject({ verifiedPasses: 3, mismatches: 0, mismatchExamples: [] });
   });
 
   it("keeps no entry of a disposed renderer, whose place another takes", () => {

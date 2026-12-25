@@ -7,7 +7,7 @@ import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
-import { DEFAULT_FOLIAGE_CULL_DISTANCE, FOLIAGE_FLOATS_PER_INSTANCE, UNITS_PER_METRE, foliageBatchInfos, foliageInstancesFingerprint, parseFoliageProperties, type FoliageBatch, type FoliageBatchInfo, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { FOLIAGE_FLOATS_PER_INSTANCE, UNITS_PER_METRE, foliageBatchInfos, foliageInstancesFingerprint, parseFoliageProperties, type FoliageBatch, type FoliageBatchInfo, type SerializedActor, type SerializedScene } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
 import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
@@ -21,7 +21,7 @@ import { sharedVertexBuffer } from "./shared-vertex-buffer";
 import { applyWithSharedIndices, forgetLostIndexBuffer } from "./shared-index-buffer";
 import { sceneRenderingSettings } from "./render-settings";
 import { setShadowDistanceCulled } from "./shadow-caster-list";
-import type { ModelLodSet } from "./model-lod";
+import { autoLodLens, autoLodScreenCoverage, levelForCoverage, sharedLevelsPay, type ModelLodSet } from "./model-lod";
 import { setFoliageFadeRange } from "./foliage-fade";
 
 type SubMeshSpec = {
@@ -33,30 +33,39 @@ type SubMeshSpec = {
 };
 
 type FoliageCellLod = {
+  /** Screen coverage of the cell's nearest plant below which the level draws; the source always may. */
+  coverage: number;
   geometry: Geometry;
   subMeshes: SubMeshSpec[];
 };
 
-/** A batch's authored distances, shared by its cells and rewritten in place by `applyFoliageDistances`. */
 /** Side of a foliage cell, the unit that culls, fades and swaps level of detail together (32 m). */
 const FOLIAGE_CELL_SIZE = 32 * UNITS_PER_METRE;
 
+/** A batch's authored distances, shared by its cells and rewritten in place by `applyFoliageDistances`. */
 type FoliageDistances = { cullDistance: number; fadeRange: number; shadowDistance: number };
 
 type FoliageCellRecord = {
   mesh: Mesh;
   sourceMesh: Mesh;
   distances: FoliageDistances;
+  /** Bounding-sphere radius of its largest instance. */
+  plantRadius: number;
   lods: FoliageCellLod[];
   activeLod: number;
+  /** Whether `activeLod` was chosen among its levels, which then holds near a threshold. */
+  chosen: boolean;
 };
 
 type FoliageDistanceState = {
   cells: Set<FoliageCellRecord>;
+  /** Each foliage visual with cells, and the `updateFlag` of the world matrix they were last evaluated under. */
+  roots: Map<Mesh, number>;
   observer: Observer<Scene> | null;
   lastCamX: number;
   lastCamY: number;
   lastCamZ: number;
+  lastLens: number;
   lastScale: number;
   lastAutoLod: boolean;
   dirty: boolean;
@@ -65,7 +74,6 @@ type FoliageDistanceState = {
 const foliageDistancesByScene = new WeakMap<Scene, FoliageDistanceState>();
 /** The squared camera move (0.5 m) below which cells are not reconsidered. */
 const CAMERA_MOVE_THRESHOLD_SQ = (0.5 * UNITS_PER_METRE) ** 2;
-const LOD_HYSTERESIS = 0.05;
 
 function snapshotSubMeshes(mesh: Mesh): SubMeshSpec[] {
   return mesh.subMeshes.map((sub) => ({
@@ -110,6 +118,7 @@ function attachCellLods(cell: FoliageCellRecord, lodSet: ModelLodSet): void {
     // other cell of the same source that drew the level (`applyWithSharedIndices`).
     geometry.setIndices(level.data.indices, totalVertices);
     cell.lods.push({
+      coverage: level.data.coverage,
       geometry,
       subMeshes: level.data.subMeshes.map((sub) => ({
         materialIndex: sub.materialIndex,
@@ -131,26 +140,25 @@ export function attachFoliageLodSet(scene: Scene, lodSet: ModelLodSet): void {
   updateFoliageDistances(scene, scene.activeCamera, true);
 }
 
-function pickFoliageLodIndex(
-  dist: number,
-  effectiveCull: number,
-  lodDistanceScale: number,
-  lodCount: number,
-  previous: number,
-): number {
-  if (lodCount <= 1) return 0;
-  // A Model that never culls changes levels as one with the default Cull Distance.
-  const span = effectiveCull > 0 ? effectiveCull : DEFAULT_FOLIAGE_CULL_DISTANCE * lodDistanceScale;
-  const thresholds = lodCount === 2
-    ? [span * 0.45]
-    : [span * 0.35, span * 0.65];
-  let level = 0;
-  for (let i = 0; i < thresholds.length && i + 1 < lodCount; i += 1) {
-    const base = thresholds[i]!;
-    const threshold = previous > i ? base * (1 - LOD_HYSTERESIS) : base * (1 + LOD_HYSTERESIS);
-    if (dist >= threshold) level = i + 1;
-  }
-  return level;
+/**
+ * The level `cell` draws from `camera`: by the size on screen its largest plant would have at the nearest point of the
+ * cell's bounds, as a mesh of its own chooses (`model-lod.ts`), so no plant draws a level coarser than it would alone.
+ */
+function pickFoliageLod(cell: FoliageCellRecord, camera: Camera, scale: number): number {
+  const { minimumWorld: min, maximumWorld: max } = cell.mesh.getBoundingInfo().boundingBox;
+  const { x, y, z } = camera.globalPosition;
+  const coverage = autoLodScreenCoverage(cell.plantRadius, Math.min(Math.max(x, min.x), max.x),
+    Math.min(Math.max(y, min.y), max.y), Math.min(Math.max(z, min.z), max.z), camera);
+  // `lods` starts with the source, whose `coverage` no size reaches: a level is one place further.
+  const level = levelForCoverage(cell.lods, coverage * scale * scale, cell.chosen ? cell.activeLod + 1 : undefined) - 1;
+  cell.chosen = true;
+  return Math.max(0, level);
+}
+
+/** The largest factor by which the affine matrix at `at` scales an axis. */
+function matrixScale(m: Float32Array, at: number): number {
+  return Math.max(Math.hypot(m[at]!, m[at + 1]!, m[at + 2]!), Math.hypot(m[at + 4]!, m[at + 5]!, m[at + 6]!),
+    Math.hypot(m[at + 8]!, m[at + 9]!, m[at + 10]!));
 }
 
 function foliageDistanceState(scene: Scene): FoliageDistanceState {
@@ -158,10 +166,12 @@ function foliageDistanceState(scene: Scene): FoliageDistanceState {
   if (state) return state;
   state = {
     cells: new Set(),
+    roots: new Map(),
     observer: null,
     lastCamX: Number.NaN,
     lastCamY: Number.NaN,
     lastCamZ: Number.NaN,
+    lastLens: Number.NaN,
     lastScale: Number.NaN,
     lastAutoLod: true,
     dirty: true,
@@ -183,9 +193,17 @@ function foliageDistanceState(scene: Scene): FoliageDistanceState {
     }
     engine.onContextRestoredObservable.remove(restored);
     state!.cells.clear();
+    state!.roots.clear();
   });
   foliageDistancesByScene.set(scene, state);
   return state;
+}
+
+/** Whether a foliage visual was placed or moved, by itself or with what it is attached to, since the last evaluation. */
+function foliageMoved(state: FoliageDistanceState): boolean {
+  for (const [root, flag] of state.roots)
+    if (!root.isSynchronized() || root.getWorldMatrix().updateFlag !== flag) return true;
+  return false;
 }
 
 const editorViews = new WeakSet<Scene>();
@@ -224,6 +242,8 @@ export function updateFoliageDistances(
   const settings = sceneRenderingSettings(scene);
   const scale = settings.lodDistanceScale;
   const autoLod = settings.autoLod;
+  const lens = autoLodLens(camera);
+  const moved = foliageMoved(state);
   const cam = camera.globalPosition ?? camera.position;
   const dx = cam.x - state.lastCamX;
   const dy = cam.y - state.lastCamY;
@@ -231,6 +251,8 @@ export function updateFoliageDistances(
   if (
     !force &&
     !state.dirty &&
+    !moved &&
+    lens === state.lastLens &&
     scale === state.lastScale &&
     autoLod === state.lastAutoLod &&
     dx * dx + dy * dy + dz * dz <= CAMERA_MOVE_THRESHOLD_SQ
@@ -240,6 +262,7 @@ export function updateFoliageDistances(
   state.lastCamX = cam.x;
   state.lastCamY = cam.y;
   state.lastCamZ = cam.z;
+  state.lastLens = lens;
   state.lastScale = scale;
   state.lastAutoLod = autoLod;
   state.dirty = false;
@@ -250,6 +273,9 @@ export function updateFoliageDistances(
       state.cells.delete(cell);
       continue;
     }
+    // Forced: until the frame's render id moves on, Babylon answers with the matrix it has, and the frame's mesh loop,
+    // which runs later, leaves a culled cell where it was.
+    if (moved) cell.mesh.computeWorldMatrix(true);
     const sphere = cell.mesh.getBoundingInfo().boundingSphere;
     const center = sphere.centerWorld;
     const radius = sphere.radiusWorld;
@@ -277,12 +303,11 @@ export function updateFoliageDistances(
     }
 
     if (withinCull && cell.lods.length > 1) {
-      const targetLod = autoLod
-        ? pickFoliageLodIndex(dist, effectiveCull, scale, cell.lods.length, cell.activeLod)
-        : 0;
+      const targetLod = autoLod ? pickFoliageLod(cell, camera, scale) : 0;
       applyCellLod(cell, targetLod);
     }
   }
+  if (moved) for (const root of state.roots.keys()) state.roots.set(root, root.computeWorldMatrix(!root.isSynchronized()).updateFlag);
 }
 
 const reportedLodFailures = new WeakMap<Scene, Set<string>>();
@@ -472,6 +497,8 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
   });
   const ready = (async () => {
     const distanceState = foliageDistanceState(scene);
+    distanceState.roots.set(root, -1);
+    root.onDisposeObservable.addOnce(() => distanceState.roots.delete(root));
     const lodPending: Array<{ modelGuid: string; loadLods: () => Promise<ModelLodSet | null>; cells: FoliageCellRecord[] }> = [];
     for (const [batchIndex, batch] of data.batches.entries()) {
       if (root.isDisposed()) return;
@@ -524,6 +551,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
           // Fade capability from the start, so the load's warm-up compiles the variant the cell draws with.
           mesh.metadata = { foliageRoot: root, hapticFoliageFade: cellCanFade(distances[batchIndex]!, editorViews.has(scene)) ? [0, 0] : null };
           const matrices = new Float32Array(instances.length * 16);
+          let largestScale = 0;
           for (let i = 0; i < instances.length; i++) {
             const at = instances[i]! * FOLIAGE_FLOATS_PER_INSTANCE;
             composeScale.set(transforms[at + 7]!, transforms[at + 8]!, transforms[at + 9]!);
@@ -531,6 +559,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
             composePosition.set(transforms[at]!, transforms[at + 1]!, transforms[at + 2]!);
             Matrix.ComposeToRef(composeScale, composeRotation, composePosition, composeInstance);
             modelMatrix.multiplyToArray(composeInstance, matrices, i * 16);
+            largestScale = Math.max(largestScale, matrixScale(matrices, i * 16));
           }
           mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
           mesh.thinInstanceRefreshBoundingInfo(true);
@@ -540,8 +569,10 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
             mesh,
             sourceMesh: geometry,
             distances: distances[batchIndex]!,
-            lods: [{ geometry: mesh.geometry!, subMeshes: snapshotSubMeshes(mesh) }],
+            plantRadius: largestScale * geometry.getBoundingInfo().boundingSphere.radius,
+            lods: [{ coverage: Infinity, geometry: mesh.geometry!, subMeshes: snapshotSubMeshes(mesh) }],
             activeLod: 0,
+            chosen: false,
           };
           distanceState.cells.add(record);
           distanceState.dirty = true;
@@ -558,6 +589,10 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
       }
       if (batchCellRecords.length > 0 && assets?.modelPayloads?.get(batch.modelGuid)?.autoLod !== false) {
         lodPending.push({ modelGuid: batch.modelGuid, loadLods: () => lease.lods(), cells: batchCellRecords });
+        // A cell swaps its geometry, so levels cost no draw: a Model too light for its own has them for its many plants.
+        const plants = transforms.length / FOLIAGE_FLOATS_PER_INSTANCE;
+        if (batchCellRecords.some(({ sourceMesh }) => sharedLevelsPay(sourceMesh.getTotalIndices() / 3, plants)))
+          lodPending.push({ modelGuid: batch.modelGuid, loadLods: () => lease.lods(true), cells: batchCellRecords });
       }
     }
     if (root.isDisposed()) return;
