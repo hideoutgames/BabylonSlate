@@ -120,6 +120,14 @@ test.describe("Global toolbar overflow", () => {
       for (const control of await page.getByTestId("editor-global-toolbar").locator("button:visible").all()) {
         expect((await control.boundingBox())!.height).toBeLessThanOrEqual(44.5);
       }
+      // The session's controls share one panel; a press at its very edge still reaches the control there.
+      for (const id of PINNED.slice(1)) {
+        expect(await page.getByTestId(id).evaluate((button) => {
+          const { left, width } = button.getBoundingClientRect();
+          const panel = button.closest('[data-testid="play-debug-island"]')!.getBoundingClientRect();
+          return [panel.top + 1, panel.bottom - 1].every((y) => button.contains(document.elementFromPoint(left + width / 2, y)));
+        }), `${id} takes a press at the panel's edges`).toBe(true);
+      }
       await expectPauseStaysPut(page, `at 390 px on the ${where}`);
     }
 
@@ -144,6 +152,18 @@ test.describe("Global toolbar overflow", () => {
       await expect(page.getByTestId(id), id).toBeVisible();
     }
     await expectNoOverlap(page);
+    // Play and Debug are one control no taller than the bar's other buttons: Play covers its start at full height, and
+    // Debug sits inside what is left of it. Their labels read at the size of the buttons beside them.
+    const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+    const [island, play, debug] = [await box("play-debug-island"), await box("play-preview"), await box("debug-menu")];
+    expect(island.height).toBe((await box("settings-menu")).height);
+    expect(play).toMatchObject({ x: island.x, y: island.y, height: island.height });
+    expect(debug.x).toBeGreaterThanOrEqual(play.x + play.width);
+    expect(debug.y - island.y).toBeGreaterThan(0);
+    expect(debug.y - island.y).toBe(island.y + island.height - (debug.y + debug.height));
+    expect(debug.x + debug.width).toBeLessThan(island.x + island.width);
+    const fontSize = (id: string) => page.getByTestId(id).evaluate((button) => getComputedStyle(button).fontSize);
+    for (const id of ["play-preview", "debug-menu"]) expect(await fontSize(id), id).toBe(await fontSize("settings-menu"));
 
     await startSimulation(page);
     await expect(page.getByTestId("toolbar-overflow")).toBeHidden();
