@@ -1,0 +1,105 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
+import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Scene } from "@babylonjs/core/scene";
+import { openRenderChangeReader } from "./render-change-journal";
+import { coverScaledMeshesWithSpheres } from "./scaled-sphere-bounds";
+import { worldBounds } from "./world-bounds";
+
+let engine: NullEngine;
+let scene: Scene;
+beforeEach(() => {
+  engine = new NullEngine();
+  scene = new Scene(engine);
+  // A Scene's first journal reader has every write of a bounding box heard.
+  openRenderChangeReader(scene);
+  coverScaledMeshesWithSpheres();
+});
+afterEach(() => {
+  scene.dispose();
+  engine.dispose();
+});
+
+/** What `mesh`'s bounding info holds once Babylon brought it up to date, without a negative zero. */
+function stock(mesh: AbstractMesh): number[] {
+  const { boundingBox: { minimumWorld: min, maximumWorld: max }, boundingSphere: { centerWorld: centre, radiusWorld } } = mesh.getBoundingInfo();
+  return [min.x, min.y, min.z, max.x, max.y, max.z, centre.x, centre.y, centre.z, radiusWorld].map((value) => value + 0);
+}
+const kept = (mesh: AbstractMesh) => Array.from(worldBounds(mesh)!, (value) => value + 0);
+const due = (mesh: AbstractMesh) => (mesh as unknown as { _boundingInfoIsDirty: boolean })._boundingInfoIsDirty;
+
+/** A repeatable pseudo-random number in -1 to 1. */
+function sequence(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) | 0;
+    return state / 2 ** 31;
+  };
+}
+
+describe("worldBounds", () => {
+  it("gives a moved mesh the exact numbers of Babylon's update, and leaves that update due", () => {
+    const next = sequence(7), parent = new TransformNode("parent", scene);
+    const box = MeshBuilder.CreateBox("box", { width: 3, height: 90, depth: 0.4 }, scene), instance = box.createInstance("instance");
+    const root = new Mesh("root", scene);
+    root.getBoundingInfo();
+    for (const mesh of [box, instance, root]) mesh.parent = parent;
+    for (let step = 0; step < 500; step++) {
+      const far = step % 7 ? 1 : 1e6;
+      parent.scaling.set(1 + next(), 2 + next(), step % 3 ? 1 : -1.5);
+      parent.rotationQuaternion = new Quaternion(next(), next(), next(), next()).normalize();
+      for (const mesh of [box, instance, root]) {
+        mesh.position.set(next() * 500 * far, next() * 500, next() * 500);
+        mesh.scaling.set(next() * 3, next() * 3, step % 5 ? next() * 3 : 1);
+        mesh.rotationQuaternion = new Quaternion(next(), next(), next(), next()).normalize();
+        mesh.computeWorldMatrix(true);
+        const numbers = kept(mesh);
+        expect(due(mesh)).toBe(true);
+        expect(numbers).toEqual(stock(mesh));
+        // Once brought up to date, the numbers are its bounding info's.
+        expect(kept(mesh)).toEqual(numbers);
+      }
+    }
+  });
+
+  it("follows local bounds rewritten or replaced while the update is due", () => {
+    const box = MeshBuilder.CreateBox("box", { size: 1 }, scene);
+    box.position.x = 5;
+    box.computeWorldMatrix(true);
+    expect(kept(box).slice(0, 6)).toEqual([4.5, -0.5, -0.5, 5.5, 0.5, 0.5]);
+    (box as unknown as { _boundingInfo: BoundingInfo })._boundingInfo.reConstruct(new Vector3(-2, -2, -2), new Vector3(2, 2, 2), box.getWorldMatrix());
+    expect(due(box)).toBe(true);
+    expect(kept(box).slice(0, 6)).toEqual([3, -2, -2, 7, 2, 2]);
+    box.setBoundingInfo(new BoundingInfo(new Vector3(0, 0, 0), new Vector3(1, 1, 1)));
+    expect(kept(box).slice(0, 6)).toEqual([5, 0, 0, 6, 1, 1]);
+  });
+
+  it("leaves to the mesh what it cannot answer: no or locked bounds, a perspective matrix, endless bounds, another update", () => {
+    const moved = (name: string) => {
+      const mesh = MeshBuilder.CreateBox(name, { size: 1 }, scene);
+      mesh.position.x = 5;
+      mesh.computeWorldMatrix(true);
+      return mesh;
+    };
+    expect(worldBounds(new Mesh("unread", scene))).toBeNull();
+    const locked = moved("locked");
+    locked.getBoundingInfo().isLocked = true;
+    locked.position.x = 9;
+    locked.computeWorldMatrix(true);
+    expect(worldBounds(locked)).toBeNull();
+    const perspective = moved("perspective");
+    perspective.freezeWorldMatrix(Matrix.PerspectiveFovLH(1, 1, 0.1, 10));
+    expect(worldBounds(perspective)).toBeNull();
+    const endless = moved("endless");
+    endless.setBoundingInfo(new BoundingInfo(new Vector3(-Infinity, 0, 0), new Vector3(Infinity, 1, 1)));
+    expect(worldBounds(endless)).toBeNull();
+    const own = moved("own");
+    own._updateBoundingInfo = () => own;
+    expect(worldBounds(own)).toBeNull();
+  });
+});

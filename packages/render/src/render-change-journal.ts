@@ -8,6 +8,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
+import { forgetWorldBounds, hearBoundsWrites } from "./world-bounds";
 
 /**
  * What changed about a node, as bits of one number (`noteRenderChange`, `RenderChangeReader.drain`). Not where a map's
@@ -269,9 +270,10 @@ export function noteRenderChange(node: Node, kinds: number = RenderChange.Other)
 
 /**
  * The meshes whose bounding box or sphere a reader follows (`followBounds`): a write of its world values notes them
- * (`RenderChange.Bounds`). Weak both ways: a bounding info another holder keeps alive keeps no disposed mesh with it.
+ * (`RenderChange.Bounds`). Kept on the box or sphere itself, which every moving mesh writes each frame: a WeakMap would
+ * hash each. Weak: a bounding info another holder keeps alive keeps no disposed mesh with it.
  */
-const boundsOwners = new WeakMap<object, WeakRef<AbstractMesh> | WeakRef<AbstractMesh>[]>();
+type FollowedBounds = { _hapticBoundsOwners?: WeakRef<AbstractMesh> | WeakRef<AbstractMesh>[] };
 /** Open readers of `Bounds`, in every Scene: with none, a bounds write costs one branch. */
 let boundsReaders = 0;
 
@@ -283,7 +285,7 @@ let boundsReaders = 0;
  */
 export function followBounds(mesh: AbstractMesh, info: BoundingInfo): boolean {
   install();
-  const box = own(info.boundingBox, mesh), sphere = own(info.boundingSphere, mesh);
+  const box = own(info.boundingBox as FollowedBounds, mesh), sphere = own(info.boundingSphere as FollowedBounds, mesh);
   return box || sphere;
 }
 
@@ -292,20 +294,20 @@ export function followBounds(mesh: AbstractMesh, info: BoundingInfo): boolean {
  * are whichever owner's lazy update ran last). The owners already there need no note: their copies hold the values as
  * they are, and every later write notes them.
  */
-function own(target: object, mesh: AbstractMesh): boolean {
-  const owners = boundsOwners.get(target);
+function own(target: FollowedBounds, mesh: AbstractMesh): boolean {
+  const owners = target._hapticBoundsOwners;
   if (!owners) {
-    boundsOwners.set(target, new WeakRef(mesh));
+    target._hapticBoundsOwners = new WeakRef(mesh);
     return false;
   }
   if (!Array.isArray(owners)) {
     const owner = owners.deref();
     if (owner === mesh) return false;
     if (!owner) {
-      boundsOwners.set(target, new WeakRef(mesh));
+      target._hapticBoundsOwners = new WeakRef(mesh);
       return false;
     }
-    boundsOwners.set(target, [owners, new WeakRef(mesh)]);
+    target._hapticBoundsOwners = [owners, new WeakRef(mesh)];
     return true;
   }
   let live = 0, known = false;
@@ -343,12 +345,12 @@ export function readBounds(mesh: AbstractMesh): BoundingInfo {
  * Notes the meshes that follow `target` (a bounding box or sphere whose world values were just written), but the one
  * being read. Owners that were collected are dropped here, where a shared box's writes land.
  */
-function noteBoundsWrite(target: object): void {
-  const owners = boundsOwners.get(target);
+function noteBoundsWrite(target: FollowedBounds): void {
+  const owners = target._hapticBoundsOwners;
   if (!owners) return;
   if (!Array.isArray(owners)) {
     const mesh = owners.deref();
-    if (!mesh) boundsOwners.delete(target);
+    if (!mesh) target._hapticBoundsOwners = undefined;
     else if (mesh !== readingMesh) journalOf(mesh)?.note(mesh, RenderChange.Bounds);
     return;
   }
@@ -601,11 +603,13 @@ function hook(): void {
   }
   // Every write of a bounding box's or sphere's world values: `BoundingInfo.update`, `reConstruct` (the constructor,
   // `centerOn`, `encapsulate`) and `scale` all end in these.
+  hearBoundsWrites();
   for (const prototype of [BoundingBox.prototype, BoundingSphere.prototype] as unknown as Array<{ _update: (this: object, world: unknown) => void }>) {
     const update = prototype._update;
     if (typeof update !== "function") throw new Error("Babylon 9.40 bounding _update not found");
     prototype._update = function (this: object, world: unknown) {
       update.call(this, world);
+      forgetWorldBounds(this);
       if (boundsReaders > 0) noteBoundsWrite(this);
     };
   }

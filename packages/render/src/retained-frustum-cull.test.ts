@@ -68,10 +68,11 @@ async function world({ occlusion = false } = {}) {
     return mesh;
   };
   const work = (): RetainedFrustumCullWork => graph.diagnostics().frustumCull!;
+  const culls = () => work().retainedFrames + work().directFrames + work().stockFrames;
   /** Draws one frame whose cull runs (preparing the graph first when it asks) and returns the names it kept, in order. */
   const frame = async (): Promise<string[]> => {
     for (let attempt = 0; attempt < 4; attempt++) {
-      const before = work().retainedFrames + work().stockFrames;
+      const before = culls();
       // An Engine frame: what follows it once a frame (pose bounds) takes this one.
       engine.beginFrame();
       let result: ReturnType<typeof graph.render>;
@@ -80,7 +81,7 @@ async function world({ occlusion = false } = {}) {
       } finally {
         engine.endFrame();
       }
-      if (work().retainedFrames + work().stockFrames > before) return (cull().outputObjectList.meshes ?? []).map((mesh) => mesh.name);
+      if (culls() > before) return (cull().outputObjectList.meshes ?? []).map((mesh) => mesh.name);
       if (result.reason) await graph.prepare(camera);
     }
     throw new Error("The view did not cull.");
@@ -159,12 +160,14 @@ describe("the retained frustum cull", () => {
     expect(work()).toMatchObject({ retainedFrames: 1, stockFrames: stock, listed: RETAINED_CULL_MIN_MESHES });
   });
 
-  it("hands a list most of which moves every frame to Babylon's loop, and takes it back once it is calm", async () => {
+  it("asks each mesh of a list most of which moves every frame, and takes it back once it is calm", async () => {
     verifyRetainedFrustumCull(false);
-    const { box, fill, frame, settle, work } = await world();
+    const { scene, camera, box, fill, frame, settle, work } = await world();
     fill();
     // 300 of the 812 meshes, over `BUSY_SHARE` of the list, move each frame.
     const movers = Array.from({ length: 300 }, (_, index) => box(`mover ${index}`, (index % 20) - 10, 0, 10 + Math.floor(index / 20), 0.2));
+    // An actor's root in view, which nothing draws through: Babylon's own loop keeps it.
+    new Mesh("root", scene).position.z = 10;
     await settle();
     const before = work();
     for (let step = 0; step < 3; step++) {
@@ -175,10 +178,14 @@ describe("the retained frustum cull", () => {
     const released = work().retainedFrames;
     for (let step = 0; step < 8; step++) {
       for (const mover of movers) mover.position.y = step % 2 ? 0.1 : 0;
-      await frame();
+      const kept = await frame();
+      expect(kept).toEqual(movers.filter((mover) => mover.isInFrustum(camera._frustumPlanes)).map((mover) => mover.name));
+      expect(kept).not.toHaveLength(0);
+      expect(kept).not.toHaveLength(movers.length);
     }
-    // Babylon's loop culled the waiting frames.
-    expect(work().retainedFrames).toBe(released);
+    // The waiting frames were culled mesh by mesh, never by Babylon's loop.
+    expect(work()).toMatchObject({ retainedFrames: released, stockFrames: before.stockFrames });
+    expect(work().directFrames).toBeGreaterThanOrEqual(8);
     for (let step = 0; step < 12; step++) await frame();
     // The look after the wait found it calm: kept again.
     expect(work().retainedFrames).toBe(released + 12);

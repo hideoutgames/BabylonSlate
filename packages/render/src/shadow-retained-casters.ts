@@ -133,9 +133,10 @@ export function setRetainedShadowCasters(scene: Scene, enabled: boolean): void {
  * What the scheduler's walk found of a caster. `world` is the world matrix the walk computed, which a walked frame's
  * layers read in place of asking the mesh again (Babylon re-checks a world matrix once per render id, and every map
  * layer is one); absent where the scheduler gives none. `cutout`: a safe caster whose Material's own depth variant cuts
- * its shadow (a static cutout), which the shared buffer's plain depth cannot draw.
+ * its shadow (a static cutout), which the shared buffer's plain depth cannot draw. `drawRevision` stays while the caster
+ * only moves, so its entry is then not described again; `shown`: enabled and visible, which need not be asked again.
  */
-export type RetainedCasterState = { readonly revision: number; readonly safe: boolean; readonly cutout?: boolean; readonly world?: Matrix | null };
+export type RetainedCasterState = { readonly revision: number; readonly drawRevision?: number; readonly shown?: boolean; readonly safe: boolean; readonly cutout?: boolean; readonly world?: Matrix | null };
 
 type GeometryRange = {
   geometry: Geometry;
@@ -165,6 +166,8 @@ type Caster = {
   resolved: boolean;
   /** The scheduler's revision and the source's count of levels of detail this entry describes; -1 before the first. */
   revision: number;
+  /** The scheduler's `drawRevision` it was described at; -1 where the scheduler gives none. */
+  drawRevision: number;
   levels: number;
   /** The mesh an instance draws; null for a mesh of its own. */
   source: Mesh | null;
@@ -305,6 +308,8 @@ export class RetainedShadowCasters {
   /** Where the rotating share stands (`prepareFrame`). */
   private checking: IterableIterator<AbstractMesh> | null = null;
   private readonly sourceLodCounts = new Map<Mesh, number>();
+  /** The source `describe` last counted there: a batch's casters come in runs, and count it once. */
+  private countedSource: Mesh | null = null;
   private readonly resolveChanged = (mesh: AbstractMesh): void => {
     if (!this.casters.has(mesh)) return;
     this.resolve(mesh, this.prepared);
@@ -387,6 +392,7 @@ export class RetainedShadowCasters {
       for (const [source, count] of this.sourceLodCounts) {
         if (source.isDisposed()) {
           this.sourceLodCounts.delete(source);
+          this.countedSource = null;
           continue;
         }
         if (source.getLODLevels().length !== count) {
@@ -400,6 +406,7 @@ export class RetainedShadowCasters {
     }
     if (!incremental) {
       this.sourceLodCounts.clear();
+      this.countedSource = null;
       for (const [mesh, caster] of this.casters)
         if (caster.seen !== frame || (caster.listed && caster.stamp !== this.stamp)) this.resolve(mesh, frame);
     }
@@ -439,11 +446,12 @@ export class RetainedShadowCasters {
    * layer may list it now, else null; either way its entry remembers the answer for the frame's other layers.
    */
   private resolve(mesh: AbstractMesh, frame: number): Caster | null {
-    const caster = this.describe(mesh);
+    const state = this.state(mesh);
+    const caster = state ? this.describe(mesh, state) : null;
     // Babylon's own list draws nothing of a hidden mesh: left in it, the mesh stays undrawn.
-    const listed = !!caster && mesh.isEnabled() && mesh.isVisible && !mesh.isBlocked;
+    const listed = !!caster && ((frame && state!.shown) || (mesh.isEnabled() && mesh.isVisible)) && !mesh.isBlocked;
     if (listed) {
-      const world = (frame ? this.state(mesh)?.world : null) ?? mesh.getWorldMatrix();
+      const world = (frame ? state!.world : null) ?? mesh.getWorldMatrix();
       if (world !== caster.world || world.updateFlag !== caster.worldFlag || caster.stamp !== this.stamp || this.unevenFor(mesh, caster) !== caster.uneven)
         this.writeWorld(mesh, caster, world);
     }
@@ -629,6 +637,7 @@ export class RetainedShadowCasters {
     this.scene.onAfterRenderObservable.remove(this.frameEnd);
     this.casters.clear();
     this.sourceLodCounts.clear();
+    this.countedSource = null;
     this.changes = null;
     this.preparedKept = false;
     this.geometries.clear();
@@ -645,23 +654,30 @@ export class RetainedShadowCasters {
    * vertex stage (the scheduler's safe caster), triangles, no levels of detail, no lattice cage and the map's own
    * normal bias.
    */
-  private describe(mesh: AbstractMesh): Caster | null {
-    const state = this.state(mesh);
-    if (!state) return null;
+  private describe(mesh: AbstractMesh, state: RetainedCasterState): Caster | null {
     const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
     // Levels of detail can arrive without the scheduler's revision moving (an automatic level mirrors its master).
     const levels = source instanceof Mesh ? source.getLODLevels().length : 0;
-    if (source instanceof Mesh) this.sourceLodCounts.set(source, levels);
+    if (source instanceof Mesh && source !== this.countedSource) {
+      this.sourceLodCounts.set(source, levels);
+      this.countedSource = source;
+    }
     let caster = this.casters.get(mesh);
+    // A caster that only moved draws what it drew: its rows alone change (`writeWorld`).
+    if (caster && caster.levels === levels && caster.draws.length && caster.drawRevision !== -1 && caster.drawRevision === state.drawRevision) {
+      caster.revision = state.revision;
+      return caster;
+    }
     if (caster && caster.revision === state.revision && caster.levels === levels) return caster.draws.length ? caster : null;
     if (!caster) {
       caster = {
-        seen: 0, listed: false, resolved: false, revision: -1, levels: 0, source: null, range: null, draws: [], world: null, worldFlag: -1, stamp: -1, inOrder: false, culling: 0, side: 0,
+        seen: 0, listed: false, resolved: false, revision: -1, drawRevision: -1, levels: 0, source: null, range: null, draws: [], world: null, worldFlag: -1, stamp: -1, inOrder: false, culling: 0, side: 0,
         group: 0, uneven: false,
       };
       this.casters.set(mesh, caster);
     }
     caster.revision = state.revision;
+    caster.drawRevision = state.drawRevision ?? -1;
     caster.levels = levels;
     const geometry = source instanceof Mesh ? source.geometry : null;
     const material = mesh.material ?? this.scene.defaultMaterial;
@@ -943,7 +959,7 @@ export class RetainedShadowCasters {
     const m = world.m, rows = this.rows;
     for (const draw of caster.draws) {
       const at = draw.slot * TEXELS * 4;
-      rows.set(m, at);
+      for (let value = 0; value < 16; value += 1) rows[at + value] = m[value]!;
       // Subtracted before the value narrows to 32 bits, as Babylon's own upload of a world matrix does.
       rows[at + 12] = m[12]! - this.originX;
       rows[at + 13] = m[13]! - this.originY;
@@ -1011,11 +1027,12 @@ export class RetainedShadowCasters {
     this.frame = 0;
     this.preparedKept = false;
     this.sourceLodCounts.clear();
+    this.countedSource = null;
     // Every caster describes itself again, into buffers and a texture built for the context there is now.
     for (const caster of this.casters.values()) {
       caster.draws.length = 0;
       caster.range = null;
-      caster.revision = -1;
+      caster.revision = caster.drawRevision = -1;
       caster.resolved = false;
     }
     this.geometries.clear();

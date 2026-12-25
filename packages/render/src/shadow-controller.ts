@@ -250,7 +250,10 @@ export class SceneShadowController {
       this.views.awaitDraws();
     });
     // What the frame's walk prepared of the casters holds until the Scene's render ends (the Scene drops the observer).
-    scene.onAfterRenderObservable.add(() => this.spatial.release());
+    scene.onAfterRenderObservable.add(() => {
+      this.spatial.release();
+      this.refresh.boundsRead(false);
+    });
     this.queueUnknownMeshes();
     TimingTools.SetImmediate(() => {
       this.earlierAddsNotified = true;
@@ -503,6 +506,7 @@ export class SceneShadowController {
     this.maps.retained?.beginFrame(this.refresh);
     // From the walk to the end of this Scene render no caster moves, shows or hides: the layers' lists read them once.
     this.spatial.prepare(this.casterWalked, this.refresh);
+    this.refresh.boundsRead(true);
     // A sync("admission") skips the walk, so frozen cascade caster bounds follow it here.
     let casterBounds: ReturnType<ShadowCasterList["bounds"]>;
     for (const entry of this.entries.values())
