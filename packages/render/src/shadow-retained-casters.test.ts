@@ -435,7 +435,7 @@ describe("RetainedShadowCasters", () => {
   });
 
   it("keeps the description of a caster that only moved, and describes one whose drawing changed", () => {
-    const { engine, scene, retained, vouched, box, pass, calls, rowOf } = host();
+    const { vouched, box, pass, calls, rowOf } = host();
     const mesh = box("mesh", 2);
     const seen = (revision: number, drawRevision: number) => vouched.set(mesh, { revision, drawRevision, safe: true, shown: true });
     seen(1, 1);
@@ -451,9 +451,6 @@ describe("RetainedShadowCasters", () => {
     seen(3, 3);
     expect(pass([mesh]).taken).toEqual([true]);
     expect(calls.at(-1)!.count).toBe(6);
-    retained.dispose();
-    scene.dispose();
-    engine.dispose();
   });
 
   it("writes a caster's row again only when its matrix or the floating origin moves", () => {
