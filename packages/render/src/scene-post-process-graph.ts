@@ -15,6 +15,7 @@ import type {
   ScenePostProcessPlan,
 } from "./scene-post-process-plan";
 import {
+  availableManagedRenderBytes,
   beginManagedRenderAllocation,
   releaseManagedRenderLeaseAfterDisposal,
   type ManagedRenderCategory,
@@ -50,7 +51,8 @@ type Recipe = {
 };
 export type ScenePostProcessGraphResult =
   | { ok: true; owner: ScenePostProcessGraph | null }
-  | { ok: false; reason: string; owner?: ScenePostProcessGraph };
+  /** `refused`: the shared ledger has no room for the targets; nothing was made. */
+  | { ok: false; reason: string; owner?: ScenePostProcessGraph; refused?: { bytes: number; free: number } };
 
 /** Allocates only declarations until the caller builds its graph. The caller
  * inserts geometryTasks before objects and postProcessTasks after objects. */
@@ -175,6 +177,7 @@ export function createScenePostProcessGraph(
       ok: false,
       reason:
         "Post-process targets exceed the shared Engine resource reservation.",
+      refused: { bytes: estimatedBytes, free: availableManagedRenderBytes(engine) },
     };
   const owner = new ScenePostProcessGraph(
     options,
@@ -450,6 +453,9 @@ export class ScenePostProcessGraph {
     ).then(() => {});
     return this.retirement;
   }
+  /** The graph has freed the targets (cleared or disposed): their room is the replacement's. */
+  releaseTargets(): void { this.lease.release(); }
+
   /** Confirmed CPU/native release, including cleanup after a reported deadline.
    * A paused Engine need not drain GPU work before the caller retires its host. */
   whenReleased(): Promise<void> {

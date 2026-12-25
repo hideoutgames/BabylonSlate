@@ -75,3 +75,4 @@ export { setSceneWorldSpriteBatching, worldSpriteBatchStats } from "../world-spr
 export { engineGlyphAtlasTextures } from "../text2d-glyph-atlas";
 export { upsertFogVolumes } from "../fog-volumes";
 export { noteReflectiveMaterial } from "../reflective-materials";
+export { SHARED_OUTLINE_TILES_SHADER } from "../shared-outline-shaders";

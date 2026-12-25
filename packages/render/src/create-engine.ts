@@ -296,6 +296,7 @@ import {
   SCENE_SHADER_WARM_TIMEOUT_MS,
 } from "./scene-perf";
 import { findSceneShadowController } from "./shadow-controller";
+import { describeShortfalls, sceneRenderTargetShortfalls, withoutShortfalls } from "./render-target-shortfall";
 import { createHeldThreadTimer, SCENE_DRIVER_COMPILE_TIMEOUT_MS, type HeldThreadTimer } from "./stall-deadline";
 import { DriverCompileWatch, pendingDriverEffects } from "./driver-compile";
 
@@ -2879,6 +2880,8 @@ function initializeEngine(
     };
     return sampled;
   }
+  /** What the last acknowledgement said the view leaves out (`sceneRenderTargetShortfalls`). */
+  let confirmedShortfalls = sceneRenderTargetShortfalls(scene);
   if (options.playMode) {
     let appliedOutput = normalizeRenderSettings(options.renderSettings);
     runtimeScalability = new RuntimeScalability({ revision: 0, overrides: {}, settings: {
@@ -2918,6 +2921,9 @@ function initializeEngine(
       prepare: async (assertCurrent) => {
         assertCurrent();
         markSessionTrail("play: quality change preparing");
+        // A failure latched by the settings before these must not refuse them.
+        worldRenderer.clearFailure();
+        sceneLayerCompositor?.clearFailures();
         await worldRenderer.prepare(assertCurrent);
         for (const layer of sceneLayerCompositor?.layers() ?? []) {
           if (layerLoads.get(layer.layerId)?.ready !== false) await sceneLayerCompositor?.prepare(layer.layerId, assertCurrent);
@@ -2935,13 +2941,17 @@ function initializeEngine(
           JSON.stringify(quality.resolution) !== JSON.stringify(requestedResolution);
         const water = sceneWaterQualityDeviceClamp(scene);
         quality.water = { ...quality.water, ...water.quality };
+        const shortfalls = confirmedShortfalls = sceneRenderTargetShortfalls(scene);
+        const shadowRoom = findSceneShadowController(scene)?.roomLimit;
         const limits = [...water.limits,
+          ...(shortfalls.length ? [describeShortfalls(shortfalls)] : []),
+          ...(shadowRoom ? [shadowRoom] : []),
           ...(pixelatedFullResolution ? ["Upscaling Pixelated draws at full resolution: Resolution Scale does not apply."] : [])];
         return { revision: transaction.revision, status: transaction.clamped || limits.length || quality.textures.anisotropy !== transaction.settings.render.quality?.textures.anisotropy ? "clamped" : "applied",
           message: limits.join(" ") || (transaction.clamped ? "Clamped rendering settings presented." : "Rendering settings presented."),
-          effective: { frameCap: transaction.settings.frameCap, render: { ...transaction.settings.render,
+          effective: { frameCap: transaction.settings.frameCap, render: withoutShortfalls({ ...transaction.settings.render,
             quality, shadows, cel: state.cel, mode: state.mode,
-            environmentLighting: state.environmentLighting, effects: state.effects } } };
+            environmentLighting: state.environmentLighting, effects: state.effects }, shortfalls) } };
       },
       publish: (acknowledgement) => {
         lastScalabilityStatus = acknowledgement;
@@ -3325,6 +3335,7 @@ function initializeEngine(
       }
       // A strict probe walks the whole frame path (shadow admission, light block): only a frame that confirms a
       // scalability transaction or releases post-processing programs asks; steady frames probe in their own readiness.
+      if (sceneRenderTargetShortfalls(scene) !== confirmedShortfalls) runtimeScalability?.reread();
       if ((runtimeScalability?.awaitsPresentation || postProcessingPrograms?.releaseWhenReady) && !worldLoading) {
         // A stored preparation failure rethrows until the coordinator's retry
         // succeeds. It must not escape endFrame and stop the shared Engine loop.

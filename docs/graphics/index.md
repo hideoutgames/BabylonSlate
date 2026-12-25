@@ -41,6 +41,8 @@ Scalability belongs to the device, not the project: set it in **Engine Settings 
 | High | Performance desktop | 1 | 1024 MiB | 64 | 250 | Off | Off |
 | Ultra | High-end gaming PC | 1 | 2048 MiB | 256 | 400 | High | On |
 
+The scene's images and shadows share a fixed amount of graphics memory. A high level in a very large window can ask for more than that. The game then keeps drawing: shadows get a smaller map, and effects that do not fit, such as **Real-Time Reflections** first, are left out. [Get Effective Scalability](../scripting/class/get-effective-scalability.md) shows those effects as off, and its result names them. A lower level, a lower **Resolution Scale** or a smaller window brings them back.
+
 Targets are guides, not guarantees. Profile on the devices you ship to.
 
 - **Resolution Scale** trades sharpness for frame rate: the world draws at that fraction of the output's width and height. It stays fixed while the game runs, so pick the scale your target device holds its frame rate at. It scales the world only, never [Scene Layers](../scenes/scene-layers.md).

@@ -78,6 +78,7 @@ test("shared production outlines preserve consumers, occlusion and bounded work"
   expect(slanting.partlyRed[0]).toBeGreaterThan(40);
   expect(Math.abs(slanting.redCoverage[0]! / original.redCoverage[0]! - 1)).toBeLessThan(0.1);
   expect(at("upright-again").lanes).toEqual(original.lanes);
+  expect(at("blocks-restored").lanes).toEqual(original.lanes);
   const fadeNear = at("fade-near"), fadeMiddle = at("fade-middle"), fadeSubpixel = at("fade-subpixel"), fadeFar = at("fade-far");
   expect(fadeNear.lanes).toEqual(original.lanes);
   expect(fadeMiddle.redCoverage[0]).toBeLessThan(fadeNear.redCoverage[0]!);
@@ -209,6 +210,34 @@ test("shared production outlines preserve consumers, occlusion and bounded work"
   expect(report.unpresentedRetirement.allocated.reservedBytes).toBeGreaterThan(report.unpresentedRetirement.before.reservedBytes);
   expect(report.unpresentedRetirement.after).toEqual(report.unpresentedRetirement.before);
   expect(report.unpresentedRetirement.retainedRenderers).toBe(0);
+});
+
+// The stroke searches for a silhouette only in the blocks of its masks that hold one or lie beside one
+// (`SHARED_OUTLINE_TILES_SHADER`). That may leave out work, never a pixel: every state's image is the one a search at
+// every pixel draws, also where a silhouette lies on a block's border or runs past the view's edge.
+test("the marked blocks change no pixel of any outline", async ({ browser }, testInfo) => {
+  test.setTimeout(240_000);
+  const run = async (everyBlockMarked: boolean) => {
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("/?test=1&sharedOutlineProof=1");
+    await page.waitForFunction(() => "__hapticSharedOutlineProof" in window);
+    const report = await page.evaluate((marked) => (window as unknown as { __hapticSharedOutlineProof: typeof runSharedOutlineProof })
+      .__hapticSharedOutlineProof(undefined, { everyBlockMarked: marked }), everyBlockMarked);
+    await page.close();
+    expect(errors).toEqual([]);
+    return report.snapshots;
+  };
+  const everywhere = await run(true), marked = await run(false);
+  expect(marked.map((snapshot) => snapshot.name)).toEqual(everywhere.map((snapshot) => snapshot.name));
+  const differing = marked.filter((snapshot, index) => snapshot.image !== everywhere[index]!.image).map((snapshot) => snapshot.name);
+  for (const name of differing) for (const [kind, snapshots] of [["everywhere", everywhere], ["marked", marked]] as const)
+    await testInfo.attach(`${name}-${kind}`, { body: Buffer.from(snapshots.find((snapshot) => snapshot.name === name)!.image.split(",")[1]!, "base64"), contentType: "image/png" });
+  expect(differing).toEqual([]);
+  // The states drawn are the ones meant: a stroke shows at the block borders and at the view's edge.
+  for (const name of ["block-border-0-width-2", "block-border-0-width-6", "view-corner-width-6", "view-edge-width-6"])
+    expect(marked.find((snapshot) => snapshot.name === name)!.lanes.reduce((sum, lane) => sum + lane.blue, 0), name).toBeGreaterThan(50);
 });
 
 // A game's world view starts its strict mask from the scene's depth and draws only the outlined meshes and the

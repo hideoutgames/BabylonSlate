@@ -30,7 +30,7 @@ import {
 } from "./render-settings";
 import { normalizeShadowSettings, normalizeWaterBody, qualityPresetPatch, SHADOW_CAPACITY_PROFILES, SHADOW_HALF_TILE_CASCADES } from "@haptic/core";
 import { ENGINE_SHADOW_BUDGET } from "./shadow-admission";
-import { managedRenderReservations } from "./managed-render-resources";
+import { beginManagedRenderAllocation, limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { unsupportedManagedShadows } from "./framegraph-managed-shadows";
 import { createColliderVisualMesh } from "./collider-visual";
 import { createWaterMesh } from "./water-mesh";
@@ -209,6 +209,38 @@ describe("shared shadow lifecycle", () => {
     expect([single.numCascades, single.tiles.length]).toEqual([1, 1]);
   });
 
+  it("makes the atlas smaller where the ledger has no room for the level's, or none, and the level's again with room", () => {
+    const MIB = 1024 ** 2;
+    const { scene, controller } = fixture();
+    const engine = scene.getEngine(), warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    Object.assign(engine.getCaps(), { maxTextureSize: 8192 });
+    updateSceneRenderingSettings(scene, { shadows: normalizeShadowSettings({ ...qualityPresetPatch("high").shadows }) });
+    limitManagedRenderBytes(engine, 300 * MIB);
+    const other = beginManagedRenderAllocation(engine, 200 * MIB)!;
+    const sun = new DirectionalLight("sun", Vector3.Down(), scene);
+    controller.register(sun, true);
+    // 100 MiB: High's 256 MiB atlas does not fit, a 4096 one of 64 MiB does.
+    controller.sync();
+    expect([shadowAtlasBytes(scene), managedRenderReservations(engine).shadowBytes]).toEqual([64 * MIB, 64 * MIB]);
+    expect(controller.limits()).toContain("Shadow maps are smaller for lack of render memory: a 4096 atlas instead of 8192.");
+    controller.sync();
+    expect(warn).toHaveBeenCalledTimes(1);
+    // Room again: the next frames bring the level's atlas back.
+    other.release();
+    controller.sync();
+    endFrame(scene);
+    controller.sync();
+    expect(shadowAtlasBytes(scene)).toBe(256 * MIB);
+    expect(controller.roomLimit).toBeUndefined();
+    // No room for any: no maps, and no error out of the frame.
+    controller.register(sun, false);
+    controller.sync();
+    const all = beginManagedRenderAllocation(engine, 299 * MIB)!;
+    controller.register(sun, true);
+    controller.sync();
+    expect([shadowAtlasBytes(scene), controller.roomLimit]).toEqual([0, "Shadows are off for lack of render memory."]);
+    all.release();
+  });
   it("draws the sun's far cascades in every second frame only while `shadowdebug farcascades` is off, each keeping the view that drew it", () => {
     const { scene, controller } = fixture();
     const engine = scene.getEngine();
@@ -648,7 +680,8 @@ describe("shared shadow lifecycle", () => {
       { name: "sun", status: "budget-limited", reason: "shadow atlas resizing" },
       { name: "spot", status: "budget-limited", reason: "shadow atlas resizing" },
     ]);
-    expect(managedRenderReservations(engine)).toMatchObject({ shadowBytes: 0 });
+    // The atlas to come keeps its room: what the view builds meanwhile must not take it.
+    expect(managedRenderReservations(engine)).toMatchObject({ shadowBytes: 4096 ** 2 * 4 });
     endFrame(scene);
     controller.sync();
     expect(controller.diagnostics().map(({ status, reason }) => ({ status, reason }))).toEqual([
@@ -817,7 +850,7 @@ describe("shared shadow lifecycle", () => {
       // Without the sun the spot map goes with the 16384 atlas, and is built in High's 8192 one from the next frame.
       controller.register(sun, false);
       controller.sync();
-      expect(managedRenderReservations(engine)).toMatchObject({ shadowBytes: 0, shadowExemptBytes: 0 });
+      expect(managedRenderReservations(engine)).toMatchObject({ shadowBytes: 256 * MIB, shadowExemptBytes: 0 });
       endFrame(scene);
       controller.sync();
       expect(atlasTextureEdge(scene)).toBe(8192);

@@ -28,7 +28,7 @@ import { ManagedShadowObjectRendererTask } from "./framegraph-managed-shadows";
 import { fragmentDiscards } from "./full-target-clear";
 import { LightNeutralObjectRendererTask } from "./light-neutral-tasks";
 import {
-  beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease,
+  availableManagedRenderBytes, beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease,
 } from "./managed-render-resources";
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { sceneWaterQualityDeviceClamp } from "./render-settings";
@@ -466,14 +466,15 @@ export class WaterSceneCopyGraph {
   private tasksDisposed = false;
   private released: Promise<void> | undefined;
 
-  /** Reserve and plan the copy, or undefined (with a warning) when the shared budget refuses it. */
-  static create(options: WaterSceneCopyGraphOptions): WaterSceneCopyGraph | undefined {
+  /** Reserve and plan the copy, or undefined when the shared budget refuses it (`onRefused`: what it asked for, and the room). */
+  static create(options: WaterSceneCopyGraphOptions, onRefused?: (bytes: number, free: number) => void): WaterSceneCopyGraph | undefined {
     const engine = options.frameGraph.engine;
     const specs = targetSpecs(options.frameGraph.scene, options.scale, !options.scene);
     const followsBackbuffer = !options.scene && !options.output.texture;
-    const lease = beginManagedRenderAllocation(engine, plannedBytes(specs, options.width, options.height));
+    const bytes = plannedBytes(specs, options.width, options.height);
+    const lease = beginManagedRenderAllocation(engine, bytes);
     if (!lease) {
-      console.warn("Water scene copy disabled: shared Engine render-target budget is exhausted.");
+      onRefused?.(bytes, availableManagedRenderBytes(engine));
       return undefined;
     }
     try {
@@ -612,17 +613,14 @@ export class WaterSceneCopyGraph {
    * Follow a backbuffer resize in place, before the view graph rebuilds: the
    * targets re-size with the backbuffer, and every task and render pass id is
    * kept. Reserves the resized targets while the current ones stay charged;
-   * false (with a warning) when the budget refuses them or the targets cannot
-   * follow this output, and the view must then re-plan.
+   * false when the budget refuses them or the targets cannot follow this
+   * output: the view must then re-plan, which frees the current ones first.
    */
   resize(width: number, height: number): boolean {
     if (!this.followsBackbuffer || this.tasksDisposed) return false;
     const specs = this.targets.map((target) => target.spec);
     const lease = beginManagedRenderAllocation(this.graph.engine, plannedBytes(specs, width, height));
-    if (!lease) {
-      console.warn("Water scene copy resize refused: shared Engine render-target budget is exhausted.");
-      return false;
-    }
+    if (!lease) return false;
     this.replacedLeases.push(this.lease);
     this.lease = lease;
     this.committed = false;
@@ -794,6 +792,11 @@ export class WaterSceneCopyGraph {
   whenReleased(): Promise<void> {
     if (!this.tasksDisposed) return Promise.reject(new Error("Dispose water scene copy tasks before awaiting their release."));
     return this.copy.whenReleased();
+  }
+
+  /** The graph has freed the targets (cleared or disposed): their room is the replacement's. */
+  releaseTargets(): void {
+    for (const lease of [...this.replacedLeases, this.lease]) lease.release();
   }
 
   /** Release the reservations once the graph (and its targets) is disposed. */
