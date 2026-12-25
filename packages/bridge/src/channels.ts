@@ -1582,7 +1582,7 @@ export type CommandMessage =
   | { type: "setWorldDebug"; part: WorldDebugPart; enabled: boolean }
   /** Debug: switch one part of shadow drawing off or back on (the `shadowdebug` console command). */
   | { type: "setShadowDebug"; part: ShadowDebugPart; enabled: boolean }
-  /** Debug: discard multisampled samples after a frame's last resolve of them, or keep them (the `discardsamples` console command). */
+  /** Debug: discard multisampled samples after a frame's last resolve of them (the default), or keep them (the `discardsamples` console command). */
   | { type: "setDiscardSamplesDebug"; enabled: boolean }
   /** Debug: keep the Play view's frames that repeat the last one from the GPU, or submit every one (the `holdframes` console command). */
   | { type: "setHoldFramesDebug"; enabled: boolean }

@@ -283,7 +283,7 @@ export function builtinCommands(): RegisteredCommand[] {
       },
     },
     flagCommand("discardsamples", (host, enabled) => host.setDiscardSamples?.(enabled),
-      "Discard multisampled colour and depth samples after a frame's last resolve of them (on), or keep them (off), to measure what storing them costs"),
+      "Discard multisampled colour and depth samples after a frame's last resolve of them (on, the default), or keep them (off), to compare the picture and the cost of storing them"),
     flagCommand("holdframes", (host, enabled) => host.setHoldFrames?.(enabled),
       "Keep a frame that repeats the last one from the GPU (on), or submit every frame (off), to tell whether a picture that looks stale comes from it"),
     flagCommand("scenelayers", (host, enabled) => host.setSceneLayers?.(enabled),

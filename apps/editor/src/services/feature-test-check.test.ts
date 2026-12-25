@@ -183,7 +183,7 @@ function replayFingerprint(
   let post = true;
   let captures = true;
   let framesInFlight = options.framesInFlight ?? "2";
-  let discard = false;
+  let discard = true;
   let layers = true;
   let fsrOutput = "view";
   let layerClears = "on";

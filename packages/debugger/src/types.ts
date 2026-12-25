@@ -68,7 +68,7 @@ export type ConsoleCommandHost = {
   setWorldDebug?(part: WorldDebugPart, enabled: boolean): void;
   /** `shadowdebug`: switch one part of shadow drawing off or back on for the session, to measure what it costs. */
   setShadowDebug?(part: ShadowDebugPart, enabled: boolean): void;
-  /** `discardsamples`: discard multisampled samples after a frame's last resolve of them, to measure what storing them costs. */
+  /** `discardsamples`: discard multisampled samples after a frame's last resolve of them (the default), or keep them to compare. */
   setDiscardSamples?(enabled: boolean): void;
   /** `holdframes`: keep Play's frames that repeat the last one from the GPU (on), or submit every one for the session (off). */
   setHoldFrames?(enabled: boolean): void;

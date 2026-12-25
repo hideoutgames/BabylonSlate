@@ -89,7 +89,7 @@ import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { enterDrawPass, leaveDrawPass, observeTaskDrawPass, type DrawPass } from "./draw-passes";
 import { worldDebugOff } from "./world-debug";
 import { timeParticleAnimation } from "./particle-animation-pass";
-import { installSampleDiscard, markLastSampleWriters } from "./sample-discard";
+import { installSampleDiscard, markSampleWriters } from "./sample-discard";
 import { startFullScreenPassesWithClear } from "./full-target-clear";
 import { installInstanceUploads } from "./instance-uploads";
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
@@ -2091,13 +2091,13 @@ export class ForwardSceneFrameGraph {
         this.outlineTask?.reconcileResources();
         this.water?.reconcile();
         this.commitOwnSceneTargets();
-        // Which pass writes each multisampled target last, for `discardsamples` (read at each resolve, not here).
+        // Which passes write each multisampled target, so its last writer in a frame discards the samples.
         const textures = this.graph.textureManager;
         installSampleDiscard(scene.getEngine());
-        markLastSampleWriters(this.graph.tasks, (handle) => {
+        markSampleWriters(this.graph.tasks, (handle) => {
           const texture = textures.getTextureFromHandle(handle);
           return texture && texture.samples > 1 ? texture : null;
-        });
+        }, (task) => task instanceof FrameGraphObjectRendererTask || task instanceof FrameGraphDecalTask);
         // Full-screen passes start from a clear of their colour target, not a load of it (`full-target-clear.ts`).
         startFullScreenPassesWithClear(this.graph.tasks);
       }
