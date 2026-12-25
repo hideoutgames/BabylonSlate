@@ -17,6 +17,11 @@ import { createEngineDrawingState, restoreEngineDrawingState, saveEngineDrawingS
 
 /** Rounds per fragment. Tune so one draw takes about 2 ms on an RTX 2060. */
 export const SYNTHETIC_LOAD_ITERATIONS = 1024;
+/**
+ * Rounds on a tile-based GPU: its host's fences are read against a clock of about 1 ms (WebKit), and an iPad drew the
+ * shorter load in 5 to 12 ms, a scatter wider than any slowdown. Long enough here that one step of the clock is a few percent.
+ */
+export const SYNTHETIC_LOAD_TILED_ITERATIONS = 8192;
 /** The loop's compile-time bound: GLSL ES 1 wants a constant one, and the uniform ends it. */
 const MAX_ITERATIONS = 16384;
 const SIZE = 256;

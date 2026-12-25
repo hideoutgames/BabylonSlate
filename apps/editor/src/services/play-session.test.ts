@@ -348,6 +348,7 @@ describe("Play HUD stats merge", () => {
       ticks: 40,
       liveActors: 300,
       snapshotCapacity: 512,
+      live: { actors: 310, components: 900, bodies: 40, movedBodies: 3, timers: 1, delays: 2, tweens: 0, latentFrames: 2, voices: 1 },
     });
     expect(fromWorker).toEqual({
       fps: 0,
@@ -362,6 +363,7 @@ describe("Play HUD stats merge", () => {
       ticks: 40,
       liveActors: 300,
       snapshotCapacity: 512,
+      live: { actors: 310, components: 900, bodies: 40, movedBodies: 3, timers: 1, delays: 2, tweens: 0, latentFrames: 2, voices: 1 },
     });
     // The display is measured by now: the next sample carries its interval.
     const afterFps = applyPlayFpsSample(fromWorker, 120, 1000 / 120);

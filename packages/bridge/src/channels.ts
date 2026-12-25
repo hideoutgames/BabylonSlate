@@ -752,6 +752,23 @@ export type DebugGraphTrace = {
  */
 export type DebugStep = [graph: number, nodeId: string, via: string | null, values: DebugGraphTrace["values"]];
 
+/** Sizes of what a game session holds, for diagnosing one that slows down with time (the `stats` command). */
+export interface RuntimeLiveCounts {
+  /** Every actor of the World, Scene Layers' and those without a render slot included. */
+  actors: number;
+  components: number;
+  /** Physics bodies of every world, and the dynamic and kinematic ones whose pose the last step changed. */
+  bodies: number;
+  movedBodies: number;
+  timers: number;
+  /** Waiting Delay nodes, running tweens, and script frames waiting on any latent node. */
+  delays: number;
+  tweens: number;
+  latentFrames: number;
+  /** Sounds the runtime holds as playing. */
+  voices: number;
+}
+
 export type CommandMessage =
   | { type: "simulationRetentionUnavailable"; sessionGeneration: number; reason: string }
   | ({ type: "simulationQuiesced" } & SessionBoundaryResult)
@@ -1193,6 +1210,8 @@ export type CommandMessage =
       collectableObjects?: number;
       /** The last object collection pass, in milliseconds; absent before the first. */
       garbageCollectionMs?: number;
+      /** What the session holds that can grow; the runtime reads the sizes only when it sends this command. */
+      live?: RuntimeLiveCounts;
     }
   | {
       type: "print";

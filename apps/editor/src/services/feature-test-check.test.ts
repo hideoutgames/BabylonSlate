@@ -14,6 +14,8 @@ import {
   profileFrameState,
   type FeatureTestBenchmarkSample, type FeatureTestBreakdownInfo, type FeatureTestCheckDeps, type FeatureTestProfileState,
 } from "./feature-test-check";
+import type { HostDeviceState } from "@haptic/vfs";
+import { soakSummary, type FeatureTestSoakOptions, type FeatureTestSoakRow } from "./feature-test-soak";
 import type { PlaySessionResult } from "./play-session";
 import type { PlayProbe } from "./runtime-probes";
 import type { RenderDiagnostics } from "@haptic/render";
@@ -415,9 +417,45 @@ describe("runFeatureTestCheck", () => {
     expect(main.play.benchmark.map((sample) => sample.label)).toEqual(FEATURE_TEST_BENCHMARK_PROFILES.map((profile) => profile.label));
     expect(editor.commands.slice(0, 2)).toEqual(["framecap", "framecap 240"]);
     // Play is stopped next: a view about to be torn down is not asked to prepare the session's own tier again.
-    expect(editor.commands.slice(-2)).toEqual(["quality ultra", "framecap 30"]);
+    // After its window the last tier runs only the fixed GPU load, which leaves nothing on.
+    expect(editor.commands.slice(-4)).toEqual(["quality ultra", "gpuprobe serial", "gpuprobe off", "framecap 30"]);
     expect(editor.commands).not.toContain("quality reset");
     expect(editor.commands).not.toContain("ft_stats");
+  });
+
+  it("runs a narrowed benchmark's commands before Play is measured and again after each tier, which would undo them", async () => {
+    const editor = fakeEditor({});
+    const pictures: string[] = [];
+    const play = editor.deps.play;
+    const report = await runFeatureTestCheck({
+      mode: "benchmark", scenes: [scene("FT_World")], signal: new AbortController().signal,
+      narrowing: { tiers: ["low", "high"], commands: ["quality postprocessing reflections off"] },
+      deps: {
+        ...editor.deps,
+        play: () => { const probe = play(); return probe && { ...probe, presentedPicture: async () => new Blob(["jpeg"]) }; },
+        savePicture: async (name) => { pictures.push(name); return `pictures/${name}.jpg`; },
+      },
+    });
+    const [world] = report.scenes;
+    expect(editor.commands.filter((line) => line.startsWith("quality"))).toEqual([
+      "quality postprocessing reflections off", "quality low", "quality postprocessing reflections off", "quality high", "quality postprocessing reflections off",
+    ]);
+    expect(world!.play.benchmark.map(({ label, picture, commands }) => [label, picture, commands?.map(({ line, success }) => [line, success])])).toEqual([
+      ["low", "pictures/FT_World-low.jpg", [["quality postprocessing reflections off", true]]],
+      ["high", "pictures/FT_World-high.jpg", [["quality postprocessing reflections off", true]]],
+    ]);
+    expect(pictures).toHaveLength(2);
+    // The pass recorder, which wraps the context's calls during the window, runs only when asked for.
+    expect(editor.commands).not.toContain("gpuprobe on");
+    expect(report.narrowing).toEqual({ tiers: ["low", "high"], commands: ["quality postprocessing reflections off"] });
+    const probed = fakeEditor({});
+    await runFeatureTestCheck({
+      mode: "benchmark", scenes: [scene("main")], deps: probed.deps, signal: new AbortController().signal, narrowing: { tiers: ["low"], commands: ["gpuprobe on"] },
+    });
+    // The probe's own on and off, around the row's window.
+    expect(probed.commands.filter((line) => line.startsWith("gpuprobe"))[0]).toBe("gpuprobe on");
+    expect(probed.commands.filter((line) => line.startsWith("gpuprobe")).at(-1)).toBe("gpuprobe off");
+    expect(probed.commands.indexOf("gpuprobe on")).toBeGreaterThan(probed.commands.indexOf("quality low"));
   });
 
   it("warms up, then measures each remove-one step on its own at the 60 fps cap between baselines, undoing it before the next", async () => {
@@ -1911,10 +1949,10 @@ describe("Profile", { timeout: 120_000 }, () => {
     expect(quick.ticksPerSecond).toBe(0);
     expect(quick.firstDrawsBeforeSweep).toBeUndefined();
     // The fake first draws one shader per console line: before the sweep the frame-end fence sample's two, then the cap,
-    // four tiers and the cap.
+    // four tiers, each with the fixed GPU load's two after its window, and the cap.
     const benchmark = await run("benchmark");
     expect(benchmark.firstDrawsBeforeSweep!.draws).toBe(2);
-    expect(benchmark.firstDraws!.draws).toBe(9);
+    expect(benchmark.firstDraws!.draws).toBe(17);
   });
 
   it("still ends the sweep at a step after which the view draws no frame, and restores the session and the tour camera", async () => {
@@ -1981,5 +2019,211 @@ describe("frameStats", () => {
     expect(frameStats([10, 40, 20, 30])!.medianMs).toBe(25);
     // Frames by display intervals at 60 Hz: one, two, four, and five or more (a stall).
     expect(frameStats([16, 17, 33, 66, 120])!.intervals).toEqual([2, 1, 0, 1, 1]);
+  });
+});
+
+describe("Soak", () => {
+  const device = (thermal: HostDeviceState["thermal"]): HostDeviceState => ({ thermal, lowPowerMode: false, batteryLevel: 0.8, charging: false });
+
+  /** A fake editor whose frame samples take their time, on a device that turns fair, or loses its context, when told to. */
+  function soakEditor(options: { fairAt?: number; losesContextAt?: number } = {}) {
+    const editor = fakeEditor({}, undefined, (now) => ({
+      drawn: now, held: 0, contextLosses: options.losesContextAt !== undefined && now >= options.losesContextAt ? 1 : 0,
+    }));
+    const play = editor.deps.play;
+    const windows: number[] = [];
+    const attributions = { started: 0, stopped: 0 };
+    const deps: FeatureTestCheckDeps = {
+      ...editor.deps,
+      play: () => {
+        const probe = play();
+        return probe && { ...probe, gameThread: () => {
+          // 50 ticks a second whose script time grows by a millisecond a second; every fourth frame finds the game busy.
+          const at = editor.now();
+          return {
+            stats: { fps: 50, scriptMs: at / 1000, physicsMs: 2, publishMs: 1, phaseMs: [0, 0, at / 1000, 0, 0, 2], frameId: 0, ticks: at / 20,
+              live: { actors: 9, components: 12, bodies: 3, movedBodies: 1, timers: 0, delays: 0, tweens: 0, latentFrames: 0, voices: 0 } },
+            pace: { ticks: at / 20, busyTicks: at / 80, answerMs: 6 }, unanswered: Math.floor(at / 10_000),
+          };
+        }, snapshot: () => {
+          const snapshot = probe.snapshot();
+          const id = editor.commands.filter((line) => line === "gpuprobe serial").length;
+          return { ...snapshot, rendering: { ...snapshot.rendering, gpuBusy: { medianMs: 9 }, gpuProbe: { serial: { id, syntheticMs: 5 + id } } } as unknown as RenderDiagnostics };
+        } };
+      },
+      sampleFrames: async (ms, signal) => {
+        const started = editor.now();
+        // Before Play nothing reads counters meanwhile, so the sample moves the clock itself.
+        if (!play()) await editor.deps.sleep(ms, signal);
+        while (editor.now() - started < ms && !signal.aborted) await Promise.resolve();
+        if (play()) windows.push(editor.now() - started);
+        return frameStats(Array.from({ length: Math.floor((editor.now() - started) / 20) }, () => 20));
+      },
+      hostState: async () => device(options.fairAt !== undefined && editor.now() >= options.fairAt ? "fair" : "nominal"),
+      hostMemory: async () => ({ deviceAvailableBytes: 2048, appAvailableBytes: 512 }),
+      attributeFrames: () => {
+        attributions.started += 1;
+        return { read: (from, to) => ({ ms: to - from, frames: 1, three: {}, four: {} }), stop: () => { attributions.stopped += 1; } };
+      },
+      // The slowest reader is far behind in the middle of each row and has caught up by its end.
+      sceneHoldings: () => {
+        const lag = editor.now() % 20_000 > 8_000 && editor.now() % 20_000 < 12_000 ? 900 : 3;
+        return { sceneObjects: { meshes: 7, materials: 5, textures: 2 }, changeJournal: { entries: 10, maxLag: lag } };
+      },
+      cpuSyntheticLoad: () => ({ minMs: 4, medianMs: 5, memoryMs: 6, value: 1 }),
+    };
+    return { ...editor, deps, windows, attributions };
+  }
+  // The fake clock moves by a command's whole time limit: none here, so the rows keep their own time.
+  const soak = (editor: ReturnType<typeof soakEditor>, quality: QualityLevel | null = null, more: Partial<FeatureTestSoakOptions> = {}, commands?: string[]) => runFeatureTestCheck({
+    mode: "soak", scenes: [scene("main")], deps: editor.deps, signal: new AbortController().signal, soak: { minutes: 2, rowSeconds: 20, quality, ...more }, narrowing: commands ? { commands } : undefined,
+    timeouts: { commandMs: 0 },
+  });
+
+  it("plays one scene for its minutes at the session's tier and frame cap, a row at a time, each with the device's state", async () => {
+    const editor = soakEditor({ fairAt: 70_000 });
+    const report = await soak(editor);
+    const { soak: result } = report.scenes[0]!.play;
+    expect(report.scenes[0]!.problems).toEqual([]);
+    expect(result).toMatchObject({ frameCap: 30, ended: null });
+    expect(result!.rows).toHaveLength(6);
+    // Each row ends on its place in the grid, within a reading.
+    result!.rows.forEach((row, index) => expect(Math.abs(row.atMs - (index + 1) * 20_000)).toBeLessThanOrEqual(1000));
+    expect(result!.rows[0]).toMatchObject({
+      cpuMs: 4, gpuBusyMs: 9, cpuSyntheticMs: 4, gpuSyntheticMs: 6, device: { thermal: "nominal" }, appAvailableBytes: 512, deviceAvailableBytes: 2048, resolution: "100x100@1.00",
+      sceneObjects: { meshes: 7, materials: 5, textures: 2 },
+      frames: { fps: 50, vsync: [1, 0, 0, 0] },
+    });
+    expect(result!.rows[2]!.changeJournal!.peakLag).toBe(900);
+    const game = result!.rows[1]!.game!;
+    expect(game.ticksPerSecond).toBeCloseTo(50, 0);
+    expect(game).toMatchObject({ physicsMs: { median: 2, p95: 2 }, answerMs: { median: 6 }, live: { actors: 9, bodies: 3 }, collectableObjects: null });
+    expect(game.busyShare).toBeCloseTo(0.25);
+    expect(game.unanswered).toBeGreaterThanOrEqual(1);
+    // The phases that took time, by name; the row's p95 is its late readings'.
+    expect(Object.keys(game.phaseMs)).toEqual(["actors", "physics"]);
+    expect(game.scriptMs.p95).toBeGreaterThan(game.scriptMs.median + 5);
+    expect(result!.rows[4]!.game!.scriptMs.median).toBeGreaterThan(game.scriptMs.p95);
+    // Long frames are attributed at the end of each row only, and nothing stays wrapped.
+    expect(result!.rows[0]!.longFrames).toMatchObject({ frames: 1 });
+    expect(result!.rows[0]!.longFrames!.ms).toBeLessThanOrEqual(10_500);
+    expect(editor.attributions).toEqual({ started: 6, stopped: 6 });
+    expect(result!.rows.at(-1)!.device!.thermal).toBe("fair");
+    // The change is timed from the start of the check, as the soak's own start is.
+    expect(report.deviceStates!.atStart!.thermal).toBe("nominal");
+    expect(report.deviceStates!.changes).toHaveLength(1);
+    expect(report.deviceStates!.changes[0]!.atMs).toBeGreaterThanOrEqual(70_000);
+    expect(result!.startMs).toBeGreaterThan(0);
+    // Nothing the session draws is changed.
+    expect(editor.commands.filter((line) => line.startsWith("quality") || line.startsWith("framecap "))).toEqual([]);
+    expect(editor.commands.at(-1)).toBe("gpubusy off");
+  });
+
+  it("runs the tier it was asked for before its first row", async () => {
+    const editor = soakEditor();
+    await soak(editor, "low");
+    expect(editor.commands.indexOf("quality low")).toBeGreaterThanOrEqual(0);
+    expect(editor.commands.indexOf("quality low")).toBeLessThan(editor.commands.indexOf("gpubusy on"));
+  });
+
+  it("runs nothing of its own on the GPU or CPU without its probes, and still measures frames and the game", async () => {
+    const editor = soakEditor();
+    const { soak: result } = (await soak(editor, null, { probes: false })).scenes[0]!.play;
+    expect(editor.commands.filter((line) => line.startsWith("gpu"))).toEqual([]);
+    expect(result!.rows).toHaveLength(6);
+    expect(result!.rows[0]).toMatchObject({ frames: { fps: 50 }, cpuMs: 4, gpuBusyMs: null, gpuSyntheticMs: null, cpuSyntheticMs: null, game: { live: { actors: 9 } } });
+  });
+
+  it("stops Play and starts it again once in the same scene, back at its tier and commands, and goes on with the rows", async () => {
+    const editor = soakEditor();
+    const report = await soak(editor, "low", { restartPlayAtMinutes: 1 }, ["framesinflight off"]);
+    const main = report.scenes[0]!;
+    expect(main.problems).toEqual([]);
+    expect(main.play.soak).toMatchObject({ ended: null, restart: { ms: expect.any(Number) } });
+    expect(main.play.soak!.restart!.atMs).toBeGreaterThanOrEqual(60_000);
+    expect(main.play.soak!.restart!.atMs).toBeLessThan(81_000);
+    expect(main.play.soak!.rows).toHaveLength(6);
+    expect(editor.started).toHaveLength(2);
+    // The restart's stop and the check's own.
+    expect(editor.stopped).toHaveLength(2);
+    expect(editor.commands.filter((line) => line === "quality low" || line === "framesinflight off")).toEqual(["framesinflight off", "quality low", "framesinflight off", "quality low"]);
+    expect(main.session).not.toBeNull();
+  });
+
+  it("ends as a failure soon after the graphics context is lost, with the rows so far", async () => {
+    const editor = soakEditor({ losesContextAt: 70_000 });
+    const report = await soak(editor);
+    const main = report.scenes[0]!;
+    const rows = main.play.soak!.rows.length;
+    expect(rows).toBeGreaterThan(0);
+    expect(rows).toBeLessThan(4);
+    expect(main.passed).toBe(false);
+    expect(main.play.soak!.ended).toMatch(/^the graphics context was lost \d:\d\d into the soak$/);
+    expect(main.problems).toEqual([`The soak ended early: ${main.play.soak!.ended}; ${rows} of 6 rows were measured.`]);
+    // The window stopped with the loss, not at its end, and Play is stopped.
+    expect(editor.windows.at(-1)).toBeLessThan(20_000);
+    expect(editor.stopped).toHaveLength(1);
+  });
+
+  it("hands every finished row to the crash record, and keeps them when cancelled", async () => {
+    const editor = soakEditor();
+    const controller = new AbortController();
+    const kept: number[] = [];
+    const report = await runFeatureTestCheck({
+      mode: "soak", scenes: [scene("main")], deps: editor.deps, signal: controller.signal, soak: { minutes: 2, rowSeconds: 20, quality: null },
+      timeouts: { commandMs: 0 },
+      onStep: (step, partial) => {
+        if (!step.includes("soaking, row")) return;
+        kept.push(partial.scenes[0]!.play.soak!.rows.length);
+        if (kept.length === 4) controller.abort(new Error("cancelled"));
+      },
+    });
+    expect(kept).toEqual([0, 1, 2, 3]);
+    expect(report.cancelled).toBe(true);
+    expect(report.scenes[0]!.play.soak!.rows).toHaveLength(3);
+  });
+
+  it("compares the first three rows with the last three, a slower load as a loss of speed, and finds the lowest row", () => {
+    const row = (atMs: number, fps: number, load: number): FeatureTestSoakRow => ({
+      atMs, frames: { ...frameStats([1000 / fps])!, fps }, cpuMs: null, gpuBusyMs: null, cpuSyntheticMs: null, gpuSyntheticMs: load,
+      probeMs: 0, device: null, appAvailableBytes: null, deviceAvailableBytes: null, sceneObjects: null, changeJournal: null, game: null, passMs: null, longFrames: null, resolution: null,
+    });
+    const rows = [row(1, 60, 5), row(2, 60, 5), row(3, 60, 5), row(4, 20, 10), row(5, 30, 10), row(6, 30, 10), row(7, 30, 10)];
+    const summary = soakSummary(rows);
+    expect(summary).toMatchObject({ rows: 3, fps: { first: 60, last: 30, percent: -50 }, gpuSynthetic: { first: 5, last: 10, percent: -50 }, cpuSynthetic: null });
+    expect(summary.lowest!.atMs).toBe(4);
+    // Two rows are one on each side; a single row compares with nothing.
+    expect(soakSummary(rows.slice(2, 4))).toMatchObject({ rows: 1, fps: { first: 60, last: 20 } });
+    expect(soakSummary(rows.slice(0, 1))).toMatchObject({ rows: 0, fps: null });
+  });
+});
+
+describe("device state", () => {
+  it("gives every sweep row the state as it ended and lists each change once, announced or read", async () => {
+    let state: HostDeviceState = { thermal: "nominal", lowPowerMode: false, batteryLevel: 0.9, charging: true };
+    const listeners = new Set<(next: HostDeviceState) => void>();
+    const editor = fakeEditor({});
+    const deps: FeatureTestCheckDeps = {
+      ...editor.deps, hostState: async () => state,
+      onHostStateChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      sampleFrames: async (ms, signal) => {
+        const last = editor.commands.at(-1);
+        if (last === "quality high") {
+          state = { ...state, thermal: "fair" };
+          for (const listener of listeners) listener(state);
+        }
+        // Not announced: the row's own reading finds it. A battery that drains is no change of state.
+        if (last === "quality ultra") state = { ...state, lowPowerMode: true, batteryLevel: 0.8 };
+        return editor.deps.sampleFrames(ms, signal);
+      },
+    };
+    const report = await runFeatureTestCheck({ mode: "benchmark", scenes: [scene("main")], deps, signal: new AbortController().signal });
+    expect(report.scenes[0]!.play.benchmark.map((row) => [row.label, row.device!.thermal, row.device!.lowPowerMode])).toEqual([
+      ["low", "nominal", false], ["medium", "nominal", false], ["high", "fair", false], ["ultra", "fair", true],
+    ]);
+    expect(report.deviceStates!.changes.map(({ from, to }) => [from.thermal, to.thermal, from.lowPowerMode, to.lowPowerMode])).toEqual([
+      ["nominal", "fair", false, false], ["fair", "fair", false, true],
+    ]);
+    expect(listeners.size).toBe(0);
   });
 });

@@ -49,6 +49,11 @@ export function tweenOwnerAlive(owner?: EngineObject | null): boolean {
 /** Simulation-clock latent actions. Resolving false unwinds a cancelled action without Completed. */
 export class TweenRuntime {
   private readonly active = new Set<ActiveTween>();
+
+  /** Tweens running now. */
+  get size(): number {
+    return this.active.size;
+  }
   /** Active tweens by storage identity, so a new tween finds the ones it replaces without a scan. */
   private readonly byIdentity = new Map<object, Set<ActiveTween>>();
   /** `advance`'s copy of the tweens it steps, reused while it is not already stepping. */

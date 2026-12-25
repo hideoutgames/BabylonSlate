@@ -53,7 +53,7 @@ import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { applyPostProcessParameterCommand } from "./post-process-parameter-command";
 import { submitPresentedFrame } from "./presented-frame";
-import { samplePresentedImage, type PresentedImageSample } from "./presented-image";
+import { presentedPicture, samplePresentedImage, type PresentedImageSample } from "./presented-image";
 import { stubWebGlDraws, webGlDrawsStubbed } from "./webgl-draw-stub";
 import { timeWebGlCalls, webGlCallsTimed, webGlCallTotals } from "./webgl-call-timer";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -801,6 +801,8 @@ function initializeEngine(
   const answerPresentedImageRequests = (sample: PresentedImageSample | null) => {
     for (const resolve of presentedImageRequests.splice(0)) resolve(sample);
   };
+  /** `presentedPicture` callers waiting for the next presented frame. */
+  const pictureRequests: Array<(picture: Promise<Blob | null>) => void> = [];
   /** Rendered-loop passes of preparation timing left; each `renderDiagnostics()` read renews it so a closed HUD stops the timing. */
   let framePhaseLeaseFrames = 0;
   const performanceFeed = new RenderPerformanceFeed();
@@ -3326,6 +3328,12 @@ function initializeEngine(
     snapshotAdmitted = false;
     if (!registeredView && !rttPresent && frameCopyReady) acknowledgeFrameCopy();
     if (framePresented) {
+      if (pictureRequests.length) {
+        const shown = registeredView && viewPresentedDirectly(engine, registeredView) ? engine.getRenderingCanvas() : canvas;
+        let picture: Promise<Blob | null>;
+        try { picture = shown ? presentedPicture(shown) : Promise.resolve(null); } catch { picture = Promise.resolve(null); }
+        for (const resolve of pictureRequests.splice(0)) resolve(picture);
+      }
       if (presentedImageRequests.length) {
         // What the player sees, read in the task that presented it: the Engine canvas while this view presents
         // directly, else the view canvas holding the copy.
@@ -3427,6 +3435,7 @@ function initializeEngine(
     frameReportFeed.cancel("The graphics context was lost before frame capture completed.");
     presentationStats.contextLosses += 1;
     answerPresentedImageRequests(null);
+    for (const resolve of pictureRequests.splice(0)) resolve(Promise.resolve(null));
     loadGeneration += 1;
     contextLossGenerations.add(loadGeneration);
     cancelPresentation(contextLostError());
@@ -3580,6 +3589,7 @@ function initializeEngine(
       rendererGpuLease = null;
       frameReportFeed.cancel("The game view was disposed.");
       answerPresentedImageRequests(null);
+    for (const resolve of pictureRequests.splice(0)) resolve(Promise.resolve(null));
       pendingPerformanceReceipt = null;
       pendingFrameReportReceipt = null;
       commandSources.dispose();
@@ -4455,6 +4465,9 @@ function initializeEngine(
     samplePresentedImage: () => disposed || contextLost
       ? Promise.resolve(null)
       : new Promise<PresentedImageSample | null>((resolve) => { presentedImageRequests.push(resolve); }),
+    presentedPicture: () => disposed || contextLost
+      ? Promise.resolve(null)
+      : new Promise<Blob | null>((resolve) => { pictureRequests.push(resolve); }),
     // The two measurements never overlap: each puts back the context calls it found.
     stubWebGlDraws: (on) => !disposed && !contextLost && !(on && webGlCallsTimed(engine)) && stubWebGlDraws(engine, on),
     timeWebGlCalls: (on) => !disposed && !contextLost && !(on && webGlDrawsStubbed(engine)) && timeWebGlCalls(engine, on),

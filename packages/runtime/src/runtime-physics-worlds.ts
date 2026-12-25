@@ -190,6 +190,17 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     if (this.worldKind === "2d") this.host.occludersChanged?.(actor);
   };
 
+  /** Bodies of every world, and those the last step moved. */
+  bodyCounts(): { bodies: number; moved: number } {
+    let { bodies, moved } = this.mainSync.bodyCounts;
+    for (const { sync } of this.layerWorlds.values()) {
+      if (!sync) continue;
+      bodies += sync.bodyCounts.bodies;
+      moved += sync.bodyCounts.moved;
+    }
+    return { bodies, moved };
+  }
+
   constructor(host: RuntimePhysicsWorldsHost, options: RuntimePhysicsWorldsOptions) {
     this.host = host;
     this.worldKind = options.kind;

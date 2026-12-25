@@ -10,8 +10,9 @@ import { forgetSessionTrails, sessionTrailPage, unclosedSessionTrails } from "./
  */
 const KEY = "haptic:feature-test-check:unfinished";
 /**
- * The running check's last resource samples, apart from its report: the 2 s sampler rewrites only this small record,
- * never the report, whose size grows with the check.
+ * The running check's last resource samples, apart from its report: a ring of small records (`<key>:<slot>`), so the
+ * 2 s sampler writes one sample and never what is stored already. WebKit writes every changed record to flash: the last
+ * 60 samples rewritten whole each time came to a gigabyte in three hours of checks on an iPad.
  */
 const SAMPLES_KEY = "haptic:feature-test-check:unfinished-samples";
 /** When the last check of any mode ended (`Date.now()`), for the Breakdown's warm-device note. */
@@ -52,14 +53,15 @@ export function checkRecordBuild(): string {
   return "development";
 }
 
-function write(key: string, value: string): void {
+/** `name`: what a refused write is told as, for records of many keys. */
+function write(key: string, value: string, name = key): void {
   try {
     localStorage.setItem(key, value);
   } catch (error) {
     // Storage full or unavailable: the check still runs, it only cannot survive a crash. The session trail, a small
     // record of its own, tells the next report.
-    const name = error instanceof Error ? error.name : "an error";
-    recordSessionTrailEvent(SessionTrailEventKind.storage, `the Feature Test Check's record (${key}) could not be saved: ${name}`);
+    const reason = error instanceof Error ? error.name : "an error";
+    recordSessionTrailEvent(SessionTrailEventKind.storage, `the Feature Test Check's record (${name}) could not be saved: ${reason}`);
   }
 }
 
@@ -165,7 +167,7 @@ let savedChars: number | null = null;
 /**
  * Keeps the running check's report at a step, naming this page's session trail (`sessionTrailPage`): once per step,
  * the whole report with what its rows repeat pooled. Never on a timer: the resource samples are their own record
- * (`saveUnfinishedCheckSamples`).
+ * (`saveUnfinishedCheckSample`).
  */
 export function saveUnfinishedCheckBody(step: string, report: FeatureTestCheckReport): void {
   const page = sessionTrailPage();
@@ -181,15 +183,39 @@ export function saveUnfinishedCheckBody(step: string, report: FeatureTestCheckRe
   write(KEY, text);
 }
 
-/** Keeps the running check's last resource samples (at most `MAX_CHECK_RESOURCE_SAMPLES`), apart from its report. */
-export function saveUnfinishedCheckSamples(resources: readonly FeatureTestCheckResources[]): void {
-  write(SAMPLES_KEY, JSON.stringify({ resources: resources.slice(-MAX_CHECK_RESOURCE_SAMPLES), build: checkRecordBuild() }));
+let nextSlot = 0;
+const slotKey = (slot: number) => `${SAMPLES_KEY}:${slot}`;
+
+/** Keeps one resource sample of the running check, in place of the oldest once `MAX_CHECK_RESOURCE_SAMPLES` are kept. */
+export function saveUnfinishedCheckSample(sample: FeatureTestCheckResources): void {
+  write(slotKey(nextSlot), JSON.stringify({ sample, build: checkRecordBuild() }), SAMPLES_KEY);
+  nextSlot = (nextSlot + 1) % MAX_CHECK_RESOURCE_SAMPLES;
 }
 
-/** Keeps a running check's report and samples at once (`saveUnfinishedCheckBody`, `saveUnfinishedCheckSamples`). */
+function removeSamples(): void {
+  for (let slot = 0; slot < MAX_CHECK_RESOURCE_SAMPLES; slot++) remove(slotKey(slot));
+  nextSlot = 0;
+}
+
+/** The kept samples `build` wrote, oldest first. */
+function keptSamples(build: unknown): FeatureTestCheckResources[] {
+  const samples: FeatureTestCheckResources[] = [];
+  for (let slot = 0; slot < MAX_CHECK_RESOURCE_SAMPLES; slot++) {
+    try {
+      const kept = JSON.parse(localStorage.getItem(slotKey(slot)) ?? "null") as { sample?: FeatureTestCheckResources; build?: unknown } | null;
+      if (kept?.sample && kept.build === build) samples.push(kept.sample);
+    } catch {
+      // Unreadable: the report without it.
+    }
+  }
+  return samples.sort((a, b) => a.atMs - b.atMs);
+}
+
+/** Keeps a running check's report and samples at once (`saveUnfinishedCheckBody`, `saveUnfinishedCheckSample`). */
 export function saveUnfinishedCheck(check: Omit<UnfinishedCheck, "page">): void {
   saveUnfinishedCheckBody(check.step, check.report);
-  saveUnfinishedCheckSamples(check.resources);
+  removeSamples();
+  for (const sample of check.resources) saveUnfinishedCheckSample(sample);
 }
 
 /** The length of the running check's report record as last written (`saveUnfinishedCheckBody`), or null before the first. */
@@ -201,7 +227,7 @@ export function unfinishedCheckChars(): number | null {
 export function saveFinishedCheck(report: FeatureTestCheckReport): void {
   const { report: stored, pool } = poolReport(report);
   write(KEY, JSON.stringify({ finished: true, report: stored, pool, build: checkRecordBuild() }));
-  remove(SAMPLES_KEY);
+  removeSamples();
 }
 
 function remove(key: string): void {
@@ -215,7 +241,7 @@ function remove(key: string): void {
 /** Removes the kept report and its samples together. */
 export function clearUnfinishedCheck(): void {
   remove(KEY);
-  remove(SAMPLES_KEY);
+  removeSamples();
 }
 
 /**
@@ -256,20 +282,13 @@ function expanded(check: LoadedCheck): LoadedCheck {
 }
 
 /**
- * An unfinished record with its resource samples (`saveUnfinishedCheckSamples`) when it holds none of its own: those
+ * An unfinished record with its resource samples (`saveUnfinishedCheckSample`) when it holds none of its own: those
  * the same build wrote beside it.
  */
 function withSamples(check: LoadedCheck): LoadedCheck {
   if (check.finished === true || Array.isArray(check.resources)) return check;
-  try {
-    const samples = JSON.parse(localStorage.getItem(SAMPLES_KEY) ?? "null") as { resources?: unknown; build?: unknown } | null;
-    if (samples && samples.build === check.build && Array.isArray(samples.resources)) {
-      return { ...check, resources: samples.resources as FeatureTestCheckResources[] };
-    }
-  } catch {
-    // Unreadable samples: the report without them.
-  }
-  return check;
+  const resources = keptSamples(check.build);
+  return resources.length ? { ...check, resources } : check;
 }
 
 /**

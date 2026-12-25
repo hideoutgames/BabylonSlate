@@ -458,6 +458,16 @@ export function createTickPipeline(rt: RuntimeComposition, options: RuntimeDrive
     settlePauseChanges: () => rt.settlePauseChanges(),
     frameId: () => rt.frameId,
     liveActors: () => rt.renderSlots.size,
+    liveCounts: () => {
+      const actors = rt.world.getActors();
+      let components = 0;
+      for (const actor of actors) components += actor.components.length;
+      const { bodies, moved } = rt.physics.bodyCounts();
+      return {
+        actors: actors.length, components, bodies, movedBodies: moved, timers: rt.timers.size, delays: rt.delays.size,
+        tweens: rt.tweens.size, latentFrames: rt.scriptHost.latentFrames.size, voices: rt.voices.size,
+      };
+    },
     objectLifetime: () => ({ collectable: rt.objectLifetime.collector.size, lastPassMs: rt.objectLifetime.lastPass?.ms ?? null }),
     traceState: () => ({
       bt: rt.behaviourTrees.traceStates(),
