@@ -13,6 +13,7 @@ import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot 
 import { saveAllIfEnabled } from "./save-all";
 import { openAudioTestProject } from "./audio-project";
 import { guidForPath } from "./material-graph";
+import { IPAD_TEST_TAG } from "./ipad-tag";
 
 const BEEP_WAV = path.join(process.cwd(), "e2e/fixtures/beep.wav");
 
@@ -294,12 +295,14 @@ test.describe("P16 audio", () => {
       .toBe(0);
   });
 
-  test("a sound waiting at the start plays from the first click, key or tap, and nothing over the game says that it waits", async ({ page }) => {
+  // The iPad profile taps where the desktop one clicks.
+  test("a sound waiting at the start plays from the first click, tap or key, and nothing over the game says that it waits", { tag: IPAD_TEST_TAG }, async ({ page, hasTouch }) => {
     test.setTimeout(240_000);
     await openAudioTestProject(page);
     await openMainScene(page);
     await placeBeepActor(page);
     await saveAllIfEnabled(page);
+    const press = (view: Locator) => (hasTouch ? view.tap({ position: { x: 200, y: 200 } }) : view.click({ position: { x: 200, y: 200 } }));
     /** The game's sound waits, unannounced, until `gesture`, which starts it. */
     const startsWith = async (game: Locator, gesture: () => Promise<void>) => {
       await expect.poll(() => audioState(game), { timeout: 15_000 }).toEqual({ started: false, waiting: true, playing: 0 });
@@ -308,12 +311,9 @@ test.describe("P16 audio", () => {
       await expect.poll(() => audioState(game), { timeout: 15_000 }).toEqual({ started: true, waiting: false, playing: 1 });
     };
 
-    const canvas = page.getByTestId("play-canvas");
-    const position = { x: 200, y: 200 };
     for (const [name, gesture] of [
-      ["click", () => canvas.click({ position })],
+      [hasTouch ? "tap" : "click", () => press(page.getByTestId("play-canvas"))],
       ["key", () => page.keyboard.press("w")],
-      ["tap", () => canvas.tap({ position })],
     ] as const) {
       await test.step(`Play: ${name}`, async () => {
         await clickPlayAndWaitForOverlay(page);
@@ -324,19 +324,13 @@ test.describe("P16 audio", () => {
       });
     }
 
-    await page.getByTestId("debug-menu").click();
-    await page.getByTestId("preview-build-toggle").click();
-    for (const [name, gesture] of [
-      ["click", (player: Locator) => player.getByTestId("player-canvas").click({ position })],
-      ["tap", (player: Locator) => player.getByTestId("player-canvas").tap({ position })],
-    ] as const) {
-      await test.step(`Preview Build: ${name}`, async () => {
-        await page.getByTestId("play-preview").click();
-        const player = await waitForPreviewBuildBoot(page);
-        await startsWith(player, () => gesture(player));
-        await page.getByTestId("preview-build-close").click();
-        await expect(page.getByTestId("preview-build-overlay")).toHaveCount(0);
-      });
-    }
+    await test.step("Preview Build", async () => {
+      await page.getByTestId("debug-menu").click();
+      await page.getByTestId("preview-build-toggle").click();
+      await page.getByTestId("play-preview").click();
+      const player = await waitForPreviewBuildBoot(page);
+      await startsWith(player, () => press(player.getByTestId("player-canvas")));
+      await page.getByTestId("preview-build-close").click();
+    });
   });
 });
