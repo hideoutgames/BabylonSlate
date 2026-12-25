@@ -32,6 +32,8 @@ import {
  *      HAPTIC_PERF_QUALITY (default medium), HAPTIC_PERF_COMMANDS (console commands before the warm-up, `;` between),
  *      HAPTIC_PERF_MEMORY_BUDGET (footprint megabytes per minute over the second half, unset: no limit),
  *      HAPTIC_PERF_ALLOCATIONS_AFTER_MS (turn the `allocations` console command on this far into each Play, unset: never),
+ *      HAPTIC_PERF_MEMORY_PROFILE=1 (Chromium: the page's allocations by function, plain objects and collected ones
+ *      included, which no browser tells a page; names need a build that is not minified),
  *      HAPTIC_PERF_MEMORY_SNAPSHOTS=1 with HAPTIC_PERF_OUT (Chromium: the page's heap snapshot at both ends),
  *      HAPTIC_PERF_MEMORY_ZONES (with the main scene: comma list of zones, `none` or their actor id prefix such as `phys`
  *      or `fx+audio`; each is then played for HAPTIC_PERF_MEMORY_ZONE_MS, default 180000, in a main scene that holds no
@@ -56,6 +58,8 @@ const ZONE_MS = number("HAPTIC_PERF_MEMORY_ZONE_MS", 180_000);
 /** When the `allocations` console command is turned on, into each Play; unset: never. */
 const ALLOCATIONS_AFTER_MS = process.env.HAPTIC_PERF_ALLOCATIONS_AFTER_MS === undefined ? null : number("HAPTIC_PERF_ALLOCATIONS_AFTER_MS", 0);
 const OUT = process.env.HAPTIC_PERF_OUT;
+/** Chromium: what each Play allocated from its first reading to its last, collected or not, by function. */
+const PROFILE = process.env.HAPTIC_PERF_MEMORY_PROFILE === "1";
 const SNAPSHOTS = process.env.HAPTIC_PERF_MEMORY_SNAPSHOTS === "1" && Boolean(OUT);
 
 type MessageCount = { count: number; bytes: number };
@@ -145,6 +149,36 @@ const collectByAllocating = async (): Promise<void> => {
   }
 };
 
+type ProfileNode = { callFrame: { functionName: string; url: string; lineNumber: number }; selfSize: number; children?: ProfileNode[] };
+
+/** The functions that allocated most, in kilobytes per second, each with the callers that asked for most of it. */
+function topAllocators(head: ProfileNode, seconds: number) {
+  const sites = new Map<string, { bytes: number; callers: Map<string, number> }>();
+  let total = 0;
+  const name = ({ callFrame }: ProfileNode) => `${callFrame.functionName || "(anonymous)"} ${callFrame.url.replace(/^.*\//, "")}:${callFrame.lineNumber + 1}`;
+  const walk = (node: ProfileNode, stack: string[]) => {
+    const own = name(node);
+    if (node.selfSize > 0) {
+      total += node.selfSize;
+      const site = sites.get(own) ?? { bytes: 0, callers: new Map<string, number>() };
+      site.bytes += node.selfSize;
+      const from = stack.slice(0, 5).join(" < ");
+      site.callers.set(from, (site.callers.get(from) ?? 0) + node.selfSize);
+      sites.set(own, site);
+    }
+    for (const child of node.children ?? []) walk(child, [own, ...stack]);
+  };
+  walk(head, []);
+  const rate = (bytes: number) => Math.round(bytes / 1024 / seconds * 10) / 10;
+  return {
+    totalKbPerSecond: rate(total),
+    functions: [...sites].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 60).map(([site, { bytes, callers }]) => ({
+      site, kbPerSecond: rate(bytes),
+      callers: [...callers].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([from, part]) => ({ from, kbPerSecond: rate(part) })),
+    })),
+  };
+}
+
 /** One DevTools session per thread: the page's and, attached as each starts, its workers'. */
 async function watchHeaps(page: Page, cdp: CDPSession) {
   const workers = new Map<string, { sessionId: string; url: string }>();
@@ -225,7 +259,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   const adapter = await graphicsAdapter(page);
 
   const executable = playwright[browserName].executablePath();
-  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; afterStop: Reading | null }> = [];
+  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; allocated: ReturnType<typeof topAllocators> | null; afterStop: Reading | null }> = [];
   const report = () => ({
     qualification: "Local observation of long Plays on this machine; compare runs of the same browser and build only. Heaps are read after a forced collection.",
     label: process.env.HAPTIC_PERF_LABEL ?? null,
@@ -247,7 +281,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
 
   /** One Play of the open scene, read every `everyMs` for `playMs`, and once more after Stop. */
   const measure = async (zone: string, playMs: number, everyMs: number, commands = COMMANDS) => {
-    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, afterStop: null };
+    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, afterStop: null };
     plays.push(play);
     await clickPlayAndWaitForOverlay(page);
     await waitForPlayLoaded(page, 300_000);
@@ -258,6 +292,8 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.first.heapsnapshot`);
     const startedAt = Date.now();
     let accounting = false;
+    if (PROFILE && cdp)
+      await cdp.send("HeapProfiler.startSampling", { samplingInterval: 8192, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
     for (let next = 0; next <= playMs; next += everyMs) {
       await page.waitForTimeout(Math.max(0, startedAt + next - Date.now()));
       if (ALLOCATIONS_AFTER_MS !== null && !accounting && next >= ALLOCATIONS_AFTER_MS) {
@@ -268,6 +304,11 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       play.readings.push(reading);
       save();
       console.log(`[memory] ${zone} ${Math.round(reading.atMs / 1000)} s: ${reading.processes[0]?.footprintMb ?? "?"} MB, tick ${reading.ticks}, heaps ${JSON.stringify(reading.heaps)}`);
+    }
+    if (PROFILE && cdp) {
+      const { profile } = await cdp.send("HeapProfiler.stopSampling");
+      play.allocated = topAllocators(profile.head as ProfileNode, (Date.now() - startedAt) / 1000);
+      save();
     }
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.last.heapsnapshot`);
     if (accounting) await command(page, "allocations off");

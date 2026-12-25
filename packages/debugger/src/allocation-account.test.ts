@@ -16,7 +16,7 @@ const during = (work: () => void) => {
 };
 afterEach(() => { account?.stop(); account = null; });
 
-function poseCopies(from: Float32Array) { for (let i = 0; i < 10; i++) from.slice(); }
+function poseCopies(from: Float32Array) { for (let i = 0; i < 20; i++) from.slice(); }
 function scratchArrays() { for (let i = 0; i < 100; i++) new Float32Array(2500); }
 function rowViews(from: Float32Array) { for (let i = 0; i < 1000; i++) from.subarray(i, i + 16); }
 
@@ -26,10 +26,10 @@ describe("the allocation account", () => {
     const report = during(() => { poseCopies(pose); scratchArrays(); });
     expect(report.sites[0]!.site).toMatch(/^slice < poseCopies/);
     expect(report.sites[1]!.site).toMatch(/^(new )?Float32Array < scratchArrays/);
-    // 10 copies of 100,000 bytes and 100 arrays of 10,000, each with its view, over two seconds.
-    expect(report.sites[0]!.bytesPerSecond).toBeCloseTo(500_480, -2);
+    // 20 copies of 100,000 bytes and 100 arrays of 10,000, each with its view, over two seconds.
+    expect(report.sites[0]!.bytesPerSecond).toBeCloseTo(1_000_960, -2);
     expect(report.sites[1]!.bytesPerSecond).toBeCloseTo(504_800, -4);
-    expect(report.byKind.buffers).toBeCloseTo(1_005_280, -2);
+    expect(report.byKind.buffers).toBeCloseTo(1_505_760, -2);
     expect(report.sites[0]!.uncollectedBytes).toBeGreaterThan(0);
   });
 
