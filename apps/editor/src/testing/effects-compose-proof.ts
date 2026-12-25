@@ -43,6 +43,8 @@ export type EffectsComposeView = {
    * behind the camera; `none`: no Material that may reflect.
    */
   reflective?: "mirrors" | "behind" | "none";
+  /** Leaves out the translucent pane. */
+  opaque?: boolean;
 };
 
 export type EffectsComposeVariant = "ao" | "fog" | "reflections" | "ao-fog" | "all" | "screen-shadows";
@@ -176,6 +178,7 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
     const pane = MeshBuilder.CreatePlane("pane", { width: 100, height: 70 }, scene);
     pane.position.set(-20, 50, -40);
     pane.material = glass;
+    if (view.opaque) pane.dispose();
     const pillar = MeshBuilder.CreateCylinder("pillar", { diameter: 50, height: 160, tessellation: 16 }, scene);
     pillar.position.set(20, 80, 240);
     setUnlitMaterial(pillar, { textured: false, backFaceCulling: true, fog: true, role: "world", lighting: "3d" }, {

@@ -161,7 +161,7 @@ export class SceneEffectsGraph {
               { handle: this.sceneColorTexture, category: "sceneColor", samples },
               { handle: this.depthTexture, category: "depth", samples },
             ] : [],
-            geometryDepth, occlude);
+            geometryDepth === undefined ? undefined : { handle: geometryDepth, samples }, occlude);
           for (const task of this.spatial.tasks) {
             this.tasks.push(task);
             this.externalTasks.add(task);

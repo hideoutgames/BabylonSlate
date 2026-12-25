@@ -5,7 +5,7 @@ import type { InternalTexture } from "@babylonjs/core/Materials/Textures/interna
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
-import { geometryDepthTextureType, LogicalGeometryTask } from "./framegraph-logical-buffers";
+import { geometryDepthTextureType, LogicalGeometryTask, seededDepthBias } from "./framegraph-logical-buffers";
 import { createGeometryDepthSeed } from "./geometry-depth-seed";
 import { GeometryRepeatProbeTask } from "./geometry-repeat-probe";
 import { geometryRepeat } from "./world-debug";
@@ -170,8 +170,8 @@ export class SpatialEffectsGraph {
       category: ManagedRenderCategory;
       samples?: number;
     }[] = [],
-    /** The view's scene depth, single-sample once its object passes have run; undefined keeps the pass's own draws. */
-    sceneDepth?: FrameGraphTextureHandle,
+    /** The view's scene depth, resolved from `samples` once its object passes have run; undefined keeps the pass's own draws. */
+    sceneDepth?: { handle: FrameGraphTextureHandle; samples: number },
     /**
      * That depth for occlusion alone (`occludesFromSceneDepth`), which no geometry pass then draws again; with
      * `composedElsewhere` the chain's Display Color pass applies the result.
@@ -300,9 +300,9 @@ export class SpatialEffectsGraph {
         this.geometryProbe = probe;
       }
       if (this.seeded) {
-        this.geometry.seed = createGeometryDepthSeed(graph.engine, "Spatial Geometry Depth Seed", sceneDepth!,
+        this.geometry.seed = createGeometryDepthSeed(graph.engine, "Spatial Geometry Depth Seed", sceneDepth!.handle,
           this.compileFailure.for("Spatial Geometry Depth Seed"));
-        this.geometry.redrawsSeededSurfaces = this.reflections;
+        if (this.reflections) this.geometry.seededBias = seededDepthBias(sceneDepth!.samples);
       }
       const stages = createSpatialStages(
         graph.scene,
@@ -320,7 +320,7 @@ export class SpatialEffectsGraph {
           width, height, this.compileFailure);
         this.handles.push({ handle: this.screenShadows.output, category: "geometry" });
       }
-      this.output = this.attachStages(source, buffers, sceneDepth, unattached, target);
+      this.output = this.attachStages(source, buffers, sceneDepth?.handle, unattached, target);
     } catch (error) {
       for (const { wrapper } of unattached)
         retireOwnedEffect(wrapper.effect, () => wrapper.dispose());

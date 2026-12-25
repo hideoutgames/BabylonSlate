@@ -2501,7 +2501,7 @@ it.each([
   });
   expect(skipped()).toEqual([]);
   expect(engine.setState).toBe(setState);
-  expect(offsets.pass.filter((offset) => offset === "-1,-4")).toHaveLength("reflections" in effects ? 2 : 0);
+  expect(offsets.pass.filter((offset) => offset === "-0.1,-16")).toHaveLength("reflections" in effects ? 2 : 0);
   expect(new Set(offsets.after)).toEqual(new Set(["0,0"]));
   expect(spatialGeometry(graph).objectList.meshes.map((mesh) => mesh.name)).toEqual(meshes);
   graph.dispose();

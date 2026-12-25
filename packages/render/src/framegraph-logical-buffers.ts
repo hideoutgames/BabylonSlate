@@ -53,10 +53,14 @@ export function discardPassDepth(passEngine: AbstractEngine, pass: FrameGraphRen
 }
 
 /**
- * The polygon offset of a draw over its own depth copied from the scene's. A multisampled scene's depth is resolved from
- * one sample, which lies up to half a pixel from the centre this pass draws at: the slope term covers it.
+ * The polygon offset of a draw over its own depth copied from the scene's. Single-sample, both programs compute one
+ * depth, up to rounding. A multisampled scene's depth is one sample's, which lies up to 3/8 and 1/8 of a pixel (4x), or
+ * a quarter each way (2x), from the centre this pass draws at: half the slope. A larger one lets the ground win pixels of
+ * what stands on it.
  */
-const SEEDED_DEPTH_BIAS = { slope: 1, units: 4 } as const;
+export function seededDepthBias(samples: number): { slope: number; units: number } {
+  return { slope: samples > 1 ? 0.6 : 0.1, units: 16 };
+}
 
 /**
  * Draws every Material on `engine` closer to the camera by `bias`, on top of its own offset, until the returned function
@@ -91,9 +95,9 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
   seed: GeometryDepthSeed | undefined;
   /**
    * That list also holds meshes the seeded depth has already, for their normals and reflectivity: every draw is biased
-   * toward the camera (`SEEDED_DEPTH_BIAS`), so such a surface passes its own depth.
+   * toward the camera by this (`seededDepthBias`), so such a surface passes its own depth.
    */
-  redrawsSeededSurfaces = false;
+  seededBias: { slope: number; units: number } | undefined;
   private endBias: (() => void) | undefined;
   /**
    * The pass clears its own depth as it starts, in its own render pass, instead of a clear task before it (a pass of
@@ -155,7 +159,7 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
     if (this.seed || this.clearsDepth) context.setDepthStates(this.depthTest && depthEnabled, this.depthWrite && depthEnabled);
     // A pass that failed before it finished may have left its bias.
     this.endBias?.();
-    if (this.seed && this.redrawsSeededSurfaces) this.endBias = biasMaterialDraws(engine, SEEDED_DEPTH_BIAS, () => { this.endBias = undefined; });
+    if (this.seed && this.seededBias) this.endBias = biasMaterialDraws(engine, this.seededBias, () => { this.endBias = undefined; });
     return layouts._colorAttachmentsLayout;
   }
 

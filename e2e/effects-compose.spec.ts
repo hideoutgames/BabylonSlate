@@ -107,11 +107,13 @@ for (const [reflective, planned] of [["mirrors", true], ["behind", true], ["none
 }
 
 // A game's view redraws only the surfaces that may reflect, over the depth its objects left. Reflections stay as the
-// whole pass makes them but where the depth's one sample and the pixel's centre fall on different surfaces.
+// whole pass makes them but where the depth's one sample and the pixel's centre fall on different surfaces. The
+// translucent pane is left out: its depth pre-pass is in the scene's depth, so the metal behind it no longer reflects
+// through it, as it did where the whole pass blended the pane's reflectivity over the metal's.
 for (const multisampled of [false, true]) {
   test(`reflects over the scene's own depth as over a geometry pass of its own${multisampled ? ", multisampled" : ""}`, async ({ page }) => {
     test.setTimeout(600_000);
-    const view = { reflective: "mirrors", game: true, multisampled } as const;
+    const view = { reflective: "mirrors", game: true, opaque: true, multisampled } as const;
     const whole = await run(page, "reflections", { ...view, whole: true });
     const seeded = await run(page, "reflections", view);
     const label = multisampled ? "msaa" : "single";
@@ -122,7 +124,8 @@ for (const multisampled of [false, true]) {
     expect.soft(tasks.indexOf("Spatial Geometry")).toBeGreaterThan(tasks.indexOf("Forward objects"));
     const found = difference(whole.result, seeded.result);
     console.log(`reflections over the scene's depth (${label}): ${JSON.stringify(found)}`);
-    expect.soft(found.over32).toBeLessThan(0.001);
-    expect.soft(found.over8).toBeLessThan(0.005);
+    // Single-sample, the depth is the pass's own: nothing but rounding where a ray just meets or misses.
+    expect.soft(found.over8).toBeLessThan(multisampled ? 0.005 : 0.0002);
+    expect.soft(found.over32).toBeLessThan(multisampled ? 0.001 : 0.0001);
   });
 }
