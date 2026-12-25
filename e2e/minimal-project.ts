@@ -3,6 +3,7 @@ import { defaultEngineSettings } from "../packages/vfs/src/app-settings";
 import { expect, type Page } from "@playwright/test";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { clickListedTestProject, waitForEditorInteractive } from "./open-test-project";
+import { waitForIsolation } from "./snapshot-transport";
 
 /**
  * Fresh per-test OPFS fixture for generic chrome, history, and graph tests. `options.scalability` is this device's
@@ -74,9 +75,7 @@ export async function openMinimalTestProject(
     { entries: files, settings },
   );
   await page.goto(options.path ?? "/?test=1");
-  await page.waitForFunction(() => window.crossOriginIsolated, undefined, {
-    timeout: 15_000,
-  });
+  await waitForIsolation(page);
   // A cold application module load can outlast the default assertion timeout.
   // Use the same boot allowance as the editor's interactive readiness check.
   await expect(page.getByTestId("homepage")).toBeVisible({ timeout: 30_000 });

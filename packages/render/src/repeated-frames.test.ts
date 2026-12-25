@@ -87,7 +87,7 @@ describe("frames that repeat the last one", () => {
       expect(calls).toEqual(made(picture()));
     }
     for (let index = 0; index < 100; index++) expect(frame(picture())).toEqual({ made: [], repeated: true });
-    expect(frames.stats()).toEqual({ repeated: 100, recorded: 1, holding: true, ended: null });
+    expect(frames.stats()).toEqual({ repeated: 100, recorded: 1, watched: 0, holding: true, ended: null });
   });
 
   it.each([
@@ -142,14 +142,87 @@ describe("frames that repeat the last one", () => {
     expect(gl.calls).toHaveLength(2);
   });
 
-  it("costs a game in motion one recorded frame every few seconds, and changes none of its calls", () => {
+  it("costs a game in motion one call watched every few seconds, after one recorded frame, and changes none of its calls", () => {
     const { frame, frames } = harness();
     for (let index = 0; index < 60 * 60; index++) {
       const draw = picture(index);
       expect(frame(draw).made).toEqual(made(draw));
     }
-    expect(frames.stats().repeated).toBe(0);
-    expect(frames.stats().recorded).toBeLessThan(25);
+    expect(frames.stats()).toMatchObject({ repeated: 0, recorded: 1, ended: "bufferSubData changes at every look" });
+    expect(frames.stats().watched).toBeGreaterThan(10);
+    expect(frames.stats().watched).toBeLessThan(25);
+  });
+
+  it("holds a game that comes to rest as soon as one never seen moving", () => {
+    const framesToHold = (moved: boolean) => {
+      const { frame, frames, rest } = harness();
+      if (moved) for (let index = 0; index < 600; index++) frame(picture(index));
+      // From the frame the next attempt is due, which the wait before it decides.
+      const { recorded, watched } = frames.stats();
+      let waited = 0;
+      while (frames.stats().recorded === recorded && frames.stats().watched === watched) { frame(picture(-1)); waited++; }
+      expect(waited * FRAME_MS).toBeLessThan(4000);
+      let count = 0;
+      for (; !frames.stats().holding; count++) frame(picture(-1));
+      expect(rest(picture(-1), 3)).toEqual({ made: [], repeated: true });
+      return count;
+    };
+    // Two frames of watching, which the attempt begins three frames earlier for.
+    expect(framesToHold(true) - framesToHold(false)).toBeLessThanOrEqual(3);
+  });
+
+  it("copies every recorded frame into the same memory, however many there are", () => {
+    const { frame, frames, wait } = harness();
+    // Two uploads, of which another one changes at every attempt: what was watched came out the same, so each records.
+    const uploads = [new Float32Array(50_000), new Float32Array(50_000)];
+    const stores = new Set<ArrayBufferLike>();
+    let copies = 0;
+    const set = vi.spyOn(Uint8Array.prototype, "set").mockImplementation(function (this: Uint8Array, source, offset) {
+      stores.add(this.buffer);
+      copies += 1;
+      for (let index = 0; index < 4; index++) this[(offset ?? 0) + index] = (source as Uint8Array)[index]!;
+    });
+    const slice = vi.spyOn(Float32Array.prototype, "slice");
+    try {
+      const run = (attempts: number) => {
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          const { recorded } = frames.stats();
+          for (let index = 0; index < 5; index++) {
+            if (frames.stats().recorded > recorded) uploads[attempt % 2]![0]! += 1;
+            frame((gl) => { for (const upload of uploads) gl.bufferSubData(1, 0, upload); });
+          }
+          wait(5000);
+        }
+      };
+      run(3);
+      const warm = stores.size;
+      run(50);
+      expect(frames.stats().recorded).toBe(53);
+      expect(copies).toBeGreaterThan(100);
+      expect(stores.size).toBe(warm);
+      expect(slice).not.toHaveBeenCalled();
+      for (const store of stores) expect(store.byteLength).toBeLessThanOrEqual(8 * 1024 * 1024);
+    } finally {
+      set.mockRestore();
+      slice.mockRestore();
+    }
+  });
+
+  it("keeps each upload of a frame apart, whatever its kind and size, and holds and replays them", () => {
+    const { frame, rest } = harness();
+    const uploads = (last: number) => (gl: FakeContext) => {
+      gl.bindFramebuffer(FRAMEBUFFER, null);
+      gl.clear(COLOR_BUFFER_BIT);
+      gl.bufferSubData(1, 0, new Uint8Array([1, 2, 3]) as never);
+      gl.bufferSubData(1, 1, new Float64Array([0.1, 0.2]) as never);
+      gl.bufferSubData(1, 2, new Uint16Array([7, 8, 9]) as never);
+      gl.bufferSubData(1, 3, new Float32Array([4, 5]));
+      gl.drawArrays(4, 0, last);
+    };
+    // A shorter frame first, so what follows is written over an earlier recording.
+    frame(picture(1)); frame(picture(2));
+    expect(rest(uploads(3), 400)).toEqual({ made: [], repeated: true });
+    expect(frame(uploads(4))).toEqual({ made: made(uploads(4)), repeated: false });
   });
 
   it("ends the hold for an upload made between two frames, and not for a fence", () => {
@@ -222,9 +295,10 @@ describe("frames that repeat the last one", () => {
 
   it("copies nothing of an upload larger than it keeps", () => {
     const { frame, frames } = harness();
-    const data = new Uint8Array(9 * 1024 * 1024), slice = vi.spyOn(data, "slice");
+    const data = new Uint8Array(9 * 1024 * 1024), copy = vi.spyOn(Uint8Array.prototype, "set");
     frame((gl) => { gl.bufferSubData(1, 0, data as unknown as Float32Array); });
-    expect(slice).not.toHaveBeenCalled();
+    expect(copy).not.toHaveBeenCalled();
+    copy.mockRestore();
     expect(frames.stats().ended).toBe("too much uploaded");
   });
 

@@ -5,8 +5,11 @@ import {
   type ScalabilitySession,
 } from "@haptic/core";
 import {
+  ALLOCATION_REPORT_MS,
+  AllocationAccount,
   createCommandRegistry,
   createUserCommand,
+  formatAllocationReport,
   isReservedConsoleCommandName,
   matchCommandName,
   parseCommandArgs,
@@ -164,7 +167,24 @@ export class RuntimeConsole {
 
   /** Stop: end the session lifetime, cancelling pending user command preparation. */
   stop(): void {
+    this.stopAllocationAccount?.();
     this.lifetime.abort(new Error(SESSION_ENDED));
+  }
+
+  private stopAllocationAccount: (() => void) | null = null;
+
+  /** `allocations`: the host accounts for the page, and a worker, which is a thread of its own, for itself. */
+  private accountAllocations(enabled: boolean): void {
+    this.stopAllocationAccount?.();
+    this.stopAllocationAccount = null;
+    this.host.emit({ type: "setAllocationAccountDebug", enabled });
+    if (!enabled || "document" in globalThis) return;
+    const account = new AllocationAccount();
+    const timer = setInterval(() => this.host.emit({ type: "allocationReport", text: formatAllocationReport("worker", account.report()) }), ALLOCATION_REPORT_MS);
+    this.stopAllocationAccount = () => {
+      clearInterval(timer);
+      account.stop();
+    };
   }
 
   private commandHost(): ConsoleCommandHost {
@@ -184,6 +204,7 @@ export class RuntimeConsole {
       setShadowDebug: (part, enabled) => host.emit({ type: "setShadowDebug", part, enabled: Boolean(enabled) }),
       setDiscardSamples: (enabled) => host.emit({ type: "setDiscardSamplesDebug", enabled: Boolean(enabled) }),
       setHoldFrames: (enabled) => host.emit({ type: "setHoldFramesDebug", enabled: Boolean(enabled) }),
+      setAllocationAccount: (enabled) => this.accountAllocations(Boolean(enabled)),
       setSceneLayers: (enabled) => host.emit({ type: "setSceneLayersDebug", enabled: Boolean(enabled) }),
       setLayerDebug: (part, enabled) => host.emit({ type: "setLayerDebug", part, enabled: Boolean(enabled) }),
       setFsrOutput: (output) => host.emit({ type: "setFsrDebug", output }),

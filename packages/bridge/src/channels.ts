@@ -1607,6 +1607,10 @@ export type CommandMessage =
   | { type: "setDiscardSamplesDebug"; enabled: boolean }
   /** Debug: keep the Play view's frames that repeat the last one from the GPU, or submit every one (the `holdframes` console command). */
   | { type: "setHoldFramesDebug"; enabled: boolean }
+  /** Debug: start or stop the page's allocation account (the `allocations` console command); the worker runs its own. */
+  | { type: "setAllocationAccountDebug"; enabled: boolean }
+  /** Debug: the worker's allocation account since its last report, as text for the session's log. */
+  | { type: "allocationReport"; text: string }
   /** Debug: composite Play's Scene Layers, or hide them all so the backbuffer is the world's size (the `scenelayers` console command). */
   | { type: "setSceneLayersDebug"; enabled: boolean }
   /**
