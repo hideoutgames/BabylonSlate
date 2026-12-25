@@ -192,6 +192,27 @@ describe("a pooled primitive's levels of detail", () => {
     expect([box.sourceMesh.hasLODLevels, plain.sourceMesh.hasLODLevels]).toEqual([false, false]);
   });
 
+  it("levels a light primitive once its group is busy enough to share them, and no other group of it", async () => {
+    const { scene, box, assign } = setup();
+    setScenePrimitiveLods(scene, true);
+    const camera = viewed(scene);
+    const first = box(1, { meshKind: "cylinder" });
+    const quiet = box(2, { meshKind: "cylinder" });
+    assign(2, "stone");
+    const source = pooledLeafOf(first)!.sourceMesh;
+    // 32,768 triangles between them, less one Cylinder's.
+    const needed = Math.ceil(32_768 / (source.getTotalIndices() / 3));
+    for (let slot = 0; slot < needed - 2; slot++) box(10 + slot, { meshKind: "cylinder" });
+    expect(source.instances.length).toBe(needed - 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(source.hasLODLevels).toBe(false);
+    box(9, { meshKind: "cylinder" });
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    const far = place(first, 20_000);
+    expect((scene.customLODSelector!(far, camera) as Mesh).getTotalIndices()).toBeLessThan(source.getTotalIndices());
+    expect(pooledLeafOf(quiet)!.sourceMesh.hasLODLevels).toBe(false);
+  });
+
   it("gives a Sphere that leaves the pool the levels too", async () => {
     const { scene, box, assign } = setup();
     setScenePrimitiveLods(scene, true);

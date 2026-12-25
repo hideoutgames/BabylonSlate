@@ -86,7 +86,10 @@ type CachedGlb = {
   controller: AbortController;
   /** Automatic LOD levels, generated once when an Auto LOD actor first needs them. */
   lods?: Promise<ModelLodSet | null>;
-  lodSet?: ModelLodSet;
+  /** The same for its meshes too light for levels on their own, once instances enough share them (`sharedLevelsPay`). */
+  sharedLods?: Promise<ModelLodSet | null>;
+  /** The generated ones, released with the source. */
+  lodSets: ModelLodSet[];
 };
 
 type SceneGlbCache = {
@@ -288,8 +291,7 @@ function retireSource(cache: SceneGlbCache, entry: CachedGlb): void {
   if (cache.entries.get(entry.key) === entry) cache.entries.delete(entry.key);
   if (cache.current.get(entry.guid) === entry) cache.current.delete(entry.guid);
   if (cache.requested.get(entry.guid) === entry.key) cache.requested.delete(entry.guid);
-  entry.lodSet?.dispose();
-  entry.lodSet = undefined;
+  for (const lods of entry.lodSets.splice(0)) lods.dispose();
   if (entry.container) retargetedClips.delete(entry.container);
   entry.container?.dispose();
   entry.container = undefined;
@@ -311,8 +313,8 @@ export function releaseUnownedGlbSources(scene: Scene, ownedGuids: ReadonlySet<s
 }
 
 /** Shared generation; a failure leaves this model at full detail. */
-function modelLods(cache: SceneGlbCache, entry: CachedGlb): Promise<ModelLodSet | null> {
-  entry.lods ??= entry.load.then(async (container) => {
+function modelLods(cache: SceneGlbCache, entry: CachedGlb, shared: boolean): Promise<ModelLodSet | null> {
+  return entry[shared ? "sharedLods" : "lods"] ??= entry.load.then(async (container) => {
     const current = () => {
       if (cache.disposed || entry.retired) throw new Error("Model preparation cancelled");
     };
@@ -322,12 +324,12 @@ function modelLods(cache: SceneGlbCache, entry: CachedGlb): Promise<ModelLodSet 
     const lods = await generateModelLods(container, current, entry.key, (work) => preparation.schedule({
       label: `Model ${entry.guid} LOD`, temporaryBytes: Math.max(1024, entry.accounted * 2), signal: entry.controller.signal,
       priority: "background",
-    }, work));
+    }, work), shared);
     if (cache.disposed || entry.retired) {
       lods.dispose();
       throw new Error("Model preparation cancelled");
     }
-    entry.lodSet = lods;
+    entry.lodSets.push(lods);
     entry.accounted += lods.indexBytes;
     return lods;
   }).catch((error: unknown) => {
@@ -335,7 +337,6 @@ function modelLods(cache: SceneGlbCache, entry: CachedGlb): Promise<ModelLodSet 
       console.warn(`[render] Model ${entry.guid} keeps full detail; automatic LOD failed: ${String(error)}`);
     return null;
   });
-  return entry.lods;
 }
 
 function releaseUnusedSource(cache: SceneGlbCache, entry: CachedGlb): void {
@@ -347,7 +348,7 @@ export function acquireGlbContainer(
   guid: string,
   source: Blob,
   priority?: NativePreparationPriority,
-): { key: string; load: Promise<AssetContainer>; lods(): Promise<ModelLodSet | null>; release(): void } {
+): { key: string; load: Promise<AssetContainer>; lods(shared?: boolean): Promise<ModelLodSet | null>; release(): void } {
   const cache = cacheFor(scene);
   if (cache.disposed || scene.isDisposed) throw new Error("Model scene is disposed");
   const key = modelSourceKey(guid, source);
@@ -355,7 +356,7 @@ export function acquireGlbContainer(
   let entry = cache.entries.get(key);
   if (!entry) {
     entry = {
-      key, guid, references: 0, retired: false, accounted: 0,
+      key, guid, references: 0, retired: false, accounted: 0, lodSets: [],
       controller: new AbortController(),
       load: Promise.resolve(null as unknown as AssetContainer),
     };
@@ -412,7 +413,7 @@ export function acquireGlbContainer(
   return {
     key,
     load: held.load,
-    lods: () => modelLods(cache, held),
+    lods: (shared = false) => modelLods(cache, held, shared),
     release() {
       if (released) return;
       released = true;
@@ -838,6 +839,7 @@ export function beginSlotModelAnimLoad(
             const hold = acquireGlbContainer(scene, clipAssetGuid, bytes, priority);
             return () => hold.release();
           },
+          sharedLods: autoLod ? () => lease.lods(true) : undefined,
           animationGroups: instance.animationGroups,
         });
       }

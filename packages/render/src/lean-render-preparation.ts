@@ -12,7 +12,7 @@ import { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
 import type { Scene } from "@babylonjs/core/scene";
 import type { Nullable } from "@babylonjs/core/types";
 import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
-import { isAutoLodSelector } from "./model-lod";
+import { autoLodView, isAutoLodMaster, isAutoLodSelector, memberLevelMesh, type AutoLodView } from "./model-lod";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 
 /**
@@ -26,7 +26,9 @@ import { journalFollows, openRenderChangeReader, RenderChange, type RenderChange
  * - Its LOD, where it is fixed: no selector or automatic LOD's (`isAutoLodSelector`), Babylon's own `getLOD`, and no
  *   LOD levels on the mesh or an instance's source (`addLODLevel`, `removeLODLevel`: `RenderChange.Dispatch`). The
  *   answer is the mesh, or an instance's source, whose `_currentLOD` is written each frame as `getLOD` writes it. A
- *   mesh with levels selects through Babylon's per-frame memo and the selector, as Babylon does.
+ *   mesh with levels selects through Babylon's per-frame memo and the selector, as Babylon does, but a pool member
+ *   whose source has automatic levels keeps the one it draws until it, the view or its group changes
+ *   (`memberLevelMesh`), and joins the batch of that level as another joins its source's.
  * - `isEnabled() && isVisible` (`RenderChange.Enabled`, `RenderChange.Visibility`).
  * - For the mesh its sub-meshes draw through (its LOD, or an instance acting as a regular mesh): each sub-mesh's root
  *   Material (`RenderChange.Material`: `_setMaterial`, `setMaterialForRenderPass`), its rendering group id and
@@ -46,7 +48,7 @@ import { journalFollows, openRenderChangeReader, RenderChange, type RenderChange
  * `_postActivate`, the bounding-box renderer's reset and its per-mesh and per-sub-mesh boxes, and particle dispatch.
  *
  * A mesh the journal cannot follow (`journalFollows` false for it, an ancestor or an instance's source), whose class
- * replaces `isEnabled`, or whose LOD is not fixed takes Babylon's path for that mesh. A pass Babylon would prepare
+ * replaces `isEnabled`, or whose LOD is neither fixed nor kept takes Babylon's path for that mesh. A pass Babylon would prepare
  * otherwise (a custom render list, `winterIsComing`, no render list, frozen meshes, several render passes,
  * `maintainStateBetweenFrames`, no LOD camera) runs Babylon's function.
  *
@@ -81,6 +83,8 @@ export interface LeanPreparationWork {
   /** Of those, instances added to a batch an earlier instance of the pass had queued. */
   batchedMeshes: number;
   liveMeshes: number;
+  /** Levels of detail selected for pool members; a still member under a still view keeps the one it has. */
+  levelSelections: number;
   refreshes: number;
   /** Journal overflows, each a refresh of every entry. */
   overflows: number;
@@ -289,6 +293,8 @@ interface Entry {
   live: boolean;
   /** The fixed LOD (the mesh, or an instance's source). */
   lod: Nullable<AbstractMesh>;
+  /** A pool member whose source has automatic levels: it draws through the one kept for the view (`memberLevelMesh`). */
+  levelled: boolean;
   /** `isEnabled() && isVisible`. */
   shows: boolean;
   dispatch: Nullable<Dispatch>;
@@ -342,10 +348,16 @@ function fixedLod(mesh: AbstractMesh, scene: Scene): Nullable<AbstractMesh> {
   return mesh.getLOD === AbstractMesh.prototype.getLOD ? mesh : null;
 }
 
+/** Whether `mesh` is an instance that automatic LOD draws at a level of its own. */
+function drawsLevels(mesh: AbstractMesh, scene: Scene): boolean {
+  return mesh instanceof InstancedMesh && levelCount(mesh.sourceMesh) > 0 && isAutoLodSelector(scene.customLODSelector) && isAutoLodMaster(mesh);
+}
+
 function makeEntry(mesh: AbstractMesh, scene: Scene, epoch: number, owner: number): Entry {
   const lod = fixedLod(mesh, scene);
-  const live = lod === null || mesh.isEnabled !== STOCK_IS_ENABLED || !followed(mesh);
-  return { valid: true, epoch, live, lod, shows: live ? false : mesh.isEnabled() && mesh.isVisible, dispatch: null, owner, batch: null, subMeshes: null };
+  const levelled = lod === null && drawsLevels(mesh, scene);
+  const live = (lod === null && !levelled) || mesh.isEnabled !== STOCK_IS_ENABLED || !followed(mesh);
+  return { valid: true, epoch, live, lod, levelled, shows: live ? false : mesh.isEnabled() && mesh.isVisible, dispatch: null, owner, batch: null, subMeshes: null };
 }
 
 /** `mesh.isReady(completeCheck)` without the call where it is Babylon's own and cheap (`Mesh.isReady(false)`). */
@@ -378,7 +390,7 @@ class SceneLean {
   epoch = 0;
   selector: unknown;
   readonly work: LeanPreparationWork = {
-    passes: 0, fallbacks: 0, meshes: 0, batchedMeshes: 0, liveMeshes: 0, refreshes: 0, overflows: 0, selfChecks: 0, heals: 0,
+    passes: 0, fallbacks: 0, meshes: 0, batchedMeshes: 0, liveMeshes: 0, levelSelections: 0, refreshes: 0, overflows: 0, selfChecks: 0, heals: 0,
     healedFields: [], verifiedPasses: 0, unverifiedPasses: 0, mismatches: 0, mismatchExamples: [], babylonQueued: 0,
     leanQueued: 0,
   };
@@ -559,12 +571,17 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
   // An instance's readiness is its source's, which the batch's first instance asked this pass.
   const batches = !custom || custom === lean.ownReadiness;
   let batched = 0;
+  const view = autoLodView(cameraForLOD), selections = view.selections;
   for (let index = 0; index < length; index++) {
     const mesh = list[index] as MeshInternals;
     if (!mesh) continue;
     let entry = entriesOf(mesh)?.[slot];
     if (entry?.owner !== id) entry = undefined;
     const kept = entry !== undefined && entry.valid && entry.epoch === epoch;
+    if (kept && entry!.levelled && !entry!.live) {
+      const drawn = memberLevelMesh(mesh as unknown as InstancedMesh, view);
+      if (entry!.batch?.source as unknown !== drawn) entry!.batch = lean.batches.get(drawn) ?? null;
+    }
     if (kept && batches && entry!.batch && entry!.batch.serial === serial && index % SELF_CHECK_STRIDE !== phase) {
       const batch = entry!.batch;
       const source = batch.source;
@@ -591,14 +608,15 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
       entry = makeEntry(mesh, scene, epoch, id);
       lean.keep(mesh, entry);
       work.refreshes++;
-    } else if (index % SELF_CHECK_STRIDE === phase) entry = selfCheck(lean, mesh, entry!, scene, epoch);
+    } else if (index % SELF_CHECK_STRIDE === phase) entry = selfCheck(lean, mesh, entry!, scene, epoch, view);
     entry = entry!;
     if (entry.live) {
       work.liveMeshes++;
       prepareMeshLive(renderer, mesh, renderId, camera, cameraForLOD, checkLayerMask, boxes);
       continue;
     }
-    const lod = entry.lod as MeshInternals;
+    // An entry made afresh follows a change that may have moved the member's bounds: its level is selected again.
+    const lod = (entry.levelled ? memberLevelMesh(mesh as unknown as InstancedMesh, view, !kept) : entry.lod) as MeshInternals;
     if (lod !== mesh) {
       // InstancedMesh.getLOD's write, which `_activate` registers the instance through.
       hidden(mesh)._currentLOD = lod;
@@ -617,23 +635,26 @@ function prepareMeshes(lean: RendererLean, list: AbstractMesh[], checkLayerMask:
       owner._internalAbstractMeshDataInfo._isActiveIntermediate = true;
       scene._prepareSkeleton(owner);
       dispatchKept(renderer, entry, owner, mesh, boxes);
+      // The journal names what changes of the source, not of its level: the batch's first member reads that each pass.
+      if (entry.levelled) entry.dispatch = null;
     }
     mesh._postActivate();
-    if (lod !== mesh && batches) openBatch(lean, mesh as unknown as InstancedMesh, entry, renderId, scratch);
+    if (lod !== mesh && batches) openBatch(lean, mesh as unknown as InstancedMesh, lod as unknown as Mesh, entry, renderId, scratch);
   }
   work.meshes += batched;
   work.batchedMeshes += batched;
+  work.levelSelections += view.selections - selections;
 }
 
 /**
- * After `mesh`, an instance, went through the full path: lets the rest of the pass add its batch's other instances to the
+ * After `mesh`, an instance drawn through `drawn` (its source or a level of it), went through the full path: lets the rest of the pass add its batch's other instances to the
  * list it registered in (`Batch`), where that is all Babylon's path would still do for them.
  */
-function openBatch(lean: RendererLean, mesh: InstancedMesh, entry: Entry, renderId: number, scratch?: Map<Mesh, AbstractMesh[]>): void {
+function openBatch(lean: RendererLean, mesh: InstancedMesh, drawn: Mesh, entry: Entry, renderId: number, scratch?: Map<Mesh, AbstractMesh[]>): void {
   if (mesh.isReady !== INSTANCE_IS_READY) return;
-  const source = mesh.sourceMesh as unknown as MeshInternals;
-  let batch = lean.batches.get(mesh.sourceMesh);
-  if (!batch) lean.batches.set(mesh.sourceMesh, (batch = { serial: -1, list: [], source, positive: true }));
+  const source = drawn as unknown as MeshInternals;
+  let batch = lean.batches.get(drawn);
+  if (!batch) lean.batches.set(drawn, (batch = { serial: -1, list: [], source, positive: true }));
   entry.batch = batch;
   entry.subMeshes = mesh.subMeshes;
   if (batch.serial === serial) return;
@@ -641,7 +662,7 @@ function openBatch(lean: RendererLean, mesh: InstancedMesh, entry: Entry, render
   const storage = (source as unknown as Instanced)._instanceDataStorage;
   let list = storage.useMonoDataStorageRenderPass ? storage.dataStorageRenderPass?.visibleInstances?.[renderId] : undefined;
   // Verifying, the source's own record holds what Babylon's preparation listed.
-  if (list && scratch) list = scratch.get(mesh.sourceMesh);
+  if (list && scratch) list = scratch.get(drawn);
   // Drawn as a mesh of its own, listed elsewhere, hidden from a queue or with edges to collect: each takes the full path.
   if (!list || info._internalAbstractMeshDataInfo._actAsRegularMesh || !source._internalAbstractMeshDataInfo._isActiveIntermediate ||
     !mesh.subMeshes.length || source._edgesRenderer) return;
@@ -721,13 +742,18 @@ function prepareMeshLive(renderer: RendererInternals, mesh: MeshInternals, rende
 }
 
 /** Recomputes a kept entry and its dispatch answers; a difference is healed and counted. */
-function selfCheck(lean: RendererLean, mesh: AbstractMesh, entry: Entry, scene: Scene, epoch: number): Entry {
+function selfCheck(lean: RendererLean, mesh: AbstractMesh, entry: Entry, scene: Scene, epoch: number,
+  view: AutoLodView): Entry {
   const work = lean.scene.work;
   work.selfChecks++;
   const fresh = makeEntry(mesh, scene, epoch, entry.owner);
   const fields: string[] = [];
   if (fresh.live !== entry.live) fields.push("live");
-  if (fresh.lod !== entry.lod) fields.push("lod");
+  if (fresh.lod !== entry.lod || fresh.levelled !== entry.levelled) fields.push("lod");
+  if (fresh.levelled && entry.levelled) {
+    const member = mesh as InstancedMesh;
+    if (memberLevelMesh(member, view) !== memberLevelMesh(member, view, true)) fields.push("level");
+  }
   if (fresh.shows !== entry.shows) fields.push("enabledOrVisible");
   const kept = entry.dispatch;
   if (kept && kept.owner.subMeshes === kept.subMeshes && kept.subMeshes.length === kept.items.length) {

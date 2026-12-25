@@ -12,9 +12,13 @@ import type { SubMesh as SubMeshType } from "@babylonjs/core/Meshes/subMesh";
 import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import "@babylonjs/core/Rendering/boundingBoxRenderer";
 import { Scene } from "@babylonjs/core/scene";
-import { afterEach, describe, expect, it } from "vitest";
+import { normalizeRenderingQuality } from "@haptic/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachLeanPreparation, leanPreparationDiagnostics, SELF_CHECK_STRIDE, verifyLeanPreparation } from "./lean-render-preparation";
-import { sceneInstancePool } from "./instance-pool";
+import { sceneInstancePool, setSceneInstancing } from "./instance-pool";
+import { createPooledPrimitiveVisual, setScenePrimitiveLods } from "./pooled-primitive-visual";
+import { pooledLeafOf } from "./pooled-visuals";
+import { updateSceneRenderingSettings } from "./render-settings";
 import { noteRenderChange } from "./render-change-journal";
 
 type Internals = {
@@ -390,6 +394,54 @@ describe("lean render preparation", () => {
     expect(w.opaque()).toEqual(["source"]);
     expect(listed()).toEqual(["first", "second", "fourth"]);
     expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0, verifiedPasses: SELF_CHECK_STRIDE });
+  });
+
+  it("batches a pool's members per level of detail, selecting again only for what moved", async () => {
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    setSceneInstancing(w.scene, true);
+    setScenePrimitiveLods(w.scene, true);
+    updateSceneRenderingSettings(w.scene, { quality: normalizeRenderingQuality({ geometry: { autoLod: true, lodDistanceScale: 1 } }) });
+    w.camera.maxZ = 1e6;
+    // A Sphere is 150 units across: three near and three far.
+    const members = [0, 100_000].flatMap((z) => [0, 200, 400].map((x) => {
+      const root = createPooledPrimitiveVisual(w.scene, `${z ? "far" : "near"} ${x}`, "sphere")!;
+      root.position.set(x, 0, z + 300);
+      const leaf = pooledLeafOf(root)!;
+      leaf.computeWorldMatrix(true);
+      w.list.push(leaf);
+      return leaf;
+    }));
+    const source = members[0]!.sourceMesh;
+    await vi.waitFor(() => expect(source.hasLODLevels).toBe(true));
+    const drawnBy = (mesh: Mesh) => (mesh as unknown as { _instanceDataStorage: { dataStorageRenderPass?: { visibleInstances?: Record<number, AbstractMesh[]> } } })
+      ._instanceDataStorage.dataStorageRenderPass?.visibleInstances?.[w.scene.getRenderId()]?.map((mesh) => mesh.name.replace(":drawn", "")) ?? [];
+    const coarsest = source.getLODLevels().reduce((least, level) => level.distanceOrScreenCoverage < least.distanceOrScreenCoverage ? level : least).mesh!;
+    const spread = () => [drawnBy(source), drawnBy(coarsest)];
+    w.prepare();
+    w.prepare();
+    const settled = w.work();
+    for (let frame = 0; frame < 10; frame++) w.prepare();
+    expect(spread()).toEqual([["near 0", "near 200", "near 400"], ["far 0", "far 200", "far 400"]]);
+    expect(w.opaque()).toHaveLength(2);
+    // Four of six joined a queued batch each frame; the rotating check alone selected a level again.
+    expect(w.work().liveMeshes).toBe(0);
+    expect(w.work().batchedMeshes - settled.batchedMeshes).toBeGreaterThanOrEqual(10 * 4 - 6);
+    expect(w.work().levelSelections - settled.levelSelections).toBeLessThanOrEqual(6);
+
+    verifyLeanPreparation(true);
+    const moved = members[4]!.parent as Mesh;
+    moved.position.z = 300;
+    members[4]!.computeWorldMatrix(true);
+    w.prepare();
+    expect(spread()).toEqual([["near 0", "near 200", "near 400", "far 200"], ["far 0", "far 400"]]);
+    // The camera leaves: every member selects, and all are far.
+    w.camera.position.z = -200_000;
+    w.camera.getViewMatrix(true);
+    w.prepare();
+    expect(spread().map((names) => names.length)).toEqual([0, 6]);
+    for (let frame = 0; frame < SELF_CHECK_STRIDE; frame++) w.prepare();
+    expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0 });
   });
 
   it("keeps no entry of a disposed renderer, whose place another takes", () => {
