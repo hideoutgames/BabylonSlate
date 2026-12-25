@@ -148,6 +148,7 @@ export interface PlaySession {
   modelLoadCount: () => number;
   drawCalls: () => number;
   bridgeMessagesPerSec: () => number;
+  gameThread: () => PlayGameThread;
   stop: () => PlaySessionResult;
 }
 
@@ -202,6 +203,18 @@ export interface PlayHudStats {
   snapshotCapacity?: number;
   collectableObjects?: number;
   garbageCollectionMs?: number;
+  /** What the runtime holds that can grow (the `stats` command's `live`). */
+  live?: import("@haptic/bridge").RuntimeLiveCounts;
+}
+
+/** The game thread as the page sees it (`PlayProbe.gameThread`). */
+export interface PlayGameThread {
+  /** The runtime's latest `stats`, five a second; null before the first. */
+  stats: PlayHudStats | null;
+  /** `HostFrameDriver.pace`. */
+  pace: { ticks: number; busyTicks: number; answerMs: number };
+  /** Frames the game left unanswered past the watchdog so far. */
+  unanswered: number;
 }
 
 /** What `startPlaySession` takes. The session works on its own shallow copy, which releasing the initial sources prunes. */

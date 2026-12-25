@@ -196,6 +196,11 @@ export class FrameCredit {
     return true;
   }
 
+  /** How long the outstanding signal has waited at `nowMs`. */
+  waited(nowMs: number): number {
+    return this.serial === 0 ? 0 : nowMs - this.sentAt;
+  }
+
   /** At `nowMs`, restore the credit of a signal unanswered for the watchdog time; returns how long it waited, else 0. */
   expire(nowMs: number): number {
     if (this.serial === 0) return 0;
@@ -290,6 +295,17 @@ export class HostFrameDriver implements GameFrameSource {
   /** The page time the previous signal stood for; NaN when the next carries no elapsed time. */
   private lastTimeMs = Number.NaN;
   private suspended = false;
+  private busyTicks = 0;
+  private answerMs = 0;
+
+  /**
+   * How the game keeps up, for diagnostics: game-frame ticks so far, those that found the game still on an earlier
+   * frame, and how long it took to answer the last signal. The page never blocks on an answer: a late one leaves the
+   * next frames showing an older pose.
+   */
+  get pace(): { ticks: number; busyTicks: number; answerMs: number } {
+    return { ticks: this.ticks, busyTicks: this.busyTicks, answerMs: this.answerMs };
+  }
 
   constructor(options: HostFrameDriverOptions) {
     this.options = options;
@@ -345,6 +361,7 @@ export class HostFrameDriver implements GameFrameSource {
     const waited = this.credit.expire(this.now());
     if (waited > 0) this.options.onStall?.(this.lastSerial, waited);
     if (this.credit.busy) {
+      this.busyTicks++;
       this.missedTick = this.ticks;
       this.missedAt = nowMs;
       return;
@@ -355,7 +372,9 @@ export class HostFrameDriver implements GameFrameSource {
 
   /** The worker answered signal `serial`. When a tick wanted a frame meanwhile, that frame is sent now. */
   frameDone(serial: number): void {
+    const waited = this.credit.waited(this.now());
     if (!this.credit.answer(serial)) return;
+    this.answerMs = waited;
     this.answeredTick = this.sentTick;
     const target = this.target;
     if (this.missedTick > this.sentTick && target && !this.suspended) {

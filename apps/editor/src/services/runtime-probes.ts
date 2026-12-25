@@ -1,5 +1,6 @@
 import type { PresentedImageSample, RenderDiagnostics, WebGlCallTotals } from "@haptic/render";
 import type { PlaySessionResult } from "./play-session";
+import type { PlayGameThread } from "./play-session-types";
 
 /** Read-only view of the running Play session for in-app diagnostics. */
 export interface PlayProbe {
@@ -10,6 +11,8 @@ export interface PlayProbe {
   paused(): boolean;
   /** Runtime-reported frames per second; null before the first stats sample. */
   runtimeFps(): number | null;
+  /** The game thread's cost and pace, and what it holds; null without a session. Reads what is already kept. */
+  gameThread?(): PlayGameThread | null;
   snapshot(): {
     drawCalls: number;
     meshes: number;

@@ -1692,6 +1692,7 @@ function PlayOverlayView({
     tickIndex: () => sessionRef.current?.lastTickIndex() ?? 0,
     paused: () => probeStateRef.current.paused,
     runtimeFps: () => runtimeFpsRef.current,
+    gameThread: () => sessionRef.current?.gameThread() ?? null,
     snapshot: () => {
       const session = sessionRef.current;
       const counts = session?.liveObjectCounts();

@@ -46,7 +46,7 @@ import {
   type WebGlCallSample,
 } from "../services/feature-test-check";
 import type { HostDeviceState } from "@haptic/vfs";
-import { soakClock, soakRowCount, soakSummary, type FeatureTestSoakResult, type FeatureTestSoakRow, type SoakTrend } from "../services/feature-test-soak";
+import { soakClock, soakRowCount, soakSummary, type FeatureTestSoakResult, type FeatureTestSoakRow, type SoakSpread, type SoakTrend } from "../services/feature-test-soak";
 import { DRAW_PASSES, type OverlayAloneReason, type RenderDiagnostics, type SceneReadinessDirtyReason, type WebGlCallGroup } from "@haptic/render";
 import { clipText, formatDiagnosticEnvironment, type DiagnosticEnvironment } from "./diagnostic-info";
 import { LONG_FRAME_CAUSES, type LongFrameAttribution, type LongFrameCause } from "../services/frame-attribution";
@@ -438,6 +438,35 @@ function trendText(trend: SoakTrend | null, unit = "", what = ""): string {
   return `${trend.first.toFixed(1)} > ${trend.last.toFixed(1)}${unit} (${what}${trend.percent >= 0 ? "+" : ""}${trend.percent.toFixed(0)}%)`;
 }
 
+/** A Soak's game thread, pass times and long frames by row, under its main table; none where no row measured them. */
+function soakThreadLines(rows: readonly FeatureTestSoakRow[]): string[] {
+  const lines: string[] = [];
+  const both = ({ median, p95 }: SoakSpread) => `${median.toFixed(1)} (${p95.toFixed(1)})`;
+  const games = rows.filter((row) => row.game);
+  if (games.length) {
+    lines.push(
+      "  Game thread: ticks/s; script, physics, publish = ms per game frame, median (p95) of the runtime's means over 0.2 s; answer = ms from a frame's signal to the game's answer, median (p95), which the page never waits for; busy = page frames that found the game still on an earlier one; lost = frames unanswered past the watchdog; actors/comp = live actors / components; bodies = physics bodies (moved in the last step); timers/delays/tweens/latent = waiting script timing; voices = playing sounds; gc = collectable objects (last pass ms)",
+      `    ${pad("at", 7)}${pad("ticks/s", 9)}${pad("script", 13)}${pad("physics", 13)}${pad("publish", 12)}${pad("answer", 14)}${pad("busy", 6)}${pad("lost", 6)}${pad("actors/comp", 13)}${pad("bodies", 11)}${pad("timers/delays/tweens/latent", 29)}${pad("voices", 8)}gc`,
+    );
+    for (const { atMs, game } of games) {
+      const { live } = game!;
+      lines.push(`    ${pad(clock(atMs), 7)}${pad(game!.ticksPerSecond?.toFixed(1) ?? "-", 9)}${pad(both(game!.scriptMs), 13)}${pad(both(game!.physicsMs), 13)}${pad(both(game!.publishMs), 12)}${pad(both(game!.answerMs), 14)}${pad(game!.busyShare === null ? "-" : `${Math.round(game!.busyShare * 100)}%`, 6)}${pad(String(game!.unanswered), 6)}${pad(live ? `${live.actors}/${live.components}` : "-", 13)}${pad(live ? `${live.bodies} (${live.movedBodies})` : "-", 11)}${pad(live ? `${live.timers}/${live.delays}/${live.tweens}/${live.latentFrames}` : "-", 29)}${pad(live ? String(live.voices) : "-", 8)}${game!.collectableObjects ?? "-"}${game!.garbageCollectionMs === null ? "" : ` (${game!.garbageCollectionMs.toFixed(1)})`}`);
+    }
+  }
+  const timed = rows.filter((row) => row.passMs);
+  const passes = DRAW_PASSES.filter((pass) => timed.some((row) => (row.passMs![pass] ?? 0) >= MIN_PASS_MS));
+  if (passes.length) {
+    lines.push("  CPU per pass, median ms per frame:", `    ${pad("at", 7)}${passes.map((pass) => pad(pass, Math.max(pass.length + 1, 7))).join("")}`.trimEnd());
+    for (const row of timed) lines.push(`    ${pad(clock(row.atMs), 7)}${passes.map((pass) => pad((row.passMs![pass] ?? 0).toFixed(1), Math.max(pass.length + 1, 7))).join("")}`.trimEnd());
+  }
+  const long = rows.filter((row) => row.longFrames);
+  if (long.length) {
+    lines.push("  Long frames in the last seconds of each row:", `  (${LONG_FRAMES_LEGEND})`);
+    for (const row of long) lines.push(`    ${pad(clock(row.atMs), 7)}${longFramesText(row.longFrames!)}`);
+  }
+  return lines;
+}
+
 /** A Soak's section: how it ran, its rows, and what changed from its first rows to its last. */
 function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates | undefined): string[] {
   const { options, rows } = soak;
@@ -478,6 +507,7 @@ function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates 
     "  Legend: at = m:ss into the soak as the row's window ended; mean, p95 = frame time in ms; intervals 1/2/3/4+ = % of the window's animation frames lasting 1, 2, 3, 4 or more 60 Hz display intervals; cpu = median CPU frame cost in ms; gpu busy = median GPU time per frame from fences in ms; gpu synth, cpu synth = a fixed load that draws or computes the same every time, run on each processor after the window, in ms: longer means the device itself slowed down, whatever the scene asked (Safari's clock steps in about 1 ms, so a change of one step says nothing); probes = how long both loads held the row, in ms (outside its window); mesh/mat/tex = what every Scene holds; journal lag = how many render changes the slowest reader had not read as the row ended (the most during it); world = the world's render size @ its scaling level",
     line(columns.map((column) => column.title)),
     ...rows.map((row) => line(columns.map((column) => column.text(row)))),
+    ...soakThreadLines(rows),
     ...(reported ? [`  Changes during the soak: ${changes.map((change) => `${clock(change.atMs - soak.startMs)} ${deviceChangeText(change)}`).join("; ") || "none"}`] : []),
     summary.rows
       ? `  First ${summary.rows} rows > last ${summary.rows}: fps ${trendText(summary.fps)}; gpu synth ${trendText(summary.gpuSynthetic, " ms", "speed ")}; cpu synth ${trendText(summary.cpuSynthetic, " ms", "speed ")}`

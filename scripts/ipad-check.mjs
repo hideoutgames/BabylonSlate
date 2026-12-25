@@ -329,6 +329,14 @@ const SOAK_MEASURES = [
   ["GPU load ms", (row) => number(row.gpuSyntheticMs)],
   ["share at 4+ intervals %", (row) => { const share = number(row.frames?.vsync?.[3]); return share === null ? null : share * 100; }],
   ["journal peak lag", (row) => number(row.changeJournal?.peakLag)],
+  ["game ticks/s", (row) => number(row.game?.ticksPerSecond)],
+  ["script ms", (row) => number(row.game?.scriptMs?.median)],
+  ["physics ms", (row) => number(row.game?.physicsMs?.median)],
+  ["game answer ms", (row) => number(row.game?.answerMs?.median)],
+  ["actors", (row) => number(row.game?.live?.actors)],
+  ["bodies", (row) => number(row.game?.live?.bodies)],
+  ["moved bodies", (row) => number(row.game?.live?.movedBodies)],
+  ["latent waits", (row) => number(row.game?.live?.latentFrames)],
   ["device free MB", (row) => { const bytes = number(row.deviceAvailableBytes); return bytes === null ? null : bytes / 1048576; }],
 ];
 const heatOf = (row) => row.device?.thermal ?? "unknown";

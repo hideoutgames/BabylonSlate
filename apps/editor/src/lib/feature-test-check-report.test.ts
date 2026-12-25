@@ -861,6 +861,12 @@ describe("device state and Soak in the report", () => {
       atMs: index * 30_000, frames: frames(fps), cpuMs: 8, gpuBusyMs: 12.5, cpuSyntheticMs: 10, gpuSyntheticMs: load, probeMs: 480,
       device: state(thermal), appAvailableBytes: 400 * 1048576, deviceAvailableBytes: 2000 * 1048576, resolution: "1180x788@2.00",
       sceneObjects: { meshes: 900, materials: 80, textures: 40 }, changeJournal: { entries: 12, maxLag: 5, peakLag: 7000 },
+      game: {
+        ticksPerSecond: 44.4, scriptMs: { median: 3, p95: 5 }, physicsMs: { median: 2, p95: 2.5 }, publishMs: { median: 1, p95: 1 }, phaseMs: { actors: 3 },
+        answerMs: { median: 9, p95: 60 }, busyShare: 0.25, unanswered: 2, collectableObjects: 40, garbageCollectionMs: 0.5,
+        live: { actors: 300, components: 700, bodies: 50, movedBodies: 6, timers: 4, delays: 3, tweens: 2, latentFrames: 9, voices: 1 },
+      },
+      passMs: { objects: 2, layers: 4.5 }, longFrames: { ms: 10_000, frames: 400, three: {}, four: { render: 20 } },
     });
     const rows = [soakRow(1, 60, 6, "nominal"), soakRow(2, 60, 6, "nominal"), soakRow(3, 40, 8, "fair"), soakRow(4, 45, 8, "fair")];
     const changes = [
@@ -876,6 +882,11 @@ describe("device state and Soak in the report", () => {
     expect(text.find((line) => line.startsWith("    1:30 "))!.trim().split(/\s{2,}/)).toEqual([
       "1:30", "40.0", "25.0", "34", "50/25/25/0%", "8.0", "12.5", "8.0", "10.0", "480", "fair", "off", "84%, charging", "400 MB", "2000 MB", "900/80/40", "5 (7000)", "1180x788@2.00",
     ]);
+    const rowsAt = text.filter((line) => line.startsWith("    1:30 ")).map((line) => line.trim().split(/\s{2,}/));
+    expect(rowsAt[1]).toEqual(["1:30", "44.4", "3.0 (5.0)", "2.0 (2.5)", "1.0 (1.0)", "9.0 (60.0)", "25%", "2", "300/700", "50 (6)", "4/3/2/9", "1", "40 (0.5)"]);
+    expect(text.find((line) => /^ {4}at +objects +layers$/.test(line))).toBeDefined();
+    expect(rowsAt[2]).toEqual(["1:30", "2.0", "4.5"]);
+    expect(rowsAt[3]!.join(" ")).toContain("4+x 2.0/s (render 2.0)");
     expect(text).toContain("  Changes during the soak: 1:05 thermal nominal > fair");
     // Two rows a side: 60 against 42.5 fps, and a load a third longer is a quarter of the speed gone.
     expect(text).toContain("  First 2 rows > last 2: fps 60.0 > 42.5 (-29%); gpu synth 6.0 > 8.0 ms (speed -25%); cpu synth 10.0 > 10.0 ms (speed +0%)");

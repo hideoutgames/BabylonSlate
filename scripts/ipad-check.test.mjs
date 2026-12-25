@@ -280,6 +280,7 @@ test("runs that started at different or unknown heat, or are different checks, a
 
 const soakRow = (minute, fps, load, thermal, batteryLevel = 0.8) => ({
   atMs: minute * 60_000, frames: { ...frames(fps, 20), vsync: [0.5, 0.25, 0, 0.25] }, cpuMs: 8, gpuBusyMs: 12, cpuSyntheticMs: load, gpuSyntheticMs: load / 2, changeJournal: { entries: 5, maxLag: 3, peakLag: 900 }, deviceAvailableBytes: 2000 * 1048576,
+  game: { ticksPerSecond: 50, scriptMs: { median: 3, p95: 4 }, physicsMs: { median: 2, p95: 3 }, answerMs: { median: 9, p95: 20 }, live: { actors: 300, bodies: 50, movedBodies: 6, latentFrames: 9 } },
   device: { thermal, lowPowerMode: false, batteryLevel, charging: true },
 });
 const soak = (rows, changes = []) => ({
@@ -294,7 +295,7 @@ test("a soak shows each row, its first three rows against its last three, and wh
   // The first change came while the scene loaded, before the soak; the last changed only Low Power Mode.
   const lines = soakLines(soak(rows, [heatChange(10_000, "fair", "nominal"), heatChange(180_000, "nominal", "fair"), heatChange(300_000, "fair", "serious"), heatChange(310_000, "serious", "serious")]));
   assert.equal(lines.length, 1 + 7 + 2);
-  assert.equal(lines[7], "  7:00: fps 30.0, p95 ms 20.0, CPU ms 8.0, GPU busy ms 12.0, CPU load ms 15.0, GPU load ms 7.5, share at 4+ intervals % 25.0, journal peak lag 900.0, device free MB 2000.0, thermal serious, battery 75% charging");
+  assert.equal(lines[7], "  7:00: fps 30.0, p95 ms 20.0, CPU ms 8.0, GPU busy ms 12.0, CPU load ms 15.0, GPU load ms 7.5, share at 4+ intervals % 25.0, journal peak lag 900.0, game ticks/s 50.0, script ms 3.0, physics ms 2.0, game answer ms 9.0, actors 300.0, bodies 50.0, moved bodies 6.0, latent waits 9.0, device free MB 2000.0, thermal serious, battery 75% charging");
   assert.match(lines[8], /First 3 rows to last 3: fps 60\.0 to 30\.0 \(-30\.0, -50\.0%\).*CPU load ms 10\.0 to 15\.0 \(\+5\.0, \+50\.0%\)/);
   assert.equal(lines[9], "  Thermal state changes: 2:30 nominal to fair; 4:30 fair to serious");
 });

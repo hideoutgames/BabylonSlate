@@ -1993,11 +1993,20 @@ describe("Soak", () => {
     }));
     const play = editor.deps.play;
     const windows: number[] = [];
+    const attributions = { started: 0, stopped: 0 };
     const deps: FeatureTestCheckDeps = {
       ...editor.deps,
       play: () => {
         const probe = play();
-        return probe && { ...probe, snapshot: () => {
+        return probe && { ...probe, gameThread: () => {
+          // 50 ticks a second whose script time grows by a millisecond a second; every fourth frame finds the game busy.
+          const at = editor.now();
+          return {
+            stats: { fps: 50, scriptMs: at / 1000, physicsMs: 2, publishMs: 1, phaseMs: [0, 0, at / 1000, 0, 0, 2], frameId: 0, ticks: at / 20,
+              live: { actors: 9, components: 12, bodies: 3, movedBodies: 1, timers: 0, delays: 0, tweens: 0, latentFrames: 0, voices: 0 } },
+            pace: { ticks: at / 20, busyTicks: at / 80, answerMs: 6 }, unanswered: Math.floor(at / 10_000),
+          };
+        }, snapshot: () => {
           const snapshot = probe.snapshot();
           const id = editor.commands.filter((line) => line === "gpuprobe serial").length;
           return { ...snapshot, rendering: { ...snapshot.rendering, gpuBusy: { medianMs: 9 }, gpuProbe: { serial: { id, syntheticMs: 5 + id } } } as unknown as RenderDiagnostics };
@@ -2013,6 +2022,10 @@ describe("Soak", () => {
       },
       hostState: async () => device(options.fairAt !== undefined && editor.now() >= options.fairAt ? "fair" : "nominal"),
       hostMemory: async () => ({ deviceAvailableBytes: 2048, appAvailableBytes: 512 }),
+      attributeFrames: () => {
+        attributions.started += 1;
+        return { read: (from, to) => ({ ms: to - from, frames: 1, three: {}, four: {} }), stop: () => { attributions.stopped += 1; } };
+      },
       // The slowest reader is far behind in the middle of each row and has caught up by its end.
       sceneHoldings: () => {
         const lag = editor.now() % 20_000 > 8_000 && editor.now() % 20_000 < 12_000 ? 900 : 3;
@@ -2020,7 +2033,7 @@ describe("Soak", () => {
       },
       cpuSyntheticLoad: () => ({ minMs: 4, medianMs: 5, memoryMs: 6, value: 1 }),
     };
-    return { ...editor, deps, windows };
+    return { ...editor, deps, windows, attributions };
   }
   // The fake clock moves by a command's whole time limit: none here, so the rows keep their own time.
   const soak = (editor: ReturnType<typeof soakEditor>, quality: QualityLevel | null = null) => runFeatureTestCheck({
@@ -2043,6 +2056,19 @@ describe("Soak", () => {
       frames: { fps: 50, vsync: [1, 0, 0, 0] },
     });
     expect(result!.rows[2]!.changeJournal!.peakLag).toBe(900);
+    const game = result!.rows[1]!.game!;
+    expect(game.ticksPerSecond).toBeCloseTo(50, 0);
+    expect(game).toMatchObject({ physicsMs: { median: 2, p95: 2 }, answerMs: { median: 6 }, live: { actors: 9, bodies: 3 }, collectableObjects: null });
+    expect(game.busyShare).toBeCloseTo(0.25);
+    expect(game.unanswered).toBeGreaterThanOrEqual(1);
+    // The phases that took time, by name; the row's p95 is its late readings'.
+    expect(Object.keys(game.phaseMs)).toEqual(["actors", "physics"]);
+    expect(game.scriptMs.p95).toBeGreaterThan(game.scriptMs.median + 5);
+    expect(result!.rows[4]!.game!.scriptMs.median).toBeGreaterThan(game.scriptMs.p95);
+    // Long frames are attributed at the end of each row only, and nothing stays wrapped.
+    expect(result!.rows[0]!.longFrames).toMatchObject({ frames: 1 });
+    expect(result!.rows[0]!.longFrames!.ms).toBeLessThanOrEqual(10_500);
+    expect(editor.attributions).toEqual({ started: 6, stopped: 6 });
     expect(result!.rows.at(-1)!.device!.thermal).toBe("fair");
     // The change is timed from the start of the check, as the soak's own start is.
     expect(report.deviceStates!.atStart!.thermal).toBe("nominal");
@@ -2097,7 +2123,7 @@ describe("Soak", () => {
   it("compares the first three rows with the last three, a slower load as a loss of speed, and finds the lowest row", () => {
     const row = (atMs: number, fps: number, load: number): FeatureTestSoakRow => ({
       atMs, frames: { ...frameStats([1000 / fps])!, fps }, cpuMs: null, gpuBusyMs: null, cpuSyntheticMs: null, gpuSyntheticMs: load,
-      probeMs: 0, device: null, appAvailableBytes: null, deviceAvailableBytes: null, sceneObjects: null, changeJournal: null, resolution: null,
+      probeMs: 0, device: null, appAvailableBytes: null, deviceAvailableBytes: null, sceneObjects: null, changeJournal: null, game: null, passMs: null, longFrames: null, resolution: null,
     });
     const rows = [row(1, 60, 5), row(2, 60, 5), row(3, 60, 5), row(4, 20, 10), row(5, 30, 10), row(6, 30, 10), row(7, 30, 10)];
     const summary = soakSummary(rows);

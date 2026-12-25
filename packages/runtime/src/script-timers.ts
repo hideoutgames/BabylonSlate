@@ -96,6 +96,11 @@ export class ScriptTimers implements RuntimeSubsystem {
     if (timer) timer.paused = paused;
   }
 
+  /** Timers set now, paused ones included. */
+  get size(): number {
+    return this.timers.size;
+  }
+
   exists(id: number): boolean {
     return this.live(id) !== undefined;
   }

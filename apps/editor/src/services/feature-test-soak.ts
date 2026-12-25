@@ -1,6 +1,11 @@
 import type { QualityLevel } from "@haptic/core";
 import type { HostDeviceState } from "@haptic/vfs";
 import type { FeatureTestCheckDeps, FeatureTestCheckCommandResult, FrameStats } from "./feature-test-check";
+import type { DrawPass } from "@haptic/render";
+import { TICK_TIMING_PHASES, type TickTimingPhase } from "@haptic/debugger";
+import type { RuntimeLiveCounts } from "@haptic/bridge";
+import type { FrameAttribution, LongFrameAttribution } from "./frame-attribution";
+import type { PlayGameThread } from "./play-session-types";
 import type { PlayProbe } from "./runtime-probes";
 
 /**
@@ -20,6 +25,34 @@ export const FEATURE_TEST_SOAK_DEFAULT_SCENE = "main";
 export const SOAK_MIN_MINUTES = 1;
 export const SOAK_MAX_MINUTES = 60;
 export const SOAK_MIN_ROW_SECONDS = 10;
+
+/** A figure over a row's half-second readings. */
+export interface SoakSpread {
+  median: number;
+  p95: number;
+}
+
+/**
+ * The game thread over a row's window. Its times are the runtime's own means over a fifth of a second (`stats`), read
+ * every half second, so a p95 is of those means, not of single ticks.
+ */
+export interface FeatureTestSoakGame {
+  ticksPerSecond: number | null;
+  scriptMs: SoakSpread;
+  physicsMs: SoakSpread;
+  publishMs: SoakSpread;
+  /** Medians per timed tick phase; absent phases took no time. */
+  phaseMs: Partial<Record<TickTimingPhase, number>>;
+  /** From a frame's signal to the game's answer. The page never blocks on it: a late answer only leaves an older pose. */
+  answerMs: SoakSpread;
+  /** The share of the page's game frames that found the game still on an earlier one. */
+  busyShare: number | null;
+  /** Frames the game left unanswered past the watchdog in the window. */
+  unanswered: number;
+  live: RuntimeLiveCounts | null;
+  collectableObjects: number | null;
+  garbageCollectionMs: number | null;
+}
 
 export interface FeatureTestSoakRow {
   /** When the row's window ended, from the start of the soak. */
@@ -49,6 +82,12 @@ export interface FeatureTestSoakRow {
    * it was behind at any half-second reading of the window. Null where there is none.
    */
   changeJournal: { entries: number; maxLag: number; peakLag: number } | null;
+  /** The game thread's cost, pace and live counts over the window; null where the session reports none. */
+  game: FeatureTestSoakGame | null;
+  /** Each pass's median main-thread ms per frame (`RenderDiagnostics.drawPassMs`); null where untimed. */
+  passMs: Partial<Record<DrawPass, number>> | null;
+  /** What ran in the long frames of the window's last seconds (`SOAK_ATTRIBUTION_MS`); null where unmeasured. */
+  longFrames: LongFrameAttribution | null;
   /** The world's render size and scaling level. */
   resolution: string | null;
 }
@@ -67,16 +106,53 @@ export interface FeatureTestSoakResult {
 /** What the runner measures a soak with, from its own samplers (`feature-test-check.ts`). */
 export interface FeatureTestSoakTools {
   play: PlayProbe;
-  deps: Pick<FeatureTestCheckDeps, "now" | "onProgress" | "cpuSyntheticLoad" | "hostState" | "hostMemory" | "sceneHoldings" | "renderingContextLost">;
+  deps: Pick<FeatureTestCheckDeps, "now" | "onProgress" | "cpuSyntheticLoad" | "hostState" | "hostMemory" | "sceneHoldings" | "attributeFrames" | "renderingContextLost">;
   run: (line: string) => Promise<FeatureTestCheckCommandResult>;
   /** Samples frames and the CPU cost for `ms`; `onRead` runs with every half-second reading, and `stop` ends it early. */
-  sample: (ms: number, stop: AbortSignal, onRead: () => void) => Promise<{ frames: FrameStats | null; cpuMs: number | null }>;
+  sample: (ms: number, stop: AbortSignal, onRead: () => void) => Promise<{ frames: FrameStats | null; cpuMs: number | null; passMs: Partial<Record<DrawPass, number>> | null }>;
   /** Waits for the view to draw a changed tier; what went wrong, or null. */
   settle: () => Promise<string | null>;
   /** Runs one GPU synthetic load (`gpuprobe serial`) and returns its warm median. */
   gpuSyntheticMs: () => Promise<number | null>;
   /** Whether the Play session closed by itself. */
   playClosed: () => boolean;
+}
+
+/** The end of each row's window whose long frames are attributed: the wrappers never run through the whole soak. */
+const SOAK_ATTRIBUTION_MS = 10_000;
+
+function spread(values: readonly number[]): SoakSpread {
+  if (!values.length) return { median: 0, p95: 0 };
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (share: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))]!;
+  return { median: at(0.5), p95: at(0.95) };
+}
+
+/** A row's game thread from its readings, oldest first; null with fewer than two that hold the runtime's stats. */
+export function soakGame(readings: readonly PlayGameThread[], windowMs: number): FeatureTestSoakGame | null {
+  const measured = readings.filter((reading) => reading.stats);
+  if (measured.length < 2) return null;
+  const first = measured[0]!, last = measured.at(-1)!;
+  const stats = measured.map((reading) => reading.stats!);
+  const ticks = (last.stats!.ticks ?? 0) - (first.stats!.ticks ?? 0);
+  const frames = last.pace.ticks - first.pace.ticks;
+  const phases = TICK_TIMING_PHASES.flatMap((phase, index) => {
+    const { median } = spread(stats.map((entry) => entry.phaseMs?.[index] ?? 0));
+    return median > 0 ? [[phase, median] as const] : [];
+  });
+  return {
+    ticksPerSecond: windowMs > 0 ? (ticks * 1000) / windowMs : null,
+    scriptMs: spread(stats.map((entry) => entry.scriptMs)),
+    physicsMs: spread(stats.map((entry) => entry.physicsMs)),
+    publishMs: spread(stats.map((entry) => entry.publishMs)),
+    phaseMs: Object.fromEntries(phases),
+    answerMs: spread(measured.map((reading) => reading.pace.answerMs)),
+    busyShare: frames > 0 ? (last.pace.busyTicks - first.pace.busyTicks) / frames : null,
+    unanswered: last.unanswered - first.unanswered,
+    live: last.stats!.live ?? null,
+    collectableObjects: last.stats!.collectableObjects ?? null,
+    garbageCollectionMs: last.stats!.garbageCollectionMs ?? null,
+  };
 }
 
 /** Minutes and seconds: `2:05`. */
@@ -127,11 +203,23 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
     const stop = new AbortController();
     let ended = stopReason();
     let peakLag = 0;
+    const game: PlayGameThread[] = [];
+    const windowStarted = deps.now();
+    let lastReadAt = windowStarted;
+    const attribution: { from: number; log: FrameAttribution | null } = { from: 0, log: null };
     const sampled = ended ? null : await tools.sample(windowMs, stop.signal, () => {
       ended ??= stopReason();
       peakLag = Math.max(peakLag, deps.sceneHoldings?.().changeJournal?.maxLag ?? 0);
+      const thread = play.gameThread?.();
+      if (thread) game.push(thread);
+      lastReadAt = deps.now();
+      if (!attribution.from && windowStarted + windowMs - lastReadAt <= SOAK_ATTRIBUTION_MS) {
+        attribution.from = lastReadAt;
+        try { attribution.log = deps.attributeFrames?.() ?? null; } catch { /* A browser that refuses the wrappers: unmeasured. */ }
+      }
       if (ended) stop.abort();
-    });
+    }).finally(() => { attribution.log?.stop(); });
+    const longFrames = attribution.log?.read(attribution.from, deps.now()) ?? null;
     ended ??= stopReason();
     if (!sampled || ended) {
       result.ended = `${ended} ${soakClock(deps.now() - started)} into the soak`;
@@ -152,6 +240,7 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
       atMs, frames: sampled.frames, cpuMs: sampled.cpuMs, gpuBusyMs: gpuBusy ? rendering?.gpuBusy?.medianMs ?? null : null,
       cpuSyntheticMs, gpuSyntheticMs, probeMs, device, appAvailableBytes: memory?.appAvailableBytes ?? null, deviceAvailableBytes: memory?.deviceAvailableBytes ?? null,
       sceneObjects: holdings?.sceneObjects ?? null, changeJournal: journal ? { ...journal, peakLag: Math.max(peakLag, journal.maxLag) } : null,
+      game: soakGame(game, lastReadAt - windowStarted), passMs: sampled.passMs, longFrames,
       resolution: rendering ? `${rendering.width}x${rendering.height}@${rendering.scalingLevel.toFixed(2)}` : null,
     });
   }

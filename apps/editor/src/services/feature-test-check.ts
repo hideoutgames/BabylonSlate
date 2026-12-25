@@ -1969,7 +1969,7 @@ function soakScene(
       stop.addEventListener("abort", end, { once: true });
       try {
         const sampled = await sampleWithCounters(play, deps.sampleFrames(ms, window.signal), deps, signal, onRead);
-        return { frames: sampled.frames, cpuMs: sampled.cpu?.median ?? null };
+        return { frames: sampled.frames, cpuMs: sampled.cpu?.median ?? null, passMs: sampled.drawPassMs ?? null };
       } finally {
         signal.removeEventListener("abort", end);
       }

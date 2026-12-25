@@ -513,7 +513,9 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   let frames: HostFrameDriver | null = null;
   /** When an unanswered frame was last logged: a worker stuck for seconds logs once, not every 250 ms. */
   let frameStallLoggedAt = Number.NEGATIVE_INFINITY;
+  let unansweredFrames = 0;
   const reportFrameStall = (serial: number, waitedMs: number) => {
+    unansweredFrames += 1;
     recordSessionTrailEvent(SessionTrailEventKind.worker, `frame ${serial} unanswered after ${Math.round(waitedMs)} ms`);
     const now = performance.now();
     if (now - frameStallLoggedAt < FRAME_STALL_LOG_INTERVAL_MS) return;
@@ -728,6 +730,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
           // A dropped snapshot must not leave the count behind the simulation.
           ticks: command.tickIndex ?? lastWorkerTickIndex,
           liveActors: command.liveActors,
+          live: command.live,
           snapshotCapacity: command.snapshotCapacity,
           collectableObjects: command.collectableObjects,
           garbageCollectionMs: command.garbageCollectionMs,
@@ -1061,6 +1064,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     modelLoadCount: () => handle.modelLoadCount(),
     drawCalls: () => handle.drawCalls(),
     bridgeMessagesPerSec: () => bridgeRate.perSecond(),
+    gameThread: () => ({ stats: hudStats ?? null, pace: frames?.pace ?? { ticks: 0, busyTicks: 0, answerMs: 0 }, unanswered: unansweredFrames }),
     stop: () => {
       if (stopped && stopResult) return stopResult;
       void performanceDiagnostics?.dispose().finally(() => diagnosticClient.dispose());
