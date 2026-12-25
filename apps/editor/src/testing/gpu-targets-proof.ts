@@ -9,6 +9,8 @@
  * scissor (`reference`). In the first, whatever the engine discards is overwritten at once (`poisonDiscards`: colour with
  * a loud value, depth with the near plane), so a pass that still reads it shows it on every driver, also one that
  * ignores `invalidateFramebuffer`. Then the graphics context is lost and restored, and the poses compared again.
+ * `pixelArt` draws the world as Pixel Art, which reads its samples' color, depth and outline masks after its world's
+ * passes and keeps a picture between frames: the same comparison holds for it.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -26,7 +28,7 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import {
   createDefaultRenderTargetCaptureProperties, createDefaultWaterDefinition, decalBindings, normalizeRenderEffectsSettings, normalizeRenderingQuality,
-  normalizeShadowSettings, normalizeWaterBody, parseMirrorProperties, type RenderTargetCaptureQuality,
+  normalizePixelArtSettings, normalizeShadowSettings, normalizeWaterBody, parseMirrorProperties, type RenderTargetCaptureQuality,
 } from "@haptic/core";
 import {
   applyAuthoredLightProperties, bindParticleMaterial, builtInWaterMaterial, compileMaterialPlan, configureEditorRenderingGroups, createBabylonParticleSystem,
@@ -194,7 +196,7 @@ const POSES: ReadonlyArray<{ name: string; position: [number, number, number]; t
   { name: "close", position: [-40, 160, 60], target: [-40, 140, 380] },
 ];
 
-export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samples: 2 | 4 }): Promise<GpuTargetsProof> {
+export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samples: 2 | 4; pixelArt?: boolean }): Promise<GpuTargetsProof> {
   const { world } = options;
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
@@ -219,6 +221,9 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
       antiAliasing: { method },
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high", antiAliasingQuality: quality } }),
       shadows: normalizeShadowSettings({ cascades: 1, mapSize: 512, distance: 3000 }),
+      // The world as Pixel Art, 100 game pixels down the view: it draws single-sampled, and its Mirrors, captures and
+      // Scene Layer draw as without it.
+      pixelArt: normalizePixelArtSettings({ enabled: options.pixelArt === true, height: 100 }),
     });
     const camera = new FreeCamera("Main Camera", new Vector3(...POSES[0]!.position), scene);
     camera.minZ = 10;
