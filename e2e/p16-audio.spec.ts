@@ -1,5 +1,5 @@
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { closeProjectViaSettings } from "./close-project";
 import {
   createContentBrowserAsset,
@@ -9,12 +9,39 @@ import {
   openTestProject,
   pickAsset,
 } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
 import { saveAllIfEnabled } from "./save-all";
 import { openAudioTestProject } from "./audio-project";
 import { guidForPath } from "./material-graph";
 
 const BEEP_WAV = path.join(process.cwd(), "e2e/fixtures/beep.wav");
+
+/** Places an Audio actor that plays the project's beep as the Scene starts. */
+async function placeBeepActor(page: Page): Promise<void> {
+  await page.getByTestId("outliner-add-actor").click();
+  await expect(page.getByTestId("place-actors-catalog")).toBeVisible();
+  await page.getByTestId("place-actors-item-audio").click();
+  const audioCard = page.locator("[data-testid^='component-card-']").filter({
+    has: page.getByRole("button", { name: /^Audio(?: \(|$)/ }),
+  });
+  await expect(audioCard).toBeVisible();
+  await audioCard.locator('button[data-testid$="-audioAssetGuid"]').click();
+  const beepGuid = await guidForPath(page, "assets/beep.hasset");
+  expect(beepGuid.length).toBeGreaterThan(0);
+  await expect(page.getByTestId("details-asset-picker")).toBeVisible();
+  await page.getByTestId(`search-item-${beepGuid}`).click();
+  await expect(page.getByTestId("details-asset-picker")).toHaveCount(0);
+}
+
+type AudioStats = { unlocked: boolean; queued: number; voices: number };
+
+/** What the audio service of Play, or of a Preview Build's player, reports. */
+function audioState(root: Locator): Promise<{ started: boolean; waiting: boolean; playing: number }> {
+  return root.evaluate(() => {
+    const { unlocked, queued, voices } = (window as { __hapticAudioStats?: AudioStats }).__hapticAudioStats!;
+    return { started: unlocked, waiting: queued > 0, playing: voices };
+  });
+}
 
 test.describe("P16 audio", () => {
 
@@ -106,19 +133,7 @@ test.describe("P16 audio", () => {
     await expect(page.getByTestId("settings-modal")).toHaveCount(0);
 
     await openMainScene(page);
-    await page.getByTestId("outliner-add-actor").click();
-    await expect(page.getByTestId("place-actors-catalog")).toBeVisible();
-    await page.getByTestId("place-actors-item-audio").click();
-    const audioCard = page.locator("[data-testid^='component-card-']").filter({
-      has: page.getByRole("button", { name: /^Audio(?: \(|$)/ }),
-    });
-    await expect(audioCard).toBeVisible();
-    await audioCard.locator('button[data-testid$="-audioAssetGuid"]').click();
-    const beepGuid = await guidForPath(page, "assets/beep.hasset");
-    expect(beepGuid.length).toBeGreaterThan(0);
-    await expect(page.getByTestId("details-asset-picker")).toBeVisible();
-    await page.getByTestId(`search-item-${beepGuid}`).click();
-    await expect(page.getByTestId("details-asset-picker")).toHaveCount(0);
+    await placeBeepActor(page);
 
     await saveAllIfEnabled(page);
 
@@ -180,19 +195,7 @@ test.describe("P16 audio", () => {
     await openAudioTestProject(page, true);
 
     await openMainScene(page);
-    await page.getByTestId("outliner-add-actor").click();
-    await expect(page.getByTestId("place-actors-catalog")).toBeVisible();
-    await page.getByTestId("place-actors-item-audio").click();
-    const audioCard = page.locator("[data-testid^='component-card-']").filter({
-      has: page.getByRole("button", { name: /^Audio(?: \(|$)/ }),
-    });
-    await expect(audioCard).toBeVisible();
-    await audioCard.locator('button[data-testid$="-audioAssetGuid"]').click();
-    const beepGuid = await guidForPath(page, "assets/beep.hasset");
-    expect(beepGuid.length).toBeGreaterThan(0);
-    await expect(page.getByTestId("details-asset-picker")).toBeVisible();
-    await page.getByTestId(`search-item-${beepGuid}`).click();
-    await expect(page.getByTestId("details-asset-picker")).toHaveCount(0);
+    await placeBeepActor(page);
 
     await expect(page.getByTestId("property-actor-position-x")).toBeVisible();
     await page.getByTestId("property-actor-position-x").fill("0");
@@ -289,5 +292,51 @@ test.describe("P16 audio", () => {
         { timeout: 10_000 },
       )
       .toBe(0);
+  });
+
+  test("a sound waiting at the start plays from the first click, key or tap, and nothing over the game says that it waits", async ({ page }) => {
+    test.setTimeout(240_000);
+    await openAudioTestProject(page);
+    await openMainScene(page);
+    await placeBeepActor(page);
+    await saveAllIfEnabled(page);
+    /** The game's sound waits, unannounced, until `gesture`, which starts it. */
+    const startsWith = async (game: Locator, gesture: () => Promise<void>) => {
+      await expect.poll(() => audioState(game), { timeout: 15_000 }).toEqual({ started: false, waiting: true, playing: 0 });
+      await expect(game).not.toContainText(/sound|audio/i);
+      await gesture();
+      await expect.poll(() => audioState(game), { timeout: 15_000 }).toEqual({ started: true, waiting: false, playing: 1 });
+    };
+
+    const canvas = page.getByTestId("play-canvas");
+    const position = { x: 200, y: 200 };
+    for (const [name, gesture] of [
+      ["click", () => canvas.click({ position })],
+      ["key", () => page.keyboard.press("w")],
+      ["tap", () => canvas.tap({ position })],
+    ] as const) {
+      await test.step(`Play: ${name}`, async () => {
+        await clickPlayAndWaitForOverlay(page);
+        await waitForPlayLoaded(page, 30_000);
+        await startsWith(page.getByTestId("play-overlay"), gesture);
+        await page.getByTestId("play-overlay-close").click();
+        await expect(page.getByTestId("play-overlay")).toHaveCount(0);
+      });
+    }
+
+    await page.getByTestId("debug-menu").click();
+    await page.getByTestId("preview-build-toggle").click();
+    for (const [name, gesture] of [
+      ["click", (player: Locator) => player.getByTestId("player-canvas").click({ position })],
+      ["tap", (player: Locator) => player.getByTestId("player-canvas").tap({ position })],
+    ] as const) {
+      await test.step(`Preview Build: ${name}`, async () => {
+        await page.getByTestId("play-preview").click();
+        const player = await waitForPreviewBuildBoot(page);
+        await startsWith(player, () => gesture(player));
+        await page.getByTestId("preview-build-close").click();
+        await expect(page.getByTestId("preview-build-overlay")).toHaveCount(0);
+      });
+    }
   });
 });
