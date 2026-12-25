@@ -396,6 +396,82 @@ describe("lean render preparation", () => {
     expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0, verifiedPasses: SELF_CHECK_STRIDE });
   });
 
+  it("batches instances by the level of detail each draws, following each to another level and out of levels", () => {
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    const source = w.box("source"), far = w.box("far");
+    far.material = source.material;
+    w.list.length = 0;
+    source.addLODLevel(20, far);
+    // The camera stands at z = -10: past 10 an instance draws the level.
+    const instances = [0, 1, 40, 41, 2, 42].map((z, index) => {
+      const instance = source.createInstance(`i${index}`);
+      instance.position.z = z;
+      instance.computeWorldMatrix(true);
+      return instance;
+    });
+    w.list.push(...instances);
+    const listed = (of: Mesh) => ((of as unknown as { _instanceDataStorage: { dataStorageRenderPass?: { visibleInstances?: Record<number, AbstractMesh[] | undefined> } } })
+      ._instanceDataStorage.dataStorageRenderPass?.visibleInstances?.[w.scene.getRenderId()] ?? []).map((mesh) => mesh.name);
+    w.prepare();
+    w.prepare();
+    const before = w.work();
+    const batched = before.batchedMeshes, live = before.liveMeshes;
+    w.prepare();
+    expect(listed(source)).toEqual(["i0", "i1", "i4"]);
+    expect(listed(far)).toEqual(["i2", "i3", "i5"]);
+    expect(w.opaque()).toEqual(["source", "far"]);
+    // All but the first of each level, and at most one the rotating check sends down the full path.
+    expect(w.work().batchedMeshes - batched).toBeGreaterThanOrEqual(3);
+    expect(w.work().liveMeshes).toBe(live);
+    verifyLeanPreparation(true);
+    const move = (index: number, z: number) => { instances[index]!.position.z = z; instances[index]!.computeWorldMatrix(true); };
+    const changes = [
+      () => move(1, 50), () => move(2, 3), () => instances[0]!.setEnabled(false), () => { instances[3]!.scaling.x = -1; instances[3]!.computeWorldMatrix(true); },
+      () => { w.camera.position.z = -60; w.camera.getViewMatrix(true); }, () => { w.camera.position.z = -10; w.camera.getViewMatrix(true); },
+      () => source.removeLODLevel(far), () => source.addLODLevel(20, far),
+    ];
+    for (const change of changes) {
+      change();
+      for (let frame = 0; frame < 3; frame++) w.prepare();
+    }
+    expect(listed(source)).toEqual(["i2", "i4"]);
+    for (let frame = 0; frame < SELF_CHECK_STRIDE; frame++) w.prepare();
+    expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0, verifiedPasses: changes.length * 3 + SELF_CHECK_STRIDE });
+  });
+
+  it("lists an instance by its own camera's level after another camera of the frame selected another", () => {
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    const source = w.box("source"), far = w.box("far");
+    far.material = source.material;
+    w.list.length = 0;
+    source.addLODLevel(20, far);
+    const instance = source.createInstance("instance");
+    const other = new FreeCamera("other", new Vector3(0, 0, -100), w.scene);
+    other.getViewMatrix(true);
+    w.list.push(instance);
+    const lists = () => [source, far].map((of) => registered(of, w.scene.getRenderId()));
+    const passes = () => {
+      w.prepare();
+      const frame = (w.scene as unknown as { _frameId: number });
+      // Another view of the same frame selects the level, then the first camera's next pass finds its own memo.
+      frame._frameId--;
+      w.renderer.cameraForLOD = other;
+      w.prepare();
+      expect(lists()).toEqual([0, 1]);
+      frame._frameId--;
+      w.renderer.cameraForLOD = null;
+      w.prepare();
+      expect(w.opaque()).toEqual(["source"]);
+      expect(lists()).toEqual([1, 0]);
+    };
+    passes();
+    verifyLeanPreparation(true);
+    passes();
+    expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0 });
+  });
+
   it("batches a pool's members per level of detail, selecting again only for what moved", async () => {
     const w = world();
     w.engine.getCaps().instancedArrays = true;

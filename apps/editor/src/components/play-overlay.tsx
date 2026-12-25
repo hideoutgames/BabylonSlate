@@ -30,7 +30,9 @@ import type { RenderDiagnostics } from "@haptic/render";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   clampRenderResolution,
+  lockedWorldScale,
   nativeSceneLayerScale,
+  pixelatedUpscaling,
   playFramebufferFollowsContainer,
   playFramebufferSize,
   resolveRenderingQuality,
@@ -1067,18 +1069,19 @@ function PlayOverlayView({
           liveSize: liveSizeRef.current,
         });
       };
-      const resizeIfSized = createCanvasResizeGuard(
-        () => {
-          sessionRef.current?.handle.resize();
+      const holdWhileResizing = {
+        onHoldChange: (holding: boolean) => {
+          sessionRef.current?.handle.scheduler.setResizing(holding);
         },
-        {
-          onHoldChange: (holding) => {
-            sessionRef.current?.handle.scheduler.setResizing(holding);
-          },
-        },
-      );
+      };
+      const resizeIfSized = createCanvasResizeGuard(() => {
+        sessionRef.current?.handle.resize();
+      }, holdWhileResizing);
+      const lockIfSized = createCanvasResizeGuard(() => {
+        if (sessionRef.current) syncFramebuffer(sessionRef.current.handle);
+      }, holdWhileResizing);
       const syncFramebuffer = (sessionHandle: {
-        setSize: (w: number, h: number, nativeLayerScale?: number) => void;
+        setSize: (w: number, h: number, nativeLayerScale?: number, worldScale?: number) => void;
         resize: () => void;
       }) => {
         const container = playOverlayContainer(overlay);
@@ -1089,7 +1092,8 @@ function PlayOverlayView({
         );
         if (framebuffer) {
           sessionHandle.setSize(framebuffer.width, framebuffer.height,
-            nativeSceneLayerScale(runtimeRenderRef.current, framebuffer, container));
+            nativeSceneLayerScale(runtimeRenderRef.current, framebuffer, container),
+            lockedWorldScale(runtimeRenderRef.current, liveSizeRef.current, container, pixelMatchedCamerasRef.current === true));
           return;
         }
         resizeIfSized(canvas);
@@ -1416,12 +1420,11 @@ function PlayOverlayView({
       const resizeObserver = new ResizeObserver(() => {
         layoutPlay();
         syncTransformVisibilityRef.current();
-        // A locked design size keeps its framebuffer; one extended to fill the window, or a Native Resolution Scene
-        // Layers backbuffer, follows it.
-        if (!playFramebufferSize(runtimeRenderRef.current, liveSizeRef.current) ||
-          playFramebufferFollowsContainer(runtimeRenderRef.current, liveSizeRef.current)) {
-          syncFramebuffer(session.handle);
-        }
+        // A locked size keeps its framebuffer, unless what it draws follows the window: a design size extended to fill
+        // it, a Native Resolution Scene Layers backbuffer, or a world drawn no larger than Black Bars show it.
+        const render = runtimeRenderRef.current;
+        if (!playFramebufferSize(render, liveSizeRef.current) || pixelatedUpscaling(render)) syncFramebuffer(session.handle);
+        else if (playFramebufferFollowsContainer(render, liveSizeRef.current)) lockIfSized(canvas);
       });
       resizeObserver.observe(overlay);
       const detachLifecycle = attachLifecyclePause((hidden) => {
@@ -1486,6 +1489,7 @@ function PlayOverlayView({
       disposePresentation = () => {
         window.removeEventListener(ENGINE_SETTINGS_CHANGED_EVENT, onSettings);
         resizeIfSized.dispose();
+        lockIfSized.dispose();
         resizeObserver.disconnect();
         window.clearInterval(movePoll);
         detachLifecycle();

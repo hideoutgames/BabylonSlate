@@ -49,6 +49,7 @@ export { sceneReflectionProbes } from "../reflection-probes";
 export { ResourceCache } from "../resource-cache";
 export { isRevealPending } from "../reveal-pending";
 export { SceneLayerCompositor } from "../scene-layer-compositor";
+export { setDiscardSamples } from "../sample-discard";
 export { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "../scene-layer-hud-fixture";
 export { setSceneOutputScale } from "../scene-output-scale";
 export { setSceneRenderSettings } from "../scene-render-mode";

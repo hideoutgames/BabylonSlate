@@ -23,7 +23,7 @@ import {
   walkMirrorCullsUnshared,
 } from "./mirrors";
 import { ReflectedContent } from "./reflected-content";
-import { setPlanarFootprintCulling } from "./planar-mirror";
+import { PlanarMirrorTarget, setPlanarFootprintCulling, type TargetArea } from "./planar-mirror";
 import { isReflectionCamera } from "./reflection-camera";
 import { updateSceneRenderingSettings } from "./render-settings";
 import { sceneShadowController } from "./shadow-controller";
@@ -66,7 +66,7 @@ function host() {
     target.texture!.format = Constants.TEXTUREFORMAT_RGBA;
     return target;
   });
-  const passes: { target: string; meshes: string[]; eye: Vector3; active: boolean; size: [number, number]; clear: number[]; blend: number[] | null }[][] = [];
+  const passes: { target: string; meshes: string[]; eye: Vector3; active: boolean; size: [number, number]; area: TargetArea | null; clear: number[]; blend: number[] | null }[][] = [];
   vi.spyOn(RenderTargetTexture.prototype, "isReadyForRendering").mockReturnValue(true);
   vi.spyOn(RenderTargetTexture.prototype, "render").mockImplementation(function (this: RenderTargetTexture) {
     const camera = this.activeCamera;
@@ -75,6 +75,7 @@ function host() {
     passes.at(-1)!.push({
       target: this.name, meshes: (this.renderList ?? []).map((mesh) => mesh.name), eye: camera.globalPosition.clone(),
       active: this.getScene()!.activeCamera === camera, size: [width, height], clear: this.clearColor.asArray(),
+      area: this instanceof PlanarMirrorTarget && this.drawnArea ? { ...this.drawnArea } : null,
       // The blend factors in force while the pass draws, when it blends at all.
       blend: engine._alphaState.alphaBlend ? Array.from((engine._alphaState as unknown as { _blendFunctionParameters: number[] })._blendFunctionParameters.slice(0, 4)) : null,
     });
@@ -355,8 +356,14 @@ it("draws and follows only what the surface's footprint can show, widened by a M
   // The whole mirrored frustum would draw it.
   setPlanarFootprintCulling(scene, false);
   expect(reflected()).toEqual(expect.arrayContaining(["box", "side"]));
+  expect(passes.at(-1)![0]!.area).toBeNull();
   setPlanarFootprintCulling(scene, true);
   expect(reflected()).toEqual(["box"]);
+  // Nor does it shade more of its target than that: a rectangle inside it.
+  const cropped = passes.at(-1)![0]!;
+  expect(cropped.area!.x).toBeGreaterThan(0);
+  expect(cropped.area!.width).toBeGreaterThan(0);
+  expect(cropped.area!.x + cropped.area!.width).toBeLessThan(cropped.size[0]);
   // An Offset of 0.15 texture units samples 0.3 of the view's half-width further out: the side box can show.
   const doc = createDefaultMaterialDocument("offset");
   doc.shadingModel = "unlit";
@@ -369,6 +376,7 @@ it("draws and follows only what the surface's footprint can show, widened by a M
   expect(await compiled.ready).toEqual([]);
   surface.material = compiled.material;
   expect(reflected()).toEqual(expect.arrayContaining(["box", "side"]));
+  expect(passes.at(-1)![0]!.area!.width).toBeGreaterThan(cropped.area!.width);
   compiled.dispose();
 });
 

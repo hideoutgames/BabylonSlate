@@ -25,6 +25,7 @@ import { applyMaterialBounds } from "./material-bounds";
 import { joinPooledPrimitiveGroup } from "./pooled-primitive-visual";
 import { noteRenderChange, openRenderChangeReader, RenderChange } from "./render-change-journal";
 import { RETAINED_CULL_MIN_MESHES, RetainedFrustumCull, verifyRetainedFrustumCull, type RetainedFrustumCullWork } from "./retained-frustum-cull";
+import { boundsInNumbers } from "./world-bounds";
 import { skinnedRig, skinnedStrip } from "./skinned-test-fixtures";
 import { hideUntilReady, noteRevealProbe } from "./reveal-pending";
 
@@ -186,8 +187,10 @@ describe("the retained frustum cull", () => {
     // The waiting frames were culled mesh by mesh, never by Babylon's loop.
     expect(work()).toMatchObject({ retainedFrames: released, stockFrames: before.stockFrames });
     expect(work().directFrames).toBeGreaterThanOrEqual(8);
+    expect(boundsInNumbers(scene)).toBe(true);
     for (let step = 0; step < 12; step++) await frame();
-    // The look after the wait found it calm: kept again.
+    // The look after the wait found it calm: kept again, and each mover's bounds are Babylon's own.
+    expect(boundsInNumbers(scene)).toBe(false);
     expect(work().retainedFrames).toBe(released + 12);
     expect(work().busyReleases).toBe(before.busyReleases + 1);
   });

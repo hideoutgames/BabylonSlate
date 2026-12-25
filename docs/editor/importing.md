@@ -139,7 +139,7 @@ Albedo, Normal and Particle textures are compressed to GPU formats in the backgr
 | Downsample | Store the texture at Full, 1/2, 1/4, 1/8 or 1/16 size. |
 | Compression Quality | Effort of the GPU compression, from 0 (fastest) to 3 (best); 1 by default. Shown for compressed usages only. |
 
-Textures still waiting when you close a project are compressed soon after you open it again. While [source control](../projects/source-control.md) is on they wait for **Retry Encoding** instead, so opening a project changes no shared files.
+Textures still waiting when you close a project are compressed soon after you open it again. With [source control](../projects/source-control.md) on, their files then show as changes to commit. A texture someone else has locked waits.
 
 The **Compression** section shows the current state. If compression fails, the Inspector shows the error and **Retry Encoding**. **Project Settings > Textures > Failed Encodes > Retry Encoding** retries every failed texture at once.
 

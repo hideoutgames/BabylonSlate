@@ -563,18 +563,6 @@ export function memberLevelMesh(member: InstancedMesh, view: AutoLodView, fresh 
   return (kept ?? selectMember(bindingOf(member)!, member, view)).drawn;
 }
 
-/**
- * Has `member` register in `drawn`'s batch at its next activation, as `InstancedMesh.getLOD` does. Babylon 9.40 keeps
- * the level each camera selected for the rest of the frame, but registers an instance through the last one any camera
- * did: a view's second pass after a mirror's would draw it in the mirror's batch. So another level drops what is kept.
- */
-export function drawMemberThrough(member: InstancedMesh, drawn: AbstractMesh): void {
-  const mesh = member as unknown as { _currentLOD: AbstractMesh; _internalAbstractMeshDataInfo: { _currentLOD: Map<Camera, unknown> } };
-  if (mesh._currentLOD === drawn) return;
-  mesh._currentLOD = drawn;
-  mesh._internalAbstractMeshDataInfo._currentLOD.clear();
-}
-
 const autoLodSelectors = new WeakSet<object>();
 
 /**
@@ -599,7 +587,7 @@ function lodsFor(scene: Scene): SceneLods {
       const source = state.masters.get(mesh.sourceMesh);
       if (!source) return mesh.getLOD(camera);
       const drawn = selectMember(source, mesh, autoLodView(camera)).drawn;
-      drawMemberThrough(mesh, drawn);
+      (mesh as unknown as { _currentLOD: AbstractMesh })._currentLOD = drawn;
       return drawn;
     }
     if (!binding) return mesh.getLOD(camera);

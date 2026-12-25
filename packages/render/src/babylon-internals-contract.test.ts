@@ -483,9 +483,9 @@ const INVENTORY: Record<string, Row[]> = {
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
   "model-lod.ts": [
-    // The levels each camera selected this frame, dropped when an instance draws through another.
-    referenced("InstancedMesh", "_currentLOD"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"),
-    field("AbstractMeshDataInfo", "_currentLOD", "map"), field("TransformNode", "_worldMatrix"),
+    referenced("InstancedMesh", "_currentLOD"), field("TransformNode", "_worldMatrix"),
+    patched("ObjectRenderer", "_prepareRenderingManager", "an instance registers by its own camera's level when another camera of the frame selected another",
+      ["mesh._currentLOD = meshToRender"]),
   ],
   "multisample-present.ts": [
     referenced("Engine", "_gl"), field("Engine", "_currentFramebuffer", "null"), field("FrameGraphTask", "_frameGraph", "object"),
@@ -605,6 +605,9 @@ const INVENTORY: Record<string, Row[]> = {
     method("Geometry", "_releaseVertexArrayObject"), method("SubMesh", "_removeDrawWrapper"), field("BaseTexture", "_texture", "null"),
     field("DrawWrapper", "_wasPreviouslyReady", "boolean"),
   ],
+  "render-target-depth.ts": [
+    referenced("RenderTargetWrapper", "_generateDepthBuffer"), field("Engine", "_currentRenderTarget", "null"), referenced("Engine", "_gl"),
+  ],
   "render-target-resource-cost.ts": [
     referenced("WebGLHardwareTexture", "_MSAARenderBuffers"), referenced("WebGLRenderTargetWrapper", "_depthStencilBuffer"),
     referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("InternalTexture", "_hardwareTexture"),
@@ -616,6 +619,7 @@ const INVENTORY: Record<string, Row[]> = {
   "resource-cache.ts": [field("InternalTexture", "_references", "number"), field("InternalTexture", "_source", "number")],
   "sample-discard.ts": [
     referenced("WebGLRenderTargetWrapper", "_MSAAFramebuffer"), referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("Engine", "_gl"),
+    field("Engine", "_currentRenderTarget", "null"),
   ],
   // A sphere's world radius comes from here alone; the patch only raises it.
   "scaled-sphere-bounds.ts": [method("BoundingSphere", "_update", 1), field("BoundingSphere", "radiusWorld", "number")],

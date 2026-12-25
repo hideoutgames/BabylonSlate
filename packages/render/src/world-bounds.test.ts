@@ -10,7 +10,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { openRenderChangeReader } from "./render-change-journal";
 import { coverScaledMeshesWithSpheres } from "./scaled-sphere-bounds";
-import { isInPlanes, worldBounds } from "./world-bounds";
+import { isInPlanes, pointBounds, setBoundsInNumbers, worldBounds } from "./world-bounds";
 
 let engine: NullEngine;
 let scene: Scene;
@@ -20,6 +20,7 @@ beforeEach(() => {
   // A Scene's first journal reader has every write of a bounding box heard.
   openRenderChangeReader(scene);
   coverScaledMeshesWithSpheres();
+  setBoundsInNumbers(scene, true);
 });
 afterEach(() => {
   scene.dispose();
@@ -62,10 +63,21 @@ describe("worldBounds", () => {
         const numbers = kept(mesh);
         expect(due(mesh)).toBe(true);
         expect(numbers).toEqual(stock(mesh));
-        // Once brought up to date, the numbers are its bounding info's.
-        expect(kept(mesh)).toEqual(numbers);
+        // Brought up to date, its bounding info answers for it.
+        expect(worldBounds(mesh)).toBeNull();
       }
     }
+  });
+
+  it("answers for no mesh of a Scene whose view keeps its own copies", () => {
+    const box = MeshBuilder.CreateBox("box", { size: 1 }, scene);
+    box.position.x = 5;
+    box.computeWorldMatrix(true);
+    setBoundsInNumbers(scene, false);
+    expect(worldBounds(box)).toBeNull();
+    expect(due(box)).toBe(true);
+    setBoundsInNumbers(scene, true);
+    expect(kept(box).slice(0, 3)).toEqual([4.5, -0.5, -0.5]);
   });
 
   it("follows local bounds rewritten or replaced while the update is due", () => {
@@ -102,6 +114,31 @@ describe("worldBounds", () => {
     const own = moved("own");
     own._updateBoundingInfo = () => own;
     expect(worldBounds(own)).toBeNull();
+  });
+});
+
+describe("pointBounds", () => {
+  it("is where a moved root stands, and null once it is up to date, has geometry, or has bounds of its own", () => {
+    const parent = new TransformNode("parent", scene), root = new Mesh("root", scene);
+    root.parent = parent;
+    parent.position.set(3, 4, 5);
+    root.position.x = 2;
+    const point = () => { const m = pointBounds(root); return m && [m[12], m[13], m[14]]; };
+    root.computeWorldMatrix(true);
+    // Before anything read its bounds, and after.
+    expect(point()).toEqual([5, 4, 5]);
+    expect(stock(root).slice(0, 6)).toEqual([5, 4, 5, 5, 4, 5]);
+    expect(point()).toBeNull();
+    parent.position.x = 10;
+    root.computeWorldMatrix(true);
+    expect(point()).toEqual([12, 4, 5]);
+    root.setBoundingInfo(new BoundingInfo(new Vector3(-1, 0, 0), new Vector3(1, 0, 0)));
+    expect(point()).toBeNull();
+    const box = MeshBuilder.CreateBox("box", {}, scene);
+    box.position.x = 1;
+    box.computeWorldMatrix(true);
+    expect(pointBounds(box)).toBeNull();
+    expect(pointBounds(box.createInstance("instance"))).toBeNull();
   });
 });
 

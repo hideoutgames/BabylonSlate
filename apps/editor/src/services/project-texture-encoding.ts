@@ -66,6 +66,8 @@ export interface TextureEncodingHost {
   /** Registry mounts still scanning. */
   registryMounts(): ReadonlySet<{ session: number; promise: Promise<AssetRegistry> }>;
   plugins(): readonly PluginDescriptor[];
+  /** Why the file at a path must not be written now (someone else's lock), or null. */
+  writeRefusal(path: string): string | null;
   emitRegistryChange(): void;
   pushDiagnostic(line: string): void;
 }
@@ -408,13 +410,13 @@ export class ProjectTextureEncoding {
   /**
    * The project just opened: soon, encodes the Textures an earlier session
    * left pending, behind anything asked for meanwhile. A failed one waits for
-   * Retry Encoding. Nothing pending writes nothing. Under source control they
-   * stay pending, as nothing there changes a shared Texture unasked. Close
+   * Retry Encoding. Nothing pending writes nothing. Under source control too:
+   * they have no encode yet, unlike what the alignment pass leaves alone there
+   * (`alignmentMayWrite`); one someone else has locked stays pending. Close
    * Project, another load and `dispose` end it.
    */
   resumePending(): void {
     this.resuming?.abort();
-    if (this.sourceControlEnabled) return;
     const controller = this.resuming = new AbortController();
     const { signal } = controller;
     const timer = setTimeout(() => {
@@ -430,10 +432,10 @@ export class ProjectTextureEncoding {
     // A Texture whose source cannot be read is marked failed, so the pass is a write like any other.
     while (!signal.aborted) {
       await host.writeAdmission.whenUnlocked();
-      if (signal.aborted || this.sourceControlEnabled) return;
+      if (signal.aborted) return;
       try {
         await this.trackTextureStateWrite(host.writeAdmission.run(async () => {
-          await host.encodeRegistry()?.requeueUncompressedTextures({ signal, skip: (path) => isPluginDocumentReadOnly(host.plugins(), path) });
+          await host.encodeRegistry()?.requeueUncompressedTextures({ signal, skip: (path) => isPluginDocumentReadOnly(host.plugins(), path) || host.writeRefusal(path) !== null });
         }));
         return;
       } catch (error) {
