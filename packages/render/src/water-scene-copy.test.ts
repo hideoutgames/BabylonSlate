@@ -336,7 +336,7 @@ it("resolves a multisampled view's depth again after the water, for the outlines
 it("resolves the depth after the water for a seeded geometry pass too, unless gpudebug blendeddepth is off", async () => {
   const { engine, scene, camera } = host();
   engine.getCaps().maxMSAASamples = 4;
-  Object.assign(engine.getCaps(), { textureFloatRender: true, textureHalfFloatRender: true, drawBuffersExtension: true });
+  Object.assign(engine.getCaps(), { textureFloatRender: true, texelFetch: true, maxDrawBuffers: 4, drawBuffersExtension: true, depthTextureExtension: true });
   allowSceneScreenShadows(scene, () => false);
   updateSceneRenderingSettings(scene, { effects: { ...DEFAULT_RENDER_EFFECTS, ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true } } });
   lake(scene);
