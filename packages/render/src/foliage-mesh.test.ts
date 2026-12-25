@@ -8,13 +8,13 @@ import { installAssetBytes, normalizeModelPayload } from "@haptic/assets";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { createTestEngine } from "./test-support/test-engine";
 import { fragmentCanDiscard, preprocessedFragment } from "./test-support/preprocessed-glsl";
-import { encodeTranslatedTetrahedronGlb, encodeTriangleGlb } from "./glb-test-fixtures";
+import { encodeTranslatedTetrahedronGlb, encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
 import { createFoliageMesh, foliagePreparation, foliageSourceFingerprint, refreshFoliageMaterials } from "./foliage-mesh";
 import { glbContainerLoadCount } from "./glb-anim";
 import { keepsDrawingOutsideView } from "./play-view-culling";
 import type { ModelLodSet } from "./model-lod";
 /** The levels of detail a Model's cache hands foliage, when a test replaces them (generation is the Model cache's own work). */
-const lodOverride = vi.hoisted(() => ({ current: null as null | (() => Promise<ModelLodSet | null>) }));
+const lodOverride = vi.hoisted(() => ({ current: null as null | ((shared?: boolean) => Promise<ModelLodSet | null>) }));
 vi.mock("./glb-anim", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./glb-anim")>();
   return {
@@ -221,6 +221,33 @@ it("distance-culls, shadow-culls and fades Play's foliage cells from the frame's
   expect(readiness).toEqual([]);
 });
 
+it("culls and fades foliage from where it stands once its actor is placed or moved, under a camera that stands still", async () => {
+  // What a user sees: distant foliage drawn whole, without its fade, until the camera moved or a setting changed.
+  const { scene, root, near, mid, far, casts, fade } = await meadow(false);
+  scene.render();
+  // Placed 45 m further off: at Low quality the near cell stands in the fade band, past its shadows, the others past the cull.
+  root.position.x = 4500;
+  scene.render();
+  expect([near, mid, far].map((cell) => cell.isEnabled())).toEqual([true, false, false]);
+  expect([near, mid, far].map(casts)).toEqual([false, false, false]);
+  expect(fade(near)).toEqual([4500, 6000]);
+  // What the foliage is attached to moves it as well: back to where it was made.
+  const carrier = new Mesh("carrier", scene);
+  root.parent = carrier;
+  carrier.position.x = -4500;
+  scene.render();
+  expect([near, mid, far].map((cell) => cell.isEnabled())).toEqual([true, true, false]);
+  expect(casts(near)).toBe(true);
+  expect(fade(near)).toEqual([0, 0]);
+  // Standing still again, its cells are not considered each frame.
+  scene.render();
+  const bounds = vi.spyOn(near, "computeWorldMatrix");
+  mid.setEnabled(false);
+  scene.render();
+  expect(mid.isEnabled(false)).toBe(false);
+  expect(bounds).not.toHaveBeenCalledWith(true);
+});
+
 it("applies new distances to Play's existing cells in the next frame", async () => {
   const { applyFoliageDistances } = await import("./foliage-mesh");
   const { scene, root, near, mid, far, casts, fade } = await meadow(false);
@@ -339,7 +366,7 @@ it("swaps pre-built per-cell LOD geometries while sharing thin-instance matrix b
   attachFoliageLodSet(scene, {
     levelsFor: () => [{
       data: {
-        coverage: 0.25,
+        coverage: 0.01,
         indices: new Uint16Array([0, 1, 2]),
         subMeshes: [{ materialIndex: 0, verticesStart: 0, verticesCount: 3, indexStart: 0, indexCount: 3 }],
         triangles: 1,
@@ -349,7 +376,7 @@ it("swaps pre-built per-cell LOD geometries while sharing thin-instance matrix b
     dispose: () => {},
   });
 
-  // Near cell stays on LOD0; mid cell (dist ~50 m >= 45 m * 1.05) switches to LOD1 sharing VB + world3.
+  // The near plant spans a third of the view and stays on LOD0; the one at 50 m, 3% of it, switches to LOD1 sharing VB + world3.
   expect(near.geometry!.id).not.toContain(":lod1");
   expect(mid.geometry).not.toBe(midLod0Geometry);
   expect(mid.geometry!.id).toContain(":lod1");
@@ -365,39 +392,82 @@ it("swaps pre-built per-cell LOD geometries while sharing thin-instance matrix b
   expect(mid.geometry).toBe(midLod0Geometry);
 });
 
-it("changes a Model that never culls to its level of detail as far away as one with the default Cull Distance", async () => {
+it("draws each cell at the level its nearest and largest plant needs by its size on screen, whatever the Cull Distance", async () => {
   const { FreeCamera } = await import("@babylonjs/core/Cameras/freeCamera");
   const { RENDER_QUALITY_PROFILES } = await import("@haptic/core");
   const { updateSceneRenderingSettings } = await import("./render-settings");
-  const { attachFoliageLodSet } = await import("./foliage-mesh");
+  const { attachFoliageLodSet, updateFoliageDistances } = await import("./foliage-mesh");
   const { engine, scene } = createTestEngine();
   disposers.push(() => { scene.dispose(); engine.dispose(); });
-  scene.activeCamera = new FreeCamera("cam", new Vector3(0, 200, 0), scene);
-  updateSceneRenderingSettings(scene, {
-    quality: { ...RENDER_QUALITY_PROFILES.medium, geometry: { ...RENDER_QUALITY_PROFILES.medium.geometry, lodDistanceScale: 1, autoLod: true } },
+  const camera = new FreeCamera("cam", Vector3.Zero(), scene);
+  scene.activeCamera = camera;
+  const quality = (lodDistanceScale: number) => updateSceneRenderingSettings(scene, {
+    quality: { ...RENDER_QUALITY_PROFILES.medium, geometry: { ...RENDER_QUALITY_PROFILES.medium.geometry, lodDistanceScale, autoLod: true } },
   });
-  // Plants 2 m, 40 m and 100 m away; at the default 120 m Cull Distance the level of detail starts past 54 m.
-  const reduced = async (cullDistance: number) => {
-    const root = createFoliageMesh(scene, `grove-${cullDistance}`, {
+  quality(1);
+  /** Two levels: below 5% and below 2.5% of the view height, a triangle of 71 units' radius at about 33 and 67 m. */
+  const levels = [0.05, 0.025].map((size) => ({
+    data: {
+      coverage: (Math.PI / 4) * size * size, indices: new Uint16Array([0, 1, 2]), triangles: 1,
+      subMeshes: [{ materialIndex: 0, verticesStart: 0, verticesCount: 3, indexStart: 0, indexCount: 3 }],
+    },
+  }));
+  const grove = async (cullDistance: number, plants: Array<[x: number, scale: number]>) => {
+    const root = createFoliageMesh(scene, "grove", {
       batches: [{
         modelGuid: "tree", materialGuid: null, cullDistance, fadeRange: 0, shadowDistance: 0,
-        transforms: packFoliageTransforms([0, 4000, 10_000].map((x) => ({ ...identitySerializedTransform(), position: [x, 0, 0] as [number, number, number] }))),
+        transforms: packFoliageTransforms(plants.map(([x, scale]) => ({ position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [scale, scale, scale] }))),
       }],
     }, { modelSources: new Map([["tree", installAssetBytes(encodeTriangleGlb(), "model/gltf-binary")]]) });
     await foliagePreparation(root);
-    attachFoliageLodSet(scene, {
-      levelsFor: () => [{
-        data: { coverage: 0.25, indices: new Uint16Array([0, 1, 2]), subMeshes: [{ materialIndex: 0, verticesStart: 0, verticesCount: 3, indexStart: 0, indexCount: 3 }], triangles: 1 },
-      }],
-      indexBytes: 6,
-      dispose: () => {},
-    });
-    return root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances)
-      .sort((a, b) => a.getBoundingInfo().boundingSphere.centerWorld.x - b.getBoundingInfo().boundingSphere.centerWorld.x)
-      .map((cell) => cell.geometry!.id.endsWith(":lod1"));
+    attachFoliageLodSet(scene, { levelsFor: () => levels, indexBytes: 6, dispose: () => {} });
+    const cells = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances)
+      .sort((a, b) => a.getBoundingInfo().boundingSphere.centerWorld.x - b.getBoundingInfo().boundingSphere.centerWorld.x);
+    return () => cells.map((cell) => Number(/:lod(\d)$/.exec(cell.geometry!.id)?.[1] ?? 0));
   };
-  expect(await reduced(12_000)).toEqual([false, false, true]);
-  expect(await reduced(0)).toEqual([false, false, true]);
+  const plants: Array<[number, number]> = [[1000, 1], [5000, 1], [10_000, 1]];
+  const near = await grove(12_000, plants), endless = await grove(0, plants);
+  expect(near()).toEqual([0, 1, 2]);
+  expect(endless()).toEqual([0, 1, 2]);
+  // Twice as large, a plant keeps each level twice as far; one of them, or a nearer one, decides for its cell.
+  expect((await grove(0, [[1000, 2], [5000, 2], [10_000, 2]]))()).toEqual([0, 0, 1]);
+  expect((await grove(0, [[9700, 1], [12_700, 2]]))()).toEqual([1]);
+
+  // The camera stands: half the field of view doubles what it sees, and so does a tier twice as detailed.
+  const wide = camera.fov;
+  camera.fov = 2 * Math.atan(Math.tan(wide / 2) / 2);
+  updateFoliageDistances(scene);
+  expect(near()).toEqual([0, 0, 1]);
+  camera.fov = wide;
+  quality(2);
+  updateFoliageDistances(scene);
+  expect(near()).toEqual([0, 0, 1]);
+  quality(1);
+
+  // Around the first threshold of the plant at 5,000 units, a level holds until its size is a tenth past it.
+  const levelAt = (distance: number) => {
+    camera.position.x = 5000 - distance;
+    camera.getViewMatrix(true);
+    updateFoliageDistances(scene);
+    return near()[1];
+  };
+  expect([3000, 3500, 3900, 3500, 3200, 2800, 3200, 3500].map(levelAt)).toEqual([0, 0, 1, 1, 1, 0, 0, 0]);
+});
+
+it("shares the levels of a light Model among many plants, and never asks for them for a few", async () => {
+  const asked: Array<boolean | undefined> = [];
+  lodOverride.current = async (shared) => { asked.push(shared); return null; };
+  const { engine, scene } = createTestEngine();
+  disposers.push(() => { scene.dispose(); engine.dispose(); });
+  // 528 triangles: 62 plants draw 32,736, and 63 draw 33,264.
+  const assets = { modelSources: new Map([["tree", installAssetBytes(encodeUvSphereGlb(11, 24), "model/gltf-binary")]]) };
+  const grove = (plants: number) => createFoliageMesh(scene, "grove", {
+    batches: [{ modelGuid: "tree", transforms: packFoliageTransforms(Array.from({ length: plants }, (_, index) => ({ ...identitySerializedTransform(), position: [index * 100, 0, 0] as [number, number, number] }))) }],
+  }, assets);
+  await foliagePreparation(grove(62));
+  expect(asked).toEqual([undefined]);
+  await foliagePreparation(grove(63));
+  expect(asked).toEqual([undefined, undefined, true]);
 });
 
 it("draws every cell of a primitive and of each level of detail from one index buffer, until the last cell goes", async () => {
@@ -414,7 +484,7 @@ it("draws every cell of a primitive and of each level of detail from one index b
   });
   // An indexed primitive: four vertices, four triangles.
   const assets = { modelSources: new Map([["tree", installAssetBytes(encodeTranslatedTetrahedronGlb([0, 0, 0]), "model/gltf-binary")]]) };
-  // Three 32 m cells; with a 200 m Cull Distance the two far ones (past 94.5 m) draw the level of detail.
+  // Three 32 m cells: in the two far ones a plant is too small on screen for full detail.
   const grove = () => createFoliageMesh(scene, "grove", {
     batches: [{
       modelGuid: "tree", materialGuid: null, cullDistance: 20_000, fadeRange: 0, shadowDistance: 20_000,
@@ -434,7 +504,7 @@ it("draws every cell of a primitive and of each level of detail from one index b
   const indices = new Uint16Array([0, 1, 2]);
   attachFoliageLodSet(scene, {
     levelsFor: () => [{
-      data: { coverage: 0.25, indices, subMeshes: [{ materialIndex: 0, verticesStart: 0, verticesCount: 3, indexStart: 0, indexCount: 3 }], triangles: 1 },
+      data: { coverage: 0.01, indices, subMeshes: [{ materialIndex: 0, verticesStart: 0, verticesCount: 3, indexStart: 0, indexCount: 3 }], triangles: 1 },
     }],
     indexBytes: 6,
     dispose: () => {},

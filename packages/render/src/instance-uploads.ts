@@ -23,7 +23,7 @@ import { framePoses, heldWorldMatrix } from "./settled-poses";
  * change journal names the matrices that changed (`RenderChange.Transform`, which the frame's mesh loop notes as it
  * recomputes them), so a batch none of whose members it named, drawn for the same camera, compares its list alone, each
  * entry a pointer: asking ten thousand instances for their matrices, twice a frame, cost more than anything else a still
- * batch did. A batch it named compares every matrix's `updateFlag`, as one holding a class of its own does, and each draw
+ * batch did. A named instance marks its source's batch and those of its source's levels of detail. A batch it named compares every matrix's `updateFlag`, as one holding a class of its own does, and each draw
  * asks one instance in `CHECK_STRIDE` whatever the journal says (`instanceUploadHeals`, which must stay 0). A
  * view-dependent order (`Mesh.INSTANCEDMESH_SORT_TRANSPARENT`) or previous-world rows always upload. The record is
  * replaced at every upload, and dropped by one it did not fill (a manual or frozen batch's), so it always says what the
@@ -82,11 +82,14 @@ export function instanceUploadHeals(): number {
   return heals;
 }
 
-/** One Scene's moved instances: marks the record of the batch each draws in. */
+/** The source whose instances `mesh` draws: itself, or, for a level of detail, the source it is a level of. */
+const sourceOf = (mesh: AbstractMesh): AbstractMesh => (mesh as unknown as { _masterMesh?: AbstractMesh | null })._masterMesh ?? mesh;
+
+/** One Scene's moved instances: marks the records of the batches each may draw in, its source's and its source's levels'. */
 class MovedInstances {
   /** Moves on when the reader fell behind: every record compares its matrices again. */
   epoch = 0;
-  private readonly bySource = new WeakMap<AbstractMesh, Rows>();
+  private readonly bySource = new WeakMap<AbstractMesh, Set<Rows>>();
   private readonly reader: RenderChangeReader;
 
   constructor(scene: Scene) {
@@ -96,16 +99,23 @@ class MovedInstances {
   }
 
   private readonly visit = (node: Node): void => {
-    const record = this.bySource.get(node instanceof InstancedMesh ? node.sourceMesh : node as AbstractMesh);
-    if (record) record.moved = true;
+    const records = this.bySource.get(node instanceof InstancedMesh ? node.sourceMesh : node as AbstractMesh);
+    if (records) for (const record of records) record.moved = true;
   };
 
   drain(): void {
     if (this.reader.pending() && !this.reader.drain(this.visit)) this.epoch += 1;
   }
 
-  follow(source: AbstractMesh, record: Rows): void {
-    this.bySource.set(source, record);
+  follow(mesh: AbstractMesh, record: Rows): void {
+    const source = sourceOf(mesh), records = this.bySource.get(source);
+    if (records) records.add(record);
+    else this.bySource.set(source, new Set([record]));
+  }
+
+  /** The rows of `mesh`'s batch came from elsewhere: its record is no more. */
+  forget(mesh: AbstractMesh, record: Rows): void {
+    this.bySource.get(sourceOf(mesh))?.delete(record);
   }
 }
 const movedInstances = new WeakMap<Scene, MovedInstances>();
@@ -176,7 +186,7 @@ export const instanceUploads = {
       scene.needsPreviousWorldMatrices || Mesh.INSTANCEDMESH_SORT_TRANSPARENT) return -1;
     const listed = instances ?? NO_INSTANCES, offset = scene.floatingOriginOffset, poses = framePoses(scene);
     // A restless member is asked: it may turn to this pass's camera.
-    const held = poses !== null && !poses.restlessBatches.has(mesh);
+    const held = poses !== null && !poses.restlessBatches.has(sourceOf(mesh));
     if (holds(record, mesh, listed, renderSelf, scene, offset, held)) return listed.length + (renderSelf ? 1 : 0);
     return held ? refill(mesh, storage as InstanceStorage, listed, renderSelf, offset) : -1;
   },
@@ -186,11 +196,12 @@ export const instanceUploads = {
    * came from elsewhere (a manual or frozen batch), which leaves nothing recorded.
    */
   uploaded(mesh: AbstractMesh, storage: object, instances: readonly AbstractMesh[] | null | undefined, renderSelf: boolean, filled: boolean): void {
+    let record = rows.get(storage);
     if (!filled) {
       rows.delete(storage);
+      if (record) movedInstances.get(mesh.getScene())?.forget(mesh, record);
       return;
     }
-    let record = rows.get(storage);
     if (!record) {
       record = { moved: false, followed: false, epoch: 0, phase: 0, camera: null, buffer: null, renderSelf: false, selfFlag: 0, instances: [], flags: [], x: 0, y: 0, z: 0 };
       rows.set(storage, record);

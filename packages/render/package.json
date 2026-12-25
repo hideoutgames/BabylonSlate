@@ -6,6 +6,7 @@
   "sideEffects": [
     "./src/alpha-to-coverage.ts",
     "./src/babylon-registrations.ts",
+    "./src/bloom-blur-task.ts",
     "./src/color-encoding-block.ts",
     "./src/decal-projection-block.ts",
     "./src/display-color-task.ts",

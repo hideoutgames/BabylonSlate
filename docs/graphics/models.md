@@ -63,9 +63,10 @@ To play clips in a game, use an [Animation Graph](../assets/animation-graph.md) 
 Haptic simplifies eligible meshes when a model loads and switches to simpler versions as the model gets smaller on screen.
 
 - Turn it on or off per Model with **Auto LOD** under **Level of Detail** in the Model's editor. It is on by default.
-- The **Sphere** shape of a [Mesh](../components/mesh.md) component gets simpler levels the same way.
-- Eligible meshes have at least 1024 triangles. Each mesh gets up to three simpler levels.
-- Levels take over when the model's bounds shrink below 1/2, 1/4 and 1/8 of the view height. **LOD Distance Scale** moves these switch points.
+- The shapes of a [Mesh](../components/mesh.md) component get simpler levels the same way.
+- A mesh of at least 1024 triangles always gets simpler levels. A lighter one, down to 32 triangles, gets them when many copies draw together: [foliage](../components/foliage.md) of one Model, or placed copies with the same Material, that add up to about 33,000 triangles.
+- Levels take over when the model's bounds shrink below 1/2, 1/4, 1/8, 1/16 and about 1/29, 1/57 and 1/114 of the view height. A mesh skips a level that would save too little, and one that bends (a Skeleton or morph targets) stops at 1/8. **LOD Distance Scale** moves these switch points.
+- Up close, a model always draws as it was imported.
 
 Settings for every model are in the **Geometry** group of **Engine Settings > Scalability**, for this device:
 
@@ -78,7 +79,8 @@ Higher LOD Distance Scale values keep full detail farther away (range 0.25 to 4)
 
 Limits:
 
-- LOD reduces triangles, not draw calls.
+- LOD reduces triangles, not draw calls. Copies that share a draw split into one for each level they show.
+- Shapes with nothing to spare, such as a Cube, draw at full detail at any distance.
 - Levels switch without a cross-fade.
 - Model previews and thumbnails always use full detail.
 - Meshes that the file stores without normals draw at full detail.

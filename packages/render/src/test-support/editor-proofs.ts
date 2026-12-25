@@ -26,6 +26,7 @@ export { GlSignatureRecorder, installGlSignature } from "../gpu-frame-probe";
 export { HapticLightingBlock, setHapticLightLoopProof } from "../haptic-lighting-block";
 export { setHapticLightCulling } from "../haptic-lights";
 export { instanceParameterOf, prepareInstanceParameters, setMeshInstanceParameters } from "../instance-parameters";
+export { createFoliageMesh, foliagePreparation } from "../foliage-mesh";
 export { sceneInstancePool, setSceneInstancing } from "../instance-pool";
 export { isForwardLightExcluded, setAuthoredLightEnabled } from "../light-policy";
 export { add2DLight, add2DOccluder } from "../lights-2d";

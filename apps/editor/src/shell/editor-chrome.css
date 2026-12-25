@@ -62,47 +62,141 @@
   gap: 0.25rem;
 }
 
-/* The Play bar: standard buttons side by side. Play and Stop have fills of their own. */
-.editor-play-island {
+/* Breakpoint stepping is its own group of standard buttons, set apart from the session's Resume and Stop. */
+.editor-debug-island {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-/* Breakpoint stepping is its own group, set apart from the session's Resume and Stop. */
-.editor-debug-island {
   margin-inline-end: 0.5rem;
 }
 
-.chrome-play-button {
-  background: var(--play);
-  color: var(--play-foreground);
+/* Play and Debug as one control of separate buttons, in two layers. The panel (`::before`, shared with the viewport's
+ * 2D / 3D switch as `toolbar-segmented` in globals.css) lies beneath and holds the quiet parts: Debug, and a running
+ * session's Pause, input toggle and pickers. The filled buttons (Play, Resume, Stop) lie over it at the control's full
+ * height. A filled button at the start covers the panel's start, so the panel comes out from under its right side. */
+.editor-play-island {
+  --play-bar-height: var(--chrome-row, 28px);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  height: var(--play-bar-height);
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 2px;
 }
 
-.chrome-play-button:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--play) 90%, var(--play-foreground));
+.editor-play-island::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
 }
 
-.chrome-play-button:disabled {
-  opacity: 0.5;
+/* The panel starts hidden under the filled button's middle, clear of its rounded corners. */
+.editor-play-island:has(> :is(.chrome-play-button, .chrome-stop-button):first-child)::before {
+  inset-inline-start: 16px;
 }
 
-.chrome-stop-button {
-  background: var(--stop);
-  color: var(--stop-foreground);
+.editor-play-island button {
+  position: relative;
+  min-height: 0;
+  gap: 4px;
+  padding-block: 0;
+  border-color: transparent;
+  background-clip: border-box;
 }
 
-.chrome-stop-button:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--stop) 90%, var(--stop-foreground));
+.editor-play-island .chrome-icon-button {
+  padding-inline: 0;
 }
 
-.chrome-stop-button:disabled {
+.editor-play-island button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.editor-play-island button .chrome-menu-caret {
+  width: 12px;
+  height: 12px;
   opacity: 0.6;
 }
 
-/* Edit input takes over the viewport, so the input toggle reads as engaged. */
-.chrome-simulation-input[data-input-mode="edit"] {
-  background: color-mix(in oklch, var(--foreground) 14%, transparent);
+/* Quiet parts, on the panel. Debug is quieter still, as the lesser half of Play. */
+.editor-play-island button:not(.chrome-play-button, .chrome-stop-button) {
+  background: transparent;
+}
+
+.editor-play-island button:not(.chrome-play-button, .chrome-stop-button, .chrome-subordinate-button) {
+  color: var(--foreground);
+}
+
+@media (hover: hover) {
+  .editor-play-island button:not(.chrome-play-button, .chrome-stop-button):hover:not(:disabled) {
+    background: color-mix(in oklch, var(--foreground) 8%, transparent);
+    color: var(--foreground);
+  }
+}
+
+.editor-play-island button:not(.chrome-play-button, .chrome-stop-button)[aria-expanded="true"]:not(:disabled) {
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+}
+
+.editor-play-island button:not(.chrome-play-button, .chrome-stop-button):active:not(:disabled) {
+  background: color-mix(in oklch, var(--foreground) 12%, transparent);
+}
+
+/* Filled buttons, over the panel. */
+.editor-play-island .chrome-play-button {
+  --filled: var(--play);
+  --filled-foreground: var(--play-foreground);
+}
+
+.editor-play-island .chrome-stop-button {
+  --filled: var(--stop);
+  --filled-foreground: var(--stop-foreground);
+}
+
+.editor-play-island button:is(.chrome-play-button, .chrome-stop-button) {
+  z-index: 1;
+  height: var(--play-bar-height);
+  border-radius: 8px;
+  background: var(--filled);
+  color: var(--filled-foreground);
+}
+
+.editor-play-island > :is(.chrome-play-button, .chrome-stop-button):first-child {
+  margin-inline-start: -2px;
+}
+
+@media (hover: hover) {
+  .editor-play-island button:is(.chrome-play-button, .chrome-stop-button):hover:not(:disabled) {
+    background: color-mix(in oklch, var(--filled) 90%, var(--filled-foreground));
+  }
+}
+
+.editor-play-island button:is(.chrome-play-button, .chrome-stop-button):active:not(:disabled) {
+  background: color-mix(in oklch, var(--filled) 82%, var(--filled-foreground));
+}
+
+/* Dimmed as at half opacity, yet opaque: the panel's start must not show through. */
+.editor-play-island button:is(.chrome-play-button, .chrome-stop-button):disabled {
+  opacity: 1;
+  background: color-mix(in srgb, var(--filled) 50%, var(--background));
+  color: color-mix(in srgb, var(--filled-foreground) 50%, color-mix(in srgb, var(--filled) 50%, var(--background)));
+}
+
+/* The ring stands over the neighbouring part. */
+.editor-play-island button:focus-visible {
+  z-index: 2;
+  border-color: var(--ring);
+}
+
+/* Edit input takes over the viewport, so the input toggle reads as engaged: an outline, since a fill would look like
+ * a selected part. */
+.editor-play-island .chrome-simulation-input[data-input-mode="edit"] {
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--foreground) 22%, transparent);
 }
 
 /* The controls either side of the Play bar are bare until hovered, pressed or open. */
@@ -137,6 +231,11 @@
   content: "";
   position: absolute;
   inset: -5px -1px -3px;
+}
+
+/* The island's quiet parts are 24px in its 28px panel: the same press height reaches past the panel. */
+:where(.touch-ui) .editor-chrome-shell[data-phone="false"] .editor-global-toolbar .editor-play-island button:not(.chrome-play-button, .chrome-stop-button)::after {
+  inset: -7px -1px -5px;
 }
 
 /* Text beside an icon that a bar narrower than a landscape tablet leaves out; the control keeps its name for assistive tech. */
@@ -411,6 +510,34 @@
   :is(.chrome-icon-button, .chrome-action-button) {
   min-height: var(--touch-target, 44px);
   min-width: var(--touch-target, 44px);
+}
+
+/* On a phone the island takes the bar's touch height; its quiet parts take the panel's edge into their press area. */
+:where(.touch-ui) .editor-chrome-shell[data-phone="true"] .editor-play-island {
+  --play-bar-height: var(--touch-target, 44px);
+}
+
+:where(.touch-ui) .editor-chrome-shell[data-phone="true"] .editor-play-island :is(.chrome-icon-button, .chrome-action-button) {
+  min-height: calc(var(--play-bar-height) - 4px);
+}
+
+:where(.touch-ui) .editor-chrome-shell[data-phone="true"] .editor-play-island button:not(.chrome-play-button, .chrome-stop-button)::after {
+  content: "";
+  position: absolute;
+  inset: -3px -1px;
+}
+
+/* Play alone (a phone keeps Debug in More Tools) is a whole button, with no panel under it. */
+.editor-play-island:has(> button:only-child) {
+  padding: 0;
+}
+
+.editor-play-island:has(> button:only-child)::before {
+  content: none;
+}
+
+.editor-play-island > button.chrome-play-button:only-child {
+  margin: 0;
 }
 
 .editor-chrome-shell[data-phone="true"] .chrome-optional-label {

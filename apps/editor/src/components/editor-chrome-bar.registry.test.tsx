@@ -228,6 +228,47 @@ describe("chrome Source Control tab", () => {
   });
 });
 
+describe("chrome Play and Debug control", () => {
+  const TOGGLE_ROLES = ["switch", "tab", "radio", "checkbox"] as const;
+
+  it("joins Play and Debug in one group of two plain buttons, neither a toggle", async () => {
+    state.canPlay = true;
+    render(<Chrome />);
+    const group = screen.getByRole("group", { name: "Play and Debug" });
+    expect(group).toBe(screen.getByTestId("play-debug-island"));
+    const [play, debug, ...others] = within(group).getAllByRole("button");
+    expect(others).toEqual([]);
+    expect(play).toBe(screen.getByTestId("play-preview"));
+    expect(debug).toBe(screen.getByTestId("debug-menu"));
+    for (const role of TOGGLE_ROLES) expect(within(group).queryAllByRole(role), role).toEqual([]);
+    for (const button of [play!, debug!]) {
+      for (const attribute of ["aria-pressed", "aria-checked", "aria-selected"]) expect(button.hasAttribute(attribute), attribute).toBe(false);
+    }
+
+    fireEvent.click(debug!);
+    await screen.findByTestId("play-mode-play");
+    expect(state.requestPlay).not.toHaveBeenCalled();
+    fireEvent.click(play!);
+    expect(state.requestPlay).toHaveBeenCalledOnce();
+  });
+
+  it("holds Play alone on a phone, where Debug is in More Tools", () => {
+    state.phone = true;
+    render(<Chrome />);
+    const group = screen.getByRole("group", { name: "Play" });
+    expect(within(group).getAllByRole("button")).toEqual([screen.getByTestId("play-preview")]);
+  });
+
+  it("keeps Debug in the same group beside a running Simulation's controls", () => {
+    state.sessionState = { generation: 1, mode: "simulate", lifecycle: "running", quarantined: false, error: null };
+    render(<Chrome />);
+    const group = within(screen.getByRole("group", { name: "Play and Debug" }));
+    for (const id of ["simulation-pause", "simulation-session-stop", "simulation-input-mode", "debug-menu"]) {
+      expect(group.getByTestId(id), id).toBeTruthy();
+    }
+  });
+});
+
 describe("chrome Play", () => {
   const openError = (assetGuid: string, nodeId: string) => ({
     diagnostic: { severity: "error" as const, code: "graph.missing_input", message: nodeId, assetGuid, graphId: `graph:${assetGuid}`, nodeId },

@@ -399,6 +399,7 @@ const INVENTORY: Record<string, Row[]> = {
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
   ],
   "instance-uploads.ts": [
+    field("AbstractMesh", "_masterMesh", "null"),
     // The rows are written, and uploaded with `updateDirectly`, as `_updateInstancedBuffers` writes them.
     field("TransformNode", "_worldMatrix", "object"), referenced("Mesh", "instancesData"),
     patched("Mesh", "_updateInstancedBuffers", "a batch's rows fill and upload only when `Scene._instanceUploads` does not keep them",
@@ -482,7 +483,11 @@ const INVENTORY: Record<string, Row[]> = {
   ],
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
-  "model-lod.ts": [referenced("InstancedMesh", "_currentLOD")],
+  "model-lod.ts": [
+    referenced("InstancedMesh", "_currentLOD"), field("TransformNode", "_worldMatrix"),
+    patched("ObjectRenderer", "_prepareRenderingManager", "an instance registers by its own camera's level when another camera of the frame selected another",
+      ["mesh._currentLOD = meshToRender"]),
+  ],
   "multisample-present.ts": [
     referenced("Engine", "_gl"), field("Engine", "_currentFramebuffer", "null"), field("FrameGraphTask", "_frameGraph", "object"),
     referenced("InternalTexture", "_hardwareTexture"),

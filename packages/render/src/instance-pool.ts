@@ -32,6 +32,8 @@ export interface InstanceGeometry {
   build(scene: Scene, name: string): Mesh;
   /** Takes the group's hold on what the geometry belongs to (a container lease); returns its release. */
   retain?(): () => void;
+  /** Told of a member that joined the group `source` draws (`source.instances` counts them). */
+  joined?: (source: Mesh) => void;
 }
 
 /** What Babylon reads from the source for every instance, so members that differ in it cannot draw together. */
@@ -212,6 +214,7 @@ export class SceneInstancePool {
     this.memberGroups.set(member, group);
     group.members.add(member);
     member.onDisposeObservable.addOnce(() => this.left(member));
+    key.geometry.joined?.(group.source);
     return member;
   }
 
@@ -238,6 +241,7 @@ export class SceneInstancePool {
     next.members.add(member);
     this.memberGroups.set(member, next);
     member._syncSubMeshes();
+    key.geometry.joined?.(next.source);
     this.rekeys += 1;
     this.emptied(previous);
     // Both groups' batches draw through their sources, whose variants the member's arrival and departure can change.
