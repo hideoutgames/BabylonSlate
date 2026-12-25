@@ -434,6 +434,28 @@ describe("RetainedShadowCasters", () => {
     expect(calls).toEqual([{ count: 36, offset: 0, slots: [0] }, { count: 36, offset: 36 * 4, slots: [1] }]);
   });
 
+  it("keeps the description of a caster that only moved, and describes one whose drawing changed", () => {
+    const { engine, scene, retained, vouched, box, pass, calls, rowOf } = host();
+    const mesh = box("mesh", 2);
+    const seen = (revision: number, drawRevision: number) => vouched.set(mesh, { revision, drawRevision, safe: true, shown: true });
+    seen(1, 1);
+    pass([mesh]);
+    mesh.position.x = 7;
+    mesh.computeWorldMatrix(true);
+    // What it draws changed, which the scheduler has not said: only its matrix is read again.
+    mesh.subMeshes[0]!.indexCount = 6;
+    seen(2, 1);
+    expect(pass([mesh]).taken).toEqual([true]);
+    expect(rowOf(calls.at(-1)!.slots[0]!)[12]).toBe(7);
+    expect(calls.at(-1)!.count).toBe(36);
+    seen(3, 3);
+    expect(pass([mesh]).taken).toEqual([true]);
+    expect(calls.at(-1)!.count).toBe(6);
+    retained.dispose();
+    scene.dispose();
+    engine.dispose();
+  });
+
   it("writes a caster's row again only when its matrix or the floating origin moves", () => {
     const { scene, box, pass, rows, rowOf } = host();
     const mesh = box("mesh", 2), still = box("still", -2);
