@@ -18,9 +18,11 @@ Open **Project Settings > Rendering > Post-Processing**. New 3D projects start w
 
 Reflections, volumetric fog and [Screen-Space Shadows](shadows.md#screen-space-shadows) share one extra depth pass. With Screen-Space Shadows, and in the editor's Scene view, it draws every visible object once more. In a game without them it starts from the depth the scene already drew, and draws again only see-through objects and those that can reflect. Ambient occlusion on its own needs no such pass.
 
-Reflections cost nothing while no loaded Material can reflect, and almost nothing while no such surface is in view. A Material can reflect when its **Metallic** is above 0 or its **Specular** above 0.5, or when either comes from a parameter, a texture or other nodes, whatever value they give: a script may raise it. The first such Material to load during Play makes the view prepare its effects again, so load it with the scene where you can.
+Reflections cost nothing while no loaded Material can reflect, and almost nothing while no surface in view does. A Material can reflect when its **Metallic** is above 0 or its **Specular** above 0.5, or when either comes from a parameter, a texture or other nodes. A **Metallic** parameter at 0 costs nothing until a script raises it; the reflection then shows at once. The first Material that can reflect to load during Play makes the view prepare its effects again, so load it with the scene where you can.
 
 Ambient occlusion, reflections and volumetric fog are applied to the image together, in one full-screen pass. Reflections show the scene as it was before ambient occlusion darkened it, so a reflected crease or contact is not darkened in the reflection.
+
+In **Scene Linear**, **Bloom** takes its glow from the scene as it was before these three effects: a lamp inside fog keeps its full glow, and a reflection of a bright light adds no glow of its own. In **Display Space** and CEL, Bloom sees the image with the effects applied.
 
 For **Color Grading**, use a horizontal strip of square slices, such as 256×16 or 1024×32. Open the Texture and set **Usage** to **Color Grading LUT** so it stays uncompressed.
 
