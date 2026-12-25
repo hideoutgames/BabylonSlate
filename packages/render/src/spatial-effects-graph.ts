@@ -20,6 +20,7 @@ import {
   type SpatialStage,
 } from "./spatial-effects";
 import type { SceneEffectsPlan } from "./scene-effects";
+import { compareOpaqueDraws, RENDERING_GROUP } from "./sorting";
 import type { SpatialComposeTerms } from "./spatial-compose-shader";
 import { sceneRenderingSettings } from "./render-settings";
 import { ScreenShadowsGraph } from "./screen-shadows";
@@ -232,6 +233,9 @@ export class SpatialEffectsGraph {
         { doNotChangeAspectRatio: false },
       );
       registerSpatialGeometryPass(graph.scene, this.geometry.objectRenderer.renderPassId);
+      // Opaque surfaces as the object pass orders them (`configureCutoutSorting`): by Material, front to back within one.
+      // Cut-out and blended ones keep Babylon's order, which decides the winner at equal depth.
+      for (const group of Object.values(RENDERING_GROUP)) this.geometry.objectRenderer.setRenderingOrder(group, compareOpaqueDraws);
       this.geometry.camera = camera;
       this.geometry.objectList = { meshes: [], particleSystems: [] };
       // The pass clears its depth itself (`clearsDepth`): a clear task would be a render pass of its own.
