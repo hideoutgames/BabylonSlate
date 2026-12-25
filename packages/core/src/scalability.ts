@@ -5,6 +5,7 @@ import { RenderingQualitySession, qualityPresetPatch, qualitySettingPatch, QUALI
 import { SHADOW_FIRST_CASCADE_SCALES, splitShadowOverrides, type ShadowOverrides } from "./shadows";
 import { MIRROR_REFLECTS } from "./mirror";
 import { normalizeCelShadingOverrides, normalizeCelShadingSettings, type CelShadingOverrides } from "./cel-shading";
+import { normalizePixelArtOverrides, normalizePixelArtSettings, type PixelArtOverrides } from "./pixel-art";
 import { normalizeEnvironmentLightingOverrides, type EnvironmentLightingOverrides } from "./environment-lighting";
 import { normalizeRenderEffectsOverrides, type RenderEffectsOverrides } from "./render-effects";
 
@@ -17,6 +18,7 @@ export type RenderingApplicationPolicy = "live" | "rebuild" | "authoring";
 export interface ScalabilitySceneDefaults {
   shadowOverrides?: ShadowOverrides;
   celShading?: CelShadingOverrides;
+  pixelArt?: PixelArtOverrides;
   environmentLighting?: EnvironmentLightingOverrides;
   effectsOverrides?: RenderEffectsOverrides;
 }
@@ -59,6 +61,9 @@ const LIVE_FIELDS = new Set([
   "cel.specularSize", "cel.lightColorInfluence", "shadows.distance", "shadows.fadeFraction",
   "cel.outlinesEnabled", "cel.outlineColor", "cel.outlineWidth",
   "cel.outlineDistanceFadeEnabled", "cel.outlineFadeStart", "cel.outlineFadeEnd",
+  // The outline pass reads these each frame; the rest of Pixel Art changes what the view draws at or with.
+  "pixelArt.outlineColor", "pixelArt.outlineWidth", "pixelArt.outlineSurfaceTint",
+  "pixelArt.outlineDistanceFadeEnabled", "pixelArt.outlineFadeStart", "pixelArt.outlineFadeEnd",
   "shadows.softness", "shadows.autoBias", "shadows.depthBias", "shadows.normalBias",
   "quality.textures.anisotropy", "quality.textures.byteBudget",
   "quality.geometry.autoLod", "quality.geometry.lodDistanceScale", "occlusionCulling",
@@ -161,12 +166,13 @@ export class ScalabilitySession {
     const { shadows, ...quality } = this.quality.effective();
     const inherited = mergeRenderSettings(this.start.render, {
       cel: normalizeCelShadingOverrides(this.scene.celShading),
+      pixelArt: normalizePixelArtOverrides(this.scene.pixelArt),
       environmentLighting: normalizeEnvironmentLightingOverrides(this.scene.environmentLighting),
       effects: normalizeRenderEffectsOverrides(this.scene.effectsOverrides),
     });
     const render = mergeRenderSettings(inherited, this.visualOverrides);
     // A session value of a project shadow field wins over the Scene's, as the Scene's wins over the project's.
-    return { render: { ...render, cel: normalizeCelShadingSettings(render.cel), shadows: { ...shadows, ...this.visualOverrides.shadows }, quality },
+    return { render: { ...render, cel: normalizeCelShadingSettings(render.cel), pixelArt: normalizePixelArtSettings(render.pixelArt), shadows: { ...shadows, ...this.visualOverrides.shadows }, quality },
       frameCap: this.frameCapOverride ?? this.start.frameCap };
   }
   snapshot(): ScalabilitySnapshot {

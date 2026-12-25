@@ -7,6 +7,7 @@ import { lookAtRotation } from "./euler";
 import type { RootScale } from "./prefab-root-scale";
 import { stripRepositoryUrlCredentials } from "./repository-url";
 import { normalizeCelShadingSettings, type CelShadingSettings, type RenderMode } from "./cel-shading";
+import { normalizePixelArtSettings, type PixelArtSettings } from "./pixel-art";
 import { normalizeEnvironmentLightingSettings, type EnvironmentLightingSettings } from "./environment-lighting";
 import { DEFAULT_RENDER_EFFECTS, normalizeRenderEffectsSettings, type RenderEffectsSettings } from "./render-effects";
 import { normalizeWaterProjectSettings, type WaterProjectSettings } from "./water-settings";
@@ -121,6 +122,10 @@ export interface AudioProjectSettings {
 export interface RenderProjectSettings {
   mode?: RenderMode;
   cel?: CelShadingSettings;
+  /**
+   * Pixel Art: the world drawn as few, large, hard pixels, in either Render Mode (`pixel-art.ts`). Off when missing.
+   */
+  pixelArt?: PixelArtSettings;
   environmentLighting?: EnvironmentLightingSettings;
   /**
    * Color pipeline stage and display-space effects. Missing normalizes to the
@@ -193,6 +198,7 @@ export const DEFAULT_RENDER_PROJECT_SETTINGS: RenderProjectSettings = {
   mode: "pbr",
   environmentLighting: normalizeEnvironmentLightingSettings(undefined),
   cel: normalizeCelShadingSettings(undefined),
+  pixelArt: normalizePixelArtSettings(undefined),
   effects: normalizeRenderEffectsSettings(undefined),
   water: normalizeWaterProjectSettings(undefined),
   customResolution: false,
@@ -894,6 +900,7 @@ export function normalizeRenderProjectSettings(input: unknown): RenderProjectSet
   return {
     mode: value?.mode === "cel" ? "cel" : "pbr",
     cel: normalizeCelShadingSettings(value?.cel),
+    pixelArt: normalizePixelArtSettings(value?.pixelArt),
     environmentLighting: normalizeEnvironmentLightingSettings(value?.environmentLighting),
     effects: normalizeRenderEffectsSettings(value?.effects),
     water: normalizeWaterProjectSettings(value?.water),

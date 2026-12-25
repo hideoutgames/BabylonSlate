@@ -38,7 +38,7 @@ describe("rendering quality sessions", () => {
       "  lodDistanceScale   1.25",
       "  mirrorReflections  everything",
     ].join("\n"));
-    expect(session.execute("resolution", "low").output).toBe("quality resolution low\n  scale  0.75");
+    expect(session.execute("resolution", "low").output).toBe("quality resolution low\n  scale            0.75\n  pixelArtSamples  2");
   });
 
   it("prints every group under its own heading, with the values in one column", () => {

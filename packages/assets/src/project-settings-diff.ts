@@ -288,7 +288,7 @@ const SCALABILITY_FIELDS: { readonly [G in QualityGroup]: Readonly<Record<Exclud
     reflections: ["Reflection Shadows"], localLightMode: ["Local Shadow Budget Mode"],
     maxLocalLights: ["Local Shadow Light Budget"], localMapSize: ["Local Shadow Map Size"],
   },
-  resolution: { scale: ["Resolution Scale"] },
+  resolution: { scale: ["Resolution Scale"], pixelArtSamples: ["Pixel Art Samples"] },
   textures: {
     lodBias: ["Texture LOD Bias"], anisotropy: ["Texture Anisotropy"],
     byteBudget: ["Texture Budget (MiB)", (value) => formatSettingNumber(Number(value) / 1024 ** 2)],
@@ -695,6 +695,16 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   rendering("cel.specularStrength", "Specular Strength", number),
   rendering("cel.specularSize", "Specular Size", number),
   rendering("cel.lightColorInfluence", "Light Color Influence", number),
+  // Pixel Art
+  rendering("pixelArt.enabled", "Pixel Art", onOff),
+  rendering("pixelArt.height", "Picture Height", number),
+  rendering("pixelArt.outlinesEnabled", "Pixel Art Outlines", onOff),
+  rendering("pixelArt.outlineColor", "Pixel Art Outline Color"),
+  rendering("pixelArt.outlineWidth", "Pixel Art Outline Width", number),
+  rendering("pixelArt.outlineSurfaceTint", "Pixel Art Outline Surface Tint", number),
+  rendering("pixelArt.outlineDistanceFadeEnabled", "Pixel Art Outline Distance Fade", onOff),
+  rendering("pixelArt.outlineFadeStart", "Pixel Art Outline Fade Start", number),
+  rendering("pixelArt.outlineFadeEnd", "Pixel Art Outline Fade End", number),
   // Resolution
   rendering("customResolution", "Custom Resolution", onOff),
   value("render.size", "rendering", "Render Size", text, {

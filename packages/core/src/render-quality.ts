@@ -48,7 +48,14 @@ export interface QualitySelection {
 }
 export interface ResolutionQuality extends QualitySelection {
   scale: number;
+  /**
+   * Pixel Art Samples: how many samples a side each game pixel of a Pixel Art picture is voted from (`pixelArtGrid`).
+   * More samples hold a moving picture steadier and draw more pixels.
+   */
+  pixelArtSamples: number;
 }
+/** The fewest and the most Pixel Art Samples a side: a vote needs something to choose from, and 4 by 4 is 16 reads a pixel. */
+export const PIXEL_ART_SAMPLES = [2, 4] as const;
 export interface TextureQuality extends QualitySelection {
   lodBias: number;
   anisotropy: number;
@@ -272,7 +279,7 @@ export const QUALITY_TARGET_LABELS: Record<QualityLevel, string> = {
 export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
   low: {
     lighting: { localLightMode: "auto", maxLocalLights: 6 },
-    resolution: { scale: 0.75 },
+    resolution: { scale: 0.75, pixelArtSamples: 2 },
     textures: { lodBias: 0, anisotropy: 4, byteBudget: 384 * MIB },
     geometry: { autoLod: true, lodDistanceScale: 0.75, mirrorReflections: "everything" },
     // A budget phone draws water as a blended surface reflecting the sky: no scene copy, no mirror pass, the cheapest
@@ -289,7 +296,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
   },
   medium: {
     lighting: { localLightMode: "auto", maxLocalLights: 32 },
-    resolution: { scale: 0.85 },
+    resolution: { scale: 0.85, pixelArtSamples: 3 },
     textures: { lodBias: 0, anisotropy: 8, byteBudget: 768 * MIB },
     geometry: { autoLod: true, lodDistanceScale: 1.25, mirrorReflections: "everything" },
     // The A16 keeps refraction and screen-space object reflections, with no planar re-render of the scene for flat
@@ -308,7 +315,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
   },
   high: {
     lighting: { localLightMode: "auto", maxLocalLights: 64 },
-    resolution: { scale: 1 },
+    resolution: { scale: 1, pixelArtSamples: 4 },
     textures: { lodBias: 0, anisotropy: 16, byteBudget: 1024 * MIB },
     geometry: { autoLod: true, lodDistanceScale: 1.5, mirrorReflections: "everything" },
     water: {
@@ -325,7 +332,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
   },
   ultra: {
     lighting: { localLightMode: "auto", maxLocalLights: 256 },
-    resolution: { scale: 1 },
+    resolution: { scale: 1, pixelArtSamples: 4 },
     textures: { lodBias: 0, anisotropy: 16, byteBudget: 2048 * MIB },
     geometry: { autoLod: true, lodDistanceScale: 2, mirrorReflections: "everything" },
     water: {
@@ -373,6 +380,13 @@ export function normalizeRenderingQuality(value: unknown): RenderingQuality {
     resolution: {
       ...selection(source.resolution),
       scale: finite(source.resolution?.scale, defaults.resolution.scale, 0.25, 1),
+      // A missing value takes the saved level's, so a saved Low or High group keeps its label.
+      pixelArtSamples: Math.round(finite(
+        source.resolution?.pixelArtSamples,
+        RENDER_QUALITY_PROFILES[isQualityLevel(source.resolution?.profile) ? source.resolution.profile : "medium"].resolution.pixelArtSamples,
+        PIXEL_ART_SAMPLES[0],
+        PIXEL_ART_SAMPLES[1],
+      )),
     },
     textures: {
       ...selection(source.textures),
@@ -845,6 +859,17 @@ export class RenderingQualitySession {
             scale: numeric,
           },
         };
+      else if (
+        group === "resolution" &&
+        choice === "pixelArtSamples" &&
+        Number.isSafeInteger(numeric) &&
+        numeric >= PIXEL_ART_SAMPLES[0] &&
+        numeric <= PIXEL_ART_SAMPLES[1]
+      )
+        this.overrides = {
+          ...this.overrides,
+          resolution: { ...this.overrides.resolution, pixelArtSamples: numeric },
+        };
       else
         return {
           success: false,
@@ -922,6 +947,7 @@ export function qualitySettingsFingerprint(
     "post.ambientOcclusionDetail": post.ambientOcclusionDetail,
     "post.volumetricDetail": post.volumetricDetail,
     "resolution.scale": String(quality.resolution.scale),
+    "resolution.pixelArtSamples": String(quality.resolution.pixelArtSamples),
     "geometry.occlusion": String(project.occlusionCulling),
     "geometry.mirrors": quality.geometry.mirrorReflections,
   };
