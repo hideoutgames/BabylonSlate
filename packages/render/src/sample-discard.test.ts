@@ -100,6 +100,22 @@ describe("Discarding multisampled samples after their last resolve", () => {
     expect(resolve(first)).toEqual(["resolve first"]);
   });
 
+  it("discards a single-sample depth that nothing reads as its pass ends, and never one that was meant to be multisampled", () => {
+    const { engine: host, resolve } = engine();
+    const depth = { samples: 1 }, capture = pass("capture", [SINGLE], DEPTH), later = pass("later", [SINGLE], DEPTH), blended = task([later], [], false);
+    installSampleDiscard(host);
+    const only = (handle: FrameGraphTextureHandle) => handle === DEPTH ? depth : null;
+    (capture.frameGraphRenderTarget.renderTargetWrapper as unknown as { _MSAAFramebuffer: null })._MSAAFramebuffer = null;
+    markSampleWriters([task([capture])], only, idle);
+    expect(resolve(capture)).toEqual(["resolve capture", DEPTH_ONLY]);
+    // A blended pass of the same capture tests that depth.
+    markSampleWriters([task([capture]), blended], only, idle);
+    expect(resolve(capture)).toEqual(["resolve capture"]);
+    // A driver that gave no samples draws into the texture later passes read.
+    markSampleWriters([task([capture])], multisampled, idle);
+    expect(resolve(capture)).toEqual(["resolve capture"]);
+  });
+
   it("keeps the samples of a target that another is bound over in the middle of its pass", () => {
     const { engine: host, resolve } = engine();
     const { objects } = frame();

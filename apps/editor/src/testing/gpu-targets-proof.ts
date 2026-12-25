@@ -62,6 +62,8 @@ export type GpuTargetsPose = { name: string; difference: ImageDifference; repeat
 export type DiscardCounts = {
   /** Discards per frame, and the bytes of the renderbuffers they name (samples included). */
   calls: number;
+  /** Samples per pixel the driver gave, which may be more than asked for. */
+  driverSamples: number;
   multisampledBytes: number;
   depthBytes: number;
   /** Per Mirror pass, the scissor's share of its target. */
@@ -109,6 +111,7 @@ function poisonDiscards(gl: WebGL2RenderingContext, counts: DiscardCounts): () =
           const size = (name: number) => gl.getRenderbufferParameter(gl.RENDERBUFFER, name) as number;
           const samples = size(gl.RENDERBUFFER_SAMPLES);
           const bytes = size(gl.RENDERBUFFER_WIDTH) * size(gl.RENDERBUFFER_HEIGHT) * Math.max(1, samples) * formatBytes(gl, size(gl.RENDERBUFFER_INTERNAL_FORMAT));
+          counts.driverSamples = Math.max(counts.driverSamples, samples);
           if (samples > 1) counts.multisampledBytes += bytes; else counts.depthBytes += bytes;
         }
       }
@@ -368,7 +371,7 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
       const target = engine._currentRenderTarget;
       return target && (target.label ?? target.texture?.label ?? "").startsWith("mirror:") ? target : null;
     };
-    const counts = (): DiscardCounts => ({ calls: 0, multisampledBytes: 0, depthBytes: 0, mirrorAreas: [] });
+    const counts = (): DiscardCounts => ({ calls: 0, driverSamples: 1, multisampledBytes: 0, depthBytes: 0, mirrorAreas: [] });
     /** The frame as the engine draws it, its discards overwritten. */
     const current = async () => {
       const restore = poisonDiscards(gl, counts());

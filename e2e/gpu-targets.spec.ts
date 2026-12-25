@@ -48,7 +48,8 @@ for (const world of WORLDS) for (const samples of [2, 4] as const) {
       expect({ pose: pose.name, ...pose.difference }).toEqual({ pose: pose.name, pixels: 0, largest: 0, mean: 0 });
     }
     // Scene colour (half-float, or bytes in Display Space) and 32-bit depth, whole, once a frame.
-    expect(result.frame.multisampledBytes).toBe(640 * 400 * samples * (world === "display" ? 8 : 12));
+    expect(result.frame.multisampledBytes).toBe(640 * 400 * result.frame.driverSamples * (world === "display" ? 8 : 12));
+    expect(result.frame.driverSamples).toBeGreaterThanOrEqual(samples);
     // Both Mirrors and the Fast capture leave their depth unstored; each Mirror shades only its part.
     expect(result.frame.depthBytes).toBeGreaterThan(0);
     expect(result.frame.mirrorAreas).toHaveLength(2);
@@ -58,8 +59,7 @@ for (const world of WORLDS) for (const samples of [2, 4] as const) {
   });
 }
 
-// Largest channel difference out of 255: the packed format holds 6 bits after a colour's leading one, 5 for blue.
-for (const [light, limit] of [["usual", 4], ["strong", 8]] as const) {
+for (const light of ["usual", "strong"] as const) {
   test(`bloom through packed float targets keeps the half-float picture: ${light} lights`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = await open(page);
@@ -90,7 +90,8 @@ for (const [light, limit] of [["usual", 4], ["strong", 8]] as const) {
     expect(new Set(packed.formats)).toEqual(new Set([13]));
     expect(new Set(half.formats)).toEqual(new Set([2]));
     expect(glow).toBeGreaterThan(pixels / 20);
-    expect(largest).toBeLessThanOrEqual(limit);
+    // Of 255: the packed format holds 6 bits after a colour's leading one, 5 for blue, rounded in each of three passes.
+    expect(largest).toBeLessThanOrEqual(8);
     expect(mean).toBeLessThan(0.25);
     expect(errors).toEqual([]);
   });

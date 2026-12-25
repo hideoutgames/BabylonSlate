@@ -23,6 +23,7 @@ import type { SharedOutlineView } from "./shared-outline";
 import { writesSceneDepth } from "./shared-outline-occluders";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
+import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
 import { sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
@@ -2093,10 +2094,11 @@ export class ForwardSceneFrameGraph {
         this.commitOwnSceneTargets();
         // Which passes write each multisampled target, so its last writer in a frame discards the samples.
         const textures = this.graph.textureManager;
+        const captureDepth = this.unreadCaptureDepth();
         installSampleDiscard(scene.getEngine());
         markSampleWriters(this.graph.tasks, (handle) => {
           const texture = textures.getTextureFromHandle(handle);
-          return texture && texture.samples > 1 ? texture : null;
+          return texture && (texture.samples > 1 || texture === captureDepth) ? texture : null;
         }, (task) => task instanceof FrameGraphObjectRendererTask || task instanceof FrameGraphDecalTask);
         // Full-screen passes start from a clear of their colour target, not a load of it (`full-target-clear.ts`).
         startFullScreenPassesWithClear(this.graph.tasks);
@@ -2220,6 +2222,23 @@ export class ForwardSceneFrameGraph {
       samples,
       colorType,
     };
+  }
+
+  /**
+   * An auxiliary view's single-sample scene depth when no pass of its graph samples it, so its last writer discards it.
+   * A pass names what it samples as a dependency: the graph reuses a texture's storage after its last dependent pass.
+   */
+  private unreadCaptureDepth(): InternalTexture | null {
+    const textures = this.graph!.textureManager, handle = this.objects?.depthTexture;
+    const depth = this.auxiliary && handle !== undefined && !textures.isBackbuffer(handle) ? textures.getTextureFromHandle(handle) : null;
+    if (!depth || depth.samples !== 1) return null;
+    const used = new Set<FrameGraphTextureHandle>();
+    for (const task of this.graph!.tasks) for (const pass of [...task.passes, ...task.passesDisabled] as Partial<FrameGraphRenderPass>[]) {
+      used.clear();
+      pass.collectDependencies?.(used);
+      for (const read of used) if (read !== pass.renderTargetDepth && !textures.isBackbuffer(read) && textures.getTextureFromHandle(read) === depth) return null;
+    }
+    return depth;
   }
 
   /** Charge the built graph's actual own-target allocations. */

@@ -14,6 +14,7 @@ import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGr
  * whether water and decals split it before its objects pass, so the split's later tasks are enabled or disabled by then,
  * and a disabled one counts as a writer unless its disabled passes are known to draw nothing. A colour the pass does not
  * resolve (`resolveMSAAColors` off) is discarded only by `MultisamplePresentTask`, after the blit that reads the samples.
+ * A capture's single-sample scene depth that no pass reads is discarded the same way, as its last pass ends.
  * A target left for another in the middle of its pass resolves too and is then drawn into again, so only the resolve of
  * an unbind discards. Only world views multisample, and they clear their targets as a frame starts, so no frame reads the last one's.
  */
@@ -30,6 +31,8 @@ type LaterWriter = { readonly task: SampleWriterTask; enabled: boolean; disabled
 export interface SampleAttachment {
   /** The colour attachment's index; null for the depth. */
   readonly color: number | null;
+  /** A capture's single-sample depth, which has no resolve: it is discarded as its framebuffer is left. */
+  readonly single: boolean;
   readonly later: readonly LaterWriter[];
 }
 
@@ -70,7 +73,7 @@ const renderPasses = (passes: readonly unknown[]): SampleWriterPass[] =>
  * For each render pass of the tasks (in execution order) that draws into multisampled textures, the attachments no later
  * pass of its own task's run draws into, each with the later tasks that do. Passes name a texture by different handles
  * (a task's output is a handle resolved to its target's), so `texture` gives the multisampled texture a handle stands
- * for, or null for a single-sample one. `idleWhenDisabled`: whether a task's disabled passes draw nothing.
+ * for (or a single-sample depth nothing reads), and null for any other. `idleWhenDisabled`: whether a task's disabled passes draw nothing.
  */
 export function sampleWriters(
   tasks: readonly SampleWriterTask[], texture: (handle: FrameGraphTextureHandle) => object | null,
@@ -90,7 +93,7 @@ export function sampleWriters(
           const target = handle === undefined ? null : texture(handle);
           if (!target || written.has(target)) return;
           written.add(target);
-          attachments.push({ color, later: laterOf.get(target) ?? [] });
+          attachments.push({ color, single: (target as { samples?: number }).samples === 1, later: laterOf.get(target) ?? [] });
           const writer = drawn.get(target) ?? { task, enabled: false, disabled: false };
           if (disabled) writer.disabled = true; else writer.enabled = true;
           drawn.set(target, writer);
@@ -155,13 +158,15 @@ export function installSampleDiscard(engine: AbstractEngine): void {
 
 const attachments: number[] = [];
 
-/** After a resolve, which leaves the multisampled framebuffer bound: invalidates the attachments nothing reads again. */
+/** After a resolve, which leaves the framebuffer drawn into bound: invalidates the attachments nothing reads again. */
 function discardResolved(engine: ResolvingEngine, texture: DiscardTarget): void {
   const written = discards.get(texture);
   const gl = engine._gl;
-  if (!written || !gl || !texture._MSAAFramebuffer || typeof gl.invalidateFramebuffer !== "function") return;
+  if (!written || !gl || typeof gl.invalidateFramebuffer !== "function") return;
   attachments.length = 0;
-  for (const { color, later } of written) {
+  for (const { color, single, later } of written) {
+    // Without multisampled storage the texture itself is attached.
+    if (single === !!texture._MSAAFramebuffer) continue;
     // An unresolved colour is still read (the multisampled present blit).
     if (color !== null && texture.resolveMSAAColors === false) continue;
     let drawnAgain = false;
