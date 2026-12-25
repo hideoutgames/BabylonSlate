@@ -6,6 +6,7 @@ import type { ContentRoot } from "./content-root";
 import type { EncodeQueue } from "./encode-queue";
 import type { HassetHeader } from "./hasset";
 import type { ImportRunner } from "./importers";
+import type { ModelSourceEntry } from "./model-source-file";
 import type { AccountedPayloadLoader, AssetCatalogRead, AssetSourceLocator } from "./payload-loader";
 import type { AssetRegistry } from "./registry";
 import type { TextureEncodeSettings } from "./texture-compression";
@@ -270,4 +271,6 @@ export interface RegistryHost extends Pick<
   statMtime(storage: ProjectStorage, path: string, written?: StorageWriteResult): Promise<number | null>;
   /** Record that a companion file (a Code asset's `.ts`) exists at `path` now, or no longer does. */
   noteCompanion(path: string, present: boolean): void;
+  /** Record a model file (`.glb`) a scan listed. */
+  noteModelFile(file: ModelSourceEntry): void;
 }

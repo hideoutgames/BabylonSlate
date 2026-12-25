@@ -2,6 +2,7 @@ import { codeAssetPathForSource, codeSourcePathFor, isCodeAssetPath, isStorageNo
 import { combinedCodeMtime, headerFollowingCodeSource } from "./registry-companions";
 import { createReadAhead } from "./bounded-concurrency";
 import type { ContentRoot } from "./content-root";
+import { isModelSourceFileName } from "./model-source-file";
 import { readAssetCatalog, UnreadableAssetError } from "./payload-loader";
 import { FILE_STAMP_SETTLE_MS, FOLDER_MARKER_NAME, type FileStamp, type RegistryHost } from "./registry-types";
 import { STORAGE_MOVE_BACKUP_PREFIX } from "./storage-move";
@@ -46,6 +47,10 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
   const sourceMtimes = new Map<string, number | null>();
   for (const entry of entries) {
     const path = `${dir}/${entry.name}`;
+    // Model files another app keeps here are no assets either: their Models follow them (`model-source-file.ts`).
+    if (!entry.isDir && !root.readOnly && isModelSourceFileName(entry.name)) {
+      host.noteModelFile({ rootId: root.id, path, size: entry.size ?? null, mtime: entry.mtime ?? null });
+    }
     if (!entry.isDir && codeAssetPathForSource(path)) {
       sourceMtimes.set(path, entry.mtime ?? null);
       host.noteCompanion(path, true);
