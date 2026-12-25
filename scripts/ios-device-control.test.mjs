@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appProcesses, classifyDeviceError, connectIPad, selectIPad } from "./ios-device-control.mjs";
+import { appProcesses, classifyDeviceError, connectIPad, runDevicectl, selectIPad } from "./ios-device-control.mjs";
 
 const device = (name, overrides = {}) => ({
   identifier: `id-${name}`,
@@ -109,6 +109,13 @@ test("only new crash logs of our app, WebKit or a memory kill are copied, never 
   assert.deepEqual(names, ["JetsamEvent-2026-12-25-110000.ips", "com.apple.WebKit.WebContent-2026-12-25-110000.ips", "App-2026-12-25-110000.ips"]);
   assert.deepEqual((await readdir(directory)).sort(), [...names].sort());
   assert.ok(!copied.includes("Notes-2026-12-25-110000.ips"));
+});
+
+test("a devicectl that hangs past its own limit is killed and reads as a failure", async () => {
+  const started = Date.now();
+  const { failed } = await runDevicectl(["-e", "setInterval(() => {}, 1000)"], process.env, { limitMs: 200, command: [process.execPath] });
+  assert.equal(failed, true);
+  assert.ok(Date.now() - started < 5_000);
 });
 
 test("a command that dies without a JSON document is an error, never an empty result", async () => {

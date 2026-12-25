@@ -61,9 +61,13 @@ export function selectIPad(devices, wanted) {
     : "No paired iPad is connected. Connect it with the cable, unlock it and trust this Mac.");
 }
 
-function runDevicectl(args, env) {
+/** devicectl has hung past its own `--timeout` beside an `xctrace` recording: it is killed this long after it. */
+const HANG_MS = 15_000;
+
+/** `command` stands in for `xcrun devicectl` in a test. */
+export function runDevicectl(args, env, { limitMs = Infinity, command = ["xcrun", "devicectl"] } = {}) {
   return new Promise((resolve) => {
-    execFile("xcrun", ["devicectl", ...args], { env, maxBuffer: 64 * 1024 * 1024 }, (error, _stdout, stderr) => resolve({ failed: Boolean(error), stderr }));
+    execFile(command[0], [...command.slice(1), ...args], { env, maxBuffer: 64 * 1024 * 1024, killSignal: "SIGKILL", ...(Number.isFinite(limitMs) && { timeout: limitMs }) }, (error, _stdout, stderr) => resolve({ failed: Boolean(error), stderr }));
   });
 }
 
@@ -73,7 +77,7 @@ export async function devicectl(args, { timeoutSeconds = 60, env = process.env, 
   try {
     const output = join(directory, "output.json");
     // devicectl's own options stand before a `--`, after which everything belongs to the launched app.
-    const { failed, stderr } = await run([...args, "--quiet", "--timeout", String(timeoutSeconds), "--json-output", output], env);
+    const { failed, stderr } = await run([...args, "--quiet", "--timeout", String(timeoutSeconds), "--json-output", output], env, { limitMs: timeoutSeconds * 1000 + HANG_MS });
     const document = await readFile(output, "utf8").then(JSON.parse).catch(() => null);
     if (document?.error) throw classifyDeviceError(document.error);
     if (failed || !document) throw new DeviceError("device", stderr?.trim().split("\n")[0] || "devicectl gave no result.");
