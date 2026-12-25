@@ -8,8 +8,8 @@ export const OWN_WRITE_WINDOW_MS = 2000;
 
 /**
  * Whether a change to `path` (relative to the project folder, `/`-separated) can matter to the
- * editor's external-change rescan: an asset file, a Code source or `project.json`. Git's folder,
- * blob folders, staged writes and everything else are left alone.
+ * editor's external-change rescan: an asset file, a Code source, a model file that a Model may
+ * follow or `project.json`. Git's folder, blob folders, staged writes and everything else are left alone.
  */
 export function isWatchedProjectPath(path: string): boolean {
   const normalized = path.replace(/\\/g, "/");
@@ -17,7 +17,7 @@ export function isWatchedProjectPath(path: string): boolean {
   const name = parts.at(-1) ?? "";
   if (parts.some((part) => part === ".git" || part === ".blobs" || part === "node_modules")) return false;
   if (name.startsWith(".haptic-")) return false;
-  return normalized === "project.json" || name.endsWith(".hasset") || (name.endsWith(".ts") && !name.endsWith(".d.ts"));
+  return normalized === "project.json" || name.endsWith(".hasset") || /\.glb$/i.test(name) || (name.endsWith(".ts") && !name.endsWith(".d.ts"));
 }
 
 /**

@@ -7,6 +7,7 @@ import { replaceClassAssetReferences, type ClassAssetReplacement, type StoredVal
 import { declaredClassMemberIds, declaredTypeMemberIds, remapClassMemberIds } from "./class-copy-ids";
 import type { DataDefinitionFieldsResolver } from "./data-asset-refs";
 import { newAssetGuid } from "./guid";
+import { withoutModelSource } from "./model-source-file";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { applyImportGuidRemap, type ImportResult } from "./importers";
 import { portableSubtreeError, writeCreatedFolder } from "./registry-folders";
@@ -98,7 +99,7 @@ export async function duplicateAssetUnlocked(
     const companion = await readCompanion(sourceStorage, asset.path);
     const source = companionSource(companion);
     const encoded = await encodeHasset({
-      header: withStoredCodeReferences({ ...headerRest, guid: newGuid }, source),
+      header: withStoredCodeReferences({ ...headerRest, guid: newGuid, payload: withoutModelSource(headerRest.payload) }, source),
       chunks: [...chunksById.values()],
       writeBlob: (sha256, data) => destBlobs.writeBlob(sha256, data),
     });

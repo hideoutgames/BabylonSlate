@@ -25,9 +25,9 @@ afterEach(() => {
 });
 
 describe("isWatchedProjectPath", () => {
-  it("watches asset files, Code sources and project.json, and nothing Git, blobs or staged writes touch", () => {
-    expect(["assets/Code/Mover.ts", "assets/Code/Mover.code.hasset", "project.json", "plugins/p/assets/A.ts"].map(isWatchedProjectPath))
-      .toEqual([true, true, true, true]);
+  it("watches asset files, Code sources, model files and project.json, and nothing Git, blobs or staged writes touch", () => {
+    expect(["assets/Code/Mover.ts", "assets/Code/Mover.code.hasset", "project.json", "plugins/p/assets/A.ts", "assets/Props/Rock.glb", "assets/ROCK.GLB"].map(isWatchedProjectPath))
+      .toEqual([true, true, true, true, true, true]);
     expect([".git/index", "assets/.blobs/ab", "assets/.haptic-1234.tmp", "haptic.d.ts", "tsconfig.json", "assets/x.png", "node_modules/a/b.ts"]
       .map(isWatchedProjectPath)).toEqual([false, false, false, false, false, false, false]);
   });

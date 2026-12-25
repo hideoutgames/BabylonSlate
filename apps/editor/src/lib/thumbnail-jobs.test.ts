@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IndexedAsset } from "@haptic/assets";
-import { SAVED_DEPENDANT_THUMBNAIL_LIMIT, savedThumbnailJobs, thumbnailJobsFor } from "./thumbnail-jobs";
+import { followedThumbnailJobs, SAVED_DEPENDANT_THUMBNAIL_LIMIT, savedThumbnailJobs, thumbnailJobsFor } from "./thumbnail-jobs";
 
 function asset(guid: string, type: string, extra: Partial<IndexedAsset["header"]> = {}, placeholder = false): IndexedAsset {
   return {
@@ -73,5 +73,34 @@ describe("savedThumbnailJobs", () => {
     const jobs = await savedThumbnailJobs([asset("paint", "Material"), asset("glass", "Material"), ...users], ["paint", "glass"], "project-a");
     expect(jobs.map((job) => job.guid).slice(0, 2)).toEqual(["paint", "glass"]);
     expect(jobs).toHaveLength(2 + SAVED_DEPENDANT_THUMBNAIL_LIMIT);
+  });
+});
+
+describe("followedThumbnailJobs", () => {
+  const pelt = asset("pelt", "Texture");
+  const coat = asset("coat", "Material", { dependencies: ["pelt"] });
+  const dog = asset("dog", "Model", { dependencies: ["coat", "walk"] });
+  const walk = asset("walk", "Animation", { payload: { modelGuid: "dog" } });
+  const sit = asset("sit", "Animation", { payload: { modelGuid: "dog" } });
+  const pet = asset("pet", "Class", { parentClass: "Actor", dependencies: ["dog"] });
+  const others = [asset("cat", "Model"), asset("purr", "Animation", { payload: { modelGuid: "cat" } }), asset("wall", "Texture")];
+
+  it("draws an updated Model again with its Texture, with an Animation that did not change itself and with what shows it", async () => {
+    const jobs = await followedThumbnailJobs([walk, sit, dog, coat, pet, pelt, ...others], { created: [sit], updated: [pelt, dog] }, "project-a");
+    expect(jobs.map((job) => [job.guid, job.type])).toEqual([
+      ["pelt", "Texture"],
+      ["walk", "Animation"],
+      ["sit", "Animation"],
+      ["dog", "Model"],
+      ["coat", "Material"],
+      ["pet", "Class"],
+    ]);
+    // Told apart by project: they may wait for its editor to open.
+    expect(jobs.every((job) => job.projectGuid === "project-a")).toBe(true);
+  });
+
+  it("draws the Model and the Animations of a new file, as an import does", async () => {
+    const jobs = await followedThumbnailJobs([pelt, coat, dog, walk, ...others], { created: [pelt, coat, walk, dog], updated: [] }, "project-a");
+    expect(jobs.map((job) => job.guid)).toEqual(["dog", "walk"]);
   });
 });
