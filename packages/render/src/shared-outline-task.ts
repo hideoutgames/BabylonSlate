@@ -71,6 +71,12 @@ export interface SharedOutlineTaskOptions {
    * (`shared-outline-stroke.ts`). The pass must run after this task, at `targetTexture`'s size.
    */
   externalCompose?: boolean;
+  /**
+   * The only groups the task draws; every group when omitted. Pixel Art gives a view two tasks: one with the groups its
+   * picture's lines come from, whose masks hold the picture's samples, and one with an editor's selection, composed at
+   * the output's size.
+   */
+  groups?: readonly SharedOutlineGroup[];
 }
 
 /** Shared outline masks and composition with a bounded per-view pass budget. */
@@ -100,6 +106,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
    * built again, so outlines a script toggles each tick rebuild the graph at most once per group.
    */
   readonly groups: readonly SharedOutlineGroup[];
+  /** The groups the task may draw (`SharedOutlineTaskOptions.groups`). */
+  private readonly allowed: readonly SharedOutlineGroup[];
   private readonly masks: MaskRecord[] = [];
   /** The composition's own Effect; none when the composition is external. */
   private readonly compose: EffectWrapper | undefined;
@@ -136,7 +144,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     if (view.scene !== graph.scene || view.isDisposed) throw new Error("Shared outline view does not belong to the live graph Scene.");
     this.view = view;
     this.externalCompose = options.externalCompose ?? false;
-    this.groups = view.active ? SHARED_OUTLINE_GROUPS.filter((group) => view.groupActive(group)) : [];
+    this.allowed = options.groups ?? SHARED_OUTLINE_GROUPS;
+    this.groups = view.active ? this.allowed.filter((group) => view.groupActive(group)) : [];
     this.outputTexture = graph.textureManager.createDanglingHandle();
     registerSharedOutlineShaders();
     this.compose = this.externalCompose ? undefined : new EffectWrapper({
@@ -165,7 +174,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   }
   /** Whether every group the view has active has its targets here; when not, the graph must be built again. */
   coversActiveGroups(): boolean {
-    return !this.view.active || SHARED_OUTLINE_GROUPS.every((group) => this.groups.includes(group) || !this.view.groupActive(group));
+    return !this.view.active || this.allowed.every((group) => this.groups.includes(group) || !this.view.groupActive(group));
   }
   /** Whether `group` has its targets here and is active this frame. */
   private drawsGroup(group: SharedOutlineGroup): boolean { return this.view.active && this.groups.includes(group) && this.view.groupActive(group); }

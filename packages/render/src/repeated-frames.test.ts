@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { RepeatedFrames, type RepeatedFramesEngine } from "./repeated-frames";
+import { RepeatedFrames, settlesBetweenFrames, type RepeatedFramesEngine } from "./repeated-frames";
 
 const COLOR_BUFFER_BIT = 0x4000, BLEND = 0x0be2, FRAMEBUFFER = 0x8d40, TEXTURE0 = 0x84c0, TEXTURE_2D = 0x0de1;
 const COLOR_ATTACHMENT0 = 0x8ce0;
@@ -329,6 +329,23 @@ describe("a frame that reads what the last one drew", () => {
       gl.bindTexture(TEXTURE_2D, null);
       gl.clear(COLOR_BUFFER_BIT);
     });
+  });
+
+  it("is held where the target it samples before drawing it is one its owner says settles", () => {
+    // The same calls as the frame above that is never held.
+    const memory: Target = { name: "memory", texture: { id: 7 } };
+    settlesBetweenFrames({ _hardwareTexture: { underlyingResource: memory.texture } });
+    const { rest } = harness();
+    expect(rest((gl) => {
+      gl.bindFramebuffer(FRAMEBUFFER, null);
+      gl.clear(COLOR_BUFFER_BIT);
+      gl.activeTexture(TEXTURE0);
+      gl.bindTexture(TEXTURE_2D, memory.texture);
+      gl.drawArrays(4, 0, 3);
+      gl.bindFramebuffer(FRAMEBUFFER, memory);
+      gl.bindTexture(TEXTURE_2D, null);
+      gl.clear(COLOR_BUFFER_BIT);
+    }, 600).repeated).toBe(true);
   });
 
   it("is never held: it blends into a layer attached after the one it cleared", () => {

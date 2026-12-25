@@ -670,6 +670,11 @@ export interface EditorTools {
   /** Session: the viewport culls by occlusion whatever the project setting (default off). */
   setOcclusionCulling: (enabled: boolean) => void;
   /**
+   * Session: whether this view shows its world as Pixel Art where the project or the Scene turns it on (default on).
+   * Off, the view draws at the screen's resolution, to edit by.
+   */
+  setPixelArtShown: (shown: boolean) => void;
+  /**
    * Pixel-Perfect Mode in a 2D view (project 2D unit settings), or null to leave it off. While on, this view draws at
    * device pixels, as a Scene Layer's editor view does (other views of a shared Engine keep their level), and its
    * zoom steps through whole device pixels per texel.

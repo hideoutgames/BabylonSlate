@@ -27,7 +27,7 @@ export class HardwareScalingController {
   }
 
   /** Resolution Scale: the level becomes 1 / `scale`. */
-  configureQuality(settings: ResolutionQuality): void {
+  configureQuality(settings: Omit<ResolutionQuality, "pixelArtSamples">): void {
     this.setLevel(1 / settings.scale);
   }
 

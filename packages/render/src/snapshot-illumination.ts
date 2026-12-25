@@ -243,7 +243,9 @@ export function snapPlayCameraToPixelGrid(
 ): void {
   if (!binding.pixelPerfect) return;
   const camera = scene.activeCamera;
-  if (!camera) return;
+  // The pixel grid is an orthographic view's. Through a perspective lens a world unit is no fixed number of pixels, so
+  // rounding the camera's place aligns nothing and only makes it step.
+  if (!camera || camera.mode !== Camera.ORTHOGRAPHIC_CAMERA) return;
   const ppu =
     binding.pixelsPerUnit && binding.pixelsPerUnit > 0
       ? binding.pixelsPerUnit

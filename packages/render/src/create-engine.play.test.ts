@@ -60,6 +60,7 @@ import {
   createDefaultWaterDefinition,
   createMeshComponent,
   DEFAULT_RENDER_EFFECTS,
+  normalizePixelArtSettings,
   normalizeRenderSettings,
   normalizeWaterBody,
   parseLayerComponentProperties,
@@ -7888,6 +7889,43 @@ describe("Play createEngine view", () => {
     handle.resize();
     expect(setSize).toHaveBeenLastCalledWith(160, 120);
     expect(hardwareScaling).toBe(2.5);
+    expect(sceneOutputScale(handle.scene)).toBe(1);
+  });
+
+  it("keeps Play's backbuffer at device pixels while its world draws as Pixel Art, and the world's scale as what the plain view draws", () => {
+    const engine = sharedEngine();
+    let hardwareScaling = 1;
+    vi.spyOn(engine, "getHardwareScalingLevel").mockImplementation(() => hardwareScaling);
+    vi.spyOn(engine, "setHardwareScalingLevel").mockImplementation((level) => { hardwareScaling = level; });
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 300, ownerDocument: { defaultView: { devicePixelRatio: 2 } } });
+    let width = 256, height = 256;
+    vi.spyOn(engine, "getRenderWidth").mockImplementation(() => width);
+    vi.spyOn(engine, "getRenderHeight").mockImplementation(() => height);
+    const setSize = vi.spyOn(engine, "setSize").mockImplementation((nextWidth, nextHeight) => {
+      const changed = nextWidth !== width || nextHeight !== height;
+      width = nextWidth; height = nextHeight;
+      return changed;
+    });
+    const render = (enabled: boolean) => normalizeRenderSettings({ pixelArt: normalizePixelArtSettings({ enabled, height: 100 }) });
+    const loop = vi.spyOn(engine, "runRenderLoop");
+    const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, renderSettings: render(true) });
+    handles.push(handle);
+    handle.setLocalQualityOverrides({ resolution: { scale: 0.5 } });
+    handle.resize();
+    // No Scene Layer, and still the device's pixels: a game pixel is a whole number of them.
+    expect(setSize).toHaveBeenLastCalledWith(800, 600);
+    expect(hardwareScaling).toBe(0.5);
+    // The same view without the mode draws CSS pixels at Resolution Scale 0.5, a quarter of the backbuffer a side:
+    // the picture's samples stay within that.
+    expect(sceneOutputScale(handle.scene)).toBe(0.25);
+    // A session that turns the mode off draws the world's size again, as any Play does.
+    handle.applyCommand({ type: "setScalability", transaction: { revision: 1, settings: { render: render(false), frameCap: 60 }, overrides: { pixelArt: { enabled: false } } } });
+    // Transactions apply at the next frame boundary.
+    loop.mock.calls[0]![0]();
+    handle.resize();
+    expect(setSize).toHaveBeenLastCalledWith(200, 150);
+    expect(hardwareScaling).toBe(2);
     expect(sceneOutputScale(handle.scene)).toBe(1);
   });
 

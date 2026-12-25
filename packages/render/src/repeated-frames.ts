@@ -15,7 +15,9 @@
  * left, which a held frame leaves as it was.
  *
  * Equal calls give an equal picture unless a frame reads what the last one drew. Such a frame is never held: one that
- * steps GPU particles, blends into a target it did not clear, or samples a target before it draws it.
+ * steps GPU particles, blends into a target it did not clear, or samples a target before it draws it. The one exception
+ * is a target its owner declares to settle (`settlesBetweenFrames`): frames with equal calls reach one picture within
+ * fewer frames than must repeat before one is held (`EQUAL_FRAMES`), and stay on it.
  */
 
 type Method = (...args: unknown[]) => unknown;
@@ -108,9 +110,24 @@ function sameValue(a: unknown, b: unknown): boolean {
   return Object.is(a, b);
 }
 
+/** The native textures of targets that settle (`settlesBetweenFrames`). */
+const settling = new WeakSet<object>();
+
+/**
+ * Declares that reading `texture` before the frame draws it cannot keep frames with equal calls from repeating: what
+ * the frame draws from it and its unchanged inputs is the same picture again after at most a few frames, and then every
+ * frame. Pixel Art's memory of its last picture is one (`FrameGraphPixelArtResolveTask`): each frame's choice is the
+ * best of the choices that match the last, the last one among them, so an unchanged view only ever moves to a better
+ * choice and stops after fewer steps than a block has samples. Call it again for a texture the Engine made anew.
+ */
+export function settlesBetweenFrames(texture: { _hardwareTexture?: { underlyingResource?: object | null } | null }): void {
+  const native = texture._hardwareTexture?.underlyingResource;
+  if (native) settling.add(native);
+}
+
 /**
  * Whether a frame reads what the frame before drew, followed over one frame's calls: a target blended into without a
- * clear, or sampled before it is drawn.
+ * clear, or sampled before it is drawn (unless it settles, `settlesBetweenFrames`).
  */
 class FeedbackCheck {
   /** What was found, or an empty string. */
@@ -192,7 +209,7 @@ class FeedbackCheck {
   }
 
   private reads(texture: object | null): void {
-    if (texture && !this.written.has(texture)) this.readFirst.add(texture);
+    if (texture && !this.written.has(texture) && !settling.has(texture)) this.readFirst.add(texture);
   }
 
   private write(): void {

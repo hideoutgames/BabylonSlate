@@ -6,11 +6,12 @@ import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { createActor, createDefaultScene, createMeshComponent, outlineBindings } from "@haptic/core";
+import { createActor, createDefaultScene, createMeshComponent, normalizePixelArtSettings, outlineBindings, type PixelArtSettings } from "@haptic/core";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { SceneOutlineHost, isOutlineOnlySceneEdit } from "./scene-outline-host";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { setSceneRenderSettings } from "./scene-render-mode";
+import { allowSceneScreenShadows } from "./render-settings";
 import { GRID_MESH_NAME } from "./editor-grid";
 import { encodeTriangleGlb } from "./glb-test-fixtures";
 import { SHARED_OUTLINE_ATTRIBUTE, STRICT_SPLIT_CHECK_INTERVAL, verifySharedOutlineCulls } from "./shared-outline";
@@ -361,6 +362,37 @@ describe("authored scene outline host", () => {
     expect(host.view.contributions.has("component:a:ink")).toBe(true);
     host.removeActor("a");
     expect(host.view.active).toBe(false);
+  });
+  it("outlines every actor with Pixel Art's own style in either Render Mode while a world view draws it, in place of CEL's", () => {
+    const { scene, host } = setup();
+    // A world view's Scene, which alone draws Pixel Art.
+    allowSceneScreenShadows(scene, () => false);
+    const mesh = MeshBuilder.CreateBox("actor", {}, scene);
+    host.replaceActors([{ id: "actor", meshes: [mesh], bindings: [] }]);
+    const global = () => { host.refreshSettings(); return host.view.contributions.get("global"); };
+    const art = (settings: Partial<PixelArtSettings>) => normalizePixelArtSettings({ enabled: true, ...settings });
+    setSceneRenderSettings(scene, { mode: "cel", pixelArt: art({ outlinesEnabled: true, outlineColor: [1, 0, 0], outlineWidth: 2, outlineSurfaceTint: 0.5 }) });
+    expect(global()).toMatchObject({ kind: "global", color: [1, 0, 0], width: 2, surfaceTint: 0.5 });
+    expect(global()?.distanceFade).toBeUndefined();
+    // Pixel Art without its outlines draws none, although CEL's are on: there are never two.
+    setSceneRenderSettings(scene, { mode: "cel", pixelArt: art({ outlinesEnabled: false }) });
+    expect(global()).toBeUndefined();
+    // In PBR too, with its fade.
+    setSceneRenderSettings(scene, { mode: "pbr", pixelArt: art({ outlinesEnabled: true, outlineDistanceFadeEnabled: true, outlineFadeStart: 200, outlineFadeEnd: 900 }) });
+    expect(global()).toMatchObject({ width: 1, surfaceTint: 0, distanceFade: { start: 200, end: 900 } });
+    // Without Pixel Art, CEL's own again.
+    setSceneRenderSettings(scene, { mode: "cel" });
+    expect(global()).toMatchObject({ width: 1.5 });
+    expect(global()?.surfaceTint).toBeUndefined();
+    setSceneRenderSettings(scene, { mode: "pbr" });
+    expect(global()).toBeUndefined();
+  });
+  it("leaves a preview's Scene, which never draws Pixel Art, CEL's outlines", () => {
+    const { scene, host } = setup();
+    host.replaceActors([{ id: "actor", meshes: [MeshBuilder.CreateBox("actor", {}, scene)], bindings: [] }]);
+    setSceneRenderSettings(scene, { mode: "cel", pixelArt: normalizePixelArtSettings({ enabled: true, outlinesEnabled: false }) });
+    host.refreshSettings();
+    expect(host.view.contributions.get("global")).toMatchObject({ width: 1.5 });
   });
 });
 

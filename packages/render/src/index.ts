@@ -74,6 +74,7 @@ export * from "./two-d";
 export * from "./sorting";
 export * from "./pixel-perfect";
 export { nearestTexturesEnabled, observeNearestTextures, setNearestTextures } from "./nearest-textures";
+export type { PixelArtResolveMode } from "./pixel-art-shaders";
 export * from "./flip-read-pixels";
 export * from "./font-registry";
 export * from "./sprite-quad";

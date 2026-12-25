@@ -1,4 +1,5 @@
 import type { EditorLayerPreviews } from "./editor-layer-previews";
+import { setScenePixelArtShown } from "./render-settings";
 import { renderLayoutWorldBounds } from "./render-transform";
 import { deformerBindings, sceneDefaultCameraActor } from "@haptic/core";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -691,6 +692,10 @@ export function createEditorViewportTools({
     },
     setOcclusionCulling: (enabled: boolean) => {
       allowSceneOcclusionCulling(scene, enabled ? "always" : "never");
+      scheduler.invalidate("asset");
+    },
+    setPixelArtShown: (shown: boolean) => {
+      setScenePixelArtShown(scene, shown);
       scheduler.invalidate("asset");
     },
     setPixelPerfect: (settings) => {

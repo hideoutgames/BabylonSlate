@@ -11,9 +11,18 @@ import { Constants } from "@babylonjs/core/Engines/constants";
  * The switch is live and reversible: a loaded texture changes its sampler in place and returns to the mode it loaded
  * with. Every draw rebinds once after a change, as a frozen Material may skip binding a run of draws. A texture that
  * loads while the switch is on samples nearest from its first draw.
+ *
+ * Pixel Art (`setPixelArtTextures`): while a view of the Engine draws its world as Pixel Art, every tracked texture that
+ * samples nearest, by this switch or by its own Filter, takes its nearest mip level as well. Texels stay hard, but a
+ * surface far away is drawn from a level whose texels are about a game pixel wide instead of from the full image, one
+ * arbitrary texel a sample, which is the largest source of shimmer in a 3D picture. A texture loaded without mip
+ * levels (a Texture Sample's Filter Nearest) gets them generated then and keeps them; compressed textures, which
+ * cannot be given any, sample as before. Sprites, tiles and 2D images are not tracked and stay as they are.
  */
 interface EngineNearestTextures {
   enabled: boolean;
+  /** The views that draw their world as Pixel Art (`setPixelArtTextures`). */
+  readonly pixelArt: Set<object>;
   /** Each tracked, loaded texture and the sampling mode it loaded with. */
   readonly textures: Map<Texture, number>;
   readonly listeners: Set<() => void>;
@@ -25,11 +34,11 @@ const engines = new WeakMap<AbstractEngine, EngineNearestTextures>();
 function stateFor(engine: AbstractEngine): EngineNearestTextures {
   let state = engines.get(engine);
   if (!state) {
-    const created: EngineNearestTextures = { enabled: false, textures: new Map(), listeners: new Set(), rebindQueued: false };
+    const created: EngineNearestTextures = { enabled: false, pixelArt: new Set(), textures: new Map(), listeners: new Set(), rebindQueued: false };
     // A restored context recreates each texture with the mode it was created with.
     engine.onContextRestoredObservable.add(() => {
-      if (!created.enabled) return;
-      for (const [texture, own] of created.textures) apply(texture, own, true);
+      if (!created.enabled && !created.pixelArt.size) return;
+      for (const [texture, own] of created.textures) apply(engine, texture, own, created);
       queueRebind(engine, created);
     });
     engines.set(engine, created);
@@ -38,9 +47,16 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   return state;
 }
 
-function apply(texture: Texture, own: number, enabled: boolean): void {
-  const mode = enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own;
-  if (texture.getInternalTexture() && texture.samplingMode !== mode) texture.updateSamplingMode(mode);
+function apply(engine: AbstractEngine, texture: Texture, own: number, state: EngineNearestTextures): void {
+  const internal = texture.getInternalTexture();
+  if (!internal) return;
+  let mode = state.enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own;
+  if (state.pixelArt.size && mode === Constants.TEXTURE_NEAREST_SAMPLINGMODE && !internal._compression) {
+    mode = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
+    // Loaded without mip levels: this generates them with the new filter.
+    if (!internal.useMipMaps) engine.updateTextureSamplingMode(mode, internal, true);
+  }
+  if (texture.samplingMode !== mode) texture.updateSamplingMode(mode);
 }
 
 /** Rebinds every draw of every Scene on the Engine once, at the next frame. */
@@ -65,9 +81,23 @@ export function setNearestTextures(engine: AbstractEngine, enabled: boolean): vo
   const state = stateFor(engine);
   if (state.enabled === enabled) return;
   state.enabled = enabled;
-  for (const [texture, own] of state.textures) apply(texture, own, enabled);
+  for (const [texture, own] of state.textures) apply(engine, texture, own, state);
   queueRebind(engine, state);
   for (const listener of [...state.listeners]) listener();
+}
+
+/**
+ * Whether `view` draws its world as Pixel Art, which nearest-sampled Material textures on its Engine then take mip
+ * levels for (see above). Live and reversible, like the switch; the Engine's views redraw at a change.
+ */
+export function setPixelArtTextures(engine: AbstractEngine, view: object, drawn: boolean): void {
+  const state = drawn ? stateFor(engine) : engines.get(engine);
+  if (!state || state.pixelArt.has(view) === drawn) return;
+  const before = state.pixelArt.size > 0;
+  if (drawn) state.pixelArt.add(view); else state.pixelArt.delete(view);
+  if (before === state.pixelArt.size > 0) return;
+  for (const [texture, own] of state.textures) apply(engine, texture, own, state);
+  queueRebind(engine, state);
 }
 
 /** Whether the Engine's Materials sample nearest. */
@@ -89,7 +119,7 @@ export function observeNearestTextures(engine: AbstractEngine, listener: () => v
 export function resampleMaterialTexture(engine: AbstractEngine, texture: Texture): void {
   const state = engines.get(engine);
   const own = state?.textures.get(texture);
-  if (state && own !== undefined) apply(texture, own, state.enabled);
+  if (state && own !== undefined) apply(engine, texture, own, state);
 }
 
 /**
@@ -103,8 +133,8 @@ export function trackMaterialTexture(engine: AbstractEngine, texture: Texture, r
     if (state.textures.has(texture) || !texture.getInternalTexture()) return;
     state.textures.set(texture, texture.samplingMode);
     texture.onDisposeObservable.addOnce(() => state.textures.delete(texture));
-    if (!state.enabled) return;
-    apply(texture, texture.samplingMode, true);
+    if (!state.enabled && !state.pixelArt.size) return;
+    apply(engine, texture, texture.samplingMode, state);
     queueRebind(engine, state);
   };
   if (ready) void ready.then(track, () => {});

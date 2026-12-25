@@ -37,8 +37,13 @@ export interface SharedOutlineContribution {
   /** Actual output pixels; independent of DPR and resolution-scale requests. */
   width: number;
   throughMeshes?: boolean;
-  /** Global CEL only. Camera-to-surface distances, evaluated per mask sample. */
+  /** Global only. Camera-to-surface distances, evaluated per mask sample. */
   distanceFade?: { start: number; end: number };
+  /**
+   * Global only, and read by Pixel Art's outline alone: the share of the outlined surface's own color its line takes
+   * (0 to 1; none when omitted). Stored last in the identity's second style row, after the fade.
+   */
+  surfaceTint?: number;
 }
 /** A source's vertex array objects by Effect key, as Babylon keeps them: each names the buffers it was recorded with. */
 type VertexArrays = Record<string, WebGLVertexArrayObject>;
@@ -554,7 +559,8 @@ export class SharedOutlineView {
           arrays.get("through")!.fill(0, offset, offset + 4);
         }
         arrays.get(group)!.set([...entry.color, entry.width], offset);
-        arrays.get(group)!.set(entry.distanceFade ? [1, entry.distanceFade.start, entry.distanceFade.end, 0] : [0, 0, 0, 0], metadataOffset + offset);
+        arrays.get(group)!.set(entry.distanceFade ? [1, entry.distanceFade.start, entry.distanceFade.end, entry.surfaceTint ?? 0]
+          : [0, 0, 0, entry.surfaceTint ?? 0], metadataOffset + offset);
       }
       maximumWidth = Math.max(maximumWidth, entry.width);
     }
@@ -745,6 +751,7 @@ function sameValues(a: Float32Array, b: Float32Array): boolean {
 const lacksSceneDepth = (mesh: AbstractMesh) => !writesSceneDepth(mesh);
 function sameContribution(a: SharedOutlineContribution, b: SharedOutlineContribution): boolean {
   return a.kind === b.kind && a.width === b.width && !!a.throughMeshes === !!b.throughMeshes &&
+    (a.surfaceTint ?? 0) === (b.surfaceTint ?? 0) &&
     a.distanceFade?.start === b.distanceFade?.start && a.distanceFade?.end === b.distanceFade?.end &&
     a.color.every((value, index) => value === b.color[index]) && sameTargets(a, b);
 }
@@ -757,7 +764,8 @@ const inputOrders = new WeakMap<SharedOutlineContribution, readonly number[]>();
 function matchesStored(stored: SharedOutlineContribution, input: SharedOutlineContribution): boolean {
   const order = inputOrders.get(stored);
   if (!order || input.kind !== stored.kind || input.width !== stored.width || !!input.throughMeshes !== !!stored.throughMeshes ||
-    !!input.distanceFade !== !!stored.distanceFade || input.targets.length !== order.length || input.color.length !== stored.color.length) return false;
+    !!input.distanceFade !== !!stored.distanceFade || (input.surfaceTint ?? 0) !== (stored.surfaceTint ?? 0) ||
+    input.targets.length !== order.length || input.color.length !== stored.color.length) return false;
   if (input.distanceFade && (input.distanceFade.start !== stored.distanceFade!.start || input.distanceFade.end !== stored.distanceFade!.end)) return false;
   for (let index = 0; index < stored.color.length; index++) if (input.color[index] !== stored.color[index]) return false;
   for (let index = 0; index < order.length; index++) {
@@ -791,6 +799,8 @@ function normalizedContribution(key: string, input: SharedOutlineContribution, p
     input.distanceFade.start < 0 || !Number.isFinite(Math.fround(input.distanceFade.end)) ||
     Math.fround(input.distanceFade.end) <= Math.fround(input.distanceFade.start)))
     throw new Error("Only global outlines accept a finite increasing distance fade range.");
+  if (input.surfaceTint !== undefined && (input.kind !== "global" || !(input.surfaceTint >= 0 && input.surfaceTint <= 1)))
+    throw new Error("Only global outlines accept a surface tint, from 0 to 1.");
   const unsorted = input.targets.map((target, index) => ({ target: { key: target.key, meshes: [...target.meshes] }, index }));
   const copies = previous ? likePrevious(unsorted, previous.targets) : unsorted;
   copies.sort((a, b) => a.target.key.localeCompare(b.target.key));

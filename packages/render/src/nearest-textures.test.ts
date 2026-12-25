@@ -5,7 +5,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures, trackMaterialTexture } from "./nearest-textures";
+import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures, setPixelArtTextures, trackMaterialTexture } from "./nearest-textures";
 
 const NEAREST = Constants.TEXTURE_NEAREST_SAMPLINGMODE;
 const TRILINEAR = Constants.TEXTURE_TRILINEAR_SAMPLINGMODE;
@@ -78,5 +78,43 @@ describe("Nearest Texture Filtering", () => {
     expect(wrapper._forceRebindOnNextCall).toBe(false);
     value.onBeginFrameObservable.notifyObservers(value);
     expect(wrapper._forceRebindOnNextCall).toBe(true);
+  });
+});
+
+describe("Pixel Art's nearest-sampled textures", () => {
+  const MIP_NEAREST = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
+
+  it("take their nearest mip level while a view draws Pixel Art, and return to their own sampling after the last one", () => {
+    const value = engine();
+    const scene = new Scene(value);
+    const linear = texture(scene), nearest = texture(scene, NEAREST);
+    trackMaterialTexture(value, linear, undefined);
+    trackMaterialTexture(value, nearest, undefined);
+    const view = {}, other = {};
+    setPixelArtTextures(value, view, true);
+    // A filtered texture is steady as it is; a nearest one is what shimmers without mip levels.
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, MIP_NEAREST]);
+    // With Nearest Texture Filtering every Material texture samples nearest, so each takes its mip levels.
+    setNearestTextures(value, true);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([MIP_NEAREST, MIP_NEAREST]);
+    // Two views draw it: the textures stay until the second stops too.
+    setPixelArtTextures(value, other, true);
+    setPixelArtTextures(value, view, false);
+    expect(linear.samplingMode).toBe(MIP_NEAREST);
+    setPixelArtTextures(value, other, false);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
+    setNearestTextures(value, false);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, NEAREST]);
+  });
+
+  it("reach a texture that loads while a view draws Pixel Art, and leave a compressed one, which cannot be given mip levels", () => {
+    const value = engine();
+    const scene = new Scene(value);
+    setPixelArtTextures(value, scene, true);
+    const late = texture(scene, NEAREST), compressed = texture(scene, NEAREST);
+    compressed.getInternalTexture()!._compression = "astc";
+    trackMaterialTexture(value, late, undefined);
+    trackMaterialTexture(value, compressed, undefined);
+    expect([late.samplingMode, compressed.samplingMode]).toEqual([MIP_NEAREST, NEAREST]);
   });
 });

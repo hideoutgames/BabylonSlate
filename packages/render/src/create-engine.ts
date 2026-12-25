@@ -184,6 +184,7 @@ import { largeWorldEngineOptions } from "./large-world";
 import { shareEnvironmentBrdf } from "./shared-environment-brdf";
 import { HardwareScalingController } from "./hardware-scaling";
 import { sceneViewRenderSize, setSceneOutputScale } from "./scene-output-scale";
+import { scenePixelArt } from "./render-settings";
 import {
   applyPlayFreeCamCommand,
   attachPlayFreeCamInput,
@@ -246,7 +247,7 @@ import {
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
 import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
-import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures } from "./nearest-textures";
+import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures, setPixelArtTextures } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClipHandler } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
@@ -869,7 +870,12 @@ function initializeEngine(
    * browser never resamples it, at its own level only: quality and the other views of the Engine are unchanged.
    */
   let devicePixels = false;
-  const deviceView = () => fullQuality || devicePixels;
+  /**
+   * An editor view that draws its world as Pixel Art draws at device pixels as well: a game pixel is a whole number of
+   * them, and the browser resamples nothing. Play's backbuffer is `syncPlayOutput`'s.
+   */
+  let pixelArtView = false;
+  const deviceView = () => fullQuality || devicePixels || pixelArtView;
   const devicePixelRatio = () => canvas.ownerDocument?.defaultView?.devicePixelRatio || 1;
   const viewLevel = () => deviceView()
     ? 1 / devicePixelRatio()
@@ -885,13 +891,33 @@ function initializeEngine(
   const syncPlayOutput = () => {
     if (!options.playMode || presentRtt) return;
     const ratio = playPixelRatio();
+    // Pixel Art keeps the backbuffer at the output's real pixels as Scene Layers do (device pixels, or the locked
+    // size's), since a game pixel is a whole number of them. The world's scale is then no longer its size, which the
+    // picture's grid decides, but what the same view would draw without Pixel Art, which the grid's samples stay within.
+    const pixelArt = scenePixelArt(scene) !== null;
+    setPixelArtTextures(engine, scene, pixelArt);
+    const full = composited || pixelArt;
     // The Engine level maps CSS pixels onto the backbuffer, which picking reads.
-    const level = composited ? 1 / ratio : worldLevel;
+    const level = full ? 1 / ratio : worldLevel;
     if (engine.getHardwareScalingLevel() !== level) engine.setHardwareScalingLevel(level);
     // Native Resolution Scene Layers: the world draws at the locked size and its output pass enlarges it to the
     // device-pixel backbuffer by a whole multiple, nearest-neighbour, as CSS `image-rendering: pixelated` did.
     const native = nativeScale();
-    setSceneOutputScale(scene, composited ? 1 / (worldLevel * ratio * native) : 1, { nearest: native > 1 });
+    setSceneOutputScale(scene, full ? 1 / (worldLevel * ratio * native) : 1, { nearest: native > 1 });
+  };
+  /** An editor view follows its Scene into and out of Pixel Art (`pixelArtView`): the backbuffer's size and what its world may cost. */
+  const syncEditorPixelArt = () => {
+    if (options.playMode || presentRtt || fullQuality || !registeredView) return;
+    const next = scenePixelArt(scene) !== null;
+    setPixelArtTextures(engine, scene, next);
+    if (next !== pixelArtView) {
+      pixelArtView = next;
+      // A backbuffer floored from fractional device pixels is stretched by under a pixel: never smoothed.
+      if (canvas.style) canvas.style.imageRendering = next || devicePixels ? "pixelated" : "";
+      resize();
+    }
+    // What the view draws without Pixel Art: its CSS pixels at the Engine's level.
+    setSceneOutputScale(scene, next ? viewLevel() / engine.getHardwareScalingLevel() : 1);
   };
   const syncLockedViewSize = () => {
     const size = scaledLockedViewSize();
@@ -960,6 +986,7 @@ function initializeEngine(
       // resizes its visible canvas. A pending graph must retain that bitmap.
       const css = cssCanvasPixelSize(canvas);
       syncPlayOutput();
+      syncEditorPixelArt();
       const scale = viewLevel();
       const locked = scaledLockedViewSize();
       const size = locked ?? {
@@ -1037,6 +1064,8 @@ function initializeEngine(
   const nativePreparation = nativePreparationForEngine(engine);
   onRollback(() => cacheBinding.dispose());
   onRollback(() => { if (!scene.isDisposed) scene.dispose(); });
+  // A view that drew its world as Pixel Art no longer asks the Engine's textures for it.
+  scene.onDisposeObservable.addOnce(() => setPixelArtTextures(engine, scene, false));
   const audioService = options.playMode
     ? new AudioService({
         backend: createPlayAudioBackend(options.audioBackend),
@@ -2141,7 +2170,7 @@ function initializeEngine(
   /** A scene document's cel shading, shadow and Post-Processing overrides, without project settings. */
   const applySceneDocumentRenderSettings = (sceneData: SerializedScene) =>
     setSceneRenderSettings(scene, undefined, sceneData.settings.celShading ?? {}, sceneData.settings.shadowOverrides ?? {},
-      sceneData.settings.effectsOverrides ?? {});
+      sceneData.settings.effectsOverrides ?? {}, sceneData.settings.pixelArt ?? {});
   const loadSceneAsync = async (sceneData: SerializedScene, load: EditorSceneLoadOptions) => {
     load.signal.throwIfAborted();
     assertCurrent(loadGeneration);
@@ -2312,7 +2341,7 @@ function initializeEngine(
           // Back at the Engine's level: the one this view's quality last asked for.
           if (!next && engine.getHardwareScalingLevel() !== scaling.getLevel()) engine.setHardwareScalingLevel(scaling.getLevel());
           // A backbuffer floored from fractional device pixels is stretched by under a pixel: never smoothed.
-          if (canvas.style) canvas.style.imageRendering = next ? "pixelated" : "";
+          if (canvas.style) canvas.style.imageRendering = next || pixelArtView ? "pixelated" : "";
           resize();
         }
         // Hidden, the view has no height yet: its next resize gives the camera one.

@@ -16,6 +16,12 @@ import {
   resolveCelShadingSettings,
   type CelShadingOverrides,
   type CelShadingSettings,
+  normalizePixelArtOverrides,
+  normalizePixelArtSettings,
+  resolvePixelArtSettings,
+  type PixelArtGrid,
+  type PixelArtOverrides,
+  type PixelArtSettings,
   type RenderMode,
   type RenderSettings,
   normalizeEnvironmentLightingSettings,
@@ -48,10 +54,11 @@ import {
   type SceneEffectsPlan,
 } from "./scene-effects";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
+import type { PixelArtResolveMode } from "./pixel-art-shaders";
 import { clampWaterQualityToDevice, type WaterQualityDeviceClamp } from "./water-quality-device";
 
 export type RenderShadingSettings = Partial<
-  Pick<RenderSettings, "mode" | "cel" | "shadows" | "quality" | "environmentLighting" | "effects" | "water" | "customResolution" | "upscaling" | "antiAliasing" | "occlusionCulling">
+  Pick<RenderSettings, "mode" | "cel" | "pixelArt" | "shadows" | "quality" | "environmentLighting" | "effects" | "water" | "customResolution" | "upscaling" | "antiAliasing" | "occlusionCulling">
 >;
 type SceneRendering = {
   mode: RenderMode;
@@ -119,6 +126,26 @@ type SceneRendering = {
   effectDetail: Pick<PostProcessingQuality, PostProcessingDetailField>;
   /** The project's Anti-Aliasing Method at the tier's quality (`resolveAntiAliasingMode`); a world view's alone (`sceneMultisampleCount`, the plan's FXAA). */
   antiAliasing: AntiAliasingMode;
+  /**
+   * Pixel Art as authored for the Scene: the project's, then the Scene's fields, then the session's. Whether the Scene
+   * draws it is `scenePixelArt`: a world view's alone, and only while that view shows it (`pixelArtShown`).
+   */
+  pixelArt: PixelArtSettings;
+  pixelArtOverrides: PixelArtOverrides;
+  /** False while an editor view shows its world without Pixel Art (its View menu). Never saved with the project. */
+  pixelArtShown: boolean;
+  /** Samples a side of a game pixel the device asks for (`ResolutionQuality.pixelArtSamples`). */
+  pixelArtSamples: number;
+  /** How the resolve chooses: `final`, or another for a measurement (`setScenePixelArtResolveMode`). Never saved. */
+  pixelArtResolve: PixelArtResolveMode;
+  /**
+   * The grid the Scene's view draws now, with the height the same view draws at without Pixel Art (`setScenePixelArtGrid`);
+   * null while it draws none.
+   */
+  pixelArtGrid: (PixelArtGrid & { plainHeight: number }) | null;
+  /** The tier's Texture LOD Bias and LOD Distance Scale, which `textureLodBias` and `lodDistanceScale` hold as a Pixel Art grid changes them. */
+  tierTextureLodBias: number;
+  tierLodDistanceScale: number;
   /** Loads the requested LUT asset; only a ready texture enters the plan. */
   colorGrading: ColorGradingSource;
   colorGradingTexture: BaseTexture | null;
@@ -127,6 +154,11 @@ type SceneRendering = {
   effectsKey: string;
   /** Renderable chain for the live settings; null means no owned passes. */
   effectsPlan: SceneEffectsPlan | null;
+  /**
+   * The chain as the Scene's views draw it without Pixel Art: what its captures, mirrors and every other view than the
+   * world's own build, so Pixel Art changes none of them. `effectsPlan` itself where the Scene draws no Pixel Art.
+   */
+  plainEffectsPlan: SceneEffectsPlan | null;
   /**
    * The effect chain ends at the view's own size and one copy fills a larger output (the backbuffer at the device's
    * resolution under Scene Layers), instead of upscaling and sharpening to it: on a high-density screen those two
@@ -212,10 +244,19 @@ export function sceneRenderingSettings(scene: Scene): SceneRendering {
         volumetricDetail: quality.postprocessing.volumetricDetail,
       },
       antiAliasing: resolveAntiAliasingMode(DEFAULT_ANTI_ALIASING_METHOD, quality.postprocessing.antiAliasingQuality),
+      pixelArt: normalizePixelArtSettings(undefined),
+      pixelArtOverrides: {},
+      pixelArtShown: true,
+      pixelArtSamples: quality.resolution.pixelArtSamples,
+      pixelArtResolve: "final",
+      pixelArtGrid: null,
+      tierTextureLodBias: 0,
+      tierLodDistanceScale: quality.geometry.lodDistanceScale,
       colorGrading: undefined as unknown as ColorGradingSource,
       colorGradingTexture: null,
       effectsKey: sceneEffectsKey(effects, "pbr", true),
       effectsPlan: planSceneEffects(effects, "pbr", true),
+      plainEffectsPlan: planSceneEffects(effects, "pbr", true),
       fsrOutputAtView: true,
       lightingDefines: "pbr|false|false",
       screenShadowsSupported: null,
@@ -246,8 +287,10 @@ export function updateSceneRenderingSettings(
   shadowOverrides?: ShadowOverrides,
   environmentOverrides?: EnvironmentLightingOverrides,
   effectsOverrides?: RenderEffectsOverrides,
+  pixelArtOverrides?: PixelArtOverrides,
 ): void {
   const state = sceneRenderingSettings(scene);
+  if (pixelArtOverrides !== undefined) state.pixelArtOverrides = pixelArtOverrides;
   if (project !== undefined) state.project = project;
   if (overrides !== undefined) state.overrides = overrides;
   if (shadowOverrides !== undefined) state.shadowOverrides = shadowOverrides;
@@ -268,9 +311,11 @@ export function updateSceneRenderingSettings(
     quality.postprocessing.antiAliasingQuality, pixelated);
   readMultisampleLimit(scene, state);
   state.localLightBudget = resolveLocalLightBudget(quality.lighting);
-  state.textureLodBias = quality.textures.lodBias;
+  state.tierTextureLodBias = quality.textures.lodBias;
   state.autoLod = quality.geometry.autoLod;
-  state.lodDistanceScale = quality.geometry.lodDistanceScale;
+  state.tierLodDistanceScale = quality.geometry.lodDistanceScale;
+  state.pixelArtSamples = quality.resolution.pixelArtSamples;
+  applyPixelArtGrid(state);
   state.occlusionCulling = resolved.occlusionCulling !== false;
   state.mirrorReflections = quality.geometry.mirrorReflections;
   syncWaterQuality(scene, state, quality.water);
@@ -293,6 +338,10 @@ export function updateSceneRenderingSettings(
   // Nor does an FSR upscale soften it.
   state.effects = pixelated && effects.upscaling.enabled ? { ...effects, upscaling: { ...effects.upscaling, enabled: false } } : effects;
   state.mode = mode;
+  state.pixelArt = resolvePixelArtSettings(state.project.pixelArt, {
+    ...normalizePixelArtOverrides(state.pixelArtOverrides),
+    ...normalizePixelArtOverrides(state.runtimeOverrides.pixelArt),
+  });
   // A newly requested LUT publishes asynchronously and replans once ready.
   state.colorGrading.sync(
     state.effectsEnabled && state.effects.colorGrading.enabled ? state.effects.colorGrading.lutTextureGuid : null,
@@ -312,12 +361,19 @@ function replanSceneEffects(state: SceneRendering): void {
     allowed: spatial ? state.effectAllowances : NO_SPATIAL_EFFECTS,
     detail: state.effectDetail,
     screenShadows: readsScreenShadows(state) && state.shadows.enabled ? state.shadows.screenShadows : "off",
-    fxaa: worldView(state) && state.antiAliasing === "fxaa",
+    // Pixel Art's pixels are hard: nothing smooths them.
+    fxaa: worldView(state) && state.antiAliasing === "fxaa" && !drawsPixelArt(state),
+    pixelArt: drawsPixelArt(state)
+      ? { height: state.pixelArt.height, samples: state.pixelArtSamples, resolve: state.pixelArtResolve }
+      : undefined,
   };
   // The scene targets' sample count is baked into the prepared graph.
   const samples = multisampleCount(state);
   state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}`;
   state.effectsPlan = planSceneEffects(state.effects, state.mode, state.effectsEnabled, inputs);
+  state.plainEffectsPlan = inputs.pixelArt
+    ? planSceneEffects(state.effects, state.mode, state.effectsEnabled, { ...inputs, pixelArt: undefined, fxaa: worldView(state) && state.antiAliasing === "fxaa" })
+    : state.effectsPlan;
   // The light block's scene-level defines: the render mode, Screen-Space Shadows support, and Contact Hardening (PCSS)
   // in PBR mode. The filter is the project's (or a Scene's or the session's), never a quality tier's, so a tier switch
   // never recompiles lit programs.
@@ -378,8 +434,65 @@ function readMultisampleLimit(scene: Scene, state: SceneRendering): void {
   state.maxSamples = scene.getEngine().getCaps().maxMSAASamples ?? 1;
 }
 
+/** Whether the Scene's view draws its world as Pixel Art: a world view's, enabled and shown. */
+function drawsPixelArt(state: SceneRendering): boolean {
+  return state.pixelArt.enabled && state.pixelArtShown && worldView(state);
+}
+
+/** The Pixel Art settings `scene`'s view draws its world with, or null where it draws none. */
+export function scenePixelArt(scene: Scene): PixelArtSettings | null {
+  const state = sceneRenderingSettings(scene);
+  return drawsPixelArt(state) ? state.pixelArt : null;
+}
+
+/**
+ * Editor (a view's View menu): whether the view shows its world as Pixel Art where the project or the Scene turns it
+ * on. Off, the view draws as without the mode, to edit at the screen's resolution. The view's graph is prepared again.
+ */
+export function setScenePixelArtShown(scene: Scene, shown: boolean): void {
+  const state = sceneRenderingSettings(scene);
+  if (state.pixelArtShown === shown) return;
+  state.pixelArtShown = shown;
+  updateSceneRenderingSettings(scene);
+}
+
+/** Measurements only (`pixel-art-shimmer-proof.ts`): how the resolve chooses. The view's graph is prepared again. */
+export function setScenePixelArtResolveMode(scene: Scene, mode: PixelArtResolveMode): void {
+  const state = sceneRenderingSettings(scene);
+  if (state.pixelArtResolve === mode) return;
+  state.pixelArtResolve = mode;
+  updateSceneRenderingSettings(scene);
+}
+
+/**
+ * The grid `scene`'s view draws its world on, as its graph prepared it, with `plainHeight`, the height the same view
+ * draws at without Pixel Art; null once it draws none. Two things follow the grid while it stands:
+ * - Textures. A sample is a fraction of a game pixel, so the mip a sample would choose holds texels finer than the
+ *   picture can show, which the vote turns into shimmer: every Material texture is biased by the samples a side
+ *   (log2), which leaves texels about the size of a game pixel.
+ * - Levels of detail. They are chosen by the share of the view an object covers, tuned for a view drawn at the
+ *   screen's size; the world now draws `plainHeight` rows as `grid.height * grid.samples`, so that share stands for
+ *   as many fewer samples and the levels follow by the same factor (never finer than without the mode).
+ */
+export function setScenePixelArtGrid(scene: Scene, grid: PixelArtGrid | null, plainHeight = 0): void {
+  const state = sceneRenderingSettings(scene);
+  const current = state.pixelArtGrid;
+  if (!grid && !current) return;
+  if (grid && current && current.pixel === grid.pixel && current.width === grid.width && current.height === grid.height &&
+    current.samples === grid.samples && current.plainHeight === plainHeight) return;
+  state.pixelArtGrid = grid ? { ...grid, plainHeight } : null;
+  applyPixelArtGrid(state);
+}
+
+function applyPixelArtGrid(state: SceneRendering): void {
+  const grid = state.pixelArtGrid;
+  state.textureLodBias = state.fullQuality ? 0 : state.tierTextureLodBias + (grid ? Math.log2(grid.samples) : 0);
+  state.lodDistanceScale = state.tierLodDistanceScale *
+    (grid && grid.plainHeight > 0 ? Math.min(1, grid.height * grid.samples / grid.plainHeight) : 1);
+}
+
 function multisampleCount(state: SceneRendering): number {
-  if (!worldView(state)) return 1;
+  if (!worldView(state) || drawsPixelArt(state)) return 1;
   const requested = antiAliasingSamples(state.antiAliasing);
   if (requested <= 1 || state.maxSamples <= 1) return 1;
   return Math.min(requested, state.maxSamples);
