@@ -58,34 +58,40 @@ for (const world of WORLDS) for (const samples of [2, 4] as const) {
   });
 }
 
-test("bloom through packed float targets shows the half-float picture to within two steps", async ({ page }) => {
-  test.setTimeout(180_000);
-  const errors = await open(page);
-  const captures = [];
-  for (const packed of [true, false]) captures.push(await page.evaluate((value) => (window as unknown as Proofs).__bloomFormatProof(value), packed));
-  const [packed, half] = captures as [Awaited<ReturnType<typeof runBloomFormatProof>>, Awaited<ReturnType<typeof runBloomFormatProof>>];
-  keep("bloom-before-half-float", half.image);
-  keep("bloom-after-packed-float", packed.image);
-  const a = Buffer.from(packed.pixels, "base64"), b = Buffer.from(half.pixels, "base64");
-  let largest = 0, sum = 0, changed = 0;
-  const signed = [0, 0, 0];
-  for (let at = 0; at < a.length; at += 4) {
-    let differs = false;
-    for (let channel = 0; channel < 3; channel += 1) {
-      const by = a[at + channel]! - b[at + channel]!;
-      signed[channel]! += by;
-      sum += Math.abs(by);
-      largest = Math.max(largest, Math.abs(by));
-      if (by) differs = true;
+// Largest channel difference out of 255: the packed format holds 6 bits after a colour's leading one, 5 for blue.
+for (const [light, limit] of [["usual", 4], ["strong", 8]] as const) {
+  test(`bloom through packed float targets keeps the half-float picture: ${light} lights`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = await open(page);
+    const captures = [];
+    for (const packed of [true, false])
+      captures.push(await page.evaluate(({ packed, light }) => (window as unknown as Proofs).__bloomFormatProof(packed, light), { packed, light }));
+    const [packed, half] = captures as [Awaited<ReturnType<typeof runBloomFormatProof>>, Awaited<ReturnType<typeof runBloomFormatProof>>];
+    keep(`bloom-${light}-before-half-float`, half.image);
+    keep(`bloom-${light}-after-packed-float`, packed.image);
+    const a = Buffer.from(packed.pixels, "base64"), b = Buffer.from(half.pixels, "base64"), pixels = a.length / 4;
+    // Per channel: values by how far they moved, and the mean move.
+    const moved = [0, 1, 2].map(() => ({ steps: {} as Record<number, number>, mean: 0, largest: 0 }));
+    let glow = 0;
+    for (let at = 0; at < a.length; at += 1) {
+      const channel = moved[at % 4];
+      if (!channel) continue;
+      const by = a[at]! - b[at]!;
+      if (b[at]! > 24) glow += 1;
+      channel.steps[by] = (channel.steps[by] ?? 0) + 1;
+      channel.mean += by / pixels;
+      channel.largest = Math.max(channel.largest, Math.abs(by));
     }
-    if (differs) changed += 1;
-  }
-  const pixels = a.length / 4;
-  const summary = { renderer: packed.renderer, formats: { packed: packed.formats, half: half.formats }, largest, mean: sum / (pixels * 3), changedShare: changed / pixels, meanSigned: signed.map((value) => value / pixels) };
-  console.log(`bloom formats: ${JSON.stringify(summary)}`);
-  if (OUT) writeFileSync(join(OUT, "bloom.json"), JSON.stringify(summary, null, 2));
-  expect(new Set(packed.formats)).toContain(13);
-  expect(new Set(half.formats)).not.toContain(13);
-  expect(largest).toBeLessThanOrEqual(2);
-  expect(errors).toEqual([]);
-});
+    const largest = Math.max(...moved.map((channel) => channel.largest));
+    const mean = moved.reduce((sum, channel) => sum + Object.entries(channel.steps).reduce((all, [by, count]) => all + Math.abs(Number(by)) * count, 0), 0) / (pixels * 3);
+    const summary = { light, renderer: packed.renderer, formats: { packed: packed.formats, half: half.formats }, largest, mean, moved };
+    console.log(`bloom formats: ${JSON.stringify(summary)}`);
+    if (OUT) writeFileSync(join(OUT, `bloom-${light}.json`), JSON.stringify(summary, null, 2));
+    expect(new Set(packed.formats)).toEqual(new Set([13]));
+    expect(new Set(half.formats)).toEqual(new Set([2]));
+    expect(glow).toBeGreaterThan(pixels / 20);
+    expect(largest).toBeLessThanOrEqual(limit);
+    expect(mean).toBeLessThan(0.25);
+    expect(errors).toEqual([]);
+  });
+}

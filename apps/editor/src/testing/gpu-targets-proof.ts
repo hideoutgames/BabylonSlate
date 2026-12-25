@@ -442,9 +442,10 @@ export type BloomFormatCapture = { packed: boolean; renderer: string; pixels: st
 
 /**
  * One bright still scene with bloom, its targets in the packed float format or (`packed` false) half-float: emissive
- * bars of saturated and near-white colours from just above the threshold to far above it, over a dark floor.
+ * bars of saturated and near-white colours over a dark floor. `strong`: from just above the threshold to 40 times white
+ * under a heavy bloom, the worst case for a format of few bits; `usual`: up to 6 times white under bloom's defaults.
  */
-export async function runBloomFormatProof(packed: boolean, scale = 0.5): Promise<BloomFormatCapture> {
+export async function runBloomFormatProof(packed: boolean, light: "strong" | "usual"): Promise<BloomFormatCapture> {
   const width = 960, height = 540;
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -461,7 +462,7 @@ export async function runBloomFormatProof(packed: boolean, scale = 0.5): Promise
     allowSceneScreenShadows(scene, () => false);
     setSceneRenderSettings(scene, {
       mode: "pbr",
-      effects: normalizeRenderEffectsSettings({ colorPipeline: { mode: "sceneLinear" }, bloom: { enabled: true, threshold: 0.8, weight: 0.6, kernel: 96, scale } }),
+      effects: normalizeRenderEffectsSettings({ colorPipeline: { mode: "sceneLinear" }, bloom: light === "strong" ? { enabled: true, threshold: 0.8, weight: 0.6, kernel: 96, scale: 0.5 } : { enabled: true } }),
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
       shadows: normalizeShadowSettings({}),
     });
@@ -475,7 +476,7 @@ export async function runBloomFormatProof(packed: boolean, scale = 0.5): Promise
     const floor = MeshBuilder.CreateGround("floor", { width: 2400, height: 2400 }, scene);
     floor.material = await material(scene, "floor", [0.08, 0.08, 0.09], 0, 0.8);
     const colours: number[][] = [[1, 0.1, 0.05], [1, 0.6, 0.1], [0.2, 1, 0.3], [0.1, 0.4, 1], [0.8, 0.2, 1], [1, 1, 1]];
-    for (const [column, colour] of colours.entries()) for (const [row, strength] of [1.2, 4, 40].entries()) {
+    for (const [column, colour] of colours.entries()) for (const [row, strength] of (light === "strong" ? [1.2, 4, 40] : [1.2, 2.5, 6]).entries()) {
       const bar = MeshBuilder.CreateBox(`bar ${column} ${row}`, { width: 70, height: 40, depth: 20 }, scene);
       bar.position.set(-400 + column * 160, 40 + row * 110, 0);
       bar.material = await material(scene, `bar ${column} ${row}`, [0, 0, 0], 0, 1, undefined, colour.map((value) => value * strength));
@@ -494,7 +495,9 @@ export async function runBloomFormatProof(packed: boolean, scale = 0.5): Promise
     const pixels = await readBackbuffer(engine, width, height);
     let bytes = "";
     for (let at = 0; at < pixels.length; at += 0x8000) bytes += String.fromCharCode(...pixels.subarray(at, at + 0x8000));
-    const formats = engine.getLoadedTexturesCache().filter((texture) => texture.width === Math.floor(width * scale) && texture.height === Math.floor(height * scale)).map((texture) => texture.type);
+    // Bloom's targets are the only ones smaller than the view and of its shape.
+    const formats = engine.getLoadedTexturesCache()
+      .filter((texture) => texture.width < width && texture.width > 64 && Math.abs(texture.width / texture.height - width / height) < 0.02).map((texture) => texture.type);
     return { packed, renderer: engine.getGlInfo().renderer, pixels: btoa(bytes), image: png(pixels, width, height), width, height, formats };
   } finally {
     view?.dispose();
