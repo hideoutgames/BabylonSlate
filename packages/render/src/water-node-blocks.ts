@@ -28,7 +28,7 @@ import {
   sceneWaterNodeLighting, selectWaterRemovals, shorelineSource, silhouetteFallbackSource, slopeVarianceSource, stripShaderComments, transmittanceSource, waterAbsorption, waterBlendCullSource,
   waterEdgeSource,
   sceneWaterBodyLight, WATER_BLEND_ATTRIBUTE_CONDITION, WATER_BLEND_DEFINE, WATER_CLOCK_UNIFORM, WATER_FAR_ROUGHNESS, WATER_GLINT_SLOPE_SHARE, WATER_GLOSS_FALLOFF, WATER_GPU_WAVES_DEFINE, WATER_LOST_SLOPE_SHARE,
-  WATER_NODE_BLEND_DEFINE, WATER_ORIGIN_UNIFORM as ORIGIN_UNIFORM, WATER_REMOVAL_SHAPE_UNIFORMS, WATER_REMOVAL_SLOTS, WATER_REMOVAL_UNIFORMS, type WaterRemovalCandidate,
+  WATER_NODE_BLEND_DEFINE, WATER_ORIGIN_UNIFORM as ORIGIN_UNIFORM, WATER_REMOVAL_BOUNDS_UNIFORMS, WATER_REMOVAL_SHAPE_UNIFORMS, WATER_REMOVAL_SLOTS, WATER_REMOVAL_UNIFORMS, waterRemovalBounds, type WaterRemovalCandidate,
 } from "./water-material";
 import { waterPlanarReflectionForCamera } from "./water-planar-reflection";
 import { bindWaterPattern, declareWaterPattern, emitWaterPattern } from "./water-pattern";
@@ -1044,18 +1044,19 @@ RegisterClass("BABYLON.WaterColorsBlock", WaterColorsBlock);
 
 /** A blending surface's ownership margin in world units (`hapticWaterBlend.z`), for the cut. */
 const CUT_MARGIN_VARYING = "vHapticWaterNodeMargin";
-const cutRemovals = new WeakMap<AbstractMesh, { frame: number; render: number; selected: WaterRemovalCandidate[]; gaps: Float64Array }>();
-/** The removal volumes `mesh` cuts this render (`selectWaterRemovals`), chosen at its first draw of the render. */
-function meshRemovals(scene: Scene, mesh: AbstractMesh): readonly WaterRemovalCandidate[] {
+const cutRemovals = new WeakMap<AbstractMesh, { frame: number; render: number; selected: WaterRemovalCandidate[]; gaps: Float64Array; bounds: Float64Array }>();
+/** The removal volumes `mesh` cuts this render (`selectWaterRemovals`) and the box around them, chosen at its first draw of the render. */
+function meshRemovals(scene: Scene, mesh: AbstractMesh): { readonly selected: readonly WaterRemovalCandidate[]; readonly bounds: Float64Array } {
   const data = sceneWaterBindingData(scene);
   let cache = cutRemovals.get(mesh);
-  if (!cache) cutRemovals.set(mesh, cache = { frame: -1, render: -1, selected: [], gaps: new Float64Array(WATER_REMOVAL_SLOTS + 1) });
+  if (!cache) cutRemovals.set(mesh, cache = { frame: -1, render: -1, selected: [], gaps: new Float64Array(WATER_REMOVAL_SLOTS + 1), bounds: new Float64Array(6) });
   if (cache.frame !== data.frame || cache.render !== data.render) {
     selectWaterRemovals(data.removals, mesh, cache.selected, cache.gaps);
+    waterRemovalBounds(cache.selected, cache.bounds);
     cache.frame = data.frame;
     cache.render = data.render;
   }
-  return cache.selected;
+  return cache;
 }
 
 /**
@@ -1064,7 +1065,7 @@ function meshRemovals(scene: Scene, mesh: AbstractMesh): readonly WaterRemovalCa
  * (`selectWaterRemovals`), over known terrain above the geometry's waterline (Wave Height: the Water Waves node's
  * vertex height on the GPU path, the displaced vertices' own otherwise), or, on a blending surface, water a neighbour
  * owns. The depth pre-pass (colour writes off, under its own render pass: `WATER_DEPTH_PRE_PASS_DEFINE`) discards it at
- * once and returns before the look; the colour pass discards it at the very end, after every derivative of the look was
+ * once and returns before the look, so the colour pass, which draws at the depth it left, shades none of it; it discards it at the very end, after every derivative of the look was
  * taken with the whole quad running. A blending GPU-path surface also culls vertices deep in water it never draws
  * (`waterBlendCullSource`). In the scene effects' geometry pass (`WATER_EFFECTS_GEOMETRY_DEFINE`) the water writes no
  * normal or reflectivity, as built-in water writes none, so ambient occlusion and Real-Time Reflections skip it.
@@ -1091,7 +1092,7 @@ export class WaterCutBlock extends WaterNodeBlock {
   }
   override bind(effect: Effect, material: NodeMaterial, mesh?: Mesh): void {
     if (!isWaterSurfaceMesh(mesh)) return;
-    const scene = material.getScene(), selected = meshRemovals(scene, mesh!);
+    const scene = material.getScene(), { selected, bounds } = meshRemovals(scene, mesh!);
     bindSurface(effect, scene, mesh);
     const ownership = meshWaterNodeSurface(mesh)?.ownership;
     if (ownership) {
@@ -1099,6 +1100,7 @@ export class WaterCutBlock extends WaterNodeBlock {
         effect.setFloat4(WATER_OWNERSHIP_UNIFORMS[i]!, ownership[i * 4]!, ownership[i * 4 + 1]!, ownership[i * 4 + 2]!, ownership[i * 4 + 3]!);
       }
     }
+    for (let i = 0; i < 2; i++) effect.setFloat4(WATER_REMOVAL_BOUNDS_UNIFORMS[i]!, bounds[i * 3]!, bounds[i * 3 + 1]!, bounds[i * 3 + 2]!, 0);
     for (let i = 0; i < WATER_REMOVAL_SLOTS; i++) {
       const entry = selected[i];
       if (!entry) {
@@ -1116,7 +1118,7 @@ export class WaterCutBlock extends WaterNodeBlock {
     const vertex = state._vertexState;
     emitWaterSurfaceVaryings(state);
     emitFieldHelpers(state);
-    for (const name of WATER_REMOVAL_SHAPE_UNIFORMS) state._emitUniformFromString(name, Types.Vector4, WATER_SURFACE_DEFINE);
+    for (const name of [...WATER_REMOVAL_BOUNDS_UNIFORMS, ...WATER_REMOVAL_SHAPE_UNIFORMS]) state._emitUniformFromString(name, Types.Vector4, WATER_SURFACE_DEFINE);
     for (const name of WATER_REMOVAL_UNIFORMS) state._emitUniformFromString(name, Types.Matrix, WATER_SURFACE_DEFINE);
     state._emitFunction("swRemoval", `#ifdef ${WATER_SURFACE_DEFINE}\n${bind(REMOVAL_HELPER)}#endif\n`, "");
     for (const name of WATER_OWNERSHIP_UNIFORMS) state._emitUniformFromString(name, Types.Vector4, WATER_OWNERSHIP_DEFINE);
@@ -1124,6 +1126,8 @@ export class WaterCutBlock extends WaterNodeBlock {
     // The ownership margin, and on the GPU path (only a graph with Water Waves has one) the blend cull, once the vertex
     // program has written its clip position.
     declareWaterAttributes(vertex, WATER_BLEND_ATTRIBUTE_CONDITION, [["hapticWaterBlend", 4]]);
+    // The colour pass draws at its pre-pass's depth (`TransparentDepthPrePass`): both programs must place a vertex alike.
+    vertex._emitFunction("hapticWaterInvariant", `#ifdef ${WATER_SURFACE_DEFINE}\ninvariant gl_Position;\n#endif\n`, "");
     const gpu = this.waveHeight.isConnected;
     if (vertex._emitVaryingFromString(CUT_MARGIN_VARYING, Types.Float, WATER_BLEND_DEFINE)) {
       vertex.compilationString += `#ifdef ${WATER_BLEND_DEFINE}\n${CUT_MARGIN_VARYING} = hapticWaterBlend.z;\n#endif\n`;
@@ -1142,7 +1146,10 @@ export class WaterCutBlock extends WaterNodeBlock {
       + `#ifdef ${WATER_BLEND_DEFINE}\n#ifdef ${WATER_OWNERSHIP_DEFINE}\n`
       + bind("float swnOwn = swOwnership(swnPos.xz);\nswnKeep = min(swnData.y, swnOwn + fwidth(swnOwn));\n") + "#else\n"
       + `swnKeep = min(swnData.y, ${CUT_MARGIN_VARYING} + ${fm(0.015)});\n#endif\n#endif\n`
-      + bind(`vec4 swnGround = swnField(swnPos.xz);\nfloat swnCut = ${cut};\n`)
+      + bind(`vec4 swnGround = swnField(swnPos.xz);\nfloat swnCut = 1.0;
+// Most water lies near none of the volumes.
+if (all(lessThanEqual(abs(swnPos - U.${WATER_REMOVAL_BOUNDS_UNIFORMS[0]}.xyz), U.${WATER_REMOVAL_BOUNDS_UNIFORMS[1]}.xyz))) { swnCut = ${cut}; }
+`)
       + `${removed} = swnCut < 0.0 || swnKeep < 0.0 || (swnGround.w > ${f(WATER_FIELD_TERRAIN_ALPHA)} && swnGround.y + swnHeight <= 0.0);\n}\n`
       + `#ifdef ${WATER_DEPTH_PRE_PASS_DEFINE}\nif (${removed}) { discard; }\nreturn;\n#endif\n#endif\n`;
     state._injectAtEnd += `#if defined(${WATER_SURFACE_DEFINE}) && !defined(${WATER_DEPTH_PRE_PASS_DEFINE})\nif (${removed}) { discard; }\n#endif\n`;

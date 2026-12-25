@@ -109,6 +109,11 @@ export class TransparentDepthPrePass {
   /**
    * Draws one blended submesh: its depth pre-pass first when its Material has one, then its colour. An entry its mesh
    * released after it was queued (a draw's observer disposed it) is not drawn, as Babylon's loop skips it.
+   *
+   * Water's colour tests for exactly the depth its pre-pass left: the pre-pass discarded the water the Water Cut block
+   * removes, which the colour then neither shades nor has to discard. The picture is the ordinary test's: both programs
+   * place a vertex alike (`invariant gl_Position`), so the colour is nowhere nearer than its own pre-pass, except where that
+   * was discarded, and there the colour discards too (it keeps the whole cut: another surface can lie at the very same depth).
    */
   private readonly drawOne = (subMesh: SubMesh): void => {
     if (isRetiredQueueEntry(subMesh)) return;
@@ -118,11 +123,24 @@ export class TransparentDepthPrePass {
       engine.setAlphaMode(Constants.ALPHA_DISABLE);
       // Once disposed (its id released), pre-passes draw under the colour pass's id, as Babylon does.
       if (!this.disposed) engine.currentRenderPassId = this.renderPassId;
+      let equal: boolean;
       try {
         subMesh.render(false);
+        // A pre-pass whose program is not ready drew nothing: the colour then has no depth of its own to test for.
+        equal = isWaterSurfaceMesh(subMesh.getMesh()) && subMesh.effect?.isReady() === true;
       } finally {
         engine.currentRenderPassId = pass;
         engine.setColorWrite(true);
+      }
+      if (equal) {
+        const depth = engine.depthCullingState, func = depth.depthFunc;
+        depth.depthFunc = Constants.EQUAL;
+        try {
+          subMesh.render(true);
+        } finally {
+          depth.depthFunc = func;
+        }
+        return;
       }
     }
     subMesh.render(true);
