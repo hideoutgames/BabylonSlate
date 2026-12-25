@@ -356,7 +356,8 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
     disposers.push(() => view.dispose());
     const detach = view.attachSharedOutline(outlines);
     disposers.push(detach);
-    setOutlineContribution(outlines, "selected", { kind: "component", targets: [{ key: "ball", meshes: [ball] }], color: [1, 0.9, 0], width: 3, throughMeshes: false });
+    // The switched view has no outline: one has the depth resolved after the water for itself, whatever `blendeddepth` says.
+    if (!options.switches) setOutlineContribution(outlines, "selected", { kind: "component", targets: [{ key: "ball", meshes: [ball] }], color: [1, 0.9, 0], width: 3, throughMeshes: false });
 
     const gl = native(engine);
     const frame = () => {
@@ -389,6 +390,20 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
     const mirrorTarget = () => {
       const target = engine._currentRenderTarget;
       return target && (target.label ?? target.texture?.label ?? "").startsWith("mirror:") ? target : null;
+    };
+    /**
+     * The picture once it stands still: a graph prepared again takes a few frames more for what is a frame behind another
+     * view (a capture on a screen, a Mirror that shows it) than `settle` waits for.
+     */
+    const steady = async () => {
+      let last = await settle(), same = 0;
+      for (let tries = 0; same < 2; tries++) {
+        const next = await settle();
+        same = difference(last, next).pixels === 0 ? same + 1 : 0;
+        last = next;
+        if (tries > 20) throw new Error("The picture never stood still.");
+      }
+      return last;
     };
     const counts = (): DiscardCounts => ({ calls: 0, driverSamples: 1, multisampledBytes: 0, depthBytes: 0, mirrorAreas: [] });
     /** The frame as the engine draws it, its discards overwritten. */
@@ -429,11 +444,11 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
         });
       };
       for (const part of GPU_DEBUG_PARTS) {
-        const before = await settle(), beforeTasks = view.taskNames(), beforeTypes = targets();
+        const before = await steady(), beforeTasks = view.taskNames(), beforeTypes = targets();
         setSceneGpuDebug(scene, part, false);
-        const off = await settle(), offTasks = view.taskNames(), offTypes = targets();
+        const off = await steady(), offTasks = view.taskNames(), offTypes = targets();
         setSceneGpuDebug(scene, part, true);
-        const back = await settle();
+        const back = await steady();
         switches.push({
           part, off: difference(before, off), back: difference(before, back), tasks: { before: beforeTasks, off: offTasks, back: view.taskNames() },
           types: { before: beforeTypes, off: offTypes, back: targets() }, image: png(off, WIDTH, HEIGHT),
