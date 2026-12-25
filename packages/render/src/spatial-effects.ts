@@ -12,6 +12,7 @@ import { ThinSSRBlurPostProcess } from "@babylonjs/core/PostProcesses/thinSSRBlu
 import "@babylonjs/core/Shaders/postprocess.vertex";
 import type { SceneEffectsPlan } from "./scene-effects";
 import {
+  gpuDebugOff,
   sceneRenderingSettings,
   resolveSceneRenderingQuality,
 } from "./render-settings";
@@ -146,7 +147,7 @@ export function occludesFromSceneDepth(plan: SceneEffectsPlan | null): boolean {
  * draws give. Occlusion's terms take no reversed depth (`sceneDepthTerms`).
  */
 export function geometryStartsFromSceneDepth(scene: Scene, plan: SceneEffectsPlan): boolean {
-  return !plan.screenShadows && !sceneRenderingSettings(scene).comparisons.has("wholeGeometry") &&
+  return !plan.screenShadows && !gpuDebugOff(scene, "leangeometry") && !gpuDebugOff(scene, "geometryseed") &&
     !(plan.ambientOcclusion && scene.getEngine().useReverseDepthBuffer);
 }
 

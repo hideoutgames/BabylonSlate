@@ -28,7 +28,7 @@ import { COMPILE_AHEAD_LIMIT } from "./driver-compile";
 import { setSceneOutputScale } from "./scene-output-scale";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
-import { allowSceneScreenShadows, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
+import { allowSceneScreenShadows, setSceneGpuDebug, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
 import { prewarmSceneMaterials } from "./scene-perf";
 import { SharedOutlineOwner } from "./shared-outline";
 import { setOutlineContribution } from "./test-support/shared-outline-contributions";
@@ -332,6 +332,29 @@ it("resolves a multisampled view's depth again after the water, for the outlines
   expect(names.indexOf("Shared outlines")).toBeGreaterThan(names.indexOf("Forward transparent"));
   graph.dispose();
   view.dispose();
+});
+
+it("resolves the depth after the water for a seeded geometry pass too, unless gpudebug blendeddepth is off", async () => {
+  const { engine, scene, camera } = host();
+  engine.getCaps().maxMSAASamples = 4;
+  Object.assign(engine.getCaps(), { textureFloatRender: true, texelFetch: true, maxDrawBuffers: 4, drawBuffersExtension: true, depthTextureExtension: true });
+  allowSceneScreenShadows(scene, () => false);
+  updateSceneRenderingSettings(scene, { effects: { ...DEFAULT_RENDER_EFFECTS, ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true } } });
+  lake(scene);
+  const graph = new ForwardSceneFrameGraph(scene, { seedsFromSceneDepth: true });
+  const resolved = new Map<string, boolean>();
+  const record = FrameGraphObjectRendererTask.prototype.record;
+  vi.spyOn(FrameGraphObjectRendererTask.prototype, "record").mockImplementation(function (this: FrameGraphObjectRendererTask, ...args) {
+    if (this.name.startsWith("Forward")) resolved.set(this.name, this.resolveMSAADepth);
+    return record.apply(this, args);
+  });
+  for (const enabled of [true, false, true]) {
+    setSceneGpuDebug(scene, "blendeddepth", enabled);
+    resolved.clear();
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    expect(Object.fromEntries(resolved)).toEqual({ "Forward objects": true, "Forward transparent": enabled });
+  }
+  graph.dispose();
 });
 
 it("swaps the backbuffer view onto an own pair only on frames with visible copy-sampling water", async () => {

@@ -25,7 +25,7 @@ import {
 import { ReflectedContent } from "./reflected-content";
 import { PlanarMirrorTarget, setPlanarFootprintCulling, type TargetArea } from "./planar-mirror";
 import { isReflectionCamera } from "./reflection-camera";
-import { updateSceneRenderingSettings } from "./render-settings";
+import { setSceneGpuDebug, updateSceneRenderingSettings } from "./render-settings";
 import { sceneShadowController } from "./shadow-controller";
 import { mirrorReflectionBinding } from "./mirror-surface-state";
 import { setSceneStaticMeshes } from "./scene-static-meshes";
@@ -364,6 +364,13 @@ it("draws and follows only what the surface's footprint can show, widened by a M
   expect(cropped.area!.x).toBeGreaterThan(0);
   expect(cropped.area!.width).toBeGreaterThan(0);
   expect(cropped.area!.x + cropped.area!.width).toBeLessThan(cropped.size[0]);
+  // `gpudebug mirrorscissor off`: the whole target, for the same meshes.
+  setSceneGpuDebug(scene, "mirrorscissor", false);
+  expect(reflected()).toEqual(["box"]);
+  expect(passes.at(-1)![0]!.area).toBeNull();
+  setSceneGpuDebug(scene, "mirrorscissor", true);
+  reflected();
+  expect(passes.at(-1)![0]!.area).toEqual(cropped.area);
   // An Offset of 0.15 texture units samples 0.3 of the view's half-width further out: the side box can show.
   const doc = createDefaultMaterialDocument("offset");
   doc.shadingModel = "unlit";

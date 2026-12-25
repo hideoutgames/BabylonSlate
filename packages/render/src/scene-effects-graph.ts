@@ -15,7 +15,7 @@ import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { FrameGraphDisplayColorTask } from "./display-color-task";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import { SHARED_OUTLINE_STROKE_SAMPLERS } from "./shared-outline-stroke";
-import { sceneRenderingSettings } from "./render-settings";
+import { gpuDebugOff } from "./render-settings";
 import { availableManagedRenderBytes, beginManagedRenderAllocation, type ManagedRenderLease } from "./managed-render-resources";
 import type { RenderTargetShortfall } from "./render-target-shortfall";
 import {
@@ -161,7 +161,7 @@ export class SceneEffectsGraph {
         // Where a Display Color pass takes linear colour, that pass applies the effects: no full-size compose. It draws at
         // its source's size, which an authored stack may have reduced: the compose then brings it to the render size.
         const composedElsewhere = plan.sceneLinear && !options.authoredOutputReduced &&
-          !sceneRenderingSettings(graph.scene).comparisons.has("separateCompose");
+          !gpuDebugOff(graph.scene, "mergedcompose");
         const geometryDepth = options.geometryOverSceneDepth ? this.depthTexture ?? options.geometryOverSceneDepth.authoredDepthTexture : undefined;
         const ownsScene = this.sceneColorTexture !== null;
         // Where the ledger has no room for them all, the chain leaves out effect after effect until the rest fit.
@@ -203,7 +203,8 @@ export class SceneEffectsGraph {
         bloom = new FrameGraphBloomBlurTask("Scene Effects Bloom", graph, {
           threshold: plan.bloom.threshold, kernel: plan.bloom.kernel, scale: plan.bloom.scale, hdr: plan.sceneLinear,
           // The Display Color pass fogs the picture after this: the glow comes from the lamp as the fog shows it.
-          fog: this.spatial?.display?.fog,
+          fog: gpuDebugOff(graph.scene, "foggedbloom") ? undefined : this.spatial?.display?.fog,
+          halfFloat: gpuDebugOff(graph.scene, "packedbloom"),
         });
         bloom.sourceTexture = source;
         this.tasks.push(bloom);

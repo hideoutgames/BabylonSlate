@@ -5746,6 +5746,12 @@ describe("Play createEngine view", () => {
     expect(handle.renderDiagnostics().settings?.["world.debug"]).toBe("spritebatching");
     expect(isBatchedSpriteRoot(sprite(2))).toBe(false);
 
+    expect(handle.renderDiagnostics().settings?.["gpu.debug"]).toBe("none");
+    handle.applyCommand({ type: "setGpuDebug", part: "mergedcompose", enabled: false });
+    expect(handle.renderDiagnostics().settings?.["gpu.debug"]).toBe("mergedcompose");
+    handle.applyCommand({ type: "setGpuDebug", part: "mergedcompose", enabled: true });
+    expect(handle.renderDiagnostics().settings?.["gpu.debug"]).toBe("none");
+
     handle.applyCommand({ type: "setWorldDebug", part: "spritebatching", enabled: true });
     const third = sprite(3);
     expect(isBatchedSpriteRoot(third)).toBe(true);

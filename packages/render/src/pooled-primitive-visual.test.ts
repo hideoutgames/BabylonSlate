@@ -12,7 +12,7 @@ import type { Material } from "@babylonjs/core/Materials/material";
 import { sceneInstancePool, setSceneInstancing } from "./instance-pool";
 import { actorMeshName } from "./picking";
 import { setScenePrimitiveLods } from "./pooled-primitive-visual";
-import { updateSceneRenderingSettings } from "./render-settings";
+import { setSceneGpuDebug, updateSceneRenderingSettings } from "./render-settings";
 import { onPooledLeafEjected, pooledLeafOf } from "./pooled-visuals";
 import { sceneShadowController } from "./shadow-controller";
 import * as snapshots from "./snapshot-apply";
@@ -174,6 +174,12 @@ describe("a pooled primitive's levels of detail", () => {
     expect(drawn.getTotalIndices()).toBeLessThan(source.getTotalIndices() / 4);
     // The levels are index lists over the Sphere's own vertices.
     expect(drawn.getVertexBuffer("position")!.getWrapperBuffer()).toBe(source.getVertexBuffer("position")!.getWrapperBuffer());
+
+    // `gpudebug sharedlevels off`: at full detail from where it stands, and back at its level.
+    setSceneGpuDebug(scene, "sharedlevels", false);
+    expect(scene.customLODSelector!(far, camera)).toBe(source);
+    setSceneGpuDebug(scene, "sharedlevels", true);
+    expect(scene.customLODSelector!(far, camera)).toBe(drawn);
 
     // A group made later has them from the start.
     assign(2, "stone");

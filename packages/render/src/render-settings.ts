@@ -39,6 +39,8 @@ import {
   type PostProcessingQuality,
   type EffectiveRenderingQuality,
   type MirrorReflects,
+  GPU_DEBUG_PARTS,
+  type GpuDebugPart,
 } from "@haptic/core";
 import { ColorGradingSource } from "./color-grading";
 import type { MeshAssetContext } from "./mesh-assets";
@@ -104,8 +106,8 @@ type SceneRendering = {
   fogVolumesPresent: boolean;
   /** A Material that could show a reflection has loaded (`reflective-materials.ts`): until one does, the plan leaves reflections out. */
   reflectiveMaterials: boolean;
-  /** Comparisons only (`drawWholeSpatialGeometry`, `composeSpatialEffectsApart`, `displayColorHalfFloat`): what the view draws the longer way. */
-  comparisons: ReadonlySet<SceneEffectsComparison>;
+  /** Comparisons only (`setSceneGpuDebug`): the GPU savings switched off, which the view draws the longer way. */
+  comparisons: ReadonlySet<GpuDebugPart>;
   /**
    * False for a Scene that never plans the spatial effects (`excludeSceneSpatialEffects`: a Scene Layer's editor view):
    * no ambient occlusion, reflections, volumetric lighting, Fog Volume pass or Screen-Space Shadows, so no geometry pass.
@@ -150,8 +152,11 @@ type SceneRendering = {
   /** The device's MSAA limit (`readMultisampleLimit`). */
   maxSamples: number;
 };
-type SceneEffectsComparison = "wholeGeometry" | "separateCompose" | "halfFloatDisplay";
-const NO_COMPARISONS: ReadonlySet<SceneEffectsComparison> = new Set();
+const NO_COMPARISONS: ReadonlySet<GpuDebugPart> = new Set();
+/** The parts baked into a prepared graph, so into `effectsKey`; the others are read as a pass draws. */
+const GRAPH_COMPARISONS: readonly GpuDebugPart[] = [
+  "leangeometry", "geometryseed", "reflectiongate", "mergedcompose", "bytedisplay", "packedbloom", "foggedbloom", "blendeddepth",
+];
 const scenes = new WeakMap<Scene, SceneRendering>();
 /** Scenes whose quality resolves through another Scene (SceneLayers follow the world). */
 const settingsOwners = new WeakMap<Scene, Scene>();
@@ -312,11 +317,16 @@ export function updateSceneRenderingSettings(
 /** What a Scene without the spatial effects (`excludeSceneSpatialEffects`) allows of them: none. */
 const NO_SPATIAL_EFFECTS = Object.freeze({ ambientOcclusion: false, reflections: false, volumetricLighting: false });
 
+/** The graph parts switched off, in one order whatever the order they were switched in; empty by default. */
+function comparisonsKey(comparisons: ReadonlySet<GpuDebugPart>): string {
+  return comparisons.size ? GRAPH_COMPARISONS.filter((part) => comparisons.has(part)).map((part) => `:${part}`).join("") : "";
+}
+
 function replanSceneEffects(state: SceneRendering): void {
   const spatial = state.spatialEffects;
   const inputs = {
     fogVolumesPresent: spatial && state.fogVolumesPresent,
-    reflectiveMaterials: state.reflectiveMaterials || state.comparisons.has("wholeGeometry"),
+    reflectiveMaterials: state.reflectiveMaterials || state.comparisons.has("leangeometry") || state.comparisons.has("reflectiongate"),
     colorGradingTexture: state.colorGradingTexture,
     allowed: spatial ? state.effectAllowances : NO_SPATIAL_EFFECTS,
     detail: state.effectDetail,
@@ -325,7 +335,7 @@ function replanSceneEffects(state: SceneRendering): void {
   };
   // The scene targets' sample count is baked into the prepared graph.
   const samples = multisampleCount(state);
-  state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}${[...state.comparisons].map((part) => `:${part}`).join("")}`;
+  state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}${comparisonsKey(state.comparisons)}`;
   state.effectsPlan = planSceneEffects(state.effects, state.mode, state.effectsEnabled, inputs);
   // The light block's scene-level defines: the render mode, Screen-Space Shadows support, and Contact Hardening (PCSS)
   // in PBR mode. The filter is the project's (or a Scene's or the session's), never a quality tier's, so a tier switch
@@ -486,26 +496,41 @@ export function setSceneReflectiveMaterials(scene: Scene): void {
  * mesh in the spatial geometry pass before the objects, as the editor's viewport and Ultra do.
  */
 export function drawWholeSpatialGeometry(scene: Scene, enabled: boolean): void {
-  compareSceneEffects(scene, "wholeGeometry", enabled);
+  setSceneGpuDebug(scene, "leangeometry", !enabled);
 }
 
 /** Comparisons only: the view composes its spatial effects in a pass of their own, before bloom, as Display Space does. */
 export function composeSpatialEffectsApart(scene: Scene, enabled: boolean): void {
-  compareSceneEffects(scene, "separateCompose", enabled);
+  setSceneGpuDebug(scene, "mergedcompose", !enabled);
 }
 
 /** Comparisons only: the Display Color pass's own target takes its source's type, half-float under Scene Linear. */
 export function displayColorHalfFloat(scene: Scene, enabled: boolean): void {
-  compareSceneEffects(scene, "halfFloatDisplay", enabled);
+  setSceneGpuDebug(scene, "bytedisplay", !enabled);
 }
 
-function compareSceneEffects(scene: Scene, part: SceneEffectsComparison, enabled: boolean): void {
+/**
+ * Debug (`gpudebug <part> on|off`): `scene` draws with `part` (true, the default) or the longer way it replaced; true when
+ * that changed it. A part of the graph has the view prepare it again, as any effects change does.
+ */
+export function setSceneGpuDebug(scene: Scene, part: GpuDebugPart, enabled: boolean): boolean {
   const state = sceneRenderingSettings(scene);
-  if (state.comparisons.has(part) === enabled) return;
+  if (state.comparisons.has(part) !== enabled) return false;
   const next = new Set(state.comparisons);
-  if (enabled) next.add(part); else next.delete(part);
-  state.comparisons = next;
-  replanSceneEffects(state);
+  if (enabled) next.delete(part); else next.add(part);
+  state.comparisons = next.size ? next : NO_COMPARISONS;
+  if (GRAPH_COMPARISONS.includes(part)) replanSceneEffects(state);
+  return true;
+}
+
+/** Whether `gpudebug` switched `part` off for `scene`. */
+export function gpuDebugOff(scene: Scene, part: GpuDebugPart): boolean {
+  return sceneRenderingSettings(scene).comparisons.has(part);
+}
+
+/** `RenderDiagnostics.settings`' `gpu.debug`: the parts switched off in `GPU_DEBUG_PARTS` order, or `none`. */
+export function gpuDebugFingerprint(scene: Scene): string {
+  return GPU_DEBUG_PARTS.filter((part) => gpuDebugOff(scene, part)).join(",") || "none";
 }
 
 /**

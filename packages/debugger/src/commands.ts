@@ -1,4 +1,4 @@
-import { ANTI_ALIASING_METHODS, POST_PROCESSING_DETAIL_FIELDS, POST_PROCESSING_EFFECT_FIELDS, QUALITY_GROUPS, QUALITY_LEVELS, SHADOW_DEBUG_PARTS, WATER_DEBUG_PARTS, WATER_QUALITY_FIELDS, type QualityGroup, type ShadowDebugPart, type WaterDebugPart, WORLD_DEBUG_PARTS, type WorldDebugPart } from "@haptic/core";
+import { ANTI_ALIASING_METHODS, GPU_DEBUG_EFFECTS, GPU_DEBUG_PARTS, POST_PROCESSING_DETAIL_FIELDS, POST_PROCESSING_EFFECT_FIELDS, QUALITY_GROUPS, QUALITY_LEVELS, SHADOW_DEBUG_PARTS, WATER_DEBUG_PARTS, WATER_QUALITY_FIELDS, type GpuDebugPart, type QualityGroup, type ShadowDebugPart, type WaterDebugPart, WORLD_DEBUG_PARTS, type WorldDebugPart } from "@haptic/core";
 import { fail, ok } from "./parser";
 import type {
   CommandParameter,
@@ -45,6 +45,7 @@ export const DEBUG_COMMAND_NAMES = [
   "rendertargets",
   "waterdebug",
   "worlddebug",
+  "gpudebug",
   "shadowdebug",
   "discardsamples",
   "holdframes",
@@ -267,6 +268,19 @@ export function builtinCommands(): RegisteredCommand[] {
         if (!host.setWorldDebug) return fail("worlddebug is unavailable here");
         host.setWorldDebug(part, enabled);
         return ok(`worlddebug ${part} ${enabled ? "on" : "off"}`);
+      },
+    },
+    {
+      name: "gpudebug",
+      tier: "debug",
+      category: "engine",
+      description: "Draw with one of the frame's GPU savings (on, the default) or the longer way it replaced (off), to measure what it saves or costs on this device: the spatial geometry pass started from the scene's depth and its reflections planned only for Materials that show one (leangeometry; each alone: geometryseed, reflectiongate), the screen-space effects applied in the Display Color pass (mergedcompose), that pass's 8-bit target (bytedisplay), bloom's packed targets (packedbloom) and its fogged source (foggedbloom), the depth resolved again after blended surfaces (blendeddepth; off, occlusion and fog miss them), Mirror passes cut to what shows (mirrorscissor), Mirror, planar water and Fast capture depth discarded (targetdepth), and the levels of detail of pooled primitives, light meshes and foliage (sharedlevels)",
+      parameters: [{ name: "part", type: "enum", enumValues: [...GPU_DEBUG_PARTS] }, FLAG],
+      run(args, host) {
+        const part = args.part as GpuDebugPart, enabled = Boolean(args.enabled);
+        if (!host.setGpuDebug) return fail("gpudebug is unavailable here");
+        host.setGpuDebug(part, enabled);
+        return ok(enabled ? `gpudebug ${part} on: the default` : `gpudebug ${part} off: ${GPU_DEBUG_EFFECTS[part]}`);
       },
     },
     {

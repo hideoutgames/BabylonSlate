@@ -1,4 +1,4 @@
-import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
+import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, GpuDebugPart, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
 /** Reliable ordered channel message types (never through the snapshot buffer). */
 
 import type { ActorDefaults, CollisionTriangleMesh, GameInstanceDefaults, SerializedComponent, SerializedScene, SerializedSceneLayer, TrustGatedNode } from "@haptic/core";
@@ -1580,6 +1580,8 @@ export type CommandMessage =
   | { type: "setWaterDebug"; part: WaterDebugPart; enabled: boolean }
   /** Debug: switch one share of the world's main colour pass off or back on (the `worlddebug` console command). */
   | { type: "setWorldDebug"; part: WorldDebugPart; enabled: boolean }
+  /** Debug: switch one of the frame's GPU savings off or back on (the `gpudebug` console command). */
+  | { type: "setGpuDebug"; part: GpuDebugPart; enabled: boolean }
   /** Debug: switch one part of shadow drawing off or back on (the `shadowdebug` console command). */
   | { type: "setShadowDebug"; part: ShadowDebugPart; enabled: boolean }
   /** Debug: discard multisampled samples after a frame's last resolve of them (the default), or keep them (the `discardsamples` console command). */

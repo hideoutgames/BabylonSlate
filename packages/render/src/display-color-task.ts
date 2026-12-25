@@ -16,7 +16,7 @@ import "@babylonjs/core/Shaders/ShadersInclude/imageProcessingFunctions";
 import "@babylonjs/core/Shaders/postprocess.vertex";
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { EffectCompileFailure } from "./effect-compile-failure";
-import { sceneRenderingSettings } from "./render-settings";
+import { gpuDebugOff } from "./render-settings";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { DisplaySpatialEffects } from "./spatial-effects-graph";
 import { spatialTermsGlsl, type SpatialComposeTerms } from "./spatial-compose-shader";
@@ -304,7 +304,7 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
     // colour; bloom's merge alone keeps the source's type.
     const given = this.targetTexture;
     const image = this.postProcess.imageProcessing;
-    if (given === undefined && image && !sceneRenderingSettings(this._frameGraph.scene).comparisons.has("halfFloatDisplay")) {
+    if (given === undefined && image && !gpuDebugOff(this._frameGraph.scene, "bytedisplay")) {
       const own = textures.getTextureCreationOptions(this.sourceTexture);
       own.options.types = [Constants.TEXTURETYPE_UNSIGNED_BYTE];
       own.options.samples = 1;
