@@ -1,7 +1,7 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { SpatialEffectsGraph } from "./spatial-effects-graph";
-import { hasSpatialEffects, occludesFromSceneDepth, reserveSpatialEffects, spatialEffectsUnsupported } from "./spatial-effects";
+import { geometryStartsFromSceneDepth, hasSpatialEffects, occludesFromSceneDepth, reserveSpatialEffects, spatialEffectsUnsupported } from "./spatial-effects";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
@@ -52,7 +52,7 @@ export interface SceneEffectsGraphOptions {
   /** Samples per pixel of the own scene colour and depth (MSAA); 1 when omitted. */
   samples?: number;
   /**
-   * A game's world view: a geometry pass that only feeds the view depth starts from the scene's depth
+   * A game's world view: its geometry pass starts from the scene's depth where the plan allows it
    * (`SpatialEffectsGraph.seeded`), the graph's own or, with an authored stack, that chain's (`authoredDepthTexture`).
    */
   geometryOverSceneDepth?: { authoredDepthTexture?: FrameGraphTextureHandle };
@@ -151,15 +151,17 @@ export class SceneEffectsGraph {
         const occlusionDepth = occludesFromSceneDepth(plan) && !graph.engine.useReverseDepthBuffer
           ? this.depthTexture ?? options.authoredDepthTexture : undefined;
         const occlude = occlusionDepth === undefined ? undefined : { depth: occlusionDepth, composedElsewhere: plan.sceneLinear };
+        const geometryDepth = options.geometryOverSceneDepth ? this.depthTexture ?? options.geometryOverSceneDepth.authoredDepthTexture : undefined;
         const lease = reserveSpatialEffects(graph.scene, plan, options.width, options.height,
-          this.sceneColorTexture !== null ? samples : 1, occlude !== undefined, occlude?.composedElsewhere);
+          this.sceneColorTexture !== null ? samples : 1, occlude !== undefined, occlude?.composedElsewhere,
+          geometryDepth !== undefined && geometryStartsFromSceneDepth(graph.scene, plan));
         if (lease) {
           this.spatial = new SpatialEffectsGraph(graph, camera, plan, source, options.width, options.height, lease,
             this.sceneColorTexture !== null && this.depthTexture !== null ? [
               { handle: this.sceneColorTexture, category: "sceneColor", samples },
               { handle: this.depthTexture, category: "depth", samples },
             ] : [],
-            options.geometryOverSceneDepth ? this.depthTexture ?? options.geometryOverSceneDepth.authoredDepthTexture : undefined, occlude);
+            geometryDepth, occlude);
           for (const task of this.spatial.tasks) {
             this.tasks.push(task);
             this.externalTasks.add(task);

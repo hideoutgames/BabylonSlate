@@ -241,6 +241,7 @@ type PlayHost = {
     verifyLeanPreparation: (enabled: boolean) => void;
     verifyKeptOcclusionBuffers: (enabled: boolean) => void;
     forceOcclusionEveryFrame: (enabled: boolean) => void;
+    drawWholeSpatialGeometry: (enabled: boolean) => void;
     requestPausedRedraw: () => { accepted: boolean; reason?: string } | null;
     verifyMirrorSharedWork: (enabled: boolean) => void;
     unshareMirrorWork: (enabled: boolean) => void;

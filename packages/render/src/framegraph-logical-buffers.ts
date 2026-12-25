@@ -53,6 +53,31 @@ export function discardPassDepth(passEngine: AbstractEngine, pass: FrameGraphRen
 }
 
 /**
+ * The polygon offset of a draw over its own depth copied from the scene's. A multisampled scene's depth is resolved from
+ * one sample, which lies up to half a pixel from the centre this pass draws at: the slope term covers it.
+ */
+const SEEDED_DEPTH_BIAS = { slope: 1, units: 4 } as const;
+
+/**
+ * Draws every Material on `engine` closer to the camera by `bias`, on top of its own offset, until the returned function
+ * runs (`ended` with it). Babylon has no offset per pass: each draw sets its Material's through `setState`.
+ */
+function biasMaterialDraws(engine: AbstractEngine, bias: { slope: number; units: number }, ended: () => void): () => void {
+  const setState = engine.setState;
+  const biased: AbstractEngine["setState"] = function (this: AbstractEngine, culling, zOffset = 0, force, reverseSide, cullBackFaces, stencil, zOffsetUnits = 0) {
+    setState.call(this, culling, zOffset - bias.slope, force, reverseSide, cullBackFaces, stencil, zOffsetUnits - bias.units);
+  };
+  const own = Object.prototype.hasOwnProperty.call(engine, "setState");
+  engine.setState = biased;
+  return () => {
+    ended();
+    if (engine.setState !== biased) return;
+    if (own) engine.setState = setState;
+    else delete (engine as Partial<AbstractEngine>).setState;
+  };
+}
+
+/**
  * Pinned native task adapters; the caller's FrameGraph owns the attachments.
  * Its attachments never depend on lighting, so it skips the per-pass light
  * flag toggles ([light-neutral-tasks](./light-neutral-tasks.ts)).
@@ -60,10 +85,16 @@ export function discardPassDepth(passEngine: AbstractEngine, pass: FrameGraphRen
 export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
   private pass: FrameGraphRenderPass | undefined;
   /**
-   * Set before the task records, on a pass whose only attachment is the view depth: the pass starts from the scene's
-   * depth (`geometry-depth-seed.ts`) and its object list holds only the meshes that depth lacks.
+   * Set before the task records: the pass starts from the scene's depth (`geometry-depth-seed.ts`), its view depth
+   * attachment filled from it and its others cleared, and its object list holds only the meshes it still needs.
    */
   seed: GeometryDepthSeed | undefined;
+  /**
+   * That list also holds meshes the seeded depth has already, for their normals and reflectivity: every draw is biased
+   * toward the camera (`SEEDED_DEPTH_BIAS`), so such a surface passes its own depth.
+   */
+  redrawsSeededSurfaces = false;
+  private endBias: (() => void) | undefined;
   /**
    * The pass clears its own depth as it starts, in its own render pass, instead of a clear task before it (a pass of
    * its own that stores the cleared depth for this one to load). A seeded pass needs no clear: its seed writes every
@@ -79,7 +110,10 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
 
   constructor(...args: ConstructorParameters<typeof LightNeutralGeometryRendererTask>) {
     super(...args);
-    this.objectRenderer.onFinishRenderingObservable.add(() => this.discardDepth());
+    this.objectRenderer.onFinishRenderingObservable.add(() => {
+      this.endBias?.();
+      this.discardDepth();
+    });
   }
 
   override record(...args: Parameters<FrameGraphGeometryRendererTask["record"]>): FrameGraphRenderPass {
@@ -109,6 +143,7 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
     const targets = this.targetTexture === undefined ? 0 : Array.isArray(this.targetTexture) ? this.targetTexture.length : 1;
     const depthLayout = engine.buildTextureLayout(new Array<boolean>(targets).fill(false).concat(viewDepth));
     if (this.seed) {
+      // Leaves the view depth the only bound attachment, the one the seed's program writes.
       context.clearColorAttachments(farColor, depthLayout);
       drawGeometryDepthSeed(context, engine, this.seed, this.camera, far);
     } else {
@@ -118,6 +153,9 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
     }
     // The seed's full-screen draw and the depth clear leave their own depth states: the meshes draw with the pass's.
     if (this.seed || this.clearsDepth) context.setDepthStates(this.depthTest && depthEnabled, this.depthWrite && depthEnabled);
+    // A pass that failed before it finished may have left its bias.
+    this.endBias?.();
+    if (this.seed && this.redrawsSeededSurfaces) this.endBias = biasMaterialDraws(engine, SEEDED_DEPTH_BIAS, () => { this.endBias = undefined; });
     return layouts._colorAttachmentsLayout;
   }
 

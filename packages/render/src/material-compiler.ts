@@ -75,6 +75,7 @@ import { retainEnvironmentSample } from "./environment-lighting";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
+import { noteReflectiveMaterial, planCouldReflect } from "./reflective-materials";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
 import {
   hasInPlaceShadowCutout, hasStaticShadowCutout, registerCacheableShadowMaterial, registerInPlaceShadowCutout, registerStaticShadowCutout,
@@ -447,6 +448,7 @@ export function compileMaterialPlan(
     // blocks), known before the build that `hasStockVertexStage` waits for (`instance-pool.ts` groups by it at once).
     material.metadata = { boundsPadding: plan.boundsPadding ?? 0, materialDomain: plan.domain, plannedStockVertexStage: cacheableShadowShape };
     if (!auxiliary && options.overlay) drawsLayer3DWithDepth(material, plan);
+    if (!auxiliary && planCouldReflect(plan)) noteReflectiveMaterial(material);
   };
   describe(material);
   // CEL and Screen-Space Shadows are HapticLightingBlock's scene-level defines, set from the Scene's settings.

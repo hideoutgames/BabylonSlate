@@ -102,6 +102,10 @@ type SceneRendering = {
   effectsEnabled: boolean;
   /** Local components request the shared fog pass without changing project settings. */
   fogVolumesPresent: boolean;
+  /** A loaded Material could show a reflection (`reflective-materials.ts`): without one the plan leaves reflections out. */
+  reflectiveMaterials: boolean;
+  /** Comparisons only (`drawWholeSpatialGeometry`): reflections and the whole geometry pass, whatever the Materials. */
+  wholeSpatialGeometry: boolean;
   /**
    * False for a Scene that never plans the spatial effects (`excludeSceneSpatialEffects`: a Scene Layer's editor view):
    * no ambient occlusion, reflections, volumetric lighting, Fog Volume pass or Screen-Space Shadows, so no geometry pass.
@@ -200,6 +204,8 @@ export function sceneRenderingSettings(scene: Scene): SceneRendering {
       effects,
       effectsEnabled: true,
       fogVolumesPresent: false,
+      reflectiveMaterials: false,
+      wholeSpatialGeometry: false,
       spatialEffects: true,
       worldPostEffects: true,
       effectAllowances: {
@@ -308,6 +314,7 @@ function replanSceneEffects(state: SceneRendering): void {
   const spatial = state.spatialEffects;
   const inputs = {
     fogVolumesPresent: spatial && state.fogVolumesPresent,
+    reflectiveMaterials: state.reflectiveMaterials || state.wholeSpatialGeometry,
     colorGradingTexture: state.colorGradingTexture,
     allowed: spatial ? state.effectAllowances : NO_SPATIAL_EFFECTS,
     detail: state.effectDetail,
@@ -316,7 +323,7 @@ function replanSceneEffects(state: SceneRendering): void {
   };
   // The scene targets' sample count is baked into the prepared graph.
   const samples = multisampleCount(state);
-  state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}`;
+  state.effectsKey = `${sceneEffectsKey(state.effects, state.mode, state.effectsEnabled, inputs)}${samples > 1 ? `:msaa${samples}` : ""}${state.fsrOutputAtView ? "" : ":fsrdevice"}${state.wholeSpatialGeometry ? ":wholegeometry" : ""}`;
   state.effectsPlan = planSceneEffects(state.effects, state.mode, state.effectsEnabled, inputs);
   // The light block's scene-level defines: the render mode, Screen-Space Shadows support, and Contact Hardening (PCSS)
   // in PBR mode. The filter is the project's (or a Scene's or the session's), never a quality tier's, so a tier switch
@@ -457,6 +464,29 @@ export function setSceneFogVolumesPresent(scene: Scene, present: boolean): void 
   const state = sceneRenderingSettings(scene);
   if (state.fogVolumesPresent === present || scene.isDisposed) return;
   state.fogVolumesPresent = present;
+  replanSceneEffects(state);
+}
+
+/**
+ * Whether a loaded Material could show a reflection. It decides whether the plan holds Real-Time Reflections, so a
+ * change replans as Fog Volume presence does; `effectsKey` stays while the project or tier has them off.
+ */
+export function setSceneReflectiveMaterials(scene: Scene, present: boolean): void {
+  if (scene.isDisposed) return;
+  const state = sceneRenderingSettings(scene);
+  if (state.reflectiveMaterials === present) return;
+  state.reflectiveMaterials = present;
+  replanSceneEffects(state);
+}
+
+/**
+ * Comparisons only: `scene` plans reflections without asking its Materials, never idles their trace, and draws every
+ * mesh in the spatial geometry pass before the objects, as the editor's viewport and Ultra do.
+ */
+export function drawWholeSpatialGeometry(scene: Scene, enabled: boolean): void {
+  const state = sceneRenderingSettings(scene);
+  if (state.wholeSpatialGeometry === enabled) return;
+  state.wholeSpatialGeometry = enabled;
   replanSceneEffects(state);
 }
 

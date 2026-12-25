@@ -29,6 +29,11 @@ export interface SceneEffectsInputs {
    * front of the camera (spatial-effects-graph.ts), so camera moves never rebuild.
    */
   fogVolumesPresent?: boolean;
+  /**
+   * False while no loaded Material could show a reflection (`reflective-materials.ts`): Real-Time Reflections are then
+   * left out, and with them the geometry pass where nothing else needs it. Omitted plans them.
+   */
+  reflectiveMaterials?: boolean;
   /** The project's LUT, once loaded; null leaves color grading off. */
   colorGradingTexture?: BaseTexture | null;
   /**
@@ -69,6 +74,11 @@ export interface SceneEffectsPlan {
   screenShadows: Exclude<ScreenShadowsQuality, "off"> | null;
 }
 
+/** Whether the project and the quality tier have Real-Time Reflections on, whatever the Scene's Materials. */
+function wantsReflections(effects: RenderEffectsSettings, allowed: SceneEffectsInputs["allowed"]): boolean {
+  return effects.reflections.enabled && allowed?.reflections !== false;
+}
+
 /** Internal render size of a chain whose plan upscales to `width`×`height`. */
 export function upscaledRenderSize(
   plan: Pick<SceneEffectsPlan, "upscale"> | null | undefined,
@@ -88,7 +98,8 @@ export function upscaledRenderSize(
  * tone mapping, exposure and contrast) only applies to PBR projects; vignette,
  * bloom and the tier's FXAA remain available in every mode. Ambient occlusion is
  * PBR-only so CEL keeps its hard-stepped shading. Real-Time Reflections
- * follow the one Post-Processing setting in both modes.
+ * follow the one Post-Processing setting in both modes, while a loaded Material
+ * could show one.
  */
 export function planSceneEffects(
   effects: RenderEffectsSettings,
@@ -113,8 +124,7 @@ export function planSceneEffects(
   const occlusion = mode === "pbr" && effects.ambientOcclusion.enabled && allowed?.ambientOcclusion !== false
     ? effects.ambientOcclusion : null;
   const ambientOcclusion = occlusion && inputs.detail?.ambientOcclusionDetail === "reduced" ? reducedOcclusion(occlusion) : occlusion;
-  const reflections = effects.reflections.enabled && allowed?.reflections !== false
-    ? effects.reflections : null;
+  const reflections = wantsReflections(effects, allowed) && inputs.reflectiveMaterials !== false ? effects.reflections : null;
   // A tier without volumetric lighting keeps authored Fog Volumes: the pass
   // then runs exactly as with the project's scene-wide volumetrics off.
   const volume = effects.volumetricLighting.enabled && allowed?.volumetricLighting !== false
@@ -181,8 +191,8 @@ export function planWithoutScreenEffects(plan: SceneEffectsPlan | null): SceneEf
  *   source holds it. In Display Space a compose of reflections alone converts to linear and back (`pow` 2.2), which is
  *   not exact. Kept when an authored stack feeds the chain (its output can be smaller than the render size; the compose
  *   resamples it into a full-size half-float target), and
- *   when its removal would leave the volumetric march the geometry pass alone, which a game's world view then seeds
- *   from the scene's depth instead of drawing (`SpatialEffectsGraph.seeded`), a different depth.
+ *   when its removal would leave the volumetric march the geometry pass alone, which then draws other meshes
+ *   (`SpatialEffectsGraph.seeded`), a different depth.
  * - Ambient occlusion is never left out: at strength 0 the march and blurs write 1, but the compose divides by
  *   `max(Σ weights, 1e-6)`, and a pixel whose four taps are all depth-rejected (a surface near the camera against one
  *   ~10⁴ times farther) sums below the floor and darkens. No camera bounds that: an oblique mirror projection reaches
@@ -282,7 +292,8 @@ export function sceneEffectsKey(
   // Presence only: a level is uniforms the pass reads live (`ScreenShadowsGraph`), so changing it rebuilds nothing.
   const screen = mode === "pbr" && inputs.screenShadows && inputs.screenShadows !== "off" ? ":screen" : "";
   const fxaa = inputs.fxaa ? ":fxaa" : "";
+  const unreflective = inputs.reflectiveMaterials === false && wantsReflections(effects, allowed) ? ":unreflective" : "";
   // The reduced details compile other programs and targets.
   const detail = `${inputs.detail?.ambientOcclusionDetail === "reduced" ? ":aoReduced" : ""}${inputs.detail?.volumetricDetail === "reduced" ? ":volReduced" : ""}`;
-  return `${mode}${JSON.stringify(effects)}${fxaa}${detail}${inputs.fogVolumesPresent ? ":fogVolumes" : ""}${lut === undefined ? "" : `:lut${lut}`}${skipped}${screen}`;
+  return `${mode}${JSON.stringify(effects)}${fxaa}${detail}${inputs.fogVolumesPresent ? ":fogVolumes" : ""}${lut === undefined ? "" : `:lut${lut}`}${skipped}${screen}${unreflective}`;
 }

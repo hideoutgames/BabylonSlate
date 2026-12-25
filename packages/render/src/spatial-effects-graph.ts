@@ -14,11 +14,13 @@ import { registerSpatialGeometryPass, unregisterSpatialGeometryPass } from "./sp
 import {
   bindSceneDepthTerms,
   createSpatialStages,
+  geometryStartsFromSceneDepth,
   occludesFromSceneDepth,
   spatialEffectsUnsupported,
   type SpatialStage,
 } from "./spatial-effects";
 import type { SceneEffectsPlan } from "./scene-effects";
+import { sceneRenderingSettings } from "./render-settings";
 import { ScreenShadowsGraph } from "./screen-shadows";
 import {
   releaseManagedRenderLeaseAfterDisposal,
@@ -35,6 +37,7 @@ import {
 class SpatialTask extends FrameGraphPostProcessTask {
   private retirement: OwnedEffectRetirement | undefined;
   readonly stage: SpatialStage;
+  /** The geometry pass's buffers and the scene's own depth, those the stage samples, by sampler name. */
   private readonly buffers: Record<string, FrameGraphTextureHandle>;
   /** Earlier stages' outputs it samples, by sampler name. */
   private readonly reads: Record<string, FrameGraphTextureHandle>;
@@ -43,10 +46,15 @@ class SpatialTask extends FrameGraphPostProcessTask {
     stage: SpatialStage,
     buffers: Record<string, FrameGraphTextureHandle>,
     reads: Record<string, FrameGraphTextureHandle>,
+    sceneDepth?: FrameGraphTextureHandle,
   ) {
     super(stage.wrapper.name, graph, stage.wrapper);
     this.stage = stage;
-    this.buffers = buffers;
+    this.buffers = stage.geometry ? { ...buffers } : {};
+    if (stage.sceneDepth !== undefined) {
+      if (sceneDepth === undefined) throw new Error(`${stage.name} reads the scene's depth, which this view does not hold.`);
+      this.buffers[stage.sceneDepth] = sceneDepth;
+    }
     this.reads = reads;
     this.depthTest = false;
   }
@@ -55,21 +63,20 @@ class SpatialTask extends FrameGraphPostProcessTask {
     const idleCapable = this.stage.idle !== undefined;
     const pass = super.record(idleCapable, undefined, (context) => {
       const effect = this.drawWrapper.effect!;
-      if (this.stage.geometry)
-        for (const [name, handle] of Object.entries(this.buffers)) {
-          context.setTextureSamplingMode(
-            handle,
-            Constants.TEXTURE_NEAREST_SAMPLINGMODE,
-          );
-          context.bindTextureHandle(effect, name, handle);
-        }
+      for (const [name, handle] of Object.entries(this.buffers)) {
+        context.setTextureSamplingMode(
+          handle,
+          Constants.TEXTURE_NEAREST_SAMPLINGMODE,
+        );
+        context.bindTextureHandle(effect, name, handle);
+      }
       for (const [name, handle] of Object.entries(this.reads)) {
         context.setTextureSamplingMode(handle, Constants.TEXTURE_BILINEAR_SAMPLINGMODE);
         context.bindTextureHandle(effect, name, handle);
       }
       this.stage.bind(effect);
     });
-    if (this.stage.geometry) pass.addDependencies(Object.values(this.buffers));
+    pass.addDependencies(Object.values(this.buffers));
     pass.addDependencies(Object.values(this.reads));
     if (idleCapable) {
       const skipped = this._frameGraph.addRenderPass(`${this.name}_disabled`, true);
@@ -128,12 +135,16 @@ export class SpatialEffectsGraph {
   /** Screen-Space Shadows: a pass after the geometry pass that the owner adds before its objects (`screen-shadows.ts`). */
   readonly screenShadows?: ScreenShadowsGraph;
   /**
-   * The geometry pass starts from the scene's depth (`sceneDepth`): every stage reads the view depth alone (no ambient
-   * occlusion, reflections or Screen-Space Shadows, whose normals, reflectivity and caster marks only the meshes'
-   * own draws give), so the pass draws only the meshes that depth lacks. The owner then adds the geometry tasks after
-   * its object pass and gives the pass that narrower list.
+   * The geometry pass starts from the scene's depth (`sceneDepth`, `geometryStartsFromSceneDepth`): it draws only the
+   * meshes that depth lacks and, for reflections, those that may reflect (`couldReflect`), over their own depth with a
+   * small bias. Occlusion reads the scene's depth itself. The owner then adds the geometry tasks after its object pass
+   * and gives the pass that narrower list.
    */
   readonly seeded: boolean = false;
+  /** The plan holds reflections: the owner says each frame, before `syncIdle`, whether `reflectsInView`. */
+  readonly reflections: boolean;
+  /** Whether the view shows a surface that may reflect this frame; the trace, its blurs and their term idle without. */
+  reflectsInView = true;
   private seedRetirement: OwnedEffectRetirement | undefined;
   private readonly lease: ManagedRenderLease;
   private readonly handles: {
@@ -159,7 +170,7 @@ export class SpatialEffectsGraph {
       category: ManagedRenderCategory;
       samples?: number;
     }[] = [],
-    /** The view's scene depth, single-sample once its object pass has run; undefined keeps the pass's own draws. */
+    /** The view's scene depth, single-sample once its object passes have run; undefined keeps the pass's own draws. */
     sceneDepth?: FrameGraphTextureHandle,
     /**
      * That depth for occlusion alone (`occludesFromSceneDepth`), which no geometry pass then draws again; with
@@ -168,6 +179,8 @@ export class SpatialEffectsGraph {
     occlude?: { depth: FrameGraphTextureHandle; composedElsewhere: boolean },
   ) {
     this.graph = graph;
+    this.reflections = plan.reflections !== null;
+    const reflects = sceneRenderingSettings(graph.scene).wholeSpatialGeometry ? undefined : () => this.reflectsInView;
     const reason = spatialEffectsUnsupported(graph.scene);
     if (reason) throw new Error(reason);
     this.lease = lease;
@@ -204,7 +217,7 @@ export class SpatialEffectsGraph {
         this.stages = createSpatialStages(graph.scene, camera, plan, width, height, this.compileFailure,
           { sceneDepth: true, composedElsewhere: occlude.composedElsewhere });
         for (const stage of this.stages) unattached.add(stage);
-        this.output = this.attachStages(source, { depthSampler: occlude.depth }, unattached, target);
+        this.output = this.attachStages(source, {}, occlude.depth, unattached, target);
         if (occlude.composedElsewhere) {
           const texture = this.output, stage = this.stages[0]!;
           const texel = [1 / Math.max(1, Math.round(width * stage.scale)), 1 / Math.max(1, Math.round(height * stage.scale))] as const;
@@ -244,10 +257,12 @@ export class SpatialEffectsGraph {
           textureFormat: plan.screenShadows ? Constants.TEXTUREFORMAT_RG : Constants.TEXTUREFORMAT_R,
         },
       ];
+      this.seeded = sceneDepth !== undefined && geometryStartsFromSceneDepth(graph.scene, plan);
+      const normals = plan.reflections !== null || (plan.ambientOcclusion !== null && !this.seeded);
       const buffers: Record<string, FrameGraphTextureHandle> = {
         depthSampler: this.geometry.geometryViewDepthTexture,
       };
-      if (plan.reflections || plan.ambientOcclusion) {
+      if (normals) {
         this.geometry.textureDescriptions.push({
           type: Constants.PREPASS_WORLD_NORMAL_TEXTURE_TYPE,
           textureType: Constants.TEXTURETYPE_UNSIGNED_BYTE,
@@ -280,14 +295,14 @@ export class SpatialEffectsGraph {
         probe.sizeIsPercentage = false;
         probe.textureDescriptions = this.geometry.textureDescriptions.map((description) => ({ ...description }));
         this.handles.push({ handle: probe.geometryViewDepthTexture, category: "geometry" });
-        if (plan.reflections || plan.ambientOcclusion) this.handles.push({ handle: probe.geometryWorldNormalTexture, category: "geometry" });
+        if (normals) this.handles.push({ handle: probe.geometryWorldNormalTexture, category: "geometry" });
         if (plan.reflections) this.handles.push({ handle: probe.geometryReflectivityTexture, category: "geometry" });
         this.geometryProbe = probe;
       }
-      if (sceneDepth !== undefined && !plan.ambientOcclusion && !plan.reflections && !plan.screenShadows) {
-        this.geometry.seed = createGeometryDepthSeed(graph.engine, "Spatial Geometry Depth Seed", sceneDepth,
+      if (this.seeded) {
+        this.geometry.seed = createGeometryDepthSeed(graph.engine, "Spatial Geometry Depth Seed", sceneDepth!,
           this.compileFailure.for("Spatial Geometry Depth Seed"));
-        this.seeded = true;
+        this.geometry.redrawsSeededSurfaces = this.reflections;
       }
       const stages = createSpatialStages(
         graph.scene,
@@ -296,6 +311,7 @@ export class SpatialEffectsGraph {
         width,
         height,
         this.compileFailure,
+        { sceneDepth: this.seeded, reflects },
       );
       this.stages = stages;
       for (const stage of stages) unattached.add(stage);
@@ -304,7 +320,7 @@ export class SpatialEffectsGraph {
           width, height, this.compileFailure);
         this.handles.push({ handle: this.screenShadows.output, category: "geometry" });
       }
-      this.output = this.attachStages(source, buffers, unattached, target);
+      this.output = this.attachStages(source, buffers, sceneDepth, unattached, target);
     } catch (error) {
       for (const { wrapper } of unattached)
         retireOwnedEffect(wrapper.effect, () => wrapper.dispose());
@@ -319,7 +335,8 @@ export class SpatialEffectsGraph {
   }
   /** Creates every stage's pass over `source` in chain order; the last one's output. */
   private attachStages(
-    source: FrameGraphTextureHandle, buffers: Record<string, FrameGraphTextureHandle>, unattached: Set<SpatialStage>,
+    source: FrameGraphTextureHandle, buffers: Record<string, FrameGraphTextureHandle>, sceneDepth: FrameGraphTextureHandle | undefined,
+    unattached: Set<SpatialStage>,
     target: (name: string, scale: number, depth: boolean, format?: number) => FrameGraphTextureHandle,
   ): FrameGraphTextureHandle {
     const sceneColor = source;
@@ -327,7 +344,7 @@ export class SpatialEffectsGraph {
     for (const stage of this.stages) {
       const reads: Record<string, FrameGraphTextureHandle> = {};
       for (const [name, index] of Object.entries(stage.reads ?? {})) reads[name] = outputs[index]!;
-      const task = new SpatialTask(this.graph, stage, buffers, reads);
+      const task = new SpatialTask(this.graph, stage, buffers, reads, sceneDepth);
       this.tasks.push(task);
       unattached.delete(stage);
       task.sourceTexture = stage.source === "scene" ? sceneColor : source;
@@ -338,7 +355,7 @@ export class SpatialEffectsGraph {
     return source;
   }
   /**
-   * Run before each frame's graph execution. Skips the stages that would change
+   * Run each frame once the view's cull has its list, before any spatial task. Skips the stages that would change
    * nothing for this camera, Screen-Space Shadows without a shadowed sun or with an
    * orthographic camera, and the geometry passes once nothing running reads
    * them (the stages flagged `geometry` and the march; no other pass samples
@@ -358,7 +375,7 @@ export class SpatialEffectsGraph {
       }
       const running = idle === undefined || !skipped;
       this.tasks[index]!.disabled = !running;
-      if (running && stage.geometry) geometryRead = true;
+      if (running && stage.geometry === true) geometryRead = true;
     });
     // The Screen-Space Shadows pass reads the depth (and the caster mark) while it marches: a shadowed sun and a
     // perspective view.

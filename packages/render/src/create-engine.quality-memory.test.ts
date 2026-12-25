@@ -13,6 +13,7 @@ import {
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { createEngine } from "./editor-engine";
 import { keptEffectCount, releaseBridgedEffects, releaseKeptEffects } from "./effect-bridge";
+import { setSceneReflectiveMaterials } from "./render-settings";
 import { managedRenderReservations } from "./managed-render-resources";
 import { parkedShadowAtlasTextures } from "./shadow-atlas";
 import { estimateTextureBytes } from "./texture-memory-estimate";
@@ -106,6 +107,8 @@ describe("Play quality changes", () => {
       ...(postProcess ? { materialDocuments: new Map([["grade", createDefaultMaterialDocument("Grade", "postProcess")]]), postProcessStack: POST_STACK } : {}),
     });
     handles.push(play);
+    // The Feature Test main scene has metals: its plan holds Real-Time Reflections.
+    setSceneReflectiveMaterials(play.scene, true);
     const scene = createDefaultScene();
     if (postProcess) scene.settings.postProcessStack = POST_STACK;
     play.loadScene(scene, { sceneAssetGuid: "scene" });
@@ -231,9 +234,11 @@ describe("Play quality changes", () => {
     releaseKeptEffects(engine);
     await frames(5);
     const medium = compiled();
-    // The Screen-Space Shadows stage, which Medium does not draw; a hold that never ended keeps it. The surfaces draw
-    // the variant they drew at High: whether a tier has screen shadows is bound, not compiled.
-    expect([...before.keys()].filter((key) => !medium.has(key))).toHaveLength(1);
+    // The Screen-Space Shadows stage, which Medium does not draw; a hold that never ended keeps it. Without them the
+    // geometry pass starts from the scene's depth: it draws no variant of the crate, which reflects nothing, and
+    // occlusion's march, blur and compose read that depth. The surfaces draw the variant they drew at High: whether a
+    // tier has screen shadows is bound, not compiled.
+    expect([...before.keys()].filter((key) => !medium.has(key))).toHaveLength(5);
   });
 
   // The Feature Test Check's Profile switches a setting on, then restores it with `quality reset` and its own off

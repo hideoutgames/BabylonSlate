@@ -15,7 +15,7 @@ import {
   captureShadowDiagnostics, currentGlobalParameterCatalog, drawOcclusionOverlay, globalParameterDefaults, lightsDebugText, verifyRenderChangeJournal, verifyRetainedOverlayBatches,
   verifyCaptureActorLists, verifyLayerDrawLists, verifyMirrorContentPolls, verifyMirrorFootprintCrops, verifyScopedReadinessProbes, verifySharedOutlineCulls,
   verifyLeanPreparation, drawLayersFullPath, forceClusterRebuilds, verifyLightClusterSlots, verifyMirrorSharedCulls, walkMirrorCullsUnshared,
-  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, redrawMirrorReflections, publishGameSceneLoading,
+  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, drawWholeSpatialGeometry, redrawMirrorReflections, publishGameSceneLoading,
 } from "@haptic/render";
 import { CopyDetailsButton } from "./scene-loading-dialog";
 import { useBlockingSceneLoad } from "../lib/blocking-scene-loads";
@@ -1583,6 +1583,8 @@ function PlayOverlayView({
         verifyKeptOcclusionBuffers: (enabled: boolean) => void;
         /** Has the world view run its occlusion filter on every frame instead of backing off while it culls nothing (comparisons). */
         forceOcclusionEveryFrame: (enabled: boolean) => void;
+        /** Has the world view plan reflections whatever its Materials and draw every mesh in its geometry pass (comparisons). */
+        drawWholeSpatialGeometry: (enabled: boolean) => void;
         /** Draws one frame of the paused session's view (`requestPausedRedraw`), as after a render-only change. */
         requestPausedRedraw: () => { accepted: boolean; reason?: string } | null;
         /** Fly Play's free camera along a path and record per-frame render events (perf routes only). */
@@ -1624,6 +1626,10 @@ function PlayOverlayView({
       verifyLeanPreparation,
       verifyKeptOcclusionBuffers,
       forceOcclusionEveryFrame,
+      drawWholeSpatialGeometry: (enabled) => {
+        const scene = sessionRef.current?.handle.scene;
+        if (scene) drawWholeSpatialGeometry(scene, enabled);
+      },
       requestPausedRedraw: () => sessionRef.current?.handle.requestPausedRedraw() ?? null,
       visuals: () => sessionRef.current?.handle.playVisualStates() ?? [],
       text2dLayouts: () => sessionRef.current?.handle.playText2DLayouts() ?? [],

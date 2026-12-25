@@ -17,7 +17,11 @@ export interface SpatialComposeTerms {
    * takes from the occlusion's reads instead of fetching them again (the same values, so the same image).
    */
   sharedUpsample?: boolean;
-  /** Where the occlusion's depth comes from; the scene's own only with occlusion alone. */
+  /**
+   * Where the occlusion's depth comes from. The scene's own beside another effect is read as `sceneDepthSampler`, the
+   * geometry pass's staying `depthSampler`, and the reflections' term is left out while `reflectionActive` is 0: that
+   * pass may then not have drawn.
+   */
   occlusionDepth?: OcclusionDepth;
 }
 
@@ -77,12 +81,13 @@ ${upsampleTaps("aoTexelSize", (at) => `textureLod(aoSampler, ${at}, 0.0).r`, (at
  * half-float target, nor, in Display Space, through the 2.2 power between each term.
  *
  * Uniforms: `aoTexelSize`; `reflectionTerms` (strength, specular falloff exponent, reflectivity threshold),
- * `projection`, `invProjectionMatrix`, `view`; `fogTexelSize`, `cameraFar`, `fogActive` (0 while the march idles: its
+ * `projection`, `invProjectionMatrix`, `view`, `reflectionActive`; `fogTexelSize`, `cameraFar`, `fogActive` (0 while the march idles: its
  * target then holds nothing to read).
  */
 export function spatialComposeShader(terms: SpatialComposeTerms): string {
   const { ambientOcclusion: ao, reflections, volumetricLighting: fog, linear } = terms;
-  if (terms.occlusionDepth === "scene") {
+  const sceneDepth = ao && terms.occlusionDepth === "scene";
+  if (sceneDepth && !reflections && !fog) {
     const encode = linear ? "" : "  color = pow(color, vec3(1.0 / 2.2));\n";
     return `varying vec2 vUV;
 uniform sampler2D textureSampler;
@@ -94,9 +99,11 @@ ${encode}  gl_FragColor = vec4(color, base.a);
 `;
   }
   const declarations = ["varying vec2 vUV;", "uniform sampler2D textureSampler;", "uniform sampler2D depthSampler;"];
-  if (ao) declarations.push("uniform sampler2D aoSampler;", "uniform vec2 aoTexelSize;", OCCLUDED_GLSL);
+  if (sceneDepth) declarations.push(occlusionUpsampleGlsl("scene", "sceneDepthSampler"));
+  else if (ao) declarations.push("uniform sampler2D aoSampler;", "uniform vec2 aoTexelSize;", OCCLUDED_GLSL);
   if (fog) declarations.push("uniform sampler2D fogSampler;", "uniform vec2 fogTexelSize;", "uniform float cameraFar;", "uniform float fogActive;");
   if (reflections) {
+    if (sceneDepth) declarations.push("uniform float reflectionActive;");
     if (reflections.orthographic) declarations.unshift("#define ORTHOGRAPHIC_CAMERA");
     if (reflections.rightHanded) declarations.unshift("#define SSRAYTRACE_RIGHT_HANDED_SCENE");
     declarations.push(
@@ -110,13 +117,14 @@ ${encode}  gl_FragColor = vec4(color, base.a);
   const body: string[] = ["vec4 base = texture2D(textureSampler, vUV);"];
   if (reflections)
     body.push(`vec4 reflectivity = texture2D(reflectivitySampler, vUV);
-bool reflects = max(reflectivity.r, max(reflectivity.g, reflectivity.b)) > reflectionTerms.z;`);
+bool reflects = ${sceneDepth ? "reflectionActive > 0.5 && " : ""}max(reflectivity.r, max(reflectivity.g, reflectivity.b)) > reflectionTerms.z;`);
   if (reflectionsAlone) body.push("if (!reflects) { gl_FragColor = base; return; }");
   body.push(`vec3 color = ${linear ? "base.rgb" : reflectionsAlone ? "pow(base.rgb, vec3(2.2))" : "pow(max(base.rgb, vec3(0.0)), vec3(2.2))"};`);
   // The occlusion's depth reads, kept for the fog's upsample at the same resolution.
-  const shared = !!terms.sharedUpsample && ao && fog;
+  const shared = !!terms.sharedUpsample && ao && fog && !sceneDepth;
   if (shared) body.push("float sharedDepth = abs(texture2D(depthSampler, vUV).r);\nfloat sharedTapDepth0 = 0.0;\nfloat sharedTapDepth1 = 0.0;\nfloat sharedTapDepth2 = 0.0;\nfloat sharedTapDepth3 = 0.0;");
-  if (ao)
+  if (sceneDepth) body.push("color = occluded(color, occlusionVisibility(vUV));");
+  else if (ao)
     body.push(`// The filtered read covers the four texels the upsample taps.
 if (textureLod(aoSampler, vUV, 0.0).r <= ${OCCLUSION_VISIBLE}${shared ? " || fogActive > 0.5" : ""}) {
 float depth = ${shared ? "sharedDepth" : "abs(textureLod(depthSampler, vUV, 0.0).r)"};
