@@ -37,7 +37,7 @@ import {
  *      HAPTIC_PERF_MEMORY_PROFILE=1 (Chromium: the page's allocations by function, plain objects and collected ones
  *      included, which no browser tells a page; names need a build that is not minified),
  *      HAPTIC_PERF_MEMORY_WEBKIT_HEAP=1 (WebKit: its collections, its memory by kind and what is alive by class at both
- *      ends of a Play, `webkit-heap.ts`),
+ *      ends of a Play, `webkit-heap.ts`; `watch` only listens, as a look at what is alive collects first),
  *      HAPTIC_PERF_MEMORY_INVENTORY=1 (WebKit, with the above: who holds the memory its collector counts, before Play and
  *      in it, beside each WebGL context and what the page asked WebGL for),
  *      HAPTIC_PERF_MEMORY_SNAPSHOTS=1 with HAPTIC_PERF_OUT (Chromium: the page's heap snapshot at both ends),
@@ -69,7 +69,9 @@ const PROFILE = process.env.HAPTIC_PERF_MEMORY_PROFILE === "1";
 /** WebKit: who holds the memory the collector counts, in the editor and in Play, with every WebGL context and its objects. */
 const INVENTORY = process.env.HAPTIC_PERF_MEMORY_INVENTORY === "1";
 /** WebKit: its collections and memory by kind over the Play, and what is alive by class at both ends. */
-const WEBKIT_HEAP = process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "1";
+const WEBKIT_HEAP = process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "1" || process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "watch";
+/** Only listen: a snapshot collects first, which changes how the Play goes on. */
+const WATCH_ONLY = process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "watch";
 const SNAPSHOTS = process.env.HAPTIC_PERF_MEMORY_SNAPSHOTS === "1" && Boolean(OUT);
 
 type MessageCount = { count: number; bytes: number };
@@ -353,7 +355,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     if (WEBKIT_HEAP && browserName === "webkit") {
       heap = watched ??= await watchWebKitHeap(page);
       if (INVENTORY) inventories.playStart = await inventory(heap);
-      play.webkit = { first: (await heap.classes()).slice(0, 80), collections: heap.collections, memory: heap.memory };
+      play.webkit = { ...(WATCH_ONLY ? {} : { first: (await heap.classes()).slice(0, 80) }), collections: heap.collections, memory: heap.memory };
     }
     const startedAt = Date.now();
     let accounting = false;
@@ -382,7 +384,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       await heap.collect();
       await page.waitForTimeout(5_000);
       play.webkit.footprintAfterCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
-      play.webkit.last = (await heap.classes()).slice(0, 80);
+      if (!WATCH_ONLY) play.webkit.last = (await heap.classes()).slice(0, 80);
       save();
     }
     // What each thread gives back tells garbage from memory held, and whose it is.
