@@ -197,7 +197,7 @@ export class SceneEffectsGraph {
       }
       if (display) {
         // Bloom's merge and image processing in one full-size pass, which compiles once: no merge target between them.
-        // Its target takes the source's type, single-sample over the multisampled scene colour. A dedicated image
+        // Its own target is single-sample over the multisampled scene colour, and RGBA8 with image processing. A dedicated image
         // processing configuration is required: the pass sets applyByPostProcess on it and resets it when disposed, so
         // the Scene's shared one must never be handed over. Without image processing (a Display Space plan's bloom) the
         // pass is bloom's merge alone.

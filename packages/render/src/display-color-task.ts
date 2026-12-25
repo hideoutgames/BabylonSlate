@@ -16,6 +16,7 @@ import "@babylonjs/core/Shaders/ShadersInclude/imageProcessingFunctions";
 import "@babylonjs/core/Shaders/postprocess.vertex";
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { EffectCompileFailure } from "./effect-compile-failure";
+import { sceneRenderingSettings } from "./render-settings";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { DisplaySpatialEffects } from "./spatial-effects-graph";
 import { spatialTermsGlsl, type SpatialComposeTerms } from "./spatial-compose-shader";
@@ -263,8 +264,8 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
  * The chain's Display Color stage as one full-resolution pass: bloom's merge of `bloomTexture` (a
  * `FrameGraphBloomBlurTask`'s output) into the source, then image processing, each when its stage is planned, then the
  * shared outline stroke with the outline stage. It writes what the separate merge, image-processing and outline
- * composition passes wrote, colour and alpha (the first two do not change alpha), into a target of the source's type
- * (single-sample), or into the target it is given.
+ * composition passes wrote, colour and alpha (the first two do not change alpha), into the target it is given, or into
+ * its own (single-sample): RGBA8 with image processing, else of the source's type.
  */
 export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
   declare readonly postProcess: ThinDisplayColorPostProcess;
@@ -298,7 +299,17 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
     const textures = this._frameGraph.textureManager;
     const type = (handle: FrameGraphTextureHandle) =>
       textures.getTextureCreationOptions(handle).options.types?.[0] ?? Constants.TEXTURETYPE_UNSIGNED_BYTE;
-    // The target is the one given, or one of the source's type.
+    // The target is the one given, or this pass's own: eight bits hold what image processing wrote, encoded for display,
+    // clamped to [0, 1] and dithered, and all that reads it (FXAA, FSR, the outlines' blend, an output copy) takes such a
+    // colour; bloom's merge alone keeps the source's type.
+    const given = this.targetTexture;
+    const image = this.postProcess.imageProcessing;
+    if (given === undefined && image && !sceneRenderingSettings(this._frameGraph.scene).comparisons.has("halfFloatDisplay")) {
+      const own = textures.getTextureCreationOptions(this.sourceTexture);
+      own.options.types = [Constants.TEXTURETYPE_UNSIGNED_BYTE];
+      own.options.samples = 1;
+      this.targetTexture = textures.createRenderTargetTexture(this.name, own);
+    }
     this.postProcess.compileFor(type(this.sourceTexture), type(this.targetTexture ?? this.sourceTexture));
     const pass = super.record(skipCreationOfDisabledPasses, (context) => {
       // Bilinear, as the blurs sample: a new graph target starts with nearest sampling, and the blur target may alias
@@ -316,6 +327,8 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
       outlines?.bindStroke(context, this._postProcessDrawWrapper.effect!);
       additionalBindings?.(context);
     });
+    // Each build creates it anew, at the size its source then has.
+    this.targetTexture = given;
     if (bloom !== undefined) pass.addDependencies(bloom);
     if (spatial) pass.addDependencies(spatial.textures.map(({ handle }) => handle));
     if (outlines) {

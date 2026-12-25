@@ -104,7 +104,7 @@ type SceneRendering = {
   fogVolumesPresent: boolean;
   /** A loaded Material could show a reflection (`reflective-materials.ts`): without one the plan leaves reflections out. */
   reflectiveMaterials: boolean;
-  /** Comparisons only (`drawWholeSpatialGeometry`, `composeSpatialEffectsApart`): what the view draws the longer way. */
+  /** Comparisons only (`drawWholeSpatialGeometry`, `composeSpatialEffectsApart`, `displayColorHalfFloat`): what the view draws the longer way. */
   comparisons: ReadonlySet<SceneEffectsComparison>;
   /**
    * False for a Scene that never plans the spatial effects (`excludeSceneSpatialEffects`: a Scene Layer's editor view):
@@ -150,7 +150,7 @@ type SceneRendering = {
   /** The device's MSAA limit (`readMultisampleLimit`). */
   maxSamples: number;
 };
-type SceneEffectsComparison = "wholeGeometry" | "separateCompose";
+type SceneEffectsComparison = "wholeGeometry" | "separateCompose" | "halfFloatDisplay";
 const NO_COMPARISONS: ReadonlySet<SceneEffectsComparison> = new Set();
 const scenes = new WeakMap<Scene, SceneRendering>();
 /** Scenes whose quality resolves through another Scene (SceneLayers follow the world). */
@@ -492,6 +492,11 @@ export function drawWholeSpatialGeometry(scene: Scene, enabled: boolean): void {
 /** Comparisons only: the view composes its spatial effects in a pass of their own, before bloom, as Display Space does. */
 export function composeSpatialEffectsApart(scene: Scene, enabled: boolean): void {
   compareSceneEffects(scene, "separateCompose", enabled);
+}
+
+/** Comparisons only: the Display Color pass's own target takes its source's type, half-float under Scene Linear. */
+export function displayColorHalfFloat(scene: Scene, enabled: boolean): void {
+  compareSceneEffects(scene, "halfFloatDisplay", enabled);
 }
 
 function compareSceneEffects(scene: Scene, part: SceneEffectsComparison, enabled: boolean): void {

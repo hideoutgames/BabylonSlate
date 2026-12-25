@@ -249,7 +249,8 @@ it.each([
     expect(written).toHaveLength(1);
     expect(textureManager.isBackbufferColor(display.outputTexture)).toBe(into === "output");
     if (into === "upscaled")
-      expect(resource(written[0]!.colorTargets![0])).toMatchObject({ samples: 1, types: [type], width: sceneColor!.width, height: sceneColor!.height });
+      // Encoded for display by then (Scene Linear) or display colour throughout: eight bits either way.
+      expect(resource(written[0]!.colorTargets![0])).toMatchObject({ samples: 1, types: [Constants.TEXTURETYPE_UNSIGNED_BYTE], width: sceneColor!.width, height: sceneColor!.height });
     // The chain's targets: no full-size one holds the merged colour between bloom and the rest of the pass, and the pass
     // has a target of its own only when a stage follows it.
     const names = [...textureManager._textures.values()].filter((entry) => entry && !entry.refHandle).map((entry) => entry!.name);
@@ -2524,6 +2525,33 @@ it.each([
   expect(skipped()).toEqual(screenShadows ? ["Screen shadows"] : []);
   expect(spatialGeometry(graph).seed).toBeUndefined();
   expect(spatialGeometry(graph).objectList.meshes.map((mesh) => mesh.name)).toEqual(["opaque", "blended", "mirror"]);
+  graph.dispose();
+});
+
+it("draws a whole geometry pass's opaque surfaces of one Material nearest first, and its cut-out ones as created", async () => {
+  const { graph, skipped } = await fogHost(AMBIENT_OCCLUSION, undefined, (scene) => {
+    const opaque = new StandardMaterial("opaque", scene);
+    const cutout = new StandardMaterial("cutout", scene);
+    cutout.transparencyMode = StandardMaterial.MATERIAL_ALPHATEST;
+    vi.spyOn(cutout, "needAlphaTestingForMesh").mockReturnValue(true);
+    for (const [kind, material] of [["opaque", opaque], ["cutout", cutout]] as const)
+      for (const [place, z] of [["far", 200], ["near", 0], ["middle", 100]] as const) {
+        const mesh = MeshBuilder.CreateBox(`${kind} ${place}`, {}, scene);
+        mesh.material = material;
+        mesh.position.z = z;
+      }
+  });
+  const drawn: string[] = [];
+  let inPass = false;
+  spatialGeometry(graph).onBeforeTaskExecute.add(() => { inPass = true; });
+  spatialGeometry(graph).onAfterTaskExecute.add(() => { inPass = false; });
+  // The first frame fills the pass's list.
+  skipped();
+  for (const mesh of spatialGeometry(graph).objectList.meshes as unknown as Mesh[])
+    mesh.onBeforeDrawObservable.add(() => { if (inPass) drawn.push(mesh.name); });
+  skipped();
+  expect(drawn.filter((name) => name.startsWith("opaque"))).toEqual(["opaque near", "opaque middle", "opaque far"]);
+  expect(drawn.filter((name) => name.startsWith("cutout"))).toEqual(["cutout far", "cutout near", "cutout middle"]);
   graph.dispose();
 });
 
