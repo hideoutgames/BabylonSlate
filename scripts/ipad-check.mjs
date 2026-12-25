@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { connectIPad, DeviceError } from "./ios-device-control.mjs";
+import { growthPerMinute } from "./ios-memory.mjs";
 import { DEV_BUNDLE_ID, INSTALLED_PATH, readInstalled } from "./ios-installed.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -16,6 +17,7 @@ const POLL_MS = 5_000;
 const PICKUP_MS = 60_000;
 const HEARTBEAT_MS = 60_000;
 const PROCESSES_MS = 30_000;
+const MEMORY_MS = 30_000;
 /** A crash log can take a while to be written. */
 const CRASH_LOG_WAIT_MS = 30_000;
 
@@ -84,7 +86,7 @@ export function parseCheckArguments(argv, env = {}) {
         check: string, minutes: string, scene: string, quality: string, "row-seconds": string, "breakdown-method": string,
         "all-scenes": { type: "boolean" }, "wait-for-thermal": string, "max-wait-minutes": string, "bundle-id": string,
         device: string, out: string, "timeout-minutes": string, baseline: string, "allow-interrupted": { type: "boolean" },
-        "no-probes": { type: "boolean" }, "restart-play-at": string, repeat: string, scenes: string, tiers: string, commands: { type: "string", multiple: true },
+        memory: { type: "boolean" }, "no-memory": { type: "boolean" }, "no-probes": { type: "boolean" }, "restart-play-at": string, repeat: string, scenes: string, tiers: string, commands: { type: "string", multiple: true },
       },
     }));
   } catch (error) {
@@ -144,6 +146,7 @@ export function parseCheckArguments(argv, env = {}) {
     bundleId: values["bundle-id"] ?? DEV_BUNDLE_ID,
     device: values.device ?? (env.HAPTIC_IOS_DEVICE || undefined),
     out: values.out,
+    memory: !values["no-memory"] && (values.memory === true || check === "soak"),
     repeat,
     baseline: values.baseline,
     allowInterrupted: values["allow-interrupted"] === true,
@@ -165,10 +168,11 @@ function parseStatus(text) {
  * Resolves `{ outcome, status, thermal, error, longestGapSeconds, otherApps }`: `outcome` is a terminal state, `timeout`, `heartbeat-lost` or
  * `connection-lost`, and `thermal` the changes seen while the check ran, its first entry being the heat at the start.
  */
-export async function followRun({ device, app, bundleId, request, timeoutMs, log, sleep = delay, now = Date.now }) {
+export async function followRun({ device, app, bundleId, request, timeoutMs, memory = false, log, sleep = delay, now = Date.now }) {
   const run = `${AUTOMATION}/runs/${request.id}/status.json`;
   const invalid = `${AUTOMATION}/runs/invalid/status.json`;
   const apps = await watchApps(device, decodeURI(app.url ?? "").replace(/\/?$/, "/"), log);
+  const footprints = memory ? await watchMemory(device, log) : null;
   const earlierInvalid = await device.readText(bundleId, invalid);
   await device.writeText(bundleId, REQUEST, `${JSON.stringify(request, null, 2)}\n`);
   try {
@@ -189,7 +193,7 @@ export async function followRun({ device, app, bundleId, request, timeoutMs, log
   let contactError = null;
   const thermal = [];
   let longestGap = 0;
-  const result = (outcome, error) => ({ otherApps: apps.started, outcome, status, thermal, error, longestGapSeconds: Math.round(longestGap / 1000) });
+  const result = (outcome, error) => ({ otherApps: apps.started, memory: footprints, outcome, status, thermal, error, longestGapSeconds: Math.round(longestGap / 1000) });
 
   for (;;) {
     await sleep(POLL_MS);
@@ -226,6 +230,7 @@ export async function followRun({ device, app, bundleId, request, timeoutMs, log
       if (status.state === "running" && status.thermal !== thermal.at(-1)?.state) {
         thermal.push({ seconds: Math.round((now() - started) / 1000), state: status.thermal ?? null });
       }
+      if (!TERMINAL.has(status.state)) footprints?.look(now() - started, status.stage);
       if (TERMINAL.has(status.state)) await apps.look(Math.round((now() - started) / 1000));
       if (TERMINAL.has(status.state)) return result(relaunchedAt === null ? status.state : "heartbeat-lost", status.error);
     }
@@ -283,6 +288,53 @@ async function watchApps(device, own, log) {
       }
     },
   };
+}
+
+/**
+ * Samples the footprint of our web view's processes while a check runs, at each Soak row and at least every 30 s, one
+ * sample at a time: a reading takes some 14 s. Processes that ran before the launch are another app's.
+ */
+async function watchMemory(device, log) {
+  const others = new Set(await device.webProcessIds());
+  const samples = [];
+  let pending = null;
+  let lastAt = -MEMORY_MS;
+  let lastRow = null;
+  let failure = null;
+  return {
+    samples,
+    look: (ms, stage) => {
+      const row = Number(/\brow (\d+) of/.exec(stage ?? "")?.[1]) || null;
+      if (failure || pending || (row === lastRow && ms - lastAt < MEMORY_MS)) return;
+      lastAt = ms;
+      lastRow = row;
+      const seconds = Math.round(ms / 1000);
+      pending = device.webFootprints().then((footprints) => {
+        for (const kind of ["web", "gpu"]) {
+          // WebKit keeps a second, nearly empty web content process ready: the page's is the larger.
+          const [own] = footprints.filter((entry) => entry.kind === kind && !others.has(entry.pid)).sort((a, b) => b.bytes - a.bytes);
+          if (own) samples.push({ seconds, ...(row && { row }), kind, pid: own.pid, bytes: own.bytes });
+        }
+      }, (error) => {
+        failure = error.message;
+        log(`The web view's memory could not be read, so this run has none: ${failure}`);
+      }).finally(() => { pending = null; });
+    },
+    done: async () => { await pending; },
+  };
+}
+
+const MIB = 1048576;
+
+/** The two processes' first and last footprint and how fast they grew; empty without samples. */
+export function memoryLines(samples) {
+  return [["web", "Web content process"], ["gpu", "GPU process"]].flatMap(([kind, name]) => {
+    const own = (samples ?? []).filter((sample) => sample.kind === kind);
+    if (own.length === 0) return [];
+    const rate = growthPerMinute(own);
+    const mib = (sample) => `${(sample.bytes / MIB).toFixed(0)} MiB at ${clock(sample.seconds * 1000)}`;
+    return [`${name}: ${mib(own[0])} to ${mib(own.at(-1))}; ${rate === null ? "too few samples for a rate" : `${rate >= 0 ? "+" : ""}${rate.toFixed(1)} MiB a minute`}${new Set(own.map(({ pid }) => pid)).size > 1 ? "; the process was replaced during the run" : ""}`];
+  });
 }
 
 /** devicectl cannot delete a file, so a request nobody took is replaced by `{}`, which the app deletes: no check starts later. */
@@ -534,6 +586,7 @@ export function compareRuns(before, after) {
     lines.push(`WARNING: the runs are not alike: the baseline ran ${narrowing[0] ? JSON.stringify(narrowing[0]) : "plain"} and this run ${narrowing[1] ? JSON.stringify(narrowing[1]) : "plain"}.`);
   }
   if (soakKind(before.document) !== soakKind(after.document)) lines.push(`WARNING: the soaks are not alike: ${soakKind(before.document)} and ${soakKind(after.document)}.`);
+  for (const [name, { run }] of [["Baseline", before], ["This run", after]]) lines.push(...memoryLines(run?.memory).map((line) => `${name}: ${line}`));
   if (modes[0] !== modes[1]) lines.push(`WARNING: the runs are different checks: ${modes[0]} and ${modes[1]}.`);
   // One 5 s sample says little on a device with two speeds: a Benchmark's rows are only ever compared as repeats.
   if (modes[0] === "benchmark" && modes[1] === "benchmark") return [...lines, ...compareBenchmarks([before.document], [after.document])];
@@ -672,8 +725,8 @@ async function runOnce(argv, { env = process.env, connect = connectIPad, log = c
     log(`Starting ${request.id} on the iPad (${device.model}).`);
     if (installed) log(`Installed build: ${installed.commit}${installed.dirty ? " with uncommitted changes" : ""}, ${installed.installedAt}`);
     else log("The commit of the installed build is unknown: it was not installed from this checkout.");
-    const { outcome, status, thermal, error, longestGapSeconds, otherApps } = await followRun({
-      device, app, bundleId: options.bundleId, request, timeoutMs: options.timeoutMinutes * 60_000, log, sleep, now,
+    const { outcome, status, thermal, error, longestGapSeconds, otherApps, memory } = await followRun({
+      device, app, memory: options.memory, bundleId: options.bundleId, request, timeoutMs: options.timeoutMinutes * 60_000, log, sleep, now,
     });
 
     await mkdir(out, { recursive: true });
@@ -693,6 +746,9 @@ async function runOnce(argv, { env = process.env, connect = connectIPad, log = c
     }
     const hidden = hiddenTimes(document);
     const interrupted = hidden && hidden.length > 0;
+    await memory?.done();
+    const samples = memory?.samples;
+    const growth = samples && Object.fromEntries(["web", "gpu"].map((kind) => [kind, growthPerMinute(samples.filter((sample) => sample.kind === kind))]));
     let crashLogs;
     const stopped = outcome === "crashed" || outcome === "heartbeat-lost";
     // A Soak that ran to its end too: iOS writes a resource report (`cpu_resource`) about a process it limited.
@@ -706,7 +762,7 @@ async function runOnce(argv, { env = process.env, connect = connectIPad, log = c
         crashLogs = await copy();
       }
     }
-    await writeFile(join(out, "run.json"), `${JSON.stringify({ request, bundleId: options.bundleId, installed, outcome, interrupted, hidden, longestGapSeconds, otherApps, ...(crashLogs !== undefined && { crashLogs }), thermal }, null, 2)}\n`);
+    await writeFile(join(out, "run.json"), `${JSON.stringify({ request, bundleId: options.bundleId, installed, outcome, interrupted, hidden, longestGapSeconds, otherApps, ...(samples && { memory: samples, memoryGrowthMiBPerMinute: growth }), ...(crashLogs !== undefined && { crashLogs }), thermal }, null, 2)}\n`);
 
     const [code, message] = OUTCOMES[outcome];
     log(`${message}${error ? `: ${error}` : ""}`);
@@ -719,6 +775,7 @@ async function runOnce(argv, { env = process.env, connect = connectIPad, log = c
       log(crashLogs === null ? "The iPad's crash logs could not be read."
         : crashLogs.length > 0 ? `Crash logs: ${crashLogs.join(", ")}` : "The iPad has no crash or memory log of our app or WebKit since the run started.");
     }
+    for (const line of memoryLines(samples)) log(line);
     if (interrupted) log(`INTERRUPTED: the app was off the screen ${hiddenText(hidden)} (m:ss into the run), so this run is no measurement.`);
     else if (hidden === null) log(`The report does not say whether the app stayed on screen; the longest gap between two statuses was ${longestGapSeconds} s.`);
     if (document?.report?.scenes) {
@@ -729,7 +786,7 @@ async function runOnce(argv, { env = process.env, connect = connectIPad, log = c
     }
     if (baseline) {
       if (interrupted && !options.allowInterrupted) log("No comparison: this run was interrupted. --allow-interrupted compares it anyway.");
-      else if (document?.report) for (const line of compareRuns(baseline, { document, run: { thermal } })) log(line);
+      else if (document?.report) for (const line of compareRuns(baseline, { document, run: { thermal, memory: samples } })) log(line);
       else log("No comparison: this run brought back no readable report.");
     }
     return interrupted && outcome === "finished" ? EXIT.interrupted : EXIT[code];

@@ -23,12 +23,11 @@ import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group
 import { useActiveDocumentId, useDocumentActions, useEditorShellState, useProjectState } from "../context/document-context";
 import { usePlay } from "../context/play-context";
 import {
-  MAX_CHECK_RESOURCE_SAMPLES,
   clearUnfinishedCheck,
   loadCheckEnded,
   saveCheckEnded,
   saveUnfinishedCheckBody,
-  saveUnfinishedCheckSamples,
+  saveUnfinishedCheckSample,
   unfinishedCheckChars,
   withStoppedSessions,
 } from "../lib/feature-test-check-record";
@@ -341,15 +340,13 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     setPhase({ kind: "running", message: "Starting" });
     clearUnfinishedCheck();
     const startedAt = performance.now();
-    const record: { step: string; report: FeatureTestCheckReport | null; resources: FeatureTestCheckResources[] } = { step: "Starting", report: null, resources: [] };
+    const record: { step: string; report: FeatureTestCheckReport | null } = { step: "Starting", report: null };
     let running = true;
     const sample = async () => {
       const resources = await sampleCheckResources(Math.round(performance.now() - startedAt), record.step);
       if (!running || !record.report) return;
-      record.resources.push(resources);
-      if (record.resources.length > MAX_CHECK_RESOURCE_SAMPLES) record.resources.shift();
-      // Only the samples' own small record: the report, which grows with the check, is written once per step.
-      saveUnfinishedCheckSamples(record.resources);
+      // One small record: neither the earlier samples nor the report, which grows with the check, are written again.
+      saveUnfinishedCheckSample(resources);
     };
     const sampler = setInterval(() => { void sample(); }, RESOURCE_SAMPLE_MS);
     const pageErrors: string[] = [];

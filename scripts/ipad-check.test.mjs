@@ -11,7 +11,7 @@ const ROOT = "Library/Application Support/Haptic/Automation";
 const DEV = "no.hideout.babylonslate.dev";
 
 /** An iPad whose app follows `script`: called with the seconds since the last launch, it returns the status or null. */
-function fakeIPad({ script = () => null, files = {}, installed = true, locked = false, relaunch, unreachableFrom = Infinity, apps = () => [], crashLogs = () => [] } = {}) {
+function fakeIPad({ script = () => null, files = {}, installed = true, locked = false, relaunch, unreachableFrom = Infinity, apps = () => [], crashLogs = () => [], footprints = () => [] } = {}) {
   let time = 1_000_000;
   let launchedAt = null;
   const state = { files: new Map(Object.entries(files)), launches: [], writes: [], requests: [] };
@@ -38,6 +38,8 @@ function fakeIPad({ script = () => null, files = {}, installed = true, locked = 
       { name: "App", path: "file:///install-1/App", pid: 1 + state.launches.length }, { name: "Notes", path: "file:///notes/Notes", pid: 100 },
       ...apps(launchedAt === null ? -1 : (time - launchedAt) / 1000),
     ],
+    webProcessIds: async () => [900],
+    webFootprints: async () => footprints((time - launchedAt) / 1000),
     copyCrashLogs: async (...args) => crashLogs((time - launchedAt) / 1000, ...args),
     readText: async (bundleId, path) => {
       reach();
@@ -437,6 +439,30 @@ test("a crashed run brings the crash logs since its start, looking again for one
   assert.match(limited.text, /Crash logs: com\.apple\.WebKit\.GPU\.cpu_resource/);
   const finished = fakeIPad({ script: () => ({ state: "finished" }), crashLogs: () => assert.fail("looked for crash logs") });
   assert.equal((await check(t, finished)).code, 0);
+});
+
+test("a Soak samples its own web view's memory at each row, gives the growth, and leaves other apps' processes out", async (t) => {
+  const MIB = 1048576;
+  const stage = (seconds) => `main: soaking, row ${Math.floor(seconds / 30) + 1} of 10`;
+  const options = {
+    script: (seconds) => (seconds < 300 ? running(stage(seconds)) : { state: "finished" }),
+    footprints: (seconds) => [{ kind: "web", pid: 10, bytes: (1000 + seconds * 1.5) * MIB }, { kind: "gpu", pid: 11, bytes: 100 * MIB }, { kind: "web", pid: 900, bytes: 9000 * MIB }, { kind: "web", pid: 12, bytes: 22 * MIB }],
+  };
+  const { out, text } = await check(t, fakeIPad(options), ["--check", "soak"]);
+  const run = JSON.parse(await readFile(join(out, "run.json"), "utf8"));
+  assert.deepEqual([...new Set(run.memory.map(({ pid }) => pid))], [10, 11]);
+  assert.deepEqual(run.memory.filter(({ kind }) => kind === "web").map(({ row }) => row), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.ok(Math.abs(run.memoryGrowthMiBPerMinute.web - 90) < 0.01);
+  assert.match(text, /Web content process: 1008 MiB at 0:05 to 14\d\d MiB at 4:30; \+90\.0 MiB a minute/);
+  assert.match(text, /GPU process: .*\+0\.0 MiB a minute/);
+  // Off, and on elsewhere, only where asked.
+  const refuse = () => assert.fail("sampled");
+  assert.equal((await check(t, fakeIPad({ ...options, footprints: refuse }), ["--check", "soak", "--no-memory"])).code, 0);
+  assert.equal((await check(t, fakeIPad({ script: () => ({ state: "finished" }), footprints: refuse }))).code, 0);
+  // A Mac that may not trace says so once, and the run goes on.
+  const failing = await check(t, fakeIPad({ ...options, footprints: () => { throw new Error("not authorized"); } }), ["--check", "soak"]);
+  assert.equal(failing.code, 0);
+  assert.equal(failing.lines.filter((line) => /memory could not be read.*not authorized/.test(line)).length, 1);
 });
 
 test("a run's longest silence is kept, by the iPad's clock", async (t) => {

@@ -6,7 +6,7 @@ import type { LongFrameAttribution } from "../services/frame-attribution";
 
 const environment: FeatureTestCheckEnvironment = {
   appVersion: "1.2.3", userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)", platform: "iPad",
-  touchPoints: 5, devicePixelRatio: 2, screen: "1024x1366", viewport: "1024x1290", cores: 8, memoryGb: null,
+  touchPoints: 5, devicePixelRatio: 2, screen: "1024x1366", viewport: "1024x1290", cores: 8, memoryGb: null, crossOriginIsolated: true, sharedArrayBuffer: true,
 };
 
 describe("formatFeatureTestCheckReport", () => {

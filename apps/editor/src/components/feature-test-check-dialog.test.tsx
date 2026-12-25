@@ -111,7 +111,7 @@ describe("FeatureTestCheckDialog", () => {
       fireEvent.click(screen.getByTestId("feature-test-check-start"));
       await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
       const body = () => writes.filter((key) => key === "haptic:feature-test-check:unfinished").length;
-      const samples = () => writes.filter((key) => key === "haptic:feature-test-check:unfinished-samples").length;
+      const samples = () => writes.filter((key) => key.startsWith("haptic:feature-test-check:unfinished-samples:")).length;
       expect(body()).toBe(3);
       // Each step also takes a sample, into the samples record.
       await vi.waitFor(() => expect(samples()).toBe(3));

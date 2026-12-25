@@ -5,6 +5,7 @@
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { readWebFootprints } from "./ios-memory.mjs";
 import { basename, join } from "node:path";
 
 /** `kind`: no-device, locked, not-installed, missing-file, or device for anything else (a dropped connection included). */
@@ -136,6 +137,11 @@ export async function connectIPad(wanted, options = {}) {
     launch: (bundleId) => control(["device", "process", "launch", "--device", id, "--terminate-existing", bundleId]),
     /** The apps running now, ours included. devicectl gives no start times. */
     appProcesses: async () => appProcesses((await control(["device", "info", "processes", "--device", id])).runningProcesses ?? []),
+    /** The WebKit web content and GPU processes running now, of every app. */
+    webProcessIds: async () => ((await control(["device", "info", "processes", "--device", id])).runningProcesses ?? [])
+      .filter(({ executable }) => /com\.apple\.WebKit\.(?:WebContent|GPU)$/.test(executable ?? "")).map(({ processIdentifier }) => processIdentifier),
+    /** Their memory footprints (`ios-memory.mjs`). */
+    webFootprints: () => readWebFootprints(id),
     /**
      * Copies the crash logs written since `since` (ms) that concern `bundleId`, WebKit or a memory kill into
      * `directory`, and returns their names. Another app can be called App too: its log is read, then dropped.

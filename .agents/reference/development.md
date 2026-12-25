@@ -127,6 +127,7 @@ Once per iPad and Mac: pair the iPad over the cable, turn on Developer Mode on t
 | --- | --- |
 | `--check quick\|full\|benchmark\|breakdown\|profile\|soak` | Required |
 | `--minutes`, `--scene`, `--quality low\|medium\|high\|ultra`, `--row-seconds` | `soak` |
+| `--memory`, `--no-memory` | The footprint of the app's web content and GPU processes at each row, and its growth in MiB a minute (on by default for a `soak`): `xctrace`'s Activity Monitor ([`ios-memory.mjs`](../../scripts/ios-memory.mjs)), the only reading of them there is. The trace, which lists every process, is deleted after each |
 | `--no-probes`, `--restart-play-at <minutes>` | `soak`: leave out the GPU-busy fences and synthetic loads, to tell a slowdown from what measuring it costs; stop Play and start it again in the same page, to tell Play's state from the page's |
 | `--breakdown-method`, `--all-scenes` | `breakdown` |
 | `--repeat <n>` | `benchmark`: runs it `n` times (30 at most), each from nominal heat, in numbered folders, and gives each scene's and profile's median, range and every sample. Use it for any figure to quote: an A16 iPad runs a scene at one of two speeds at random, in the same build, so one 5 s sample can read 60% slower. Samples that fall into two groups are marked `TWO SPEEDS`, never averaged |
