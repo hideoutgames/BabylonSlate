@@ -11,7 +11,7 @@ import { preloadPlayerWorkerPhysics, prewarmPlayerWorker, type PlayerWorkerHost 
 import { startPlayerWithEngine } from "./player-engine";
 import { previewConsoleCatalog } from "./console-catalog";
 import type { PlayerTestHandle } from "./boot";
-import { mountPlayerHud, mountPlayerDebuggerOverlays, mountPreviewAudioHint, type PlayerHudStats } from "./hud";
+import { mountPlayerHud, mountPlayerDebuggerOverlays, type PlayerHudStats } from "./hud";
 import { applyPlayerLayout } from "./layout";
 import { clearPlayerFatalError, showPlayerFatalError } from "./fatal-error";
 import { endGameOnQuit } from "./quit";
@@ -164,7 +164,6 @@ async function launchLoaded(
   );
   let currentLightsDebugText: string | null = null;
   let currentOcclusionOverlay: PlayerHudStats["occlusionOverlay"] = null;
-  const stopAudioHint = previewHosted ? mountPreviewAudioHint(rootEl()) : () => {};
   const stopDebuggerOverlays = mountPlayerDebuggerOverlays(rootEl(), {
     lightsDebugText: () => currentLightsDebugText,
     occlusionOverlay: () => currentOcclusionOverlay,
@@ -216,7 +215,6 @@ async function launchLoaded(
       () => layoutObserver?.disconnect(),
       () => { void previewDiagnostics?.close(); },
       stopDebuggerOverlays,
-      stopAudioHint,
     ]) {
       try { release(); } catch (error) { errors.push(error); }
     }

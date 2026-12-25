@@ -112,7 +112,6 @@ import {
 import {
   audioDebugOverlayText,
   audioStats,
-  audioUnlockHint,
   type FontAssetEntry,
 } from "@haptic/render";
 import { PLAY_BREAK_RESUME_FALLBACK_MS, PlayBreakResume } from "../lib/play-break-resume";
@@ -566,7 +565,6 @@ function PlayOverlayView({
   const moveXReadout = useLiveValueOwner<number | null>(null);
   const actorGuidsReadout = useLiveValueOwner<readonly string[]>([]);
   const actorYsReadout = useLiveValueOwner<readonly number[]>([]);
-  const [audioHint, setAudioHint] = useState<string | null>(null);
   const [audioDebugShown, setAudioDebugShown] = useState(false);
   const [freeCamEnabled, setFreeCamEnabled] = useState(false);
   const [paused, setPaused] = useState(pauseOnPlay);
@@ -1437,7 +1435,6 @@ function PlayOverlayView({
           update("guids", [...(current?.spawnedActorGuids() ?? [])], (guids) => actorGuidsReadout.set(guids));
           update("ys", (current?.lastActorPositions() ?? []).map((entry) => entry.y), (ys) => actorYsReadout.set(ys));
         }
-        update("audioHint", audioUnlockHint(audioStats), setAudioHint);
         // `audiodebug` is on while the audio service publishes voices; its readout then refreshes per frame.
         update("audioDebug", audioStats.debugVoices !== undefined, setAudioDebugShown);
         if (current) {
@@ -1773,7 +1770,6 @@ function PlayOverlayView({
             {testMode ? <PlayTestReadouts moveX={moveXReadout} actorGuids={actorGuidsReadout} actorYs={actorYsReadout} /> : null}
           </>
         }
-        audioHint={audioHint}
       />
       <canvas
         ref={canvasRef}

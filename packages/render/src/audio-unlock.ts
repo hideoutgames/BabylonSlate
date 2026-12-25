@@ -1,12 +1,3 @@
-/**
- * What Play, Simulate and Preview Build say over the game while its sounds wait for the browser, or null when none do.
- * An exported game never says it: how a game announces its sound is its author's.
- */
-export function audioUnlockHint(stats: { queued: number; unlocked: boolean }): string | null {
-  if (stats.queued === 0 || stats.unlocked) return null;
-  return globalThis.matchMedia?.("(pointer: coarse)").matches ? "Tap for Sound" : "Click or Press a Key for Sound";
-}
-
 type ListenerTarget = Pick<EventTarget, "addEventListener" | "removeEventListener">;
 
 /**
