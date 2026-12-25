@@ -36,10 +36,14 @@ for (const world of WORLDS) for (const samples of [2, 4] as const) {
     test.setTimeout(300_000);
     const errors = await open(page);
     const result = await page.evaluate((options) => (window as unknown as Proofs).__gpuTargetsProof(options), { world, samples });
-    for (const pose of result.poses) keep(`${world}-${samples}-${pose.name.replaceAll(/\W+/g, "-")}`, pose.image);
+    for (const pose of result.poses) {
+      const name = `mirrors-${world}-${samples}-samples-${pose.name.replaceAll(/\W+/g, "-")}`;
+      keep(`${name}-before`, pose.reference);
+      keep(`${name}-after`, pose.image);
+    }
     const { poses, ...summary } = result;
     console.log(`${world} at ${samples} samples on ${result.renderer}: ${JSON.stringify(summary.frame)}\n${summary.passes.join("\n")}`);
-    if (OUT) writeFileSync(join(OUT, `${world}-${samples}.json`), JSON.stringify({ ...summary, poses: poses.map((pose) => ({ ...pose, image: undefined })) }, null, 2));
+    if (OUT) writeFileSync(join(OUT, `${world}-${samples}.json`), JSON.stringify({ ...summary, poses: poses.map((pose) => ({ ...pose, image: undefined, reference: undefined })) }, null, 2));
     expect(result.samples).toBe(samples);
     expect(poses.length).toBe(8);
     for (const pose of poses) {

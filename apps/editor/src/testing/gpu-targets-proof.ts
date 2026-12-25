@@ -58,7 +58,7 @@ export type GpuTargetsWorld = (typeof GPU_TARGETS_WORLDS)[number];
 
 /** How two images of one pose differ, over their colour channels. */
 export type ImageDifference = { pixels: number; largest: number; mean: number };
-export type GpuTargetsPose = { name: string; difference: ImageDifference; repeat: ImageDifference; image: string; colours: number };
+export type GpuTargetsPose = { name: string; difference: ImageDifference; repeat: ImageDifference; image: string; reference: string; colours: number };
 export type DiscardCounts = {
   /** Discards per frame, and the bytes of the renderbuffers they name (samples included). */
   calls: number;
@@ -398,7 +398,7 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
         const kept = await reference(), drawn = await current(), again = await reference();
         const colours = new Set<number>();
         for (let at = 0; at < drawn.length; at += 4) colours.add(drawn[at]! << 16 | drawn[at + 1]! << 8 | drawn[at + 2]!);
-        poses.push({ name: `${prefix}${pose.name}`, difference: difference(kept, drawn), repeat: difference(kept, again), image: png(drawn, WIDTH, HEIGHT), colours: colours.size });
+        poses.push({ name: `${prefix}${pose.name}`, difference: difference(kept, drawn), repeat: difference(kept, again), image: png(drawn, WIDTH, HEIGHT), reference: png(kept, WIDTH, HEIGHT), colours: colours.size });
       }
     };
     await compare("");
