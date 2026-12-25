@@ -24,6 +24,7 @@ import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
 import type { ProjectFolderPresence } from "../lib/project-folder-presence";
 import type { ProjectSaveState } from "../lib/project-save-state";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
+import { followedThumbnailJobs } from "../lib/thumbnail-jobs";
 import type { DocumentService, OpenDocument } from "../services/document-service";
 import type { ProjectService } from "../services/project-service";
 import type { ProjectWriteLease } from "../services/project-write-admission";
@@ -340,15 +341,19 @@ export function useExternalChanges({
     if (!document || documentService.getAuthoringLock().readOnly) return;
     try {
       const { modelImportDefaultScale } = await settingsStore.load();
-      const { created, updated } = await projectService.followModelFiles({
+      const followed = await projectService.followModelFiles({
         modelImportScale: modelImportDefaultScale, nearestTextures: nearestTextureFiltering(document.settings.twoD),
       });
-      if (created.length + updated.length === 0) return;
-      const paths = new Set(updated.map(({ path }) => path));
+      if (followed.created.length + followed.updated.length === 0) return;
+      const paths = new Set(followed.updated.map(({ path }) => path));
       await followReplacedFiles((path) => paths.has(path));
       bump();
-      enqueueModelThumbnailJobs([...created, ...updated].flatMap(({ path, header: { guid, type, payload } }) =>
-        type === "Model" || type === "Animation" ? [{ guid, path, payload, type }] : []));
+      const { registry, guid } = projectService;
+      if (!registry || !guid) return;
+      void followedThumbnailJobs(registry.list(), followed, guid, document.settings.twoD.pixelsPerUnit)
+        .then(enqueueModelThumbnailJobs)
+        // A thumbnail that cannot be queued stays as it is.
+        .catch(() => undefined);
     } catch (error) {
       console.warn("[editor] could not take over the model files in the project", error);
     }

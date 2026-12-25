@@ -13,6 +13,9 @@ type Listener = (jobs: ModelThumbnailJob[]) => void;
 
 const listeners = new Set<Listener>();
 
+/** Jobs queued while no capture host was there, by project: one takes over its model files while its editor still opens. */
+const earlyJobs = new Map<string, ModelThumbnailJob[]>();
+
 export function subscribeModelThumbnailJobs(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
@@ -22,7 +25,17 @@ export function subscribeModelThumbnailJobs(listener: Listener): () => void {
 
 export function enqueueModelThumbnailJobs(jobs: ModelThumbnailJob[]): void {
   if (jobs.length === 0) return;
+  if (listeners.size === 0) {
+    for (const job of jobs) if (job.projectGuid) earlyJobs.set(job.projectGuid, [...earlyJobs.get(job.projectGuid) ?? [], job]);
+  }
   for (const listener of listeners) listener(jobs);
+}
+
+/** The jobs queued for the project before its capture host was there, handed out once. Those of other projects go. */
+export function takeEarlyThumbnailJobs(projectGuid: string): ModelThumbnailJob[] {
+  const jobs = earlyJobs.get(projectGuid) ?? [];
+  earlyJobs.clear();
+  return jobs;
 }
 
 /** Capture hosts with work in hand: a queue draining, or a new project's assets being listed for it. */
