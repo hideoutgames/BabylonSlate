@@ -44,6 +44,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
       setDrawMeshCollision: vi.fn(),
       setShowOutlines: vi.fn(),
       setOcclusionCulling: vi.fn(),
+      setPixelArtShown: vi.fn(),
       setPreviewGameCamera: vi.fn(),
       setGridSettings: vi.fn(),
       setOverlayCanvas: vi.fn(),
@@ -234,6 +235,7 @@ vi.mock("../context/scene-editing-context", async (importOriginal) => ({
     viewportShadingMode: "pbr",
     collisionsVisible: false,
     outlinesVisible: true,
+    pixelArtVisible: true,
   }),
 }));
 

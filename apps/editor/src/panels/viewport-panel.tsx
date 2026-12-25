@@ -365,6 +365,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     scene?.settings.environmentLighting,
     scene?.settings.environmentSource === "skybox" ? "skybox" : scene ? sceneEnvironmentTextureGuid(scene.settings) : null,
     scene?.settings.effectsOverrides,
+    scene?.settings.pixelArt,
   );
   const environmentSettingsKey = JSON.stringify(projectDocument?.settings.render.environmentLighting ?? {});
   const environmentSettingsRef = useRef(projectDocument?.settings.render.environmentLighting);

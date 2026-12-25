@@ -3,11 +3,13 @@ import {
   MAX_WATER_BLEND_DISTANCE,
   normalizeCelShadingSettings,
   normalizeEnvironmentLightingSettings,
+  normalizePixelArtSettings,
   normalizeRenderEffectsOverrides,
   normalizeRenderEffectsSettings,
   normalizeShadowProjectSettings,
   normalizeWaterBlendDistance,
   pixelatedUpscaling,
+  resolvePixelArtSettings,
   type ProjectDocument,
   type RenderProjectSettings,
   type RenderSettings,
@@ -18,6 +20,7 @@ import { FieldGroup, FieldLabel } from "@haptic/ui/components/field";
 import type { DocumentActions, RegistryState } from "../context/document-context-types";
 import { CelShadingFields, celShadingOverrideRows, CEL_SHADING_SEARCH_TEXT } from "./cel-shading-fields";
 import { EnvironmentLightingFields, environmentLightingOverrideRows, ENVIRONMENT_LIGHTING_SEARCH_TEXT } from "./environment-lighting-fields";
+import { PixelArtFields, pixelArtOverrideRows, PIXEL_ART_SEARCH_TEXT } from "./pixel-art-fields";
 import { PlayPreviewSettingsFields } from "./play-preview-settings-fields";
 import { RenderEffectsFields, renderEffectOverrideGroups, RENDER_EFFECTS_SEARCH_TEXT, type LutRowParts } from "./render-effects-fields";
 import { projectEffectsScope } from "./render-effects-scope";
@@ -140,6 +143,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
       <RenderEffectsFields
         hideTitle
         pixelated={pixelatedUpscaling(context.render)}
+        pixelArt={context.render.pixelArt?.enabled === true}
         scope={projectEffectsScope(
           normalizeRenderEffectsSettings(context.render.effects),
           (effects) => context.setRender({ ...context.render, effects: normalizeRenderEffectsSettings(effects) }),
@@ -156,6 +160,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
             project: normalizeRenderEffectsSettings(render?.effects),
             overrides: settings.effectsOverrides ?? {},
             pixelated: pixelatedUpscaling(render),
+            pixelArt: resolvePixelArtSettings(render?.pixelArt, settings.pixelArt).enabled,
             lut,
             filter,
             onChange: (next) => setSettings({ ...settings, effectsOverrides: normalizeRenderEffectsOverrides(next) }),
@@ -186,6 +191,24 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
           project: normalizeCelShadingSettings(render?.cel),
           overrides: settings.celShading ?? {},
           onChange: (celShading) => setSettings({ ...settings, celShading }),
+        })} />
+      ),
+    },
+  },
+  {
+    id: "pixelArt",
+    title: "Pixel Art",
+    project: ({ render, setRender }) => (
+      <PixelArtFields hideTitle project={normalizePixelArtSettings(render.pixelArt)}
+        onChange={(pixelArt) => setRender({ ...render, pixelArt: normalizePixelArtSettings(pixelArt) })} />
+    ),
+    scene: {
+      searchText: PIXEL_ART_SEARCH_TEXT,
+      render: ({ render, settings, setSettings }) => (
+        <PropertyGrid data-testid="scene-pixel-art-settings" rows={pixelArtOverrideRows({
+          project: normalizePixelArtSettings(render?.pixelArt),
+          overrides: settings.pixelArt ?? {},
+          onChange: (pixelArt) => setSettings({ ...settings, pixelArt }),
         })} />
       ),
     },

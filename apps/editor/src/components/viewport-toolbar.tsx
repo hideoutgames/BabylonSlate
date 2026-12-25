@@ -19,7 +19,7 @@ import {
   TooltipTrigger,
 } from "@haptic/ui/components/tooltip";
 import type { SerializedScene } from "@haptic/core";
-import { isSceneWorkspaceKind } from "@haptic/core";
+import { isSceneWorkspaceKind, resolvePixelArtSettings } from "@haptic/core";
 import type { GizmoTool, ViewportShadingMode } from "@haptic/render";
 import {
   ArrowDownToLineIcon,
@@ -182,6 +182,8 @@ export function ViewportToolbar({
     setCollisionsVisible,
     outlinesVisible,
     setOutlinesVisible,
+    pixelArtVisible,
+    setPixelArtVisible,
     dragSelectActive,
     setDragSelectActive,
     viewportMode,
@@ -405,6 +407,18 @@ export function ViewportToolbar({
       testId: `${testIdPrefix}viewport-show-outlines-toggle`,
       onCheckedChange: setOutlinesVisible,
     },
+    // Only where the project or the Scene draws its world as Pixel Art: off shows it at the screen's resolution.
+    ...(resolvePixelArtSettings(projectDocument?.settings.render.pixelArt, scene?.settings.pixelArt).enabled
+      ? ([{
+          type: "checkbox",
+          id: "show-pixel-art",
+          label: "Show Pixel Art",
+          checked: pixelArtVisible,
+          closeOnClick: false,
+          testId: `${testIdPrefix}viewport-show-pixel-art-toggle`,
+          onCheckedChange: setPixelArtVisible,
+        }] satisfies NestedMenuItem[])
+      : []),
     {
       type: "checkbox",
       id: "show-navmesh",

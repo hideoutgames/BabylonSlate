@@ -446,6 +446,7 @@ export function SettingsModal({
           onChange={saveEngine}
           categoryId={activeCategoryId as EngineSettingsCategoryId}
           projectPixelated={pixelatedUpscaling(liveProjectDocument?.settings.render)}
+          projectPixelArt={liveProjectDocument?.settings.render.pixelArt?.enabled === true}
           projectAntiAliasingMethod={liveProjectDocument?.settings.render.antiAliasing?.method}
         />
       ) : null}

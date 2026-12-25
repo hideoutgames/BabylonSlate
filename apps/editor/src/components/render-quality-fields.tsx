@@ -44,6 +44,7 @@ import {
   isEffectDetail,
   type EffectDetail,
   type PostProcessingDetailField,
+  PIXEL_ART_SAMPLES,
 } from "@haptic/core";
 import { LabelHint, NumberField } from "@haptic/editor-kit";
 import {
@@ -102,6 +103,7 @@ export function RenderQualityFields({
   onChange,
   groupReset,
   pixelated = false,
+  pixelArt = false,
   antiAliasingMethod = DEFAULT_ANTI_ALIASING_METHOD,
   hideTitle = false,
 }: {
@@ -115,6 +117,8 @@ export function RenderQualityFields({
   groupReset?: (group?: QualityGroup) => SettingReset;
   /** The open project's Upscaling is Pixelated, which overrides Resolution Scale. */
   pixelated?: boolean;
+  /** The open project draws Pixel Art, whose picture has a size of its own. */
+  pixelArt?: boolean;
   /** The open project's Anti-Aliasing Method: only MSAA has qualities to choose between. */
   antiAliasingMethod?: AntiAliasingMethod;
   hideTitle?: boolean;
@@ -236,7 +240,28 @@ export function RenderQualityFields({
               This project's Upscaling is Pixelated: Play and packaged games
               draw at full resolution, so Resolution Scale does not apply.
             </FieldDescription>
+          ) : pixelArt ? (
+            <FieldDescription data-testid="quality-resolution-pixel-art">
+              This project draws Pixel Art: the picture has its own size, so
+              Resolution Scale only limits Pixel Art Samples.
+            </FieldDescription>
           ) : null}
+        </SettingsField>
+        <SettingsField name="Pixel Art Samples" reset={fieldReset("resolution", "pixelArtSamples")}>
+          <LabelHint hint="Samples a side that each game pixel of a Pixel Art picture is chosen from. More hold a moving picture steadier and draw more.">
+            <FieldLabel htmlFor="quality-resolution-pixel-art-samples">
+              Pixel Art Samples
+            </FieldLabel>
+          </LabelHint>
+          <NumberField
+            commitOnEnd={commitOnEnd}
+            id="quality-resolution-pixel-art-samples"
+            value={effective.resolution.pixelArtSamples}
+            min={PIXEL_ART_SAMPLES[0]}
+            max={PIXEL_ART_SAMPLES[1]}
+            step={1}
+            onChange={(pixelArtSamples) => edit("resolution", { pixelArtSamples })}
+          />
         </SettingsField>
         <h4 className="settings-group-heading">Textures</h4>
         <SettingsField name="Texture LOD Bias" reset={fieldReset("textures", "lodBias")}>

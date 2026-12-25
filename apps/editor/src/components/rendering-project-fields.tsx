@@ -173,7 +173,11 @@ export function AntiAliasingMethodField(context: RenderingProjectContext) {
         </SelectGroup></SelectContent>
       </Select>
       <FieldDescription id="setting-anti-aliasing-method-description" className="sr-only">{ANTI_ALIASING_METHOD_HINT}</FieldDescription>
-      {pixelatedUpscaling(render) && method !== "off" ? (
+      {render.pixelArt?.enabled && method !== "off" ? (
+        <FieldDescription data-testid="setting-anti-aliasing-pixel-art">
+          Pixel Art is on: the world draws without anti-aliasing.
+        </FieldDescription>
+      ) : pixelatedUpscaling(render) && method !== "off" ? (
         <FieldDescription data-testid="setting-anti-aliasing-pixelated">
           Upscaling is Pixelated: the world draws without anti-aliasing.
         </FieldDescription>

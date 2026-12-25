@@ -227,6 +227,17 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Outline Fade Start", "project-cel-outlineFadeStart", "CEL Distance"],
       ["Outline Fade End", "project-cel-outlineFadeEnd", "CEL Distance"],
     ]],
+    ["pixelArt", "Pixel Art", [
+      ["Pixel Art", "project-pixel-art-enabled", "Pixelated Retro Low Resolution"],
+      ["Picture Height", "project-pixel-art-height", "Pixel Art Resolution Size"],
+      ["Outlines", "project-pixel-art-outlinesEnabled", "Pixel Art"],
+      ["Outline Color", "project-pixel-art-outlineColor", "Pixel Art"],
+      ["Outline Width", "project-pixel-art-outlineWidth", "Pixel Art"],
+      ["Outline Surface Tint", "project-pixel-art-outlineSurfaceTint", "Pixel Art"],
+      ["Outline Distance Fade", "project-pixel-art-outlineDistanceFadeEnabled", "Pixel Art"],
+      ["Outline Fade Start", "project-pixel-art-outlineFadeStart", "Pixel Art Distance"],
+      ["Outline Fade End", "project-pixel-art-outlineFadeEnd", "Pixel Art Distance"],
+    ]],
     ["resolution", "Resolution", [
       ["Custom Resolution", "setting-render-custom", "Render"],
       ["Render Size", "setting-render-width", "Render Width Height"],

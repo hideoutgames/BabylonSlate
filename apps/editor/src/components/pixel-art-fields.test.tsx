@@ -1,0 +1,83 @@
+import { useState } from "react";
+import { afterEach, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { normalizePixelArtSettings, type PixelArtOverrides, type PixelArtSettings } from "@haptic/core";
+import { PropertyGrid } from "@haptic/editor-kit";
+import { PixelArtFields, pixelArtOverrideRows } from "./pixel-art-fields";
+
+// Base UI dispatches PointerEvent when activating its native switch input.
+if (typeof window.PointerEvent === "undefined") {
+  window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+}
+
+afterEach(cleanup);
+
+function SceneFields(project: Partial<PixelArtSettings>) {
+  const [overrides, setOverrides] = useState<PixelArtOverrides>({});
+  return <PropertyGrid rows={pixelArtOverrideRows({ project: normalizePixelArtSettings(project), overrides, onChange: setOverrides })} />;
+}
+const row = (key: keyof PixelArtSettings) => screen.getByTestId(`property-row-scene-pixel-art-${key}`);
+/** The row follows the project: its field is greyed and it offers no Reset. */
+const follows = (key: keyof PixelArtSettings) => {
+  const reset = within(row(key)).getByRole<HTMLButtonElement>("button", { name: /^Reset / });
+  expect(reset.disabled).toBe(row(key).hasAttribute("data-inherited"));
+  return reset.disabled;
+};
+const reset = (key: keyof PixelArtSettings) => fireEvent.click(within(row(key)).getByRole("button", { name: /^Reset / }));
+const box = (name: string) => screen.getByRole("checkbox", { name });
+const checked = (name: string) => box(name).getAttribute("aria-checked");
+const type = (label: string, value: string) => {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  fireEvent.blur(screen.getByLabelText(label));
+};
+const shown = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+
+it("lets a Scene draw Pixel Art where the project does not, field by field, and Reset follows the project again", () => {
+  const view = render(<SceneFields />);
+  expect(checked("Pixel Art")).toBe("false");
+  expect(follows("enabled")).toBe(true);
+  fireEvent.click(box("Pixel Art"));
+  expect(checked("Pixel Art")).toBe("true");
+  expect(follows("enabled")).toBe(false);
+  // The picture's height still follows the project, also when the project changes it.
+  expect(shown("Picture Height")).toBe("240");
+  expect(follows("height")).toBe(true);
+  view.rerender(<SceneFields height={180} />);
+  expect(shown("Picture Height")).toBe("180");
+  type("Picture Height", "120");
+  expect(follows("height")).toBe(false);
+  view.rerender(<SceneFields height={200} />);
+  expect(shown("Picture Height")).toBe("120");
+  reset("height");
+  expect(shown("Picture Height")).toBe("200");
+  reset("enabled");
+  expect(checked("Pixel Art")).toBe("false");
+});
+
+it("keeps an outline's width in whole game pixels within its range, and its color and tint while outlines are off", () => {
+  render(<SceneFields outlinesEnabled />);
+  expect(checked("Outlines")).toBe("true");
+  type("Outline Width", "9");
+  expect(shown("Outline Width")).toBe("4");
+  type("Outline Color Hex", "#804020");
+  type("Outline Surface Tint", "0.5");
+  fireEvent.click(box("Outlines"));
+  expect(checked("Outlines")).toBe("false");
+  expect([shown("Outline Width"), shown("Outline Color Hex"), shown("Outline Surface Tint")]).toEqual(["4", "#804020", "0.5"]);
+});
+
+it("edits the project's Pixel Art in Project Settings, one field at a time", () => {
+  const changes: PixelArtSettings[] = [];
+  function Project() {
+    const [project, setProject] = useState(normalizePixelArtSettings(undefined));
+    return <PixelArtFields project={project} onChange={(next) => { changes.push(next); setProject(next); }} />;
+  }
+  render(<Project />);
+  fireEvent.click(screen.getByRole("switch", { name: "Pixel Art" }));
+  expect(changes.at(-1)).toMatchObject({ enabled: true, height: 240, outlinesEnabled: false });
+  fireEvent.click(screen.getByRole("switch", { name: "Outlines" }));
+  type("Picture Height", "180");
+  expect(changes.at(-1)).toMatchObject({ enabled: true, height: 180, outlinesEnabled: true, outlineWidth: 1 });
+  // Every row explains itself in its label's tooltip, never under the row.
+  expect(screen.getByTestId("project-pixel-art-settings").querySelectorAll("p:not(.sr-only)")).toHaveLength(0);
+});

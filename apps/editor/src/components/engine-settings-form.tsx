@@ -263,6 +263,7 @@ export function EngineSettingsForm({
   onChange,
   categoryId,
   projectPixelated = false,
+  projectPixelArt = false,
   projectAntiAliasingMethod,
 }: {
   settings: EngineSettings;
@@ -270,6 +271,8 @@ export function EngineSettingsForm({
   categoryId: EngineSettingsCategoryId;
   /** The open project's Upscaling is Pixelated, which the Scalability page notes. */
   projectPixelated?: boolean;
+  /** The open project draws Pixel Art, which the Scalability page notes. */
+  projectPixelArt?: boolean;
   /** The open project's Anti-Aliasing Method, which the Scalability page notes when quality has no effect. */
   projectAntiAliasingMethod?: AntiAliasingMethod;
 }) {
@@ -429,7 +432,7 @@ export function EngineSettingsForm({
       ) : null}
 
       {categoryId === "scalability" ? (
-        <EngineScalabilitySettings scalability={settings.scalability} pixelated={projectPixelated} antiAliasingMethod={projectAntiAliasingMethod}
+        <EngineScalabilitySettings scalability={settings.scalability} pixelated={projectPixelated} pixelArt={projectPixelArt} antiAliasingMethod={projectAntiAliasingMethod}
           onChange={(scalability) => void onChange({ scalability })} />
       ) : null}
 

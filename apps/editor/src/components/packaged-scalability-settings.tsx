@@ -56,7 +56,7 @@ export function PackagedScalabilitySettings({ projectDocument, updateProjectSett
           {startingSummary(packaged, pixelated, groupsFollowingDevice(own))}
         </FieldDescription>
       </div>
-      <RenderQualityFields hideTitle settings={packaged} pixelated={pixelated} antiAliasingMethod={render.antiAliasing?.method}
+      <RenderQualityFields hideTitle settings={packaged} pixelated={pixelated} pixelArt={render.pixelArt?.enabled === true} antiAliasingMethod={render.antiAliasing?.method}
         groupReset={groupReset} onChange={edit} />
       <h4 className="settings-group-heading">Shadows</h4>
       <ShadowSettingsFields hideTitle device={packaged.shadows} groupReset={groupReset("shadows")}
