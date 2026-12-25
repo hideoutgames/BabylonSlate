@@ -60,11 +60,12 @@ test("a moving Pixel Art picture flickers far less than one sample a game pixel,
     .reduce((sum, row) => sum + row.flickersPerThousand, 0) / MOTIONS.length;
   // One sample a game pixel of textures as they loaded is what a picture drawn at the game's size, enlarged, shows.
   const plain = flickers("oneSample", 4, false);
-  expect(plain).toBeGreaterThan(2);
-  // Measured on the software rasteriser: 5.2 a thousand pixel frames for that picture, 1.1 with the mode's mip levels,
-  // 2.6 for the plain vote, 0.6 for the average and 0.08 for the picture the mode draws. Each bound leaves it room.
+  expect(plain).toBeGreaterThan(1);
+  // Measured, a thousand pixel frames, on the software rasteriser and on an Apple GPU: 5.2 and 3.2 for that picture,
+  // 1.1 and 0.23 with the mode's mip levels, 2.5 and 1.8 for the plain vote, 1.1 and 1.0 for the average, 0.13 and 0.11
+  // for the picture the mode draws. Each bound leaves both room.
   expect(flickers("final")).toBeLessThan(plain * 0.1);
-  expect(flickers("final")).toBeLessThan(flickers("oneSample") * 0.4);
+  expect(flickers("final")).toBeLessThan(flickers("oneSample") * 0.8);
   // Choosing by surface, fading where nothing has a majority and remembering beat the plain vote, and the average too.
   expect(flickers("final")).toBeLessThan(flickers("voteOnly") * 0.2);
   expect(flickers("final")).toBeLessThan(flickers("average"));
@@ -119,12 +120,13 @@ test("cut-out textures keep their shapes from a distance", async ({ page }, test
   const result = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtCutouts());
   await testInfo.attach("pixel-art-cutouts", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
   expect(errors).toEqual([]);
-  for (const view of [result.near, result.far]) {
+  // As much of the view as without Pixel Art, give or take a game pixel around each shape (measured: 1.3 times near,
+  // 1.7 far, where a card is a few game pixels). Mip levels that are plain means clip the cards whole, and levels that
+  // only keep what passes the cutoff fill the near ones in to whole cards, 1.8 times what their dots cover.
+  for (const [view, most] of [[result.near, 1.55], [result.far, 2.2]] as const) {
     expect(view.plain).toBeGreaterThan(0.002);
-    // As much of the view as without Pixel Art, give or take: mip levels that are plain means clip the cards whole, and
-    // the far ones may fill in to whole cards, about twice what their dots cover.
     expect(view.picture).toBeGreaterThan(view.plain * 0.6);
-    expect(view.picture).toBeLessThan(view.plain * 3);
+    expect(view.picture).toBeLessThan(view.plain * most);
   }
 });
 

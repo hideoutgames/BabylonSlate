@@ -3,7 +3,7 @@ import { createActor, createDefaultScene, createMeshComponent } from "../package
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
-import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
 
 /**
  * What a canvas shows, held against a Pixel Art grid of `rows` game pixels down it: the game pixel's size, how many
@@ -37,8 +37,8 @@ async function picture(canvas: Locator, rows: number) {
   }, rows);
 }
 
-test("a Scene's Pixel Art shows in the Scene viewport and in Play, and the View menu shows the viewport without it", async ({ page }, testInfo) => {
-  test.setTimeout(240_000);
+test("a Scene's Pixel Art shows in the Scene viewport, in Play and in a Preview Build, and the View menu shows the viewport without it", async ({ page }, testInfo) => {
+  test.setTimeout(360_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -95,5 +95,17 @@ test("a Scene's Pixel Art shows in the Scene viewport and in Play, and the View 
   expect(played.pixel).toBeGreaterThan(1);
   expect(played.mixed).toBeLessThanOrEqual(played.blocks * 0.02);
   await page.getByTestId("play-overlay-close").click();
+  // The packaged player, as an exported game runs it.
+  await page.getByTestId("debug-menu").click();
+  await page.getByTestId("preview-build-toggle").click();
+  await page.getByTestId("play-preview").click();
+  await waitForPreviewBuildBoot(page);
+  const packaged = page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("player-canvas");
+  await expect.poll(async () => (await picture(packaged, 96)).magenta, { timeout: 60_000 }).toBeGreaterThan(40);
+  const built = await picture(packaged, 96);
+  await page.screenshot({ path: testInfo.outputPath("preview-build-pixel-art.png") });
+  await testInfo.attach("preview-build-pixel-art", { body: JSON.stringify(built), contentType: "application/json" });
+  expect(built.pixel).toBeGreaterThan(1);
+  expect(built.mixed).toBeLessThanOrEqual(built.blocks * 0.02);
   expect(errors).toEqual([]);
 });
