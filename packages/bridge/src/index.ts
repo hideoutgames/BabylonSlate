@@ -21,6 +21,7 @@ export {
   readActorSlotInto,
   readSnapshotHeader,
   snapshotActiveFloatCount,
+  copySnapshotRow,
   snapshotDirtyView,
   snapshotFrameId,
   snapshotPoseTime,
