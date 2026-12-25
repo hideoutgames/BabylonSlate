@@ -10,6 +10,8 @@ An imported 3D mesh, with a Material for each slot, simple collision shapes and 
 
 Models are not created from **New Asset**. In the **Content Browser**, choose **Import** and pick a GLB, glTF, FBX, OBJ or STL file. Importing also creates the file's Materials and Textures, a [Skeleton](skeleton.md) for a rigged model, and one [Animation](animation.md) for each clip, except clips that only [move textures](../graphics/models.md#moving-textures). See [Importing Assets](../editor/importing.md).
 
+To go on working on a model in another app, save it as a GLB file into the project's `assets` folder instead. The Model then [follows its file](../editor/importing.md#models-that-follow-their-file), and every version you save updates it.
+
 A file with Draco-compressed meshes draws normally, but Haptic cannot read its triangles for collision: its **Generated Collision** is a placeholder box that matches the Model's size, and **Use Complex Collision** gives it no collision. For collision from the mesh, export the model from your 3D tool without Draco compression and import it again. Meshopt-compressed and quantized meshes are read in full.
 
 ### Collision meshes
@@ -46,7 +48,7 @@ In GLB and glTF files, a custom property named `collision` marks an object as co
 
 Haptic also reads the colliders of the glTF extension `KHR_physics_rigid_bodies`, with the shapes of `KHR_implicit_shapes`: box, sphere, capsule, cylinder, a plane with a size, and a mesh, as its triangles or its convex hull. Triggers, joints, masses and physics materials in the file are not read.
 
-To see the shapes, open the Model and turn on **Show Collision**. To change them, edit them under **Colliders**, or change the file and import it again, which makes a new Model.
+To see the shapes, open the Model and turn on **Show Collision**. To change them, edit them under **Colliders**, or change the file. A Model that [follows its file](../editor/importing.md#models-that-follow-their-file) takes over the new shapes, unless you edited its colliders; importing the file again makes a new Model.
 
 ::: tip
 A Model with collision from its file collides as soon as you place it: its [Mesh](../components/mesh.md) starts at **Use Simple Collision**. To switch that off for one actor, set the Mesh's **Collision** to **No Collision**. Other Models start at No Collision, and so does every Model in a scene with 2D physics.
