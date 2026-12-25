@@ -233,8 +233,8 @@ test("run ids fit the contract and differ within one second", () => {
 });
 
 const frames = (fps, p95Ms) => ({ fps, p95Ms });
-const report = (rows, { mode = "benchmark", thermalAtStart = "nominal" } = {}) => ({
-  thermalAtStart, report: { mode, scenes: [{ name: "main", play: { frames: frames(60, 17), benchmark: rows } }] },
+const report = (rows, { mode = "benchmark", thermalAtStart = "nominal", hidden = [] } = {}) => ({
+  thermalAtStart, report: { mode, automation: { hidden }, scenes: [{ name: "main", play: { frames: frames(60, 17), benchmark: rows } }] },
 });
 const hot = { thermal: "serious" };
 const cool = { thermal: "nominal" };
@@ -279,7 +279,7 @@ const soakRow = (minute, fps, load, thermal, batteryLevel = 0.8) => ({
 });
 const soak = (rows, changes = []) => ({
   thermalAtStart: "nominal",
-  report: { mode: "soak", deviceStates: { changes }, scenes: [{ name: "main", play: { benchmark: [], soak: { startMs: 30_000, ended: null, rows } } }] },
+  report: { mode: "soak", automation: { hidden: [] }, deviceStates: { changes }, scenes: [{ name: "main", play: { benchmark: [], soak: { startMs: 30_000, ended: null, rows } } }] },
 });
 const heatChange = (atMs, from, to) => ({ atMs, from: { thermal: from }, to: { thermal: to } });
 
@@ -302,6 +302,40 @@ test("two soaks are compared row by row, with each run's own trend", () => {
   assert.match(text, /3:00: only in the baseline/);
   assert.match(text, /Baseline: First 1 rows to last 1: fps 60\.0 to 30\.0/);
   assert.match(text, /This run: thermal state changes: 1:00 nominal to fair/);
+});
+
+test("a run during which the app left the screen is interrupted, and is compared only on request", async (t) => {
+  const interrupted = JSON.stringify(report([], { hidden: [{ atMs: 65_000, ms: 12_000 }, { atMs: 90_000, ms: null }] }));
+  const run = (text, args = []) => check(t, fakeIPad({ script: () => ({ state: "finished" }), files: { [`${ROOT}/runs/run-1/report.json`]: text } }), ["--check", "quick", ...args]);
+  const clean = await run(JSON.stringify(report([])));
+  assert.equal(clean.code, 0);
+  assert.equal(JSON.parse(await readFile(join(clean.out, "run.json"), "utf8")).interrupted, false);
+
+  const broken = await run(interrupted, ["--baseline", clean.out]);
+  assert.equal(broken.code, 12);
+  assert.match(broken.text, /INTERRUPTED: the app was off the screen from 1:05 for 12 s, from 1:30 to the end/);
+  assert.match(broken.text, /No comparison: this run was interrupted/);
+  const kept = JSON.parse(await readFile(join(broken.out, "run.json"), "utf8"));
+  assert.deepEqual([kept.interrupted, kept.hidden.length], [true, 2]);
+
+  assert.equal(await runCheck(["--check", "quick", "--baseline", broken.out], { env: {}, log: () => {}, connect: () => assert.fail("connected") }), 2);
+  const allowed = await run(JSON.stringify(report([])), ["--baseline", broken.out, "--allow-interrupted"]);
+  assert.equal(allowed.code, 0);
+  assert.match(allowed.text, /NOT A MEASUREMENT: during the baseline/);
+});
+
+test("a run's longest silence is kept, by the iPad's clock", async (t) => {
+  const times = [0, 5, 10, 40, 45];
+  const ipad = fakeIPad({ script: (seconds) => {
+    const beat = Math.min(Math.floor(seconds / 5) - 1, times.length - 1);
+    if (beat < 0) return null;
+    return { ...(beat === times.length - 1 ? { state: "finished" } : running("main")), updatedAt: new Date(times[beat] * 1000).toISOString() };
+  } });
+  const { code, out, text } = await check(t, ipad);
+  assert.equal(code, 0);
+  assert.equal(JSON.parse(await readFile(join(out, "run.json"), "utf8")).longestGapSeconds, 30);
+  // No report came back, so nothing says whether the app stayed on screen.
+  assert.match(text, /does not say whether the app stayed on screen; the longest gap between two statuses was 30 s/);
 });
 
 test("a run keeps the commit of the installed build, unless the app was installed by something else", async (t) => {

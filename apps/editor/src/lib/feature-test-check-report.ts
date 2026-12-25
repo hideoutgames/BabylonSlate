@@ -417,13 +417,19 @@ function deviceStateLines(states: FeatureTestDeviceStates): string[] {
   ];
 }
 
+/** `; INTERRUPTED: not on screen from 1:05 for 12 s`; empty for a run that stayed on screen. */
+function hiddenText(hidden: FeatureTestAutomationInfo["hidden"]): string {
+  if (!hidden.length) return "";
+  return `; INTERRUPTED: not on screen ${hidden.map(({ atMs, ms }) => `from ${clock(atMs)} ${ms === null ? "on" : `for ${Math.round(ms / 1000)} s`}`).join(", ")} (m:ss into the run)`;
+}
+
 /** The automated run a check belongs to, and how long it waited for the device to cool. */
 function automationLine(automation: FeatureTestAutomationInfo): string {
   const wait = automation.thermalWait;
   const waited = !wait ? "no wait for a thermal state"
     : wait.outcome === "unreported" ? `asked to wait for thermal ${wait.target}, which this host does not report, so it started at once`
       : `waited ${clock(wait.waitedMs)} for thermal ${wait.target}: ${wait.startedAt ?? "?"} > ${wait.endedAt ?? "?"}${wait.outcome === "timed-out" ? " (its limit passed first)" : ""}`;
-  return `Automated run ${automation.id}: ${automation.project === "created" ? "made its project" : "used the project it found"}; ${waited}`;
+  return `Automated run ${automation.id}: ${automation.project === "created" ? "made its project" : "used the project it found"}; ${waited}${hiddenText(automation.hidden)}`;
 }
 
 /** The first rows against the last: `52.0 > 31.0 (-40%)`. */

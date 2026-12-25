@@ -1449,6 +1449,11 @@ export interface FeatureTestAutomationInfo {
   id: string;
   /** Whether this run made the project it checked, or found it. */
   project: "created" | "reused";
+  /**
+   * When the app was not on screen (another app in front, the screen off): it draws nothing then, so a run with any is no
+   * measurement. `atMs` from the start of the run, its thermal wait included; `ms` null while it lasts.
+   */
+  hidden: { atMs: number; ms: number | null }[];
   /** The request's `waitForThermal`; absent without one. */
   thermalWait?: {
     target: ThermalState;

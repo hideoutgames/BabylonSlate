@@ -839,10 +839,10 @@ describe("device state and Soak in the report", () => {
 
   it("says how an automated run waited for the device to cool", () => {
     const wait = { target: "nominal", waitedMs: 130_000, startedAt: "serious", endedAt: "fair", outcome: "timed-out" } as const;
-    expect(lines(checked({ automation: { id: "run-1", project: "created", thermalWait: wait } }, {})))
+    expect(lines(checked({ automation: { id: "run-1", project: "created", hidden: [], thermalWait: wait } }, {})))
       .toContain("Automated run run-1: made its project; waited 2:10 for thermal nominal: serious > fair (its limit passed first)");
-    expect(lines(checked({ automation: { id: "run-1", project: "reused", thermalWait: { ...wait, startedAt: null, endedAt: null, outcome: "unreported" } } }, {})))
-      .toContain("Automated run run-1: used the project it found; asked to wait for thermal nominal, which this host does not report, so it started at once");
+    expect(lines(checked({ automation: { id: "run-1", project: "reused", hidden: [{ atMs: 65_000, ms: 12_300 }, { atMs: 125_000, ms: null }], thermalWait: { ...wait, startedAt: null, endedAt: null, outcome: "unreported" } } }, {})))
+      .toContain("Automated run run-1: used the project it found; asked to wait for thermal nominal, which this host does not report, so it started at once; INTERRUPTED: not on screen from 1:05 for 12 s, from 2:05 on (m:ss into the run)");
   });
 
   it("prints a Soak's rows, the changes during it by its own clock, its first rows against its last and its lowest", () => {

@@ -164,7 +164,7 @@ describe("FeatureTestCheckDialog", () => {
   it("starts the automated run its project was opened for without a tap, and hands it the text Copy Report gives", async () => {
     const run = {
       request: { id: "run-1", check: "soak", options: { soak: { scene: "FT_World", quality: "low" } } },
-      info: { id: "run-1", project: "reused" }, progress: vi.fn(), finish: vi.fn(),
+      info: { id: "run-1", project: "reused", hidden: [] }, progress: vi.fn(), finish: vi.fn(),
     };
     harness.claim.mockReturnValueOnce(run);
     harness.run.mockImplementation(async (options) => {

@@ -112,7 +112,7 @@ describe("takeAutomatedRun", () => {
     const dead = { id: "dead", state: "running", stage: "main: soaking, row 3 of 30", startedAt: "2025-12-31T23:00:00.000Z", updatedAt: "2025-12-31T23:10:00.000Z" };
     const app = device({ "runs/dead/status.json": dead, "runs/early/request.json": {}, "runs/done/status.json": { id: "done", state: "finished" } });
     const { saveUnfinishedCheck } = await import("./feature-test-check-record");
-    saveUnfinishedCheck({ step: "main: soaking, row 3 of 30", report: report({ mode: "soak", automation: { id: "dead", project: "reused" } }), resources: [] });
+    saveUnfinishedCheck({ step: "main: soaking, row 3 of 30", report: report({ mode: "soak", automation: { id: "dead", project: "reused", hidden: [] } }), resources: [] });
     localStorage.setItem("haptic:feature-test-check:automation-restore-debug", "1");
     settings.debugMode = true;
     expect(await (await launch()).takeAutomatedRun(true, app.host)).toBeNull();
@@ -169,6 +169,35 @@ describe("AutomatedRun", () => {
     expect(order.indexOf("status.json")).toBeGreaterThan(order.indexOf("report.json"));
     expect(app.released).toHaveBeenCalledTimes(1);
     expect(settings.debugMode).toBe(false);
+  });
+
+  it("keeps when the app was off the screen during the run, and nothing after its end", async () => {
+    const { app, run } = await started();
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    const show = async (state: DocumentVisibilityState, afterMs: number) => {
+      await app.host.sleep(afterMs);
+      visibility.mockReturnValue(state);
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    try {
+      await show("visible", 1_000);
+      expect(run.info.hidden).toEqual([]);
+      await show("hidden", 4_000);
+      await show("visible", 12_000);
+      await show("hidden", 3_000);
+      expect(run.info.hidden).toEqual([{ atMs: 5_000, ms: 12_000 }, { atMs: 20_000, ms: null }]);
+      await run.finish({ text: "the report", report: report({ automation: run.info }), error: null });
+      await show("visible", 1_000);
+      expect(run.info.hidden).toEqual([{ atMs: 5_000, ms: 12_000 }, { atMs: 20_000, ms: null }]);
+      expect(JSON.parse(app.read("runs/run-1/report.json")!).report.automation.hidden).toHaveLength(2);
+      // Launched behind another app: hidden from the start, with no event to say so.
+      visibility.mockReturnValue("hidden");
+      const behind = await started();
+      expect(behind.run.info.hidden).toEqual([{ atMs: 0, ms: null }]);
+      await behind.run.fail("done");
+    } finally {
+      visibility.mockRestore();
+    }
   });
 
   it("leaves Debug Mode on for a user who has it on", async () => {

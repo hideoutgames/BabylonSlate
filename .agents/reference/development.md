@@ -121,7 +121,7 @@ Once per iPad and Mac: pair the iPad over the cable, turn on Developer Mode on t
 - `AppDevelopment.entitlements` is `App.entitlements` without push. It keeps the memory entitlements, which change what a benchmark measures. No iOS build declares the `haptic://` scheme.
 - The signing team is private and never in the project: `--team` or `HAPTIC_IOS_TEAM`, else the only team of Xcode's accounts.
 
-**`ipad:check`** ([`ipad-check.mjs`](../../scripts/ipad-check.mjs)) writes `request.json`, restarts the app, follows `runs/<id>/status.json` every 5 s and copies `report.txt`, `report.json` and `status.json` to `.cache/ipad/<id>/` (`--out`), with a `run.json` of its own: the outcome, the thermal states it saw, and the `installed` commit from `.cache/ios-device/installed.json` (a development build reports no commit itself; null when the app on the iPad was not installed from this checkout).
+**`ipad:check`** ([`ipad-check.mjs`](../../scripts/ipad-check.mjs)) writes `request.json`, restarts the app, follows `runs/<id>/status.json` every 5 s and copies `report.txt`, `report.json` and `status.json` to `.cache/ipad/<id>/` (`--out`), with a `run.json` of its own: the outcome, whether and when the app was off the screen, the longest gap between two statuses, the thermal states it saw, and the `installed` commit from `.cache/ios-device/installed.json` (a development build reports no commit itself; null when the app on the iPad was not installed from this checkout).
 
 | Option | For |
 | --- | --- |
@@ -131,6 +131,7 @@ Once per iPad and Mac: pair the iPad over the cable, turn on Developer Mode on t
 | `--wait-for-thermal nominal\|fair`, `--max-wait-minutes` (20) | Let the iPad cool down before the check |
 | `--timeout-minutes` | Limit from launch to the end; the default depends on the check and includes the soak and the wait |
 | `--baseline <folder>` | Compare with an earlier run's folder: fps, p95 and GPU busy per scene and row; for a Soak also CPU, both synthetic loads, heat and battery per row, the first three and last three rows, and each thermal state change. Warns when the runs started, or a row ran, at different heat |
+| `--allow-interrupted` | Compare although one of the two runs was interrupted; refused without it |
 | `--bundle-id` | Another build of the app |
 
 | Exit code | Meaning |
@@ -143,6 +144,7 @@ Once per iPad and Mac: pair the iPad over the cable, turn on Developer Mode on t
 | 8 | Not finished in time (the check may still be running) |
 | 9, 10 | The check failed; the app stopped during it |
 | 11 | iPad unreachable for 60 s |
+| 12 | Finished, but interrupted: the app was off the screen for part of it (another app came to the front), so it is no measurement |
 
 **TestFlight**: a test-channel TestFlight build also honours request files, and its container is reachable the same way (`--bundle-id no.hideout.babylonslate`); a release build ignores them. It measures only merged, uploaded builds. These tools never install over, remove or write to the TestFlight app beyond its Automation folder.
 
@@ -175,7 +177,7 @@ A computer starts a [Feature Test check](feature-test.md#on-device-check-and-ben
 - **Validation** ([`feature-test-automation-request.ts`](../../apps/editor/src/lib/feature-test-automation-request.ts)): a wrong type, an unknown check, scene or field, or a number out of range refuses the request: `runs/invalid/status.json` says why with state `failed`, and the request is deleted. An empty object `{}` is a withdrawn request: deleted with no answer.
 - **`runs/<id>/request.json`**: the request is moved here before anything else, so a crash never runs it twice. An earlier run's results under the same id are deleted.
 - **`runs/<id>/status.json`**: `{ id, state, stage, updatedAt, startedAt, thermal, lowPowerMode, error? }`, replaced atomically at each stage and every 5 s. `state` is `starting`, `waiting-thermal`, `running`, `finished`, `failed` or `crashed`. `updatedAt` changes with every write: judge a live run by that, not by comparing clocks. The app's main thread writes it, so a long scene load can delay a write past 10 s: allow a minute before calling a run dead.
-- **Results**, written before the state becomes `finished` or `failed`: `report.txt`, the text **Copy Report** gives, and `report.json`, `{ request, build, thermalAtStart, report }`, where `report` is the `FeatureTestCheckReport` the text is rendered from (null when the check never started). Sweep rows are in `report.scenes[].play.benchmark`, a Soak's in `report.scenes[].play.soak.rows`.
+- **Results**, written before the state becomes `finished` or `failed`: `report.txt`, the text **Copy Report** gives, and `report.json`, `{ request, build, thermalAtStart, report }`, where `report` is the `FeatureTestCheckReport` the text is rendered from (null when the check never started). Sweep rows are in `report.scenes[].play.benchmark`, a Soak's in `report.scenes[].play.soak.rows`. `report.automation.hidden` lists when the app was off the screen, `{ atMs, ms }` from the start of the run (`ms` null while it lasts): such a run is no measurement.
 - **`finished`** means the check ran to its end, whatever it found: failed scenes are in the report. A cancelled check, a project that did not open and a Soak that ended early are `failed`, with `error`.
 - **Crash**: at the next launch, a run whose state never ended becomes `crashed`, and `report.txt` holds what the unfinished check had kept.
 - **Screen**: kept on from the moment the request is taken. The computer cannot unlock the device or wake it before that.

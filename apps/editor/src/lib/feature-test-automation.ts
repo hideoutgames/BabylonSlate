@@ -103,7 +103,7 @@ export class AutomatedRun {
 
   constructor(request: AutomationRequest, storage: ProjectStorage, host: AutomationHost) {
     this.request = request;
-    this.info = { id: request.id, project: "reused" };
+    this.info = { id: request.id, project: "reused", hidden: [] };
     this.storage = storage;
     this.host = host;
     this.startedAt = host.now();
@@ -111,8 +111,19 @@ export class AutomatedRun {
 
   get ended(): boolean { return this.ending !== null; }
 
+  /** Notes when the page leaves the screen and comes back; the page's clock also counts the time it was suspended. */
+  private readonly noteVisibility = (): void => {
+    const now = this.host.now();
+    const open = this.info.hidden.findLast((entry) => entry.ms === null);
+    if (document.visibilityState === "hidden") {
+      if (!open) this.info.hidden.push({ atMs: now - this.startedAt, ms: null });
+    } else if (open) open.ms = now - this.startedAt - open.atMs;
+  };
+
   /** The screen held on, before anything slow, then the first status and the heartbeat that renews it until the run ends. */
   async begin(): Promise<void> {
+    document.addEventListener("visibilitychange", this.noteVisibility);
+    this.noteVisibility();
     void this.host.holdScreenAwake().then((release) => {
       if (this.ended) release();
       else this.releaseScreen = release;
@@ -196,6 +207,7 @@ export class AutomatedRun {
   private end(error: string | null, result: { text: string; report: FeatureTestCheckReport } | null): Promise<void> {
     this.ending ??= (async () => {
       if (this.heartbeat !== null) clearInterval(this.heartbeat);
+      document.removeEventListener("visibilitychange", this.noteVisibility);
       if (active === this) active = null;
       this.releaseScreen?.();
       this.releaseScreen = null;

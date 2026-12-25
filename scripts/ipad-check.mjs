@@ -29,6 +29,7 @@ export const EXIT = {
   failed: 9,
   crashed: 10,
   "connection-lost": 11,
+  interrupted: 12,
 };
 
 export class CheckError extends Error {
@@ -78,7 +79,7 @@ export function parseCheckArguments(argv, env = {}) {
       options: {
         check: string, minutes: string, scene: string, quality: string, "row-seconds": string, "breakdown-method": string,
         "all-scenes": { type: "boolean" }, "wait-for-thermal": string, "max-wait-minutes": string, "bundle-id": string,
-        device: string, out: string, "timeout-minutes": string, baseline: string,
+        device: string, out: string, "timeout-minutes": string, baseline: string, "allow-interrupted": { type: "boolean" },
       },
     }));
   } catch (error) {
@@ -113,6 +114,7 @@ export function parseCheckArguments(argv, env = {}) {
   const maxWait = positive(values["max-wait-minutes"], "max-wait-minutes");
   if (maxWait !== undefined && !state) throw usage("--max-wait-minutes needs --wait-for-thermal.");
   const waitForThermal = state && { state, maxMinutes: maxWait ?? DEFAULT_MAX_WAIT_MINUTES };
+  if (values["allow-interrupted"] && !values.baseline) throw usage("--allow-interrupted needs --baseline.");
   const timeoutMinutes = positive(values["timeout-minutes"], "timeout-minutes")
     ?? DEFAULT_TIMEOUT_MINUTES[check] + (check === "soak" ? soak.minutes ?? DEFAULT_SOAK_MINUTES : 0) + (waitForThermal?.maxMinutes ?? 0);
   return {
@@ -121,6 +123,7 @@ export function parseCheckArguments(argv, env = {}) {
     device: values.device ?? (env.HAPTIC_IOS_DEVICE || undefined),
     out: values.out,
     baseline: values.baseline,
+    allowInterrupted: values["allow-interrupted"] === true,
     timeoutMinutes,
   };
 }
@@ -136,7 +139,7 @@ function parseStatus(text) {
 
 /**
  * Sends the request, starts the app and follows its status to the end.
- * Resolves `{ outcome, status, thermal, error }`: `outcome` is a terminal state, `timeout`, `heartbeat-lost` or
+ * Resolves `{ outcome, status, thermal, error, longestGapSeconds }`: `outcome` is a terminal state, `timeout`, `heartbeat-lost` or
  * `connection-lost`, and `thermal` the changes seen while the check ran, its first entry being the heat at the start.
  */
 export async function followRun({ device, bundleId, request, timeoutMs, log, sleep = delay, now = Date.now }) {
@@ -160,7 +163,8 @@ export async function followRun({ device, bundleId, request, timeoutMs, log, sle
   let relaunchedAt = null;
   let contactError = null;
   const thermal = [];
-  const result = (outcome, error) => ({ outcome, status, thermal, error });
+  let longestGap = 0;
+  const result = (outcome, error) => ({ outcome, status, thermal, error, longestGapSeconds: Math.round(longestGap / 1000) });
 
   for (;;) {
     await sleep(POLL_MS);
@@ -184,6 +188,8 @@ export async function followRun({ device, bundleId, request, timeoutMs, log, sle
     }
     if (next) {
       if (next.updatedAt !== status?.updatedAt) lastBeat = now();
+      // Between two statuses the iPad wrote, by its own clock. Polling every 5 s can miss one, so up to 15 s is ordinary.
+      if (status) longestGap = Math.max(longestGap, Date.parse(next.updatedAt) - Date.parse(status.updatedAt) || 0);
       status = next;
       const line = `${status.state}${status.stage ? `: ${status.stage}` : ""} (thermal ${status.thermal ?? "unknown"}${status.lowPowerMode ? ", Low Power Mode" : ""})`;
       if (line !== shown) log(`[${Math.round((now() - started) / 1000)} s] ${line}`);
@@ -230,6 +236,10 @@ async function withdrawRequest(device, bundleId, log) {
     log("The request could not be withdrawn: the app may start this check the next time it opens.");
   }
 }
+
+/** When the app was off the screen during a run (`{ atMs, ms }`, `ms` null while it lasted); null when it does not say. */
+const hiddenTimes = (document) => document?.report?.automation?.hidden ?? null;
+const hiddenText = (hidden) => hidden.map(({ atMs, ms }) => `from ${clock(atMs)} ${ms === null ? "to the end" : `for ${Math.round(ms / 1000)} s`}`).join(", ");
 
 const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
@@ -349,6 +359,11 @@ export function compareRuns(before, after) {
     lines.push(`WARNING: NOT COMPARABLE: the baseline started at thermal state ${heat[0]} and this run at ${heat[1]}. Repeat them at the same heat (--wait-for-thermal).`);
   } else lines.push(`Both runs started at thermal state ${heat[0]}.`);
   const modes = [before, after].map(({ document }) => document?.report?.mode ?? "unknown");
+  for (const [name, { document }] of [["the baseline", before], ["this run", after]]) {
+    const hidden = hiddenTimes(document);
+    if (hidden === null) lines.push(`WARNING: ${name} does not say whether the app stayed on screen.`);
+    else if (hidden.length > 0) lines.push(`WARNING: NOT A MEASUREMENT: during ${name} the app was off the screen ${hiddenText(hidden)}.`);
+  }
   if (modes[0] !== modes[1]) lines.push(`WARNING: the runs are different checks: ${modes[0]} and ${modes[1]}.`);
   const key = (row) => JSON.stringify([row.scene, row.label]);
   const old = new Map(reportRows(before.document).map((row) => [key(row), row]));
@@ -398,6 +413,9 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
     const baseline = options.baseline && await readRun(resolve(options.baseline)).catch(() => {
       throw usage(`--baseline needs the folder of an earlier run, with its report.json: ${options.baseline}`);
     });
+    if (baseline && hiddenTimes(baseline.document)?.length > 0 && !options.allowInterrupted) {
+      throw usage(`The baseline was interrupted (the app was off the screen ${hiddenText(hiddenTimes(baseline.document))}), so it is no measurement. Choose another, or pass --allow-interrupted.`);
+    }
 
     const device = await connect(options.device);
     const app = await device.app(options.bundleId);
@@ -410,7 +428,7 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
     log(`Starting ${request.id} on the iPad (${device.model}).`);
     if (installed) log(`Installed build: ${installed.commit}${installed.dirty ? " with uncommitted changes" : ""}, ${installed.installedAt}`);
     else log("The commit of the installed build is unknown: it was not installed from this checkout.");
-    const { outcome, status, thermal, error } = await followRun({
+    const { outcome, status, thermal, error, longestGapSeconds } = await followRun({
       device, bundleId: options.bundleId, request, timeoutMs: options.timeoutMinutes * 60_000, log, sleep, now,
     });
 
@@ -421,14 +439,18 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
       const copied = await device.copyFrom(options.bundleId, `${AUTOMATION}/runs/${request.id}/${name}`, join(out, name)).catch(() => false);
       (copied ? collected : missing).push(name);
     }
-    await writeFile(join(out, "run.json"), `${JSON.stringify({ request, bundleId: options.bundleId, installed, outcome, thermal }, null, 2)}\n`);
+    const document = collected.includes("report.json") ? await readJson(join(out, "report.json")).catch(() => null) : null;
+    const hidden = hiddenTimes(document);
+    const interrupted = hidden && hidden.length > 0;
+    await writeFile(join(out, "run.json"), `${JSON.stringify({ request, bundleId: options.bundleId, installed, outcome, interrupted, hidden, longestGapSeconds, thermal }, null, 2)}\n`);
 
     const [code, message] = OUTCOMES[outcome];
     log(`${message}${error ? `: ${error}` : ""}`);
     log(`Files: ${out} (${[...collected, "run.json"].join(", ")})`);
     if (missing.length > 0) log(`Not on the iPad: ${missing.join(", ")}`);
     if (thermal.length > 0) log(`Thermal state: ${thermal.map(({ seconds, state }) => `${state ?? "unknown"} at ${seconds} s`).join(", ")}; at the end ${status?.thermal ?? "unknown"}`);
-    const document = collected.includes("report.json") ? await readJson(join(out, "report.json")).catch(() => null) : null;
+    if (interrupted) log(`INTERRUPTED: the app was off the screen ${hiddenText(hidden)} (m:ss into the run), so this run is no measurement.`);
+    else if (hidden === null) log(`The report does not say whether the app stayed on screen; the longest gap between two statuses was ${longestGapSeconds} s.`);
     if (document?.report?.scenes) {
       const { scenes } = document.report;
       const failing = scenes.filter((scene) => scene.passed === false);
@@ -436,10 +458,11 @@ export async function runCheck(argv, { env = process.env, connect = connectIPad,
       for (const line of soakLines(document)) log(line);
     }
     if (baseline) {
-      if (document?.report) for (const line of compareRuns(baseline, { document, run: { thermal } })) log(line);
+      if (interrupted && !options.allowInterrupted) log("No comparison: this run was interrupted. --allow-interrupted compares it anyway.");
+      else if (document?.report) for (const line of compareRuns(baseline, { document, run: { thermal } })) log(line);
       else log("No comparison: this run brought back no readable report.");
     }
-    return EXIT[code];
+    return interrupted && outcome === "finished" ? EXIT.interrupted : EXIT[code];
   } catch (error) {
     if (error instanceof CheckError) {
       log(error.message);
