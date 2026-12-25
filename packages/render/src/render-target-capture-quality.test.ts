@@ -27,7 +27,7 @@ import { SceneOutlineHost } from "./scene-outline-host";
 import { managedRenderReservations } from "./managed-render-resources";
 import { RenderTargetCaptures } from "./render-target-capture";
 import { updateSceneRenderingSettings } from "./render-settings";
-import { renderChangeJournalStats } from "./render-change-journal";
+import { openRenderChangeReader, renderChangeJournalStats } from "./render-change-journal";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { sceneShadowController } from "./shadow-controller";
 import { AtlasCascadedShadowGenerator, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasBytes } from "./shadow-atlas";
@@ -664,9 +664,13 @@ it("reads the Scene's changes while nothing shows it, so none waits for it and i
   await untilPublished(scene, view, captures);
   const row = () => captures.diagnostics()[0]!;
   const movers = Array.from({ length: 200 }, (_, index) => new Mesh(`mover ${index}`, scene));
+  // The Scene records moves only for a reader of them, as Play's cull, shadows and instance uploads are.
+  const moves = openRenderChangeReader(scene);
+  let moved = 0;
   const frame = () => {
     for (const mover of movers) { mover.position.x += 1; mover.computeWorldMatrix(true); }
     view.render();
+    moves.drain(() => { moved++; });
   };
   for (let count = 0; count < 5; count++) frame();
   screen.setEnabled(false);
@@ -676,6 +680,7 @@ it("reads the Scene's changes while nothing shows it, so none waits for it and i
   // Far past the journal's limit for a reader that is behind (65,536 entries).
   for (let count = 0; count < 500; count++) frame();
   expect(row().draws).toBe(draws);
+  expect(moved).toBeGreaterThan(1 << 16);
   expect(renderChangeJournalStats(scene)).toMatchObject({ overflowed: 0 });
   expect(renderChangeJournalStats(scene)!.maxLag).toBeLessThan(5_000);
   // A mesh hidden and shown meanwhile was heard, and one removed is not held.
