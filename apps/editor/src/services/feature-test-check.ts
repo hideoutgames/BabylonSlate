@@ -1952,6 +1952,7 @@ function soakScene(
   return runSoak(sceneName, result, {
     play, deps, run, playClosed,
     sample: async (ms, stop, onRead) => {
+      signal.throwIfAborted();
       // Either signal ends the window; only the check's own ends the check.
       const window = new AbortController();
       const end = () => window.abort();

@@ -419,13 +419,12 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     saveCheckEnded(Date.now());
     // A report of a check that ran to its end also tells of the sessions that froze or crashed before it.
     const report = withStoppedSessions(finished, true);
-    const environment = collectDiagnosticEnvironment();
-    const text = error && !report.scenes.length ? `Haptic Feature Test Check failed to run: ${error}` : formatFeatureTestCheckReport(report, environment);
+    const text = error && !report.scenes.length ? `Haptic Feature Test Check failed to run: ${error}` : formatFeatureTestCheckReport(report, collectDiagnosticEnvironment());
     setPhase({ kind: "done", report, text });
     onOpenChange(true);
     const automated = automatedRef.current;
     automatedRef.current = null;
-    void automated?.finish({ text, report, environment, error });
+    void automated?.finish({ text, report, error });
   }, [onOpenChange]);
 
   /** The A/B's reload, shown for a moment so it can be cancelled; a page that outlives it did not reload. */

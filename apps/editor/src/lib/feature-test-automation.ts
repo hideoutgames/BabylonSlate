@@ -1,11 +1,11 @@
-import { StorageNotFoundError, type ProjectStorage } from "@haptic/core";
+import { isStorageNotFound, type ProjectStorage } from "@haptic/core";
 import {
   createAutomationStorage, getHostDeviceState, holdScreenAwake, THERMAL_STATES, type HostDeviceState, type ThermalState,
 } from "@haptic/vfs";
 import { updateAppSettings } from "../context/app-settings-context";
 import type { FeatureTestAutomationInfo, FeatureTestCheckReport } from "../services/feature-test-check";
 import { getBuildIdentity, getBuildLabel } from "./build-identity";
-import { clipText, type DiagnosticEnvironment } from "./diagnostic-info";
+import { clipText } from "./diagnostic-info";
 import { INVALID_RUN } from "./feature-test-automation-gate";
 import type { AutomationRequest } from "./feature-test-automation-request";
 import { loadSavedCheckRecord } from "./feature-test-check-record";
@@ -69,7 +69,7 @@ async function readOrNull(storage: ProjectStorage, path: string): Promise<string
   try {
     return await storage.readText(path);
   } catch (error) {
-    if (error instanceof StorageNotFoundError) return null;
+    if (isStorageNotFound(error)) return null;
     throw error;
   }
 }
@@ -89,6 +89,9 @@ export class AutomatedRun {
   private state: AutomationState = "starting";
   private stage = "starting";
   private error: string | undefined;
+  private thermalAtStart: ThermalState | null = null;
+  /** The last status's `updatedAt`: a reader tells a live run by its changing, never by comparing clocks. */
+  private updatedAt = 0;
   private writes: Promise<void> = Promise.resolve();
   private queued = false;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -108,13 +111,15 @@ export class AutomatedRun {
 
   get ended(): boolean { return this.ending !== null; }
 
-  /** The first status, the screen held on and the heartbeat, which renews the status until the run ends. */
+  /** The screen held on, before anything slow, then the first status and the heartbeat that renews it until the run ends. */
   async begin(): Promise<void> {
+    void this.host.holdScreenAwake().then((release) => {
+      if (this.ended) release();
+      else this.releaseScreen = release;
+    });
+    this.thermalAtStart = (await this.host.deviceState().catch(() => null))?.thermal ?? null;
     await this.writeStatus();
     this.heartbeat = setInterval(() => { void this.writeStatus(); }, HEARTBEAT_MS);
-    const release = await this.host.holdScreenAwake();
-    if (this.ended) release();
-    else this.releaseScreen = release;
   }
 
   /** Where the run is now, in a few plain words. */
@@ -175,12 +180,12 @@ export class AutomatedRun {
 
   /** Ends the run with its check's report, written before the status says so. */
   finish(result: {
-    text: string; report: FeatureTestCheckReport; environment: DiagnosticEnvironment; error: string | null;
+    text: string; report: FeatureTestCheckReport; error: string | null;
   }): Promise<void> {
-    const { report, text, environment } = result;
+    const { report, text } = result;
     const ended = report.scenes.map((scene) => scene.play.soak?.ended).find(Boolean);
     const error = result.error ?? (report.cancelled ? "the check was cancelled" : ended ? `the soak ended early: ${ended}` : null);
-    return this.end(error, { text, report, environment });
+    return this.end(error, { text, report });
   }
 
   /** Ends the run without a report of its own. */
@@ -188,7 +193,7 @@ export class AutomatedRun {
     return this.end(error, null);
   }
 
-  private end(error: string | null, result: { text: string; report: FeatureTestCheckReport; environment: DiagnosticEnvironment } | null): Promise<void> {
+  private end(error: string | null, result: { text: string; report: FeatureTestCheckReport } | null): Promise<void> {
     this.ending ??= (async () => {
       if (this.heartbeat !== null) clearInterval(this.heartbeat);
       if (active === this) active = null;
@@ -199,12 +204,14 @@ export class AutomatedRun {
         await this.storage.writeText(`${folder}/report.txt`, result?.text ?? `Haptic Feature Test Check did not run: ${error}.`);
         const identity = getBuildIdentity();
         await this.storage.writeText(`${folder}/report.json`, json({
-          id: this.request.id, request: this.request,
+          request: this.request,
           build: {
             label: getBuildLabel(), channel: identity?.channel ?? "development",
             packageVersion: identity?.packageVersion ?? null, appleBuildNumber: identity?.appleBuildNumber ?? null, sourceSha: identity?.sourceSha ?? null,
           },
-          environment: result?.environment ?? null, report: result?.report ?? null,
+          // As the check began; for a run that had none, as the run did.
+          thermalAtStart: result?.report.deviceStates ? result.report.deviceStates.atStart?.thermal ?? null : this.thermalAtStart,
+          report: result?.report ?? null,
         }));
       } catch (cause) {
         error = `its report could not be written: ${cause instanceof Error ? cause.message : String(cause)}${error ? ` (${error})` : ""}`;
@@ -225,9 +232,10 @@ export class AutomatedRun {
     this.writes = this.writes.then(async () => {
       const device = await this.host.deviceState().catch(() => null);
       this.queued = false;
+      this.updatedAt = Math.max(this.host.now(), this.updatedAt + 1);
       const status: AutomationStatus = {
         id: this.request.id, state: this.state, stage: clipText(this.stage, MAX_STAGE),
-        updatedAt: new Date(this.host.now()).toISOString(), startedAt: new Date(this.startedAt).toISOString(),
+        updatedAt: new Date(this.updatedAt).toISOString(), startedAt: new Date(this.startedAt).toISOString(),
         thermal: device?.thermal ?? null, lowPowerMode: device?.lowPowerMode ?? null,
         ...(this.error ? { error: this.error } : {}),
       };
@@ -294,6 +302,11 @@ export async function takeAutomatedRun(takeRequest = true, host: AutomationHost 
   await restoreDebugMode();
   const text = takeRequest ? await readOrNull(storage, REQUEST) : null;
   if (text === null) return null;
+  // A computer cannot delete a file here, so it withdraws a request nobody took by leaving an empty one.
+  if (/^\s*\{\s*\}\s*$/.test(text)) {
+    await storage.remove(REQUEST);
+    return null;
+  }
   const parsed = (await import("./feature-test-automation-request")).parseAutomationRequest(text);
   if ("error" in parsed) {
     const now = new Date(host.now()).toISOString();

@@ -794,3 +794,76 @@ describe("formatFeatureTestCheckReport", () => {
     ]);
   });
 });
+
+describe("device state and Soak in the report", () => {
+  const state = (thermal: "nominal" | "fair" | "serious", lowPowerMode = false) => ({ thermal, lowPowerMode, batteryLevel: 0.84, charging: true });
+  const frames = (fps: number) => ({ frames: 100, durationMs: 100_000 / fps, fps, medianMs: 1000 / fps, meanMs: 1000 / fps, vsync: [0.5, 0.25, 0.25, 0] as [number, number, number, number], p95Ms: 34, maxMs: 40, stalls: 0 });
+  const checked = (patch: Partial<FeatureTestCheckReport>, play: Partial<FeatureTestCheckSceneResult["play"]>): FeatureTestCheckReport => ({
+    mode: "benchmark", startedAt: Date.UTC(2026, 9, 28, 12), durationMs: 60_000, cancelled: false, pageErrors: [], ...patch,
+    scenes: [{
+      name: "main", path: "assets/main.scene.hasset", passed: true, problems: [], editor: { status: "ready", ms: 900, phase: null, frames: null, error: null, gpu: null },
+      play: { status: "loaded", ms: 3000, phase: null, frames: null, runtimeFps: null, snapshot: null, presentation: null, firstDraws: null, commands: [], benchmark: [], logs: [], ...play },
+      session: null,
+    }],
+  });
+  const row = (label: string, device?: ReturnType<typeof state>): FeatureTestBenchmarkSample =>
+    ({ label, frames: frames(60), runtimeFps: 60, cpuMs: 5, gpuMs: null, drawCalls: 10, resolution: "100x50@1.00", failed: [], ...(device ? { device } : {}) });
+  const lines = (report: FeatureTestCheckReport) => formatFeatureTestCheckReport(report, environment).split("\n");
+
+  it("heads the report with the state at the start and every change, and gives each row its own", () => {
+    const text = lines(checked(
+      { deviceStates: { atStart: state("nominal"), changes: [{ atMs: 125_000, from: state("nominal"), to: state("fair") }, { atMs: 190_000, from: state("fair"), to: state("fair", true) }] } },
+      { benchmark: [row("low", state("nominal")), row("high", state("fair", true))] },
+    ));
+    expect(text).toContain("Device state at start: thermal nominal, low power off; battery 84%, charging");
+    expect(text).toContain("Device state changes (m:ss into the check): 2:05 thermal nominal > fair; 3:10 low power off > on");
+    expect(text.find((line) => line.startsWith("    low "))).toMatch(/100x50@1\.00\s+thermal nominal, low power off$/);
+    expect(text.find((line) => line.startsWith("    high "))).toMatch(/thermal fair, low power on$/);
+  });
+
+  it("says once that the host reports nothing, and nothing on the rows", () => {
+    const text = lines(checked({ deviceStates: { atStart: null, changes: [] } }, { benchmark: [row("low"), row("high")] }));
+    expect(text.filter((line) => /not reported by this host/.test(line))).toEqual(["Thermal state and Low Power Mode: not reported by this host"]);
+    expect(text.find((line) => line.startsWith("    low "))).toMatch(/100x50@1\.00$/);
+  });
+
+  it("gives Breakdown and Profile rows and the crash's resource samples the state then", () => {
+    const sample = { ...row("baseline 1", state("serious")), baseline: true };
+    for (const mode of ["breakdown", "profile"] as const) {
+      expect(lines(checked({ mode }, { benchmark: [sample] })).find((line) => line.startsWith("    baseline 1"))).toContain("thermal serious, low power off");
+    }
+    const resources = [{ atMs: 2000, step: "x", effects: 1, compiling: 0, playFrames: null, textures: 0, textureBytes: 0, jsHeapBytes: null, appFootprintBytes: null,
+      deviceAvailableBytes: null, appAvailableBytes: null, device: state("serious", true) }];
+    expect(lines({ ...checked({}, {}), unfinished: { step: "x", resources } }).at(-1)).toContain("thermal serious, low power on");
+  });
+
+  it("says how an automated run waited for the device to cool", () => {
+    const wait = { target: "nominal", waitedMs: 130_000, startedAt: "serious", endedAt: "fair", outcome: "timed-out" } as const;
+    expect(lines(checked({ automation: { id: "run-1", project: "created", thermalWait: wait } }, {})))
+      .toContain("Automated run run-1: made its project; waited 2:10 for thermal nominal: serious > fair (its limit passed first)");
+    expect(lines(checked({ automation: { id: "run-1", project: "reused", thermalWait: { ...wait, startedAt: null, endedAt: null, outcome: "unreported" } } }, {})))
+      .toContain("Automated run run-1: used the project it found; asked to wait for thermal nominal, which this host does not report, so it started at once");
+  });
+
+  it("prints a Soak's rows, the changes during it by its own clock, its first rows against its last and its lowest", () => {
+    const soakRow = (index: number, fps: number, load: number, thermal: "nominal" | "fair") => ({
+      atMs: index * 30_000, frames: frames(fps), cpuMs: 8, gpuBusyMs: 12.5, cpuSyntheticMs: 10, gpuSyntheticMs: load, probeMs: 480,
+      device: state(thermal), appAvailableBytes: 400 * 1048576, resolution: "1180x788@2.00",
+    });
+    const rows = [soakRow(1, 60, 6, "nominal"), soakRow(2, 60, 6, "nominal"), soakRow(3, 40, 8, "fair"), soakRow(4, 45, 8, "fair")];
+    const changes = [
+      { atMs: 5_000, from: state("fair"), to: state("nominal") }, { atMs: 85_000, from: state("nominal"), to: state("fair") },
+    ];
+    const text = lines(checked({ mode: "soak", deviceStates: { atStart: state("fair"), changes } }, {
+      soak: { options: { minutes: 2, rowSeconds: 30, quality: null }, startMs: 20_000, frameCap: 60, rows, ended: null },
+    }));
+    expect(text).toContain("  Soak: 2 min, a row every 30 s, at the session's quality tier, the project's frame cap (60 fps)");
+    expect(text.find((line) => line.startsWith("    1:30 "))!.trim().split(/\s{2,}/)).toEqual([
+      "1:30", "40.0", "25.0", "34", "50/25/25/0%", "8.0", "12.5", "8.0", "10.0", "480", "fair", "off", "84%, charging", "400 MB", "1180x788@2.00",
+    ]);
+    expect(text).toContain("  Changes during the soak: 1:05 thermal nominal > fair");
+    // Two rows a side: 60 against 42.5 fps, and a load a third longer is a quarter of the speed gone.
+    expect(text).toContain("  First 2 rows > last 2: fps 60.0 > 42.5 (-29%); gpu synth 6.0 > 8.0 ms (speed -25%); cpu synth 10.0 > 10.0 ms (speed +0%)");
+    expect(text).toContain("  Lowest row: 40.0 fps at 1:30, thermal fair, low power off");
+  });
+});

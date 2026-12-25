@@ -94,10 +94,44 @@ pnpm --filter editor ios:sync && pnpm --filter editor exec cap open ios         
 pnpm --filter editor android:sync && pnpm --filter editor exec cap open android  # needs the Android SDK
 ```
 
-- `ios:sync` / `android:sync` build the editor (with the embedded player) and run `cap sync`. `ios:sync` then restores the custom Secrets, ScopedStorage, AudioLifecycle, Memory, FileExport and AuthSession plugin classes in `capacitor.config.json`: never run `cap sync ios` directly.
+- `ios:sync` / `android:sync` build the editor (with the embedded player) and run `cap sync`. `ios:sync` then restores the custom Secrets, ScopedStorage, AudioLifecycle, Memory, DeviceState, FileExport and AuthSession plugin classes in `capacitor.config.json`: never run `cap sync ios` directly.
 - `--demo` (`pnpm --filter editor ios:sync --demo`, `android:sync --demo`) builds with `VITE_MOBILE_DEMO=true`, so the app skips the required sign-in for simulator and emulator testing. A later sync without it restores sign-in; distribution builds refuse it. For `ios:build` / `android:build`, set `VITE_MOBILE_DEMO=true` in the environment.
 - Social sign-in returns through `haptic://sso-callback` ([accounts](architecture/accounts.md#social-sign-in)): simulator and emulator builds receive it, the Electron app only when packaged on macOS and Linux, and every Clerk instance needs the redirect on its mobile SSO allowlist.
 - `ios:build` / `android:build` add an unsigned simulator build / debug APK. Signing, archives and uploads are distribution operations: [distribution.md](distribution.md) and [the distribution rule](../rules/distribution.md).
+
+## Automated checks on a device
+
+This section describes what the app does; the commands that write requests and read results from a Mac are documented separately.
+
+A computer starts a [Feature Test check](feature-test.md#on-device-check-and-benchmark) on an iPad or iPhone with no tap: it writes `request.json`, launches the app and reads the run's folder until its status ends. Everything is in the app's data container under `Library/Application Support/Haptic/Automation/` (`createAutomationStorage`). Only the iOS app in a build outside distribution or a test-channel build looks there; a release-channel build never does, and Android has no such folder.
+
+`request.json`:
+
+```json
+{
+  "id": "soak-1",
+  "check": "soak",
+  "options": { "soak": { "scene": "main", "minutes": 15, "rowSeconds": 30, "quality": "medium" } },
+  "waitForThermal": { "state": "nominal", "maxMinutes": 10 }
+}
+```
+
+| Field | Value |
+| --- | --- |
+| `id` | `^[a-z0-9-]{1,40}$`; `invalid` is reserved |
+| `check` | `quick`, `full`, `benchmark`, `breakdown`, `profile` or `soak` |
+| `options.breakdownMethod`, `options.allScenes` | A Breakdown's method (`add-one`, `remove-one`, `water`, `shadows`) and whether it plays every scene |
+| `options.soak` | `scene` (a check scene's name, `main`), `minutes` (1 to 60, 15), `rowSeconds` (10 or more, 30), `quality` (`low` to `ultra`; none runs no tier command) |
+| `waitForThermal` | Waits on the Homepage until the thermal state is `state` (`nominal` or `fair`) or cooler, for `maxMinutes` at most. Where the host reports no thermal state the check starts at once and says so |
+
+- **When**: once per launch, as the Homepage loads its project list, so the app must be past sign-in (a signed-in user or a `--demo` build). A request that arrives later waits for the next launch.
+- **Validation** ([`feature-test-automation-request.ts`](../../apps/editor/src/lib/feature-test-automation-request.ts)): a wrong type, an unknown check, scene or field, or a number out of range refuses the request: `runs/invalid/status.json` says why with state `failed`, and the request is deleted. An empty object `{}` is a withdrawn request: deleted with no answer.
+- **`runs/<id>/request.json`**: the request is moved here before anything else, so a crash never runs it twice. An earlier run's results under the same id are deleted.
+- **`runs/<id>/status.json`**: `{ id, state, stage, updatedAt, startedAt, thermal, lowPowerMode, error? }`, replaced atomically at each stage and every 5 s. `state` is `starting`, `waiting-thermal`, `running`, `finished`, `failed` or `crashed`. `updatedAt` changes with every write: judge a live run by that, not by comparing clocks.
+- **Results**, written before the state becomes `finished` or `failed`: `report.txt`, the text **Copy Report** gives, and `report.json`, `{ request, build, thermalAtStart, report }`, where `report` is the `FeatureTestCheckReport` the text is rendered from (null when the check never started). Sweep rows are in `report.scenes[].play.benchmark`, a Soak's in `report.scenes[].play.soak.rows`.
+- **`finished`** means the check ran to its end, whatever it found: failed scenes are in the report. A cancelled check, a project that did not open and a Soak that ended early are `failed`, with `error`.
+- **Crash**: at the next launch, a run whose state never ended becomes `crashed`, and `report.txt` holds what the unfinished check had kept.
+- **Screen**: kept on from the moment the request is taken. The computer cannot unlock the device or wake it before that.
 
 ## Desktop host (Electron)
 
