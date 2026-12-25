@@ -454,14 +454,13 @@ it("draws water without its depth pre-pass only while `waterdebug prepass` is of
   graph.dispose();
 });
 
-it("draws water's colour only at the depth its pre-pass left, and cuts it whole again without the pre-pass", async () => {
+it("draws water's colour only at the depth its pre-pass left, and other blended Materials with the ordinary test", async () => {
   const { engine, scene, camera } = host();
   const water = lake(scene), glass = box(scene, "glass", 0.5);
   glass.material!.needDepthPrePass = true;
-  const draws: Array<{ mesh: string; colour: boolean; equal: boolean; cutByDepth: boolean }> = [];
+  const draws: Array<{ mesh: string; colour: boolean; equal: boolean }> = [];
   for (const mesh of [water, glass]) mesh.onAfterRenderObservable.add(() => draws.push({
     mesh: mesh.name, colour: engine.getColorWrite(), equal: engine.depthCullingState.depthFunc === Constants.EQUAL,
-    cutByDepth: (mesh.subMeshes[0]!.effect?.defines ?? "").includes("#define HAPTIC_WATER_CUT_BY_DEPTH\n"),
   }));
   const graph = new ForwardSceneFrameGraph(scene);
   const frame = async () => {
@@ -471,18 +470,22 @@ it("draws water's colour only at the depth its pre-pass left, and cuts it whole 
     expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
     return [...draws];
   };
-  const others = [{ mesh: "glass", colour: false, equal: false, cutByDepth: false }, { mesh: "glass", colour: true, equal: false, cutByDepth: false }];
-  const cut = [{ mesh: "lake", colour: false, equal: false, cutByDepth: false }, { mesh: "lake", colour: true, equal: true, cutByDepth: true }, ...others];
-  expect(await frame()).toEqual(cut);
-  // Without the pre-pass no depth of its own is there to test for: the colour draw cuts the water itself.
+  const glassDraws = [{ mesh: "glass", colour: false, equal: false }, { mesh: "glass", colour: true, equal: false }];
+  const all = [{ mesh: "lake", colour: false, equal: false }, { mesh: "lake", colour: true, equal: true }, ...glassDraws];
+  expect(await frame()).toEqual(all);
+  // Without the pre-pass no depth of its own is there to test for.
   setSceneWaterDebug(scene, "prepass", false);
-  expect(await frame()).toEqual([{ mesh: "lake", colour: true, equal: false, cutByDepth: false }, ...others]);
+  expect(await frame()).toEqual([{ mesh: "lake", colour: true, equal: false }, ...glassDraws]);
   setSceneWaterDebug(scene, "prepass", true);
-  expect(await frame()).toEqual(cut);
-  // Without a scene copy the water's one colour variant, which a probe outside the pass may ask for, cuts it whole.
+  // Without a scene copy too.
   updateSceneRenderingSettings(scene, { quality: noCopyQuality() });
-  expect((await frame()).filter((draw) => draw.mesh === "lake")).toEqual([
-    { mesh: "lake", colour: false, equal: false, cutByDepth: false }, { mesh: "lake", colour: true, equal: false, cutByDepth: false }]);
+  expect((await frame()).filter((draw) => draw.mesh === "lake")).toEqual(all.slice(0, 2));
+  // A pre-pass whose program is not ready draws nothing, and the water still shows.
+  const depth = water.subMeshes[0]!._drawWrappers.find((wrapper) => wrapper?.effect?.defines.includes("#define DEPTHPREPASS\n"))!.effect!;
+  vi.spyOn(depth, "isReady").mockReturnValue(false);
+  draws.length = 0;
+  graph.render(camera);
+  expect(draws.filter((draw) => draw.mesh === "lake" && draw.colour)).toEqual([{ mesh: "lake", colour: true, equal: false }]);
   graph.dispose();
 });
 

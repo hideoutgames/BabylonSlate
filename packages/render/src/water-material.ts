@@ -77,6 +77,8 @@ export const contactRange = (water: WaterDefinition) =>
 
 /** Each removal slot's (shape code, half extents) and inverse world matrix (`REMOVAL_HELPER`); the Water Cut block's too. */
 export const WATER_REMOVAL_SHAPE_UNIFORMS = Array.from({ length: WATER_REMOVAL_SLOTS }, (_, i) => `hapticWaterRemovalShape${i}`);
+/** The box around every removal volume a mesh cuts (`waterRemovalBounds`): its centre and its half size, negative with none. */
+export const WATER_REMOVAL_BOUNDS_UNIFORMS = ["hapticWaterRemovalCentre", "hapticWaterRemovalReach"] as const;
 export const WATER_REMOVAL_UNIFORMS = Array.from({ length: WATER_REMOVAL_SLOTS }, (_, i) => `hapticWaterRemoval${i}`);
 
 /**
@@ -97,5 +99,24 @@ export function selectWaterRemovals(removals: readonly WaterRemovalCandidate[], 
     for (let j = Math.min(selected.length, WATER_REMOVAL_SLOTS - 1); j > at; j--) { selected[j] = selected[j - 1]!; gaps[j] = gaps[j - 1]!; }
     selected[at] = entry; gaps[at] = gap;
     if (selected.length > WATER_REMOVAL_SLOTS) selected.length = WATER_REMOVAL_SLOTS;
+  }
+}
+
+/** Slack of the removal bounds (world units: 10 cm), far past float32 rounding of a world position. */
+const REMOVAL_BOUNDS_SLACK = 10;
+/**
+ * The world box around the volumes `selected` (centre x, y, z, then half size x, y, z, into `out`), outside which the
+ * Water Cut block tests none of them: they cut nothing there. A negative half size with no volume.
+ */
+export function waterRemovalBounds(selected: readonly WaterRemovalCandidate[], out: Float64Array): void {
+  for (let axis = 0; axis < 3; axis++) {
+    let low = Infinity, high = -Infinity;
+    for (const { position, radius } of selected) {
+      const at = axis === 0 ? position.x : axis === 1 ? position.y : position.z;
+      low = Math.min(low, at - radius);
+      high = Math.max(high, at + radius);
+    }
+    out[axis] = selected.length ? (low + high) / 2 : 0;
+    out[axis + 3] = selected.length ? (high - low) / 2 + REMOVAL_BOUNDS_SLACK : -1;
   }
 }

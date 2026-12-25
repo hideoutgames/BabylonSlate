@@ -565,12 +565,7 @@ describe("Water Cut", () => {
     const written = Math.max(-1, ...[...fragment.matchAll(/gl_FragColor\s*=/g)].map((match) => match.index));
     expect(written).toBeGreaterThan(-1);
     expect(fragment.lastIndexOf(`if (${prePass![1]}) { discard; }`)).toBeGreaterThan(written);
-    // Drawn at the pre-pass's depth, the colour pass keeps only what a blending neighbour owns, whose surface can lie at
-    // that depth too; every other pass tests the volumes and the terrain. Both programs must place a vertex alike.
-    const byDepth = /#ifdef HAPTIC_WATER_CUT_BY_DEPTH\s([\s\S]*?)#else\s([\s\S]*?)#endif/.exec(fragment)!;
-    expect(byDepth[1]!.trim()).toBe(`${prePass![1]} = swnKeep < 0.0;`);
-    expect(byDepth[2]).toContain("swRemoval(");
-    expect(byDepth[2]).toContain("swnGround.y + swnHeight <= 0.0");
+    // The colour pass draws at the pre-pass's depth: both programs must place a vertex alike.
     expect(vertex).toMatch(/#ifdef HAPTIC_WATER_SURFACE\s+invariant gl_Position;/);
     // Only a graph with Water Waves has a GPU path, so only it carries the blend cull.
     expect(vertex).not.toContain("gl_Position.z");
