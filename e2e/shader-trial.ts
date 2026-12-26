@@ -1,7 +1,10 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-/** One text change of a shader's source, by plain text; every place that holds `find` changes. */
-export interface ShaderEdit { find: string; replace: string }
+/**
+ * One text change of a shader's source, by plain text or a pattern; every place that holds `find` changes. `from` is a
+ * pattern in the program's other shader whose first group stands for `@` in `find` and `replace`: a varying only named there.
+ */
+export interface ShaderEdit { find: string; replace: string; regex?: boolean; stage?: "vertex" | "fragment"; from?: string }
 
 type Trial = { apply(edits: ShaderEdit[]): { programs: number; missing: string[]; errors: string[] } };
 
@@ -20,7 +23,14 @@ export async function installShaderTrial(context: BrowserContext): Promise<void>
     const places = new WeakMap<WebGLProgram, Array<{ location: WebGLUniformLocation; name: string }>>();
     const moved = new WeakMap<WebGLUniformLocation, WebGLUniformLocation>();
     let edits: ShaderEdit[] = [];
-    const edited = (source: string) => edits.reduce((text, edit) => text.split(edit.find).join(edit.replace), source);
+    const stage = (source: string) => /\bgl_Position\b/.test(source) ? "vertex" : "fragment";
+    const holds = (source: string, edit: ShaderEdit) => (!edit.stage || edit.stage === stage(source)) && (edit.regex ? new RegExp(edit.find).test(source) : source.includes(edit.find));
+    const named = (list: ShaderEdit[], siblings: string[]) => list.flatMap((edit) => {
+      if (!edit.from) return [edit];
+      const name = siblings.map((text) => new RegExp(edit.from!).exec(text)?.[1]).find(Boolean);
+      return name ? [{ ...edit, find: edit.find.split("@").join(name), replace: edit.replace.split("@").join(name) }] : [];
+    });
+    const edited = (source: string, siblings: string[] = []) => named(edits, siblings).reduce((text, edit) => !holds(text, edit) ? text : edit.regex ? text.replace(new RegExp(edit.find, "g"), edit.replace) : text.split(edit.find).join(edit.replace), source);
     proto.shaderSource = function (this: WebGL2RenderingContext, ...args) {
       sources.set(args[0] as WebGLShader, args[1] as string);
       return own.shaderSource!.call(this, args[0], edited(args[1] as string));
@@ -68,11 +78,12 @@ export async function installShaderTrial(context: BrowserContext): Promise<void>
         const name = gl.getActiveAttrib(program, index)!.name, place = gl.getAttribLocation(program, name);
         if (place >= 0) gl.bindAttribLocation(program, place, name);
       }
+      const all = (gl.getAttachedShaders(program) ?? []).map((shader) => sources.get(shader) ?? "");
       for (const old of gl.getAttachedShaders(program) ?? []) {
         const next = gl.createShader(gl.getShaderParameter(old, gl.SHADER_TYPE) as number)!;
         const source = sources.get(old)!;
         sources.set(next, source);
-        own.shaderSource!.call(gl, next, edited(source));
+        own.shaderSource!.call(gl, next, edited(source, all));
         gl.compileShader(next);
         if (!gl.getShaderParameter(next, gl.COMPILE_STATUS)) return gl.getShaderInfoLog(next) ?? "compile failed";
         gl.detachShader(program, old);
@@ -111,25 +122,27 @@ export async function installShaderTrial(context: BrowserContext): Promise<void>
     };
     (globalThis as unknown as { __hapticShaderTrial: Trial }).__hapticShaderTrial = {
       apply(next) {
-        const before = edits, touched = [...before, ...next], errors: string[] = [], missing = new Set(next.map((edit) => edit.find));
+        const before = edits, touched = [...before, ...next], errors: string[] = [], missing = new Set(next.filter((edit) => !edit.from));
         edits = next;
         let count = 0;
         for (const [program, gl] of programs) {
           const texts = (gl.getAttachedShaders(program) ?? []).map((shader) => sources.get(shader) ?? "");
-          for (const text of texts) for (const find of missing) if (text.includes(find)) missing.delete(find);
-          if (!texts.some((text) => touched.some((edit) => text.includes(edit.find)))) continue;
+          for (const text of texts) for (const edit of missing) if (holds(text, edit)) missing.delete(edit);
+          if (!texts.some((text) => touched.some((edit) => !edit.from && holds(text, edit)))) continue;
           const error = relink(gl, program);
           count += 1;
           if (error) errors.push(error.slice(0, 600));
         }
-        return { programs: count, missing: [...missing], errors: [...new Set(errors)] };
+        return { programs: count, missing: [...missing].map((edit) => edit.find), errors: [...new Set(errors)] };
       },
     };
   });
 }
 
-/** Draws with `edits` from now on (none: the engine's own shaders); fails on text no program holds or source that does not compile. */
-export async function tryShaders(page: Page, edits: ShaderEdit[]): Promise<void> {
+/** Draws with `edits` from now on (none: the engine's own shaders); false, and logged, on text no program holds or source that does not compile. */
+export async function tryShaders(page: Page, edits: ShaderEdit[]): Promise<boolean> {
   const result = await page.evaluate((next) => (globalThis as unknown as { __hapticShaderTrial: Trial }).__hapticShaderTrial.apply(next), edits);
-  if (result.missing.length || result.errors.length) throw new Error(`Shader trial: ${JSON.stringify(result)}`);
+  // Said rather than thrown: a plan's other pictures are still worth taking.
+  if (result.missing.length || result.errors.length) console.log(`Shader trial: ${JSON.stringify(result)}`);
+  return !result.missing.length && !result.errors.length;
 }

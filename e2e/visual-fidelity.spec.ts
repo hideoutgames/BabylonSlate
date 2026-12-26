@@ -264,7 +264,8 @@ test.describe("starter pictures", () => {
         if (entry.probe) {
           // A level no picture starts with: setting a level again changes nothing to wait for.
           await setQuality(page, (entry.qualities[0] ?? entry.cost?.[0]) === "medium" ? "high" : "medium");
-          numbers[`probe ${prefix}-${scene}`] = await runPageCode(page, entry.probe);
+          await redraw(page, 6);
+          numbers[`probe ${prefix}-${scene}`] = await runPageCode(page, entry.probe).catch((error: Error) => error.message);
           save();
         }
         if (entry.pictures !== false) for (const quality of entry.qualities) {
