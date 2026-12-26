@@ -1613,6 +1613,8 @@ export type CommandMessage =
   | { type: "allocationReport"; text: string }
   /** Debug: start or stop counting the page's garbage collections (the `collections` console command); the worker counts its own. */
   | { type: "setCollectionCountDebug"; enabled: boolean }
+  /** Debug: lead the browser to a full collection of the page's heap that frees something (`collections nudge`). */
+  | { type: "nudgeCollectionsDebug" }
   /** Debug: the worker's garbage collections since its count started, sent when the count starts and after each. */
   | { type: "collectionCount"; counts: { all: number; full: number; fullAtMs: number[] } }
   /** Debug: composite Play's Scene Layers, or hide them all so the backbuffer is the world's size (the `scenelayers` console command). */

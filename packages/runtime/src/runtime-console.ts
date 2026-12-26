@@ -225,6 +225,7 @@ export class RuntimeConsole {
       setDiscardSamples: (enabled) => host.emit({ type: "setDiscardSamplesDebug", enabled: Boolean(enabled) }),
       setHoldFrames: (enabled) => host.emit({ type: "setHoldFramesDebug", enabled: Boolean(enabled) }),
       setAllocationAccount: (enabled) => this.accountAllocations(Boolean(enabled)),
+      nudgeCollections: () => host.emit({ type: "nudgeCollectionsDebug" }),
       setCollectionCount: (enabled) => this.countCollections(Boolean(enabled)),
       setSceneLayers: (enabled) => host.emit({ type: "setSceneLayersDebug", enabled: Boolean(enabled) }),
       setLayerDebug: (part, enabled) => host.emit({ type: "setLayerDebug", part, enabled: Boolean(enabled) }),

@@ -7,7 +7,8 @@ import type { HostDeviceState, ThermalState } from "@haptic/vfs";
 import { describeError } from "../lib/diagnostic-info";
 import type { CpuSyntheticLoad } from "../lib/cpu-synthetic-load";
 import { FEATURE_TEST_CHECK_SCENES } from "./feature-test-check-scenes";
-import { FEATURE_TEST_SOAK_DEFAULTS, runSoak, type FeatureTestSoakOptions, type FeatureTestSoakResult } from "./feature-test-soak";
+import type { CollectionCounts } from "@haptic/debugger";
+import { FEATURE_TEST_SOAK_DEFAULTS, runSoak, type FeatureTestSoakOptions, type FeatureTestSoakResult, type FeatureTestSoakTools } from "./feature-test-soak";
 import { FEATURE_TEST_MAIN_CAMERA, FEATURE_TEST_PROFILE_VIEWS } from "../lib/feature-test/layout";
 
 /** Console commands each scene runs in Play; the main scene exercises the full set. */
@@ -1555,6 +1556,8 @@ export interface FeatureTestCheckDeps {
   compiling?: () => number;
   /** The native host's memory counters; absent, or null, where it reports none. */
   hostMemory?: () => Promise<HostMemory | null>;
+  /** Counts the page's garbage collections from now on (`CollectionCounter`), with times from now; absent where the browser cannot. */
+  countCollections?: () => { read(): CollectionCounts; stop(): void };
   /** Keeps `picture` beside the report under a file name made of `name`, which it returns; absent where nobody collects them. */
   savePicture?: (name: string, picture: Blob) => Promise<string>;
   /** What the Scenes and their render change journals hold now: list lengths and counters. */
@@ -1842,6 +1845,8 @@ async function checkScene(
   const documentId = `scene:${scene.path}`;
   deps.onProgress?.(`${scene.name}: opening in the editor`);
   const started = deps.now();
+  // From before the load: which full collection came last before a soak decides whether WebKit starts more in it.
+  const collections = mode === "soak" ? deps.countCollections?.() : undefined;
   await deps.openScene(scene.path);
   const opened = await waitFor(deps, signal, limits.sceneOpenMs, () => {
     if (deps.activeDocumentId() !== documentId) return null;
@@ -1872,7 +1877,9 @@ async function checkScene(
   deps.onProgress?.(`${scene.name}: measuring the editor viewport`);
   result.editor.frames = await deps.sampleFrames(limits.editorSampleMs, signal);
 
+  const playStartedAt = deps.now();
   let attempt = await startPlay(result, deps, signal, limits);
+  const playLoadedAt = deps.now();
   const lost = attempt.closedEarly ? lostContextLoading(attempt.closedEarly) : null;
   if (attempt.loaded === "closed" && attempt.closedEarly && lost) {
     // A device that dropped the context under memory pressure may load once the context is back: start Play again, once.
@@ -1961,7 +1968,10 @@ async function checkScene(
         for (const line of (narrowing.commands ?? []).filter((entry) => entry !== PROBE_COMMAND)) result.play.commands.push(await run(line));
         return null;
       };
-      result.problems.push(...await soakScene(scene.name, rows, () => deps.play() ?? play, run, () => closedEarly() !== null, restartPlay, deps, signal, limits));
+      result.problems.push(...await soakScene(scene.name, rows, () => deps.play() ?? play, run, () => closedEarly() !== null, restartPlay, deps, signal, limits, {
+        load: { openedAt: started, playStartedAt, playLoadedAt },
+        pageCollections: collections && (() => { const counts = collections.read(); return { ...counts, fullAtMs: counts.fullAtMs.map((at) => at + started) }; }),
+      }).finally(() => collections?.stop()));
     } else {
       for (const line of featureTestCheckCommands(scene.name, mode)) {
         deps.onProgress?.(`${scene.name}: running ${line}`);
@@ -2041,8 +2051,10 @@ function soakScene(
   deps: FeatureTestCheckDeps,
   signal: AbortSignal,
   limits: FeatureTestCheckTimeouts,
+  fromLoad: Pick<FeatureTestSoakTools, "load" | "pageCollections">,
 ): Promise<string[]> {
   return runSoak(sceneName, result, {
+    ...fromLoad,
     play, deps, run, playClosed, restartPlay,
     sample: async (ms, stop, onRead) => {
       signal.throwIfAborted();

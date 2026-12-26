@@ -1,7 +1,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CollectionCounter, formatCollections } from "./collection-counter";
+import { CollectionCounter, formatCollections, nudgeCollector } from "./collection-counter";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -15,6 +15,22 @@ function toldRegistry() {
   });
   return { registered, reclaim: (kind: "young" | "old") => tell(kind) };
 }
+
+describe("nudgeCollector", () => {
+  it("makes dropped buffers a few a frame until a full collection is seen, and no more", async () => {
+    const { reclaim } = toldRegistry();
+    let frames = 0, made = 0;
+    const result = await nudgeCollector(async () => { if (++frames === 3) { reclaim("young"); reclaim("old"); } }, (bytes) => { made += bytes; });
+    expect(result).toEqual({ bytes: 12 * 64 * 1024 ** 2, full: 1, failed: false });
+    expect(made).toBe(result.bytes);
+  });
+
+  it("gives up at its limit, and where the browser refuses a buffer", async () => {
+    toldRegistry();
+    expect(await nudgeCollector(async () => {}, () => {})).toEqual({ bytes: 16 * 1024 ** 3, full: 0, failed: false });
+    expect(await nudgeCollector(async () => {}, () => { throw new RangeError("Array buffer allocation failed"); })).toEqual({ bytes: 0, full: 0, failed: true });
+  });
+});
 
 describe("CollectionCounter", () => {
   it("counts what the runtime collects, each full collection once", async () => {
