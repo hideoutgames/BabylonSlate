@@ -712,6 +712,15 @@ async function saveScalabilityCommands(ctx: FeatureTestContext): Promise<void> {
       name: "FT_RenderPixelArtOffCommand", command: "ft_pixelart_off", node: "scalability.setPixelArtEnabled",
       data: { "default:enabled": false }, report: "Requested the world without Pixel Art",
     },
+    // Pixel Art's own outlines, a game pixel wide in the node's dark default, around every object of the world.
+    {
+      name: "FT_RenderPixelArtOutlinesCommand", command: "ft_pixelart_outlines", node: "scalability.setPixelArtOutlines",
+      data: { "default:enabled": true, "default:width": 1 }, report: "Requested Pixel Art outlines",
+    },
+    {
+      name: "FT_RenderPixelArtOutlinesOffCommand", command: "ft_pixelart_outlines_off", node: "scalability.setPixelArtOutlines",
+      data: { "default:enabled": false, "default:width": 1 }, report: "Requested Pixel Art without outlines",
+    },
   ];
   for (const entry of commands) {
     const graph = classGraph({
