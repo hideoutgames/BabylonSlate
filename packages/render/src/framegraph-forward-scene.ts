@@ -2190,8 +2190,8 @@ export class ForwardSceneFrameGraph {
           if (overscan) this.shadows.onBeforeTaskExecute.add(() => beginProjectionOverscan(this.objects!.camera, overscan));
           // The picture's own passes: from after the shadow maps and those other views to the last pass that reads the
           // world's samples. Only within them do Material textures take the picture's bias. Nearest-sampled ones read
-          // their nearest mip level there: the filter is set where it is not, and stays until something that must draw
-          // as without the mode puts the plain one back (`setPixelArtTextureFilter`), so a frame with no such view
+          // their mip levels there: the filter is set where it is not, and stays until something that must draw as
+          // without the mode puts the plain one back (`setPixelArtTextureFilter`), so a frame with no such view
           // changes no filter.
           this.shadows.onAfterTaskExecute.add(() => {
             setScenePixelArtGrid(scene, this.pixelArt!.grid, viewSize.height, this.objects!.camera);

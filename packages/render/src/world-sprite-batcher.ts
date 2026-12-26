@@ -18,6 +18,7 @@ import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
 import { markMaterialOnlySprite } from "./overlay-empty-surface";
 import { applyAlbedoTexture, applySpriteVisibility, registerBatchedSpriteTextureHooks, type MeshAssetContext } from "./mesh-assets";
 import { markBoundsHoldInstances } from "./play-view-culling";
+import { cutoutLease } from "./nearest-textures";
 import { ALBEDO_2D_TEXTURE_SAMPLING, type ResourceLease } from "./resource-cache";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { sceneShadowController } from "./shadow-controller";
@@ -1362,12 +1363,9 @@ export class WorldSpriteBatcher {
 
     let next: ResourceLease<Texture | CubeTexture>;
     try {
-      next = assets.resourceCache.acquireTexture(
-        textureGuid,
-        this.scene.getEngine(),
-        source,
-        ALBEDO_2D_TEXTURE_SAMPLING,
-      );
+      // Every batch cuts its sprites' alpha, crossfading ones too (`configureBatchMesh`).
+      const engine = this.scene.getEngine();
+      next = cutoutLease(engine, assets.resourceCache.acquireTexture(textureGuid, engine, source, ALBEDO_2D_TEXTURE_SAMPLING));
     } catch (error) {
       layer.failed = `${textureGuid}:${identity}`;
       layer.preparation = Promise.reject(error);
