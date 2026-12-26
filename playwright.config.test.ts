@@ -93,6 +93,7 @@ describe("Playwright iPad project filter", () => {
       "feature-test-load-route.spec.ts",
       "feature-test-memory-route.spec.ts",
       "feature-test-perf-route.spec.ts",
+      "visual-fidelity.spec.ts",
       "play-performance-route.spec.ts",
       "play-sustained-route.spec.ts",
       "rendering-baseline.spec.ts",
