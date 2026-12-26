@@ -10,16 +10,22 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import {
   applyAlbedoTexture,
   applySpriteVisibility,
+  applyTilemapAlbedoTextures,
   installTextureBytes,
   meshAssetFingerprint,
   meshAssetKeys,
   modelSlotFingerprint,
+  ownedVisualTexturePreparation,
   PayloadFingerprints,
   type MeshAssetContext,
 } from "./mesh-assets";
-import { acquireMaterialTexture, PIXEL_ART_TEXTURE_SAMPLING, ResourceCache } from "./resource-cache";
+import { acquireMaterialTexture, materialTextureSampling, PIXEL_ART_TEXTURE_SAMPLING, ResourceCache } from "./resource-cache";
+import { resampleMaterialTexture, setPixelArtTextureFilter, setPixelArtTextures } from "./nearest-textures";
+import { createOverlayPanelMesh } from "./overlay-panel-mesh";
+import { createOverlayTextureQuad } from "./overlay-texture-quad";
 import { setTestTextureBudget } from "./test-support/resource-cache-budget";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
+import { parseOverlayPanelProperties } from "@haptic/core";
 import { createDefaultSpriteAnimationPayload, createDefaultSpritePayload } from "@haptic/assets";
 import { createSpriteQuad } from "./sprite-quad";
 import { applyAssignMaterial, createSnapshotSceneBinding } from "./snapshot-apply";
@@ -468,6 +474,78 @@ describe("applyAlbedoTexture", () => {
     cache.dispose();
     scene.dispose();
     engine.dispose();
+  });
+});
+
+describe("an image that a 2D surface draws and an opaque Material samples without filtering", () => {
+  const BLEND = Texture.NEAREST_NEAREST_MIPLINEAR, SNAP = Texture.NEAREST_NEAREST_MIPNEAREST;
+
+  /** The Materials' samplings of two images, with mip levels, on an Engine whose Pixel Art picture's passes draw. */
+  async function picture() {
+    const engine = new NullEngine(), scene = new Scene(engine), cache = new ResourceCache();
+    setTestTextureBudget(cache, 64 * 1024 * 1024);
+    setPixelArtTextures(engine, scene, true);
+    setPixelArtTextureFilter(engine, true);
+    const textureBytes = new Map([["image", new Uint8Array([1, 2, 3, 4])], ["other", new Uint8Array([5, 6, 7, 8])]]);
+    const [image, other] = await Promise.all(["image", "other"].map(async (guid) => {
+      const { resource, ready } = acquireMaterialTexture(cache, guid, engine, textureBytes.get(guid)!, materialTextureSampling("nearest"))!;
+      await ready;
+      resource.getInternalTexture()!.generateMipMaps = true;
+      resampleMaterialTexture(engine, resource);
+      return resource;
+    }));
+    return {
+      scene, assets: { resourceCache: cache, textureBytes } as MeshAssetContext,
+      modes: () => [image!.samplingMode, other!.samplingMode],
+      dispose: () => { scene.dispose(); cache.dispose(); engine.dispose(); },
+    };
+  }
+
+  it.each<[string, (scene: Scene, assets: MeshAssetContext) => AbstractMesh]>([
+    ["Sprite", (scene, assets) => {
+      const mesh = MeshBuilder.CreatePlane("sprite", {}, scene);
+      applyAlbedoTexture(mesh, scene, "image", assets, { shadingMode: "2d" });
+      return mesh;
+    }],
+    ["Tilemap chunk", (scene, assets) => {
+      const root = MeshBuilder.CreatePlane("tilemap", {}, scene), chunk = MeshBuilder.CreatePlane("chunk", {}, scene);
+      chunk.parent = root;
+      chunk.metadata = { tilemapTextureGuid: "image" };
+      applyTilemapAlbedoTextures(root, scene, assets);
+      return root;
+    }],
+    ["2D Texture", (scene, assets) => createOverlayTextureQuad(scene, "2d-texture", "image", assets)],
+    ["2D Panel", (scene, assets) => createOverlayPanelMesh(scene, "panel", parseOverlayPanelProperties({ source: "texture", textureGuid: "image" }), assets)],
+  ])("snaps to one mip level in the picture while a %s cuts it out, and blends two once that is gone", async (_name, create) => {
+    const f = await picture();
+    expect(f.modes()).toEqual([BLEND, BLEND]);
+    const surface = create(f.scene, f.assets);
+    expect(f.modes()).toEqual([SNAP, BLEND]);
+    surface.dispose();
+    expect(f.modes()).toEqual([BLEND, BLEND]);
+    f.dispose();
+  });
+
+  it("follows the image a surface shows now, and only while the surface cuts it", async () => {
+    const f = await picture();
+    const mesh = MeshBuilder.CreatePlane("sprite", {}, f.scene);
+    const show = (guid: string | null, alwaysBlend = false) => applyAlbedoTexture(mesh, f.scene, guid, f.assets, { alwaysBlend });
+    // A 2D control's image, or a fading inline one, blends by its alpha: no cutoff thins it.
+    show("image", true);
+    expect(f.modes()).toEqual([BLEND, BLEND]);
+    show("image");
+    expect(f.modes()).toEqual([SNAP, BLEND]);
+    show("image", true);
+    expect(f.modes()).toEqual([BLEND, BLEND]);
+    show("image");
+    // The surface keeps showing the image it has, and cutting it, until the next one is ready.
+    show("other");
+    expect(f.modes()).toEqual([SNAP, BLEND]);
+    await ownedVisualTexturePreparation(mesh);
+    expect(f.modes()).toEqual([BLEND, SNAP]);
+    show(null);
+    expect(f.modes()).toEqual([BLEND, BLEND]);
+    f.dispose();
   });
 });
 

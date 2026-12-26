@@ -1,6 +1,9 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
+import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import { FrameSet } from "@haptic/core";
 import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-texture-levels";
 
 /**
@@ -14,10 +17,13 @@ import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-textu
  * loads while the switch is on samples nearest from its first draw.
  *
  * Pixel Art (`setPixelArtTextures`, `setPixelArtTextureFilter`): for a view that draws its world as Pixel Art, every
- * tracked texture that samples nearest, by this switch or by its own Filter, takes its nearest mip level as well.
- * Texels stay hard, but a surface far away is drawn from a level whose texels are about a game pixel wide instead of
- * from the full image, one arbitrary texel a sample, which is the largest source of shimmer in a 3D picture. That
- * filter is the texture's own state, so anything else that draws it would see it: the picture's passes set it where
+ * tracked texture that samples nearest, by this switch or by its own Filter, reads its mip levels as well. Texels stay
+ * hard, but a surface far away is drawn from a level whose texels are about a game pixel wide instead of from the full
+ * image, one arbitrary texel a sample, which is the largest source of shimmer in a 3D picture. A texture blends the two
+ * levels nearest to that size, so tiled ground fades from one to the next without a seam. One whose
+ * alpha is cut against a cutoff (`retainCutoutTexture`: a Masked Material samples it, or a Sprite or another 2D surface
+ * draws the same image as a cut-out) takes the nearest level alone, for everything that samples it: a mix of two levels'
+ * alpha held against the cutoff thins a cut-out's shapes, which each level by itself keeps. The filter is the texture's own state, so anything else that draws it would see it: the picture's passes set it where
  * it is not set, and what must draw as without the mode puts the plain one back first (a Render Target Capture, a
  * Mirror, a Reflection Probe, another view of the Engine). A frame with none of those changes nothing; one with them
  * pays two parameters for each such texture, twice, and no upload. The picture's own shadow maps and water
@@ -34,6 +40,22 @@ import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-textu
 /** The texels of textures given mip levels in one frame. A texture is never split: the first of a frame is always given. */
 export const LEVEL_TEXELS_A_FRAME = 1 << 19;
 
+/**
+ * How a picture's passes read a nearest-sampled texture's mip levels: `snap` takes the texel of the nearest level,
+ * `blend` the texels of the two nearest levels, mixed by how near each is. Texels are hard within a level either way.
+ */
+export type PixelArtLevelFilter = "snap" | "blend";
+const LEVEL_FILTERS: Readonly<Record<PixelArtLevelFilter, number>> = {
+  snap: Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST,
+  blend: Constants.TEXTURE_NEAREST_NEAREST_MIPLINEAR,
+};
+let measuredFilter: PixelArtLevelFilter | null = null;
+
+/** Measurements only (`pixel-art-shimmer-proof.ts`): one level filter for every texture from each picture's next passes, or null for each texture's own again. */
+export function setPixelArtLevelFilter(filter: PixelArtLevelFilter | null): void {
+  measuredFilter = filter;
+}
+
 /** What giving mip levels has cost an Engine, for measurements: textures, their texels, and the milliseconds of all and of the longest frame. */
 export interface PixelArtTextureLevelStats {
   textures: number; texels: number; ms: number; longestFrameMs: number; waiting: number;
@@ -45,10 +67,25 @@ interface EngineNearestTextures {
   enabled: boolean;
   /** The views that draw their world as Pixel Art (`setPixelArtTextures`). */
   readonly pixelArt: Set<object>;
-  /** Whether the nearest-sampled textures with levels hold the picture's filter now (`setPixelArtTextureFilter`). */
-  picture: boolean;
+  /**
+   * What the nearest-sampled textures with levels hold now (`setPixelArtTextureFilter`): the plain filter, or the
+   * picture's, which is each texture's own (`texture`) unless a measurement gives every texture one.
+   */
+  holds: "plain" | "texture" | PixelArtLevelFilter;
+  /** The textures whose alpha is cut against a cutoff, tracked or not, and by how many users (`retainCutoutTexture`). */
+  readonly cutouts: Map<BaseTexture, number>;
+  /**
+   * The GPU textures of `cutouts`, brought up to date where one is asked for after `cutoutsMoved` said it may differ: a
+   * filter switch, two a frame beside a capture, builds nothing.
+   */
+  readonly cutoutInternals: FrameSet<InternalTexture>;
+  cutoutsMoved: boolean;
+  /** Whether the filter switch under way changed a texture (`switchTexture`). */
+  switched: boolean;
   /** Each tracked, loaded texture and the sampling mode it loaded with. */
   readonly textures: Map<Texture, number>;
+  /** The mode each tracked GPU texture loaded with: another sampling of its image, tracked later, finds it changed. */
+  readonly loadedWith: WeakMap<InternalTexture, number>;
   /** What to tell once a texture was given mip levels: its owner counts its bytes again. */
   readonly levelled: WeakMap<Texture, () => void>;
   readonly listeners: Set<() => void>;
@@ -69,14 +106,15 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   let state = engines.get(engine);
   if (!state) {
     const created: EngineNearestTextures = {
-      enabled: false, pixelArt: new Set(), picture: false, textures: new Map(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false,
-      waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
+      enabled: false, pixelArt: new Set(), holds: "plain", cutouts: new Map(), cutoutInternals: new FrameSet(), cutoutsMoved: false, switched: false,
+      textures: new Map(), loadedWith: new WeakMap(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false, waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
       stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0, filterSwitches: 0 },
     };
     // A restored context recreates each texture with the mode it was created with.
     engine.onContextRestoredObservable.add(() => {
+      created.cutoutsMoved = true;
       if (!created.enabled && !created.pixelArt.size) return;
-      for (const [texture, own] of created.textures) apply(engine, texture, own, created);
+      applyAll(engine, created);
       queueRebind(engine, created);
     });
     engines.set(engine, created);
@@ -85,9 +123,36 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   return state;
 }
 
-function apply(engine: AbstractEngine, texture: Texture, own: number, state: EngineNearestTextures): void {
+/**
+ * Whether some sampling of `internal` is cut against a cutoff. The filter belongs to the GPU texture, which the cache's
+ * samplings of one image can share, so one marked sampling decides for all of them.
+ */
+function isCutout(state: EngineNearestTextures, internal: InternalTexture): boolean {
+  if (state.cutoutsMoved) {
+    state.cutoutsMoved = false;
+    state.cutoutInternals.clear();
+    for (const texture of state.cutouts.keys()) {
+      const marked = texture.getInternalTexture();
+      if (marked) state.cutoutInternals.add(marked);
+    }
+  }
+  return state.cutoutInternals.has(internal);
+}
+
+/** The filter a nearest-sampled texture with levels takes for what `state` holds. */
+function levelFilter(state: EngineNearestTextures, internal: InternalTexture): number {
+  if (state.holds === "plain") return Constants.TEXTURE_NEAREST_SAMPLINGMODE;
+  return LEVEL_FILTERS[state.holds !== "texture" ? state.holds : isCutout(state, internal) ? "snap" : "blend"];
+}
+
+function applyAll(engine: AbstractEngine, state: EngineNearestTextures): void {
+  for (const [texture, own] of state.textures) apply(engine, texture, own, state);
+}
+
+/** Gives `texture` the sampling the Engine's switches ask for; whether that changed its filter. */
+function apply(engine: AbstractEngine, texture: Texture, own: number, state: EngineNearestTextures): boolean {
   const internal = texture.getInternalTexture();
-  if (!internal) return;
+  if (!internal) return false;
   let mode = state.enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own;
   if (state.pixelArt.size && mode === Constants.TEXTURE_NEAREST_SAMPLINGMODE) {
     // Loaded without mip levels: given here, before the filter that reads them is set. Babylon's own sampling update
@@ -107,9 +172,11 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
         state.levelled.get(texture)?.();
       }
     }
-    if (state.picture && internal.useMipMaps) mode = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
+    if (internal.useMipMaps) mode = levelFilter(state, internal);
   }
-  if (texture.samplingMode !== mode) texture.updateSamplingMode(mode);
+  if (texture.samplingMode === mode) return false;
+  texture.updateSamplingMode(mode);
+  return true;
 }
 
 /** Whether `texture` may be given its levels in this frame's ration; otherwise it waits for a later frame's. */
@@ -183,7 +250,7 @@ export function setNearestTextures(engine: AbstractEngine, enabled: boolean): vo
   const state = stateFor(engine);
   if (state.enabled === enabled) return;
   state.enabled = enabled;
-  for (const [texture, own] of state.textures) apply(engine, texture, own, state);
+  applyAll(engine, state);
   queueRebind(engine, state);
   for (const listener of [...state.listeners]) listener();
 }
@@ -199,30 +266,74 @@ export function setPixelArtTextures(engine: AbstractEngine, view: object, drawn:
   if (drawn) state.pixelArt.add(view); else state.pixelArt.delete(view);
   if (before === state.pixelArt.size > 0) return;
   // No view draws Pixel Art any more: every texture is plain again, and none holds the picture's filter.
-  if (!state.pixelArt.size) state.picture = false;
-  for (const [texture, own] of state.textures) apply(engine, texture, own, state);
+  if (!state.pixelArt.size) state.holds = "plain";
+  applyAll(engine, state);
   queueRebind(engine, state);
 }
 
 /**
- * Gives the nearest-sampled textures that have mip levels the picture's filter (their nearest level) or the plain one,
- * where they do not hold it already: the picture's own passes ask for the first as they begin, and what must draw as
- * without the mode for the second before it draws. Only the filter changes: no level is given here.
+ * Gives the nearest-sampled textures that have mip levels the picture's filter or the plain one, where they do not
+ * hold it already: the picture's own passes ask for the first as they begin, and what must draw as without the mode for
+ * the second before it draws. The picture's is a blend of the two nearest levels, or the nearest level alone for a
+ * texture whose alpha is cut. Only the filter changes: no level is given here.
  */
 export function setPixelArtTextureFilter(engine: AbstractEngine, picture: boolean): void {
   const state = engines.get(engine);
-  if (!state || state.picture === picture) return;
-  state.picture = picture;
+  const holds = picture ? measuredFilter ?? "texture" : "plain";
+  if (!state || state.holds === holds) return;
+  state.holds = holds;
   if (!state.pixelArt.size) return;
-  const mode = picture ? Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST : Constants.TEXTURE_NEAREST_SAMPLINGMODE;
-  let changed = false;
-  for (const [texture, own] of state.textures) {
-    if ((state.enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own) !== Constants.TEXTURE_NEAREST_SAMPLINGMODE) continue;
-    if (texture.samplingMode === mode || !texture.getInternalTexture()?.useMipMaps) continue;
-    texture.updateSamplingMode(mode);
-    changed = true;
-  }
-  if (changed) state.stats.filterSwitches += 1;
+  state.switched = false;
+  state.textures.forEach(switchTexture, state);
+  if (state.switched) state.stats.filterSwitches += 1;
+}
+
+/** One texture of a filter switch, for `Map.forEach` with the state as `this`: neither a closure nor an entry is made. */
+function switchTexture(this: EngineNearestTextures, own: number, texture: Texture): void {
+  if ((this.enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own) !== Constants.TEXTURE_NEAREST_SAMPLINGMODE) return;
+  const internal = texture.getInternalTexture();
+  if (!internal?.useMipMaps) return;
+  const mode = levelFilter(this, internal);
+  if (texture.samplingMode === mode) return;
+  texture.updateSamplingMode(mode);
+  this.switched = true;
+}
+
+/**
+ * Notes that one more user cuts `texture`'s alpha against a cutoff, loaded or not: a Masked Material, or a Sprite or
+ * another 2D surface that discards. Returns the call that takes the note back. While any does, the picture reads the
+ * nearest level alone of the image's GPU texture (see above). A GPU texture that gains its first such user or loses its
+ * last while the picture's filter is held changes at once, whichever sampling of the image is tracked.
+ */
+export function retainCutoutTexture(engine: AbstractEngine, texture: BaseTexture): () => void {
+  const state = stateFor(engine);
+  const count = (by: number) => {
+    const before = state.cutouts.get(texture) ?? 0, after = before + by;
+    if (after > 0) state.cutouts.set(texture, after); else state.cutouts.delete(texture);
+    if ((before > 0) === (after > 0)) return;
+    state.cutoutsMoved = true;
+    const internal = texture.getInternalTexture();
+    if (!internal || state.holds !== "texture") return;
+    let changed = false;
+    for (const [tracked, own] of state.textures)
+      if (tracked.getInternalTexture() === internal && apply(engine, tracked, own, state)) changed = true;
+    if (!changed) return;
+    state.stats.filterSwitches += 1;
+    queueRebind(engine, state);
+  };
+  count(1);
+  let retained = true;
+  return () => {
+    if (!retained) return;
+    retained = false;
+    count(-1);
+  };
+}
+
+/** `lease` of a texture whose alpha its holder cuts against a cutoff: noted until it is released (`retainCutoutTexture`). */
+export function cutoutLease<T extends { readonly resource: BaseTexture; release(): void }>(engine: AbstractEngine, lease: T): T {
+  const forget = retainCutoutTexture(engine, lease.resource);
+  return { ...lease, release: () => { forget(); lease.release(); } };
 }
 
 /** The Scenes a Material texture was acquired for: only those can show one (`sceneSamplesMaterialTextures`). */
@@ -261,6 +372,7 @@ export function observeNearestTextures(engine: AbstractEngine, listener: () => v
  */
 export function resampleMaterialTexture(engine: AbstractEngine, texture: Texture): void {
   const state = engines.get(engine);
+  if (state) state.cutoutsMoved = true;
   const own = state?.textures.get(texture);
   if (state && own !== undefined) apply(engine, texture, own, state);
 }
@@ -274,12 +386,16 @@ export function trackMaterialTexture(engine: AbstractEngine, texture: Texture, r
   const state = stateFor(engine);
   if (state.textures.has(texture)) return;
   const track = () => {
-    if (state.textures.has(texture) || !texture.getInternalTexture()) return;
-    state.textures.set(texture, texture.samplingMode);
+    const internal = texture.getInternalTexture();
+    if (state.textures.has(texture) || !internal) return;
+    const own = state.loadedWith.get(internal) ?? texture.samplingMode;
+    state.loadedWith.set(internal, own);
+    state.textures.set(texture, own);
+    state.cutoutsMoved = true;
     if (levelled) state.levelled.set(texture, levelled);
     texture.onDisposeObservable.addOnce(() => state.textures.delete(texture));
     if (!state.enabled && !state.pixelArt.size) return;
-    apply(engine, texture, texture.samplingMode, state);
+    apply(engine, texture, own, state);
     queueRebind(engine, state);
   };
   if (ready) void ready.then(track, () => {});

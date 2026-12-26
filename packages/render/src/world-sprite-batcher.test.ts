@@ -18,7 +18,8 @@ import { setScene2DLighting } from "./lights-2d";
 import { pickAtCanvas } from "./picking";
 import { createPrimitiveMesh } from "./scene-component-mesh";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
-import { MATERIAL_TEXTURE_SAMPLING, ResourceCache } from "./resource-cache";
+import { acquireMaterialTexture, MATERIAL_TEXTURE_SAMPLING, materialTextureSampling, ResourceCache } from "./resource-cache";
+import { resampleMaterialTexture, setPixelArtTextureFilter, setPixelArtTextures } from "./nearest-textures";
 import { authoredShadowParticipation } from "./shadow-mesh-policy";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import {
@@ -642,6 +643,33 @@ describe("WorldSpriteBatcher", () => {
       for (const material of scene.materials) expect(material.getActiveTextures()).not.toContain(spriteTexture);
     } finally {
       materialLease.release();
+    }
+  });
+
+  it("keeps an image it shares with an opaque Material on one mip level in a Pixel Art picture while a batched sprite lives", async () => {
+    setPixelArtTextures(engine, scene, true);
+    setPixelArtTextureFilter(engine, true);
+    const lease = acquireMaterialTexture(resourceCache, "tex-a", engine, TINY_PNG, materialTextureSampling("nearest"))!;
+    try {
+      await lease.ready;
+      const ground = lease.resource;
+      ground.getInternalTexture()!.generateMipMaps = true;
+      resampleMaterialTexture(engine, ground);
+      expect(ground.samplingMode).toBe(Constants.TEXTURE_NEAREST_NEAREST_MIPLINEAR);
+      for (const slotId of [0, 1]) assignSprite(scene, binding, slotId, "sprite-a");
+      applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }, { slotId: 1, x: 2 }]));
+      findWorldSpriteBatcher(scene)!.flush();
+      expect(isBatchedSpriteRoot(binding.meshes.get(0)!)).toBe(true);
+      expect(ground.samplingMode).toBe(Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST);
+      retirePlaySlot(binding, 0);
+      expect(ground.samplingMode).toBe(Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST);
+      // Leaving its batch for a quad of its own, a sprite cuts the image as before.
+      expect(ejectBatchedSprite(binding.meshes.get(1)!)).toBe(binding.meshes.get(1));
+      expect(ground.samplingMode).toBe(Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST);
+      retirePlaySlot(binding, 1);
+      expect(ground.samplingMode).toBe(Constants.TEXTURE_NEAREST_NEAREST_MIPLINEAR);
+    } finally {
+      lease.release();
     }
   });
 

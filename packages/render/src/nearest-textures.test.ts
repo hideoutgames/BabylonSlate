@@ -6,8 +6,8 @@ import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import {
-  LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, observeNearestTextures, pixelArtTextureLevelStats, setNearestTextures, setPixelArtTextures,
-  setPixelArtTextureFilter, trackMaterialTexture,
+  LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, observeNearestTextures, pixelArtTextureLevelStats, resampleMaterialTexture,
+  retainCutoutTexture, setNearestTextures, setPixelArtLevelFilter, setPixelArtTextures, setPixelArtTextureFilter, trackMaterialTexture,
 } from "./nearest-textures";
 
 const NEAREST = Constants.TEXTURE_NEAREST_SAMPLINGMODE;
@@ -85,7 +85,8 @@ describe("Nearest Texture Filtering", () => {
 });
 
 describe("Pixel Art's nearest-sampled textures", () => {
-  const MIP_NEAREST = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
+  /** What the picture reads: a mix of the two nearest levels, or for a cut-out's texture the nearest alone. */
+  const BLEND = Constants.TEXTURE_NEAREST_NEAREST_MIPLINEAR, SNAP = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
 
   /**
    * The test Engine has no context to generate mip levels in: it is given one that reads no texels back, so every
@@ -98,7 +99,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     return generated;
   }
 
-  it("take their nearest mip level in the own passes of a view that draws Pixel Art, and return to their own sampling after the last one", () => {
+  it("read their mip levels in the own passes of a view that draws Pixel Art, and return to their own sampling after the last one", () => {
     const value = engine();
     const generated = mipLevels(value);
     const scene = new Scene(value);
@@ -113,19 +114,19 @@ describe("Pixel Art's nearest-sampled textures", () => {
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, NEAREST]);
     setPixelArtTextureFilter(value, true);
     // A filtered texture is steady as it is; a nearest one is what shimmers without mip levels.
-    expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, MIP_NEAREST]);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, BLEND]);
     expect(counted).toEqual(["nearest"]);
     // It loaded without mip levels: they exist before the filter that reads them is set, or it would sample black.
     expect(generated).toEqual([{ texture: nearest.getInternalTexture(), filter: NEAREST }]);
     expect(nearest.getInternalTexture()!.useMipMaps).toBe(true);
     // With Nearest Texture Filtering every Material texture samples nearest, so each takes its mip levels.
     setNearestTextures(value, true);
-    expect([linear.samplingMode, nearest.samplingMode]).toEqual([MIP_NEAREST, MIP_NEAREST]);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([BLEND, BLEND]);
     expect(generated.map((entry) => entry.texture)).toEqual([nearest.getInternalTexture(), linear.getInternalTexture()]);
     // Two views draw it: the textures stay until the second stops too.
     setPixelArtTextures(value, other, true);
     setPixelArtTextures(value, view, false);
-    expect(linear.samplingMode).toBe(MIP_NEAREST);
+    expect(linear.samplingMode).toBe(BLEND);
     setPixelArtTextures(value, other, false);
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
     setNearestTextures(value, false);
@@ -134,7 +135,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     setPixelArtTextures(value, view, true);
     expect(nearest.samplingMode).toBe(NEAREST);
     setPixelArtTextureFilter(value, true);
-    expect(nearest.samplingMode).toBe(MIP_NEAREST);
+    expect(nearest.samplingMode).toBe(BLEND);
     expect(generated).toHaveLength(2);
     expect(counted).toEqual(["nearest", "linear"]);
     // What must draw as without the mode (a capture, a Mirror, another view of the Engine) puts the plain filter back
@@ -149,7 +150,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
     setPixelArtTextureFilter(value, true);
     setPixelArtTextureFilter(value, true);
-    expect([linear.samplingMode, nearest.samplingMode]).toEqual([MIP_NEAREST, MIP_NEAREST]);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([BLEND, BLEND]);
     expect(pixelArtTextureLevelStats(value).filterSwitches).toBe(switches + 2);
     setPixelArtTextureFilter(value, false);
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
@@ -158,6 +159,139 @@ describe("Pixel Art's nearest-sampled textures", () => {
     setPixelArtTextures(value, view, false);
     setPixelArtTextureFilter(value, true);
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
+  });
+
+  /** Nearest textures with levels, tracked on an Engine whose picture's passes draw. */
+  function pictured(count: number) {
+    const value = engine();
+    const scene = new Scene(value);
+    const textures = Array.from({ length: count }, () => {
+      const made = texture(scene, NEAREST);
+      made.getInternalTexture()!.generateMipMaps = true;
+      trackMaterialTexture(value, made, undefined);
+      return made;
+    });
+    setPixelArtTextures(value, scene, true);
+    setPixelArtTextureFilter(value, true);
+    return { value, scene, textures, modes: () => textures.map((made) => made.samplingMode), switches: () => pixelArtTextureLevelStats(value).filterSwitches };
+  }
+
+  it("take their nearest level alone while something cuts their alpha, and only in the picture's passes", () => {
+    const { value, textures: [, cutout], modes, switches } = pictured(2);
+    expect([modes(), switches()]).toEqual([[BLEND, BLEND], 1]);
+    // Marked while it holds the picture's filter: that texture alone changes, once, and its draws bind again.
+    const wrapper = MeshBuilder.CreatePlane("plane", {}, value.scenes[0]!).subMeshes[0]!._getDrawWrapper(undefined, true)!;
+    value.onBeginFrameObservable.notifyObservers(value);
+    wrapper._forceRebindOnNextCall = false;
+    const first = retainCutoutTexture(value, cutout!);
+    expect([modes(), switches()]).toEqual([[BLEND, SNAP], 2]);
+    value.onBeginFrameObservable.notifyObservers(value);
+    expect(wrapper._forceRebindOnNextCall).toBe(true);
+    // A second user changes nothing, and the texture keeps its level until both are gone.
+    const second = retainCutoutTexture(value, cutout!);
+    first();
+    first();
+    expect([modes(), switches()]).toEqual([[BLEND, SNAP], 2]);
+    setPixelArtTextureFilter(value, false);
+    expect(modes()).toEqual([NEAREST, NEAREST]);
+    setPixelArtTextureFilter(value, true);
+    expect([modes(), switches()]).toEqual([[BLEND, SNAP], 4]);
+    second();
+    expect([modes(), switches()]).toEqual([[BLEND, BLEND], 5]);
+    // Outside the picture's passes a mark changes no filter: the next ones find it.
+    setPixelArtTextureFilter(value, false);
+    retainCutoutTexture(value, cutout!);
+    expect([modes(), switches()]).toEqual([[NEAREST, NEAREST], 6]);
+    setPixelArtTextureFilter(value, true);
+    expect(modes()).toEqual([BLEND, SNAP]);
+  });
+
+  it("follow a cut-out noted before its texture has loaded, or through another sampling of its image", async () => {
+    const { value, scene, textures: [shared], modes } = pictured(1);
+    const loading = texture(scene, NEAREST);
+    loading.getInternalTexture()!.generateMipMaps = true;
+    let loaded!: () => void;
+    trackMaterialTexture(value, loading, new Promise<void>((resolve) => { loaded = resolve; }));
+    retainCutoutTexture(value, loading);
+    loaded();
+    await Promise.resolve();
+    expect(loading.samplingMode).toBe(SNAP);
+    // Two samplings of one image share its GPU texture, which holds one filter.
+    const other = texture(scene, NEAREST);
+    other._texture = shared!.getInternalTexture();
+    trackMaterialTexture(value, other, undefined);
+    const release = retainCutoutTexture(value, other);
+    expect(modes()).toEqual([SNAP]);
+    setPixelArtTextureFilter(value, false);
+    setPixelArtTextureFilter(value, true);
+    expect(modes()).toEqual([SNAP]);
+    release();
+    expect(modes()).toEqual([BLEND]);
+    // The later sampling returns the texture to the mode it loaded with, not to the one it found.
+    setPixelArtTextures(value, scene, false);
+    expect(modes()).toEqual([NEAREST]);
+  });
+
+  it("change at once when an untracked sampling of their image, as a Sprite's, is cut or no longer is", () => {
+    const { value, scene, modes, textures: [ground], switches } = pictured(2);
+    const sprite = texture(scene, NEAREST);
+    sprite._texture = ground!.getInternalTexture();
+    // The picture's filter is held, and a still view never switches it again.
+    const release = retainCutoutTexture(value, sprite);
+    expect([modes(), switches()]).toEqual([[SNAP, BLEND], 2]);
+    release();
+    expect([modes(), switches()]).toEqual([[BLEND, BLEND], 3]);
+  });
+
+  it("are not looked up as cut-outs again by a filter switch, which a capture costs twice a frame", () => {
+    const { value, scene, textures: [ground, other], modes } = pictured(2);
+    const sprite = texture(scene, NEAREST);
+    sprite._texture = ground!.getInternalTexture();
+    retainCutoutTexture(value, sprite);
+    // Nothing but bringing the list of cut GPU textures up to date asks an untracked sampling for its own.
+    const asked = vi.spyOn(sprite, "getInternalTexture");
+    for (let frame = 0; frame < 3; frame++) {
+      setPixelArtTextureFilter(value, false);
+      setPixelArtTextureFilter(value, true);
+    }
+    expect(modes()).toEqual([SNAP, BLEND]);
+    expect(asked).not.toHaveBeenCalled();
+    retainCutoutTexture(value, other!);
+    expect(modes()).toEqual([SNAP, SNAP]);
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it("come back with the picture's filter after a lost context and a recreated GPU texture", () => {
+    const { value, scene, textures: [ground, cutout], modes } = pictured(2);
+    retainCutoutTexture(value, cutout!);
+    for (const made of [ground!, cutout!]) made.getInternalTexture()!.samplingMode = NEAREST;
+    value.onContextRestoredObservable.notifyObservers(value);
+    expect(modes()).toEqual([BLEND, SNAP]);
+    for (const made of [ground!, cutout!]) {
+      made._texture = texture(scene, NEAREST).getInternalTexture();
+      made.getInternalTexture()!.generateMipMaps = true;
+      resampleMaterialTexture(value, made);
+    }
+    expect(modes()).toEqual([BLEND, SNAP]);
+  });
+
+  it("all take the one level filter a measurement asks for from the picture's next passes, and their own again after it", () => {
+    const { value, textures: [, cutout], modes, switches } = pictured(2);
+    retainCutoutTexture(value, cutout!);
+    const before = switches();
+    try {
+      setPixelArtLevelFilter("blend");
+      setPixelArtTextureFilter(value, true);
+      setPixelArtTextureFilter(value, true);
+      expect([modes(), switches()]).toEqual([[BLEND, BLEND], before + 1]);
+      setPixelArtLevelFilter("snap");
+      setPixelArtTextureFilter(value, true);
+      expect(modes()).toEqual([SNAP, SNAP]);
+    } finally {
+      setPixelArtLevelFilter(null);
+    }
+    setPixelArtTextureFilter(value, true);
+    expect(modes()).toEqual([BLEND, SNAP]);
   });
 
   it("reach a texture that loads while a view draws Pixel Art, and generate no mip levels for a block-compressed one", () => {
@@ -174,7 +308,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     levelled.getInternalTexture()!.generateMipMaps = true;
     for (const tracked of [late, marked, ktx2, levelled]) trackMaterialTexture(value, tracked, undefined);
     // No levels can be generated for compressed texels, and a filter that asks for levels a texture lacks samples black.
-    expect([late.samplingMode, marked.samplingMode, ktx2.samplingMode, levelled.samplingMode]).toEqual([MIP_NEAREST, NEAREST, NEAREST, MIP_NEAREST]);
+    expect([late.samplingMode, marked.samplingMode, ktx2.samplingMode, levelled.samplingMode]).toEqual([BLEND, NEAREST, NEAREST, BLEND]);
     expect(generated.map((entry) => entry.texture)).toEqual([late.getInternalTexture()]);
   });
 
@@ -191,7 +325,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     const counted: number[] = [];
     textures.forEach((tracked, index) => trackMaterialTexture(value, tracked, undefined, () => counted.push(index)));
     trackMaterialTexture(value, float, undefined);
-    const modes = () => textures.map((tracked) => tracked.samplingMode === MIP_NEAREST);
+    const modes = () => textures.map((tracked) => tracked.samplingMode === BLEND);
     setPixelArtTextureFilter(value, true);
     setPixelArtTextures(value, scene, true);
     expect(modes()).toEqual([true, true, false, false, false]);

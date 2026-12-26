@@ -1,4 +1,5 @@
 import { materialTextureBindings, type ResourceLease } from "./resource-cache";
+import { cutoutLease } from "./nearest-textures";
 import type { GlobalParameterValueSource } from "./global-parameter-values";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -425,9 +426,13 @@ export class MaterialLibrary {
     return this.acquirePlan(scene, assetGuid, doc, this.planFor(doc, options?.unlit === true), options);
   }
 
-  private textureBindings(scene: Scene): ReturnType<typeof materialTextureBindings> {
-    return materialTextureBindings(
-      this.options.acquireTexture ? (guid, filter) => this.options.acquireTexture!(guid, scene, filter) : undefined, this.options.textureIdentity);
+  /** The textures of one generation of `plan`. What a Masked one samples, in any domain and pass, cuts at its cutoff. */
+  private textureBindings(scene: Scene, plan: MaterialBuildPlan): ReturnType<typeof materialTextureBindings> {
+    const { acquireTexture, textureIdentity } = this.options;
+    return materialTextureBindings(acquireTexture && ((guid, filter) => {
+      const lease = acquireTexture(guid, scene, filter);
+      return lease && plan.blendMode === "masked" ? cutoutLease(scene.getEngine(), lease) : lease;
+    }), textureIdentity);
   }
 
   private compile(
@@ -458,7 +463,7 @@ export class MaterialLibrary {
       known.users += 1;
       return known;
     }
-    const textures = this.textureBindings(scene);
+    const textures = this.textureBindings(scene, plan);
     const linkErrors: SharedGraph["linkErrors"] = new Set();
     const withdraw = () => { if (graphs.get(key) === graph) graphs.delete(key); };
     let compiled: ReturnType<typeof compileMaterialPlan>;
@@ -549,7 +554,7 @@ export class MaterialLibrary {
       return { ok: false, diagnostics: [...failed.diagnostics] };
     }
 
-    const textures = this.textureBindings(scene);
+    const textures = this.textureBindings(scene, lowered.plan);
     let compiled: ReturnType<typeof compileMaterialPlan>;
     // Any two Materials of one graph shape and values share a GPU program (the compiler names no block after its
     // Material). Instances still compile under their root Material's name: a particle build shares its program only

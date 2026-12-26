@@ -25,6 +25,7 @@ import { syncSceneLighting } from "./scene-lighting";
 import { invalidateShadowReceiverHandoffs } from "./shadow-receiver-handoff";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { acquireMaterialTexture, materialTextureSampling, ResourceCache, type ResourceLease } from "./resource-cache";
+import { setNearestTextures, setPixelArtTextureFilter, setPixelArtTextures } from "./nearest-textures";
 import { setTestTextureBudget } from "./test-support/resource-cache-budget";
 import { applyUserInterfaceFallback } from "./overlay-texture-quad";
 import { isUnlitMaterial } from "./unlit-material";
@@ -1184,6 +1185,82 @@ describe("material library", () => {
     const [pixel, smooth] = [sampled("pixel", nearest), sampled("smooth", linear)];
     expect([pixel.samplingMode, pixel.noMipmap]).toEqual([Texture.NEAREST_SAMPLINGMODE, true]);
     expect(smooth.samplingMode).toBe(Texture.TRILINEAR_SAMPLINGMODE);
+  });
+
+  describe("in a Pixel Art picture", () => {
+    const BLEND = Texture.NEAREST_NEAREST_MIPLINEAR, SNAP = Texture.NEAREST_NEAREST_MIPNEAREST;
+
+    /** A library whose textures all sample nearest and have mip levels, on an Engine whose picture's passes draw. */
+    async function pictureLibrary() {
+      const f = textureLibrary();
+      const engine = f.scene.getEngine();
+      setNearestTextures(engine, true);
+      setPixelArtTextures(engine, f.scene, true);
+      setPixelArtTextureFilter(engine, true);
+      const textures = new Map<string, Texture>();
+      const kept: Array<ResourceLease<Texture>> = [];
+      for (const guid of ["first", "next"]) {
+        f.sources.set(guid, new Uint8Array([guid.length]));
+        const lease = acquireMaterialTexture(f.cache, guid, engine, f.sources.get(guid)!)!;
+        await lease.ready;
+        kept.push(lease);
+        textures.set(guid, lease.resource);
+      }
+      disposers.push(() => { for (const lease of kept) lease.release(); });
+      const document = (blendMode: MaterialDocument["blendMode"], domain: MaterialDocument["domain"] = "surface") => {
+        const doc = { ...textureDocument("first"), domain, blendMode };
+        if (domain === "decal") for (const node of doc.nodes) if (node.type === "output.surface") node.type = "output.decal";
+        return doc;
+      };
+      const acquire = async (guid: string, doc: MaterialDocument, options?: Parameters<MaterialLibrary["acquire"]>[3]) => {
+        const result = f.library.acquire(f.scene, guid, doc, options);
+        if (!result.ok) throw new Error(result.diagnostics[0]?.message);
+        expect(await result.ready).toEqual([]);
+      };
+      return { ...f, document, acquire, filter: (guid = "first") => textures.get(guid)!.samplingMode };
+    }
+
+    it.each([
+      ["surface", "surface", undefined],
+      ["decal", "decal", undefined],
+      ["Scene Layer surface", "surface", { unlit: true }],
+      ["component's own surface", "surface", { instanceKey: "slot|mesh" }],
+    ] as const)("a Masked %s snaps the texture it samples to one level while it lives", async (_name, domain, options) => {
+      const f = await pictureLibrary();
+      expect(f.filter()).toBe(BLEND);
+      await f.acquire("cutout", f.document("masked", domain), options);
+      expect(f.filter()).toBe(SNAP);
+      f.library.release(f.scene, "cutout", options);
+      // A shared graph goes once its last copy's program is released.
+      await vi.waitFor(() => expect(f.filter()).toBe(BLEND));
+    });
+
+    it.each(["opaque", "translucent", "additive", "multiply"] as const)("a Material that blends or covers (%s) reads a mix of two levels", async (blendMode) => {
+      const f = await pictureLibrary();
+      await f.acquire("material", f.document(blendMode));
+      expect(f.filter()).toBe(BLEND);
+    });
+
+    it("a texture that an opaque Material shares with a Masked one snaps until the Masked one is gone or opaque", async () => {
+      const f = await pictureLibrary();
+      await f.acquire("opaque", f.document("opaque"));
+      await f.acquire("cutout", f.document("masked"));
+      expect(f.filter()).toBe(SNAP);
+      await f.acquire("cutout", f.document("opaque"));
+      expect(f.filter()).toBe(BLEND);
+      await f.acquire("cutout", f.document("masked"));
+      expect(f.filter()).toBe(SNAP);
+      f.library.releaseScene(f.scene);
+      expect(f.filter()).toBe(BLEND);
+    });
+
+    it("a Masked Material's Texture Parameter moves the snapping to the texture it now samples", async () => {
+      const f = await pictureLibrary();
+      await f.acquire("cutout", f.document("masked"));
+      expect([f.filter("first"), f.filter("next")]).toEqual([SNAP, BLEND]);
+      expect(f.library.setParameter(f.scene, "cutout", "Albedo", { kind: "texture", textureAssetGuid: "next" })).toBe(true);
+      await vi.waitFor(() => expect([f.filter("first"), f.filter("next")]).toEqual([BLEND, SNAP]));
+    });
   });
 
   it("releases material texture ownership without disposing an independent view's lease", async () => {

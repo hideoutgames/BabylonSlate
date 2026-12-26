@@ -191,9 +191,9 @@ it("gives a Pixel Art view's own passes the picture's texture levels and levels 
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
   expect(graph.taskNames()).toContain("Scene Effects Pixel Art Resolve");
   const other = new FreeCamera("capture", new Vector3(0, 0, -4), scene);
-  const mipNearest = () => hard.samplingMode === Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST ? 1 : 0;
+  const readsLevels = () => hard.samplingMode === Constants.TEXTURE_NEAREST_NEAREST_MIPLINEAR ? 1 : 0;
   const seen: Record<string, number[]> = {};
-  const note = (name: string) => { seen[name] ??= [sceneTextureLodBias(scene), sceneLodDistanceScale(scene, camera), sceneLodDistanceScale(scene, other), mipNearest()]; };
+  const note = (name: string) => { seen[name] ??= [sceneTextureLodBias(scene), sceneLodDistanceScale(scene, camera), sceneLodDistanceScale(scene, other), readsLevels()]; };
   // The Scene's captures and Mirrors draw here: after the view's shadow maps, before its own objects.
   const release = registerSceneAuxiliaryViews(scene, () => note("other views"));
   box.onBeforeRenderObservable.add(() => note("own passes"));
@@ -213,7 +213,7 @@ it("gives a Pixel Art view's own passes the picture's texture levels and levels 
   const switches = () => pixelArtTextureLevelStats(engine).filterSwitches;
   expect(switches()).toBe(1);
   expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
-  expect([mipNearest(), switches()]).toEqual([1, 1]);
+  expect([readsLevels(), switches()]).toEqual([1, 1]);
   // Another view of the Engine draws without the mode: it puts the plain filter back before it draws, and the
   // picture's next frame sets its own again.
   const plain = host(engine);
@@ -221,9 +221,9 @@ it("gives a Pixel Art view's own passes the picture's texture levels and levels 
   const plainGraph = new ForwardSceneFrameGraph(plain.scene);
   expect(await plainGraph.prepare(plain.camera)).toEqual({ path: "frameGraph" });
   expect(plainGraph.render(plain.camera)).toEqual({ path: "frameGraph", drewOutput: true });
-  expect([mipNearest(), switches()]).toEqual([0, 2]);
+  expect([readsLevels(), switches()]).toEqual([0, 2]);
   expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
-  expect([mipNearest(), switches()]).toEqual([1, 3]);
+  expect([readsLevels(), switches()]).toEqual([1, 3]);
   // A Scene Layer of 2D content samples no Material texture and leaves the filter where the world needs it; one
   // whose Materials sample textures draws them as without the mode.
   const layer = host(engine);
@@ -231,10 +231,10 @@ it("gives a Pixel Art view's own passes the picture's texture levels and levels 
   const layerGraph = new ForwardSceneFrameGraph(layer.scene);
   expect(await layerGraph.prepare(layer.camera)).toEqual({ path: "frameGraph" });
   expect(layerGraph.render(layer.camera)).toEqual({ path: "frameGraph", drewOutput: true });
-  expect([mipNearest(), switches()]).toEqual([1, 3]);
+  expect([readsLevels(), switches()]).toEqual([1, 3]);
   noteSceneMaterialTextures(layer.scene);
   expect(layerGraph.render(layer.camera)).toEqual({ path: "frameGraph", drewOutput: true });
-  expect([mipNearest(), switches()]).toEqual([0, 4]);
+  expect([readsLevels(), switches()]).toEqual([0, 4]);
   setPixelArtTextures(engine, scene, false);
   layerGraph.dispose();
   plainGraph.dispose();

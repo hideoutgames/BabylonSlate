@@ -3,10 +3,12 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { Material } from "@babylonjs/core/Materials/material";
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { SpriteAnimationPayload, SpritePayload, TilemapPayload, TilesetPayload, ModelPayload, RetargetAnimationLoad, AreaEmissionPixels } from "@haptic/assets";
+import { retainCutoutTexture } from "./nearest-textures";
 import { ALBEDO_2D_TEXTURE_SAMPLING, type TextureResources, type ResourceLease } from "./resource-cache";
 import { isSpriteQuad } from "./sprite-quad";
 import { applyMaterialBounds } from "./material-bounds";
@@ -320,6 +322,8 @@ interface AlbedoBinding {
   /** Smooth alpha animation must not discard pixels below the cutout threshold. */
   alwaysBlend?: boolean;
   lease?: ResourceLease<Texture | CubeTexture>;
+  /** The leased texture noted as a cut-out, and the call that takes the note back (`noteAlbedoCutout`). */
+  cutout?: { texture: Texture | CubeTexture; release: () => void };
   source?: Uint8Array | Blob;
   guid?: string;
   identity?: string;
@@ -422,6 +426,18 @@ function albedoUnlitBinding(texture: Texture | CubeTexture | null, alwaysBlend: 
   };
 }
 
+/**
+ * Keeps the note that `binding` cuts its texture's alpha (`retainCutoutTexture`) in step with its lease and its values:
+ * none for a surface that always blends. Called before a lease it moved off is released.
+ */
+function noteAlbedoCutout(binding: AlbedoBinding, engine: AbstractEngine): void {
+  const texture = binding.unlit.cutoff > 0 ? binding.lease?.resource : undefined;
+  if (binding.cutout?.texture === texture) return;
+  const previous = binding.cutout;
+  binding.cutout = texture && { texture, release: retainCutoutTexture(engine, texture) };
+  previous?.release();
+}
+
 /** Weight changes preserve owned cutouts while opting fractional weights into blending. */
 export function applySpriteVisibility(mesh: AbstractMesh, visibility: number): void {
   // Asked every animation tick: an unchanged weight writes nothing.
@@ -470,7 +486,10 @@ export function applyAlbedoTexture(
     albedoBindings.set(mesh, binding);
     mesh.onDisposeObservable.addOnce(() => {
       binding!.pending?.release();
-      binding!.lease?.release();
+      const held = binding!.lease;
+      binding!.lease = undefined;
+      noteAlbedoCutout(binding!, scene.getEngine());
+      held?.release();
       albedoBindings.delete(mesh);
     });
   }
@@ -486,13 +505,17 @@ export function applyAlbedoTexture(
   const rebind = (texture: Texture | CubeTexture | null) => {
     binding!.unlit = albedoUnlitBinding(texture, binding!.alwaysBlend);
     if (binding!.material && mesh.material === binding!.material) binding!.material = setUnlitMaterial(mesh, drawnAlbedoKey(mesh, binding!), binding!.unlit);
+    noteAlbedoCutout(binding!, scene.getEngine());
   };
   if (binding.unlit.blend !== binding.alwaysBlend) rebind(binding.unlit.texture as Texture | CubeTexture | null);
   if (!textureGuid) {
     binding.pending?.release(); binding.pending = undefined;
     binding.preparation = undefined;
-    binding.lease?.release(); binding.lease = undefined;
+    const held = binding.lease;
+    binding.lease = undefined;
     if (binding.material) rebind(null);
+    noteAlbedoCutout(binding, scene.getEngine());
+    held?.release();
     binding.source = undefined; binding.guid = undefined; binding.identity = undefined; binding.failed = undefined;
     return;
   }
@@ -531,6 +554,7 @@ export function applyAlbedoTexture(
     binding.material = publishToMesh ? drawAlbedo(mesh, binding) : unlitMaterial(scene, drawnAlbedoKey(mesh, binding));
     const previous = binding.lease;
     binding.lease = next; binding.pending = undefined;
+    noteAlbedoCutout(binding, scene.getEngine());
     previous?.release();
   };
   const failed = (error: unknown) => {
@@ -539,6 +563,7 @@ export function applyAlbedoTexture(
     if (binding.lease === next) {
       binding.lease = undefined;
       if (binding.material) rebind(null);
+      noteAlbedoCutout(binding, scene.getEngine());
     }
     binding.failed = `${textureGuid}:${identity}`;
     next.release();
