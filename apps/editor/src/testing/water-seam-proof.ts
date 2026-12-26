@@ -108,7 +108,7 @@ const JUNCTIONS: Record<"sea" | "river", readonly View[]> = {
   river: [
     // The River's end inside the Lake, from straight above and across the water.
     { position: [4.6, 8.5, 13.5], target: [4.7, 0.5, 13.6], degrees: 30 },
-    { position: [3, 4, 9.6], target: [5.5, 0.5, 14], degrees: 35 },
+    { position: [3.6, 4, 10.6], target: [5.2, 0.5, 13.6], degrees: 30 },
     { position: [8.5, 3, 15], target: [4.5, 0.5, 13.5], degrees: 30 },
   ],
 };

@@ -44,6 +44,7 @@ Water draws before other translucent surfaces. The viewport grid (**Show Grid**)
 Water bodies closer than **Project Settings > Rendering > Water > Water Blend Distance** merge into one surface, for example where a river meets a lake. This affects rendering and water queries. Set it to 0 to turn blending off.
 
 - Where bodies meet, the shoreline rounds the corner between them, and gaps narrower than half the distance fill with water.
+- Bodies with different waves blend them too: the waves of the wider water (the sea around an Ocean, an Ocean around a Lake) run on over the border, and the smaller body's own take over a few metres inside it. The surface itself lies lower and calmer along the border, over about the distance, and floating objects ride what is drawn. Where a body meets several others with different waves, it takes those of one; the water flattens toward the rest.
 - Bodies with different Water assets fade from one color to the other over about twice the distance. A body can fade toward up to three differently colored neighbours, each where it meets that neighbour.
 - Custom Material water fades the same way through [Water Colors](../scripting/material/water-colors.md).
 

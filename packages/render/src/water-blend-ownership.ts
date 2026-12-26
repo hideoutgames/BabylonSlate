@@ -13,7 +13,8 @@
  * other surface keeps the per-vertex margin.
  *
  * Two meshes put the same pixel at slightly different points, so near the seam (`OWNERSHIP_SEAM`) both take the point
- * where the pixel's ray meets the rest height they share, which is the same for both: one of them draws the pixel. The participants are packed in the index's order whichever surface draws, so both also add up
+ * where the pixel's ray, from the view alone, meets the rest height they share: the same point for both, so exactly one of
+ * them draws the pixel. The participants are packed in the index's order whichever surface draws, so both also add up
  * the same numbers.
  */
 import { UNITS_PER_METRE, waterBlendVerticalTolerance, waterRiverCentreline, type PreparedWaterBlendBody, type WaterBlendIndex } from "@haptic/core";
@@ -25,26 +26,30 @@ export const WATER_OWNERSHIP_PARTICIPANTS = 4;
 export const WATER_OWNERSHIP_RIVERS = 2;
 export const WATER_OWNERSHIP_RIVER_POINTS = 8;
 /** First vector of the participants (three each) and of the rivers' points in the uniform. */
-export const OWNERSHIP_BODIES = 2;
+export const OWNERSHIP_BODIES = 6;
 export const OWNERSHIP_POINTS = OWNERSHIP_BODIES + 3 * WATER_OWNERSHIP_PARTICIPANTS;
 const WATER_OWNERSHIP_VECTORS = OWNERSHIP_POINTS + WATER_OWNERSHIP_RIVERS * WATER_OWNERSHIP_RIVER_POINTS;
 /**
  * The ownership inputs, an array of vec4: 0 (half the Blend Distance, the vertical tolerance, participants, the surface's
- * own slot); 1 (the eye, or an orthographic view's direction, and 1 for such a view), written per draw; per participant k
+ * own slot); 1 to 5 the view's rays, written per draw (`writeOwnershipView`): the eye and 1 for an orthographic view, its
+ * right, up and forward directions, the first two per unit of its screen and with that screen's offset, and the viewport
+ * (its corner in pixels, 2 / its size); per participant k
  * from `OWNERSHIP_BODIES` + 3k, A (world X, Z; scale X, Z; a river: the middle and half size of the box its points matter
  * in), B (cosine and sine of its turn, blend class, 0) and C (footprint: 0 open water, 1 box, 2 ellipse; half width; half
  * length; rest height; a river: 3, its first and last point, 0); then the rivers' points (X, Z, half width, rest height).
  */
 export const WATER_OWNERSHIP_UNIFORM = "hapticWaterOwn";
 export const WATER_OWNERSHIP_DECLARATION = `uniform vec4 ${WATER_OWNERSHIP_UNIFORM}[${WATER_OWNERSHIP_VECTORS}];`;
-/** Margin (share less the strongest other's) within which a pixel takes the shared point: about a twelfth of the Blend Distance. */
+/** Margin (share less the strongest other's) up to which a pixel takes the shared point: about a twelfth of the Blend Distance. */
 export const OWNERSHIP_SEAM = 0.25;
 
 /**
- * Pixels both surfaces keep past the shared seam: the two rays come from interpolated positions, so they part by a few
- * thousandths of a pixel, which without it now and then leaves a pixel to neither.
+ * A pixel that spans this share of half the Blend Distance on the water (1 m of 4) is far off or skims it: there the two
+ * grids' waves can lie farther apart than the seam is wide, so both surfaces keep it.
  */
-const OWNERSHIP_ROUNDING = 0.01;
+const OWNERSHIP_FAR_PIXEL = 0.25;
+/** Pixels both surfaces keep past the shared seam, for programs that round it differently. */
+const OWNERSHIP_ROUNDING = 0.0005;
 
 const footprintCode = (kind: string) => kind === "global" ? 0 : kind === "ocean" ? 1 : kind === "river" ? 3 : 2;
 /** GLSL's smoothstep on the CPU: 0 at or below `edge0`, 1 at or above `edge1`, a cubic ease between. */
@@ -122,6 +127,25 @@ function riverPoints(index: WaterBlendIndex, self: number, data: Float32Array, a
   return kept.length;
 }
 
+/**
+ * Writes the view's rays into `data`: from the view matrix `view` and projection `projection` a pass draws with, the part
+ * of its target it draws to (`viewport`: corner and size, as fractions) and that target's `width` and `height` in pixels.
+ */
+export function writeOwnershipView(
+  data: Float32Array, view: ArrayLike<number>, projection: ArrayLike<number>, viewport: { x: number; y: number; width: number; height: number },
+  width: number, height: number,
+): void {
+  const ortho = projection[15] === 1, across = 1 / projection[0]!, along = 1 / projection[5]!;
+  for (let axis = 0; axis < 3; axis++) {
+    const right = view[axis * 4]!, up = view[axis * 4 + 1]!, forward = view[axis * 4 + 2]!;
+    data[4 + axis] = -(view[12]! * right + view[13]! * up + view[14]! * forward);
+    data[8 + axis] = right * across; data[12 + axis] = up * along; data[16 + axis] = forward;
+  }
+  data[7] = ortho ? 1 : 0; data[11] = projection[ortho ? 12 : 8]!; data[15] = projection[ortho ? 13 : 9]!; data[19] = 0;
+  data[20] = viewport.x * width; data[21] = viewport.y * height;
+  data[22] = 2 / Math.max(1, viewport.width * width); data[23] = 2 / Math.max(1, viewport.height * height);
+}
+
 const participants: number[] = [];
 
 /**
@@ -177,8 +201,8 @@ export function blendOwnership(index: WaterBlendIndex, self: number, out: Float3
  * The cut's ownership functions. `swOwnership(p)` gives, at world X/Z `p`, the margin own share − the strongest other's (−1
  * where nobody has water) and the rest height halfway between the two. `swOwned(at)` is what the cut keeps of the pixel at
  * world point `at` (negative: another surface draws it): the margin there, or near the seam the margin where the
- * pixel's ray meets that shared height. A ray that meets it far away (one skimming the surface) keeps a pixel past the
- * seam instead.
+ * pixel's ray meets that shared height. A ray that meets it far from the point, or a pixel too wide for the seam
+ * (`OWNERSHIP_FAR_PIXEL`), keeps a pixel past the seam instead.
  */
 export function ownershipSource(): string {
   const own = WATER_OWNERSHIP_UNIFORM, n = WATER_OWNERSHIP_PARTICIPANTS;
@@ -246,12 +270,17 @@ vec2 swOwnership(vec2 p) {
 float swOwned(vec3 at) {
   vec2 here = swOwnership(at.xz);
   float pixel = fwidth(here.x);
-  if (abs(here.x) >= pixel + ${OWNERSHIP_SEAM.toFixed(6)}) { return here.x; }
-  vec4 eye = ${own}[1];
-  vec3 ray = eye.w > 0.5 ? eye.xyz : at - eye.xyz;
-  vec2 along = ray.xz * ((here.y - at.y) / (abs(ray.y) > 0.000001 ? ray.y : 0.000001));
-  if (dot(along, along) > ${own}[0].x * ${own}[0].x) { return here.x + pixel; }
-  return swOwnership(at.xz + along).x + pixel * ${OWNERSHIP_ROUNDING.toFixed(6)};
+  vec2 wide = fwidth(at.xz);
+  // Wider past the seam than before it, so a surface takes every pixel its neighbour gives up.
+  if (here.x >= pixel + ${OWNERSHIP_SEAM.toFixed(6)} || here.x <= -2.0 * (pixel + ${OWNERSHIP_SEAM.toFixed(6)})) { return here.x; }
+  vec2 screen = (gl_FragCoord.xy - ${own}[5].xy) * ${own}[5].zw - vec2(1.0 + ${own}[2].w, 1.0 + ${own}[3].w);
+  vec3 side = ${own}[2].xyz * screen.x + ${own}[3].xyz * screen.y;
+  vec3 from = ${own}[1].xyz + side * ${own}[1].w;
+  vec3 ray = ${own}[4].xyz + side * (1.0 - ${own}[1].w);
+  vec2 meet = from.xz + ray.xz * ((here.y - from.y) / (abs(ray.y) > 0.000001 ? ray.y : 0.000001));
+  vec2 off = meet - at.xz;
+  if (!(dot(off, off) < ${own}[0].x * ${own}[0].x) || max(wide.x, wide.y) > ${own}[0].x * ${OWNERSHIP_FAR_PIXEL.toFixed(6)}) { return here.x + pixel; }
+  return swOwnership(meet).x + pixel * ${OWNERSHIP_ROUNDING.toFixed(6)};
 }
 `;
 }

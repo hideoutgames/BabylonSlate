@@ -107,7 +107,12 @@ export function updateSceneWater(scene: Scene, early = false, settle = false): v
     else surface.contacts?.update(now);
     // Visible water a spectrum displaces asks for it (it is already known to be drawn or in view); the simulations run
     // once below, after every request.
-    if (surface.waves) requestWaterFft(scene, surface.mesh, surface.water, surface.mesh.isVisible && surface.mesh.visibility > 0);
+    // So do the waves a neighbour's water runs on with, wherever that neighbour is.
+    if (surface.waves) {
+      const visible = surface.mesh.isVisible && surface.mesh.visibility > 0;
+      requestWaterFft(scene, surface.mesh, surface.water, visible);
+      if (surface.waves.host) requestWaterFft(scene, surface.mesh, surface.waves.host.water, visible);
+    }
   }
   updateSceneWaterFft(scene, time);
 }

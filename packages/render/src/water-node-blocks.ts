@@ -43,7 +43,7 @@ import { isSpatialGeometryPass } from "./spatial-geometry-passes";
 import { isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { WATER_SCENE_COPY_SKY_DEPTH, isMainWaterPass, waterSceneCopyForPass } from "./water-scene-copy";
 import {
-  ownershipSource, VERTEX_SEAM_OVERLAP, WATER_OWNERSHIP_DECLARATION, WATER_OWNERSHIP_DEFINE, WATER_OWNERSHIP_UNIFORM,
+  ownershipSource, VERTEX_SEAM_OVERLAP, WATER_OWNERSHIP_DECLARATION, WATER_OWNERSHIP_DEFINE, WATER_OWNERSHIP_UNIFORM, writeOwnershipView,
 } from "./water-blend-ownership";
 import {
   declareWaterAttributes, emitWaterSurfaceVaryings, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DATA_VARYING, WATER_DEPTH_PRE_PASS_DEFINE,
@@ -1049,7 +1049,7 @@ RegisterClass("BABYLON.WaterColorsBlock", WaterColorsBlock);
 
 /** A blending surface's ownership margin in world units (`hapticWaterBlend.z`), for the cut. */
 const CUT_MARGIN_VARYING = "vHapticWaterNodeMargin";
-const ownershipEye = new Vector3();
+const FULL_VIEWPORT = { x: 0, y: 0, width: 1, height: 1 };
 const cutRemovals = new WeakMap<AbstractMesh, { frame: number; render: number; selected: WaterRemovalCandidate[]; gaps: Float64Array; bounds: Float64Array }>();
 /** The removal volumes `mesh` cuts this render (`selectWaterRemovals`) and the box around them, chosen at its first draw of the render. */
 function meshRemovals(scene: Scene, mesh: AbstractMesh): { readonly selected: readonly WaterRemovalCandidate[]; readonly bounds: Float64Array } {
@@ -1102,12 +1102,9 @@ export class WaterCutBlock extends WaterNodeBlock {
     bindSurface(effect, scene, mesh);
     const ownership = meshWaterNodeSurface(mesh)?.ownership;
     if (ownership) {
-      // The view's rays: from the eye, or all along an orthographic view's direction.
-      const camera = scene.activeCamera, ortho = camera?.mode === Camera.ORTHOGRAPHIC_CAMERA;
-      if (ortho) camera!.getDirectionToRef(Vector3.LeftHandedForwardReadOnly, ownershipEye);
-      else ownershipEye.copyFrom(camera?.globalPosition ?? Vector3.ZeroReadOnly);
-      ownershipEye.toArray(ownership, 4);
-      ownership[7] = ortho ? 1 : 0;
+      const engine = scene.getEngine();
+      writeOwnershipView(ownership, scene.getViewMatrix().m, scene.getProjectionMatrix().m, engine.currentViewport ?? FULL_VIEWPORT,
+        engine.getRenderWidth(), engine.getRenderHeight());
       effect.setFloatArray4(WATER_OWNERSHIP_UNIFORM, ownership);
     }
     for (let i = 0; i < 2; i++) effect.setFloat4(WATER_REMOVAL_BOUNDS_UNIFORMS[i]!, bounds[i * 3]!, bounds[i * 3 + 1]!, bounds[i * 3 + 2]!, 0);
