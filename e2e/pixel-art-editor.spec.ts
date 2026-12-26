@@ -1,9 +1,15 @@
-import { expect, test, type Locator } from "@playwright/test";
-import { createActor, createDefaultScene, createMeshComponent } from "../packages/core/src/index.ts";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  createActor, createDefaultScene, createMeshComponent, MAIN_SCENE_FILE, normalizePixelArtSettings, PROJECT_FILE, type ProjectDocument,
+  type SerializedGraph,
+} from "../packages/core/src/index.ts";
+import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
-import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
+import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
 
 /**
  * What a canvas shows, held against a Pixel Art grid of `rows` game pixels down it: the game pixel's size, how many
@@ -107,5 +113,124 @@ test("a Scene's Pixel Art shows in the Scene viewport, in Play and in a Preview 
   await testInfo.attach("preview-build-pixel-art", { body: JSON.stringify(built), contentType: "application/json" });
   expect(built.pixel).toBeGreaterThan(1);
   expect(built.mixed).toBeLessThanOrEqual(built.blocks * 0.02);
+  expect(errors).toEqual([]);
+});
+
+/**
+ * A project whose design size is 1280 x 720 with Black Bars and Upscaling Smooth, without Pixel Art but with its
+ * Picture Height at 240 (three output pixels a game pixel, which 1280 is no multiple of), and two console commands,
+ * each a Class Graph that sets Pixel Art Enabled, as a game's own settings menu does.
+ */
+async function switchingProject() {
+  const files = await minimalProjectFiles();
+  const versions = createDefaultMigrationRegistry();
+  const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!)) as ProjectDocument;
+  project.settings.render = {
+    ...project.settings.render, customResolution: true, width: 1280, height: 720, blackBars: true, upscaling: "smooth",
+    pixelArt: normalizePixelArtSettings({ enabled: false, height: 240 }),
+  };
+  files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
+  const command = (commandName: string, enabled: boolean): SerializedGraph => ({
+    nodes: [
+      { id: "run", type: "flow.event.commandRun", data: { commandName }, position: { x: 0, y: 0 } },
+      { id: "set", type: "scalability.setPixelArtEnabled", data: { "default:enabled": enabled }, position: { x: 300, y: 0 } },
+    ],
+    edges: [{ id: "run-set", source: "run", sourceHandle: "execOut", target: "set", targetHandle: "execIn" }],
+  });
+  const classes: Array<[string, string, SerializedGraph]> = [
+    ["PixelArtOn", "DebugCommand", command("px_on", true)],
+    ["PixelArtOff", "DebugCommand", command("px_off", false)],
+    // An Actor of the Scene that refers to both, so Play loads them.
+    ["PixelSwitch", "Actor", {
+      nodes: [{ id: "begin", type: "flow.event.beginPlay", data: {}, position: { x: 0, y: 0 } }], edges: [], components: [],
+      members: ["PixelArtOn", "PixelArtOff"].map((name) => ({ id: name, kind: "variable", name, typeId: "class", typeClassId: "DebugCommand", defaultValue: name })),
+    } as SerializedGraph],
+  ];
+  for (const [index, [name, parentClass, graph]] of classes.entries()) {
+    files.set(`assets/${name}.class.hasset`, await encodeAssetDocument({
+      guid: `30000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`, type: "Class", name, version: versions.currentVersion("Class"),
+      payload: graph as unknown as Record<string, unknown>,
+    }, { parentClass }));
+  }
+  const scene = createDefaultScene();
+  scene.settings.environmentColor = [0.1, 0.15, 0.3];
+  scene.settings.environmentSource = "none";
+  scene.actors = [
+    ...scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId),
+    createActor("ball", "Ball", {
+      transform: { position: [-150, 0, 0], rotation: [0, 0, 0, 1], scale: [2.5, 2.5, 2.5] },
+      components: [createMeshComponent("ball-mesh", "sphere")],
+    }),
+    createActor("crate", "Crate", {
+      transform: { position: [150, 0, 0], rotation: [0, 0.38, 0, 0.92], scale: [2, 2, 2] },
+      components: [createMeshComponent("crate-mesh", "box")],
+    }),
+    createActor("fill", "Fill", {
+      components: [{ id: "fill-light", classId: "HemisphericFillLightComponent", properties: { color: [1, 1, 1], groundColor: [0.15, 0.15, 0.2], intensity: 1 } }],
+    }),
+    createActor("switch", "Switch", { classId: "PixelSwitch" }),
+  ];
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
+    guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"),
+    payload: scene as unknown as Record<string, unknown>,
+  }));
+  return files;
+}
+
+type Repeats = { repeated: number; holding: boolean; ended: string | null };
+const repeats = (page: Page) => page.evaluate(() => {
+  const host = globalThis as unknown as { __hapticPlayTest: { rendering(): { presentation: { drawn: number }; repeatedFrames: Repeats } } };
+  const { presentation, repeatedFrames } = host.__hapticPlayTest.rendering();
+  return { drawn: presentation.drawn, ...repeatedFrames };
+});
+/** WebGL draws and clears the page makes over `ms`. */
+const submitted = (page: Page, ms: number) => page.evaluate(async (duration) => {
+  const proto = WebGL2RenderingContext.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const names = ["clear", "drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "blitFramebuffer", "bufferSubData"];
+  const originals = names.map((name) => proto[name]!);
+  let calls = 0;
+  names.forEach((name, index) => { proto[name] = function (this: unknown, ...args: unknown[]) { calls += 1; return originals[index]!.apply(this, args); }; });
+  await new Promise((resolve) => setTimeout(resolve, duration));
+  names.forEach((name, index) => { proto[name] = originals[index]!; });
+  return calls;
+}, ms);
+
+test("a script turns Pixel Art on and off in the middle of Play: Black Bars fit its picture with hard pixels, and a game at rest holds its frames", async ({ page }, testInfo) => {
+  test.setTimeout(420_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && /shader|ERROR: 0:|VALIDATE_STATUS|GL_INVALID/i.test(message.text())) errors.push(message.text());
+  });
+  await openMinimalTestProject(page, await switchingProject());
+  await openMainScene(page);
+  await clickPlayAndWaitForOverlay(page);
+  await waitForPlayLoaded(page);
+  const play = page.getByTestId("play-canvas");
+  const fitting = () => play.evaluate((node: HTMLCanvasElement) => ({ width: node.width, height: node.height, fit: getComputedStyle(node).imageRendering }));
+  // Without the mode the locked design size is fitted smoothly, and shaded and slanting edges cross the grid's blocks.
+  await expect.poll(async () => (await picture(play, 240)).mixed, { timeout: 60_000 }).toBeGreaterThan(200);
+  const plain = await picture(play, 240);
+  expect(await fitting()).toEqual({ width: 1280, height: 720, fit: "auto" });
+  // The game's script turns the mode on: the same canvas shows game pixels, three of its own a side, fitted hard.
+  await runConsoleCommand(page, "px_on");
+  await expect.poll(async () => (await picture(play, 240)).mixed, { timeout: 60_000 }).toBeLessThanOrEqual(plain.blocks * 0.02);
+  const shown = await picture(play, 240);
+  await play.screenshot({ path: testInfo.outputPath("play-switched-on.png") });
+  await testInfo.attach("play-switched-on", { body: JSON.stringify({ plain, shown }), contentType: "application/json" });
+  expect(shown.pixel).toBe(3);
+  expect(await fitting()).toEqual({ width: 1280, height: 720, fit: "pixelated" });
+  // 1280 is no multiple of 3: the picture reaches past the output and the camera's projection is widened for it every
+  // frame. A game at rest still repeats its frames, so none is submitted.
+  await expect.poll(async () => (await repeats(page)).holding, { timeout: 120_000, intervals: [250] }).toBe(true);
+  const before = await repeats(page);
+  expect(await submitted(page, 1500)).toBe(0);
+  const after = await repeats(page);
+  expect(after.drawn).toBeGreaterThan(before.drawn + 5);
+  expect(after.repeated - before.repeated).toBe(after.drawn - before.drawn);
+  // And off again: the world's own size, fitted as the project says.
+  await runConsoleCommand(page, "px_off");
+  await expect.poll(async () => (await picture(play, 240)).mixed, { timeout: 60_000 }).toBeGreaterThan(200);
+  expect(await fitting()).toEqual({ width: 1280, height: 720, fit: "auto" });
   expect(errors).toEqual([]);
 });

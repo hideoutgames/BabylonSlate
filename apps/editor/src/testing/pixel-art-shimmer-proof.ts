@@ -16,15 +16,20 @@ import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
+import { packRawRgbaTexture } from "@haptic/assets";
 import { normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings, pixelArtGrid, type PixelArtSettings, type RenderMode } from "@haptic/core";
 import {
   acquireMaterialTexture, applyAuthoredLightProperties, MaterialLibrary, materialTextureSampling, resourceCacheForEngine, setSceneRenderSettings,
   SharedOutlineOwner, type PixelArtResolveMode,
 } from "@haptic/render";
-import { setPixelArtResolveTuning, setPixelArtTextures, type PixelArtResolveTuning } from "@haptic/render/editor-proofs";
+import {
+  LEVEL_TEXELS_A_FRAME, pixelArtTextureLevelStats, setPixelArtResolveTuning, setPixelArtTextures, type PixelArtResolveTuning,
+} from "@haptic/render/editor-proofs";
 import { managedRenderReservations } from "@haptic/render/managed-render-resources";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { allowSceneScreenShadows, setScenePixelArtResolveMode } from "@haptic/render/render-settings";
@@ -75,6 +80,8 @@ interface Stage {
   graph: ForwardSceneFrameGraph;
   canvas: HTMLCanvasElement;
   outlined: Mesh[];
+  /** Draws one frame of the current view. */
+  draw(): Promise<void>;
   /** Draws one frame of the current view and returns the backbuffer, bottom row first. */
   frame(): Promise<Uint8Array>;
   /** Applies a look: Pixel Art off, or on with a way of choosing, at a height and sample count. */
@@ -88,7 +95,7 @@ const NEAR = { position: new Vector3(0, 170, -600), target: new Vector3(0, 100, 
 /** High over the ground, looking to the horizon: the fence and the wall are a few game pixels tall. */
 const FAR = { position: new Vector3(120, 420, -3200), target: new Vector3(0, 60, 900) };
 
-async function stage(width: number, height: number, filter: "nearest" | "linear"): Promise<Stage> {
+async function stage(width: number, height: number, filter: "nearest" | "linear", options: { thin?: boolean } = {}): Promise<Stage> {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -190,6 +197,22 @@ async function stage(width: number, height: number, filter: "nearest" | "linear"
     card.material = cards;
     outlined.push(card);
   }
+  if (options.thin) {
+    // Rods and wires 2 cm thick: about half a game pixel where a picture 240 rows tall shows them.
+    const iron = await plain("iron", [0.1, 0.09, 0.1]);
+    for (let index = 0; index < 12; index++) {
+      const rod = MeshBuilder.CreateBox(`rod ${index}`, { width: 2, height: 170, depth: 2 }, scene);
+      rod.position.set(-150 + index * 50, 85, 560);
+      rod.material = iron;
+      outlined.push(rod);
+    }
+    for (const [name, y] of [["upper", 160], ["lower", 95]] as const) {
+      const wire = MeshBuilder.CreateBox(`wire ${name}`, { width: 552, height: 2, depth: 2 }, scene);
+      wire.position.set(125, y, 560);
+      wire.material = iron;
+      outlined.push(wire);
+    }
+  }
   const ball = MeshBuilder.CreateSphere("ball", { diameter: 150, segments: 24 }, scene);
   ball.position.set(-40, 75, 180);
   ball.material = await plain("ball", [0.85, 0.55, 0.2]);
@@ -198,7 +221,7 @@ async function stage(width: number, height: number, filter: "nearest" | "linear"
   applyAuthoredLightProperties(sun, { color: [1, 0.96, 0.9], intensity: 3, castShadows: false, range: 4000, outerAngle: 70, innerAngle: 40 });
 
   const graph = new ForwardSceneFrameGraph(scene, {});
-  const frame = async () => {
+  const draw = async () => {
     for (let attempt = 0; ; attempt++) {
       if (attempt > 600) throw new Error("The view did not present");
       await graph.prepare(camera);
@@ -208,13 +231,16 @@ async function stage(width: number, height: number, filter: "nearest" | "linear"
       if (rendered) break;
       await new Promise<void>((resolve) => setTimeout(resolve, 8));
     }
+  };
+  const frame = async () => {
+    await draw();
     const read = await engine.readPixels(0, 0, engine.getRenderWidth(), engine.getRenderHeight());
     return new Uint8Array(read.buffer, read.byteOffset, read.byteLength);
   };
   const view = SharedOutlineOwner.forScene(scene).createView("proof");
   const detachOutlines = graph.attachSharedOutline(view, () => {});
   return {
-    engine, scene, camera, graph, canvas, outlined, frame,
+    engine, scene, camera, graph, canvas, outlined, draw, frame,
     look(look, options = {}) {
       samples = options.samples ?? samples;
       rows = options.height ?? rows;
@@ -228,6 +254,7 @@ async function stage(width: number, height: number, filter: "nearest" | "linear"
       const global = pixelArt.enabled && pixelArt.outlinesEnabled;
       view.replaceContributions(global ? new Map([["global", {
         kind: "global" as const, color: pixelArt.outlineColor, width: pixelArt.outlineWidth, surfaceTint: pixelArt.outlineSurfaceTint, throughMeshes: false,
+        distanceFade: pixelArt.outlineDistanceFadeEnabled ? { start: pixelArt.outlineFadeStart, end: pixelArt.outlineFadeEnd } : undefined,
         targets: outlined.map((mesh) => ({ key: mesh.name, meshes: [mesh] })),
       }]]) : new Map(), global ? scene.meshes : []);
     },
@@ -411,8 +438,9 @@ export async function runPixelArtColors(request: { samples: number; filter: "nea
  * output pixels of picture. Five white spheres stand where the game's own projection, as it reads it between frames,
  * puts them, through a perspective lens or an orthographic one: the centre and near each corner. Returns, for each, how far the middle of the sphere the picture shows
  * lies from the middle of the sphere the same view shows without Pixel Art, in output pixels (`errors`), and how far
- * that one lies from where the projection aimed it (`plainErrors`); and whether the picture's first game pixel fills
- * the output's top left corner whole.
+ * that one lies from where the projection aimed it (`plainErrors`); whether the picture's first game pixel fills
+ * the output's top left corner whole; and how much of the output's last column and last row a shape that lies wholly
+ * in the picture's cut-off column and row covers, without Pixel Art and with it (`lastColumn`, `lastRow`).
  */
 export async function runPixelArtPlacement(request: { orthographic?: boolean } = {}) {
   const width = 641, height = 361, rows = 48;
@@ -463,6 +491,49 @@ export async function runPixelArtPlacement(request: { orthographic?: boolean } =
       errors.push(Math.hypot(art[0] - plain[0], art[1] - plain[1]));
       ball.dispose();
     }
+    // Shapes that lie wholly in the picture's last column and last row, which the output cuts off after one of their
+    // eight output pixels, and reach past the output's edge: the one pixel shows them, as it does without Pixel Art,
+    // and the game pixel before stays the backdrop's.
+    const sliver = async (corners: ReadonlyArray<readonly [number, number]>) => {
+      const quad = new Mesh("sliver", held.scene);
+      const points = corners.map(([x, y]) => aimed(x, y));
+      const data = new VertexData();
+      // Both faces, each with its own vertices and normal.
+      data.positions = [...points, ...points].flatMap((point) => [point.x, point.y, point.z]);
+      data.indices = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6];
+      data.normals = [];
+      VertexData.ComputeNormals(data.positions, data.indices, data.normals);
+      data.applyToMesh(quad);
+      quad.material = held.outlined.at(-1)!.material;
+      const shown = async (look: PixelArtProofLook) => {
+        held.look(look, { samples: 4, height: rows });
+        for (let frame = 0; frame < 3; frame++) await held.frame();
+        return held.frame();
+      };
+      const plain = await shown("off"), art = await shown("final");
+      quad.dispose();
+      return { plain, art };
+    };
+    /** The share of output pixels from (x0, y0) to (x1, y1), counted from the top left, that are not the backdrop. */
+    const covered = (backbuffer: Uint8Array, x0: number, y0: number, x1: number, y1: number) => {
+      let count = 0, drawn = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        count++;
+        if (!isBackdrop(backbuffer, ((height - 1 - y) * width + x) * 4)) drawn++;
+      }
+      return drawn / count;
+    };
+    const atRight = await sliver([[640.2, 260], [660, 260], [660, 100], [640.2, 100]]);
+    const atBottom = await sliver([[200, 380], [400, 380], [400, 360.2], [200, 360.2]]);
+    const lastColumn = {
+      plain: covered(atRight.plain, 640, 108, 640, 252), picture: covered(atRight.art, 640, 108, 640, 252),
+      before: covered(atRight.art, 632, 108, 639, 252),
+    };
+    const lastRow = {
+      plain: covered(atBottom.plain, 208, 360, 392, 360), picture: covered(atBottom.art, 208, 360, 392, 360),
+      before: covered(atBottom.art, 208, 352, 392, 359),
+    };
+    held.look("final", { samples: 4, height: rows });
     // A sphere over the top left corner: its first game pixel is one flat block of the grid's size.
     const corner = MeshBuilder.CreateSphere("corner", { diameter: 400, segments: 16 }, held.scene);
     corner.position = aimed(0, 0);
@@ -478,7 +549,7 @@ export async function runPixelArtPlacement(request: { orthographic?: boolean } =
     let blocksFlat = true;
     for (let row = 0; row < height; row++) for (let column = 0; column < width; column++)
       if (at(column, row) !== at(Math.floor(column / grid.pixel) * grid.pixel, Math.floor(row / grid.pixel) * grid.pixel)) blocksFlat = false;
-    return { ...request, grid, output: { width, height }, errors, plainErrors, cornerShown, firstBlockFlat, blocksFlat };
+    return { ...request, grid, output: { width, height }, errors, plainErrors, cornerShown, firstBlockFlat, blocksFlat, lastColumn, lastRow };
   } finally {
     await held.dispose();
   }
@@ -582,4 +653,283 @@ export async function runPixelArtPicture(request: {
   } finally {
     await held.dispose();
   }
+}
+
+/**
+ * A wall standing on the ground, outlined one game pixel wide in a color nothing else has. For each of its straight
+ * edges, the share of the game pixel columns the edge crosses that carry the line within a game pixel of it, and how
+ * often the line starts or stops along it (`breaks`): the foot, where the wall meets the ground it stands on at one
+ * depth, and the top, which stands against what lies far behind. Then the top edge with a distance fade that ends
+ * before the wall (`fadedOut`), begins beyond it (`fadeBeyond`) and cuts it in two (`fadeAcross`), which reads each
+ * line's distance from the camera out of the depth buffer: through either lens, with the depth buffer reversed or not.
+ */
+export async function runPixelArtOutlineEdges(request: { orthographic?: boolean; reverseDepth?: boolean } = {}) {
+  const width = 640, height = 360, rows = 90;
+  const held = await stage(width, height, "nearest");
+  try {
+    const gl = (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl;
+    if (request.reverseDepth) held.engine.useReverseDepthBuffer = true;
+    if (request.orthographic) held.orthographic();
+    const wall = held.scene.getMeshByName("wall")!;
+    for (const mesh of held.scene.meshes) mesh.setEnabled(mesh === wall || mesh.name === "ground");
+    const { pixel } = pixelArtGrid({ width, height }, rows, 4);
+    const projection = held.camera.getViewMatrix(true).multiply(held.camera.getProjectionMatrix(true));
+    const world = wall.computeWorldMatrix(true);
+    /** A point of the wall, in its own centimetres from its middle, as output pixels from the top left. */
+    const onScreen = (x: number, y: number) => {
+      const point = Vector3.TransformCoordinates(Vector3.TransformCoordinates(new Vector3(x, y, 0), world), projection);
+      return [(point.x + 1) / 2 * width, (1 - point.y) / 2 * height] as const;
+    };
+    const along = (backbuffer: Uint8Array, y: number) => {
+      const [x0, y0] = onScreen(-450, y), [x1, y1] = onScreen(450, y);
+      const marks: boolean[] = [];
+      // Two game pixels in from each end, where the wall's upright edges carry the line.
+      for (let column = Math.ceil(Math.min(x0, x1) / pixel) + 2; column <= Math.floor(Math.max(x0, x1) / pixel) - 3; column++) {
+        const x = (column + 0.5) * pixel;
+        if (x < 0 || x >= width) continue;
+        const edge = Math.floor((y0 + (x - x0) / (x1 - x0) * (y1 - y0)) / pixel);
+        let found = false;
+        for (let row = edge - 1; row <= edge + 1 && !found; row++) {
+          const fromTop = row * pixel + (pixel >> 1);
+          if (fromTop >= 0 && fromTop < height) found = isBackdrop(backbuffer, ((height - 1 - fromTop) * width + Math.floor(x)) * 4);
+        }
+        marks.push(found);
+      }
+      return {
+        columns: marks.length, share: marks.filter(Boolean).length / Math.max(1, marks.length),
+        breaks: marks.reduce((count, mark, index) => count + (index > 0 && mark !== marks[index - 1] ? 1 : 0), 0),
+      };
+    };
+    const picture = async (fade?: { start: number; end: number }) => {
+      held.look("final", { samples: 4, height: rows, pixelArt: {
+        outlinesEnabled: true, outlineColor: [1, 0, 1], outlineWidth: 1, outlineSurfaceTint: 0,
+        ...(fade ? { outlineDistanceFadeEnabled: true, outlineFadeStart: fade.start, outlineFadeEnd: fade.end } : {}),
+      } });
+      for (let frame = 0; frame < 4; frame++) await held.frame();
+      return held.frame();
+    };
+    const whole = await picture();
+    const result = {
+      ...request, foot: along(whole, -150), top: along(whole, 150),
+      fadeBeyond: along(await picture({ start: 5000, end: 10000 }), 150),
+      fadedOut: along(await picture({ start: 200, end: 400 }), 150),
+      // The wall's ends lie nearer and farther than this.
+      fadeAcross: along(await picture({ start: 1650, end: 1651 }), 150),
+      picture: held.canvas.toDataURL("image/png"),
+      glError: gl.getError(),
+    };
+    return result;
+  } finally {
+    await held.dispose();
+  }
+}
+
+/**
+ * What giving textures their mip levels costs when a game turns Pixel Art on in the middle of Play: `count` textures
+ * of `size` texels a side that loaded without levels, every other one a cut-out, on a view that draws. `switchMs` is
+ * the call that turns the mode on (the first frame's ration), `frames` how many frames the rest took and
+ * `longestFrameMs` the longest of them, drawing included. Then every texture is checked: each level can be attached
+ * and read, the second holds the texture's color, and the context raised no error.
+ */
+export async function runPixelArtTextureLevels(request: { size: number; count: number }) {
+  const held = await stage(320, 180, "nearest");
+  try {
+    const gl = (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl;
+    held.look("off");
+    for (let frame = 0; frame < 3; frame++) await held.draw();
+    const cache = resourceCacheForEngine(held.engine);
+    const { size, count } = request;
+    const leases = [];
+    for (let index = 0; index < count; index++) {
+      const texels = new Uint8Array(size * size * 4);
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        // Cells of two colors; a cut-out's every fourth cell is empty.
+        const cell = (x >> 3) + (y >> 3), at = (y * size + x) * 4;
+        texels[at] = cell % 2 ? 200 : 120; texels[at + 1] = 90; texels[at + 2] = 60;
+        texels[at + 3] = index % 2 === 0 && cell % 4 === 0 ? 0 : 255;
+      }
+      const lease = acquireMaterialTexture(cache, `levels ${index}`, held.engine, packRawRgbaTexture(size, size, texels),
+        { noMipmap: true, samplingMode: Texture.NEAREST_SAMPLINGMODE })!;
+      await lease.ready;
+      leases.push(lease);
+    }
+    await held.draw();
+    while (gl.getError() !== gl.NO_ERROR) { /* errors of before are not this measurement's */ }
+    const before = pixelArtTextureLevelStats(held.engine);
+    let start = performance.now();
+    setPixelArtTextures(held.engine, held.scene, true);
+    gl.finish();
+    const switchMs = performance.now() - start;
+    const frames: number[] = [];
+    while (pixelArtTextureLevelStats(held.engine).waiting > 0 && frames.length < 2000) {
+      start = performance.now();
+      await held.draw();
+      gl.finish();
+      frames.push(performance.now() - start);
+    }
+    // A frame of the same view with nothing to give, to hold the others against.
+    start = performance.now();
+    await held.draw();
+    gl.finish();
+    const plainFrameMs = performance.now() - start;
+    const after = pixelArtTextureLevelStats(held.engine);
+    const glError = gl.getError();
+    const levels = Math.floor(Math.log2(size)) + 1;
+    const checks = leases.map((lease) => {
+      const internal = lease.resource.getInternalTexture()!;
+      const native = internal._hardwareTexture!.underlyingResource as WebGLTexture;
+      const framebuffer = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+      let complete = 0;
+      const texel = new Uint8Array(4);
+      let second: number[] = [];
+      for (let level = 1; level < levels; level++) {
+        gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, native, level);
+        if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) continue;
+        complete++;
+        if (level === 1) {
+          // A texel of a cell that is not empty in any texture.
+          gl.readPixels(Math.min((size >> 1) - 1, 4), 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, texel);
+          second = [...texel];
+        }
+      }
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, (held.engine as unknown as { _currentFramebuffer: WebGLFramebuffer | null })._currentFramebuffer ?? null);
+      gl.deleteFramebuffer(framebuffer);
+      return { complete, second, mipNearest: lease.resource.samplingMode === Texture.NEAREST_NEAREST_MIPNEAREST };
+    });
+    setPixelArtTextures(held.engine, held.scene, false);
+    for (const lease of leases) lease.release();
+    return {
+      ...request, renderer: gl.getParameter(gl.RENDERER) as string, ration: LEVEL_TEXELS_A_FRAME, levels: levels - 1,
+      switchMs, frames: frames.length, longestFrameMs: Math.max(0, ...frames), plainFrameMs,
+      given: after.textures - before.textures, givingMs: after.ms - before.ms, glError: glError || gl.getError(), checks,
+    };
+  } finally {
+    await held.dispose();
+  }
+}
+
+/** A stage that draws by itself, frame after frame, for a measurement that reads the Engine's own frames (the frame replay). */
+let loop: { stop(): Promise<void> } | null = null;
+
+/**
+ * Starts a view that draws every animation frame at `width` by `height`, Pixel Art `rows` tall with `samples` a side
+ * (`rows` 0: without the mode) and outlines or not, and names its Scene as the one a measurement reads
+ * (`__hapticPlayTest.measuredScene`). `stopPixelArtLoop` ends it.
+ */
+export async function startPixelArtLoop(request: { width: number; height: number; rows: number; samples: number; outlines: boolean }) {
+  await stopPixelArtLoop();
+  const held = await stage(request.width, request.height, "nearest");
+  // On the screen at the page's size, whatever its backbuffer's.
+  held.canvas.style.width = "640px";
+  held.canvas.style.height = "360px";
+  if (request.rows > 0) held.look("final", { samples: request.samples, height: request.rows, pixelArt: { outlinesEnabled: request.outlines, outlineWidth: 1 } });
+  else held.look("off");
+  for (let warm = 0; warm < 6; warm++) await held.draw();
+  const host = globalThis as unknown as { __hapticPlayTest?: unknown };
+  const before = host.__hapticPlayTest;
+  host.__hapticPlayTest = { measuredScene: () => held.scene };
+  let running = true;
+  const done = (async () => {
+    while (running) {
+      await held.draw();
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+  })();
+  loop = {
+    async stop() {
+      running = false;
+      await done;
+      host.__hapticPlayTest = before;
+      await held.dispose();
+    },
+  };
+  const reserved = managedRenderReservations(held.engine);
+  return {
+    ...request, tasks: held.graph.taskNames(), targetBytes: reserved.resourceBytes,
+    grid: request.rows > 0 ? pixelArtGrid({ width: request.width, height: request.height }, request.rows, request.samples, { width: request.width, height: request.height }) : null,
+    renderer: (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl.getParameter(WebGL2RenderingContext.RENDERER) as string,
+  };
+}
+
+export async function stopPixelArtLoop(): Promise<void> {
+  const running = loop;
+  loop = null;
+  await running?.stop();
+}
+
+/** The same view drawn side by side with different constants for the resolve, one labelled picture a frame. */
+let film: { views: Array<{ held: Stage; label: string; tuning: Partial<PixelArtResolveTuning> }>; sheet: HTMLCanvasElement; motion: string } | null = null;
+const FILM_LABEL = 40;
+
+/**
+ * Starts a film: one view of `width` by `height` for each of `versions` (a label and the resolve's constants it
+ * changes), Pixel Art `rows` tall, with thin rods and wires about half a game pixel wide among the scene.
+ */
+export async function startPixelArtFilm(request: {
+  width: number; height: number; rows: number; samples: number; versions: Array<{ label: string; tuning: Partial<PixelArtResolveTuning> }>;
+}) {
+  await stopPixelArtFilm();
+  const views = [];
+  for (const version of request.versions) {
+    const held = await stage(request.width, request.height, "nearest", { thin: true });
+    held.look("final", { samples: request.samples, height: request.rows });
+    held.canvas.style.display = "none";
+    views.push({ held, ...version });
+  }
+  const sheet = document.createElement("canvas");
+  sheet.width = request.width * views.length;
+  sheet.height = request.height + FILM_LABEL;
+  film = { views, sheet, motion: "" };
+  return {
+    width: sheet.width, height: sheet.height, grid: pixelArtGrid({ width: request.width, height: request.height }, request.rows, request.samples),
+    renderer: (views[0]!.held.engine as unknown as { _gl: WebGL2RenderingContext })._gl.getParameter(WebGL2RenderingContext.RENDERER) as string,
+  };
+}
+
+/**
+ * Frame `step` of `total` of a camera move that sways once there and back: a pan across the scene, a dolly towards it
+ * and an orbit around the fence, each fastest in the middle at about a game pixel a frame and still at its ends.
+ * Returns the picture as a PNG data URL.
+ */
+export async function pixelArtFilmFrame(motion: PixelArtProofMotion, step: number, total: number): Promise<string> {
+  if (!film) throw new Error("No film: call startPixelArtFilm first.");
+  const sway = Math.sin(step / total * Math.PI * 2);
+  const pose = (camera: FreeCamera) => {
+    if (motion === "pan") camera.position.set(NEAR.position.x + 320 * sway, NEAR.position.y, NEAR.position.z);
+    else if (motion === "dolly") camera.position.set(NEAR.position.x, NEAR.position.y, NEAR.position.z + 380 * sway);
+    else {
+      const pivot = new Vector3(0, 100, 500), angle = sway * Math.PI / 180 * 14, offset = NEAR.position.subtract(pivot);
+      camera.position.set(pivot.x + offset.x * Math.cos(angle) - offset.z * Math.sin(angle), NEAR.position.y, pivot.z + offset.x * Math.sin(angle) + offset.z * Math.cos(angle));
+    }
+    camera.setTarget(NEAR.target);
+  };
+  // A cut to another move: each view's memory settles on the first frame's picture before the film goes on.
+  const settle = film.motion !== motion ? 12 : 1;
+  film.motion = motion;
+  const context = film.sheet.getContext("2d")!;
+  try {
+    for (const [index, view] of film.views.entries()) {
+      pose(view.held.camera);
+      setPixelArtResolveTuning(view.tuning);
+      for (let frame = 0; frame < settle; frame++) await view.held.draw();
+      const width = view.held.canvas.width;
+      context.fillStyle = "#101014";
+      context.fillRect(index * width, 0, width, FILM_LABEL);
+      context.fillStyle = "#f2f2f2";
+      context.font = "600 20px system-ui, sans-serif";
+      context.textBaseline = "middle";
+      context.fillText(`${view.label} (${motion})`, index * width + 16, FILM_LABEL / 2);
+      context.drawImage(view.held.canvas, index * width, FILM_LABEL);
+    }
+  } finally {
+    setPixelArtResolveTuning(null);
+  }
+  return film.sheet.toDataURL("image/png");
+}
+
+export async function stopPixelArtFilm(): Promise<void> {
+  const running = film;
+  film = null;
+  for (const view of running?.views ?? []) await view.held.dispose();
 }

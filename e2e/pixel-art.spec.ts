@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type * as PixelArtProof from "../apps/editor/src/testing/pixel-art-shimmer-proof";
+import { replayFrames } from "./gl-frame-replay";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 /**
@@ -10,8 +11,9 @@ import { SOFTWARE_GL_ARGS } from "./software-gl";
  * runs them on the machine's GPU, which is what the frame times of the cost report mean:
  *   HAPTIC_RENDER_NATIVE_GPU=1 HAPTIC_PIXEL_ART_REPORT=<absolute folder> pnpm run test:e2e e2e/pixel-art.spec.ts \
  *     --config playwright.perf.config.ts --project perf-gpu
- * `HAPTIC_PIXEL_ART_REPORT` names a folder the last test writes its pictures and numbers into; without it that test is
- * skipped.
+ * `HAPTIC_PIXEL_ART_REPORT` names a folder the report test writes its pictures and numbers into; without it that test
+ * is skipped. `HAPTIC_PIXEL_ART_FILM` names a folder the film test writes the frames of its camera moves into, one PNG
+ * a frame, each version of the resolve side by side; without it that test is skipped.
  */
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI) test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
@@ -123,8 +125,73 @@ test("the picture lies on the output where the game's projection says, with its 
     for (const error of result.errors) expect(error).toBeLessThan(2);
     expect({ cornerShown: result.cornerShown, firstBlockFlat: result.firstBlockFlat, blocksFlat: result.blocksFlat })
       .toEqual({ cornerShown: true, firstBlockFlat: true, blocksFlat: true });
+    // What lies in the picture's cut-off last column and row shows in the one output pixel left of each, as it does
+    // without Pixel Art, and nowhere before it.
+    for (const edge of [result.lastColumn, result.lastRow]) {
+      expect(edge.plain).toBeGreaterThan(0.98);
+      expect(edge.picture).toBeGreaterThan(0.98);
+      expect(edge.before).toBe(0);
+    }
   }
   expect(errors).toEqual([]);
+});
+
+test("an outline follows a straight edge whole, also where its object stands on the ground, and fades by its distance with the depth buffer either way", async ({ page }, testInfo) => {
+  test.setTimeout(600_000);
+  const errors = await open(page);
+  const results = [];
+  for (const request of [{}, { orthographic: true }, { reverseDepth: true }, { orthographic: true, reverseDepth: true }]) {
+    const { picture, ...result } = await page.evaluate((sent) =>
+      (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtOutlineEdges(sent), request);
+    await testInfo.attach(`outline-edges${request.orthographic ? "-orthographic" : ""}${request.reverseDepth ? "-reverse-depth" : ""}.png`,
+      { body: Buffer.from(picture.slice(picture.indexOf(",") + 1), "base64"), contentType: "image/png" });
+    results.push(result);
+  }
+  await testInfo.attach("pixel-art-outline-edges", { body: JSON.stringify(results, null, 2), contentType: "application/json" });
+  expect(errors).toEqual([]);
+  for (const result of results) {
+    expect(result.glError).toBe(0);
+    expect(result.top.columns).toBeGreaterThan(20);
+    // The wall's top stands against what lies far behind it, and its foot on the ground at one depth: both carry
+    // their line from end to end. A foot whose line came and went with the rounding of two equal depths was dashed.
+    expect(result.top).toMatchObject({ share: 1, breaks: 0 });
+    expect(result.foot).toMatchObject({ share: 1, breaks: 0 });
+    // A fade that begins beyond the wall leaves the line whole, one that ends before it leaves none, and one that
+    // falls between the wall's ends cuts the line once: the distance is the surface's own.
+    expect(result.fadeBeyond).toMatchObject({ share: 1, breaks: 0 });
+    expect(result.fadedOut.share).toBe(0);
+    expect(result.fadeAcross.breaks).toBe(1);
+    expect(result.fadeAcross.share).toBeGreaterThan(0.15);
+    expect(result.fadeAcross.share).toBeLessThan(0.85);
+  }
+  // Reversing the depth buffer changes where no line is cut.
+  for (const orthographic of [false, true]) {
+    const [forward, reverse] = results.filter((result) => !!result.orthographic === orthographic);
+    expect(Math.abs(forward!.fadeAcross.share - reverse!.fadeAcross.share)).toBeLessThan(0.06);
+  }
+});
+
+test("textures take the mip levels they lack a ration a frame, whole and without an error", async ({ page }, testInfo) => {
+  test.setTimeout(600_000);
+  const errors = await open(page);
+  const results = [];
+  for (const request of [{ size: 256, count: 20 }, { size: 1024, count: 4 }]) results.push(await page.evaluate((sent) =>
+    (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtTextureLevels(sent), request));
+  await testInfo.attach("pixel-art-texture-levels", { body: JSON.stringify(results, null, 2), contentType: "application/json" });
+  expect(errors).toEqual([]);
+  for (const result of results) {
+    expect(result.glError).toBe(0);
+    expect(result.given).toBe(result.count);
+    // No more than a ration of texels a frame, or one texture that is larger than it: the rest wait their turn.
+    const first = Math.max(1, Math.floor(result.ration / (result.size * result.size)));
+    expect(result.frames).toBe(Math.ceil(result.count / first) - 1);
+    for (const check of result.checks) {
+      // Every level below the first is there, the texture samples through them, and they hold its colors.
+      expect(check).toMatchObject({ complete: result.levels, mipNearest: true });
+      expect(check.second[0]).toBeGreaterThan(100);
+      expect(check.second[3]).toBeGreaterThan(0);
+    }
+  }
 });
 
 test("cut-out textures keep their shapes from a distance", async ({ page }, testInfo) => {
@@ -233,6 +300,61 @@ test("writes its pictures and numbers", async ({ page }) => {
   for (const orthographic of [false, true]) placement.push(await page.evaluate((request) =>
     (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPlacement(request), { orthographic }));
   const cutouts = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtCutouts());
-  writeFileSync(path.join(folder!, "numbers.json"), JSON.stringify({ native, costs, shimmers, sweep, colors, placement, cutouts }, null, 2));
+  const outlineEdges = [];
+  for (const request of [{}, { orthographic: true }, { reverseDepth: true }, { orthographic: true, reverseDepth: true }]) {
+    const { picture, ...result } = await page.evaluate((sent) =>
+      (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtOutlineEdges(sent), request);
+    writeFileSync(path.join(folder!, `outline-edges${request.orthographic ? "-orthographic" : ""}${request.reverseDepth ? "-reverse-depth" : ""}.png`),
+      Buffer.from(picture.slice(picture.indexOf(",") + 1), "base64"));
+    outlineEdges.push(result);
+  }
+  const textureLevels = [];
+  for (const request of [{ size: 256, count: 20 }, { size: 512, count: 8 }, { size: 1024, count: 8 }, { size: 2048, count: 4 }]) textureLevels.push(await page.evaluate((sent) =>
+    (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtTextureLevels(sent), request));
+  // What the mode's passes cost the GPU where they cost most: a 4K output, at the Picture Heights across the range and
+  // the samples each quality tier draws, measured by replaying the frames (`gl-frame-replay.ts`).
+  const replays = [];
+  if (native) {
+    const proof = (name: "startPixelArtLoop", request: Parameters<Proof["startPixelArtLoop"]>[0]) => page.evaluate(([call, sent]) =>
+      (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof[call](sent), [name, request] as const);
+    const size = { width: 3840, height: 2160 };
+    for (const request of [
+      { rows: 0, samples: 4, outlines: false },
+      ...[240, 540, 1080].flatMap((rows) => [2, 3, 4].flatMap((samples) => [false, true].map((outlines) => ({ rows, samples, outlines })))),
+    ]) {
+      const started = await proof("startPixelArtLoop", { ...size, ...request });
+      const replay = await replayFrames(page, { rounds: 5, targets: true });
+      await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.stopPixelArtLoop());
+      replays.push({ ...started, replay });
+    }
+  }
+  writeFileSync(path.join(folder!, "numbers.json"),
+    JSON.stringify({ native, costs, shimmers, sweep, colors, placement, cutouts, outlineEdges, textureLevels, replays }, null, 2));
+  expect(errors).toEqual([]);
+});
+
+test("writes the frames of a film of its camera moves, each version of the resolve side by side", async ({ page }) => {
+  const folder = process.env.HAPTIC_PIXEL_ART_FILM;
+  test.skip(!folder, "Set HAPTIC_PIXEL_ART_FILM to an absolute folder.");
+  test.setTimeout(3_600_000);
+  const errors = await open(page);
+  const frames = Number(process.env.HAPTIC_PIXEL_ART_FILM_FRAMES ?? 600);
+  const started = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.startPixelArtFilm(request), {
+    width: 1280, height: 720, rows: 240, samples: 4,
+    versions: [
+      { label: "A: as built", tuning: {} },
+      { label: "B: memory holds twice as long", tuning: { memorySurface: 0.3, memoryGroup: 0.4 } },
+    ],
+  });
+  for (const motion of MOTIONS) {
+    mkdirSync(path.join(folder!, motion), { recursive: true });
+    for (let step = 0; step < frames; step++) {
+      const url = await page.evaluate(([move, at, total]) =>
+        (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.pixelArtFilmFrame(move, at, total), [motion, step, frames] as const);
+      writeFileSync(path.join(folder!, motion, `${String(step).padStart(5, "0")}.png`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+    }
+  }
+  await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.stopPixelArtFilm());
+  writeFileSync(path.join(folder!, "film.json"), JSON.stringify({ ...started, frames, framesPerSecond: 60, motions: MOTIONS }, null, 2));
   expect(errors).toEqual([]);
 });
