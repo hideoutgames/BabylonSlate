@@ -29,6 +29,7 @@ import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, t
 import { markMeshEnvironmentChanged, noteMeshEnvironmentDrawn, setMeshEnvironmentResolver } from "./mesh-environment";
 import { drawOutsideSceneView } from "./render-target-capture";
 import { withDrawPass } from "./draw-passes";
+import { setPixelArtTextureFilter } from "./nearest-textures";
 import { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 import { isMirrorSurfaceMesh } from "./mirror-surface-state";
 import { drawsInsidePlanes } from "./planar-mirror";
@@ -573,6 +574,8 @@ export class ReflectionProbes {
     let drawn: boolean;
     this.capturing = true;
     try {
+      // A probe's capture samples nearest textures as without Pixel Art.
+      setPixelArtTextureFilter(this.scene.getEngine(), false);
       drawn = withDrawPass(this.scene.getEngine(), "probes", () => drawOutsideSceneView(this.scene, () => {
         let ready = false;
         drawBorrowedTarget(this.scene, face, () => {

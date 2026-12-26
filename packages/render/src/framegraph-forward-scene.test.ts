@@ -62,6 +62,7 @@ import { createBabylonParticleSystem, createParticleReadinessTexture } from "./p
 import {
   allowSceneScreenShadows,
   excludeSceneSpatialEffects,
+  excludeSceneWorldPostEffects,
   sceneLodDistanceScale,
   sceneRenderingSettings,
   sceneTextureLodBias,
@@ -70,7 +71,7 @@ import {
   updateSceneRenderingSettings,
 } from "./render-settings";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
-import { setPixelArtTextures, trackMaterialTexture } from "./nearest-textures";
+import { noteSceneMaterialTextures, pixelArtTextureLevelStats, setPixelArtTextures, trackMaterialTexture } from "./nearest-textures";
 import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { followReflectiveParameters, noteReflectiveMaterial, refreshReflection } from "./reflective-materials";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
@@ -201,13 +202,42 @@ it("gives a Pixel Art view's own passes the picture's texture levels and levels 
   note("after the frame");
   release();
   // 64 rows of 2 samples where the view draws 256 without the mode: half the rows, and one texture level more.
+  // The bias is the passes' own. The filter is set as they begin and stays: a frame with nothing else to draw changes
+  // no filter, so the view's next frame finds it set.
   expect(seen).toEqual({
     "between frames": [1, 1, 2, 0],
     "other views": [1, 1, 2, 0],
     "own passes": [2, 1, 2, 1],
-    "after the frame": [1, 1, 2, 0],
+    "after the frame": [1, 1, 2, 1],
   });
+  const switches = () => pixelArtTextureLevelStats(engine).filterSwitches;
+  expect(switches()).toBe(1);
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([1, 1]);
+  // Another view of the Engine draws without the mode: it puts the plain filter back before it draws, and the
+  // picture's next frame sets its own again.
+  const plain = host(engine);
+  allowSceneScreenShadows(plain.scene, () => false);
+  const plainGraph = new ForwardSceneFrameGraph(plain.scene);
+  expect(await plainGraph.prepare(plain.camera)).toEqual({ path: "frameGraph" });
+  expect(plainGraph.render(plain.camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([0, 2]);
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([1, 3]);
+  // A Scene Layer of 2D content samples no Material texture and leaves the filter where the world needs it; one
+  // whose Materials sample textures draws them as without the mode.
+  const layer = host(engine);
+  excludeSceneWorldPostEffects(layer.scene);
+  const layerGraph = new ForwardSceneFrameGraph(layer.scene);
+  expect(await layerGraph.prepare(layer.camera)).toEqual({ path: "frameGraph" });
+  expect(layerGraph.render(layer.camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([1, 3]);
+  noteSceneMaterialTextures(layer.scene);
+  expect(layerGraph.render(layer.camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([0, 4]);
   setPixelArtTextures(engine, scene, false);
+  layerGraph.dispose();
+  plainGraph.dispose();
   graph.dispose();
 });
 

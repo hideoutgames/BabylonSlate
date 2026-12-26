@@ -248,7 +248,7 @@ import {
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
 import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
-import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures, setPixelArtTextures } from "./nearest-textures";
+import { nearestTexturesEnabled, noteSceneMaterialTextures, observeNearestTextures, setNearestTextures, setPixelArtTextures } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClipHandler } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
@@ -1402,6 +1402,8 @@ function initializeEngine(
       }
       const bytes = binding.textureBytes?.get(guid);
       if (!bytes) return null;
+      // A Scene Layer whose Materials sample textures draws them as without Pixel Art (`setPixelArtTextureFilter`).
+      noteSceneMaterialTextures(consumerScene);
       return acquireMaterialTexture(resourceCache, guid, engine, bytes, materialTextureSampling(filter));
     },
     textureReady: (guid, filter) => {

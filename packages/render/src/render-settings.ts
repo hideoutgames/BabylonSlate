@@ -435,6 +435,11 @@ export function excludeSceneSpatialEffects(scene: Scene): void {
  * vignette, LUT or upscale), and without Anti-Aliasing (Play's layers draw single-sampled, with no FXAA, onto a
  * backbuffer without antialiasing). Its graph then builds no effect chain of its own. Updates as settings change.
  */
+/** Whether `scene` draws as Play draws a Scene Layer (`excludeSceneWorldPostEffects`). */
+export function sceneDrawsAsLayer(scene: Scene): boolean {
+  return !sceneRenderingSettings(scene).worldPostEffects;
+}
+
 export function excludeSceneWorldPostEffects(scene: Scene): void {
   const state = sceneRenderingSettings(scene);
   if (!state.worldPostEffects) return;

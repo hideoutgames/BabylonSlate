@@ -30,7 +30,9 @@ import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
-import { gpuDebugOff, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtDrawing, setScenePixelArtGrid } from "./render-settings";
+import {
+  gpuDebugOff, sceneDrawsAsLayer, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtDrawing, setScenePixelArtGrid,
+} from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
 import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
@@ -92,7 +94,7 @@ import {
 } from "./managed-render-resources";
 import { managedRenderTextureResource, renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
-import { setPixelArtTexturesDrawing } from "./nearest-textures";
+import { sceneSamplesMaterialTextures, setPixelArtTextureFilter } from "./nearest-textures";
 import { enterDrawPass, leaveDrawPass, observeTaskDrawPass, type DrawPass } from "./draw-passes";
 import { worldDebugOff } from "./world-debug";
 import { timeParticleAnimation } from "./particle-animation-pass";
@@ -1560,6 +1562,11 @@ export class ForwardSceneFrameGraph {
       leaveDrawPass(engine);
     }
     if (skipped) return skipped;
+    // A view that draws no Pixel Art picture (another world view of the Engine, a preview, a capture's own view, a
+    // Scene Layer with Materials of its own) samples nearest textures as without the mode. A Scene Layer of 2D
+    // content samples none of them, and leaves the picture's filter where the world's next frame needs it.
+    if (!(this.pixelArt && this.effectsGraph?.pixelArtWorldEnd) && (!sceneDrawsAsLayer(this.scene) || sceneSamplesMaterialTextures(this.scene)))
+      setPixelArtTextureFilter(engine, false);
 
     const graph = this.graph!;
     const previousCamera = this.scene.activeCamera;
@@ -1619,7 +1626,6 @@ export class ForwardSceneFrameGraph {
       if (this.pixelArt && !this.auxiliary) {
         // Also after a frame that threw in the middle of the picture's passes.
         setScenePixelArtDrawing(this.scene, false);
-        setPixelArtTexturesDrawing(this.scene.getEngine(), false);
         if (this.pixelArt.overscan) {
           // The world's passes left the Scene the picture's projection: it holds the output's again, as the camera does,
           // for what reads it between frames (a projection to the screen).
@@ -2183,17 +2189,18 @@ export class ForwardSceneFrameGraph {
           // views, drawn by the shadows task's first observer (`drawSceneAuxiliaryViews`), have cameras of their own.
           if (overscan) this.shadows.onBeforeTaskExecute.add(() => beginProjectionOverscan(this.objects!.camera, overscan));
           // The picture's own passes: from after the shadow maps and those other views to the last pass that reads the
-          // world's samples. Only within them do Material textures take the picture's bias and nearest-sampled ones
-          // their nearest mip level; shadow maps, captures and Mirrors sample them as without the mode.
+          // world's samples. Only within them do Material textures take the picture's bias. Nearest-sampled ones read
+          // their nearest mip level there: the filter is set where it is not, and stays until something that must draw
+          // as without the mode puts the plain one back (`setPixelArtTextureFilter`), so a frame with no such view
+          // changes no filter.
           this.shadows.onAfterTaskExecute.add(() => {
             setScenePixelArtGrid(scene, this.pixelArt!.grid, viewSize.height, this.objects!.camera);
             setScenePixelArtDrawing(scene, true);
-            setPixelArtTexturesDrawing(engine, true);
+            setPixelArtTextureFilter(engine, true);
           });
           worldEnd.onAfterTaskExecute.add(() => {
             if (overscan) endProjectionOverscan(this.objects!.camera);
             setScenePixelArtDrawing(scene, false);
-            setPixelArtTexturesDrawing(engine, false);
           });
         }
         this.plannedShortfalls = shortfalls;

@@ -7,7 +7,7 @@ import { Scene } from "@babylonjs/core/scene";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import {
   LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, observeNearestTextures, pixelArtTextureLevelStats, setNearestTextures, setPixelArtTextures,
-  setPixelArtTexturesDrawing, trackMaterialTexture,
+  setPixelArtTextureFilter, trackMaterialTexture,
 } from "./nearest-textures";
 
 const NEAREST = Constants.TEXTURE_NEAREST_SAMPLINGMODE;
@@ -111,7 +111,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     setPixelArtTextures(value, view, true);
     // The view draws nothing yet: the nearest texture has its levels, and samples as it did.
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, NEAREST]);
-    setPixelArtTexturesDrawing(value, true);
+    setPixelArtTextureFilter(value, true);
     // A filtered texture is steady as it is; a nearest one is what shimmers without mip levels.
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, MIP_NEAREST]);
     expect(counted).toEqual(["nearest"]);
@@ -132,23 +132,31 @@ describe("Pixel Art's nearest-sampled textures", () => {
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, NEAREST]);
     // The levels stay: a view that draws Pixel Art again generates none, and nothing is counted twice.
     setPixelArtTextures(value, view, true);
+    expect(nearest.samplingMode).toBe(NEAREST);
+    setPixelArtTextureFilter(value, true);
     expect(nearest.samplingMode).toBe(MIP_NEAREST);
     expect(generated).toHaveLength(2);
     expect(counted).toEqual(["nearest", "linear"]);
-    // Between the view's own passes (its shadow maps, the Scene's captures and Mirrors, the Engine's other views) the
-    // textures sample as without the mode; only the filter goes back and forth, and nothing is generated again.
-    setPixelArtTexturesDrawing(value, false);
+    // What must draw as without the mode (a capture, a Mirror, another view of the Engine) puts the plain filter back
+    // first; only the filter goes back and forth, and nothing is generated again.
+    const switches = pixelArtTextureLevelStats(value).filterSwitches;
+    setPixelArtTextureFilter(value, false);
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, NEAREST]);
+    // Asked again for the filter the textures hold, nothing is touched: a frame with no such view changes no filter.
+    setPixelArtTextureFilter(value, false);
+    expect(pixelArtTextureLevelStats(value).filterSwitches).toBe(switches + 1);
     setNearestTextures(value, true);
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
-    setPixelArtTexturesDrawing(value, true);
+    setPixelArtTextureFilter(value, true);
+    setPixelArtTextureFilter(value, true);
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([MIP_NEAREST, MIP_NEAREST]);
-    setPixelArtTexturesDrawing(value, false);
+    expect(pixelArtTextureLevelStats(value).filterSwitches).toBe(switches + 2);
+    setPixelArtTextureFilter(value, false);
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
     expect(generated).toHaveLength(2);
-    // And outside any view that draws Pixel Art the passes' mark changes nothing.
+    // And once no view draws Pixel Art, asking for the picture's filter changes nothing.
     setPixelArtTextures(value, view, false);
-    setPixelArtTexturesDrawing(value, true);
+    setPixelArtTextureFilter(value, true);
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
   });
 
@@ -157,7 +165,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     const generated = mipLevels(value);
     const scene = new Scene(value);
     setPixelArtTextures(value, scene, true);
-    setPixelArtTexturesDrawing(value, true);
+    setPixelArtTextureFilter(value, true);
     const late = texture(scene, NEAREST), marked = texture(scene, NEAREST), ktx2 = texture(scene, NEAREST), levelled = texture(scene, NEAREST);
     marked.getInternalTexture()!._compression = "astc";
     // A KTX2's block format is its GL format, with no other mark; this one came without mip levels, the next with them.
@@ -184,7 +192,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     textures.forEach((tracked, index) => trackMaterialTexture(value, tracked, undefined, () => counted.push(index)));
     trackMaterialTexture(value, float, undefined);
     const modes = () => textures.map((tracked) => tracked.samplingMode === MIP_NEAREST);
-    setPixelArtTexturesDrawing(value, true);
+    setPixelArtTextureFilter(value, true);
     setPixelArtTextures(value, scene, true);
     expect(modes()).toEqual([true, true, false, false, false]);
     expect(float.samplingMode).toBe(NEAREST);

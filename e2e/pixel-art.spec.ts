@@ -187,7 +187,7 @@ test("textures take the mip levels they lack a ration a frame, whole and without
     expect(result.frames).toBe(Math.ceil(result.count / first) - 1);
     for (const check of result.checks) {
       // Every level below the first is there, the texture samples through them, and they hold its colors.
-      expect(check).toMatchObject({ complete: result.levels, levels: true, plainBetweenFrames: true });
+      expect(check).toMatchObject({ complete: result.levels, levels: true, mipNearest: true });
       expect(check.second[0]).toBeGreaterThan(100);
       expect(check.second[3]).toBeGreaterThan(0);
     }
@@ -273,7 +273,7 @@ test("shadows reach the picture's cut-off column and row", async ({ page }, test
   expect(errors).toEqual([]);
 });
 
-test("measures what switching the filter of nearest-sampled textures costs a frame", async ({ page }, testInfo) => {
+test("a still view with nothing else to draw changes no texture filter, and the two switches a capture or a Mirror costs are measured", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const errors = await open(page);
   const results = [];
@@ -285,7 +285,10 @@ test("measures what switching the filter of nearest-sampled textures costs a fra
   for (const result of results) {
     expect(result.glError).toBe(0);
     expect(result.levelled).toBe(result.count);
-    expect(result.plainBetweenFrames).toBe(true);
+    // The picture's passes set the filter once; with no capture, Mirror or other view to put the plain one back,
+    // every later frame finds it set and touches no texture.
+    expect(result.pictureBetweenFrames).toBe(true);
+    expect(result.stillSwitches).toBe(0);
   }
 });
 

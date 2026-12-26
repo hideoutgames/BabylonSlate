@@ -49,7 +49,7 @@ Textures that are sampled without filtering keep their hard texels: a texture wi
 
 A texture that has no smaller versions gets them when the mode turns on. A game that turns Pixel Art on in the middle of play gives its textures theirs over the next few frames, so the switch does not cause a long frame; until a texture's turn it looks as it did. Textures that store numbers with more than 8 bits a channel, and compressed textures imported without smaller versions, stay as they are.
 
-Only the Pixel Art picture itself reads these smaller versions. Shadows, [Render Target Captures](../components/render-target-capture.md) and [Mirrors](../components/mirror.md) in the same scene sample every texture as they do without Pixel Art, and a capture chooses its own levels of detail.
+Only the Pixel Art picture reads these smaller versions, with its own shadows and water reflections. [Render Target Captures](../components/render-target-capture.md), [Mirrors](../components/mirror.md) and Reflection Probes in the same scene sample every texture as they do without Pixel Art, and a capture chooses its own levels of detail.
 
 Sprites, tiles and 2D images keep their own texture sampling. A sprite or tilemap that stands in the world is part of the picture and becomes game pixels like everything else there; what is on a [Scene Layer](../scenes/scene-layers.md) is not.
 
@@ -91,7 +91,9 @@ The mode's own passes are small beside drawing the world. On a desktop GPU with 
 
 At a **Picture Height** of 1,080 on that screen every device draws 2 samples a side, since more would be more than the plain view. Phones and tablets are slower than this. If a device struggles, lower **Picture Height** or **Pixel Art Samples**, or turn **Outlines** off. Wide outlines cost more than thin ones: every game pixel looks as far as the widest line in view.
 
-The mode also keeps two pictures of its own, each as large as the picture you see (about 0.8 MB together at a Picture Height of 240, 17 MB at 1,080), and with outlines a third and the outline masks. If the device has no [graphics memory](index.md#scalability) left for them, the game keeps drawing without Pixel Art: the world shows at the size of its samples, enlarged smoothly, and [Get Effective Scalability](../scripting/class/get-effective-scalability.md) reports Pixel Art as off and names it. A lower **Picture Height**, a lower quality level or a smaller window brings it back.
+The mode also keeps two pictures of its own, each as large as the picture you see (about 0.8 MB together at a Picture Height of 240, 17 MB at 1,080), and with outlines a third and the outline masks. In a frame where a Render Target Capture, a Mirror or a Reflection Probe draws, Haptic sets the plain filter of every such texture for it and the picture's filter again afterwards. On a desktop that takes about 0.01 ms of the frame for 30 textures sampled without filtering, 0.05 ms for 100 and 0.11 ms for 300. A frame without them changes nothing.
+
+If the device has no [graphics memory](index.md#scalability) left for them, the game keeps drawing without Pixel Art: the world shows at the size of its samples, enlarged smoothly, and [Get Effective Scalability](../scripting/class/get-effective-scalability.md) reports Pixel Art as off and names it. A lower **Picture Height**, a lower quality level or a smaller window brings it back.
 
 In Play, `quality resolution pixelArtSamples 4` changes the sample count for the session.
 

@@ -13,13 +13,15 @@ import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-textu
  * with. Every draw rebinds once after a change, as a frozen Material may skip binding a run of draws. A texture that
  * loads while the switch is on samples nearest from its first draw.
  *
- * Pixel Art (`setPixelArtTextures`, `setPixelArtTexturesDrawing`): in the own passes of a view that draws its world as
- * Pixel Art, every tracked texture that samples nearest, by this switch or by its own Filter, takes its nearest mip
- * level as well. Texels stay hard, but a surface far away is drawn from a level whose texels are about a game pixel
- * wide instead of from the full image, one arbitrary texel a sample, which is the largest source of shimmer in a 3D
- * picture. Outside those passes the textures sample as without the mode, so shadow maps, Render Target Captures,
- * Mirrors, previews and the Engine's other views draw what they drew before: the filter is the texture's own state,
- * and is set at the passes' start and put back at their end (two parameters a texture, no upload). A texture loaded without mip
+ * Pixel Art (`setPixelArtTextures`, `setPixelArtTextureFilter`): for a view that draws its world as Pixel Art, every
+ * tracked texture that samples nearest, by this switch or by its own Filter, takes its nearest mip level as well.
+ * Texels stay hard, but a surface far away is drawn from a level whose texels are about a game pixel wide instead of
+ * from the full image, one arbitrary texel a sample, which is the largest source of shimmer in a 3D picture. That
+ * filter is the texture's own state, so anything else that draws it would see it: the picture's passes set it where
+ * it is not set, and what must draw as without the mode puts the plain one back first (a Render Target Capture, a
+ * Mirror, a Reflection Probe, another view of the Engine). A frame with none of those changes nothing; one with them
+ * pays two parameters for each such texture, twice, and no upload. The picture's own shadow maps and water
+ * reflections draw between its frames' passes and read the levels as it does. A texture loaded without mip
  * levels (a Texture Sample's Filter Nearest) is given them then and keeps them, a cut-out's so that its shapes keep
  * their share of the image (`pixel-art-texture-levels.ts`); a block-compressed texture takes the levels it was
  * imported with, and without any samples as before, as none can be generated for it. Sprites, tiles and 2D images are
@@ -33,14 +35,18 @@ import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-textu
 export const LEVEL_TEXELS_A_FRAME = 1 << 19;
 
 /** What giving mip levels has cost an Engine, for measurements: textures, their texels, and the milliseconds of all and of the longest frame. */
-export interface PixelArtTextureLevelStats { textures: number; texels: number; ms: number; longestFrameMs: number; waiting: number }
+export interface PixelArtTextureLevelStats {
+  textures: number; texels: number; ms: number; longestFrameMs: number; waiting: number;
+  /** How often the textures' filter was changed between the picture's and the plain one (`setPixelArtTextureFilter`). */
+  filterSwitches: number;
+}
 
 interface EngineNearestTextures {
   enabled: boolean;
   /** The views that draw their world as Pixel Art (`setPixelArtTextures`). */
   readonly pixelArt: Set<object>;
-  /** Whether such a view's own passes draw now (`setPixelArtTexturesDrawing`). */
-  drawing: boolean;
+  /** Whether the nearest-sampled textures with levels hold the picture's filter now (`setPixelArtTextureFilter`). */
+  picture: boolean;
   /** Each tracked, loaded texture and the sampling mode it loaded with. */
   readonly textures: Map<Texture, number>;
   /** What to tell once a texture was given mip levels: its owner counts its bytes again. */
@@ -63,9 +69,9 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   let state = engines.get(engine);
   if (!state) {
     const created: EngineNearestTextures = {
-      enabled: false, pixelArt: new Set(), drawing: false, textures: new Map(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false,
+      enabled: false, pixelArt: new Set(), picture: false, textures: new Map(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false,
       waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
-      stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0 },
+      stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0, filterSwitches: 0 },
     };
     // A restored context recreates each texture with the mode it was created with.
     engine.onContextRestoredObservable.add(() => {
@@ -101,7 +107,7 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
         state.levelled.get(texture)?.();
       }
     }
-    if (state.drawing && internal.useMipMaps) mode = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
+    if (state.picture && internal.useMipMaps) mode = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
   }
   if (texture.samplingMode !== mode) texture.updateSamplingMode(mode);
 }
@@ -192,24 +198,44 @@ export function setPixelArtTextures(engine: AbstractEngine, view: object, drawn:
   const before = state.pixelArt.size > 0;
   if (drawn) state.pixelArt.add(view); else state.pixelArt.delete(view);
   if (before === state.pixelArt.size > 0) return;
+  // No view draws Pixel Art any more: every texture is plain again, and none holds the picture's filter.
+  if (!state.pixelArt.size) state.picture = false;
   for (const [texture, own] of state.textures) apply(engine, texture, own, state);
   queueRebind(engine, state);
 }
 
 /**
- * Whether a Pixel Art view's own passes draw now (`ForwardSceneFrameGraph`): the nearest-sampled textures that have
- * mip levels read their nearest one from here until the passes end. Only the filter changes: no level is given here.
+ * Gives the nearest-sampled textures that have mip levels the picture's filter (their nearest level) or the plain one,
+ * where they do not hold it already: the picture's own passes ask for the first as they begin, and what must draw as
+ * without the mode for the second before it draws. Only the filter changes: no level is given here.
  */
-export function setPixelArtTexturesDrawing(engine: AbstractEngine, drawing: boolean): void {
+export function setPixelArtTextureFilter(engine: AbstractEngine, picture: boolean): void {
   const state = engines.get(engine);
-  if (!state || state.drawing === drawing) return;
-  state.drawing = drawing;
+  if (!state || state.picture === picture) return;
+  state.picture = picture;
   if (!state.pixelArt.size) return;
-  const mode = drawing ? Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST : Constants.TEXTURE_NEAREST_SAMPLINGMODE;
+  const mode = picture ? Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST : Constants.TEXTURE_NEAREST_SAMPLINGMODE;
+  let changed = false;
   for (const [texture, own] of state.textures) {
     if ((state.enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own) !== Constants.TEXTURE_NEAREST_SAMPLINGMODE) continue;
-    if (texture.samplingMode !== mode && texture.getInternalTexture()?.useMipMaps) texture.updateSamplingMode(mode);
+    if (texture.samplingMode === mode || !texture.getInternalTexture()?.useMipMaps) continue;
+    texture.updateSamplingMode(mode);
+    changed = true;
   }
+  if (changed) state.stats.filterSwitches += 1;
+}
+
+/** The Scenes a Material texture was acquired for: only those can show one (`sceneSamplesMaterialTextures`). */
+const materialTextureScenes = new WeakSet<object>();
+
+/** Notes that `scene` compiled a Material that samples a tracked texture. */
+export function noteSceneMaterialTextures(scene: object): void {
+  materialTextureScenes.add(scene);
+}
+
+/** Whether `scene` ever compiled a Material that samples a tracked texture: a Scene Layer of 2D content never did. */
+export function sceneSamplesMaterialTextures(scene: object): boolean {
+  return materialTextureScenes.has(scene);
 }
 
 /** What giving textures their mip levels has cost `engine` so far (measurements only). */

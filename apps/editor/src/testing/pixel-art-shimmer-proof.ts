@@ -34,7 +34,7 @@ import {
 } from "@haptic/render";
 import {
   createMirrorSurfaceMesh, describeShortfalls, generateModelLods, LEVEL_TEXELS_A_FRAME, mirrorDiagnostics, peekAutoLodLevel, pixelArtTextureLevelStats,
-  provideTemplateLods, sceneRenderTargetShortfalls, setPixelArtResolveTuning, setPixelArtTextures, setPixelArtTexturesDrawing, setUnlitMaterial,
+  provideTemplateLods, sceneRenderTargetShortfalls, setPixelArtResolveTuning, setPixelArtTextures, setPixelArtTextureFilter, setUnlitMaterial,
   type PixelArtResolveTuning,
 } from "@haptic/render/editor-proofs";
 import { limitManagedRenderBytes, managedRenderReservations } from "@haptic/render/managed-render-resources";
@@ -838,8 +838,8 @@ export async function runPixelArtTextureLevels(request: { size: number; count: n
       }
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, (held.engine as unknown as { _currentFramebuffer: WebGLFramebuffer | null })._currentFramebuffer ?? null);
       gl.deleteFramebuffer(framebuffer);
-      // Between frames a texture samples as without the mode: its levels are read in the picture's own passes.
-      return { complete, second, levels: internal.useMipMaps, plainBetweenFrames: lease.resource.samplingMode === Texture.NEAREST_SAMPLINGMODE };
+      // Nothing else draws in this view, so the texture holds the picture's filter from frame to frame.
+      return { complete, second, levels: internal.useMipMaps, mipNearest: lease.resource.samplingMode === Texture.NEAREST_NEAREST_MIPNEAREST };
     });
     setPixelArtTextures(held.engine, held.scene, false);
     for (const lease of leases) lease.release();
@@ -1073,9 +1073,11 @@ export async function runPixelArtEdgeShadow(request: { orthographic?: boolean } 
 
 /**
  * What switching the filter of nearest-sampled textures costs the main thread: `count` Material textures sampled
- * without filtering, each with its mip levels, in a view that draws Pixel Art and no capture or Mirror. `twoSwitchesMs`
- * is the time to set the picture's filter on all of them and put the plain one back, which is what a frame pays where
- * both happen, as the mean of `pairs` such pairs (the calls are issued, not waited for).
+ * without filtering, each with its mip levels, in a view that draws Pixel Art and no capture, Mirror or other view.
+ * `stillSwitches` counts the filter changes of 30 frames of that view after its first ones: none, since nothing else
+ * draws. `twoSwitchesMs` is the time to put the plain filter back on all of them and set the picture's again, which
+ * is what a frame pays where a capture or a Mirror draws, as the mean of `pairs` such pairs (the calls are issued,
+ * not waited for).
  */
 export async function runPixelArtFilterSwitch(request: { count: number; pairs: number }) {
   const held = await stage(320, 180, "nearest");
@@ -1094,12 +1096,15 @@ export async function runPixelArtFilterSwitch(request: { count: number; pairs: n
     held.look("final", { samples: 2, height: 90 });
     for (let frame = 0; frame < 12; frame++) { await held.draw(); await pause(); }
     const levelled = leases.filter((lease) => lease.resource.getInternalTexture()?.useMipMaps).length;
-    // Between frames the textures hold the plain filter: each pair sets the picture's and puts the plain one back.
+    const before = pixelArtTextureLevelStats(held.engine).filterSwitches;
+    for (let frame = 0; frame < 30; frame++) { await held.draw(); await pause(); }
+    const stillSwitches = pixelArtTextureLevelStats(held.engine).filterSwitches - before;
+    const picture = leases.every((lease) => lease.resource.samplingMode === Texture.NEAREST_NEAREST_MIPNEAREST);
     const time = () => {
       const start = performance.now();
       for (let pair = 0; pair < request.pairs; pair++) {
-        setPixelArtTexturesDrawing(held.engine, true);
-        setPixelArtTexturesDrawing(held.engine, false);
+        setPixelArtTextureFilter(held.engine, false);
+        setPixelArtTextureFilter(held.engine, true);
       }
       return (performance.now() - start) / request.pairs;
     };
@@ -1107,10 +1112,9 @@ export async function runPixelArtFilterSwitch(request: { count: number; pairs: n
     gl.finish();
     const rounds = [time(), time(), time(), time(), time()].sort((a, b) => a - b);
     gl.finish();
-    const plain = leases.every((lease) => lease.resource.samplingMode === Texture.NEAREST_SAMPLINGMODE);
     for (const lease of leases) lease.release();
     return {
-      ...request, levelled, plainBetweenFrames: plain, twoSwitchesMs: rounds[2]!, fastestMs: rounds[0]!, slowestMs: rounds[4]!,
+      ...request, levelled, stillSwitches, pictureBetweenFrames: picture, twoSwitchesMs: rounds[2]!, fastestMs: rounds[0]!, slowestMs: rounds[4]!,
       // The scene's own nearest-sampled textures switch with them.
       others: 3, renderer: gl.getParameter(gl.RENDERER) as string, glError: gl.getError(),
     };
