@@ -376,7 +376,8 @@ describe("reopening where it was left", () => {
   function limitScrolling(limit: number) {
     const resized = new Set<() => void>();
     vi.stubGlobal("ResizeObserver", class {
-      constructor(private readonly callback: () => void) {}
+      private readonly callback: () => void;
+      constructor(callback: () => void) { this.callback = callback; }
       observe() { resized.add(this.callback); }
       unobserve() {}
       disconnect() { resized.delete(this.callback); }
