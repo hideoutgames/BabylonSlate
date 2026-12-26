@@ -186,7 +186,9 @@ export function replayFrames(page: Page, options: { rounds: number; targets: boo
     for (const call of calls) {
       invoke[call.name]!(...call.args);
       const error = gl.getError();
-      if (error !== gl.NO_ERROR) failing[`${call.name} ${error} into ${call.target || "-"}`] = (failing[`${call.name} ${error} into ${call.target || "-"}`] ?? 0) + 1;
+      if (error === gl.NO_ERROR) continue;
+      const key = `${call.name} ${error}${call.vertices > 0 ? ` of ${call.vertices} vertices` : ""} into ${call.target || "-"}`;
+      failing[key] = (failing[key] ?? 0) + 1;
     }
     const once = replay(repeat, whole).ms, linearity = replay(repeat * 2, whole).ms / once;
     const wholeMs: number[] = [], issueMs: number[] = [], savings = modes.map((): number[] => []);
