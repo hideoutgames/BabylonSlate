@@ -101,12 +101,11 @@ describe("physics preparation work", () => {
           sync.step(1 / 60, world);
         }
       };
-      // What is left in the sync empties containers a step fills with a handful at most.
-      const drops = { readback: tableDrops("physics-readback.ts", steps).clears, bodies: 0 };
+      expect(tableDrops("physics-readback.ts", steps).clears).toBe(0);
       const before = actors.map((actor) => actor.transform.position.x);
       steps();
       actors.forEach((actor, index) => { expect(actor.transform.position.x).toBeGreaterThan(before[index]!); });
-      expect(drops.readback).toBe(0);
+      // The sync's own small containers are still emptied; those that hold every moved actor are no Map or Set.
       const dirty = sync as unknown as Record<string, { size: number } | Set<unknown> | Map<unknown, unknown>>;
       for (const name of ["placed", "dirtyStructure", "dirtyTransforms", "dirtyProperties", "destroyedActors", "walkedTransformRoots"])
         expect(dirty[name] instanceof Set || dirty[name] instanceof Map, name).toBe(false);
