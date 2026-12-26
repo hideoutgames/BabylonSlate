@@ -34,7 +34,8 @@ import {
 } from "@haptic/render";
 import {
   createMirrorSurfaceMesh, describeShortfalls, generateModelLods, LEVEL_TEXELS_A_FRAME, mirrorDiagnostics, peekAutoLodLevel, pixelArtTextureLevelStats,
-  provideTemplateLods, sceneRenderTargetShortfalls, setPixelArtResolveTuning, setPixelArtTextures, setUnlitMaterial, type PixelArtResolveTuning,
+  provideTemplateLods, sceneRenderTargetShortfalls, setPixelArtResolveTuning, setPixelArtTextures, setPixelArtTexturesDrawing, setUnlitMaterial,
+  type PixelArtResolveTuning,
 } from "@haptic/render/editor-proofs";
 import { limitManagedRenderBytes, managedRenderReservations } from "@haptic/render/managed-render-resources";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
@@ -1064,6 +1065,54 @@ export async function runPixelArtEdgeShadow(request: { orthographic?: boolean } 
       picture: { shaded: await seen("final", true), lit: await seen("final", false) },
       plain: { shaded: await seen("off", true), lit: await seen("off", false) },
       glError: (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl.getError(),
+    };
+  } finally {
+    await held.dispose();
+  }
+}
+
+/**
+ * What switching the filter of nearest-sampled textures costs the main thread: `count` Material textures sampled
+ * without filtering, each with its mip levels, in a view that draws Pixel Art and no capture or Mirror. `twoSwitchesMs`
+ * is the time to set the picture's filter on all of them and put the plain one back, which is what a frame pays where
+ * both happen, as the mean of `pairs` such pairs (the calls are issued, not waited for).
+ */
+export async function runPixelArtFilterSwitch(request: { count: number; pairs: number }) {
+  const held = await stage(320, 180, "nearest");
+  try {
+    const gl = (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl;
+    const cache = resourceCacheForEngine(held.engine);
+    const leases = [];
+    for (let index = 0; index < request.count; index++) {
+      const texels = new Uint8Array(16 * 16 * 4).fill(255);
+      texels[0] = index & 255; texels[1] = index >> 8;
+      const lease = acquireMaterialTexture(cache, `filter ${index}`, held.engine, packRawRgbaTexture(16, 16, texels),
+        { noMipmap: true, samplingMode: Texture.NEAREST_SAMPLINGMODE })!;
+      await lease.ready;
+      leases.push(lease);
+    }
+    held.look("final", { samples: 2, height: 90 });
+    for (let frame = 0; frame < 12; frame++) { await held.draw(); await pause(); }
+    const levelled = leases.filter((lease) => lease.resource.getInternalTexture()?.useMipMaps).length;
+    // Between frames the textures hold the plain filter: each pair sets the picture's and puts the plain one back.
+    const time = () => {
+      const start = performance.now();
+      for (let pair = 0; pair < request.pairs; pair++) {
+        setPixelArtTexturesDrawing(held.engine, true);
+        setPixelArtTexturesDrawing(held.engine, false);
+      }
+      return (performance.now() - start) / request.pairs;
+    };
+    time();
+    gl.finish();
+    const rounds = [time(), time(), time(), time(), time()].sort((a, b) => a - b);
+    gl.finish();
+    const plain = leases.every((lease) => lease.resource.samplingMode === Texture.NEAREST_SAMPLINGMODE);
+    for (const lease of leases) lease.release();
+    return {
+      ...request, levelled, plainBetweenFrames: plain, twoSwitchesMs: rounds[2]!, fastestMs: rounds[0]!, slowestMs: rounds[4]!,
+      // The scene's own nearest-sampled textures switch with them.
+      others: 3, renderer: gl.getParameter(gl.RENDERER) as string, glError: gl.getError(),
     };
   } finally {
     await held.dispose();

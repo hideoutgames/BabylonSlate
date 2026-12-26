@@ -273,6 +273,22 @@ test("shadows reach the picture's cut-off column and row", async ({ page }, test
   expect(errors).toEqual([]);
 });
 
+test("measures what switching the filter of nearest-sampled textures costs a frame", async ({ page }, testInfo) => {
+  test.setTimeout(300_000);
+  const errors = await open(page);
+  const results = [];
+  for (const count of [30, 100, 300]) results.push(await page.evaluate((request) =>
+    (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtFilterSwitch(request), { count, pairs: 200 }));
+  await testInfo.attach("pixel-art-filter-switch", { body: JSON.stringify(results, null, 2), contentType: "application/json" });
+  console.log(`pixel art, filter switch: ${JSON.stringify(results)}`);
+  expect(errors).toEqual([]);
+  for (const result of results) {
+    expect(result.glError).toBe(0);
+    expect(result.levelled).toBe(result.count);
+    expect(result.plainBetweenFrames).toBe(true);
+  }
+});
+
 test("cut-out textures keep their shapes from a distance", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const errors = await open(page);
