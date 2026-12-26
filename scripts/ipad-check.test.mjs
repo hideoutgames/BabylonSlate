@@ -373,13 +373,13 @@ test("a soak shows each row, its first three rows against its last three, and wh
 test("a soak tells when each thread's full collections ran and the web process's footprint around each", () => {
   const counted = (row, page, worker) => ({ ...row, collections: { page, worker } });
   const rows = [soakRow(1, 60, 10, "nominal"), soakRow(2, 60, 10, "nominal"),
-    counted(soakRow(3, 60, 10, "nominal"), { all: 40, full: 2, fullAtMs: [75_000, 130_000] }, { all: 9, full: 0, fullAtMs: [] })];
+    counted(soakRow(3, 60, 10, "nominal"), { all: 40, full: 3, fullAtMs: [-42_000, 75_000, 130_000] }, { all: 9, full: 0, fullAtMs: [] })];
   // Row 1 is read as the soak starts, rows 2 and 3 as the row before each ends; a reading takes some 14 s.
   const web = (row, mib) => ({ kind: "web", row, pid: 1, seconds: 40 + row * 60, bytes: mib * 1048576 });
   const lines = soakLines(soak(rows), [{ ...web(1, 7), kind: "gpu" }, web(1, 900), web(2, 1500), web(3, 1200)]);
   assert.deepEqual(lines.slice(-2), [
     // At 1:15 the reading of row 2, begun at 1:00, had just ended; none began after 2:10.
-    "  Full garbage collections, page: 2 of 40, at 1:15 (1500 to 1200 MiB), 2:10 (1500 to ? MiB)",
+    "  Full garbage collections, page: 3 of 40, at -0:42 (? to 900 MiB), 1:15 (1500 to 1200 MiB), 2:10 (1500 to ? MiB)",
     "  Full garbage collections, game: 0 of 9",
   ]);
   assert.equal(soakLines(soak([counted(rows[0], { all: 1, full: 0, fullAtMs: [] }, null)])).at(-1), "  Full garbage collections, game: not counted");

@@ -210,8 +210,10 @@ describe("createCommandRegistry", () => {
     const debug = createCommandRegistry({ includeDebug: true });
     expect(debug.execute("collections on", host)).toEqual({ success: true, output: "collections on" });
     expect(debug.execute("collections off", host)).toEqual({ success: true, output: "collections off" });
+    host.nudgeCollections = () => host.calls.push("nudge");
+    expect(debug.execute("collections nudge", host)).toEqual({ success: true, output: "collections nudge" });
     expect(createCommandRegistry({ includeDebug: false }).execute("collections on", host).success).toBe(false);
-    expect(host.calls).toEqual(["collections:true", "collections:false"]);
+    expect(host.calls).toEqual(["collections:true", "collections:false", "nudge"]);
   });
 
   it("starts and stops the allocation account, in debug registries only", () => {
