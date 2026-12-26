@@ -132,11 +132,11 @@ function atlasShadowGenerator(
 }
 
 /**
- * Sets the sun's split for the camera it is drawn for (`cascadeSplit`): a log split from CASCADE_LOG_ANCHOR at Medium
- * and above, Babylon's near-uniform mix at Low, for orthographic cameras and where cascade 0 would miss the eye.
+ * Sets the sun's split for the camera it is drawn for (`cascadeSplit`): a log split from CASCADE_LOG_ANCHOR,
+ * Babylon's near-uniform mix for orthographic cameras and where cascade 0 would miss the eye.
  * Babylon's setters only mark the breaks dirty when a value changes.
  */
-function applyCascadeSplit(generator: CascadedShadowGenerator, settings: ShadowSettings): void {
+function applyCascadeSplit(generator: CascadedShadowGenerator): void {
   const camera = generator.camera ?? generator.getLight().getScene().activeCamera;
   if (!camera) return;
   // The projection Babylon slices: its frustum corners come from the camera's transformation matrix.
@@ -149,7 +149,7 @@ function applyCascadeSplit(generator: CascadedShadowGenerator, settings: ShadowS
   const start = near > 0 ? near : Math.min(UNITS_PER_METRE, far / 2);
   const split = cascadeSplit({
     fov, aspect: Math.abs(m[5]! / m[0]!), near: start, far, distance: generator.shadowMaxZ, cascades: generator.numCascades,
-    tile: generator.mapSize, anchor: settings.profile === "low" ? null : CASCADE_LOG_ANCHOR,
+    tile: generator.mapSize, anchor: CASCADE_LOG_ANCHOR,
   });
   generator.lambda = split.lambda;
   generator.setMinMaxDistance(start === near ? split.minDistance : (start + split.minDistance * (far - start) - near) / (far - near), 1);
@@ -224,7 +224,7 @@ export function createShadowGenerator(
   if (generator instanceof CascadedShadowGenerator)
     map?.onBeforeBindObservable.add(
       () => {
-        applyCascadeSplit(generator, slot.entry.settings!);
+        applyCascadeSplit(generator);
         generator.splitFrustum();
       },
       -1,

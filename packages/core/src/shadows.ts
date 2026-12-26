@@ -83,7 +83,7 @@ export const SHADOW_PROFILES = {
     screenShadows: "off",
     distance: 80 * UNITS_PER_METRE,
     mapSize: 2048,
-    cascades: 2,
+    cascades: 3,
     filterQuality: "low",
     localMapSize: 512,
     maxLocalLights: 1,
@@ -204,7 +204,8 @@ export function normalizeShadowOverrides(value: unknown): ShadowOverrides {
 
 /**
  * Per shadow quality level, how many of the sun's last cascades get a tile of half the map size's edge: far cascades
- * cover more ground per texel anyway, and their shadows are seen small. The first cascade always keeps the full size.
+ * cover more ground per texel anyway, and their shadows are seen small. The first cascade always keeps the full size. Low has
+ * none: its last of three cascades starts close enough for a cable's shadow to break into dots at half the texels.
  */
 export const SHADOW_HALF_TILE_CASCADES = { low: 0, medium: 2, high: 1, ultra: 2 } as const satisfies Record<ShadowProfile, number>;
 

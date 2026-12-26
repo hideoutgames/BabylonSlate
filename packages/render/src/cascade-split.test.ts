@@ -97,7 +97,7 @@ function sunScene(profile: ShadowProfile, mode = Camera.PERSPECTIVE_CAMERA, firs
 }
 
 describe("the sun's drawn cascades", () => {
-  it("are Babylon's split with the log anchor at Medium and above, ending where cascadeSplit says", () => {
+  it("are Babylon's split with the log anchor, ending where cascadeSplit says", () => {
     const { generator } = sunScene("medium");
     expect(generator).toBeInstanceOf(CascadedShadowGenerator);
     expect(generator.lambda).toBe(1);
@@ -122,12 +122,18 @@ describe("the sun's drawn cascades", () => {
     ratios.forEach((ratio, index) => expect(ratio).toBeCloseTo([2, 1, 1][index]!, 6));
   });
 
-  it("keep Babylon's near-uniform mix at Low and for an orthographic camera", () => {
-    for (const { generator } of [sunScene("low"), sunScene("medium", Camera.ORTHOGRAPHIC_CAMERA)]) {
-      expect(generator.lambda).toBe(0.7);
-      expect(generator.minDistance).toBe(0);
-    }
-    sunScene("low").generator.cascadeEnds.forEach((end, index) => expect(end).toBeCloseTo([2597, 6290.4, 25_000][index]!, 0));
+  it("keep Babylon's near-uniform mix for an orthographic camera", () => {
+    const { generator } = sunScene("medium", Camera.ORTHOGRAPHIC_CAMERA);
+    expect(generator.lambda).toBe(0.7);
+    expect(generator.minDistance).toBe(0);
+  });
+
+  it("split at Low as at Medium, so its first cascade is as sharp up close for the same map size", () => {
+    const low = sunScene("low").generator, medium = sunScene("medium").generator;
+    expect(low.cascadeEnds).toEqual(medium.cascadeEnds);
+    // Low's last cascade keeps the full tile: at half of it a cable's shadow breaks into dots.
+    low.cascadeDensity.forEach(({ texelsPerMetre }, index) =>
+      expect(texelsPerMetre / medium.cascadeDensity[index]!.texelsPerMetre).toBeCloseTo([1, 1, 2][index]!, 6));
   });
 
   it("keep their splits and cascade sizes while the camera moves, so stabilized cascades do not shimmer", () => {
