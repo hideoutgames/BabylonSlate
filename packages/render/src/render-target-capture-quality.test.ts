@@ -693,4 +693,5 @@ it("reads the Scene's changes while nothing shows it, so none waits for it and i
   expect(row().strictReadinessChecks - strictReadinessChecks).toBeLessThanOrEqual(2);
   expect(camera).toBe(scene.activeCamera);
   view.dispose();
-});
+  // More than 500 frames of 200 movers: about 3 s under coverage on a hosted runner, and over 5 s on a slow one.
+}, 30_000);
