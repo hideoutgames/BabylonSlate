@@ -44,10 +44,10 @@ export const WATER_OWNERSHIP_DECLARATION = `uniform vec4 ${WATER_OWNERSHIP_UNIFO
 export const OWNERSHIP_SEAM = 0.25;
 
 /**
- * A pixel that spans this share of half the Blend Distance on the water (1 m of 4) is far off or skims it: there the two
+ * A pixel that spans this share of half the Blend Distance on the water (3 m of 4) is far off or skims it: there the two
  * grids' waves can lie farther apart than the seam is wide, so both surfaces keep it.
  */
-const OWNERSHIP_FAR_PIXEL = 0.25;
+const OWNERSHIP_FAR_PIXEL = 0.75;
 /** Pixels both surfaces keep past the shared seam, for programs that round it differently. */
 const OWNERSHIP_ROUNDING = 0.0005;
 

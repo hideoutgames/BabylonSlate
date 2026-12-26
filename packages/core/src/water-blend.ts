@@ -524,8 +524,12 @@ export function evaluateWaterBlend(
   return true;
 }
 
-/** Share of waves shown: the strongest body that can show them against the strongest that cannot, 0 where those are equal. */
-const shownShare = (can: number, cannot: number) => can > cannot ? smoothstep(0, 1, (can - cannot) / (can + cannot)) : 0;
+/**
+ * Share of waves shown: the strongest body that can show them against the strongest that cannot, 0 where those are equal and
+ * up to `SHOWN_FROM` past it (about 80 cm of an 8 m blend), so a grid cell across the seam interpolates to 0 on it too.
+ */
+const SHOWN_FROM = 0.3;
+const shownShare = (can: number, cannot: number) => can > cannot ? smoothstep(SHOWN_FROM, 1, (can - cannot) / (can + cannot)) : 0;
 
 function outranks(bodies: readonly PreparedWaterBlendBody[], a: number, b: number): boolean {
   const ca = bodies[a]!.blendClass, cb = bodies[b]!.blendClass;
