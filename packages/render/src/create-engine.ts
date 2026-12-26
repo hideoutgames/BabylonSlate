@@ -941,7 +941,10 @@ function initializeEngine(
     // picture's grid decides, but what the same view would draw without Pixel Art, which the grid's samples stay within.
     const pixelArt = scenePixelArt(scene) !== null;
     setPixelArtTextures(engine, scene, pixelArt);
-    syncHardPixelFit(pixelArt && lockedViewSize !== null);
+    // Left out for lack of render memory, the view draws its samples smoothly enlarged, as a plain view at their size
+    // would: the fitting is the host's then.
+    const drawn = pixelArt && !sceneRenderTargetShortfalls(scene).some(({ features }) => features.includes("pixelArt"));
+    syncHardPixelFit(drawn && lockedViewSize !== null);
     const full = composited || pixelArt;
     // The Engine level maps CSS pixels onto the backbuffer, which picking reads.
     const level = full ? 1 / ratio : drawnLevel();

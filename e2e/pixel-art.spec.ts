@@ -194,6 +194,36 @@ test("textures take the mip levels they lack a ration a frame, whole and without
   }
 });
 
+test("a view without render memory for the picture draws on without it, says so, and draws it again once a picture fits", async ({ page }, testInfo) => {
+  test.setTimeout(300_000);
+  const messages: string[] = [];
+  page.on("console", (message) => { if (/^\[render\].*render memory/.test(message.text())) messages.push(message.text()); });
+  const errors = await open(page);
+  const result = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtRefused());
+  const pictures = { drawn: result.drawn.picture, plain: result.plain.picture, refused: result.refused.picture, fits: result.fits.picture };
+  for (const [name, url] of Object.entries(pictures))
+    await testInfo.attach(`refused-${name}.png`, { body: Buffer.from(url.slice(url.indexOf(",") + 1), "base64"), contentType: "image/png" });
+  const brief = (view: typeof result.drawn) => ({ tasks: view.tasks, leftOut: view.leftOut, message: view.message, blocks: view.blocks, mixed: view.mixed, steady: view.steady });
+  await testInfo.attach("pixel-art-refused", { body: JSON.stringify({ drawn: brief(result.drawn), plain: brief(result.plain), refused: brief(result.refused), fits: brief(result.fits) }, null, 2), contentType: "application/json" });
+  expect(errors).toEqual([]);
+  expect(result.glError).toBe(0);
+  // With room: the mode's passes, and every block of the grid one color.
+  expect(result.drawn).toMatchObject({ leftOut: [], mixed: 0, steady: true });
+  expect(result.drawn.tasks).toEqual(["Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Outlines", "Scene Effects Pixel Art Present"]);
+  // Without: no pass of the mode, the Scene names Pixel Art as left out, and the view draws its samples enlarged
+  // smoothly, as a plain view does, the same picture every frame: never a frame stretched hard between smooth ones.
+  expect(result.refused.tasks).toEqual([]);
+  expect(result.refused.leftOut).toContain("pixelArt");
+  expect(result.refused.message).toMatch(/^Left out for lack of render memory: .*Pixel Art \(needs 1 MiB, 0 MiB free\)/);
+  expect(result.refused.steady).toBe(true);
+  expect(result.plain.mixed).toBeGreaterThan(result.plain.blocks * 0.05);
+  expect(result.refused.mixed).toBeGreaterThan(result.refused.blocks * 0.05);
+  expect(messages.filter((text) => text.includes("Pixel Art"))).toHaveLength(1);
+  // A picture that fits draws again, and nothing is reported left out.
+  expect(result.fits).toMatchObject({ leftOut: [], mixed: 0, steady: true });
+  expect(result.fits.tasks).toEqual(["Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Present"]);
+});
+
 test("cut-out textures keep their shapes from a distance", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const errors = await open(page);

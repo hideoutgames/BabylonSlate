@@ -79,6 +79,7 @@ import {
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { isRenderingContextLostError } from "./context-lost-error";
 import { COMPILE_HOLD_PAUSE_DELAY_MS, syncEditorPlayState } from "./create-engine";
+import { recordShortfalls } from "./render-target-shortfall";
 import type { EngineHandle } from "./create-engine-types";
 import { createEngine } from "./editor-engine";
 import { AUTHORED_CAMERA_PREFIX } from "./scene-illumination";
@@ -7974,6 +7975,34 @@ describe("Play createEngine view", () => {
     if (again) host();
     handle.setSize(640, 360);
     expect(fit).toEqual({ value: own, priority: "" });
+  });
+
+  it("leaves the fitting of a locked size to its host while Pixel Art is left out for lack of render memory", () => {
+    const engine = sharedEngine();
+    vi.spyOn(engine, "setSize").mockImplementation(() => true);
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    const fit = { value: "", priority: "" };
+    Object.assign(canvas.style, {
+      setProperty: (_name: string, value: string, priority = "") => { fit.value = value; fit.priority = priority; },
+      getPropertyValue: () => fit.value,
+      getPropertyPriority: () => fit.priority,
+      removeProperty: () => { fit.value = ""; fit.priority = ""; },
+    });
+    const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, renderSettings: normalizeRenderSettings({
+      customResolution: true, width: 640, height: 360, blackBars: true, pixelArt: normalizePixelArtSettings({ enabled: true, height: 90 }),
+    }) });
+    handles.push(handle);
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "pixelated", priority: "important" });
+    // The view's graph found no room for the picture: it draws its samples smoothly enlarged, and the host's smooth
+    // fitting stands, so no frame shows a smooth picture stretched hard.
+    recordShortfalls(handle.scene, [{ features: ["pixelArt"], bytes: 172_800, free: 0 }]);
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "", priority: "" });
+    // Room again (a lower level, a smaller window): the picture draws, fitted hard.
+    recordShortfalls(handle.scene, []);
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "pixelated", priority: "important" });
   });
 
   it("draws the world alone at the size Black Bars show it, with and without Scene Layers, and measures everything in the design size", () => {

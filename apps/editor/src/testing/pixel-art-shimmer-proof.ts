@@ -28,9 +28,10 @@ import {
   SharedOutlineOwner, type PixelArtResolveMode,
 } from "@haptic/render";
 import {
-  LEVEL_TEXELS_A_FRAME, pixelArtTextureLevelStats, setPixelArtResolveTuning, setPixelArtTextures, type PixelArtResolveTuning,
+  describeShortfalls, LEVEL_TEXELS_A_FRAME, pixelArtTextureLevelStats, sceneRenderTargetShortfalls, setPixelArtResolveTuning, setPixelArtTextures,
+  type PixelArtResolveTuning,
 } from "@haptic/render/editor-proofs";
-import { managedRenderReservations } from "@haptic/render/managed-render-resources";
+import { limitManagedRenderBytes, managedRenderReservations } from "@haptic/render/managed-render-resources";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { allowSceneScreenShadows, setScenePixelArtResolveMode } from "@haptic/render/render-settings";
 import { createDefaultMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
@@ -807,6 +808,59 @@ export async function runPixelArtTextureLevels(request: { size: number; count: n
       switchMs, frames: frames.length, longestFrameMs: Math.max(0, ...frames), plainFrameMs,
       given: after.textures - before.textures, givingMs: after.ms - before.ms, glError: glError || gl.getError(), checks,
     };
+  } finally {
+    await held.dispose();
+  }
+}
+
+/**
+ * A view whose render memory has no room for the picture: the ceiling is lowered to what the view reserves without
+ * the mode plus less than the mode's own targets need at 90 rows with outlines. What the view then draws (`refused`),
+ * frame after frame, and what it draws once it asks for a picture that fits, 45 rows without outlines (`fits`). For
+ * each: the graph's Pixel Art tasks, what the Scene reports as left out, how many blocks of the grid hold more than one
+ * color (`mixed`: none in a picture, many in a plain view), and whether four frames in a row are the same picture.
+ */
+export async function runPixelArtRefused() {
+  const width = 640, height = 360;
+  const held = await stage(width, height, "nearest");
+  try {
+    const seen = async (rows: number) => {
+      // Past the frames a picture's memory takes to settle.
+      for (let frame = 0; frame < 6; frame++) await held.frame();
+      const frames = [await held.frame(), await held.frame(), await held.frame(), await held.frame()];
+      const { pixel } = pixelArtGrid({ width, height }, rows, 2);
+      const backbuffer = frames[3]!;
+      let blocks = 0, mixed = 0;
+      for (let top = 0; top + pixel <= height; top += pixel) for (let left = 0; left + pixel <= width; left += pixel) {
+        blocks++;
+        const first = (top * width + left) * 4;
+        search: for (let y = 0; y < pixel; y++) for (let x = 0; x < pixel; x++) {
+          const at = ((top + y) * width + left + x) * 4;
+          if (backbuffer[at] !== backbuffer[first] || backbuffer[at + 1] !== backbuffer[first + 1] || backbuffer[at + 2] !== backbuffer[first + 2]) { mixed++; break search; }
+        }
+      }
+      const leftOut = sceneRenderTargetShortfalls(held.scene);
+      return {
+        tasks: held.graph.taskNames().filter((name) => /pixel art/i.test(name)), leftOut: leftOut.flatMap(({ features }) => features),
+        message: leftOut.length ? describeShortfalls(leftOut) : "", blocks, mixed,
+        steady: frames.every((frame) => frame.every((value, index) => value === backbuffer[index])),
+        picture: held.canvas.toDataURL("image/png"),
+      };
+    };
+    const outlined = { outlinesEnabled: true, outlineWidth: 1 };
+    held.look("final", { samples: 2, height: 90, pixelArt: outlined });
+    const drawn = await seen(90);
+    held.look("off");
+    const plain = await seen(90);
+    // The picture, its memory and its outlined copy are 160 x 90 RGBA8 each: 172,800 bytes. 100,000 hold a picture of
+    // 80 x 45 and its memory, and not those.
+    const before = managedRenderReservations(held.engine);
+    limitManagedRenderBytes(held.engine, before.reservedBytes + 100_000);
+    held.look("final", { samples: 2, height: 90, pixelArt: outlined });
+    const refused = await seen(90);
+    held.look("final", { samples: 2, height: 45, pixelArt: { outlinesEnabled: false } });
+    const fits = await seen(45);
+    return { drawn, plain, refused, fits, reservedWithout: before.reservedBytes, glError: (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl.getError() };
   } finally {
     await held.dispose();
   }

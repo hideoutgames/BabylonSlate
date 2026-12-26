@@ -91,7 +91,7 @@ The mode's own passes are small beside drawing the world. On a desktop GPU with 
 
 At a **Picture Height** of 1,080 on that screen every device draws 2 samples a side, since more would be more than the plain view. Phones and tablets are slower than this. If a device struggles, lower **Picture Height** or **Pixel Art Samples**, or turn **Outlines** off. Wide outlines cost more than thin ones: every game pixel looks as far as the widest line in view.
 
-The mode also keeps two pictures of its own, each as large as the picture you see (about 0.8 MB together at a Picture Height of 240, 17 MB at 1,080), and with outlines a third and the outline masks.
+The mode also keeps two pictures of its own, each as large as the picture you see (about 0.8 MB together at a Picture Height of 240, 17 MB at 1,080), and with outlines a third and the outline masks. If the device has no [graphics memory](index.md#scalability) left for them, the game keeps drawing without Pixel Art: the world shows at the size of its samples, enlarged smoothly, and [Get Effective Scalability](../scripting/class/get-effective-scalability.md) reports Pixel Art as off and names it. A lower **Picture Height**, a lower quality level or a smaller window brings it back.
 
 In Play, `quality resolution pixelArtSamples 4` changes the sample count for the session.
 
