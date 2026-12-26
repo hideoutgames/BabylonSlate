@@ -1309,6 +1309,8 @@ export interface FrameStats {
   stalls: number;
   /** How many frames lasted about 1, 2, 3, 4 and 5 or more 60 Hz intervals. */
   intervals?: [number, number, number, number, number];
+  /** Frames per second of each half second in turn, which shows a device that changed its speed inside the window. */
+  halfSeconds?: number[];
 }
 
 export interface FeatureTestCheckCommandResult {
@@ -1677,7 +1679,26 @@ export function frameStats(intervals: readonly number[]): FrameStats | null {
     maxMs: sorted[sorted.length - 1],
     stalls: intervals.filter((value) => value > 100).length,
     intervals: intervalCounts(intervals),
+    halfSeconds: halfSecondRates(intervals),
   };
+}
+
+const RATE_SPAN_MS = 500;
+
+/** Frames per second over each span of at least half a second in turn; a last, shorter span is left out. */
+export function halfSecondRates(intervals: readonly number[]): number[] {
+  const rates: number[] = [];
+  let frames = 0;
+  let spanMs = 0;
+  for (const interval of intervals) {
+    frames += 1;
+    spanMs += interval;
+    if (spanMs < RATE_SPAN_MS) continue;
+    rates.push((frames * 1000) / spanMs);
+    frames = 0;
+    spanMs = 0;
+  }
+  return rates;
 }
 
 /** How many of `intervals` lasted about 1, 2, 3, 4 and 5 or more 60 Hz display intervals. */
@@ -2873,11 +2894,17 @@ async function sampleCpuWithoutDraws(play: PlayProbe, deps: FeatureTestCheckDeps
 /**
  * A frame's CPU time with the Engine's frame-end fence off (`framesinflight off`: no frame submits a fence or waits for
  * one), read as `sampleCpuWithoutDraws` reads, then the mode it found put back however the sample ends; null where the
- * view reports no frames in flight, already runs without them, or the command fails.
+ * view reports no frames in flight, already runs without them (after waiting as long), or the command fails.
  */
 async function sampleCpuWithoutFrameFence(play: PlayProbe, deps: FeatureTestCheckDeps, signal: AbortSignal): Promise<CounterStats | null> {
   const mode = play.snapshot().rendering?.frameBackpressure?.mode;
-  if (mode === undefined || mode === "off") return null;
+  if (mode === undefined) return null;
+  if (mode === "off") {
+    // Nothing to compare, but the same wait: a device changes its speed some seconds into a load, so a check that skipped
+    // this stage would sample its later windows sooner after the one before it and read a different share of each speed.
+    await deps.sleep(STUBBED_CPU_READS * 500, signal);
+    return null;
+  }
   if (!(await play.executeConsoleCommand("framesinflight off")).success) return null;
   const cpu: number[] = [];
   try {

@@ -971,6 +971,30 @@ describe("draw sampling", () => {
     expect(editor.calls).toEqual([true, false]);
   });
 
+  it("samples a Benchmark's tiers as long after Play started with the frames-in-flight limit off as with it on", async () => {
+    const sampledAt = async (mode: "off" | 2) => {
+      const editor = fakeEditor({});
+      const deps: FeatureTestCheckDeps = {
+        ...editor.deps,
+        play: () => {
+          const play = editor.deps.play();
+          return play && {
+            ...play,
+            snapshot: () => {
+              const snapshot = play.snapshot();
+              return { ...snapshot, rendering: { cpuMs: 4, gpuMs: null, width: 100, height: 100, scalingLevel: 1, frameBackpressure: { mode, inFlight: 0, skipped: 0 } } as RenderDiagnostics };
+            },
+          };
+        },
+      };
+      await runFeatureTestCheck({ mode: "benchmark", scenes: [scene("FT_World")], deps, signal: new AbortController().signal, narrowing: { tiers: ["medium"] } });
+      return editor.sampled.map((sample) => sample.now);
+    };
+    const limited = await sampledAt(2);
+    expect(limited.length).toBeGreaterThan(1);
+    expect(await sampledAt("off")).toEqual(limited);
+  });
+
   it("stops timing Play's WebGL calls when the Check is cancelled meanwhile", async () => {
     const cancel = new AbortController();
     const editor = timedView(fakeEditor({}).deps, (on) => { if (on) cancel.abort(); });
@@ -2019,6 +2043,11 @@ describe("frameStats", () => {
     expect(frameStats([10, 40, 20, 30])!.medianMs).toBe(25);
     // Frames by display intervals at 60 Hz: one, two, four, and five or more (a stall).
     expect(frameStats([16, 17, 33, 66, 120])!.intervals).toEqual([2, 1, 0, 1, 1]);
+  });
+
+  it("reads each half second's rate in turn, so a window that spans two speeds shows both", () => {
+    const window = [...Array.from({ length: 40 }, () => 25), ...Array.from({ length: 20 }, () => 50), 50];
+    expect(frameStats(window)!.halfSeconds).toEqual([40, 40, 20, 20]);
   });
 });
 
