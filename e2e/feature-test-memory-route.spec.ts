@@ -302,7 +302,8 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     let heap: WebKitHeap | null = null;
     if (WEBKIT_HEAP && browserName === "webkit") {
       heap = await watchWebKitHeap(page);
-      play.webkit = { first: (await heap.classes()).slice(0, 80), collections: heap.collections, memory: heap.memory };
+      await heap.watchWorkers();
+      play.webkit = { first: (await heap.classes()).slice(0, 80), collections: heap.collections, workers: heap.workers, memory: heap.memory };
     }
     const startedAt = Date.now();
     let accounting = false;
@@ -331,6 +332,14 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       await heap.collect();
       await page.waitForTimeout(5_000);
       play.collections = { afterForced: (await readPage(page)).collections };
+      // The threads' own counts (`collections on`) against full collections asked for one by one.
+      if (play.collections.afterForced)
+        for (let asked = 1; asked <= 4; asked += 1) {
+          await heap.collect();
+          await heap.collectWorkers();
+          await page.waitForTimeout(2_000);
+          play.collections[`asked ${asked}`] = (await readPage(page)).collections;
+        }
       play.webkit.footprintAfterCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
       play.webkit.last = (await heap.classes()).slice(0, 80);
       save();
