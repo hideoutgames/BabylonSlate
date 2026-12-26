@@ -70,6 +70,8 @@ interface ScenePlan {
   pictures?: boolean;
   /** Pictures the editor's own viewport of the scene. */
   editor?: boolean;
+  /** Pictures the editor's own viewport from each view too, once Play stops. */
+  editorViews?: boolean;
 }
 interface ProjectPlan {
   starter: "blank" | "empty" | "2d" | "feature-test";
@@ -125,10 +127,10 @@ async function setQuality(page: Page, level: QualityLevel): Promise<void> {
   }, { timeout: 300_000, intervals: [200] }).toBe(true);
 }
 
-async function setView(page: Page, from: View): Promise<void> {
+async function setView(page: Page, from: View): Promise<View> {
   const view: View = from.place ? { ...from, ...await runPageCode(page, from.place) as Pick<View, "position" | "target"> } : from;
   await command(page, `freecam ${view.position ? "on" : "off"}`);
-  if (!view.position) return;
+  if (!view.position) return view;
   await page.evaluate(({ position, target, fieldOfView, units }) => {
     type Tuple = { set(...values: number[]): void };
     const scene = (globalThis as unknown as Host).__hapticPlayTest.measuredScene() as { activeCamera: { position: Tuple; rotationQuaternion: Tuple; fov: number } };
@@ -140,6 +142,7 @@ async function setView(page: Page, from: View): Promise<void> {
     camera.rotationQuaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     if (fieldOfView) camera.fov = (fieldOfView * Math.PI) / 180;
   }, { position: view.position, target: view.target ?? [0, 0, 0], fieldOfView: view.fieldOfView, units: UNITS_PER_METRE });
+  return view;
 }
 
 async function runPageCode(page: Page, body: string | undefined): Promise<unknown> {
@@ -258,7 +261,7 @@ test.describe("starter pictures", () => {
         await waitForPlayLoaded(page, 300_000);
         await expect.poll(() => page.evaluate(() => (globalThis as unknown as Host).__hapticPlayTest.tickIndex()), { timeout: 300_000, intervals: [50] })
           .toBeGreaterThan(entry.ticks ?? 240);
-        const canvas = page.getByTestId("play-canvas");
+        const canvas = page.getByTestId("play-canvas"), placed = new Map<string, View>();
         for (const line of entry.commands ?? []) await command(page, line);
         await command(page, "pause");
         if (entry.probe) {
@@ -276,7 +279,7 @@ test.describe("starter pictures", () => {
             await command(page, "pause");
           }
           for (const view of entry.views) {
-            await setView(page, view);
+            placed.set(view.name, await setView(page, view));
             await redraw(page, 6);
             await keep(`${prefix}-${scene}-${view.name}-${quality}`, await canvas.screenshot());
             for (const variant of entry.variants ?? []) {
@@ -309,13 +312,16 @@ test.describe("starter pictures", () => {
               await setView(page, view);
               const steps: Array<Record<string, unknown>> = [];
               const time = async (label: string) => {
-                await page.waitForTimeout(2_500);
+                // The processor's time swings from frame to frame: the mean of a few seconds.
+                const cpu: number[] = [];
+                for (let read = 0; read < 25; read += 1) {
+                  await page.waitForTimeout(100);
+                  cpu.push(await page.evaluate(() => (globalThis as unknown as Host).__hapticPlayTest.rendering()?.cpuMs ?? 0));
+                }
+                const cpuMs = cpu.reduce((sum, value) => sum + value, 0) / cpu.length;
                 const { frameMs, fastestMs, slowestMs, issueMs, linearity, failing, draws, targets } = await replayFrames(page, { rounds: 7, targets: true });
-                const { drawCalls, cpuMs } = await page.evaluate(() => {
-                  const rendering = (globalThis as unknown as Host).__hapticPlayTest.rendering();
-                  return { drawCalls: rendering?.drawCalls, cpuMs: rendering?.cpuMs };
-                });
-                steps.push({ label, frameMs, fastestMs, slowestMs, issueMs, linearity, failing, draws, drawCalls, cpuMs, targets: targets.filter((target) => target.drawsMs > 0.03) });
+                const drawCalls = await page.evaluate(() => (globalThis as unknown as Host).__hapticPlayTest.rendering()?.drawCalls);
+                steps.push({ label, frameMs, fastestMs, slowestMs, issueMs, linearity, failing, draws, drawCalls, cpuMs, targets: targets.filter((target) => target.drawsMs > 0.03 || /shadow/i.test(target.target)) });
                 numbers[`cost ${prefix}-${scene}-${view.name}-${quality}`] = steps;
                 save();
               };
@@ -336,6 +342,15 @@ test.describe("starter pictures", () => {
         }
         await page.getByTestId("play-overlay-close").click();
         await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 60_000 });
+        if (entry.editorViews) for (const [name, view] of placed) {
+          if (!view.position) continue;
+          await page.evaluate(({ position, target, units }) => {
+            const scaled = (point: number[]) => point.map((value) => value * units) as [number, number, number];
+            (globalThis as unknown as { __hapticViewportTest: { setShadowCaptureView(position: number[], target: number[], fov: number): void } }).__hapticViewportTest.setShadowCaptureView(scaled(position), scaled(target), 0.8);
+          }, { position: view.position, target: view.target ?? [0, 0, 0], units: UNITS_PER_METRE });
+          await page.waitForTimeout(2_500);
+          await keep(`${prefix}-${scene}-${name}-editor`, await page.getByTestId("viewport-canvas").screenshot());
+        }
       }
       numbers[`errors ${prefix}`] = errors;
       save();
