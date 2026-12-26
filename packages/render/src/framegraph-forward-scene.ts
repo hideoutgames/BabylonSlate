@@ -1,5 +1,6 @@
 // Its FrameGraph work needs Babylon's engine extensions on any Engine, including one a caller made without createEngine.
 import "./babylon-registrations";
+import { recordShortfalls, warnShortfalls, type RenderTargetShortfall } from "./render-target-shortfall";
 import { ownSceneFrameGraph, releaseSceneFrameGraph } from "./scene-frame-graphs";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { isEditorHelperMesh } from "./helper-mesh";
@@ -29,7 +30,7 @@ import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
-import { sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtGrid } from "./render-settings";
+import { gpuDebugOff, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtGrid } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
 import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
@@ -86,7 +87,7 @@ import { stepGpuParticles } from "./particle-system-factory";
 import { SCENE_PREPARATION_CEILING_MS, SCENE_THREAD_HELD_BUDGET_MS } from "./stall-deadline";
 import { whenPresentationFenceClear } from "./presented-frame";
 import {
-  beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal,
+  availableManagedRenderBytes, beginManagedRenderAllocation,
   type ManagedRenderCategory, type ManagedRenderLease,
 } from "./managed-render-resources";
 import { managedRenderTextureResource, renderTargetAllocationBytes } from "./render-target-resource-cost";
@@ -582,6 +583,9 @@ export class ForwardSceneFrameGraph {
   private clear: FrameGraphClearTextureTask | undefined;
   /** The clear colour of a Scene Linear view, decoded each frame; undefined for a display-space one. */
   private linearClearColor: Color4 | undefined;
+  /** What the graph being built leaves out for lack of room, and what the last built one did. */
+  private plannedShortfalls: readonly RenderTargetShortfall[] = [];
+  private shortfalls: readonly RenderTargetShortfall[] = [];
   private preparedWidth = 0;
   private preparedHeight = 0;
   /** The output scale (`sceneOutputScale`) the graph was built for. */
@@ -1441,11 +1445,16 @@ export class ForwardSceneFrameGraph {
     assertCurrent();
     this.markReadinessDirty("prepare");
     if (this.pending) return this.pending.then((result) => { assertCurrent(); return result; });
-    if (!this.unavailable(camera)) this.syncShadowAdmission(camera);
+    if (!this.unavailable(camera)) {
+      // First, so the lights' maps are admitted into the room the replaced graph's targets give back.
+      this.replaceStaleGraph(camera);
+      this.syncShadowAdmission(camera);
+    }
     this.refreshFailure(camera);
     const reason = this.unsupported(camera) ?? this.failure;
     if (reason) {
       this.releaseGraph();
+      this.releaseReplacedGraphs();
       return Promise.reject(new Error(`Scene cannot render: ${reason}`));
     }
     const work = this.prepareGraph(camera, assertCurrent, tolerateVariantSwaps);
@@ -1772,44 +1781,56 @@ export class ForwardSceneFrameGraph {
     if (this.measureWork) this.work.shadowAdmissionMs += performance.now() - started;
   }
 
+  /**
+   * Releases a graph the view's settings, targets or size have left behind.
+   *
+   * A prepared graph this preparation replaces keeps its tasks, and the Effects and reference-counted pass variants
+   * (outline masks, authored capture and shadow variants) they hold, until a replacement has prepared
+   * (`retainResources`, `replacedGraphs`). Released first, a resize would dispose every outline mask variant and build each
+   * again, holding the view's last image for seconds; retained, the replacement takes them back ready. A replacement
+   * superseded before it prepared (each size of a splitter drag) hands the retain on to the next, which would
+   * otherwise find nothing to take back; a preparation that fails lets them go. Its render targets, and their
+   * reservations, go now either way: the replacement never needs room beside them.
+   */
+  private replaceStaleGraph(camera: Camera): void {
+    if (!this.graph) return;
+    const output = this.output(camera);
+    const resized = this.preparedWidth !== output.width || this.preparedHeight !== output.height;
+    const stale = this.preparedPostProcessRevision !== this.postProcessRevision ||
+      this.preparedEffectsKey !== this.effectsKey(camera) || !this.outlineMatches() || !this.waterMatches(camera) ||
+      !this.decalMatches() ||
+      this.outputColor !== output.color || this.outputDepth !== output.depth || this.preparedScale !== output.scale ||
+      ((this.postProcessGraph || this.effectsGraph || this.outlineTask || this.ownScene) && resized);
+    // A water scene copy follows a backbuffer resize in place: like the
+    // default graph, the rebuild keeps every task and render pass id.
+    const water = this.renderSizes(output).renderSize;
+    if (!stale && !(this.water && resized && !this.water.resize(water.width, water.height))) return;
+    if (this.preparedWidth > 0) this.replacedGraphs.push(this.retainResources());
+    this.releaseGraph();
+  }
+
+  /**
+   * Everything drawn into an FSR chain, water copy included, runs at its internal size (`renderSize`): the output's at the
+   * Scene's output scale (`viewSize`), then the FSR render scale. The chain's single output pass fills the whole output.
+   * Pixel Art draws its picture's samples instead (`grid`), whatever the output scale: that scale then only says what the
+   * same view draws without it (`viewSize`), which the samples stay within.
+   */
+  private renderSizes(output: ReturnType<ForwardSceneFrameGraph["output"]>) {
+    const viewSize = scaledOutputSize(output.width, output.height, output.scale);
+    const art = this.viewEffectsPlan()?.pixelArt;
+    const grid = art ? pixelArtGrid(output, art.height, art.samples, viewSize) : null;
+    const renderSize = grid ? { width: grid.width * grid.samples, height: grid.height * grid.samples }
+      : upscaledRenderSize(this.viewEffectsPlan(), viewSize.width, viewSize.height);
+    return { viewSize, renderSize, grid };
+  }
+
   private async prepareGraph(camera: Camera, assertCurrent: () => void, tolerateVariantSwaps: boolean): Promise<ForwardSceneGraphResult> {
     const scene = this.scene;
-    // A prepared graph this preparation replaces keeps its tasks, and the Effects and reference-counted pass variants
-    // (outline masks, authored capture and shadow variants) they hold, until a replacement has prepared
-    // (`retainResources`, `replacedGraphs`). Released first, a resize would dispose every outline mask variant and build each
-    // again, holding the view's last image for seconds; retained, the replacement takes them back ready. A replacement
-    // superseded before it prepared (each size of a splitter drag) hands the retain on to the next, which would
-    // otherwise find nothing to take back; a preparation that fails lets them go.
-    const replace = () => {
-      if (this.graph && this.preparedWidth > 0) this.replacedGraphs.push(this.retainResources());
-      this.releaseGraph();
-    };
     let superseded = false;
     try {
       assertCurrent();
       const output = this.output(camera);
-      // Everything drawn into an FSR chain, water copy included, runs at its
-      // internal size: the output's at the Scene's output scale, then the FSR
-      // render scale. The chain's single output pass fills the whole output.
-      const viewSize = scaledOutputSize(output.width, output.height, output.scale);
-      // Pixel Art draws its picture's samples, whatever the output scale: that scale then only says what the same view
-      // draws without it (`viewSize`), which the samples stay within.
-      const art = this.viewEffectsPlan()?.pixelArt;
-      const grid = art ? pixelArtGrid(output, art.height, art.samples, viewSize) : null;
-      const renderSize = grid ? { width: grid.width * grid.samples, height: grid.height * grid.samples }
-        : upscaledRenderSize(this.viewEffectsPlan(), viewSize.width, viewSize.height);
-      if (this.preparedPostProcessRevision !== this.postProcessRevision ||
-        this.preparedEffectsKey !== this.effectsKey(camera) || !this.outlineMatches() || !this.waterMatches(camera) ||
-        !this.decalMatches() ||
-        this.outputColor !== output.color || this.outputDepth !== output.depth || this.preparedScale !== output.scale ||
-        (this.postProcessGraph || this.effectsGraph || this.outlineTask || this.ownScene) &&
-          (this.preparedWidth !== output.width || this.preparedHeight !== output.height))
-        replace();
-      // A water scene copy follows a backbuffer resize in place: like the
-      // default graph, the rebuild keeps every task and render pass id.
-      else if (this.water && (this.preparedWidth !== output.width || this.preparedHeight !== output.height) &&
-        !this.water.resize(renderSize.width, renderSize.height))
-        replace();
+      const { viewSize, renderSize, grid } = this.renderSizes(output);
       // Record the inputs the tasks are built from; a change during the awaits
       // below must leave this graph stale.
       const postProcessRevision = this.postProcessRevision;
@@ -1854,7 +1875,15 @@ export class ForwardSceneFrameGraph {
         // a frame that water or decals split, the colour resolves after the last of its passes, and before that only for
         // the water's scene copy (`resolveMSAAColors`): another reader between them must ask for its own.
         // Auxiliary views (captures, previews) stay single-sample.
-        const samples = this.auxiliary ? 1 : sceneMultisampleCount(scene);
+        const shortfalls: RenderTargetShortfall[] = [];
+        const sceneColorType = effectsPlan ? effectsPlan.sceneLinear ? Constants.TEXTURETYPE_HALF_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE : this.ownColorType();
+        const sceneBytes = (count: number) => ownSceneBytes(renderSize.width, renderSize.height, sceneColorType, count);
+        let samples = this.auxiliary ? 1 : sceneMultisampleCount(scene);
+        const free = availableManagedRenderBytes(scene.getEngine());
+        if (samples > 1 && sceneBytes(samples) > free) {
+          shortfalls.push({ features: ["multisampling"], bytes: sceneBytes(samples), free });
+          samples = 1;
+        }
         const postProcessOwner = this.postProcessOwner;
         if (postProcessOwner) {
           postProcessOwner.useGraph();
@@ -1873,7 +1902,9 @@ export class ForwardSceneFrameGraph {
             onDiagnostic: postProcessOwner.options.onDiagnostic,
           });
           this.postProcessGraph = result.owner ?? undefined;
-          if (result.ok === false) throw new Error(result.reason);
+          // Without room for its targets the view draws without the authored passes.
+          if (result.ok === false && result.refused) shortfalls.push({ features: ["postProcessPasses"], ...result.refused });
+          else if (result.ok === false) throw new Error(result.reason);
           if (this.postProcessGraph) postProcessOwner.useGraph(this.postProcessGraph);
         }
         // Pixel Art draws the world's outlines (CEL's or its own, and Outline components') in game pixels from masks of
@@ -1938,6 +1969,7 @@ export class ForwardSceneFrameGraph {
             outputTarget: chainAtView ? undefined : color,
             pixelArt: grid ? { grid } : undefined,
           });
+          if (this.effectsGraph.shortfall) shortfalls.push(this.effectsGraph.shortfall);
           if (grid && this.preparedOutlineView?.groupActive("selection")) {
             const selection = new FrameGraphSharedOutlineTask("Selection outlines", this.graph, this.preparedOutlineView, { groups: SELECTION_OUTLINE_GROUPS });
             selection.camera = camera;
@@ -2030,7 +2062,7 @@ export class ForwardSceneFrameGraph {
             clear: this.clear, cull: this.cull, objects: this.objects, scene: sampleable,
             output: { color, texture: Boolean(output.color) },
             extraSplitDemand,
-          });
+          }, (bytes, free) => shortfalls.push({ features: ["waterSceneCopy"], bytes, free }));
         }
         if (decalDemand && !this.water) {
           // No water to split for, or its copy was refused: the decals split the objects by themselves.
@@ -2048,7 +2080,7 @@ export class ForwardSceneFrameGraph {
         // Water and other blended surfaces with a depth of their own draw in the split's later pass. Whatever reads the
         // scene's depth after both needs that one resolved too: until then the water is missing from it.
         const blended = this.water?.transparent ?? this.decalSplit?.transparent;
-        if (blended && samples > 1 && (outlineDepth !== undefined || spatialReadsDepth)) blended.resolveMSAADepth = true;
+        if (blended && samples > 1 && (outlineDepth !== undefined || (spatialReadsDepth && !gpuDebugOff(scene, "blendeddepth")))) blended.resolveMSAADepth = true;
         this.water?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
         this.decalSplit?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
         this.objects.neverDraws = this.water && this.skipCopyWater;
@@ -2143,6 +2175,7 @@ export class ForwardSceneFrameGraph {
           this.shadows.onBeforeTaskExecute.add(() => beginProjectionOverscan(this.objects!.camera, overscan));
           worldEnd.onAfterTaskExecute.add(() => endProjectionOverscan(this.objects!.camera));
         }
+        this.plannedShortfalls = shortfalls;
         // A Scene Layer draws from its retained draw list when the objects pass alone reads the cull. The list is the
         // layer view's: an auxiliary view of the same Scene (a Post-Processing Panel's) draws its own objects and never
         // takes it over.
@@ -2188,6 +2221,11 @@ export class ForwardSceneFrameGraph {
         this.effectsGraph?.spatial?.reconcile();
         this.outlineTask?.reconcileResources();
         this.selectionOutlineTask?.reconcileResources();
+        // The outlines ask for their room as they record.
+        const shortfalls = [...this.plannedShortfalls, ...[this.outlineTask, this.selectionOutlineTask].flatMap((task) => task?.shortfall ? [task.shortfall] : [])];
+        warnShortfalls(shortfalls, this.shortfalls);
+        this.shortfalls = shortfalls;
+        if (!this.auxiliary) recordShortfalls(scene, shortfalls);
         this.water?.reconcile();
         this.commitOwnSceneTargets();
         // Which passes write each multisampled target, so its last writer in a frame discards the samples.
@@ -2294,6 +2332,11 @@ export class ForwardSceneFrameGraph {
     for (const release of this.replacedGraphs.splice(0)) release();
   }
 
+  /** The materials' own encoding: linear half-float where an image-processing pass encodes for display, else display bytes. */
+  private ownColorType(): number {
+    return this.scene.imageProcessingConfiguration.applyByPostProcess ? Constants.TEXTURETYPE_HALF_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE;
+  }
+
   /**
    * An auxiliary view's offscreen colour and depth, reserved in the shared
    * ledger before the graph allocates them. Colour keeps the materials'
@@ -2301,11 +2344,8 @@ export class ForwardSceneFrameGraph {
    */
   private declareOwnSceneTargets(graph: FrameGraph, width: number, height: number, samples: number) {
     const engine = this.scene.getEngine();
-    const colorType = this.scene.imageProcessingConfiguration.applyByPostProcess
-      ? Constants.TEXTURETYPE_HALF_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE;
-    const lease = beginManagedRenderAllocation(engine,
-      renderTargetAllocationBytes({ width, height, format: Constants.TEXTUREFORMAT_RGBA, type: colorType, samples }) +
-      renderTargetAllocationBytes({ width, height, format: Constants.TEXTUREFORMAT_DEPTH32_FLOAT, type: Constants.TEXTURETYPE_FLOAT, samples }));
+    const colorType = this.ownColorType();
+    const lease = beginManagedRenderAllocation(engine, ownSceneBytes(width, height, colorType, samples));
     if (!lease) throw new Error("Capture scene targets exceed the shared rendering budget.");
     const target = (name: string, type: number, format: number) => graph.textureManager.createRenderTargetTexture(name, {
       size: { width, height },
@@ -2740,6 +2780,16 @@ export class ForwardSceneFrameGraph {
     const displayColor = effectsGraph?.displayColorEffect;
     if (!this.disposed && displayColor?.isReady() && this.preparedEffectsKey !== undefined)
       this.keepDisplayColorProgram(this.preparedEffectsKey, effectsGraph!.displayColorComposesOutlines, displayColor);
+    // Once the graph has freed its textures (a throw before that keeps the reservations): before anything awaits, so what
+    // the view builds next has their room, whatever program of these tasks still links.
+    const releaseTargets = () => {
+      postProcessGraph?.releaseTargets();
+      effectsGraph?.spatial?.releaseTargets();
+      outlineTask?.releaseTargets();
+      selectionOutlineTask?.releaseTargets();
+      water?.releaseTargets();
+      ownScene?.lease.release();
+    };
     const release = () => {
       postProcessGraph?.disposeTasks();
       effectsGraph?.disposeTasks();
@@ -2752,6 +2802,7 @@ export class ForwardSceneFrameGraph {
       // and render pass ids); undisposed, each rebuild of a view with decals kept one for the session.
       decalSplit?.dispose(); decalTask?.dispose();
       graph?.dispose();
+      releaseTargets();
       if (graph) releaseSceneFrameGraph(this.scene, graph);
       if (postProcessGraph) this.postProcessRetirement.add(postProcessGraph);
       if (effectsGraph) this.postProcessRetirement.add(effectsGraph);
@@ -2763,20 +2814,15 @@ export class ForwardSceneFrameGraph {
       if (selectionOutlineTask) this.postProcessRetirement.add(selectionOutlineTask);
       if (water) this.postProcessRetirement.add(water);
       void water?.releaseAfterGraphDisposal().catch((error: unknown) => { this.cleanupFailure = error; });
-      if (ownScene) {
-        // The graph disposed the targets.
-        const released = releaseManagedRenderLeaseAfterDisposal(this.scene.getEngine(), ownScene.lease);
-        this.postProcessRetirement.add({ whenDisposed: () => released, whenReleased: () => released });
-      }
     };
     const retained = graph && this.retainedGraphs.get(graph);
     if (retained && !this.disposed) {
       // Replaced, the graph never executes again, and the view keeps its last image without it: its passes' render
       // targets and every texture it allocated go now, so the replacement allocates into their room instead of beside
       // them. Its tasks, and the Effects their draw wrappers and passes hold, stay until the retain ends, so the
-      // replacement's identical programs come from the Effect cache instead of compiling again; their leases stay
-      // reserved until then too.
+      // replacement's identical programs come from the Effect cache instead of compiling again.
       graph.clear();
+      releaseTargets();
       retained.release = release;
     } else release();
     this.postProcessGraph = undefined;
@@ -2804,6 +2850,12 @@ export class ForwardSceneFrameGraph {
     this.preparedWidth = this.preparedHeight = 0;
     this.preparedScale = 1;
   }
+}
+
+/** A view's own scene colour and depth, at `samples` per pixel. */
+function ownSceneBytes(width: number, height: number, colorType: number, samples: number): number {
+  return renderTargetAllocationBytes({ width, height, format: Constants.TEXTUREFORMAT_RGBA, type: colorType, samples }) +
+    renderTargetAllocationBytes({ width, height, format: Constants.TEXTUREFORMAT_DEPTH32_FLOAT, type: Constants.TEXTURETYPE_FLOAT, samples });
 }
 
 /**

@@ -16,6 +16,7 @@
 		B15A00031FED79650016851F /* BabylonSlateScopedStoragePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15A00041FED79650016851F /* BabylonSlateScopedStoragePlugin.swift */; };
 		B15A00051FED79650016851F /* BabylonSlateAudioLifecyclePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15A00061FED79650016851F /* BabylonSlateAudioLifecyclePlugin.swift */; };
 		B15A00091FED79650016851F /* BabylonSlateMemoryPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15A000A1FED79650016851F /* BabylonSlateMemoryPlugin.swift */; };
+		B15A00121FED79650016851F /* BabylonSlateDeviceStatePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15A00131FED79650016851F /* BabylonSlateDeviceStatePlugin.swift */; };
 		B15A000E1FED79650016851F /* BabylonSlateAuthSessionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15A000F1FED79650016851F /* BabylonSlateAuthSessionPlugin.swift */; };
 		B15A00101FED79650016851F /* BabylonSlateFileExportPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15A00111FED79650016851F /* BabylonSlateFileExportPlugin.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
@@ -37,6 +38,7 @@
 		B15A00041FED79650016851F /* BabylonSlateScopedStoragePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BabylonSlateScopedStoragePlugin.swift; sourceTree = "<group>"; };
 		B15A00061FED79650016851F /* BabylonSlateAudioLifecyclePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BabylonSlateAudioLifecyclePlugin.swift; sourceTree = "<group>"; };
 		B15A000A1FED79650016851F /* BabylonSlateMemoryPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BabylonSlateMemoryPlugin.swift; sourceTree = "<group>"; };
+		B15A00131FED79650016851F /* BabylonSlateDeviceStatePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BabylonSlateDeviceStatePlugin.swift; sourceTree = "<group>"; };
 		B15A000F1FED79650016851F /* BabylonSlateAuthSessionPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BabylonSlateAuthSessionPlugin.swift; sourceTree = "<group>"; };
 		B15A00111FED79650016851F /* BabylonSlateFileExportPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BabylonSlateFileExportPlugin.swift; sourceTree = "<group>"; };
 		504EC30C1FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
@@ -99,6 +101,7 @@
 				B15A00041FED79650016851F /* BabylonSlateScopedStoragePlugin.swift */,
 				B15A00061FED79650016851F /* BabylonSlateAudioLifecyclePlugin.swift */,
 				B15A000A1FED79650016851F /* BabylonSlateMemoryPlugin.swift */,
+				B15A00131FED79650016851F /* BabylonSlateDeviceStatePlugin.swift */,
 				B15A000F1FED79650016851F /* BabylonSlateAuthSessionPlugin.swift */,
 				B15A00111FED79650016851F /* BabylonSlateFileExportPlugin.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -242,6 +245,7 @@
 				B15A00031FED79650016851F /* BabylonSlateScopedStoragePlugin.swift in Sources */,
 				B15A00051FED79650016851F /* BabylonSlateAudioLifecyclePlugin.swift in Sources */,
 				B15A00091FED79650016851F /* BabylonSlateMemoryPlugin.swift in Sources */,
+				B15A00121FED79650016851F /* BabylonSlateDeviceStatePlugin.swift in Sources */,
 				B15A000E1FED79650016851F /* BabylonSlateAuthSessionPlugin.swift in Sources */,
 				B15A00101FED79650016851F /* BabylonSlateFileExportPlugin.swift in Sources */,
 			);
@@ -380,15 +384,18 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				BABYLONSLATE_APNS_ENVIRONMENT = development;
-				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(HAPTIC_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				HAPTIC_BUNDLE_ID = no.hideout.babylonslate;
+				HAPTIC_DISPLAY_NAME = Haptic;
+				HAPTIC_ENTITLEMENTS = App/App.entitlements;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
-				PRODUCT_BUNDLE_IDENTIFIER = no.hideout.babylonslate;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HAPTIC_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "$(BABYLONSLATE_PROVISIONING_PROFILE_SPECIFIER)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -403,14 +410,17 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				BABYLONSLATE_APNS_ENVIRONMENT = production;
-				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(HAPTIC_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				HAPTIC_BUNDLE_ID = no.hideout.babylonslate;
+				HAPTIC_DISPLAY_NAME = Haptic;
+				HAPTIC_ENTITLEMENTS = App/App.entitlements;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = no.hideout.babylonslate;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HAPTIC_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "$(BABYLONSLATE_PROVISIONING_PROFILE_SPECIFIER)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";

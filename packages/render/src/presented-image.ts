@@ -36,6 +36,26 @@ export function summarizePresentedPixels(rgba: ArrayLike<number>, width: number,
   return { blackShare: count ? black / count : 1, meanLevel: count ? sum / count : 0, width, height };
 }
 
+/** A picture's longer edge, at most, in pixels. */
+const PICTURE_EDGE = 1280;
+
+/**
+ * `source` as it is presented now, as a JPEG no larger than `PICTURE_EDGE`: drawn into a 2D canvas at once, while the
+ * drawing buffer still holds the frame, and encoded after. Null when there is nothing to draw or no context to draw it.
+ */
+export function presentedPicture(source: HTMLCanvasElement | OffscreenCanvas): Promise<Blob | null> {
+  const { width, height } = source;
+  if (!width || !height) return Promise.resolve(null);
+  const scale = Math.min(1, PICTURE_EDGE / Math.max(width, height));
+  const target = document.createElement("canvas");
+  target.width = Math.max(1, Math.round(width * scale));
+  target.height = Math.max(1, Math.round(height * scale));
+  const context = target.getContext("2d");
+  if (!context) return Promise.resolve(null);
+  context.drawImage(source, 0, 0, target.width, target.height);
+  return new Promise((resolve) => target.toBlob(resolve, "image/jpeg", 0.92));
+}
+
 /** Downsamples `source` as it is presented now; null when it has no pixels or no 2D context can read it. */
 export function samplePresentedImage(source: HTMLCanvasElement | OffscreenCanvas): PresentedImageSample | null {
   const { width, height } = source;

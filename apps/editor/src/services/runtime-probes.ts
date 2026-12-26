@@ -1,5 +1,6 @@
 import type { PresentedImageSample, RenderDiagnostics, WebGlCallTotals } from "@haptic/render";
 import type { PlaySessionResult } from "./play-session";
+import type { PlayGameThread } from "./play-session-types";
 
 /** Read-only view of the running Play session for in-app diagnostics. */
 export interface PlayProbe {
@@ -10,6 +11,8 @@ export interface PlayProbe {
   paused(): boolean;
   /** Runtime-reported frames per second; null before the first stats sample. */
   runtimeFps(): number | null;
+  /** The game thread's cost and pace, and what it holds; null without a session. Reads what is already kept. */
+  gameThread?(): PlayGameThread | null;
   snapshot(): {
     drawCalls: number;
     meshes: number;
@@ -19,6 +22,8 @@ export interface PlayProbe {
   };
   /** The next presented frame as the player sees it, downsampled; null when it cannot be read or Play stopped. */
   samplePresentedImage(): Promise<PresentedImageSample | null>;
+  /** The same frame as a JPEG, for a report a person looks at. */
+  presentedPicture?(): Promise<Blob | null>;
   /**
    * Turns the game view's draws, clears and uniform uploads into no-ops (`true`) or back, so a frame's CPU time without
    * them can be measured; whether it did (false once Play stopped).

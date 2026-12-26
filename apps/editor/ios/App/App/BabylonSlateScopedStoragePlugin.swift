@@ -940,6 +940,18 @@ class BabylonSlateBridgeViewController: CAPBridgeViewController {
         BinaryStorageBridge.shared.markInstalled()
         return configuration
     }
+
+    /// The web view holds its delegate weakly.
+    private var webProcessWatch: WebProcessWatch?
+
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        _ = WebProcessWatch.launchedAt
+        guard let webView, let delegate = webView.navigationDelegate as? NSObject & WKNavigationDelegate else { return }
+        let watch = WebProcessWatch(before: delegate)
+        webProcessWatch = watch
+        webView.navigationDelegate = watch
+    }
 }
 
 /// WebKit's entry points for the binary transport; the work and its state live in `BinaryStorageBridge`.

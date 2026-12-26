@@ -77,7 +77,7 @@ import { createSurfacePlumbing } from "./surface-material-plumbing";
 import type { MaterialPlumbing } from "./material-block-registry";
 import { sceneViewRenderSize } from "./scene-output-scale";
 import { upscaledRenderSize } from "./scene-effects";
-import { sceneRenderingSettings } from "./render-settings";
+import { gpuDebugOff, sceneRenderingSettings } from "./render-settings";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import { isSceneStaticMesh } from "./scene-static-meshes";
 import { isSkyboxMesh } from "./skybox";
@@ -629,7 +629,7 @@ class SceneMirrors {
     target.mirror.mirrorView.multiplyToRef(this.projection, this.cullViewProjection);
     const cropped = this.cropToSurface(surface, target);
     // The pass shades what the crop keeps: a floor or wall that reaches into it is drawn there alone.
-    target.texture.drawnArea = cropped
+    target.texture.drawnArea = cropped && !gpuDebugOff(this.scene, "mirrorscissor")
       ? footprintArea(this.footprint, target.width, target.height, target.texture.drawnArea ?? { x: 0, y: 0, width: 0, height: 0 }) : null;
     clipFrustumAtMirror(cropped ? this.cropViewProjection : this.cullViewProjection, surface.plane, this.reflectionPlanes);
     const still = this.mode(surface) === "movingActors";

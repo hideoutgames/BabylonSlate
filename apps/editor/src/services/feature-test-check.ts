@@ -3,9 +3,11 @@ import type { PlaySessionResult } from "./play-session";
 import type { FrameAttribution, LongFrameAttribution } from "./frame-attribution";
 import type { PlayProbe, ViewportProbe } from "./runtime-probes";
 import { RENDER_QUALITY_PROFILES, SHADOW_PROFILES } from "@haptic/core";
+import type { HostDeviceState, ThermalState } from "@haptic/vfs";
 import { describeError } from "../lib/diagnostic-info";
 import type { CpuSyntheticLoad } from "../lib/cpu-synthetic-load";
 import { FEATURE_TEST_CHECK_SCENES } from "./feature-test-check-scenes";
+import { FEATURE_TEST_SOAK_DEFAULTS, runSoak, type FeatureTestSoakOptions, type FeatureTestSoakResult } from "./feature-test-soak";
 import { FEATURE_TEST_MAIN_CAMERA, FEATURE_TEST_PROFILE_VIEWS } from "../lib/feature-test/layout";
 
 /** Console commands each scene runs in Play; the main scene exercises the full set. */
@@ -16,7 +18,9 @@ function featureTestCheckCommands(sceneName: string, mode: FeatureTestCheckMode)
   return ["ft_stats"];
 }
 
-export type FeatureTestCheckMode = "quick" | "full" | "benchmark" | "breakdown" | "profile";
+/** Every check, in the order the dialog offers them. */
+export const FEATURE_TEST_CHECK_MODES = ["quick", "full", "benchmark", "breakdown", "profile", "soak"] as const;
+export type FeatureTestCheckMode = (typeof FEATURE_TEST_CHECK_MODES)[number];
 
 /**
  * Performance profiles a Benchmark sweeps per scene: each quality tier. A
@@ -1146,6 +1150,10 @@ export interface FeatureTestBenchmarkSample {
   webGl?: WebGlCallSample;
   /** The window's long frames by what ran in them (`frame-attribution.ts`); absent where unmeasured. */
   longFrames?: LongFrameAttribution;
+  /** The narrowing's commands as run for this row (`FeatureTestCheckNarrowing.commands`), each with its answer. */
+  commands?: FeatureTestCheckCommandResult[];
+  /** The frame presented after the window, as a file beside the report (`FeatureTestCheckDeps.savePicture`). */
+  picture?: string;
   /** Sampled with the Check's own samplers off (`FeatureTestBreakdownStep.samplersOff`): frames only. */
   samplersOff?: boolean;
   /**
@@ -1153,6 +1161,10 @@ export interface FeatureTestBenchmarkSample {
    * how fast the CPU ran then, whatever the view asked of it; absent where not run.
    */
   cpuSynthetic?: CpuSyntheticLoad;
+  /** A Benchmark row's fixed GPU load, run after `cpuSynthetic`: the warm median, and the first run. */
+  gpuSynthetic?: { ms: number; coldMs: number | null };
+  /** The device's thermal state, Low Power Mode and battery as the sample ended; absent where the host reports none. */
+  device?: HostDeviceState;
 }
 
 type GpuProbeDiagnostics = NonNullable<RenderDiagnostics["gpuProbe"]>;
@@ -1356,6 +1368,8 @@ export interface FeatureTestCheckSceneResult {
     benchmark: FeatureTestBenchmarkSample[];
     /** A Profile's instance pool and end-of-run restore check; absent for other modes. */
     profile?: FeatureTestProfileResult;
+    /** A Soak's rows, in place of `benchmark`; absent for other modes. */
+    soak?: FeatureTestSoakResult;
     logs: Array<{ severity: string; message: string }>;
   };
   session: {
@@ -1414,6 +1428,8 @@ export interface FeatureTestCheckResources {
   sceneObjects?: { meshes: number; materials: number; textures: number } | null;
   /** The render change journals of those Scenes: entries held, and how far their slowest reader is behind. */
   changeJournal?: { entries: number; maxLag: number } | null;
+  /** The device's thermal state, Low Power Mode and battery then; null where the host reports none. */
+  device?: HostDeviceState | null;
   /** The size of the check's stored record as last written (characters of its JSON), which grows with the report. */
   recordChars?: number | null;
 }
@@ -1427,6 +1443,53 @@ export interface HostMemory {
   appAvailableBytes: number | null;
 }
 
+/** What the native host said of the device over a check: `atStart` null where it reports nothing. */
+export interface FeatureTestDeviceStates {
+  atStart: HostDeviceState | null;
+  /** Each change of thermal state or Low Power Mode, from the start of the check. */
+  changes: { atMs: number; from: HostDeviceState; to: HostDeviceState }[];
+}
+
+/**
+ * What makes a check differ from a plain one of its mode, for measuring a suspect: named scenes and tiers, and console
+ * commands. A report with one is compared only with one like it.
+ */
+export interface FeatureTestCheckNarrowing {
+  scenes?: string[];
+  /** A Benchmark's profiles, by label. */
+  tiers?: string[];
+  /**
+   * Console lines run once Play has loaded, before its first sample, and again after each Benchmark profile's own
+   * commands, as `quality <tier>` replaces the session's overrides. `PROBE_COMMAND` instead runs a Profile's GPU probes
+   * after each profile's window.
+   */
+  commands?: string[];
+}
+
+/** In `FeatureTestCheckNarrowing.commands`: each Benchmark row carries `gpuProbe`, its passes and its GPU time per stage. */
+export const PROBE_COMMAND = "gpuprobe on";
+
+/** A check an automation request started (`feature-test-automation.ts`), and how it waited for the device to cool. */
+export interface FeatureTestAutomationInfo {
+  id: string;
+  /** Whether this run made the project it checked, or found it. */
+  project: "created" | "reused";
+  /**
+   * When the app was not on screen (another app in front, the screen off): it draws nothing then, so a run with any is no
+   * measurement. `atMs` from the start of the run, its thermal wait included; `ms` null while it lasts.
+   */
+  hidden: { atMs: number; ms: number | null }[];
+  /** The request's `waitForThermal`; absent without one. */
+  thermalWait?: {
+    target: ThermalState;
+    waitedMs: number;
+    startedAt: ThermalState | null;
+    endedAt: ThermalState | null;
+    /** `unreported`: the host tells no thermal state, so the check started at once. */
+    outcome: "reached" | "timed-out" | "unreported";
+  };
+}
+
 export interface FeatureTestCheckReport {
   mode: FeatureTestCheckMode;
   startedAt: number;
@@ -1438,6 +1501,8 @@ export interface FeatureTestCheckReport {
   unfinished?: {
     step: string;
     resources: FeatureTestCheckResources[];
+    /** What stopped it, as the native shell knows it; absent where it is only guessed from the session trail (`stopCause`). */
+    stoppedBy?: string;
     /** The session trail page the check ran in (`stoppedSessions`), whose events tell why it stopped. */
     page?: string;
   };
@@ -1445,6 +1510,12 @@ export interface FeatureTestCheckReport {
   stoppedSessions?: FeatureTestStoppedSession[];
   /** A Breakdown's measurement context; absent for other modes. */
   breakdown?: FeatureTestBreakdownInfo;
+  /** The device's thermal state and Low Power Mode over the check; absent where nothing asked for them. */
+  deviceStates?: FeatureTestDeviceStates;
+  /** The automated run the check belongs to; absent for one a person started. */
+  automation?: FeatureTestAutomationInfo;
+  /** How a run was narrowed or changed (`FeatureTestCheckNarrowing`); absent for a plain one. */
+  narrowing?: FeatureTestCheckNarrowing;
 }
 
 /** What a Breakdown measured under: its tier, the device's warmth, and its preserveDrawingBuffer A/B. */
@@ -1484,6 +1555,14 @@ export interface FeatureTestCheckDeps {
   compiling?: () => number;
   /** The native host's memory counters; absent, or null, where it reports none. */
   hostMemory?: () => Promise<HostMemory | null>;
+  /** Keeps `picture` beside the report under a file name made of `name`, which it returns; absent where nobody collects them. */
+  savePicture?: (name: string, picture: Blob) => Promise<string>;
+  /** What the Scenes and their render change journals hold now: list lengths and counters. */
+  sceneHoldings?: () => Pick<FeatureTestCheckResources, "sceneObjects" | "changeJournal">;
+  /** The device's thermal state, Low Power Mode and battery; absent, or null, where the host reports none. */
+  hostState?: () => Promise<HostDeviceState | null>;
+  /** Calls back as the thermal state or Low Power Mode changes, where the host tells; returns the unsubscribe. */
+  onHostStateChange?: (listener: (state: HostDeviceState) => void) => () => void;
   /** Estimated GPU bytes of every Engine's textures, render targets included (`estimateTextureMemory`); absent where unknown. */
   textureBytes?: () => number;
   /**
@@ -1627,6 +1706,34 @@ async function waitFor<T>(deps: FeatureTestCheckDeps, signal: AbortSignal, ms: n
 }
 
 /**
+ * Follows the device's state over a check: every change of thermal state or Low Power Mode, whether the host announced
+ * it or a reading found it.
+ */
+async function followDeviceState(deps: FeatureTestCheckDeps, startedAt: number): Promise<{
+  states: FeatureTestDeviceStates; read: () => Promise<HostDeviceState | null>; stop: () => void;
+} | null> {
+  const { hostState } = deps;
+  if (!hostState) return null;
+  const states: FeatureTestDeviceStates = { atStart: await hostState().catch(() => null), changes: [] };
+  let last = states.atStart;
+  const note = (state: HostDeviceState | null) => {
+    if (state && last && (state.thermal !== last.thermal || state.lowPowerMode !== last.lowPowerMode)) {
+      states.changes.push({ atMs: deps.now() - startedAt, from: last, to: state });
+    }
+    last = state ?? last;
+  };
+  const stop = deps.onHostStateChange?.(note) ?? (() => {});
+  return {
+    states, stop,
+    read: async () => {
+      const state = await hostState().catch(() => null);
+      note(state);
+      return state;
+    },
+  };
+}
+
+/**
  * Walks Feature Test scenes in the editor and in Play and records what a
  * developer needs to debug a device remotely. Never throws for a scene
  * failure; cancellation stops Play and returns the partial report.
@@ -1643,22 +1750,33 @@ export async function runFeatureTestCheck(options: {
   onStep?: (step: string, report: FeatureTestCheckReport) => void;
   /** A Breakdown's context, kept in the report; its scenes belong to the last of its `passes`. */
   breakdown?: FeatureTestBreakdownInfo;
+  /** A Soak's length, row spacing and tier (`FEATURE_TEST_SOAK_DEFAULTS`). */
+  soak?: FeatureTestSoakOptions;
+  /** The automated run this check belongs to, kept in the report. */
+  automation?: FeatureTestAutomationInfo;
+  /** Its tiers and commands; its scenes are `scenes` already. */
+  narrowing?: FeatureTestCheckNarrowing;
 }): Promise<FeatureTestCheckReport> {
   const { signal, mode, breakdown } = options;
   const limits = { ...DEFAULT_FEATURE_TEST_CHECK_TIMEOUTS, ...options.timeouts };
   const startedAt = options.deps.now();
   const wallClock = Date.now();
   const scenes: FeatureTestCheckSceneResult[] = [];
+  const device = await followDeviceState(options.deps, startedAt);
   const report = (cancelled: boolean): FeatureTestCheckReport => ({
     mode, startedAt: wallClock, durationMs: options.deps.now() - startedAt, cancelled, scenes, pageErrors: options.pageErrors?.() ?? [],
     ...(breakdown ? { breakdown } : {}),
+    ...(device ? { deviceStates: device.states } : {}),
+    ...(options.automation ? { automation: options.automation } : {}),
+    ...(options.narrowing ? { narrowing: options.narrowing } : {}),
   });
   const partial = () => report(false);
   // What ran in long frames, wrapped only while the Check runs.
   // A browser that refuses a wrap leaves the long frames unmeasured; the Check itself still runs.
   let attribution: FrameAttribution | null = null;
   try {
-    attribution = options.deps.attributeFrames?.() ?? null;
+    // A Soak reports no long frames, and wrapping every callback for up to an hour would cost it.
+    if (mode !== "soak") attribution = options.deps.attributeFrames?.() ?? null;
   } catch {
     attribution = null;
   }
@@ -1669,6 +1787,7 @@ export async function runFeatureTestCheck(options: {
       options.onStep?.(message, partial());
     },
     ...(attribution ? { longFrames: (fromMs: number, toMs: number) => attribution.read(fromMs, toMs) } : {}),
+    ...(device ? { hostState: device.read } : {}),
   };
   let cancelled = false;
   try {
@@ -1678,7 +1797,9 @@ export async function runFeatureTestCheck(options: {
       if (breakdown?.passes.length) result.pass = breakdown.passes.length;
       scenes.push(result);
       try {
-        await checkScene(result, mode, deps, signal, limits, breakdown?.method ?? FEATURE_TEST_BREAKDOWN_DEFAULT_METHOD);
+        await checkScene(result, mode, deps, signal, limits, breakdown?.method ?? FEATURE_TEST_BREAKDOWN_DEFAULT_METHOD, {
+          options: options.soak ?? FEATURE_TEST_SOAK_DEFAULTS, startMs: () => options.deps.now() - startedAt,
+        }, options.narrowing ?? {});
       } catch (error) {
         if (!signal.aborted) throw error;
         cancelled = true;
@@ -1689,6 +1810,7 @@ export async function runFeatureTestCheck(options: {
     }
   } finally {
     attribution?.stop();
+    device?.stop();
   }
   return report(cancelled);
 }
@@ -1713,6 +1835,8 @@ async function checkScene(
   signal: AbortSignal,
   limits: FeatureTestCheckTimeouts,
   method: FeatureTestBreakdownMethod,
+  soak: { options: FeatureTestSoakOptions; startMs: () => number },
+  narrowing: FeatureTestCheckNarrowing,
 ): Promise<void> {
   const scene = result;
   const documentId = `scene:${scene.path}`;
@@ -1768,11 +1892,19 @@ async function checkScene(
       attempt = await startPlay(result, deps, signal, limits);
     }
   }
-  const { loaded, closed } = attempt;
+  const { loaded } = attempt;
   const closedEarly = () => attempt.closedEarly;
   const play = deps.play();
   if (loaded === "loaded" && play) {
     result.play.status = "loaded";
+    const run = (line: string) => runCommand(deps.play() ?? play, line, deps, signal, limits);
+    for (const line of (narrowing.commands ?? []).filter((entry) => entry !== PROBE_COMMAND)) {
+      deps.onProgress?.(`${scene.name}: running ${line}`);
+      const command = await run(line);
+      result.play.commands.push(command);
+      if (!command.success) result.problems.push(`Command ${line} failed: ${sentence(command.output || "no output")}`);
+    }
+    if (result.play.commands.length) await settleView(play, deps, signal, limits.profileSettleMs, limits.profileCompileMs);
     deps.onProgress?.(`${scene.name}: measuring Play`);
     const before = presentationCounts(play);
     const workBefore = play.snapshot().rendering?.rendererWork;
@@ -1791,20 +1923,45 @@ async function checkScene(
     result.play.work = sampledWork && before && drawnAfter ? { drawn: drawnAfter.drawn - before.drawn, work: sampledWork } : null;
     result.play.presentation = await samplePresentation(play, before, deps, signal);
     result.problems.push(...presentationProblems(result.play.presentation));
-    deps.onProgress?.(`${scene.name}: measuring Play without draws`);
-    result.play.counters.cpuMsWithoutDraws = await sampleCpuWithoutDraws(play, deps, signal);
-    deps.onProgress?.(`${scene.name}: measuring Play without the frame-end fence`);
-    result.play.counters.cpuMsWithoutFrameFence = await sampleCpuWithoutFrameFence(play, deps, signal);
-    deps.onProgress?.(`${scene.name}: timing Play's WebGL calls`);
-    result.play.counters.webGl = await sampleWebGlCalls(play, deps, signal);
-    const run = (line: string) => runCommand(play, line, deps, signal, limits);
+    // A Soak goes straight to its rows: these would warm the device before the first one.
+    if (mode !== "soak") {
+      deps.onProgress?.(`${scene.name}: measuring Play without draws`);
+      result.play.counters.cpuMsWithoutDraws = await sampleCpuWithoutDraws(play, deps, signal);
+      deps.onProgress?.(`${scene.name}: measuring Play without the frame-end fence`);
+      result.play.counters.cpuMsWithoutFrameFence = await sampleCpuWithoutFrameFence(play, deps, signal);
+      deps.onProgress?.(`${scene.name}: timing Play's WebGL calls`);
+      result.play.counters.webGl = await sampleWebGlCalls(play, deps, signal);
+    }
     if (mode === "benchmark" || mode === "breakdown" || mode === "profile") {
       result.play.firstDrawsBeforeSweep = play.snapshot().rendering?.firstDraws ?? null;
       if (mode === "profile") result.play.profile = { instancePool: null, endChanges: null, holdRate: null, resolution: null };
-      await benchmarkProfiles(scene.name, mode, method, play, run, deps, signal, limits, result.play.benchmark, result.play.profile);
+      await benchmarkProfiles(scene.name, mode, method, play, run, deps, signal, limits, result.play.benchmark, result.play.profile, narrowing);
       for (const sample of result.play.benchmark) {
         for (const failure of sample.failed) result.problems.push(`${sample.label}: ${failure}`);
       }
+    } else if (mode === "soak") {
+      const rows: FeatureTestSoakResult = { options: soak.options, startMs: soak.startMs(), frameCap: null, rows: [], ended: null };
+      result.play.soak = rows;
+      const restartPlay = async (): Promise<string | null> => {
+        const loadMs = result.play.ms;
+        deps.play()?.stop();
+        const ended = await timeout(attempt.closed, limits.playCloseMs, deps, signal);
+        if (ended === "timeout") return "Play did not close to start again";
+        await timeout(ended.released, limits.releaseMs, deps, signal);
+        await waitFor(deps, signal, limits.playCloseMs, () => deps.sessionIdle() || null);
+        await waitFor(deps, signal, limits.sceneOpenMs, () => {
+          const editor = deps.viewport(documentId);
+          return !editor || editor.ready() || editor.failed() ? true : null;
+        });
+        attempt = await startPlay(result, deps, signal, limits);
+        // The scene's own load time stays the first's.
+        result.play.ms = loadMs;
+        if (attempt.loaded !== "loaded" || !deps.play()) return "Play did not start again";
+        result.play.status = "loaded";
+        for (const line of (narrowing.commands ?? []).filter((entry) => entry !== PROBE_COMMAND)) result.play.commands.push(await run(line));
+        return null;
+      };
+      result.problems.push(...await soakScene(scene.name, rows, () => deps.play() ?? play, run, () => closedEarly() !== null, restartPlay, deps, signal, limits));
     } else {
       for (const line of featureTestCheckCommands(scene.name, mode)) {
         deps.onProgress?.(`${scene.name}: running ${line}`);
@@ -1821,11 +1978,12 @@ async function checkScene(
     result.play.status = "timeout";
     result.problems.push(`Play did not finish loading in ${seconds(limits.playLoadMs)} (stuck at ${result.play.phase}).`);
   }
-  if (play) result.play.logs = play.problemLogs();
+  if (play) result.play.logs = (deps.play() ?? play).problemLogs();
 
   deps.onProgress?.(`${scene.name}: stopping Play`);
   if (!closedEarly()) deps.play()?.stop();
-  const session = await timeout(closed, limits.playCloseMs, deps, signal);
+  // The last session's: a Soak may have started Play again.
+  const session = await timeout(attempt.closed, limits.playCloseMs, deps, signal);
   if (session === "timeout") {
     result.problems.push(`Play did not close in ${seconds(limits.playCloseMs)}.`);
   } else {
@@ -1847,6 +2005,66 @@ async function checkScene(
   }
   await waitFor(deps, signal, limits.playCloseMs, () => deps.sessionIdle() || null);
   result.passed = result.problems.length === 0;
+}
+
+/**
+ * Runs the GPU's fixed load (`gpuprobe serial`, eight frames one at a time and then the load) and takes the probe off
+ * again: the median of its warm runs, and its first, before the load itself can have raised the GPU's clock. Null where
+ * the Engine reports no probes or did not finish.
+ */
+async function readGpuSynthetic(
+  play: PlayProbe, run: (line: string) => Promise<FeatureTestCheckCommandResult>, deps: FeatureTestCheckDeps, signal: AbortSignal, limits: FeatureTestCheckTimeouts,
+): Promise<{ ms: number; coldMs: number | null } | null> {
+  const before = play.snapshot().rendering?.gpuProbe?.serial?.id ?? 0;
+  if (!(await run("gpuprobe serial")).success) return null;
+  try {
+    // An Engine that reports no probes answers none.
+    if (!play.snapshot().rendering?.gpuProbe) return null;
+    const serial = await waitFor(deps, signal, limits.profileSerialMs, () => {
+      const latest = play.snapshot().rendering?.gpuProbe?.serial;
+      return latest && latest.id !== before ? latest : null;
+    });
+    return serial && serial.syntheticMs !== null ? { ms: serial.syntheticMs, coldMs: serial.syntheticColdMs } : null;
+  } finally {
+    if (!signal.aborted) await run("gpuprobe off");
+  }
+}
+
+/** Runs a Soak (`runSoak`) with the sweeps' own samplers: their counters, waits and GPU probe. */
+function soakScene(
+  sceneName: string,
+  result: FeatureTestSoakResult,
+  play: () => PlayProbe,
+  run: (line: string) => Promise<FeatureTestCheckCommandResult>,
+  playClosed: () => boolean,
+  restartPlay: () => Promise<string | null>,
+  deps: FeatureTestCheckDeps,
+  signal: AbortSignal,
+  limits: FeatureTestCheckTimeouts,
+): Promise<string[]> {
+  return runSoak(sceneName, result, {
+    play, deps, run, playClosed, restartPlay,
+    sample: async (ms, stop, onRead) => {
+      signal.throwIfAborted();
+      // Either signal ends the window; only the check's own ends the check.
+      const window = new AbortController();
+      const end = () => window.abort();
+      signal.addEventListener("abort", end, { once: true });
+      stop.addEventListener("abort", end, { once: true });
+      try {
+        const sampled = await sampleWithCounters(play(), deps.sampleFrames(ms, window.signal), deps, signal, onRead);
+        return { frames: sampled.frames, cpuMs: sampled.cpu?.median ?? null, passMs: sampled.drawPassMs ?? null };
+      } finally {
+        signal.removeEventListener("abort", end);
+      }
+    },
+    settle: async () => {
+      if (!await viewDrawsSteadily(play(), deps, signal, limits.profileCompileMs)) return `The view did not draw steadily within ${seconds(limits.profileCompileMs)} of the tier change.`;
+      const settled = await settleView(play(), deps, signal, limits.profileSettleMs, limits.profileCompileMs);
+      return settled.quiet ? null : `Shaders were still first drawn or compiling ${seconds(settled.ms)} after the tier change; the first rows include them.`;
+    },
+    gpuSyntheticMs: async () => (await readGpuSynthetic(play(), run, deps, signal, limits))?.ms ?? null,
+  });
 }
 
 /** Where a starting Play stands: its load phase, or why it has not ticked since its first frame. */
@@ -2202,8 +2420,12 @@ async function benchmarkProfiles(
   limits: FeatureTestCheckTimeouts,
   samples: FeatureTestBenchmarkSample[],
   profile?: FeatureTestProfileResult,
+  narrowing: FeatureTestCheckNarrowing = {},
 ): Promise<void> {
   const breakdown = mode === "breakdown";
+  const ownCommands = (narrowing.commands ?? []).filter((line) => line !== PROBE_COMMAND);
+  /** A Profile's GPU probes, or a narrowed Benchmark's. */
+  const probes = mode === "profile" || (mode === "benchmark" && (narrowing.commands ?? []).includes(PROBE_COMMAND));
   const sweepStarted = deps.now();
   // Breakdown and Profile alternate baselines and steps, time the GPU with fences and fingerprint every sample.
   const interleaved = mode !== "benchmark";
@@ -2219,7 +2441,8 @@ async function benchmarkProfiles(
   const cap = /(\d+)/.exec((await run("framecap")).output)?.[1];
   if (mode !== "profile") await run(`framecap ${breakdown ? BREAKDOWN_FRAME_CAP : BENCHMARK_FRAME_CAP}`);
   // A Profile's plan depends on the session as its warm-up found it.
-  let steps: readonly FeatureTestBreakdownSequenceStep[] = mode === "benchmark" ? FEATURE_TEST_BENCHMARK_PROFILES
+  let steps: readonly FeatureTestBreakdownSequenceStep[] = mode === "benchmark"
+    ? FEATURE_TEST_BENCHMARK_PROFILES.filter((entry) => !narrowing.tiers || narrowing.tiers.includes(entry.label))
     : breakdown ? breakdownSequence(plan.views) : [];
   /** Marks `stage` in the session trail with the memory the app has now (`FeatureTestCheckDeps.markTrail`). */
   const markMemory = async (stage: string) => {
@@ -2298,7 +2521,7 @@ async function benchmarkProfiles(
     return sample;
   };
   const probedGpu = async <T extends FeatureTestBenchmarkSample>(serial: boolean, sampleWindow: () => Promise<T>): Promise<T> => {
-    if (!profileMode || !(await run("gpuprobe on")).success) return sampleWindow();
+    if (!probes || !(await run("gpuprobe on")).success) return sampleWindow();
     try {
       const sample = await sampleWindow();
       const probe = play.snapshot().rendering?.gpuProbe;
@@ -2361,6 +2584,7 @@ async function benchmarkProfiles(
     const presentedAfter = presentationCounts(play);
     const sampleMsTaken = sampleEnded - sampleStarted;
     const memory = await readHostMemory(deps);
+    const device = await deps.hostState?.() ?? null;
     const snapshot = play.snapshot();
     const rendering = snapshot.rendering;
     const work = rendererWorkSince(workBefore, rendering?.rendererWork);
@@ -2392,14 +2616,15 @@ async function benchmarkProfiles(
       } : {}),
       ...(work ? { work } : {}),
       ...(memory ? { memory } : {}),
+      ...(device ? { device } : {}),
       ...(sampled.drawPasses ? { drawPasses: sampled.drawPasses } : {}),
       ...(sampled.drawPassMs ? { drawPassMs: sampled.drawPassMs } : {}),
       ...(rendering?.programs ? { programs: rendering.programs } : {}),
       ...(rendering?.shadowAtlas ? { shadowAtlas: { edge: rendering.shadowAtlas.edge, maps: rendering.shadowAtlas.maps.map((map) => ({ ...map })) } } : {}),
       atMs,
+      ...(rendering?.settings ? { settings: { ...rendering.settings } } : {}),
       ...(interleaved ? {
         ...(gpuBusy && rendering?.gpuBusy ? { gpuBusy: { ...rendering.gpuBusy } } : {}),
-        ...(rendering?.settings ? { settings: { ...rendering.settings } } : {}),
         unsettled: { firstDraws: (rendering?.firstDraws?.draws ?? 0) - firstDrawsBefore, compiling: sampled.compiling, settleMs: settled.ms },
         ...(sampled.occlusion ? { occlusion: sampled.occlusion } : {}),
       } : {}),
@@ -2467,6 +2692,15 @@ async function benchmarkProfiles(
       if (step.restore) pendingRestore.push(...step.restore);
       const switchedFrom = interleaved ? switchPoint(play, deps) : null;
       await runAll(step.commands, failed);
+      // After the tier's, which replaces the session's overrides.
+      const commands: FeatureTestCheckCommandResult[] = [];
+      if (mode === "benchmark") {
+        for (const line of ownCommands) {
+          const command = await run(line);
+          commands.push(command);
+          if (!command.success) failed.push(`${line} failed: ${sentence(command.output || "no output")}`);
+        }
+      }
       // A view that does not draw again (shaders, render targets or a lost graphics context) ends this scene's
       // sweep: more changes on top would only pile up work and memory.
       const drew = await waitForDraws();
@@ -2494,6 +2728,25 @@ async function benchmarkProfiles(
       const switched = switchedFrom ? switchedSince(play, deps, switchedFrom) : null;
       const sample = await measure(step.label, failed, mode === "profile" ? limits.profileStepSampleMs : limits.playSampleMs, settled, true, step.samplersOff === true);
       if (switched) sample.switched = switched;
+      if (commands.length) sample.commands = commands;
+      // How fast the device itself ran right after the window: a slow row with slow loads is a slow device.
+      if (mode === "benchmark" && steady) {
+        if (deps.cpuSyntheticLoad) sample.cpuSynthetic = deps.cpuSyntheticLoad();
+        const synthetic = sample.gpuProbe?.serial
+          ? { ms: sample.gpuProbe.serial.syntheticMs, coldMs: sample.gpuProbe.serial.syntheticColdMs }
+          : await readGpuSynthetic(play, run, deps, signal, limits);
+        if (synthetic?.ms != null) sample.gpuSynthetic = { ms: synthetic.ms, coldMs: synthetic.coldMs };
+      }
+      if (mode === "benchmark" && steady && deps.savePicture && play.presentedPicture) {
+        const picture = await timeout(play.presentedPicture(), PRESENTED_IMAGE_WAIT_MS, deps, signal);
+        if (picture && picture !== "timeout") {
+          try {
+            sample.picture = await deps.savePicture(`${sceneName}-${step.label}`, picture);
+          } catch (error) {
+            failed.push(`The picture could not be kept: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+      }
       if (interleaved) {
         sample.baseline = step.baseline === true;
         if (step.view) sample.view = step.view;
@@ -2683,9 +2936,9 @@ export async function sampleWebGlCalls(play: PlayProbe, deps: FeatureTestCheckDe
   };
 }
 
-/** Reads the per-frame counters every half second while `frames` samples the frame intervals. */
+/** Reads the per-frame counters every half second while `frames` samples the frame intervals; `onRead` runs with each reading. */
 async function sampleWithCounters(
-  play: PlayProbe, frames: Promise<FrameStats | null>, deps: FeatureTestCheckDeps, signal: AbortSignal,
+  play: PlayProbe, frames: Promise<FrameStats | null>, deps: FeatureTestCheckDeps, signal: AbortSignal, onRead?: () => void,
 ): Promise<{
   frames: FrameStats | null; draws: CounterStats | null; cpu: CounterStats | null; gpu: CounterStats | null; compiling: number;
   occlusion: FeatureTestBenchmarkSample["occlusion"] | null;
@@ -2702,6 +2955,7 @@ async function sampleWithCounters(
   let sampling = true;
   const done = frames.finally(() => { sampling = false; });
   while (sampling) {
+    onRead?.();
     const snapshot = play.snapshot();
     draws.push(snapshot.drawCalls);
     compiling = Math.max(compiling, deps.compiling?.() ?? 0);

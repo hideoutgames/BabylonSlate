@@ -2,6 +2,7 @@ import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/sh
 import { compileMaterialPlan } from "./material-compiler";
 import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { MaterialLibrary } from "./material-library";
+import { sceneRenderTargetShortfalls } from "./render-target-shortfall";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Effect } from "@babylonjs/core/Materials/effect";
@@ -952,7 +953,7 @@ it("releases replaced stack tasks without a frame and rejects stale facade dispo
 });
 
 
-it("reports refused graph allocation for an authored stack without attaching camera passes", async () => {
+it("draws without an authored stack the ledger has no room for, and says so once", async () => {
   const { scene, camera, engine, renderer } = host();
   engine.getCaps().depthTextureExtension = true;
   // Room for the light block's area-light lookup tables, which the first lighting sync retains, and nothing more.
@@ -962,10 +963,36 @@ it("reports refused graph allocation for an authored stack without attaching cam
   try {
     renderer.attachPostProcess({ scene, camera, library, documentFor: () => document,
       stack: [{ id: "pass", materialGuid: "color", enabled: true, order: 0 }] });
-    await expect(renderer.prepare()).rejects.toThrow("reservation");
-    expect(renderer.render()).toMatchObject({ rendered: false, readyForPresentation: false });
-    expect(camera._postProcesses.filter(Boolean)).toHaveLength(0);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+    expect(renderer.postProcessPassCount()).toBe(0);
+    expect(sceneRenderTargetShortfalls(scene).map(({ features }) => features)).toEqual([["postProcessPasses"]]);
+    renderer.rebuildGraph();
+    await renderer.prepare();
+    expect(warn.mock.calls.flat()).toEqual([expect.stringContaining("Left out for lack of render memory: Post-Process Passes")]);
   } finally { await renderer.retire(); library.dispose(); }
+});
+
+it("draws without outlines the ledger has no room for, and never builds the graph again for them", async () => {
+  const { scene, engine, renderer } = host();
+  const mesh = MeshBuilder.CreateBox("box", {}, scene);
+  const view = SharedOutlineOwner.forScene(scene).createView("outlines");
+  const detach = renderer.attachSharedOutline(view);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await renderer.prepare();
+    renderer.render();
+    limitManagedRenderBytes(engine, managedRenderReservations(engine).reservedBytes + 4096);
+    setOutlineContribution(view, "selection", { kind: "selection", targets: [{ key: "box", meshes: [mesh] }], color: [0, 1, 0], width: 2, throughMeshes: true });
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+    expect(sceneRenderTargetShortfalls(scene).map(({ features }) => features)).toEqual([["outlines"]]);
+    expect(warn.mock.calls.flat()).toEqual([expect.stringContaining("Left out for lack of render memory: Outlines")]);
+    const builds = renderer.diagnostics().graphBuilds;
+    for (let frame = 0; frame < 3; frame++) expect(renderer.render().rendered).toBe(true);
+    expect(renderer.diagnostics().graphBuilds).toBe(builds);
+  } finally { detach(); view.dispose(); await renderer.retire(); }
 });
 
 it("caches strict readiness on unchanged frames and re-probes once after a scene change", async () => {

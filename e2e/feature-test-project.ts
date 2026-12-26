@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { defaultEngineSettings } from "../packages/vfs/src/app-settings";
 import { openAssetFromBrowser } from "./open-test-project";
+import { waitForIsolation } from "./snapshot-transport";
 import { acceptUnsavedPlayPrompts } from "./unsaved-play";
 
 /** Homepage starter id and the project name FeatureTest routes create. */
@@ -53,7 +54,7 @@ async function waitForInteractive(page: Page, timeout: number): Promise<void> {
 /** Homepage → Create Project → Feature Test → editor interactive. */
 export async function createFeatureTestProject(page: Page, timeout = LONG_MS): Promise<number> {
   await page.goto("/?test=1");
-  await page.waitForFunction(() => window.crossOriginIsolated, undefined, { timeout: 15_000 });
+  await waitForIsolation(page);
   await expect(page.getByTestId("homepage")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("create-project").click();
   await expect(page.getByTestId("create-project-dialog")).toBeVisible();
@@ -68,7 +69,7 @@ export async function createFeatureTestProject(page: Page, timeout = LONG_MS): P
 /** Reload and reopen FeatureTest from the Homepage list (OPFS persists in the context). */
 export async function reopenFeatureTestProject(page: Page, timeout = LONG_MS): Promise<number> {
   await page.reload();
-  await page.waitForFunction(() => window.crossOriginIsolated, undefined, { timeout: 15_000 });
+  await waitForIsolation(page);
   const listed = page.getByTestId(`open-listed-project-${FEATURE_TEST_PROJECT}`);
   await expect(listed).toBeVisible({ timeout: 30_000 });
   // The boot intro holds clicks for its own 2.6 s, which is no part of opening a project.

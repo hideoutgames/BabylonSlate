@@ -565,6 +565,8 @@ describe("Water Cut", () => {
     const written = Math.max(-1, ...[...fragment.matchAll(/gl_FragColor\s*=/g)].map((match) => match.index));
     expect(written).toBeGreaterThan(-1);
     expect(fragment.lastIndexOf(`if (${prePass![1]}) { discard; }`)).toBeGreaterThan(written);
+    // The colour pass draws at the pre-pass's depth: both programs must place a vertex alike.
+    expect(vertex).toMatch(/#ifdef HAPTIC_WATER_SURFACE\s+invariant gl_Position;/);
     // Only a graph with Water Waves has a GPU path, so only it carries the blend cull.
     expect(vertex).not.toContain("gl_Position.z");
   });

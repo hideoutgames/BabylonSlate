@@ -53,6 +53,11 @@ export class PhysicsReadback {
   // readback recomposition has its own so it never overwrites that map.
   private readonly recomposition = new PhysicsCompositionScratch();
 
+  /** Bodies whose pose the last readback read: those the step moved (every simulated one in a recomposition). */
+  get lastReadCount(): number {
+    return this.posesUsed;
+  }
+
   constructor(host: PhysicsReadbackHost) {
     this.host = host;
   }
@@ -81,6 +86,7 @@ export class PhysicsReadback {
    * `recompose`, the whole world is recomposed and revalidated instead.
    */
   readBack(recompose: boolean): void {
+    this.posesUsed = 0;
     if (!recompose && this.host.simulatedBodies.size === 0) return;
     const poses = this.bodyPoses;
     // Both are emptied as the last readback ends: clearing an empty one would only make it a new table.

@@ -12,6 +12,9 @@ export interface DiagnosticEnvironment {
   viewport: string;
   cores: number | null;
   memoryGb: number | null;
+  /** Whether the page may share memory with its workers: without it the game thread's poses are copied to the page each frame. */
+  crossOriginIsolated: boolean;
+  sharedArrayBuffer: boolean;
 }
 
 export function collectDiagnosticEnvironment(appVersion = getApplicationVersion(), buildLabel?: string): DiagnosticEnvironment {
@@ -27,6 +30,8 @@ export function collectDiagnosticEnvironment(appVersion = getApplicationVersion(
     viewport: `${window.innerWidth}x${window.innerHeight}`,
     cores: nav.hardwareConcurrency || null,
     memoryGb: nav.deviceMemory ?? null,
+    crossOriginIsolated: globalThis.crossOriginIsolated === true,
+    sharedArrayBuffer: typeof SharedArrayBuffer === "function",
   };
 }
 
@@ -44,6 +49,7 @@ export function formatDiagnosticEnvironment(environment: DiagnosticEnvironment):
   return [
     `App: ${environment.appVersion || "dev"}${environment.buildLabel ? ` (${environment.buildLabel})` : ""}`,
     `Device: ${environment.platform}, touch ${environment.touchPoints}, DPR ${environment.devicePixelRatio}, screen ${environment.screen}, viewport ${environment.viewport}, cores ${environment.cores ?? "?"}, memory ${environment.memoryGb === null ? "?" : `${environment.memoryGb} GB`}`,
+    `Shared memory: cross-origin isolated ${environment.crossOriginIsolated ? "yes" : "no"}, SharedArrayBuffer ${environment.sharedArrayBuffer ? "yes" : "no"}`,
     `Browser: ${clipText(environment.userAgent, 300)}`,
   ];
 }

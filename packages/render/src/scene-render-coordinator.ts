@@ -369,6 +369,12 @@ export class SceneRenderCoordinator {
     return promise;
   }
 
+  /** An explicit change may retry what failed before: a latched failure outlives the settings it came from. */
+  clearFailure(): void {
+    this.failure = undefined;
+    this.graph.clearFailure();
+  }
+
   /** A preparation is running (a latched failure is not one: it retries only when the view draws again). */
   get preparing(): boolean {
     return this.pending !== undefined;
@@ -622,7 +628,6 @@ export class SceneRenderCoordinator {
     const revision = this.outlineView?.revision ?? -1;
     if (revision === this.outlineRevision) return;
     this.outlineRevision = revision;
-    this.failure = undefined;
-    this.graph.clearFailure();
+    this.clearFailure();
   }
 }

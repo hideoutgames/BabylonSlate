@@ -1,4 +1,4 @@
-import type { QualityGroup, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
+import type { GpuDebugPart, QualityGroup, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
 export type CommandTier = "core" | "debug";
 
 export type CommandParamType = "string" | "float" | "int" | "bool" | "enum";
@@ -66,12 +66,16 @@ export type ConsoleCommandHost = {
   setWaterDebug?(part: WaterDebugPart, enabled: boolean): void;
   /** `worlddebug`: switch one share of the world's main colour pass off (to measure it) or back on. */
   setWorldDebug?(part: WorldDebugPart, enabled: boolean): void;
+  /** `gpudebug`: draw with one of the frame's GPU savings (on, the default), or the longer way it replaced (off). */
+  setGpuDebug?(part: GpuDebugPart, enabled: boolean): void;
   /** `shadowdebug`: switch one part of shadow drawing off or back on for the session, to measure what it costs. */
   setShadowDebug?(part: ShadowDebugPart, enabled: boolean): void;
   /** `discardsamples`: discard multisampled samples after a frame's last resolve of them (the default), or keep them to compare. */
   setDiscardSamples?(enabled: boolean): void;
   /** `holdframes`: keep Play's frames that repeat the last one from the GPU (on), or submit every one for the session (off). */
   setHoldFrames?(enabled: boolean): void;
+  /** `allocations`: account for what each thread allocates outside its JavaScript heap, by call site, and log it every 15 s. */
+  setAllocationAccount?(enabled: boolean): void;
   /** `scenelayers`: composite Play's Scene Layers (on) or hide them all (off), to measure what drawing at the device's resolution for them costs. */
   setSceneLayers?(enabled: boolean): void;
   /** `fsrdebug output`: end Play's upscale at the output (device) or at the view's own size (view). */

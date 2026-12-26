@@ -1,4 +1,4 @@
-import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
+import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, GpuDebugPart, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
 /** Reliable ordered channel message types (never through the snapshot buffer). */
 
 import type { ActorDefaults, CollisionTriangleMesh, GameInstanceDefaults, SerializedComponent, SerializedScene, SerializedSceneLayer, TrustGatedNode } from "@haptic/core";
@@ -752,6 +752,23 @@ export type DebugGraphTrace = {
  */
 export type DebugStep = [graph: number, nodeId: string, via: string | null, values: DebugGraphTrace["values"]];
 
+/** Sizes of what a game session holds, for diagnosing one that slows down with time (the `stats` command). */
+export interface RuntimeLiveCounts {
+  /** Every actor of the World, Scene Layers' and those without a render slot included. */
+  actors: number;
+  components: number;
+  /** Physics bodies of every world, and the dynamic and kinematic ones whose pose the last step changed. */
+  bodies: number;
+  movedBodies: number;
+  timers: number;
+  /** Waiting Delay nodes, running tweens, and script frames waiting on any latent node. */
+  delays: number;
+  tweens: number;
+  latentFrames: number;
+  /** Sounds the runtime holds as playing. */
+  voices: number;
+}
+
 export type CommandMessage =
   | { type: "simulationRetentionUnavailable"; sessionGeneration: number; reason: string }
   | ({ type: "simulationQuiesced" } & SessionBoundaryResult)
@@ -1193,6 +1210,8 @@ export type CommandMessage =
       collectableObjects?: number;
       /** The last object collection pass, in milliseconds; absent before the first. */
       garbageCollectionMs?: number;
+      /** What the session holds that can grow; the runtime reads the sizes only when it sends this command. */
+      live?: RuntimeLiveCounts;
     }
   | {
       type: "print";
@@ -1580,12 +1599,18 @@ export type CommandMessage =
   | { type: "setWaterDebug"; part: WaterDebugPart; enabled: boolean }
   /** Debug: switch one share of the world's main colour pass off or back on (the `worlddebug` console command). */
   | { type: "setWorldDebug"; part: WorldDebugPart; enabled: boolean }
+  /** Debug: switch one of the frame's GPU savings off or back on (the `gpudebug` console command). */
+  | { type: "setGpuDebug"; part: GpuDebugPart; enabled: boolean }
   /** Debug: switch one part of shadow drawing off or back on (the `shadowdebug` console command). */
   | { type: "setShadowDebug"; part: ShadowDebugPart; enabled: boolean }
   /** Debug: discard multisampled samples after a frame's last resolve of them (the default), or keep them (the `discardsamples` console command). */
   | { type: "setDiscardSamplesDebug"; enabled: boolean }
   /** Debug: keep the Play view's frames that repeat the last one from the GPU, or submit every one (the `holdframes` console command). */
   | { type: "setHoldFramesDebug"; enabled: boolean }
+  /** Debug: start or stop the page's allocation account (the `allocations` console command); the worker runs its own. */
+  | { type: "setAllocationAccountDebug"; enabled: boolean }
+  /** Debug: the worker's allocation account since its last report, as text for the session's log. */
+  | { type: "allocationReport"; text: string }
   /** Debug: composite Play's Scene Layers, or hide them all so the backbuffer is the world's size (the `scenelayers` console command). */
   | { type: "setSceneLayersDebug"; enabled: boolean }
   /**

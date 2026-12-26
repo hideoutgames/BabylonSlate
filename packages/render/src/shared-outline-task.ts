@@ -15,9 +15,10 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import {
-  beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal,
+  availableManagedRenderBytes, beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal,
   type ManagedRenderLease,
 } from "./managed-render-resources";
+import type { RenderTargetShortfall } from "./render-target-shortfall";
 import { managedRenderTextureResource } from "./render-target-resource-cost";
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import {
@@ -103,9 +104,12 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
    * The groups this task draws, fixed as it is built: those active then. An inactive group's targets and passes are
    * never created (the selection group never is in Play, which has no selection). A group that activates later needs a
    * new graph (`coversActiveGroups`); one that deactivates keeps its targets, its passes disabled, until the graph is
-   * built again, so outlines a script toggles each tick rebuild the graph at most once per group.
+   * built again, so outlines a script toggles each tick rebuild the graph at most once per group. Emptied where the
+   * ledger has no room for their targets (`shortfall`).
    */
-  readonly groups: readonly SharedOutlineGroup[];
+  groups: readonly SharedOutlineGroup[];
+  /** Set as the task records without room for its targets: it draws nothing until the graph is built again. */
+  shortfall: RenderTargetShortfall | undefined;
   /** The groups the task may draw (`SharedOutlineTaskOptions.groups`). */
   private readonly allowed: readonly SharedOutlineGroup[];
   private readonly masks: MaskRecord[] = [];
@@ -174,7 +178,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   }
   /** Whether every group the view has active has its targets here; when not, the graph must be built again. */
   coversActiveGroups(): boolean {
-    return !this.view.active || this.allowed.every((group) => this.groups.includes(group) || !this.view.groupActive(group));
+    return !this.view.active || this.shortfall !== undefined || this.allowed.every((group) => this.groups.includes(group) || !this.view.groupActive(group));
   }
   /** Whether `group` has its targets here and is active this frame. */
   private drawsGroup(group: SharedOutlineGroup): boolean { return this.view.active && this.groups.includes(group) && this.view.groupActive(group); }
@@ -266,8 +270,12 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       // RGBA8 ID + depth32 per drawn group at most (the through and selection groups may share one depth), with no
       // hidden MSAA/mipmap allocation, and the RGBA8 blocks.
       const tiles = this.tileSize;
-      this.lease = beginManagedRenderAllocation(graph.engine, this.width * this.height * 8 * this.groups.length + tiles.width * tiles.height * 4);
-      if (!this.lease) throw new Error("Shared outline targets exceed the Engine resource reservation.");
+      const bytes = this.width * this.height * 8 * this.groups.length + tiles.width * tiles.height * 4;
+      this.lease = beginManagedRenderAllocation(graph.engine, bytes);
+      if (!this.lease) {
+        this.shortfall = { features: ["outlines"], bytes, free: availableManagedRenderBytes(graph.engine) };
+        this.groups = [];
+      }
       for (const group of this.groups) {
         const create = (suffix: string, format: number, type: number) => textures.createRenderTargetTexture(`${this.name} ${group} ${suffix}`, {
           size: { width: this.width, height: this.height }, sizeIsPercentage: false,
@@ -295,7 +303,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
         });
         this.masks.push(record);
       }
-      this.tiles = textures.createRenderTargetTexture(`${this.name} Tiles`, {
+      if (this.lease) this.tiles = textures.createRenderTargetTexture(`${this.name} Tiles`, {
         size: tiles, sizeIsPercentage: false,
         options: { createMipMaps: false, samples: 1, formats: [Constants.TEXTUREFORMAT_RGBA], types: [Constants.TEXTURETYPE_UNSIGNED_BYTE], useSRGBBuffers: [false] },
       });
@@ -482,6 +490,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   async whenDisposed(): Promise<void> { await Promise.all([
     ...this.retirements.map((entry) => entry.completion), ...this.masks.map((record) => record.renderer.whenDisposed()),
   ]); }
+  /** The graph has freed the targets (cleared or disposed): their room is the replacement's. */
+  releaseTargets(): void { this.lease?.release(); }
   whenReleased(): Promise<void> {
     this.released ??= this.graphReleased.then(async () => {
       await Promise.all(this.retirements.map((entry) => entry.released));

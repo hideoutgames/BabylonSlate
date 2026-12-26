@@ -53,7 +53,7 @@ import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { applyPostProcessParameterCommand } from "./post-process-parameter-command";
 import { submitPresentedFrame } from "./presented-frame";
-import { samplePresentedImage, type PresentedImageSample } from "./presented-image";
+import { presentedPicture, samplePresentedImage, type PresentedImageSample } from "./presented-image";
 import { stubWebGlDraws, webGlDrawsStubbed } from "./webgl-draw-stub";
 import { timeWebGlCalls, webGlCallsTimed, webGlCallTotals } from "./webgl-call-timer";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -115,7 +115,7 @@ import { engineCommandBus, markSessionTrail, resolvePixelsPerUnit, recordSession
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
-import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, pinFullRenderQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
+import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, gpuDebugFingerprint, setSceneGpuDebug, pinFullRenderQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
 import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
 import {
   isPublishedSnapshot,
@@ -297,6 +297,7 @@ import {
   SCENE_SHADER_WARM_TIMEOUT_MS,
 } from "./scene-perf";
 import { findSceneShadowController } from "./shadow-controller";
+import { describeShortfalls, sceneRenderTargetShortfalls, withoutShortfalls } from "./render-target-shortfall";
 import { createHeldThreadTimer, SCENE_DRIVER_COMPILE_TIMEOUT_MS, type HeldThreadTimer } from "./stall-deadline";
 import { DriverCompileWatch, pendingDriverEffects } from "./driver-compile";
 
@@ -801,6 +802,8 @@ function initializeEngine(
   const answerPresentedImageRequests = (sample: PresentedImageSample | null) => {
     for (const resolve of presentedImageRequests.splice(0)) resolve(sample);
   };
+  /** `presentedPicture` callers waiting for the next presented frame. */
+  const pictureRequests: Array<(picture: Promise<Blob | null>) => void> = [];
   /** Rendered-loop passes of preparation timing left; each `renderDiagnostics()` read renews it so a closed HUD stops the timing. */
   let framePhaseLeaseFrames = 0;
   const performanceFeed = new RenderPerformanceFeed();
@@ -1570,6 +1573,7 @@ function initializeEngine(
       captures: renderTargetCaptures.isEveryFrameSuspended() ? "suspended" : "on",
       "water.debug": waterDebugFingerprint(scene),
       "world.debug": worldDebugFingerprint(scene),
+      "gpu.debug": gpuDebugFingerprint(scene),
       "shadows.debug": shadowDebugFingerprint(scene),
       // Engine-wide and kept across Play sessions, so a change that is not undone shows.
       "presentation.framesInFlight": String(frameBackpressure.mode),
@@ -2908,6 +2912,8 @@ function initializeEngine(
     };
     return sampled;
   }
+  /** What the last acknowledgement said the view leaves out (`sceneRenderTargetShortfalls`). */
+  let confirmedShortfalls = sceneRenderTargetShortfalls(scene);
   if (options.playMode) {
     let appliedOutput = normalizeRenderSettings(options.renderSettings);
     runtimeScalability = new RuntimeScalability({ revision: 0, overrides: {}, settings: {
@@ -2947,6 +2953,9 @@ function initializeEngine(
       prepare: async (assertCurrent) => {
         assertCurrent();
         markSessionTrail("play: quality change preparing");
+        // A failure latched by the settings before these must not refuse them.
+        worldRenderer.clearFailure();
+        sceneLayerCompositor?.clearFailures();
         await worldRenderer.prepare(assertCurrent);
         for (const layer of sceneLayerCompositor?.layers() ?? []) {
           if (layerLoads.get(layer.layerId)?.ready !== false) await sceneLayerCompositor?.prepare(layer.layerId, assertCurrent);
@@ -2964,13 +2973,17 @@ function initializeEngine(
           JSON.stringify(quality.resolution) !== JSON.stringify(requestedResolution);
         const water = sceneWaterQualityDeviceClamp(scene);
         quality.water = { ...quality.water, ...water.quality };
+        const shortfalls = confirmedShortfalls = sceneRenderTargetShortfalls(scene);
+        const shadowRoom = findSceneShadowController(scene)?.roomLimit;
         const limits = [...water.limits,
+          ...(shortfalls.length ? [describeShortfalls(shortfalls)] : []),
+          ...(shadowRoom ? [shadowRoom] : []),
           ...(pixelatedFullResolution ? ["Upscaling Pixelated draws at full resolution: Resolution Scale does not apply."] : [])];
         return { revision: transaction.revision, status: transaction.clamped || limits.length || quality.textures.anisotropy !== transaction.settings.render.quality?.textures.anisotropy ? "clamped" : "applied",
           message: limits.join(" ") || (transaction.clamped ? "Clamped rendering settings presented." : "Rendering settings presented."),
-          effective: { frameCap: transaction.settings.frameCap, render: { ...transaction.settings.render,
+          effective: { frameCap: transaction.settings.frameCap, render: withoutShortfalls({ ...transaction.settings.render,
             quality, shadows, cel: state.cel, mode: state.mode,
-            environmentLighting: state.environmentLighting, effects: state.effects } } };
+            environmentLighting: state.environmentLighting, effects: state.effects }, shortfalls) } };
       },
       publish: (acknowledgement) => {
         lastScalabilityStatus = acknowledgement;
@@ -3344,6 +3357,12 @@ function initializeEngine(
     snapshotAdmitted = false;
     if (!registeredView && !rttPresent && frameCopyReady) acknowledgeFrameCopy();
     if (framePresented) {
+      if (pictureRequests.length) {
+        const shown = registeredView && viewPresentedDirectly(engine, registeredView) ? engine.getRenderingCanvas() : canvas;
+        let picture: Promise<Blob | null>;
+        try { picture = shown ? presentedPicture(shown) : Promise.resolve(null); } catch { picture = Promise.resolve(null); }
+        for (const resolve of pictureRequests.splice(0)) resolve(picture);
+      }
       if (presentedImageRequests.length) {
         // What the player sees, read in the task that presented it: the Engine canvas while this view presents
         // directly, else the view canvas holding the copy.
@@ -3354,6 +3373,7 @@ function initializeEngine(
       }
       // A strict probe walks the whole frame path (shadow admission, light block): only a frame that confirms a
       // scalability transaction or releases post-processing programs asks; steady frames probe in their own readiness.
+      if (sceneRenderTargetShortfalls(scene) !== confirmedShortfalls) runtimeScalability?.reread();
       if ((runtimeScalability?.awaitsPresentation || postProcessingPrograms?.releaseWhenReady) && !worldLoading) {
         // A stored preparation failure rethrows until the coordinator's retry
         // succeeds. It must not escape endFrame and stop the shared Engine loop.
@@ -3444,6 +3464,7 @@ function initializeEngine(
     frameReportFeed.cancel("The graphics context was lost before frame capture completed.");
     presentationStats.contextLosses += 1;
     answerPresentedImageRequests(null);
+    for (const resolve of pictureRequests.splice(0)) resolve(Promise.resolve(null));
     loadGeneration += 1;
     contextLossGenerations.add(loadGeneration);
     cancelPresentation(contextLostError());
@@ -3597,6 +3618,7 @@ function initializeEngine(
       rendererGpuLease = null;
       frameReportFeed.cancel("The game view was disposed.");
       answerPresentedImageRequests(null);
+    for (const resolve of pictureRequests.splice(0)) resolve(Promise.resolve(null));
       pendingPerformanceReceipt = null;
       pendingFrameReportReceipt = null;
       commandSources.dispose();
@@ -4330,6 +4352,7 @@ function initializeEngine(
         syncWorldSpriteBatching();
         scheduler.invalidate("asset");
       }
+      if (command.type === "setGpuDebug" && setSceneGpuDebug(scene, command.part, command.enabled)) scheduler.invalidate("asset");
       if (command.type === "setShadowDebug" && findSceneShadowController(scene)?.setDebug(command.part, command.enabled)) scheduler.invalidate("asset");
       if (command.type === "tilemapAnimationTime") {
         binding.tilemapAnimationTimeMs = command.elapsedMs;
@@ -4471,6 +4494,9 @@ function initializeEngine(
     samplePresentedImage: () => disposed || contextLost
       ? Promise.resolve(null)
       : new Promise<PresentedImageSample | null>((resolve) => { presentedImageRequests.push(resolve); }),
+    presentedPicture: () => disposed || contextLost
+      ? Promise.resolve(null)
+      : new Promise<Blob | null>((resolve) => { pictureRequests.push(resolve); }),
     // The two measurements never overlap: each puts back the context calls it found.
     stubWebGlDraws: (on) => !disposed && !contextLost && !(on && webGlCallsTimed(engine)) && stubWebGlDraws(engine, on),
     timeWebGlCalls: (on) => !disposed && !contextLost && !(on && webGlDrawsStubbed(engine)) && timeWebGlCalls(engine, on),

@@ -91,6 +91,7 @@ describe("Playwright iPad project filter", () => {
       "feature-test-flythrough-route.spec.ts",
       "feature-test-heap-route.spec.ts",
       "feature-test-load-route.spec.ts",
+      "feature-test-memory-route.spec.ts",
       "feature-test-perf-route.spec.ts",
       "play-performance-route.spec.ts",
       "play-sustained-route.spec.ts",

@@ -1,7 +1,7 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { SpatialEffectsGraph } from "./spatial-effects-graph";
-import { geometryStartsFromSceneDepth, hasSpatialEffects, occludesFromSceneDepth, reserveSpatialEffects, spatialEffectsUnsupported } from "./spatial-effects";
+import { geometryStartsFromSceneDepth, hasSpatialEffects, occludesFromSceneDepth, spatialEffectsBytes, spatialEffectsUnsupported } from "./spatial-effects";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
@@ -17,7 +17,9 @@ import { EffectCompileFailure } from "./effect-compile-failure";
 import { FrameGraphPixelArtOutlineTask, FrameGraphPixelArtPresentTask, FrameGraphPixelArtResolveTask } from "./pixel-art-tasks";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import { SHARED_OUTLINE_STROKE_SAMPLERS } from "./shared-outline-stroke";
-import { sceneRenderingSettings } from "./render-settings";
+import { gpuDebugOff } from "./render-settings";
+import { availableManagedRenderBytes, beginManagedRenderAllocation, type ManagedRenderLease } from "./managed-render-resources";
+import type { RenderTargetShortfall } from "./render-target-shortfall";
 import {
   sceneEffectsImageProcessingConfiguration,
   type SceneEffectsPlan,
@@ -28,6 +30,9 @@ function chainTaskEffects(task: FrameGraphTask): Array<Effect | null> {
   if (task instanceof FrameGraphBloomBlurTask) return task.effects;
   return task instanceof FrameGraphPostProcessTask ? [task.drawWrapper.effect] : [];
 }
+
+/** What the chain gives up where the ledger has no room for all its spatial effects, in this order: the most targets first. */
+const LEFT_OUT_FIRST = ["reflections", "screenShadows", "volumetricLighting", "ambientOcclusion"] as const;
 
 export interface SceneEffectsGraphOptions {
   frameGraph: FrameGraph;
@@ -106,6 +111,8 @@ export class SceneEffectsGraph {
   readonly outputWriter: FrameGraphPostProcessTask | undefined;
   readonly tasks: FrameGraphTask[] = [];
   readonly spatial?: SpatialEffectsGraph;
+  /** The spatial effects the ledger had no room for, which the chain draws without. */
+  readonly shortfall: RenderTargetShortfall | undefined;
   private displayColor: FrameGraphDisplayColorTask | undefined;
   /** The Pixel Art stages that read the view's camera each frame (`setCamera`). */
   private readonly pixelArtStages: Array<FrameGraphPixelArtResolveTask | FrameGraphPixelArtOutlineTask> = [];
@@ -170,19 +177,33 @@ export class SceneEffectsGraph {
       if (hasSpatialEffects(plan) && !spatialEffectsUnsupported(graph.scene)) {
         const camera = options.camera ?? graph.scene.activeCamera;
         if (!camera) throw new Error("Spatial effects require a camera.");
-        // Occlusion alone reads the depth the objects pass wrote: no geometry pass.
-        const occlusionDepth = occludesFromSceneDepth(plan) && !graph.engine.useReverseDepthBuffer
-          ? this.depthTexture ?? options.authoredDepthTexture : undefined;
         // Where a Display Color pass takes linear colour, that pass applies the effects: no full-size compose. It draws at
         // its source's size, which an authored stack may have reduced: the compose then brings it to the render size.
         const composedElsewhere = plan.sceneLinear && !options.authoredOutputReduced &&
-          !sceneRenderingSettings(graph.scene).comparisons.has("separateCompose");
+          !gpuDebugOff(graph.scene, "mergedcompose");
         const geometryDepth = options.geometryOverSceneDepth ? this.depthTexture ?? options.geometryOverSceneDepth.authoredDepthTexture : undefined;
-        const lease = reserveSpatialEffects(graph.scene, plan, options.width, options.height,
-          this.sceneColorTexture !== null ? samples : 1, occlusionDepth !== undefined, composedElsewhere,
-          geometryDepth !== undefined && geometryStartsFromSceneDepth(graph.scene, plan));
+        const ownsScene = this.sceneColorTexture !== null;
+        // Where the ledger has no room for them all, the chain leaves out effect after effect until the rest fit.
+        let drawn: SceneEffectsPlan = plan;
+        let lease: ManagedRenderLease | undefined;
+        let occlusionDepth: FrameGraphTextureHandle | undefined;
+        const refused: { bytes: number; free: number }[] = [];
+        while (hasSpatialEffects(drawn)) {
+          // Occlusion alone reads the depth the objects pass wrote: no geometry pass.
+          occlusionDepth = occludesFromSceneDepth(drawn) && !graph.engine.useReverseDepthBuffer
+            ? this.depthTexture ?? options.authoredDepthTexture : undefined;
+          const bytes = spatialEffectsBytes(graph.scene, drawn, options.width, options.height, ownsScene ? samples : 1,
+            occlusionDepth !== undefined, composedElsewhere,
+            geometryDepth !== undefined && geometryStartsFromSceneDepth(graph.scene, drawn), ownsScene);
+          lease = beginManagedRenderAllocation(graph.engine, bytes);
+          if (lease) break;
+          refused.push({ bytes, free: availableManagedRenderBytes(graph.engine) });
+          drawn = { ...drawn, [LEFT_OUT_FIRST.find((effect) => drawn[effect])!]: null };
+        }
+        if (refused.length)
+          this.shortfall = { features: LEFT_OUT_FIRST.filter((effect) => plan[effect] && !drawn[effect]), ...refused[0]! };
         if (lease) {
-          this.spatial = new SpatialEffectsGraph(graph, camera, plan, source, options.width, options.height, lease,
+          this.spatial = new SpatialEffectsGraph(graph, camera, drawn, source, options.width, options.height, lease,
             this.sceneColorTexture !== null && this.depthTexture !== null ? [
               { handle: this.sceneColorTexture, category: "sceneColor", samples },
               { handle: this.depthTexture, category: "depth", samples },
@@ -193,8 +214,6 @@ export class SceneEffectsGraph {
             this.externalTasks.add(task);
           }
           source = this.spatial.output;
-        } else {
-          console.warn("Spatial effects disabled: shared Engine render-target budget is exhausted.");
         }
       }
       let bloom: FrameGraphBloomBlurTask | undefined;
@@ -203,7 +222,8 @@ export class SceneEffectsGraph {
         bloom = new FrameGraphBloomBlurTask("Scene Effects Bloom", graph, {
           threshold: plan.bloom.threshold, kernel: plan.bloom.kernel, scale: plan.bloom.scale, hdr: plan.sceneLinear,
           // The Display Color pass fogs the picture after this: the glow comes from the lamp as the fog shows it.
-          fog: this.spatial?.display?.fog,
+          fog: gpuDebugOff(graph.scene, "foggedbloom") ? undefined : this.spatial?.display?.fog,
+          halfFloat: gpuDebugOff(graph.scene, "packedbloom"),
         });
         bloom.sourceTexture = source;
         this.tasks.push(bloom);

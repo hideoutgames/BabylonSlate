@@ -4,7 +4,8 @@ import { EngineStore } from "@babylonjs/core/Engines/engineStore";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { markSessionTrail } from "@haptic/core";
 import { estimateTextureMemory, isEngineContextLost, renderChangeJournalStats } from "@haptic/render";
-import { getHostMemoryStats, type HostMemoryStats } from "@haptic/vfs";
+import { getHostDeviceState, getHostMemoryStats, holdScreenAwake, onHostDeviceStateChange, type HostMemoryStats } from "@haptic/vfs";
+import { NumberField } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
   Dialog,
@@ -16,22 +17,22 @@ import {
 } from "@haptic/ui/components/dialog";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { Textarea } from "@haptic/ui/components/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { useActiveDocumentId, useDocumentActions, useEditorShellState, useProjectState } from "../context/document-context";
 import { usePlay } from "../context/play-context";
 import {
-  MAX_CHECK_RESOURCE_SAMPLES,
   clearUnfinishedCheck,
-  formatOtherBuildCheck,
   loadCheckEnded,
-  loadSavedCheckRecord,
   saveCheckEnded,
   saveUnfinishedCheckBody,
-  saveUnfinishedCheckSamples,
+  saveUnfinishedCheckSample,
   unfinishedCheckChars,
   withStoppedSessions,
 } from "../lib/feature-test-check-record";
+import { claimAutomatedRun, type AutomatedRun } from "../lib/feature-test-automation";
+import { savedCheck } from "../lib/feature-test-check-saved";
 import {
   beginSecondPass,
   cancelPlannedReload,
@@ -55,6 +56,7 @@ import {
   FEATURE_TEST_BREAKDOWN_BASES,
   FEATURE_TEST_BREAKDOWN_DEFAULT_METHOD,
   FEATURE_TEST_BREAKDOWN_METHODS,
+  FEATURE_TEST_CHECK_MODES,
   type FeatureTestBreakdownMethod,
   FEATURE_TEST_PROFILE_SCENES,
   featureTestBreakdownScenes,
@@ -64,10 +66,14 @@ import {
   type FeatureTestBreakdownInfo,
   type FeatureTestCheckDeps,
   type FeatureTestCheckMode,
+  type FeatureTestCheckNarrowing,
   type FeatureTestCheckReport,
   type FeatureTestCheckResources,
   type HostMemory,
 } from "../services/feature-test-check";
+import {
+  FEATURE_TEST_SOAK_DEFAULT_SCENE, FEATURE_TEST_SOAK_DEFAULTS, SOAK_MAX_MINUTES, SOAK_MIN_MINUTES, type FeatureTestSoakOptions,
+} from "../services/feature-test-soak";
 import {
   PLAY_PROBE_KEY,
   holdAutomatedSessionReporting,
@@ -102,7 +108,11 @@ function sampleFrames(durationMs: number, signal: AbortSignal) {
     let last: number | null = null;
     let frame = 0;
     const started = performance.now();
-    const finish = () => { cancelAnimationFrame(frame); resolve(frameStats(intervals)); };
+    const finish = () => {
+      cancelAnimationFrame(frame);
+      signal.removeEventListener("abort", finish);
+      resolve(frameStats(intervals));
+    };
     const tick = (time: number) => {
       if (last !== null) intervals.push(time - last);
       last = time;
@@ -110,6 +120,8 @@ function sampleFrames(durationMs: number, signal: AbortSignal) {
       else frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
+    // A Soak ends its window when the graphics context is lost, after which no frame may come.
+    signal.addEventListener("abort", finish, { once: true });
     // Frames stop in a background tab; the timer still ends the sample.
     setTimeout(finish, durationMs + 1000);
   });
@@ -121,9 +133,42 @@ const MODE_DESCRIPTIONS: Record<FeatureTestCheckMode, string> = {
   benchmark: "Plays every Feature Test scene and measures each quality tier with the frame cap lifted, to find the settings this device holds at 60 and 30 fps. About ten minutes; keep the device awake and plugged in.",
   profile: "Plays the main scene at this device's quality settings and turns one feature off at a time between unchanged baselines (the world, captures, Mirrors, shadow map passes for all lights, the sun or local lights, smaller shadow maps, the geometry pass and the effects that read it), then ranks what each saves in frame time and CPU cost, shows where the draw calls go and where a frame's time goes inside WebGL. About 12 minutes; keep the device awake and plugged in.",
   breakdown: "Plays FT_World and FT_Occlusion and measures each feature at 60 fps between baselines (anti-aliasing, shadow filter, post-processing effects, water, captures, resolution; occlusion culling from two cameras). Add One starts from a light Low base and turns one feature on at a time, so each change is that feature's own cost; Remove One turns one feature off at a time from the Medium tier. Water plays FT_World at the Medium tier at half resolution, so the GPU is not saturated, and turns off all water, then one part of water at a time (its depth pre-pass, lighting, shadows, waves and foam) and lowers each water setting, so each change is what that part costs. With Compare Preserve Drawing Buffer, the editor then reloads once and repeats it with preserveDrawingBuffer switched, and writes one report of both. About 10 minutes (20 with the comparison); keep the device awake and plugged in.",
+  soak: "Plays one scene for the chosen minutes at this device's quality settings and the project's frame cap, with a row every 30 seconds of its frame rate, frame cost, the speed of a fixed test load on the CPU and the GPU, and the device's thermal state and battery where the app can read them, to show what heat costs over time. Keep the app in front.",
 };
 
-const MODES = ["quick", "full", "benchmark", "breakdown", "profile"] as const satisfies readonly FeatureTestCheckMode[];
+/** What a check measures: the dialog's choices, or an automated run's. */
+interface CheckChoice {
+  mode: FeatureTestCheckMode;
+  method: FeatureTestBreakdownMethod;
+  allScenes: boolean;
+  /** Compare Preserve Drawing Buffer: a Breakdown's second pass after a reload. */
+  ab: boolean;
+  soakScene: string;
+  soak: FeatureTestSoakOptions;
+  /** An automated run's scenes, tiers and commands; the dialog offers none. */
+  narrowing?: FeatureTestCheckNarrowing;
+}
+
+const DEFAULT_CHOICE: CheckChoice = {
+  mode: "quick", method: FEATURE_TEST_BREAKDOWN_DEFAULT_METHOD, allScenes: false, ab: false,
+  soakScene: FEATURE_TEST_SOAK_DEFAULT_SCENE, soak: FEATURE_TEST_SOAK_DEFAULTS,
+};
+
+/** An automated run's choice; what its request leaves out is the dialog's default. It never reloads the editor. */
+function automatedChoice({ request }: AutomatedRun): CheckChoice {
+  const { breakdownMethod, allScenes, soak, scenes, tiers, commands } = request.options ?? {};
+  return {
+    ...(scenes || tiers || commands ? { narrowing: { ...(scenes ? { scenes } : {}), ...(tiers ? { tiers } : {}), ...(commands ? { commands } : {}) } } : {}),
+    ...DEFAULT_CHOICE, mode: request.check, method: breakdownMethod ?? DEFAULT_CHOICE.method, allScenes: allScenes ?? false,
+    soakScene: soak?.scene ?? DEFAULT_CHOICE.soakScene,
+    soak: {
+      minutes: soak?.minutes ?? FEATURE_TEST_SOAK_DEFAULTS.minutes, rowSeconds: soak?.rowSeconds ?? FEATURE_TEST_SOAK_DEFAULTS.rowSeconds,
+      quality: soak?.quality ?? FEATURE_TEST_SOAK_DEFAULTS.quality,
+      ...(soak?.probes === false ? { probes: false } : {}),
+      ...(soak?.restartPlayAtMinutes !== undefined ? { restartPlayAtMinutes: soak.restartPlayAtMinutes } : {}),
+    },
+  };
+}
 
 const METHOD_LABELS: Record<FeatureTestBreakdownMethod, string> = { "add-one": "Add One", "remove-one": "Remove One", water: "Water", shadows: "Shadows" };
 
@@ -174,13 +219,14 @@ async function sampleCheckResources(atMs: number, step: string): Promise<Feature
   }
   const { textures, bytes: textureBytes } = engineTextureMemory();
   const presentation = playProbes.get(PLAY_PROBE_KEY)?.snapshot().rendering?.presentation;
-  const host = await getHostMemoryStats().catch(() => null);
+  const [host, device] = await Promise.all([getHostMemoryStats().catch(() => null), getHostDeviceState()]);
   return {
     atMs, step, effects, compiling, textures, textureBytes,
     playFrames: presentation ? { drawn: presentation.drawn, held: presentation.held, contextLosses: presentation.contextLosses } : null,
     jsHeapBytes: host?.jsHeapBytes ?? null,
     appFootprintBytes: host?.appFootprintBytes ?? null,
     ...hostMemoryOf(host),
+    ...(device ? { device } : {}),
     ...sceneHoldings(),
     recordChars: unfinishedCheckChars(),
   };
@@ -219,26 +265,10 @@ function hostMemoryOf(host: HostMemoryStats | null): HostMemory {
 /** `done` without a report shows a stored record this build could not read, as it was stored. */
 type Phase = { kind: "idle" } | { kind: "running"; message: string } | { kind: "done"; text: string; report: FeatureTestCheckReport | null };
 
-/**
- * The report a check the app stopped during, or a finished one not yet shown, left behind; idle without one. The
- * dialog mounts with the project, so a stored report of this build that cannot be formatted is discarded rather than
- * breaking it. Another build's record is always shown, marked as such, as text when this build cannot format it
- * (`formatOtherBuildCheck`).
- */
+/** What an earlier check left behind (`savedCheck`); idle without one. */
 function savedPhase(): Phase {
-  const saved = loadSavedCheckRecord();
-  if (!saved) return { kind: "idle" };
-  if (saved.kind === "other build") {
-    return { kind: "done", ...formatOtherBuildCheck(saved, (report) => formatFeatureTestCheckReport(report, collectDiagnosticEnvironment())) };
-  }
-  const report = saved.report;
-  try {
-    return { kind: "done", report, text: formatFeatureTestCheckReport(report, collectDiagnosticEnvironment()) };
-  } catch (error) {
-    clearUnfinishedCheck();
-    console.error("[editor] discarded a saved Feature Test Check report it could not format", error);
-    return { kind: "idle" };
-  }
+  const saved = savedCheck();
+  return saved ? { kind: "done", ...saved } : { kind: "idle" };
 }
 
 export interface FeatureTestCheckDialogProps {
@@ -260,12 +290,16 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
   const [breakdownAllScenes, setBreakdownAllScenes] = useState(false);
   const [breakdownAb, setBreakdownAb] = useState(false);
   const [breakdownMethod, setBreakdownMethod] = useState<FeatureTestBreakdownMethod>(FEATURE_TEST_BREAKDOWN_DEFAULT_METHOD);
+  const [soakScene, setSoakScene] = useState(FEATURE_TEST_SOAK_DEFAULT_SCENE);
+  const [soakMinutes, setSoakMinutes] = useState(FEATURE_TEST_SOAK_DEFAULTS.minutes);
   const [phase, setPhase] = useState<Phase>(savedPhase);
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const abortRef = useRef<AbortController | null>(null);
   /** What the status bar's Cancel does: stop the running check, or the A/B's pending reload. */
   const cancelRef = useRef<(() => void) | null>(null);
   const resumedRef = useRef(false);
+  /** The automated run this dialog is doing, which its progress and report also go to. */
+  const automatedRef = useRef<AutomatedRun | null>(null);
   const activeRef = useRef(activeDocumentId);
   activeRef.current = activeDocumentId;
   const playRef = useRef({ requestPlay, playFromScene, setPlayFromScene, sessionOwner });
@@ -294,8 +328,11 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     scenes: ReadonlyArray<{ name: string; path: string }>;
     breakdown?: FeatureTestBreakdownInfo;
     earlier?: FeatureTestCheckReport;
+    soak?: FeatureTestSoakOptions;
+    narrowing?: FeatureTestCheckNarrowing;
   }): Promise<{ report: FeatureTestCheckReport; error: string | null }> => {
-    const { mode, scenes, breakdown, earlier } = options;
+    const { mode, scenes, breakdown, earlier, soak, narrowing } = options;
+    const automation = automatedRef.current?.info;
     const controller = new AbortController();
     abortRef.current = controller;
     cancelRef.current = () => controller.abort();
@@ -303,15 +340,13 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     setPhase({ kind: "running", message: "Starting" });
     clearUnfinishedCheck();
     const startedAt = performance.now();
-    const record: { step: string; report: FeatureTestCheckReport | null; resources: FeatureTestCheckResources[] } = { step: "Starting", report: null, resources: [] };
+    const record: { step: string; report: FeatureTestCheckReport | null } = { step: "Starting", report: null };
     let running = true;
     const sample = async () => {
       const resources = await sampleCheckResources(Math.round(performance.now() - startedAt), record.step);
       if (!running || !record.report) return;
-      record.resources.push(resources);
-      if (record.resources.length > MAX_CHECK_RESOURCE_SAMPLES) record.resources.shift();
-      // Only the samples' own small record: the report, which grows with the check, is written once per step.
-      saveUnfinishedCheckSamples(record.resources);
+      // One small record: neither the earlier samples nor the report, which grows with the check, are written again.
+      saveUnfinishedCheckSample(resources);
     };
     const sampler = setInterval(() => { void sample(); }, RESOURCE_SAMPLE_MS);
     const pageErrors: string[] = [];
@@ -322,6 +357,8 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onRejection);
     const releaseReporting = holdAutomatedSessionReporting();
+    // Checks take minutes without a touch, after which a tablet would turn its screen off.
+    const awake = holdScreenAwake();
     const restorePlayFromScene = playRef.current.playFromScene;
     if (!restorePlayFromScene) playRef.current.setPlayFromScene(true);
     const deps: FeatureTestCheckDeps = {
@@ -336,17 +373,25 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
       sampleFrames,
       compiling: compilingEffects,
       hostMemory: async () => hostMemoryOf(await getHostMemoryStats()),
+      sceneHoldings,
+      ...(automatedRef.current ? { savePicture: (name: string, picture: Blob) => automatedRef.current!.savePicture(name, picture) } : {}),
+      hostState: getHostDeviceState,
+      onHostStateChange: onHostDeviceStateChange,
       textureBytes: () => engineTextureMemory().bytes,
       markTrail: (stage) => markSessionTrail(`check: ${stage}`),
       now: () => performance.now(),
       sleep,
-      onProgress: (message) => { markSessionTrail(`check: ${message}`); setPhase({ kind: "running", message }); },
+      onProgress: (message) => {
+        markSessionTrail(`check: ${message}`);
+        setPhase({ kind: "running", message });
+        automatedRef.current?.progress(message);
+      },
       attributeFrames: () => installFrameAttribution({ isRenderCallback, workers: liveGameWorkers }),
       cpuSyntheticLoad: () => runCpuSyntheticLoad(() => performance.now()),
     };
     try {
       const report = await runFeatureTestCheck({
-        mode, scenes, deps, signal: controller.signal, pageErrors: () => [...pageErrors], breakdown,
+        mode, scenes, deps, signal: controller.signal, pageErrors: () => [...pageErrors], breakdown, soak, automation, narrowing,
         onStep: (step, partial) => {
           record.step = step;
           record.report = earlier ? mergeBreakdownPasses(earlier, partial) : partial;
@@ -358,7 +403,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {
-        report: { mode, startedAt: Date.now(), durationMs: 0, cancelled: true, scenes: [], pageErrors: [message], ...(breakdown ? { breakdown } : {}) },
+        report: { mode, startedAt: Date.now(), durationMs: 0, cancelled: true, scenes: [], pageErrors: [message], ...(breakdown ? { breakdown } : {}), ...(automation ? { automation } : {}) },
         error: message,
       };
     } finally {
@@ -368,6 +413,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
       window.removeEventListener("error", onError);
       window.removeEventListener("unhandledrejection", onRejection);
       releaseReporting();
+      void awake.then((release) => release());
       if (!restorePlayFromScene) playRef.current.setPlayFromScene(false);
       if (abortRef.current === controller) abortRef.current = null;
       cancelRef.current = null;
@@ -379,11 +425,12 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     saveCheckEnded(Date.now());
     // A report of a check that ran to its end also tells of the sessions that froze or crashed before it.
     const report = withStoppedSessions(finished, true);
-    setPhase({
-      kind: "done", report,
-      text: error && !report.scenes.length ? `Haptic Feature Test Check failed to run: ${error}` : formatFeatureTestCheckReport(report, collectDiagnosticEnvironment()),
-    });
+    const text = error && !report.scenes.length ? `Haptic Feature Test Check failed to run: ${error}` : formatFeatureTestCheckReport(report, collectDiagnosticEnvironment());
+    setPhase({ kind: "done", report, text });
     onOpenChange(true);
+    const automated = automatedRef.current;
+    automatedRef.current = null;
+    void automated?.finish({ text, report, error });
   }, [onOpenChange]);
 
   /** The A/B's reload, shown for a moment so it can be cancelled; a page that outlives it did not reload. */
@@ -403,34 +450,36 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     const watchdog = setTimeout(() => giveUp("the editor did not reload"), RELOAD_DELAY_MS + RELOAD_WATCHDOG_MS);
   }, [finish]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (choice: CheckChoice) => {
+    const { mode, method, soak, narrowing } = choice;
     const active = activeRef.current;
     const current = FEATURE_TEST_CHECK_SCENES.find((scene) => `scene:${scene.path}` === active);
     const scenes = mode === "quick" ? [current ?? FEATURE_TEST_CHECK_SCENES[0]]
       : mode === "profile" ? FEATURE_TEST_PROFILE_SCENES
-        : mode === "breakdown" ? featureTestBreakdownScenes(breakdownMethod, breakdownAllScenes)
-          : FEATURE_TEST_CHECK_SCENES;
+        : mode === "breakdown" ? featureTestBreakdownScenes(method, choice.allScenes)
+          : mode === "soak" ? FEATURE_TEST_CHECK_SCENES.filter((scene) => scene.name === choice.soakScene)
+            : FEATURE_TEST_CHECK_SCENES.filter((scene) => !narrowing?.scenes || narrowing.scenes.includes(scene.name));
     if (mode !== "breakdown") {
-      const { report, error } = await runCheck({ mode, scenes });
+      const { report, error } = await runCheck({ mode, scenes, ...(mode === "soak" ? { soak } : {}), narrowing });
       finish(report, error);
       return;
     }
     // Pass 1 at the stored setting; the warm-device note is decided once, before it.
     const breakdown: FeatureTestBreakdownInfo = {
-      method: breakdownMethod,
-      tier: FEATURE_TEST_BREAKDOWN_BASES[breakdownMethod].label,
-      ab: breakdownAb,
+      method,
+      tier: FEATURE_TEST_BREAKDOWN_BASES[method].label,
+      ab: choice.ab,
       warmMinutes: warmDeviceMinutes(Date.now(), loadCheckEnded()),
       passes: [{ preserveDrawingBuffer: AB_DEPS.preserve() }],
       notes: [],
     };
-    const { report: first, error } = await runCheck({ mode, scenes, breakdown });
+    const { report: first, error } = await runCheck({ mode, scenes, breakdown, narrowing });
     // Without the A/B: one pass at the stored setting, no reload.
-    if (error || !breakdownAb) { finish(first, error); return; }
+    if (error || !choice.ab) { finish(first, error); return; }
     const plan = planSecondPass(first, { project: currentProject(), scenes }, AB_DEPS);
     if (plan.kind === "done") finish(plan.report);
     else reloadForSecondPass(plan.marker);
-  }, [mode, breakdownAllScenes, breakdownMethod, breakdownAb, runCheck, finish, reloadForSecondPass, currentProject]);
+  }, [runCheck, finish, reloadForSecondPass, currentProject]);
 
   /** The A/B's second pass, in the project Home reopened after the reload: the same scenes, then one report of both. */
   const runSecondPass = useCallback(async (marker: BreakdownResumeMarker) => {
@@ -441,17 +490,27 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     finish(finishSecondPass(marker, second, AB_DEPS), error && !marker.first.scenes.length ? error : null);
   }, [runCheck, finish]);
 
-  // A Breakdown waiting for its second pass resumes once the reopened project mounts this dialog.
+  // A Breakdown waiting for its second pass, or the automated run Home opened this project for, starts once the
+  // project mounts this dialog.
   useEffect(() => {
     const timer = setTimeout(() => {
       if (resumedRef.current) return;
       const marker = beginSecondPass(projectRef.current.listedProjects[0]?.id ?? null, AB_DEPS);
-      if (!marker) return;
+      if (marker) {
+        resumedRef.current = true;
+        void runSecondPass(marker);
+        return;
+      }
+      const automated = claimAutomatedRun();
+      if (!automated) return;
       resumedRef.current = true;
-      void runSecondPass(marker);
+      automatedRef.current = automated;
+      const choice = automatedChoice(automated);
+      setMode(choice.mode);
+      void start(choice);
     }, RESUME_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [runSecondPass]);
+  }, [runSecondPass, start]);
 
   const copy = async (text: string) => {
     setCopied(await copyText(text) ? "copied" : "failed");
@@ -500,7 +559,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
               spacing={1}
               className="flex-wrap"
               value={[mode]}
-              onValueChange={(value) => { const next = MODES.find((entry) => entry === value[0]); if (next) setMode(next); }}
+              onValueChange={(value) => { const next = FEATURE_TEST_CHECK_MODES.find((entry) => entry === value[0]); if (next) setMode(next); }}
               aria-label="Check Scope"
             >
               <ToggleGroupItem value="quick" data-testid="feature-test-check-quick">Quick (Current Scene)</ToggleGroupItem>
@@ -508,7 +567,36 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
               <ToggleGroupItem value="benchmark" data-testid="feature-test-check-benchmark">Benchmark</ToggleGroupItem>
               <ToggleGroupItem value="breakdown" data-testid="feature-test-check-breakdown">Breakdown</ToggleGroupItem>
               <ToggleGroupItem value="profile" data-testid="feature-test-check-profile">Profile</ToggleGroupItem>
+              <ToggleGroupItem value="soak" data-testid="feature-test-check-soak">Soak</ToggleGroupItem>
             </ToggleGroup>
+            {mode === "soak" ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <Field orientation="horizontal" className="w-auto items-center">
+                  <FieldLabel htmlFor="feature-test-check-soak-scene" className="font-normal">Scene</FieldLabel>
+                  <Select value={soakScene} onValueChange={(value) => { if (value) setSoakScene(value); }}>
+                    <SelectTrigger id="feature-test-check-soak-scene" size="sm" className="w-40" data-testid="feature-test-check-soak-scene"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {FEATURE_TEST_CHECK_SCENES.map((scene) => <SelectItem key={scene.name} value={scene.name}>{scene.name}</SelectItem>)}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field orientation="horizontal" className="w-auto items-center">
+                  <FieldLabel htmlFor="feature-test-check-soak-minutes" className="font-normal">Minutes</FieldLabel>
+                  <NumberField
+                    id="feature-test-check-soak-minutes"
+                    className="w-16"
+                    integer
+                    min={SOAK_MIN_MINUTES}
+                    max={SOAK_MAX_MINUTES}
+                    value={soakMinutes}
+                    data-testid="feature-test-check-soak-minutes"
+                    onChange={setSoakMinutes}
+                  />
+                </Field>
+              </div>
+            ) : null}
             {mode === "breakdown" ? (
               <ToggleGroup
                 size="sm"
@@ -560,7 +648,13 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
               </Button>
             </>
           ) : (
-            <Button data-testid="feature-test-check-start" onClick={() => { onOpenChange(false); void start(); }}>
+            <Button data-testid="feature-test-check-start" onClick={() => {
+              onOpenChange(false);
+              void start({
+                mode, method: breakdownMethod, allScenes: breakdownAllScenes, ab: breakdownAb,
+                soakScene, soak: { ...FEATURE_TEST_SOAK_DEFAULTS, minutes: soakMinutes },
+              });
+            }}>
               Start
             </Button>
           )}

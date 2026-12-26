@@ -108,6 +108,36 @@ describe("view runtime scalability queue", () => {
     f.work[2]!.resolve(); await flush(); f.controller.presented();
     expect(f.acknowledgements.at(-1)).toMatchObject({ revision: 2, status: "applied" });
   });
+  it("prepares the settings a failed restoration left unprepared, also when they are the confirmed ones, with nothing retained", async () => {
+    const f = fixture();
+    f.controller.presented();
+    f.session.request({ kind: "patch", render: { effects: { exposure: 2 } } }); f.controller.advance();
+    f.work[0]!.reject(new Error("Allocation failed")); await flush(); f.controller.advance();
+    f.work[1]!.reject(new Error("Allocation failed")); await flush();
+    expect(f.released).toHaveBeenCalledTimes(1);
+    // Back to what the last presented frame drew: the view holds none of it any more.
+    f.session.request({ kind: "patch", render: { effects: { exposure: 1 } } }); f.controller.advance();
+    expect(f.work).toHaveLength(3);
+    expect(f.controller.canPresent).toBe(false);
+    f.work[2]!.resolve(); await flush();
+    expect(f.controller.canPresent).toBe(true);
+    f.controller.presented();
+    expect(f.acknowledgements.at(-1)).toMatchObject({ revision: 2, status: "applied" });
+  });
+  it("confirms the settings again after what the view draws of them changed, but not over a later failure", async () => {
+    const f = fixture();
+    f.controller.presented();
+    f.controller.reread();
+    expect(f.controller.awaitsPresentation).toBe(true);
+    f.controller.presented();
+    expect(f.acknowledgements.map((ack) => ack.revision)).toEqual([0, 0]);
+    f.session.request({ kind: "patch", render: { effects: { exposure: 2 } } }); f.controller.advance();
+    f.work[0]!.reject(new Error("Shader failed")); await flush(); f.controller.advance();
+    f.work[1]!.resolve(); await flush(); f.controller.presented();
+    f.controller.reread();
+    f.controller.presented();
+    expect(f.acknowledgements.at(-1)).toMatchObject({ revision: 1, status: "failed" });
+  });
   it("applies a request that changes nothing drawn without retaining, preparing or holding, acknowledged at the next presented frame", async () => {
     const f = fixture();
     f.controller.presented();

@@ -1,6 +1,7 @@
 import type { RepeatedFrameStats } from "./repeated-frames";
 import { readEngineDrawCalls } from "./draw-calls";
 import { managedRenderReservations } from "./managed-render-resources";
+import { describeShortfalls, sceneRenderTargetShortfalls } from "./render-target-shortfall";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Scene } from "@babylonjs/core/scene";
 import { liveShadowAtlasEdge } from "./shadow-atlas";
@@ -402,6 +403,7 @@ export function createRenderDiagnostics(
         ...deviceTextureLimits(resolveSceneRenderingQuality(scene).textures.byteBudget),
         ...(shadows?.limits() ?? []),
         ...sceneEffectsQualityLimits(scene),
+        ...(sceneRenderTargetShortfalls(scene).length ? [describeShortfalls(sceneRenderTargetShortfalls(scene))] : []),
       ],
       adapter: engineAdapterInfo(engine),
       drawCalls: readEngineDrawCalls(engine),

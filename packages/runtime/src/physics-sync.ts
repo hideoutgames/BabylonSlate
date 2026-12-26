@@ -314,6 +314,10 @@ export class PhysicsWorldSync {
     },
   };
 
+  get bodyCounts(): { bodies: number; moved: number } {
+    return { bodies: this.bodyByActor.size, moved: this.readback.lastReadCount };
+  }
+
   constructor(
     backend: PhysicsBackend,
     options?: {

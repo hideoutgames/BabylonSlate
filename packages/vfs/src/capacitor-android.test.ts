@@ -57,6 +57,10 @@ const plugins = [
     typescript: "device-memory-mobile.ts",
   },
   {
+    className: "BabylonSlateDeviceStatePlugin",
+    typescript: "device-state-mobile.ts",
+  },
+  {
     className: "BabylonSlateFileExportPlugin",
     typescript: "capacitor-file-export.ts",
   },

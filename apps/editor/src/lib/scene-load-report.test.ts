@@ -3,7 +3,7 @@ import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine
 
 const environment = {
   appVersion: "1.2.3", userAgent: "Mozilla/5.0 (iPad)", platform: "iPad", touchPoints: 5,
-  devicePixelRatio: 2, screen: "820x1180", viewport: "820x1100", cores: 6, memoryGb: null,
+  devicePixelRatio: 2, screen: "820x1180", viewport: "820x1100", cores: 6, memoryGb: null, crossOriginIsolated: true, sharedArrayBuffer: true,
 };
 
 describe("formatSceneLoadReport", () => {
