@@ -16,7 +16,10 @@ import { test } from "./profile-context";
  * Every run ends with the GPU time per target and a serial probe. Nothing asserts a time: the numbers are for a reader.
  *   HAPTIC_GPU_STEPS_OUT=<file> HAPTIC_RENDER_NATIVE_GPU=1 pnpm run test:e2e e2e/play-gpu-steps.spec.ts \
  *     --config playwright.perf.config.ts --project perf-gpu   (or perf-webkit: Safari's engine)
- * Env: HAPTIC_GPU_STEPS_SCENE (default world), HAPTIC_GPU_STEPS_SECONDS (default 40),
+ * A replay holds the page's thread about half a second a round, which the frame scheduler takes for frames that hold it
+ * (`HELD_THREAD_MS`): it sits out as long, so `resumed` can show a wait of that length in either frame phase, by how many
+ * rounds there were.
+ * Env: HAPTIC_GPU_STEPS_SCENE (default world), HAPTIC_GPU_STEPS_SECONDS (default 40), HAPTIC_GPU_STEPS_ROUNDS (default 5: a replay's),
  *      HAPTIC_GPU_STEPS_RUNS (JSON list of `{ label, commands, at? }`; `at` maps a second of Play to a further command).
  */
 interface Run { label: string; commands: string[]; at?: Record<string, string> }
@@ -33,6 +36,7 @@ const RUNS = JSON.parse(process.env.HAPTIC_GPU_STEPS_RUNS ?? JSON.stringify([
   { label: "ultra", commands: ["quality ultra"] },
   { label: "ultra in the animation frame", commands: ["quality ultra", "framephase animationframe"] },
 ])) as Run[];
+const ROUNDS = Number(process.env.HAPTIC_GPU_STEPS_ROUNDS ?? 5);
 const ROW_SECONDS = 2;
 const READ_AT = [4, 12, 24, SECONDS];
 
@@ -225,7 +229,7 @@ test.describe("GPU work over the first seconds of Play", () => {
         if (readsLeft.length && at() >= readsLeft[0]! - 0.5) {
           readsLeft.shift();
           const calls = await frameCalls(page), when = at();
-          const { frameMs, fastestMs, slowestMs, issueMs, linearity, draws, failing } = await replayFrames(page, { rounds: 5, targets: false });
+          const { frameMs, fastestMs, slowestMs, issueMs, linearity, draws, failing } = await replayFrames(page, { rounds: ROUNDS, targets: false });
           const resumed = await resumption(page);
           reads.push({ at: when, replay: { frameMs, fastestMs, slowestMs, issueMs, linearity, draws, failing }, resumed, callsNow: Object.values(calls).reduce((sum, count) => sum + count, 0), changed: first ? difference(first, calls) : null });
           first ??= calls;

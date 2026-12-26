@@ -8,11 +8,11 @@ import { runAtFrameTime } from "./frame-clock";
  * (`afterUpdate`). There is one Engine frame per animation frame either way.
  *
  * Every Engine a game plays on runs `afterUpdate` (`playFramePhase`). Its GPU work is then queued behind the frame being
- * presented instead of a display interval later, so the GPU goes from one frame to the next without a gap. WebKit
- * starts no rendering update before the GPU finished the last frame, so a frame issued in the animation frame always
- * left it idle in between, and an iPad's GPU steps its clock down when it is idle part of the time. What is drawn is
- * presented by the next rendering update: one display interval later than in the animation frame while frames keep the
- * display's rate.
+ * presented instead of a display interval later, so the GPU goes from one frame to the next without a gap: an iPad's GPU
+ * steps its clock down while frames leave it idle part of the time, and stays fast when they do not. (That a frame
+ * issued in the animation frame leaves it idle is the reading that fits what was measured: WebKit seems to start no
+ * rendering update before the GPU finished the last frame.) What is drawn is presented by the next rendering update: one
+ * display interval later than in the animation frame while frames keep the display's rate.
  *
  * The seam is Babylon's `customAnimationFrameRequester`, which its render loop asks for each frame and `_cancelFrame`
  * cancels through. One requester serves both phases and stays for the Engine's life, so a frame queued before a change

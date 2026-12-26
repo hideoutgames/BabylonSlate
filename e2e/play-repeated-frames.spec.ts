@@ -61,3 +61,53 @@ test("a game at rest runs every frame and submits none that repeats the last, wi
   await runConsoleCommand(page, "holdframes on");
   await waitForHold(page);
 });
+
+/** Over `count` Engine frames: how many ran inside an animation frame callback, how many outside, and the most in one animation frame. */
+const framePhases = (page: Page, count: number) => page.evaluate((wanted) => new Promise<{ inside: number; outside: number; most: number }>((resolve) => {
+  type Observable = { add(callback: () => void): unknown; remove(observer: unknown): void };
+  const engine = (globalThis as unknown as { __hapticPlayTest: { measuredScene(): { getEngine(): { onBeginFrameObservable: Observable } } } }).__hapticPlayTest.measuredScene().getEngine();
+  const native = window.requestAnimationFrame;
+  let running = false, time = -1, inThisFrame = 0;
+  const result = { inside: 0, outside: 0, most: 0 };
+  window.requestAnimationFrame = (callback) => native.call(window, (stamp) => {
+    if (stamp !== time) inThisFrame = 0;
+    time = stamp;
+    running = true;
+    try { callback(stamp); } finally { running = false; }
+  });
+  // The Engine's next request goes through the wrapper: the frame already queued is left out.
+  let seen = -1;
+  const observer = engine.onBeginFrameObservable.add(() => {
+    if (++seen === 0) return;
+    if (running) result.inside += 1; else result.outside += 1;
+    result.most = Math.max(result.most, ++inThisFrame);
+    if (seen < wanted) return;
+    engine.onBeginFrameObservable.remove(observer);
+    window.requestAnimationFrame = native;
+    resolve(result);
+  });
+}), count);
+
+test("a playing game draws each frame once after the browser's update, or in the animation frame when told to, with the same picture", async ({ page }) => {
+  test.setTimeout(180_000);
+  await openMinimalTestProject(page);
+  await clickPlayAndWaitForOverlay(page);
+  await waitForPlayLoaded(page);
+  // Every frame is submitted, so each picture is one the phase drew.
+  await runConsoleCommand(page, "holdframes off");
+  const before = await read(page);
+  expect(await framePhases(page, 20)).toEqual({ inside: 0, outside: 20, most: 1 });
+  const after = await read(page);
+  expect(after.drawn).toBeGreaterThan(before.drawn + 5);
+  expect(after.ticks).toBeGreaterThan(before.ticks + 5);
+  const canvas = page.getByTestId("play-canvas");
+  const picture = await canvas.screenshot();
+
+  await runConsoleCommand(page, "framephase animationframe");
+  await expect.poll(async () => (await framePhases(page, 5)).inside).toBe(5);
+  const drawn = (await read(page)).drawn;
+  await expect.poll(async () => (await read(page)).drawn).toBeGreaterThan(drawn + 5);
+  expect((await canvas.screenshot()).equals(picture)).toBe(true);
+  await runConsoleCommand(page, "framephase default");
+  await expect.poll(async () => (await framePhases(page, 5)).outside).toBe(5);
+});
