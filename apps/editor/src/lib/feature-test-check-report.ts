@@ -512,6 +512,8 @@ function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates 
       ? [{ title: "headroom", width: 10, text: (row: FeatureTestSoakRow) => mb(row.appAvailableBytes) ?? "-" }] : []),
     ...(rows.some((row) => row.deviceAvailableBytes !== null)
       ? [{ title: "device free", width: 13, text: (row: FeatureTestSoakRow) => mb(row.deviceAvailableBytes) ?? "-" }] : []),
+    ...(rows.some((row) => row.collections)
+      ? [{ title: "full GC page/game", width: 19, text: (row: FeatureTestSoakRow) => row.collections ? `${row.collections.page.full}/${row.collections.worker?.full ?? "-"}` : "-" }] : []),
     ...(rows.some((row) => row.sceneObjects)
       ? [{ title: "mesh/mat/tex", width: 14, text: (row: FeatureTestSoakRow) => row.sceneObjects ? `${row.sceneObjects.meshes}/${row.sceneObjects.materials}/${row.sceneObjects.textures}` : "-" }] : []),
     ...(rows.some((row) => row.changeJournal)

@@ -79,6 +79,8 @@ type PageReading = {
   camera: number[] | null;
   /** Each thread's newest table of the `allocations` console command. */
   allocations: Record<string, string>;
+  /** Each thread's garbage collections since `collections on` (`HAPTIC_PERF_COMMANDS`), without an inspector. */
+  collections: Record<"page" | "worker", { all: number; full: number; fullAtMs: number[] } | null> | null;
 };
 type Reading = PageReading & { atMs: number; processes: ProcessMemory[]; heaps: Record<string, HeapUsage> };
 
@@ -118,6 +120,7 @@ const readPage = (page: Page): Promise<PageReading> =>
         tickIndex(): number | null;
         measuredScene(): { activeCamera?: { globalPosition: { x: number; y: number; z: number } } | null } | null;
         allocationReports(): Record<string, string>;
+        collections(): PageReading["collections"];
         liveObjectCounts(): Record<string, number>;
         rendering(): { presentation?: { drawn: number }; repeatedFrames?: unknown } | null;
       };
@@ -132,6 +135,7 @@ const readPage = (page: Page): Promise<PageReading> =>
       repeatedFrames: host.__hapticPlayTest?.rendering()?.repeatedFrames ?? null,
       camera: position ? [position.x, position.y, position.z].map((value) => Math.round(value * 10) / 10) : null,
       allocations: { ...host.__hapticPlayTest?.allocationReports() },
+      collections: host.__hapticPlayTest?.collections() ?? null,
     };
   });
 

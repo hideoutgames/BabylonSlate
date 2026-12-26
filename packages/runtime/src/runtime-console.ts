@@ -7,6 +7,8 @@ import {
 import {
   ALLOCATION_REPORT_MS,
   AllocationAccount,
+  CollectionCounter,
+  formatCollections,
   createCommandRegistry,
   createUserCommand,
   formatAllocationReport,
@@ -167,6 +169,7 @@ export class RuntimeConsole {
 
   /** Stop: end the session lifetime, cancelling pending user command preparation. */
   stop(): void {
+    this.collectionCounter?.stop();
     this.stopAllocationAccount?.();
     this.lifetime.abort(new Error(SESSION_ENDED));
   }
@@ -179,12 +182,29 @@ export class RuntimeConsole {
     this.stopAllocationAccount = null;
     this.host.emit({ type: "setAllocationAccountDebug", enabled });
     if (!enabled || "document" in globalThis) return;
-    const account = new AllocationAccount();
-    const timer = setInterval(() => this.host.emit({ type: "allocationReport", text: formatAllocationReport("worker", account.report()) }), ALLOCATION_REPORT_MS);
+    const account = new AllocationAccount(), collections = new CollectionCounter(), startedAt = performance.now();
+    const timer = setInterval(() => this.host.emit({
+      type: "allocationReport",
+      text: `${formatAllocationReport("worker", account.report())}\n${formatCollections("worker", collections.read(), (performance.now() - startedAt) / 1000)}`,
+    }), ALLOCATION_REPORT_MS);
     this.stopAllocationAccount = () => {
       clearInterval(timer);
       account.stop();
+      collections.stop();
     };
+  }
+
+  private collectionCounter: CollectionCounter | null = null;
+
+  /** `collections`: as `accountAllocations`, each thread for itself. */
+  private countCollections(enabled: boolean): void {
+    this.collectionCounter?.stop();
+    this.collectionCounter = null;
+    this.host.emit({ type: "setCollectionCountDebug", enabled });
+    if (!enabled || "document" in globalThis) return;
+    const counter = new CollectionCounter((counts) => this.host.emit({ type: "collectionCount", counts }));
+    this.collectionCounter = counter;
+    this.host.emit({ type: "collectionCount", counts: counter.read() });
   }
 
   private commandHost(): ConsoleCommandHost {
@@ -205,6 +225,7 @@ export class RuntimeConsole {
       setDiscardSamples: (enabled) => host.emit({ type: "setDiscardSamplesDebug", enabled: Boolean(enabled) }),
       setHoldFrames: (enabled) => host.emit({ type: "setHoldFramesDebug", enabled: Boolean(enabled) }),
       setAllocationAccount: (enabled) => this.accountAllocations(Boolean(enabled)),
+      setCollectionCount: (enabled) => this.countCollections(Boolean(enabled)),
       setSceneLayers: (enabled) => host.emit({ type: "setSceneLayersDebug", enabled: Boolean(enabled) }),
       setLayerDebug: (part, enabled) => host.emit({ type: "setLayerDebug", part, enabled: Boolean(enabled) }),
       setFsrOutput: (output) => host.emit({ type: "setFsrDebug", output }),

@@ -2044,6 +2044,7 @@ describe("Soak", () => {
             stats: { fps: 50, scriptMs: at / 1000, physicsMs: 2, publishMs: 1, phaseMs: [0, 0, at / 1000, 0, 0, 2], frameId: 0, ticks: at / 20,
               live: { actors: 9, components: 12, bodies: 3, movedBodies: 1, timers: 0, delays: 0, tweens: 0, latentFrames: 0, voices: 0 } },
             pace: { ticks: at / 20, busyTicks: at / 80, answerMs: 6 }, unanswered: Math.floor(at / 10_000),
+            collections: editor.commands.includes("collections on") ? { page: { all: Math.floor(at / 1000), full: 1, fullAtMs: [5] }, worker: null } : null,
           };
         }, snapshot: () => {
           const snapshot = probe.snapshot();
@@ -2095,6 +2096,10 @@ describe("Soak", () => {
       frames: { fps: 50, vsync: [1, 0, 0, 0] },
     });
     expect(result!.rows[2]!.changeJournal!.peakLag).toBe(900);
+    // Garbage collections are counted from the first row on, and no longer than the soak.
+    expect(result!.rows[0]!.collections).toMatchObject({ page: { full: 1 }, worker: null });
+    expect(result!.rows[5]!.collections!.page.all).toBeGreaterThan(result!.rows[0]!.collections!.page.all);
+    expect(editor.commands.filter((line) => line.startsWith("collections"))).toEqual(["collections on", "collections off"]);
     const game = result!.rows[1]!.game!;
     expect(game.ticksPerSecond).toBeCloseTo(50, 0);
     expect(game).toMatchObject({ physicsMs: { median: 2, p95: 2 }, answerMs: { median: 6 }, live: { actors: 9, bodies: 3 }, collectableObjects: null });
@@ -2186,7 +2191,7 @@ describe("Soak", () => {
   it("compares the first three rows with the last three, a slower load as a loss of speed, and finds the lowest row", () => {
     const row = (atMs: number, fps: number, load: number): FeatureTestSoakRow => ({
       atMs, frames: { ...frameStats([1000 / fps])!, fps }, cpuMs: null, gpuBusyMs: null, cpuSyntheticMs: null, gpuSyntheticMs: load,
-      probeMs: 0, device: null, appAvailableBytes: null, deviceAvailableBytes: null, sceneObjects: null, changeJournal: null, game: null, passMs: null, longFrames: null, resolution: null,
+      probeMs: 0, device: null, appAvailableBytes: null, deviceAvailableBytes: null, sceneObjects: null, changeJournal: null, game: null, passMs: null, longFrames: null, collections: null, resolution: null,
     });
     const rows = [row(1, 60, 5), row(2, 60, 5), row(3, 60, 5), row(4, 20, 10), row(5, 30, 10), row(6, 30, 10), row(7, 30, 10)];
     const summary = soakSummary(rows);

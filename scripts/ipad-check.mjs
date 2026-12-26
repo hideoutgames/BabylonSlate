@@ -503,6 +503,10 @@ const SOAK_MEASURES = [
   ["bodies", (row) => number(row.game?.live?.bodies)],
   ["moved bodies", (row) => number(row.game?.live?.movedBodies)],
   ["latent waits", (row) => number(row.game?.live?.latentFrames)],
+  ["page collections", (row) => number(row.collections?.page?.all)],
+  ["page full collections", (row) => number(row.collections?.page?.full)],
+  ["game collections", (row) => number(row.collections?.worker?.all)],
+  ["game full collections", (row) => number(row.collections?.worker?.full)],
   ["device free MB", (row) => { const bytes = number(row.deviceAvailableBytes); return bytes === null ? null : bytes / 1048576; }],
 ];
 const heatOf = (row) => row.device?.thermal ?? "unknown";

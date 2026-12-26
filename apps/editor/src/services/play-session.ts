@@ -49,6 +49,9 @@ import {
 import {
   ALLOCATION_REPORT_MS,
   AllocationAccount,
+  CollectionCounter,
+  formatCollections,
+  type CollectionCounts,
   SessionDiagnostics,
   createDiagnosticOperationClient,
   createMessageRateMeter,
@@ -519,12 +522,21 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     stopAllocationAccount?.();
     stopAllocationAccount = null;
     if (!enabled) return;
-    const account = new AllocationAccount();
-    const timer = setInterval(() => reportAllocations("page", formatAllocationReport("page", account.report())), ALLOCATION_REPORT_MS);
+    const account = new AllocationAccount(), collections = new CollectionCounter(), startedAt = performance.now();
+    const timer = setInterval(() => reportAllocations("page",
+      `${formatAllocationReport("page", account.report())}\n${formatCollections("page", collections.read(), (performance.now() - startedAt) / 1000)}`), ALLOCATION_REPORT_MS);
     stopAllocationAccount = () => {
       clearInterval(timer);
       account.stop();
+      collections.stop();
     };
+  };
+  /** `collections`: this page's count, and the worker's as it last sent it. */
+  let pageCollections: CollectionCounter | null = null, workerCollections: CollectionCounts | null = null;
+  const countPageCollections = (enabled: boolean) => {
+    pageCollections?.stop();
+    pageCollections = enabled ? new CollectionCounter() : null;
+    workerCollections = null;
   };
   let lastWorkerTickIndex = 0;
   /** The worker runtime's frame id (one per tick) as of the last frame it answered. */
@@ -701,6 +713,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     if (command.type === "debugVariables") { options.onDebugVariables?.(command); return; }
     if (command.type === "btState") { options.onBtState?.(command); return; }
     if (command.type === "setAllocationAccountDebug") { accountPageAllocations(command.enabled); return; }
+    if (command.type === "setCollectionCountDebug") { countPageCollections(command.enabled); return; }
+    if (command.type === "collectionCount") { workerCollections = command.counts; return; }
     if (command.type === "allocationReport") { reportAllocations("worker", command.text); return; }
     if (captureFenceActive && shouldForwardPlayEngineCommand(command.type)) captureFenceChanged = true;
     if (materialEditHost.receive(command)) return;
@@ -1089,7 +1103,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     modelLoadCount: () => handle.modelLoadCount(),
     drawCalls: () => handle.drawCalls(),
     bridgeMessagesPerSec: () => bridgeRate.perSecond(),
-    gameThread: () => ({ stats: hudStats ?? null, pace: frames?.pace ?? { ticks: 0, busyTicks: 0, answerMs: 0 }, unanswered: unansweredFrames }),
+    gameThread: () => ({ collections: pageCollections && { page: pageCollections.read(), worker: workerCollections }, stats: hudStats ?? null, pace: frames?.pace ?? { ticks: 0, busyTicks: 0, answerMs: 0 }, unanswered: unansweredFrames }),
     stop: () => {
       if (stopped && stopResult) return stopResult;
       void performanceDiagnostics?.dispose().finally(() => diagnosticClient.dispose());
@@ -1098,6 +1112,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       sceneLoads.dispose();
       stopped = true;
       accountPageAllocations(false);
+      countPageCollections(false);
       boundaryClient.dispose();
       inspectorClient.dispose();
       captureAbort?.abort();

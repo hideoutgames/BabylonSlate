@@ -2,7 +2,7 @@ import type { QualityLevel } from "@haptic/core";
 import type { HostDeviceState } from "@haptic/vfs";
 import type { FeatureTestCheckDeps, FeatureTestCheckCommandResult, FrameStats } from "./feature-test-check";
 import type { DrawPass } from "@haptic/render";
-import { TICK_TIMING_PHASES, type TickTimingPhase } from "@haptic/debugger";
+import { TICK_TIMING_PHASES, type CollectionCounts, type TickTimingPhase } from "@haptic/debugger";
 import type { RuntimeLiveCounts } from "@haptic/bridge";
 import type { FrameAttribution, LongFrameAttribution } from "./frame-attribution";
 import type { PlayGameThread } from "./play-session-types";
@@ -82,6 +82,11 @@ export interface FeatureTestSoakRow {
   appAvailableBytes: number | null;
   /** The device's free and inactive memory, which falls as the page's own process grows (iOS); null where unreported. */
   deviceAvailableBytes: number | null;
+  /**
+   * Each thread's garbage collections since the soak (or Play, started again) began, as the row ended: in WebKit only a
+   * full one frees what has grown old. Null where not counted.
+   */
+  collections: { page: CollectionCounts; worker: CollectionCounts | null } | null;
   /** What every Engine's Scenes hold as the row ended; null where unread. */
   sceneObjects: { meshes: number; materials: number; textures: number } | null;
   /**
@@ -205,6 +210,7 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
     if (unsettled) problems.push(unsettled);
   };
   await setQuality();
+  await run("collections on");
   const probes = options.probes !== false;
   const rowMs = options.rowSeconds * 1000;
   const count = soakRowCount(options);
@@ -224,6 +230,7 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
       // A session counts its own losses, and starts at its own tier.
       lossesBefore = losses();
       await setQuality();
+      await run("collections on");
     }
     deps.onProgress?.(`${sceneName}: soaking, row ${index} of ${count}`);
     // Restarted per row, so its median is this window's.
@@ -268,6 +275,7 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
     result.rows.push({
       atMs, frames: sampled.frames, cpuMs: sampled.cpuMs, gpuBusyMs: gpuBusy ? rendering?.gpuBusy?.medianMs ?? null : null,
       cpuSyntheticMs, gpuSyntheticMs, probeMs, device, appAvailableBytes: memory?.appAvailableBytes ?? null, deviceAvailableBytes: memory?.deviceAvailableBytes ?? null,
+      collections: tools.play().gameThread?.()?.collections ?? null,
       sceneObjects: holdings?.sceneObjects ?? null, changeJournal: journal ? { ...journal, peakLag: Math.max(peakLag, journal.maxLag) } : null,
       game: soakGame(game, lastReadAt - windowStarted), passMs: sampled.passMs, longFrames,
       resolution: rendering ? `${rendering.width}x${rendering.height}@${rendering.scalingLevel.toFixed(2)}` : null,
@@ -275,6 +283,7 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
   }
   // The last row's step ends here, so it reaches the crash record too.
   deps.onProgress?.(`${sceneName}: soaked for ${soakClock(deps.now() - started)}`);
+  await run("collections off");
   if (probes) await run("gpubusy off");
   return problems;
 }

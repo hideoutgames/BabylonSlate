@@ -62,6 +62,7 @@ import {
   type PlaySceneSourceLoader,
   type PlayAssetSourceLoader,
 } from "../services/play-session";
+import type { PlayGameThread } from "../services/play-session-types";
 import type { GameSessionOwner, GameSessionTicket } from "../services/game-session-owner";
 import { finishPlaySession } from "../lib/play-trace-spill";
 import { recordErrorScreen } from "../lib/page-error-trail";
@@ -1526,6 +1527,8 @@ function PlayOverlayView({
         /** Published frames that differed from a whole-World pass (must stay 0); null unless the session verifies them. */
         snapshotMismatches: () => number | null;
         allocationReports: () => Readonly<Record<string, string>>;
+        /** Each thread's garbage collections since `collections on`; null while off. */
+        collections: () => PlayGameThread["collections"];
         inspectWorld: PlaySession["inspectWorld"];
         runtimeMode: () => PlaySession["runtimeMode"] | null;
         /** Play's error and warning log lines (the Debug Console's), oldest first. */
@@ -1662,6 +1665,7 @@ function PlayOverlayView({
         ?? Promise.resolve({ success: false, output: "Play is not running." }),
       snapshotMismatches: () => sessionRef.current?.snapshotMismatches() ?? null,
       allocationReports: () => sessionRef.current?.allocationReports() ?? {},
+      collections: () => sessionRef.current?.gameThread().collections ?? null,
       inspectWorld: () => sessionRef.current?.inspectWorld() ?? Promise.resolve({ tickIndex: 0, nodes: [] }),
       runtimeMode: () => sessionRef.current?.runtimeMode ?? null,
       problemLogs: () => playProbes.get(PLAY_PROBE_KEY)?.problemLogs() ?? [],

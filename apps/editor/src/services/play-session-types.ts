@@ -7,6 +7,7 @@ import type {
 } from "@haptic/core";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import type { RuntimeDriver, SessionReportEntry } from "@haptic/runtime";
+import type { CollectionCounts } from "@haptic/debugger";
 import type { DebugInspectSnapshot } from "@haptic/object-model";
 import type {
   SpriteAnimationPayload,
@@ -217,6 +218,8 @@ export interface PlayGameThread {
   pace: { ticks: number; busyTicks: number; answerMs: number };
   /** Frames the game left unanswered past the watchdog so far. */
   unanswered: number;
+  /** Each thread's garbage collections since `collections on`; null while off. No worker: the game runs in the page. */
+  collections?: { page: CollectionCounts; worker: CollectionCounts | null } | null;
 }
 
 /** What `startPlaySession` takes. The session works on its own shallow copy, which releasing the initial sources prunes. */
