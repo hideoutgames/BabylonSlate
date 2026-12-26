@@ -28,16 +28,20 @@ it.each([
 });
 
 // GLSL ES 3.00 leaves derivatives undefined in non-uniform control flow, and the light loops branch per fragment
-// (`break`, `continue`): only the light functions' first lines, before their loops, take the position's derivatives, and
+// (`break`, `continue`): only the light functions' first lines, before their loops, take the position's derivatives and
+// (`hapticReadSurface`) the vertex normal's, and
 // CEL's anti-aliased thresholds (its only other derivatives) run after its loops on the summed light.
 it("takes derivatives only where control flow is uniform", () => {
   const derivatives = /\b(dFdx|dFdy|fwidth)\(/g;
   const prologue = "vec3 dPdx = dFdx(P);\n  vec3 dPdy = dFdy(P);";
   expect(HAPTIC_LIGHTING_FUNCTIONS_GLSL.split(prologue).length - 1).toBe(2);
-  expect(HAPTIC_LIGHTING_FUNCTIONS_GLSL.split(prologue).join("").match(derivatives)).toBeNull();
+  const surface = body(HAPTIC_LIGHTING_FUNCTIONS_GLSL, "void hapticReadSurface(");
+  expect(HAPTIC_LIGHTING_FUNCTIONS_GLSL.split(prologue).join("").replace(surface, "").match(derivatives)).toBeNull();
   for (const header of ["void hapticDirectLights(", "vec3 hapticCelLighting("]) {
     const lights = body(HAPTIC_LIGHTING_FUNCTIONS_GLSL, header);
     expect(lights.indexOf(prologue), header).toBeLessThan(lights.indexOf("for ("));
+    expect(calls(lights, "hapticReadSurface"), header).toBe(1);
+    expect(lights.indexOf("hapticReadSurface("), header).toBeLessThan(lights.indexOf("for ("));
   }
   const cel = celFunctions();
   const thresholds = ["float hapticCelStep(", "float hapticCelEdge("].map((header) => body(cel, header));

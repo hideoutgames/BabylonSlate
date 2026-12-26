@@ -9,6 +9,8 @@ Real-time shadows come from lights with **Cast Shadows** on and fall on meshes t
 
 Point, spot and directional lights can cast shadows. [Hemispheric Fill Light](../components/hemispheric-fill-light.md) and [Rectangular Area Light](../components/area-rect-light.md) never do. Skyboxes and editor helpers neither cast nor receive.
 
+Round models with few faces, such as low-poly trees and rocks, are shaded as smooth when their normals are smooth. Where such a surface turns away from a light, its shadow follows the smooth shape rather than the flat faces, so no hard-edged patches show on it.
+
 ## Shadow budget
 
 Shadows have a budget separate from the [light budget](lighting.md#light-budget):

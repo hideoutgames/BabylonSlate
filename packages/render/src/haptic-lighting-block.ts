@@ -432,6 +432,8 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     const narrow = cel || isWaterSurfaceMesh(mesh);
     const contactHardening = !narrow && sceneUsesContactHardeningShadows(scene);
     defines.setValue("HAPTIC_SHADOW_NARROW", narrow, true);
+    // Not on water: its waves turn no low-poly face from the light, and it covers the whole view.
+    defines.setValue("HAPTIC_SMOOTH_SURFACE_SHADOWS", !isWaterSurfaceMesh(mesh), true);
     defines.setValue("HAPTIC_SHADOW_CONTACT_HARDENING", contactHardening, true);
     // The environment's light is part of every lit program, whatever environment lights the mesh: its presence, a
     // reflection probe's box, its handedness and its encoding are bound values (`bind`), so an environment that

@@ -386,6 +386,54 @@ float hapticSunShadowFactor(vec3 P, vec3 dPdx, vec3 dPdy) {
 `;
 }
 
+/** The farthest a shadow lookup moves off a flat face toward the curve its normals describe: 20 cm. */
+const SMOOTH_SURFACE_REACH = 0.2 * UNITS_PER_METRE;
+/** A face's cosine to its light from which its lookup stays on the face; below it moves out, wholly at 0. */
+const SMOOTH_SURFACE_TURN = 0.3;
+
+/**
+ * Smooth normals light a low-poly mesh as the curved surface it stands for, while the shadow map holds its flat faces.
+ * Where a face turns from the light and its normals do not yet, the face shadowed itself: a hard-edged, striped patch.
+ * There the lookup is made from the curved surface instead. How far that lies above the face follows from what a pixel
+ * has: unit vertex normals interpolate to less than unit length between the vertices, and an arc whose normal turns by k
+ * per world unit lies (1 - |n|²) / 2k above its chord. Zero on a flat-shaded face and at each vertex.
+ */
+const SMOOTH_SURFACE_SHADOW_GLSL = `#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+// What this pixel knows of the curved surface its vertex normals describe: the interpolated normal, set before the
+// lights, and (\`hapticReadSurface\`, where control flow is uniform) its change per world unit, zero on a flat-shaded
+// face, and the flat face's own normal, unscaled.
+vec3 hapticVertexN = vec3(0.0);
+float hapticVertexBend = 0.0;
+vec3 hapticFaceN = vec3(0.0);
+void hapticReadSurface(vec3 N, vec3 dPdx, vec3 dPdy) {
+  vec3 dNdx = dFdx(hapticVertexN);
+  vec3 dNdy = dFdy(hapticVertexN);
+  float square = dot(hapticVertexN, hapticVertexN);
+  // No normals, a vertex, a flat face, or the back of one, where the surface curves away.
+  if (square < 0.01 || square > 0.99999 || dot(hapticVertexN, N) <= 0.0) return;
+  hapticVertexBend = sqrt(max(dot(dNdx, dNdx) / max(dot(dPdx, dPdx), 1e-12), dot(dNdy, dNdy) / max(dot(dPdy, dPdy), 1e-12)));
+  hapticFaceN = cross(dPdx, dPdy);
+  if (dot(hapticFaceN, hapticVertexN) < 0.0) hapticFaceN = -hapticFaceN;
+}
+// Moves a shadow lookup for the light toward \`toLight\` out to the curved surface where the face turns from it. The
+// receiver plane (\`dPdx\`, \`dPdy\`) turns with it, along the light, so the position in the map's texels stays the same.
+void hapticShadowFrom(vec3 toLight, inout vec3 P, inout vec3 dPdx, inout vec3 dPdy) {
+  if (hapticVertexBend < 1e-7) return;
+  float facing = dot(hapticFaceN, toLight) * inversesqrt(max(dot(hapticFaceN, hapticFaceN), 1e-20));
+  if (facing >= ${SMOOTH_SURFACE_TURN.toFixed(1)}) return;
+  float square = dot(hapticVertexN, hapticVertexN);
+  vec3 direction = hapticVertexN * inversesqrt(square);
+  P += direction * (min((1.0 - square) / (2.0 * hapticVertexBend), ${SMOOTH_SURFACE_REACH.toFixed(1)}) * (1.0 - smoothstep(0.0, ${SMOOTH_SURFACE_TURN.toFixed(1)}, facing)));
+  if (facing >= 0.1) return;
+  vec3 plane = normalize(mix(direction, normalize(hapticFaceN), smoothstep(0.0, 0.1, facing)));
+  float rise = max(dot(plane, toLight), 0.05);
+  dPdx -= toLight * (dot(plane, dPdx) / rise);
+  dPdy -= toLight * (dot(plane, dPdy) / rise);
+}
+#endif
+
+`;
+
 export const HAPTIC_LIGHTING_FUNCTIONS_GLSL = `
 #define HAPTIC_PI 3.1415926535897932
 #define HAPTIC_EPSILON 0.0000001
@@ -541,7 +589,7 @@ float hapticConeFalloff(vec3 lightDirection, vec3 L, float cosOuter, float cosIn
   return cone * cone;
 }
 
-${hapticShadowGlsl(true)}// Rect area lights: linearly transformed cosines from Babylon's two 64x64 tables (its ltcHelperFunctions).
+${hapticShadowGlsl(true)}${SMOOTH_SURFACE_SHADOW_GLSL}// Rect area lights: linearly transformed cosines from Babylon's two 64x64 tables (its ltcHelperFunctions).
 vec3 hapticLtcEdge(vec3 v1, vec3 v2) {
   float x = dot(v1, v2);
   float y = abs(x);
@@ -625,6 +673,9 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
   // Before any branch: the shadows' receiver plane reads them.
   vec3 dPdx = dFdx(P);
   vec3 dPdy = dFdy(P);
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+  hapticReadSurface(N, dPdx, dPdy);
+#endif
   // The fill is a sky and a ground, with no point to reflect: diffuse only. A highlight from its direction would sit
   // where the surface faces between it and the camera, under the camera on a floor, and follow it.
   if (hapticFillDirection.w > 0.0) {
@@ -644,9 +695,12 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
   }
   // Whether N faces the shadowed sun: a light behind the surface adds nothing its shadow could change.
   bool sunFacing = false;
+  vec3 toSun = vec3(0.0);
   for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
     if (d >= int(hapticCounts.x)) break;
-    if (hapticDirectional[d * 2 + 1].w > 0.5) sunFacing = dot(N, hapticDirectional[d * 2].xyz) < 0.0;
+    if (hapticDirectional[d * 2 + 1].w <= 0.5) continue;
+    toSun = -normalize(hapticDirectional[d * 2].xyz);
+    sunFacing = dot(N, toSun) > 0.0;
   }
   uvec2 clusterMask = hapticClusterMask(P);
 #ifdef HAPTIC_DEBUG_NO_LOCAL_LIGHTS
@@ -703,7 +757,15 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
       if (dot(N, L) <= 0.0) continue;
       view = spot ?hapticSpot[i * 4 + 3].x : hapticPointShadowView(hapticPoint[i * 3 + 2], -offset);
     }
-    float lit = hapticShadow(view, P, dPdx, dPdy);
+    vec3 from = P;
+    vec3 viewDx = dPdx;
+    vec3 viewDy = dPdy;
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+    if (view >= 0.0) hapticShadowFrom(slot == 0 ? toSun : L, from, viewDx, viewDy);
+    // The moved position may lie in another face of a point light's cube.
+    if (view >= 0.0 && slot > 0 && !spot) view = hapticPointShadowView(hapticPoint[i * 3 + 2], from - position.xyz);
+#endif
+    float lit = hapticShadow(view, from, viewDx, viewDy);
     if (slot == 0) {
       float sunShadow = sun.fades ? mix(lit, 1.0, sun.fade) : lit;
       for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
@@ -850,6 +912,9 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
   if (hapticCelParams.z > 0.5) return base;
   vec3 dPdx = dFdx(P);
   vec3 dPdy = dFdy(P);
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+  hapticReadSurface(N, dPdx, dPdy);
+#endif
   hapticCelLights result = hapticCelLights(hapticCelLight(vec3(0.0), 0.0), hapticCelLight(vec3(0.0), 0.0), vec3(0.0), 0.0, 0.0, 1.0, -1.0, vec3(0.0));
   bool highlights = hapticCelSpecular.x > 0.0;
   // The fill is ambient: its wrapped N.L banded before mixing ground and sky (so it adds no smooth hue gradient), then
@@ -863,6 +928,11 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
   // loop with one shadow lookup, as \`hapticDirectLights\` has.
   hapticSunLookup sun = hapticSunCascade(P);
   float sunShadow = 1.0;
+  vec3 toSun = vec3(0.0);
+  for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
+    if (d >= int(hapticCounts.x)) break;
+    if (hapticDirectional[d * 2 + 1].w > 0.5) toSun = -normalize(hapticDirectional[d * 2].xyz);
+  }
   uvec2 clusterMask = hapticClusterMask(P);
 #ifdef HAPTIC_DEBUG_NO_LOCAL_LIGHTS
   // \`worlddebug locallights off\`: no point, spot or rect light.
@@ -902,7 +972,15 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
       view = spot ? hapticSpot[i * 4 + 3].x : hapticPointShadowView(hapticPoint[i * 3 + 2], -offset);
     }
     // Every view takes the pixel's footprint, for its receiver plane and CEL's one-pixel shadow edge.
-    float lit = hapticShadow(view, P, dPdx, dPdy);
+    vec3 from = P;
+    vec3 viewDx = dPdx;
+    vec3 viewDy = dPdy;
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+    if (view >= 0.0) hapticShadowFrom(slot < 2 ? toSun : normalize(offset), from, viewDx, viewDy);
+    // The moved position may lie in another face of a point light's cube.
+    if (view >= 0.0 && slot >= 2 && !spot) view = hapticPointShadowView(hapticPoint[i * 3 + 2], from - hapticPoint[i * 3].xyz);
+#endif
+    float lit = hapticShadow(view, from, viewDx, viewDy);
     if (slot == 0) {
       sunShadow = lit;
       continue;
@@ -1015,6 +1093,9 @@ vec3 hapticGeometricN = normalize(${input.worldNormal}.xyz);
 if (!gl_FrontFacing) { hapticN = -hapticN; hapticGeometricN = -hapticGeometricN; }
 #endif
 vec3 hapticP = ${input.worldPosition}.xyz;
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+hapticVertexN = ${input.worldNormal}.xyz;
+#endif
 // The view vector the graph's View Direction and Fresnel read (\`hapticViewVector\`): parallel under an orthographic camera.
 vec3 hapticV = normalize(${input.viewDirection});
 float hapticInfluence = clamp(${input.environmentInfluence}, 0.0, 1.0);
