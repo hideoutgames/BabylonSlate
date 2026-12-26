@@ -13,6 +13,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { FOLIAGE_FADE_DEFINE, foliageFadeForMesh, HAPTIC_BAYER_4X4_GLSL, meshCanFoliageFade } from "./foliage-fade";
+import { geometryViewDepthGlsl } from "./geometry-view-depth";
 import { meshCastsShadows } from "./instance-pool";
 import { WORLD_DEBUG_FLAT_DEFINE, worldDebugOff } from "./world-debug";
 import type { MaterialPlumbing } from "./material-block-registry";
@@ -94,6 +95,7 @@ export class GeometrySurfaceOutputBlock extends FragmentOutputBlock {
     const caster = this.casterUniform;
     const fade = this.foliageFadeUniform;
     const color = "gl_FragColor";
+    const viewDepth = geometryViewDepthGlsl(state.sharedData.scene.getEngine().getCaps(), `(${view} * ${position}).z`);
     const foliageFade = `#ifdef ${FOLIAGE_FADE_DEFINE}\nif (${fade}.y > 0.0) { float _hapticFadeDist = length((${view} * ${position}).xyz); float _hapticFadeT = clamp((_hapticFadeDist - ${fade}.x) / max(0.001, ${fade}.y - ${fade}.x), 0.0, 1.0); if (_hapticFadeT > 0.0 && _hapticFadeT >= hapticBayer4x4(gl_FragCoord.xy)) discard; }\n#endif\n`;
     // A faded pixel is discarded before the surface samples a texture or lights: at the start of the fragment's main
     // when the position and view are a varying and a uniform, as a Surface's are, else ahead of this block's writes.
@@ -107,7 +109,7 @@ export class GeometrySurfaceOutputBlock extends FragmentOutputBlock {
     // the native output, within this block (including after CEL/PBR switches).
     for (const [define, value] of [
       ["PREPASS_COLOR", savedColor],
-      ["PREPASS_DEPTH", `${vec4}((${view} * ${position}).z, ${caster}, 0.0, 1.0)`],
+      ["PREPASS_DEPTH", `${vec4}(${viewDepth}, ${caster}, 0.0, 1.0)`],
       ["PREPASS_REFLECTIVITY", reflectivity],
       ["PREPASS_NORMALIZED_VIEW_DEPTH", `${vec4}(((${view} * ${position}).z - ${camera}.y) / (${camera}.z - ${camera}.y), 0.0, 0.0, 1.0)`],
       ["PREPASS_WORLD_NORMAL", `${vec4}(normalize(${normal}) * 0.5 + 0.5, 1.0)`],

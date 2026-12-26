@@ -297,6 +297,39 @@ test("ambient occlusion darkens contact creases and retires", async ({ page }, t
   }
 });
 
+// An iPad has no EXT_float_blend, so its geometry pass stores view depth in half floats, which hold 655 m. A black band
+// lay along FT_World's horizon there, with flickering squares beside the trees in front of it.
+for (const floatBlend of [true, false]) {
+  test(`occlusion leaves surfaces a kilometre away as they are, ${floatBlend ? "with" : "without"} float blending`, async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    await page.goto("/?test=1&spatialEffectsProof=1");
+    await page.waitForFunction(() => typeof (window as unknown as { __spatialEffectsProof?: unknown }).__spatialEffectsProof === "function");
+    const result = await page.evaluate((options) => (window as unknown as {
+      __spatialEffectsProof: typeof runSpatialEffectsProof;
+    }).__spatialEffectsProof("farOcclusion", options), { floatBlend });
+    await testInfo.attach("far-occlusion-pixels", { body: JSON.stringify(result), contentType: "application/json" });
+    const { off, occluded, sharedReads } = result.farOcclusionCaptures[0]!;
+    // The top row shows only the far surfaces: the graph Material's left half and the unlit Material's right.
+    const top = 71 * 96;
+    /** The pixels of one half that show its far surface's colour without effects, and how many of them `after` changes. */
+    const changed = (after: number[], half: 0 | 1) => {
+      const colour = off[(top + 24 + 48 * half) * 4]!;
+      const far = Array.from({ length: 96 * 72 }, (_, pixel) => pixel).filter((pixel) => Math.floor((pixel % 96) / 48) === half && off[pixel * 4] === colour);
+      return { colour, far: far.length, changed: far.filter((pixel) => Math.abs(after[pixel * 4]! - colour) > 2).length };
+    };
+    for (const half of [0, 1] as const) {
+      const { colour, far } = changed(off, half);
+      expect(colour, "the far surface is lit").toBeGreaterThan(60);
+      expect(far, "the far surface fills its half's sky").toBeGreaterThan(1000);
+    }
+    expect({
+      occlusion: { graph: changed(occluded, 0).changed, unlit: changed(occluded, 1).changed },
+      sharedReads: { graph: changed(sharedReads, 0).changed, unlit: changed(sharedReads, 1).changed },
+    }).toEqual({ occlusion: { graph: 0, unlit: 0 }, sharedReads: { graph: 0, unlit: 0 } });
+    expect(darkened(off, occluded, 8), "the step still darkens the foot of the crate").toBeGreaterThan(20);
+  });
+}
+
 /** Pixels whose red channel the red box's reflection raises. */
 function reflected(off: number[], on: number[]) {
   return off.filter((value, i) => i % 4 === 0 && on[i]! > value + 8).length;

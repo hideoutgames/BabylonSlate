@@ -3,7 +3,6 @@ import "./babylon-registrations";
 import type { FrameGraphGeometryRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/geometryRendererTask";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Constants } from "@babylonjs/core/Engines/constants";
-import type { EngineCapabilities } from "@babylonjs/core/Engines/engineCapabilities";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGraphRenderContext";
@@ -11,21 +10,9 @@ import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/ren
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import { readinessScanMeshes, requestCompilesAhead } from "./driver-compile";
 import { drawGeometryDepthSeed, type GeometryDepthSeed } from "./geometry-depth-seed";
+import { GEOMETRY_VIEW_DEPTH_FAR } from "./geometry-view-depth";
 import { LightNeutralGeometryRendererTask } from "./light-neutral-tasks";
 import { isMeshFrameReady, withMeshProbePass, withSceneReadinessState } from "./scene-perf";
-
-/**
- * Texture type for a geometry pass's view-depth attachment. Transparent meshes
- * draw into the geometry targets with blending on, and blending into a 32-bit
- * float target needs EXT_float_blend.
- * iPads lack it, so every such draw failed; half float always blends.
- */
-export function geometryDepthTextureType(
-  caps: Pick<EngineCapabilities, "textureFloatRender" | "textureHalfFloatRender" | "blendFloat">,
-): number | undefined {
-  if (caps.textureFloatRender && (caps.blendFloat || !caps.textureHalfFloatRender)) return Constants.TEXTURETYPE_FLOAT;
-  return caps.textureHalfFloatRender ? Constants.TEXTURETYPE_HALF_FLOAT : undefined;
-}
 
 /** Babylon 9.40's geometry clear colours by clear type (its module-private `ClearColors`; NoClear has none). */
 const GEOMETRY_CLEAR_COLORS: readonly (Color4 | undefined)[] = [new Color4(0, 0, 0, 0), new Color4(1, 1, 1, 1), new Color4(0, 0, 0, 0)];
@@ -138,7 +125,7 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
     context.setDepthStates(this.depthTest && depthEnabled, this.depthWrite && depthEnabled);
     for (const [clearType, layout] of layouts._clearAttachmentsLayout)
       if (clearType !== MAX_VIEW_Z_CLEAR) context.clearColorAttachments(GEOMETRY_CLEAR_COLORS[clearType]!, layout);
-    const far = Math.min(65000, this.camera?.maxZ || 65000);
+    const far = Math.min(GEOMETRY_VIEW_DEPTH_FAR, this.camera?.maxZ || GEOMETRY_VIEW_DEPTH_FAR);
     farColor.set(far, 0, 0, 1);
     // Babylon 9.40 orders caller targets before the geometry textures.
     const targets = this.targetTexture === undefined ? 0 : Array.isArray(this.targetTexture) ? this.targetTexture.length : 1;

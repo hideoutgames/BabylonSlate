@@ -5,7 +5,8 @@ import type { InternalTexture } from "@babylonjs/core/Materials/Textures/interna
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
-import { geometryDepthTextureType, LogicalGeometryTask, seededDepthBias } from "./framegraph-logical-buffers";
+import { LogicalGeometryTask, seededDepthBias } from "./framegraph-logical-buffers";
+import { geometryDepthTextureType } from "./geometry-view-depth";
 import { createGeometryDepthSeed } from "./geometry-depth-seed";
 import { GeometryRepeatProbeTask } from "./geometry-repeat-probe";
 import { geometryRepeat } from "./world-debug";

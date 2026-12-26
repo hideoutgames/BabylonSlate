@@ -7,7 +7,8 @@ import type { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
 import { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/clearTextureTask";
 import type { MaterialParameterValue } from "@haptic/core";
 import { AuthoredPostProcessTask } from "./framegraph-post-process";
-import { geometryDepthTextureType, LogicalGeometryTask } from "./framegraph-logical-buffers";
+import { LogicalGeometryTask } from "./framegraph-logical-buffers";
+import { geometryDepthTextureType } from "./geometry-view-depth";
 import type { MaterialLibrary } from "./material-library";
 import type { PostProcessStackDiagnostic } from "./post-process-material";
 import type {

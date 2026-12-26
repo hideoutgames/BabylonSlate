@@ -17,6 +17,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
 import { drawsInOverlayPaintOrder, overlayHardCutouts } from "./overlay-paint-order";
 import { geometryOutputWrite } from "./geometry-surface-output-block";
+import { geometryViewDepthGlsl } from "./geometry-view-depth";
 import { DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
 import { spriteTintOf } from "./sprite-tint";
 import { SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_TEXEL_KIND, spriteBatchValue, spriteBatchVarying } from "./sprite-batch-block";
@@ -498,7 +499,7 @@ export class UnlitOutputBlock extends FragmentOutputBlock {
       + `if (${U.geometry}.z > 0.5 && !gl_FrontFacing) { ${normal} = -${normal}; }\n#endif\n`;
     for (const [define, value] of [
       ["PREPASS_OBJECT_ID", `encodeObjectId(objectId) * ${info}`],
-      ["PREPASS_DEPTH", `${vec4}(${viewPosition}.z, 0.0, 0.0, ${info})`],
+      ["PREPASS_DEPTH", `${vec4}(${geometryViewDepthGlsl(state.sharedData.scene.getEngine().getCaps(), `${viewPosition}.z`)}, 0.0, 0.0, ${info})`],
       ["PREPASS_NORMALIZED_VIEW_DEPTH", `${vec4}((${viewPosition}.z - ${camera}.y) / (${camera}.z - ${camera}.y), 0.0, 0.0, ${info})`],
       ["PREPASS_WORLD_NORMAL", `${vec4}(${normal} * 0.5 + 0.5, ${info})`],
       ["PREPASS_REFLECTIVITY", `${vec4}(0.0, 0.0, 0.0, 1.0) * ${info}`],
