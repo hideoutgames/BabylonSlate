@@ -81,6 +81,18 @@ Each device decides how many samples a game pixel is chosen from with **Pixel Ar
 
 The world never draws more samples than the same view draws pixels without Pixel Art, except that it always draws at least 2 a side. With a small **Picture Height** on a large screen the mode draws fewer pixels than the plain view.
 
+The mode's own passes are small beside drawing the world. On a desktop GPU with a 3,840 × 2,160 screen they take about this much GPU time a frame, in milliseconds:
+
+| Picture Height | Samples a side | Choosing the pixels | Outlines, when on |
+| --- | --- | --- | --- |
+| 240 | 2, 3, 4 | 0.02, 0.06, 0.12 | 0.07, 0.17, 0.19 |
+| 540 | 2, 3, 4 | 0.03, 0.10, 0.18 | 0.14, 0.20, 0.25 |
+| 1,080 | 2 | 0.17 | 0.29 |
+
+At a **Picture Height** of 1,080 on that screen every device draws 2 samples a side, since more would be more than the plain view. Phones and tablets are slower than this. If a device struggles, lower **Picture Height** or **Pixel Art Samples**, or turn **Outlines** off. Wide outlines cost more than thin ones: every game pixel looks as far as the widest line in view.
+
+The mode also keeps two pictures of its own, each as large as the picture you see (about 0.8 MB together at a Picture Height of 240, 17 MB at 1,080), and with outlines a third and the outline masks.
+
 In Play, `quality resolution pixelArtSamples 4` changes the sample count for the session.
 
 ## In the editor
