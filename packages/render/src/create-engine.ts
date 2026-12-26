@@ -910,6 +910,29 @@ function initializeEngine(
     if (engine.getRenderWidth(true) !== width || engine.getRenderHeight(true) !== height) engine.setSize(width, height);
   };
   const playPixelRatio = () => lockedViewSize ? 1 : canvas.ownerDocument?.defaultView?.devicePixelRatio || 1;
+  /**
+   * A locked size drawn as Pixel Art is fitted into its box with hard pixels, whatever Upscaling says: fitted smoothly,
+   * every game pixel's edge would blur. The canvas's `image-rendering` is its host's (`presentedFramebufferStyle`), so
+   * the override is marked important: what the host writes next replaces it whole, and the next frame takes it over
+   * again. `hostFit` is the host's value to put back, null while nothing is overridden.
+   */
+  let hostFit: string | null = null;
+  const syncHardPixelFit = (hard: boolean) => {
+    const style = canvas.style as CSSStyleDeclaration | undefined;
+    if (typeof style?.setProperty !== "function") return;
+    const ours = style.getPropertyPriority("image-rendering") === "important";
+    if (hard) {
+      if (ours) return;
+      hostFit = style.getPropertyValue("image-rendering");
+      style.setProperty("image-rendering", "pixelated", "important");
+    } else if (hostFit !== null) {
+      if (ours) {
+        if (hostFit) style.setProperty("image-rendering", hostFit);
+        else style.removeProperty("image-rendering");
+      }
+      hostFit = null;
+    }
+  };
   const syncPlayOutput = () => {
     if (!options.playMode || presentRtt) return;
     const ratio = playPixelRatio();
@@ -918,6 +941,7 @@ function initializeEngine(
     // picture's grid decides, but what the same view would draw without Pixel Art, which the grid's samples stay within.
     const pixelArt = scenePixelArt(scene) !== null;
     setPixelArtTextures(engine, scene, pixelArt);
+    syncHardPixelFit(pixelArt && lockedViewSize !== null);
     const full = composited || pixelArt;
     // The Engine level maps CSS pixels onto the backbuffer, which picking reads.
     const level = full ? 1 / ratio : drawnLevel();
@@ -940,6 +964,21 @@ function initializeEngine(
     }
     // What the view draws without Pixel Art: its CSS pixels at the Engine's level.
     setSceneOutputScale(scene, next ? viewLevel() / engine.getHardwareScalingLevel() : 1);
+  };
+  /**
+   * A Play with its own Engine follows its Scene into and out of Pixel Art between frames (a script, a console command,
+   * a Scene that overrides the project), as a registered view does at its admission: the backbuffer is the output's
+   * real pixels while the mode draws, and the world's size without.
+   */
+  let playPixelArt = false;
+  const syncPlayPixelArt = () => {
+    if (!options.playMode || presentRtt) return;
+    const next = scenePixelArt(scene) !== null;
+    if (next === playPixelArt) return;
+    playPixelArt = next;
+    syncPlayOutput();
+    // A locked size is resized by `syncLockedViewSize`, which follows.
+    if (!lockedViewSize) resize();
   };
   const syncLockedViewSize = () => {
     const size = scaledLockedViewSize();
@@ -3033,7 +3072,7 @@ function initializeEngine(
     applyRenderingQuality();
     outlineHost.refreshSettings();
     if (!worldLoading) runtimeScalability?.advance();
-    if (!registeredView) syncLockedViewSize();
+    if (!registeredView) { syncPlayPixelArt(); syncLockedViewSize(); }
     const sampled = snapshotAdmitted && appliedSnapshotIdentity && !snapshots.hasNewShared(sharedFrameLimit()) ? admittedSnapshot : prepareSnapshot();
     streamAdmission?.sync();
     // The frame's own time paces the cap, view blends and cables; performance.now() also counts the frame's work so far.

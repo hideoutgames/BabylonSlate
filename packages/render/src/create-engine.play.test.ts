@@ -7935,6 +7935,47 @@ describe("Play createEngine view", () => {
     expect(sceneOutputScale(handle.scene)).toBe(1);
   });
 
+  it.each([
+    ["smoothly", "", false], ["smoothly, and lays it out again as the mode stops", "", true],
+    ["with hard pixels itself", "pixelated", false], ["with hard pixels itself, and lays it out again as the mode stops", "pixelated", true],
+  ] as const)("fits a locked size drawn as Pixel Art with hard pixels, and gives its host's fitting back when the mode stops: a host that fits %s", (_name, own, again) => {
+    const engine = sharedEngine();
+    vi.spyOn(engine, "setSize").mockImplementation(() => true);
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    // As a browser's inline style: a plain write replaces the declaration, its importance included.
+    const fit = { value: "", priority: "" };
+    Object.assign(canvas.style, {
+      setProperty: (_name: string, value: string, priority = "") => { fit.value = value; fit.priority = priority; },
+      getPropertyValue: () => fit.value,
+      getPropertyPriority: () => fit.priority,
+      removeProperty: () => { fit.value = ""; fit.priority = ""; },
+    });
+    const host = () => { fit.value = own; fit.priority = ""; };
+    const render = (enabled: boolean) => normalizeRenderSettings({
+      customResolution: true, width: 640, height: 360, blackBars: true, pixelArt: normalizePixelArtSettings({ enabled, height: 90 }),
+    });
+    const loop = vi.spyOn(engine, "runRenderLoop");
+    const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, renderSettings: render(true) });
+    handles.push(handle);
+    // Unlocked, the view fills its box: nothing is fitted, and the host's value stands.
+    host();
+    handle.resize();
+    expect(fit).toEqual({ value: own, priority: "" });
+    // Black Bars lock the design size, which the host fits into its box.
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "pixelated", priority: "important" });
+    // The host lays the canvas out again: its value is taken over at the next sync.
+    host();
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "pixelated", priority: "important" });
+    // The session turns the mode off: the host's own fitting is back, whether or not it wrote it again meanwhile.
+    handle.applyCommand({ type: "setScalability", transaction: { revision: 1, settings: { render: render(false), frameCap: 60 }, overrides: { pixelArt: { enabled: false } } } });
+    loop.mock.calls[0]![0]();
+    if (again) host();
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: own, priority: "" });
+  });
+
   it("draws the world alone at the size Black Bars show it, with and without Scene Layers, and measures everything in the design size", () => {
     const engine = sharedEngine();
     let hardwareScaling = 1, width = 256, height = 256;

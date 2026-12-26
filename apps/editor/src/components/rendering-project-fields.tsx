@@ -285,6 +285,11 @@ export function ResolutionFields(context: RenderingProjectContext) {
             </SelectGroup></SelectContent>
           </Select>
           <FieldDescription id="setting-render-upscaling-description" className="sr-only">{UPSCALING_HINT}</FieldDescription>
+          {render.pixelArt?.enabled && render.blackBars && !pixelatedUpscaling(render) ? (
+            <FieldDescription data-testid="setting-render-upscaling-pixel-art">
+              Pixel Art is on: the picture is fitted with hard pixels.
+            </FieldDescription>
+          ) : null}
         </SettingsField>
       ) : null}
       {render.customResolution ? (

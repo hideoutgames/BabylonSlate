@@ -1210,6 +1210,27 @@ describe("SettingsModal project authoring", () => {
     expect(screen.queryByTestId("quality-antialiasing-method")).toBeNull();
   });
 
+  it("says under Upscaling that a Pixel Art picture locked by Black Bars is fitted with hard pixels, unless Upscaling is Pixelated already", () => {
+    showRenderingSections("resolution");
+    const open = (render_: Partial<ReturnType<typeof createEmptyProject>["settings"]["render"]>, key: string) => {
+      cleanup();
+      lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, blackBars: true, ...render_ };
+      render(<SettingsModal open onOpenChange={() => {}} scope="project" key={key} />);
+      fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
+    };
+    const pixelArt = normalizePixelArtSettings({ enabled: true });
+    open({ pixelArt }, "bars");
+    expect(screen.getByTestId("setting-render-upscaling-pixel-art").textContent).toContain("hard pixels");
+    // Nothing is fitted without Black Bars, Pixelated fits with hard pixels by itself, and without the mode Smooth is smooth.
+    open({ pixelArt, blackBars: false }, "fill");
+    expect(screen.queryByTestId("setting-render-upscaling-pixel-art")).toBeNull();
+    open({ pixelArt, upscaling: "pixelated" }, "pixelated");
+    expect(screen.queryByTestId("setting-render-upscaling-pixel-art")).toBeNull();
+    open({}, "plain");
+    expect(screen.getByTestId("setting-render-upscaling")).toBeTruthy();
+    expect(screen.queryByTestId("setting-render-upscaling-pixel-art")).toBeNull();
+  });
+
   it("says FSR Upscaling and Anti-Aliasing stay off, and what Resolution Scale still does, while the project draws Pixel Art", async () => {
     showRenderingSections("pipeline", "postProcessing");
     lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, pixelArt: normalizePixelArtSettings({ enabled: true }) };
