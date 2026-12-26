@@ -1611,6 +1611,12 @@ export type CommandMessage =
   | { type: "setAllocationAccountDebug"; enabled: boolean }
   /** Debug: the worker's allocation account since its last report, as text for the session's log. */
   | { type: "allocationReport"; text: string }
+  /** Debug: start or stop counting the page's garbage collections (the `collections` console command); the worker counts its own. */
+  | { type: "setCollectionCountDebug"; enabled: boolean }
+  /** Debug: lead the browser to a full collection of the page's heap that frees something (`collections nudge`). */
+  | { type: "nudgeCollectionsDebug" }
+  /** Debug: the worker's garbage collections since its count started, sent when the count starts and after each. */
+  | { type: "collectionCount"; counts: { all: number; full: number; fullAtMs: number[] } }
   /** Debug: composite Play's Scene Layers, or hide them all so the backbuffer is the world's size (the `scenelayers` console command). */
   | { type: "setSceneLayersDebug"; enabled: boolean }
   /**
@@ -1733,6 +1739,8 @@ export type BridgeHostMessage =
    */
   | { channel: "frame"; serial: number; frameTimeMs: number; deltaSeconds: number; input: ArrayBuffer | null }
   | { channel: "snapshotLayoutAck"; generation: number }
+  /** The memory of a layout said to be shared arrived as a copy (`isSharedSnapshot`): the host installed nothing, and the worker announces the layout again and transfers its poses. */
+  | { channel: "snapshotLayoutRefused"; generation: number }
   /** Hands a consumed transferable snapshot buffer back for reuse (no per-frame alloc). */
   | { channel: "recycleSnapshot"; payload: ArrayBuffer };
 

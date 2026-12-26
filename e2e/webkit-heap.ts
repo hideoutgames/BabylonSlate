@@ -6,26 +6,47 @@ import type { Page } from "@playwright/test";
  */
 type Session = { send(method: string, params?: object): Promise<Record<string, unknown>>; on(event: string, listener: (value: never) => void): void };
 
+/** `full` collections look at the whole heap, `partial` ones only at what is new. */
+type Collections = Array<{ type: "full" | "partial"; atMs: number; ms: number }>;
+
 export interface WebKitHeap {
-  /** Every collection so far: `full` ones look at the whole heap, `partial` ones only at what is new. */
-  collections: Array<{ type: "full" | "partial"; atMs: number; ms: number }>;
+  /** Every collection of the page's heap so far. */
+  collections: Collections;
+  /** The same for each worker `watchWorkers` found, by its script's file name: a worker's heap is its own. */
+  workers: Record<string, Collections>;
   /** Megabytes by kind (`javascript`, `jit`, `images`, `layers`, `page`, `other`), about twice a second. */
   memory: Array<{ atMs: number; mb: Record<string, number> }>;
+  /** A full collection of the page's heap. */
   collect(): Promise<void>;
+  /** Listens to the workers there are now that it does not listen to yet. */
+  watchWorkers(): Promise<void>;
+  /** A full collection of each worker's heap. */
+  collectWorkers(): Promise<void>;
   /** What is alive after a collection, by class, largest first. */
   classes(): Promise<Array<{ name: string; count: number; mb: number }>>;
 }
 
+/** What this file reads of Playwright's WebKit page. */
+interface Delegate {
+  _session?: Session;
+  _workers?: { _workerSessions?: Map<string, Session> };
+  _page?: { workers?: Map<string, { url?: string }> };
+}
+
 export async function watchWebKitHeap(page: Page): Promise<WebKitHeap> {
-  const internal = page as unknown as { _connection?: { toImpl?(value: unknown): { delegate?: { _session?: Session } } | undefined } };
-  const session = internal._connection?.toImpl?.(page)?.delegate?._session;
+  const internal = page as unknown as { _connection?: { toImpl?(value: unknown): { delegate?: Delegate } | undefined } };
+  const delegate = internal._connection?.toImpl?.(page)?.delegate, session = delegate?._session;
   if (!session) throw new Error("This Playwright keeps its WebKit page session elsewhere.");
   const started = Date.now();
   const collections: WebKitHeap["collections"] = [];
   const memory: WebKitHeap["memory"] = [];
-  session.on("Heap.garbageCollected", ({ collection }: { collection: { type: "full" | "partial"; startTime: number; endTime: number } }) => {
-    collections.push({ type: collection.type, atMs: Date.now() - started, ms: Math.round((collection.endTime - collection.startTime) * 10_000) / 10 });
-  });
+  const listen = (to: Session, list: Collections) => {
+    to.on("Heap.garbageCollected", ({ collection }: { collection: { type: "full" | "partial"; startTime: number; endTime: number } }) => {
+      list.push({ type: collection.type, atMs: Date.now() - started, ms: Math.round((collection.endTime - collection.startTime) * 10_000) / 10 });
+    });
+  };
+  listen(session, collections);
+  const workers: WebKitHeap["workers"] = {}, watched = new Map<string, Session>();
   session.on("Memory.trackingUpdate", ({ event }: { event: { categories: Array<{ type: string; size: number }> } }) => {
     memory.push({ atMs: Date.now() - started, mb: Object.fromEntries(event.categories.map(({ type, size }) => [type, Math.round(size / 1048576)])) });
   });
@@ -35,7 +56,21 @@ export async function watchWebKitHeap(page: Page): Promise<WebKitHeap> {
   return {
     collections,
     memory,
+    workers,
     collect: async () => { await session.send("Heap.gc"); },
+    watchWorkers: async () => {
+      if (!delegate._workers?._workerSessions) throw new Error("This Playwright keeps its WebKit worker sessions elsewhere.");
+      for (const [id, worker] of delegate._workers._workerSessions) {
+        if (watched.has(id)) continue;
+        watched.set(id, worker);
+        const name = delegate._page?.workers?.get(id)?.url?.replace(/^.*\//, "") ?? id;
+        listen(worker, (workers[workers[name] ? `${name} ${id}` : name] = []));
+        await worker.send("Heap.enable");
+      }
+    },
+    collectWorkers: async () => {
+      for (const [id, worker] of watched) if (delegate._workers?._workerSessions?.has(id)) await worker.send("Heap.gc");
+    },
     classes: async () => {
       const { snapshotData } = (await session.send("Heap.snapshot")) as { snapshotData: string };
       const { nodes, nodeClassNames } = JSON.parse(snapshotData) as { nodes: number[]; nodeClassNames: string[] };

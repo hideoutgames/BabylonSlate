@@ -17,8 +17,8 @@ import { copyTree, writeFiles } from "./package-files";
  */
 
 const XCODEBUILD = "/usr/bin/xcodebuild";
-/** Xcode 16 names the export methods `app-store-connect` and `debugging`. */
-const MIN_XCODE = 16;
+/** The first Xcode whose iOS SDK reaches the game project's minimum, iOS 26. */
+const MIN_XCODE = 26;
 
 export interface IosGamePackageRequest {
   game: [string, Uint8Array][];

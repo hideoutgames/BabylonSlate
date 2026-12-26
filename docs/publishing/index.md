@@ -161,11 +161,11 @@ Like desktop games, Android and iOS games can connect to any HTTPS and secure We
 
 ## iOS games
 
-The Haptic desktop app on a Mac packages iOS games for iPhone and iPad running iOS 17 or later. The game runs in the system's web view, full screen, and plays as it does on the web. Deleting the app deletes its saves. Haptic writes an Xcode project and builds it with Xcode on your Mac, so iOS games cannot be packaged anywhere else.
+The Haptic desktop app on a Mac packages iOS games for iPhone and iPad running iOS 26 or later. The game runs in the system's web view, full screen, and plays as it does on the web. Deleting the app deletes its saves. Haptic writes an Xcode project and builds it with Xcode on your Mac, so iOS games cannot be packaged anywhere else.
 
 You need:
 
-- Xcode 16 or later, opened once to finish installing, with the iOS platform (**Xcode > Settings > Components**).
+- Xcode 26 or later, opened once to finish installing, with the iOS platform (**Xcode > Settings > Components**).
 - An Apple Developer Program membership, with your Apple account signed in to Xcode under **Xcode > Settings > Accounts**.
 - Your team's **Team ID**, from the Membership page on the Apple Developer website, entered in **Engine Settings > Packaging** under **iOS**.
 

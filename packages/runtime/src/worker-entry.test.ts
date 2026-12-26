@@ -3,6 +3,7 @@ import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
 import { createActor, createDefaultScene, createDefaultSceneLayer, createSaveStorageServer, type SaveGameStorage } from "@haptic/core";
 import {
   readSnapshotHeader,
+  snapshotActiveFloatCount,
   snapshotFloatCount,
   type BridgeHostMessage,
   type BridgeWorkerMessage,
@@ -138,7 +139,8 @@ describe("worker entry snapshot transport", () => {
   });
 
   /** Boot the real worker entry against a host that recycles only when told to. */
-  async function bootWorker(load: Extract<ControlMessage, { type: "load" }>, before: ControlMessage[] = [], beforeImport?: () => Promise<void>) {
+  async function bootWorker(load: Extract<ControlMessage, { type: "load" }>, before: ControlMessage[] = [], beforeImport?: () => Promise<void>,
+    postLayout?: (layout: Extract<CommandMessage, { type: "snapshotLayout" }>) => BridgeHostMessage) {
     vi.resetModules();
     await beforeImport?.();
     let now = 0;
@@ -162,6 +164,8 @@ describe("worker entry snapshot transport", () => {
         readyPosts++;
         return;
       }
+      const layout = message.channel === "command" && message.payload.type === "snapshotLayout" ? message.payload : null;
+      const answer = layout && postLayout?.(layout);
       envelopes.push(message.channel === "commands" ? { message, list: message.payload, carried: [...message.payload] } : { message });
       if (message.channel === "snapshot") {
         const frameId = readSnapshotHeader(new Float32Array(message.payload)).frameId;
@@ -180,7 +184,7 @@ describe("worker entry snapshot transport", () => {
         posts.push({ kind: "command", command, batch });
         // Like the real hosts, acknowledge a layout change on a later task.
         if (command.type === "snapshotLayout") {
-          queueMicrotask(() => deliver({ channel: "snapshotLayoutAck", generation: command.generation }));
+          queueMicrotask(() => deliver(answer ?? { channel: "snapshotLayoutAck", generation: command.generation }));
         }
       }
     });
@@ -676,6 +680,100 @@ describe("worker entry snapshot transport", () => {
     } finally {
       restoreGrow();
     }
+  });
+
+  describe("where the page is cross-origin isolated", () => {
+    /** Runs until the Scene is realized and poses had time to go; the layouts posted, by whether they were shared, and every pose. */
+    async function play(actors: number, postLayout: (layout: Extract<CommandMessage, { type: "snapshotLayout" }>) => BridgeHostMessage) {
+      vi.stubGlobal("crossOriginIsolated", true);
+      const worker = await bootWorker({ type: "load", sceneAssetGuid: "main",
+        scene: { ...createDefaultScene(), actors: Array.from({ length: actors }, (_, index) => createActor(`prop-${index}`, "Prop")) } }, [], undefined, postLayout);
+      let answered = 0;
+      const frame = async () => {
+        worker.runFrames(1);
+        for (; answered < worker.snapshots().length; answered++) worker.deliver({ channel: "recycleSnapshot", payload: worker.snapshots()[answered]!.buffer });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      for (let i = 0; i < 100 && !worker.kinds().includes("sceneRealized"); i++) await frame();
+      for (let i = 0; i < 6; i++) await frame();
+      return { ...worker, frame, layouts: () => worker.posts.flatMap((post) => post.kind === "command" && post.command.type === "snapshotLayout"
+        ? [{ capacity: post.command.capacity, generation: post.command.generation, shared: Boolean(post.command.shared) }] : []) };
+    }
+    const accept = (layout: { generation: number }): BridgeHostMessage => ({ channel: "snapshotLayoutAck", generation: layout.generation });
+
+    /** Each pose sent is a newer frame than the last, and the last one sent is the newest there is, word for word. */
+    async function expectEveryPoseOnce(worker: Awaited<ReturnType<typeof play>>) {
+      expect(worker.snapshots().length).toBeGreaterThan(0);
+      const mover = worker.runtime.getWorld().findActor("prop-7")!;
+      for (let i = 0; i < 5; i++) { mover.transform.position.x += 1; await worker.frame(); }
+      const frames = worker.snapshots().map((pose) => pose.frameId);
+      expect(new Set(frames).size).toBe(frames.length);
+      expect(frames).toEqual([...frames].sort((a, b) => a - b));
+      expect(frames.at(-1)).toBe(worker.newestFrame());
+      const newest = new Float32Array(snapshotFloatCount(worker.runtime.snapshotCapacity));
+      worker.runtime.copySnapshot(newest);
+      const words = (buffer: ArrayBufferLike) => new Uint32Array(buffer, 0, snapshotActiveFloatCount(newest));
+      expect(worker.snapshots().at(-1)!.buffer.byteLength).toBe(newest.byteLength);
+      expect(words(worker.snapshots().at(-1)!.buffer)).toEqual(words(newest.buffer));
+      expect(worker.kinds().filter((kind) => kind === "sceneRealized")).toHaveLength(1);
+      expect(worker.kinds().indexOf("snapshot")).toBeLessThan(worker.kinds().indexOf("sceneRealized"));
+      expect(worker.emitted.filter((command) => command.type === "diagnostic")).toEqual([]);
+    }
+
+    it("shares each layout and posts no pose", async () => {
+      const worker = await play(300, accept);
+      expect(worker.layouts()).toEqual([{ capacity: 256, generation: 0, shared: true }, { capacity: 512, generation: 1, shared: true }]);
+      expect(worker.snapshots()).toEqual([]);
+      expect(worker.kinds()).toContain("sceneRealized");
+    });
+
+    it("transfers its poses once posting shared memory throws, and shares no later layout", async () => {
+      const attempts: boolean[] = [];
+      const worker = await play(300, (layout) => {
+        attempts.push(Boolean(layout.shared));
+        if (layout.shared) throw new DOMException("The object can not be cloned.", "DataCloneError");
+        return accept(layout);
+      });
+      expect(attempts).toEqual([true, false, false]);
+      expect(worker.layouts()).toEqual([{ capacity: 256, generation: 0, shared: false }, { capacity: 512, generation: 1, shared: false }]);
+      await expectEveryPoseOnce(worker);
+    });
+
+    it("transfers its poses once the host refuses a copy, and shares no later layout", async () => {
+      const worker = await play(300, (layout) => layout.shared ? { channel: "snapshotLayoutRefused", generation: layout.generation } : accept(layout));
+      expect(worker.layouts().filter((layout) => layout.shared)).toEqual([{ capacity: 256, generation: 0, shared: true }]);
+      expect(worker.layouts().slice(1)).toEqual([{ capacity: 256, generation: 0, shared: false }, { capacity: 512, generation: 1, shared: false }]);
+      await expectEveryPoseOnce(worker);
+    });
+
+    it.each([
+      ["posting it throws", () => { throw new DOMException("The object can not be cloned.", "DataCloneError"); }],
+      ["the host refuses a copy", (layout: { generation: number }): BridgeHostMessage => ({ channel: "snapshotLayoutRefused", generation: layout.generation })],
+    ])("goes over to transfers in the middle of a session whose first layout was shared, when %s", async (_case, fail) => {
+      const worker = await play(300, (layout) => layout.shared && layout.generation === 1 ? fail(layout) : accept(layout));
+      expect(worker.layouts()[0]).toEqual({ capacity: 256, generation: 0, shared: true });
+      expect(worker.layouts().at(-1)).toEqual({ capacity: 512, generation: 1, shared: false });
+      // None of the first layout's poses was transferred, and none of the second's is held back or missing.
+      await expectEveryPoseOnce(worker);
+    });
+
+    it("plays the next session on transfers when the refusal comes after the session it was for has stopped", async () => {
+      const load: Extract<ControlMessage, { type: "load" }> = { type: "load", sceneAssetGuid: "main", scene: { ...createDefaultScene(), actors: [createActor("prop-7", "Prop")] } };
+      vi.stubGlobal("crossOriginIsolated", true);
+      let shared = 0;
+      const worker = await bootWorker(load, [], undefined, (layout) => {
+        if (layout.shared) shared++;
+        // An answer to no layout: this one stays unanswered until the test refuses it.
+        return layout.shared ? { channel: "snapshotLayoutAck", generation: -1 } : accept(layout);
+      });
+      send!({ type: "stop" });
+      worker.deliver({ channel: "snapshotLayoutRefused", generation: 0 });
+      send!(load);
+      send!({ type: "play" });
+      for (let i = 0; i < 100 && worker.snapshots().length === 0; i++) { worker.runFrames(1); await new Promise((resolve) => setTimeout(resolve, 0)); }
+      expect(shared).toBe(1);
+      expect(worker.snapshots()).not.toEqual([]);
+    });
   });
 
   it("delivers a held runtime Inspector edit result right after the pose that shows the edit", async () => {

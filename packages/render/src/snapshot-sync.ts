@@ -9,6 +9,7 @@ import {
   SeqLockSnapshotPair,
   actorSlotOffset,
   isPublishedSnapshot,
+  isSharedSnapshot,
   readActorSlotInto,
   readSnapshotHeader,
   snapshotActiveFloatCount,
@@ -204,6 +205,8 @@ export class SnapshotSampler {
     if ((!initialSharedAttach && generation <= this.generation) || capacity < 1) {
       return false;
     }
+    // A copy would never change again: the hosts refuse one before it comes here (`snapshotLayoutRefused`).
+    if (shared && !isSharedSnapshot(shared)) return false;
     this.maxActors = capacity;
     this.generation = generation;
     this.buffer = new Float32Array(snapshotFloatCount(capacity));

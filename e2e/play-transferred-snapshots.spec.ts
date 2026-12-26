@@ -13,7 +13,7 @@ const PLAY_MS = 20_000;
 
 type Host = { __hapticPlayTest: { tickIndex(): number }; __poses: number };
 
-test("a page without shared memory, as the iOS app's is, plays on transferred poses and holds no more for it", async ({ page }) => {
+test("a page without shared memory plays on transferred poses and holds no more for it", async ({ page }) => {
   test.setTimeout(180_000);
   await keepPageUnisolated(page);
   await page.addInitScript(() => {

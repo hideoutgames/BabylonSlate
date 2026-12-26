@@ -14,10 +14,12 @@ Main thread ↔ game worker transport: snapshot buffer layout, channels, scene-l
 
 | Path | Mechanism |
 | --- | --- |
-| Worker → main when `crossOriginIsolated` and `SharedArrayBuffer` are available | Direct cross-thread `SeqLockSnapshotPair` (`SharedArrayBuffer` pair + 16-byte atomic control word) attached via `snapshotLayout.shared`. No per-frame pose `postMessage` or `recycleSnapshot` IPC during steady-state Play (the frame's `frameDone` is the only per-frame reply); `snapshotNotify` wakes paused frames and `afterPose` barriers. A host whose frames go to the worker reads a published pose only once its frame is answered (see [frame signals](#frame-signals)). |
-| Worker → main fallback (non-isolated origins, CI / unit tests) | Copy the published snapshot into a recycled `ArrayBuffer` and transfer it (`TransferablePingPong`). Never require SAB. |
+| Worker → main when `crossOriginIsolated` and memory can be shared | Direct cross-thread `SeqLockSnapshotPair` (`SharedArrayBuffer` pair + 16-byte atomic control word) attached via `snapshotLayout.shared`. No per-frame pose `postMessage` or `recycleSnapshot` IPC during steady-state Play (the frame's `frameDone` is the only per-frame reply); `snapshotNotify` wakes paused frames and `afterPose` barriers. A host whose frames go to the worker reads a published pose only once its frame is answered (see [frame signals](#frame-signals)). |
+| Worker → main fallback (non-isolated origins, the iOS app on iOS 26 by WebKit's source (not run on iOS 26), Android's WebView; CI / unit tests) | Copy the published snapshot into a recycled `ArrayBuffer` and transfer it (`TransferablePingPong`). Never require SAB. |
 | Inside the runtime (driver's published double buffer) | `SharedArrayBuffer` + `Atomics` seq-lock when available, plain `ArrayBuffer` otherwise. |
 
+- Shared memory comes from `allocateSharedMemory` ([`shared-memory.ts`](../../../packages/bridge/src/shared-memory.ts)): `SharedArrayBuffer`, or a shared `WebAssembly.Memory`'s buffer in the iOS app, whose page is isolated without that constructor ([engine-plan.md](../engine-plan.md#threading-model)). Test a buffer with `isSharedMemory`, never `instanceof SharedArrayBuffer`, and never take a view to cover its whole buffer: a WebAssembly one is whole 64 KiB pages.
+- The hand-over is checked at both ends. A `snapshotLayout` whose post throws goes out again without its memory in the same call; one that arrives as a copy (`isSharedSnapshot`) is answered `snapshotLayoutRefused`, installed nowhere, and announced again without it. Either way that worker shares nothing more. No pose is published while a layout is unanswered, and the first after it is the newest whole snapshot, so none is lost or applied twice. These two paths are unit-tested only.
 - Both paths share one `Float32Array` layout including the dirty-row bitset tail, so both `pollShared()` and `push()` copy and apply only changed rows on steady-state frames.
 - No RPC / Comlink: typed control, command, input and snapshot messages only. Results must match between the in-process runtime and the worker path.
 - If Worker construction fails, Play falls back to `createInProcessRuntime` and logs a warning.
@@ -65,7 +67,7 @@ Seq-lock: writer sets `seq` odd, writes header + rows, sets `seq` even; reader s
 
 ## Channels
 
-- `BridgeHostMessage` (main → worker): `control`, `frame` (`serial`, `frameTimeMs`, `deltaSeconds`, `input`: one game frame with the input captured since the last), `snapshotLayoutAck`, `recycleSnapshot`.
+- `BridgeHostMessage` (main → worker): `control`, `frame` (`serial`, `frameTimeMs`, `deltaSeconds`, `input`: one game frame with the input captured since the last), `snapshotLayoutAck`, `snapshotLayoutRefused`, `recycleSnapshot`.
 - `BridgeWorkerMessage` (worker → main): `command`, `commands` (ordered batch), `snapshot` (+ `generation`), `snapshotNotify` (+ `generation`, `frameId`), `frameDone` (`serial`, `frameId`), `ready` (once, when the module has evaluated).
 - Control and command payload types are the unions in [`channels.ts`](../../../packages/bridge/src/channels.ts); do not duplicate them here.
 - Input rides the frame signal and is stamped with that frame's serial ([input.md](input.md#runtime)). `stats` is ~5 Hz (`STATS_COMMAND_INTERVAL_MS` = 200, `@haptic/debugger`) and not a hot path; only a `self`-clocked worker sets its `frameIntervalMs` (a host-paced game's host knows the interval it paces at), for the frame budget ([debugger.md](debugger.md)). It also carries `live` (`RuntimeLiveCounts`: actors, components, bodies and those the last step moved, waiting script timing, voices), sizes read only when it is sent. `HostFrameDriver.pace` counts how the game keeps up: ticks, ticks that found it busy, and the last answer's time.

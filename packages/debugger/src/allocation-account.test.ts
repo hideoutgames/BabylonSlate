@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { AllocationAccount, formatAllocationReport } from "./allocation-account";
 
-const originals = { ArrayBuffer, Uint8Array, Float32Array, structuredClone, slice: Float32Array.prototype.slice };
+const originals = { ArrayBuffer, Uint8Array, Float32Array, structuredClone, slice: Float32Array.prototype.slice, clear: Map.prototype.clear, drop: Set.prototype.delete };
 let account: AllocationAccount | null = null;
 let now = 0;
 const start = () => (account = new AllocationAccount(globalThis, () => now));
@@ -56,6 +56,23 @@ describe("the allocation account", () => {
     expect(report.sites.map(({ site }) => site.split(" < ")[0])).toEqual(expect.arrayContaining(["post snapshot (moved)", "post animState"]));
   });
 
+  it("ranks the code that empties Maps and Sets by the entries it drops, not by how often it asks", () => {
+    const named = new Map<number, number>(), kept = new Set<number>(), empty = new Set<number>(), once = new Set([1]);
+    function refillLarge() { named.clear(); for (let i = 0; i < 1000; i++) named.set(i, i); }
+    function emptyUnused() { for (let i = 0; i < 200; i++) { empty.clear(); empty.delete(1); } }
+    function emptyAgain() { once.clear(); for (let i = 0; i < 99; i++) once.clear(); }
+    function deleteSome() { for (let i = 0; i < 400; i++) { kept.add(i); kept.delete(i); } }
+    refillLarge();
+    const report = during(() => { for (let i = 0; i < 2; i++) refillLarge(); emptyUnused(); emptyAgain(); deleteSome(); });
+    // Over two seconds: twice the tables a Map of 1,000 grows through (224 bytes, then room for 16, 64, 256 and 1,024 at
+    // 40), a hundred of 224 bytes for one that was mostly empty, and 400 deleted entries at 75.
+    expect(report.byKind.tables).toBe((2 * (224 + 40 * (16 + 64 + 256 + 1024)) + 100 * 224 + 400 * 75) / 2);
+    expect(report.sites[0]!.site).toMatch(/^Map\.clear < refillLarge/);
+    expect(report.sites[0]!.dropped).toEqual({ entriesPerSecond: 1000, size: 1000 });
+    expect(report.sites.some(({ site }) => site.includes("emptyUnused"))).toBe(false);
+    expect(formatAllocationReport("page", report)).toContain("(1000 entries/s, up to 1000 held): Map.clear");
+  });
+
   it("changes nothing the code it counts can see, and puts every original back", () => {
     start();
     const values = new Float32Array([1, 2, 3]);
@@ -67,7 +84,7 @@ describe("the allocation account", () => {
     expect(new Samples(2)).toBeInstanceOf(Samples);
     expect(ArrayBuffer.isView(values)).toBe(true);
     account!.stop();
-    expect({ ArrayBuffer, Uint8Array, Float32Array, structuredClone, slice: Float32Array.prototype.slice }).toEqual(originals);
+    expect({ ArrayBuffer, Uint8Array, Float32Array, structuredClone, slice: Float32Array.prototype.slice, clear: Map.prototype.clear, drop: Set.prototype.delete }).toEqual(originals);
     expect(Float32Array).toBe(originals.Float32Array);
     expect(Float32Array.prototype.slice).toBe(originals.slice);
     expect(new Float32Array(1).constructor).toBe(originals.Float32Array);
