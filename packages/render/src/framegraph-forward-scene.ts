@@ -35,6 +35,7 @@ import {
 } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
 import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
+import { LateSurfaces, sceneHasDepthMaterials } from "./material-scene-depth";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
 import { MultisamplePresentTask, presentsMultisampleByBlit } from "./multisample-present";
 import type { AttachedPostProcessStack, AttachPostProcessStackOptions } from "./post-process-material";
@@ -561,10 +562,14 @@ export class ForwardSceneFrameGraph {
   private water: WaterSceneCopyGraph | undefined;
   /** sceneHasDecals when the graph was planned. */
   private preparedDecalDemand = false;
+  /** sceneHasDepthMaterials when the graph was planned. */
+  private preparedDepthDemand = false;
+  /** The Materials that read the scene's depth, drawn by whichever split the view has. */
+  private late: LateSurfaces | undefined;
   private decalSplit: DecalSplitGraph | undefined;
   private decalTask: FrameGraphDecalTask | undefined;
   /** Copy-sampling water draws only in the water split's pass: the camera and main object pass probes skip it. */
-  private readonly skipCopyWater = (mesh: AbstractMesh): boolean => this.water?.drawsInCopyPass(mesh) === true;
+  private readonly skipLateOnly = (mesh: AbstractMesh): boolean => this.water?.drawsInCopyPass(mesh) === true || this.late?.drawsWhole(mesh) === true;
   private retirement: Promise<void> | undefined;
   private released: Promise<void> | undefined;
   private readonly postProcessRetirement = new PostProcessRetirement();
@@ -966,6 +971,11 @@ export class ForwardSceneFrameGraph {
     return this.water?.diagnostics() ?? null;
   }
 
+  /** How this view's Materials read the scene's depth; null when it draws none late. */
+  lateSurfacesDiagnostics(): ReturnType<LateSurfaces["diagnostics"]> | null {
+    return this.late?.diagnostics() ?? null;
+  }
+
   /**
    * Hold the current valid graph's tasks while the view prepares a replacement; a replaced graph's render targets are
    * freed when it is replaced (`releaseGraphResources`). Superseded candidates are not retained.
@@ -1336,7 +1346,7 @@ export class ForwardSceneFrameGraph {
     // A settings change stales a prepared graph like a stack revision; with
     // no graph yet there is no baked chain to re-key.
     if (!this.readinessDirtyFlag &&
-      (!this.graph || this.preparedEffectsKey === this.effectsKey(camera) && this.outlineMatches() && this.waterMatches(camera) && this.decalMatches())) {
+      (!this.graph || this.preparedEffectsKey === this.effectsKey(camera) && this.outlineMatches() && this.waterMatches(camera) && this.splitMatches())) {
       // Outline membership or style alone: probe the outline task, not the scene.
       if (!this.graph || !this.outlineDirtyFlag) return true;
       if (!this.pending && this.outlineTask) {
@@ -1350,7 +1360,7 @@ export class ForwardSceneFrameGraph {
     if (
       this.graph && !this.pending &&
       this.preparedPostProcessRevision === this.postProcessRevision &&
-      this.preparedEffectsKey === this.effectsKey(camera) && this.outlineMatches() && this.waterMatches(camera) && this.decalMatches()
+      this.preparedEffectsKey === this.effectsKey(camera) && this.outlineMatches() && this.waterMatches(camera) && this.splitMatches()
     ) {
       this.assignCamera(camera);
       this.syncSceneInputs();
@@ -1507,7 +1517,7 @@ export class ForwardSceneFrameGraph {
     if (this.pending) return { path: "frameGraph", ready: false };
     if (!this.graph || this.preparedPostProcessRevision !== this.postProcessRevision ||
       this.preparedEffectsKey !== this.effectsKey(camera) || !this.outlineMatches() || !this.waterMatches(camera) ||
-      !this.decalMatches() || !outputCurrent)
+      !this.splitMatches() || !outputCurrent)
       return { path: "frameGraph", ready: false, preparationRequired: true };
     this.assignCamera(camera);
     this.syncSceneInputs();
@@ -1534,7 +1544,7 @@ export class ForwardSceneFrameGraph {
       (this.pending ||
       !this.graph || this.preparedPostProcessRevision !== this.postProcessRevision ||
       this.preparedEffectsKey !== this.effectsKey(camera) || !this.outlineMatches() || !this.waterMatches(camera) ||
-      !this.decalMatches() || !outputCurrent
+      !this.splitMatches() || !outputCurrent
         ? "FrameGraph preparation is required."
         : undefined);
     if (this.graph && !outputCurrent) this.markReadinessDirty("output");
@@ -1810,9 +1820,9 @@ export class ForwardSceneFrameGraph {
     const resized = this.preparedWidth !== output.width || this.preparedHeight !== output.height;
     const stale = this.preparedPostProcessRevision !== this.postProcessRevision ||
       this.preparedEffectsKey !== this.effectsKey(camera) || !this.outlineMatches() || !this.waterMatches(camera) ||
-      !this.decalMatches() ||
+      !this.splitMatches() ||
       this.outputColor !== output.color || this.outputDepth !== output.depth || this.preparedScale !== output.scale ||
-      ((this.postProcessGraph || this.effectsGraph || this.outlineTask || this.ownScene) && resized);
+      ((this.postProcessGraph || this.effectsGraph || this.outlineTask || this.ownScene || this.late) && resized);
     // A water scene copy follows a backbuffer resize in place: like the
     // default graph, the rebuild keeps every task and render pass id.
     const water = this.renderSizes(output).renderSize;
@@ -1850,6 +1860,9 @@ export class ForwardSceneFrameGraph {
       const waterRevision = sceneWaterQualityRevision(scene);
       const waterDemand = waterSceneCopyDemand(scene, camera);
       const decalDemand = sceneHasDecals(scene);
+      const depthDemand = sceneHasDepthMaterials(scene);
+      /** Decals and Materials that read the scene's depth split the objects by themselves where no water does. */
+      const splitDemand = decalDemand || depthDemand;
       if (!this.graph) {
         if (this.displayColorPrograms && this.displayColorPrograms.key !== effectsKey) this.releaseDisplayColorPrograms();
         this.graph = new FrameGraph(scene);
@@ -1938,9 +1951,10 @@ export class ForwardSceneFrameGraph {
         // final copy writes its output, which a material in view may sample.
         // So does a scaled view (the copy fills its full-size output), a multisampled one (the output, the
         // backbuffer created without antialiasing, is single-sample), one whose output target has no depth,
-        // and one with projected decals sampling opaque scene depth when the output has no sampleable non-stencil depth.
-        const decalNeedsOwnTargets = decalDemand && !(output.color && output.depth && !HasStencilAspect(output.depth.format));
-        if ((this.auxiliary || output.scale !== 1 || samples > 1 || (output.color && !output.depth) || decalNeedsOwnTargets) && !this.postProcessGraph && !effectsPlan)
+        // and one with projected decals or Materials sampling opaque scene depth when the output has no sampleable
+        // non-stencil depth.
+        const splitNeedsOwnTargets = splitDemand && !(output.color && output.depth && !HasStencilAspect(output.depth.format));
+        if ((this.auxiliary || output.scale !== 1 || samples > 1 || (output.color && !output.depth) || splitNeedsOwnTargets) && !this.postProcessGraph && !effectsPlan)
           this.ownScene = this.declareOwnSceneTargets(this.graph, renderSize.width, renderSize.height, samples);
         const engine = scene.getEngine();
         /** Whether the view's own multisampled colour presents by one blit to the backbuffer (`MultisamplePresentTask`). */
@@ -1953,7 +1967,7 @@ export class ForwardSceneFrameGraph {
         // pair presents by one blit (nothing else reads the scene colour after the objects pass) it composes onto the
         // backbuffer after that blit: no resolve and no output copy.
         const outlineOnOutput = !!this.preparedOutlineView && !effectsPlan && !this.postProcessGraph && !!this.ownScene &&
-          presentsByBlit(this.ownScene, waterDemand > 0 || decalDemand);
+          presentsByBlit(this.ownScene, waterDemand > 0 || splitDemand);
         // A scene view whose backbuffer is larger than the view ends its chain at the view's size (`fsrdebug output
         // device` ends it at the backbuffer's).
         const chainAtView = !grid && sceneRenderingSettings(scene).fsrOutputAtView && !this.auxiliary && !output.color &&
@@ -2045,9 +2059,14 @@ export class ForwardSceneFrameGraph {
         const spatialReadsDepth = !!(this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth);
         if (spatialReadsDepth && samples > 1) this.objects.resolveMSAADepth = true;
         if (decalDemand && samples > 1) this.objects.resolveMSAADepth = true;
+        // The water scene copy samples the scene depth after this pass: resolve it too.
+        if (waterDemand > 0 && samples > 1) this.objects.resolveMSAADepth = true;
+        if (depthDemand) {
+          this.late = LateSurfaces.create({
+            frameGraph: this.graph, objects: this.objects, depth: drawDepth, samples, width: renderSize.width, height: renderSize.height,
+          }, (bytes, free) => shortfalls.push({ features: ["sceneDepth"], bytes, free }));
+        }
         if (waterDemand > 0) {
-          // The water scene copy samples the scene depth after this pass: resolve it too.
-          if (samples > 1) this.objects.resolveMSAADepth = true;
           // Sample the chain's scene targets or an imported output directly;
           // only the backbuffer (or a stencil depth) needs an own pair.
           const sceneColor = this.postProcessGraph?.sceneColorTexture ?? this.effectsGraph?.sceneColorTexture ?? this.ownScene?.color;
@@ -2075,10 +2094,11 @@ export class ForwardSceneFrameGraph {
             clear: this.clear, cull: this.cull, objects: this.objects, scene: sampleable,
             output: { color, texture: Boolean(output.color) },
             extraSplitDemand,
+            late: this.late,
           }, (bytes, free) => shortfalls.push({ features: ["waterSceneCopy"], bytes, free }));
         }
-        if (decalDemand && !this.water) {
-          // No water to split for, or its copy was refused: the decals split the objects by themselves.
+        if ((decalDemand || this.late) && !this.water) {
+          // No water to split for, or its copy was refused: the decals and late Materials split the objects by themselves.
           this.decalTask?.dispose();
           this.decalTask = undefined;
           this.decalSplit = new DecalSplitGraph({
@@ -2088,6 +2108,8 @@ export class ForwardSceneFrameGraph {
             objects: this.objects,
             targetColor: drawColor,
             targetDepth: drawDepth,
+            decals: decalDemand,
+            late: this.late,
           });
         }
         // Water and other blended surfaces with a depth of their own draw in the split's later pass. Whatever reads the
@@ -2096,7 +2118,7 @@ export class ForwardSceneFrameGraph {
         if (blended && samples > 1 && (outlineDepth !== undefined || (spatialReadsDepth && !gpuDebugOff(scene, "blendeddepth")))) blended.resolveMSAADepth = true;
         this.water?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
         this.decalSplit?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
-        this.objects.neverDraws = this.water && this.skipCopyWater;
+        this.objects.neverDraws = this.water || this.late ? this.skipLateOnly : undefined;
         // Screen-Space Shadows draw before the objects, which read them (as does the water split's own opaque pass, which
         // draws through the objects' renderer and so its render pass).
         const screenShadows = this.effectsGraph?.spatial?.screenShadows;
@@ -2104,6 +2126,11 @@ export class ForwardSceneFrameGraph {
           screenShadows.registerPass(this.objects.objectRenderer.renderPassId);
           this.objects.setOwnedTextureDependencies("screenShadows", [screenShadows.output]);
           this.water?.readsInOpaquePass(screenShadows.output);
+          // The geometry pass holds a solid Material that reads the scene's depth, so it takes them as well.
+          if (this.late && blended) {
+            screenShadows.registerPass(blended.objectRenderer.renderPassId);
+            blended.setOwnedTextureDependencies("screenShadows", [screenShadows.output]);
+          }
         }
         this.shadows = new ManagedShadowsTask(this.graph, scene, this.objects, { view: this.auxiliary ? camera : undefined });
         for (const receiver of this.water?.shadowReceivers ?? []) this.shadows.addReceiver(receiver);
@@ -2154,7 +2181,7 @@ export class ForwardSceneFrameGraph {
           (this.postProcessGraph ? this.outlineTask?.outputTexture ?? this.postProcessGraph.outputTexture : undefined) ??
           (this.ownScene ? this.outlineTask?.outputTexture ?? this.ownScene.color : undefined);
         const own = this.ownScene;
-        if (own && (outlineOnOutput || (!this.outlineTask && presentsByBlit(own, this.water !== undefined || decalDemand)))) {
+        if (own && (outlineOnOutput || (!this.outlineTask && presentsByBlit(own, this.water !== undefined || splitDemand)))) {
           // The objects pass is the scene colour's last writer and nothing samples its resolve: one blit from the
           // multisampled colour to the backbuffer replaces the resolve and the output copy.
           this.objects.resolveMSAAColors = false;
@@ -2255,6 +2282,7 @@ export class ForwardSceneFrameGraph {
         this.shortfalls = shortfalls;
         if (!this.auxiliary) recordShortfalls(scene, shortfalls);
         this.water?.reconcile();
+        this.late?.reconcile();
         this.commitOwnSceneTargets();
         // Which passes write each multisampled target, so its last writer in a frame discards the samples.
         const textures = this.graph.textureManager;
@@ -2336,6 +2364,7 @@ export class ForwardSceneFrameGraph {
       this.preparedWaterRevision = waterRevision;
       this.preparedWaterDemand = waterDemand;
       this.preparedDecalDemand = decalDemand;
+      this.preparedDepthDemand = depthDemand;
       this.preparedWidth = width;
       this.preparedHeight = height;
       this.preparedScale = output.scale;
@@ -2458,8 +2487,8 @@ export class ForwardSceneFrameGraph {
       this.preparedWaterDemand === waterSceneCopyDemand(this.scene, camera);
   }
 
-  private decalMatches(): boolean {
-    return this.preparedDecalDemand === sceneHasDecals(this.scene);
+  private splitMatches(): boolean {
+    return this.preparedDecalDemand === sceneHasDecals(this.scene) && this.preparedDepthDemand === sceneHasDepthMaterials(this.scene);
   }
 
   /** Every camera-bound task of the prepared graph follows the frame's camera. */
@@ -2626,7 +2655,7 @@ export class ForwardSceneFrameGraph {
         // The shadow task's probe below asks the maps it binds; the scene probe leaves them to it.
         const shadows = this.shadows;
         const cameraReady = this.auxiliary ||
-          isSceneFrameReady(this.scene, [], this.water && this.skipCopyWater, shadows && ((map) => shadows.probesMap(map)));
+          isSceneFrameReady(this.scene, [], this.water || this.late ? this.skipLateOnly : undefined, shadows && ((map) => shadows.probesMap(map)));
         // The scene probe above decides about particle systems; the passes' own particle checks would hold a steady
         // frame for a spawned system that is still preparing, which draws nothing until it is ready.
         const ready = withSteadyParticleChecks(this.scene, () => this.graphReady()) && cameraReady;
@@ -2803,7 +2832,7 @@ export class ForwardSceneFrameGraph {
     // Babylon FrameGraph.clear/dispose reset tasks without disposing their
     // ObjectRenderer, OIT renderer and render-pass resources.
     this.postProcessOwner?.clearGraph();
-    const { graph, postProcessGraph, effectsGraph, outlineTask, selectionOutlineTask, outputCopy, objects, shadows, clear, cull, water, ownScene, decalSplit, decalTask } = this;
+    const { graph, postProcessGraph, effectsGraph, outlineTask, selectionOutlineTask, outputCopy, objects, shadows, clear, cull, water, ownScene, decalSplit, decalTask, late } = this;
     // Only a compiled program of a prepared graph: one still linking, or one that failed, is nobody's to keep.
     const displayColor = effectsGraph?.displayColorEffect;
     if (!this.disposed && displayColor?.isReady() && this.preparedEffectsKey !== undefined)
@@ -2816,6 +2845,7 @@ export class ForwardSceneFrameGraph {
       outlineTask?.releaseTargets();
       selectionOutlineTask?.releaseTargets();
       water?.releaseTargets();
+      late?.releaseTargets();
       ownScene?.lease.release();
     };
     const release = () => {
@@ -2829,6 +2859,7 @@ export class ForwardSceneFrameGraph {
       // The decal split's transparent pass is an object renderer too (its OIT renderer's quad, its scene uniform buffer
       // and render pass ids); undisposed, each rebuild of a view with decals kept one for the session.
       decalSplit?.dispose(); decalTask?.dispose();
+      late?.disposeTasks();
       graph?.dispose();
       releaseTargets();
       if (graph) releaseSceneFrameGraph(this.scene, graph);
@@ -2842,6 +2873,7 @@ export class ForwardSceneFrameGraph {
       if (selectionOutlineTask) this.postProcessRetirement.add(selectionOutlineTask);
       if (water) this.postProcessRetirement.add(water);
       void water?.releaseAfterGraphDisposal().catch((error: unknown) => { this.cleanupFailure = error; });
+      void late?.releaseAfterGraphDisposal().catch((error: unknown) => { this.cleanupFailure = error; });
     };
     const retained = graph && this.retainedGraphs.get(graph);
     if (retained && !this.disposed) {
@@ -2865,6 +2897,8 @@ export class ForwardSceneFrameGraph {
     this.preparedWaterDemand = -1;
     this.water = undefined;
     this.preparedDecalDemand = false;
+    this.preparedDepthDemand = false;
+    this.late = undefined;
     this.decalSplit = undefined;
     this.decalTask = undefined;
     this.ownScene = undefined;

@@ -59,8 +59,10 @@ export interface MaterialNodeDefinition {
   category: string;
   /** Additional names, operators and formulas accepted by Add Node search. */
   searchAliases?: readonly string[];
-  /** Legal domains. Undefined means the node works in every domain. */
+  /** Legal domains. Undefined means the node works in every domain; Landscape takes Surface's unless `notInLandscape`. */
   domains?: readonly MaterialDomain[];
+  /** A Surface node a Landscape Material cannot use. */
+  notInLandscape?: boolean;
   /** Legal stages. Undefined means the node works in both. */
   stages?: readonly MaterialStage[];
   requires?: readonly MaterialCapability[];
@@ -626,16 +628,51 @@ const INPUT_NODES: MaterialNodeDefinition[] = [
     outputs: [{ id: "color", name: "Linear Radiance", type: VEC3, colorHint: true }],
   },
   {
+    // In a Surface Material: the scene behind the surface, which the view draws late (`readsSceneDepth`). A Landscape is
+    // what other surfaces read the depth of, so it cannot be drawn after it.
     type: "input.sceneDepth",
     title: "Scene Depth",
     category: "Input",
-    domains: ["postProcess"],
+    searchAliases: ["behind", "background", "z buffer"],
+    domains: ["surface", "postProcess"],
+    notInLandscape: true,
     stages: ["fragment"],
     requires: ["sceneDepth"],
     cost: 2,
     samples: 1,
     inputs: [{ id: "uv", name: "UV", type: VEC2 }],
-    outputs: [{ id: "depth", name: "Depth", type: FLOAT }],
+    outputs: [
+      { id: "depth", name: "Depth", type: FLOAT },
+      { id: "distance", name: "Distance", type: FLOAT },
+    ],
+  },
+  {
+    type: "input.pixelDepth",
+    title: "Pixel Depth",
+    category: "Input",
+    searchAliases: ["surface depth", "camera distance", "view depth", "z"],
+    domains: ["surface"],
+    stages: ["fragment"],
+    cost: 2,
+    inputs: [],
+    outputs: [
+      { id: "depth", name: "Depth", type: FLOAT },
+      { id: "distance", name: "Distance", type: FLOAT },
+    ],
+  },
+  {
+    type: "input.depthFade",
+    title: "Depth Fade",
+    category: "Input",
+    searchAliases: ["foam", "shoreline", "contact", "intersection", "soft", "edge", "behind", "force field"],
+    domains: ["surface"],
+    notInLandscape: true,
+    stages: ["fragment"],
+    requires: ["sceneDepth"],
+    cost: 4,
+    samples: 1,
+    inputs: [{ id: "distance", name: "Distance", type: FLOAT, defaultValue: [100] }],
+    outputs: [{ id: "fade", name: "Fade", type: FLOAT }],
   },
   {
     type: "input.sceneNormal",
@@ -1656,6 +1693,7 @@ export function nodeIsLegalInDomain(
 ): boolean {
   const definition = BY_TYPE.get(type);
   if (!definition) return false;
+  if (domain === "landscape" && definition.notInLandscape) return false;
   return definition.domains ? definition.domains.includes(domain) || (domain === "landscape" && definition.domains.includes("surface")) : true;
 }
 

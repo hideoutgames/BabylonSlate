@@ -38,6 +38,7 @@ import { onContextRestored } from "./context-restore";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { resolveSceneRenderingQuality, sceneLodDistanceScale } from "./render-settings";
 import { ManagedShadowObjectRendererTask } from "./framegraph-managed-shadows";
+import type { LateSurfaces } from "./material-scene-depth";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
 import { renewOnCompileProgress } from "./driver-compile";
 
@@ -1132,19 +1133,24 @@ export interface DecalSplitGraphOptions {
   objects: ManagedShadowObjectRendererTask;
   targetColor: FrameGraphTextureHandle;
   targetDepth: FrameGraphTextureHandle;
+  /** Whether the Scene has decals to draw. */
+  decals: boolean;
+  /** The view's Materials that read the scene's depth, which the later pass draws. */
+  late?: LateSurfaces;
 }
 
 /**
- * Lightweight opaque/transparent split used when decals exist without water scene copy:
+ * Lightweight opaque/transparent split used when decals, or Materials that read the scene's depth, exist without water
+ * scene copy:
  *
- *   Forward cull → Decal split → Forward objects (opaque) → Forward decals → Forward transparent
+ *   Forward cull → Decal split → Forward objects (opaque) → Forward decals → Scene depth copy → Forward transparent
  *
- * On frames where zero decals enter the camera frustum, both `Forward decals` and
- * `Forward transparent` stay disabled and `Forward objects` draws everything in one pass.
+ * On frames where neither enters the camera frustum, the later passes stay disabled and `Forward objects` draws
+ * everything in one pass.
  */
 export class DecalSplitGraph {
   readonly split: FrameGraphTask;
-  readonly decalTask: FrameGraphDecalTask;
+  readonly decalTask: FrameGraphDecalTask | undefined;
   readonly transparent: ManagedShadowObjectRendererTask;
   readonly afterObjects: FrameGraphTask[];
   readonly shadowReceivers: ManagedShadowObjectRendererTask[];
@@ -1159,6 +1165,7 @@ export class DecalSplitGraph {
   private probing: FrameGraphObjectList | undefined;
   private camera: Camera;
   private visible: boolean | undefined;
+  private readonly late: LateSurfaces | undefined;
 
   constructor(options: DecalSplitGraphOptions) {
     const { frameGraph: graph, camera } = options;
@@ -1168,10 +1175,13 @@ export class DecalSplitGraph {
     this.objects = options.objects;
     this.transparentList = { meshes: this.transparentMeshes, particleSystems: this.noParticles };
 
-    this.decalTask = new FrameGraphDecalTask("Forward decals", graph);
-    this.decalTask.camera = camera;
-    this.decalTask.targetTexture = options.targetColor;
-    this.decalTask.depthTexture = options.targetDepth;
+    this.late = options.late;
+    if (options.decals) {
+      this.decalTask = new FrameGraphDecalTask("Forward decals", graph);
+      this.decalTask.camera = camera;
+      this.decalTask.targetTexture = options.targetColor;
+      this.decalTask.depthTexture = options.targetDepth;
+    }
 
     const transparent = new ManagedShadowObjectRendererTask("Forward transparent", graph, this.scene, { doNotChangeAspectRatio: false });
     this.transparent = transparent;
@@ -1187,16 +1197,17 @@ export class DecalSplitGraph {
       transparent.objectRenderer.setRenderingAutoClearDepthStencil(group, false);
     }
     transparent.objectList = this.transparentList;
+    this.late?.attach(transparent);
 
     this.split = new DecalSplitTask("Decal split", graph, () => this.splitFrame());
-    this.afterObjects = [this.decalTask, transparent];
+    this.afterObjects = [...this.decalTask ? [this.decalTask] : [], ...this.late?.copy ? [this.late.copy] : [], transparent];
     this.shadowReceivers = [transparent];
     this.apply(false);
   }
 
   setCamera(camera: Camera): void {
     this.camera = camera;
-    this.decalTask.camera = camera;
+    if (this.decalTask) this.decalTask.camera = camera;
     this.transparent.camera = camera;
   }
 
@@ -1208,7 +1219,7 @@ export class DecalSplitGraph {
     let count = 0;
     for (let index = 0; index < meshes.length; index += 1) {
       const mesh = meshes[index]!;
-      if (blendsForMesh(mesh, this.scene)) probe[count++] = mesh;
+      if (blendsForMesh(mesh, this.scene) || this.late?.draws(mesh)) probe[count++] = mesh;
     }
     probe.length = count;
     this.probeList.meshes = probe;
@@ -1226,16 +1237,18 @@ export class DecalSplitGraph {
   }
 
   private splitFrame(): void {
-    const host = hosts.get(this.scene);
-    const visible = host ? host.prepare(this.camera) : false;
+    const host = this.decalTask ? hosts.get(this.scene) : undefined;
+    const decals = host ? host.prepare(this.camera) : false;
+    const culled = this.cull.outputObjectList;
+    const meshes = culled.meshes ?? this.scene.meshes;
+    const visible = this.late?.prepare(meshes) === true || decals;
+    if (this.decalTask) this.decalTask.disabled = !decals;
     const list = this.transparentMeshes;
     if (visible) {
-      const culled = this.cull.outputObjectList;
-      const meshes = culled.meshes ?? this.scene.meshes;
       let count = 0;
       for (let index = 0; index < meshes.length; index += 1) {
         const mesh = meshes[index]!;
-        if (blendsForMesh(mesh, this.scene)) list[count++] = mesh;
+        if (blendsForMesh(mesh, this.scene) || this.late?.draws(mesh)) list[count++] = mesh;
       }
       const systems = culled.particleSystems ?? this.scene.particleSystems;
       for (let index = 0; index < systems.length; index += 1) {
@@ -1256,7 +1269,7 @@ export class DecalSplitGraph {
   private apply(visible: boolean): void {
     if (this.visible === visible) return;
     this.visible = visible;
-    this.decalTask.disabled = !visible;
+    if (this.decalTask) this.decalTask.disabled = !visible;
     this.transparent.disabled = !visible;
     this.objects.renderTransparentMeshes = !visible;
     this.objects.renderParticles = !visible;
@@ -1267,7 +1280,7 @@ export class DecalSplitGraph {
 
   dispose(): void {
     this.split.dispose();
-    this.decalTask.dispose();
+    this.decalTask?.dispose();
     this.transparent.dispose();
   }
 }

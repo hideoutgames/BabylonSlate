@@ -953,6 +953,24 @@ describe("material lowering", () => {
     expect(result.plan.cost.usesSceneDepth).toBe(false);
   });
 
+  it("records the scene's depth and its read for a Surface graph with Depth Fade, not for one with Pixel Depth alone", () => {
+    const graph = (type: string, pin: string) => {
+      const doc = createDefaultMaterialDocument("Pool");
+      doc.nodes.push({ id: "node", type, position: { x: 0, y: 0 }, properties: {} });
+      doc.edges.push({ id: "e-node", sourceNodeId: "node", sourcePinId: pin, targetNodeId: "output", targetPinId: "roughness" });
+      const lowered = lowerMaterialDocument(doc);
+      if (!lowered.ok) throw new Error("did not lower");
+      return lowered.plan;
+    };
+    const fade = graph("input.depthFade", "fade");
+    expect(fade.bufferRequirements).toEqual({ sceneColor: false, sceneDepth: true, sceneNormal: false });
+    expect(fade.cost).toMatchObject({ usesSceneDepth: true, textureSamples: 1 });
+    expect(fade.operations.find((operation) => operation.nodeType === "input.depthFade")!.inputs.distance).toMatchObject({ kind: "constant", value: [100] });
+    const own = graph("input.pixelDepth", "distance");
+    expect(own.bufferRequirements.sceneDepth).toBe(false);
+    expect(own.cost).toMatchObject({ usesSceneDepth: false, textureSamples: 0 });
+  });
+
   it("records scene color, depth, and normal buffer requirements", () => {
     const color = lowerMaterialDocument(
       createDefaultMaterialDocument("Blur", "postProcess"),

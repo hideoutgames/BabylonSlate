@@ -806,7 +806,8 @@ function bufferRequirementsOf(
   let sceneNormal = false;
   for (const operation of operations) {
     if (operation.nodeType === "input.sceneColor") sceneColor = true;
-    if (operation.nodeType === "input.sceneDepth") sceneDepth = true;
+    // Scene Depth, and Depth Fade, which reads it.
+    if (materialNodeDefinition(operation.nodeType)?.requires?.includes("sceneDepth")) sceneDepth = true;
     if (operation.nodeType === "input.sceneNormal") sceneNormal = true;
   }
   return { sceneColor, sceneDepth, sceneNormal };

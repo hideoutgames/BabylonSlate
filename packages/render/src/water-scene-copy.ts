@@ -26,6 +26,7 @@ import "@babylonjs/core/Shaders/postprocess.vertex";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import { ManagedShadowObjectRendererTask } from "./framegraph-managed-shadows";
 import { fragmentDiscards } from "./full-target-clear";
+import type { LateSurfaces } from "./material-scene-depth";
 import { LightNeutralObjectRendererTask } from "./light-neutral-tasks";
 import {
   availableManagedRenderBytes, beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease,
@@ -395,6 +396,8 @@ export interface WaterSceneCopyGraphOptions {
   output: { color: FrameGraphTextureHandle; texture: boolean };
   /** Optional extra consumer (such as projected decals) that also requires splitting opaque and transparent draws. */
   extraSplitDemand?: () => boolean;
+  /** The view's Materials that read the scene's depth, which the later pass draws. */
+  late?: LateSurfaces;
 }
 
 /**
@@ -444,6 +447,7 @@ export class WaterSceneCopyGraph {
   private readonly refraction: boolean;
   private readonly screenSpace: boolean;
   private readonly extraSplitDemand?: () => boolean;
+  private readonly late?: LateSurfaces;
   private lease: ManagedRenderLease;
   /** Leases of targets a resize replaced: released once the rebuilt targets are committed. */
   private readonly replacedLeases: ManagedRenderLease[] = [];
@@ -460,6 +464,7 @@ export class WaterSceneCopyGraph {
   private probing: FrameGraphObjectList | undefined;
   private visible: boolean | undefined;
   private extraVisible: boolean | undefined;
+  private lateVisible: boolean | undefined;
   private frames = 0;
   private visibleFrames = 0;
   private committed = false;
@@ -504,6 +509,7 @@ export class WaterSceneCopyGraph {
     this.refraction = refractionDemand(clamp);
     this.screenSpace = screenSpaceDemand(clamp);
     this.extraSplitDemand = options.extraSplitDemand;
+    this.late = options.late;
     this.transparentList = { meshes: this.transparentMeshes, particleSystems: this.noParticles };
     const textures = graph.textureManager;
     const handles = specs.map((spec) => {
@@ -571,7 +577,7 @@ export class WaterSceneCopyGraph {
       this.afterObjects.push(this.ownClear, this.ownOpaque, this.copy, transparent, copyOut);
       this.waterPasses.push(this.ownClear, this.ownOpaque, this.copy, transparent, copyOut);
     } else {
-      this.afterObjects.push(this.copy, transparent);
+      this.afterObjects.push(this.copy, ...this.late?.copy ? [this.late.copy] : [], transparent);
       this.waterPasses.push(this.copy, transparent);
     }
     this.setCamera(camera);
@@ -579,6 +585,7 @@ export class WaterSceneCopyGraph {
     // Registered before the first readiness probe: material variants for this
     // pass settle with the copy present, so no later dirtying is needed.
     this.passId = transparent.objectRenderer.renderPassId;
+    this.late?.attach(transparent);
     const placeholder = new ThinTexture(null);
     placeholder.wrapU = placeholder.wrapV = Texture.CLAMP_ADDRESSMODE;
     this.entry = { texture: placeholder, invSize: [1 / options.width, 1 / options.height], scale: options.scale, revision: ++revisions };
@@ -638,7 +645,7 @@ export class WaterSceneCopyGraph {
     return waterMeshSamplesSceneCopy(mesh, this.refraction, this.screenSpace);
   }
 
-  /** Probe with every current candidate: the transparent pass only with alpha-blended ones. */
+  /** Probe with every current candidate: the transparent pass only with those it can draw. */
   beginProbe(all: FrameGraphObjectList): void {
     if (this.probing) return;
     this.probing = this.transparent.objectList;
@@ -647,7 +654,7 @@ export class WaterSceneCopyGraph {
     let count = 0;
     for (let index = 0; index < meshes.length; index += 1) {
       const mesh = meshes[index]!;
-      if (blendsForMesh(mesh, this.scene)) probe[count++] = mesh;
+      if (blendsForMesh(mesh, this.scene) || this.late?.draws(mesh)) probe[count++] = mesh;
     }
     probe.length = count;
     this.probeList.meshes = probe;
@@ -673,7 +680,8 @@ export class WaterSceneCopyGraph {
       if (waterMeshSamplesSceneCopy(meshes[index]!, this.refraction, this.screenSpace)) { waterVisible = true; break; }
     }
     const extraVisible = this.extraSplitDemand?.() === true;
-    const splitActive = waterVisible || extraVisible;
+    const lateVisible = this.late?.prepare(meshes) === true;
+    const splitActive = waterVisible || extraVisible || lateVisible;
     this.frames += 1;
     const list = this.transparentMeshes;
     if (waterVisible) this.visibleFrames += 1;
@@ -681,7 +689,7 @@ export class WaterSceneCopyGraph {
       let count = 0;
       for (let index = 0; index < meshes.length; index += 1) {
         const mesh = meshes[index]!;
-        if (blendsForMesh(mesh, this.scene)) list[count++] = mesh;
+        if (blendsForMesh(mesh, this.scene) || this.late?.draws(mesh)) list[count++] = mesh;
       }
       // Babylon draws a mesh-emitted particle system only while its emitter is
       // in the pass's list (RenderingGroup._renderParticles), so add the culled
@@ -700,14 +708,15 @@ export class WaterSceneCopyGraph {
       // Release references held for a pass that will not run.
       list.length = 0;
     }
-    this.apply(waterVisible, extraVisible);
+    this.apply(waterVisible, extraVisible, lateVisible);
   }
 
-  private apply(waterVisible: boolean, extraVisible = false): void {
-    if (this.visible === waterVisible && this.extraVisible === extraVisible) return;
+  private apply(waterVisible: boolean, extraVisible = false, lateVisible = false): void {
+    if (this.visible === waterVisible && this.extraVisible === extraVisible && this.lateVisible === lateVisible) return;
     this.visible = waterVisible;
     this.extraVisible = extraVisible;
-    const splitActive = waterVisible || extraVisible;
+    this.lateVisible = lateVisible;
+    const splitActive = waterVisible || extraVisible || lateVisible;
     for (const task of this.waterPasses) {
       task.disabled = task === this.copy ? !waterVisible : !splitActive;
     }

@@ -125,11 +125,15 @@ describe("material node catalog", () => {
     ]);
   });
 
-  it("scopes screen and scene inputs to post-process graphs", () => {
+  it("scopes the scene's color and normal to post-process graphs, and its depth to those and Surface ones but no Landscape's", () => {
     expect(nodeIsLegalInDomain("input.sceneColor", "postProcess")).toBe(true);
     expect(nodeIsLegalInDomain("input.sceneColor", "surface")).toBe(false);
     expect(nodeIsLegalInDomain("input.sceneDepth", "postProcess")).toBe(true);
-    expect(nodeIsLegalInDomain("input.sceneDepth", "surface")).toBe(false);
+    expect(nodeIsLegalInDomain("input.sceneDepth", "surface")).toBe(true);
+    // What reads the solid scene's depth draws after it, and the ground is that depth.
+    for (const type of ["input.sceneDepth", "input.depthFade"]) expect(nodeIsLegalInDomain(type, "landscape"), type).toBe(false);
+    expect(nodeIsLegalInDomain("input.pixelDepth", "landscape")).toBe(true);
+    expect(nodeIsLegalInDomain("input.depthFade", "postProcess")).toBe(false);
     expect(nodeIsLegalInDomain("input.sceneNormal", "postProcess")).toBe(true);
     expect(nodeIsLegalInDomain("input.sceneNormal", "surface")).toBe(false);
     expect(nodeIsLegalInDomain("output.surface", "postProcess")).toBe(false);

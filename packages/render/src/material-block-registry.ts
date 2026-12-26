@@ -2,6 +2,7 @@ import { GameTimeInputBlock } from "./game-time-input-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
+import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { HapticVoronoiNoiseBlock } from "./voronoi-noise-block";
 import { WaterSurfaceBlock } from "./water-surface-block";
 import { MirrorReflectionBlock } from "./mirror-reflection-block";
@@ -1541,15 +1542,59 @@ ADAPTERS["input.viewDirection"] = ({ plumbing }) => {
   };
 };
 
+/** Babylon's camera parameters: y the near plane, z the far. */
+function cameraPlanes(name: string): InputBlock {
+  const camera = new InputBlock(`${name}_cameraPlanes`);
+  camera.setAsSystemValue(NodeMaterialSystemValues.CameraParameters);
+  return camera;
+}
+
+/** Wires what a Surface depth block measures the surface by. */
+function surfaceDepth<Block extends DepthFadeBlock | PixelDepthBlock | SurfaceSceneDepthBlock>(block: Block, plumbing: MaterialPlumbing): NodeMaterialBlock[] {
+  if (!plumbing.worldPosition || !plumbing.view) throw new Error("Scene depth needs a Surface material");
+  const camera = cameraPlanes(block.name);
+  plumbing.worldPosition.connectTo(block.worldPosition);
+  plumbing.view.connectTo(block.view);
+  camera.output.connectTo(block.camera);
+  return [camera, block];
+}
+
+ADAPTERS["input.pixelDepth"] = ({ name, plumbing }) => {
+  const block = new PixelDepthBlock(name);
+  return { blocks: surfaceDepth(block, plumbing), inputs: {}, outputs: { depth: block.depth, distance: block.distance } };
+};
+
+ADAPTERS["input.depthFade"] = ({ name, plumbing }) => {
+  const block = new DepthFadeBlock(name);
+  return { blocks: surfaceDepth(block, plumbing), inputs: { distance: block.distance }, outputs: { fade: block.fade } };
+};
+
 ADAPTERS["input.sceneDepth"] = ({ name, plumbing }) => {
+  if (plumbing.worldPosition) {
+    const block = new SurfaceSceneDepthBlock(name);
+    return { blocks: surfaceDepth(block, plumbing), inputs: { uv: block.uv }, outputs: { depth: block.depth, distance: block.distance } };
+  }
+  let sample: NodeMaterialBlock & { uv: NodeMaterialConnectionPoint };
+  let depth: NodeMaterialConnectionPoint;
   if (plumbing.logicalSceneBuffers) {
     const block = new LogicalSceneTextureBlock(name, "sceneDepth");
-    return sceneBufferSample(name, block, { depth: block.r });
+    sample = block;
+    depth = block.r;
+  } else {
+    const block = new SceneDepthBlock(name);
+    block.useNonLinearDepth = false;
+    block.storeCameraSpaceZ = false;
+    sample = block;
+    depth = block.depth;
   }
-  const block = new SceneDepthBlock(name);
-  block.useNonLinearDepth = false;
-  block.storeCameraSpaceZ = false;
-  return sceneBufferSample(name, block, { depth: block.depth });
+  // The buffer holds the depth from the near plane (0) to the far (1); Distance is where between them it lies.
+  const camera = cameraPlanes(name), planes = new VectorSplitterBlock(`${name}_planes`), distance = new LerpBlock(`${name}_distance`);
+  camera.output.connectTo(planes.xyzw);
+  planes.y.connectTo(distance.left);
+  planes.z.connectTo(distance.right);
+  depth.connectTo(distance.gradient);
+  const sampled = sceneBufferSample(name, sample, { depth, distance: distance.output });
+  return { ...sampled, blocks: [...sampled.blocks, camera, planes, distance] };
 };
 
 ADAPTERS["input.sceneNormal"] = ({ name, plumbing }) => {

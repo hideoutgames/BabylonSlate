@@ -11,6 +11,7 @@ const FEATURE_NAMES = {
   ambientOcclusion: "Ambient Occlusion",
   outlines: "Outlines",
   waterSceneCopy: "Water Refraction and Screen-Space Water Reflections",
+  sceneDepth: "Scene Depth and Depth Fade in Surface Materials",
   pixelArt: "Pixel Art",
 } as const;
 export type ShortfallFeature = keyof typeof FEATURE_NAMES;
