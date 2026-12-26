@@ -106,6 +106,21 @@ it("edits the project's Pixel Art in Project Settings, one field at a time", () 
   expect(idle(screen.getByLabelText("Outline Fade Start"))).toBe(true);
   type("Picture Height", "180");
   expect(changes.at(-1)).toMatchObject({ enabled: true, height: 180, outlinesEnabled: true, outlineWidth: 1 });
+  // A changed row offers Reset while it has an effect. Off, the whole row is disabled: its label dims with its
+  // control, and it offers no Reset that would change a value nothing draws with.
+  const heightRow = screen.getByLabelText("Picture Height").closest(".settings-field")!;
+  const resets = () => heightRow.querySelectorAll("[data-settings-reset]");
+  expect(heightRow.hasAttribute("data-disabled")).toBe(false);
+  expect(resets()).toHaveLength(1);
+  fireEvent.click(screen.getByRole("switch", { name: "Pixel Art" }));
+  expect(heightRow.hasAttribute("data-disabled")).toBe(true);
+  expect(resets()).toHaveLength(0);
+  expect(shown("Picture Height")).toBe("180");
+  // On again, Reset is back and gives the default.
+  fireEvent.click(screen.getByRole("switch", { name: "Pixel Art" }));
+  expect(heightRow.hasAttribute("data-disabled")).toBe(false);
+  fireEvent.click(resets()[0]!);
+  expect(changes.at(-1)).toMatchObject({ enabled: true, height: 240 });
   // Every row explains itself in its label's tooltip, never under the row.
   expect(screen.getByTestId("project-pixel-art-settings").querySelectorAll("p:not(.sr-only)")).toHaveLength(0);
 });

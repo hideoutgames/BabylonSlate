@@ -124,7 +124,7 @@ export function PixelArtFields({ project, onChange, hideTitle = false }: Props) 
           const describedBy = `${id}-description`;
           const disabled = idle(key, project);
           return (
-            <SettingsField key={key} name={label}
+            <SettingsField key={key} name={label} disabled={disabled}
               reset={settingReset<PixelArtSettings[keyof PixelArtSettings]>(value, PIXEL_ART_DEFAULTS[key], (next) => patch(key, next))}>
               <LabelHint hint={hint}><FieldLabel htmlFor={id}>{label}</FieldLabel></LabelHint>
               {control.kind === "toggle" ? (

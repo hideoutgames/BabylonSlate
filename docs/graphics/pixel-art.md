@@ -4,7 +4,7 @@
 
 Turn it on in **Project Settings > Rendering > Pixel Art**, or check **Pixel Art Rendering** under **Options** when you [create the project](../start/first-project.md#options). It is off unless you turn it on.
 
-It is not the **Pixel Art Optimized** option of Create Project. That option sets a project up for crisp 2D sprites (Pixel-Perfect Mode, Nearest Texture Filtering and a Custom Resolution) and does not change how the 3D world is drawn. A project can use both: created with both options, its picture is as tall as the design size, so each game pixel is one design pixel.
+It is not the **Pixel Art Optimized** option of Create Project. That option sets a project up for crisp 2D sprites (Pixel-Perfect Mode, Nearest Texture Filtering and a Custom Resolution) and does not change how the 3D world is drawn. A project can use both: created with both options, its picture is as tall as the design size, so each game pixel is one design pixel. That holds for a design height from 48 to 1,080, the range of **Picture Height**; a taller design size gets a picture 1,080 tall.
 
 ## How it draws
 
@@ -72,7 +72,7 @@ With **Custom Resolution** off, the picture fills the window and each game pixel
 With **Custom Resolution** on, game pixels are whole pixels of the design size:
 
 - With **Upscaling** set to **Pixelated**, the design size is already enlarged by a whole multiple, so Pixel Art's pixels stay square on screen. A **Picture Height** at or above the design height keeps the design size's own pixels and decides each of them from several samples instead of one, which is steadier in motion.
-- With **Upscaling** set to **Smooth** and **Black Bars** on, the picture is fitted to the window with hard pixels while Pixel Art draws, whatever **Upscaling** says: fitted smoothly, every game pixel's edge would blur. The **Upscaling** setting shows a note while that applies. Game pixels are all the same size only where the window is a whole multiple of the design size, and a window smaller than the design size drops some of them. Choose **Pixelated** for game pixels of one size on every screen.
+- With **Upscaling** set to **Smooth** and **Black Bars** on, the picture is fitted to the window with hard pixels while Pixel Art draws, whatever **Upscaling** says: fitted smoothly, every game pixel's edge would blur. The **Upscaling** setting shows a note while the project's own **Pixel Art** is on; a scene that turns the mode on by itself is fitted the same way, without the note. Game pixels are all the same size only where the window is a whole multiple of the design size, and a window smaller than the design size drops some of them. Choose **Pixelated** for game pixels of one size on every screen.
 - With **Upscaling** set to **Smooth** and **Black Bars** off, the game fills the window at its own size and nothing is fitted.
 
 ## Cost
@@ -105,4 +105,4 @@ The Scene viewport shows Pixel Art as the game does. To edit at the screen's res
 - [Set Pixel Art Outlines](../scripting/class/set-pixel-art-outlines.md) turns its outlines on or off and sets their color and width.
 - [Set Pixel Art](../scripting/class/set-pixel-art.md) sets every field at once.
 
-A change shows from the next frame, in the editor's Play, in a Preview Build and in an exported game.
+A script's change applies in the editor's Play, in a Preview Build and in an exported game alike. The outline's color, width, tint and fade change at once. Turning Pixel Art or its outlines on or off, or changing the **Picture Height**, rebuilds the view first, as in the editor, which can take a few frames.
