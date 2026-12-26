@@ -6,6 +6,7 @@ import { openFeatureTestScene, seedEngineSettings, waitForTextureEncodes, waitFo
 import { replayFrames } from "./gl-frame-replay";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
+import { installShaderTrial, tryShaders, type ShaderEdit } from "./shader-trial";
 import { waitForIsolation } from "./snapshot-transport";
 import { acceptUnsavedPlayPrompts } from "./unsaved-play";
 
@@ -25,6 +26,8 @@ interface View {
   /** Metres. Without a position the game's own camera draws. */
   position?: [number, number, number];
   target?: [number, number, number];
+  /** The body of a page function (as a variant's `page`) that returns `{ position, target }` in metres, for a view of something it finds. */
+  place?: string;
   /** Vertical field of view in degrees; the game camera's when missing. */
   fieldOfView?: number;
   /** Variant labels this view leaves out. */
@@ -39,8 +42,12 @@ interface Variant {
   /** The body of a page function given `scene`, `hooks`, `effects` (a patch over the effects in use) and `render` (one over the render block). */
   page?: string;
   restorePage?: string;
+  /** Changes to the text of the shaders drawn with, undone after the picture (`shader-trial.ts`). */
+  shaders?: ShaderEdit[];
 }
 interface ScenePlan {
+  /** The body of a page function (as a variant's `page`) run once before the pictures; what it returns goes in `numbers.json`. */
+  probe?: string;
   /** A Feature Test scene, or the starter's own scene when missing. */
   scene?: FeatureTestSceneName;
   /** The body of a function of `scene` (the saved Scene document) that edits it in place before it plays. */
@@ -68,10 +75,13 @@ interface ProjectPlan {
   starter: "blank" | "empty" | "2d" | "feature-test";
   label?: string;
   viewport?: { width: number; height: number; scale: number };
+  /** An iPad's view size, pixel ratio, touch points and user agent, so the engine takes its limits and resolution. */
+  ipad?: boolean;
   scenes: ScenePlan[];
 }
 interface Plan { projects: ProjectPlan[] }
 
+const IPAD_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 const PLAN = process.env.HAPTIC_VISUALS_PLAN;
 const OUT = process.env.HAPTIC_VISUALS_OUT;
 const plan: Plan = PLAN && OUT ? JSON.parse(readFileSync(PLAN, "utf8")) as Plan : { projects: [] };
@@ -115,7 +125,8 @@ async function setQuality(page: Page, level: QualityLevel): Promise<void> {
   }, { timeout: 300_000, intervals: [200] }).toBe(true);
 }
 
-async function setView(page: Page, view: View): Promise<void> {
+async function setView(page: Page, from: View): Promise<void> {
+  const view: View = from.place ? { ...from, ...await runPageCode(page, from.place) as Pick<View, "position" | "target"> } : from;
   await command(page, `freecam ${view.position ? "on" : "off"}`);
   if (!view.position) return;
   await page.evaluate(({ position, target, fieldOfView, units }) => {
@@ -209,7 +220,11 @@ test.describe("starter pictures", () => {
     const save = () => writeFileSync(path.join(OUT!, "numbers.json"), JSON.stringify(numbers, null, 1));
     for (const project of plan.projects) {
       const size = project.viewport ?? { width: 1600, height: 900, scale: 1 };
-      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale, baseURL: process.env.HAPTIC_TEST_BASE_URL });
+      const context = await browser.newContext(project.ipad
+        ? { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, userAgent: IPAD_AGENT, baseURL: process.env.HAPTIC_TEST_BASE_URL }
+        : { viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale, baseURL: process.env.HAPTIC_TEST_BASE_URL });
+      if (project.ipad) await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 5 }));
+      await installShaderTrial(context);
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
@@ -246,6 +261,12 @@ test.describe("starter pictures", () => {
         const canvas = page.getByTestId("play-canvas");
         for (const line of entry.commands ?? []) await command(page, line);
         await command(page, "pause");
+        if (entry.probe) {
+          // A level no picture starts with: setting a level again changes nothing to wait for.
+          await setQuality(page, (entry.qualities[0] ?? entry.cost?.[0]) === "medium" ? "high" : "medium");
+          numbers[`probe ${prefix}-${scene}`] = await runPageCode(page, entry.probe);
+          save();
+        }
         if (entry.pictures !== false) for (const quality of entry.qualities) {
           await setQuality(page, quality);
           if (entry.runMs) {
@@ -261,6 +282,7 @@ test.describe("starter pictures", () => {
               if (view.skip?.includes(variant.label)) continue;
               for (const line of variant.commands ?? []) await command(page, line);
               await runPageCode(page, variant.page);
+              if (variant.shaders) await tryShaders(page, variant.shaders);
               if (variant.settleMs) {
                 await redraw(page, 4);
                 await page.waitForTimeout(variant.settleMs);
@@ -269,6 +291,7 @@ test.describe("starter pictures", () => {
               await keep(`${prefix}-${scene}-${view.name}-${quality}-${variant.label.replace(/\W+/g, "-")}`, await canvas.screenshot());
               for (const line of variant.restore ?? []) await command(page, line);
               await runPageCode(page, variant.restorePage);
+              if (variant.shaders) await tryShaders(page, []);
               if (variant.settleMs) {
                 await redraw(page, 4);
                 await page.waitForTimeout(variant.settleMs);
@@ -300,9 +323,11 @@ test.describe("starter pictures", () => {
                 if (view.skip?.includes(variant.label)) continue;
                 for (const line of variant.commands ?? []) await command(page, line);
                 await runPageCode(page, variant.page);
+              if (variant.shaders) await tryShaders(page, variant.shaders);
                 await time(variant.label);
                 for (const line of variant.restore ?? []) await command(page, line);
                 await runPageCode(page, variant.restorePage);
+              if (variant.shaders) await tryShaders(page, []);
                 await time("baseline");
               }
             }
