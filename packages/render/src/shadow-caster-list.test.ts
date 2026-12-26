@@ -10,7 +10,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { setShadowDistanceCulled, ShadowCasterList, type CasterChanges } from "./shadow-caster-list";
-import { tablesEmptied } from "./test-support/table-drops";
+import { tableDrops } from "@haptic/test-kit";
 
 /** The caster walk's change log as `prepare` reads it: what a test lists, and what the stages counted. */
 function changeLog() {
@@ -43,7 +43,7 @@ it("empties no Map or Set in a frame whose casters that draw nothing move", () =
     casters.add(undrawn);
     casters.setDraws(undrawn, false);
     casters.prepare(undefined, changes);
-    const emptied = tablesEmptied("shadow-caster-list.ts", () => {
+    const emptied = tableDrops("shadow-caster-list.ts", () => {
       for (let x = 1; x <= 5; x++) {
         undrawn.position.x = x * 10;
         undrawn.computeWorldMatrix(true);
@@ -51,7 +51,7 @@ it("empties no Map or Set in a frame whose casters that draw nothing move", () =
         casters.prepare(undefined, changes);
       }
     });
-    expect(emptied).toBe(0);
+    expect(emptied.clears).toBe(0);
     // Each move was read: the box around every caster reaches the last.
     expect(casters.bounds()!.max.x).toBeCloseTo(50.5);
   } finally { engine.dispose(); }

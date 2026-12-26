@@ -25,6 +25,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { FloatingOriginCurrentScene } from "@babylonjs/core/Materials/floatingOriginMatrixOverrides";
 import {
+  FrameMap,
   normalizeRenderTargetCaptureProperties, normalizeRenderTargetPayload, RENDER_TARGET_CAPTURE_QUALITY_LABELS,
   type RenderTargetCaptureProperties, type RenderTargetCaptureQuality, type RenderTargetPayload,
   type RenderTargetTexturePayload, type SerializedScene, type SerializedTransform, updateRateInterval,
@@ -56,7 +57,7 @@ import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
 import { findSceneShadowController, type ViewShadows } from "./shadow-controller";
-import { FrameMap } from "./node-table";
+import { NodeTable } from "./node-table";
 
 export { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 
@@ -257,7 +258,7 @@ export class RenderTargetCaptures {
   private textureDefinitions: ReadonlyMap<string, RenderTargetTexturePayload> = new Map();
   private readonly captures = new Map<string, Capture>();
   private readonly actorRoots = new Map<string, () => AbstractMesh | null>();
-  private readonly rootOwners = new Map<AbstractMesh, string>();
+  private readonly rootOwners = new FrameMap<AbstractMesh, string>(new NodeTable<number>());
   /** `includedMeshes` scratch, and the full walk's list a check compares with. */
   private readonly included = new Set<AbstractMesh>();
   private readonly checkedMeshes: AbstractMesh[] = [];
@@ -298,7 +299,7 @@ export class RenderTargetCaptures {
    */
   private readonly shown = new Map<string, ShownEntry>();
   /** The Scene's meshes that sample a capture's output this frame, each with the Render Targets it samples. */
-  private readonly consumers = new FrameMap<AbstractMesh, readonly string[]>();
+  private readonly consumers = new FrameMap<AbstractMesh, readonly string[]>(new NodeTable<number>());
   /** This frame's output textures and the Render Target each shows (`findShown`), in the order of `textures`. */
   private readonly frameTextures: CaptureTexture[] = [];
   private readonly frameTargets: (string | undefined)[] = [];
@@ -311,7 +312,7 @@ export class RenderTargetCaptures {
   private readonly placed: string[] = [];
   private readonly unplaced: string[] = [];
   /** This frame's answer for each Material: the Render Targets it samples, or null. */
-  private readonly materialTargets = new FrameMap<Material, readonly string[] | null>();
+  private readonly materialTargets = new FrameMap<Material, readonly string[] | null>(new NodeTable<number>());
   /** Render Target Textures another Scene holds (a Scene Layer's): their targets always count as shown. */
   private readonly heldElsewhere = new Set<string>();
   private readonly viewPlanes = Frustum.GetPlanes(Matrix.Identity());
@@ -1114,11 +1115,11 @@ export class RenderTargetCaptures {
     this.refreshRoots();
     const included = this.included;
     included.clear();
-    for (const [root, id] of this.rootOwners) {
-      if (!capture.includeIds.has(id)) continue;
+    this.rootOwners.forEach((id, root) => {
+      if (!capture.includeIds.has(id)) return;
       included.add(root);
       for (const mesh of root.getChildMeshes(false)) included.add(mesh);
-    }
+    });
     return included;
   }
   private isEligible(capture: Capture, target: Target, mesh: AbstractMesh): boolean {

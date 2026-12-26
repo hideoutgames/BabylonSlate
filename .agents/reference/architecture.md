@@ -144,6 +144,7 @@ Budgets and defaults live in [engine-plan.md](engine-plan.md#baseline-device-and
 - No per-actor per-frame allocation in snapshot apply: reuse scratch math objects; copy into owned buffers instead of `slice()`; each snapshot identity applies once per frame.
 - HUDs and overlays never `setState` or rewrite chrome DOM at 60 Hz.
 - Worker frame: no whole-world work or per-actor allocation unless its output needs it, in the frame or its physics steps. Compose world poses once per published frame through `WorldTransformComposer`; other passes compose only the actors they read; reuse driver-owned scratch collections; guard rules with deterministic counts, not timings.
+- A Map or Set filled and emptied at every frame or tick (on either thread) is a `FrameMap` or `FrameSet` ([`frame-map.ts`](../../packages/core/src/frame-map.ts)): `clear`, and deletions that make a table be made anew, leave every old table to WebKit's next full collection, which can be minutes away and drops a frame when it comes. `tableDrops` (`@haptic/test-kit`) tests that code empties none.
 - Quality settings are settings-time only: never re-resolve, invalidate readiness or dirty materials per frame. Features that are off or out of view plan, allocate and run nothing.
 - Every scene mutation that should appear must invalidate the viewport.
 - Quote performance only from measurements on the stated hardware; desktop and software-renderer runs are not device results.
