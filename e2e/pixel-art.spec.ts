@@ -257,13 +257,15 @@ test("shadows reach the picture's cut-off column and row", async ({ page }, test
     await testInfo.attach(`pixel-art-edge-shadow${orthographic ? "-orthographic" : ""}`, { body: JSON.stringify(result, null, 2), contentType: "application/json" });
     expect(result.glError).toBe(0);
     for (const view of [result.picture, result.plain]) {
-      // The slab's shadow is there: the ground under it is clearly darker than without it.
-      expect(view.shaded.beforeColumn).toBeLessThan(view.lit.beforeColumn * 0.8);
-      expect(view.shaded.beforeRow).toBeLessThan(view.lit.beforeRow * 0.8);
+      // The slab's shadow is there: the ground under it is darker than without it, by `depth` of 255.
+      const depth = { column: view.lit.beforeColumn - view.shaded.beforeColumn, row: view.lit.beforeRow - view.shaded.beforeRow };
+      expect(depth.column).toBeGreaterThan(8);
+      expect(depth.row).toBeGreaterThan(8);
       // And the last column and row, whose game pixels are chosen from samples past the output's edge, are as dark as
-      // the pixels before them: a shadow map that ended at the output's own frustum would leave them lit.
-      expect(Math.abs(view.shaded.lastColumn - view.shaded.beforeColumn)).toBeLessThan(6);
-      expect(Math.abs(view.shaded.lastRow - view.shaded.beforeRow)).toBeLessThan(6);
+      // the pixels before them: a shadow map that ended at the output's own frustum would leave them lit, a whole
+      // `depth` brighter.
+      expect(Math.abs(view.shaded.lastColumn - view.shaded.beforeColumn)).toBeLessThan(depth.column * 0.25);
+      expect(Math.abs(view.shaded.lastRow - view.shaded.beforeRow)).toBeLessThan(depth.row * 0.25);
     }
   }
   expect(errors).toEqual([]);

@@ -905,6 +905,9 @@ export async function runPixelArtRefused() {
   }
 }
 
+/** A turn of the page's timers: what prepares between frames (a capture's view, a shadow map's admission) goes on. */
+const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 16));
+
 /** How two read-backs of one target differ: the values that do, and the largest step between them. */
 function readbackDifference(a: ArrayLike<number>, b: ArrayLike<number>) {
   let values = 0, largest = 0;
@@ -961,6 +964,8 @@ export async function runPixelArtOtherViews() {
       for (let settled = 0; settled < 8;) {
         redrawMirrorReflections();
         await held.draw();
+        // A capture's own view prepares between frames, on the page's timers.
+        await pause();
         settled = captures.diagnostics().every((entry) => entry.published) && (mirrorDiagnostics(held.scene)?.draws ?? 0) > 1 ? settled + 1 : 0;
         if (performance.now() > deadline) throw new Error(`The other views did not settle: ${JSON.stringify({ captures: captures.diagnostics(), mirrors: mirrorDiagnostics(held.scene) })}`);
       }
@@ -1026,8 +1031,14 @@ export async function runPixelArtEdgeShadow(request: { orthographic?: boolean } 
     const seen = async (look: PixelArtProofLook, shaded: boolean) => {
       slab.setEnabled(shaded);
       held.look(look, { samples: 4, height: rows });
-      for (let frame = 0; frame < 8; frame++) await held.frame();
-      const backbuffer = await held.frame();
+      // Until the picture stands still: a shadow map is admitted and drawn over a few frames.
+      let backbuffer = await held.frame();
+      for (let frame = 0, still = 0; frame < 240 && still < 12; frame++) {
+        await pause();
+        const next = await held.frame();
+        still = next.every((value, index) => value === backbuffer[index]) ? still + 1 : 0;
+        backbuffer = next;
+      }
       return {
         // The output's last column and last row, where they show the ground (its lower half), and the two game pixels
         // before each.
