@@ -42,7 +42,9 @@ import { bindSceneFog, bindSceneFogColor, emitSceneFogFactor, emitSceneFogTint }
 import { isSpatialGeometryPass } from "./spatial-geometry-passes";
 import { isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { WATER_SCENE_COPY_SKY_DEPTH, isMainWaterPass, waterSceneCopyForPass } from "./water-scene-copy";
-import { ownershipSource, WATER_OWNERSHIP_DEFINE, WATER_OWNERSHIP_UNIFORMS } from "./water-blend-ownership";
+import {
+  ownershipSource, VERTEX_SEAM_OVERLAP, WATER_OWNERSHIP_DECLARATION, WATER_OWNERSHIP_DEFINE, WATER_OWNERSHIP_UNIFORM,
+} from "./water-blend-ownership";
 import {
   declareWaterAttributes, emitWaterSurfaceVaryings, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DATA_VARYING, WATER_DEPTH_PRE_PASS_DEFINE,
   WATER_FLOW_VARYING, WATER_SURFACE_DEFINE,
@@ -1047,6 +1049,7 @@ RegisterClass("BABYLON.WaterColorsBlock", WaterColorsBlock);
 
 /** A blending surface's ownership margin in world units (`hapticWaterBlend.z`), for the cut. */
 const CUT_MARGIN_VARYING = "vHapticWaterNodeMargin";
+const ownershipEye = new Vector3();
 const cutRemovals = new WeakMap<AbstractMesh, { frame: number; render: number; selected: WaterRemovalCandidate[]; gaps: Float64Array; bounds: Float64Array }>();
 /** The removal volumes `mesh` cuts this render (`selectWaterRemovals`) and the box around them, chosen at its first draw of the render. */
 function meshRemovals(scene: Scene, mesh: AbstractMesh): { readonly selected: readonly WaterRemovalCandidate[]; readonly bounds: Float64Array } {
@@ -1099,9 +1102,13 @@ export class WaterCutBlock extends WaterNodeBlock {
     bindSurface(effect, scene, mesh);
     const ownership = meshWaterNodeSurface(mesh)?.ownership;
     if (ownership) {
-      for (let i = 0; i < WATER_OWNERSHIP_UNIFORMS.length; i++) {
-        effect.setFloat4(WATER_OWNERSHIP_UNIFORMS[i]!, ownership[i * 4]!, ownership[i * 4 + 1]!, ownership[i * 4 + 2]!, ownership[i * 4 + 3]!);
-      }
+      // The view's rays: from the eye, or all along an orthographic view's direction.
+      const camera = scene.activeCamera, ortho = camera?.mode === Camera.ORTHOGRAPHIC_CAMERA;
+      if (ortho) camera!.getDirectionToRef(Vector3.LeftHandedForwardReadOnly, ownershipEye);
+      else ownershipEye.copyFrom(camera?.globalPosition ?? Vector3.ZeroReadOnly);
+      ownershipEye.toArray(ownership, 4);
+      ownership[7] = ortho ? 1 : 0;
+      effect.setFloatArray4(WATER_OWNERSHIP_UNIFORM, ownership);
     }
     for (let i = 0; i < 2; i++) effect.setFloat4(WATER_REMOVAL_BOUNDS_UNIFORMS[i]!, bounds[i * 3]!, bounds[i * 3 + 1]!, bounds[i * 3 + 2]!, 0);
     for (let i = 0; i < WATER_REMOVAL_SLOTS; i++) {
@@ -1124,7 +1131,10 @@ export class WaterCutBlock extends WaterNodeBlock {
     for (const name of [...WATER_REMOVAL_BOUNDS_UNIFORMS, ...WATER_REMOVAL_SHAPE_UNIFORMS]) state._emitUniformFromString(name, Types.Vector4, WATER_SURFACE_DEFINE);
     for (const name of WATER_REMOVAL_UNIFORMS) state._emitUniformFromString(name, Types.Matrix, WATER_SURFACE_DEFINE);
     state._emitFunction("swRemoval", `#ifdef ${WATER_SURFACE_DEFINE}\n${bind(REMOVAL_HELPER)}#endif\n`, "");
-    for (const name of WATER_OWNERSHIP_UNIFORMS) state._emitUniformFromString(name, Types.Vector4, WATER_OWNERSHIP_DEFINE);
+    if (!state.uniforms.includes(WATER_OWNERSHIP_UNIFORM)) {
+      state.uniforms.push(WATER_OWNERSHIP_UNIFORM);
+      state._uniformDeclaration += `#ifdef ${WATER_OWNERSHIP_DEFINE}\n${WATER_OWNERSHIP_DECLARATION}\n#endif\n`;
+    }
     state._emitFunction("swOwnership", `#ifdef ${WATER_OWNERSHIP_DEFINE}\n${bind(ownershipSource())}#endif\n`, "");
     // The ownership margin, and on the GPU path (only a graph with Water Waves has one) the blend cull, once the vertex
     // program has written its clip position.
@@ -1145,10 +1155,10 @@ export class WaterCutBlock extends WaterNodeBlock {
       + bind("float swnHeight = swnData.x;\nfloat swnKeep = 1.0;\n")
       + (gpu ? `#ifdef ${WATER_GPU_WAVES_DEFINE}\nswnHeight = ${this.waveHeight.associatedVariableName};\n#endif\n` : "")
       // The seam per pixel where the surface's participants allow (`WATER_OWNERSHIP_DEFINE`), else the per-vertex margin.
-      // Each side keeps a pixel past the seam: the bodies' meshes interpolate the same world point a little apart.
+      // There exactly one surface keeps each pixel; interpolated seams part a little, so each side keeps a little past its own.
       + `#ifdef ${WATER_BLEND_DEFINE}\n#ifdef ${WATER_OWNERSHIP_DEFINE}\n`
-      + bind("float swnOwn = swOwnership(swnPos.xz);\nswnKeep = min(swnData.y, swnOwn + fwidth(swnOwn));\n") + "#else\n"
-      + `swnKeep = min(swnData.y, ${CUT_MARGIN_VARYING} + ${fm(0.015)});\n#endif\n#endif\n`
+      + "swnKeep = min(swnData.y, swOwned(swnPos));\n" + "#else\n"
+      + `swnKeep = min(swnData.y, ${CUT_MARGIN_VARYING} + max(${f(VERTEX_SEAM_OVERLAP)}, fwidth(${CUT_MARGIN_VARYING})));\n#endif\n#endif\n`
       + bind(`vec4 swnGround = swnField(swnPos.xz);\nfloat swnCut = 1.0;
 // Most water lies near none of the volumes.
 if (all(lessThanEqual(abs(swnPos - U.${WATER_REMOVAL_BOUNDS_UNIFORMS[0]}.xyz), U.${WATER_REMOVAL_BOUNDS_UNIFORMS[1]}.xyz))) { swnCut = ${cut}; }

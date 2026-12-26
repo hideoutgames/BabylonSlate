@@ -9,7 +9,7 @@ import {
   createWaterBlendSample, evaluateWaterBlend, MAX_WATER_BLEND_DISTANCE, sameWaterColors, UNITS_PER_METRE, WATER_BLEND_COLOR_PARTNERS, waterBlendReach, waterFootprint,
   type WaterBlendIndex,
 } from "@haptic/core";
-import { globalRestRange, uploadGlobalRows } from "./water-mesh-rest-data";
+import { globalRestRange, NO_BANK, uploadGlobalRows } from "./water-mesh-rest-data";
 import type { RestBuffers, Surface } from "./water-mesh-surface";
 
 /**
@@ -130,7 +130,9 @@ export function blendRange(inputs: BlendInputs, s: Surface, b: RestBuffers, firs
         if (slot === 0) data[d + 3] += p.colorWeight[a]!;
         else if (slot > 0) colors[c + slot - 1] += p.colorWeight[a]!;
       }
-      rest[r] = Math.max(-1e4, Math.min(1e4, sample.union)); rest[r + 1] = sample.depth;
+      // No bank in reach is the bank distance of the vertices beyond every neighbour: a step between the two would run
+      // steeply enough for a multisampled pixel at a triangle's edge, read outside it, to come out below zero and be cut.
+      rest[r] = Math.max(-NO_BANK, Math.min(NO_BANK, sample.union)); rest[r + 1] = sample.depth;
       rest[r + 2] = sample.flowX; rest[r + 3] = sample.flowY; rest[r + 4] = sample.flowZ; rest[r + 5] = sample.restHeight;
     } else {
       // No water of this body here: outside the union and owned by nobody, so the fragment discards.

@@ -9,7 +9,7 @@ import { UNITS_PER_METRE, waterFootprint } from "@haptic/core";
 import { L_CX, L_CZ, type RestBuffers, type Surface } from "./water-mesh-surface";
 
 /** Bank distance (10 km) of a vertex with no bank, and the cap of every other. */
-const NO_BANK = 10000 * UNITS_PER_METRE;
+export const NO_BANK = 10000 * UNITS_PER_METRE;
 
 const normalMatrix = new Matrix();
 const point = new Vector3(), baseNormal = new Vector3(), localNormal = new Vector3(), flowVector = new Vector3(), edge = new Vector3();
