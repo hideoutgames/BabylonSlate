@@ -110,6 +110,25 @@ function installFrameLog(longMs: number): void {
   requestAnimationFrame(tick);
 }
 
+/**
+ * Keeps how long the game worker takes for each message it gets, a frame's ticks included, and when it ended. A worker's
+ * handler runs between a capturing listener and one added after it.
+ */
+function installTickLog(): void {
+  const scope = globalThis as unknown as { __tickLog?: { count: number; log: Float64Array } };
+  if (scope.__tickLog) return;
+  const kept = (scope.__tickLog = { count: 0, log: new Float64Array(400_000) });
+  let from = 0;
+  addEventListener("message", () => { from = performance.now(); }, { capture: true });
+  addEventListener("message", () => {
+    const now = performance.now();
+    // Short messages are no frame.
+    if (now - from < 0.5 || kept.count + 2 > kept.log.length) return;
+    kept.log[kept.count++] = performance.timeOrigin + now;
+    kept.log[kept.count++] = now - from;
+  });
+}
+
 /** Counts every message a worker sends the page, by kind, with the bytes of the buffers it carries. */
 function installMessageLedger(): void {
   const received: Record<string, { count: number; bytes: number }> = {};
@@ -307,7 +326,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   const adapter = await graphicsAdapter(page);
 
   const executable = playwright[browserName].executablePath();
-  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; collections: Record<string, PageReading["collections"]>; stretches: Array<Record<"before" | "after", { countedMb: number | null; footprintMb: number | null }> & { atMs: number }>; frames: { sincePageLoad: number; long: Array<[atMs: number, ms: number]> } | null; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
+  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; collections: Record<string, PageReading["collections"]>; stretches: Array<Record<"before" | "after", { countedMb: number | null; footprintMb: number | null }> & { atMs: number }>; frames: { sincePageLoad: number; long: Array<[atMs: number, ms: number]> } | null; ticks: Array<[atMs: number, ms: number]> | null; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
   const report = () => ({
     qualification: "Local observation of long Plays on this machine; compare runs of the same browser and build only. Heaps are read after a forced collection.",
     label: process.env.HAPTIC_PERF_LABEL ?? null,
@@ -329,7 +348,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
 
   /** One Play of the open scene, read every `everyMs` for `playMs`, and once more after Stop. */
   const measure = async (zone: string, playMs: number, everyMs: number, commands = COMMANDS) => {
-    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, collections: {}, stretches: [], frames: null, afterStop: null };
+    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, collections: {}, stretches: [], frames: null, ticks: null, afterStop: null };
     plays.push(play);
     mark("playClicked");
     await clickPlayAndWaitForOverlay(page);
@@ -341,6 +360,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     await page.waitForTimeout(WARMUP_MS);
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.first.heapsnapshot`);
     const listened = heap as WebKitHeap | null;
+    if (listened) for (const worker of page.workers()) await worker.evaluate(installTickLog);
     if (listened) {
       await listened.watchWorkers();
       mark("measured");
@@ -381,6 +401,17 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       for (let at = 0; at < count; at += 2) list.push([Math.round(long[at]! - from), Math.round(long[at + 1]! * 10) / 10]);
       return { sincePageLoad: frames, long: list };
     }, heapStartedAt);
+    if (heapStartedAt)
+      for (const worker of page.workers()) {
+        const ticks = await worker.evaluate((from) => {
+          const kept = (globalThis as unknown as { __tickLog?: { count: number; log: Float64Array } }).__tickLog;
+          const list: Array<[atMs: number, ms: number]> = [];
+          for (let at = 0; kept && at < kept.count; at += 2) list.push([Math.round(kept.log[at]! - from), Math.round(kept.log[at + 1]! * 100) / 100]);
+          return list;
+        }, heapStartedAt);
+        // The game's is the one that ran frames.
+        if (ticks.length > (play.ticks?.length ?? 0)) play.ticks = ticks;
+      }
     if (accounting) await command(page, "allocations off");
     if (listened && play.webkit) {
       play.webkit.footprintBeforeCollection = webContentMemory(executable)[0]?.footprintMb ?? null;

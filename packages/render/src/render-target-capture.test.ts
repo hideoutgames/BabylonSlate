@@ -40,6 +40,7 @@ import { acquireAuthoredMaterialVariant } from "./material-compiler";
 import { disposeMeshLatticeDeformer, setMeshLatticeDeformer } from "./lattice-deformer";
 import { applyEditorMaterialFreeze } from "./scene-perf";
 import { setSceneHonoursUpdateRates } from "./update-rate-gate";
+import { tableDrops } from "@haptic/test-kit";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
@@ -1151,6 +1152,29 @@ describe("an every-frame capture draws only while something shows its output", (
     frame();
     expect(state.consumers.has(second)).toBe(false);
     expect(state.consumers.get(screen)).toEqual(["target"]);
+  });
+
+  it("empties no Map or Set to find what shows each output", () => {
+    const { captures, frame } = shown();
+    frame();
+    const find = () => (captures as unknown as { findShown(): void }).findShown();
+    expect(tableDrops("render-target-capture.ts", () => { find(); find(); }).clears).toBe(0);
+    expect(captures.diagnostics()[0]).toMatchObject({ shownBy: "view" });
+  });
+
+  it("empties no Map or Set to find the actors' roots again after one came", () => {
+    const { captures, root } = shown();
+    captures.registerActor("a", () => root);
+    const roots = captures as unknown as { rootOwners: { get(mesh: unknown): string | undefined; size: number }; refreshRoots(): boolean };
+    roots.refreshRoots();
+    const drops = tableDrops("render-target-capture.ts", () => {
+      for (let index = 0; index < 3; index++) {
+        captures.registerActor(`b${index}`, () => null);
+        expect(roots.refreshRoots()).toBe(true);
+      }
+    });
+    expect(drops.clears).toBe(0);
+    expect([roots.rootOwners.get(root), roots.rootOwners.size]).toEqual(["a", 1]);
   });
 
   it("still draws a manual capture when asked, whatever shows it", () => {

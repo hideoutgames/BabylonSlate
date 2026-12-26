@@ -31,6 +31,7 @@
     "@haptic/scripting": "workspace:*"
   },
   "devDependencies": {
+    "@haptic/test-kit": "workspace:*",
     "@haptic/scripting-nodes": "workspace:*",
     "fast-check": "^5.0.1",
     "typescript": "~6.0.3",

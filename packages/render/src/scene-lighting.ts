@@ -1,3 +1,4 @@
+import { FrameSet } from "@haptic/core";
 import "./texture-quality";
 import { lightsInCreationOrder, syncForwardLightPolicy } from "./light-policy";
 import { sceneRenderingSettings } from "./render-settings";
@@ -7,6 +8,7 @@ import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import { HAPTIC_LIGHT_MAXIMUM, hapticLightLimits, selectHapticLights, writeHapticLights } from "./haptic-lights";
 import { installLightFreeMeshes, isLightFreeMesh } from "./light-free-meshes";
+import { NodeTable } from "./node-table";
 
 type SceneLighting = { sync: () => void; invalidate: () => void; limits: () => string[]; settledLightless: () => boolean };
 
@@ -54,8 +56,8 @@ function installSceneLighting(scene: Scene): SceneLighting {
   let sceneLightsEnabled = scene.lightsEnabled;
   let sceneShadowsEnabled = scene.shadowsEnabled;
   // The enabled lights, in any order: the block reads them as data, so their order changes no receiver.
-  let enabledLights = new Set<Light>();
-  let nextEnabled = new Set<Light>();
+  let enabledLights = new FrameSet<Light>(new NodeTable<number>());
+  let nextEnabled = new FrameSet<Light>(new NodeTable<number>());
   let admission: ReturnType<typeof syncForwardLightPolicy> = {
     requested: 0,
     admitted: 0,

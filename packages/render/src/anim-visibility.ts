@@ -1,3 +1,4 @@
+import { FrameSet, slotPlaces } from "@haptic/core";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage } from "@haptic/bridge";
@@ -68,7 +69,7 @@ function actorSphere(root: AbstractMesh): ActorSphere | null {
  */
 export class AnimVisibilityGate {
   /** Slots whose latest state (the binding's pending one) is not posed yet: arrived since the last flush, or unseen. */
-  private readonly waiting = new Set<number>();
+  private readonly waiting = new FrameSet<number>(slotPlaces());
   /** Slots currently running in `whenVisible` mode, checked during `flush()` to report visibility transitions back to the worker. */
   private readonly trackedWhenVisible = new Set<number>();
   private lastVisibilityMask = new Uint32Array(0);

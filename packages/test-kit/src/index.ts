@@ -15,3 +15,4 @@ export {
   type DeterministicScenarioOptions,
   type DeterministicScenarioResult,
 } from "./harness";
+export { tableDrops } from "./table-drops";

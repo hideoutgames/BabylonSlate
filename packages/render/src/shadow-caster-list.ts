@@ -1,3 +1,4 @@
+import { FrameSet } from "@haptic/core";
 import type { Plane } from "@babylonjs/core/Maths/math.plane";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -5,6 +6,7 @@ import { noteRenderChange } from "./render-change-journal";
 import { hasDeformingShadowBounds } from "./shadow-mesh-policy";
 import type { RetainedCasterState } from "./shadow-retained-casters";
 import { pointBounds, worldBounds } from "./world-bounds";
+import { NodeTable } from "./node-table";
 
 const distanceCulled = new WeakSet<AbstractMesh>();
 
@@ -81,7 +83,7 @@ export class ShadowCasterList {
    * without a shadow map never runs (a Scene Layer's), so a removed caster leaves it too: it would hold every caster the
    * Scene ever had.
    */
-  private readonly added = new Set<AbstractMesh>();
+  private readonly added = new FrameSet<AbstractMesh>(new NodeTable<number>());
   private readonly scratch = new Float64Array(6);
   /** While `prepare` reads the changed casters: its `walked`, and how many it read. */
   private changedWalked: ((mesh: AbstractMesh) => WalkedCaster | undefined) | undefined;
@@ -205,8 +207,7 @@ export class ShadowCasterList {
       }
       changes!.noteStale("casterBoxes", stale);
     }
-    // Clearing a Set makes it a new table: an empty one is left as it is.
-    if (this.added.size) this.added.clear();
+    this.added.clear();
     if (changes) this.cursor = changes.changeCursor();
     this.kept = !!changes;
     this.prepared = true;
