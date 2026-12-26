@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { createFeatureTestProject, openFeatureTestScene, waitForTextureEncodes, type FeatureTestSceneName } from "./feature-test-project";
+import { createFeatureTestProject, openFeatureTestScene, seedEngineSettings, waitForTextureEncodes, type FeatureTestSceneName } from "./feature-test-project";
 import { replayFrames } from "./gl-frame-replay";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 
@@ -142,21 +142,27 @@ async function serialProbe(page: Page) {
   return { ...(await rendering(page))!.gpuProbe!.serial, ...strays };
 }
 
+test.use({
+  screenshot: "only-on-failure", actionTimeout: 60_000,
+  viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2,
+  userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+});
+
 test.describe("GPU work over the first seconds of Play", () => {
   test.skip(!OUT, "Set HAPTIC_GPU_STEPS_OUT to the absolute path of the report to write.");
-  test.use({
-    viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2,
-    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
-  });
   test("records what each frame gives the GPU", async ({ page }) => {
     test.setTimeout(3_600_000);
     await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 5 }));
     const report: Record<string, unknown> = {};
     const save = () => writeFileSync(OUT!, JSON.stringify(report, null, 1));
+    const note = (text: string) => console.log(`[gpu steps] ${text}`);
+    await seedEngineSettings(page);
     await createFeatureTestProject(page);
+    note("project created");
     await waitForTextureEncodes(page);
     await openFeatureTestScene(page, SCENE);
     for (const run of RUNS) {
+      note(`playing ${run.label}`);
       await clickPlayAndWaitForOverlay(page);
       await waitForPlayLoaded(page, 300_000);
       const started = Date.now(), at = () => (Date.now() - started) / 1000;
