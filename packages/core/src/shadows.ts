@@ -84,7 +84,7 @@ export const SHADOW_PROFILES = {
     distance: 80 * UNITS_PER_METRE,
     mapSize: 2048,
     cascades: 3,
-    filterQuality: "low",
+    filterQuality: "medium",
     localMapSize: 512,
     maxLocalLights: 1,
   },
