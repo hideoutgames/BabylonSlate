@@ -19,6 +19,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -29,13 +30,13 @@ import {
   type PixelArtSettings, type RenderMode,
 } from "@haptic/core";
 import {
-  acquireMaterialTexture, applyAuthoredLightProperties, MaterialLibrary, materialTextureSampling, redrawMirrorReflections, RenderTargetCaptures,
+  acquireMaterialTexture, applyAlbedoTexture, applyAuthoredLightProperties, MaterialLibrary, materialTextureSampling, redrawMirrorReflections, RenderTargetCaptures,
   resourceCacheForEngine, setSceneRenderSettings, SharedOutlineOwner, type PixelArtResolveMode,
 } from "@haptic/render";
 import {
-  createMirrorSurfaceMesh, describeShortfalls, generateModelLods, LEVEL_TEXELS_A_FRAME, mirrorDiagnostics, peekAutoLodLevel, pixelArtTextureLevelStats,
-  provideTemplateLods, sceneRenderTargetShortfalls, setPixelArtResolveTuning, setPixelArtTextures, setPixelArtTextureFilter, setUnlitMaterial,
-  type PixelArtResolveTuning,
+  createMirrorSurfaceMesh, describeShortfalls, generateModelLods, LEVEL_TEXELS_A_FRAME, mirrorDiagnostics, ownedVisualTexturePreparation, peekAutoLodLevel, pixelArtTextureLevelStats,
+  provideTemplateLods, sceneRenderTargetShortfalls, setPixelArtLevelFilter, setPixelArtResolveTuning, setPixelArtTextures, setPixelArtTextureFilter,
+  setUnlitMaterial, type PixelArtLevelFilter, type PixelArtResolveTuning,
 } from "@haptic/render/editor-proofs";
 import { limitManagedRenderBytes, managedRenderReservations } from "@haptic/render/managed-render-resources";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
@@ -354,6 +355,8 @@ export interface PixelArtShimmerRequest {
   frames: number;
   /** Other constants for the resolve than the shipped ones, to compare. */
   tuning?: Partial<PixelArtResolveTuning>;
+  /** One way to read mip levels for every texture instead of each texture's own, to compare. */
+  levels?: PixelArtLevelFilter;
   /** False leaves nearest-sampled textures without the mip levels the mode gives them. */
   mips?: boolean;
   /** Through an orthographic lens instead of the perspective one. */
@@ -369,6 +372,7 @@ export async function runPixelArtShimmer(request: PixelArtShimmerRequest) {
   const held = await stage(width, height, request.filter);
   try {
     setPixelArtResolveTuning(request.tuning ?? null);
+    setPixelArtLevelFilter(request.levels ?? null);
     if (request.orthographic) held.orthographic();
     held.look(request.look, { samples: request.samples, height: rows, mips: request.mips });
     const pixel = pixelArtGrid({ width, height }, rows, request.samples).pixel;
@@ -392,6 +396,7 @@ export async function runPixelArtShimmer(request: PixelArtShimmerRequest) {
     return { ...request, pixels, changesPerThousand: changes / pixelFrames * 1000, flickersPerThousand: flickers / pixelFrames * 1000 };
   } finally {
     setPixelArtResolveTuning(null);
+    setPixelArtLevelFilter(null);
     await held.dispose();
   }
 }
@@ -407,10 +412,11 @@ export async function runPixelArtShimmer(request: PixelArtShimmerRequest) {
  * frame is that picture. `pictureMean` and `plainMean` are the mean color of the settled picture and of the same view
  * without Pixel Art (0 to 255 a channel): the picture is that view's colors, on the whole.
  */
-export async function runPixelArtColors(request: { samples: number; filter: "nearest" | "linear"; orthographic?: boolean }) {
+export async function runPixelArtColors(request: { samples: number; filter: "nearest" | "linear"; orthographic?: boolean; levels?: PixelArtLevelFilter }) {
   const width = 640, height = 360, rows = 90;
   const held = await stage(width, height, request.filter);
   try {
+    setPixelArtLevelFilter(request.levels ?? null);
     if (request.orthographic) held.orthographic();
     const { pixel } = pixelArtGrid({ width, height }, rows, request.samples);
     const picture = async () => gamePixels(await held.frame(), width, height, pixel);
@@ -469,6 +475,7 @@ export async function runPixelArtColors(request: { samples: number; filter: "nea
       changedByMemory: afterCut.reduce((sum, _value, index) => index % 3 === 0 && differs(afterCut, last, index, 2) ? sum + 1 : sum, 0),
     };
   } finally {
+    setPixelArtLevelFilter(null);
     await held.dispose();
   }
 }
@@ -599,12 +606,14 @@ export async function runPixelArtPlacement(request: { orthographic?: boolean } =
  * Cut-out textures at two distances: the share of the view the cut-out cards cover, without Pixel Art (`plain`), as
  * Pixel Art draws them (`picture`), and as it would with the mip levels a plain mean gives (`fromOneSample`: none, one
  * sample a game pixel, which is what a texture without levels shows). A cut-out whose levels were plain means is
- * clipped whole from a distance, and its share falls to nothing.
+ * clipped whole from a distance, and its share falls to nothing. `distances` measures as many more, the camera that far
+ * from the first card (centimetres), without `fromOneSample`.
  */
-export async function runPixelArtCutouts() {
+export async function runPixelArtCutouts(request: { levels?: PixelArtLevelFilter; distances?: readonly number[] } = {}) {
   const width = 640, height = 360, rows = 90;
   const held = await stage(width, height, "nearest");
   try {
+    setPixelArtLevelFilter(request.levels ?? null);
     for (const mesh of held.scene.meshes) mesh.setEnabled(mesh.name.startsWith("card "));
     held.scene.clearColor = new Color4(1, 0, 1, 1);
     const share = async () => {
@@ -624,8 +633,57 @@ export async function runPixelArtCutouts() {
       held.look("final", { samples: 4, height: rows });
       return { plain, fromOneSample, picture: await share() };
     };
-    return { near: await measure(NEAR.position), far: await measure(new Vector3(0, 170, -2600)) };
+    const near = await measure(NEAR.position), far = await measure(new Vector3(0, 170, -2600));
+    const sweep = [];
+    for (const distance of request.distances ?? []) {
+      const { plain, picture } = await measure(new Vector3(0, 170, 500 - distance));
+      sweep.push({ distance, plain, picture });
+    }
+    return { near, far, sweep };
   } finally {
+    setPixelArtLevelFilter(null);
+    await held.dispose();
+  }
+}
+
+/**
+ * Which mip levels the picture shows: how many game pixels of it differ from the same picture with every texture's
+ * levels snapped (`snap`) and blended (`blend`), of the scene without its cut-out cards (`opaque`), of the cards alone
+ * (`cutouts`), and of the ground beside a Sprite of the same image (`shared`) and once that Sprite is gone (`alone`). Drawn without the resolve's memory, so no picture depends on the one before it.
+ */
+export async function runPixelArtLevelRule() {
+  const width = 640, height = 360, rows = 90;
+  const held = await stage(width, height, "nearest");
+  try {
+    held.look("voteOnly", { samples: 4, height: rows });
+    const { pixel } = pixelArtGrid({ width, height }, rows, 4);
+    const picture = async (levels: PixelArtLevelFilter | null) => {
+      setPixelArtLevelFilter(levels);
+      for (let frame = 0; frame < 3; frame++) await held.draw();
+      return gamePixels(await held.frame(), width, height, pixel);
+    };
+    const measure = async (shown: (mesh: AbstractMesh) => boolean) => {
+      for (const mesh of held.scene.meshes) mesh.setEnabled(shown(mesh));
+      const own = await picture(null), snapped = await picture("snap"), blended = await picture("blend");
+      const count = (other: Uint8Array) => {
+        let different = 0;
+        for (let at = 0; at < own.length; at += 3) if (differs(own, other, at, 0)) different++;
+        return different;
+      };
+      return { pixels: own.length / 3, snap: count(snapped), blend: count(blended) };
+    };
+    const card = (mesh: AbstractMesh) => mesh.name.startsWith("card ");
+    const opaque = await measure((mesh) => !card(mesh)), cutouts = await measure(card);
+    const sprite = MeshBuilder.CreatePlane("sprite", { size: 200 }, held.scene);
+    sprite.position.set(-100, 100, 300);
+    applyAlbedoTexture(sprite, held.scene, "ground", { resourceCache: resourceCacheForEngine(held.engine), textureBytes: await textures() });
+    await ownedVisualTexturePreparation(sprite);
+    const shared = await measure((mesh) => mesh === sprite || mesh.name === "ground");
+    sprite.dispose();
+    const alone = await measure((mesh) => mesh.name === "ground");
+    return { opaque, cutouts, shared, alone };
+  } finally {
+    setPixelArtLevelFilter(null);
     await held.dispose();
   }
 }
@@ -635,9 +693,10 @@ export async function runPixelArtCutouts() {
  * frame takes with the GPU's work finished inside it (`gl.finish`), on and off and with outlines, at one output size.
  * Milliseconds mean the device they were measured on, which software rendering is not.
  */
-export async function runPixelArtCost(request: { width: number; height: number; rows: number; samples: number; frames: number }) {
+export async function runPixelArtCost(request: { width: number; height: number; rows: number; samples: number; frames: number; levels?: PixelArtLevelFilter }) {
   const held = await stage(request.width, request.height, "nearest");
   try {
+    setPixelArtLevelFilter(request.levels ?? null);
     const gl = (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl;
     const measure = async (look: PixelArtProofLook, outlines: boolean) => {
       held.look(look, { samples: request.samples, height: request.rows, pixelArt: { outlinesEnabled: outlines } });
@@ -669,6 +728,7 @@ export async function runPixelArtCost(request: { width: number; height: number; 
     const grid = pixelArtGrid({ width: request.width, height: request.height }, request.rows, request.samples, { width: request.width, height: request.height });
     return { ...request, grid, renderer: gl.getParameter(gl.RENDERER) as string, off, on, outlined };
   } finally {
+    setPixelArtLevelFilter(null);
     await held.dispose();
   }
 }
@@ -676,10 +736,11 @@ export async function runPixelArtCost(request: { width: number; height: number; 
 /** One view as a PNG data URL: near or far, without the mode, with one sample a game pixel, final, or final with outlines. */
 export async function runPixelArtPicture(request: {
   view: "near" | "far"; look: "off" | "oneSample" | "final" | "outlined"; width: number; height: number; rows: number;
-  samples?: number; mode?: RenderMode; filter?: "nearest" | "linear"; mips?: boolean; orthographic?: boolean;
+  samples?: number; mode?: RenderMode; filter?: "nearest" | "linear"; mips?: boolean; orthographic?: boolean; levels?: PixelArtLevelFilter;
 }): Promise<string> {
   const held = await stage(request.width, request.height, request.filter ?? "nearest");
   try {
+    setPixelArtLevelFilter(request.levels ?? null);
     if (request.orthographic) held.orthographic();
     const view = request.view === "near" ? NEAR : FAR;
     held.camera.position.copyFrom(view.position);
@@ -691,6 +752,7 @@ export async function runPixelArtPicture(request: {
     for (let frame = 0; frame < 8; frame++) await held.frame();
     return held.canvas.toDataURL("image/png");
   } finally {
+    setPixelArtLevelFilter(null);
     await held.dispose();
   }
 }
@@ -771,9 +833,10 @@ export async function runPixelArtOutlineEdges(request: { orthographic?: boolean;
  * `longestFrameMs` the longest of them, drawing included. Then every texture is checked: each level can be attached
  * and read, the second holds the texture's color, and the context raised no error.
  */
-export async function runPixelArtTextureLevels(request: { size: number; count: number }) {
+export async function runPixelArtTextureLevels(request: { size: number; count: number; levels?: PixelArtLevelFilter }) {
   const held = await stage(320, 180, "nearest");
   try {
+    setPixelArtLevelFilter(request.levels ?? null);
     const gl = (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl;
     // The scene's own textures take their levels first, and keep them: what is counted below is the new textures'.
     held.look("final");
@@ -842,14 +905,25 @@ export async function runPixelArtTextureLevels(request: { size: number; count: n
       // has its levels and still holds the plain filter.
       return { complete, second, levels: internal.useMipMaps, plain: lease.resource.samplingMode === Texture.NEAREST_SAMPLINGMODE };
     });
+    // And with the picture's filter set, what each texture's own sampler state says (its GL minification filter).
+    setPixelArtTextureFilter(held.engine, true);
+    const minFilters = [...new Set(leases.map((lease) => {
+      const bound = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+      gl.bindTexture(gl.TEXTURE_2D, lease.resource.getInternalTexture()!._hardwareTexture!.underlyingResource as WebGLTexture);
+      const filter = gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER) as number;
+      gl.bindTexture(gl.TEXTURE_2D, bound);
+      return filter === gl.NEAREST_MIPMAP_NEAREST ? "snap" : filter === gl.NEAREST_MIPMAP_LINEAR ? "blend" : `other ${filter}`;
+    }))];
+    setPixelArtTextureFilter(held.engine, false);
     setPixelArtTextures(held.engine, held.scene, false);
     for (const lease of leases) lease.release();
     return {
       ...request, renderer: gl.getParameter(gl.RENDERER) as string, ration: LEVEL_TEXELS_A_FRAME, levels: levels - 1,
       switchMs, frames: frames.length, longestFrameMs: Math.max(0, ...frames), plainFrameMs,
-      given: after.textures - before.textures, givingMs: after.ms - before.ms, glError: glError || gl.getError(), checks,
+      given: after.textures - before.textures, givingMs: after.ms - before.ms, glError: glError || gl.getError(), minFilters, checks,
     };
   } finally {
+    setPixelArtLevelFilter(null);
     await held.dispose();
   }
 }
@@ -1100,7 +1174,7 @@ export async function runPixelArtFilterSwitch(request: { count: number; pairs: n
     const before = pixelArtTextureLevelStats(held.engine).filterSwitches;
     for (let frame = 0; frame < 30; frame++) { await held.draw(); await pause(); }
     const stillSwitches = pixelArtTextureLevelStats(held.engine).filterSwitches - before;
-    const picture = leases.every((lease) => lease.resource.samplingMode === Texture.NEAREST_NEAREST_MIPNEAREST);
+    const picture = leases.every((lease) => lease.resource.samplingMode === Texture.NEAREST_NEAREST_MIPLINEAR);
     const time = () => {
       const start = performance.now();
       for (let pair = 0; pair < request.pairs; pair++) {
@@ -1132,8 +1206,9 @@ let loop: { stop(): Promise<void> } | null = null;
  * (`rows` 0: without the mode) and outlines or not, and names its Scene as the one a measurement reads
  * (`__hapticPlayTest.measuredScene`). `stopPixelArtLoop` ends it.
  */
-export async function startPixelArtLoop(request: { width: number; height: number; rows: number; samples: number; outlines: boolean }) {
+export async function startPixelArtLoop(request: { width: number; height: number; rows: number; samples: number; outlines: boolean; levels?: PixelArtLevelFilter }) {
   await stopPixelArtLoop();
+  setPixelArtLevelFilter(request.levels ?? null);
   const held = await stage(request.width, request.height, "nearest");
   // On the screen at the page's size, whatever its backbuffer's.
   held.canvas.style.width = "640px";
@@ -1171,18 +1246,22 @@ export async function stopPixelArtLoop(): Promise<void> {
   const running = loop;
   loop = null;
   await running?.stop();
+  setPixelArtLevelFilter(null);
 }
 
-/** The same view drawn side by side with different constants for the resolve, one labelled picture a frame. */
-let film: { views: Array<{ held: Stage; label: string; tuning: Partial<PixelArtResolveTuning> }>; sheet: HTMLCanvasElement; motion: string } | null = null;
+/** One side of a film: its label, the resolve's constants it changes, and the one way every texture reads its mip levels where not its own. */
+export interface PixelArtFilmVersion { label: string; tuning: Partial<PixelArtResolveTuning>; levels?: PixelArtLevelFilter }
+
+/** The same view drawn side by side in different versions, one labelled picture a frame. */
+let film: { views: Array<{ held: Stage } & PixelArtFilmVersion>; sheet: HTMLCanvasElement; motion: string } | null = null;
 const FILM_LABEL = 40;
 
 /**
- * Starts a film: one view of `width` by `height` for each of `versions` (a label and the resolve's constants it
- * changes), Pixel Art `rows` tall, with thin rods and wires about half a game pixel wide among the scene.
+ * Starts a film: one view of `width` by `height` for each of `versions`, Pixel Art `rows` tall, with thin rods
+ * and wires about half a game pixel wide among the scene.
  */
 export async function startPixelArtFilm(request: {
-  width: number; height: number; rows: number; samples: number; versions: Array<{ label: string; tuning: Partial<PixelArtResolveTuning> }>;
+  width: number; height: number; rows: number; samples: number; versions: PixelArtFilmVersion[];
 }) {
   await stopPixelArtFilm();
   const views = [];
@@ -1227,6 +1306,7 @@ export async function pixelArtFilmFrame(motion: PixelArtProofMotion, step: numbe
     for (const [index, view] of film.views.entries()) {
       pose(view.held.camera);
       setPixelArtResolveTuning(view.tuning);
+      setPixelArtLevelFilter(view.levels ?? null);
       for (let frame = 0; frame < settle; frame++) await view.held.draw();
       const width = view.held.canvas.width;
       context.fillStyle = "#101014";
@@ -1239,6 +1319,7 @@ export async function pixelArtFilmFrame(motion: PixelArtProofMotion, step: numbe
     }
   } finally {
     setPixelArtResolveTuning(null);
+    setPixelArtLevelFilter(null);
   }
   return film.sheet.toDataURL("image/png");
 }

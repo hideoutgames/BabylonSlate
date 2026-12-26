@@ -13,7 +13,9 @@ import { SOFTWARE_GL_ARGS } from "./software-gl";
  *     --config playwright.perf.config.ts --project perf-gpu
  * `HAPTIC_PIXEL_ART_REPORT` names a folder the report test writes its pictures and numbers into; without it that test
  * is skipped. `HAPTIC_PIXEL_ART_FILM` names a folder the film test writes the frames of its camera moves into, one PNG
- * a frame, each version of the resolve side by side; without it that test is skipped.
+ * a frame, two versions side by side (every mip level snapped and the shipped picture, or with `HAPTIC_PIXEL_ART_FILM_COMPARE=memory`
+ * the resolve's memory as shipped and held twice as long); without it that test is skipped. `HAPTIC_PIXEL_ART_LEVELS`
+ * names a folder for the pictures and numbers of every mip level snapped against the shipped picture.
  */
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI) test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
@@ -296,7 +298,10 @@ test("a still view with nothing else to draw changes no texture filter, and the 
 test("cut-out textures keep their shapes from a distance", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const errors = await open(page);
-  const result = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtCutouts());
+  const [result, snapped] = await page.evaluate(async () => {
+    const { runPixelArtCutouts } = (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof;
+    return [await runPixelArtCutouts(), await runPixelArtCutouts({ levels: "snap" })];
+  });
   await testInfo.attach("pixel-art-cutouts", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
   expect(errors).toEqual([]);
   // As much of the view as without Pixel Art, give or take a game pixel around each shape (measured: 1.3 times near,
@@ -307,6 +312,28 @@ test("cut-out textures keep their shapes from a distance", async ({ page }, test
     expect(view.picture).toBeGreaterThan(view.plain * 0.6);
     expect(view.picture).toBeLessThan(view.plain * most);
   }
+  // A cut-out reads one level at a time: a mix of two levels' alpha against the cutoff would thin the near ones.
+  expect(result).toEqual(snapped);
+});
+
+test("the picture blends the mip levels of opaque textures and steps those of cut-outs", async ({ page }, testInfo) => {
+  test.setTimeout(300_000);
+  const errors = await open(page);
+  const result = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtLevelRule());
+  await testInfo.attach("pixel-art-level-rule", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
+  console.log(`pixel art, level rule: ${JSON.stringify(result)}`);
+  expect(errors).toEqual([]);
+  // Not a pixel of the ground and the wall differs from a picture that blends every texture, nor one of the cards from
+  // one that snaps every texture; and either is another picture than the other way of reading them gives.
+  expect(result.opaque.blend).toBe(0);
+  expect(result.opaque.snap).toBeGreaterThan(result.opaque.pixels * 0.02);
+  expect(result.cutouts.snap).toBe(0);
+  expect(result.cutouts.blend).toBeGreaterThan(20);
+  // A Sprite cuts its image's alpha as well, so the ground that shares the image steps while the Sprite lives.
+  expect(result.shared.snap).toBe(0);
+  expect(result.shared.blend).toBeGreaterThan(result.shared.pixels * 0.02);
+  expect(result.alone.blend).toBe(0);
+  expect(result.alone.snap).toBeGreaterThan(result.alone.pixels * 0.02);
 });
 
 test("off draws the frame it drew before: no Pixel Art task, target or shader", async ({ page }, testInfo) => {
@@ -432,7 +459,56 @@ test("writes its pictures and numbers", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("writes the frames of a film of its camera moves, each version of the resolve side by side", async ({ page }) => {
+test("writes the pictures and numbers of every mip level snapped against the shipped picture", async ({ page }) => {
+  const folder = process.env.HAPTIC_PIXEL_ART_LEVELS;
+  test.skip(!folder, "Set HAPTIC_PIXEL_ART_LEVELS to an absolute folder.");
+  test.setTimeout(1_800_000);
+  const errors = await open(page);
+  mkdirSync(folder!, { recursive: true });
+  const native = process.env.HAPTIC_RENDER_NATIVE_GPU === "1";
+  const VERSIONS = [["snap", "snap"], ["shipped", undefined]] as const;
+  for (const [name, levels] of VERSIONS) for (const view of ["near", "far"] as const) {
+    const url = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtPicture(request),
+      { view, look: "final" as const, width: 1280, height: 720, rows: 180, levels });
+    writeFileSync(path.join(folder!, `${view}-${name}.png`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+  }
+  const shimmers = [], costs = [], cutouts = [], colors = [], textureLevels = [];
+  for (const orthographic of [false, true]) for (const samples of orthographic ? [4] : [2, 3, 4]) for (const motion of MOTIONS) for (const [, levels] of VERSIONS) {
+    if (orthographic && motion === "dolly") continue;
+    shimmers.push(await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtShimmer(request),
+      { look: "final" as const, motion, samples, filter: "nearest" as const, frames: 64, orthographic, levels }));
+  }
+  // In turns, so that a machine that slows down or speeds up meanwhile does so for both.
+  for (const size of [{ width: 1920, height: 1080, rows: 240 }, { width: 1280, height: 720, rows: 180 }]) for (const samples of [2, 3, 4])
+    for (let round = 0; round < (native ? 4 : 1); round++) for (const [, levels] of round % 2 ? [...VERSIONS].reverse() : VERSIONS) {
+      costs.push({ round, ...await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtCost(request),
+        { ...size, samples, frames: native ? 90 : 4, levels }) });
+    }
+  for (const [version, levels] of VERSIONS) {
+    cutouts.push({ version, ...await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtCutouts(request),
+      { levels, distances: Array.from({ length: 41 }, (_, index) => Math.round(200 * 2 ** (index / 8))) }) });
+    for (const orthographic of [false, true]) colors.push(await page.evaluate((request) =>
+      (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtColors(request), { samples: 4, filter: "nearest" as const, orthographic, levels }));
+    for (const request of [{ size: 256, count: 20 }, { size: 1024, count: 4 }]) textureLevels.push({ version, ...await page.evaluate((sent) =>
+      (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtTextureLevels(sent), { ...request, levels }) });
+  }
+  // What the texture reads cost the GPU, by replaying the frames, where the world draws the most samples: at 4K.
+  const replays = [];
+  if (native) for (const request of [{ rows: 540, samples: 4 }, { rows: 1080, samples: 2 }]) for (const round of [0, 1, 2]) for (const [, levels] of round % 2 ? [...VERSIONS].reverse() : VERSIONS) {
+    await page.evaluate((sent) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.startPixelArtLoop(sent),
+      { width: 3840, height: 2160, outlines: false, ...request, levels });
+    const { frameMs, fastestMs, slowestMs, issueMs, linearity, failing, targets } = await replayFrames(page, { rounds: 5, targets: true });
+    await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.stopPixelArtLoop());
+    replays.push({ ...request, levels, round, frameMs, fastestMs, slowestMs, issueMs, linearity, failing, targets });
+  }
+  writeFileSync(path.join(folder!, "numbers-shipped.json"), JSON.stringify({ native, shimmers, costs, cutouts, colors, textureLevels, replays }, null, 2));
+  expect(errors).toEqual([]);
+  // Each texture's own sampler state holds the version's filter in the picture, whole and without a GL error. No
+  // Masked Material samples these.
+  for (const result of textureLevels) expect({ filters: result.minFilters, glError: result.glError }).toEqual({ filters: [result.version === "snap" ? "snap" : "blend"], glError: 0 });
+});
+
+test("writes the frames of a film of its camera moves, two versions side by side", async ({ page }) => {
   const folder = process.env.HAPTIC_PIXEL_ART_FILM;
   test.skip(!folder, "Set HAPTIC_PIXEL_ART_FILM to an absolute folder.");
   test.setTimeout(3_600_000);
@@ -440,9 +516,12 @@ test("writes the frames of a film of its camera moves, each version of the resol
   const frames = Number(process.env.HAPTIC_PIXEL_ART_FILM_FRAMES ?? 600);
   const started = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.startPixelArtFilm(request), {
     width: 1280, height: 720, rows: 240, samples: 4,
-    versions: [
+    versions: process.env.HAPTIC_PIXEL_ART_FILM_COMPARE === "memory" ? [
       { label: "A: as built", tuning: {} },
       { label: "B: memory holds twice as long", tuning: { memorySurface: 0.3, memoryGroup: 0.4 } },
+    ] : [
+      { label: "A: every level snaps", tuning: {}, levels: "snap" as const },
+      { label: "B: shipped (cut-outs snap, the rest blends)", tuning: {} },
     ],
   });
   for (const motion of MOTIONS) {
