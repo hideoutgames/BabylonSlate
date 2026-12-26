@@ -18,8 +18,6 @@ import { settingOverrideRow, withoutOverride, type SettingControl } from "../lib
 import { settingReset } from "../lib/setting-reset";
 import { SettingsField } from "./settings-field";
 
-const ENVIRONMENT_LIGHTING_DEFAULTS = normalizeEnvironmentLightingSettings(undefined);
-
 const number = (key: keyof typeof ENVIRONMENT_LIGHTING_LIMITS, step: number) =>
   ({ kind: "number", limits: ENVIRONMENT_LIGHTING_LIMITS[key], step }) as const satisfies SettingControl;
 
@@ -59,14 +57,16 @@ export const ENVIRONMENT_LIGHTING_SEARCH_TEXT = [
 const shownFields = (settings: EnvironmentLightingSettings, cel: boolean) =>
   fields.filter(({ key }) => key === "enabled" || (settings.enabled && (key !== "celStrength" || cel)));
 
-/** The project's environment lighting (Project Settings → Rendering). */
+/** The project's environment lighting (Project Settings → Rendering); each Reset restores its field of `defaults`. */
 export function EnvironmentLightingFields({
   project,
+  defaults,
   onChange,
   hideTitle = false,
   cel = false,
 }: {
   project?: EnvironmentLightingSettings;
+  defaults: EnvironmentLightingSettings;
   onChange: (settings: EnvironmentLightingSettings) => void;
   hideTitle?: boolean;
   cel?: boolean;
@@ -83,7 +83,7 @@ export function EnvironmentLightingFields({
           const id = `project-environment-${key}`;
           return (
             <SettingsField key={key} name={label}
-              reset={settingReset<boolean | number>(settings[key], ENVIRONMENT_LIGHTING_DEFAULTS[key], (value) => patch(key, value))}>
+              reset={settingReset<boolean | number>(settings[key], defaults[key], (value) => patch(key, value))}>
               <LabelHint hint={hint}>
                 <FieldLabel htmlFor={id}>{label}</FieldLabel>
               </LabelHint>

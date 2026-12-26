@@ -229,9 +229,16 @@ export const NEW_3D_PROJECT_EFFECTS = {
   ...DEFAULT_RENDER_EFFECTS,
   colorPipeline: { mode: "sceneLinear" },
   toneMapping: "neutral",
+  contrast: 1.2,
   bloom: { enabled: true, threshold: 1, weight: 0.12, kernel: 96, scale: 0.25 },
   ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true, strength: 1.2 },
 } as const satisfies RenderEffectsSettings;
+
+/**
+ * A new 3D project's Environment Lighting: a little less sky light than the sky itself shows, so the shaded side of a
+ * thing stands out from its lit side and sunlit ground reads neutral instead of blue.
+ */
+export const NEW_3D_PROJECT_ENVIRONMENT_LIGHTING = normalizeEnvironmentLightingSettings({ intensity: 0.8 });
 
 export interface ProjectSettings {
   /** Player saves live outside project assets; Play uses an isolated namespace. */
@@ -1220,7 +1227,7 @@ export function createEmptyProject(
     ...(twoD ? { twoD } : {}),
     render: {
       ...NEW_PROJECT_RENDER_SETTINGS,
-      ...(options?.kind !== "2d" && !options?.pixelArt ? { effects: NEW_3D_PROJECT_EFFECTS } : {}),
+      ...(options?.kind !== "2d" && !options?.pixelArt ? { effects: NEW_3D_PROJECT_EFFECTS, environmentLighting: NEW_3D_PROJECT_ENVIRONMENT_LIGHTING } : {}),
       ...options?.render,
       customResolution: options?.render?.customResolution ?? true,
     },
@@ -1271,7 +1278,8 @@ function createDefaultCameraActor(viewportMode: ViewportMode, orthographicSize =
   return createActor(DEFAULT_SCENE_CAMERA_ACTOR_ID, "Camera", {
     transform: {
       position,
-      rotation: [0, 0, 0, 1],
+      // In 3D it looks where the editor's camera does, so Play opens on the view the editor opened on.
+      rotation: viewportMode === "2d" ? [0, 0, 0, 1] : lookAtRotation(position, [0, 0, 0]),
       scale: [1, 1, 1],
     },
     components: [

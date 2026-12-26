@@ -4,7 +4,7 @@ Post-processing changes the rendered image after the scene is drawn: color, glow
 
 ## Project effects
 
-Open **Project Settings > Rendering > Post-Processing**. New 3D projects start with **Ambient Occlusion** and a light **Bloom** on; every other effect starts off. 2D and Pixel Art Optimized projects start with every effect off.
+Open **Project Settings > Rendering > Post-Processing**. New 3D projects start with **Ambient Occlusion** and a light **Bloom** on, and a **Contrast** of 1.2; every other effect starts off. 2D and Pixel Art Optimized projects start with every effect off.
 
 | Effect | Settings | Description |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Fields you do not override keep following Project Settings, so later project cha
 | **Color Pipeline** | **Display Space** or **Scene Linear**. Scene Linear renders PBR in high dynamic range, then applies the settings below. CEL stays in display space. New 3D projects start in Scene Linear; 2D and Pixel Art Optimized projects start in Display Space, which keeps sprite colors exactly as drawn. |
 | **Tone Mapping** | **None**, **Standard**, **ACES** or **Neutral** (default). Scene Linear only. **Neutral** keeps colors and their saturation and only softens the brightest highlights; **ACES** is darker and shifts hues; **Standard** looks flatter. Switching to Scene Linear picks **Neutral** if Tone Mapping was **None**. |
 | **Exposure** | Brightness multiplier before tone mapping. Default 1. |
-| **Contrast** | Contrast curve strength. Default 1. |
+| **Contrast** | Contrast curve strength. 1 changes nothing. A new 3D project starts at 1.2, which sets lit and shaded sides further apart. |
 | **White Balance** | Corrects the color of the scene lighting, with **Temperature (K)** (6500 is neutral) and **Tint**. |
 
 Vignette and Color Grading apply in both pipelines.

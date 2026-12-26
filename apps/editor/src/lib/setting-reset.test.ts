@@ -6,8 +6,8 @@ import { engineSettingReset, projectKindDefaults, projectSettingDefaults, settin
 /** The settings of a project that differ from what its Resets restore. */
 function changedSettings(settings: ProjectSettings): string[] {
   const start = projectSettingDefaults();
-  const { effects, pixelPerfect } = projectKindDefaults(settings);
-  const defaults: ProjectSettings = { ...start, render: { ...start.render, effects }, twoD: { ...start.twoD, pixelPerfect } };
+  const { effects, environmentLighting, pixelPerfect } = projectKindDefaults(settings);
+  const defaults: ProjectSettings = { ...start, render: { ...start.render, effects, environmentLighting }, twoD: { ...start.twoD, pixelPerfect } };
   const changed: string[] = [];
   const compare = (value: unknown, expected: unknown, path: string) => {
     if (value && typeof value === "object" && !Array.isArray(value)) {

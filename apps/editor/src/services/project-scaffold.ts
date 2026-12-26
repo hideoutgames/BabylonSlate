@@ -155,7 +155,7 @@ export async function scaffoldKenneyMannequinEmpty(
   if (!registry) {
     throw new Error("Asset registry is not mounted.");
   }
-  const [{ applyKenneyMannequinEmptyScaffold, MANNEQUIN_CLASS_FILE, withStarterFloor }, { loadKenneyMannequinGlb }] = await Promise.all([
+  const [{ applyKenneyMannequinEmptyScaffold, MANNEQUIN_CLASS_FILE, withStarterCamera, withStarterFloor }, { loadKenneyMannequinGlb }] = await Promise.all([
     import("../lib/scaffold-empty-3d"),
     import("../lib/kenney-mannequin"),
   ]);
@@ -169,7 +169,7 @@ export async function scaffoldKenneyMannequinEmpty(
     mannequinBytes: await loadKenneyMannequinGlb(),
     modelImportScale: options.modelImportScale ?? (await createAppSettingsStore().load()).modelImportDefaultScale,
   });
-  await host.saveDocument("scene", MAIN_SCENE_FILE, options.floor ? withStarterFloor(next) : next);
+  await host.saveDocument("scene", MAIN_SCENE_FILE, options.floor ? withStarterCamera(withStarterFloor(next)) : next);
   if (await host.storage.exists(MAIN_CLASS_FILE)) {
     await host.storage.remove(MAIN_CLASS_FILE);
   }

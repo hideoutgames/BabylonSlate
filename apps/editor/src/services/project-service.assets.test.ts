@@ -1398,11 +1398,11 @@ describe("project documents as .hasset", () => {
     ]);
     expect(document.graphs).toEqual([MAIN_CLASS_FILE]);
 
-    // The scene places that Class at the origin, which the 2D camera faces, in sync with the Class.
+    // The scene places that Class in the 2D camera's view, below the Camera's model at its centre, in sync with the Class.
     const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
     expect(scene.viewportMode).toBe("2d");
     const robot = scene.actors.find((actor) => actor.classId === "main")!;
-    expect(robot.transform.position).toEqual([0, 0, 0]);
+    expect(robot.transform.position).toEqual([0, -100, 0]);
     expect(robot.components.map((component) => [component.classId, component.properties.assetGuid])).toEqual([
       ["SpriteComponent", sprite.header.guid],
     ]);

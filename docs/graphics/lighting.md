@@ -90,7 +90,7 @@ For **Texture**, import a prefiltered environment cube as a `.env` or `.dds` fil
 | Setting | Description |
 | --- | --- |
 | **Image-Based Lighting** | Uses the scene's Environment Source. On by default. |
-| **Environment Intensity** | Scales environment lighting. Default 1. |
+| **Environment Intensity** | Scales environment lighting. 1 is as bright as the environment itself. A new 3D project starts at 0.8, so shade is deeper and sunlit ground looks less blue. |
 | **Environment Rotation** | Rotation around world Y, in degrees. |
 | **CEL Environment Strength** | CEL only. Adds diffuse environment light to the bands. Default 0. |
 
