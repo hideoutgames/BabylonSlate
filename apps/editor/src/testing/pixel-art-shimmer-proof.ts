@@ -940,9 +940,10 @@ export async function runPixelArtOtherViews() {
       new Map(qualities.map((quality) => [quality, { mode: "SceneColor" as const, width: 256, height: 256 }])),
       new Map(qualities.map((quality) => [`${quality}Texture`, { renderTargetGuid: quality }])),
     );
-    // Low over the ground, looking along it and down a little: the strips and the sphere run to its horizon.
+    // Low over the ground, looking along it and down a little: the strips and the sphere run to its horizon. It
+    // stands past the Mirror, which it must not film: a Mirror follows the view's size, and so would its picture.
     const lens = new Mesh("Lens", held.scene);
-    lens.position.set(150, 140, -300);
+    lens.position.set(150, 140, 400);
     lens.rotationQuaternion = Quaternion.FromEulerAngles(0.3, 0, 0);
     for (const [index, quality] of qualities.entries()) {
       captures.configure(quality, {
@@ -954,7 +955,7 @@ export async function runPixelArtOtherViews() {
       setUnlitMaterial(screen, { textured: true, backFaceCulling: true, fog: false, role: "world" },
         { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false });
     }
-    // Beside the lens's view, facing the camera: it reflects the ground and the strips behind and beside the camera.
+    // Behind the lens, facing the camera: it reflects the ground and the strips behind and beside the camera.
     const glass = createMirrorSurfaceMesh(held.scene, "glass", parseMirrorProperties({ width: 500, height: 300 }));
     glass.position.set(-250, 170, 250);
     const dense = held.scene.getMeshByName("dense")!;
@@ -1019,7 +1020,12 @@ export async function runPixelArtEdgeShadow(request: { orthographic?: boolean } 
   const width = 641, height = 361, rows = 48;
   const held = await stage(width, height, "nearest", { shadows: true });
   try {
-    if (request.orthographic) held.orthographic();
+    if (request.orthographic) {
+      // From above and steeply down, so every row of the lens shows ground under the slab.
+      held.orthographic();
+      held.camera.position.set(0, 700, -600);
+      held.camera.setTarget(new Vector3(0, 0, 600));
+    }
     const ground = held.scene.getMeshByName("ground")!;
     for (const mesh of held.scene.meshes) mesh.setEnabled(mesh === ground);
     ground.material = held.outlined.at(-1)!.material;
