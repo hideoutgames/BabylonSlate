@@ -202,6 +202,8 @@ uniform sampler2D strictStyle;
 uniform sampler2D throughMask;
 uniform sampler2D throughStyle;
 uniform vec2 tableSize;
+// The widest line any object of the view draws, in game pixels: no pixel looks farther for one.
+uniform float maximumWidth;
 // As the outline masks' task binds them (\`FrameGraphSharedOutlineTask.bindStroke\`). x: the strict group draws, y: the through group.
 uniform vec3 activeGroups;
 uniform float reverseDepth;
@@ -243,9 +245,11 @@ void main(void) {
   // The nearest line of each group: its distance in pixels, then the lower identity.
   float strictDistance = 1e4, strictId = 0.0, strictStrength = 0.0, throughDistance = 1e4, throughId = 0.0;
   vec3 strictLine = vec3(0.0), throughLine = vec3(0.0);
-  for (int y = -REACH; y <= REACH; ++y) for (int x = -REACH; x <= REACH; ++x) {
+  // The diamond of pixels within the view's widest line: 4 beside the pixel for lines one pixel wide, 40 for the widest.
+  int reach = int(clamp(floor(maximumWidth + 0.5), 1.0, float(REACH)));
+  for (int y = -reach; y <= reach; ++y) for (int x = abs(y) - reach; x <= reach - abs(y); ++x) {
     float distance = float(abs(x) + abs(y));
-    if (distance < 0.5 || distance > float(REACH)) continue;
+    if (distance < 0.5) continue;
     ivec2 beside = pixel + ivec2(x, y);
     if (any(lessThan(beside, ivec2(0))) || any(greaterThanEqual(beside, size))) continue;
     vec3 surface;
