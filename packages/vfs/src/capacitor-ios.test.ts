@@ -132,16 +132,12 @@ describe("Capacitor 8 iOS host", () => {
     }
   });
 
-  it("enforces the iOS 17 deployment floor and universal iPhone/iPad project settings", () => {
-    const deploymentTargets = [
-      ...pbxproj.matchAll(/IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);/g),
-    ].map((match) => Number(match[1]));
-    expect(deploymentTargets.length).toBeGreaterThan(0);
-    expect(deploymentTargets.every((target) => target >= 17)).toBe(true);
-    const podPlatform = Number(
-      podfile.match(/^platform :ios, '([0-9.]+)'/m)?.[1],
-    );
-    expect(podPlatform).toBeGreaterThanOrEqual(17);
+  it("sets iOS 26.0 as the minimum of the app, its pods and exported games, and universal iPhone/iPad project settings", () => {
+    const targets = (project: string) => [...project.matchAll(/IPHONEOS_DEPLOYMENT_TARGET = ([^;]+);/g)].map((match) => match[1]);
+    const gameProject = readFileSync(join(repoRoot, "apps/desktop/ios-game/HapticGame.xcodeproj/project.pbxproj"), "utf8");
+    expect(targets(pbxproj)).toEqual(Array(4).fill("26.0"));
+    expect(targets(gameProject)).toEqual(Array(2).fill("26.0"));
+    expect(podfile.match(/^platform :ios, '([^']+)'/m)?.[1]).toBe("26.0");
 
     const deviceFamilies = [
       ...pbxproj.matchAll(/TARGETED_DEVICE_FAMILY = "([^"]+)";/g),
@@ -299,6 +295,26 @@ describe("Capacitor 8 iOS host", () => {
     );
   });
 
+  // The app gives the web view a configuration of its own, so whatever Capacitor sets on its own there must be carried over.
+  it("carries over everything Capacitor sets on the web view's configuration between its two hooks", () => {
+    const capacitor = join(repoRoot, "apps/editor/node_modules/@capacitor/ios/Capacitor/Capacitor");
+    const controller = readFileSync(join(capacitor, "CAPBridgeViewController.swift"), "utf8");
+    const between = /let webConfig = webViewConfiguration\(for: configuration\)\n([\s\S]*?)let aWebView = webView\(with: \.zero, configuration: webConfig\)/.exec(controller);
+    const statements = between![1]!.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("//"));
+    expect(statements).toEqual([
+      "webConfig.setURLSchemeHandler(assetHandler, forURLScheme: configuration.localURL.scheme ?? InstanceDescriptorDefaults.scheme)",
+      "webConfig.userContentController = delegationHandler.contentController",
+    ]);
+    // Nor afterwards, when the web view has already copied its configuration.
+    expect(controller.match(/\bwebConfig\b/g)).toHaveLength(4);
+    const own = /override func webView\(with frame: CGRect[\s\S]*?\n {4}\}/.exec(scopedStoragePlugin)![0];
+    expect(own).toContain("isolated.userContentController = configuration.userContentController");
+    expect(own).toContain("isolated.setURLSchemeHandler(IsolatedAssetHandler(assets), forURLScheme: scheme)");
+    // The handler keeps its tasks without a lock: Capacitor may answer one only within the call or on the main thread.
+    const assets = readFileSync(join(capacitor, "WebViewAssetHandler.swift"), "utf8");
+    expect(assets.match(/DispatchQueue[.\w]*(?:\([^)]*\))?(?:\.\w+)*|OperationQueue|\bTask\b|Thread\./g)).toEqual(["DispatchQueue.main.async"]);
+  });
+
   // The Swift cannot be compiled here: following the link would delete the file or folder it points at.
   it("deletes a symbolic link itself, never what it points at", () => {
     for (const method of ["deleteFile", "rmdir"]) {
@@ -332,7 +348,7 @@ describe("Capacitor 8 iOS host", () => {
     expect(storyboard).toContain('customClass="BabylonSlateBridgeViewController" customModule="App"');
     expect(sceneDelegate).toContain("BabylonSlateBridgeViewController()");
     expect(scopedStoragePlugin).toMatch(
-      /class BabylonSlateBridgeViewController: CAPBridgeViewController \{[\s\S]*?super\.webViewConfiguration\(for: instanceConfiguration\)[\s\S]*?setURLSchemeHandler\(/,
+      /class BabylonSlateBridgeViewController: CAPBridgeViewController \{[\s\S]*?super\.webViewConfiguration\(for: instanceConfiguration\)[\s\S]*?setURLSchemeHandler\(BinaryStorageSchemeHandler\(\)/,
     );
     for (const header of ["X-Haptic-Revision", "X-Haptic-Total-Bytes", "X-Haptic-Actual-Bytes", "X-Haptic-Error", "BODY_MISSING"]) {
       expect(transport).toContain(`"${header}"`);

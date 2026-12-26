@@ -35,6 +35,7 @@ export {
 } from "./snapshot-buffer";
 export {
   SeqLockSnapshotPair,
+  isSharedSnapshot,
   type DirtySnapshotReadResult,
   type SharedSnapshotBuffers,
 } from "./seq-lock";
