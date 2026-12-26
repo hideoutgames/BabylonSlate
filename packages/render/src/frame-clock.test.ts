@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { frameClockMs, frameEpochMs } from "./frame-clock";
+import { frameClockMs, frameEpochMs, frameWorkMs, runAtFrameTime } from "./frame-clock";
 import { RenderScheduler } from "./render-scheduler";
 
 afterEach(() => {
@@ -25,6 +25,22 @@ describe("frame clock", () => {
     expect(frameClockMs()).toBe(1250);
     vi.unstubAllGlobals();
     expect(frameClockMs()).toBe(1250);
+  });
+
+  it("reads its animation frame's time in a task posted by it, whatever the page's timeline reads there", () => {
+    let now = 1004.5;
+    // WebKit's timeline runs on once the animation frame's callbacks have run.
+    clocks(() => now, () => now);
+    const read: number[] = [];
+    runAtFrameTime(1000, () => read.push(frameClockMs(), frameWorkMs()));
+    expect(read).toEqual([1000, 4.5]);
+    expect(frameClockMs()).toBe(1004.5);
+    // A task held back for long reads the time it runs at, as a late callback does.
+    now = 1200;
+    runAtFrameTime(1000, () => read.push(frameClockMs()));
+    expect(read[2]).toBe(1200);
+    expect(() => runAtFrameTime(1190, () => { throw new Error("frame failed"); })).toThrow("frame failed");
+    expect(frameClockMs()).toBe(1200);
   });
 
   it("keeps a 60 fps cap on a display just over 60 Hz from dropping frames when callbacks start unevenly", () => {

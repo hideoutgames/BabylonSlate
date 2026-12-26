@@ -463,6 +463,8 @@ export class RenderScheduler {
       frameCap: this.frameCap,
       nextRenderAt: this.nextRenderAt,
       lastRenderAt: this.lastRenderAt,
+      /** How long frames still hold back, in ms, after frames that held the main thread (`HELD_THREAD_MS`). */
+      heldThreadMs: Math.max(0, this.heldYieldUntil - now),
     };
   }
 

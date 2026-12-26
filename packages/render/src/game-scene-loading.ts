@@ -1,4 +1,5 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { engineFramePhase } from "./engine-frame-phase";
 import type { SceneLoadProgress } from "./scene-load-readiness";
 
 /** The loading state a game host publishes: a load's progress, or before the first Scene token the host's own phase, without an identity. */
@@ -28,7 +29,9 @@ export function publishGameSceneLoading(
 
 /**
  * A game host's loading paint barrier: cross one engine end-frame so an authored loading layer can present before the
- * painted acknowledgement. When the loop is not producing end-frames (paused or stopped), two animation frames still
+ * painted acknowledgement. A frame that ran after the browser's rendering update (`engine-frame-phase.ts`) is shown by
+ * the next one, so the barrier crosses that one's animation frame too: the work the acknowledgement starts would
+ * otherwise come before it. When the loop is not producing end-frames (paused or stopped), two animation frames still
  * cross a browser paint.
  */
 export function waitForGameLoadingPaint(
@@ -40,7 +43,12 @@ export function waitForGameLoadingPaint(
     let settled = false;
     let raf = 0;
     let remaining = 2;
-    const observer = engine.onEndFrameObservable.add(finish);
+    const observer = engine.onEndFrameObservable.add(() => {
+      if (engineFramePhase(engine) === "animationFrame") { finish(); return; }
+      cancelAnimationFrame(raf);
+      engine.onEndFrameObservable.remove(observer);
+      raf = requestAnimationFrame(finish);
+    });
     const step = () => {
       if (--remaining <= 0) finish();
       else raf = requestAnimationFrame(step);

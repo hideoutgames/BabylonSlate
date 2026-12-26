@@ -66,6 +66,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "setGpuBusyProbeDebug",
   "setGpuProbeDebug",
   "setGpuLoadDebug",
+  "setFramePhaseDebug",
   "setFramesInFlightDebug",
   "setPreserveDrawingBufferDebug",
   "assignParticle",

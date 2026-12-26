@@ -9,8 +9,10 @@ import { test } from "./profile-context";
  * Whether anything the engine gives the GPU changes some seconds into Play. Opt-in: HAPTIC_GPU_STEPS_OUT (absolute path
  * of the JSON it writes). Each run of HAPTIC_GPU_STEPS_RUNS plays the scene afresh as an iPad would (its touch points,
  * view size and pixel ratio), runs its commands, and then every two seconds reads the frame rate, draws, passes, pixels
- * covered, programs, textures and shadow maps. At `READ_AT` it also replays the frames drawn then (`gl-frame-replay.ts`:
- * their GPU time, whatever the pacing) and keeps their WebGL calls, which it compares call by call with the first ones.
+ * covered, programs, textures and shadow maps, beside the page's own animation frames, the phase the Engine's frames ran
+ * in, and the frames its queue limit skipped. At `READ_AT` it also replays the frames drawn then (`gl-frame-replay.ts`:
+ * their GPU time, whatever the pacing) and keeps their WebGL calls, which it compares call by call with the first ones, and then
+ * watches how soon the view, whose thread the replay held, draws again.
  * Every run ends with the GPU time per target and a serial probe. Nothing asserts a time: the numbers are for a reader.
  *   HAPTIC_GPU_STEPS_OUT=<file> HAPTIC_RENDER_NATIVE_GPU=1 pnpm run test:e2e e2e/play-gpu-steps.spec.ts \
  *     --config playwright.perf.config.ts --project perf-gpu   (or perf-webkit: Safari's engine)
@@ -27,6 +29,9 @@ const RUNS = JSON.parse(process.env.HAPTIC_GPU_STEPS_RUNS ?? JSON.stringify([
   { label: "medium at scale 0.6", commands: ["quality medium", "quality resolution scale 0.6"] },
   { label: "medium with low water", commands: ["quality medium", "quality water low"] },
   { label: "medium, rested at 20 s", commands: ["quality medium"], at: { 20: "renderreset idle" } },
+  { label: "medium in the animation frame", commands: ["quality medium", "framephase animationframe"] },
+  { label: "ultra", commands: ["quality ultra"] },
+  { label: "ultra in the animation frame", commands: ["quality ultra", "framephase animationframe"] },
 ])) as Run[];
 const ROW_SECONDS = 2;
 const READ_AT = [4, 12, 24, SECONDS];
@@ -34,8 +39,9 @@ const READ_AT = [4, 12, 24, SECONDS];
 type Rendering = {
   presentation?: { drawn: number }; gpuMs: number | null; cpuMs: number; drawCalls: number; width: number; height: number; scalingLevel: number;
   programs?: { programs: number }; textureMemory?: { bytes: number; textures: number }; drawPasses?: Record<string, number>; settings?: Record<string, string>;
-  shadowAtlas?: { edge: number }; qualityLimits: string[];
-  gpuProbe?: { signature: { modal: string; distinct: number; passes: number; draws: number; texelsCleared: number; texelsCovered: number; structures: { hash: string; frames: number; passes: string[] }[] } | null; shadows: unknown; serial: { id: number } | null } | null;
+  shadowAtlas?: { edge: number }; qualityLimits: string[]; engineLoop?: { framePhase: string; frameId: number };
+  frameBackpressure?: { skipped: number; inFlightCounts?: number[] } | null; frameAdmission?: { heldThreadMs: number };
+  gpuProbe?: { signature: { modal: string; distinct: number; passes: number; draws: number; texelsCleared: number; texelsCovered: number; structures: { hash: string; frames: number; passes: string[] }[] } | null; shadows: unknown; raf: { perSecond: number } | null; serial: { id: number } | null } | null;
 };
 type Host = { __hapticPlayTest: {
   tickIndex(): number; executeConsoleCommand(line: string): Promise<{ success: boolean; output?: string }>; rendering(): Rendering | null;
@@ -103,6 +109,29 @@ const frameCalls = (page: Page) => page.evaluate(async () => {
   });
   return counts;
 });
+
+/**
+ * For two seconds from now: ms until the view's first frame, the longest it went without one, and the longest its
+ * scheduler held it back for the frames that held the thread.
+ */
+const resumption = (page: Page) => page.evaluate(() => new Promise<{ firstMs: number; longestMs: number; heldThreadMs: number }>((resolve) => {
+  const read = () => (globalThis as unknown as Host).__hapticPlayTest.rendering()!;
+  const started = performance.now();
+  let drawn = read().presentation?.drawn ?? 0, last = started, first = Number.NaN, longest = 0, held = 0;
+  const step = () => {
+    const now = performance.now(), reading = read(), count = reading.presentation?.drawn ?? 0;
+    held = Math.max(held, reading.frameAdmission?.heldThreadMs ?? 0);
+    if (count !== drawn) {
+      if (Number.isNaN(first)) first = now - started;
+      longest = Math.max(longest, now - last);
+      drawn = count;
+      last = now;
+    }
+    if (now - started < 2000) requestAnimationFrame(step);
+    else resolve({ firstMs: Number.isNaN(first) ? now - started : first, longestMs: Math.max(longest, now - last), heldThreadMs: held });
+  };
+  requestAnimationFrame(step);
+}));
 
 /** What `later` calls more or less often than `first`; what is in both as often is left out. */
 function difference(first: Record<string, number>, later: Record<string, number>): Record<string, [number, number]> {
@@ -185,6 +214,9 @@ test.describe("GPU work over the first seconds of Play", () => {
         const now = (await rendering(page))!, signature = now.gpuProbe?.signature;
         rows.push({
           at: at(), fps: ((now.presentation?.drawn ?? 0) - (from.presentation?.drawn ?? 0)) / (now.now - from.now) * 1000, cpuMs: now.cpuMs, gpuMs: now.gpuMs,
+          phase: now.engineLoop?.framePhase, animationFps: now.gpuProbe?.raf?.perSecond, engineFps: ((now.engineLoop?.frameId ?? 0) - (from.engineLoop?.frameId ?? 0)) / (now.now - from.now) * 1000,
+          skipped: (now.frameBackpressure?.skipped ?? 0) - (from.frameBackpressure?.skipped ?? 0),
+          queued: now.frameBackpressure?.inFlightCounts?.map((count, depth) => count - (from.frameBackpressure?.inFlightCounts?.[depth] ?? 0)),
           passes: signature?.passes, draws: signature?.draws, texelsCleared: signature?.texelsCleared, texelsCovered: signature?.texelsCovered,
           structures: signature?.structures.map((entry) => `${entry.hash} x${entry.frames}`).sort(), shadows: now.gpuProbe?.shadows,
           programs: now.programs?.programs, textures: now.textureMemory, atlasEdge: now.shadowAtlas?.edge, size: `${now.width}x${now.height}@${now.scalingLevel.toFixed(2)}`,
@@ -194,7 +226,8 @@ test.describe("GPU work over the first seconds of Play", () => {
           readsLeft.shift();
           const calls = await frameCalls(page), when = at();
           const { frameMs, fastestMs, slowestMs, issueMs, linearity, draws, failing } = await replayFrames(page, { rounds: 5, targets: false });
-          reads.push({ at: when, replay: { frameMs, fastestMs, slowestMs, issueMs, linearity, draws, failing }, callsNow: Object.values(calls).reduce((sum, count) => sum + count, 0), changed: first ? difference(first, calls) : null });
+          const resumed = await resumption(page);
+          reads.push({ at: when, replay: { frameMs, fastestMs, slowestMs, issueMs, linearity, draws, failing }, resumed, callsNow: Object.values(calls).reduce((sum, count) => sum + count, 0), changed: first ? difference(first, calls) : null });
           first ??= calls;
         }
         save();

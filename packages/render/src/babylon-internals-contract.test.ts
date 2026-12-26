@@ -329,6 +329,7 @@ const INVENTORY: Record<string, Row[]> = {
     // Members of the frame-time query itself (`_TimeToken`), which the Engine's query functions alone write.
     ...referencedAll("Engine", "_endTimeQuery", "_startTimeQuery", "_timeElapsedQuery"),
   ],
+  "engine-frame-phase.ts": [field("Engine", "_frameHandler", "number"), method("Engine", "_cancelFrame", 0), method("Engine", "_queueNewFrameForRenderLoop", 0)],
   "environment-base-radiance.ts": [method("Engine", "_readTexturePixels")],
   "environment-irradiance.ts": [referenced("InternalTexture", "_hardwareTexture"), referenced("InternalTexture", "_sphericalPolynomial")],
   "environment-lighting.ts": [

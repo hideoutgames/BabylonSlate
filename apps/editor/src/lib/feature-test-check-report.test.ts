@@ -90,6 +90,15 @@ describe("formatFeatureTestCheckReport", () => {
     delete untimedPlay.counters!.drawPassMs;
     untimedPlay.snapshot!.rendering = { ...untimedPlay.snapshot!.rendering!, drawPassMs: { objects: 0, mirrors: 0 } } as RenderDiagnostics;
     expect(formatFeatureTestCheckReport(untimed, environment).split("\n").some((line) => line.startsWith("  CPU per pass"))).toBe(false);
+    // The Play line says when the Engine drew its frames.
+    const playLine = (framePhase: "afterUpdate" | "animationFrame") => {
+      const phased = structuredClone(report);
+      const phasedPlay = phased.scenes[1]!.play;
+      phasedPlay.snapshot!.rendering = { ...phasedPlay.snapshot!.rendering!, engineLoop: { framePhase } } as RenderDiagnostics;
+      return formatFeatureTestCheckReport(phased, environment).split("\n").find((line) => line.startsWith("  Play: loaded in 3.0 s"));
+    };
+    expect(playLine("afterUpdate")).toContain("; frames drawn after the browser's update");
+    expect(playLine("animationFrame")).toContain("; frames drawn in the animation frame");
     // The layers' visuals: 130 of the 181 drew in 9 batches; the 51 others took a draw each, by reason, the most first.
     expect(lines).toContain("  Scene Layers: 181 visuals in 60 draws; 130 in 9 batches; alone: 30 another Material, 14 nothing else drew the same, 4 mirrored, 2 other, 1 only draw of its pass");
     expect(lines).toContain("  Programs: 120 on the Engine; 35 never drawn; 70 shaders, at most 6 programs of one; by first pass: objects 50, shadows 20, layers 15; Material builds 48 on 30 programs (18 adopted one, 2 rebuilt unchanged)");

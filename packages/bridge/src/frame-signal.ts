@@ -10,6 +10,15 @@
  */
 import type { BridgeHostMessage } from "./channels";
 
+/**
+ * When an Engine runs its frame within the browser's: in the animation frame, or in a task right after the browser's
+ * rendering update (`engine-frame-phase.ts` in `@haptic/render`).
+ */
+export type FramePhase = "animationFrame" | "afterUpdate";
+
+/** The phase of an Engine a game plays on. */
+export const PLAY_FRAME_PHASE: FramePhase = "afterUpdate";
+
 /** A delta within this fraction of a whole number of refresh intervals is that many intervals exactly. */
 const SNAP_TOLERANCE = 0.15;
 /** Frames the refresh interval is measured over, at most. */

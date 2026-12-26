@@ -58,6 +58,7 @@ export const DEBUG_COMMAND_NAMES = [
   "gpubusy",
   "gpuprobe",
   "gpuload",
+  "framephase",
   "framesinflight",
   "preservebuffer",
   "pause",
@@ -387,6 +388,19 @@ export function builtinCommands(): RegisteredCommand[] {
         if (!host.setGpuLoad) return fail("gpuload is unavailable here");
         host.setGpuLoad(units);
         return ok(`gpuload ${units}`);
+      },
+    },
+    {
+      name: "framephase",
+      tier: "debug",
+      category: "engine",
+      description: "When Play draws each frame: once the browser has updated the page (afterupdate, the default), so the GPU goes from one frame to the next without a gap, or in the browser's animation frame (animationframe), which shows it a display refresh sooner; default returns to Play's own, and without a value it says which one is on",
+      parameters: [{ name: "phase", type: "enum", enumValues: ["afterupdate", "animationframe", "default"], optional: true }],
+      run(args, host) {
+        if (!host.setFramePhase || !host.getFramePhase) return fail("framephase is unavailable here");
+        if (args.phase !== undefined)
+          host.setFramePhase(args.phase === "default" ? null : args.phase === "afterupdate" ? "afterUpdate" : "animationFrame");
+        return ok(`framephase ${host.getFramePhase().toLowerCase()}`);
       },
     },
     {

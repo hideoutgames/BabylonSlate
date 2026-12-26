@@ -296,6 +296,23 @@ describe("createCommandRegistry", () => {
     expect(host.calls).toEqual(["load:8", "load:0"]);
   });
 
+  it("says when Play draws its frames, sets it and returns to Play's own, in debug registries only", () => {
+    const host = recordingHost();
+    let forced: "animationFrame" | "afterUpdate" | null = null;
+    host.setFramePhase = (phase) => { forced = phase; host.calls.push(`phase:${phase}`); };
+    host.getFramePhase = () => forced ?? "afterUpdate";
+    const debug = createCommandRegistry({ includeDebug: true });
+    const release = createCommandRegistry({ includeDebug: false });
+    expect(debug.execute("framephase", host)).toEqual({ success: true, output: "framephase afterupdate" });
+    expect(debug.execute("framephase animationframe", host)).toEqual({ success: true, output: "framephase animationframe" });
+    expect(debug.execute("framephase", host)).toEqual({ success: true, output: "framephase animationframe" });
+    expect(debug.execute("framephase default", host)).toEqual({ success: true, output: "framephase afterupdate" });
+    expect(debug.execute("framephase afterupdate", host)).toEqual({ success: true, output: "framephase afterupdate" });
+    expect(debug.execute("framephase early", host).success).toBe(false);
+    expect(release.execute("framephase", host).success).toBe(false);
+    expect(host.calls).toEqual(["phase:animationFrame", "phase:null", "phase:afterUpdate"]);
+  });
+
   it("hides Play's Scene Layers and shows them again, in debug registries only", () => {
     const host = recordingHost();
     host.setSceneLayers = (enabled) => host.calls.push(`layers:${enabled}`);

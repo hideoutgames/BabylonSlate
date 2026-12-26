@@ -4,7 +4,7 @@ import { EngineStore } from "@babylonjs/core/Engines/engineStore";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { CollectionCounter } from "@haptic/debugger";
 import { markSessionTrail } from "@haptic/core";
-import { estimateTextureMemory, isEngineContextLost, renderChangeJournalStats } from "@haptic/render";
+import { estimateTextureMemory, isEngineContextLost, observeFrameTasks, renderChangeJournalStats } from "@haptic/render";
 import { getHostDeviceState, getHostMemoryStats, holdScreenAwake, onHostDeviceStateChange, type HostMemoryStats } from "@haptic/vfs";
 import { NumberField } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -387,7 +387,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
         setPhase({ kind: "running", message });
         automatedRef.current?.progress(message);
       },
-      attributeFrames: () => installFrameAttribution({ isRenderCallback, workers: liveGameWorkers }),
+      attributeFrames: () => installFrameAttribution({ isRenderCallback, observeFrameTasks, workers: liveGameWorkers }),
       ...(typeof FinalizationRegistry === "undefined" ? {} : { countCollections: () => new CollectionCounter() }),
       cpuSyntheticLoad: () => runCpuSyntheticLoad(() => performance.now()),
     };
