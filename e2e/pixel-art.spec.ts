@@ -186,8 +186,9 @@ test("textures take the mip levels they lack a ration a frame, whole and without
     const first = Math.max(1, Math.floor(result.ration / (result.size * result.size)));
     expect(result.frames).toBe(Math.ceil(result.count / first) - 1);
     for (const check of result.checks) {
-      // Every level below the first is there, the texture samples through them, and they hold its colors.
-      expect(check).toMatchObject({ complete: result.levels, levels: true, mipNearest: true });
+      // Every level below the first is there and holds the texture's colors. The measurement's view draws no picture,
+      // so the texture keeps the plain filter: only a picture's passes set the one that reads the levels.
+      expect(check).toMatchObject({ complete: result.levels, levels: true, plain: true });
       expect(check.second[0]).toBeGreaterThan(100);
       expect(check.second[3]).toBeGreaterThan(0);
     }

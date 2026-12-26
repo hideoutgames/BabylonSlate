@@ -838,8 +838,9 @@ export async function runPixelArtTextureLevels(request: { size: number; count: n
       }
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, (held.engine as unknown as { _currentFramebuffer: WebGLFramebuffer | null })._currentFramebuffer ?? null);
       gl.deleteFramebuffer(framebuffer);
-      // Nothing else draws in this view, so the texture holds the picture's filter from frame to frame.
-      return { complete, second, levels: internal.useMipMaps, mipNearest: lease.resource.samplingMode === Texture.NEAREST_NEAREST_MIPNEAREST };
+      // The view that drew meanwhile draws no picture (the mode is on for the textures alone here), so each texture
+      // has its levels and still holds the plain filter.
+      return { complete, second, levels: internal.useMipMaps, plain: lease.resource.samplingMode === Texture.NEAREST_SAMPLINGMODE };
     });
     setPixelArtTextures(held.engine, held.scene, false);
     for (const lease of leases) lease.release();
