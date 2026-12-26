@@ -58,6 +58,8 @@ const COMMANDS = (process.env.HAPTIC_PERF_COMMANDS ?? "").split(";").map((comman
 const BUDGET = process.env.HAPTIC_PERF_MEMORY_BUDGET === undefined ? null : number("HAPTIC_PERF_MEMORY_BUDGET", Infinity);
 const ZONES = (process.env.HAPTIC_PERF_MEMORY_ZONES ?? "").split(",").map((zone) => zone.trim()).filter(Boolean);
 const ZONE_MS = number("HAPTIC_PERF_MEMORY_ZONE_MS", 180_000);
+/** WebKit: how far apart a Play's full collections are asked for, to read what each stretch left; unset: none before its end. */
+const COLLECT_EVERY_MS = process.env.HAPTIC_PERF_MEMORY_COLLECT_EVERY_MS ? Number(process.env.HAPTIC_PERF_MEMORY_COLLECT_EVERY_MS) : null;
 /** When the `allocations` console command is turned on, into each Play; unset: never. */
 const ALLOCATIONS_AFTER_MS = process.env.HAPTIC_PERF_ALLOCATIONS_AFTER_MS === undefined ? null : number("HAPTIC_PERF_ALLOCATIONS_AFTER_MS", 0);
 const OUT = process.env.HAPTIC_PERF_OUT;
@@ -268,7 +270,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   const adapter = await graphicsAdapter(page);
 
   const executable = playwright[browserName].executablePath();
-  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; collections: Record<string, PageReading["collections"]>; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
+  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; collections: Record<string, PageReading["collections"]>; stretches: Array<Record<"before" | "after", { countedMb: number | null; footprintMb: number | null }> & { atMs: number }>; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
   const report = () => ({
     qualification: "Local observation of long Plays on this machine; compare runs of the same browser and build only. Heaps are read after a forced collection.",
     label: process.env.HAPTIC_PERF_LABEL ?? null,
@@ -290,7 +292,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
 
   /** One Play of the open scene, read every `everyMs` for `playMs`, and once more after Stop. */
   const measure = async (zone: string, playMs: number, everyMs: number, commands = COMMANDS) => {
-    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, collections: {}, afterStop: null };
+    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, collections: {}, stretches: [], afterStop: null };
     plays.push(play);
     await clickPlayAndWaitForOverlay(page);
     await waitForPlayLoaded(page, 300_000);
@@ -317,6 +319,13 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       }
       const reading = await read(startedAt);
       play.readings.push(reading);
+      if (heap && COLLECT_EVERY_MS !== null && next > 0 && next % COLLECT_EVERY_MS === 0) {
+        const counted = () => heap.memory.at(-1)?.mb.javascript ?? null, footprint = () => webContentMemory(executable)[0]?.footprintMb ?? null;
+        const before = { countedMb: counted(), footprintMb: footprint() };
+        await heap.collect();
+        await page.waitForTimeout(2_000);
+        play.stretches.push({ atMs: next, before, after: { countedMb: counted(), footprintMb: footprint() } });
+      }
       save();
       console.log(`[memory] ${zone} ${Math.round(reading.atMs / 1000)} s: ${reading.processes[0]?.footprintMb ?? "?"} MB, tick ${reading.ticks}, heaps ${JSON.stringify(reading.heaps)}`);
     }
