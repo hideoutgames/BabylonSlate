@@ -71,7 +71,7 @@ public class BabylonSlateAudioLifecyclePlugin: CAPPlugin, CAPBridgedPlugin {
         ])
     }
 
-    /// The deployment target (iOS 17) has the reason key, which replaced the deprecated "was suspended" flag.
+    /// The reason key replaced the deprecated "was suspended" flag.
     private func wasSuspended(_ userInfo: [AnyHashable: Any]) -> Bool {
         guard let reasonValue = userInfo[AVAudioSessionInterruptionReasonKey] as? UInt else {
             return false

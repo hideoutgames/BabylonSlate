@@ -6,8 +6,8 @@ Haptic runs on iPad, iPhone, Android, Mac, Windows, Linux and in a web browser, 
 
 | Platform | Requirements and notes |
 | --- | --- |
-| iPad | iPadOS 17 or later. The editor runs in landscape. |
-| iPhone | iOS 17 or later. Portrait and landscape, with the compact phone layout. |
+| iPad | iPadOS 26 or later. The editor runs in landscape. |
+| iPhone | iOS 26 or later. Portrait and landscape, with the compact phone layout. |
 | Android | Android 7.0 or later. Phones use the compact phone layout; tablets use the full layout. |
 | Mac | Desktop app for Apple silicon and Intel Macs. |
 | Windows | Desktop app for 64-bit Windows, installed with a standard installer. |

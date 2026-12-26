@@ -10,8 +10,8 @@ export function isSharedMemory(buffer: unknown): buffer is SharedArrayBuffer {
  *
  * The iOS app's page is cross-origin isolated and may post shared memory to its workers, but WebKit leaves the
  * `SharedArrayBuffer` constructor out of a page a native scheme handler serves. A shared `WebAssembly.Memory` holds the
- * same kind of buffer there, in whole 64 KiB pages. Some WebKit versions make one yet refuse to post it to a worker, or
- * post a copy, so it counts only once a structured clone of it is shared too.
+ * same kind of buffer there, in whole 64 KiB pages. A page whose platform makes one yet
+ * clones it as a copy, or not at all, has none: it counts only once a structured clone of it is shared too.
  */
 export function allocateSharedMemory(bytes: number): SharedArrayBuffer | null {
   if (typeof Atomics === "undefined") return null;
