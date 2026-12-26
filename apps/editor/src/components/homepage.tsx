@@ -81,6 +81,7 @@ import {
 import {
   createProjectNameIssue,
   isBuiltInStarterKind,
+  offersPixelArtRendering,
   randomProjectName,
   normalizeProjectFolderName,
   remoteNeedsAppStorage,
@@ -336,6 +337,7 @@ export function Homepage({
   const [height, setHeight] = useState(DEFAULT_RENDER_HEIGHT);
   const [blackBars, setBlackBars] = useState(false);
   const [pixelArt, setPixelArt] = useState(false);
+  const [pixelArtRendering, setPixelArtRendering] = useState(false);
   const [nativeLayers, setNativeLayers] = useState(false);
   const [pickFolder, setPickFolder] = useState(false);
   const hostPlatform = getHostPlatform();
@@ -495,6 +497,7 @@ export function Homepage({
     setHeight(DEFAULT_RENDER_HEIGHT);
     setBlackBars(false);
     setPixelArt(false);
+    setPixelArtRendering(false);
     setNativeLayers(false);
     setPickFolder(false);
     // The last choice on this device, read as the dialog opens (settings hydrate after the Homepage mounts).
@@ -996,6 +999,8 @@ export function Homepage({
         remoteReady={repository !== null}
         onRepositoryChange={setRepository}
         pixelArt={pixelArt}
+        pixelArtRendering={pixelArtRendering}
+        onPixelArtRenderingChange={setPixelArtRendering}
         nativeResolutionSceneLayers={nativeLayers}
         onNativeResolutionSceneLayersChange={setNativeLayers}
         onPixelArtChange={(enabled) => {
@@ -1034,6 +1039,8 @@ export function Homepage({
                     renderHeight: height,
                     blackBars,
                     pixelArt,
+                    // Offered for Blank and Basic 3D only: a box left checked for another template is not sent.
+                    pixelArtRendering: pixelArtRendering && offersPixelArtRendering(templateId),
                     // Offered with Pixel Art Optimized only: its Pixelated Upscaling is what it needs.
                     nativeResolutionSceneLayers: pixelArt && nativeLayers,
                     onPhase: transition.setPhase,

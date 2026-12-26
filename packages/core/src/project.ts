@@ -1167,6 +1167,18 @@ export function pixelArtProjectSettings(settings: ProjectSettings): ProjectSetti
   return { ...settings, render, twoD: { ...settings.twoD, pixelPerfect: true, nearestTextures: true } };
 }
 
+/**
+ * Create Project's Pixel Art Rendering: the project draws its world as Pixel Art (`pixel-art.ts`), which is another
+ * thing than Pixel Art Optimized. That one keeps a project's textures, sprites and enlarging sharp; this one draws the
+ * 3D world itself as few, large, hard pixels. With both (`designPixels`) the picture is as tall as the design size, so
+ * a game pixel is a design pixel; alone it keeps the default Picture Height. An ordinary setting from then on.
+ */
+export function pixelArtRenderingSettings(settings: ProjectSettings, enabled: boolean, designPixels = false): ProjectSettings {
+  if (!enabled) return settings;
+  const pixelArt = normalizePixelArtSettings({ ...settings.render.pixelArt, enabled: true, ...(designPixels ? { height: settings.render.height } : {}) });
+  return { ...settings, render: { ...settings.render, pixelArt } };
+}
+
 /** A new scene's game camera framing: its camera's Orthographic Size and its Layer Camera Width × Height. */
 export interface SceneCameraFraming {
   orthographicSize: number;
@@ -1192,6 +1204,8 @@ export function createEmptyProject(
     render?: Partial<RenderProjectSettings>;
     /** Create Project's Pixel Art Optimized (`pixelArtProjectSettings`). */
     pixelArt?: boolean;
+    /** Create Project's Pixel Art Rendering (`pixelArtRenderingSettings`). */
+    pixelArtRendering?: boolean;
   },
 ): ProjectDocument {
   const now = new Date().toISOString();
@@ -1218,7 +1232,8 @@ export function createEmptyProject(
       createdAt: now,
       updatedAt: now,
     },
-    settings: options?.pixelArt ? pixelArtProjectSettings(settings) : settings,
+    settings: pixelArtRenderingSettings(options?.pixelArt ? pixelArtProjectSettings(settings) : settings,
+      options?.pixelArtRendering === true, options?.pixelArt === true),
     scenes: [MAIN_SCENE_FILE],
     graphs: [MAIN_CLASS_FILE],
   };

@@ -1528,6 +1528,30 @@ describe("built-in starter Default Font", () => {
     });
   });
 
+  it.each([
+    ["blank", { enabled: true, height: 240 }], ["empty", { enabled: true, height: 240 }],
+    // Basic 2D draws sprites and tiles: it is not offered the mode, and takes none (nor does Feature Test, which
+    // authors its own rendering and is created by its own gate).
+    ["2d", { enabled: false }],
+  ] as const)("stores Create Project's Pixel Art Rendering with a %s project's settings", async (kind, expected) => {
+    const storage = new MemoryStorageAdapter("documents");
+    const service = new ProjectService(storage);
+    service.setEnginePluginStorage(await engineContentStorage());
+    await service.createEmptyProject(`Drawn ${kind}`, { kind, pixelArtRendering: true });
+    const stored = JSON.parse(await storage.readText(PROJECT_FILE)) as { settings: { render: { pixelArt?: Record<string, unknown>; upscaling?: string } } };
+    expect(stored.settings.render.pixelArt ?? { enabled: false }).toMatchObject(expected);
+    expect(stored.settings.render.upscaling ?? "smooth").toBe("smooth");
+  });
+
+  it("draws a Pixel Art Optimized project created with Pixel Art Rendering at its design size, a design pixel a game pixel", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const service = new ProjectService(storage);
+    service.setEnginePluginStorage(await engineContentStorage());
+    await service.createEmptyProject("Both", { kind: "empty", pixelArt: true, pixelArtRendering: true, renderWidth: 640, renderHeight: 360 });
+    const stored = JSON.parse(await storage.readText(PROJECT_FILE)) as { settings: { render: Record<string, unknown> } };
+    expect(stored.settings.render).toMatchObject({ width: 640, height: 360, upscaling: "pixelated", pixelArt: { enabled: true, height: 360 } });
+  });
+
   it.each(["blank", "empty", "2d"] as const)("makes built-in Onest a %s project's Default Font", async (kind) => {
     const service = new ProjectService(new MemoryStorageAdapter("documents"));
     service.setEnginePluginStorage(await engineContentStorage());

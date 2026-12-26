@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeGitHost } from "@haptic/source-control/fake-host";
 import type { HostPlatform, NewProjectHosting } from "@haptic/vfs";
+import { offersPixelArtRendering } from "../lib/create-project";
 import { HomepageCreateDialog } from "./homepage-create-dialog";
 import { ContextMenuOverlay } from "@haptic/editor-kit";
 import * as appearanceHelpers from "./homepage-project-appearance";
@@ -60,6 +61,7 @@ function Composer({
   initialHosting = null,
   onRepositoryChange = ignoreRepository,
   onNativeLayersChange,
+  onPixelArtRenderingChange,
 }: {
   mode?: "create" | "edit";
   onSubmit?: () => void;
@@ -71,6 +73,7 @@ function Composer({
   initialHosting?: NewProjectHosting | null;
   onRepositoryChange?: (request: NewRepositoryRequest | null) => void;
   onNativeLayersChange?: (enabled: boolean) => void;
+  onPixelArtRenderingChange?: (enabled: boolean) => void;
 }) {
   const [name, setName] = useState(mode === "edit" ? "Moon Garden" : "");
   const [hosting, setHosting] = useState(initialHosting);
@@ -85,6 +88,7 @@ function Composer({
   const [templateId, setTemplateId] = useState("empty");
   const [size, setSize] = useState({ width: 1920, height: 1080 });
   const [pixelArt, setPixelArt] = useState(false);
+  const [pixelArtRendering, setPixelArtRendering] = useState(false);
   const [nativeLayers, setNativeLayers] = useState(false);
   const props = {
     mode,
@@ -120,6 +124,11 @@ function Composer({
     onPixelArtChange: (enabled: boolean) => {
       setPixelArt(enabled);
       setSize(enabled ? { width: 640, height: 360 } : { width: 1920, height: 1080 });
+    },
+    pixelArtRendering,
+    onPixelArtRenderingChange: (enabled: boolean) => {
+      setPixelArtRendering(enabled);
+      onPixelArtRenderingChange?.(enabled);
     },
     nativeResolutionSceneLayers: nativeLayers,
     onNativeResolutionSceneLayersChange: (enabled: boolean) => {
@@ -302,6 +311,34 @@ describe("Project Composer", () => {
     expect(screen.getByTestId("create-project-native-layers").getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByTestId("create-project-pixel-art"));
     expect(screen.queryByTestId("create-project-native-layers")).toBeNull();
+  });
+
+  it("offers Pixel Art Rendering, off by default and apart from Pixel Art Optimized, for Blank and Basic 3D only", () => {
+    const onPixelArtRenderingChange = vi.fn();
+    render(<Composer onPixelArtRenderingChange={onPixelArtRenderingChange} />);
+    fireEvent.click(screen.getByText("Options"));
+    // Basic 3D, the template the dialog opens on.
+    const option = screen.getByTestId("create-project-pixel-art-rendering");
+    expect(option.getAttribute("aria-checked")).toBe("false");
+    expect(document.querySelector('label[for="create-project-pixel-art-rendering"]')?.textContent).toBe("Pixel Art Rendering");
+    // Its tooltip says what it draws, and how it differs from the option above it.
+    expect(document.getElementById(option.getAttribute("aria-describedby")!)?.textContent).toMatch(/3D world.*Pixel Art Optimized does not/);
+    fireEvent.click(option);
+    expect(onPixelArtRenderingChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByTestId("create-project-pixel-art-rendering").getAttribute("aria-checked")).toBe("true");
+    // Neither option changes the other, or the design size the other chose.
+    expect(screen.getByTestId("create-project-pixel-art").getAttribute("aria-checked")).toBe("false");
+    expect((screen.getByTestId("create-project-width") as HTMLInputElement).value).toBe("1920");
+    fireEvent.click(screen.getByTestId("create-project-pixel-art"));
+    expect(screen.getByTestId("create-project-pixel-art-rendering").getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByTestId("create-project-width") as HTMLInputElement).value).toBe("640");
+    // Blank has a 3D world too; Basic 2D and an imported template are not offered it.
+    for (const [template, offered] of [["blank", true], ["2d", false], ["template:island", false], ["empty", true]] as const) {
+      fireEvent.click(screen.getByTestId(`create-project-${template}`));
+      expect(screen.queryByTestId("create-project-pixel-art-rendering") !== null).toBe(offered);
+    }
+    // Nor is Feature Test, which authors its own rendering and shows among the templates in debug mode only.
+    expect(offersPixelArtRendering("feature-test")).toBe(false);
   });
 
   it("restores focus to project actions after editing from its context menu", async () => {
