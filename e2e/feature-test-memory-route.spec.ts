@@ -268,7 +268,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   const adapter = await graphicsAdapter(page);
 
   const executable = playwright[browserName].executablePath();
-  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
+  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; collections: Record<string, PageReading["collections"]>; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
   const report = () => ({
     qualification: "Local observation of long Plays on this machine; compare runs of the same browser and build only. Heaps are read after a forced collection.",
     label: process.env.HAPTIC_PERF_LABEL ?? null,
@@ -290,7 +290,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
 
   /** One Play of the open scene, read every `everyMs` for `playMs`, and once more after Stop. */
   const measure = async (zone: string, playMs: number, everyMs: number, commands = COMMANDS) => {
-    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, afterStop: null };
+    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, collections: {}, afterStop: null };
     plays.push(play);
     await clickPlayAndWaitForOverlay(page);
     await waitForPlayLoaded(page, 300_000);
@@ -330,6 +330,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       play.webkit.footprintBeforeCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
       await heap.collect();
       await page.waitForTimeout(5_000);
+      play.collections = { afterForced: (await readPage(page)).collections };
       play.webkit.footprintAfterCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
       play.webkit.last = (await heap.classes()).slice(0, 80);
       save();
@@ -345,6 +346,8 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     await page.evaluate(collectByAllocating);
     await page.waitForTimeout(4_000);
     play.collected["after page"] = footprint();
+    // Each full collection asked for above, against what the page and the worker counted themselves.
+    play.collections = { ...play.collections, last: (await readPage(page)).collections };
     console.log(`[memory] ${zone} collected ${JSON.stringify(play.collected)}`);
     save();
     await page.getByTestId("play-overlay-close").click();
