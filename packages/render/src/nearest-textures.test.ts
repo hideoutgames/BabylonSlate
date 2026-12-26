@@ -7,7 +7,7 @@ import { Scene } from "@babylonjs/core/scene";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import {
   LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, observeNearestTextures, pixelArtTextureLevelStats, setNearestTextures, setPixelArtTextures,
-  trackMaterialTexture,
+  setPixelArtTexturesDrawing, trackMaterialTexture,
 } from "./nearest-textures";
 
 const NEAREST = Constants.TEXTURE_NEAREST_SAMPLINGMODE;
@@ -98,7 +98,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     return generated;
   }
 
-  it("take their nearest mip level while a view draws Pixel Art, and return to their own sampling after the last one", () => {
+  it("take their nearest mip level in the own passes of a view that draws Pixel Art, and return to their own sampling after the last one", () => {
     const value = engine();
     const generated = mipLevels(value);
     const scene = new Scene(value);
@@ -109,6 +109,9 @@ describe("Pixel Art's nearest-sampled textures", () => {
     trackMaterialTexture(value, nearest, undefined, () => counted.push("nearest"));
     const view = {}, other = {};
     setPixelArtTextures(value, view, true);
+    // The view draws nothing yet: the nearest texture has its levels, and samples as it did.
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, NEAREST]);
+    setPixelArtTexturesDrawing(value, true);
     // A filtered texture is steady as it is; a nearest one is what shimmers without mip levels.
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, MIP_NEAREST]);
     expect(counted).toEqual(["nearest"]);
@@ -132,6 +135,21 @@ describe("Pixel Art's nearest-sampled textures", () => {
     expect(nearest.samplingMode).toBe(MIP_NEAREST);
     expect(generated).toHaveLength(2);
     expect(counted).toEqual(["nearest", "linear"]);
+    // Between the view's own passes (its shadow maps, the Scene's captures and Mirrors, the Engine's other views) the
+    // textures sample as without the mode; only the filter goes back and forth, and nothing is generated again.
+    setPixelArtTexturesDrawing(value, false);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, NEAREST]);
+    setNearestTextures(value, true);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
+    setPixelArtTexturesDrawing(value, true);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([MIP_NEAREST, MIP_NEAREST]);
+    setPixelArtTexturesDrawing(value, false);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
+    expect(generated).toHaveLength(2);
+    // And outside any view that draws Pixel Art the passes' mark changes nothing.
+    setPixelArtTextures(value, view, false);
+    setPixelArtTexturesDrawing(value, true);
+    expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
   });
 
   it("reach a texture that loads while a view draws Pixel Art, and generate no mip levels for a block-compressed one", () => {
@@ -139,6 +157,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     const generated = mipLevels(value);
     const scene = new Scene(value);
     setPixelArtTextures(value, scene, true);
+    setPixelArtTexturesDrawing(value, true);
     const late = texture(scene, NEAREST), marked = texture(scene, NEAREST), ktx2 = texture(scene, NEAREST), levelled = texture(scene, NEAREST);
     marked.getInternalTexture()!._compression = "astc";
     // A KTX2's block format is its GL format, with no other mark; this one came without mip levels, the next with them.
@@ -165,6 +184,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     textures.forEach((tracked, index) => trackMaterialTexture(value, tracked, undefined, () => counted.push(index)));
     trackMaterialTexture(value, float, undefined);
     const modes = () => textures.map((tracked) => tracked.samplingMode === MIP_NEAREST);
+    setPixelArtTexturesDrawing(value, true);
     setPixelArtTextures(value, scene, true);
     expect(modes()).toEqual([true, true, false, false, false]);
     expect(float.samplingMode).toBe(NEAREST);

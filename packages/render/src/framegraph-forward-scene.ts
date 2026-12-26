@@ -92,6 +92,7 @@ import {
 } from "./managed-render-resources";
 import { managedRenderTextureResource, renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
+import { setPixelArtTexturesDrawing } from "./nearest-textures";
 import { enterDrawPass, leaveDrawPass, observeTaskDrawPass, type DrawPass } from "./draw-passes";
 import { worldDebugOff } from "./world-debug";
 import { timeParticleAnimation } from "./particle-animation-pass";
@@ -1618,6 +1619,7 @@ export class ForwardSceneFrameGraph {
       if (this.pixelArt && !this.auxiliary) {
         // Also after a frame that threw in the middle of the picture's passes.
         setScenePixelArtDrawing(this.scene, false);
+        setPixelArtTexturesDrawing(this.scene.getEngine(), false);
         if (this.pixelArt.overscan) {
           // The world's passes left the Scene the picture's projection: it holds the output's again, as the camera does,
           // for what reads it between frames (a projection to the screen).
@@ -2175,20 +2177,23 @@ export class ForwardSceneFrameGraph {
         if (this.selectionOutlineTask) this.graph.addTask(this.selectionOutlineTask);
         const worldEnd = this.effectsGraph?.pixelArtWorldEnd;
         if (this.pixelArt && worldEnd && !this.auxiliary && !output.color) {
-          const overscan = this.pixelArt.overscan;
-          // The picture's own passes: from after the shadow maps and the Scene's other views, which the shadows task's
-          // first observer draws (`drawSceneAuxiliaryViews`), to the last pass that reads the world's samples. Within
-          // them the camera's projection covers the whole picture and Material textures take the picture's mip levels;
-          // before and after, the projection is the output's, as the game reads it, and textures are the tier's, as the
-          // shadow maps, captures and Mirrors sample them.
+          const overscan = this.pixelArt.overscan, engine = scene.getEngine();
+          // The camera's projection covers the whole picture from the graph's first task, so the shadow maps are fitted
+          // to it and reach the strip past the output's right and bottom edge, part of which shows. The Scene's other
+          // views, drawn by the shadows task's first observer (`drawSceneAuxiliaryViews`), have cameras of their own.
+          if (overscan) this.shadows.onBeforeTaskExecute.add(() => beginProjectionOverscan(this.objects!.camera, overscan));
+          // The picture's own passes: from after the shadow maps and those other views to the last pass that reads the
+          // world's samples. Only within them do Material textures take the picture's bias and nearest-sampled ones
+          // their nearest mip level; shadow maps, captures and Mirrors sample them as without the mode.
           this.shadows.onAfterTaskExecute.add(() => {
             setScenePixelArtGrid(scene, this.pixelArt!.grid, viewSize.height, this.objects!.camera);
             setScenePixelArtDrawing(scene, true);
-            if (overscan) beginProjectionOverscan(this.objects!.camera, overscan);
+            setPixelArtTexturesDrawing(engine, true);
           });
           worldEnd.onAfterTaskExecute.add(() => {
             if (overscan) endProjectionOverscan(this.objects!.camera);
             setScenePixelArtDrawing(scene, false);
+            setPixelArtTexturesDrawing(engine, false);
           });
         }
         this.plannedShortfalls = shortfalls;

@@ -13,10 +13,13 @@ import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-textu
  * with. Every draw rebinds once after a change, as a frozen Material may skip binding a run of draws. A texture that
  * loads while the switch is on samples nearest from its first draw.
  *
- * Pixel Art (`setPixelArtTextures`): while a view of the Engine draws its world as Pixel Art, every tracked texture that
- * samples nearest, by this switch or by its own Filter, takes its nearest mip level as well. Texels stay hard, but a
- * surface far away is drawn from a level whose texels are about a game pixel wide instead of from the full image, one
- * arbitrary texel a sample, which is the largest source of shimmer in a 3D picture. A texture loaded without mip
+ * Pixel Art (`setPixelArtTextures`, `setPixelArtTexturesDrawing`): in the own passes of a view that draws its world as
+ * Pixel Art, every tracked texture that samples nearest, by this switch or by its own Filter, takes its nearest mip
+ * level as well. Texels stay hard, but a surface far away is drawn from a level whose texels are about a game pixel
+ * wide instead of from the full image, one arbitrary texel a sample, which is the largest source of shimmer in a 3D
+ * picture. Outside those passes the textures sample as without the mode, so shadow maps, Render Target Captures,
+ * Mirrors, previews and the Engine's other views draw what they drew before: the filter is the texture's own state,
+ * and is set at the passes' start and put back at their end (two parameters a texture, no upload). A texture loaded without mip
  * levels (a Texture Sample's Filter Nearest) is given them then and keeps them, a cut-out's so that its shapes keep
  * their share of the image (`pixel-art-texture-levels.ts`); a block-compressed texture takes the levels it was
  * imported with, and without any samples as before, as none can be generated for it. Sprites, tiles and 2D images are
@@ -36,6 +39,8 @@ interface EngineNearestTextures {
   enabled: boolean;
   /** The views that draw their world as Pixel Art (`setPixelArtTextures`). */
   readonly pixelArt: Set<object>;
+  /** Whether such a view's own passes draw now (`setPixelArtTexturesDrawing`). */
+  drawing: boolean;
   /** Each tracked, loaded texture and the sampling mode it loaded with. */
   readonly textures: Map<Texture, number>;
   /** What to tell once a texture was given mip levels: its owner counts its bytes again. */
@@ -58,7 +63,7 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   let state = engines.get(engine);
   if (!state) {
     const created: EngineNearestTextures = {
-      enabled: false, pixelArt: new Set(), textures: new Map(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false,
+      enabled: false, pixelArt: new Set(), drawing: false, textures: new Map(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false,
       waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
       stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0 },
     };
@@ -96,7 +101,7 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
         state.levelled.get(texture)?.();
       }
     }
-    if (internal.useMipMaps) mode = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
+    if (state.drawing && internal.useMipMaps) mode = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
   }
   if (texture.samplingMode !== mode) texture.updateSamplingMode(mode);
 }
@@ -189,6 +194,22 @@ export function setPixelArtTextures(engine: AbstractEngine, view: object, drawn:
   if (before === state.pixelArt.size > 0) return;
   for (const [texture, own] of state.textures) apply(engine, texture, own, state);
   queueRebind(engine, state);
+}
+
+/**
+ * Whether a Pixel Art view's own passes draw now (`ForwardSceneFrameGraph`): the nearest-sampled textures that have
+ * mip levels read their nearest one from here until the passes end. Only the filter changes: no level is given here.
+ */
+export function setPixelArtTexturesDrawing(engine: AbstractEngine, drawing: boolean): void {
+  const state = engines.get(engine);
+  if (!state || state.drawing === drawing) return;
+  state.drawing = drawing;
+  if (!state.pixelArt.size) return;
+  const mode = drawing ? Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST : Constants.TEXTURE_NEAREST_SAMPLINGMODE;
+  for (const [texture, own] of state.textures) {
+    if ((state.enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own) !== Constants.TEXTURE_NEAREST_SAMPLINGMODE) continue;
+    if (texture.samplingMode !== mode && texture.getInternalTexture()?.useMipMaps) texture.updateSamplingMode(mode);
+  }
 }
 
 /** What giving textures their mip levels has cost `engine` so far (measurements only). */

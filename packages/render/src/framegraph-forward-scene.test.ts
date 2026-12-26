@@ -70,6 +70,7 @@ import {
   updateSceneRenderingSettings,
 } from "./render-settings";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
+import { setPixelArtTextures, trackMaterialTexture } from "./nearest-textures";
 import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { followReflectiveParameters, noteReflectiveMaterial, refreshReflection } from "./reflective-materials";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
@@ -171,7 +172,7 @@ it("captures graph frames and skips an unsupported camera setup without drawing"
 });
 
 it("gives a Pixel Art view's own passes the picture's texture levels and levels of detail, and the Scene's other views the tier's", async () => {
-  const { scene, camera } = host();
+  const { engine, scene, camera } = host();
   allowSceneScreenShadows(scene, () => false);
   updateSceneRenderingSettings(scene, {
     pixelArt: normalizePixelArtSettings({ enabled: true, height: 64 }),
@@ -179,12 +180,19 @@ it("gives a Pixel Art view's own passes the picture's texture levels and levels 
   });
   const box = MeshBuilder.CreateBox("box", { size: 1 }, scene);
   box.material = new StandardMaterial("box", scene);
+  // A Material texture sampled without filtering, with mip levels: it reads them in the picture's passes alone.
+  const hard = RawTexture.CreateRGBATexture(new Uint8Array(64), 4, 4, scene, true, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE);
+  // As a real Engine's: raw pixels are uploaded at once.
+  hard.getInternalTexture()!.isReady = true;
+  trackMaterialTexture(engine, hard, undefined);
+  setPixelArtTextures(engine, scene, true);
   const graph = new ForwardSceneFrameGraph(scene);
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
   expect(graph.taskNames()).toContain("Scene Effects Pixel Art Resolve");
   const other = new FreeCamera("capture", new Vector3(0, 0, -4), scene);
+  const mipNearest = () => hard.samplingMode === Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST ? 1 : 0;
   const seen: Record<string, number[]> = {};
-  const note = (name: string) => { seen[name] ??= [sceneTextureLodBias(scene), sceneLodDistanceScale(scene, camera), sceneLodDistanceScale(scene, other)]; };
+  const note = (name: string) => { seen[name] ??= [sceneTextureLodBias(scene), sceneLodDistanceScale(scene, camera), sceneLodDistanceScale(scene, other), mipNearest()]; };
   // The Scene's captures and Mirrors draw here: after the view's shadow maps, before its own objects.
   const release = registerSceneAuxiliaryViews(scene, () => note("other views"));
   box.onBeforeRenderObservable.add(() => note("own passes"));
@@ -194,11 +202,12 @@ it("gives a Pixel Art view's own passes the picture's texture levels and levels 
   release();
   // 64 rows of 2 samples where the view draws 256 without the mode: half the rows, and one texture level more.
   expect(seen).toEqual({
-    "between frames": [1, 1, 2],
-    "other views": [1, 1, 2],
-    "own passes": [2, 1, 2],
-    "after the frame": [1, 1, 2],
+    "between frames": [1, 1, 2, 0],
+    "other views": [1, 1, 2, 0],
+    "own passes": [2, 1, 2, 1],
+    "after the frame": [1, 1, 2, 0],
   });
+  setPixelArtTextures(engine, scene, false);
   graph.dispose();
 });
 
