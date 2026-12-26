@@ -6,7 +6,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { Matrix, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import type { WebGLPipelineContext } from "@babylonjs/core/Engines/WebGL/webGLPipelineContext";
-import { DEFAULT_RENDER_EFFECTS, normalizeRenderingQuality, qualityPresetPatch, type QualityLevel } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, normalizeRenderingQuality, qualityPresetPatch, RENDER_QUALITY_PROFILES, type QualityLevel } from "@haptic/core";
 import { projectionUnprojectParams } from "./ambient-occlusion-shader";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { sceneRenderingSettings, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
@@ -18,13 +18,13 @@ afterEach(() => { while (disposers.length) disposers.pop()!(); });
 
 function stagesFor(
   effects: Partial<typeof DEFAULT_RENDER_EFFECTS>, failure?: EffectCompileFailure, mode = Camera.PERSPECTIVE_CAMERA,
-  tier: QualityLevel = "ultra",
+  tier?: QualityLevel,
 ): SpatialStage[] {
   return spatialChain(effects, mode, tier).build(failure);
 }
 
-/** A Scene planning `effects` at `tier` (Ultra: every effect at full detail), whose `build` creates the chain's stages as each graph build does. */
-function spatialChain(effects: Partial<typeof DEFAULT_RENDER_EFFECTS>, mode = Camera.PERSPECTIVE_CAMERA, tier: QualityLevel = "ultra") {
+/** A Scene planning `effects` at `tier`, or without one at Ultra with every effect at full detail, whose `build` creates the chain's stages as each graph build does. */
+function spatialChain(effects: Partial<typeof DEFAULT_RENDER_EFFECTS>, mode = Camera.PERSPECTIVE_CAMERA, tier?: QualityLevel) {
   const engine = new NullEngine();
   // The spatial chain needs four float targets and depth sampling.
   Object.assign(engine.getCaps(), {
@@ -36,7 +36,9 @@ function spatialChain(effects: Partial<typeof DEFAULT_RENDER_EFFECTS>, mode = Ca
   const camera = new FreeCamera("camera", new Vector3(0, 2, -6), scene);
   camera.mode = mode;
   updateSceneRenderingSettings(scene, {
-    mode: "pbr", effects: { ...DEFAULT_RENDER_EFFECTS, ...effects }, quality: normalizeRenderingQuality(qualityPresetPatch(tier)),
+    mode: "pbr", effects: { ...DEFAULT_RENDER_EFFECTS, ...effects }, quality: normalizeRenderingQuality(tier ? qualityPresetPatch(tier) : {
+      ...qualityPresetPatch("ultra"), postprocessing: { ...RENDER_QUALITY_PROFILES.ultra.postprocessing, profile: "ultra", volumetricDetail: "full" },
+    }),
   });
   disposers.push(() => { scene.dispose(); engine.dispose(); });
   return {
@@ -110,38 +112,38 @@ it("reads each depth texel the occlusion and fog upsamples share once, and only 
   expect(depthReads({ ...OCCLUSION, ...coarseFog })).toBe(10);
 });
 
-it("runs High's reduced occlusion and fog as their own programs: fewer samples, one blur, half the steps at half the scale", () => {
+it("runs a tier's reduced occlusion and fog as their own programs: fewer samples, one blur, half the steps at half the scale", () => {
   const effects = {
     ambientOcclusion: { ...OCCLUSION.ambientOcclusion, samples: 12, resolutionScale: 0.5 },
     volumetricLighting: { ...FOG.volumetricLighting, steps: 16, resolutionScale: 0.5 },
   };
-  const ultra = stagesFor(effects);
+  const full = stagesFor(effects);
   const high = stagesFor(effects, undefined, Camera.PERSPECTIVE_CAMERA, "high");
   const source = (stages: SpatialStage[], name: string) => {
     const stage = stages[named(stages, name)];
     return stage ? ShaderStore.ShadersStore[`${stage.wrapper.options.fragmentShader}FragmentShader`]! : null;
   };
-  // Ultra keeps the project's twelve samples and the two separable blurs; High marches eight and blurs once in 3 × 3.
-  expect(source(ultra, "Scene Ambient Occlusion")).toContain("i < 12;");
+  // Full keeps the project's twelve samples and the two separable blurs; High marches eight and blurs once in 3 × 3.
+  expect(source(full, "Scene Ambient Occlusion")).toContain("i < 12;");
   expect(source(high, "Scene Ambient Occlusion")).toContain("i < 8;");
-  expect(ultra.filter((stage) => stage.name.startsWith("Scene Ambient Occlusion Blur")).map((stage) => stage.name))
+  expect(full.filter((stage) => stage.name.startsWith("Scene Ambient Occlusion Blur")).map((stage) => stage.name))
     .toEqual(["Scene Ambient Occlusion Blur X", "Scene Ambient Occlusion Blur Y"]);
   const blurs = high.filter((stage) => stage.name.startsWith("Scene Ambient Occlusion Blur"));
   expect(blurs.map((stage) => stage.name)).toEqual(["Scene Ambient Occlusion Blur"]);
   // Nine visibility taps, each but the centre weighed by its own depth: half the separable pair's eighteen of each. No
   // depth is read before the shader returns where all nine are wholly visible, as they are over most of a view.
-  for (const blur of [source(high, "Scene Ambient Occlusion Blur")!, source(ultra, "Scene Ambient Occlusion Blur X")!]) {
+  for (const blur of [source(high, "Scene Ambient Occlusion Blur")!, source(full, "Scene Ambient Occlusion Blur X")!]) {
     const main = blur.slice(blur.indexOf("void main"));
     const reads = (text: string) => ["aoVisibility(", "aoDistance("].map((read) => text.split(read).length - 1);
     expect(reads(main)).toEqual([9, 9]);
     expect(reads(main.slice(0, main.indexOf("return;")))).toEqual([9, 0]);
   }
   expect(compose(high).reads.aoSampler).toBe("Scene Ambient Occlusion Blur");
-  // The fog marches half the steps into a target half as wide; Ultra's stays at the project's scale.
-  expect(source(ultra, "Scene Volumetric Lighting")).toContain("step < 16;");
+  // The fog marches half the steps into a target half as wide; the full one stays at the project's scale.
+  expect(source(full, "Scene Volumetric Lighting")).toContain("step < 16;");
   expect(source(high, "Scene Volumetric Lighting")).toContain("step < 8;");
   const fog = (stages: SpatialStage[]) => stages[named(stages, "Scene Volumetric Lighting")]!.scale;
-  expect([fog(ultra), fog(high)]).toEqual([0.5, 0.25]);
+  expect([fog(full), fog(high)]).toEqual([0.5, 0.25]);
 });
 
 it("reads one occlusion texel and no depth at a pixel no surface occludes, unless the fog's upsample shares those reads", () => {

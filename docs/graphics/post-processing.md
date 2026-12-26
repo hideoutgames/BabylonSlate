@@ -59,7 +59,7 @@ Post-processing cost follows the **Post-Processing** group in **Engine Settings 
 | Low | 0.75 | Low | Off | Off | Off | Reduced | Reduced |
 | Medium | 1 | Medium | On | On | Off | Reduced | Reduced |
 | High | 1 | High | On | On | On | Reduced | Reduced |
-| Ultra | 1 | High | On | On | On | Full | Full |
+| Ultra | 1 | High | On | On | On | Full | Reduced |
 
 An **Allow** switch never turns an effect on; the effect also has to be on in **Post-Processing**. **Post-Processing Resolution Scale** applies to passes marked **Scalable**.
 
@@ -68,7 +68,7 @@ The two **Detail** settings choose how much of an effect's work the level runs. 
 | Setting | Reduced |
 | --- | --- |
 | **Ambient Occlusion Detail** | Two thirds of **Occlusion Samples** (the default 16 become 11), smoothed by one blur pass instead of two. |
-| **Volumetric Detail** | Half of **Volumetric Steps** (the default 24 become 12), at half the **Volumetric Resolution Scale**. |
+| **Volumetric Detail** | Half of **Volumetric Steps** (the default 24 become 12), at half the **Volumetric Resolution Scale**. Every level uses it, since **Full** costs more and hardly looks different. |
 
 The project's own values keep their meaning: a level scales them, so raising **Occlusion Samples** raises them on every level.
 

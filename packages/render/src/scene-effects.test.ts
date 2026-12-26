@@ -341,18 +341,19 @@ it("runs the tier's reduced occlusion and fog from the project's own settings, a
     ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true, samples: 12, resolutionScale: 0.5 },
     volumetricLighting: { ...DEFAULT_RENDER_EFFECTS.volumetricLighting, enabled: true, steps: 16, resolutionScale: 0.5 },
   });
-  const { high, ultra } = RENDER_QUALITY_PROFILES;
-  // Ultra's full detail plans exactly what the project asks, keyed as before the setting existed.
-  const full = planSceneEffects(settings, "pbr", true, { detail: ultra.postprocessing });
+  const { high } = RENDER_QUALITY_PROFILES;
+  const fullDetail = { ambientOcclusionDetail: "full", volumetricDetail: "full" } as const;
+  // Full detail plans exactly what the project asks, keyed as before the setting existed.
+  const full = planSceneEffects(settings, "pbr", true, { detail: fullDetail });
   expect(full?.ambientOcclusion).toEqual(settings.ambientOcclusion);
   expect(full?.volumetricLighting).toEqual(settings.volumetricLighting);
-  expect(sceneEffectsKey(settings, "pbr", true, { detail: ultra.postprocessing })).toBe(sceneEffectsKey(settings, "pbr", true));
+  expect(sceneEffectsKey(settings, "pbr", true, { detail: fullDetail })).toBe(sceneEffectsKey(settings, "pbr", true));
   // Reduced: two thirds of the samples and one blur; half the steps at half the scale.
   const reduced = planSceneEffects(settings, "pbr", true, { detail: high.postprocessing });
   expect(reduced?.ambientOcclusion).toEqual({ ...settings.ambientOcclusion, samples: 8, singleBlur: true });
   expect(reduced?.volumetricLighting).toEqual({ ...settings.volumetricLighting, steps: 8, resolutionScale: 0.25 });
   const keys = new Set([
-    sceneEffectsKey(settings, "pbr", true, { detail: ultra.postprocessing }),
+    sceneEffectsKey(settings, "pbr", true, { detail: fullDetail }),
     sceneEffectsKey(settings, "pbr", true, { detail: { ambientOcclusionDetail: "reduced", volumetricDetail: "full" } }),
     sceneEffectsKey(settings, "pbr", true, { detail: { ambientOcclusionDetail: "full", volumetricDetail: "reduced" } }),
   ]);

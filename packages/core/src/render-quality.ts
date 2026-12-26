@@ -323,8 +323,8 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
       refraction: true, refractionScale: 0.75, reflections: "planar", reflectionSteps: 16,
       planarScale: 0.75, fftSize: 256, fftCascades: 3,
     },
-    // Four samples: a desktop GPU has the room, its processor the least of it. The reduced occlusion and fog hardly
-    // differ on screen from Ultra's full versions.
+    // Four samples: a desktop GPU has the room, its processor the least of it. The reduced occlusion
+    // hardly differs on screen from Ultra's full one.
     postprocessing: {
       resolutionScale: 1, antiAliasingQuality: "high", ambientOcclusion: true, reflections: true, volumetricLighting: true,
       ambientOcclusionDetail: "reduced", volumetricDetail: "reduced",
@@ -340,9 +340,10 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
       refraction: true, refractionScale: 1, reflections: "planar", reflectionSteps: 24,
       planarScale: 0.75, fftSize: 256, fftCascades: 3,
     },
+    // Full occlusion, and the reduced fog: the whole fog is dearer and looks the same, so it is a Custom choice.
     postprocessing: {
       resolutionScale: 1, antiAliasingQuality: "high", ambientOcclusion: true, reflections: true, volumetricLighting: true,
-      ambientOcclusionDetail: "full", volumetricDetail: "full",
+      ambientOcclusionDetail: "full", volumetricDetail: "reduced",
     },
   },
 };
