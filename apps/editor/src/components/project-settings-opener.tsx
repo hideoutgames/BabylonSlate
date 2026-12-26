@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 
-/** Opens the Project Settings dialog, on `categoryId` when given. */
+/** Opens the Project Settings dialog, on `categoryId` when given, else where it was left. */
 export type OpenProjectSettings = (categoryId?: string) => void;
 
 const OpenerContext = createContext<RefObject<OpenProjectSettings | null> | null>(null);

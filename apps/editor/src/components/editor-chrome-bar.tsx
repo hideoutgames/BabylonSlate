@@ -442,7 +442,7 @@ export function EditorChromeBar({
   if (settingsScope && !openedSettings[settingsScope]) {
     setOpenedSettings({ ...openedSettings, [settingsScope]: true });
   }
-  /** Category the next Settings open starts on; unset starts on the scope's first. */
+  /** Category the next Settings open starts on; unset opens where Settings was left. */
   const [settingsCategory, setSettingsCategory] = useState<string | undefined>();
   const [packagingOpen, setPackagingOpen] = useState(false);
   // Mounted on first open and kept, so a running package survives closing.

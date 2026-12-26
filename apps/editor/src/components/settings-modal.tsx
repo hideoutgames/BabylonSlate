@@ -89,6 +89,8 @@ import {
 } from "./settings-section";
 import { ProjectStorageCleanup } from "./project-storage-cleanup";
 import { useSettingsSectionsHost } from "./use-settings-sections";
+import { useSettingsPlace } from "./use-settings-place";
+import { settingsPlaceOwner } from "../lib/settings-places";
 import {
   ENGINE_CATEGORIES,
   ENGINE_GROUPS,
@@ -113,7 +115,7 @@ interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   scope: SettingsScope;
-  /** Category shown when the dialog opens; defaults to the scope's first. */
+  /** Opens at the top of this category. Unset: where this window left the dialog, or the scope's first category. */
   initialCategoryId?: string;
   onEngineSaved?: () => void | Promise<void>;
   "data-testid"?: string;
@@ -224,9 +226,17 @@ export function SettingsModal({
   const [disableSourceControlOpen, setDisableSourceControlOpen] =
     useState(false);
   const [utilityPick, setUtilityPick] = useState<"new" | number | null>(null);
-  const [activeCategoryId, setActiveCategoryId] = useState(
-    scope === "engine" ? "undo" : "general",
-  );
+  /** Engine Settings has loaded its values since it opened. */
+  const [engineLoaded, setEngineLoaded] = useState(false);
+  const searching = search.trim().length > 0;
+  const { page: activeCategoryId, setPage: setActiveCategoryId, bodyRef } = useSettingsPlace({
+    open,
+    owner: settingsPlaceOwner(scope, projectGuid),
+    namedPage: initialCategoryId,
+    firstPage: scope === "engine" ? "undo" : "general",
+    searching,
+    ready: scope === "project" || engineLoaded,
+  });
   const sections = useSettingsSectionsHost(scope, activeCategoryId);
   const settingsPage = useMemo(() => ({ scope, page: activeCategoryId }), [scope, activeCategoryId]);
   const store = useMemo(() => createAppSettingsStore(), []);
@@ -240,10 +250,10 @@ export function SettingsModal({
     setPendingFocus(null);
     if (!open) return;
     setSearch("");
-    setActiveCategoryId(initialCategoryId ?? (scope === "engine" ? "undo" : "general"));
     if (scope === "engine") {
       setSaveError(null);
-      void store.load().then(setEngineSettings);
+      setEngineLoaded(false);
+      void store.load().then(setEngineSettings).finally(() => setEngineLoaded(true));
     }
   }, [open, scope, store, initialCategoryId]);
 
@@ -288,7 +298,6 @@ export function SettingsModal({
     }));
   }, [extensionCategories, scope, showSourceControl]);
 
-  const searching = search.trim().length > 0;
   const searchResults = useMemo((): SettingSearchField[] => {
     const words = search.trim().toLowerCase().split(/\s+/);
     const available = source.filter((category) => category.id !== "sourceControl" || showSourceControl);
@@ -332,7 +341,7 @@ export function SettingsModal({
     if (!categories.some((category) => category.id === activeCategoryId)) {
       setActiveCategoryId(categories[0]?.id ?? source[0]?.id ?? "general");
     }
-  }, [activeCategoryId, categories, source]);
+  }, [activeCategoryId, categories, setActiveCategoryId, source]);
 
   const twoD = projectDocument?.settings.twoD;
   const defaults = projectSettingDefaults();
@@ -387,6 +396,7 @@ export function SettingsModal({
       search={search}
       onSearchChange={setSearch}
       searchPlaceholder="Search settings"
+      bodyRef={bodyRef}
       data-testid={resolvedTestId}
       heading={!searching && (scope === "engine" || showProjectBody) ? (
         <SettingsCategoryHeader

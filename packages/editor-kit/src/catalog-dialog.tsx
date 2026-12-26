@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@haptic/ui/components/button";
 import {
   Dialog,
@@ -56,6 +56,8 @@ export interface CatalogDialogProps {
   size?: "large" | "medium";
   /** `large` only: the sheet's heading row, before Done; the open category's name by default. */
   heading?: ReactNode;
+  /** Receives the scrolling body while the dialog is mounted, for a host that reads or sets its scroll offset. Pass a stable function. */
+  bodyRef?: (body: HTMLDivElement | null) => void;
   "data-testid"?: string;
   className?: string;
 }
@@ -104,6 +106,7 @@ export function CatalogDialog({
   footer,
   heading,
   size = "large",
+  bodyRef: hostBodyRef,
   "data-testid": testId,
   className,
 }: CatalogDialogProps) {
@@ -114,6 +117,10 @@ export function CatalogDialog({
   const sheet = size === "large";
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const attachBody = useCallback((element: HTMLDivElement | null) => {
+    bodyRef.current = element;
+    hostBodyRef?.(element);
+  }, [hostBodyRef]);
   const pickCategory = (id: string) => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
     onCategoryChange(id);
@@ -266,7 +273,7 @@ export function CatalogDialog({
   );
   const body = (
     <div
-      ref={bodyRef}
+      ref={attachBody}
       tabIndex={-1}
       className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain outline-none"
       style={{ overflowY: "auto" }}
