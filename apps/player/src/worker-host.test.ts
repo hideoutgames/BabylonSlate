@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage } from "@haptic/bridge";
+import {
+  SeqLockSnapshotPair,
+  readSnapshotHeader,
+  snapshotFloatCount,
+  writeSnapshotHeader,
+  type BridgeHostMessage,
+  type BridgeWorkerMessage,
+  type CommandMessage,
+} from "@haptic/bridge";
 import { createPlayerWorkerHost } from "./worker-host";
 
 class FakeWorker {
@@ -21,7 +29,8 @@ class FakeWorker {
 }
 
 const log = (message: string): CommandMessage => ({ type: "log", message, severity: "log", category: "console", frameId: 0 });
-const layout: CommandMessage = { type: "snapshotLayout", capacity: 64, generation: 3 };
+const CAPACITY = 64;
+const layout: CommandMessage = { type: "snapshotLayout", capacity: CAPACITY, generation: 3 };
 
 beforeEach(() => {
   FakeWorker.events = [];
@@ -92,6 +101,30 @@ it("hands back each snapshot and sends each frame signal in one reused envelope,
   expect(carried[2]).toMatchObject({ payload: null, moved: [] });
   expect(worker.posted[0]!.message).toBe(worker.posted[2]!.message);
   expect(worker.posted[0]!.transfer).toBe(worker.posted[1]!.transfer);
+});
+
+it("refuses a layout whose shared memory arrived as a copy, showing it to nobody, and takes the one sent instead", () => {
+  const host = createPlayerWorkerHost();
+  observe(host);
+  const poses: number[] = [];
+  host.onSnapshot((snapshot) => poses.push(readSnapshotHeader(snapshot).tickIndex));
+  const worker = FakeWorker.instance;
+  const shared = SeqLockSnapshotPair.create(CAPACITY).sharedBuffers()!;
+  const copy = (buffer: SharedArrayBuffer) => new ArrayBuffer(buffer.byteLength) as unknown as SharedArrayBuffer;
+  worker.receive({ channel: "command", payload: { ...layout, shared: { ...shared, bufferB: copy(shared.bufferB) } } });
+  expect(worker.posted.map((entry) => entry.message)).toEqual([{ channel: "snapshotLayoutRefused", generation: 3 }]);
+  expect(FakeWorker.events).toEqual([]);
+
+  worker.receive({ channel: "command", payload: layout });
+  expect(FakeWorker.events).toEqual(["ack 3", "snapshotLayout"]);
+  const pose = new Float32Array(snapshotFloatCount(CAPACITY));
+  writeSnapshotHeader(pose, { frameId: 1, tickIndex: 9, actorCount: 0, scriptMs: 0, physicsMs: 0, layoutGeneration: 3 });
+  worker.receive({ channel: "snapshot", generation: 3, payload: pose.buffer });
+  expect(poses).toEqual([9]);
+
+  worker.posted.length = 0;
+  worker.receive({ channel: "command", payload: { ...layout, generation: 4, shared } });
+  expect(worker.posted.map((entry) => entry.message)).toEqual([{ channel: "snapshotLayoutAck", generation: 4 }]);
 });
 
 it("reports each frame answer, and each shared pose notice of the installed layout, with its frame", () => {

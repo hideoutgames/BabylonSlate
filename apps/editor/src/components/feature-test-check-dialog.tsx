@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { EngineStore } from "@babylonjs/core/Engines/engineStore";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import { CollectionCounter } from "@haptic/debugger";
 import { markSessionTrail } from "@haptic/core";
 import { estimateTextureMemory, isEngineContextLost, renderChangeJournalStats } from "@haptic/render";
 import { getHostDeviceState, getHostMemoryStats, holdScreenAwake, onHostDeviceStateChange, type HostMemoryStats } from "@haptic/vfs";
@@ -387,6 +388,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
         automatedRef.current?.progress(message);
       },
       attributeFrames: () => installFrameAttribution({ isRenderCallback, workers: liveGameWorkers }),
+      ...(typeof FinalizationRegistry === "undefined" ? {} : { countCollections: () => new CollectionCounter() }),
       cpuSyntheticLoad: () => runCpuSyntheticLoad(() => performance.now()),
     };
     try {

@@ -24,7 +24,7 @@ const sample = (atMs: number, step: string, textureMb: number) => ({
   atMs, step, effects: 300, compiling: atMs > 30_000 ? 40 : 0, textures: 120, textureBytes: textureMb * 1048576,
   playFrames: { drawn: 900, held: atMs > 30_000 ? 120 : 0, contextLosses: atMs > 30_000 ? 1 : 0 }, jsHeapBytes: null, appFootprintBytes: 1500 * 1048576,
   // The device's free memory falls as the web content and GPU processes grow; the app's headroom is unreported here.
-  deviceAvailableBytes: (atMs > 30_000 ? 300 : 900) * 1048576, appAvailableBytes: null,
+  collections: null, deviceAvailableBytes: (atMs > 30_000 ? 300 : 900) * 1048576, appAvailableBytes: null,
 });
 
 describe("the unfinished Feature Test Check", () => {
