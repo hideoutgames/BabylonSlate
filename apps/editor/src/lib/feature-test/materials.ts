@@ -41,6 +41,9 @@ export const FEATURE_TEST_MATERIAL_NAMES = {
   perInstanceTint: "FT_MatPerInstanceTint",
   translucent: "FT_MatGlass",
   masked: "FT_MatNoiseMasked",
+  /** Custom water outside the Water system: a Depth Fade foam line, Translucent and Opaque. */
+  foamPool: "FT_MatFoamPool",
+  foamPoolOpaque: "FT_MatFoamPoolOpaque",
   particle: "FT_MatParticleSoft",
   particleSmoke: "FT_MatParticleSmoke",
   particleAdditive: "FT_MatParticleGlow",
@@ -108,6 +111,7 @@ export function featureTestMaterialAssetGuid(
  * - surface: `Albedo` (texture), `Tint` (color), `Brightness`, `Roughness`, `Metallic`, `Emissive Color` (color)
  * - emissive: `Base Color` (color), `Roughness`, `Scroll Speed`, `Emissive Strength`
  * - translucent: `Base Color` (color), `Opacity`, `Roughness`, `Rim Color` (color)
+ * - foamPool / foamPoolOpaque: `Water Color` (color), `Foam Width` (centimetres)
  * - particle / particleAdditive: `Intensity` (+ `Falloff` on the additive glow)
  * - particleSheet: `Sheet` (texture)
  * - postProcess: `Desaturation` (0..1), `Vignette` (0..1 edge darkening)
@@ -147,6 +151,8 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
   await saveMaterial(ctx, NAMES.perInstanceTint, perInstanceTintMaterial(NAMES.perInstanceTint));
   const translucent = await saveMaterial(ctx, NAMES.translucent, glassMaterial(NAMES.translucent));
   await saveMaterial(ctx, NAMES.masked, noiseMaskedMaterial(NAMES.masked));
+  await saveMaterial(ctx, NAMES.foamPool, foamPoolMaterial(NAMES.foamPool, "translucent"));
+  await saveMaterial(ctx, NAMES.foamPoolOpaque, foamPoolMaterial(NAMES.foamPoolOpaque, "opaque"));
 
   const particle = await saveMaterial(ctx, NAMES.particle, particleSoftMaterial(NAMES.particle));
   await saveInstance(ctx, NAMES.particleSmoke, particle, "particle", { Intensity: float(0.75) });
@@ -275,7 +281,8 @@ export async function buildFeatureTestGlobalParameterMaterial(ctx: FeatureTestCo
  * surface Material, a row of Material / Instance spheres and shapes (instance,
  * chained instance, scene-owned private overrides, emissive, translucent,
  * masked), a row of crates varying a Per Instance Tint of one Material, and Holiday Pack Models keeping their slot Materials beside one with
- * a whole-mesh Material override.
+ * a whole-mesh Material override, and behind them two pools of custom water, each a plain Ground with a foam line where
+ * it meets the shapes standing in it.
  */
 export async function placeFeatureTestMaterials(ctx: FeatureTestContext): Promise<void> {
   const zone = ctx.zone("meshes");
@@ -365,6 +372,17 @@ export async function placeFeatureTestMaterials(ctx: FeatureTestContext): Promis
     1.5,
     surfaceInstance,
   );
+
+  // Custom water outside the Water system: the same graph Translucent and Opaque, 35 cm over the floor.
+  for (const [id, name, material, x] of [
+    ["foam-pool", "Custom Water (Translucent)", NAMES.foamPool, -5],
+    ["foam-pool-opaque", "Custom Water (Opaque)", NAMES.foamPoolOpaque, 5],
+  ] as const) {
+    place(id, name, "ground", zone.at(x, 0.35, 10), featureTestMaterialAssetGuid(ctx, "Material", material), { scale: [0.7, 1, 0.3] });
+    place(`${id}-box`, `${name} Box`, "box", zone.at(x - 2, 0.35, 10), surfaceInstance, { rotationDeg: [0, 30, 0], scale: [0.8, 0.8, 0.8] });
+    place(`${id}-sphere`, `${name} Sphere`, "sphere", zone.at(x, 0.3, 10), surfaceInstance);
+    place(`${id}-post`, `${name} Post`, "cylinder", zone.at(x + 2, 0.5, 10), surfaceInstance, { scale: [0.5, 1, 0.5] });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -685,6 +703,52 @@ function glassMaterial(name: string): MaterialDocument {
   wire(doc, "opacity", "out", "output", "opacity");
   wire(doc, "roughness", "out", "output", "roughness");
   wire(doc, "rimTint", "out", "output", "emissive");
+  return doc;
+}
+
+/**
+ * Custom water on any mesh: Depth Fade over Foam Width, which a slow ripple along world X widens and narrows, gives a
+ * white line where the surface meets what stands in it, over Water Color.
+ */
+function foamPoolMaterial(name: string, blendMode: "translucent" | "opaque"): MaterialDocument {
+  const doc = blankMaterial(name, "surface", { blendMode, preview: { mesh: "plane", customMeshGuid: null } });
+  node(doc, "worldPosition", "input.worldPosition", 0, 0);
+  node(doc, "time", "input.time", 0, 1);
+  node(doc, "width", "param.float", 0, 2, { name: "Foam Width", value: [24] });
+  node(doc, "water", "param.color", 0, 3, { name: "Water Color", value: [0.02, 0.22, 0.3, 1] });
+  node(doc, "split", "vector.split", 1, 0);
+  node(doc, "along", "math.multiply", 2, 0, { "default:b": [0.06] });
+  node(doc, "phase", "math.add", 3, 0);
+  node(doc, "ripple", "math.sin", 4, 0);
+  node(doc, "swell", "math.multiply", 5, 0, { "default:b": [4] });
+  node(doc, "distance", "math.add", 6, 1);
+  node(doc, "fade", "input.depthFade", 7, 1);
+  node(doc, "edge", "math.smoothstep", 8, 1, { "default:edgeA": [0.6], "default:edgeB": [0.75] });
+  node(doc, "foam", "math.oneMinus", 9, 1);
+  node(doc, "color", "math.mix", 10, 1, { "default:b": [0.9, 0.95, 1] });
+  node(doc, "roughness", "math.mix", 10, 2, { "default:a": [0.15], "default:b": [0.8] });
+  node(doc, "output", "output.surface", 11, 1);
+  wire(doc, "worldPosition", "position", "split", "value");
+  wire(doc, "split", "x", "along", "a");
+  wire(doc, "along", "out", "phase", "a");
+  wire(doc, "time", "time", "phase", "b");
+  wire(doc, "phase", "out", "ripple", "value");
+  wire(doc, "ripple", "out", "swell", "a");
+  wire(doc, "swell", "out", "distance", "a");
+  wire(doc, "width", "out", "distance", "b");
+  wire(doc, "distance", "out", "fade", "distance");
+  wire(doc, "fade", "fade", "edge", "value");
+  wire(doc, "edge", "out", "foam", "value");
+  wire(doc, "water", "rgb", "color", "a");
+  wire(doc, "foam", "out", "color", "alpha");
+  wire(doc, "foam", "out", "roughness", "alpha");
+  wire(doc, "color", "out", "output", "baseColor");
+  wire(doc, "roughness", "out", "output", "roughness");
+  if (blendMode === "translucent") {
+    node(doc, "opacity", "math.mix", 10, 3, { "default:a": [0.55], "default:b": [1] });
+    wire(doc, "foam", "out", "opacity", "alpha");
+    wire(doc, "opacity", "out", "output", "opacity");
+  }
   return doc;
 }
 

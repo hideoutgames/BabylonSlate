@@ -118,6 +118,19 @@ It is an ordinary Material graph, so you can change any step, for example for st
 
 Without a Water Waves node, the waves still move the mesh but the Material gets no per-pixel wave normal. Water Scene Color and object reflections need a Translucent Material and work in scene viewports and Play.
 
+## Custom water on any mesh
+
+For a small pool, a stylized river or water of your own shape, put a Surface Material on a plain mesh instead of using a water body. The water nodes above need a water body, but a foam line does not:
+
+1. Create a [Material](../assets/material.md) and set its color, **Roughness** and **Blend Mode**. Both **Translucent** and **Opaque** work.
+2. Add [Depth Fade](../scripting/material/depth-fade.md) and set its **Distance** to the width of the line, such as 25 centimetres.
+3. Wire Fade through [Smooth Step](../scripting/material/smooth-step.md) for a crisp edge, then [One Minus](../scripting/material/one-minus.md). That is 1 along everything that stands in the water, and 0 elsewhere.
+4. Use it as the **Alpha** of a [Mix](../scripting/material/mix.md) from the water's color to white, and wire the result into **Base Color**. In a Translucent Material, mix **Opacity** toward 1 with it too.
+
+To make the line move, add a slow [Sine](../scripting/material/sine.md) of [Time](../scripting/material/time.md) to the Distance.
+
+The mesh is an ordinary surface: it has no waves, currents or buoyancy, and scripts cannot query it as water. An Opaque one [draws after the rest of the scene](materials.md#materials-that-read-the-scenes-depth). The line shows only solid objects, and looks wider seen from above than along the water.
+
 ## From scripts
 
 - [Sample Water Surface](../scripting/class/sample-water-surface.md) returns the water height and velocity at a world position.

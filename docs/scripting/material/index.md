@@ -18,12 +18,14 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | Node | Description |
 | --- | --- |
 | [Camera Position](camera-position.md) | Returns the position of the camera in world space. |
+| [Depth Fade](depth-fade.md) | Returns 0 where the surface touches what is behind it, rising to 1 once that is Distance behind. |
 | [Environment Sample](environment-sample.md) | Returns the color of the scene's environment lighting in a direction, blurred by roughness. |
 | [Mirror Reflection](mirror-reflection.md) | Returns the reflection a Mirror component shows at the current point of its surface. |
 | [Object Position](object-position.md) | Returns the position of the mesh's origin in world space, in world units (centimetres). |
 | [Particle Color](particle-color.md) | Returns the color and alpha the emitter gives to the particle being drawn. |
+| [Pixel Depth](pixel-depth.md) | Returns how deep into the view this point of the surface is. |
 | [Scene Color](scene-color.md) | Returns the color of the rendered scene at a position on the screen. |
-| [Scene Depth](scene-depth.md) | Returns the linear depth of the rendered scene at a position on the screen. |
+| [Scene Depth](scene-depth.md) | Returns how deep into the view the rendered scene is: behind a surface, or at a position on the screen. |
 | [Scene Normal](scene-normal.md) | Returns the world-space normal of the scene geometry at a position on the screen. |
 | [Screen Size](screen-size.md) | Returns the width and height of the screen in pixels. |
 | [Screen UV](screen-uv.md) | Returns where the current pixel sits on the screen, from 0 to 1 on each axis. |

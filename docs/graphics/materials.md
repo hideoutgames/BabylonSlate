@@ -77,6 +77,17 @@ Instances never recompile the shader, so they are cheap to create and switch. Ev
 
 A Material Function is a reusable subgraph. Define its pins with [Function Inputs](../scripting/material/function-inputs.md) and [Function Outputs](../scripting/material/function-outputs.md), then call it from a Material with a [Material Function](../scripting/material/material-function.md) node. Renaming a pin does not break callers. Parameters inside a function are internal; to change a value from outside, expose it as a function input.
 
+## Materials that read the scene's depth
+
+A Surface Material can read how far behind it the scene is, to draw a line or a soft edge where it meets other objects: [Depth Fade](../scripting/material/depth-fade.md) gives a fade over a distance, and [Scene Depth](../scripting/material/scene-depth.md) and [Pixel Depth](../scripting/material/pixel-depth.md) give the depths to build your own. See [Custom water on any mesh](water.md#custom-water-on-any-mesh) for a foam line.
+
+Such a Material works with every **Blend Mode**. An **Opaque** or **Masked** one is drawn after the rest of the solid scene, so that there is something behind it to read. It still looks solid, hides what is behind it, casts and receives shadows and takes fog, with these differences:
+
+- Other surfaces that read the scene's depth, and built-in water, do not see it. Built-in water in front of it hides it where [Water Refraction](water.md#water-quality) is on, and where two such surfaces cross, neither draws a line on the other.
+- Decals do not show on it.
+
+While such a Material is in view, the scene's depth is kept for it to read, which costs a little on every quality level. A scene without one pays nothing. Not available in **Landscape** Materials: the ground is what the others read.
+
 ## Custom GLSL
 
 The [Custom GLSL](../scripting/material/custom-glsl.md) node runs your own GLSL function body. Define typed inputs and outputs in the Inspector, return the first output and assign any extra outputs by name. Texture inputs arrive as samplers you can read with `texture2D`.
