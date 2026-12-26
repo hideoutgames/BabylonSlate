@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
-  createActor, createDefaultScene, createMeshComponent, MAIN_SCENE_FILE, normalizePixelArtSettings, PROJECT_FILE, type ProjectDocument,
-  type SerializedGraph,
+  createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, MAIN_SCENE_FILE, normalizePixelArtSettings, PROJECT_FILE,
+  type ProjectDocument, type SerializedGraph,
 } from "../packages/core/src/index.ts";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
@@ -116,10 +116,13 @@ test("a Scene's Pixel Art shows in the Scene viewport, in Play and in a Preview 
   expect(errors).toEqual([]);
 });
 
+const HUD_GUID = "00000000-0000-4000-8000-000000000091";
+
 /**
  * A project whose design size is 1280 x 720 with Black Bars and Upscaling Smooth, without Pixel Art but with its
  * Picture Height at 240 (three output pixels a game pixel, which 1280 is no multiple of), and two console commands,
- * each a Class Graph that sets Pixel Art Enabled, as a game's own settings menu does.
+ * each a Class Graph that sets Pixel Art Enabled, as a game's own settings menu does. Over the world a Scene Layer
+ * shows a white square tilted 30 degrees, 120 design pixels wide, left of the world's shapes.
  */
 async function switchingProject() {
   const files = await minimalProjectFiles();
@@ -170,11 +173,46 @@ async function switchingProject() {
     }),
     createActor("switch", "Switch", { classId: "PixelSwitch" }),
   ];
+  const layer = createDefaultSceneLayer();
+  const half = Math.PI / 12;
+  layer.actors = [createActor("tilted", "Tilted", {
+    classId: "SceneLayerActor",
+    transform: { position: [-400, 150, 0], rotation: [0, 0, Math.sin(half), Math.cos(half)], scale: [1.2, 1.2, 1] },
+    components: [{ id: "tilted-texture", classId: "2DTextureComponent", parentId: null, properties: { tint: [1, 1, 1, 1] } }],
+  })];
+  files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({
+    guid: HUD_GUID, type: "SceneLayer", name: "Hud", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
+  }));
+  scene.settings.sceneLayers = [{ assetGuid: HUD_GUID, zOrder: 0, enabled: true }];
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
     guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"),
     payload: scene as unknown as Record<string, unknown>,
-  }));
+  }, { dependencies: [HUD_GUID] }));
   return files;
+}
+
+/**
+ * The Scene Layer's white square as a canvas shows it: how many pixels it covers, a sum over where they lie, and how
+ * many blocks of `pixel` by `pixel` it covers only in part (none if it were drawn as game pixels of that size).
+ */
+async function layerSquare(canvas: Locator, pixel: number) {
+  return canvas.evaluate((node: HTMLCanvasElement, pixel) => {
+    const copy = document.createElement("canvas");
+    copy.width = node.width;
+    copy.height = node.height;
+    const context = copy.getContext("2d")!;
+    context.drawImage(node, 0, 0);
+    const data = context.getImageData(0, 0, copy.width, copy.height).data;
+    const white = (x: number, y: number) => { const at = (y * copy.width + x) * 4; return data[at]! > 250 && data[at + 1]! > 250 && data[at + 2]! > 250; };
+    let count = 0, where = 0, split = 0;
+    for (let y = 0; y < copy.height; y++) for (let x = 0; x < copy.width; x++) if (white(x, y)) { count++; where = (where + x * 31 + y * 17) % 1_000_000_007; }
+    for (let top = 0; top + pixel <= copy.height; top += pixel) for (let left = 0; left + pixel <= copy.width; left += pixel) {
+      let covered = 0;
+      for (let y = 0; y < pixel; y++) for (let x = 0; x < pixel; x++) if (white(left + x, top + y)) covered++;
+      if (covered > 0 && covered < pixel * pixel) split++;
+    }
+    return { count, where, split };
+  }, pixel);
 }
 
 type Repeats = { repeated: number; holding: boolean; ended: string | null };
@@ -195,7 +233,7 @@ const submitted = (page: Page, ms: number) => page.evaluate(async (duration) => 
   return calls;
 }, ms);
 
-test("a script turns Pixel Art on and off in the middle of Play: Black Bars fit its picture with hard pixels, and a game at rest holds its frames", async ({ page }, testInfo) => {
+test("a script turns Pixel Art on and off in the middle of Play: a Scene Layer over the world draws as without it, Black Bars fit the picture with hard pixels, and a game at rest holds its frames", async ({ page }, testInfo) => {
   test.setTimeout(420_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -212,6 +250,10 @@ test("a script turns Pixel Art on and off in the middle of Play: Black Bars fit 
   await expect.poll(async () => (await picture(play, 240)).mixed, { timeout: 60_000 }).toBeGreaterThan(200);
   const plain = await picture(play, 240);
   expect(await fitting()).toEqual({ width: 1280, height: 720, fit: "auto" });
+  // The Scene Layer's tilted square, at the canvas's own pixels: its slanting edges cross the grid's blocks.
+  await expect.poll(async () => (await layerSquare(play, 3)).count, { timeout: 60_000 }).toBeGreaterThan(10_000);
+  const square = await layerSquare(play, 3);
+  expect(square.split).toBeGreaterThan(100);
   // The game's script turns the mode on: the same canvas shows game pixels, three of its own a side, fitted hard.
   await runConsoleCommand(page, "px_on");
   await expect.poll(async () => (await picture(play, 240)).mixed, { timeout: 60_000 }).toBeLessThanOrEqual(plain.blocks * 0.02);
@@ -220,6 +262,8 @@ test("a script turns Pixel Art on and off in the middle of Play: Black Bars fit 
   await testInfo.attach("play-switched-on", { body: JSON.stringify({ plain, shown }), contentType: "application/json" });
   expect(shown.pixel).toBe(3);
   expect(await fitting()).toEqual({ width: 1280, height: 720, fit: "pixelated" });
+  // The Scene Layer is no part of the picture: every pixel of its square is where it was, at the canvas's resolution.
+  expect(await layerSquare(play, 3)).toEqual(square);
   // 1280 is no multiple of 3: the picture reaches past the output and the camera's projection is widened for it every
   // frame. A game at rest still repeats its frames, so none is submitted.
   await expect.poll(async () => (await repeats(page)).holding, { timeout: 120_000, intervals: [250] }).toBe(true);
@@ -232,5 +276,6 @@ test("a script turns Pixel Art on and off in the middle of Play: Black Bars fit 
   await runConsoleCommand(page, "px_off");
   await expect.poll(async () => (await picture(play, 240)).mixed, { timeout: 60_000 }).toBeGreaterThan(200);
   expect(await fitting()).toEqual({ width: 1280, height: 720, fit: "auto" });
+  expect(await layerSquare(play, 3)).toEqual(square);
   expect(errors).toEqual([]);
 });
