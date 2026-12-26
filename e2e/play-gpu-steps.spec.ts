@@ -1,8 +1,9 @@
 import { writeFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createFeatureTestProject, openFeatureTestScene, seedEngineSettings, waitForTextureEncodes, type FeatureTestSceneName } from "./feature-test-project";
 import { replayFrames } from "./gl-frame-replay";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
+import { test } from "./profile-context";
 
 /**
  * Whether anything the engine gives the GPU changes some seconds into Play. Opt-in: HAPTIC_GPU_STEPS_OUT (absolute path
@@ -12,7 +13,7 @@ import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
  * their GPU time, whatever the pacing) and keeps their WebGL calls, which it compares call by call with the first ones.
  * Every run ends with the GPU time per target and a serial probe. Nothing asserts a time: the numbers are for a reader.
  *   HAPTIC_GPU_STEPS_OUT=<file> HAPTIC_RENDER_NATIVE_GPU=1 pnpm run test:e2e e2e/play-gpu-steps.spec.ts \
- *     --config playwright.perf.config.ts --project perf-gpu
+ *     --config playwright.perf.config.ts --project perf-gpu   (or perf-webkit: Safari's engine)
  * Env: HAPTIC_GPU_STEPS_SCENE (default world), HAPTIC_GPU_STEPS_SECONDS (default 40),
  *      HAPTIC_GPU_STEPS_RUNS (JSON list of `{ label, commands, at? }`; `at` maps a second of Play to a further command).
  */
@@ -203,7 +204,9 @@ test.describe("GPU work over the first seconds of Play", () => {
       const serial = [await serialProbe(page), await serialProbe(page)];
       Object.assign(report[run.label] as object, { settings: end.settings, limits: end.qualityLimits, targets, serial });
       save();
-      expect(serial.every((probe) => probe.strayDraws === 0), "the synthetic load ran with no other draw between its runs").toBe(true);
+      // With `gpuload` the frames before the probe draw the same program, so they cannot be told from its own runs.
+      if (!run.commands.some((line) => line.startsWith("gpuload")))
+        expect(serial.every((probe) => probe.strayDraws === 0), "the synthetic load ran with no other draw between its runs").toBe(true);
       await page.getByTestId("play-overlay-close").click();
       await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 60_000 });
     }
