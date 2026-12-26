@@ -29,6 +29,9 @@ export function gpuAngleBackend(host: NodeJS.Platform = process.platform): "d3d1
  * The FeatureTest memory route follows a long Play's process memory, in Chromium or in Safari's engine:
  *   HAPTIC_PERF_MEMORY_PLAY=1 pnpm run test:e2e e2e/feature-test-memory-route.spec.ts \
  *     --config playwright.perf.config.ts --project perf-webkit
+ * The starter pictures of a plan file (`e2e/visual-fidelity.spec.ts`), for judging a rendering change by eye:
+ *   HAPTIC_VISUALS_PLAN=<absolute plan> HAPTIC_VISUALS_OUT=<absolute folder> HAPTIC_RENDER_NATIVE_GPU=1 pnpm run test:e2e \
+ *     e2e/visual-fidelity.spec.ts --config playwright.perf.config.ts --project perf-gpu
  * The large project route times what a user waits for in a generated project of realistic size:
  *   HAPTIC_PERF_PROJECT=<absolute project folder> pnpm run test:e2e e2e/large-project-route.spec.ts \
  *     --config playwright.perf.config.ts --project perf-gpu
@@ -42,7 +45,7 @@ export function gpuAngleBackend(host: NodeJS.Platform = process.platform): "d3d1
  */
 export default defineConfig<{ profileContext: boolean }>({
   testDir: "./e2e",
-  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap|memory)-route|large-project-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|gpu-targets|shadow-atlas-pages|effects-compose|material-records|material-copies|large-world|quality-large-view|pixel-art)\.spec\.ts$/,
+  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap|memory)-route|large-project-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|gpu-targets|shadow-atlas-pages|effects-compose|material-records|material-copies|large-world|quality-large-view|pixel-art|visual-fidelity)\.spec\.ts$/,
   timeout: 600_000,
   fullyParallel: false,
   retries: 0,

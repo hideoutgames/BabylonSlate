@@ -68,6 +68,9 @@ const SCENES_FOLDER = "Scenes";
 /** High over the south shore, looking across the island to the Ocean. */
 const WORLD_CAMERA = { position: metrePoint([-4, 52, -82]), target: metrePoint([4, 0, 6]) };
 
+/** A lower sun from the left, 35 degrees up: its shadows lie across the slopes and show their shape. */
+const WORLD_SUN = { position: metrePoint([-3.6, 3, -2.4]), intensity: 4.6 };
+
 /** Folder under `assets/FeatureTest/` for the Water assets. */
 const FEATURE_TEST_WORLD_FOLDER = "World";
 
@@ -107,7 +110,8 @@ const LAKE_MONITOR_SIZE = 7;
 const WATER_LOOKS: Record<WaterKey, Partial<WaterDefinition>> = {
   // Ray-marched reflections over the whole horizon are the costliest pixels on software GL; the Ocean keeps them.
   sea: { objectReflections: false },
-  ocean: { waveSeed: 7, waveHeight: m(0.6), waveLength: m(18), swellHeight: 0 },
+  // Near the Global Sea's own wind sea, so the Ocean's rectangle does not stand out of the sea around it.
+  ocean: { waveSeed: 7, waveHeight: m(0.4), waveLength: m(13), swellHeight: 0 },
   // Over its sunlit sand, where the lines show best.
   lake: { caustics: 0.8 },
   // The Lake's waves at the River's own Wave Scale: equal spectra share one FFT simulation, a third would cost as much
@@ -446,13 +450,15 @@ function createWorldScene(): SerializedScene {
       rotation: lookAtRotation(WORLD_CAMERA.position, WORLD_CAMERA.target),
     });
   }
-  for (const component of scene.actors.find((entry) => entry.id === DEFAULT_SCENE_SUN_ACTOR_ID)?.components ?? []) {
-    if (component.classId === "LightComponent") component.properties = { ...component.properties, castShadows: true };
+  const sun = scene.actors.find((entry) => entry.id === DEFAULT_SCENE_SUN_ACTOR_ID);
+  if (sun) sun.transform = tf(WORLD_SUN.position, { rotation: lookAtRotation(WORLD_SUN.position, [0, 0, 0]) });
+  for (const component of sun?.components ?? []) {
+    if (component.classId === "LightComponent") component.properties = { ...component.properties, castShadows: true, intensity: WORLD_SUN.intensity };
   }
   scene.settings.fogEnabled = true;
-  scene.settings.fogMode = "exponential";
-  // Exponential fog density per world unit (0.0008 per metre): haze over the island, and an Ocean that meets the sky.
-  scene.settings.fogDensity = 0.0008 / UNITS_PER_METRE;
+  scene.settings.fogMode = "exponentialSquared";
+  // Density per world unit (0.0016 per metre): the island keeps its colours, and the sea is the sky's haze where it ends.
+  scene.settings.fogDensity = 0.0016 / UNITS_PER_METRE;
   return scene;
 }
 

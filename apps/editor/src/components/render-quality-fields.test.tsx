@@ -225,9 +225,9 @@ it("shows each Post-Processing tier's effect detail and keeps a manual detail Cu
   await select("Post-Processing Quality", "High");
   expect(details()).toEqual(["Reduced", "Reduced", "High"]);
   await select("Post-Processing Quality", "Ultra");
-  expect(details()).toEqual(["Full", "Full", "High"]);
-  await select("Volumetric Detail", "Reduced");
   expect(details()).toEqual(["Full", "Reduced", "High"]);
+  await select("Volumetric Detail", "Full");
+  expect(details()).toEqual(["Full", "Full", "High"]);
   expect(selected("Post-Processing Quality")).toBe("Custom");
   await select("Post-Processing Quality", "Low");
   expect(details()).toEqual(["Reduced", "Reduced", "Low"]);

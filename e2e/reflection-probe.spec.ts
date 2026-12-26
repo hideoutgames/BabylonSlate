@@ -43,6 +43,9 @@ function room(probe: boolean): SerializedScene {
   scene.settings.environmentColor = [0, 0, 0];
   scene.settings.grid.showGrid = false;
   scene.settings.shadowOverrides = { enabled: false };
+  // Brightness on screen stands for light: without the project's Contrast, which darkens what is dim, or its sky light.
+  scene.settings.effectsOverrides = { contrast: 1 };
+  scene.settings.environmentLighting = { intensity: 1 };
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
   camera.transform = { position: EYE, rotation: lookAtRotation(EYE, BALL), scale: [1, 1, 1] };
   const wall = (id: string, position: [number, number, number], scale: [number, number, number]) =>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -51,8 +51,18 @@ it("retains a scene's own values while its lighting is off and resets intensity 
   expect(field("Environment Rotation")?.value).toMatch(/^90/);
 });
 
+it("resets a project's field to the value its kind of project starts with", () => {
+  const onChange = vi.fn();
+  const defaults = normalizeEnvironmentLightingSettings({ intensity: 0.8 });
+  const view = render(<EnvironmentLightingFields project={defaults} defaults={defaults} onChange={onChange} />);
+  expect(screen.queryByRole("button", { name: "Reset Environment Intensity" })).toBeNull();
+  view.rerender(<EnvironmentLightingFields project={{ ...defaults, intensity: 1 }} defaults={defaults} onChange={onChange} />);
+  fireEvent.click(screen.getByRole("button", { name: "Reset Environment Intensity" }));
+  expect(onChange).toHaveBeenCalledWith(defaults);
+});
+
 it("keeps CEL contribution controls absent from PBR project settings", () => {
-  render(<EnvironmentLightingFields onChange={() => undefined} />);
+  render(<EnvironmentLightingFields defaults={normalizeEnvironmentLightingSettings(undefined)} onChange={() => undefined} />);
   expect(screen.queryByLabelText("CEL Environment Strength")).toBeNull();
   expect(screen.getByLabelText("Environment Intensity")).toHaveProperty(
     "value",

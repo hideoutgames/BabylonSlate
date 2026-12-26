@@ -1,7 +1,9 @@
 import { newProjectDefaultFontGuid } from "@haptic/assets";
 import {
   createEmptyProject,
+  normalizeEnvironmentLightingSettings,
   normalizeRenderEffectsSettings,
+  type EnvironmentLightingSettings,
   type ProjectSettings,
   type QualityGroup,
   type RenderEffectsSettings,
@@ -72,17 +74,23 @@ let project2dDefaults: ProjectSettings | undefined;
 
 /**
  * The defaults that depend on the kind of project: a new 2D project starts in Display Space without effects and with
- * Pixel-Perfect Mode on, any other in Scene Linear with Bloom and Ambient Occlusion and with it off. A project does not
- * say which it was, so most of those four settings decide: changing one offers a Reset of that one only, and an
- * untouched project of either kind offers none.
+ * Pixel-Perfect Mode on; any other with that off, in Scene Linear with Bloom, Ambient Occlusion and more Contrast, and
+ * with a lower Environment Intensity. A project does not say which it was, so most of four of those settings (Color
+ * Pipeline, Bloom, Ambient Occlusion and Pixel-Perfect Mode) decide: changing one offers a Reset of that one only, and
+ * an untouched project of either kind offers none.
  */
 export function projectKindDefaults({ render, twoD }: Pick<ProjectSettings, "render" | "twoD">): {
   effects: RenderEffectsSettings;
+  environmentLighting: EnvironmentLightingSettings;
   pixelPerfect: boolean;
 } {
   const { colorPipeline, bloom, ambientOcclusion } = normalizeRenderEffectsSettings(render.effects);
   const signs = [twoD.pixelPerfect, colorPipeline.mode === "displaySpace", !bloom.enabled, !ambientOcclusion.enabled].filter(Boolean).length;
   const is2d = signs > 2 || (signs === 2 && twoD.pixelPerfect);
   const start = is2d ? (project2dDefaults ??= createEmptyProject("", { kind: "2d" }).settings) : projectSettingDefaults();
-  return { effects: normalizeRenderEffectsSettings(start.render.effects), pixelPerfect: start.twoD.pixelPerfect };
+  return {
+    effects: normalizeRenderEffectsSettings(start.render.effects),
+    environmentLighting: normalizeEnvironmentLightingSettings(start.render.environmentLighting),
+    pixelPerfect: start.twoD.pixelPerfect,
+  };
 }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceError } from "./ios-device-control.mjs";
 import { recordInstalled } from "./ios-installed.mjs";
-import { compareBenchmarks, compareRuns, createRunId, parseCheckArguments, reportRows, runCheck, soakLines, speedGroups } from "./ipad-check.mjs";
+import { benchmarkLines, compareBenchmarks, compareRuns, createRunId, parseCheckArguments, reportRows, runCheck, soakLines, speedGroups } from "./ipad-check.mjs";
 
 const ROOT = "Library/Application Support/Haptic/Automation";
 const DEV = "no.hideout.babylonslate.dev";
@@ -302,6 +302,21 @@ test("a difference counts only past both sides' own ranges, between like speeds 
   assert.match(compare([45], [34]), /too few samples/);
   // One side was slow in every other run: no regression.
   assert.match(compare([44, 45, 46], [34, 45, 34, 46, 44]), /TWO SPEEDS: 34\.0 .* and 45\.0 .*: of the faster groups, no change shown \(\+0\.0%/);
+});
+
+test("each run's rate at its window's end stands beside the averages, which a drop inside the window raises", () => {
+  // Two sets that end equally slow; the second's windows opened sooner before the drop.
+  const run = (fps, end) => {
+    const document = benchmark({ medium: fps });
+    document.report.scenes[0].play.benchmark[0].runtimeFps = end;
+    return document;
+  };
+  const before = [run(22, 17), run(23, 18), run(22, 17)];
+  const after = [run(31, 18), run(30, 17), run(31, null)];
+  assert.ok(benchmarkLines(after).includes("    each run, fps at the window's end: 18.0, 17.0, n/a"));
+  assert.ok(compareBenchmarks(before, after).includes("    each run, fps at the window's end: 17.0, 18.0, 17.0 to 18.0, 17.0, n/a"));
+  // A report without the rate gets no line.
+  assert.ok(!benchmarkLines([benchmark({ medium: 22 })]).some((line) => line.includes("window's end")));
 });
 
 test("--repeat runs the whole Benchmark again and again, each from nominal heat, and compares medians", async (t) => {

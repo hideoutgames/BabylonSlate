@@ -66,6 +66,8 @@ test("Built-in water's graph Material draws the lake's look", async ({ page }, t
   }
   const mean = (scenario: Scenario, value: (color: number[]) => number) =>
     lakes[scenario]!.reduce((sum, pixel) => sum + value(rgb(capture(scenario, "graph").pixels, pixel)), 0) / lakes[scenario]!.length;
+  /** Relative luminance of a linear colour. */
+  const linearLuminance = ([red, green, blue]: number[]) => 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
   const luminance = (color: number[]) => 0.2126 * toLinear(color[0]!) + 0.7152 * toLinear(color[1]!) + 0.0722 * toLinear(color[2]!);
   const warmth = (color: number[]) => color[0]! - color[2]!;
   const shallow = { luminance: mean("sun", luminance), warmth: mean("sun", warmth) };
@@ -85,11 +87,35 @@ test("Built-in water's graph Material draws the lake's look", async ({ page }, t
   const fogMean = fogApart.reduce((sum, value) => sum + value, 0) / fogApart.length;
   const fogShift = lakes.fog!.reduce((sum, pixel) => sum + Math.max(...rgb(capture("fog", "graph").pixels, pixel).map((value, channel) =>
     Math.abs(value - capture("sun", "graph").pixels[pixel * 4 + channel]!))), 0) / lakes.fog!.length;
+  // At Low quality the water has no scene copy to see its bed by. Over a bed two metres down, in open water:
+  // its colour, and how much of the bed's own light still comes through (sand against black, with water over without).
+  const open = lakes.sun!.filter((pixel) => result.insets.sun[pixel]! >= 900);
+  const tier = (quality: "medium" | "low", floor: "sand" | "black", water: boolean) => {
+    const { pixels } = result.tiers.find((entry) => entry.quality === quality && entry.floor === floor && entry.water === water)!;
+    return [0, 1, 2].map((channel) => open.reduce((sum, pixel) => sum + toLinear(rgb(pixels, pixel)[channel]!), 0) / open.length);
+  };
+  const bedShare = (quality: "medium" | "low") => {
+    const seen = (water: boolean) => linearLuminance(tier(quality, "sand", water)) - linearLuminance(tier(quality, "black", water));
+    return seen(true) / seen(false);
+  };
+  const lowWater = {
+    pixels: open.length, bed: tier("low", "sand", false), low: tier("low", "sand", true), medium: tier("medium", "sand", true),
+    bedShare: { low: bedShare("low"), medium: bedShare("medium") },
+  };
+  report.lowWater = lowWater;
   report.look = {
     shallow, deep, environment, glint: saturated("glint"), sunGlint: saturated("sun"),
     fog: { mean: fogMean, p95: fogApart[Math.floor(fogApart.length * 0.95)], largest: fogApart.at(-1), shift: fogShift },
   };
   await testInfo.attach("water-template-report", { body: JSON.stringify(report), contentType: "application/json" });
+  // Two metres of water take the red out of the sand's light at Low as at Medium, whose colour it stays near, and cover
+  // most of the bare sand, which still shows (measured, linear: 0.24, 0.32, 0.29 against Medium's 0.22, 0.45, 0.33 and
+  // the sand's 0.81, 0.63, 0.32, with 0.37 of the bed's light coming through).
+  expect(lowWater.pixels).toBeGreaterThan(500);
+  expect(lowWater.low[0]).toBeLessThan(Math.min(lowWater.low[1]!, lowWater.low[2]!));
+  expect(Math.hypot(...lowWater.low.map((value, channel) => value - lowWater.medium[channel]!))).toBeLessThan(0.2);
+  expect(lowWater.bedShare.low).toBeLessThan(0.5);
+  expect(lowWater.bedShare.low).toBeGreaterThan(0.15);
   // Shallow water shows its sand floor: deep water is darker and bluer (measured: luminance 0.29 against 0.49, red
   // minus blue -57 against 8).
   expect(deep.luminance).toBeLessThan(shallow.luminance * 0.8);

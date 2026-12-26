@@ -309,7 +309,7 @@ describe("rendering quality sessions", () => {
     for (const method of ANTI_ALIASING_METHODS) for (const quality of ANTI_ALIASING_QUALITIES)
       expect(resolveAntiAliasingMode(method, quality, true)).toBe("off");
   });
-  it("draws four samples from High up and Ultra's full occlusion and fog, every lower tier the reduced ones", () => {
+  it("draws four samples from High up, full occlusion at Ultra alone and the reduced fog on every tier", () => {
     const tiers = Object.fromEntries((["low", "medium", "high", "ultra"] as const).map((level) => {
       const { antiAliasingQuality, ambientOcclusionDetail, volumetricDetail } =
         resolveRenderingQuality({ quality: normalizeRenderingQuality({}) }, {}, qualityPresetPatch(level)).postprocessing;
@@ -319,7 +319,7 @@ describe("rendering quality sessions", () => {
       low: ["low", "fxaa", "reduced", "reduced"],
       medium: ["medium", "msaa2", "reduced", "reduced"],
       high: ["high", "msaa4", "reduced", "reduced"],
-      ultra: ["high", "msaa4", "full", "full"],
+      ultra: ["high", "msaa4", "full", "reduced"],
     });
   });
   it("sets each effect's detail from the console, refuses another value, and fills a missing or unknown one from the saved tier", () => {
@@ -335,8 +335,8 @@ describe("rendering quality sessions", () => {
     expect(session.effective().postprocessing).toMatchObject({ ambientOcclusionDetail: "reduced", volumetricDetail: "reduced" });
     // Saved before the fields existed, or with a value no release wrote: the saved tier fills them, Medium without one.
     expect(normalizeRenderingQuality({ postprocessing: { profile: "ultra", preset: "ultra", resolutionScale: 1 } }).postprocessing)
-      .toMatchObject({ ambientOcclusionDetail: "full", volumetricDetail: "full" });
-    expect(normalizeRenderingQuality({ postprocessing: { profile: "ultra", volumetricDetail: "half" as "full" } }).postprocessing.volumetricDetail)
+      .toMatchObject({ ambientOcclusionDetail: "full", volumetricDetail: "reduced" });
+    expect(normalizeRenderingQuality({ postprocessing: { profile: "ultra", ambientOcclusionDetail: "half" as "full" } }).postprocessing.ambientOcclusionDetail)
       .toBe("full");
     expect(normalizeRenderingQuality({}).postprocessing).toMatchObject({ ambientOcclusionDetail: "reduced", volumetricDetail: "reduced" });
     expect(qualitySettingsFingerprint(session.effective(), DRAWN)).toMatchObject({ "post.ambientOcclusionDetail": "reduced", "post.volumetricDetail": "reduced" });

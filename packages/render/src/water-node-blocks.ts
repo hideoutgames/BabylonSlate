@@ -621,6 +621,9 @@ swnDepth = mix(swnDepth, min(swnDepth, max(swnSceneZ - swnWaterZ, 0.0) * swnDrop
 float swnNearSky = max(max(swnNear.x, swnNear.y), max(swnNear.z, swnNear.w));
 swnOpenSky = step(${f(copySky() * 0.9)}, max(swnSceneZ, swnNearSky));
 `)
+      + "#else\n"
+      // Nothing to measure by: open water far from its bank, over no known terrain, is as deep as its body.
+      + bind(`swnDepth = max(swnDepth, swnData.z * smoothstep(${fm(3)}, ${fm(9)}, swnData.y) * (1.0 - swnEdge.w));\n`)
       + "#endif\n"
       + (this.depth.hasEndpoints ? `${depth} = swnDepth;\n` : "")
       + (this.edgeFade.hasEndpoints ? `${edgeFade} = swnEdge.y;\n` : "")

@@ -119,8 +119,9 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
   {
     id: "environment",
     title: "Environment Lighting",
-    project: ({ render, setRender }) => (
+    project: ({ projectDocument, render, setRender }) => (
       <EnvironmentLightingFields hideTitle cel={isCel(render)} project={render.environmentLighting}
+        defaults={projectKindDefaults(projectDocument.settings).environmentLighting}
         onChange={(environmentLighting) => setRender({ ...render, environmentLighting })} />
     ),
     scene: {

@@ -29,6 +29,8 @@ export const BASIC_2D_ACTOR_ID = "actor-robot";
 /** The Class's Sprite row; the placed actor's row links to it by `sourceId`, so the scene opens in sync. */
 const PREFAB_SPRITE_ID = "prefab-sprite";
 const INSTANCE_SPRITE_ID = "component-sprite";
+/** The placed robot's height in world units: the Sprite is about 110 tall and the Camera's model 50. */
+const ROBOT_Y = -100;
 
 function spriteComponent(id: string, spriteGuid: string): SerializedComponent {
   return {
@@ -82,6 +84,8 @@ export async function applyBasic2DStarterScaffold(options: {
   const template = spriteComponent(PREFAB_SPRITE_ID, spriteGuid);
   const placed = createActor(BASIC_2D_ACTOR_ID, BASIC_2D_SPRITE_NAME, {
     classId: options.classId,
+    // Below the middle of the view, clear of the Camera's model, which the editor draws over whatever stands there.
+    transform: { ...identitySerializedTransform(), position: [0, ROBOT_Y, 0] },
     components: [{ ...spriteComponent(INSTANCE_SPRITE_ID, spriteGuid), sourceId: PREFAB_SPRITE_ID }],
   });
   return {

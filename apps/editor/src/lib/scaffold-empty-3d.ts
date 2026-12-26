@@ -19,6 +19,7 @@ import {
   createActor,
   createMeshComponent,
   identitySerializedTransform,
+  lookAtRotation,
   PRIMITIVE_MESH_DIMENSIONS,
   UNITS_PER_METRE,
   type QuaternionTuple,
@@ -322,19 +323,54 @@ export async function applyKenneyMannequinEmptyScaffold(options: {
   });
 }
 
-/** The floor's size in centimetres: 100 m across, room to walk with its edges near the horizon. */
+/** The floor's size in centimetres: 100 m across, room to walk and what a NavMesh bakes. */
 const FLOOR_SIZE = [100 * UNITS_PER_METRE, 0.2 * UNITS_PER_METRE, 100 * UNITS_PER_METRE] as const;
+/**
+ * How many times the floor's width the ground around it is: 1 km across, so its edges lie in the haze at the horizon
+ * and no view shows a floating slab. Navigation leaves it out: a NavMesh without Bake Bounds fails on a square
+ * kilometre of cells.
+ */
+const HORIZON_SCALE = 10;
+/** The ground around the floor lies this far under it, so the two never share a surface. */
+const HORIZON_DROP = 0.01 * UNITS_PER_METRE;
 
-/** Basic 3D's floor under the Mannequin's feet, an engine box: something to stand on, and to take its shadow. */
+/** Where Basic 3D's camera stands and looks (metres): near the Mannequin at eye height, a little to its shaded side. */
+const STARTER_CAMERA = { position: [2.1, 1.9, -5.4], target: [0.15, 1.45, 0] } as const;
+
+/** Basic 3D's game camera, close enough that the Mannequin fills the picture Play opens on. */
+export function withStarterCamera(scene: SerializedScene): SerializedScene {
+  const [position, target] = [STARTER_CAMERA.position, STARTER_CAMERA.target].map((point) =>
+    point.map((value) => value * UNITS_PER_METRE) as [number, number, number]) as [[number, number, number], [number, number, number]];
+  return {
+    ...scene,
+    actors: scene.actors.map((actor) => actor.id === scene.settings.defaultCameraActorId
+      ? { ...actor, transform: { ...actor.transform, position, rotation: lookAtRotation(position, target) } }
+      : actor),
+  };
+}
+
+/**
+ * Basic 3D's floor under the Mannequin's feet, an engine box: something to stand on, and to take its shadow. Its second
+ * Mesh carries the ground on to the horizon.
+ */
 export function withStarterFloor(scene: SerializedScene): SerializedScene {
   const { size } = PRIMITIVE_MESH_DIMENSIONS;
+  const horizon = createMeshComponent("component-floor-horizon", "box", "simple");
+  horizon.name = "Ground to the Horizon";
+  horizon.properties.affectsNavigation = "never";
+  // Relative to the actor, whose scale makes its own box the floor.
+  horizon.transform = {
+    ...identitySerializedTransform(),
+    position: [0, -HORIZON_DROP / (FLOOR_SIZE[1] / size), 0],
+    scale: [HORIZON_SCALE, 1, HORIZON_SCALE],
+  };
   const floor = createActor("actor-floor", "Floor", {
     transform: {
       ...identitySerializedTransform(),
       position: [0, -FLOOR_SIZE[1] / 2, 0],
       scale: [FLOOR_SIZE[0] / size, FLOOR_SIZE[1] / size, FLOOR_SIZE[2] / size],
     },
-    components: [createMeshComponent("component-floor", "box", "simple")],
+    components: [createMeshComponent("component-floor", "box", "simple"), horizon],
   });
   return { ...scene, actors: [...scene.actors, floor] };
 }

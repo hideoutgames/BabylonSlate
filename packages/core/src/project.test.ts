@@ -19,6 +19,8 @@ import {
   normalizeRenderProjectSettings,
   type ProjectSettings,
 } from "./project";
+import { normalizeEnvironmentLightingSettings } from "./environment-lighting";
+import { quatRotateVector } from "./euler";
 import { qualitySettingPatch } from "./render-quality";
 import { applyScalabilityPatch, defaultScalabilitySettings } from "./scalability-settings";
 
@@ -121,7 +123,12 @@ describe("project schema", () => {
     expect(scene.settings.defaultCameraActorId).toBe(camera!.id);
     expect(camera!.transform.position[2]).toBeLessThan(0);
     expect(camera!.transform.position[1]).toBeGreaterThan(0);
-    expect(camera!.transform.rotation).toEqual([0, 0, 0, 1]);
+    // It looks at the origin, where the editor's camera looks and the starter's character stands.
+    const [x, y, z, w] = camera!.transform.rotation;
+    const forward = quatRotateVector({ x, y, z, w }, { x: 0, y: 0, z: 1 });
+    const distance = Math.hypot(...camera!.transform.position);
+    const seen = [forward.x, forward.y, forward.z].map((axis, index) => camera!.transform.position[index]! + axis * distance);
+    for (const value of seen) expect(value).toBeCloseTo(0, 6);
   });
 
   it("creates a 2D project without a cube and with pixel-perfect units", () => {
@@ -231,6 +238,12 @@ describe("project schema", () => {
     expect(look(createEmptyProject("Three").settings)).toEqual(["sceneLinear", "neutral"]);
     expect(look(createEmptyProject("Two", { kind: "2d" }).settings)).toEqual(["displaySpace", "neutral"]);
     expect(look(createEmptyProject("Pixels", { pixelArt: true }).settings)).toEqual(["displaySpace", "neutral"]);
+    // 3D's lit and shaded sides stand apart; what 2D and pixel art draw stays exactly as authored.
+    const light = ({ render }: ProjectSettings) =>
+      [render.effects?.contrast ?? 1, normalizeEnvironmentLightingSettings(render.environmentLighting).intensity];
+    expect(light(createEmptyProject("Three").settings)).toEqual([1.2, 0.8]);
+    expect(light(createEmptyProject("Two", { kind: "2d" }).settings)).toEqual([1, 1]);
+    expect(light(createEmptyProject("Pixels", { pixelArt: true }).settings)).toEqual([1, 1]);
     expect(createEmptyProject("Three").settings.render.effects?.volumetricLighting.density).toBe(0.00003);
   });
 

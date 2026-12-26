@@ -4,7 +4,7 @@ Post-processing changes the rendered image after the scene is drawn: color, glow
 
 ## Project effects
 
-Open **Project Settings > Rendering > Post-Processing**. New 3D projects start with **Ambient Occlusion** and a light **Bloom** on; every other effect starts off. 2D and Pixel Art Optimized projects start with every effect off.
+Open **Project Settings > Rendering > Post-Processing**. New 3D projects start with **Ambient Occlusion** and a light **Bloom** on, and a **Contrast** of 1.2; every other effect starts off. 2D and Pixel Art Optimized projects start with every effect off.
 
 | Effect | Settings | Description |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Fields you do not override keep following Project Settings, so later project cha
 | **Color Pipeline** | **Display Space** or **Scene Linear**. Scene Linear renders PBR in high dynamic range, then applies the settings below. CEL stays in display space. New 3D projects start in Scene Linear; 2D and Pixel Art Optimized projects start in Display Space, which keeps sprite colors exactly as drawn. |
 | **Tone Mapping** | **None**, **Standard**, **ACES** or **Neutral** (default). Scene Linear only. **Neutral** keeps colors and their saturation and only softens the brightest highlights; **ACES** is darker and shifts hues; **Standard** looks flatter. Switching to Scene Linear picks **Neutral** if Tone Mapping was **None**. |
 | **Exposure** | Brightness multiplier before tone mapping. Default 1. |
-| **Contrast** | Contrast curve strength. Default 1. |
+| **Contrast** | Contrast curve strength. 1 changes nothing. A new 3D project starts at 1.2, which sets lit and shaded sides further apart. |
 | **White Balance** | Corrects the color of the scene lighting, with **Temperature (K)** (6500 is neutral) and **Tint**. |
 
 Vignette and Color Grading apply in both pipelines.
@@ -59,7 +59,7 @@ Post-processing cost follows the **Post-Processing** group in **Engine Settings 
 | Low | 0.75 | Low | Off | Off | Off | Reduced | Reduced |
 | Medium | 1 | Medium | On | On | Off | Reduced | Reduced |
 | High | 1 | High | On | On | On | Reduced | Reduced |
-| Ultra | 1 | High | On | On | On | Full | Full |
+| Ultra | 1 | High | On | On | On | Full | Reduced |
 
 An **Allow** switch never turns an effect on; the effect also has to be on in **Post-Processing**. **Post-Processing Resolution Scale** applies to passes marked **Scalable**.
 
@@ -68,7 +68,7 @@ The two **Detail** settings choose how much of an effect's work the level runs. 
 | Setting | Reduced |
 | --- | --- |
 | **Ambient Occlusion Detail** | Two thirds of **Occlusion Samples** (the default 16 become 11), smoothed by one blur pass instead of two. |
-| **Volumetric Detail** | Half of **Volumetric Steps** (the default 24 become 12), at half the **Volumetric Resolution Scale**. |
+| **Volumetric Detail** | Half of **Volumetric Steps** (the default 24 become 12), at half the **Volumetric Resolution Scale**. Every level uses it, since **Full** costs more and hardly looks different. |
 
 The project's own values keep their meaning: a level scales them, so raising **Occlusion Samples** raises them on every level.
 

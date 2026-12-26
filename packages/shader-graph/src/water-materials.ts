@@ -59,10 +59,14 @@ export function createWaterMaterialDocument(name: string): MaterialDocument {
   node("deep", "math.multiply", -300, -60);
   wire("deepGlow", "out", "deep", "a"); splat("colors", "sceneLight", "deep", "b");
   // Shallow water: what lies below shows through by the water's Transmittance, the deep water's colour where it does not.
-  node("below", "math.mix", -300, 200);
-  wire("deep", "out", "below", "a"); wire("scene", "color", "below", "b"); wire("depth", "transmittance", "below", "alpha");
+  // Without the scene copy (Low quality, captures) an ordinary sunlit bed stands in for what lies below, so the shallows
+  // keep the colour the water gives them.
+  node("bedLight", "math.multiply", -450, 420, { b: [0.17, 0.16, 0.13] });
+  splat("colors", "sceneLight", "bedLight", "a");
+  node("bed", "math.mix", -300, 320);
+  wire("bedLight", "out", "bed", "a"); wire("scene", "color", "bed", "b"); splat("scene", "available", "bed", "alpha");
   node("body", "math.mix", 0, 120);
-  wire("deep", "out", "body", "a"); wire("below", "out", "body", "b"); splat("scene", "available", "body", "alpha");
+  wire("deep", "out", "body", "a"); wire("bed", "out", "body", "b"); wire("depth", "transmittance", "body", "alpha");
   node("water", "math.mix", 300, 200);
   wire("body", "out", "water", "a"); wire("reflection", "color", "water", "b"); splat("reflection", "fresnel", "water", "alpha");
   // Foam hides the water: rough lit albedo with a faint glow, so it stays light in shade.
@@ -92,8 +96,13 @@ export function createWaterMaterialDocument(name: string): MaterialDocument {
   constant("waterSpecular", 600, 760, 0.255);
   out("waterSpecular", "out", "specular");
   // Without the scene copy, the deep or reflecting water covers the background; with it the water is opaque.
+  // The colour it covers with already holds the bed, so it covers from shallow on: a lake never looks dry.
+  node("depthCover", "math.multiply", -300, 760, { b: 2.5 });
+  wire("depth", "fade", "depthCover", "a");
+  node("depthCovered", "math.saturate", -150, 760);
+  wire("depthCover", "out", "depthCovered", "value");
   node("cover", "math.max", 0, 760);
-  wire("depth", "fade", "cover", "a"); wire("reflection", "fresnel", "cover", "b");
+  wire("depthCovered", "out", "cover", "a"); wire("reflection", "fresnel", "cover", "b");
   node("covered", "math.max", 300, 820);
   wire("cover", "out", "covered", "a"); wire("foam", "foam", "covered", "b");
   node("opaque", "math.mix", 600, 820, { b: 1 });

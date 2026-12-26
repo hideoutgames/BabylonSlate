@@ -536,7 +536,13 @@ function pulseFunction(name: string): MaterialFunctionDocument {
 // ---------------------------------------------------------------------------
 // Surface Materials
 
-/** Lit PBR: tiled colormap → Tint function → Base Color, parameters, pulsing emissive function. */
+/**
+ * One swatch of the colormap (16 columns by 4 rows), a little inside its edges: pale blue to blue down a face, which the
+ * coral Tint of the Instances turns coral to plum. The whole colormap on every face read as confetti.
+ */
+const SURFACE_SWATCH = { tiling: [0.05, 0.22], offset: [5 / 16 + 0.006, 0.25 + 0.015] } as const;
+
+/** Lit PBR: a colormap swatch → Tint function → Base Color, parameters, pulsing emissive function. */
 function surfaceMaterial(name: string, albedoGuid: string, tintGuid: string, pulseGuid: string): MaterialDocument {
   const doc = blankMaterial(name, "surface", { preview: { mesh: "sphere", customMeshGuid: null } });
   node(doc, "albedo", "param.texture", 0, 0, { name: "Albedo", textureGuid: albedoGuid });
@@ -546,7 +552,7 @@ function surfaceMaterial(name: string, albedoGuid: string, tintGuid: string, pul
   node(doc, "roughness", "param.float", 0, 4, { name: "Roughness", value: [0.6] });
   node(doc, "metallic", "param.float", 0, 5, { name: "Metallic", value: [0] });
   node(doc, "glow", "param.color", 0, 6, { name: "Emissive Color", value: [0.3, 0.1, 0.02, 1] });
-  node(doc, "tiling", "texture.transformUv", 1, 1, { "default:tiling": [2, 2] });
+  node(doc, "tiling", "texture.transformUv", 1, 1, { "default:tiling": [...SURFACE_SWATCH.tiling], "default:offset": [...SURFACE_SWATCH.offset] });
   node(doc, "sample", "texture.sample", 2, 0);
   node(doc, "tint", "function.call", 3, 1, { functionGuid: tintGuid });
   node(doc, "pulse", "function.call", 3, 6, { functionGuid: pulseGuid, "default:in_speed": [1.5] });
@@ -1005,18 +1011,18 @@ function decalOpaqueMaterial(name: string): MaterialDocument {
  * - Layer 3: sand (shores).
  * - Layer 4: exposed dark rock.
  * Rock also blends in automatically on steep slopes (Landscape Slope), with no
- * paint. Roughness varies with Perlin noise over Landscape Coordinates.
+ * paint. Roughness and the grass's tone vary with one Perlin noise over Landscape Coordinates.
  */
 function landscapeMaterial(name: string): MaterialDocument {
   const doc = blankMaterial(name, "landscape", { preview: { mesh: "plane", customMeshGuid: null } });
-  node(doc, "grass", "const.color", 0, 0, { value: [0.22, 0.42, 0.14] });
+  node(doc, "grass", "const.color", 0, 0, { value: [0.3, 0.46, 0.17] });
   node(doc, "rock", "const.color", 0, 1, { value: [0.42, 0.4, 0.38] });
   node(doc, "scree", "const.color", 0, 2, { value: [0.26, 0.24, 0.23] });
   node(doc, "sand", "const.color", 0, 3, { value: [0.76, 0.68, 0.48] });
   node(doc, "snow", "const.color", 0, 4, { value: [0.92, 0.94, 0.98] });
   node(doc, "slope", "landscape.slope", 0, 5);
   node(doc, "layers", "landscape.layers", 0, 6);
-  node(doc, "coords", "landscape.uv", 0, 7, { "default:scale": [0.15 / UNITS_PER_METRE] });
+  node(doc, "coords", "landscape.uv", 0, 7, { "default:scale": [0.4 / UNITS_PER_METRE] });
   node(doc, "steep", "math.smoothstep", 1, 5, { "default:edgeA": [0.2], "default:edgeB": [0.5] });
   // (u, v, 1): Coordinates is a Vector3, and a Vector2 wired in would widen to (u, v, 0).
   node(doc, "coordsSplit", "vector.split", 1, 8);
@@ -1032,9 +1038,18 @@ function landscapeMaterial(name: string): MaterialDocument {
     "default:toMin": [0.7],
     "default:toMax": [0.95],
   });
+  // The same noise mottles the grass, so wide slopes are not one flat green.
+  node(doc, "mottle", "math.remap", 2, 9, {
+    "default:fromMin": [-0.6],
+    "default:fromMax": [0.6],
+    "default:toMin": [0.75],
+    "default:toMax": [1.15],
+  });
+  const mottlePin = splat(doc, "mottleTone", "mottle", "out", 3, 9, 3);
+  node(doc, "mottled", "math.multiply", 1, 0);
   node(doc, "output", "output.surface", 6, 4);
   wire(doc, "slope", "slope", "steep", "value");
-  wire(doc, "grass", "out", "slopeRock", "a");
+  wire(doc, "mottled", "out", "slopeRock", "a");
   wire(doc, "rock", "out", "slopeRock", "b");
   wire(doc, "steep", "out", "slopeRock", "alpha");
   wire(doc, "slopeRock", "out", "layerRock", "a");
@@ -1046,6 +1061,9 @@ function landscapeMaterial(name: string): MaterialDocument {
   wire(doc, "layerSand", "out", "layerSnow", "a");
   wire(doc, "snow", "out", "layerSnow", "b");
   wire(doc, "layers", "layer2", "layerSnow", "alpha");
+  wire(doc, "detail", "out", "mottle", "value");
+  wire(doc, "grass", "out", "mottled", "a");
+  wire(doc, "mottleTone", mottlePin, "mottled", "b");
   wire(doc, "layerSnow", "out", "output", "baseColor");
   wire(doc, "coords", "uv", "coordsSplit", "value");
   wire(doc, "coordsSplit", "x", "coordsDepth", "x");

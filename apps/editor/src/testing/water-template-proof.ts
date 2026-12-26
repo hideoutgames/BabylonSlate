@@ -3,7 +3,8 @@
  * through the Forward FrameGraph, with graph Materials on the light block. One still lake over a sand
  * floor beside a red pole, in a few scenarios that each exercise one part of the look: the sun from above over
  * shallows, deep water, a grazing view toward the horizon, a view toward the sun (its glints), linear fog, and an
- * environment cube. Each scenario captures the scene without water and with it, and where each pixel's view ray meets
+ * environment cube. Then a lake two metres deep over a floor at its own depth at Medium and at Low quality, whose water has no scene
+ * copy, over a sand floor and over a black one. Each scenario captures the scene without water and with it, and where each pixel's view ray meets
  * the lake's rest plane: its distance and how far inside the lake's edge it lies (both -1 where it misses the lake).
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
@@ -15,7 +16,9 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
-import { createDefaultWaterDefinition, normalizeRenderingQuality, normalizeShadowSettings, normalizeWaterBody } from "@haptic/core";
+import {
+  createDefaultWaterDefinition, normalizeRenderingQuality, normalizeShadowSettings, normalizeWaterBody, RENDER_QUALITY_PROFILES,
+} from "@haptic/core";
 import {
   builtInWaterMaterial, configureEditorRenderingGroups, createWaterMesh, setSceneRenderSettings,
   setSceneWaterTime, updateSceneWater,
@@ -142,9 +145,27 @@ export async function runWaterTemplateProof() {
       captures.push({ scenario, water: "graph", material: lake.material?.getClassName() ?? "", pixels: await draw() });
       lake.dispose();
     }
+    // Low quality draws without the scene copy: over ground as deep as the lake, light and black.
+    const shallow = normalizeWaterBody({ width: LAKE, length: LAKE, depth: 200, resolution: 32 });
+    view("sun");
+    floor.position.y = -shallow.depth;
+    const tiers: { quality: "medium" | "low"; floor: "sand" | "black"; water: boolean; pixels: number[] }[] = [];
+    for (const quality of ["medium", "low"] as const) {
+      setSceneRenderSettings(scene, {
+        mode: "pbr", quality: normalizeRenderingQuality({ water: { ...RENDER_QUALITY_PROFILES[quality].water, profile: quality } }),
+        shadows: normalizeShadowSettings({ cascades: 1, maxLocalLights: 0 }),
+      });
+      for (const shade of ["sand", "black"] as const) {
+        sand.diffuseColor = shade === "sand" ? new Color3(0.76, 0.68, 0.5) : Color3.Black();
+        tiers.push({ quality, floor: shade, water: false, pixels: await draw() });
+        const lake = createWaterMesh(scene, "lake", shallow, createDefaultWaterDefinition(), builtInWaterMaterial(scene));
+        tiers.push({ quality, floor: shade, water: true, pixels: await draw() });
+        lake.dispose();
+      }
+    }
     graph.dispose();
     return {
-      width: canvas.width, height: canvas.height, captures, distances: distances as Record<Scenario, number[]>,
+      width: canvas.width, height: canvas.height, tiers, captures, distances: distances as Record<Scenario, number[]>,
       insets: insets as Record<Scenario, number[]>, fog: FOG,
       exactSrgb: engine.useExactSrgbConversions,
     };

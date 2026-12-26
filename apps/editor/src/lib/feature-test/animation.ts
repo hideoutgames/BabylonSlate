@@ -338,11 +338,11 @@ async function placeAnimationScene(ctx: FeatureTestContext, refs: AnimationRefs,
   add(actor("ft-animscene-velociraptor", "Velociraptor", tfm(VELOCIRAPTOR_RUN.center), instanceComponents("ft-animscene-velociraptor", refs.characters.velociraptor.components), {
     classId: refs.characters.velociraptor.ref.classId,
   }));
-  add(caption("ft-animscene-caption-springs", "Spring Bones Caption", metrePoint([VELOCIRAPTOR_RUN.center[0], 0.05, 1.1]), "Spring Bones", font, 0.35));
+  add(caption("ft-animscene-caption-springs", "Spring Bones Caption", metrePoint([VELOCIRAPTOR_RUN.center[0], 0.05, 1.1]), "Spring Bones", font, 0.2));
   // Falls back by root motion, again and again, until its Class returns it.
   add(actor("ft-animscene-root-motion", "Root Motion Rogue", tfm(ROOT_MOTION_START, facing),
     instanceComponents("ft-animscene-root-motion", refs.characters.rootMotion.components), { classId: refs.characters.rootMotion.ref.classId }));
-  add(caption("ft-animscene-caption-root-motion", "Root Motion Caption", metrePoint([ROOT_MOTION_START[0], 0.05, -1.6]), "Root Motion", font, 0.35));
+  add(caption("ft-animscene-caption-root-motion", "Root Motion Caption", metrePoint([ROOT_MOTION_START[0], 0.05, -1.6]), "Root Motion", font, 0.2));
   // Stands with its left foot on a step: Foot Placement lifts that foot onto it.
   const [stepX, , stepZ] = FOOT_PLACEMENT.at;
   add(actor("ft-animscene-foot-placement", "Foot Placement Knight", tfm(FOOT_PLACEMENT.at, facing),
@@ -351,10 +351,10 @@ async function placeAnimationScene(ctx: FeatureTestContext, refs: AnimationRefs,
   add(actor("ft-animscene-step", "Step", tfm([stepX + 0.32, FOOT_PLACEMENT.stepHeight / 2, stepZ], {
     scale: [0.4 / 1.5, FOOT_PLACEMENT.stepHeight / 1.5, 0.6 / 1.5],
   }), [meshComp("ft-animscene-step-mesh", "box", { collision: "simple" })]));
-  add(caption("ft-animscene-caption-feet", "Foot Placement Caption", metrePoint([stepX, 0.05, 1.1]), "Foot Placement", font, 0.35));
-  add(caption("ft-animscene-caption-shared", "Shared Skeleton Caption", metrePoint([-2.4, 0.05, -1.6]), "Shared Skeleton", font, 0.35));
-  add(caption("ft-animscene-caption-large", "Rig_Large Caption", metrePoint([1.2, 0.05, -1.6]), "Rig_Large", font, 0.35));
-  add(caption("ft-animscene-caption-ik", "IK Caption", metrePoint([REACHER.x, 0.05, -1.6]), "Look at and IK", font, 0.35));
+  add(caption("ft-animscene-caption-feet", "Foot Placement Caption", metrePoint([stepX, 0.05, 1.1]), "Foot Placement", font, 0.2));
+  add(caption("ft-animscene-caption-shared", "Shared Skeleton Caption", metrePoint([-2.4, 0.05, -1.6]), "Shared Skeleton", font, 0.2));
+  add(caption("ft-animscene-caption-large", "Rig_Large Caption", metrePoint([1.2, 0.05, -1.6]), "Rig_Large", font, 0.2));
+  add(caption("ft-animscene-caption-ik", "IK Caption", metrePoint([REACHER.x, 0.05, -1.6]), "Look at and IK", font, 0.2));
   await ctx.addSceneDocument({ kind: "scene", folder: SCENES_FOLDER, name: ANIMATION_SCENE, content: scene, order: SCENE_SAVE_ORDER.scene });
 }
 
@@ -1303,7 +1303,8 @@ function caption(id: string, name: string, position: Vec3, text: string, fontAss
     comp(`${id}-text`, "Text3DComponent", {
       text,
       size: m(size),
-      color: [0.9, 0.9, 0.95],
+      // Dark on the light floor it lies on.
+      color: [0.1, 0.12, 0.18],
       alignment: "center",
       fontAssetGuid,
     }),

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { createDefaultScene, quatRotateVector, type SerializedGraph } from "@haptic/core";
+import { createDefaultScene, PRIMITIVE_MESH_DIMENSIONS, quatRotateVector, type SerializedGraph } from "@haptic/core";
+import { meshAffectsNavigation } from "@haptic/physics";
 import { AssetRegistry, collectAssetDependencyMetadata, createRegistryAssetLoadingService, extractGltfPositions, type ImportResult, type IndexedAsset, type RegistryLoadedAsset } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
 import { createImportedMaterialDocument } from "@haptic/shader-graph";
@@ -11,6 +12,8 @@ import {
   MANNEQUIN_CAPSULE_HALF_HEIGHT,
   MANNEQUIN_CAPSULE_RADIUS,
   MANNEQUIN_CLASS_ID,
+  withStarterCamera,
+  withStarterFloor,
 } from "./scaffold-empty-3d";
 import { syncSceneActorsFromPrefabs } from "./prefab-instance-sync";
 
@@ -151,6 +154,42 @@ describe("applyKenneyMannequinEmptyScaffold", () => {
       scope.dispose();
       loading.dispose();
     }
+  });
+});
+
+describe("Basic 3D's floor and camera", () => {
+  it("carries the ground to the horizon and leaves a NavMesh the 100 m floor alone", () => {
+    const scene = withStarterFloor(createDefaultScene());
+    const floor = scene.actors.find((actor) => actor.name === "Floor")!;
+    /** Each Mesh's width and top in world units, and whether a NavMesh bakes it. */
+    const boxes = floor.components.map((component) => {
+      const { position, scale } = component.transform!, { size } = PRIMITIVE_MESH_DIMENSIONS;
+      return {
+        width: size * scale[0] * floor.transform.scale[0],
+        top: floor.transform.position[1] + floor.transform.scale[1] * (position[1] + (size * scale[1]) / 2),
+        baked: meshAffectsNavigation(floor, component),
+      };
+    });
+    expect(boxes.map(({ baked }) => baked)).toEqual([true, false]);
+    expect(boxes[0]!.width).toBeCloseTo(10_000, 6);
+    expect(boxes[0]!.top).toBeCloseTo(0, 6);
+    // Its edges lie half a kilometre away, a centimetre under the floor: never the same surface.
+    expect(boxes[1]!.width).toBeCloseTo(100_000, 6);
+    expect(boxes[1]!.top).toBeCloseTo(-1, 6);
+  });
+
+  it("frames the Mannequin: the camera looks through its capsule from within ten metres", () => {
+    const scene = withStarterCamera(createDefaultScene());
+    const { position, rotation: [x, y, z, w] } = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!.transform;
+    const forward = quatRotateVector({ x, y, z, w }, { x: 0, y: 0, z: 1 });
+    // Where the line of sight passes nearest the capsule's axis, which stands on the origin.
+    const along = -(position[0] * forward.x + position[2] * forward.z) / (forward.x ** 2 + forward.z ** 2);
+    expect(along).toBeGreaterThan(0);
+    expect(along).toBeLessThan(1000);
+    expect(Math.hypot(position[0] + forward.x * along, position[2] + forward.z * along)).toBeLessThan(MANNEQUIN_CAPSULE_RADIUS * 100);
+    const height = position[1] + forward.y * along;
+    expect(height).toBeGreaterThan(0);
+    expect(height).toBeLessThan(2 * (MANNEQUIN_CAPSULE_RADIUS + MANNEQUIN_CAPSULE_HALF_HEIGHT) * 100);
   });
 });
 

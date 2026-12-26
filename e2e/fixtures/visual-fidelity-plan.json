@@ -1,0 +1,18 @@
+{
+  "projects": [
+    { "starter": "empty", "label": "basic3d", "scenes": [{ "views": [{ "name": "own" }], "qualities": ["low", "ultra"], "editor": true, "ticks": 60 }] },
+    {
+      "starter": "feature-test",
+      "label": "ft",
+      "scenes": [
+        {
+          "scene": "world",
+          "views": [{ "name": "own" }, { "name": "lake", "position": [-13, 4.5, 1], "target": [-9, 0.3, 15] }],
+          "qualities": ["low", "medium"],
+          "ticks": 300,
+          "runMs": 2500
+        }
+      ]
+    }
+  ]
+}
