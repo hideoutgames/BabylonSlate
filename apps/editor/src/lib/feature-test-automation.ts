@@ -23,6 +23,8 @@ const RUNS = "runs";
 export const AUTOMATION_PROJECT_NAME = "Feature Test Automation";
 /** Set while a run has turned Debug Mode on: a run the app stopped during turns it off again at the next launch. */
 const RESTORE_DEBUG_KEY = "haptic:feature-test-check:automation-restore-debug";
+/** Set while a run has changed Drop Editor World During Simulation and Play: the app's own value, put back likewise. */
+const RESTORE_EDITOR_WORLD_KEY = "haptic:feature-test-check:automation-restore-editor-world";
 /** How often a live run renews its status; the contract promises 10 s at most. */
 const HEARTBEAT_MS = 5_000;
 /** How often a run waiting for the device to cool reads its thermal state. */
@@ -187,13 +189,22 @@ export class AutomatedRun {
     };
   }
 
-  /** Turns Debug Mode on for the run (the check is part of it) and lets the dialog of the opening project claim it. */
+  /**
+   * Turns Debug Mode on for the run (the check is part of it), sets Drop Editor World During Simulation and Play where
+   * the request asks for it, and lets the dialog of the opening project claim the run.
+   */
   async openingProject(project: FeatureTestAutomationInfo["project"]): Promise<void> {
     this.info.project = project;
     this.progress(project === "created" ? "creating the Feature Test project" : "opening the Feature Test project", "starting");
     await updateAppSettings((settings) => {
       if (!settings.debugMode) localStorage.setItem(RESTORE_DEBUG_KEY, "1");
       settings.debugMode = true;
+      const drop = this.request.options?.dropEditorWorldDuringPlay;
+      if (drop !== undefined && settings.dropEditorWorldDuringPlay !== drop) {
+        localStorage.setItem(RESTORE_EDITOR_WORLD_KEY, String(settings.dropEditorWorldDuringPlay));
+        settings.dropEditorWorldDuringPlay = drop;
+      }
+      this.info.dropEditorWorldDuringPlay = settings.dropEditorWorldDuringPlay;
     });
     this.opening = true;
   }
@@ -253,7 +264,7 @@ export class AutomatedRun {
       this.state = error ? "failed" : "finished";
       this.stage = error ? "failed" : "finished";
       this.error = error ?? undefined;
-      await restoreDebugMode();
+      await restoreSettings();
       await this.writeStatus();
     })();
     return this.ending;
@@ -283,11 +294,15 @@ let active: AutomatedRun | null = null;
 /** Requests are taken as the app starts: a Home opened again later in the same page takes none. */
 let looked = false;
 
-/** Turns Debug Mode off again where a run turned it on. */
-async function restoreDebugMode(): Promise<void> {
-  if (localStorage.getItem(RESTORE_DEBUG_KEY) === null) return;
-  await updateAppSettings((settings) => { settings.debugMode = false; }).then(
-    () => localStorage.removeItem(RESTORE_DEBUG_KEY),
+/** Turns Debug Mode off again where a run turned it on, and puts the editor world's setting back where one changed it. */
+async function restoreSettings(): Promise<void> {
+  const debug = localStorage.getItem(RESTORE_DEBUG_KEY), editorWorld = localStorage.getItem(RESTORE_EDITOR_WORLD_KEY);
+  if (debug === null && editorWorld === null) return;
+  await updateAppSettings((settings) => {
+    if (debug !== null) settings.debugMode = false;
+    if (editorWorld !== null) settings.dropEditorWorldDuringPlay = editorWorld === "true";
+  }).then(
+    () => { localStorage.removeItem(RESTORE_DEBUG_KEY); localStorage.removeItem(RESTORE_EDITOR_WORLD_KEY); },
     () => { /* Told to the user by the settings; tried again at the next launch. */ },
   );
 }
@@ -356,7 +371,7 @@ export async function takeAutomatedRun(takeRequest = true, host: AutomationHost 
   const storage = await host.storage();
   if (!storage) return null;
   await settleCrashedRuns(storage, host);
-  await restoreDebugMode();
+  await restoreSettings();
   const text = takeRequest ? await readOrNull(storage, REQUEST) : null;
   if (text === null) return null;
   // A computer cannot delete a file here, so it withdraws a request nobody took by leaving an empty one.

@@ -5,9 +5,14 @@ import { createFakeDocumentsFs } from "@haptic/vfs/fake-documents-fs";
 import type { FeatureTestCheckReport } from "../services/feature-test-check";
 import type { AutomationHost } from "./feature-test-automation";
 
-const settings = vi.hoisted(() => ({ debugMode: false }));
+const settings = vi.hoisted(() => ({ debugMode: false, dropEditorWorldDuringPlay: false }));
+/** Whether the app's settings refuse to be stored. */
+const storing = vi.hoisted(() => ({ fails: false }));
 vi.mock("../context/app-settings-context", () => ({
-  updateAppSettings: async (mutate: (value: typeof settings) => void) => { mutate(settings); },
+  updateAppSettings: async (mutate: (value: typeof settings) => void) => {
+    if (storing.fails) throw new Error("the settings could not be stored");
+    mutate(settings);
+  },
 }));
 
 const ROOT = "Application Support/Haptic/Automation";
@@ -54,6 +59,8 @@ async function launch() {
 
 beforeEach(() => {
   settings.debugMode = false;
+  settings.dropEditorWorldDuringPlay = false;
+  storing.fails = false;
   localStorage.clear();
   vi.stubGlobal("__HAPTIC_BUILD_LABEL__", "0.0.1 Development build");
 });
@@ -241,6 +248,55 @@ describe("AutomatedRun", () => {
     await run.openingProject("reused");
     await run.fail("stop");
     expect(settings.debugMode).toBe(true);
+  });
+
+  describe("Drop Editor World During Simulation and Play", () => {
+    const asked = (drop: boolean) => ({ check: "soak", options: { dropEditorWorldDuringPlay: drop } });
+    const finished = (run: { info: FeatureTestCheckReport["automation"] }) => ({ text: "the report", report: report({ automation: run.info }), error: null });
+
+    it("is on for a run that asks for it, says so in the report, and is put back at its end", async () => {
+      const { app, run } = await started(asked(true));
+      expect(settings.dropEditorWorldDuringPlay).toBe(false);
+      await run.openingProject("reused");
+      expect(settings.dropEditorWorldDuringPlay).toBe(true);
+      await run.finish(finished(run));
+      expect(settings.dropEditorWorldDuringPlay).toBe(false);
+      expect(JSON.parse(app.read("runs/run-1/report.json")!).report.automation.dropEditorWorldDuringPlay).toBe(true);
+      expect(localStorage).toHaveLength(0);
+    });
+
+    it("is put back when the run fails", async () => {
+      const { run } = await started(asked(true));
+      await run.openingProject("reused");
+      await run.fail("its project did not open");
+      expect(settings.dropEditorWorldDuringPlay).toBe(false);
+    });
+
+    it.each([false, true])("is put back to the app's own %s at the next launch after the app stopped during the run", async (own) => {
+      settings.dropEditorWorldDuringPlay = own;
+      const { app, run } = await started(asked(!own));
+      await run.openingProject("reused");
+      expect(settings.dropEditorWorldDuringPlay).toBe(!own);
+      // The page ends here. The next launch first cannot store its settings, and keeps what to put back for the one after.
+      storing.fails = true;
+      await (await launch()).takeAutomatedRun(true, app.host);
+      expect(settings.dropEditorWorldDuringPlay).toBe(!own);
+      storing.fails = false;
+      await (await launch()).takeAutomatedRun(true, app.host);
+      expect(settings.dropEditorWorldDuringPlay).toBe(own);
+      expect(localStorage).toHaveLength(0);
+      await run.fail("the test ends it");
+    });
+
+    it.each([false, true])("stays the app's own %s for a run that asks for nothing, and the report says which it was", async (own) => {
+      settings.dropEditorWorldDuringPlay = own;
+      const { app, run } = await started();
+      await run.openingProject("reused");
+      expect(settings.dropEditorWorldDuringPlay).toBe(own);
+      await run.finish(finished(run));
+      expect(settings.dropEditorWorldDuringPlay).toBe(own);
+      expect(JSON.parse(app.read("runs/run-1/report.json")!).report.automation.dropEditorWorldDuringPlay).toBe(own);
+    });
   });
 
   it.each<[string, FeatureTestCheckReport, string | null, string]>([

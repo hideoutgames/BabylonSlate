@@ -207,6 +207,9 @@ test("options become the request of the file contract", () => {
   assert.deepEqual(parseCheckArguments(["--check", "benchmark", "--scenes", "FT_World, main", "--tiers", "low,medium", "--commands", "discardsamples off", "--commands", "gpuprobe on"]).request, {
     check: "benchmark", options: { scenes: ["FT_World", "main"], tiers: ["low", "medium"], commands: ["discardsamples off", "gpuprobe on"] },
   });
+  assert.deepEqual(parseCheckArguments(["--check", "soak", "--minutes", "12", "--drop-editor-world-during-play"]).request, {
+    check: "soak", options: { dropEditorWorldDuringPlay: true, soak: { minutes: 12 } },
+  });
   const plain = parseCheckArguments(["--check", "full"], { HAPTIC_IOS_DEVICE: "Bench" });
   assert.deepEqual([plain.request, plain.bundleId, plain.device], [{ check: "full" }, DEV, "Bench"]);
   assert.equal(parseCheckArguments(["--check", "full", "--device", "Other"], { HAPTIC_IOS_DEVICE: "Bench" }).device, "Other");
@@ -247,8 +250,8 @@ test("run ids fit the contract and differ within one second", () => {
 });
 
 const frames = (fps, p95Ms) => ({ fps, p95Ms });
-const report = (rows, { mode = "benchmark", thermalAtStart = "nominal", hidden = [] } = {}) => ({
-  thermalAtStart, report: { mode, automation: { hidden }, scenes: [{ name: "main", play: { frames: frames(60, 17), benchmark: rows } }] },
+const report = (rows, { mode = "benchmark", thermalAtStart = "nominal", hidden = [], dropEditorWorldDuringPlay } = {}) => ({
+  thermalAtStart, report: { mode, automation: { hidden, dropEditorWorldDuringPlay }, scenes: [{ name: "main", play: { frames: frames(60, 17), benchmark: rows } }] },
 });
 const hot = { thermal: "serious" };
 const cool = { thermal: "nominal" };
@@ -407,6 +410,13 @@ test("a report's pictures come back, only from the run's own folder, and unlike 
   assert.equal(await readFile(join(out, "pictures/main-low.jpg"), "utf8"), "jpeg");
   assert.match(text, /Pictures: 1 in/);
   assert.match(compareRuns({ document: report([]) }, { document }).join("\n"), /not alike: the baseline ran plain and this run \{"commands":\["discardsamples off"\]\}/);
+});
+
+test("two runs of which one dropped the editor's world during Play are told apart", () => {
+  const ran = (drop) => ({ document: report([], { dropEditorWorldDuringPlay: drop }) });
+  assert.match(compareRuns(ran(false), ran(true)).join("\n"), /WARNING: the runs are not alike: only this run dropped the editor's world during Play\./);
+  assert.match(compareRuns(ran(true), ran(false)).join("\n"), /only the baseline dropped/);
+  assert.doesNotMatch(compareRuns(ran(true), ran(true)).join("\n"), /editor's world/);
 });
 
 test("a run during which the app left the screen is interrupted, and is compared only on request", async (t) => {
