@@ -688,6 +688,9 @@ describe("snapshot sampler", () => {
     const pair = SeqLockSnapshotPair.create(capacity);
     const shared = pair.sharedBuffers()!;
     const sampler = new SnapshotSampler(capacity);
+    const copy = { ...shared, control: new ArrayBuffer(shared.control.byteLength) as unknown as SharedArrayBuffer };
+    expect(sampler.installLayout(capacity, 0, copy)).toBe(false);
+    expect(sampler.isShared).toBe(false);
     expect(sampler.installLayout(capacity, 0, shared)).toBe(true);
     expect(sampler.isShared).toBe(true);
 

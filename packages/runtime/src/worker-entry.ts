@@ -26,6 +26,7 @@ import {
   type BridgeWorkerMessage,
   type CommandMessage,
   type ControlMessage,
+  type SharedSnapshotBuffers,
 } from "@haptic/bridge";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import { createRuntimeFromLoad } from "./play-load";
@@ -97,7 +98,11 @@ const selfFrameDeltas = new FrameDeltaSmoother();
 let unpostedLayout: Extract<CommandMessage, { type: "snapshotLayout" }> | null = null;
 let stopConsoleCapture: (() => void) | null = null;
 
+/** Handing over shared memory failed once (`shareSnapshotLayout`, `snapshotLayoutRefused`): this worker transfers its poses. */
+let sharingFailed = false;
+
 function canUseSharedSnapshots(): boolean {
+  if (sharingFailed) return false;
   // Whether the memory itself can be shared is the pair's to say (`sharedBuffers`): the iOS app's page is isolated yet has
   // no `SharedArrayBuffer` constructor.
   return (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
@@ -217,20 +222,29 @@ function onCommand(command: CommandMessage): void {
   queueCommand(command);
 }
 
+/** Announces a layout with its shared memory; false when the platform will not post that, which then holds for this worker. */
+function shareSnapshotLayout(command: Extract<CommandMessage, { type: "snapshotLayout" }>, shared: SharedSnapshotBuffers): boolean {
+  try {
+    post({ channel: "command", payload: { ...command, shared } });
+  } catch {
+    // A platform may make shared memory and still refuse to post it. The poses are transferred: nothing the game need know.
+    sharingFailed = true;
+    return false;
+  }
+  sharedSnapshotsActive = true;
+  unpostedLayout = null;
+  pendingGeneration = command.generation;
+  return true;
+}
+
 /**
- * Grow the transfer buffers for a layout, then announce it. When allocation
+ * Share a layout's memory with the host, or else grow the transfer buffers for it, then announce it. When allocation
  * fails, the failure is reported once and poses wait; each later publish
  * retries the newest layout, so poses resume once memory allows.
  */
 function installSnapshotLayout(command: Extract<CommandMessage, { type: "snapshotLayout" }>): boolean {
   const shared = canUseSharedSnapshots() ? runtime?.sharedSnapshotBuffers() ?? null : null;
-  if (shared) {
-    sharedSnapshotsActive = true;
-    unpostedLayout = null;
-    pendingGeneration = command.generation;
-    post({ channel: "command", payload: { ...command, shared } });
-    return true;
-  }
+  if (shared && shareSnapshotLayout(command, shared)) return true;
   sharedSnapshotsActive = false;
   try {
     snapshotPing = snapshotPing.grow(command.capacity);
@@ -400,14 +414,8 @@ function handleControl(msg: ControlMessage): void {
       runtime = createRuntimeFromLoad(msg, onCommand, saveStorage.storage,
         msg.sceneCatalog ? { acquireScene: sceneSources.acquireScene } : undefined);
       if (canUseSharedSnapshots()) {
-        const shared = runtime.sharedSnapshotBuffers();
-        if (shared) {
-          installSnapshotLayout({
-            type: "snapshotLayout",
-            capacity: runtime.snapshotCapacity,
-            generation: runtime.snapshotGeneration,
-            shared,
-          });
+        if (runtime.sharedSnapshotBuffers()) {
+          installSnapshotLayout({ type: "snapshotLayout", capacity: runtime.snapshotCapacity, generation: runtime.snapshotGeneration });
         }
       }
       return;
@@ -776,6 +784,15 @@ function handleHostMessage(msg: BridgeHostMessage): void {
     inFlightSnapshots = Math.max(0, inFlightSnapshots - 1);
     snapshotPing.recycle(msg.payload);
     if (!sceneSnapshots.flush() && snapshotSkipped) publishSnapshot();
+    return;
+  }
+  if (msg.channel === "snapshotLayoutRefused") {
+    // What arrived was a copy. No pose is published while a layout is unanswered, so none went to memory the host cannot see.
+    sharingFailed = true;
+    // An older layout's refusal: the newer one was shared the same way, and its own refusal follows.
+    if (msg.generation !== pendingGeneration) return;
+    pendingGeneration = null;
+    if (runtime) installSnapshotLayout({ type: "snapshotLayout", capacity: runtime.snapshotCapacity, generation: msg.generation });
     return;
   }
   if (msg.channel === "snapshotLayoutAck" && msg.generation === pendingGeneration) {

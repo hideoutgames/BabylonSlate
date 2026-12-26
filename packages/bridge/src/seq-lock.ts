@@ -30,6 +30,11 @@ export interface SharedSnapshotBuffers {
   control: SharedArrayBuffer;
 }
 
+/** Whether the buffers a host was sent are the worker's own memory: a platform that shares none may deliver copies. */
+export function isSharedSnapshot(buffers: SharedSnapshotBuffers): boolean {
+  return isSharedMemory(buffers.bufferA) && isSharedMemory(buffers.bufferB) && isSharedMemory(buffers.control);
+}
+
 /** Result of an incremental/dirty-aware seq-lock snapshot read. */
 export interface DirtySnapshotReadResult {
   /** False when the published serial has not changed since `lastSerial` (zero bytes copied). */

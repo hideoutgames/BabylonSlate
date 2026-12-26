@@ -2,6 +2,7 @@ import {
   controlTransferables,
   createFrameSignalPoster,
   dispatchCommandBatch,
+  isSharedSnapshot,
   type BridgeHostMessage,
   type BridgeWorkerMessage,
   type CommandMessage,
@@ -90,6 +91,10 @@ export function createPlayerWorkerHost(): PlayerWorkerHost {
   worker.onmessageerror = () => reportError(new Error("The game worker sent an unreadable message."));
   const dispatchCommand = (command: CommandMessage) => {
     if (command.type === "snapshotLayout") {
+      if (command.shared && !isSharedSnapshot(command.shared)) {
+        post({ channel: "snapshotLayoutRefused", generation: command.generation });
+        return;
+      }
       installedGeneration = command.generation;
       post({ channel: "snapshotLayoutAck", generation: installedGeneration });
     }

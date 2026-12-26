@@ -299,6 +299,26 @@ describe("Capacitor 8 iOS host", () => {
     );
   });
 
+  // The app gives the web view a configuration of its own, so whatever Capacitor sets on its own there must be carried over.
+  it("carries over everything Capacitor sets on the web view's configuration between its two hooks", () => {
+    const capacitor = join(repoRoot, "apps/editor/node_modules/@capacitor/ios/Capacitor/Capacitor");
+    const controller = readFileSync(join(capacitor, "CAPBridgeViewController.swift"), "utf8");
+    const between = /let webConfig = webViewConfiguration\(for: configuration\)\n([\s\S]*?)let aWebView = webView\(with: \.zero, configuration: webConfig\)/.exec(controller);
+    const statements = between![1]!.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("//"));
+    expect(statements).toEqual([
+      "webConfig.setURLSchemeHandler(assetHandler, forURLScheme: configuration.localURL.scheme ?? InstanceDescriptorDefaults.scheme)",
+      "webConfig.userContentController = delegationHandler.contentController",
+    ]);
+    // Nor afterwards, when the web view has already copied its configuration.
+    expect(controller.match(/\bwebConfig\b/g)).toHaveLength(4);
+    const own = /override func webView\(with frame: CGRect[\s\S]*?\n {4}\}/.exec(scopedStoragePlugin)![0];
+    expect(own).toContain("isolated.userContentController = configuration.userContentController");
+    expect(own).toContain("isolated.setURLSchemeHandler(IsolatedAssetHandler(assets), forURLScheme: scheme)");
+    // The handler keeps its tasks without a lock: Capacitor may answer one only within the call or on the main thread.
+    const assets = readFileSync(join(capacitor, "WebViewAssetHandler.swift"), "utf8");
+    expect(assets.match(/DispatchQueue[.\w]*(?:\([^)]*\))?(?:\.\w+)*|OperationQueue|\bTask\b|Thread\./g)).toEqual(["DispatchQueue.main.async"]);
+  });
+
   // The Swift cannot be compiled here: following the link would delete the file or folder it points at.
   it("deletes a symbolic link itself, never what it points at", () => {
     for (const method of ["deleteFile", "rmdir"]) {
