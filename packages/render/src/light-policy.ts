@@ -1,3 +1,4 @@
+import { FrameMap, FrameSet } from "@haptic/core";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import type { Light } from "@babylonjs/core/Lights/light";
@@ -6,6 +7,7 @@ import { ShadowLight } from "@babylonjs/core/Lights/shadowLight";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
+import { NodeTable } from "./node-table";
 
 
 const authoredEnabled = new WeakMap<
@@ -17,16 +19,16 @@ const forwardExcluded = new WeakSet<Light>();
 /** Lights whose actor is hidden (`setLightHidden`): off, whatever they were authored. */
 const hidden = new WeakSet<Light>();
 const authoredOrder = new WeakMap<Light, number>();
-const forwardSelections = new WeakMap<Scene, Set<Light>>();
+const forwardSelections = new WeakMap<Scene, FrameSet<Light>>();
 /** An admitted light ranks this much nearer (squared distance divided by it), so a slightly nearer one cannot displace it. */
 const INCUMBENT_DISTANCE_BONUS = 1.15;
 const scratchLightPosition = new Vector3();
 // Per-call scratch, emptied before each call returns so no light stays retained.
 const scratchCandidates: Light[] = [];
-const scratchCandidateSet = new Set<Light>();
-const scratchDistances = new Map<Light, number>();
+const scratchCandidateSet = new FrameSet<Light>(new NodeTable<number>());
+const scratchDistances = new FrameMap<Light, number>(new NodeTable<number>());
 /** The parents one ranking refreshed. */
-const refreshedParents = new Set<Node>();
+const refreshedParents = new FrameSet<Node>(new NodeTable<number>());
 const scratchLights: Light[] = [];
 const scratchAuthored: boolean[] = [];
 
@@ -159,7 +161,7 @@ type ForwardLightCapacity = { locals: number };
 export type ForwardLightSelection = (
   scene: Scene,
   candidates: Light[],
-  previous: ReadonlySet<Light>,
+  previous: Pick<ReadonlySet<Light>, "has">,
   capacity: Readonly<ForwardLightCapacity>,
   limited: Light[],
 ) => Iterable<Light>;
@@ -175,7 +177,7 @@ export function syncForwardLightPolicy(
   limited: Light[];
 } {
   syncDirectionalLightPolicy(scene);
-  const previous = forwardSelections.get(scene) ?? new Set<Light>();
+  const previous = forwardSelections.get(scene) ?? new FrameSet<Light>(new NodeTable<number>());
   const candidates = scratchCandidates;
   candidates.length = 0;
   for (const light of scene.lights) if (isForwardEligible(light)) candidates.push(light);
@@ -251,7 +253,7 @@ function admissionPosition(light: Light): Vector3 {
 export function sortLightsByAdmission(
   scene: Scene,
   lights: Light[],
-  previous: ReadonlySet<Light>,
+  previous: Pick<ReadonlySet<Light>, "has">,
 ): void {
   const camera = scene.activeCamera;
   camera?.getViewMatrix();

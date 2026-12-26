@@ -35,6 +35,7 @@ import { AtlasShadowGenerator } from "./shadow-atlas";
 import { ViewportShadingOverlay } from "./viewport-shading-mode";
 import { normalizeRenderingQuality, qualityPresetPatch } from "@haptic/core";
 import { retainAreaLightLookup } from "./area-light-resources";
+import { tableDrops } from "@haptic/test-kit";
 
 const engines: NullEngine[] = [];
 
@@ -65,6 +66,21 @@ function lights(scene: Scene, count: number) {
       new PointLight(`lamp-${index}`, new Vector3(index, 3, 0), scene),
   );
 }
+
+it("empties no Map or Set to rank, admit and compare the lights of a frame", () => {
+  const scene = host(false);
+  scene.activeCamera = new UniversalCamera("camera", new Vector3(0, 0, -5), scene);
+  const lamps = lights(scene, 6);
+  const parent = new TransformNode("parent", scene);
+  lamps[0]!.parent = lamps[1]!.parent = parent;
+  updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality({ lighting: { localLightMode: "manual", maxLocalLights: 2 } }) });
+  syncSceneLighting(scene);
+  const drops = ["light-policy.ts", "scene-lighting.ts"].map((file) => tableDrops(file, () => {
+    for (let x = 0; x < 5; x++) { parent.position.x = x * 3; syncSceneLighting(scene); }
+  }).clears);
+  expect(drops).toEqual([0, 0]);
+  expect(lamps.filter((lamp) => lamp.isEnabled())).toHaveLength(2);
+});
 
 it("applies local lighting scalability without suppressing the sun and restores eligible lights on a higher preset", () => {
   const scene = host(false);

@@ -8,6 +8,7 @@ import { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage } from "@haptic/bridge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnimVisibilityGate } from "./anim-visibility";
+import { tableDrops } from "@haptic/test-kit";
 
 type AnimStateCommand = Extract<CommandMessage, { type: "animState" }>;
 
@@ -58,6 +59,22 @@ function setup(castShadows: boolean) {
 }
 
 describe("AnimVisibilityGate", () => {
+  it("empties no Set and deletes from none as each frame's states come and are posed", () => {
+    const { gate, applied, state, place } = setup(false);
+    for (let slot = 0; slot < 20; slot++) place(slot, new Vector3(0, 0, slot < 10 ? 10 : -10));
+    const drops = tableDrops("anim-visibility.ts", () => {
+      for (let frame = 0; frame < 5; frame++) {
+        for (let slot = 0; slot < 20; slot++) gate.offer(state(slot, `f${frame}`));
+        gate.flush();
+      }
+    });
+    expect(drops).toEqual({ clears: 0, deletes: 0 });
+    // Those in view are posed at each frame, in the order they came; the others wait.
+    expect(applied.slice(-10)).toEqual(Array.from({ length: 10 }, (_, slot) => `${slot}:f4`));
+    expect(applied).toHaveLength(50);
+    expect([gate.isHeld(3), gate.isHeld(13)]).toEqual([false, true]);
+  });
+
   it("poses a slot once per flush, from its latest state, however many states arrived since", () => {
     const { gate, applied, state, place } = setup(false);
     place(1, new Vector3(0, 0, 10));

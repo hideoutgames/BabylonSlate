@@ -305,7 +305,7 @@ function physicsTransformResolver(
   lookup: (guid: string) => Actor | undefined,
   kind: "2d" | "3d",
   resolved: Map<string, Transform>,
-  bodyPoses?: ReadonlyMap<string, PhysicsTransform>,
+  bodyPoses?: Pick<ReadonlyMap<string, PhysicsTransform>, "get">,
   scratch?: CompositionSlots,
   localTransform?: (actor: Actor) => Transform | undefined,
 ): (actor: Actor) => Transform {
@@ -387,7 +387,7 @@ export function physicsWorldTransforms(
   lookup: (guid: string) => Actor | undefined,
   kind: "2d" | "3d",
   eligible: (actor: Actor) => boolean,
-  bodyPoses?: ReadonlyMap<string, PhysicsTransform>,
+  bodyPoses?: Pick<ReadonlyMap<string, PhysicsTransform>, "get">,
   scratch?: PhysicsCompositionScratch,
 ): Map<string, Transform> {
   scratch?.begin();

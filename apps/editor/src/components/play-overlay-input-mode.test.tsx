@@ -250,15 +250,17 @@ it("keeps Simulation input through viewport presses, the debug toolbar and the c
   expect(controls!.inputMode).toBe("edit");
   await press(screen.getByTestId("play-stats-toggle"));
   await press(screen.getByTestId("play-tools-open"));
+  await screen.findByTestId("debug-console-input");
   await press(screen.getByTestId("play-canvas"));
   await act(async () => { controls!.setInputMode("game"); });
   expect(setInputMode.mock.calls).toEqual([["edit"], ["game"]]);
   expect(controls!.inputMode).toBe("game");
   expect(ownerStop).not.toHaveBeenCalled();
 
-  // With the console open, its Escape closes it and Play continues; the next Escape stops.
-  await press(screen.getByTestId("play-tools-open"));
-  await act(async () => { fireEvent.keyDown(await screen.findByTestId("debug-console-input"), { key: "Escape" }); });
+  // The console is still open, as only its button, Escape or Close closes it: its Escape does and Play continues; the
+  // next Escape stops.
+  expect(screen.getByTestId("play-tools-open").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => { fireEvent.keyDown(screen.getByTestId("debug-console-input"), { key: "Escape" }); });
   await waitFor(() => expect(screen.queryByTestId("debug-console")).toBeNull());
   expect(ownerStop).not.toHaveBeenCalled();
   await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); });

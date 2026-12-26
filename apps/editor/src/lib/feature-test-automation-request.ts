@@ -18,6 +18,8 @@ export interface AutomationRequest {
     scenes?: string[];
     tiers?: QualityLevel[];
     commands?: string[];
+    /** Engine Settings' Drop Editor World During Simulation and Play for this run; the app's own value without it. */
+    dropEditorWorldDuringPlay?: boolean;
     soak?: { scene?: string; minutes?: number; rowSeconds?: number; quality?: QualityLevel; probes?: boolean; restartPlayAtMinutes?: number };
   };
   waitForThermal?: { state: Extract<ThermalState, "nominal" | "fair">; maxMinutes: number };
@@ -83,7 +85,7 @@ export function parseAutomationRequest(text: string): { request: AutomationReque
         id,
         check: oneOf(root.check, "check", FEATURE_TEST_CHECK_MODES),
         ...optional(root, "options", (value) => {
-          const options = fields(value, "options", ["breakdownMethod", "allScenes", "scenes", "tiers", "commands", "soak"]);
+          const options = fields(value, "options", ["breakdownMethod", "allScenes", "scenes", "tiers", "commands", "dropEditorWorldDuringPlay", "soak"]);
           const check = root.check as FeatureTestCheckMode;
           if (options.scenes !== undefined && check !== "benchmark" && check !== "full") throw new RequestError("options.scenes applies to a benchmark or a full check");
           if (options.tiers !== undefined && check !== "benchmark") throw new RequestError("options.tiers applies to a benchmark");
@@ -92,6 +94,10 @@ export function parseAutomationRequest(text: string): { request: AutomationReque
             ...optional(options, "allScenes", (all) => {
               if (typeof all !== "boolean") throw new RequestError("options.allScenes is not true or false");
               return all;
+            }),
+            ...optional(options, "dropEditorWorldDuringPlay", (drop) => {
+              if (typeof drop !== "boolean") throw new RequestError("options.dropEditorWorldDuringPlay is not true or false");
+              return drop;
             }),
             ...optional(options, "scenes", (value) => list(value, "options.scenes", (scene, name) => oneOf(scene, name, FEATURE_TEST_CHECK_SCENES.map((entry) => entry.name)))),
             ...optional(options, "tiers", (value) => list(value, "options.tiers", (tier, name) => oneOf(tier, name, QUALITIES))),

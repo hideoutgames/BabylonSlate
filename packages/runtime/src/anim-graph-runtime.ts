@@ -25,7 +25,7 @@ import {
   type AnimTransition,
 } from "@haptic/anim-graph";
 import { ANIM_NOTIFY_EVENT } from "@haptic/scripting";
-import { ANIMATION_TICK_MODE_PROPERTY, parseAnimationTickMode } from "@haptic/core";
+import { FrameMap, namePlaces, ANIMATION_TICK_MODE_PROPERTY, parseAnimationTickMode } from "@haptic/core";
 import { animGraphGuidOf } from "./component-assets";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { ScriptBreakpoints } from "./script-breakpoints";
@@ -172,7 +172,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   /** The graph guid each component last ran `onInitializeAnimation` for. */
   private readonly initializedGraphByComponent = new Map<string, string>();
   /** The graph guid of each component the current tick visited. */
-  private readonly liveGraphByComponent = new Map<string, string>();
+  private readonly liveGraphByComponent = new FrameMap<string, string>(namePlaces());
   /** Each initialized Animation Object's Global Event registration key, by component guid. */
   private readonly globalEventKeys = new Map<string, object>();
   private readonly pendingJumpByComponent = new Map<string, string>();

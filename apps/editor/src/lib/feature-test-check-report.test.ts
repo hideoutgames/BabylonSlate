@@ -856,6 +856,12 @@ describe("device state and Soak in the report", () => {
       .toContain("Automated run run-1: used the project it found; asked to wait for thermal nominal, which this host does not report, so it started at once; INTERRUPTED: not on screen from 1:05 for 12 s, from 2:05 on (m:ss into the run)");
   });
 
+  it("says whether an automated run dropped the editor's world during Play", () => {
+    const ran = (dropEditorWorldDuringPlay: boolean) => lines(checked({ automation: { id: "run-1", project: "reused", hidden: [], dropEditorWorldDuringPlay } }, {}));
+    expect(ran(true)).toContain("Automated run run-1: used the project it found; no wait for a thermal state; Drop Editor World During Simulation and Play on");
+    expect(ran(false)).toContain("Automated run run-1: used the project it found; no wait for a thermal state; Drop Editor World During Simulation and Play off");
+  });
+
   it("prints a Soak's rows, the changes during it by its own clock, its first rows against its last and its lowest", () => {
     const soakRow = (index: number, fps: number, load: number, thermal: "nominal" | "fair") => ({
       atMs: index * 30_000, frames: frames(fps), cpuMs: 8, gpuBusyMs: 12.5, cpuSyntheticMs: 10, gpuSyntheticMs: load, probeMs: 480,

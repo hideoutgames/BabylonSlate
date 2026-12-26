@@ -18,11 +18,13 @@ export async function waitForPlayOverlay(page: Page): Promise<void> {
 
 /**
  * Open a debug tool over the running game, or switch the open panel to it. It opens over the lower half, so the game and
- * its toolbar stay in reach; `fullScreen` leaves it as the editor opens it.
+ * its toolbar stay in reach; `fullScreen` leaves it as the editor opens it. The toolbar's button says whether the panel
+ * is open: a panel that is closing stays visible until a later frame, which a slow GPU can hold back for long.
  */
 export async function openPlayTool(page: Page, tool: "console" | "inspector" | "profiler", { fullScreen = false } = {}): Promise<void> {
   const panel = page.locator("[data-tool]");
-  if (!(await panel.isVisible())) await page.getByTestId(/^(?:play|preview-build)-tools-open$/).click();
+  const toggle = page.getByTestId(/^(?:play|preview-build)-tools-open$/);
+  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   await expect(panel).toBeVisible();
   if ((await panel.getAttribute("data-tool")) !== tool) await page.getByTestId(`play-panel-tab-${tool}`).click();
   await expect(page.locator(`[data-tool="${tool}"]`)).toBeVisible();
