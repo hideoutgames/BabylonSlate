@@ -27,7 +27,6 @@ import { readActorSlot } from "./test-support/read-actor-slot";
 import type { CommandMessage } from "./channels";
 import { dispatchCommandBatch } from "./command-batch";
 import { SeqLockSnapshotPair } from "./seq-lock";
-import { TransferablePingPong } from "./transferable";
 
 describe("snapshot layout", () => {
   it("round-trips u32 identity through float bit packing", () => {
@@ -232,7 +231,12 @@ describe("SAB seq-lock transport", () => {
     writeSnapshotHeader(buf3, { frameId: 3, tickIndex: 3, actorCount: 100, scriptMs: 0, physicsMs: 0 });
     writer.publish();
 
+    // The three moved rows are copied without a view for each: a game reads its moving actors at every frame.
+    const views = vi.spyOn(Float32Array.prototype, "subarray");
     const inc = reader.tryReadDirty(out, first.serial, first.actorCount, dirtyRows)!;
+    const made = views.mock.calls.length;
+    views.mockRestore();
+    expect(made).toBeLessThan(3);
     expect(inc).toMatchObject({ changed: true, full: false, dirtyCount: 3, serial: 3, actorCount: 100 });
     expect(Array.from(dirtyRows.subarray(0, inc.dirtyCount))).toEqual([3, 42, 99]);
     expect(readActorSlot(out, 3).position.x).toBe(503);
@@ -250,64 +254,6 @@ describe("SAB seq-lock transport", () => {
     }
     const skipped = reader.tryReadDirty(out, inc.serial, inc.actorCount, dirtyRows)!;
     expect(skipped).toMatchObject({ changed: true, full: true, serial: 6, actorCount: 100 });
-  });
-});
-
-describe("transferable ping-pong", () => {
-  it("hands ownership of the written buffer to the reader", () => {
-    const ping = new TransferablePingPong(2);
-    const writeBuf = ping.beginWrite();
-    writeSnapshotHeader(writeBuf, {
-      frameId: 3,
-      tickIndex: 2,
-      actorCount: 0,
-      scriptMs: 0,
-      physicsMs: 0,
-      seq: 0,
-    });
-    const transferred = ping.commitWrite();
-    expect(transferred.byteLength).toBe(writeBuf.byteLength);
-    const view = new Float32Array(transferred);
-    expect(readSnapshotHeader(view).frameId).toBe(3);
-    ping.recycle(transferred);
-    const next = ping.beginWrite();
-    expect(next.length).toBe(writeBuf.length);
-  });
-
-  it("recycles a cancelled write instead of leaking the buffer", () => {
-    const ping = new TransferablePingPong(2);
-    // Drain and return the initial free pool (2 buffers).
-    const bufA = ping.beginWrite();
-    const abA = ping.commitWrite();
-    const bufB = ping.beginWrite();
-    const abB = ping.commitWrite();
-    expect(bufA.length).toBe(bufB.length);
-    ping.recycle(abA);
-    ping.recycle(abB);
-
-    // A write that discovers there is nothing to send this frame must give
-    // its buffer back rather than leaking it — otherwise the free pool
-    // drains to zero and every later frame pays a fresh allocation.
-    const scratchBuffer = ping.beginWrite().buffer;
-    ping.cancelWrite();
-    const reused = ping.beginWrite();
-    expect(reused.buffer).toBe(scratchBuffer);
-  });
-
-  it("keeps only a small spare pool after a burst of returned buffers", () => {
-    const ping = new TransferablePingPong(2);
-    const burst = Array.from({ length: 8 }, () => {
-      ping.beginWrite();
-      return ping.commitWrite();
-    });
-    for (const buffer of burst) ping.recycle(buffer);
-    const next = Array.from({ length: 8 }, () => {
-      ping.beginWrite();
-      return ping.commitWrite();
-    });
-    const reused = next.filter((buffer) => burst.includes(buffer)).length;
-    expect(reused).toBeGreaterThan(0);
-    expect(reused).toBeLessThanOrEqual(3);
   });
 });
 

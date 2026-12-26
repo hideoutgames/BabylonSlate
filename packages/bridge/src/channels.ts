@@ -1733,14 +1733,17 @@ export type BridgeHostMessage =
    */
   | { channel: "frame"; serial: number; frameTimeMs: number; deltaSeconds: number; input: ArrayBuffer | null }
   | { channel: "snapshotLayoutAck"; generation: number }
-  /** Hands a consumed transferable snapshot buffer back for reuse (no per-frame alloc). */
-  | { channel: "recycleSnapshot"; payload: ArrayBuffer };
+  /** The memory of a layout said to be shared arrived as a copy (`isSharedSnapshot`): the host installed nothing, and the worker announces the layout again for pose messages. */
+  | { channel: "snapshotLayoutRefused"; generation: number }
+  /** The host has taken a `snapshot` message: the worker keeps few unanswered, so a stalled host queues none. */
+  | { channel: "snapshotReceived" };
 
 export type BridgeWorkerMessage =
   | { channel: "command"; payload: CommandMessage }
   /** Plain commands emitted since the worker's last post, in emission order; hosts dispatch each as a lone `command`. */
   | { channel: "commands"; payload: CommandMessage[] }
-  | { channel: "snapshot"; payload: ArrayBuffer; generation: number }
+  /** A pose for a host without shared memory (`snapshot-message.ts`): copied, never transferred. */
+  | ({ channel: "snapshot"; generation: number } & import("./snapshot-message").SnapshotMessageContent)
   /**
    * Wake-up when a shared-memory snapshot is published outside a frame (while paused, a Step, before held markers).
    * `frameId` is the runtime's frame id then: the host may now read shared poses up to it, as after `frameDone`.

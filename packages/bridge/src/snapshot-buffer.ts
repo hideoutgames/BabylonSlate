@@ -232,3 +232,12 @@ export function markSnapshotDirtyRow(dirtyView: Uint32Array, row: number): void 
   const word = SNAPSHOT_DIRTY_META_WORDS + (row >>> 5);
   if (word < dirtyView.length) dirtyView[word]! |= 1 << (row & 31);
 }
+
+/**
+ * Copies row `row` of `from` into `to`, value by value: a `subarray` for each row is a view per moved actor per frame,
+ * which WebKit leaves uncollected for hundreds of megabytes on a large page.
+ */
+export function copySnapshotRow(from: Float32Array, to: Float32Array, row: number): void {
+  const start = actorSlotOffset(row), end = start + SNAPSHOT_ACTOR_STRIDE;
+  for (let index = start; index < end; index++) to[index] = from[index]!;
+}

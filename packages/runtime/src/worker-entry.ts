@@ -20,12 +20,13 @@ import {
 } from "@haptic/assets";
 import {
   FrameDeltaSmoother,
-  TransferablePingPong,
+  SnapshotMessageWriter,
   dynamicMeshTransferables,
   type BridgeHostMessage,
   type BridgeWorkerMessage,
   type CommandMessage,
   type ControlMessage,
+  type SharedSnapshotBuffers,
 } from "@haptic/bridge";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import { createRuntimeFromLoad } from "./play-load";
@@ -49,13 +50,12 @@ const sceneSnapshots = createSceneSnapshotDelivery({
   publishSnapshot: () => publishSnapshot(true),
   send: queueCommand,
 });
-// Recycled via the host's `recycleSnapshot` message so the per-frame
-// snapshot transfer never allocates a fresh ArrayBuffer once warmed up.
-let snapshotPing = new TransferablePingPong(256);
-// Poses are latest-state. A host that stops returning buffers (a stalled main
-// thread or a hidden tab) must not queue a transfer every tick: with this many
-// outstanding, a tick's pose is skipped and the newest one is published as
-// soon as a buffer comes back. Structural commands are never held.
+// Poses for a host without shared memory: copies of what changed, never a buffer transferred each frame.
+let poseMessages = new SnapshotMessageWriter(256);
+// Poses are latest-state. A host that stops answering (a stalled main thread or
+// a hidden tab) must not queue a pose every tick: with this many unanswered, a
+// tick's pose is skipped and the newest one is published as soon as an answer
+// comes. Structural commands are never held.
 const MAX_IN_FLIGHT_SNAPSHOTS = 2;
 let inFlightSnapshots = 0;
 let snapshotSkipped = false;
@@ -64,8 +64,7 @@ let snapshotSkipped = false;
 // `postedRuntime` makes the next pump post the current pose again.
 let postedRuntime: RuntimeDriver | null = null;
 let postedSerial = 0;
-const snapshotMessage: Extract<BridgeWorkerMessage, { channel: "snapshot" }> = { channel: "snapshot", payload: new ArrayBuffer(0), generation: 0 };
-const snapshotTransfer: [ArrayBuffer] = [snapshotMessage.payload];
+const snapshotMessage: Extract<BridgeWorkerMessage, { channel: "snapshot" }> = { channel: "snapshot", payload: new ArrayBuffer(0), changedRows: -1, generation: 0 };
 // One-shot replies that describe a pose and were held by backpressure; each
 // is sent, in order, right after the next pose snapshot. Never dropped.
 let afterPose: CommandMessage[] = [];
@@ -93,11 +92,15 @@ let hostFrames = false;
 let framesRunning = false;
 const frameDoneMessage: Extract<BridgeWorkerMessage, { channel: "frameDone" }> = { channel: "frameDone", serial: 0, frameId: 0 };
 const selfFrameDeltas = new FrameDeltaSmoother();
-// A layout whose transfer buffers could not be allocated yet; poses wait for it.
+// A layout whose pose buffer could not be allocated yet; poses wait for it.
 let unpostedLayout: Extract<CommandMessage, { type: "snapshotLayout" }> | null = null;
 let stopConsoleCapture: (() => void) | null = null;
 
+/** Handing over shared memory failed once (`shareSnapshotLayout`, `snapshotLayoutRefused`): this worker sends its poses as messages. */
+let sharingFailed = false;
+
 function canUseSharedSnapshots(): boolean {
+  if (sharingFailed) return false;
   // Whether the memory itself can be shared is the pair's to say (`sharedBuffers`): the iOS app's page is isolated yet has
   // no `SharedArrayBuffer` constructor.
   return (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
@@ -167,7 +170,7 @@ function post(message: BridgeWorkerMessage, transfer?: Transferable[]): void {
 /** The envelope `postCommand` reuses: a post clones it before it returns. */
 const commandMessage: Extract<BridgeWorkerMessage, { channel: "command" }> = { channel: "command", payload: { type: "log", message: "", severity: "log", category: "console", frameId: 0 } };
 
-/** Posts one command with the buffers it moves (a per-frame transfer: ticks, cable frames, runtime mesh geometry). */
+/** Posts one command with the buffers it moves (recorded ticks, runtime mesh geometry); what goes every frame is batched. */
 function postCommand(command: CommandMessage, transfer: Transferable[]): void {
   flushCommands();
   commandMessage.payload = command;
@@ -196,18 +199,6 @@ function onCommand(command: CommandMessage): void {
     postCommand(command, geometryTransfers);
     return;
   }
-  if (command.type === "cableFrame") {
-    postCommand(command, [command.data.buffer as ArrayBuffer]);
-    return;
-  }
-  if (command.type === "animClocks") {
-    postCommand(command, [command.data.buffer as ArrayBuffer]);
-    return;
-  }
-  if (command.type === "setText2DLetterPoses" && command.poses instanceof Float32Array) {
-    postCommand(command, [command.poses.buffer as ArrayBuffer]);
-    return;
-  }
   if (command.type === "snapshotLayout") {
     installSnapshotLayout(command);
     return;
@@ -217,26 +208,35 @@ function onCommand(command: CommandMessage): void {
   queueCommand(command);
 }
 
+/** Announces a layout with its shared memory; false when the platform will not post that, which then holds for this worker. */
+function shareSnapshotLayout(command: Extract<CommandMessage, { type: "snapshotLayout" }>, shared: SharedSnapshotBuffers): boolean {
+  try {
+    post({ channel: "command", payload: { ...command, shared } });
+  } catch {
+    // A platform may make shared memory and still refuse to post it. The poses go as messages: nothing the game need know.
+    sharingFailed = true;
+    return false;
+  }
+  sharedSnapshotsActive = true;
+  unpostedLayout = null;
+  pendingGeneration = command.generation;
+  return true;
+}
+
 /**
- * Grow the transfer buffers for a layout, then announce it. When allocation
+ * Share a layout's memory with the host, or else grow the pose buffer for it, then announce it. When allocation
  * fails, the failure is reported once and poses wait; each later publish
  * retries the newest layout, so poses resume once memory allows.
  */
 function installSnapshotLayout(command: Extract<CommandMessage, { type: "snapshotLayout" }>): boolean {
   const shared = canUseSharedSnapshots() ? runtime?.sharedSnapshotBuffers() ?? null : null;
-  if (shared) {
-    sharedSnapshotsActive = true;
-    unpostedLayout = null;
-    pendingGeneration = command.generation;
-    post({ channel: "command", payload: { ...command, shared } });
-    return true;
-  }
+  if (shared && shareSnapshotLayout(command, shared)) return true;
   sharedSnapshotsActive = false;
   try {
-    snapshotPing = snapshotPing.grow(command.capacity);
+    poseMessages = poseMessages.grow(command.capacity);
   } catch (error) {
     if (unpostedLayout?.generation !== command.generation) {
-      ensureRuntime().reportError(new Error(`Unable to allocate transferable Actor snapshots (${command.capacity}): ${error instanceof Error ? error.message : String(error)}`));
+      ensureRuntime().reportError(new Error(`Unable to allocate Actor snapshot messages (${command.capacity}): ${error instanceof Error ? error.message : String(error)}`));
     }
     unpostedLayout = command;
     return false;
@@ -400,14 +400,8 @@ function handleControl(msg: ControlMessage): void {
       runtime = createRuntimeFromLoad(msg, onCommand, saveStorage.storage,
         msg.sceneCatalog ? { acquireScene: sceneSources.acquireScene } : undefined);
       if (canUseSharedSnapshots()) {
-        const shared = runtime.sharedSnapshotBuffers();
-        if (shared) {
-          installSnapshotLayout({
-            type: "snapshotLayout",
-            capacity: runtime.snapshotCapacity,
-            generation: runtime.snapshotGeneration,
-            shared,
-          });
+        if (runtime.sharedSnapshotBuffers()) {
+          installSnapshotLayout({ type: "snapshotLayout", capacity: runtime.snapshotCapacity, generation: runtime.snapshotGeneration });
         }
       }
       return;
@@ -695,20 +689,21 @@ function publishSnapshot(forceNotify = false): boolean {
     return false;
   }
   const serial = rt.snapshotSerial;
-  const buf = snapshotPing.beginWrite();
-  if (!rt.copySnapshot(buf)) {
-    snapshotPing.cancelWrite();
-    return false;
-  }
-  const ab = snapshotPing.commitWrite();
+  // The dirty rows' place in a snapshot follows from its capacity, which a new session starts over.
+  if (poseMessages.maxActors !== rt.snapshotCapacity) poseMessages = new SnapshotMessageWriter(rt.snapshotCapacity);
+  // Another session, or a host that installed a layout, starts from every row.
+  else if (postedRuntime !== rt) poseMessages.restart();
+  if (!rt.copySnapshot(poseMessages.snapshot)) return false;
+  const { payload, changedRows } = poseMessages.write();
   inFlightSnapshots++;
   snapshotSkipped = false;
   postedRuntime = rt;
   postedSerial = serial;
-  // The envelope and transfer list are reused: the post clones and detaches before it returns.
-  snapshotMessage.payload = snapshotTransfer[0] = ab;
+  // The envelope and its buffer are reused: the post copies both before it returns.
+  snapshotMessage.payload = payload;
+  snapshotMessage.changedRows = changedRows;
   snapshotMessage.generation = installedGeneration;
-  post(snapshotMessage, snapshotTransfer);
+  post(snapshotMessage);
   releaseAfterPose();
   return true;
 }
@@ -771,11 +766,19 @@ function handleHostMessage(msg: BridgeHostMessage): void {
     handleFrame(msg);
     return;
   }
-  if (msg.channel === "recycleSnapshot") {
-    // Every posted buffer comes back once, stale layout generations included.
+  if (msg.channel === "snapshotReceived") {
+    // Every posted pose is answered once, stale layout generations included.
     inFlightSnapshots = Math.max(0, inFlightSnapshots - 1);
-    snapshotPing.recycle(msg.payload);
     if (!sceneSnapshots.flush() && snapshotSkipped) publishSnapshot();
+    return;
+  }
+  if (msg.channel === "snapshotLayoutRefused") {
+    // What arrived was a copy. No pose is published while a layout is unanswered, so none went to memory the host cannot see.
+    sharingFailed = true;
+    // An older layout's refusal: the newer one was shared the same way, and its own refusal follows.
+    if (msg.generation !== pendingGeneration) return;
+    pendingGeneration = null;
+    if (runtime) installSnapshotLayout({ type: "snapshotLayout", capacity: runtime.snapshotCapacity, generation: msg.generation });
     return;
   }
   if (msg.channel === "snapshotLayoutAck" && msg.generation === pendingGeneration) {

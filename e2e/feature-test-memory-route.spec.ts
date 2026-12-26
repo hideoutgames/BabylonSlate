@@ -4,6 +4,7 @@ import { writeHeapSnapshot } from "./live-heap";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { graphicsAdapter } from "./play-performance-fixture";
 import { setPreviewScene } from "./preview-parity";
+import { glLiveObjects, installGlMemoryLedger, readGlMemoryLedger } from "./gl-memory-ledger";
 import { webContentMemory, type ProcessMemory } from "./process-memory";
 import { expect, test } from "./profile-context";
 import type { SerializedScene } from "../packages/core/src/index.ts";
@@ -36,7 +37,9 @@ import {
  *      HAPTIC_PERF_MEMORY_PROFILE=1 (Chromium: the page's allocations by function, plain objects and collected ones
  *      included, which no browser tells a page; names need a build that is not minified),
  *      HAPTIC_PERF_MEMORY_WEBKIT_HEAP=1 (WebKit: its collections, its memory by kind and what is alive by class at both
- *      ends of a Play, `webkit-heap.ts`),
+ *      ends of a Play, `webkit-heap.ts`; `watch` only listens, as a look at what is alive collects first),
+ *      HAPTIC_PERF_MEMORY_INVENTORY=1 (WebKit, with the above: who holds the memory its collector counts, before Play and
+ *      in it, beside each WebGL context and what the page asked WebGL for),
  *      HAPTIC_PERF_MEMORY_SNAPSHOTS=1 with HAPTIC_PERF_OUT (Chromium: the page's heap snapshot at both ends),
  *      HAPTIC_PERF_MEMORY_ZONES (with the main scene: comma list of zones, `none` or their actor id prefix such as `phys`
  *      or `fx+audio`; each is then played for HAPTIC_PERF_MEMORY_ZONE_MS, default 180000, in a main scene that holds no
@@ -63,8 +66,12 @@ const ALLOCATIONS_AFTER_MS = process.env.HAPTIC_PERF_ALLOCATIONS_AFTER_MS === un
 const OUT = process.env.HAPTIC_PERF_OUT;
 /** Chromium: what each Play allocated from its first reading to its last, collected or not, by function. */
 const PROFILE = process.env.HAPTIC_PERF_MEMORY_PROFILE === "1";
+/** WebKit: who holds the memory the collector counts, in the editor and in Play, with every WebGL context and its objects. */
+const INVENTORY = process.env.HAPTIC_PERF_MEMORY_INVENTORY === "1";
 /** WebKit: its collections and memory by kind over the Play, and what is alive by class at both ends. */
-const WEBKIT_HEAP = process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "1";
+const WEBKIT_HEAP = process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "1" || process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "watch";
+/** Only listen: a snapshot collects first, which changes how the Play goes on. */
+const WATCH_ONLY = process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "watch";
 const SNAPSHOTS = process.env.HAPTIC_PERF_MEMORY_SNAPSHOTS === "1" && Boolean(OUT);
 
 type MessageCount = { count: number; bytes: number };
@@ -134,6 +141,33 @@ const readPage = (page: Page): Promise<PageReading> =>
       allocations: { ...host.__hapticPlayTest?.allocationReports() },
     };
   });
+
+/** Keeps a weak hold of every canvas context the page makes, to list the live ones. */
+function installContextList(): void {
+  const contexts: Array<{ kind: string; context: WeakRef<object>; madeBy: string }> = [];
+  (globalThis as unknown as { __contexts: typeof contexts }).__contexts = contexts;
+  const seen = new WeakSet<object>();
+  for (const type of [HTMLCanvasElement, typeof OffscreenCanvas === "undefined" ? null : OffscreenCanvas]) {
+    if (!type) continue;
+    const prototype = type.prototype as unknown as { getContext(kind: string, ...rest: unknown[]): object | null };
+    const original = prototype.getContext;
+    prototype.getContext = function (kind, ...rest) {
+      const context = original.call(this, kind, ...rest);
+      if (context && !seen.has(context)) {
+        seen.add(context);
+        contexts.push({ kind, context: new WeakRef(context), madeBy: (new Error().stack ?? "").split("\n").slice(1, 5).map((line) => line.replace(/https?:\/\/[^/]*\/(?:assets\/)?/, "")).join(" < ") });
+      }
+      return context;
+    };
+  }
+}
+
+const listContexts = (page: Page) => page.evaluate(() =>
+  (globalThis as unknown as { __contexts: Array<{ kind: string; context: WeakRef<object>; madeBy: string }> }).__contexts.flatMap(({ kind, context, madeBy }) => {
+    const live = context.deref() as { canvas?: { width: number; height: number; id?: string; isConnected?: boolean }; getContextAttributes?(): object; isContextLost?(): boolean } | undefined;
+    if (!live) return [];
+    return [{ kind, width: live.canvas?.width ?? 0, height: live.canvas?.height ?? 0, connected: live.canvas?.isConnected ?? null, lost: live.isContextLost?.() ?? null, attributes: kind.startsWith("webgl") ? live.getContextAttributes?.() ?? null : null, madeBy }];
+  }));
 
 /** Runs a console command in the game, not through the console panel, whose layout differs by device. */
 async function command(page: Page, line: string): Promise<void> {
@@ -255,6 +289,10 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   page.on("pageerror", (error) => pageErrors.push(error.message));
   if (TRANSPORT === "transfer") await keepPageUnisolated(page);
   await page.addInitScript(installMessageLedger);
+  if (INVENTORY) {
+    await page.addInitScript(installContextList);
+    await installGlMemoryLedger(page, 60_000);
+  }
   await seedEngineSettings(page);
   const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
   const readHeaps = cdp ? await watchHeaps(page, cdp) : async () => ({});
@@ -263,6 +301,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   await openFeatureTestScene(page, SCENE);
   const adapter = await graphicsAdapter(page);
 
+  const inventories: Record<string, unknown> = {};
   const executable = playwright[browserName].executablePath();
   const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
   const report = () => ({
@@ -275,6 +314,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       ...play,
       footprintGrowthMbPerMinute: { whole: footprintGrowth(play.readings), secondHalf: footprintGrowth(play.readings.slice(play.readings.length >> 1)) },
     })),
+    inventories,
     pageErrors,
   });
   const save = () => { if (OUT) writeFileSync(OUT, JSON.stringify(report(), null, 2)); };
@@ -282,6 +322,22 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     // The processes first: a forced collection would hide what a page without one holds.
     const processes = webContentMemory(executable);
     return { atMs: Date.now() - startedAt, processes, ...(await readPage(page)), heaps: await readHeaps() };
+  };
+
+  let watched: WebKitHeap | null = null;
+  /** The collector's figure once everything it does not need is gone, and what makes it up. */
+  const inventory = async (heap: WebKitHeap) => {
+    await heap.collect();
+    await page.waitForTimeout(3_000);
+    const figure = heap.memory.at(-1)?.mb ?? null, process = webContentMemory(executable)[0] ?? null;
+    const gl = await glLiveObjects(page, 1);
+    const requested: Record<string, { count: number; mb: number }> = {};
+    for (const { kind, bytes } of gl?.live ?? []) {
+      const entry = (requested[kind] ??= { count: 0, mb: 0 });
+      entry.count += 1;
+      entry.mb += bytes / 1048576;
+    }
+    return { figure, process, contexts: await listContexts(page), requested, ledger: (await readGlMemoryLedger(page, 0, 8 * 1024 ** 2)), ...(await heap.inventory()) };
   };
 
   /** One Play of the open scene, read every `everyMs` for `playMs`, and once more after Stop. */
@@ -297,8 +353,9 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.first.heapsnapshot`);
     let heap: WebKitHeap | null = null;
     if (WEBKIT_HEAP && browserName === "webkit") {
-      heap = await watchWebKitHeap(page);
-      play.webkit = { first: (await heap.classes()).slice(0, 80), collections: heap.collections, memory: heap.memory };
+      heap = watched ??= await watchWebKitHeap(page);
+      if (INVENTORY) inventories.playStart = await inventory(heap);
+      play.webkit = { ...(WATCH_ONLY ? {} : { first: (await heap.classes()).slice(0, 80) }), collections: heap.collections, memory: heap.memory };
     }
     const startedAt = Date.now();
     let accounting = false;
@@ -327,7 +384,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       await heap.collect();
       await page.waitForTimeout(5_000);
       play.webkit.footprintAfterCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
-      play.webkit.last = (await heap.classes()).slice(0, 80);
+      if (!WATCH_ONLY) play.webkit.last = (await heap.classes()).slice(0, 80);
       save();
     }
     // What each thread gives back tells garbage from memory held, and whose it is.
@@ -351,6 +408,11 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     return play;
   };
 
+  if (INVENTORY && browserName === "webkit") {
+    watched = await watchWebKitHeap(page);
+    inventories.editor = await inventory(watched);
+    save();
+  }
   const first = await measure("all", PLAY_MS, EVERY_MS);
   // The path under test ran: transferred poses arrive as messages, shared ones never do.
   expect((first.readings.at(-1)!.received.snapshot?.count ?? 0) > 0).toBe(TRANSPORT === "transfer");

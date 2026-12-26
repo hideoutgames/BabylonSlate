@@ -1,7 +1,9 @@
 import {
+  SnapshotMessageReader,
   controlTransferables,
   createFrameSignalPoster,
   dispatchCommandBatch,
+  isSharedSnapshot,
   type BridgeHostMessage,
   type BridgeWorkerMessage,
   type CommandMessage,
@@ -57,6 +59,8 @@ export function createPlayerWorkerHost(): PlayerWorkerHost {
   const frameDoneHandlers: Array<(serial: number, frameId: number) => void> = [];
   const errorHandlers: Array<(error: Error) => void> = [];
   let installedGeneration = 0;
+  /** The newest snapshot of a worker without shared memory, which sends what changed. */
+  let poses = new SnapshotMessageReader(256);
   let stopped = false;
   let failed = false;
   // A worker whose module never evaluates posts nothing and may raise no error: report it after the boundary timeout.
@@ -90,19 +94,19 @@ export function createPlayerWorkerHost(): PlayerWorkerHost {
   worker.onmessageerror = () => reportError(new Error("The game worker sent an unreadable message."));
   const dispatchCommand = (command: CommandMessage) => {
     if (command.type === "snapshotLayout") {
+      if (command.shared && !isSharedSnapshot(command.shared)) {
+        post({ channel: "snapshotLayoutRefused", generation: command.generation });
+        return;
+      }
       installedGeneration = command.generation;
+      if (!command.shared) poses = new SnapshotMessageReader(command.capacity);
       post({ channel: "snapshotLayoutAck", generation: installedGeneration });
     }
     for (const handler of commandHandlers) handler(command);
   };
   const isStopped = () => stopped;
-  // Per-frame posts reuse their envelope and transfer list: a post clones and detaches before it returns.
-  const recycleMessage: Extract<BridgeHostMessage, { channel: "recycleSnapshot" }> = { channel: "recycleSnapshot", payload: new ArrayBuffer(0) };
-  const recycleTransfer: [ArrayBuffer] = [recycleMessage.payload];
-  const recycle = (buffer: ArrayBuffer) => {
-    recycleMessage.payload = recycleTransfer[0] = buffer;
-    post(recycleMessage, recycleTransfer);
-  };
+  // Per-frame posts reuse their envelope: a post clones before it returns.
+  const received: Extract<BridgeHostMessage, { channel: "snapshotReceived" }> = { channel: "snapshotReceived" };
   const postFrame = createFrameSignalPoster(post);
   worker.onmessage = (event: MessageEvent<BridgeWorkerMessage>) => {
     if (stopped) return;
@@ -130,17 +134,14 @@ export function createPlayerWorkerHost(): PlayerWorkerHost {
       return;
     }
     if (msg.channel === "snapshot") {
-      const ab = msg.payload;
-      if (msg.generation !== installedGeneration) {
-        recycle(ab);
-        return;
-      }
-      const buffer = new Float32Array(ab);
-      // The worker caps unreturned snapshots, so a throwing consumer must still return it.
+      // Every pose is answered, also one of an older layout and one a consumer throws on: the worker holds poses back
+      // while too many are unanswered.
       try {
-        for (const handler of snapshotHandlers) handler(buffer);
+        if (msg.generation !== installedGeneration) return;
+        const snapshot = poses.apply(msg);
+        for (const handler of snapshotHandlers) handler(snapshot);
       } finally {
-        recycle(ab);
+        post(received);
       }
     }
   };

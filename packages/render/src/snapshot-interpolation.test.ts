@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   SNAPSHOT_DIRTY_FLAG_TRACKED,
   SNAPSHOT_FLAG_OVERLAY,
   SNAPSHOT_FLAG_POSE_JUMP,
   SNAPSHOT_FLAG_VISIBLE,
+  SNAPSHOT_DIRTY_FLAG_FULL,
+  SeqLockSnapshotPair,
+  SnapshotMessageReader,
+  SnapshotMessageWriter,
   markSnapshotDirtyRow,
   snapshotDirtyView,
   snapshotFloatCount,
@@ -226,6 +230,77 @@ describe("snapshot interpolation", () => {
     sampler.present(EPOCH + (ticks - 1) * TICK_MS + TICK_MS * fraction);
     return sampled.actors.slice(0, sampled.actorCount).map((actor) => round(actor.position.x));
   }
+
+  it("shows the same frames with and without shared memory: between ticks, drawn twice, after spawns, despawns and busy ticks", () => {
+    const capacity = 64;
+    const shared = new SnapshotSampler(capacity), messages = new SnapshotSampler(capacity);
+    const pair = SeqLockSnapshotPair.create(capacity);
+    expect(shared.installLayout(capacity, 1, pair.sharedBuffers()!)).toBe(true);
+    expect(messages.installLayout(capacity, 1)).toBe(true);
+    const writer = new SnapshotMessageWriter(capacity), reader = new SnapshotMessageReader(capacity);
+    // As the publisher keeps it: every row that changed is marked in two publishes, one for each buffer.
+    let rows: Row[] = Array.from({ length: 40 }, (_, slotId) => ({ slotId, x: slotId }));
+    let marked = new Set<number>(), full = 2, sent = { changed: 0, whole: 0 };
+    const publish = (tick: number, moved: ReadonlySet<number>) => {
+      const buffer = pair.beginWrite(), dirty = pair.writerDirtyView()!;
+      writeSnapshotDirtyMeta(dirty, tick, SNAPSHOT_DIRTY_FLAG_TRACKED | (full > 0 ? SNAPSHOT_DIRTY_FLAG_FULL : 0), rows.length, true);
+      rows.forEach((row, index) => {
+        writeActorSlot(buffer, index, { slotId: row.slotId, position: { x: row.x, y: Math.sin(row.x), z: 0 }, rotation: { x: 0, y: Math.sin((row.yaw ?? 0) / 2), z: 0, w: Math.cos((row.yaw ?? 0) / 2) }, scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE | (row.flags ?? 0) });
+        if (moved.has(index) || marked.has(index)) markSnapshotDirtyRow(dirty, index);
+      });
+      writeSnapshotHeader(buffer, { frameId: tick, tickIndex: tick, actorCount: rows.length, scriptMs: 0, physicsMs: 0, layoutGeneration: 1, poseTimeMs: EPOCH + tick * TICK_MS });
+      pair.publish();
+      marked = new Set(moved);
+      full = Math.max(0, full - 1);
+    };
+    const drawn = (sampler: SnapshotSampler, at: number) => {
+      const sampled = sampler.sample()!;
+      const presented = sampler.present(at);
+      return {
+        frameId: sampled.frameId, count: sampled.actorCount, presented: presented && { frameId: presented.frameId, rows: [...presented.dirtyRows!.subarray(0, presented.dirtyCount!)].sort((a, b) => a - b) },
+        actors: sampled.actors.slice(0, sampled.actorCount).map((actor) => structuredClone(actor)),
+      };
+    };
+    for (let tick = 1; tick <= 240; tick++) {
+      let moved = new Set<number>();
+      if (tick % 60 === 20) { rows = [...rows, { slotId: 40 + tick / 20, x: tick }]; full = 2; }
+      else if (tick % 60 === 40) { rows = rows.slice(1); full = 2; }
+      else {
+        // A few rows, none, then nearly every one.
+        const count = tick % 60 > 50 ? rows.length - 2 : tick % 7;
+        moved = new Set(Array.from({ length: count }, (_, index) => (index * 5 + tick) % rows.length));
+        rows = rows.map((row, index) => (moved.has(index) ? { ...row, x: row.x + noise(tick + index), yaw: (row.yaw ?? 0) + 0.1, flags: tick % 31 === 0 ? SNAPSHOT_FLAG_POSE_JUMP : 0 } : { ...row, flags: 0 }));
+      }
+      publish(tick, moved);
+      // The host was busy for some ticks: neither path sees them.
+      if (tick % 11 > 8) continue;
+      expect(shared.pollShared()).toBe(true);
+      expect(pair.tryRead(writer.snapshot)).toBe(true);
+      const { payload, changedRows } = writer.write();
+      sent = { changed: sent.changed + (changedRows >= 0 ? 1 : 0), whole: sent.whole + (changedRows < 0 ? 1 : 0) };
+      expect(messages.push(reader.apply({ payload: payload.slice(0), changedRows }))).toBe(true);
+      // Two frames between ticks, the second drawn again at the same time.
+      const poseTime = EPOCH + tick * TICK_MS;
+      for (const at of [poseTime + TICK_MS * 0.3, poseTime + TICK_MS * 0.8, poseTime + TICK_MS * 0.8])
+        expect(drawn(messages, at), `tick ${tick}`).toEqual(drawn(shared, at));
+    }
+    expect(sent.changed).toBeGreaterThan(50);
+    expect(sent.whole).toBeGreaterThan(20);
+  });
+
+  it("copies a transferred pose's moved rows without a view for each", () => {
+    const sampler = new SnapshotSampler(CAPACITY);
+    const rows = (tick: number) => [0, 1, 2, 3].map((slotId) => ({ slotId, x: slotId * 10 + tick }));
+    frames(sampler, 2, rows, () => [0, 1, 2, 3]);
+    const views = vi.spyOn(Float32Array.prototype, "subarray");
+    sampler.push(snapshot(3, EPOCH + 2 * TICK_MS, rows(2), { serial: 3, rows: [0, 1, 3] }));
+    const made = views.mock.calls.length;
+    views.mockRestore();
+    expect(made).toBeLessThan(3);
+    const sampled = sampler.sample()!;
+    expect(sampled.full).toBe(false);
+    expect([0, 1, 3].map((row) => sampled.actors[row]!.position.x)).toEqual([2, 12, 32]);
+  });
 
   it("interpolates position and rotation between the two poses at the frame's time", () => {
     const sampler = new SnapshotSampler(CAPACITY);

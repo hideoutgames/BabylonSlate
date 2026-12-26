@@ -941,8 +941,10 @@ class BabylonSlateBridgeViewController: CAPBridgeViewController {
         return super.webViewConfiguration(for: instanceConfiguration)
     }
 
-    /// Capacitor registers its asset handler on `configuration` after `webViewConfiguration(for:)` returns, and WebKit
-    /// lets no scheme's handler be replaced, so the web view gets a second configuration, made the same way.
+    /// Between `webViewConfiguration(for:)` and this method Capacitor sets two things on `configuration`: its asset handler,
+    /// for the app's scheme, and `userContentController`. WebKit lets no scheme's handler be replaced, so the web view gets a
+    /// second configuration, made the same way, with those two carried over. `capacitor-ios.test.ts` fails when the installed
+    /// Capacitor sets anything else there.
     override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
         var configuration = configuration
         if let instance, let scheme = instance.localURL.scheme, let assets = configuration.urlSchemeHandler(forURLScheme: scheme) {
@@ -975,6 +977,8 @@ class BabylonSlateBridgeViewController: CAPBridgeViewController {
 /// (`packages/bridge/src/shared-memory.ts`).
 private final class IsolatedAssetHandler: NSObject, WKURLSchemeHandler {
     private let assets: WKURLSchemeHandler
+    /// Only the main thread touches this: WebKit starts and stops tasks there, and Capacitor answers them within `start`, or
+    /// for its HTTP proxy from `DispatchQueue.main`.
     /// The task Capacitor was given for each of WebKit's: it marks a stopped one on the object itself.
     private var tasks: [ObjectIdentifier: IsolatedAssetTask] = [:]
 
@@ -1008,7 +1012,8 @@ private final class IsolatedAssetTask: NSObject, WKURLSchemeTask {
 
     func didReceive(_ response: URLResponse) {
         guard let http = response as? HTTPURLResponse, let url = http.url else { return task.didReceive(response) }
-        var headers = http.allHeaderFields as? [String: String] ?? [:]
+        var headers: [String: String] = [:]
+        for case let (name as String, value as String) in http.allHeaderFields { headers[name] = value }
         headers["Cross-Origin-Opener-Policy"] = "same-origin"
         headers["Cross-Origin-Embedder-Policy"] = "require-corp"
         headers["Cross-Origin-Resource-Policy"] = "same-origin"

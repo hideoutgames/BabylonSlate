@@ -124,7 +124,7 @@ describe.each([
 
 describe("worker entry snapshot transport", () => {
   type Post =
-    | { kind: "snapshot"; frameId: number; buffer: ArrayBuffer }
+    | { kind: "snapshot"; frameId: number; bytes: number; changedRows: number; moved: number }
     | { kind: "frameDone"; serial: number; frameId: number }
     /** `batch` numbers the worker message the command arrived in. */
     | { kind: "command"; command: CommandMessage; batch: number };
@@ -137,8 +137,9 @@ describe("worker entry snapshot transport", () => {
     vi.unstubAllGlobals();
   });
 
-  /** Boot the real worker entry against a host that recycles only when told to. */
-  async function bootWorker(load: Extract<ControlMessage, { type: "load" }>, before: ControlMessage[] = [], beforeImport?: () => Promise<void>) {
+  /** Boot the real worker entry against a host that answers a pose only when told to. */
+  async function bootWorker(load: Extract<ControlMessage, { type: "load" }>, before: ControlMessage[] = [], beforeImport?: () => Promise<void>,
+    postLayout?: (layout: Extract<CommandMessage, { type: "snapshotLayout" }>) => BridgeHostMessage) {
     vi.resetModules();
     await beforeImport?.();
     let now = 0;
@@ -157,15 +158,17 @@ describe("worker entry snapshot transport", () => {
     const envelopes: Array<{ message: BridgeWorkerMessage; list?: unknown; carried?: CommandMessage[] }> = [];
     let batch = 0;
     let readyPosts = 0;
-    vi.stubGlobal("postMessage", (message: BridgeWorkerMessage) => {
+    vi.stubGlobal("postMessage", (message: BridgeWorkerMessage, transfer: Transferable[] = []) => {
       if (message.channel === "ready") {
         readyPosts++;
         return;
       }
+      const layout = message.channel === "command" && message.payload.type === "snapshotLayout" ? message.payload : null;
+      const answer = layout && postLayout?.(layout);
       envelopes.push(message.channel === "commands" ? { message, list: message.payload, carried: [...message.payload] } : { message });
       if (message.channel === "snapshot") {
         const frameId = readSnapshotHeader(new Float32Array(message.payload)).frameId;
-        posts.push({ kind: "snapshot", frameId, buffer: message.payload });
+        posts.push({ kind: "snapshot", frameId, bytes: message.payload.byteLength, changedRows: message.changedRows, moved: transfer.length });
         return;
       }
       if (message.channel === "snapshotNotify") {
@@ -180,7 +183,7 @@ describe("worker entry snapshot transport", () => {
         posts.push({ kind: "command", command, batch });
         // Like the real hosts, acknowledge a layout change on a later task.
         if (command.type === "snapshotLayout") {
-          queueMicrotask(() => deliver({ channel: "snapshotLayoutAck", generation: command.generation }));
+          queueMicrotask(() => deliver(answer ?? { channel: "snapshotLayoutAck", generation: command.generation }));
         }
       }
     });
@@ -250,12 +253,12 @@ describe("worker entry snapshot transport", () => {
     expect(worker.readyPosts()).toBe(1);
   });
 
-  it("holds poses at two outstanding transfers, then publishes the newest one before held markers", async () => {
+  it("holds poses at two unanswered ones, then publishes the newest one before held markers", async () => {
     const { deliver, posts, emitted, runtime, runFrames, kinds, snapshots, newestFrame } = await bootWorker(
       { type: "load", sceneAssetGuid: "main", scene: { ...createDefaultScene(), actors: [createActor("prop", "Prop")] } });
 
-    // The host never recycles: after two poses, ticks keep simulating
-    // without queueing more transfers.
+    // The host never answers: after two poses, ticks keep simulating
+    // without queueing more.
     runFrames(8);
     expect(kinds().indexOf("snapshot")).toBeLessThan(kinds().indexOf("sceneRealized"));
     expect(snapshots()).toHaveLength(2);
@@ -274,19 +277,49 @@ describe("worker entry snapshot transport", () => {
     let newest = newestFrame();
     expect(newest).toBeGreaterThan(snapshots()[1]!.frameId);
     let before = posts.length;
-    deliver({ channel: "recycleSnapshot", payload: snapshots()[0]!.buffer });
+    deliver({ channel: "snapshotReceived" });
     expect(kinds(posts.slice(before))).toEqual(["snapshot", "sceneLayerRealized"]);
     expect(snapshots()[2]!.frameId).toBe(newest);
 
-    // Without a held marker, a returned buffer carries the newest skipped pose at once.
+    // Without a held marker, an answer brings the newest skipped pose at once.
     runFrames(2);
     expect(snapshots()).toHaveLength(3);
     newest = newestFrame();
     expect(newest).toBeGreaterThan(snapshots()[2]!.frameId);
     before = posts.length;
-    deliver({ channel: "recycleSnapshot", payload: snapshots()[1]!.buffer });
+    deliver({ channel: "snapshotReceived" });
     expect(kinds(posts.slice(before))).toEqual(["snapshot"]);
     expect(snapshots()[3]!.frameId).toBe(newest);
+  });
+
+  it("posts what moved as a copy, and every row again after an actor leaves and after poses the host was too busy for", async () => {
+    const { deliver, runFrames, kinds, snapshots, runtime } = await bootWorker({ type: "load", sceneAssetGuid: "main",
+      scene: { ...createDefaultScene(), actors: Array.from({ length: 100 }, (_, index) => createActor(`prop-${index}`, "Prop")) } });
+    let answered = 0;
+    const answer = () => { for (; answered < snapshots().length; answered++) deliver({ channel: "snapshotReceived" }); };
+    const frame = async () => { runFrames(1); answer(); await new Promise((resolve) => setTimeout(resolve, 0)); };
+    for (let i = 0; i < 100 && !kinds().includes("sceneRealized"); i++) await frame();
+    for (let i = 0; i < 6; i++) await frame();
+    const world = runtime.getWorld();
+    const mover = world.findActor("prop-7")!;
+    const move = () => { mover.transform.position.x += 1; };
+    const next = async () => { move(); await frame(); return snapshots().at(-1)!; };
+    await next();
+    for (let i = 0; i < 3; i++) {
+      const pose = await next();
+      expect(pose.changedRows).toBe(1);
+      expect(pose.bytes).toBeLessThan(1024);
+    }
+    world.destroyActor("prop-3");
+    expect((await next()).changedRows).toBe(-1);
+    for (let i = 0; i < 3; i++) await next();
+    // A host that stalls: its poses are skipped, and the next holds everything that moved meanwhile.
+    for (let i = 0; i < 8; i++) { move(); runFrames(1); }
+    const skipped = snapshots().length;
+    answer();
+    expect(snapshots()).toHaveLength(skipped + 1);
+    expect(snapshots().at(-1)!.changedRows).toBe(-1);
+    expect(snapshots().every((pose) => pose.moved === 0)).toBe(true);
   });
 
   it("posts a pose only when one was written: none while paused, the stepped one, then each tick's again", async () => {
@@ -297,7 +330,7 @@ describe("worker entry snapshot transport", () => {
     const frames = async (count: number) => {
       for (let i = 0; i < count; i++) {
         runFrames(1);
-        while (returned < snapshots().length) deliver({ channel: "recycleSnapshot", payload: snapshots()[returned++]!.buffer });
+        for (; returned < snapshots().length; returned++) deliver({ channel: "snapshotReceived" });
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
     };
@@ -367,7 +400,7 @@ describe("worker entry snapshot transport", () => {
     const { deliver, posts, runtime, runFrames, snapshots } = await bootWorker(
       { type: "load", sceneAssetGuid: "main", scene: { ...createDefaultScene(), actors: [createActor("prop", "Prop")] } });
     runFrames(8);
-    for (const pose of snapshots()) deliver({ channel: "recycleSnapshot", payload: pose.buffer });
+    for (let index = snapshots().length; index > 0; index--) deliver({ channel: "snapshotReceived" });
     const runFrame = runtime.frame.bind(runtime);
     vi.spyOn(runtime, "frame").mockImplementation((elapsed, options) => {
       runFrame(elapsed, options);
@@ -390,13 +423,13 @@ describe("worker entry snapshot transport", () => {
     expect(new Set(commands.map((post) => post.batch)).size).toBe(1);
   });
 
-  it("posts every frame's batch and pose in reused envelopes, each carrying exactly its own commands and buffer", async () => {
-    // The break: an array and an envelope made for each batch, and an envelope and transfer list for each pose, every
+  it("posts every frame's batch and pose in reused envelopes, each carrying exactly its own commands", async () => {
+    // The break: an array and an envelope made for each batch, and an envelope for each pose, every
     // frame. A post clones before it returns, so reuse is safe only if no batch loses, repeats or mixes commands.
     const { deliver, envelopes, runtime, runFrames, snapshots } = await bootWorker(
       { type: "load", sceneAssetGuid: "main", scene: { ...createDefaultScene(), actors: [createActor("prop", "Prop")] } });
     runFrames(8);
-    for (const pose of snapshots()) deliver({ channel: "recycleSnapshot", payload: pose.buffer });
+    for (let index = snapshots().length; index > 0; index--) deliver({ channel: "snapshotReceived" });
     const runFrame = runtime.frame.bind(runtime);
     let tick = 0;
     vi.spyOn(runtime, "frame").mockImplementation((elapsed, options) => {
@@ -409,7 +442,7 @@ describe("worker entry snapshot transport", () => {
     let returned = snapshots().length;
     for (let frame = 0; frame < 12; frame++) {
       runFrames(1);
-      while (returned < snapshots().length) deliver({ channel: "recycleSnapshot", payload: snapshots()[returned++]!.buffer });
+      for (; returned < snapshots().length; returned++) deliver({ channel: "snapshotReceived" });
     }
     const batches = envelopes.slice(from).filter((entry) => entry.message.channel === "commands");
     const logs = batches.flatMap((entry) => entry.carried!.flatMap((command) =>
@@ -425,7 +458,7 @@ describe("worker entry snapshot transport", () => {
   });
 
   it("flushes queued commands before the pose that releases a held reply, which then follows the pose alone", async () => {
-    const { deliver, posts, runtime, runFrames, kinds, snapshots } = await bootWorker({
+    const { deliver, posts, runtime, runFrames, kinds } = await bootWorker({
       type: "load", sceneAssetGuid: "main", sessionGeneration: 4, sessionMode: "simulate",
       scene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] },
     }, [{ type: "loadScripts", scripts: [{ classId: "Hero", assetGuid: "hero-class", parentClassId: "Actor", source: "", anchors: [],
@@ -443,10 +476,10 @@ describe("worker entry snapshot transport", () => {
       action: { kind: "setProperty", target: hero, sequence: 1, property: "health", value: 42 } } });
     for (let i = 0; i < 12; i++) await Promise.resolve();
 
-    // The reply is held for the next pose; a log emitted now is still queued when the buffer returns.
+    // The reply is held for the next pose; a log emitted now is still queued when the host answers.
     const before = posts.length;
     runtime.reportLog("before the pose");
-    deliver({ channel: "recycleSnapshot", payload: snapshots()[0]!.buffer });
+    deliver({ channel: "snapshotReceived" });
     const released = posts.slice(before);
     expect(kinds(released)).toEqual(["log", "snapshot", "runtimeInspectorResult"]);
     const [log, , reply] = released;
@@ -641,16 +674,16 @@ describe("worker entry snapshot transport", () => {
     expect(result).toMatchObject({ sessionGeneration: 4, requestId: 2, result: { ok: false } });
   });
 
-  it("retries a layout whose transfer buffers failed to allocate, then resumes poses at the new capacity", async () => {
+  it("retries a layout whose pose buffer failed to allocate, then resumes poses at the new capacity", async () => {
     let failures = 0;
     let restoreGrow = () => {};
     try {
       const { posts, emitted, runFrames, kinds } = await bootWorker({ type: "load", sceneAssetGuid: "main",
         scene: { ...createDefaultScene(), actors: Array.from({ length: 300 }, (_, index) => createActor(`prop-${index}`, "Prop")) } }, [], async () => {
         // The worker module's own bridge instance, loaded after the module reset.
-        const { TransferablePingPong } = await import("@haptic/bridge");
-        const grow = TransferablePingPong.prototype.grow;
-        const spy = vi.spyOn(TransferablePingPong.prototype, "grow").mockImplementation(function (this: InstanceType<typeof TransferablePingPong>, capacity: number) {
+        const { SnapshotMessageWriter } = await import("@haptic/bridge");
+        const grow = SnapshotMessageWriter.prototype.grow;
+        const spy = vi.spyOn(SnapshotMessageWriter.prototype, "grow").mockImplementation(function (this: InstanceType<typeof SnapshotMessageWriter>, capacity: number) {
           if (capacity > this.maxActors && failures++ < 2) throw new RangeError("Array buffer allocation failed");
           return grow.call(this, capacity);
         });
@@ -664,7 +697,7 @@ describe("worker entry snapshot transport", () => {
       // Both failed allocations were retried; only the first was reported.
       expect(failures).toBe(3);
       expect(emitted.filter((command) => command.type === "diagnostic" &&
-        command.message.includes("Unable to allocate transferable Actor snapshots"))).toHaveLength(1);
+        command.message.includes("Unable to allocate Actor snapshot messages"))).toHaveLength(1);
       const layoutAt = kinds().indexOf("snapshotLayout");
       const layout = posts[layoutAt]!;
       if (layout.kind !== "command" || layout.command.type !== "snapshotLayout") throw new Error("missing layout");
@@ -672,10 +705,74 @@ describe("worker entry snapshot transport", () => {
       const resumed = () => posts.slice(layoutAt).flatMap((post) => post.kind === "snapshot" ? [post] : []);
       for (let i = 0; i < 100 && resumed().length === 0; i++) await settleFrame();
       expect(resumed().length).toBeGreaterThan(0);
-      expect(resumed()[0]!.buffer.byteLength).toBe(snapshotFloatCount(layout.command.capacity) * 4);
+      // A new layout starts from every row.
+      expect(resumed()[0]!.changedRows).toBe(-1);
+      expect(resumed()[0]!.bytes).toBeGreaterThan(300 * 16 * 4);
     } finally {
       restoreGrow();
     }
+  });
+
+  describe("where the page is cross-origin isolated", () => {
+    /** Runs until the Scene is realized and poses had time to go; the layouts posted, by whether they were shared, and every pose. */
+    async function play(actors: number, postLayout: (layout: Extract<CommandMessage, { type: "snapshotLayout" }>) => BridgeHostMessage) {
+      vi.stubGlobal("crossOriginIsolated", true);
+      const worker = await bootWorker({ type: "load", sceneAssetGuid: "main",
+        scene: { ...createDefaultScene(), actors: Array.from({ length: actors }, (_, index) => createActor(`prop-${index}`, "Prop")) } }, [], undefined, postLayout);
+      let answered = 0;
+      const frame = async () => {
+        worker.runFrames(1);
+        for (; answered < worker.snapshots().length; answered++) worker.deliver({ channel: "snapshotReceived" });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      for (let i = 0; i < 100 && !worker.kinds().includes("sceneRealized"); i++) await frame();
+      for (let i = 0; i < 6; i++) await frame();
+      return { ...worker, frame, layouts: () => worker.posts.flatMap((post) => post.kind === "command" && post.command.type === "snapshotLayout"
+        ? [{ capacity: post.command.capacity, generation: post.command.generation, shared: Boolean(post.command.shared) }] : []) };
+    }
+    const accept = (layout: { generation: number }): BridgeHostMessage => ({ channel: "snapshotLayoutAck", generation: layout.generation });
+
+    /** One actor moved a frame: its messages hold its row alone, each a newer frame than the last, and the newest pose is the last sent. */
+    async function expectEveryPoseOnce(worker: Awaited<ReturnType<typeof play>>) {
+      const poses = worker.snapshots();
+      expect(poses[0]!.changedRows).toBe(-1);
+      const mover = worker.runtime.getWorld().findActor("prop-7")!;
+      for (let i = 0; i < 5; i++) { mover.transform.position.x += 1; await worker.frame(); }
+      const frames = worker.snapshots().map((pose) => pose.frameId);
+      expect(new Set(frames).size).toBe(frames.length);
+      expect(frames).toEqual([...frames].sort((a, b) => a - b));
+      expect(frames.at(-1)).toBe(worker.newestFrame());
+      expect(worker.snapshots().at(-1)!.changedRows).toBe(1);
+      expect(worker.kinds().filter((kind) => kind === "sceneRealized")).toHaveLength(1);
+      expect(worker.kinds().indexOf("snapshot")).toBeLessThan(worker.kinds().indexOf("sceneRealized"));
+      expect(worker.emitted.filter((command) => command.type === "diagnostic")).toEqual([]);
+    }
+
+    it("shares each layout and posts no pose", async () => {
+      const worker = await play(300, accept);
+      expect(worker.layouts()).toEqual([{ capacity: 256, generation: 0, shared: true }, { capacity: 512, generation: 1, shared: true }]);
+      expect(worker.snapshots()).toEqual([]);
+      expect(worker.kinds()).toContain("sceneRealized");
+    });
+
+    it("sends poses as messages, from every row on, once posting shared memory throws, and shares no later layout", async () => {
+      const attempts: boolean[] = [];
+      const worker = await play(300, (layout) => {
+        attempts.push(Boolean(layout.shared));
+        if (layout.shared) throw new DOMException("The object can not be cloned.", "DataCloneError");
+        return accept(layout);
+      });
+      expect(attempts).toEqual([true, false, false]);
+      expect(worker.layouts()).toEqual([{ capacity: 256, generation: 0, shared: false }, { capacity: 512, generation: 1, shared: false }]);
+      await expectEveryPoseOnce(worker);
+    });
+
+    it("sends poses as messages, from every row on, once the host refuses a copy, and shares no later layout", async () => {
+      const worker = await play(300, (layout) => layout.shared ? { channel: "snapshotLayoutRefused", generation: layout.generation } : accept(layout));
+      expect(worker.layouts().filter((layout) => layout.shared)).toEqual([{ capacity: 256, generation: 0, shared: true }]);
+      expect(worker.layouts().slice(1)).toEqual([{ capacity: 256, generation: 0, shared: false }, { capacity: 512, generation: 1, shared: false }]);
+      await expectEveryPoseOnce(worker);
+    });
   });
 
   it("delivers a held runtime Inspector edit result right after the pose that shows the edit", async () => {
@@ -699,13 +796,13 @@ describe("worker entry snapshot transport", () => {
     deliver({ channel: "control", payload: { type: "runtimeInspector", sessionGeneration: 4, requestId: 2,
       action: { kind: "setProperty", target: hero, sequence: 1, property: "health", value: 42 } } });
     for (let i = 0; i < 12; i++) await Promise.resolve();
-    // Both transfers are still outstanding, so the reply waits rather than
+    // Both poses are still unanswered, so the reply waits rather than
     // letting a paused host redraw an older pose.
     expect(posts.some((post) => post.kind === "command" && post.command.type === "runtimeInspectorResult" &&
       post.command.requestId === 2)).toBe(false);
 
     const before = posts.length;
-    deliver({ channel: "recycleSnapshot", payload: snapshots()[0]!.buffer });
+    deliver({ channel: "snapshotReceived" });
     const released = posts.slice(before);
     expect(kinds(released)).toEqual(["snapshot", "runtimeInspectorResult"]);
     expect(released[1]).toMatchObject({ command: { requestId: 2, success: true, payload: { kind: "mutation", effectiveValue: 42 } } });
@@ -719,13 +816,13 @@ describe("worker entry snapshot transport", () => {
       for (let i = 0; i < 200 && (frame.mock.calls.length === 0 || !worker.kinds().includes("sceneRealized")); i++) {
         worker.sendFrames(1);
         const poses = worker.snapshots();
-        while (returned < poses.length) worker.deliver({ channel: "recycleSnapshot", payload: poses[returned++]!.buffer });
+        for (; returned < poses.length; returned++) worker.deliver({ channel: "snapshotReceived" });
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       expect(frame.mock.calls.length).toBeGreaterThan(0);
       return () => {
         const poses = worker.snapshots();
-        while (returned < poses.length) worker.deliver({ channel: "recycleSnapshot", payload: poses[returned++]!.buffer });
+        for (; returned < poses.length; returned++) worker.deliver({ channel: "snapshotReceived" });
       };
     }
 
