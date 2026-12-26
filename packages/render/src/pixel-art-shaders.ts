@@ -189,8 +189,8 @@ void main(void) {
  * The outline. Each game pixel knows its object from the sample its color came from (the resolve's alpha): the masks
  * and the scene's depth are read at that sample, so a line sits on the silhouette the picture shows. A pixel takes the
  * line of the nearest other object within that object's width, counted in whole game pixels along rows and columns
- * (a diamond, which leaves a slanting line one pixel thin), where that object lies in front of what the pixel shows,
- * or, for an object outlined through meshes, wherever it is. A line is whole pixels of its color: a style's surface
+ * (a diamond, which leaves a slanting line one pixel thin), where that object lies in front of what the pixel shows
+ * or stands on it, or, for an object outlined through meshes, wherever it is. A line is whole pixels of its color: a style's surface
  * tint mixes in the color of the outlined pixel beside it, and a distance fade lowers its strength, never its width.
  */
 const OUTLINE = `
@@ -207,6 +207,8 @@ uniform vec3 activeGroups;
 uniform float reverseDepth;
 uniform float distanceFadeEnabled;
 uniform mat4 inverseProjection;
+// The depth buffer's value as the clip depth \`inverseProjection\` takes, as the shared stroke reads it.
+uniform vec2 depthRange;
 
 #define N PIXEL_ART_SAMPLES
 const int REACH = ${PIXEL_ART_OUTLINE_REACH};
@@ -225,7 +227,7 @@ float pixelArtFade(float id, ivec2 at, ivec2 fineSize, float depth) {
   if (distanceFadeEnabled < 0.5) return 1.0;
   vec4 fade = texture2DLodEXT(strictStyle, pixelArtStyleUV(id) + vec2(0.0, 0.5), 0.0);
   if (fade.x < 0.5) return 1.0;
-  vec4 position = inverseProjection * vec4((vec2(at) + 0.5) / vec2(fineSize) * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec4 position = inverseProjection * vec4((vec2(at) + 0.5) / vec2(fineSize) * 2.0 - 1.0, depth * depthRange.x + depthRange.y, 1.0);
   return 1.0 - smoothstep(fade.y, fade.z, length(position.xyz) / max(abs(position.w), 1e-8));
 }
 
@@ -254,11 +256,15 @@ void main(void) {
         vec4 style = texture2DLodEXT(strictStyle, pixelArtStyleUV(id), 0.0);
         float depth = texelFetch(depthSampler, at, 0).r;
         // In front of what this pixel shows; or, where this pixel shows no outlined object, of where its surface
-        // would be a pixel on (a floor's next pixel can be nearer than the foot of what stands on it).
+        // would be there: a floor's next pixel is nearer than the foot of what stands on it. The surface is followed
+        // from the pixel on this pixel's other side, and two game pixels past the object's, which is as far as the
+        // samples that stand for the three pixels can lie from their middles: where an object meets the surface it
+        // stands on the two depths are equal, and its line would be drawn or not by their rounding.
         bool over = pixelArtInFront(depth, ownDepth);
         if (!over && ownStrict == 0.0) {
           vec3 unused;
-          over = pixelArtInFront(depth, 2.0 * ownDepth - texelFetch(depthSampler, pixelArtSample(pixel - ivec2(x, y), size, unused), 0).r);
+          float slope = (ownDepth - texelFetch(depthSampler, pixelArtSample(pixel - ivec2(x, y), size, unused), 0).r) / distance;
+          over = pixelArtInFront(depth, ownDepth + (distance + 2.0) * slope);
         }
         if (style.a > 0.0 && distance <= clamp(floor(style.a + 0.5), 1.0, float(REACH)) && over) {
           strictDistance = distance;

@@ -211,7 +211,7 @@ export class FrameGraphPixelArtOutlineTask extends FrameGraphPostProcessTask {
 
   constructor(name: string, frameGraph: FrameGraph, grid: PixelArtGrid, failure: EffectCompileFailure, targets: PixelArtTargets, masks: FrameGraphSharedOutlineTask) {
     super(name, frameGraph, passWrapper(frameGraph, name, failure, PIXEL_ART_OUTLINE_SHADER,
-      ["tableSize", "activeGroups", "reverseDepth", "distanceFadeEnabled", "inverseProjection"],
+      ["tableSize", "activeGroups", "reverseDepth", "distanceFadeEnabled", "inverseProjection", "depthRange"],
       ["depthSampler", "strictMask", "strictStyle", "throughMask", "throughStyle"], `#define PIXEL_ART_SAMPLES ${grid.samples}\n`));
     this.targets = targets;
     this.masks = masks;
