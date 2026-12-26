@@ -125,6 +125,7 @@ Scripts can change rendering for the current session without editing project set
 - [Set Scalability Preset](../scripting/class/set-scalability-preset.md) applies a level to every group.
 - [Set Render Scale](../scripting/class/set-render-scale.md), [Set Render Resolution](../scripting/class/set-render-resolution.md), [Set Frame Cap](../scripting/class/set-frame-cap.md) and [Set Render Mode](../scripting/class/set-render-mode.md) change one setting.
 - [Set Anti-Aliasing Method](../scripting/class/set-anti-aliasing-method.md), [Set Occlusion Culling](../scripting/class/set-occlusion-culling.md) and [Set Shadow Appearance](../scripting/class/set-shadow-appearance.md) override the project's own choices for the session. Levels never change them.
+- [Set Pixel Art](../scripting/class/set-pixel-art.md), [Set Pixel Art Enabled](../scripting/class/set-pixel-art-enabled.md) and [Set Pixel Art Outlines](../scripting/class/set-pixel-art-outlines.md) change [Pixel Art](pixel-art.md) for the session.
 - [Get Effective Scalability](../scripting/class/get-effective-scalability.md) reads what the renderer applied, and [Event On Scalability Changed](../scripting/class/event-on-scalability-changed.md) runs when a request is confirmed or rejected.
 - [Reset Scalability to Defaults](../scripting/class/reset-scalability-to-defaults.md) clears session changes.
 

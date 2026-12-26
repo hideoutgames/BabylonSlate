@@ -36,7 +36,7 @@ Each Sprite and Tilemap has a **Shading Mode**:
 | Setting | Description |
 | --- | --- |
 | Pixels per Unit | Texture pixels per world unit. Default 1, so one texel is one unit, as on a Scene Layer ([units](../start/units.md)). Sizes tilemaps in scenes; each Sprite has its own value. Scene Layers are measured in pixels and ignore it. |
-| Pixel-Perfect Mode | Draws the 2D editor view at your screen's own pixels, with every texture pixel on whole screen pixels. Play and exported games snap the game camera to the pixel grid. |
+| Pixel-Perfect Mode | Draws the 2D editor view at your screen's own pixels, with every texture pixel on whole screen pixels. Play and exported games snap an orthographic game camera to the pixel grid; a perspective camera moves freely, since rounding its position lines nothing up. |
 | Nearest Texture Filtering | Samples every Material texture with nearest-neighbour filtering, in 3D too. Only available while **Pixel-Perfect Mode** is on. |
 
 **Project Settings > Game > Sorting Layers** lists the named draw layers, ordered back to front. Default **Background**, **Default**, **Foreground** and **UI**. A new name applies when you press <kbd>Enter</kbd> or leave the field; a blank name, or one another layer has, is ignored.

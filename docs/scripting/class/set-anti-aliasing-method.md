@@ -26,4 +26,5 @@ Overrides the project's **Anti-Aliasing Method** for the current session: **MSAA
 - Quality levels never change it: [Set Scalability Preset](set-scalability-preset.md) leaves the method as it is.
 - [Reset Scalability to Defaults](reset-scalability-to-defaults.md) returns to the project's method.
 - With **Upscaling** set to **Pixelated**, the world draws without anti-aliasing whatever the method.
+- While the world draws as [Pixel Art](../../graphics/pixel-art.md), it draws without anti-aliasing whatever the method.
 - The renderer prepares the replacement before it confirms the request, so **Result** is pending at first.

@@ -2,7 +2,9 @@
 
 **Pixel Art** draws the 3D world as few, large, hard pixels, like a low-resolution game enlarged on a modern screen. It works in both render modes, PBR and CEL, and with every Material, light, effect and camera you already use.
 
-Turn it on in **Project Settings > Rendering > Pixel Art**. It is off for new and existing projects.
+Turn it on in **Project Settings > Rendering > Pixel Art**, or check **Pixel Art Rendering** under **Options** when you [create the project](../start/first-project.md#options). It is off unless you turn it on.
+
+It is not the **Pixel Art Optimized** option of Create Project. That option sets a project up for crisp 2D sprites (Pixel-Perfect Mode, Nearest Texture Filtering and a Custom Resolution) and does not change how the 3D world is drawn. A project can use both: created with both options, its picture is as tall as the design size, so each game pixel is one design pixel.
 
 ## How it draws
 
@@ -35,7 +37,7 @@ A number or a color of the outline shows in the Scene view as you change it. Tur
 
 ## Outlines
 
-Pixel Art has outlines of its own. A line is whole game pixels of one color, sits on the pixels just outside an object, and is drawn where that object is in front of what lies beside it.
+Pixel Art has outlines of its own. A line is whole game pixels of one color, sits on the pixels just outside an object, and is drawn where that object is in front of what lies beside it or stands on it, so a wall has a line along its foot as well as along its top.
 
 - While Pixel Art is on, its **Outlines** setting takes the place of CEL's outlines, in CEL and in PBR, so there are never two.
 - An [Outline](../components/outline.md) component draws in game pixels too, with its own color. Its **Width** counts game pixels, rounded to a whole number from 1 to 4.
@@ -45,7 +47,11 @@ Pixel Art has outlines of its own. A line is whole game pixels of one color, sit
 
 Textures that are sampled without filtering keep their hard texels: a texture with **Filter** set to **Nearest** on its Texture Sample, or every Material texture when **Nearest Texture Filtering** is on in **Project Settings > Game > 2D**. While Pixel Art is on, such textures also use smaller versions of themselves at a distance, so a tiled floor does not sparkle towards the horizon. Up close they look the same. A cut-out texture, such as leaves or a fence on a Material whose **Blend Mode** is **Masked**, keeps about as much of its shapes at a distance as up close, so it thins out into blocks instead of disappearing.
 
-Sprites, tiles and 2D images are drawn as before.
+A texture that has no smaller versions gets them when the mode turns on. A game that turns Pixel Art on in the middle of play gives its textures theirs over the next few frames, so the switch does not cause a long frame; until a texture's turn it looks as it did. Textures that store numbers with more than 8 bits a channel, and compressed textures imported without smaller versions, stay as they are.
+
+Only the Pixel Art picture uses these smaller versions more eagerly. Shadows, [Render Target Captures](../components/render-target-capture.md) and [Mirrors](../components/mirror.md) in the same scene sample textures and choose levels of detail as they do without Pixel Art.
+
+Sprites, tiles and 2D images keep their own texture sampling. A sprite or tilemap that stands in the world is part of the picture and becomes game pixels like everything else there; what is on a [Scene Layer](../scenes/scene-layers.md) is not.
 
 ## What does not apply
 
@@ -66,7 +72,8 @@ With **Custom Resolution** off, the picture fills the window and each game pixel
 With **Custom Resolution** on, game pixels are whole pixels of the design size:
 
 - With **Upscaling** set to **Pixelated**, the design size is already enlarged by a whole multiple, so Pixel Art's pixels stay square on screen. A **Picture Height** at or above the design height keeps the design size's own pixels and decides each of them from several samples instead of one, which is steadier in motion.
-- With **Upscaling** set to **Smooth**, the browser fits the picture to the window with filtering, which softens the pixels' edges unless the window is a whole multiple of the design size. Choose **Pixelated** for hard pixels.
+- With **Upscaling** set to **Smooth** and **Black Bars** on, the picture is fitted to the window with hard pixels while Pixel Art draws, whatever **Upscaling** says: fitted smoothly, every game pixel's edge would blur. The **Upscaling** setting shows a note while that applies. Game pixels are all the same size only where the window is a whole multiple of the design size, and a window smaller than the design size drops some of them. Choose **Pixelated** for game pixels of one size on every screen.
+- With **Upscaling** set to **Smooth** and **Black Bars** off, the game fills the window at its own size and nothing is fitted.
 
 ## Cost
 
@@ -85,3 +92,5 @@ The Scene viewport shows Pixel Art as the game does. To edit at the screen's res
 - [Set Pixel Art Enabled](../scripting/class/set-pixel-art-enabled.md) turns the mode on or off for the session.
 - [Set Pixel Art Outlines](../scripting/class/set-pixel-art-outlines.md) turns its outlines on or off and sets their color and width.
 - [Set Pixel Art](../scripting/class/set-pixel-art.md) sets every field at once.
+
+A change shows from the next frame, in the editor's Play, in a Preview Build and in an exported game.

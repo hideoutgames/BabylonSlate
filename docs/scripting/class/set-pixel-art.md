@@ -23,5 +23,6 @@ Changes whether the world draws as Pixel Art, the picture's height and its outli
 ## Notes
 
 - Project defaults are not changed. The change lasts for the current session.
+- The structure's **Enabled** is off by default, so a structure that sets only the height turns Pixel Art off. To switch it without touching the rest, use [Set Pixel Art Enabled](set-pixel-art-enabled.md); for the outlines alone, [Set Pixel Art Outlines](set-pixel-art-outlines.md).
 - Turning Pixel Art on or off, or changing its height, rebuilds the view, which keeps the last image on screen for a moment.
 - See [Pixel art](../../graphics/pixel-art.md).

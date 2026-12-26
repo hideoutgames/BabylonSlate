@@ -160,7 +160,7 @@ What the project decides and what the device decides:
 | Gameplay | Save Games | Default save definition, slot and profile; preview saves |
 | Gameplay | Physics | **Simulation**: **Physics Rate** (30 to 240 Hz, default 60) and **Max Physics Steps per Frame** (1 to 8, default 4; see [Physics steps and frames](../physics/index.md#physics-steps-and-frames)); collision layers and presets |
 | Gameplay | Focus Navigation | Keyboard and gamepad focus for Scene Layers |
-| Graphics & Audio | Rendering | Render mode, **Anti-Aliasing Method** and **Occlusion Culling**, the project's shadow settings, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Display Refresh Rate** by default, or a cap in **Frames per Second**; see [Frame cap](../graphics/index.md#frame-cap)). Scalability and the device's shadow settings are in [Engine Settings](#scalability). |
+| Graphics & Audio | Rendering | Render mode, [Pixel Art](../graphics/pixel-art.md), **Anti-Aliasing Method** and **Occlusion Culling**, the project's shadow settings, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Display Refresh Rate** by default, or a cap in **Frames per Second**; see [Frame cap](../graphics/index.md#frame-cap)). Scalability and the device's shadow settings are in [Engine Settings](#scalability). |
 | Graphics & Audio | Textures | Retry failed texture compression |
 | Graphics & Audio | Fonts | Default font and fallbacks |
 | Graphics & Audio | Audio | Audio Mixer, occlusion and reverb |
