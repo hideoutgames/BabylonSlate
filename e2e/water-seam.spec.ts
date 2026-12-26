@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { runWaterSeamProof } from "../apps/editor/src/testing/water-seam-proof";
+import type { runWaterJunctionProof, runWaterSeamProof } from "../apps/editor/src/testing/water-seam-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -42,3 +42,44 @@ test("Global Water and an Ocean meet without a gap, and Global Water has no crac
     expect(changed, at).toBe(0);
   }
 });
+
+for (const junction of ["sea", "river"] as const) for (const antiAliasing of ["low", "high"] as const) {
+  test(`${junction === "sea" ? "an Ocean and the sea around it" : "a River and the Lake it ends in"} draw every pixel once, ${antiAliasing === "high" ? "multisampled" : "one sample a pixel"}`, async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (["error", "warning"].includes(message.type()) &&
+        /shader|VALIDATE_STATUS|GL_INVALID|ERROR: 0:|context lost|fatal error/i.test(message.text())) errors.push(message.text());
+    });
+    await page.goto("/?test=1&waterSeamProof=1");
+    await page.waitForFunction(() => typeof (window as unknown as { __waterJunctionProof?: unknown }).__waterJunctionProof === "function");
+    const result = await page.evaluate(([junction, antiAliasing]) =>
+      (window as unknown as { __waterJunctionProof: typeof runWaterJunctionProof }).__waterJunctionProof(junction, antiAliasing), [junction, antiAliasing] as const);
+    expect(errors).toEqual([]);
+    const report: string[] = [];
+    let wrong = 0;
+    for (const { view, time, pixels } of result.views) {
+      // Water drawn once is the frame's commonest colour. The background is magenta and the water green: less green is a
+      // gap (a multisampled pixel can miss one sample of four), more is water drawn twice.
+      const counts = new Map<number, number>();
+      for (let i = 1; i < pixels.length; i += 4) counts.set(pixels[i]!, (counts.get(pixels[i]!) ?? 0) + 1);
+      const [once, share] = [...counts].reduce((best, entry) => entry[1] > best[1] ? entry : best);
+      const at: string[] = [];
+      let gaps = 0, twice = 0;
+      for (let i = 1; i < pixels.length; i += 4) {
+        const difference = pixels[i]! - once;
+        if (Math.abs(difference) <= 8) continue;
+        if (difference < 0) gaps++; else twice++;
+        if (at.length < 8) at.push(`${(i >> 2) % result.width},${Math.floor((i >> 2) / result.width)}`);
+      }
+      expect(once, "the view shows water").toBeGreaterThan(60);
+      expect(share, "the view is water throughout").toBeGreaterThan(pixels.length / 4 * 0.9);
+      wrong += gaps + twice;
+      report.push(`${view.position.join(", ")} at ${time} s: ${gaps} gaps, ${twice} drawn twice: ${at.join(" ")}`);
+    }
+    await testInfo.attach("water-junction", { body: report.join("\n"), contentType: "text/plain" });
+    // Two interpolated positions leave a rare pixel to both bodies.
+    expect(wrong, report.join("\n")).toBeLessThanOrEqual(result.views.length);
+  });
+}

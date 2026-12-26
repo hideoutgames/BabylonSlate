@@ -107,6 +107,7 @@ export function uploadRestData(s: Surface, blended: boolean): void {
   if (blended) {
     s.mesh.updateVerticesData("hapticWaterBlend", s.blendData);
     s.mesh.updateVerticesData("hapticWaterBlendColors", s.blendColors);
+    s.mesh.updateVerticesData("hapticWaterBlendWaves", s.blendWaves);
   }
   if (s.gpu) {
     // A static rest grid: the vertex shader adds every displacement.
@@ -162,4 +163,5 @@ export function uploadGlobalRows(s: Surface, begin: number, end: number): void {
   uploadVertexRange(s.mesh, "hapticWaterBaseNormal", s.baseNormals, 3, begin, end);
   uploadVertexRange(s.mesh, "hapticWaterBlend", s.blendData, 4, begin, end);
   uploadVertexRange(s.mesh, "hapticWaterBlendColors", s.blendColors, 2, begin, end);
+  uploadVertexRange(s.mesh, "hapticWaterBlendWaves", s.blendWaves, 2, begin, end);
 }

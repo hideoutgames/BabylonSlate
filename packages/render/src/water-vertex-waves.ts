@@ -12,7 +12,7 @@ import { waterFftForSurface, type WaterFftResult } from "./water-fft";
 import { WATER_FFT_CASCADE_TURNS } from "./water-fft-spectrum";
 import { placeholderFft, sceneWaterNodeLighting } from "./water-scene-state";
 import {
-  FFT_UNIFORMS, WATER_FFT_SAMPLER, WATER_SURFACE_SAMPLER, waterFoamDrift, waterFoamThresholdOf, waterUndrawnVarianceOf,
+  FFT_UNIFORMS, HOST_FFT_UNIFORMS, WATER_FFT_SAMPLER, WATER_HOST_FOAM_UNIFORM, WATER_HOST_SAMPLER, WATER_SURFACE_SAMPLER, waterFoamDrift, waterFoamThresholdOf, waterUndrawnVarianceOf,
 } from "./water-shader-defines";
 import { WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM } from "./water-shader-source";
 
@@ -104,7 +104,10 @@ export class WaterVertexWaves {
   time = 0;
   readonly water: WaterDefinition;
   readonly body: WaterBodyProperties;
+  /** While blending: the neighbour whose waves run on into this surface (`WaterBlendIndex.host`), or null. */
+  host: { readonly water: WaterDefinition; readonly body: WaterBodyProperties } | null = null;
   private readonly spectrum = new Float32Array(SPECTRUM_UNIFORM_FLOATS);
+  private readonly hostSpectrum = new Float32Array(SPECTRUM_UNIFORM_FLOATS);
   constructor(water: WaterDefinition, body: WaterBodyProperties) {
     this.water = water;
     this.body = body;
@@ -130,6 +133,16 @@ export class WaterVertexWaves {
     const quality = sceneWaterQualityDeviceClamp(scene).quality;
     sink.setFloat4(WATER_NODE_FOAM_UNIFORM, this.water.crestFoam, this.water.foamAmount,
       waterFoamThresholdOf(this.water, scale, quality.fftSize, this.cascades(scene)), 1 / waterFoamScale(scale));
+    if (this.host) {
+      const { water, body } = this.host, theirs = body.waveScale;
+      const waves = waterSpectrumUniforms(scene, water, theirs, this.cascades(scene), this.hostSpectrum), values = this.hostSpectrum;
+      for (let i = 0; i < 1 + WATER_FFT_CASCADES_MAX; i++) {
+        sink.setFloat4(HOST_FFT_UNIFORMS[i]!, values[i * 4]!, values[i * 4 + 1]!, values[i * 4 + 2]!, values[i * 4 + 3]!);
+      }
+      sink.setTexture(WATER_HOST_SAMPLER, waves?.surface ?? placeholderFft(scene));
+      sink.setFloat4(WATER_HOST_FOAM_UNIFORM, water.crestFoam, water.foamAmount,
+        waterFoamThresholdOf(water, theirs, quality.fftSize, this.cascades(scene)), 1 / waterFoamScale(theirs));
+    }
     const sun = sceneWaterNodeLighting(scene).sun;
     sink.setFloat4(WATER_NODE_SUN_UNIFORM, sun[0]!, sun[1]!, sun[2]!, this.water.subsurface);
   }

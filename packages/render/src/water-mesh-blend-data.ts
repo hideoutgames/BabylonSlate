@@ -101,14 +101,14 @@ export function beginBlend(inputs: BlendInputs, b: RestBuffers, ranged: boolean)
 
 /** The kernel over vertices [first, end) of `b`, which may be called again for further ranges of one write. */
 export function blendRange(inputs: BlendInputs, s: Surface, b: RestBuffers, first: number, end: number): void {
-  const base = b.base, data = b.blendData, colors = b.blendColors, rest = b.blendRest, sample = blendSample, slots = inputs.slots, lift = inputs.lift;
+  const base = b.base, data = b.blendData, colors = b.blendColors, waves = b.blendWaves, rest = b.blendRest, sample = blendSample, slots = inputs.slots, lift = inputs.lift;
   const world = inputs.world, index = inputs.index, self = inputs.self, near = inputs.near, ranged = inputs.ranged;
   // Vertices beyond every neighbour's reach keep the body's own rest data (most of a Global grid): no kernel call.
   const reach = waterBlendReach(inputs.distance);
   const open = s.body.kind === "global";
   for (let v = first; v < end; v++) {
     const i = v * 3, d = v * 4, c = v * 2, r = v * 6;
-    colors[c] = 0; colors[c + 1] = 0;
+    colors[c] = 0; colors[c + 1] = 0; waves[c] = 1; waves[c + 1] = 0;
     // The own rest height first (a recentred Global grid keeps the previous lift; its own plane is at 0).
     base[i + 1] = open ? 0 : waterFootprint(s.body, base[i]!, base[i + 2]!).height;
     Vector3.TransformCoordinatesFromFloatsToRef(base[i]!, base[i + 1]!, base[i + 2]!, world, blendPoint);
@@ -123,6 +123,7 @@ export function blendRange(inputs: BlendInputs, s: Surface, b: RestBuffers, firs
       if (Math.abs(blendLift) > 1e-4) inputs.varies = true;
       base[i] = base[i]! + lift.x * blendLift; base[i + 1] = base[i + 1]! + lift.y * blendLift; base[i + 2] = base[i + 2]! + lift.z * blendLift;
       data[d] = sample.heightScale; data[d + 1] = sample.offsetScale; data[d + 2] = sample.margin; data[d + 3] = 0;
+      waves[c] = sample.shownWaves; waves[c + 1] = sample.hostWaves;
       // Each colour partner's share (the participants are in the index's scratch until the next evaluation).
       const p = index.scratch;
       for (let a = 1; a < sample.participants; a++) {

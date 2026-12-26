@@ -12,6 +12,7 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import {
   meshVertexWaves, WATER_BLEND_ATTRIBUTE_CONDITION, WATER_BLEND_DEFINE, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_FFT_DEFINE, WATER_FFT_SAMPLER, WATER_GPU_WAVES_DEFINE,
+  WATER_HOST_FOAM_UNIFORM, WATER_HOST_HANDOFF, WATER_HOST_SAMPLER, WATER_HOST_VARYING, WATER_HOST_WAVES_DEFINE, HOST_FFT_UNIFORMS,
   WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM, WATER_NODE_VARYING, WATER_SURFACE_SAMPLER, WATER_VERTEX_WAVE_UNIFORMS, WATER_WAVES_HANDOFF, waterWaveBlockSource, waterWaveNodeSources,
 } from "./water-material";
 import { declareWaterAttributes, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DEPTH_PRE_PASS_DEFINE, WATER_SURFACE_DEFINE } from "./water-surface-block";
@@ -22,10 +23,10 @@ const WATER_NODE_REST_VARYING = "vHapticWaterRest";
 const WATER_NODE_NORMAL_VARYING = "vHapticWaterRestNormal";
 
 /** Declares a 2D-array sampler once per stage, under `HAPTIC_WATER_GPU_WAVES` (high precision: GLSL ES has no default). */
-function declareArraySampler(state: NodeMaterialBuildState, name: string): void {
+function declareArraySampler(state: NodeMaterialBuildState, name: string, define = WATER_GPU_WAVES_DEFINE): void {
   if (state.samplers.includes(name)) return;
   state.samplers.push(name);
-  state._samplerDeclaration += `#ifdef ${WATER_GPU_WAVES_DEFINE}\nuniform highp sampler2DArray ${name};\n#endif\n`;
+  state._samplerDeclaration += `#ifdef ${define}\nuniform highp sampler2DArray ${name};\n#endif\n`;
 }
 
 /**
@@ -96,6 +97,7 @@ export class WaterWavesBlock extends NodeMaterialBlock {
     defines.setValue(WATER_SURFACE_DEFINE, surface, true);
     defines.setValue(WATER_GPU_WAVES_DEFINE, waves !== null, true);
     defines.setValue(WATER_BLEND_DEFINE, isBlendingWaterSurface(mesh), true);
+    defines.setValue(WATER_HOST_WAVES_DEFINE, waves?.host != null && isBlendingWaterSurface(mesh), true);
     defines.setValue(WATER_FFT_DEFINE, waves ? waves.cascades(mesh!.getScene()) : 1, true);
     // `waterdebug waves off`: the fragment samples no spectrum (the vertex displacement stays).
     defines.setValue(WATER_DEBUG_NO_WAVES_DEFINE, surface && waterDebugOff(mesh!.getScene(), "waves"), true);
@@ -124,6 +126,7 @@ export class WaterWavesBlock extends NodeMaterialBlock {
       `${state._declareOutput(this.normal)} = ${normal};`,
       `${state._declareOutput(this.time)} = 0.0;`,
       `vec4 ${WATER_WAVES_HANDOFF} = vec4(1.0, 1.0, 0.0, 0.0);`,
+      `#ifdef ${WATER_HOST_WAVES_DEFINE}\nvec2 ${WATER_HOST_HANDOFF} = vec2(0.0);\n#endif`,
       `#ifdef ${WATER_GPU_WAVES_DEFINE}`,
       "{",
       // The waves' own `worldPos`: the rest point in, the displaced point out.
@@ -143,6 +146,7 @@ export class WaterWavesBlock extends NodeMaterialBlock {
   private declareVertexInputs(state: NodeMaterialBuildState): void {
     declareWaterAttributes(state, WATER_SURFACE_DEFINE, [["hapticWaterData", 4], ["hapticWaterBaseNormal", 3]]);
     declareWaterAttributes(state, WATER_BLEND_ATTRIBUTE_CONDITION, [["hapticWaterBlend", 4]]);
+    declareWaterAttributes(state, WATER_BLEND_DEFINE, [["hapticWaterBlendWaves", 2]]);
     for (const name of [...WATER_VERTEX_WAVE_UNIFORMS, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM]) state._emitUniformFromString(name, Types.Vector4);
     declareArraySampler(state, WATER_FFT_SAMPLER);
     // Read only where a graph takes the vertex's Normal: a program that does not leaves the sampler out.
@@ -164,6 +168,12 @@ export class WaterWavesBlock extends NodeMaterialBlock {
       vertex.compilationString += `#ifdef ${WATER_GPU_WAVES_DEFINE}\n${WATER_NODE_VARYING} = ${WATER_WAVES_HANDOFF};\n#endif\n`;
     }
     state._emitVaryingFromString(WATER_NODE_VARYING, Types.Vector4, WATER_GPU_WAVES_DEFINE);
+    if (vertex._emitVaryingFromString(WATER_HOST_VARYING, Types.Vector2, WATER_HOST_WAVES_DEFINE)) {
+      vertex.compilationString += `#ifdef ${WATER_HOST_WAVES_DEFINE}\n${WATER_HOST_VARYING} = ${WATER_HOST_HANDOFF};\n#endif\n`;
+    }
+    state._emitVaryingFromString(WATER_HOST_VARYING, Types.Vector2, WATER_HOST_WAVES_DEFINE);
+    for (const name of [...HOST_FFT_UNIFORMS, WATER_HOST_FOAM_UNIFORM]) state._emitUniformFromString(name, Types.Vector4, WATER_HOST_WAVES_DEFINE);
+    declareArraySampler(state, WATER_HOST_SAMPLER, WATER_HOST_WAVES_DEFINE);
     for (const name of [...WATER_VERTEX_WAVE_UNIFORMS, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM]) state._emitUniformFromString(name, Types.Vector4);
     declareArraySampler(state, WATER_SURFACE_SAMPLER);
     state._emitFunction("swSurfaceTap", sources.fragmentHelpers, "");

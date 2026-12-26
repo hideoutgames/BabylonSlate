@@ -113,10 +113,11 @@ export type Surface = {
   blend: SurfaceBlend | null;
   /**
    * Per vertex while blending: (swell height scale, Gerstner offset scale, ownership margin, colour share of partner 0)
-   * as the `hapticWaterBlend` attribute, the colour shares of partners 1 and 2 (`hapticWaterBlendColors`), and the
+   * as the `hapticWaterBlend` attribute, the colour shares of partners 1 and 2 (`hapticWaterBlendColors`), how much of its
+   * own waves and of its host's the surface shows (`hapticWaterBlendWaves`), and the
    * blended union bank distance, depth, current (x, y, z) and world rest height.
    */
-  blendData: Float32Array; blendColors: Float32Array; blendRest: Float32Array;
+  blendData: Float32Array; blendColors: Float32Array; blendWaves: Float32Array; blendRest: Float32Array;
   /** Bumped by in-place body and asset edits: neighbours rebuild their blend data. */
   blendRevision: number;
   /** World matrix and enabled state the blend pass last saw. */
@@ -137,7 +138,7 @@ export type Surface = {
   stage: BlendRebuild | null;
 };
 /** Per-vertex arrays (and rest extents) of a blend write: the surface's own, or a budgeted rebuild's staging copies. */
-export type RestBuffers = Pick<Surface, "base" | "worldBase" | "normals" | "baseNormals" | "data" | "flow" | "bankGradient" | "blendData" | "blendColors" | "blendRest" | "restMin" | "restMax">;
+export type RestBuffers = Pick<Surface, "base" | "worldBase" | "normals" | "baseNormals" | "data" | "flow" | "bankGradient" | "blendData" | "blendColors" | "blendWaves" | "blendRest" | "restMin" | "restMax">;
 export type SurfaceBlend = {
   /** This surface's body in the scene's `WaterBlendIndex`. */
   self: number;

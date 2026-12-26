@@ -758,7 +758,7 @@ describe("Water rendering", () => {
     const moved = await view(new Vector3(0, 4 * M, 0));
     try {
       const kinds = [VertexBuffer.PositionKind, VertexBuffer.NormalKind, VertexBuffer.UVKind, "hapticWaterData", "hapticWaterFlow", "hapticWaterBaseNormal",
-        ...(blending ? ["hapticWaterBlend", "hapticWaterBlendColors"] : [])];
+        ...(blending ? ["hapticWaterBlend", "hapticWaterBlendColors", "hapticWaterBlendWaves"] : [])];
       const buffers = kinds.map((kind) => moved.mesh.getVertexBuffer(kind)!.getBuffer()), indices = moved.mesh.getIndices();
       const created = [vi.spyOn(moved.engine, "createVertexBuffer"), vi.spyOn(moved.engine, "createDynamicVertexBuffer"), vi.spyOn(moved.engine, "createIndexBuffer")];
       // Over the water, past a corner (where the dense cells stop at the edges), and back across it.
@@ -1134,7 +1134,7 @@ describe("Water rendering", () => {
       // included) only over the rows near the lake.
       expect(meshUploads).not.toHaveBeenCalled();
       const partial = rangeUploads.mock.calls.filter(([, , offset]) => offset !== undefined);
-      expect(partial.length).toBe(7);
+      expect(partial.length).toBe(8);
       for (const [, data] of partial) expect((data as Float32Array).length).toBeLessThan(count);
     } finally { scene.dispose(); engine.dispose(); vi.restoreAllMocks(); }
   });
@@ -1483,7 +1483,7 @@ describe("Water rendering", () => {
         expect(frames).toBeGreaterThan(1);
         expect(frames).toBeLessThan(60);
         const partial = rows();
-        expect(partial.length).toBe(7);
+        expect(partial.length).toBe(8);
         for (const [, data] of partial) expect((data as Float32Array).length).toBeLessThan(sea.getTotalVertices());
         const fresh = build(12 * M);
         other = fresh.s;

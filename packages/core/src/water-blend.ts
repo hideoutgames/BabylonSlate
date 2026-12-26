@@ -177,6 +177,10 @@ export class WaterBlendIndex {
   /** Per body: same swell and same colours as each of its neighbours, aligned with `neighbours`. */
   private sameWaves: boolean[][] = [];
   private sameColors: boolean[][] = [];
+  /** Per body: the neighbour whose waves run on into it (`host`), or -1. */
+  private hosts = new Int32Array(0);
+  /** Per body, aligned with `neighbours`: `WAVES_OWN`, `WAVES_HOST` and `WAVES_HOSTED` bits. */
+  private waveLinks: number[][] = [];
   /** Per-participant scratch for `evaluateWaterBlend`, sized to the largest neighbour list plus one. */
   scratch = createParticipants(1);
 
@@ -219,16 +223,44 @@ export class WaterBlendIndex {
     this.lists = lists; this.spareLists = old;
     if (distance > 0) this.discover();
     if (!posesOnly) { this.sameWaves = []; this.sameColors = []; }
-    let largest = 1;
+    let largest = 1, relinked = !posesOnly;
     for (let i = 0; i < lists.length; i++) {
       const list = lists[i]!, before = posesOnly ? old[i] : undefined;
       largest = Math.max(largest, list.length + 1);
       if (before && before.length === list.length && before.every((j, n) => j === list[n])) continue;
+      relinked = true;
       this.sameWaves[i] = list.map((j) => sameWaterWaves(this.bodies[i]!.definition, this.bodies[j]!.definition));
       this.sameColors[i] = list.map((j) => sameWaterColors(this.bodies[i]!.definition, this.bodies[j]!.definition));
     }
+    if (relinked) this.linkWaves();
     if (this.scratch.index.length < largest) this.scratch = createParticipants(largest);
     return true;
+  }
+
+  /**
+   * Which body's waves run on into which (`host`), over bodies in rank order (class, then index): a body with neighbours of
+   * other waves takes the lowest of them below it that takes nobody's itself. One level, so what a surface draws near a
+   * seam is its own waves and one other body's.
+   */
+  private linkWaves(): void {
+    const { bodies, lists } = this, order = bodies.map((_, i) => i).sort((a, b) => outranks(bodies, a, b) ? 1 : -1);
+    const rank = new Int32Array(bodies.length);
+    order.forEach((i, at) => { rank[i] = at; });
+    this.hosts = new Int32Array(bodies.length).fill(-1);
+    for (const i of order) {
+      let host = -1;
+      lists[i]!.forEach((j, n) => {
+        if (!this.sameWaves[i]![n] && rank[j]! < rank[i]! && this.hosts[j]! < 0 && (host < 0 || rank[j]! < rank[host]!)) host = j;
+      });
+      this.hosts[i] = host;
+    }
+    const same = (i: number, j: number) => i === j || sameWaterWaves(bodies[i]!.definition, bodies[j]!.definition);
+    this.waveLinks = lists.map((list, i) => list.map((j) => {
+      const host = this.hosts[i]!, theirs = this.hosts[j]!;
+      return (same(i, j) || (theirs >= 0 && same(i, theirs)) ? WAVES_OWN : 0)
+        | (host >= 0 && (same(host, j) || (theirs >= 0 && same(host, theirs))) ? WAVES_HOST : 0)
+        | (host >= 0 && same(host, j) ? WAVES_HOSTED : 0);
+    }));
   }
 
   private readonly openScratch: number[] = [];
@@ -239,6 +271,10 @@ export class WaterBlendIndex {
   /** Whether `index`'s n-th neighbour has the same swell / the same colours. */
   wavesMatch(index: number, n: number): boolean { return this.sameWaves[index]?.[n] ?? false; }
   colorsMatch(index: number, n: number): boolean { return this.sameColors[index]?.[n] ?? false; }
+  /** The neighbour with other waves that `index`'s surface shows running on into it near their seam, or -1. */
+  host(index: number): number { return this.hosts[index] ?? -1; }
+  /** What `index`'s n-th neighbour shows of the waves around it: `WAVES_OWN`, `WAVES_HOST` and `WAVES_HOSTED` bits. */
+  waveLink(index: number, n: number): number { return this.waveLinks[index]?.[n] ?? 0; }
 
   private discover(): void {
     const { bodies, lists, distance } = this;
@@ -271,6 +307,9 @@ export class WaterBlendIndex {
 
 const ascending = (a: number, b: number) => a - b;
 
+/** `WaterBlendIndex.waveLink` bits: the neighbour shows this body's own waves, or its host's, or its own are the host's. */
+const WAVES_OWN = 1, WAVES_HOST = 2, WAVES_HOSTED = 4;
+
 /**
  * Per-participant scratch: body index, signed edge distance, rest height, weight terms, current, and the colour coverage
  * and colour share (`colorWeight`, which `evaluateWaterBlend` leaves for its caller: see `WaterBlendSample.participants`).
@@ -279,7 +318,7 @@ function createParticipants(size: number) {
   return {
     index: new Int32Array(size), edge: new Float64Array(size), height: new Float64Array(size), phi: new Float64Array(size),
     vertical: new Float64Array(size), weight: new Float64Array(size), flowX: new Float64Array(size), flowY: new Float64Array(size),
-    flowZ: new Float64Array(size), waves: new Uint8Array(size), colors: new Uint8Array(size),
+    flowZ: new Float64Array(size), waves: new Uint8Array(size), colors: new Uint8Array(size), links: new Uint8Array(size),
     colorPhi: new Float64Array(size), colorWeight: new Float64Array(size),
   };
 }
@@ -303,6 +342,14 @@ export interface WaterBlendSample {
   /** Swell height and Gerstner offset relative to this body's waves at its `referenceScale`. */
   heightScale: number;
   offsetScale: number;
+  /**
+   * How much of this body's waves the surface shows (its normals, foam and glitter; relative to its `referenceScale`), and
+   * of its host's (`WaterBlendIndex.host`; relative to the host's). Displacement calms toward a seam between different
+   * waves (`heightScale`), where two grids could not meet otherwise; what the surface shows never does: the host's waves
+   * run on over the seam and this body's own take over inside it.
+   */
+  shownWaves: number;
+  hostWaves: number;
   /** Colour share of participants coloured differently from this body, and the strongest of them (-1 when none). */
   foreign: number;
   partner: number;
@@ -322,7 +369,7 @@ export interface WaterBlendSample {
 }
 
 export const createWaterBlendSample = (): WaterBlendSample => ({
-  found: false, union: 0, weight: 1, margin: 1, restHeight: 0, ownRestHeight: 0, heightScale: 1, offsetScale: 1, foreign: 0,
+  found: false, union: 0, weight: 1, margin: 1, restHeight: 0, ownRestHeight: 0, heightScale: 1, offsetScale: 1, shownWaves: 1, hostWaves: 0, foreign: 0,
   partner: -1, participants: 0, flowX: 0, flowY: 0, flowZ: 0, depth: 0, others: 0,
 });
 
@@ -339,7 +386,7 @@ const flowScratch = new Float64Array(3), gradientScratch = new Float64Array(2);
 /** Records one participant of `evaluateWaterBlend` in the index's scratch; returns the new count. */
 function addParticipant(
   index: WaterBlendIndex, count: number, i: number, edge: number, height: number, vertical: number,
-  footprint: { flowX: number; flowY: number; flowZ: number }, waves: boolean, colors: boolean,
+  footprint: { flowX: number; flowY: number; flowZ: number }, waves: boolean, colors: boolean, links: number,
 ): number {
   const p = index.scratch, reach = index.distance / 2;
   p.index[count] = i; p.edge[count] = edge; p.height[count] = height; p.vertical[count] = vertical;
@@ -349,7 +396,7 @@ function addParticipant(
   p.colorPhi[count] = index.distance > 0 ? smoothstep(-reach, 3 * reach, edge) * vertical : edge >= 0 ? 1 : 0;
   bodyFlow(index.bodies[i]!, footprint.flowX, footprint.flowY, footprint.flowZ, flowScratch);
   p.flowX[count] = flowScratch[0]!; p.flowY[count] = flowScratch[1]!; p.flowZ[count] = flowScratch[2]!;
-  p.waves[count] = waves ? 1 : 0; p.colors[count] = colors ? 1 : 0;
+  p.waves[count] = waves ? 1 : 0; p.colors[count] = colors ? 1 : 0; p.links[count] = links;
   return count + 1;
 }
 
@@ -369,7 +416,8 @@ function addParticipant(
  *   they change over twice the distance but only where the participant takes part.
  * - Rest height, current and Depth average by share. The swell averages Wave Scale and q·s over the participants with
  *   the same swell; where other swells hold a share, both sides calm toward the seam (smoothstep(0.5, 1, same share)),
- *   so differing assets meet flat and continuous.
+ *   so differing assets meet flat and continuous. What the surface shows of the waves (`shownWaves`, `hostWaves`) stays:
+ *   one side's run on over the seam and the other's take over inside its own water, at equal power.
  * Writes `out` and returns `out.found`. Past this body's reach it has no water and is not found, unless `outside` asks
  * for the blended surface there anyway (a rendered grid's outer vertices, which interpolate toward it): the body is then
  * found with no share, so another owns the point. Allocation-free apart from the shared rest-base helpers.
@@ -385,7 +433,7 @@ export function evaluateWaterBlend(
   const p = index.scratch, reach = waterBlendReach(distance), tolerance = waterBlendVerticalTolerance(distance);
   const ownEdge = me.body.kind === "global" ? Infinity : waterBankDistance(hit.footprint, me.transform, gradientScratch);
   const ownHeight = y + hit.distance;
-  let count = addParticipant(index, 0, self, ownEdge, ownHeight, 1, hit.footprint, true, true);
+  let count = addParticipant(index, 0, self, ownEdge, ownHeight, 1, hit.footprint, true, true, WAVES_OWN | WAVES_HOST);
   // A body has no water beyond its reach: nothing to blend there, unless asked for the neighbours' surface.
   if (!(p.phi[0]! > 0)) {
     if (!outside) return false;
@@ -401,7 +449,7 @@ export function evaluateWaterBlend(
     if (edge <= -reach) continue;
     const height = y + base.distance, vertical = 1 - smoothstep(tolerance, 2 * tolerance, Math.abs(height - ownHeight));
     if (vertical <= 0) continue;
-    count = addParticipant(index, count, j, edge, height, vertical, base.footprint, index.wavesMatch(self, n), index.colorsMatch(self, n));
+    count = addParticipant(index, count, j, edge, height, vertical, base.footprint, index.wavesMatch(self, n), index.colorsMatch(self, n), index.waveLink(self, n));
   }
   // Shares: each participant's coverage under every participant of a higher class.
   let total = 0;
@@ -424,6 +472,7 @@ export function evaluateWaterBlend(
   for (let a = 0; a < count; a++) p.colorWeight[a] = colorTotal > 0 ? p.colorWeight[a]! / colorTotal : p.weight[a]! / total;
   let union = -Infinity, restHeight = 0, flowX = 0, flowY = 0, flowZ = 0, depth = 0, foreign = 0, partner = -1, partnerWeight = 0;
   let sameShare = 0, scale = 0, offset = 0, strongest = 0, strongestIndex = -1, others = 0;
+  let ownIn = 0, ownOut = 0, hostIn = 0, hostOut = 0, hostShare = 0, hostScale = 0;
   // The union in ascending body order, so every participant computes the same value.
   let previous = -1;
   for (let step = 0; step < count; step++) {
@@ -442,6 +491,10 @@ export function evaluateWaterBlend(
     restHeight += w * p.height[a]!; depth += w * prepared.depth;
     flowX += w * p.flowX[a]!; flowY += w * p.flowY[a]!; flowZ += w * p.flowZ[a]!;
     if (p.waves[a]) { sameShare += w; scale += w * prepared.scale; offset += w * prepared.offsetAmount; }
+    const links = p.links[a]!;
+    if (links & WAVES_OWN) ownIn = Math.max(ownIn, w); else ownOut = Math.max(ownOut, w);
+    if (links & WAVES_HOST) hostIn = Math.max(hostIn, w); else hostOut = Math.max(hostOut, w);
+    if (links & WAVES_HOSTED) { hostShare += w; hostScale += w * prepared.scale; }
     const c = p.colorWeight[a]!;
     if (!p.colors[a]) { foreign += c; if (c > partnerWeight) { partnerWeight = c; partner = p.index[a]!; } }
     if (a > 0) {
@@ -456,6 +509,11 @@ export function evaluateWaterBlend(
   if (margin === 0) margin = outranks(bodies, self, strongestIndex) ? 1e-9 : -1e-9;
   const calm = sameShare >= 1 - 1e-12 ? 1 : smoothstep(0.5, 1, sameShare);
   const meanScale = sameShare > 0 ? scale / sameShare : 0, meanOffset = sameShare > 0 ? offset / sameShare : 0;
+  // Waves show in full where every surface that meets here can show them, and fade toward a seam with one that cannot.
+  const host = index.host(self), shown = shownShare(ownIn, ownOut);
+  out.shownWaves = (host < 0 ? shown : Math.sin(shown * Math.PI / 2)) * (sameShare > 0 ? meanScale : me.scale) / me.referenceScale;
+  out.hostWaves = host < 0 ? 0 : Math.cos(shown * Math.PI / 2) * shownShare(hostIn, hostOut)
+    * (hostShare > 0 ? hostScale / hostShare : bodies[host]!.scale) / bodies[host]!.referenceScale;
   out.found = true;
   out.union = union; out.weight = own; out.margin = margin;
   out.restHeight = restHeight; out.ownRestHeight = ownHeight;
@@ -465,6 +523,9 @@ export function evaluateWaterBlend(
   out.flowX = flowX; out.flowY = flowY; out.flowZ = flowZ; out.depth = depth; out.others = others;
   return true;
 }
+
+/** Share of waves shown: the strongest body that can show them against the strongest that cannot, 0 where those are equal. */
+const shownShare = (can: number, cannot: number) => can > cannot ? smoothstep(0, 1, (can - cannot) / (can + cannot)) : 0;
 
 function outranks(bodies: readonly PreparedWaterBlendBody[], a: number, b: number): boolean {
   const ca = bodies[a]!.blendClass, cb = bodies[b]!.blendClass;

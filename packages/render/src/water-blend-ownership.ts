@@ -13,8 +13,7 @@
  * other surface keeps the per-vertex margin.
  *
  * Two meshes put the same pixel at slightly different points, so near the seam (`OWNERSHIP_SEAM`) both take the point
- * where the pixel's ray meets the rest height they share, which is the same for both: one of them draws the pixel, never
- * both and never neither. The participants are packed in the index's order whichever surface draws, so both also add up
+ * where the pixel's ray meets the rest height they share, which is the same for both: one of them draws the pixel. The participants are packed in the index's order whichever surface draws, so both also add up
  * the same numbers.
  */
 import { UNITS_PER_METRE, waterBlendVerticalTolerance, waterRiverCentreline, type PreparedWaterBlendBody, type WaterBlendIndex } from "@haptic/core";
@@ -40,6 +39,12 @@ export const WATER_OWNERSHIP_UNIFORM = "hapticWaterOwn";
 export const WATER_OWNERSHIP_DECLARATION = `uniform vec4 ${WATER_OWNERSHIP_UNIFORM}[${WATER_OWNERSHIP_VECTORS}];`;
 /** Margin (share less the strongest other's) within which a pixel takes the shared point: about a twelfth of the Blend Distance. */
 export const OWNERSHIP_SEAM = 0.25;
+
+/**
+ * Pixels both surfaces keep past the shared seam: the two rays come from interpolated positions, so they part by a few
+ * thousandths of a pixel, which without it now and then leaves a pixel to neither.
+ */
+const OWNERSHIP_ROUNDING = 0.01;
 
 const footprintCode = (kind: string) => kind === "global" ? 0 : kind === "ocean" ? 1 : kind === "river" ? 3 : 2;
 /** GLSL's smoothstep on the CPU: 0 at or below `edge0`, 1 at or above `edge1`, a cubic ease between. */
@@ -246,7 +251,7 @@ float swOwned(vec3 at) {
   vec3 ray = eye.w > 0.5 ? eye.xyz : at - eye.xyz;
   vec2 along = ray.xz * ((here.y - at.y) / (abs(ray.y) > 0.000001 ? ray.y : 0.000001));
   if (dot(along, along) > ${own}[0].x * ${own}[0].x) { return here.x + pixel; }
-  return swOwnership(at.xz + along).x;
+  return swOwnership(at.xz + along).x + pixel * ${OWNERSHIP_ROUNDING.toFixed(6)};
 }
 `;
 }

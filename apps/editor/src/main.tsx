@@ -118,7 +118,7 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterCoverageProof")) {
   void import("./testing/water-coverage-proof").then(({ runWaterCoverageProof }) => Object.assign(window, { __waterCoverageProof: runWaterCoverageProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterSeamProof")) {
-  void import("./testing/water-seam-proof").then(({ runWaterSeamProof }) => Object.assign(window, { __waterSeamProof: runWaterSeamProof }));
+  void import("./testing/water-seam-proof").then(({ runWaterJunctionProof, runWaterSeamProof }) => Object.assign(window, { __waterSeamProof: runWaterSeamProof, __waterJunctionProof: runWaterJunctionProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterReflectionProof")) {
   void import("./testing/water-reflection-proof").then(({ runWaterReflectionProof }) => Object.assign(window, { __waterReflectionProof: runWaterReflectionProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterTemplateProof")) {

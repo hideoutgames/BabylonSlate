@@ -34,6 +34,12 @@ export const WATER_GPU_WAVES_DEFINE = "HAPTIC_WATER_GPU_WAVES";
  */
 export const WATER_BLEND_DEFINE = "HAPTIC_WATER_BLEND";
 /**
+ * The surface shows its host's waves running on into it (`WaterBlendIndex.host`): per vertex, `hapticWaterBlendWaves` holds
+ * how much of its own waves and of the host's its pixels show, and the fragment reads the host's spectrum too where that
+ * is any. Compiled only into a body with such a neighbour, never into the host: open water around an Ocean pays nothing.
+ */
+export const WATER_HOST_WAVES_DEFINE = "HAPTIC_WATER_HOST_WAVES";
+/**
  * Set in the scene effects' geometry pass (`isSpatialGeometryPass`), for any Material on water
  * (`WaterCutBlock`). Water writes no normal or reflectivity there, so ambient occlusion and Real-Time Reflections skip
  * its pixels: its per-pixel wave normals do not match the displaced mesh in the depth buffer, so occlusion would darken
@@ -97,6 +103,8 @@ export const WATER_PATTERN_SAMPLER = "hapticWaterPatternSampler";
 export const WATER_PATTERN_TEXELS = 256;
 /** The spectrum's surface (one layer per cascade: turbulence, slope and its square), which the fragment reads. */
 export const WATER_SURFACE_SAMPLER = "hapticWaterSurfaceSampler";
+/** The host's (`WATER_HOST_WAVES_DEFINE`). */
+export const WATER_HOST_SAMPLER = "hapticWaterHostSampler";
 /**
  * Per cascade c, (1 / patch size, uv offset x, uv offset z, 0): the uv offset is fract(R(−θ_c)·floating origin / patch
  * size) + 0.5 / N from the CPU in float64, so eye-relative rest points sample the world-anchored spectrum without large
@@ -108,6 +116,9 @@ export const FFT_CASCADE_UNIFORMS = Array.from({ length: WATER_FFT_CASCADES_MAX 
  * the mean squared slope of the waves the grids leave out, `waterUndrawnVarianceOf`) and the cascades'.
  */
 export const FFT_UNIFORMS = ["hapticWaterFft", ...FFT_CASCADE_UNIFORMS];
+/** The host's spectrum, as `FFT_UNIFORMS`, and its foam terms, as `hapticWaterNodeFoam`. */
+export const HOST_FFT_UNIFORMS = FFT_UNIFORMS.map((name) => name.replace("hapticWaterFft", "hapticWaterHost"));
+export const WATER_HOST_FOAM_UNIFORM = "hapticWaterHostFoam";
 /**
  * Aerial perspective (every look), scaled from the view's far plane so the editor's shorter one and Play's longer one
  * haze alike: water is half hazed (toward the horizon sky) at `WATER_HAZE_HALF` of the range, and a ramp from
