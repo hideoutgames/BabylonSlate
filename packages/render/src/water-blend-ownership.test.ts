@@ -148,6 +148,14 @@ describe("blend seams", () => {
     expect({ gaps, overlaps }).toEqual({ gaps: 0, overlaps: 0 });
   });
 
+  it("give Global Water one bank distance near an Ocean and far from it, with no step a multisampled pixel could be cut at", () => {
+    const { scene: s } = scene(), { global } = sea(s);
+    for (let i = 0; i < 8; i++) { settleSceneWater(s, true); updateSceneWater(s); }
+    const data = global.getVerticesData("hapticWaterData")!, distances = new Set<number>();
+    for (let v = 0; v < data.length / 4; v++) distances.add(data[v * 4 + 1]!);
+    expect([...distances]).toHaveLength(1);
+  });
+
   it.each(CAMERAS.slice(0, 3))("leave no gap where a river runs into a lake, with the camera at (%i, %i, %i)", (cx, cy, cz) => {
     const { scene: s, camera } = scene();
     const lake = createWaterMesh(s, "lake", normalizeWaterBody({ width: 30 * M, length: 20 * M }, "lake"), undefined, builtInWaterMaterial(s));

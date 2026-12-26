@@ -1154,7 +1154,8 @@ export class WaterCutBlock extends WaterNodeBlock {
       // The seam per pixel where the surface's participants allow (`WATER_OWNERSHIP_DEFINE`), else the per-vertex margin.
       // There exactly one surface keeps each pixel; interpolated seams part a little, so each side keeps a little past its own.
       + `#ifdef ${WATER_BLEND_DEFINE}\n#ifdef ${WATER_OWNERSHIP_DEFINE}\n`
-      + "swnKeep = min(swnData.y, swOwned(swnPos));\n" + "#else\n"
+      + `float swnCell = 1000000.0;\n#ifdef ${WATER_GPU_WAVES_DEFINE}\nswnCell = swnData.x;\n#endif\n`
+      + `swnKeep = min(swnData.y, swOwned(swnPos, ${CUT_MARGIN_VARYING}, swnCell));\n` + "#else\n"
       + `swnKeep = min(swnData.y, ${CUT_MARGIN_VARYING} + max(${f(VERTEX_SEAM_OVERLAP)}, fwidth(${CUT_MARGIN_VARYING})));\n#endif\n#endif\n`
       + bind(`vec4 swnGround = swnField(swnPos.xz);\nfloat swnCut = 1.0;
 // Most water lies near none of the volumes.

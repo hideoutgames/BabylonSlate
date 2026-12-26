@@ -101,6 +101,8 @@ const JUNCTIONS: Record<"sea" | "river", readonly View[]> = {
     // Along the Ocean's south edge from just above the water, down on it, and its south-east corner.
     { position: [24, -4.5, -41], target: [29, -6, -39.8], degrees: 20 },
     { position: [40, -3.5, -44], target: [42, -6, -39.6], degrees: 30 },
+    // Over the sea's grid line where its cells leave the Ocean's reach.
+    { position: [24, -4.5, -41], target: [34, -6, -50], degrees: 10 },
     { position: [36, 6, -52], target: [36, -6, -40], degrees: 40 },
     { position: [62, 4, -48], target: [56, -6, -40], degrees: 45 },
     { position: [-4, 52, -82], target: [36, -6, -40], degrees: 25 },
@@ -144,7 +146,7 @@ export async function runWaterJunctionProof(junction: "sea" | "river", antiAlias
   canvas.width = 480;
   canvas.height = 270;
   document.getElementById("root")!.append(canvas);
-  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  const engine = new Engine(canvas, antiAliasingQuality === "high", { preserveDrawingBuffer: true, stencil: true });
   const scene = new Scene(engine);
   try {
     configureEditorRenderingGroups(scene);

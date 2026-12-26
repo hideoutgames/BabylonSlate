@@ -48,6 +48,12 @@ export const OWNERSHIP_SEAM = 0.25;
  * grids' waves can lie farther apart than the seam is wide, so both surfaces keep it.
  */
 const OWNERSHIP_FAR_PIXEL = 0.75;
+/**
+ * Most water lies clear of every seam, and there the interpolated margin alone says so: more than two cells and this share
+ * of half the Blend Distance (2.5 m of 4) inside, on cells narrow enough (under three halves: 12 m) that no neighbour's
+ * reach fits between their corners.
+ */
+const OWNERSHIP_CLEAR = 0.625, OWNERSHIP_FINE_CELL = 3;
 /** Pixels both surfaces keep past the shared seam, for programs that round it differently. */
 const OWNERSHIP_ROUNDING = 0.0005;
 
@@ -199,8 +205,8 @@ export function blendOwnership(index: WaterBlendIndex, self: number, out: Float3
 
 /**
  * The cut's ownership functions. `swOwnership(p)` gives, at world X/Z `p`, the margin own share − the strongest other's (−1
- * where nobody has water) and the rest height halfway between the two. `swOwned(at)` is what the cut keeps of the pixel at
- * world point `at` (negative: another surface draws it): the margin there, or near the seam the margin where the
+ * where nobody has water) and the rest height halfway between the two. `swOwned(at, margin, cell)` is what the cut keeps of the
+ * pixel at world point `at`, given the interpolated margin and the grid's cell size there (negative: another surface draws it): the margin there, or near the seam the margin where the
  * pixel's ray meets that shared height. A ray that meets it far from the point, or a pixel too wide for the seam
  * (`OWNERSHIP_FAR_PIXEL`), keeps a pixel past the seam instead.
  */
@@ -267,7 +273,8 @@ vec2 swOwnership(vec2 p) {
   if (total <= 0.0) { return vec2(river ? 1.0 : -1.0, mine.y); }
   return vec2((own - other) / total, level);
 }
-float swOwned(vec3 at) {
+float swOwned(vec3 at, float margin, float cell) {
+  if (cell < ${own}[0].x * ${OWNERSHIP_FINE_CELL.toFixed(6)} && margin > 2.0 * cell + ${own}[0].x * ${OWNERSHIP_CLEAR.toFixed(6)}) { return 1.0; }
   vec2 here = swOwnership(at.xz);
   float pixel = fwidth(here.x);
   vec2 wide = fwidth(at.xz);
