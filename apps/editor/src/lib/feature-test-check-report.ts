@@ -449,7 +449,9 @@ function automationLine(automation: FeatureTestAutomationInfo): string {
   const waited = !wait ? "no wait for a thermal state"
     : wait.outcome === "unreported" ? `asked to wait for thermal ${wait.target}, which this host does not report, so it started at once`
       : `waited ${clock(wait.waitedMs)} for thermal ${wait.target}: ${wait.startedAt ?? "?"} > ${wait.endedAt ?? "?"}${wait.outcome === "timed-out" ? " (its limit passed first)" : ""}`;
-  return `Automated run ${automation.id}: ${automation.project === "created" ? "made its project" : "used the project it found"}; ${waited}${hiddenText(automation.hidden)}`;
+  const drop = automation.dropEditorWorldDuringPlay;
+  const world = drop === undefined ? "" : `; Drop Editor World During Simulation and Play ${drop ? "on" : "off"}`;
+  return `Automated run ${automation.id}: ${automation.project === "created" ? "made its project" : "used the project it found"}; ${waited}${world}${hiddenText(automation.hidden)}`;
 }
 
 /** The first rows against the last: `52.0 > 31.0 (-40%)`. */

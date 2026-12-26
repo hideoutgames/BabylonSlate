@@ -86,7 +86,7 @@ export function parseCheckArguments(argv, env = {}) {
         check: string, minutes: string, scene: string, quality: string, "row-seconds": string, "breakdown-method": string,
         "all-scenes": { type: "boolean" }, "wait-for-thermal": string, "max-wait-minutes": string, "bundle-id": string,
         device: string, out: string, "timeout-minutes": string, baseline: string, "allow-interrupted": { type: "boolean" },
-        memory: { type: "boolean" }, "no-memory": { type: "boolean" }, "no-probes": { type: "boolean" }, "restart-play-at": string, repeat: string, scenes: string, tiers: string, commands: { type: "string", multiple: true },
+        memory: { type: "boolean" }, "no-memory": { type: "boolean" }, "no-probes": { type: "boolean" }, "restart-play-at": string, repeat: string, scenes: string, tiers: string, "drop-editor-world-during-play": { type: "boolean" }, commands: { type: "string", multiple: true },
       },
     }));
   } catch (error) {
@@ -129,6 +129,7 @@ export function parseCheckArguments(argv, env = {}) {
     ...(scenes && { scenes }),
     ...(tiers && { tiers }),
     ...(values.commands && { commands: values.commands }),
+    ...(values["drop-editor-world-during-play"] && { dropEditorWorldDuringPlay: true }),
     ...(Object.keys(soak).length > 0 && { soak }),
   };
   const state = oneOf(values["wait-for-thermal"], ["nominal", "fair"], "wait-for-thermal");
@@ -608,6 +609,8 @@ export function compareRuns(before, after) {
   if (JSON.stringify(narrowing[0]) !== JSON.stringify(narrowing[1])) {
     lines.push(`WARNING: the runs are not alike: the baseline ran ${narrowing[0] ? JSON.stringify(narrowing[0]) : "plain"} and this run ${narrowing[1] ? JSON.stringify(narrowing[1]) : "plain"}.`);
   }
+  const dropped = [before, after].map(({ document }) => document?.report?.automation?.dropEditorWorldDuringPlay === true);
+  if (dropped[0] !== dropped[1]) lines.push(`WARNING: the runs are not alike: only ${dropped[0] ? "the baseline" : "this run"} dropped the editor's world during Play.`);
   if (soakKind(before.document) !== soakKind(after.document)) lines.push(`WARNING: the soaks are not alike: ${soakKind(before.document)} and ${soakKind(after.document)}.`);
   for (const [name, { run }] of [["Baseline", before], ["This run", after]]) lines.push(...memoryLines(run?.memory).map((line) => `${name}: ${line}`));
   if (modes[0] !== modes[1]) lines.push(`WARNING: the runs are different checks: ${modes[0]} and ${modes[1]}.`);
