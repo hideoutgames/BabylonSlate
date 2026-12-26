@@ -57,17 +57,19 @@ describe("the allocation account", () => {
   });
 
   it("ranks the code that empties Maps and Sets by the entries it drops, not by how often it asks", () => {
-    const named = new Map<number, number>(), kept = new Set<number>(), empty = new Set<number>();
+    const named = new Map<number, number>(), kept = new Set<number>(), empty = new Set<number>(), once = new Set([1]);
     function refillLarge() { named.clear(); for (let i = 0; i < 1000; i++) named.set(i, i); }
-    function emptySmall() { for (let i = 0; i < 200; i++) { empty.clear(); empty.delete(1); } }
+    function emptyUnused() { for (let i = 0; i < 200; i++) { empty.clear(); empty.delete(1); } }
+    function emptyAgain() { once.clear(); for (let i = 0; i < 99; i++) once.clear(); }
     function deleteSome() { for (let i = 0; i < 400; i++) { kept.add(i); kept.delete(i); } }
     refillLarge();
-    const report = during(() => { refillLarge(); refillLarge(); emptySmall(); deleteSome(); });
-    // 2,000 entries cleared at 110 bytes and 400 deleted at 60, over two seconds.
-    expect(report.byKind.tables).toBe(122_000);
+    const report = during(() => { for (let i = 0; i < 2; i++) refillLarge(); emptyUnused(); emptyAgain(); deleteSome(); });
+    // Over two seconds: twice the tables a Map of 1,000 grows through (224 bytes, then room for 16, 64, 256 and 1,024 at
+    // 40), a hundred of 224 bytes for one that was mostly empty, and 400 deleted entries at 75.
+    expect(report.byKind.tables).toBe((2 * (224 + 40 * (16 + 64 + 256 + 1024)) + 100 * 224 + 400 * 75) / 2);
     expect(report.sites[0]!.site).toMatch(/^Map\.clear < refillLarge/);
     expect(report.sites[0]!.dropped).toEqual({ entriesPerSecond: 1000, size: 1000 });
-    expect(report.sites.some(({ site }) => site.includes("emptySmall"))).toBe(false);
+    expect(report.sites.some(({ site }) => site.includes("emptyUnused"))).toBe(false);
     expect(formatAllocationReport("page", report)).toContain("(1000 entries/s, up to 1000 held): Map.clear");
   });
 

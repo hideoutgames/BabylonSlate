@@ -4,7 +4,7 @@
  *
  * While it runs, the thread's `ArrayBuffer`, typed arrays, their `slice` and `subarray`, `structuredClone`, every
  * `postMessage`, the WebGL uploads and pixel readbacks are replaced by ones that count; `stop` puts the originals back, so it costs
- * nothing when off. It also counts what a Map or Set leaves behind (`TABLE_BYTES`). It cannot see plain objects, closures or strings, nor what the browser allocates by itself.
+ * nothing when off. It also counts what a Map or Set leaves behind (`clearedBytes`). It cannot see plain objects, closures or strings, nor what the browser allocates by itself.
  *
  * A stack is taken for each allocation of `LARGE_BYTES` or more, and for one in every `SAMPLE_BYTES` of smaller ones,
  * which then stands for those since the last: rates are right on average, single small sites are not exact.
@@ -13,12 +13,20 @@
 /** What a view object itself takes, about: its memory is the buffer's. */
 const VIEW_BYTES = 96;
 /**
- * What JavaScriptCore keeps until its next full collection for each entry a Map or Set drops, about, by measurement: a
- * table that is cleared, or made again after deletions, points to the one that follows it, so once one of them is old
- * all later ones outlive every partial collection. A Map cleared and refilled at each frame therefore grows the process
- * by all its tables; a new Map, an array or overwritten entries do not. Small tables leave as much for each entry.
+ * What JavaScriptCore keeps until its next full collection of the tables a Map or Set outgrows or is emptied of, by
+ * measurement: each points to the one that follows it, so once one of them is old all later ones outlive every partial
+ * collection. A Map cleared and refilled at each frame therefore leaves all its tables; a new Map, an array or
+ * overwritten entries do not. A `clear` leaves a table even when nothing was in it, and refilling to the size it had
+ * leaves those it grows through, each four times the last.
  */
-const TABLE_BYTES = { "Map.clear": 110, "Set.clear": 90, "Map.delete": 75, "Set.delete": 60 };
+const DELETED_ENTRY_BYTES = 75;
+const CLEARED_TABLE_BYTES = 224;
+function clearedBytes(size: number): number {
+  let bytes = CLEARED_TABLE_BYTES;
+  // A table of `room * 2` is half full at `room` entries, where it grows.
+  for (let room = 4; room < size; room *= 4) bytes += room * 4 * 40;
+  return bytes;
+}
 const LARGE_BYTES = 4096;
 const SAMPLE_BYTES = 16384;
 /** Call sites one report names, largest first. */
@@ -40,7 +48,7 @@ export interface AllocationSite {
 export interface AllocationReport {
   seconds: number;
   bytesPerSecond: number;
-  /** The rate by what allocated: `buffers`, `views`, `messages` (copied), `transfers` (moved, not copied), `uploads`, `readbacks` (pixels), `tables` (`TABLE_BYTES`). */
+  /** The rate by what allocated: `buffers`, `views`, `messages` (copied), `transfers` (moved, not copied), `uploads`, `readbacks` (pixels), `tables` (`clearedBytes`). */
   byKind: Record<string, number>;
   sites: AllocationSite[];
 }
@@ -81,6 +89,7 @@ export class AllocationAccount {
   private readonly restore: Array<() => void> = [];
   private readonly sites = new Map<string, number>();
   private readonly uncollected = new Map<string, number>();
+  private readonly usedTables = new WeakSet<object>();
   private readonly drops = new Map<string, { entries: number; size: number }>();
   private readonly byKind = new Map<Kind, number>();
   private readonly collected = new FinalizationRegistry<{ site: string; bytes: number }>(({ site, bytes }) => {
@@ -224,13 +233,14 @@ export class AllocationAccount {
     const own = new Set<unknown>([this.sites, this.uncollected, this.byKind, this.drops]);
     const what = `${name}.${method}` as const;
     const pending = { entries: 0 };
+    const used = this.usedTables;
     let size = 0;
     this.countMethod(prototype, method, (dropped) => {
       const entries = method === "clear" ? size : dropped === true ? 1 : 0;
-      if (entries === 0) return;
+      if (method === "delete" && entries === 0) return;
       // A sample stands for the small drops before it, whose entries it then carries too.
       pending.entries += entries;
-      const site = this.note("tables", what, entries * TABLE_BYTES[what]);
+      const site = this.note("tables", what, method === "clear" ? clearedBytes(size) : DELETED_ENTRY_BYTES);
       if (!site) return;
       const drops = this.drops.get(site) ?? { entries: 0, size: 0 };
       drops.entries += pending.entries;
@@ -240,7 +250,9 @@ export class AllocationAccount {
     }, (table) => {
       if (own.has(table)) return false;
       size = (table as { size: number }).size;
-      return size > 0;
+      // One that never held anything has no table to leave.
+      if (size > 0) used.add(table as object);
+      return used.has(table as object);
     });
   }
 
