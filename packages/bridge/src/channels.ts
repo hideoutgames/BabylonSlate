@@ -1739,6 +1739,8 @@ export type BridgeHostMessage =
    */
   | { channel: "frame"; serial: number; frameTimeMs: number; deltaSeconds: number; input: ArrayBuffer | null }
   | { channel: "snapshotLayoutAck"; generation: number }
+  /** The memory of a layout said to be shared arrived as a copy (`isSharedSnapshot`): the host installed nothing, and the worker announces the layout again and transfers its poses. */
+  | { channel: "snapshotLayoutRefused"; generation: number }
   /** Hands a consumed transferable snapshot buffer back for reuse (no per-frame alloc). */
   | { channel: "recycleSnapshot"; payload: ArrayBuffer };
 

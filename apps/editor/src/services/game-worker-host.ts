@@ -2,6 +2,7 @@ import {
   controlTransferables,
   createFrameSignalPoster,
   dispatchCommandBatch,
+  isSharedSnapshot,
   type BridgeHostMessage,
   type BridgeWorkerMessage,
   type CommandMessage,
@@ -140,6 +141,10 @@ function spawnGameWorkerHost(): GameWorkerHost {
 
   const dispatchCommand = (command: CommandMessage) => {
     if (command.type === "snapshotLayout") {
+      if (command.shared && !isSharedSnapshot(command.shared)) {
+        post({ channel: "snapshotLayoutRefused", generation: command.generation });
+        return;
+      }
       installedGeneration = command.generation;
       post({ channel: "snapshotLayoutAck", generation: installedGeneration });
     }
