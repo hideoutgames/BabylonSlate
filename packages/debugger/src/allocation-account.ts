@@ -4,7 +4,7 @@
  *
  * While it runs, the thread's `ArrayBuffer`, typed arrays, their `slice` and `subarray`, `structuredClone`, every
  * `postMessage`, the WebGL uploads and pixel readbacks are replaced by ones that count; `stop` puts the originals back, so it costs
- * nothing when off. It cannot see plain objects, closures or strings, nor what the browser allocates by itself.
+ * nothing when off. It also counts what a Map or Set leaves behind (`TABLE_BYTES`). It cannot see plain objects, closures or strings, nor what the browser allocates by itself.
  *
  * A stack is taken for each allocation of `LARGE_BYTES` or more, and for one in every `SAMPLE_BYTES` of smaller ones,
  * which then stands for those since the last: rates are right on average, single small sites are not exact.
@@ -12,10 +12,17 @@
 
 /** What a view object itself takes, about: its memory is the buffer's. */
 const VIEW_BYTES = 96;
+/**
+ * What JavaScriptCore keeps until its next full collection for each entry a Map or Set drops, about, by measurement: a
+ * table that is cleared, or made again after deletions, points to the one that follows it, so once one of them is old
+ * all later ones outlive every partial collection. A Map cleared and refilled at each frame therefore grows the process
+ * by all its tables; a new Map, an array or overwritten entries do not. Small tables leave as much for each entry.
+ */
+const TABLE_BYTES = { "Map.clear": 110, "Set.clear": 90, "Map.delete": 75, "Set.delete": 60 };
 const LARGE_BYTES = 4096;
 const SAMPLE_BYTES = 16384;
 /** Call sites one report names, largest first. */
-const REPORT_SITES = 20;
+const REPORT_SITES = 40;
 const STACK_FRAMES = 5;
 /** How often a running account is logged. */
 export const ALLOCATION_REPORT_MS = 15_000;
@@ -26,17 +33,19 @@ export interface AllocationSite {
   bytesPerSecond: number;
   /** Bytes of its large buffers the browser has not collected: held, or garbage it has not come to. */
   uncollectedBytes: number;
+  /** For a Map or Set: the entries it drops a second, and the most it held when it did. */
+  dropped?: { entriesPerSecond: number; size: number };
 }
 
 export interface AllocationReport {
   seconds: number;
   bytesPerSecond: number;
-  /** The rate by what allocated: `buffers`, `views`, `messages` (copied), `transfers` (moved, not copied), `uploads`, `readbacks` (pixels). */
+  /** The rate by what allocated: `buffers`, `views`, `messages` (copied), `transfers` (moved, not copied), `uploads`, `readbacks` (pixels), `tables` (`TABLE_BYTES`). */
   byKind: Record<string, number>;
   sites: AllocationSite[];
 }
 
-type Kind = "buffers" | "views" | "messages" | "transfers" | "uploads" | "readbacks";
+type Kind = "tables" | "buffers" | "views" | "messages" | "transfers" | "uploads" | "readbacks";
 type Global = Record<string, unknown>;
 type Callable = (this: unknown, ...args: unknown[]) => unknown;
 
@@ -72,6 +81,7 @@ export class AllocationAccount {
   private readonly restore: Array<() => void> = [];
   private readonly sites = new Map<string, number>();
   private readonly uncollected = new Map<string, number>();
+  private readonly drops = new Map<string, { entries: number; size: number }>();
   private readonly byKind = new Map<Kind, number>();
   private readonly collected = new FinalizationRegistry<{ site: string; bytes: number }>(({ site, bytes }) => {
     const left = (this.uncollected.get(site) ?? 0) - bytes;
@@ -120,6 +130,11 @@ export class AllocationAccount {
       const canvas = (this.scope[name] as { prototype?: Global } | undefined)?.prototype;
       if (canvas) this.countMethod(canvas, "getImageData", (made) => this.note("readbacks", "getImageData", (made as ImageData).data.byteLength, (made as ImageData).data.buffer));
     }
+    for (const name of ["Map", "Set"] as const) {
+      const prototype = (this.scope[name] as { prototype: Global }).prototype;
+      this.countDrop(prototype, "clear", name);
+      this.countDrop(prototype, "delete", name);
+    }
     this.measureOwnFrames();
   }
 
@@ -152,11 +167,13 @@ export class AllocationAccount {
     const names = new Set([...this.sites.keys(), ...this.uncollected.keys()]);
     const sites = [...names].map((site) => ({
       site, bytesPerSecond: rate(this.sites.get(site) ?? 0), uncollectedBytes: this.uncollected.get(site) ?? 0,
+      ...(this.drops.has(site) ? { dropped: { entriesPerSecond: rate(this.drops.get(site)!.entries), size: this.drops.get(site)!.size } } : {}),
     })).sort((a, b) => b.bytesPerSecond - a.bytesPerSecond || b.uncollectedBytes - a.uncollectedBytes).slice(0, REPORT_SITES);
     const byKind = Object.fromEntries([...this.byKind].map(([kind, bytes]) => [kind, rate(bytes)]));
     const total = [...this.byKind.values()].reduce((sum, bytes) => sum + bytes, 0);
     this.sites.clear();
     this.byKind.clear();
+    this.drops.clear();
     this.since = now;
     return { seconds: Math.round(seconds * 10) / 10, bytesPerSecond: rate(total), byKind, sites };
   }
@@ -166,24 +183,26 @@ export class AllocationAccount {
     for (const undo of this.restore.splice(0).reverse()) undo();
   }
 
-  private note(kind: Kind, what: string, bytes: number, buffer?: ArrayBufferLike): void {
+  /** Counts `bytes` for the code that asked, and returns its site when this call stands for it. */
+  private note(kind: Kind, what: string, bytes: number, buffer?: ArrayBufferLike): string | undefined {
     if (this.measuring) {
       this.depth = stackLines().length;
-      return;
+      return undefined;
     }
     this.byKind.set(kind, (this.byKind.get(kind) ?? 0) + bytes);
     let counted = bytes;
     if (bytes < LARGE_BYTES) {
       this.small += bytes;
-      if (this.small < SAMPLE_BYTES) return;
+      if (this.small < SAMPLE_BYTES) return undefined;
       counted = this.small;
       this.small = 0;
     }
     const site = `${what} < ${callers(this.own[this.through])}`;
     this.sites.set(site, (this.sites.get(site) ?? 0) + counted);
-    if (!buffer || bytes < LARGE_BYTES) return;
+    if (!buffer || bytes < LARGE_BYTES) return site;
     this.uncollected.set(site, (this.uncollected.get(site) ?? 0) + bytes);
     this.collected.register(buffer, { site, bytes });
+    return site;
   }
 
   private notePost(what: string, args: readonly unknown[]): void {
@@ -198,6 +217,31 @@ export class AllocationAccount {
     if (message?.channel === "commands" && Array.isArray(message.payload))
       for (const command of message.payload as Array<{ type?: string } | undefined>) this.note("messages", `${what} ${command?.type}`, copiedBytes(command, moved));
     else this.note("messages", `${label} ${(message?.payload as { type?: string } | undefined)?.type ?? ""}`, copiedBytes(message, moved));
+  }
+
+  /** Counts the entries a Map or Set drops; the account's own are not counted. */
+  private countDrop(prototype: Global, method: "clear" | "delete", name: "Map" | "Set"): void {
+    const own = new Set<unknown>([this.sites, this.uncollected, this.byKind, this.drops]);
+    const what = `${name}.${method}` as const;
+    const pending = { entries: 0 };
+    let size = 0;
+    this.countMethod(prototype, method, (dropped) => {
+      const entries = method === "clear" ? size : dropped === true ? 1 : 0;
+      if (entries === 0) return;
+      // A sample stands for the small drops before it, whose entries it then carries too.
+      pending.entries += entries;
+      const site = this.note("tables", what, entries * TABLE_BYTES[what]);
+      if (!site) return;
+      const drops = this.drops.get(site) ?? { entries: 0, size: 0 };
+      drops.entries += pending.entries;
+      drops.size = Math.max(drops.size, size);
+      this.drops.set(site, drops);
+      pending.entries = 0;
+    }, (table) => {
+      if (own.has(table)) return false;
+      size = (table as { size: number }).size;
+      return size > 0;
+    });
   }
 
   /** Runs `count` after an original has made something, unless another counted call made it. */
@@ -238,14 +282,16 @@ export class AllocationAccount {
     });
   }
 
-  private countMethod(owner: Global, name: string, count: (made: unknown, args: readonly unknown[]) => void): void {
+  private countMethod(owner: Global, name: string, count: (made: unknown, args: readonly unknown[]) => void, applies?: (target: unknown) => boolean): void {
     const descriptor = Object.getOwnPropertyDescriptor(owner, name);
     const original = descriptor?.value as Callable | undefined;
     if (typeof original !== "function") return;
     const counted = <T>(make: () => T, after: (made: T) => void) => this.counted("method", make, after);
     // A post moves its buffers away as it is made: it is counted first.
     const before = name === "postMessage" || name === "structuredClone";
+    const skips = applies && ((target: unknown) => this.busy || !applies(target));
     owner[name] = function (this: unknown, ...args: unknown[]) {
+      if (skips?.(this)) return original.apply(this, args);
       return before
         ? counted(() => { count(undefined, args); return original.apply(this, args); }, () => {})
         : counted(() => original.apply(this, args), (made) => count(made, args));
@@ -261,7 +307,7 @@ export function formatAllocationReport(thread: string, report: AllocationReport)
   const kinds = Object.entries(report.byKind).sort((a, b) => b[1] - a[1]).map(([kind, bytes]) => `${kind} ${size(bytes)}/s`).join(", ");
   return [
     `allocations (${thread}), ${report.seconds} s: ${size(report.bytesPerSecond)}/s${kinds ? ` (${kinds})` : ""}`,
-    ...report.sites.map(({ site, bytesPerSecond, uncollectedBytes }) =>
-      `  ${size(bytesPerSecond)}/s${uncollectedBytes ? `, ${size(uncollectedBytes)} uncollected` : ""}: ${site}`),
+    ...report.sites.map(({ site, bytesPerSecond, uncollectedBytes, dropped }) =>
+      `  ${size(bytesPerSecond)}/s${uncollectedBytes ? `, ${size(uncollectedBytes)} uncollected` : ""}${dropped ? ` (${dropped.entriesPerSecond} entries/s, up to ${dropped.size} held)` : ""}: ${site}`),
   ].join("\n");
 }
