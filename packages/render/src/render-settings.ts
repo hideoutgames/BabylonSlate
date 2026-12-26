@@ -1,5 +1,6 @@
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
+import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   mergeRenderSettings,
@@ -149,9 +150,14 @@ type SceneRendering = {
    * null while it draws none.
    */
   pixelArtGrid: (PixelArtGrid & { plainHeight: number }) | null;
-  /** The tier's Texture LOD Bias and LOD Distance Scale, which `textureLodBias` and `lodDistanceScale` hold as a Pixel Art grid changes them. */
-  tierTextureLodBias: number;
-  tierLodDistanceScale: number;
+  /**
+   * Mip levels the world's own passes of a Pixel Art view sample coarser by, on top of `textureLodBias`, while they draw
+   * (`setScenePixelArtDrawing`); 0 at every other time, so the Scene's shadow maps and its other views (captures,
+   * Mirrors) sample as without the mode.
+   */
+  pixelArtTextureLodBias: number;
+  /** The camera a Pixel Art view draws its world with (`setScenePixelArtGrid`): its levels of detail alone follow the picture (`sceneLodDistanceScale`). */
+  pixelArtCamera: Camera | null;
   /** Loads the requested LUT asset; only a ready texture enters the plan. */
   colorGrading: ColorGradingSource;
   colorGradingTexture: BaseTexture | null;
@@ -263,8 +269,8 @@ export function sceneRenderingSettings(scene: Scene): SceneRendering {
       pixelArtSamples: quality.resolution.pixelArtSamples,
       pixelArtResolve: "final",
       pixelArtGrid: null,
-      tierTextureLodBias: 0,
-      tierLodDistanceScale: quality.geometry.lodDistanceScale,
+      pixelArtTextureLodBias: 0,
+      pixelArtCamera: null,
       colorGrading: undefined as unknown as ColorGradingSource,
       colorGradingTexture: null,
       effectsKey: sceneEffectsKey(effects, "pbr", true),
@@ -324,11 +330,10 @@ export function updateSceneRenderingSettings(
     quality.postprocessing.antiAliasingQuality, pixelated);
   readMultisampleLimit(scene, state);
   state.localLightBudget = resolveLocalLightBudget(quality.lighting);
-  state.tierTextureLodBias = quality.textures.lodBias;
+  state.textureLodBias = quality.textures.lodBias;
   state.autoLod = quality.geometry.autoLod;
-  state.tierLodDistanceScale = quality.geometry.lodDistanceScale;
+  state.lodDistanceScale = quality.geometry.lodDistanceScale;
   state.pixelArtSamples = quality.resolution.pixelArtSamples;
-  applyPixelArtGrid(state);
   state.occlusionCulling = resolved.occlusionCulling !== false;
   state.mirrorReflections = quality.geometry.mirrorReflections;
   syncWaterQuality(scene, state, quality.water);
@@ -485,29 +490,47 @@ export function setScenePixelArtResolveMode(scene: Scene, mode: PixelArtResolveM
 
 /**
  * The grid `scene`'s view draws its world on, as its graph prepared it, with `plainHeight`, the height the same view
- * draws at without Pixel Art; null once it draws none. Two things follow the grid while it stands:
- * - Textures. A sample is a fraction of a game pixel, so the mip a sample would choose holds texels finer than the
- *   picture can show, which the vote turns into shimmer: every Material texture is biased by the samples a side
- *   (log2), which leaves texels about the size of a game pixel.
- * - Levels of detail. They are chosen by the share of the view an object covers, tuned for a view drawn at the
- *   screen's size; the world now draws `plainHeight` rows as `grid.height * grid.samples`, so that share stands for
- *   as many fewer samples and the levels follow by the same factor (never finer than without the mode).
+ * draws at without Pixel Art, and the camera it draws with; null once it draws none. Two things follow the grid while it
+ * stands, for that view alone: the Scene's shadow maps and its other views (captures, Mirrors) draw as without the mode.
+ * - Textures (`setScenePixelArtDrawing`). A sample is a fraction of a game pixel, so the mip a sample would choose holds
+ *   texels finer than the picture can show, which the vote turns into shimmer: while the view's own world passes draw,
+ *   every Material texture is biased by the samples a side (log2), which leaves texels about the size of a game pixel.
+ * - Levels of detail (`sceneLodDistanceScale`). They are chosen by the share of the view an object covers, tuned for a
+ *   view drawn at the screen's size; the world now draws `plainHeight` rows as `grid.height * grid.samples`, so that
+ *   share stands for as many fewer samples and the levels the view's camera chooses follow by the same factor (never
+ *   finer than without the mode).
  */
-export function setScenePixelArtGrid(scene: Scene, grid: PixelArtGrid | null, plainHeight = 0): void {
+export function setScenePixelArtGrid(scene: Scene, grid: PixelArtGrid | null, plainHeight = 0, camera: Camera | null = null): void {
   const state = sceneRenderingSettings(scene);
+  state.pixelArtCamera = grid ? camera : null;
+  if (!grid) state.pixelArtTextureLodBias = 0;
   const current = state.pixelArtGrid;
   if (!grid && !current) return;
   if (grid && current && current.pixel === grid.pixel && current.width === grid.width && current.height === grid.height &&
     current.samples === grid.samples && current.plainHeight === plainHeight) return;
   state.pixelArtGrid = grid ? { ...grid, plainHeight } : null;
-  applyPixelArtGrid(state);
 }
 
-function applyPixelArtGrid(state: SceneRendering): void {
-  const grid = state.pixelArtGrid;
-  state.textureLodBias = state.fullQuality ? 0 : state.tierTextureLodBias + (grid ? Math.log2(grid.samples) : 0);
-  state.lodDistanceScale = state.tierLodDistanceScale *
-    (grid && grid.plainHeight > 0 ? Math.min(1, grid.height * grid.samples / grid.plainHeight) : 1);
+/**
+ * Whether the world's own passes of the Scene's Pixel Art view draw now: from after its shadow maps and the Scene's
+ * other views, which its graph draws first, until its resolve has read the samples (`ForwardSceneFrameGraph`).
+ */
+export function setScenePixelArtDrawing(scene: Scene, drawing: boolean): void {
+  const state = sceneRenderingSettings(scene);
+  state.pixelArtTextureLodBias = drawing && state.pixelArtGrid && !state.fullQuality ? Math.log2(state.pixelArtGrid.samples) : 0;
+}
+
+/** The LOD Distance Scale the levels of detail `camera` chooses follow: the tier's, lowered for a Pixel Art view's own camera. */
+export function sceneLodDistanceScale(scene: Scene, camera: Camera | null | undefined): number {
+  const state = sceneRenderingSettings(scene), grid = state.pixelArtGrid;
+  return grid && camera && camera === state.pixelArtCamera && grid.plainHeight > 0
+    ? state.lodDistanceScale * Math.min(1, grid.height * grid.samples / grid.plainHeight) : state.lodDistanceScale;
+}
+
+/** The mip levels a Material's implicit texture samples are biased by in the pass that draws now. */
+export function sceneTextureLodBias(scene: Scene): number {
+  const state = sceneRenderingSettings(scene);
+  return state.textureLodBias + state.pixelArtTextureLodBias;
 }
 
 function multisampleCount(state: SceneRendering): number {

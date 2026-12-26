@@ -1,4 +1,5 @@
 import { Camera } from "@babylonjs/core/Cameras/camera";
+import { Matrix } from "@babylonjs/core/Maths/math.vector";
 
 /**
  * A Pixel Art picture is whole game pixels, so it reaches up to one game pixel past the right and the bottom edge of an
@@ -6,6 +7,11 @@ import { Camera } from "@babylonjs/core/Cameras/camera";
  * covers it, with the output's own view as its top left part: the game keeps the projection of its output, so what a
  * pick, a projection to the screen or a Scene Layer computes from the camera still lands on the pixel the picture shows
  * there. `beginProjectionOverscan` and `endProjectionOverscan` bracket those passes within one frame.
+ *
+ * Both ends compute the camera's projection anew, since Babylon computes it for the target that is bound, and so tell
+ * the camera's projection observers. Those are this file's and the authored lens's (`setAuthoredCameraAspect`), which
+ * give the same matrix for the same camera: a still camera's frames draw with equal matrices, so they are held as any
+ * other view's are (`repeated-frames.ts`), and nothing reads the notification as the camera having moved.
  */
 export interface ProjectionOverscan {
   /** The output's share of the picture across and down, each at most 1. */
@@ -16,6 +22,8 @@ export interface ProjectionOverscan {
 }
 
 type Hooked = { overscan: ProjectionOverscan | null; adjusting: boolean };
+/** Where a projection is widened: nothing is allocated for a frame. */
+const scratch = new Float32Array(16);
 const hooked = new WeakMap<Camera, Hooked>();
 
 /** The overscan of a picture `pixel` output pixels a side of `width` by `height` game pixels over an output; null where it covers it exactly. */
@@ -58,10 +66,10 @@ export function beginProjectionOverscan(camera: Camera, overscan: ProjectionOver
       created.adjusting = true;
       try {
         const projection = current.getProjectionMatrix();
-        const m = [...projection.m];
-        applyProjectionOverscan(m, active, current.mode !== Camera.ORTHOGRAPHIC_CAMERA, current.fovMode === Camera.FOVMODE_VERTICAL_FIXED,
+        scratch.set(projection.m);
+        applyProjectionOverscan(scratch, active, current.mode !== Camera.ORTHOGRAPHIC_CAMERA, current.fovMode === Camera.FOVMODE_VERTICAL_FIXED,
           current.getEngine().getAspectRatio(current));
-        for (let row = 0; row < 4; row++) projection.setRowFromFloats(row, m[row * 4]!, m[row * 4 + 1]!, m[row * 4 + 2]!, m[row * 4 + 3]!);
+        Matrix.FromArrayToRef(scratch, 0, projection);
       } finally {
         created.adjusting = false;
       }

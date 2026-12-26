@@ -30,7 +30,7 @@ import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
-import { gpuDebugOff, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtGrid } from "./render-settings";
+import { gpuDebugOff, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtDrawing, setScenePixelArtGrid } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
 import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
@@ -1615,11 +1615,15 @@ export class ForwardSceneFrameGraph {
       for (let index = 0; index < shadowLights.length; index += 1)
         shadowLights[index]!.shadowEnabled = shadowFlags[index]!;
       this.renderingCamera = undefined;
-      if (this.pixelArt?.overscan) {
-        // The world's passes left the Scene the picture's projection: it holds the output's again, as the camera does,
-        // for what reads it between frames (a projection to the screen).
-        endProjectionOverscan(camera);
-        this.scene.setTransformMatrix(camera.getViewMatrix(), camera.getProjectionMatrix(true));
+      if (this.pixelArt && !this.auxiliary) {
+        // Also after a frame that threw in the middle of the picture's passes.
+        setScenePixelArtDrawing(this.scene, false);
+        if (this.pixelArt.overscan) {
+          // The world's passes left the Scene the picture's projection: it holds the output's again, as the camera does,
+          // for what reads it between frames (a projection to the screen).
+          endProjectionOverscan(camera);
+          this.scene.setTransformMatrix(camera.getViewMatrix(), camera.getProjectionMatrix(true));
+        }
       }
       endGraphCameraWrite(this.scene);
     }
@@ -1912,7 +1916,7 @@ export class ForwardSceneFrameGraph {
         const gameOutlines = !!grid && !!this.preparedOutlineView && drawsGameOutlines(this.preparedOutlineView);
         this.pixelArt = grid ? { grid, overscan: projectionOverscan(output, grid), gameOutlines } : undefined;
         if (!this.auxiliary && !output.color) {
-          setScenePixelArtGrid(scene, grid, viewSize.height);
+          setScenePixelArtGrid(scene, grid, viewSize.height, camera);
           setSceneWorldRenderSize(scene, grid ? renderSize : null);
         }
         const outlineTask = (externalCompose: boolean) => {
@@ -2169,12 +2173,23 @@ export class ForwardSceneFrameGraph {
         }
         // Over the enlarged picture, at the output's own size.
         if (this.selectionOutlineTask) this.graph.addTask(this.selectionOutlineTask);
-        const overscan = this.pixelArt?.overscan, worldEnd = this.effectsGraph?.pixelArtWorldEnd;
-        if (overscan && worldEnd) {
-          // From the graph's first task to the last that reads the world's samples, the camera's projection covers the
-          // whole picture; before and after, it is the output's, as the game reads it.
-          this.shadows.onBeforeTaskExecute.add(() => beginProjectionOverscan(this.objects!.camera, overscan));
-          worldEnd.onAfterTaskExecute.add(() => endProjectionOverscan(this.objects!.camera));
+        const worldEnd = this.effectsGraph?.pixelArtWorldEnd;
+        if (this.pixelArt && worldEnd && !this.auxiliary && !output.color) {
+          const overscan = this.pixelArt.overscan;
+          // The picture's own passes: from after the shadow maps and the Scene's other views, which the shadows task's
+          // first observer draws (`drawSceneAuxiliaryViews`), to the last pass that reads the world's samples. Within
+          // them the camera's projection covers the whole picture and Material textures take the picture's mip levels;
+          // before and after, the projection is the output's, as the game reads it, and textures are the tier's, as the
+          // shadow maps, captures and Mirrors sample them.
+          this.shadows.onAfterTaskExecute.add(() => {
+            setScenePixelArtGrid(scene, this.pixelArt!.grid, viewSize.height, this.objects!.camera);
+            setScenePixelArtDrawing(scene, true);
+            if (overscan) beginProjectionOverscan(this.objects!.camera, overscan);
+          });
+          worldEnd.onAfterTaskExecute.add(() => {
+            if (overscan) endProjectionOverscan(this.objects!.camera);
+            setScenePixelArtDrawing(scene, false);
+          });
         }
         this.plannedShortfalls = shortfalls;
         // A Scene Layer draws from its retained draw list when the objects pass alone reads the cull. The list is the

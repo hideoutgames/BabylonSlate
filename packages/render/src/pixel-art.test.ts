@@ -7,8 +7,8 @@ import { Scene } from "@babylonjs/core/scene";
 import { normalizeRenderEffectsSettings, normalizeRenderingQuality, pixelArtGrid, qualityPresetPatch } from "@haptic/core";
 import { applyProjectionOverscan, beginProjectionOverscan, endProjectionOverscan, projectionOverscan } from "./pixel-art-overscan";
 import {
-  allowSceneScreenShadows, sceneMultisampleCount, scenePixelArt, sceneRenderingSettings, setScenePixelArtGrid, setScenePixelArtShown,
-  updateSceneRenderingSettings,
+  allowSceneScreenShadows, sceneLodDistanceScale, sceneMultisampleCount, scenePixelArt, sceneRenderingSettings, sceneTextureLodBias,
+  setScenePixelArtDrawing, setScenePixelArtGrid, setScenePixelArtShown, updateSceneRenderingSettings,
 } from "./render-settings";
 import { planSceneEffects, planWithoutScreenEffects, sceneEffectsKey, type SceneEffectsPixelArtPlan } from "./scene-effects";
 import { sceneViewRenderSize, setSceneWorldRenderSize } from "./scene-output-scale";
@@ -122,24 +122,37 @@ describe("a Scene's Pixel Art", () => {
     expect(sceneRenderingSettings(world).effectsKey).toBe(drawn);
   });
 
-  it("biases textures by the samples a side and chooses levels of detail for the samples drawn, while its grid stands", () => {
+  it("biases textures and chooses coarser levels of detail for its own view alone: the Scene's shadow maps, captures and Mirrors draw as without it", () => {
     const world = worldView();
     updateSceneRenderingSettings(world, { ...project, quality: normalizeRenderingQuality({ textures: { lodBias: 1 }, geometry: { lodDistanceScale: 2 } }) });
     const state = sceneRenderingSettings(world);
-    expect([state.textureLodBias, state.lodDistanceScale]).toEqual([1, 2]);
+    const camera = new FreeCamera("game", new Vector3(0, 0, -10), world), capture = new FreeCamera("capture", new Vector3(0, 0, -10), world);
+    expect([sceneTextureLodBias(world), sceneLodDistanceScale(world, camera)]).toEqual([1, 2]);
     // 180 rows of 4 samples where the view draws 1080 without the mode: two thirds of the rows.
-    setScenePixelArtGrid(world, pixelArtGrid({ width: 1920, height: 1080 }, 180, 4), 1080);
-    expect(state.textureLodBias).toBe(3);
-    expect(state.lodDistanceScale).toBeCloseTo(2 * 720 / 1080, 9);
+    setScenePixelArtGrid(world, pixelArtGrid({ width: 1920, height: 1080 }, 180, 4), 1080, camera);
+    // The tier's own values stand for every reader that is not the picture's view.
+    expect([state.textureLodBias, state.lodDistanceScale]).toEqual([1, 2]);
+    expect(sceneLodDistanceScale(world, camera)).toBeCloseTo(2 * 720 / 1080, 9);
+    expect(sceneLodDistanceScale(world, capture)).toBe(2);
+    expect(sceneLodDistanceScale(world, null)).toBe(2);
+    // Textures take the picture's levels only while its own passes draw: two more for 4 samples a side.
+    expect(sceneTextureLodBias(world)).toBe(1);
+    setScenePixelArtDrawing(world, true);
+    expect(sceneTextureLodBias(world)).toBe(3);
+    setScenePixelArtDrawing(world, false);
+    expect(sceneTextureLodBias(world)).toBe(1);
     // A quality change keeps the grid's share.
     updateSceneRenderingSettings(world, { ...project, quality: normalizeRenderingQuality({ textures: { lodBias: 0 }, geometry: { lodDistanceScale: 1 } }) });
-    expect(state.textureLodBias).toBe(2);
-    expect(state.lodDistanceScale).toBeCloseTo(720 / 1080, 9);
-    // Never finer than without the mode, and back to the tier's own once the view draws no grid.
-    setScenePixelArtGrid(world, pixelArtGrid({ width: 320, height: 180 }, 180, 2), 180);
-    expect(state.lodDistanceScale).toBe(1);
+    expect(sceneLodDistanceScale(world, camera)).toBeCloseTo(720 / 1080, 9);
+    setScenePixelArtDrawing(world, true);
+    expect(sceneTextureLodBias(world)).toBe(2);
+    // Never finer than without the mode, and nothing left once the view draws no grid, also in the middle of a frame.
+    setScenePixelArtGrid(world, pixelArtGrid({ width: 320, height: 180 }, 180, 2), 180, camera);
+    expect(sceneLodDistanceScale(world, camera)).toBe(1);
     setScenePixelArtGrid(world, null);
-    expect([state.textureLodBias, state.lodDistanceScale]).toEqual([0, 1]);
+    expect([sceneTextureLodBias(world), sceneLodDistanceScale(world, camera)]).toEqual([0, 1]);
+    setScenePixelArtDrawing(world, true);
+    expect(sceneTextureLodBias(world)).toBe(0);
   });
 
   it("reports the picture's samples as the size the world renders at", () => {
@@ -225,6 +238,13 @@ describe("the projection while a Pixel Art picture draws", () => {
     expect(camera.getProjectionMatrix(true).equals(wide)).toBe(true);
     endProjectionOverscan(camera);
     expect(camera.getProjectionMatrix().equals(own)).toBe(true);
+    // A still camera's frames draw with one projection, bracket after bracket: equal frames, which a view holds.
+    for (let frame = 0; frame < 3; frame++) {
+      beginProjectionOverscan(camera, projectionOverscan(output, grid)!);
+      expect([...camera.getProjectionMatrix().m]).toEqual([...wide.m]);
+      endProjectionOverscan(camera);
+      expect([...camera.getProjectionMatrix().m]).toEqual([...own.m]);
+    }
   });
 });
 

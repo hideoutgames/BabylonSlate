@@ -17,7 +17,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { registerPersistentMaterialPlugin } from "./material-plugin-registration";
-import { applyMaterialTextureAnisotropy, sceneRenderingSettings } from "./render-settings";
+import { applyMaterialTextureAnisotropy, sceneRenderingSettings, sceneTextureLodBias } from "./render-settings";
 
 /** Implicit material samples may bias mip choice; explicit LOD and shadow samples remain authored. */
 function textureLodSamplePattern(
@@ -116,7 +116,7 @@ export class QualityTextureBlock extends TextureBlock {
     } else if (this.hasImageSource && this.qualityLease) effect.setTexture(this.samplerName, this.qualityLease.resource);
     effect.setFloat(
       "hapticTextureLodBias",
-      settings && material?.mode === 0 ? settings.textureLodBias : 0,
+      settings && material?.mode === 0 ? settings.textureLodBias + settings.pixelArtTextureLodBias : 0,
     );
   }
   protected override _buildBlock(
@@ -156,7 +156,7 @@ export class TextureQualityPlugin extends MaterialPluginBase {
   override hardBindForSubMesh(buffer: UniformBuffer, scene: Scene): void {
     buffer.updateFloat(
       "hapticTextureLodBias",
-      sceneRenderingSettings(scene).textureLodBias,
+      sceneTextureLodBias(scene),
     );
   }
   override getUniforms() {

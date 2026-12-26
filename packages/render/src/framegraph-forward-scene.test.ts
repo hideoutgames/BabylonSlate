@@ -43,6 +43,7 @@ import { normalizeParticleEmitterPayload } from "@haptic/assets";
 import {
   DEFAULT_RENDER_EFFECTS,
   fogVolumeBindings,
+  normalizePixelArtSettings,
   normalizeRenderingQuality,
   normalizeShadowSettings,
   qualityPresetPatch,
@@ -61,11 +62,14 @@ import { createBabylonParticleSystem, createParticleReadinessTexture } from "./p
 import {
   allowSceneScreenShadows,
   excludeSceneSpatialEffects,
+  sceneLodDistanceScale,
   sceneRenderingSettings,
+  sceneTextureLodBias,
   setSceneEffectsEnabled,
   setSceneFsrOutputDebug,
   updateSceneRenderingSettings,
 } from "./render-settings";
+import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { followReflectiveParameters, noteReflectiveMaterial, refreshReflection } from "./reflective-materials";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
@@ -164,6 +168,38 @@ it("captures graph frames and skips an unsupported camera setup without drawing"
   expect(skipped.report.stages).toHaveLength(0);
   expect(skipped.report.tasks).toHaveLength(0);
   owner.dispose();
+});
+
+it("gives a Pixel Art view's own passes the picture's texture levels and levels of detail, and the Scene's other views the tier's", async () => {
+  const { scene, camera } = host();
+  allowSceneScreenShadows(scene, () => false);
+  updateSceneRenderingSettings(scene, {
+    pixelArt: normalizePixelArtSettings({ enabled: true, height: 64 }),
+    quality: normalizeRenderingQuality({ textures: { lodBias: 1 }, geometry: { lodDistanceScale: 2 }, resolution: { pixelArtSamples: 2 } }),
+  });
+  const box = MeshBuilder.CreateBox("box", { size: 1 }, scene);
+  box.material = new StandardMaterial("box", scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.taskNames()).toContain("Scene Effects Pixel Art Resolve");
+  const other = new FreeCamera("capture", new Vector3(0, 0, -4), scene);
+  const seen: Record<string, number[]> = {};
+  const note = (name: string) => { seen[name] ??= [sceneTextureLodBias(scene), sceneLodDistanceScale(scene, camera), sceneLodDistanceScale(scene, other)]; };
+  // The Scene's captures and Mirrors draw here: after the view's shadow maps, before its own objects.
+  const release = registerSceneAuxiliaryViews(scene, () => note("other views"));
+  box.onBeforeRenderObservable.add(() => note("own passes"));
+  note("between frames");
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  note("after the frame");
+  release();
+  // 64 rows of 2 samples where the view draws 256 without the mode: half the rows, and one texture level more.
+  expect(seen).toEqual({
+    "between frames": [1, 1, 2],
+    "other views": [1, 1, 2],
+    "own passes": [2, 1, 2],
+    "after the frame": [1, 1, 2],
+  });
+  graph.dispose();
 });
 
 it("draws a multisampled world view into its own scene targets, copies them to the single-sample output, and charges every sample", async () => {
