@@ -49,7 +49,7 @@ Textures that are sampled without filtering keep their hard texels: a texture wi
 
 A texture that has no smaller versions gets them when the mode turns on. A game that turns Pixel Art on in the middle of play gives its textures theirs over the next few frames, so the switch does not cause a long frame; until a texture's turn it looks as it did. Textures that store numbers with more than 8 bits a channel, and compressed textures imported without smaller versions, stay as they are.
 
-Only the Pixel Art picture uses these smaller versions more eagerly. Shadows, [Render Target Captures](../components/render-target-capture.md) and [Mirrors](../components/mirror.md) in the same scene sample textures and choose levels of detail as they do without Pixel Art.
+Only the Pixel Art picture itself reads these smaller versions. Shadows, [Render Target Captures](../components/render-target-capture.md) and [Mirrors](../components/mirror.md) in the same scene sample every texture as they do without Pixel Art, and a capture chooses its own levels of detail.
 
 Sprites, tiles and 2D images keep their own texture sampling. A sprite or tilemap that stands in the world is part of the picture and becomes game pixels like everything else there; what is on a [Scene Layer](../scenes/scene-layers.md) is not.
 
@@ -63,7 +63,7 @@ Pixel Art decides the size of the picture and keeps its pixels hard, so these ha
 
 Bloom, fog, tone mapping, color grading, ambient occlusion, reflections, water, particles, decals and your own post-process passes are all drawn before the picture is reduced to game pixels, and keep working.
 
-Render Target Captures, Mirrors, thumbnails and asset previews are drawn as without Pixel Art.
+Render Target Captures, thumbnails and asset previews are drawn as without Pixel Art. A [Mirror](../components/mirror.md) is drawn for the view that shows it: its reflection has the size of the picture's samples, as it follows **Resolution Scale** without the mode, and shows in the picture as game pixels.
 
 ## Screen size
 
