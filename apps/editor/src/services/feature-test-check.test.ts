@@ -2032,7 +2032,7 @@ describe("Soak", () => {
     }));
     const play = editor.deps.play;
     const windows: number[] = [];
-    const attributions = { started: 0, stopped: 0 };
+    const attributions = { started: 0, stopped: 0 }, counting = { started: 0, stopped: 0 };
     const deps: FeatureTestCheckDeps = {
       ...editor.deps,
       play: () => {
@@ -2044,7 +2044,7 @@ describe("Soak", () => {
             stats: { fps: 50, scriptMs: at / 1000, physicsMs: 2, publishMs: 1, phaseMs: [0, 0, at / 1000, 0, 0, 2], frameId: 0, ticks: at / 20,
               live: { actors: 9, components: 12, bodies: 3, movedBodies: 1, timers: 0, delays: 0, tweens: 0, latentFrames: 0, voices: 0 } },
             pace: { ticks: at / 20, busyTicks: at / 80, answerMs: 6 }, unanswered: Math.floor(at / 10_000),
-            collections: editor.commands.includes("collections on") ? { page: { all: Math.floor(at / 1000), full: 1, fullAtMs: [5] }, worker: null } : null,
+            collections: editor.commands.includes("collections on") ? { page: { all: 1, full: 0, fullAtMs: [] }, worker: { all: 9, full: 1, fullAtMs: [5] } } : null,
           };
         }, snapshot: () => {
           const snapshot = probe.snapshot();
@@ -2062,6 +2062,12 @@ describe("Soak", () => {
       },
       hostState: async () => device(options.fairAt !== undefined && editor.now() >= options.fairAt ? "fair" : "nominal"),
       hostMemory: async () => ({ deviceAvailableBytes: 2048, appAvailableBytes: 512 }),
+      countCollections: () => {
+        counting.started += 1;
+        const from = editor.now();
+        // One full collection as soon as the scene starts to open.
+        return { read: () => ({ all: Math.floor((editor.now() - from) / 1000), full: 1, fullAtMs: [0] }), stop: () => { counting.stopped += 1; } };
+      },
       attributeFrames: () => {
         attributions.started += 1;
         return { read: (from, to) => ({ ms: to - from, frames: 1, three: {}, four: {} }), stop: () => { attributions.stopped += 1; } };
@@ -2073,7 +2079,7 @@ describe("Soak", () => {
       },
       cpuSyntheticLoad: () => ({ minMs: 4, medianMs: 5, memoryMs: 6, value: 1 }),
     };
-    return { ...editor, deps, windows, attributions };
+    return { ...editor, deps, windows, attributions, counting };
   }
   // The fake clock moves by a command's whole time limit: none here, so the rows keep their own time.
   const soak = (editor: ReturnType<typeof soakEditor>, quality: QualityLevel | null = null, more: Partial<FeatureTestSoakOptions> = {}, commands?: string[]) => runFeatureTestCheck({
@@ -2096,8 +2102,12 @@ describe("Soak", () => {
       frames: { fps: 50, vsync: [1, 0, 0, 0] },
     });
     expect(result!.rows[2]!.changeJournal!.peakLag).toBe(900);
-    // Garbage collections are counted from the first row on, and no longer than the soak.
-    expect(result!.rows[0]!.collections).toMatchObject({ page: { full: 1 }, worker: null });
+    // The page's garbage collections are counted from before the scene opens, the game's in the soak, neither after it.
+    const { openedMs, playStartedMs, playLoadedMs } = result!.load!;
+    expect(openedMs).toBeLessThan(playStartedMs);
+    expect(playLoadedMs).toBeLessThanOrEqual(0);
+    expect(result!.rows[0]!.collections).toMatchObject({ page: { full: 1, fullAtMs: [Math.round(openedMs)] }, worker: { full: 1, fullAtMs: [5] } });
+    expect(editor.counting).toEqual({ started: 1, stopped: 1 });
     expect(result!.rows[5]!.collections!.page.all).toBeGreaterThan(result!.rows[0]!.collections!.page.all);
     expect(editor.commands.filter((line) => line.startsWith("collections"))).toEqual(["collections on", "collections off"]);
     const game = result!.rows[1]!.game!;

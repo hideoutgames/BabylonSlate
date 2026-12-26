@@ -51,6 +51,7 @@ import {
   AllocationAccount,
   CollectionCounter,
   formatCollections,
+  nudgeCollector,
   type CollectionCounts,
   SessionDiagnostics,
   createDiagnosticOperationClient,
@@ -714,6 +715,12 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     if (command.type === "btState") { options.onBtState?.(command); return; }
     if (command.type === "setAllocationAccountDebug") { accountPageAllocations(command.enabled); return; }
     if (command.type === "setCollectionCountDebug") { countPageCollections(command.enabled); return; }
+    if (command.type === "nudgeCollectionsDebug") {
+      const startedAt = performance.now();
+      void nudgeCollector(() => new Promise((resolve) => setTimeout(resolve, 16))).then(({ bytes, full, failed }) => options.onLog?.(
+        `collections nudge: ${full} full after ${Math.round(bytes / 1048576)} MB of dropped buffers in ${Math.round(performance.now() - startedAt)} ms${failed ? "; the browser refused the next" : ""}`, "log"));
+      return;
+    }
     if (command.type === "collectionCount") { workerCollections = command.counts; return; }
     if (command.type === "allocationReport") { reportAllocations("worker", command.text); return; }
     if (captureFenceActive && shouldForwardPlayEngineCommand(command.type)) captureFenceChanged = true;

@@ -390,7 +390,7 @@ function change(before, after) {
   return `${shownValue(before)} to ${shownValue(after)} (${delta >= 0 ? "+" : ""}${delta.toFixed(1)}${percent})`;
 }
 
-const clock = (ms) => `${Math.floor(Math.round(ms / 1000) / 60)}:${String(Math.round(ms / 1000) % 60).padStart(2, "0")}`;
+const clock = (ms) => ms < 0 ? `-${clock(-ms)}` : `${Math.floor(Math.round(ms / 1000) / 60)}:${String(Math.round(ms / 1000) % 60).padStart(2, "0")}`;
 
 /** Fewest samples a side for a difference to count. */
 const MIN_SAMPLES = 3;
@@ -511,11 +511,11 @@ const batteryOf = (row) => (number(row.device?.batteryLevel) === null ? "unknown
 /** Each scene's Soak: its rows, and the changes of thermal state timed from the start of the soak. */
 export function soakRuns(document) {
   return (document?.report?.scenes ?? []).filter((scene) => scene.play?.soak).map((scene) => {
-    const { rows = [], startMs = 0, ended = null } = scene.play.soak;
+    const { rows = [], startMs = 0, ended = null, load = null } = scene.play.soak;
     const changes = (document.report.deviceStates?.changes ?? [])
       .filter((entry) => entry.atMs >= startMs && entry.from?.thermal !== entry.to?.thermal)
       .map((entry) => ({ atMs: entry.atMs - startMs, from: entry.from?.thermal ?? "unknown", to: entry.to?.thermal ?? "unknown" }));
-    return { scene: scene.name, rows, changes, ended };
+    return { scene: scene.name, rows, changes, ended, load };
   });
 }
 
@@ -537,7 +537,8 @@ const MEMORY_READING_MS = 14_000;
 
 /**
  * When each thread's full collections ran, from the start of the soak, and the web process's footprint in the last
- * reading that ended before and the first that began after: what the collection gave back, and what grew meanwhile.
+ * reading that ended before and the first that began after: what the collection gave back, and what grew meanwhile. The page's
+ * are counted from before its scene opened, at negative times.
  */
 function fullCollectionLines(rows, samples) {
   const last = rows.findLast((row) => row.collections)?.collections;
@@ -553,11 +554,12 @@ function fullCollectionLines(rows, samples) {
 }
 
 export function soakLines(document, samples) {
-  return soakRuns(document).flatMap(({ scene, rows, changes, ended }) => [
+  return soakRuns(document).flatMap(({ scene, rows, changes, ended, load }) => [
     `Soak of ${scene} (the CPU and GPU loads are fixed work: more ms means a slower device)${ended ? `, ENDED EARLY: ${ended}` : ""}`,
     ...rows.map((row) => `  ${clock(row.atMs)}: ${SOAK_MEASURES.map(([label, read]) => `${label} ${shownValue(read(row))}`).join(", ")}, thermal ${heatOf(row)}, battery ${batteryOf(row)}`),
     `  ${soakTrend(rows)}`,
     `  Thermal state changes: ${changesText(changes)}`,
+    ...(load ? [`  Scene opened at ${clock(load.openedMs)}, Play started at ${clock(load.playStartedMs)}, loaded at ${clock(load.playLoadedMs)}`] : []),
     ...fullCollectionLines(rows, samples),
   ]);
 }
