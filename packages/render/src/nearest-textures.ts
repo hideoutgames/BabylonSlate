@@ -42,10 +42,10 @@ interface EngineNearestTextures {
   readonly levelled: WeakMap<Texture, () => void>;
   readonly listeners: Set<() => void>;
   rebindQueued: boolean;
-  /** Textures whose levels wait for a later frame's ration. */
+  /** Textures whose levels wait for a later frame's ration, and whether the Engine's frames are followed to give them. */
   readonly waiting: Set<Texture>;
-  /** The Engine's frames since this state was made, the one the ration counts for, and what is left of it. */
-  frame: number;
+  watching: boolean;
+  /** The Engine frame the ration counts for, and what is left of it. */
   levelFrame: number;
   levelTexels: number;
   levelFrameMs: number;
@@ -59,23 +59,9 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   if (!state) {
     const created: EngineNearestTextures = {
       enabled: false, pixelArt: new Set(), textures: new Map(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false,
-      waiting: new Set(), frame: 0, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
+      waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
       stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0 },
     };
-    // Each frame brings a ration of mip levels for the textures that wait for theirs. One observer for the Engine's
-    // life: one added while frames begin would run within the frame that asked for it.
-    engine.onBeginFrameObservable.add(() => {
-      created.frame += 1;
-      if (!created.waiting.size) return;
-      const waiting = [...created.waiting];
-      created.waiting.clear();
-      for (const texture of waiting) {
-        const own = created.textures.get(texture);
-        if (own !== undefined) apply(engine, texture, own, created);
-      }
-      created.stats.waiting = created.waiting.size;
-      rebind(engine);
-    });
     // A restored context recreates each texture with the mode it was created with.
     engine.onContextRestoredObservable.add(() => {
       if (!created.enabled && !created.pixelArt.size) return;
@@ -96,7 +82,7 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
     // Loaded without mip levels: given here, before the filter that reads them is set. Babylon's own sampling update
     // generates them only for the modes that blend two levels, and a filter that asks for levels a texture lacks
     // samples black.
-    if (!internal.useMipMaps && takesPixelArtMipLevels(engine, internal) && rationed(texture, state)) {
+    if (!internal.useMipMaps && takesPixelArtMipLevels(engine, internal) && rationed(engine, texture, state)) {
       const start = performance.now();
       const given = givePixelArtMipLevels(engine, internal);
       const spent = performance.now() - start;
@@ -116,12 +102,8 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
 }
 
 /** Whether `texture` may be given its levels in this frame's ration; otherwise it waits for a later frame's. */
-function rationed(texture: Texture, state: EngineNearestTextures): boolean {
-  if (state.levelFrame !== state.frame) {
-    state.levelFrame = state.frame;
-    state.levelTexels = LEVEL_TEXELS_A_FRAME;
-    state.levelFrameMs = 0;
-  }
+function rationed(engine: AbstractEngine, texture: Texture, state: EngineNearestTextures): boolean {
+  if (state.levelFrame !== engine.frameId) newRation(engine, state);
   const given = state.levelTexels > 0;
   if (given) {
     const size = texture.getSize();
@@ -129,9 +111,38 @@ function rationed(texture: Texture, state: EngineNearestTextures): boolean {
     state.waiting.delete(texture);
   } else {
     state.waiting.add(texture);
+    watchFrames(engine, state);
   }
   state.stats.waiting = state.waiting.size;
   return given;
+}
+
+function newRation(engine: AbstractEngine, state: EngineNearestTextures): void {
+  state.levelFrame = engine.frameId;
+  state.levelTexels = LEVEL_TEXELS_A_FRAME;
+  state.levelFrameMs = 0;
+}
+
+/**
+ * From the first texture that has to wait, each frame of the Engine begins with a ration for those that wait. One
+ * observer for the rest of the Engine's life: one added for each frame, while frames begin, would run within the frame
+ * that asked for it and give every texture its levels in one.
+ */
+function watchFrames(engine: AbstractEngine, state: EngineNearestTextures): void {
+  if (state.watching) return;
+  state.watching = true;
+  engine.onBeginFrameObservable.add(() => {
+    if (!state.waiting.size) return;
+    newRation(engine, state);
+    const waiting = [...state.waiting];
+    state.waiting.clear();
+    for (const texture of waiting) {
+      const own = state.textures.get(texture);
+      if (own !== undefined) apply(engine, texture, own, state);
+    }
+    state.stats.waiting = state.waiting.size;
+    rebind(engine);
+  });
 }
 
 /** Rebinds every draw of every Scene on the Engine once. */
