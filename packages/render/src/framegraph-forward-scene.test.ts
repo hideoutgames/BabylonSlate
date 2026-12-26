@@ -239,7 +239,8 @@ it("gives a Pixel Art view's own passes the picture's texture levels and levels 
   layerGraph.dispose();
   plainGraph.dispose();
   graph.dispose();
-});
+  // Three Scenes and their graphs: 40 ms here, and far more under coverage on a slow runner.
+}, 30_000);
 
 it("draws a multisampled world view into its own scene targets, copies them to the single-sample output, and charges every sample", async () => {
   const { engine, scene, camera } = host();
