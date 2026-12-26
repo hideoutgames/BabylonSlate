@@ -88,6 +88,28 @@ type PageReading = {
 };
 type Reading = PageReading & { atMs: number; processes: ProcessMemory[]; heaps: Record<string, HeapUsage> };
 
+/** A page frame this long after the one before is kept (`installFrameLog`). */
+const LONG_FRAME_MS = 20;
+
+/** Keeps when each long page frame ended and how long it was, in a typed array, so the log itself leaves no garbage. */
+function installFrameLog(longMs: number): void {
+  const log = { frames: 0, count: 0, long: new Float64Array(60_000) };
+  (globalThis as unknown as { __frameLog: typeof log }).__frameLog = log;
+  let last = 0;
+  const tick = (now: number) => {
+    if (last > 0) {
+      log.frames += 1;
+      if (now - last > longMs && log.count + 2 <= log.long.length) {
+        log.long[log.count++] = performance.timeOrigin + now;
+        log.long[log.count++] = now - last;
+      }
+    }
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 /** Counts every message a worker sends the page, by kind, with the bytes of the buffers it carries. */
 function installMessageLedger(): void {
   const received: Record<string, { count: number; bytes: number }> = {};
@@ -263,6 +285,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   page.on("pageerror", (error) => pageErrors.push(error.message));
   if (TRANSPORT === "transfer") await keepPageUnisolated(page);
   await page.addInitScript(installMessageLedger);
+  await page.addInitScript(installFrameLog, LONG_FRAME_MS);
   await seedEngineSettings(page);
   const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
   const readHeaps = cdp ? await watchHeaps(page, cdp) : async () => ({});
@@ -284,7 +307,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   const adapter = await graphicsAdapter(page);
 
   const executable = playwright[browserName].executablePath();
-  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; collections: Record<string, PageReading["collections"]>; stretches: Array<Record<"before" | "after", { countedMb: number | null; footprintMb: number | null }> & { atMs: number }>; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
+  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; collections: Record<string, PageReading["collections"]>; stretches: Array<Record<"before" | "after", { countedMb: number | null; footprintMb: number | null }> & { atMs: number }>; frames: { sincePageLoad: number; long: Array<[atMs: number, ms: number]> } | null; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
   const report = () => ({
     qualification: "Local observation of long Plays on this machine; compare runs of the same browser and build only. Heaps are read after a forced collection.",
     label: process.env.HAPTIC_PERF_LABEL ?? null,
@@ -306,7 +329,7 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
 
   /** One Play of the open scene, read every `everyMs` for `playMs`, and once more after Stop. */
   const measure = async (zone: string, playMs: number, everyMs: number, commands = COMMANDS) => {
-    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, collections: {}, stretches: [], afterStop: null };
+    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, collections: {}, stretches: [], frames: null, afterStop: null };
     plays.push(play);
     mark("playClicked");
     await clickPlayAndWaitForOverlay(page);
@@ -351,6 +374,13 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       save();
     }
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.last.heapsnapshot`);
+    // On the clock of `webkit.collections`, to tell what a collection costs the frames around it.
+    play.frames = await page.evaluate((from) => {
+      const { frames, count, long } = (globalThis as unknown as { __frameLog: { frames: number; count: number; long: Float64Array } }).__frameLog;
+      const list: Array<[atMs: number, ms: number]> = [];
+      for (let at = 0; at < count; at += 2) list.push([Math.round(long[at]! - from), Math.round(long[at + 1]! * 10) / 10]);
+      return { sincePageLoad: frames, long: list };
+    }, heapStartedAt);
     if (accounting) await command(page, "allocations off");
     if (listened && play.webkit) {
       play.webkit.footprintBeforeCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
