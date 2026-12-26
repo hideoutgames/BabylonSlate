@@ -427,8 +427,9 @@ export function benchmarkCells(documents) {
         const fps = number(sample.frames?.fps);
         if (fps === null) continue;
         const key = `${scene.name} ${sample.label}`;
-        const cell = cells.get(key) ?? { scene: scene.name, label: sample.label, fps: [], p95: [], cpuLoad: [], gpuLoad: [] };
+        const cell = cells.get(key) ?? { scene: scene.name, label: sample.label, fps: [], endFps: [], p95: [], cpuLoad: [], gpuLoad: [] };
         cell.fps.push(fps);
+        cell.endFps.push(number(sample.runtimeFps));
         cell.p95.push(number(sample.frames.p95Ms));
         cell.cpuLoad.push(number(sample.cpuSynthetic?.minMs));
         cell.gpuLoad.push(number(sample.gpuSynthetic?.ms));
@@ -448,6 +449,12 @@ function cellText(values) {
   return groups.length === 1 ? spreadText(values) : `TWO SPEEDS: ${groups.map((group) => `${spreadText(group)}`).join(" and ")}`;
 }
 
+/**
+ * Every run's rate over the last second of its window, beside the averages: a device that slows down inside the window
+ * averages a rate it never held, and how long it ran fast there, not the build, can then make the difference.
+ */
+const endText = (values) => values.map(shownValue).join(", ");
+
 /** The repeated Benchmark's cells: median and range of fps, and every sample. */
 export function benchmarkLines(documents) {
   const lines = [];
@@ -455,6 +462,7 @@ export function benchmarkLines(documents) {
   for (const cell of benchmarkCells(documents).values()) {
     if (cell.scene !== scene) lines.push((scene = cell.scene));
     lines.push(`  ${cell.label}: fps ${cellText(cell.fps)}; p95 ms ${spreadText(cell.p95.filter((value) => value !== null))}`, `    each run, fps: ${cell.fps.map((value) => value.toFixed(1)).join(", ")}`);
+    if (cell.endFps.some((value) => value !== null)) lines.push(`    each run, fps at the window's end: ${endText(cell.endFps)}`);
     for (const [name, values] of [["CPU", cell.cpuLoad], ["GPU", cell.gpuLoad]]) {
       if (values.some((value) => value !== null)) lines.push(`    each run, ${name} load ms: ${values.map(shownValue).join(", ")}`);
     }
@@ -482,6 +490,7 @@ export function compareBenchmarks(before, after) {
       : Math.abs(delta) <= Math.max(range(was), range(is)) ? `no change shown (${percent}, within the runs' own ranges)`
         : `${delta > 0 ? "FASTER" : "SLOWER"} ${percent}`;
     lines.push(`  ${cell.label}: fps ${cellText(match.fps)} to ${cellText(cell.fps)}: ${twoSpeeds ? "of the faster groups, " : ""}${verdict}`);
+    if ([...match.endFps, ...cell.endFps].some((value) => value !== null)) lines.push(`    each run, fps at the window's end: ${endText(match.endFps)} to ${endText(cell.endFps)}`);
   }
   for (const cell of old.values()) lines.push(`  ${cell.scene} ${cell.label}: only in the baseline`);
   return lines;
