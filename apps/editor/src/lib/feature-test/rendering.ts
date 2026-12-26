@@ -1216,9 +1216,9 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
       rotation: lookAtRotation(LIGHT_GRID_CAMERA.position, LIGHT_GRID_CAMERA.target),
     });
   }
-  // A dim sun lets the local lights read, under a sky as dim.
+  // A faint sun lets the local lights read, under a sky as dark.
   for (const component of scene.actors.find((entry) => entry.id === DEFAULT_SCENE_SUN_ACTOR_ID)?.components ?? []) {
-    if (component.classId === "LightComponent") component.properties = { ...component.properties, intensity: 0.4 };
+    if (component.classId === "LightComponent") component.properties = { ...component.properties, intensity: 0.3 };
   }
   // Post-Processing overrides: a brighter exposure and a stronger vignette than the project's. Both are uniforms of
   // passes the project already runs, so the workload's cost is unchanged.
@@ -1229,7 +1229,7 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
   ctx.addActor(actor("ft-render-grid-floor", "Grid Floor",
     tfm([0, -0.15, centerZ], { scale: [width / 1.5, 0.3 / 1.5, depth / 1.5] }),
     [meshComp("ft-render-grid-floor-mesh", "box", { collision: "simple" })]), { scene });
-  const colors: Vec3[] = [[1, 0.35, 0.3], [0.35, 1, 0.4], [0.35, 0.5, 1], [1, 0.85, 0.35]];
+  const colors: Vec3[] = [[1, 0.22, 0.16], [0.18, 1, 0.28], [0.22, 0.42, 1], [1, 0.72, 0.18]];
   for (let index = 0; index < LIGHT_GRID_COLUMNS * LIGHT_GRID_ROWS; index += 1) {
     const column = index % LIGHT_GRID_COLUMNS;
     const row = Math.floor(index / LIGHT_GRID_COLUMNS);
@@ -1237,7 +1237,7 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
     ctx.addActor(lightActor(`ft-render-grid-light-${number}`, `Grid Light ${number}`,
       metrePoint([(column - (LIGHT_GRID_COLUMNS - 1) / 2) * LIGHT_GRID_SPACING, 1.2, row * LIGHT_GRID_SPACING]),
       null,
-      { lightKind: "point", color: colors[index % colors.length]!, intensity: 2.5, range: m(4.5), castShadows: false },
+      { lightKind: "point", color: colors[index % colors.length]!, intensity: 8, range: m(4.5), castShadows: false },
     ), { scene });
   }
   const kinds = ["box", "sphere", "cylinder"] as const;
@@ -1284,9 +1284,9 @@ function applyRenderSettings(settings: ProjectSettings, lut: string | null): Pro
         colorPipeline: { mode: "sceneLinear" },
         toneMapping: "neutral",
         exposure: 1,
-        contrast: 1.05,
+        contrast: 1.12,
         whiteBalance: { ...effects.whiteBalance, enabled: true, temperature: 6800, tint: 0 },
-        vignette: { ...effects.vignette, enabled: true, weight: 0.8 },
+        vignette: { ...effects.vignette, enabled: true, weight: 0.3 },
         bloom: { ...NEW_3D_PROJECT_EFFECTS.bloom },
         upscaling: { ...effects.upscaling, enabled: true, renderScale: 0.8, sharpness: 0.2 },
         colorGrading: { enabled: lut !== null, lutTextureGuid: lut },
