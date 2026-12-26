@@ -15,21 +15,26 @@ import { Engine } from "@babylonjs/core/Engines/engine";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { packRawRgbaTexture } from "@haptic/assets";
-import { normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings, pixelArtGrid, type PixelArtSettings, type RenderMode } from "@haptic/core";
 import {
-  acquireMaterialTexture, applyAuthoredLightProperties, MaterialLibrary, materialTextureSampling, resourceCacheForEngine, setSceneRenderSettings,
-  SharedOutlineOwner, type PixelArtResolveMode,
+  createDefaultRenderTargetCaptureProperties, normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings, parseMirrorProperties, pixelArtGrid,
+  type PixelArtSettings, type RenderMode,
+} from "@haptic/core";
+import {
+  acquireMaterialTexture, applyAuthoredLightProperties, MaterialLibrary, materialTextureSampling, redrawMirrorReflections, RenderTargetCaptures,
+  resourceCacheForEngine, setSceneRenderSettings, SharedOutlineOwner, type PixelArtResolveMode,
 } from "@haptic/render";
 import {
-  describeShortfalls, LEVEL_TEXELS_A_FRAME, pixelArtTextureLevelStats, sceneRenderTargetShortfalls, setPixelArtResolveTuning, setPixelArtTextures,
-  type PixelArtResolveTuning,
+  createMirrorSurfaceMesh, describeShortfalls, generateModelLods, LEVEL_TEXELS_A_FRAME, mirrorDiagnostics, peekAutoLodLevel, pixelArtTextureLevelStats,
+  provideTemplateLods, sceneRenderTargetShortfalls, setPixelArtResolveTuning, setPixelArtTextures, setUnlitMaterial, type PixelArtResolveTuning,
 } from "@haptic/render/editor-proofs";
 import { limitManagedRenderBytes, managedRenderReservations } from "@haptic/render/managed-render-resources";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
@@ -57,6 +62,8 @@ async function textures(): Promise<Map<string, Uint8Array>> {
       const cell = ((x >> 3) * 3 + (y >> 3) * 5) % 4;
       return [[62, 120, 58, 255], [78, 142, 66, 255], [52, 100, 52, 255], [94, 156, 78, 255]][cell] as unknown as [number, number, number, number];
     })],
+    // A strip sampled without filtering whatever the scene's other textures are: 8 x 8 cells of two blues.
+    ["patch", await png(64, 64, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? [70, 96, 170, 255] : [120, 150, 210, 255])],
     // Wall: rows of 16 x 8 blocks, every other row shifted by half a block, with one-texel joints.
     ["wall", await png(64, 32, (x, y) => {
       const row = y >> 3, shifted = (x + (row % 2) * 8) % 16;
@@ -96,7 +103,17 @@ const NEAR = { position: new Vector3(0, 170, -600), target: new Vector3(0, 100, 
 /** High over the ground, looking to the horizon: the fence and the wall are a few game pixels tall. */
 const FAR = { position: new Vector3(120, 420, -3200), target: new Vector3(0, 60, 900) };
 
-async function stage(width: number, height: number, filter: "nearest" | "linear", options: { thin?: boolean } = {}): Promise<Stage> {
+async function stage(width: number, height: number, filter: "nearest" | "linear", options: {
+  thin?: boolean;
+  /** The sun casts shadows, one cascade of 1024 over 80 m. */
+  shadows?: boolean;
+  /**
+   * Three more things for a Scene's other views to show: a strip of ground whose texture is sampled without filtering
+   * (`patch`), one whose filtered texture is a Babylon material's own (`native`, the texture quality plugin's path, where
+   * the scene's other textures go through a Node Material block), and a sphere with generated levels of detail (`dense`).
+   */
+  otherViews?: boolean;
+} = {}): Promise<Stage> {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -114,7 +131,7 @@ async function stage(width: number, height: number, filter: "nearest" | "linear"
   scene.activeCamera = camera;
   let samples = 4, rows = 90;
   const apply = (pixelArt: PixelArtSettings, mode: RenderMode = "pbr") => setSceneRenderSettings(scene, {
-    mode, pixelArt, shadows: normalizeShadowSettings({ enabled: false }),
+    mode, pixelArt, shadows: normalizeShadowSettings(options.shadows ? { cascades: 1, mapSize: 1024, distance: 8000 } : { enabled: false }),
     quality: normalizeRenderingQuality({ resolution: { scale: 1, pixelArtSamples: samples }, postprocessing: { antiAliasingQuality: "high" } }),
     antiAliasing: { method: "off" },
   });
@@ -125,9 +142,9 @@ async function stage(width: number, height: number, filter: "nearest" | "linear"
   const library = new MaterialLibrary({
     acquireTexture: (guid, _scene, sampling) => acquireMaterialTexture(cache, guid, engine, images.get(guid)!, materialTextureSampling(sampling)),
   });
-  const textured = async (guid: string, masked = false) => {
+  const textured = async (guid: string, masked = false, nearest = filter === "nearest") => {
     const doc = createDefaultMaterialDocument(guid);
-    doc.nodes.push({ id: "sample", type: "texture.sample", properties: { textureGuid: guid, colorSpace: "srgb", ...(filter === "nearest" ? { filter } : {}) }, position: { x: 0, y: 0 } });
+    doc.nodes.push({ id: "sample", type: "texture.sample", properties: { textureGuid: guid, colorSpace: "srgb", ...(nearest ? { filter: "nearest" } : {}) }, position: { x: 0, y: 0 } });
     doc.edges = doc.edges.filter((edge) => !(edge.targetNodeId === "output" && edge.targetPinId === "baseColor"));
     doc.edges.push({ id: "base", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" });
     if (masked) {
@@ -214,12 +231,33 @@ async function stage(width: number, height: number, filter: "nearest" | "linear"
       outlined.push(wire);
     }
   }
+  if (options.otherViews) {
+    const patch = MeshBuilder.CreateGround("patch", { width: 500, height: 22_000 }, scene);
+    patch.position.set(800, 3, 9000);
+    tile(patch, 5, 220);
+    patch.material = await textured("patch", false, true);
+    const native = MeshBuilder.CreateGround("native", { width: 500, height: 22_000 }, scene);
+    native.position.set(-900, 3, 9000);
+    tile(native, 5, 220);
+    const cells = new Uint8Array(64 * 64 * 4);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) cells.set(((x >> 3) + (y >> 3)) % 2 ? [200, 170, 90, 255] : [120, 90, 50, 255], (y * 64 + x) * 4);
+    const own = new StandardMaterial("native", scene);
+    const image = RawTexture.CreateRGBATexture(cells, 64, 64, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
+    image.wrapU = image.wrapV = Texture.WRAP_ADDRESSMODE;
+    own.diffuseTexture = image;
+    own.specularColor.set(0, 0, 0);
+    native.material = own;
+    const dense = MeshBuilder.CreateSphere("dense", { diameter: 260, segments: 48 }, scene);
+    dense.position.set(300, 130, 2600);
+    dense.material = await plain("dense", [0.75, 0.3, 0.35]);
+    if (!provideTemplateLods(dense, await generateModelLods({ meshes: [dense] }), [dense])) throw new Error("The dense sphere took no levels of detail");
+  }
   const ball = MeshBuilder.CreateSphere("ball", { diameter: 150, segments: 24 }, scene);
   ball.position.set(-40, 75, 180);
   ball.material = await plain("ball", [0.85, 0.55, 0.2]);
   outlined.push(ball);
   const sun = new DirectionalLight("sun", new Vector3(-0.45, -0.8, 0.4), scene);
-  applyAuthoredLightProperties(sun, { color: [1, 0.96, 0.9], intensity: 3, castShadows: false, range: 4000, outerAngle: 70, innerAngle: 40 });
+  applyAuthoredLightProperties(sun, { color: [1, 0.96, 0.9], intensity: 3, castShadows: options.shadows === true, range: 4000, outerAngle: 70, innerAngle: 40 });
 
   const graph = new ForwardSceneFrameGraph(scene, {});
   const draw = async () => {
@@ -799,7 +837,8 @@ export async function runPixelArtTextureLevels(request: { size: number; count: n
       }
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, (held.engine as unknown as { _currentFramebuffer: WebGLFramebuffer | null })._currentFramebuffer ?? null);
       gl.deleteFramebuffer(framebuffer);
-      return { complete, second, mipNearest: lease.resource.samplingMode === Texture.NEAREST_NEAREST_MIPNEAREST };
+      // Between frames a texture samples as without the mode: its levels are read in the picture's own passes.
+      return { complete, second, levels: internal.useMipMaps, plainBetweenFrames: lease.resource.samplingMode === Texture.NEAREST_SAMPLINGMODE };
     });
     setPixelArtTextures(held.engine, held.scene, false);
     for (const lease of leases) lease.release();
@@ -861,6 +900,147 @@ export async function runPixelArtRefused() {
     held.look("final", { samples: 2, height: 45, pixelArt: { outlinesEnabled: false } });
     const fits = await seen(45);
     return { drawn, plain, refused, fits, reservedWithout: before.reservedBytes, glError: (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl.getError() };
+  } finally {
+    await held.dispose();
+  }
+}
+
+/** How two read-backs of one target differ: the values that do, and the largest step between them. */
+function readbackDifference(a: ArrayLike<number>, b: ArrayLike<number>) {
+  let values = 0, largest = 0;
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const by = Math.abs((a[index] ?? Number.NaN) - (b[index] ?? Number.NaN));
+    if (by !== 0) { values++; largest = Number.isNaN(by) ? Number.POSITIVE_INFINITY : Math.max(largest, by); }
+  }
+  return { values, largest };
+}
+
+/**
+ * What a Scene's other views show while its world draws as Pixel Art, held against the same Scene without the mode:
+ * a Fast and a High Quality Render Target Capture that look along the ground at a grazing angle, and a Mirror's own
+ * target. In their view: textures through a Node Material's texture block (the ground), through a Babylon material's
+ * own texture (the `native` strip), a texture sampled without filtering (the `patch` strip, which reads mip levels in
+ * the picture) and a sphere with levels of detail. The picture is 90 rows of 4 samples on a 640 x 360 output, so its
+ * samples are the plain view's size and a Mirror, which is sized and chooses levels of detail for the view that shows
+ * it, has the same target either way; with 2 samples a side the Mirror's target is the smaller one a plain view of
+ * that size has (`mirrorAtTwoSamples`). Each difference counts the values that differ between the two read-backs
+ * (`values`) of those read (`read`).
+ */
+export async function runPixelArtOtherViews() {
+  const width = 640, height = 360, rows = 90;
+  const held = await stage(width, height, "linear", { otherViews: true });
+  const captures = new RenderTargetCaptures(held.scene);
+  try {
+    const gl = (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl;
+    const qualities = ["fast", "highQuality"] as const;
+    captures.setAssets(
+      new Map(qualities.map((quality) => [quality, { mode: "SceneColor" as const, width: 256, height: 256 }])),
+      new Map(qualities.map((quality) => [`${quality}Texture`, { renderTargetGuid: quality }])),
+    );
+    // Low over the ground, looking along it and down a little: the strips and the sphere run to its horizon.
+    const lens = new Mesh("Lens", held.scene);
+    lens.position.set(150, 140, -300);
+    lens.rotationQuaternion = Quaternion.FromEulerAngles(0.3, 0, 0);
+    for (const [index, quality] of qualities.entries()) {
+      captures.configure(quality, {
+        ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: quality, quality, enabled: true, fieldOfView: 60, nearClip: 10, farClip: 60_000,
+      }, () => lens);
+      // A screen in the main view shows each capture, so it is drawn every frame; the lens looks under them.
+      const screen = MeshBuilder.CreatePlane(`${quality} screen`, { size: 200 }, held.scene);
+      screen.position.set(index ? -450 : -700, 900, 1500);
+      setUnlitMaterial(screen, { textured: true, backFaceCulling: true, fog: false, role: "world" },
+        { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false });
+    }
+    // Beside the lens's view, facing the camera: it reflects the ground and the strips behind and beside the camera.
+    const glass = createMirrorSurfaceMesh(held.scene, "glass", parseMirrorProperties({ width: 500, height: 300 }));
+    glass.position.set(-250, 170, 250);
+    const dense = held.scene.getMeshByName("dense")!;
+    const read = async (look: PixelArtProofLook, samples: number) => {
+      held.look(look, { samples, height: rows });
+      const deadline = performance.now() + 60_000;
+      for (let settled = 0; settled < 8;) {
+        redrawMirrorReflections();
+        await held.draw();
+        settled = captures.diagnostics().every((entry) => entry.published) && (mirrorDiagnostics(held.scene)?.draws ?? 0) > 1 ? settled + 1 : 0;
+        if (performance.now() > deadline) throw new Error(`The other views did not settle: ${JSON.stringify({ captures: captures.diagnostics(), mirrors: mirrorDiagnostics(held.scene) })}`);
+      }
+      const mirror = held.scene.textures.find((texture) => texture.name === "mirror:glass");
+      if (!mirror) throw new Error("The Mirror has no target");
+      const pixels = async (texture: { readPixels(): Promise<ArrayBufferView> | null }) => Array.from((await texture.readPixels()) as unknown as ArrayLike<number>);
+      const world = await held.frame();
+      return {
+        captures: await Promise.all(qualities.map((quality) => pixels(captures.acquireTexture(`${quality}Texture`)!.resource))),
+        mirror: await pixels(mirror), mirrorSize: mirror.getSize(), world,
+        tasks: held.graph.taskNames().filter((name) => /pixel art/i.test(name)), level: peekAutoLodLevel(dense, held.camera),
+      };
+    };
+    const off = await read("off", 4);
+    const on = await read("final", 4);
+    const two = await read("final", 2);
+    // What a capture shows of the strip that reads mip levels in the picture, and of the far ground: not one color.
+    const distinct = new Set<number>();
+    for (let at = 0; at < off.captures[1]!.length; at += 4) distinct.add(off.captures[1]![at]! * 65536 + off.captures[1]![at + 1]! * 256 + off.captures[1]![at + 2]!);
+    return {
+      tasks: { off: off.tasks, on: on.tasks },
+      captures: qualities.map((quality, index) => ({ quality, read: off.captures[index]!.length, colors: index ? distinct.size : undefined, ...readbackDifference(off.captures[index]!, on.captures[index]!) })),
+      capturesAtTwoSamples: qualities.map((quality, index) => ({ quality, ...readbackDifference(off.captures[index]!, two.captures[index]!) })),
+      mirror: { size: off.mirrorSize, sizeOn: on.mirrorSize, read: off.mirror.length, ...readbackDifference(off.mirror, on.mirror) },
+      mirrorAtTwoSamples: { size: two.mirrorSize },
+      world: readbackDifference(off.world, on.world),
+      levels: { off: off.level, on: on.level, two: two.level },
+      glError: gl.getError(),
+    };
+  } finally {
+    captures.dispose();
+    await held.dispose();
+  }
+}
+
+/**
+ * Shadows in the picture's cut-off column and row. On an output its game pixel does not divide (641 x 361 at 8), a
+ * slab over the whole view shades the ground, which is one flat color. A game pixel of the last column or row is
+ * chosen from samples that lie past the output's edge, where a shadow map fitted to the output's own projection may
+ * not reach. Returns the mean brightness (0 to 255) of the output's last column and last row over the ground, of the
+ * game pixels just inside them, and of the same places without the slab, with the mode and without it.
+ */
+export async function runPixelArtEdgeShadow(request: { orthographic?: boolean } = {}) {
+  const width = 641, height = 361, rows = 48;
+  const held = await stage(width, height, "nearest", { shadows: true });
+  try {
+    if (request.orthographic) held.orthographic();
+    const ground = held.scene.getMeshByName("ground")!;
+    for (const mesh of held.scene.meshes) mesh.setEnabled(mesh === ground);
+    ground.material = held.outlined.at(-1)!.material;
+    const slab = MeshBuilder.CreateBox("slab", { width: 12_000, height: 20, depth: 12_000 }, held.scene);
+    slab.position.set(0, 900, 1000);
+    slab.material = held.outlined.at(-1)!.material;
+    const brightness = (backbuffer: Uint8Array, x0: number, y0: number, x1: number, y1: number) => {
+      let sum = 0, count = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const at = ((height - 1 - y) * width + x) * 4;
+        sum += (backbuffer[at]! + backbuffer[at + 1]! + backbuffer[at + 2]!) / 3;
+        count++;
+      }
+      return sum / count;
+    };
+    const seen = async (look: PixelArtProofLook, shaded: boolean) => {
+      slab.setEnabled(shaded);
+      held.look(look, { samples: 4, height: rows });
+      for (let frame = 0; frame < 8; frame++) await held.frame();
+      const backbuffer = await held.frame();
+      return {
+        // The output's last column and last row, where they show the ground (its lower half), and the two game pixels
+        // before each.
+        lastColumn: brightness(backbuffer, 640, 240, 640, 340), beforeColumn: brightness(backbuffer, 624, 240, 639, 340),
+        lastRow: brightness(backbuffer, 100, 360, 540, 360), beforeRow: brightness(backbuffer, 100, 344, 540, 359),
+      };
+    };
+    return {
+      ...request,
+      picture: { shaded: await seen("final", true), lit: await seen("final", false) },
+      plain: { shaded: await seen("off", true), lit: await seen("off", false) },
+      glError: (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl.getError(),
+    };
   } finally {
     await held.dispose();
   }

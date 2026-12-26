@@ -187,7 +187,7 @@ test("textures take the mip levels they lack a ration a frame, whole and without
     expect(result.frames).toBe(Math.ceil(result.count / first) - 1);
     for (const check of result.checks) {
       // Every level below the first is there, the texture samples through them, and they hold its colors.
-      expect(check).toMatchObject({ complete: result.levels, mipNearest: true });
+      expect(check).toMatchObject({ complete: result.levels, levels: true, plainBetweenFrames: true });
       expect(check.second[0]).toBeGreaterThan(100);
       expect(check.second[3]).toBeGreaterThan(0);
     }
@@ -222,6 +222,51 @@ test("a view without render memory for the picture draws on without it, says so,
   // A picture that fits draws again, and nothing is reported left out.
   expect(result.fits).toMatchObject({ leftOut: [], mixed: 0, steady: true });
   expect(result.fits.tasks).toEqual(["Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Present"]);
+});
+
+test("a Scene's captures and Mirror show what they show without Pixel Art: the same textures, levels of detail and pixels", async ({ page }, testInfo) => {
+  test.setTimeout(300_000);
+  const errors = await open(page);
+  const result = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtOtherViews());
+  await testInfo.attach("pixel-art-other-views", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
+  expect(errors).toEqual([]);
+  expect(result.glError).toBe(0);
+  expect(result.tasks.off).toEqual([]);
+  expect(result.tasks.on).toEqual(["Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Present"]);
+  // The world itself is another picture.
+  expect(result.world.values).toBeGreaterThan(10_000);
+  // Each capture is its own camera: not one value of its target differs, whatever the picture's samples. It shows the
+  // ground through a Node Material's texture block, a Babylon material's own texture, a texture that reads mip levels
+  // in the picture's passes alone, and a sphere with levels of detail, to its horizon.
+  for (const capture of [...result.captures, ...result.capturesAtTwoSamples]) expect(capture).toMatchObject({ values: 0, largest: 0 });
+  expect(result.captures[1]!.read).toBe(256 * 256 * 4);
+  expect(result.captures[1]!.colors).toBeGreaterThan(50);
+  // A Mirror is drawn for the view that shows it: at the view's size and its camera's levels of detail. With samples
+  // the size of the plain view it is the same target, value for value; with fewer it is the smaller one such a view has.
+  expect(result.mirror.sizeOn).toEqual(result.mirror.size);
+  expect(result.mirror).toMatchObject({ values: 0, largest: 0 });
+  expect(result.mirror.read).toBeGreaterThan(10_000);
+  expect(result.mirrorAtTwoSamples.size.width).toBeLessThan(result.mirror.size.width);
+});
+
+test("shadows reach the picture's cut-off column and row", async ({ page }, testInfo) => {
+  test.setTimeout(300_000);
+  const errors = await open(page);
+  for (const orthographic of [false, true]) {
+    const result = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtEdgeShadow(request), { orthographic });
+    await testInfo.attach(`pixel-art-edge-shadow${orthographic ? "-orthographic" : ""}`, { body: JSON.stringify(result, null, 2), contentType: "application/json" });
+    expect(result.glError).toBe(0);
+    for (const view of [result.picture, result.plain]) {
+      // The slab's shadow is there: the ground under it is clearly darker than without it.
+      expect(view.shaded.beforeColumn).toBeLessThan(view.lit.beforeColumn * 0.8);
+      expect(view.shaded.beforeRow).toBeLessThan(view.lit.beforeRow * 0.8);
+      // And the last column and row, whose game pixels are chosen from samples past the output's edge, are as dark as
+      // the pixels before them: a shadow map that ended at the output's own frustum would leave them lit.
+      expect(Math.abs(view.shaded.lastColumn - view.shaded.beforeColumn)).toBeLessThan(6);
+      expect(Math.abs(view.shaded.lastRow - view.shaded.beforeRow)).toBeLessThan(6);
+    }
+  }
+  expect(errors).toEqual([]);
 });
 
 test("cut-out textures keep their shapes from a distance", async ({ page }, testInfo) => {
