@@ -735,6 +735,9 @@ export async function runPixelArtTextureLevels(request: { size: number; count: n
   const held = await stage(320, 180, "nearest");
   try {
     const gl = (held.engine as unknown as { _gl: WebGL2RenderingContext })._gl;
+    // The scene's own textures take their levels first, and keep them: what is counted below is the new textures'.
+    held.look("final");
+    for (let frame = 0; frame < 3; frame++) await held.draw();
     held.look("off");
     for (let frame = 0; frame < 3; frame++) await held.draw();
     const cache = resourceCacheForEngine(held.engine);
