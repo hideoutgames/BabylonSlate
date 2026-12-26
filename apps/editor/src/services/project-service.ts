@@ -146,6 +146,7 @@ import { isPluginDocumentReadOnly, pluginRootId } from "../lib/plugin-ui";
 import { requestProjectThumbnails } from "../lib/model-thumbnail-queue";
 import {
   normalizeProjectFolderName,
+  offersPixelArtRendering,
   type BuiltInStarterKind,
   type CreateProjectOptions,
   type StepProgress,
@@ -1707,6 +1708,7 @@ export class ProjectService {
       renderHeight?: number;
       blackBars?: boolean;
       pixelArt?: boolean;
+      pixelArtRendering?: boolean;
       nativeResolutionSceneLayers?: boolean;
       appearance?: ProjectAppearance;
     },
@@ -1726,6 +1728,8 @@ export class ProjectService {
       kind: kind === "2d" ? "2d" : "empty",
       render,
       pixelArt: renderOptions?.pixelArt === true,
+      // Only the starters the dialog offers it for: Basic 2D and Feature Test are created without it.
+      pixelArtRendering: renderOptions?.pixelArtRendering === true && offersPixelArtRendering(kind),
     });
     // A built-in starter's Default Font is a built-in Font, which every project mounts and nothing copies.
     document.settings.fonts = { ...document.settings.fonts, defaultFontGuid: newProjectDefaultFontGuid(renderOptions?.pixelArt === true) };

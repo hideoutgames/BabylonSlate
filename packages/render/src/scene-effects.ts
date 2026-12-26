@@ -10,6 +10,7 @@ import type {
   RenderMode,
   ScreenShadowsQuality,
 } from "@haptic/core";
+import type { PixelArtResolveMode } from "./pixel-art-shaders";
 
 /** Display Color stage inputs. The vignette also runs in Display Space and
  * CEL, where exposure, contrast and tone mapping stay at identity. */
@@ -50,6 +51,17 @@ export interface SceneEffectsInputs {
   screenShadows?: ScreenShadowsQuality;
   /** The quality tier's Anti-Aliasing is FXAA (a world view's): the only source of the FXAA pass. */
   fxaa?: boolean;
+  /** The view draws its world as Pixel Art (`scenePixelArt`): what of it the chain is built from. */
+  pixelArt?: SceneEffectsPixelArtPlan;
+}
+
+/** Pixel Art as the chain builds it. Colors, widths and fades are read each frame and are not part of it. */
+export interface SceneEffectsPixelArtPlan {
+  /** Game pixels down the picture, as asked for (`pixelArtGrid` makes the grid for an output). */
+  height: number;
+  /** Samples a side of a game pixel the device asks for. */
+  samples: number;
+  resolve: PixelArtResolveMode;
 }
 
 /** Composed effect chain: authored stack output → ambient occlusion →
@@ -72,6 +84,11 @@ export interface SceneEffectsPlan {
    * pass, so it alone makes the plan, and adds the pass when no other effect would.
    */
   screenShadows: Exclude<ScreenShadowsQuality, "off"> | null;
+  /**
+   * Pixel Art: the chain draws at the picture's sample size and ends in the resolve to game pixels, the picture's
+   * outlines and its enlargement onto the output, with no FXAA or FSR. It alone makes the plan. Absent or null without.
+   */
+  pixelArt?: SceneEffectsPixelArtPlan | null;
 }
 
 /** Whether the project and the quality tier have Real-Time Reflections on, whatever the Scene's Materials. */
@@ -107,7 +124,10 @@ export function planSceneEffects(
   enabled = true,
   inputs: SceneEffectsInputs = {},
 ): SceneEffectsPlan | null {
-  if (!enabled) return null;
+  const pixelArt = inputs.pixelArt ?? null;
+  // Pixel Art is how the view draws, not an effect the session's toggle turns off: its stages stay, alone.
+  if (!enabled) return pixelArt ? { sceneLinear: false, bloom: null, imageProcessing: null, fxaa: false, ambientOcclusion: null, reflections: null,
+    volumetricLighting: null, upscale: null, screenShadows: null, pixelArt } : null;
   const fogVolumesPresent = inputs.fogVolumesPresent === true;
   const sceneLinear =
     mode === "pbr" && effects.colorPipeline.mode === "sceneLinear";
@@ -119,7 +139,8 @@ export function planSceneEffects(
   // the only pass which can apply the vignette or LUT on either pipeline.
   const imageProcessing =
     sceneLinear || vignette || colorGrading ? { sceneLinear, vignette, colorGrading } : null;
-  const fxaa = inputs.fxaa === true;
+  // Pixel Art's pixels are hard: no FXAA, whatever the tier draws.
+  const fxaa = inputs.fxaa === true && !pixelArt;
   const allowed = inputs.allowed;
   const occlusion = mode === "pbr" && effects.ambientOcclusion.enabled && allowed?.ambientOcclusion !== false
     ? effects.ambientOcclusion : null;
@@ -131,13 +152,15 @@ export function planSceneEffects(
     ? effects.volumetricLighting
     : fogVolumesPresent ? { ...effects.volumetricLighting, enabled: true, density: 0 } : null;
   const volumetricLighting = volume && inputs.detail?.volumetricDetail === "reduced" ? reducedVolumetrics(volume) : volume;
-  const upscale = effects.upscaling.enabled && effects.upscaling.renderScale < 1 ? effects.upscaling : null;
+  // The picture's size is Pixel Art's own, and its pixels are enlarged whole.
+  const upscale = !pixelArt && effects.upscaling.enabled && effects.upscaling.renderScale < 1 ? effects.upscaling : null;
   // sceneLinear always yields imageProcessing, so it needs no separate term.
   const screenShadows = mode === "pbr" && inputs.screenShadows && inputs.screenShadows !== "off" ? inputs.screenShadows : null;
   if (!bloom && !imageProcessing && !fxaa && !ambientOcclusion && !reflections && !volumetricLighting && !upscale &&
-    !screenShadows)
+    !screenShadows && !pixelArt)
     return null;
-  return { sceneLinear, bloom, imageProcessing, fxaa, ambientOcclusion, reflections, volumetricLighting, upscale, screenShadows };
+  return { sceneLinear, bloom, imageProcessing, fxaa, ambientOcclusion, reflections, volumetricLighting, upscale, screenShadows,
+    ...(pixelArt ? { pixelArt } : {}) };
 }
 
 /**
@@ -173,6 +196,8 @@ export function planWithoutScreenEffects(plan: SceneEffectsPlan | null): SceneEf
     bloom: null,
     imageProcessing: plan.sceneLinear ? { sceneLinear: true, vignette: null, colorGrading: null } : null,
   };
+  // Nor Pixel Art: the showing view draws its own picture.
+  delete next.pixelArt;
   return next.imageProcessing || next.fxaa || next.ambientOcclusion || next.reflections || next.volumetricLighting ||
     next.upscale || next.screenShadows ? next : null;
 }
@@ -202,7 +227,7 @@ export function withoutIdleStages(plan: SceneEffectsPlan, view: { authoredInput:
   const reflections = plan.reflections && plan.reflections.strength === 0 && plan.sceneLinear && !view.authoredInput &&
     (plan.ambientOcclusion || plan.screenShadows || !plan.volumetricLighting) ? null : plan.reflections;
   const others = plan.imageProcessing || plan.fxaa || plan.ambientOcclusion || reflections || plan.volumetricLighting ||
-    plan.upscale || plan.screenShadows;
+    plan.upscale || plan.screenShadows || plan.pixelArt;
   const bloom = plan.bloom && plan.bloom.weight === 0 && others ? null : plan.bloom;
   return bloom === plan.bloom && reflections === plan.reflections ? plan : { ...plan, bloom, reflections };
 }
@@ -283,7 +308,10 @@ export function sceneEffectsKey(
   enabled: boolean,
   inputs: SceneEffectsInputs = {},
 ): string {
-  if (!enabled) return "off";
+  // The chain is built for a height asked for, a sample count and one way of choosing.
+  const art = inputs.pixelArt;
+  const pixelArt = art ? `:pixelArt${art.height}x${art.samples}${art.resolve === "final" ? "" : `:${art.resolve}`}` : "";
+  if (!enabled) return `off${pixelArt}`;
   const lut = effects.colorGrading.enabled ? inputs.colorGradingTexture?.uniqueId : undefined;
   const allowed = inputs.allowed;
   const skipped = allowed
@@ -295,5 +323,5 @@ export function sceneEffectsKey(
   const unreflective = inputs.reflectiveMaterials === false && wantsReflections(effects, allowed) ? ":unreflective" : "";
   // The reduced details compile other programs and targets.
   const detail = `${inputs.detail?.ambientOcclusionDetail === "reduced" ? ":aoReduced" : ""}${inputs.detail?.volumetricDetail === "reduced" ? ":volReduced" : ""}`;
-  return `${mode}${JSON.stringify(effects)}${fxaa}${detail}${inputs.fogVolumesPresent ? ":fogVolumes" : ""}${lut === undefined ? "" : `:lut${lut}`}${skipped}${screen}${unreflective}`;
+  return `${mode}${JSON.stringify(effects)}${fxaa}${detail}${inputs.fogVolumesPresent ? ":fogVolumes" : ""}${lut === undefined ? "" : `:lut${lut}`}${skipped}${screen}${unreflective}${pixelArt}`;
 }

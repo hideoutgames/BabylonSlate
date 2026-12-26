@@ -67,6 +67,33 @@ for (const world of WORLDS) for (const samples of [2, 4] as const) {
   });
 }
 
+// The same worlds drawn as Pixel Art, which reads its samples' color, depth and outline masks after the world's passes
+// (water, decals, Mirrors, captures and effects among them) and keeps a picture between frames.
+for (const world of WORLDS) {
+  test(`a Pixel Art world reads nothing the engine discards and comes back after a lost context: ${world}`, async ({ page }) => {
+    test.setTimeout(300_000);
+    const errors = await open(page);
+    const result = await page.evaluate((options) => (window as unknown as Proofs).__gpuTargetsProof(options), { world, samples: 4 as const, pixelArt: true });
+    for (const pose of result.poses) {
+      const name = `pixel-art-${world}-${pose.name.replaceAll(/\W+/g, "-")}`;
+      keep(`${name}-before`, pose.reference);
+      keep(`${name}-after`, pose.image);
+    }
+    // The proof's outlined ball draws its line in game pixels.
+    expect(result.tasks.filter((name) => /pixel art/i.test(name)))
+      .toEqual(["Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Outlines", "Scene Effects Pixel Art Present"]);
+    expect(result.poses.length).toBe(8);
+    for (const pose of result.poses) {
+      // A picture of the world, not one color: its game pixels hold the scene's colors.
+      expect(pose.colours, pose.name).toBeGreaterThan(200);
+      expect({ pose: pose.name, ...pose.repeat }).toEqual({ pose: pose.name, pixels: 0, largest: 0, mean: 0 });
+      expect({ pose: pose.name, ...pose.difference }).toEqual({ pose: pose.name, pixels: 0, largest: 0, mean: 0 });
+    }
+    expect(result.glErrors).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
 for (const light of ["usual", "strong"] as const) {
   test(`bloom through packed float targets keeps the half-float picture: ${light} lights`, async ({ page }) => {
     test.setTimeout(180_000);

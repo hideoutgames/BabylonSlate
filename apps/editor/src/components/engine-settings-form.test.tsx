@@ -392,6 +392,14 @@ describe("EngineSettingsForm viewport", () => {
     };
     const low = { ...defaultEngineSettings(), scalability: applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low")) };
 
+    it("say that Resolution Scale only limits Pixel Art Samples while the project draws Pixel Art", () => {
+      const plain = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={vi.fn()} categoryId="viewport" />);
+      expect(plain.queryByTestId("setting-editor-resolution-scale-pixel-art")).toBeNull();
+      plain.unmount();
+      const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={vi.fn()} categoryId="viewport" projectPixelArt />);
+      expect(view.getByTestId("setting-editor-resolution-scale-pixel-art").textContent).toContain("Resolution Scale only limits Pixel Art Samples");
+    });
+
     it("show what the editor's views draw with, follow Scalability one by one, and have no switch over them", () => {
       const view = render(<EngineSettingsForm settings={low} onChange={() => {}} categoryId="viewport" />);
       const rows = labels.map((label) => row(view, label));

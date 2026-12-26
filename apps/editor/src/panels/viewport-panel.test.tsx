@@ -44,6 +44,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
       setDrawMeshCollision: vi.fn(),
       setShowOutlines: vi.fn(),
       setOcclusionCulling: vi.fn(),
+      setPixelArtShown: vi.fn(),
       setPreviewGameCamera: vi.fn(),
       setGridSettings: vi.fn(),
       setOverlayCanvas: vi.fn(),
@@ -234,13 +235,14 @@ vi.mock("../context/scene-editing-context", async (importOriginal) => ({
     viewportShadingMode: "pbr",
     collisionsVisible: false,
     outlinesVisible: true,
+    pixelArtVisible: true,
   }),
 }));
 
 vi.mock("../components/viewport-toolbar", () => ({
-  ViewportToolbar: ({ onDrop, dropDisabled }: { onDrop?: () => void; dropDisabled?: boolean }) => (
+  ViewportToolbar: ({ onDrop, dropDisabled, showPixelArt }: { onDrop?: () => void; dropDisabled?: boolean; showPixelArt?: boolean }) => (
     <>
-      <button type="button" onClick={onDrop} disabled={dropDisabled}>Drop</button>
+      <button type="button" onClick={onDrop} disabled={dropDisabled} data-show-pixel-art={showPixelArt ? "true" : "false"}>Drop</button>
       <input aria-label="Toolbar Field" />
     </>
   ),
@@ -1208,6 +1210,16 @@ describe("ViewportPanel engine", () => {
       false,
     );
     expect(createEngineMock.mock.results[0]?.value.editor.setShowOutlines).toHaveBeenCalledWith(true);
+  });
+
+  it("offers Show Pixel Art in a Scene's own viewport and not in a Scene Layer's tab, which never draws the mode", async () => {
+    documents.openDocuments = [{ id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" }, content: createDefaultScene() }];
+    const view = renderViewport();
+    expect(screen.getByRole("button", { name: "Drop" }).getAttribute("data-show-pixel-art")).toBe("true");
+    view.unmount();
+    documents.openDocuments = [{ id: "scene:S", ref: { kind: "scene-layer", path: "assets/HUD.overlay.hasset", label: "HUD" }, content: null }];
+    renderViewport();
+    expect(screen.getByRole("button", { name: "Drop" }).getAttribute("data-show-pixel-art")).toBe("false");
   });
 
   it("requests the overlay transform box for SceneLayer documents", async () => {

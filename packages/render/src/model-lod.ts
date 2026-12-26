@@ -15,7 +15,7 @@ import type { MeshoptSimplifier as Simplifier } from "meshoptimizer/simplifier";
 import { simplifyLevels, type LodLevelIndices, type LodSimplifyInput } from "./model-lod-simplify";
 import type { ModelLodWorkerReply, ModelLodWorkerRequest } from "./model-lod.worker";
 import { isPoolMember } from "./instance-pool";
-import { sceneRenderingSettings } from "./render-settings";
+import { sceneLodDistanceScale, sceneRenderingSettings } from "./render-settings";
 import { sharedVertexBuffer } from "./shared-vertex-buffer";
 import { NodeTable } from "./node-table";
 import { worldBounds } from "./world-bounds";
@@ -488,7 +488,7 @@ function selectLevel(binding: LodBinding, camera: Camera, commit: boolean, subje
     if (commit) current.delete(camera);
     return 0;
   }
-  const scale = settings.lodDistanceScale;
+  const scale = sceneLodDistanceScale(scene, camera);
   // The bounds of a mesh that moved are read without bringing its whole bounding info up to date.
   const bounds = worldBounds(subject);
   let screen: number;
@@ -521,7 +521,8 @@ export function autoLodView(camera: Camera): AutoLodView {
   const { x, y, z } = camera.globalPosition;
   const settings = sceneRenderingSettings(camera.getScene());
   // Negative while `gpudebug sharedlevels` is off: another view to every member's kept level.
-  const scale = !settings.autoLod ? 0 : settings.comparisons.has("sharedlevels") ? -settings.lodDistanceScale : settings.lodDistanceScale;
+  const distance = sceneLodDistanceScale(camera.getScene(), camera);
+  const scale = !settings.autoLod ? 0 : settings.comparisons.has("sharedlevels") ? -distance : distance;
   const lens = autoLodLens(camera);
   if (view.x !== x || view.y !== y || view.z !== z || view.lens !== lens || view.scale !== scale) {
     view.x = x; view.y = y; view.z = z; view.lens = lens; view.scale = scale;

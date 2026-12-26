@@ -146,6 +146,7 @@ What the project decides and what the device decides:
 | **Anti-Aliasing Method**: MSAA, FXAA or Off | **Anti-Aliasing Quality**: Low, Medium or High (see [Anti-aliasing](../graphics/post-processing.md#anti-aliasing)) |
 | **Shadow Filter**, **Contact Hardening Size**, **Automatic Shadow Bias**, **Shadow Depth Bias**, **Shadow Normal Bias** and **Shadow Distance Fade** | Every other shadow setting: distance, map sizes, cascades, **Shadow Filter Quality**, Screen-Space and Reflection Shadows, local shadow budget |
 | **Occlusion Culling** | Auto LOD, LOD Distance Scale and Mirror Reflections |
+| **Pixel Art**: whether the world draws as pixel art, its **Picture Height** and outlines (see [Pixel art](../graphics/pixel-art.md)) | **Pixel Art Samples**: 2, 3 or 4 samples a side for each game pixel |
 
 ## Project Settings pages
 
@@ -159,7 +160,7 @@ What the project decides and what the device decides:
 | Gameplay | Save Games | Default save definition, slot and profile; preview saves |
 | Gameplay | Physics | **Simulation**: **Physics Rate** (30 to 240 Hz, default 60) and **Max Physics Steps per Frame** (1 to 8, default 4; see [Physics steps and frames](../physics/index.md#physics-steps-and-frames)); collision layers and presets |
 | Gameplay | Focus Navigation | Keyboard and gamepad focus for Scene Layers |
-| Graphics & Audio | Rendering | Render mode, **Anti-Aliasing Method** and **Occlusion Culling**, the project's shadow settings, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Display Refresh Rate** by default, or a cap in **Frames per Second**; see [Frame cap](../graphics/index.md#frame-cap)). Scalability and the device's shadow settings are in [Engine Settings](#scalability). |
+| Graphics & Audio | Rendering | Render mode, [Pixel Art](../graphics/pixel-art.md), **Anti-Aliasing Method** and **Occlusion Culling**, the project's shadow settings, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Display Refresh Rate** by default, or a cap in **Frames per Second**; see [Frame cap](../graphics/index.md#frame-cap)). Scalability and the device's shadow settings are in [Engine Settings](#scalability). |
 | Graphics & Audio | Textures | Retry failed texture compression |
 | Graphics & Audio | Fonts | Default font and fallbacks |
 | Graphics & Audio | Audio | Audio Mixer, occlusion and reverb |

@@ -34,6 +34,8 @@ const harness = vi.hoisted(() => ({
   setCollisionsVisible: vi.fn(),
   outlinesVisible: true,
   setOutlinesVisible: vi.fn(),
+  pixelArtVisible: true,
+  setPixelArtVisible: vi.fn(),
   dragSelectActive: false,
   setDragSelectActive: vi.fn(),
   viewportMode: "3d" as "2d" | "3d",
@@ -94,6 +96,8 @@ vi.mock("../context/scene-editing-context", () => ({
     setCollisionsVisible: harness.setCollisionsVisible,
     outlinesVisible: harness.outlinesVisible,
     setOutlinesVisible: harness.setOutlinesVisible,
+    pixelArtVisible: harness.pixelArtVisible,
+    setPixelArtVisible: harness.setPixelArtVisible,
     dragSelectActive: harness.dragSelectActive,
     setDragSelectActive: harness.setDragSelectActive,
     viewportMode: harness.viewportMode,
@@ -134,6 +138,7 @@ beforeEach(() => {
   harness.navmeshVisible = false;
   harness.collisionsVisible = false;
   harness.outlinesVisible = true;
+  harness.pixelArtVisible = true;
   harness.dragSelectActive = false;
   harness.viewportMode = "3d";
   harness.previewGameCamera = false;
@@ -172,6 +177,7 @@ function renderToolbar(
     showDragSelect?: boolean;
     showViewportModeToggle?: boolean;
     showGizmoTools?: boolean;
+    showPixelArt?: boolean;
     onDrop?: () => void;
     dropDisabled?: boolean;
     onResetCamera?: () => void;
@@ -766,6 +772,28 @@ describe("ViewportToolbar", () => {
     fireEvent.keyDown(document.body, { key: "o", code: "KeyO", altKey: true });
     expect(harness.setOutlinesVisible).toHaveBeenLastCalledWith(false);
     expect(harness.setOutlinesVisible).toHaveBeenCalledTimes(2);
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("offers Show Pixel Art only in a Scene's own viewport whose Scene or project draws Pixel Art, and switches it for the view alone", () => {
+    const view = renderToolbar({ showPixelArt: true });
+    fireEvent.click(screen.getByTestId("viewport-view"));
+    expect(screen.queryByTestId("viewport-show-pixel-art-toggle")).toBeNull();
+    view.unmount();
+    harness.scene = { ...createDefaultScene(), settings: { ...createDefaultScene().settings, pixelArt: { enabled: true } } };
+    // A Prefab's or a Timeline Clip's preview, as a Scene Layer's tab: the mode is never drawn there.
+    const preview = renderToolbar({ testIdPrefix: "prefab-" });
+    fireEvent.click(screen.getByTestId("prefab-viewport-view"));
+    expect(screen.queryByTestId("prefab-viewport-show-pixel-art-toggle")).toBeNull();
+    preview.unmount();
+    renderToolbar({ showPixelArt: true });
+    fireEvent.click(screen.getByTestId("viewport-view"));
+    const toggle = screen.getByTestId("viewport-show-pixel-art-toggle");
+    expect(toggle.textContent).toContain("Show Pixel Art");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(harness.setPixelArtVisible).toHaveBeenLastCalledWith(false);
+    // The view's own switch: the Scene's settings are untouched.
     expect(harness.applySceneChange).not.toHaveBeenCalled();
   });
 

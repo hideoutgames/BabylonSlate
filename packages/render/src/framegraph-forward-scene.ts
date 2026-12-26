@@ -17,18 +17,22 @@ import { ScenePostProcessOwner } from "./scene-post-process-owner";
 import { SceneEffectsGraph } from "./scene-effects-graph";
 import { FrameGraphFsr1UpscaleTask } from "./fsr1-tasks";
 import { displayEncodingEffects, planWithoutScreenEffects, upscaledRenderSize, withoutIdleStages, type SceneEffectsPlan } from "./scene-effects";
-import { scaledOutputSize, sceneOutputScale } from "./scene-output-scale";
+import { scaledOutputSize, sceneOutputScale, setSceneWorldRenderSize } from "./scene-output-scale";
+import { pixelArtGrid, type PixelArtGrid } from "@haptic/core";
+import { beginProjectionOverscan, endProjectionOverscan, projectionOverscan, type ProjectionOverscan } from "./pixel-art-overscan";
 import { SceneOutputCopyTask } from "./scene-output-copy";
 import { liveSceneEffectsKey } from "./spatial-effects";
 import type { SpatialEffectsGraph } from "./spatial-effects-graph";
 import { anyReflectsNow, couldReflect, mayReflectNow } from "./reflective-materials";
-import type { SharedOutlineView } from "./shared-outline";
+import type { SharedOutlineGroup, SharedOutlineView } from "./shared-outline";
 import { writesSceneDepth } from "./shared-outline-occluders";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
-import { gpuDebugOff, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision } from "./render-settings";
+import {
+  gpuDebugOff, sceneDrawsAsLayer, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtDrawing, setScenePixelArtGrid,
+} from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
 import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
@@ -90,6 +94,7 @@ import {
 } from "./managed-render-resources";
 import { managedRenderTextureResource, renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
+import { sceneSamplesMaterialTextures, setPixelArtTextureFilter } from "./nearest-textures";
 import { enterDrawPass, leaveDrawPass, observeTaskDrawPass, type DrawPass } from "./draw-passes";
 import { worldDebugOff } from "./world-debug";
 import { timeParticleAnimation } from "./particle-animation-pass";
@@ -107,6 +112,13 @@ const NO_MESHES: ReadonlySet<AbstractMesh> = new Set();
 
 /** The FrameGraph is the only scene renderer; a frame it cannot draw is skipped. */
 /** `drewOutput`: the graph ran this frame, so its output (the backbuffer, for a view that draws into it) was written. */
+/** The outline groups Pixel Art draws in game pixels, and the one an editor's selection keeps at the output's size. */
+const GAME_OUTLINE_GROUPS: readonly SharedOutlineGroup[] = ["strict", "through"];
+const SELECTION_OUTLINE_GROUPS: readonly SharedOutlineGroup[] = ["selection"];
+function drawsGameOutlines(view: SharedOutlineView): boolean {
+  return GAME_OUTLINE_GROUPS.some((group) => view.groupActive(group));
+}
+
 export type ForwardSceneGraphResult = { path: "frameGraph"; drewOutput?: true };
 type ForwardSceneFrameGraphOptions = {
   /**
@@ -581,6 +593,16 @@ export class ForwardSceneFrameGraph {
   private preparedHeight = 0;
   /** The output scale (`sceneOutputScale`) the graph was built for. */
   private preparedScale = 1;
+  /**
+   * Pixel Art as the prepared graph draws it: the grid its output takes, and how far the picture reaches past the
+   * output, for the camera's projection to cover while the world's passes draw (null where it does not).
+   */
+  private pixelArt: { grid: PixelArtGrid; overscan: ProjectionOverscan | null; gameOutlines: boolean } | undefined;
+  /**
+   * An editor view's selection outline while its world draws as Pixel Art: masks at the output's size, composed onto the
+   * enlarged picture, so the selection stays as sharp as the gizmos. The picture's own lines are `outlineTask`'s.
+   */
+  private selectionOutlineTask: FrameGraphSharedOutlineTask | undefined;
   private outputColor: InternalTexture | null = null;
   private outputDepth: InternalTexture | null = null;
   private pending: Promise<ForwardSceneGraphResult> | undefined;
@@ -910,7 +932,7 @@ export class ForwardSceneFrameGraph {
     const pass = (task: FrameGraphTask): DrawPass => {
       if (task === this.cull) return "cull";
       if (task === this.shadows) return "shadows";
-      if (task === this.outlineTask) return "outlines";
+      if (task === this.outlineTask || task === this.selectionOutlineTask) return "outlines";
       if (geometry.has(task)) return "geometry";
       if (post.has(task)) return "post";
       if (task instanceof FrameGraphObjectRendererTask) return "objects";
@@ -934,8 +956,8 @@ export class ForwardSceneFrameGraph {
   /** The outlines' render passes and the copies of the scene's depth they draw. */
   sharedOutlineDiagnostics(): { drawingPassCount: number; depthCopies: number } {
     return {
-      drawingPassCount: this.outlineTask?.drawingPassCount ?? 0,
-      depthCopies: this.outlineTask?.depthCopies ?? 0,
+      drawingPassCount: (this.outlineTask?.drawingPassCount ?? 0) + (this.selectionOutlineTask?.drawingPassCount ?? 0),
+      depthCopies: (this.outlineTask?.depthCopies ?? 0) + (this.selectionOutlineTask?.depthCopies ?? 0),
     };
   }
 
@@ -1540,6 +1562,11 @@ export class ForwardSceneFrameGraph {
       leaveDrawPass(engine);
     }
     if (skipped) return skipped;
+    // A view that draws no Pixel Art picture (another world view of the Engine, a preview, a capture's own view, a
+    // Scene Layer with Materials of its own) samples nearest textures as without the mode. A Scene Layer of 2D
+    // content samples none of them, and leaves the picture's filter where the world's next frame needs it.
+    if (!(this.pixelArt && this.effectsGraph?.pixelArtWorldEnd) && (!sceneDrawsAsLayer(this.scene) || sceneSamplesMaterialTextures(this.scene)))
+      setPixelArtTextureFilter(engine, false);
 
     const graph = this.graph!;
     const previousCamera = this.scene.activeCamera;
@@ -1596,6 +1623,16 @@ export class ForwardSceneFrameGraph {
       for (let index = 0; index < shadowLights.length; index += 1)
         shadowLights[index]!.shadowEnabled = shadowFlags[index]!;
       this.renderingCamera = undefined;
+      if (this.pixelArt && !this.auxiliary) {
+        // Also after a frame that threw in the middle of the picture's passes.
+        setScenePixelArtDrawing(this.scene, false);
+        if (this.pixelArt.overscan) {
+          // The world's passes left the Scene the picture's projection: it holds the output's again, as the camera does,
+          // for what reads it between frames (a projection to the screen).
+          endProjectionOverscan(camera);
+          this.scene.setTransformMatrix(camera.getViewMatrix(), camera.getProjectionMatrix(true));
+        }
+      }
       endGraphCameraWrite(this.scene);
     }
   }
@@ -1787,10 +1824,16 @@ export class ForwardSceneFrameGraph {
   /**
    * Everything drawn into an FSR chain, water copy included, runs at its internal size (`renderSize`): the output's at the
    * Scene's output scale (`viewSize`), then the FSR render scale. The chain's single output pass fills the whole output.
+   * Pixel Art draws its picture's samples instead (`grid`), whatever the output scale: that scale then only says what the
+   * same view draws without it (`viewSize`), which the samples stay within.
    */
   private renderSizes(output: ReturnType<ForwardSceneFrameGraph["output"]>) {
     const viewSize = scaledOutputSize(output.width, output.height, output.scale);
-    return { viewSize, renderSize: upscaledRenderSize(this.viewEffectsPlan(), viewSize.width, viewSize.height) };
+    const art = this.viewEffectsPlan()?.pixelArt;
+    const grid = art ? pixelArtGrid(output, art.height, art.samples, viewSize) : null;
+    const renderSize = grid ? { width: grid.width * grid.samples, height: grid.height * grid.samples }
+      : upscaledRenderSize(this.viewEffectsPlan(), viewSize.width, viewSize.height);
+    return { viewSize, renderSize, grid };
   }
 
   private async prepareGraph(camera: Camera, assertCurrent: () => void, tolerateVariantSwaps: boolean): Promise<ForwardSceneGraphResult> {
@@ -1799,7 +1842,7 @@ export class ForwardSceneFrameGraph {
     try {
       assertCurrent();
       const output = this.output(camera);
-      const { viewSize, renderSize } = this.renderSizes(output);
+      const { viewSize, renderSize, grid } = this.renderSizes(output);
       // Record the inputs the tasks are built from; a change during the awaits
       // below must leave this graph stale.
       const postProcessRevision = this.postProcessRevision;
@@ -1876,8 +1919,17 @@ export class ForwardSceneFrameGraph {
           else if (result.ok === false) throw new Error(result.reason);
           if (this.postProcessGraph) postProcessOwner.useGraph(this.postProcessGraph);
         }
+        // Pixel Art draws the world's outlines (CEL's or its own, and Outline components') in game pixels from masks of
+        // the picture's samples, and an editor's selection apart, at the output's size.
+        const gameOutlines = !!grid && !!this.preparedOutlineView && drawsGameOutlines(this.preparedOutlineView);
+        this.pixelArt = grid ? { grid, overscan: projectionOverscan(output, grid), gameOutlines } : undefined;
+        if (!this.auxiliary && !output.color) {
+          setScenePixelArtGrid(scene, grid, viewSize.height, camera);
+          setSceneWorldRenderSize(scene, grid ? renderSize : null);
+        }
         const outlineTask = (externalCompose: boolean) => {
-          const task = new FrameGraphSharedOutlineTask("Shared outlines", this.graph!, this.preparedOutlineView!, { externalCompose });
+          const task = new FrameGraphSharedOutlineTask("Shared outlines", this.graph!, this.preparedOutlineView!,
+            { externalCompose, groups: grid ? GAME_OUTLINE_GROUPS : undefined });
           this.outlineTask = task;
           task.camera = camera;
           return task;
@@ -1904,7 +1956,7 @@ export class ForwardSceneFrameGraph {
           presentsByBlit(this.ownScene, waterDemand > 0 || decalDemand);
         // A scene view whose backbuffer is larger than the view ends its chain at the view's size (`fsrdebug output
         // device` ends it at the backbuffer's).
-        const chainAtView = sceneRenderingSettings(scene).fsrOutputAtView && !this.auxiliary && !output.color &&
+        const chainAtView = !grid && sceneRenderingSettings(scene).fsrOutputAtView && !this.auxiliary && !output.color &&
           (viewSize.width !== output.width || viewSize.height !== output.height);
         if (effectsPlan) {
           this.effectsGraph = new SceneEffectsGraph({
@@ -1924,11 +1976,19 @@ export class ForwardSceneFrameGraph {
             // The outlines land on the chain's display image before antialiasing: composited by its Display Color pass
             // where it has one, else blended onto that image by their own pass, onto the view's output itself when no
             // FXAA or FSR follows and the stage before them can draw into it (`SceneEffectsGraph.outputWriter`).
-            outlines: this.preparedOutlineView ? outlineTask : undefined,
+            outlines: this.preparedOutlineView && (!grid || gameOutlines) ? outlineTask : undefined,
             // Ending at the view's size, the chain never writes the larger output: the output copy below fills it.
             outputTarget: chainAtView ? undefined : color,
+            pixelArt: grid ? { grid } : undefined,
           });
           if (this.effectsGraph.shortfall) shortfalls.push(this.effectsGraph.shortfall);
+          if (this.effectsGraph.pixelArtShortfall) shortfalls.push(this.effectsGraph.pixelArtShortfall);
+          if (grid && this.preparedOutlineView?.groupActive("selection")) {
+            const selection = new FrameGraphSharedOutlineTask("Selection outlines", this.graph, this.preparedOutlineView, { groups: SELECTION_OUTLINE_GROUPS });
+            selection.camera = camera;
+            selection.targetTexture = this.effectsGraph.outputTexture;
+            this.selectionOutlineTask = selection;
+          }
         } else if (this.preparedOutlineView) {
           outlineTask(false).targetTexture =
             this.postProcessGraph?.outputTexture ?? (outlineOnOutput ? undefined : this.ownScene?.color) ?? color;
@@ -2119,6 +2179,30 @@ export class ForwardSceneFrameGraph {
           }
           this.graph.addTask(this.outputCopy);
         }
+        // Over the enlarged picture, at the output's own size.
+        if (this.selectionOutlineTask) this.graph.addTask(this.selectionOutlineTask);
+        const worldEnd = this.effectsGraph?.pixelArtWorldEnd;
+        if (this.pixelArt && worldEnd && !this.auxiliary && !output.color) {
+          const overscan = this.pixelArt.overscan, engine = scene.getEngine();
+          // The camera's projection covers the whole picture from the graph's first task, so the shadow maps are fitted
+          // to it and reach the strip past the output's right and bottom edge, part of which shows. The Scene's other
+          // views, drawn by the shadows task's first observer (`drawSceneAuxiliaryViews`), have cameras of their own.
+          if (overscan) this.shadows.onBeforeTaskExecute.add(() => beginProjectionOverscan(this.objects!.camera, overscan));
+          // The picture's own passes: from after the shadow maps and those other views to the last pass that reads the
+          // world's samples. Only within them do Material textures take the picture's bias. Nearest-sampled ones read
+          // their nearest mip level there: the filter is set where it is not, and stays until something that must draw
+          // as without the mode puts the plain one back (`setPixelArtTextureFilter`), so a frame with no such view
+          // changes no filter.
+          this.shadows.onAfterTaskExecute.add(() => {
+            setScenePixelArtGrid(scene, this.pixelArt!.grid, viewSize.height, this.objects!.camera);
+            setScenePixelArtDrawing(scene, true);
+            setPixelArtTextureFilter(engine, true);
+          });
+          worldEnd.onAfterTaskExecute.add(() => {
+            if (overscan) endProjectionOverscan(this.objects!.camera);
+            setScenePixelArtDrawing(scene, false);
+          });
+        }
         this.plannedShortfalls = shortfalls;
         // A Scene Layer draws from its retained draw list when the objects pass alone reads the cull. The list is the
         // layer view's: an auxiliary view of the same Scene (a Post-Processing Panel's) draws its own objects and never
@@ -2164,8 +2248,9 @@ export class ForwardSceneFrameGraph {
         this.postProcessGraph?.reconcile();
         this.effectsGraph?.spatial?.reconcile();
         this.outlineTask?.reconcileResources();
+        this.selectionOutlineTask?.reconcileResources();
         // The outlines ask for their room as they record.
-        const shortfalls = [...this.plannedShortfalls, ...(this.outlineTask?.shortfall ? [this.outlineTask.shortfall] : [])];
+        const shortfalls = [...this.plannedShortfalls, ...[this.outlineTask, this.selectionOutlineTask].flatMap((task) => task?.shortfall ? [task.shortfall] : [])];
         warnShortfalls(shortfalls, this.shortfalls);
         this.shortfalls = shortfalls;
         if (!this.auxiliary) recordShortfalls(scene, shortfalls);
@@ -2227,6 +2312,7 @@ export class ForwardSceneFrameGraph {
         assertCurrent();
         // A failed shader never becomes ready; report it instead of timing out.
         const compileFailure = this.effectsGraph?.spatial?.compileFailure.message ?? this.outlineTask?.compileFailure.message ??
+          this.selectionOutlineTask?.compileFailure.message ??
           this.effectsGraph?.compileFailure;
         if (compileFailure) throw new Error(compileFailure);
         const now = performance.now();
@@ -2338,7 +2424,9 @@ export class ForwardSceneFrameGraph {
 
   /** The Scene's effects plan as this view draws it: without screen effects for an auxiliary view that leaves them out. */
   private viewEffectsPlan(): SceneEffectsPlan | null {
-    const plan = sceneRenderingSettings(this.scene).effectsPlan;
+    // Only the world's own view draws Pixel Art: a capture, a mirror or a preview of the Scene draws as without it.
+    const settings = sceneRenderingSettings(this.scene);
+    const plan = this.auxiliary ? settings.plainEffectsPlan : settings.effectsPlan;
     return this.auxiliary?.screenEffects === false ? planWithoutScreenEffects(plan) : plan;
   }
 
@@ -2354,7 +2442,11 @@ export class ForwardSceneFrameGraph {
    * attached-view change alters the graph structure. */
   private outlineMatches(): boolean {
     if (this.preparedOutlineView !== (this.outlineView?.active ? this.outlineView : undefined)) return false;
-    return this.outlineTask?.coversActiveGroups() ?? true;
+    // Pixel Art built its game-pixel outlines, or its selection outline, only if the view had them then.
+    const view = this.preparedOutlineView;
+    if (this.pixelArt && view && ((drawsGameOutlines(view) && !this.pixelArt.gameOutlines) ||
+      (view.groupActive("selection") && !this.selectionOutlineTask))) return false;
+    return (this.outlineTask?.coversActiveGroups() ?? true) && (this.selectionOutlineTask?.coversActiveGroups() ?? true);
   }
 
   /** Water-owned passes (scene copy, planar, FFT) are planned with the graph,
@@ -2377,6 +2469,7 @@ export class ForwardSceneFrameGraph {
     this.water?.setCamera(camera);
     this.decalSplit?.setCamera(camera);
     if (this.decalTask) this.decalTask.camera = camera;
+    this.effectsGraph?.setCamera(camera);
   }
 
   private output(camera: Camera) {
@@ -2619,7 +2712,7 @@ export class ForwardSceneFrameGraph {
 
   private probeOutlineReady(): boolean {
     const task = this.outlineTask;
-    if (!task) return true;
+    if (!task && !this.selectionOutlineTask) return true;
     this.outlineChecks += 1;
     const cameras = this.scene.activeCameras;
     const lights = this.scene.lights;
@@ -2636,7 +2729,9 @@ export class ForwardSceneFrameGraph {
         const camera = this.objects!.camera;
         this.scene._activeCamera = camera;
         this.scene.getEngine().currentRenderPassId = camera.renderPassId;
-        return task.isReadyAfterOutlineChange();
+        // Both, so each starts its own compiles.
+        const selectionReady = this.selectionOutlineTask?.isReadyAfterOutlineChange() ?? true;
+        return (task?.isReadyAfterOutlineChange() ?? true) && selectionReady;
       });
       // A mask admitting an instance source late changes the scene's own draw state.
       if (this.outlineView && this.outlineView.sourceRevision !== this.probedOutlineSources) {
@@ -2657,6 +2752,7 @@ export class ForwardSceneFrameGraph {
 
   private syncSceneInputs(): void {
     if (this.outlineTask) this.outlineTask.camera = this.objects!.camera;
+    if (this.selectionOutlineTask) this.selectionOutlineTask.camera = this.objects!.camera;
     const clearColor = this.scene.clearColor;
     // Decoded here: the clear task's own conversion is a 2.2 power, whatever curve the Engine encodes with.
     if (this.linearClearColor) clearColor.toLinearSpaceToRef(this.linearClearColor, this.scene.getEngine().useExactSrgbConversions);
@@ -2707,17 +2803,18 @@ export class ForwardSceneFrameGraph {
     // Babylon FrameGraph.clear/dispose reset tasks without disposing their
     // ObjectRenderer, OIT renderer and render-pass resources.
     this.postProcessOwner?.clearGraph();
-    const { graph, postProcessGraph, effectsGraph, outlineTask, outputCopy, objects, shadows, clear, cull, water, ownScene, decalSplit, decalTask } = this;
+    const { graph, postProcessGraph, effectsGraph, outlineTask, selectionOutlineTask, outputCopy, objects, shadows, clear, cull, water, ownScene, decalSplit, decalTask } = this;
     // Only a compiled program of a prepared graph: one still linking, or one that failed, is nobody's to keep.
     const displayColor = effectsGraph?.displayColorEffect;
     if (!this.disposed && displayColor?.isReady() && this.preparedEffectsKey !== undefined)
-      this.keepDisplayColorProgram(this.preparedEffectsKey, effectsGraph!.outlines?.externalCompose === true, displayColor);
+      this.keepDisplayColorProgram(this.preparedEffectsKey, effectsGraph!.displayColorComposesOutlines, displayColor);
     // Once the graph has freed its textures (a throw before that keeps the reservations): before anything awaits, so what
     // the view builds next has their room, whatever program of these tasks still links.
     const releaseTargets = () => {
       postProcessGraph?.releaseTargets();
       effectsGraph?.spatial?.releaseTargets();
       outlineTask?.releaseTargets();
+      selectionOutlineTask?.releaseTargets();
       water?.releaseTargets();
       ownScene?.lease.release();
     };
@@ -2727,6 +2824,7 @@ export class ForwardSceneFrameGraph {
       // Unregisters the transparent pass id together with the tasks that used it.
       water?.disposeTasks();
       outlineTask?.dispose();
+      selectionOutlineTask?.dispose();
       outputCopy?.dispose(); objects?.dispose(); shadows?.dispose(); clear?.dispose(); cull?.dispose();
       // The decal split's transparent pass is an object renderer too (its OIT renderer's quad, its scene uniform buffer
       // and render pass ids); undisposed, each rebuild of a view with decals kept one for the session.
@@ -2740,6 +2838,8 @@ export class ForwardSceneFrameGraph {
       void effectsGraph?.spatial?.releaseAfterGraphDisposal().catch((error: unknown) => { this.cleanupFailure = error; });
       void outlineTask?.releaseAfterGraphDisposal().catch((error: unknown) => { this.cleanupFailure = error; });
       if (outlineTask) this.postProcessRetirement.add(outlineTask);
+      void selectionOutlineTask?.releaseAfterGraphDisposal().catch((error: unknown) => { this.cleanupFailure = error; });
+      if (selectionOutlineTask) this.postProcessRetirement.add(selectionOutlineTask);
       if (water) this.postProcessRetirement.add(water);
       void water?.releaseAfterGraphDisposal().catch((error: unknown) => { this.cleanupFailure = error; });
     };
@@ -2756,6 +2856,8 @@ export class ForwardSceneFrameGraph {
     this.postProcessGraph = undefined;
     this.effectsGraph = undefined;
     this.outlineTask = undefined;
+    this.selectionOutlineTask = undefined;
+    this.pixelArt = undefined;
     this.outlineDirtyFlag = false;
     this.preparedOutlineView = undefined;
     this.preparedEffectsKey = undefined;

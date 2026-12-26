@@ -93,6 +93,7 @@ Anti-aliasing smooths the jagged edges of geometry in the Scene Viewport, Play, 
 - Effects that read the scene's depth, such as water and Screen-Space Shadows, see one real surface depth at every pixel, never a blend of the surfaces along an edge.
 - Render Target Captures, previews and thumbnails always draw one sample per pixel.
 - With **Upscaling** set to **Pixelated** (see [Graphics](index.md)), the world draws with no anti-aliasing, whatever the method and quality say, so pixel art keeps hard edges. **Anti-Aliasing Method** shows a note while that holds.
+- With [Pixel Art](pixel-art.md) on, the world draws with no anti-aliasing and without **FSR Upscaling** either: its game pixels are hard. Both settings show a note while that holds.
 - Devices that cannot multisample, or support fewer samples, draw with what they support.
 - Changing the method or quality while a game runs keeps the last image on screen for a moment while the view rebuilds.
 - In Play, `antialiasing method msaa`, `fxaa` or `off` overrides the method for the session and `quality postprocessing antialiasing low`, `medium` or `high` sets the quality; `quality reset` returns to the starting values.

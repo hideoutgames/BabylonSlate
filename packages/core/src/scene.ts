@@ -3,6 +3,7 @@ import { normalizeOverlayCanvasSlot, type OverlayCanvasSlot } from "./overlay-ca
 import { normalizeRenderTransform, type RenderTransform2D } from "./render-transform";
 import { storedOverlayVisibility, type OverlayVisibility } from "./overlay-visibility";
 import { normalizeCelShadingOverrides } from "./cel-shading";
+import { normalizePixelArtOverrides } from "./pixel-art";
 import { normalizeSerializedLandscapeProperties } from "./landscape";
 import { normalizeFoliageGroups, normalizeSerializedFoliageProperties, type FoliageGroup } from "./foliage";
 import { normalizeMaterialInstanceOverrides, normalizeMaterialParameterOverrides, type MaterialInstanceOverrides, type MaterialParameterValue } from "./material-parameter-value";
@@ -231,6 +232,8 @@ export interface SceneSettings {
   shadowOverrides?: import("./shadows").ShadowOverrides;
   /** Absent CEL fields inherit from Project Settings. Inactive in PBR mode. */
   celShading?: import("./cel-shading").CelShadingOverrides;
+  /** Absent Pixel Art fields inherit from Project Settings. */
+  pixelArt?: import("./pixel-art").PixelArtOverrides;
   /** Post-Processing (`render.effects`) fields this Scene sets; absent ones inherit from Project Settings. */
   effectsOverrides?: RenderEffectsOverrides;
   /** Clear colour as [r, g, b] in 0..1. */
@@ -378,6 +381,7 @@ export function createDefaultSceneSettings(
 ): SceneSettings {
   return {
     celShading: {},
+    pixelArt: {},
     shadowOverrides: {},
     effectsOverrides: {},
     environmentColor: [0.06, 0.07, 0.09],
@@ -829,6 +833,7 @@ export function normalizeSceneSettings(
       : defaults.physicsWorld;
   return {
     celShading: normalizeCelShadingOverrides(source.celShading),
+    pixelArt: normalizePixelArtOverrides(source.pixelArt),
     shadowOverrides: normalizeShadowOverrides(source.shadowOverrides),
     effectsOverrides: normalizeRenderEffectsOverrides(source.effectsOverrides),
     environmentColor: asNumberTuple3(

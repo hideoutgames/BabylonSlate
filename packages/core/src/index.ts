@@ -44,6 +44,7 @@ export * from "./timeline-assets";
 export * from "./timeline-clip-assets";
 export * from "./tags";
 export * from "./cel-shading";
+export * from "./pixel-art";
 export * from "./shadows";
 export * from "./project-appearance";
 export * from "./document";

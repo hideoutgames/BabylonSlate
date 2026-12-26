@@ -13,6 +13,10 @@ Open **Settings > Project Settings** and choose **Rendering**. Rendering changes
 
 When **Render Mode** is **CEL**, a **CEL Shading** section appears in Project Settings, and each scene can override its values. See [Lighting](lighting.md#cel-shading).
 
+## Pixel art
+
+**Pixel Art** in Project Settings draws the world as few, large, hard pixels, in either render mode, with optional outlines in whole game pixels. Each scene can override it. See [Pixel art](pixel-art.md).
+
 ## Large worlds
 
 Turn on **Large World Rendering** in the **Pipeline** section when your world reaches kilometres from the origin, such as a long road, a flight or an open map. Far from the origin, positions lose precision, and without it objects and shadows there shake as the camera moves. With it on, Haptic draws everything relative to the camera, so the world stays steady wherever the camera goes.
@@ -41,7 +45,7 @@ Scalability belongs to the device, not the project: set it in **Engine Settings 
 | High | Performance desktop | 1 | 1024 MiB | 64 | 250 | Off | Off |
 | Ultra | High-end gaming PC | 1 | 2048 MiB | 256 | 400 | High | On |
 
-The scene's images and shadows share a fixed amount of graphics memory. A high level in a very large window can ask for more than that. The game then keeps drawing: shadows get a smaller map, and effects that do not fit, such as **Real-Time Reflections** first, are left out. [Get Effective Scalability](../scripting/class/get-effective-scalability.md) shows those effects as off, and its result names them. A lower level, a lower **Resolution Scale** or a smaller window brings them back.
+The scene's images and shadows share a fixed amount of graphics memory. A high level in a very large window can ask for more than that. The game then keeps drawing: shadows get a smaller map, and effects that do not fit, such as **Real-Time Reflections** first, are left out. [Get Effective Scalability](../scripting/class/get-effective-scalability.md) shows those effects as off, and its result names them. A lower level, a lower **Resolution Scale** or a smaller window brings them back. [Pixel Art](pixel-art.md) is left out only when its own small pictures do not fit; the world then draws without it, at the size of its samples and enlarged smoothly, until there is room again.
 
 Targets are guides, not guarantees. Profile on the devices you ship to.
 
@@ -72,7 +76,7 @@ With **Occlusion Culling** on (**Project Settings > Rendering > Pipeline**, on b
 | **Custom Resolution** | Sets a design size for Play and exported games. On for new projects. A Scene Layer's Fullscreen canvas is this size ([Canvas size and scaling](../scenes/scene-layers.md#canvas-size-and-scaling)). |
 | **Render Size** | The design width and height. Default 1920 × 1080. |
 | **Black Bars** | Adds bars to keep the design size. Off fills the window without stretching. On a screen smaller than the design size, with **Smooth** upscaling, the world draws only as many pixels as the screen shows it at, times **Resolution Scale**, so a phone does not pay for a 1920 × 1080 picture. What you see stays the same: the framing, positions and sizes in design pixels, and Scene Layers, which still draw at the design size. |
-| **Upscaling** | Shown with Custom Resolution. **Smooth** fits the design size to the window and draws no more of it than the window shows. **Pixelated** enlarges it by the largest whole multiple that fits, so every game pixel is the same sharp square: a 320 × 180 game shows at × 4 in a 1366 × 768 window. With **Black Bars**, bars fill the rest. Without them, the view extends past the design size to fill the window, and cameras show more of the scene there instead of stretching it. Pixelated always draws at full resolution: **Resolution Scale** does not apply, and neither do **FSR Upscaling** or **Anti-Aliasing**, which would soften the pixels. Menus and text from Scene Layers enlarge with the game, unless **Native Resolution Scene Layers** is on. |
+| **Upscaling** | Shown with Custom Resolution. **Smooth** fits the design size to the window and draws no more of it than the window shows. **Pixelated** enlarges it by the largest whole multiple that fits, so every game pixel is the same sharp square: a 320 × 180 game shows at × 4 in a 1366 × 768 window. With **Black Bars**, bars fill the rest. Without them, the view extends past the design size to fill the window, and cameras show more of the scene there instead of stretching it. Pixelated always draws at full resolution: **Resolution Scale** does not apply, and neither do **FSR Upscaling** or **Anti-Aliasing**, which would soften the pixels. Menus and text from Scene Layers enlarge with the game, unless **Native Resolution Scene Layers** is on. While [Pixel Art](pixel-art.md) draws with **Black Bars** on, its picture is fitted with hard pixels whichever is chosen. |
 | **Native Resolution Scene Layers** | Shown with Custom Resolution; it takes effect only with **Pixelated** upscaling. Off by default. When on, the world still draws at the design size and enlarges by the same whole multiple, pixel for pixel as before, but [Scene Layers](../scenes/scene-layers.md) draw at the screen's full resolution, so menus, shapes and text stay sharp instead of enlarging into blocks. See [Sharp Scene Layers over pixel art](#sharp-scene-layers-over-pixel-art). |
 | **Play Frame Cap** | How often Play, Preview Build and exported games run and draw a frame. **Display Refresh Rate**, the default, runs once per refresh of the display: 60 frames a second on a 60 Hz screen, 120 on a 120 Hz one. **Frames per Second** sets a cap instead; see [Frame cap](#frame-cap). |
 | **Follow System**, **Aspect Ratio** | Play Preview aspect. Turn off Follow System to use a fixed ratio. |
@@ -112,6 +116,8 @@ The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Setting
 
 The viewport's **View** menu chooses how the editor draws the scene: **PBR** (or **CEL**), **Unlit** or **Wireframe**. The **View** button shows the current choice. This only changes how the editor draws the scene. Play and exported games always use the project's Render Mode.
 
+In a project or scene that draws [Pixel Art](pixel-art.md), the same menu has **Show Pixel Art**: clear it to edit at the screen's resolution.
+
 ## Change quality from scripts
 
 Scripts can change rendering for the current session without editing project settings:
@@ -119,6 +125,7 @@ Scripts can change rendering for the current session without editing project set
 - [Set Scalability Preset](../scripting/class/set-scalability-preset.md) applies a level to every group.
 - [Set Render Scale](../scripting/class/set-render-scale.md), [Set Render Resolution](../scripting/class/set-render-resolution.md), [Set Frame Cap](../scripting/class/set-frame-cap.md) and [Set Render Mode](../scripting/class/set-render-mode.md) change one setting.
 - [Set Anti-Aliasing Method](../scripting/class/set-anti-aliasing-method.md), [Set Occlusion Culling](../scripting/class/set-occlusion-culling.md) and [Set Shadow Appearance](../scripting/class/set-shadow-appearance.md) override the project's own choices for the session. Levels never change them.
+- [Set Pixel Art](../scripting/class/set-pixel-art.md), [Set Pixel Art Enabled](../scripting/class/set-pixel-art-enabled.md) and [Set Pixel Art Outlines](../scripting/class/set-pixel-art-outlines.md) change [Pixel Art](pixel-art.md) for the session.
 - [Get Effective Scalability](../scripting/class/get-effective-scalability.md) reads what the renderer applied, and [Event On Scalability Changed](../scripting/class/event-on-scalability-changed.md) runs when a request is confirmed or rejected.
 - [Reset Scalability to Defaults](../scripting/class/reset-scalability-to-defaults.md) clears session changes.
 

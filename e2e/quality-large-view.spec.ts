@@ -57,3 +57,39 @@ test("each quality level draws in a 4K window, and its reported effects are the 
     warnings.length = 0;
   }
 });
+
+test("Pixel Art turned on in a 4K window draws at each quality level, or is named among what was left out", async ({ page }) => {
+  test.setTimeout(420_000);
+  await seedEngineSettings(page);
+  await createFeatureTestProject(page);
+  await openFeatureTestScene(page, "main");
+  await clickPlayAndWaitForOverlay(page);
+  await waitForPlayLoaded(page, 180_000);
+  await expect.poll(async () => (await read(page)).scalability?.revision, { timeout: 60_000 }).toBe(0);
+  let revision = 0;
+  const run = async (command: string) => {
+    await runConsoleCommand(page, command);
+    revision += 1;
+    await expect.poll(async () => (await read(page)).scalability?.revision, { timeout: 60_000 }).toBe(revision);
+  };
+  // With its outlines, whose picture is one more target of the mode.
+  await run("ft_pixelart_outlines");
+  for (const level of ["ultra", "medium"]) {
+    await run(`quality ${level}`);
+    await run("ft_pixelart");
+    const { rendering, scalability, tasks } = await read(page);
+    expect(["applied", "clamped"], scalability!.message).toContain(scalability!.status);
+    // The view presents frames, not only one.
+    await expect.poll(async () => (await read(page)).rendering.presentation!.drawn, { timeout: 30_000 }).toBeGreaterThan(rendering.presentation!.drawn + 5);
+    // The mode reserves its own targets as one: either its passes draw, or the status names it and says it is off.
+    const drawn = tasks.includes("Scene Effects Pixel Art Resolve");
+    expect(tasks.includes("Scene Effects Pixel Art Present")).toBe(drawn);
+    expect(/Left out for lack of render memory[^.]*Pixel Art/.test(scalability!.message), scalability!.message).toBe(!drawn);
+    expect(scalability!.effective!.render.pixelArt?.enabled === true).toBe(drawn);
+    const mebibytes = (bytes: number) => Math.round(bytes / 1024 ** 2), held = rendering.gpuReservations;
+    expect(held.reservedBytes).toBeLessThanOrEqual(held.limit);
+    console.log(`large view ${width}x${height} ${level} with Pixel Art: world ${rendering.width}x${rendering.height}, reserved ${mebibytes(held.reservedBytes)} MiB, ${drawn ? "drawn" : "left out"}, ${scalability!.message}`);
+    await run("ft_pixelart_off");
+    expect((await read(page)).tasks).not.toContain("Scene Effects Pixel Art Resolve");
+  }
+});

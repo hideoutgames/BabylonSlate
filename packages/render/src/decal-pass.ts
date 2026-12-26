@@ -36,7 +36,7 @@ import {
 import { DECAL_INSTANCE_ATTRIBUTES, DECAL_PASS_UNIFORMS, DECAL_SCENE_DEPTH_SAMPLER } from "./decal-projection-block";
 import { onContextRestored } from "./context-restore";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
-import { resolveSceneRenderingQuality, sceneRenderingSettings } from "./render-settings";
+import { resolveSceneRenderingQuality, sceneLodDistanceScale } from "./render-settings";
 import { ManagedShadowObjectRendererTask } from "./framegraph-managed-shadows";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
 import { renewOnCompileProgress } from "./driver-compile";
@@ -636,7 +636,7 @@ export class SceneDecalHost {
     camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), this.viewProjection);
     Frustum.GetPlanesToRef(this.viewProjection, this.planes);
     const camPos = camera.globalPosition ?? camera.position;
-    const distanceScale = sceneRenderingSettings(this.scene).lodDistanceScale;
+    const distanceScale = sceneLodDistanceScale(this.scene, camera);
 
     const admit = (item: PreparedDecal) => {
       if (item.properties.opacity * item.opacityMultiplier <= 0.004) return;

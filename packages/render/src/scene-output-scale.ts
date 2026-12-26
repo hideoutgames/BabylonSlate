@@ -41,12 +41,26 @@ export function scaledOutputSize(width: number, height: number, scale: number): 
   return { width: Math.max(1, Math.floor(width * scale + 1e-6)), height: Math.max(1, Math.floor(height * scale + 1e-6)) };
 }
 
+const pictures = new WeakMap<Scene, { width: number; height: number }>();
+
 /**
- * The size the world renders at for `camera`'s view: its output target's, or the
- * Engine's backbuffer at the Scene's output scale.
+ * The size a scene view draws its world at while that is neither its output's nor a scale of it: a Pixel Art picture's
+ * samples (`ForwardSceneFrameGraph`). Null returns to the output scale. The output scale then only says what the same
+ * view would draw without Pixel Art.
+ */
+export function setSceneWorldRenderSize(scene: Scene, size: { width: number; height: number } | null): void {
+  if (size) pictures.set(scene, { width: size.width, height: size.height });
+  else pictures.delete(scene);
+}
+
+/**
+ * The size the world renders at for `camera`'s view: its output target's, a Pixel Art picture's samples
+ * (`setSceneWorldRenderSize`), or the Engine's backbuffer at the Scene's output scale.
  */
 export function sceneViewRenderSize(scene: Scene, target: { getRenderWidth(): number; getRenderHeight(): number } | null | undefined): { width: number; height: number } {
   if (target) return { width: target.getRenderWidth(), height: target.getRenderHeight() };
+  const picture = pictures.get(scene);
+  if (picture) return { ...picture };
   const engine = scene.getEngine();
   return scaledOutputSize(engine.getRenderWidth(true), engine.getRenderHeight(true), sceneOutputScale(scene));
 }

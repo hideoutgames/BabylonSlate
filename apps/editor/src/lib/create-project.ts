@@ -77,6 +77,15 @@ export function isBuiltInStarterKind(id: string): id is BuiltInStarterKind {
 }
 
 /**
+ * Whether Create Project offers Pixel Art Rendering for a template: Blank and Basic 3D, the starters with a 3D world
+ * whose settings are the dialog's. Basic 2D draws sprites and tiles, Feature Test authors its own rendering (the mode
+ * off, as its benchmark needs), and an imported template brings its own settings.
+ */
+export function offersPixelArtRendering(templateId: string): boolean {
+  return templateId === "blank" || templateId === "empty";
+}
+
+/**
  * The broad steps of creating or opening a project, which the launcher card
  * names: `creating` the project's files, `source-control` (a Remote New
  * Project's repository, first commit and push) and `opening` it in the editor.
@@ -144,6 +153,8 @@ export type CreateProjectOptions = {
   blackBars?: boolean;
   /** Pixel Art Optimized (`pixelArtProjectSettings`). */
   pixelArt?: boolean;
+  /** Pixel Art Rendering (`pixelArtRenderingSettings`), for the templates `offersPixelArtRendering` names. */
+  pixelArtRendering?: boolean;
   /** Native Resolution Scene Layers (`RenderProjectSettings.nativeResolutionSceneLayers`); off when missing. */
   nativeResolutionSceneLayers?: boolean;
   /**

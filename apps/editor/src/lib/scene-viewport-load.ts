@@ -10,6 +10,8 @@ import {
   type EnvironmentLightingSettings,
   resolveRenderEffectsSettings,
   type RenderEffectsOverrides,
+  resolvePixelArtSettings,
+  type PixelArtOverrides,
 } from "@haptic/core";
 import { holdEncodeQueuePause } from "../services/encode-queue-pause";
 
@@ -41,6 +43,7 @@ export function sceneViewportRenderSettingsKey(
   environmentOverrides?: EnvironmentLightingOverrides,
   environmentSource: string | null = null,
   effectsOverrides?: RenderEffectsOverrides,
+  pixelArtOverrides?: PixelArtOverrides,
 ): string {
   const project: Partial<RenderSettings> = render ?? {};
   return JSON.stringify({
@@ -63,6 +66,9 @@ export function sceneViewportRenderSettingsKey(
       // Every CEL number and color is a uniform or an outline's own value.
       sceneCel: settingsStructure(resolveCelShadingSettings(project.cel, overrides), () => true),
     } : { cel: undefined }),
+    // Whether the Scene draws Pixel Art, with or without outlines, and its picture's height build the view's chain; an
+    // outline's width, tint and fade distances are read each frame.
+    scenePixelArt: settingsStructure(resolvePixelArtSettings(project.pixelArt, pixelArtOverrides), (key) => key !== "height"),
   });
 }
 
@@ -79,11 +85,13 @@ export function sceneViewportRenderSettings(
     sceneEffects?: string;
     sceneShadows?: string;
     sceneCel?: string;
+    scenePixelArt?: string;
   };
   delete settings.environmentSource;
   delete settings.sceneEffects;
   delete settings.sceneShadows;
   delete settings.sceneCel;
+  delete settings.scenePixelArt;
   return {
     ...settings,
     environmentLighting:

@@ -174,20 +174,23 @@ function filteredRows(filter: (text: string) => boolean): ReadonlySet<string> {
 
 const isShown = (spec: EffectRowSpec, effects: RenderEffectsSettings) => !spec.shownWhen || readEffect(effects, spec.shownWhen) === true;
 const isIdle = (spec: EffectRowSpec, effects: RenderEffectsSettings) => spec.sceneLinear === true && effects.colorPipeline.mode !== "sceneLinear";
-/** Live state: a row that softens the frame stays off under Upscaling Pixelated. */
-const idleNote = (spec: EffectRowSpec, pixelated: boolean) => spec.smooths && pixelated ? "Upscaling is Pixelated: FSR Upscaling stays off." : undefined;
+/** Live state: a row that softens the frame stays off under Upscaling Pixelated, and while the world draws as Pixel Art. */
+const idleNote = (spec: EffectRowSpec, pixelated: boolean, pixelArt = false) => !spec.smooths ? undefined
+  : pixelArt ? "Pixel Art is on: FSR Upscaling stays off." : pixelated ? "Upscaling is Pixelated: FSR Upscaling stays off." : undefined;
 
 type Props = {
   scope: EffectsScope;
   /** The project's Upscaling is Pixelated (`pixelatedUpscaling`): rows that soften the frame say they stay off. */
   pixelated?: boolean;
+  /** The project draws Pixel Art: the same rows say so. */
+  pixelArt?: boolean;
   hideTitle?: boolean;
   /** Texture picker control for the grading LUT, owned by the host. */
   lutControl?: (control: { id: string; disabled: boolean; describedBy?: string }) => ReactNode;
 };
 
 /** The project's Post-Processing (Project Settings → Rendering). */
-export function RenderEffectsFields({ scope, hideTitle = false, pixelated = false, lutControl }: Props) {
+export function RenderEffectsFields({ scope, hideTitle = false, pixelated = false, pixelArt = false, lutControl }: Props) {
   const value = scope.value;
   const row = (spec: EffectRowSpec) => {
     if (!isShown(spec, value)) return null;
@@ -197,7 +200,7 @@ export function RenderEffectsFields({ scope, hideTitle = false, pixelated = fals
     return (
       <EffectRow key={spec.suffix} scope={scope} path={spec.path} suffix={spec.suffix} label={spec.label} hint={spec.hint}
         toggle={control.kind === "toggle"} dependent={spec.dependent} disabled={isIdle(spec, value)}
-        note={idleNote(spec, pixelated)} write={write}>
+        note={idleNote(spec, pixelated, pixelArt)} write={write}>
         {(field) => {
           switch (control.kind) {
             case "toggle":
@@ -250,10 +253,12 @@ export function RenderEffectsFields({ scope, hideTitle = false, pixelated = fals
 export type LutRowParts = (guid: string | null) => Pick<Extract<PropertyRow, { kind: "asset" }>, "onPick" | "displayLabel" | "displayType" | "visual">;
 
 /** A Scene's Post-Processing over the project's, in the groups Project Settings shows. */
-export function renderEffectOverrideGroups({ project, overrides, pixelated, lut, filter, onChange }: {
+export function renderEffectOverrideGroups({ project, overrides, pixelated, pixelArt = false, lut, filter, onChange }: {
   project: RenderEffectsSettings;
   overrides: RenderEffectsOverrides;
   pixelated: boolean;
+  /** The Scene draws Pixel Art, by the project's setting or its own. */
+  pixelArt?: boolean;
   lut: LutRowParts;
   /** Keeps only the rows whose text it accepts, with the switches that show them; absent, every row. */
   filter?: (text: string) => boolean;
@@ -282,7 +287,7 @@ export function renderEffectOverrideGroups({ project, overrides, pixelated, lut,
         };
       }
       return settingOverrideRow({
-        id, label: spec.label, hint: spec.hint, status: idleNote(spec, pixelated), disabled: isIdle(spec, effective), control, value, inherited, overridden, write, reset,
+        id, label: spec.label, hint: spec.hint, status: idleNote(spec, pixelated, pixelArt), disabled: isIdle(spec, effective), control, value, inherited, overridden, write, reset,
       });
     }),
   })).filter(({ rows }) => rows.length > 0);

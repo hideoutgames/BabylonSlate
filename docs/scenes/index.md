@@ -37,7 +37,7 @@ The toolbar is three groups that keep their place in every viewport: the tools d
 | **Drag Select** | The next drag draws a selection box (<kbd>B</kbd>). |
 | **Drop** | Drops the selected actors straight down onto the nearest collision surface (<kbd>End</kbd>). |
 | **2D** / **3D** | One switch: tap anywhere on it to flip the scene between 2D and 3D (<kbd>Alt</kbd>+<kbd>V</kbd>). The active side is highlighted. |
-| **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Outlines**, **Show Navmesh**, **Show Collisions**, **Show FPS** and **Reset Editor Camera**. |
+| **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Outlines**, **Show Pixel Art** (in a project or scene that draws [Pixel Art](../graphics/pixel-art.md#in-the-editor)), **Show Navmesh**, **Show Collisions**, **Show FPS** and **Reset Editor Camera**. |
 | **Game Camera** | Looks through the scene's Default Camera (<kbd>Shift</kbd>+<kbd>C</kbd>); viewport navigation then moves that camera. A hold or right-click on it opens **Camera Speed** instead. Not shown for Scene Layers, whose camera only scripts move. |
 | **Viewport Settings** | **Joystick**, **Pivot Around Center**, and the **Grid Settings** and **Camera Speed** panels, which open beside the menu. |
 
@@ -78,7 +78,7 @@ Tap empty space in the viewport, or clear the selection, to show **Scene Setting
 | Grid Snap, Grid Size, Grid Subdivisions | The snap distance for moving actors, the distance between major grid lines, and how many minor cells each grid cell is split into. The same as the viewport toolbar's grid settings. |
 | Layer Camera Location, Layer Camera Width, Layer Camera Height | Where the scene's [Layer Camera](../graphics/cameras.md#layer-camera) starts and the area it frames, shown as the orange outline in 2D. Default 0, 0 and 1600 × 900. |
 
-Below the settings are the scene's **Post-Process Passes**, its overrides of **Project Settings > Rendering** (**Shadows**, **Environment Lighting**, **Post-Processing** and, in the CEL render mode, **CEL Shading**, with the same fields in the same order as there), and the **Scene Layers** that appear with it. See [Post-Processing](../graphics/post-processing.md), [Shadows](../graphics/shadows.md) and [Scene Layers](scene-layers.md).
+Below the settings are the scene's **Post-Process Passes**, its overrides of **Project Settings > Rendering** (**Shadows**, **Environment Lighting**, **Post-Processing**, in the CEL render mode **CEL Shading**, and **Pixel Art**, with the same fields in the same order as there), and the **Scene Layers** that appear with it. See [Post-Processing](../graphics/post-processing.md), [Shadows](../graphics/shadows.md) and [Scene Layers](scene-layers.md).
 
 ::: tip
 Changing **Viewport** to 2D does not change **Physics World**. Set both for a 2D game.

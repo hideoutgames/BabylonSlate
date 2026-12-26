@@ -56,6 +56,7 @@ import type { AttachedPostProcessStack } from "./post-process-material";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
+import { setPixelArtTextureFilter } from "./nearest-textures";
 import { findSceneShadowController, type ViewShadows } from "./shadow-controller";
 import { NodeTable } from "./node-table";
 
@@ -1257,6 +1258,8 @@ export class RenderTargetCaptures {
   }
   private draw(run: () => boolean): boolean {
     const engine = this.scene.getEngine();
+    // A capture shows what it shows without Pixel Art: nearest-sampled textures read no mip level in it.
+    setPixelArtTextureFilter(engine, false);
     enterDrawPass(engine, "captures", true);
     try {
       return drawOutsideSceneView(this.scene, run);

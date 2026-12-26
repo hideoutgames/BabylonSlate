@@ -19,7 +19,7 @@ import { applyMaterialBounds } from "./material-bounds";
 import { markBoundsHoldInstances } from "./play-view-culling";
 import { sharedVertexBuffer } from "./shared-vertex-buffer";
 import { applyWithSharedIndices, forgetLostIndexBuffer } from "./shared-index-buffer";
-import { sceneRenderingSettings } from "./render-settings";
+import { sceneLodDistanceScale, sceneRenderingSettings } from "./render-settings";
 import { setShadowDistanceCulled } from "./shadow-caster-list";
 import { AUTO_LOD_MIN_SOURCE_TRIANGLES, autoLodLens, autoLodScreenCoverage, levelForCoverage, sharedLevelsPay, type ModelLodSet } from "./model-lod";
 import { setFoliageFadeRange } from "./foliage-fade";
@@ -260,7 +260,7 @@ export function updateFoliageDistances(
   const state = foliageDistancesByScene.get(scene);
   if (!state || state.cells.size === 0 || !camera) return;
   const settings = sceneRenderingSettings(scene);
-  const scale = settings.lodDistanceScale;
+  const scale = sceneLodDistanceScale(scene, camera);
   const autoLod = settings.autoLod, byDistance = settings.comparisons.has("sharedlevels");
   const lens = autoLodLens(camera);
   const moved = foliageMoved(state);

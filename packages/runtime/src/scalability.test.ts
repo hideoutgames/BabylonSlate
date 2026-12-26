@@ -27,26 +27,29 @@ async function run(graph: LogicGraph) {
   return { runtime, commands, subsystem };
 }
 describe("compiled Class Graph scalability", () => {
-  it("applies native Color outline controls and round-trips effective CEL through typed structures", async () => {
+  it.each([
+    ["CEL", "cel", "CelShading", "scalability.setCelOutlines", "scalability.setCelShading", 3],
+    ["Pixel Art", "pixelArt", "PixelArt", "scalability.setPixelArtOutlines", "scalability.setPixelArt", 2],
+  ] as const)("applies native Color outline controls and round-trips effective %s through typed structures", async (_name, key, type, outlines, setter, width) => {
     const struct = (id: string, guid: string, name: string, type: string) => node(id, "struct.break", {
       structGuid: `engine:${guid}`, fields: [{ name, typeId: "struct", typeClassId: `engine:${type}` }],
     });
     const { runtime } = await run({ id: "outline-settings", kind: "event", nodes: [
-      node("init", "flow.event.init"), node("outline", "scalability.setCelOutlines", { "default:enabled": true, "default:color": { x: 0.2, y: 0.4, z: 0.6, w: 1 }, "default:width": 3 }),
+      node("init", "flow.event.init"), node("outline", outlines, { "default:enabled": true, "default:color": { x: 0.2, y: 0.4, z: 0.6, w: 1 }, "default:width": width }),
       node("changed", "flow.event.scalabilityChanged"), node("effective", "scalability.getEffective"),
       struct("snapshot", "ScalabilitySnapshot", "effective", "RuntimeRenderingSettings"),
       struct("runtime", "RuntimeRenderingSettings", "render", "RenderSettings"),
-      struct("render", "RenderSettings", "cel", "CelShading"), node("roundtrip", "scalability.setCelShading"),
-      node("color", "struct.break", { structGuid: "engine:CelShading", fields: [{ name: "outlineColor", typeId: "color" }] }),
-      node("colorRoundtrip", "scalability.setCelOutlines", { "default:enabled": true, "default:width": 3 }),
+      struct("render", "RenderSettings", key, type), node("roundtrip", setter),
+      node("color", "struct.break", { structGuid: `engine:${type}`, fields: [{ name: "outlineColor", typeId: "color" }] }),
+      node("colorRoundtrip", outlines, { "default:enabled": true, "default:width": width }),
     ], edges: [edge("init", "execOut", "outline", "execIn"), edge("changed", "execOut", "roundtrip", "execIn"),
       edge("effective", "settings", "snapshot", "in"), edge("snapshot", "effective", "runtime", "in"),
-      edge("runtime", "render", "render", "in"), edge("render", "cel", "roundtrip", "settings"),
-      edge("render", "cel", "color", "in"), edge("color", "outlineColor", "colorRoundtrip", "color"),
+      edge("runtime", "render", "render", "in"), edge("render", key, "roundtrip", "settings"),
+      edge("render", key, "color", "in"), edge("color", "outlineColor", "colorRoundtrip", "color"),
       edge("roundtrip", "execOut", "colorRoundtrip", "execIn")] });
     try {
       const snapshot = runtime.getScalability();
-      expect(snapshot.requested.render.cel).toMatchObject({ outlinesEnabled: true, outlineColor: [0.2, 0.4, 0.6], outlineWidth: 3 });
+      expect(snapshot.requested.render[key]).toMatchObject({ outlinesEnabled: true, outlineColor: [0.2, 0.4, 0.6], outlineWidth: width });
       runtime.applyScalabilityStatus({ revision: snapshot.result.revision, status: "applied", message: "Ready", effective: snapshot.requested });
       const roundtrip = runtime.getScalability();
       expect(roundtrip.result.status).not.toBe("failed");
@@ -54,7 +57,7 @@ describe("compiled Class Graph scalability", () => {
       runtime.applyScalabilityStatus({ revision: roundtrip.result.revision, status: "applied", message: "Ready", effective: roundtrip.requested });
       expect(runtime.getScalability().result.status).toBe("applied");
       expect(runtime.getScalability().result.revision).toBe(roundtrip.result.revision);
-      expect(runtime.getScalability().effective?.render.cel?.outlineColor).toEqual([0.2, 0.4, 0.6]);
+      expect(runtime.getScalability().effective?.render[key]?.outlineColor).toEqual([0.2, 0.4, 0.6]);
     } finally { runtime.stop(); }
   });
   it.each(["low", "medium", "high", "ultra"])("executes the %s enum preset without changing artistic mode or frame cap", async (preset) => {

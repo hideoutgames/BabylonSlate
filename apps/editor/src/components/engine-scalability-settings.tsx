@@ -14,19 +14,22 @@ export function EngineScalabilitySettings({
   scalability,
   onChange,
   pixelated = false,
+  pixelArt = false,
   antiAliasingMethod,
 }: {
   scalability: ScalabilitySettings;
   onChange: (scalability: ScalabilitySettings) => void;
   /** The open project's Upscaling is Pixelated (its note under Resolution Scale). */
   pixelated?: boolean;
+  /** The open project draws Pixel Art (its note under Resolution Scale). */
+  pixelArt?: boolean;
   /** The open project's Anti-Aliasing Method, which decides whether Anti-Aliasing Quality has an effect. */
   antiAliasingMethod?: AntiAliasingMethod;
 }) {
   return (
     <>
       <SettingsSection id="quality" title="Quality">
-        <RenderQualityFields hideTitle settings={scalability} pixelated={pixelated} antiAliasingMethod={antiAliasingMethod} onChange={onChange} />
+        <RenderQualityFields hideTitle settings={scalability} pixelated={pixelated} pixelArt={pixelArt} antiAliasingMethod={antiAliasingMethod} onChange={onChange} />
       </SettingsSection>
       <SettingsSection id="shadows" title="Shadows">
         <ShadowSettingsFields hideTitle device={scalability.shadows}

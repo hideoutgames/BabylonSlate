@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SettingsModal } from "./settings-modal";
 import { createDefaultPluginSettings, createExtensionSettings, normalizeExtensionContributions, type ExtensionDescriptor, type PluginDescriptor } from "@haptic/assets";
-import { createEmptyProject, defaultExportPreset, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality } from "@haptic/core";
+import { createEmptyProject, defaultExportPreset, normalizePixelArtSettings, normalizeScalabilitySettings, QUALITY_GROUPS, qualityGroupLabel, resolveRenderingQuality } from "@haptic/core";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { renderingUpdatesHeld } from "../lib/rendering-update-holds";
@@ -1208,6 +1208,42 @@ describe("SettingsModal project authoring", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" key="pixelated-engine" />);
     expect(await screen.findByTestId("quality-resolution-pixelated")).toBeTruthy();
     expect(screen.queryByTestId("quality-antialiasing-method")).toBeNull();
+  });
+
+  it("says under Upscaling that a Pixel Art picture locked by Black Bars is fitted with hard pixels, unless Upscaling is Pixelated already", () => {
+    showRenderingSections("resolution");
+    const open = (render_: Partial<ReturnType<typeof createEmptyProject>["settings"]["render"]>, key: string) => {
+      cleanup();
+      lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, blackBars: true, ...render_ };
+      render(<SettingsModal open onOpenChange={() => {}} scope="project" key={key} />);
+      fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
+    };
+    const pixelArt = normalizePixelArtSettings({ enabled: true });
+    open({ pixelArt }, "bars");
+    expect(screen.getByTestId("setting-render-upscaling-pixel-art").textContent).toContain("hard pixels");
+    // Nothing is fitted without Black Bars, Pixelated fits with hard pixels by itself, and without the mode Smooth is smooth.
+    open({ pixelArt, blackBars: false }, "fill");
+    expect(screen.queryByTestId("setting-render-upscaling-pixel-art")).toBeNull();
+    open({ pixelArt, upscaling: "pixelated" }, "pixelated");
+    expect(screen.queryByTestId("setting-render-upscaling-pixel-art")).toBeNull();
+    open({}, "plain");
+    expect(screen.getByTestId("setting-render-upscaling")).toBeTruthy();
+    expect(screen.queryByTestId("setting-render-upscaling-pixel-art")).toBeNull();
+  });
+
+  it("says FSR Upscaling and Anti-Aliasing stay off, and what Resolution Scale still does, while the project draws Pixel Art", async () => {
+    showRenderingSections("pipeline", "postProcessing");
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, pixelArt: normalizePixelArtSettings({ enabled: true }) };
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
+    expect(screen.getByTestId("project-effects-upscaling-note").textContent).toContain("Pixel Art");
+    expect(screen.getByTestId("setting-anti-aliasing-pixel-art").textContent).toContain("Pixel Art");
+    expect(screen.queryByTestId("setting-anti-aliasing-pixelated")).toBeNull();
+    cleanup();
+    // The picture has its own size: this device's Resolution Scale only bounds its samples.
+    render(<SettingsModal open onOpenChange={() => {}} scope="engine" initialCategoryId="scalability" key="pixel-art-engine" />);
+    expect((await screen.findByTestId("quality-resolution-pixel-art")).textContent).toContain("Pixel Art Samples");
+    expect(screen.queryByTestId("quality-resolution-pixelated")).toBeNull();
   });
 
   it("notes on this device's Anti-Aliasing Quality that the open project's FXAA or Off method takes no quality", async () => {

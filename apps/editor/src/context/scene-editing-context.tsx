@@ -82,6 +82,12 @@ export interface SceneEditingContextValue {
   /** Session-only selection outlines (3D silhouettes and 2D bounds rectangles). Default on. */
   outlinesVisible: boolean;
   setOutlinesVisible: (visible: boolean) => void;
+  /**
+   * Session-only: whether the viewport shows the world as Pixel Art where the project or the Scene turns it on.
+   * Default on; off draws the world at the screen's resolution, to edit by.
+   */
+  pixelArtVisible: boolean;
+  setPixelArtVisible: (visible: boolean) => void;
   /** One-shot Drag Select; unpresses after the next tap or marquee. */
   dragSelectActive: boolean;
   setDragSelectActive: (active: boolean) => void;
@@ -226,6 +232,7 @@ export function SceneEditingProvider({
   );
   const [collisionsVisible, setCollisionsVisible] = useState(false);
   const [outlinesVisible, setOutlinesVisible] = useState(true);
+  const [pixelArtVisible, setPixelArtVisible] = useState(true);
   const [dragSelectActive, setDragSelectActive] = useState(false);
   const [viewportMode, setViewportMode] = useState<ViewportMode>(
     resolveDocumentViewportMode(documentViewportMode ?? initialViewportMode),
@@ -370,6 +377,8 @@ export function SceneEditingProvider({
       setCollisionsVisible,
       outlinesVisible,
       setOutlinesVisible,
+      pixelArtVisible,
+      setPixelArtVisible,
       dragSelectActive,
       setDragSelectActive,
       viewportMode,
@@ -402,6 +411,7 @@ export function SceneEditingProvider({
       navmeshVisible,
       collisionsVisible,
       outlinesVisible,
+      pixelArtVisible,
       saveEditorCameraPose,
       selectActor,
       selectedActorIds,

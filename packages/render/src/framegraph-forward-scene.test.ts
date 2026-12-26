@@ -43,6 +43,7 @@ import { normalizeParticleEmitterPayload } from "@haptic/assets";
 import {
   DEFAULT_RENDER_EFFECTS,
   fogVolumeBindings,
+  normalizePixelArtSettings,
   normalizeRenderingQuality,
   normalizeShadowSettings,
   qualityPresetPatch,
@@ -61,11 +62,16 @@ import { createBabylonParticleSystem, createParticleReadinessTexture } from "./p
 import {
   allowSceneScreenShadows,
   excludeSceneSpatialEffects,
+  excludeSceneWorldPostEffects,
+  sceneLodDistanceScale,
   sceneRenderingSettings,
+  sceneTextureLodBias,
   setSceneEffectsEnabled,
   setSceneFsrOutputDebug,
   updateSceneRenderingSettings,
 } from "./render-settings";
+import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
+import { noteSceneMaterialTextures, pixelArtTextureLevelStats, setPixelArtTextures, trackMaterialTexture } from "./nearest-textures";
 import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { followReflectiveParameters, noteReflectiveMaterial, refreshReflection } from "./reflective-materials";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
@@ -165,6 +171,76 @@ it("captures graph frames and skips an unsupported camera setup without drawing"
   expect(skipped.report.tasks).toHaveLength(0);
   owner.dispose();
 });
+
+it("gives a Pixel Art view's own passes the picture's texture levels and levels of detail, and the Scene's other views the tier's", async () => {
+  const { engine, scene, camera } = host();
+  allowSceneScreenShadows(scene, () => false);
+  updateSceneRenderingSettings(scene, {
+    pixelArt: normalizePixelArtSettings({ enabled: true, height: 64 }),
+    quality: normalizeRenderingQuality({ textures: { lodBias: 1 }, geometry: { lodDistanceScale: 2 }, resolution: { pixelArtSamples: 2 } }),
+  });
+  const box = MeshBuilder.CreateBox("box", { size: 1 }, scene);
+  box.material = new StandardMaterial("box", scene);
+  // A Material texture sampled without filtering, with mip levels: it reads them in the picture's passes alone.
+  const hard = RawTexture.CreateRGBATexture(new Uint8Array(64), 4, 4, scene, true, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE);
+  // As a real Engine's: raw pixels are uploaded at once.
+  hard.getInternalTexture()!.isReady = true;
+  trackMaterialTexture(engine, hard, undefined);
+  setPixelArtTextures(engine, scene, true);
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.taskNames()).toContain("Scene Effects Pixel Art Resolve");
+  const other = new FreeCamera("capture", new Vector3(0, 0, -4), scene);
+  const mipNearest = () => hard.samplingMode === Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST ? 1 : 0;
+  const seen: Record<string, number[]> = {};
+  const note = (name: string) => { seen[name] ??= [sceneTextureLodBias(scene), sceneLodDistanceScale(scene, camera), sceneLodDistanceScale(scene, other), mipNearest()]; };
+  // The Scene's captures and Mirrors draw here: after the view's shadow maps, before its own objects.
+  const release = registerSceneAuxiliaryViews(scene, () => note("other views"));
+  box.onBeforeRenderObservable.add(() => note("own passes"));
+  note("between frames");
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  note("after the frame");
+  release();
+  // 64 rows of 2 samples where the view draws 256 without the mode: half the rows, and one texture level more.
+  // The bias is the passes' own. The filter is set as they begin and stays: a frame with nothing else to draw changes
+  // no filter, so the view's next frame finds it set.
+  expect(seen).toEqual({
+    "between frames": [1, 1, 2, 0],
+    "other views": [1, 1, 2, 0],
+    "own passes": [2, 1, 2, 1],
+    "after the frame": [1, 1, 2, 1],
+  });
+  const switches = () => pixelArtTextureLevelStats(engine).filterSwitches;
+  expect(switches()).toBe(1);
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([1, 1]);
+  // Another view of the Engine draws without the mode: it puts the plain filter back before it draws, and the
+  // picture's next frame sets its own again.
+  const plain = host(engine);
+  allowSceneScreenShadows(plain.scene, () => false);
+  const plainGraph = new ForwardSceneFrameGraph(plain.scene);
+  expect(await plainGraph.prepare(plain.camera)).toEqual({ path: "frameGraph" });
+  expect(plainGraph.render(plain.camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([0, 2]);
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([1, 3]);
+  // A Scene Layer of 2D content samples no Material texture and leaves the filter where the world needs it; one
+  // whose Materials sample textures draws them as without the mode.
+  const layer = host(engine);
+  excludeSceneWorldPostEffects(layer.scene);
+  const layerGraph = new ForwardSceneFrameGraph(layer.scene);
+  expect(await layerGraph.prepare(layer.camera)).toEqual({ path: "frameGraph" });
+  expect(layerGraph.render(layer.camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([1, 3]);
+  noteSceneMaterialTextures(layer.scene);
+  expect(layerGraph.render(layer.camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect([mipNearest(), switches()]).toEqual([0, 4]);
+  setPixelArtTextures(engine, scene, false);
+  layerGraph.dispose();
+  plainGraph.dispose();
+  graph.dispose();
+  // Three Scenes and their graphs: 40 ms here, and far more under coverage on a slow runner.
+}, 30_000);
 
 it("draws a multisampled world view into its own scene targets, copies them to the single-sample output, and charges every sample", async () => {
   const { engine, scene, camera } = host();

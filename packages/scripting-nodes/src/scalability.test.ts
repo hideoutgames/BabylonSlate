@@ -42,6 +42,10 @@ describe("scalability nodes", () => {
       { kind: "patch", render: { quality: { postprocessing: { antiAliasingQuality: "low" } } } }],
     ["scalability.setAntiAliasingMethod", { "default:method": "off" }, { kind: "patch", render: { antiAliasing: { method: "off" } } }],
     ["scalability.setOcclusionCulling", { "default:enabled": false }, { kind: "patch", render: { occlusionCulling: false } }],
+    ["scalability.setPixelArtEnabled", {}, { kind: "patch", render: { pixelArt: { enabled: true } } }],
+    ["scalability.setPixelArtEnabled", { "default:enabled": false }, { kind: "patch", render: { pixelArt: { enabled: false } } }],
+    ["scalability.setPixelArtOutlines", { "default:enabled": false, "default:width": 2 },
+      { kind: "patch", render: { pixelArt: { outlinesEnabled: false, outlineColor: [0.03, 0.03, 0.03], outlineWidth: 2 } } }],
   ] as const)("%s requests its setting where the session keeps it", (typeId, properties, expected) => {
     const requests: unknown[] = [];
     runBeginPlay([["set", typeId, properties]], [["begin", "execOut", "set", "execIn"]],
@@ -60,6 +64,7 @@ describe("scalability nodes", () => {
   it.each([
     ["scalability.setVignetteColor", (request: { render: { effects: { vignette: { color: unknown } } } }) => request.render.effects.vignette.color],
     ["scalability.setCelOutlines", (request: { render: { cel: { outlineColor: unknown } } }) => request.render.cel.outlineColor],
+    ["scalability.setPixelArtOutlines", (request: { render: { pixelArt: { outlineColor: unknown } } }) => request.render.pixelArt.outlineColor],
   ] as const)("%s sends the RGB of one read of a changing Color", (typeId, colorOf) => {
     let samples = 0;
     const requests: unknown[] = [];

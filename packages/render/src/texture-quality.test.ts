@@ -13,7 +13,7 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 import { installAssetBytes, packRawRgbaTexture } from "@haptic/assets";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { compileMaterialPlan } from "./material-compiler";
-import { setNearestTextures } from "./nearest-textures";
+import { setNearestTextures, setPixelArtTextures } from "./nearest-textures";
 import { acquireMaterialTexture, ResourceCache } from "./resource-cache";
 import { sceneRenderingSettings } from "./render-settings";
 import { QualityImageSourceBlock, QualityTextureBlock, TextureQualityPlugin } from "./texture-quality";
@@ -195,6 +195,36 @@ it.each([
     expect(cache.accountedBytes()).toBe(0);
     expect(uploads[0]!._references).toBe(0);
   } finally { block.dispose(); lease.release(); cache.dispose(); scene.dispose(); engine.dispose(); }
+});
+
+it("counts the mip levels Pixel Art gives a texture among the cache's bytes, until the texture goes", async () => {
+  const engine = new NullEngine();
+  // As a real engine's: raw pixels are uploaded at once, and a context generates mip levels.
+  const createRaw = engine.createRawTexture.bind(engine);
+  vi.spyOn(engine, "createRawTexture").mockImplementation((...args) => Object.assign(createRaw(...args), { isReady: true }));
+  (engine as unknown as { _gl: object })._gl = {};
+  const generate = vi.spyOn(engine, "generateMipmaps").mockImplementation(() => {});
+  const cache = new ResourceCache();
+  setNearestTextures(engine, true);
+  // A texture that loaded without mip levels, as a nearest-sampled one does.
+  const lease = acquireMaterialTexture(cache, "tiles", engine, packRawRgbaTexture(4, 4, new Uint8Array(64).fill(255)),
+    { noMipmap: true, samplingMode: Texture.NEAREST_SAMPLINGMODE })!;
+  const view = {};
+  try {
+    await lease.ready;
+    // One level of 4 by 4 texels.
+    expect(cache.accountedBytes()).toBe(64);
+    setPixelArtTextures(engine, view, true);
+    expect(generate).toHaveBeenCalledTimes(1);
+    // And its 2 by 2 and 1 by 1.
+    expect(cache.accountedBytes()).toBe(84);
+    // The levels stay with the texture once no view draws Pixel Art, and so does their count.
+    setPixelArtTextures(engine, view, false);
+    expect(cache.accountedBytes()).toBe(84);
+    lease.release();
+    cache.flushUnreferenced();
+    expect(cache.accountedBytes()).toBe(0);
+  } finally { setPixelArtTextures(engine, view, false); lease.release(); cache.dispose(); engine.dispose(); }
 });
 
 it("binds the scene anisotropy variant through a compiled graph's image source", async () => {

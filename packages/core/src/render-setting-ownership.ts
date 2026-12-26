@@ -29,6 +29,8 @@ export const SCALABILITY_FIELD_OWNERS = {
   },
   resolution: {
     scale: "resolution",
+    // How many samples a Pixel Art game pixel is voted from: the project decides the look, the device its cost.
+    pixelArtSamples: "resolution",
   },
   textures: {
     lodBias: "textures",
@@ -88,6 +90,7 @@ export const SHADOW_FIELDS_PARTITIONED: [UnownedShadowField | DoublyOwnedShadowF
 export const PROJECT_RENDER_SETTING_OWNERS = {
   mode: "independent",
   cel: "independent",
+  pixelArt: "independent",
   environmentLighting: "independent",
   effects: "independent",
   // Water Blend Distance shapes physics too, so no quality tier may change it.
@@ -124,6 +127,7 @@ export const DEVICE_RENDER_SETTING_OWNERS = {
 export const SCENE_RENDER_SETTING_OWNERS = {
   shadowOverrides: "shadows",
   celShading: "independent",
+  pixelArt: "independent",
   effectsOverrides: "independent",
   environmentColor: "independent",
   fogEnabled: "independent",

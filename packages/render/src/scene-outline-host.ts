@@ -3,11 +3,11 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
-import type { CelShadingSettings, OutlineBinding, RenderMode, SerializedActor, SerializedScene } from "@haptic/core";
+import type { CelShadingSettings, OutlineBinding, PixelArtSettings, RenderMode, SerializedActor, SerializedScene } from "@haptic/core";
 import { isColliderVisualTree } from "./collider-visual";
 import { isSkyboxMesh } from "./skybox";
 import { isViewportShadingTarget } from "./viewport-shading-mode";
-import { sceneRenderingSettings } from "./render-settings";
+import { scenePixelArt, sceneRenderingSettings } from "./render-settings";
 import { SELECTION_COLOR } from "./selection-style";
 import { SharedOutlineOwner, type SharedOutlineContribution, type SharedOutlineTarget, type SharedOutlineView } from "./shared-outline";
 import type { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -35,6 +35,26 @@ function celOutlined(actor: ActorOutline): AbstractMesh[] {
   return actor.meshes.some(isWaterSurfaceMesh) ? actor.meshes.filter((mesh) => !isWaterSurfaceMesh(mesh)) : actor.meshes;
 }
 
+/** The style every eligible actor is outlined with, where the Scene outlines them all. */
+type GlobalOutline = Pick<SharedOutlineContribution, "color" | "width" | "distanceFade" | "surfaceTint">;
+
+/**
+ * The Scene's global outlines, or null without. While its view draws Pixel Art they are Pixel Art's own, in whole game
+ * pixels, whatever the Render Mode, and CEL's are not drawn: there are never two. Otherwise CEL's, in CEL mode.
+ */
+function globalOutline(scene: Scene): GlobalOutline | null {
+  const pixelArt = scenePixelArt(scene);
+  if (pixelArt) return pixelArt.outlinesEnabled ? {
+    color: pixelArt.outlineColor, width: pixelArt.outlineWidth, surfaceTint: pixelArt.outlineSurfaceTint,
+    distanceFade: pixelArt.outlineDistanceFadeEnabled ? { start: pixelArt.outlineFadeStart, end: pixelArt.outlineFadeEnd } : undefined,
+  } : null;
+  const { mode, cel } = sceneRenderingSettings(scene);
+  return mode === "cel" && cel.outlinesEnabled ? {
+    color: cel.outlineColor, width: cel.outlineWidth,
+    distanceFade: cel.outlineDistanceFadeEnabled ? { start: cel.outlineFadeStart, end: cel.outlineFadeEnd } : undefined,
+  } : null;
+}
+
 /** Outline authoring changes no geometry, illumination or authored effects. */
 export function isOutlineOnlySceneEdit(previous: SerializedScene | null, next: SerializedScene): boolean {
   if (!previous) return false;
@@ -57,7 +77,10 @@ export function isOutlineOnlySceneEdit(previous: SerializedScene | null, next: S
     const cel = { ...scene.settings.celShading };
     delete cel.outlinesEnabled; delete cel.outlineColor; delete cel.outlineWidth;
     delete cel.outlineDistanceFadeEnabled; delete cel.outlineFadeStart; delete cel.outlineFadeEnd;
-    return JSON.stringify({ ...scene, settings: { ...scene.settings, celShading: cel }, actors: null });
+    const pixelArt = { ...scene.settings.pixelArt };
+    delete pixelArt.outlinesEnabled; delete pixelArt.outlineColor; delete pixelArt.outlineWidth; delete pixelArt.outlineSurfaceTint;
+    delete pixelArt.outlineDistanceFadeEnabled; delete pixelArt.outlineFadeStart; delete pixelArt.outlineFadeEnd;
+    return JSON.stringify({ ...scene, settings: { ...scene.settings, celShading: cel, pixelArt }, actors: null });
   };
   return otherState(previous) === otherState(next);
 }
@@ -89,6 +112,7 @@ export class SceneOutlineHost {
   private settingsKey = "";
   private settingsMode: RenderMode | undefined;
   private settingsCel: CelShadingSettings | undefined;
+  private settingsPixelArt: PixelArtSettings | null | undefined;
   private disposed = false;
   private readonly detach: () => void;
   private readonly scene: Scene;
@@ -170,8 +194,7 @@ export class SceneOutlineHost {
   private identifiesFirst(actorId: string, actor: ActorOutline): boolean {
     if (!actor.meshes.length || this.view.owner.identityForKey(actorId) !== 0 || this.pending?.identify.has(actorId)) return false;
     if (outlinesActor(actor) || this.selectedActors.includes(actorId)) return true;
-    const { mode, cel } = sceneRenderingSettings(this.scene);
-    return mode === "cel" && cel.outlinesEnabled && celOutlined(actor).length > 0;
+    return globalOutline(this.scene) !== null && celOutlined(actor).length > 0;
   }
 
   private pendingActors(): PendingActors {
@@ -234,14 +257,18 @@ export class SceneOutlineHost {
     if (this.disposed) return;
     this.flush();
     const { mode, cel } = sceneRenderingSettings(this.scene);
-    // Settings updates replace the resolved CEL object; they never mutate it.
-    if (mode === this.settingsMode && cel === this.settingsCel) return;
-    const key = `${mode}|${cel.outlinesEnabled}|${cel.outlineWidth}|${cel.outlineColor.join(",")}|${cel.outlineDistanceFadeEnabled}|${cel.outlineFadeStart}|${cel.outlineFadeEnd}`;
+    const pixelArt = scenePixelArt(this.scene);
+    // Settings updates replace the resolved CEL and Pixel Art objects; they never mutate them.
+    if (mode === this.settingsMode && cel === this.settingsCel && pixelArt === this.settingsPixelArt) return;
+    const global = globalOutline(this.scene);
+    // Never the empty key the host starts with: its first settings publish what it holds, which asks an editor view
+    // for its first frame.
+    const key = global ? `${global.width}|${global.color.join(",")}|${global.surfaceTint ?? 0}|${global.distanceFade?.start}|${global.distanceFade?.end}` : "none";
     if (key !== this.settingsKey) {
       this.sync();
       this.settingsKey = key;
     }
-    this.settingsMode = mode; this.settingsCel = cel;
+    this.settingsMode = mode; this.settingsCel = cel; this.settingsPixelArt = pixelArt;
   }
 
   private eligible(mesh: AbstractMesh): boolean {
@@ -259,16 +286,15 @@ export class SceneOutlineHost {
    */
   private staysIdle(actor?: ActorOutline): boolean {
     if (!this.idle || this.selectedActors.length || (actor && outlinesActor(actor))) return false;
-    const { mode, cel } = sceneRenderingSettings(this.scene);
-    return !(mode === "cel" && cel.outlinesEnabled);
+    return globalOutline(this.scene) === null;
   }
 
   private sync(actors = this.actors, selectedActors = this.selectedActors): void {
     const revision = this.view.revision;
-    const { mode, cel } = sceneRenderingSettings(this.scene);
-    // With nothing to outline (no CEL outlines, enabled Outline component or selection) occluders matter to no view,
+    const global = globalOutline(this.scene);
+    // With nothing to outline (no global outlines, enabled Outline component or selection) occluders matter to no view,
     // so a Play spawn or visual change only records membership; the first outline publishes it all again.
-    if (!(mode === "cel" && cel.outlinesEnabled) && !selectedActors.length && !hasOutlineBinding(actors)) {
+    if (!global && !selectedActors.length && !hasOutlineBinding(actors)) {
       if (!this.idle) this.view.replaceContributions(new Map(), []);
       this.actors = actors; this.selectedActors = selectedActors;
       if (!this.idle) {
@@ -281,7 +307,7 @@ export class SceneOutlineHost {
       return;
     }
     // One walk over the actors: this runs in every tick that spawns or despawns one.
-    const inks = mode === "cel" && cel.outlinesEnabled;
+    const inks = global !== null;
     const inked: SharedOutlineTarget[] = [], selected: SharedOutlineTarget[] = [], occluders: AbstractMesh[] = [];
     const selectedKeys = new Set(selectedActors);
     for (const [key, actor] of actors) {
@@ -293,8 +319,7 @@ export class SceneOutlineHost {
     }
     const contributions = new Map<string, SharedOutlineContribution>();
     if (inked.length) {
-      contributions.set("global", { kind: "global", targets: inked, color: cel.outlineColor, width: cel.outlineWidth, throughMeshes: false,
-        distanceFade: cel.outlineDistanceFadeEnabled ? { start: cel.outlineFadeStart, end: cel.outlineFadeEnd } : undefined });
+      contributions.set("global", { kind: "global", targets: inked, throughMeshes: false, ...global! });
     }
     for (const [actorId, actor] of actors) for (const binding of actor.bindings) {
       if (!binding.enabled || !actor.meshes.length) continue;

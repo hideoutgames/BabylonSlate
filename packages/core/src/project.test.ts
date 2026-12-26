@@ -173,6 +173,23 @@ describe("project schema", () => {
     }
   });
 
+  it("turns Pixel Art on for a project created with Pixel Art Rendering, a design pixel a game pixel with Pixel Art Optimized", () => {
+    // Off unless asked for, Pixel Art Optimized or not.
+    expect(createEmptyProject("Plain").settings.render.pixelArt).toMatchObject({ enabled: false, height: 240 });
+    expect(createEmptyProject("Pixels", { pixelArt: true }).settings.render.pixelArt?.enabled).toBe(false);
+    // Alone: the default picture, and the project's 3D effects and smooth enlarging as any 3D project has them.
+    const drawn = createEmptyProject("Drawn", { pixelArtRendering: true }).settings;
+    expect(drawn.render.pixelArt).toMatchObject({ enabled: true, height: 240, outlinesEnabled: false });
+    expect(drawn.render.upscaling).toBe("smooth");
+    expect(drawn.twoD).toMatchObject({ pixelPerfect: false, nearestTextures: false });
+    expect(drawn.render.effects).toEqual(createEmptyProject("Plain").settings.render.effects);
+    // With Pixel Art Optimized the picture is the design size, whose rows the limits of Picture Height hold.
+    const both = (height: number) => createEmptyProject("Both", { render: { width: 640, height }, pixelArt: true, pixelArtRendering: true }).settings.render;
+    expect(both(360)).toMatchObject({ upscaling: "pixelated", height: 360, pixelArt: { enabled: true, height: 360 } });
+    expect(both(180).pixelArt).toMatchObject({ enabled: true, height: 180 });
+    expect(both(2160).pixelArt).toMatchObject({ enabled: true, height: 1080 });
+  });
+
   it("frames a Pixel Art Optimized project's new scenes at one design pixel per texel, and no other project's", () => {
     const at = (width: number, height: number) =>
       projectSceneCameraFraming(createEmptyProject("Pixels", { kind: "2d", render: { width, height }, pixelArt: true }).settings);

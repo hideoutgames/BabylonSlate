@@ -33,6 +33,11 @@ export { add2DLight, add2DOccluder } from "../lights-2d";
 export { compileMaterialPlan } from "../material-compiler";
 export { ownedVisualTexturePreparation } from "../mesh-assets";
 export { createMirrorSurfaceMesh, mirrorDiagnostics } from "../mirrors";
+export {
+  LEVEL_TEXELS_A_FRAME, pixelArtTextureLevelStats, setPixelArtTextureFilter, setPixelArtTextures, type PixelArtTextureLevelStats,
+} from "../nearest-textures";
+export { setPixelArtResolveTuning, type PixelArtResolveTuning } from "../pixel-art-tasks";
+export { describeShortfalls, sceneRenderTargetShortfalls } from "../render-target-shortfall";
 export { loadModelContainer } from "../model-container";
 export { attachModelLods, generateModelLods, peekAutoLodLevel, provideTemplateLods } from "../model-lod";
 export { createBackgroundBlurMesh } from "../overlay-background-blur";

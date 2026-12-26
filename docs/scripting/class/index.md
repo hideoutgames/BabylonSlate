@@ -1011,6 +1011,9 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Geometry Quality](set-geometry-quality.md) | Turns automatic Model level of detail on or off and scales when simpler levels take over. |
 | [Set Lighting Quality](set-lighting-quality.md) | Chooses automatic or manual limits on how many local lights are drawn. |
 | [Set Occlusion Culling](set-occlusion-culling.md) | Overrides the project's Occlusion Culling for the current session. |
+| [Set Pixel Art](set-pixel-art.md) | Changes whether the world draws as Pixel Art, the picture's height and its outlines. |
+| [Set Pixel Art Enabled](set-pixel-art-enabled.md) | Turns drawing the world as Pixel Art on or off for the current session. |
+| [Set Pixel Art Outlines](set-pixel-art-outlines.md) | Turns Pixel Art's outlines on or off and sets their color and width in game pixels. |
 | [Set Post-Processing Quality](set-post-processing-quality.md) | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
 | [Set Render Mode](set-render-mode.md) | Switches between PBR and CEL rendering for the current session. |
 | [Set Render Resolution](set-render-resolution.md) | Locks the rendered output to a fixed width and height, with black bars if needed. |

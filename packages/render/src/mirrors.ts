@@ -78,6 +78,7 @@ import type { MaterialPlumbing } from "./material-block-registry";
 import { sceneViewRenderSize } from "./scene-output-scale";
 import { upscaledRenderSize } from "./scene-effects";
 import { gpuDebugOff, sceneRenderingSettings } from "./render-settings";
+import { setPixelArtTextureFilter } from "./nearest-textures";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import { isSceneStaticMesh } from "./scene-static-meshes";
 import { isSkyboxMesh } from "./skybox";
@@ -337,6 +338,8 @@ class SceneMirrors {
       alpha.setAlphaEquationParameters(Constants.GL_ALPHA_EQUATION_ADD, Constants.GL_ALPHA_EQUATION_ADD);
       alpha.alphaBlend = true;
     }
+    // A Mirror's reflection samples nearest textures as without Pixel Art.
+    setPixelArtTextureFilter(engine, false);
     enterDrawPass(engine, "mirrors", true);
     try {
       target.texture.renderArea();

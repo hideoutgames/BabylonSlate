@@ -45,7 +45,7 @@ import {
   PROJECT_ICON_PRESETS,
   prepareProjectPicture,
 } from "./homepage-project-appearance";
-import { remoteNeedsAppStorage } from "../lib/create-project";
+import { offersPixelArtRendering, remoteNeedsAppStorage } from "../lib/create-project";
 import type { ListedProject } from "../lib/listed-projects";
 import { hasTouchInput } from "../lib/touch-input";
 import type { NewRepositoryRequest } from "../services/source-control-publish";
@@ -62,6 +62,7 @@ const HOSTING_OPTIONS: ReadonlyArray<{ value: NewProjectHosting; label: string; 
 
 const NATIVE_LAYERS_HINT = "Scene Layers draw at the screen's full resolution so text and menus stay sharp, while the world keeps its game pixels.";
 const PIXEL_ART_HINT = "Sharp textures and whole-multiple pixel upscaling at full resolution, without anti-aliasing. Without Black Bars the view extends to fill the screen.";
+const PIXEL_ART_RENDERING_HINT = "Draws the 3D world as few, large, hard pixels. Pixel Art Optimized does not: it keeps textures and upscaling sharp.";
 
 /** Space kept between a revealed field and the edges of the form's scrollport. */
 const FIELD_REVEAL_MARGIN = 8;
@@ -116,6 +117,8 @@ export function HomepageCreateDialog({
   onBlackBarsChange,
   pixelArt,
   onPixelArtChange,
+  pixelArtRendering = false,
+  onPixelArtRenderingChange,
   nativeResolutionSceneLayers = false,
   onNativeResolutionSceneLayersChange,
   hosting = null,
@@ -157,6 +160,12 @@ export function HomepageCreateDialog({
   /** Pixel Art Optimized: project settings for pixel art (`pixelArtProjectSettings`). */
   pixelArt: boolean;
   onPixelArtChange: (value: boolean) => void;
+  /**
+   * Pixel Art Rendering: the project draws its 3D world as Pixel Art (`pixelArtRenderingSettings`). Offered for the
+   * templates `offersPixelArtRendering` names (Blank and Basic 3D).
+   */
+  pixelArtRendering?: boolean;
+  onPixelArtRenderingChange?: (value: boolean) => void;
   /** Native Resolution Scene Layers, offered with Pixel Art Optimized (the only Pixelated Upscaling it creates). */
   nativeResolutionSceneLayers?: boolean;
   onNativeResolutionSceneLayersChange?: (value: boolean) => void;
@@ -763,6 +772,30 @@ export function HomepageCreateDialog({
                             </LabelHint>
                             <FieldDescription id="create-project-native-layers-description" className="sr-only">
                               {NATIVE_LAYERS_HINT}
+                            </FieldDescription>
+                          </FieldContent>
+                        </Field>
+                      ) : null}
+                      {onPixelArtRenderingChange && offersPixelArtRendering(templateId) ? (
+                        <Field orientation="horizontal">
+                          <Checkbox
+                            disabled={busy}
+                            id="create-project-pixel-art-rendering"
+                            checked={pixelArtRendering}
+                            onCheckedChange={(checked) =>
+                              onPixelArtRenderingChange(checked === true)
+                            }
+                            data-testid="create-project-pixel-art-rendering"
+                            aria-describedby="create-project-pixel-art-rendering-description"
+                          />
+                          <FieldContent>
+                            <LabelHint hint={PIXEL_ART_RENDERING_HINT}>
+                              <FieldLabel htmlFor="create-project-pixel-art-rendering">
+                                Pixel Art Rendering
+                              </FieldLabel>
+                            </LabelHint>
+                            <FieldDescription id="create-project-pixel-art-rendering-description" className="sr-only">
+                              {PIXEL_ART_RENDERING_HINT}
                             </FieldDescription>
                           </FieldContent>
                         </Field>

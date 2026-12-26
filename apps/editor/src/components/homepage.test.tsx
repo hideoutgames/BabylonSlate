@@ -473,6 +473,37 @@ describe("Haptic project browser", () => {
     },
   );
 
+  it("creates a project with Pixel Art Rendering only where the box was checked for a template that offers it, and unchecked in every new dialog", async () => {
+    const onCreateEmpty = vi.fn<ComponentProps<typeof Homepage>["onCreateEmpty"]>(async () => {});
+    renderHomepage({ onCreateEmpty });
+    const open = async (kind: string, name: string) => {
+      fireEvent.click(screen.getByTestId("create-project"));
+      fireEvent.click(await screen.findByTestId(`create-project-${kind}`));
+      fireEvent.change(screen.getByTestId("create-project-name"), { target: { value: name } });
+      fireEvent.click(screen.getByText("Options"));
+    };
+    const create = async (name: string) => {
+      fireEvent.click(screen.getByTestId("create-project-submit"));
+      await waitFor(() => expect(onCreateEmpty).toHaveBeenCalledWith(name, expect.anything()));
+      return onCreateEmpty.mock.calls.find(([created]) => created === name)![1]!;
+    };
+    // Basic 3D, unchecked as the dialog opens.
+    await open("empty", "Plain");
+    expect(screen.getByTestId("create-project-pixel-art-rendering").getAttribute("aria-checked")).toBe("false");
+    expect(await create("Plain")).toMatchObject({ kind: "empty", pixelArtRendering: false });
+    // Checked: the project is created with it.
+    await open("empty", "Drawn");
+    expect(screen.getByTestId("create-project-pixel-art-rendering").getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByTestId("create-project-pixel-art-rendering"));
+    expect(await create("Drawn")).toMatchObject({ kind: "empty", pixelArtRendering: true, pixelArt: false });
+    // Checked for Basic 3D, then Basic 2D chosen, which is not offered it: nothing is sent.
+    await open("empty", "Sprites");
+    fireEvent.click(screen.getByTestId("create-project-pixel-art-rendering"));
+    fireEvent.click(screen.getByTestId("create-project-2d"));
+    expect(screen.queryByTestId("create-project-pixel-art-rendering")).toBeNull();
+    expect(await create("Sprites")).toMatchObject({ kind: "2d", pixelArtRendering: false });
+  });
+
   it("hides Hosting without source control, and starts each New Project from this device's last Hosting choice", async () => {
     const onCreateEmpty = vi.fn<ComponentProps<typeof Homepage>["onCreateEmpty"]>(async () => {});
     // Production web has no source control: every project is Local.

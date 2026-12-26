@@ -8,11 +8,13 @@ import type { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
 import { FrameGraphFXAATask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/fxaaTask";
 import { FrameGraphFsr1SharpenTask, FrameGraphFsr1UpscaleTask } from "./fsr1-tasks";
 import { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
-import type { RenderEffectsSettings } from "@haptic/core";
+import type { PixelArtGrid, RenderEffectsSettings } from "@haptic/core";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { disposeKeepingLinkingEffects } from "./owned-effect-retirement";
 import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { FrameGraphDisplayColorTask } from "./display-color-task";
+import { EffectCompileFailure } from "./effect-compile-failure";
+import { FrameGraphPixelArtOutlineTask, FrameGraphPixelArtPresentTask, FrameGraphPixelArtResolveTask, PixelArtTargets } from "./pixel-art-tasks";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import { SHARED_OUTLINE_STROKE_SAMPLERS } from "./shared-outline-stroke";
 import { gpuDebugOff } from "./render-settings";
@@ -72,6 +74,15 @@ export interface SceneEffectsGraphOptions {
    * followed by nothing or only the outlines' in-place composition, that stage renders straight into it
    * (`rendersToOutput`), so the caller needs no output copy. */
   outputTarget?: FrameGraphTextureHandle;
+  /**
+   * Pixel Art (`plan.pixelArt`): the grid the view's output takes (`pixelArtGrid`). Every stage draws at the picture's
+   * sample size (`width` by `height`, the grid's size times its samples); then the chain resolves the samples to game
+   * pixels, draws the picture's outlines and enlarges it onto the output, which is `outputWidth` by `outputHeight`.
+   * `outlines` is then asked for the masks alone (`externalCompose`), drawn at the sample size, and never for a
+   * composition of its own: the picture's outline pass reads them. The caller passes it only while the view outlines
+   * something in game pixels.
+   */
+  pixelArt?: { grid: PixelArtGrid };
 }
 
 /**
@@ -103,6 +114,21 @@ export class SceneEffectsGraph {
   /** The spatial effects the ledger had no room for, which the chain draws without. */
   readonly shortfall: RenderTargetShortfall | undefined;
   private displayColor: FrameGraphDisplayColorTask | undefined;
+  /** The Pixel Art stages that read the view's camera each frame (`setCamera`). */
+  private readonly pixelArtStages: Array<FrameGraphPixelArtResolveTask | FrameGraphPixelArtOutlineTask> = [];
+  private readonly pixelArtFailure = new EffectCompileFailure();
+  /** The view's own Pixel Art targets, reserved before a stage is built. */
+  private pixelArtTargets: PixelArtTargets | undefined;
+  /**
+   * Set where the ledger had no room for a Pixel Art view's own targets: the chain then draws its samples as they are,
+   * with none of the mode's stages, and the caller's copy fills the output.
+   */
+  readonly pixelArtShortfall: RenderTargetShortfall | undefined;
+  /**
+   * Pixel Art's last stage that reads the world's samples (its outline pass, else its resolve): the camera's projection
+   * covers the picture until it has run (`pixel-art-overscan.ts`). Undefined without Pixel Art.
+   */
+  readonly pixelArtWorldEnd: FrameGraphTask | undefined;
   /** The outline task, when the chain draws the view's outlines; composed by the Display Color pass where there is one. */
   readonly outlines: FrameGraphSharedOutlineTask | undefined;
   private readonly externalTasks = new Set<FrameGraphTask>();
@@ -114,6 +140,13 @@ export class SceneEffectsGraph {
     const { frameGraph: graph, plan } = options;
     const samples = options.samples ?? 1;
     try {
+      // Pixel Art's own targets first: they are small, and without them the view cannot draw as Pixel Art at all, while
+      // a spatial effect that finds no room after them is one effect less.
+      const asked = plan.pixelArt && options.pixelArt ? { ...plan.pixelArt, grid: options.pixelArt.grid } : undefined;
+      const reserved = asked ? PixelArtTargets.reserve(graph.engine, asked.grid, asked.resolve === "final", options.outlines !== undefined) : undefined;
+      if (reserved instanceof PixelArtTargets) this.pixelArtTargets = reserved;
+      else if (reserved) this.pixelArtShortfall = { features: ["pixelArt"], ...reserved };
+      const pixelArt = this.pixelArtTargets ? asked : undefined;
       let source: FrameGraphTextureHandle;
       if (options.authoredOutputTexture !== undefined) {
         source = options.authoredOutputTexture;
@@ -211,7 +244,8 @@ export class SceneEffectsGraph {
       }
       // The Display Color pass, where there is one, is the stage right before the outlines: it composites their stroke.
       const display = plan.bloom || plan.imageProcessing;
-      if (display && options.outlines && this.strokeSamplersFit(plan, graph.engine.getCaps().maxTexturesImageUnits)) {
+      // Pixel Art draws its own lines, in game pixels, after its resolve: the Display Color pass composites none.
+      if (display && options.outlines && !pixelArt && this.strokeSamplersFit(plan, graph.engine.getCaps().maxTexturesImageUnits)) {
         // The masks draw before the pass that reads them.
         this.outlines = options.outlines(true);
         this.tasks.push(this.outlines);
@@ -245,6 +279,51 @@ export class SceneEffectsGraph {
       }
       const outputWidth = options.outputWidth ?? options.width;
       const outputHeight = options.outputHeight ?? options.height;
+      if (pixelArt && this.pixelArtTargets) {
+        const targets = this.pixelArtTargets;
+        const camera = options.camera ?? graph.scene.activeCamera;
+        const depth = this.depthTexture ?? options.authoredDepthTexture;
+        if (!camera || depth === undefined) throw new Error("Pixel Art requires a camera and the scene's depth.");
+        if (options.outlines) {
+          // The masks hold the world's samples: the outline reads each game pixel's object at the sample its color came from.
+          const masks = options.outlines(true);
+          masks.targetTexture = depth;
+          this.outlines = masks;
+          this.tasks.push(masks);
+          this.externalTasks.add(masks);
+        }
+        const resolve = new FrameGraphPixelArtResolveTask("Scene Effects Pixel Art Resolve", graph, pixelArt.grid, this.pixelArtFailure, targets, pixelArt.resolve);
+        resolve.sourceTexture = source;
+        resolve.depthTexture = depth;
+        resolve.camera = camera;
+        this.tasks.push(resolve);
+        this.pixelArtStages.push(resolve);
+        let picture = resolve.outputTexture;
+        if (this.outlines) {
+          const lines = new FrameGraphPixelArtOutlineTask("Scene Effects Pixel Art Outlines", graph, pixelArt.grid, this.pixelArtFailure, targets, this.outlines);
+          lines.sourceTexture = picture;
+          lines.depthTexture = depth;
+          lines.camera = camera;
+          this.tasks.push(lines);
+          this.pixelArtStages.push(lines);
+          picture = lines.outputTexture;
+        }
+        const present = new FrameGraphPixelArtPresentTask("Scene Effects Pixel Art Present", graph, pixelArt.grid, this.pixelArtFailure);
+        present.sourceTexture = picture;
+        // The enlargement writes the view's output itself; without one to write, a target of the output's size that the
+        // caller's copy reads.
+        present.targetTexture = options.outputTarget ?? graph.textureManager.createRenderTargetTexture("Scene Effects Pixel Art Output", {
+          size: { width: outputWidth, height: outputHeight },
+          sizeIsPercentage: false,
+          options: { createMipMaps: false, types: [Constants.TEXTURETYPE_UNSIGNED_BYTE], formats: [Constants.TEXTUREFORMAT_RGBA], samples: 1, useSRGBBuffers: [false] },
+        });
+        this.tasks.push(present);
+        this.pixelArtWorldEnd = this.pixelArtStages.at(-1);
+        this.outputWriter = options.outputTarget === undefined ? undefined : present;
+        this.rendersToOutput = this.outputWriter !== undefined;
+        this.outputTexture = present.outputTexture;
+        return;
+      }
       const fsr = plan.upscale && (outputWidth !== options.width || outputHeight !== options.height) ? plan.upscale : null;
       const outputSized = fsr !== null || (options.width === outputWidth && options.height === outputHeight);
       /**
@@ -319,6 +398,11 @@ export class SceneEffectsGraph {
     }
   }
 
+  /** Whether the Display Color pass composites the outlines' stroke itself: its program then holds that stage. */
+  get displayColorComposesOutlines(): boolean {
+    return this.displayColor !== undefined && this.outlines?.externalCompose === true && this.pixelArtStages.length === 0;
+  }
+
   /**
    * Whether the Display Color pass can also sample the outline stroke's textures: with occlusion, reflections, fog, bloom
    * and a LUT they pass WebGL2's guaranteed 16, and the outlines then blend onto its target in their own composition.
@@ -333,9 +417,14 @@ export class SceneEffectsGraph {
     return this.displayColor?.drawWrapper.effect ?? null;
   }
 
-  /** The Display Color pass's compile failure, once one of its Effects fails (its outline stage's included). */
+  /** The Display Color pass's compile failure, once one of its Effects fails (its outline stage's included), or a Pixel Art pass's. */
   get compileFailure(): string | undefined {
-    return this.displayColor?.postProcess.compileFailure.message;
+    return this.displayColor?.postProcess.compileFailure.message ?? this.pixelArtFailure.message;
+  }
+
+  /** The frame's camera, for the Pixel Art stages: a view that switches cameras keeps its prepared chain. */
+  setCamera(camera: Camera): void {
+    for (const stage of this.pixelArtStages) stage.camera = camera;
   }
 
   /** FrameGraph.clear() resets tasks without disposing them; callers do so. */
@@ -352,6 +441,9 @@ export class SceneEffectsGraph {
       }
     }
     this.externalTasks.clear();
+    // After the stages that drew into them.
+    try { this.pixelArtTargets?.dispose(); } catch (error) { errors.push(error); }
+    this.pixelArtTargets = undefined;
     this.tasksDisposed = true;
     if (errors.length)
       throw new AggregateError(

@@ -12,7 +12,7 @@ import { parseLandscapeProperties, UNITS_PER_METRE, type LandscapeProperties, ty
 import type { MeshAssetContext } from "./mesh-assets";
 import { RENDERING_GROUP } from "./sorting";
 import { applyMaterialBounds } from "./material-bounds";
-import { sceneRenderingSettings } from "./render-settings";
+import { sceneLodDistanceScale, sceneRenderingSettings } from "./render-settings";
 import { markSmoothNormalShadowCaster } from "./shadow-bias";
 
 const CHUNK_CELLS = 32;
@@ -388,7 +388,7 @@ export function updateLandscapeLods(
   const state = lodStateByScene.get(scene);
   if (!state || state.chunks.size === 0 || !camera) return;
   const settings = sceneRenderingSettings(scene);
-  const scale = settings.lodDistanceScale;
+  const scale = sceneLodDistanceScale(scene, camera);
   const autoLod = settings.autoLod;
   const cam = camera.globalPosition ?? camera.position;
   const dx = cam.x - state.lastCamX;

@@ -11,12 +11,15 @@ import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { ThinImageProcessingPostProcess } from "@babylonjs/core/PostProcesses/thinImageProcessingPostProcess";
 import { Scene } from "@babylonjs/core/scene";
-import { DEFAULT_RENDER_EFFECTS, type RenderEffectsSettings } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, pixelArtGrid, type RenderEffectsSettings } from "@haptic/core";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
+import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { planSceneEffects, sceneEffectsImageProcessingConfiguration } from "./scene-effects";
 import { SceneEffectsGraph, type SceneEffectsGraphOptions } from "./scene-effects-graph";
 import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { DISPLAY_COLOR_SHADER, FrameGraphDisplayColorTask } from "./display-color-task";
+import { PIXEL_ART_OUTLINE_SHADER, PIXEL_ART_PRESENT_SHADER, PIXEL_ART_RESOLVE_SHADER } from "./pixel-art-shaders";
+import type { FrameGraphPixelArtResolveTask } from "./pixel-art-tasks";
 import { SharedOutlineOwner } from "./shared-outline";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import { SHARED_OUTLINE_COMPOSE_SHADER } from "./shared-outline-shaders";
@@ -381,4 +384,92 @@ it("rejects a Display Color pass with no stage and one whose bloom has no blurre
   graph.addTask(merge);
   await expect(graph.buildAsync()).rejects.toThrow("bloomTexture is required");
   merge.dispose();
+});
+
+it("ends a Pixel Art chain in the resolve to game pixels and the enlargement onto the output, with nothing that smooths", async () => {
+  const { graph, fragments } = host();
+  const effects = { ...DEFAULT_RENDER_EFFECTS, ...LINEAR, bloom: BLOOM, upscaling: { enabled: true, renderScale: 0.5, sharpness: 0.2 } };
+  // The tier's FXAA and the project's FSR are both asked for: Pixel Art keeps neither.
+  const plan = planSceneEffects(effects, "pbr", true, { fxaa: true, pixelArt: { height: 48, samples: 2, resolve: "final" } })!;
+  expect(plan).toMatchObject({ fxaa: false, upscale: null });
+  // A 64 x 32 output is under the fewest rows a picture has: its game pixels are the output's, two samples a side.
+  const grid = pixelArtGrid({ width: 64, height: 32 }, 48, 2);
+  expect(grid).toEqual({ pixel: 1, width: 64, height: 32, samples: 2 });
+  const chain = new SceneEffectsGraph({
+    frameGraph: graph, plan, effects, width: 128, height: 64, outputWidth: 64, outputHeight: 32,
+    outputTarget: backbufferColorTextureHandle, pixelArt: { grid },
+  });
+  for (const task of chain.tasks) graph.addTask(task);
+  await graph.buildAsync();
+  expect(chain.tasks.map((task) => task.name)).toEqual(
+    ["Scene Effects Bloom", "Scene Effects Display Color", "Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Present"]);
+  const resolve = chain.tasks[2] as FrameGraphPixelArtResolveTask, present = chain.tasks[3]!;
+  // The resolve, then the copy that keeps its picture for the next frame to remember.
+  expect(resolve.passes.map((pass) => pass.name)).toEqual(["Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Resolve Memory"]);
+  expect(graph.textureManager.getTextureDescription(resolve.outputTexture).size).toEqual({ width: 64, height: 32 });
+  // The enlargement writes the view's output itself, and the world's projection is the picture's until the resolve ran.
+  expect(chain.rendersToOutput).toBe(true);
+  expect(chain.outputWriter).toBe(present);
+  expect(chain.pixelArtWorldEnd).toBe(resolve);
+  expect(fragments(PIXEL_ART_RESOLVE_SHADER).map((effect) => effect.defines)).toEqual(["#define PIXEL_ART_SAMPLES 2\n"]);
+  expect(fragments(PIXEL_ART_PRESENT_SHADER)).toHaveLength(1);
+  expect(fragments(PIXEL_ART_OUTLINE_SHADER)).toEqual([]);
+  expect(fragments("fxaa")).toEqual([]);
+  expect(fragments("fsr1Upscale")).toEqual([]);
+  // The picture and its memory, 64 x 32 RGBA8 each, are reserved as one before a stage is built, and go with the chain.
+  expect(managedRenderReservations(graph.engine).categoryBytes.postprocess).toBe(2 * 64 * 32 * 4);
+  expect(chain.pixelArtShortfall).toBeUndefined();
+  chain.disposeTasks();
+  expect(managedRenderReservations(graph.engine).reservedBytes).toBe(0);
+});
+
+it("draws a view without room for Pixel Art's own targets as its samples, and says what it left out", async () => {
+  const { graph, fragments } = host();
+  const effects = { ...DEFAULT_RENDER_EFFECTS, ...VIGNETTE };
+  const plan = planSceneEffects(effects, "pbr", true, { pixelArt: { height: 48, samples: 2, resolve: "final" } })!;
+  const grid = pixelArtGrid({ width: 64, height: 32 }, 48, 2);
+  // Room for one of the two 64 x 32 RGBA8 targets it asks for.
+  limitManagedRenderBytes(graph.engine, 64 * 32 * 4);
+  const chain = new SceneEffectsGraph({
+    frameGraph: graph, plan, effects, width: 128, height: 64, outputWidth: 64, outputHeight: 32,
+    outputTarget: backbufferColorTextureHandle, pixelArt: { grid },
+  });
+  for (const task of chain.tasks) graph.addTask(task);
+  await graph.buildAsync();
+  expect(chain.pixelArtShortfall).toEqual({ features: ["pixelArt"], bytes: 2 * 64 * 32 * 4, free: 64 * 32 * 4 });
+  // None of the mode's stages: the chain ends at the samples' size, and the caller's copy fills the output.
+  expect(chain.tasks.map((task) => task.name)).toEqual(["Scene Effects Display Color"]);
+  expect(chain.rendersToOutput).toBe(false);
+  expect(chain.pixelArtWorldEnd).toBeUndefined();
+  expect(fragments(PIXEL_ART_RESOLVE_SHADER)).toEqual([]);
+  expect(fragments(PIXEL_ART_PRESENT_SHADER)).toEqual([]);
+  chain.disposeTasks();
+});
+
+it("draws a Pixel Art picture's outlines from masks of the world's samples, and leaves the Display Color pass none to composite", async () => {
+  const { scene, graph, fragments } = host();
+  const { tasks, outlines } = outlined(scene, graph);
+  const effects = { ...DEFAULT_RENDER_EFFECTS, ...VIGNETTE };
+  const plan = planSceneEffects(effects, "pbr", true, { pixelArt: { height: 48, samples: 2, resolve: "final" } })!;
+  const grid = pixelArtGrid({ width: 64, height: 32 }, 48, 2);
+  const chain = new SceneEffectsGraph({
+    frameGraph: graph, plan, effects, width: 128, height: 64, outputWidth: 64, outputHeight: 32,
+    outputTarget: backbufferColorTextureHandle, pixelArt: { grid }, outlines,
+  });
+  for (const task of chain.tasks) graph.addTask(task);
+  await graph.buildAsync();
+  expect(chain.tasks.map((task) => task.name)).toEqual(["Scene Effects Display Color", "Shared outlines",
+    "Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Outlines", "Scene Effects Pixel Art Present"]);
+  // The masks are asked for alone: the picture's own pass draws the lines, after the resolve, in game pixels.
+  expect(tasks.map((task) => task.externalCompose)).toEqual([true]);
+  expect(chain.displayColorComposesOutlines).toBe(false);
+  expect(fragments(DISPLAY_COLOR_SHADER)[0]!.defines).not.toContain("OUTLINE");
+  expect(fragments(SHARED_OUTLINE_COMPOSE_SHADER)).toEqual([]);
+  expect(fragments(PIXEL_ART_OUTLINE_SHADER).map((effect) => effect.defines)).toEqual(["#define PIXEL_ART_SAMPLES 2\n"]);
+  // They hold the world's samples, twice the picture a side, as the scene's depth does.
+  const masks = [...graph.textureManager._textures.values()].filter((entry) => entry?.name.endsWith("Identity"));
+  expect(masks.length).toBeGreaterThan(0);
+  for (const mask of masks) expect(mask!.creationOptions.size).toEqual({ width: 128, height: 64 });
+  expect(chain.pixelArtWorldEnd).toBe(chain.tasks[3]);
+  chain.disposeTasks();
 });

@@ -30,7 +30,7 @@ Samples a texture at UV and returns its color, its separate channels and the tex
 | Setting | Description |
 | --- | --- |
 | Color Space | Color (sRGB) converts the texture to linear. Data (Linear) leaves the values unchanged. |
-| Filter | Linear blends neighbouring texels and uses mipmaps. Nearest draws each texel as a hard-edged square, without mipmaps, for pixel art. |
+| Filter | Linear blends neighbouring texels and uses mipmaps. Nearest draws each texel as a hard-edged square, for pixel art. It uses no mipmaps, except while the world draws as [Pixel Art](../../graphics/pixel-art.md#textures), which gives it hard-edged ones for distant surfaces. |
 | Texture | The texture asset to sample when the Texture pin is unconnected. |
 
 ## Notes

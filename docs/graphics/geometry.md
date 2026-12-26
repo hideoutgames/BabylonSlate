@@ -74,7 +74,7 @@ An Outline draws a silhouette around an actor's geometry, in PBR and CEL project
 | **Width** | 1 | Width in screen pixels, 0.25 to 8, independent of the actor's scale. |
 | **Render Through Meshes** | Off | Shows the outline through other geometry, for example to highlight a target behind a wall. |
 
-Outlines do not work in Scene Layers. For outlines on everything in a CEL project, see [CEL shading](lighting.md#cel-shading).
+Outlines do not work in Scene Layers. For outlines on everything in a CEL project, see [CEL shading](lighting.md#cel-shading); in a Pixel Art project, see [Pixel art](pixel-art.md#outlines).
 
 ## 3D Text
 

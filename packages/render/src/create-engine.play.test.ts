@@ -60,6 +60,7 @@ import {
   createDefaultWaterDefinition,
   createMeshComponent,
   DEFAULT_RENDER_EFFECTS,
+  normalizePixelArtSettings,
   normalizeRenderSettings,
   normalizeWaterBody,
   parseLayerComponentProperties,
@@ -78,6 +79,7 @@ import {
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { isRenderingContextLostError } from "./context-lost-error";
 import { COMPILE_HOLD_PAUSE_DELAY_MS, syncEditorPlayState } from "./create-engine";
+import { recordShortfalls } from "./render-target-shortfall";
 import type { EngineHandle } from "./create-engine-types";
 import { createEngine } from "./editor-engine";
 import { AUTHORED_CAMERA_PREFIX } from "./scene-illumination";
@@ -7895,6 +7897,112 @@ describe("Play createEngine view", () => {
     expect(setSize).toHaveBeenLastCalledWith(160, 120);
     expect(hardwareScaling).toBe(2.5);
     expect(sceneOutputScale(handle.scene)).toBe(1);
+  });
+
+  it("keeps Play's backbuffer at device pixels while its world draws as Pixel Art, and the world's scale as what the plain view draws", () => {
+    const engine = sharedEngine();
+    let hardwareScaling = 1;
+    vi.spyOn(engine, "getHardwareScalingLevel").mockImplementation(() => hardwareScaling);
+    vi.spyOn(engine, "setHardwareScalingLevel").mockImplementation((level) => { hardwareScaling = level; });
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    Object.assign(canvas, { clientWidth: 400, clientHeight: 300, ownerDocument: { defaultView: { devicePixelRatio: 2 } } });
+    let width = 256, height = 256;
+    vi.spyOn(engine, "getRenderWidth").mockImplementation(() => width);
+    vi.spyOn(engine, "getRenderHeight").mockImplementation(() => height);
+    const setSize = vi.spyOn(engine, "setSize").mockImplementation((nextWidth, nextHeight) => {
+      const changed = nextWidth !== width || nextHeight !== height;
+      width = nextWidth; height = nextHeight;
+      return changed;
+    });
+    const render = (enabled: boolean) => normalizeRenderSettings({ pixelArt: normalizePixelArtSettings({ enabled, height: 100 }) });
+    const loop = vi.spyOn(engine, "runRenderLoop");
+    const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, renderSettings: render(true) });
+    handles.push(handle);
+    handle.setLocalQualityOverrides({ resolution: { scale: 0.5 } });
+    handle.resize();
+    // No Scene Layer, and still the device's pixels: a game pixel is a whole number of them.
+    expect(setSize).toHaveBeenLastCalledWith(800, 600);
+    expect(hardwareScaling).toBe(0.5);
+    // The same view without the mode draws CSS pixels at Resolution Scale 0.5, a quarter of the backbuffer a side:
+    // the picture's samples stay within that.
+    expect(sceneOutputScale(handle.scene)).toBe(0.25);
+    // A session that turns the mode off draws the world's size again, as any Play does.
+    handle.applyCommand({ type: "setScalability", transaction: { revision: 1, settings: { render: render(false), frameCap: 60 }, overrides: { pixelArt: { enabled: false } } } });
+    // Transactions apply at the next frame boundary.
+    loop.mock.calls[0]![0]();
+    handle.resize();
+    expect(setSize).toHaveBeenLastCalledWith(200, 150);
+    expect(hardwareScaling).toBe(2);
+    expect(sceneOutputScale(handle.scene)).toBe(1);
+  });
+
+  it.each([
+    ["smoothly", "", false], ["smoothly, and lays it out again as the mode stops", "", true],
+    ["with hard pixels itself", "pixelated", false], ["with hard pixels itself, and lays it out again as the mode stops", "pixelated", true],
+  ] as const)("fits a locked size drawn as Pixel Art with hard pixels, and gives its host's fitting back when the mode stops: a host that fits %s", (_name, own, again) => {
+    const engine = sharedEngine();
+    vi.spyOn(engine, "setSize").mockImplementation(() => true);
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    // As a browser's inline style: a plain write replaces the declaration, its importance included.
+    const fit = { value: "", priority: "" };
+    Object.assign(canvas.style, {
+      setProperty: (_name: string, value: string, priority = "") => { fit.value = value; fit.priority = priority; },
+      getPropertyValue: () => fit.value,
+      getPropertyPriority: () => fit.priority,
+      removeProperty: () => { fit.value = ""; fit.priority = ""; },
+    });
+    const host = () => { fit.value = own; fit.priority = ""; };
+    const render = (enabled: boolean) => normalizeRenderSettings({
+      customResolution: true, width: 640, height: 360, blackBars: true, pixelArt: normalizePixelArtSettings({ enabled, height: 90 }),
+    });
+    const loop = vi.spyOn(engine, "runRenderLoop");
+    const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, renderSettings: render(true) });
+    handles.push(handle);
+    // Unlocked, the view fills its box: nothing is fitted, and the host's value stands.
+    host();
+    handle.resize();
+    expect(fit).toEqual({ value: own, priority: "" });
+    // Black Bars lock the design size, which the host fits into its box.
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "pixelated", priority: "important" });
+    // The host lays the canvas out again: its value is taken over at the next sync.
+    host();
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "pixelated", priority: "important" });
+    // The session turns the mode off: the host's own fitting is back, whether or not it wrote it again meanwhile.
+    handle.applyCommand({ type: "setScalability", transaction: { revision: 1, settings: { render: render(false), frameCap: 60 }, overrides: { pixelArt: { enabled: false } } } });
+    loop.mock.calls[0]![0]();
+    if (again) host();
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: own, priority: "" });
+  });
+
+  it("leaves the fitting of a locked size to its host while Pixel Art is left out for lack of render memory", () => {
+    const engine = sharedEngine();
+    vi.spyOn(engine, "setSize").mockImplementation(() => true);
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    const fit = { value: "", priority: "" };
+    Object.assign(canvas.style, {
+      setProperty: (_name: string, value: string, priority = "") => { fit.value = value; fit.priority = priority; },
+      getPropertyValue: () => fit.value,
+      getPropertyPriority: () => fit.priority,
+      removeProperty: () => { fit.value = ""; fit.priority = ""; },
+    });
+    const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, renderSettings: normalizeRenderSettings({
+      customResolution: true, width: 640, height: 360, blackBars: true, pixelArt: normalizePixelArtSettings({ enabled: true, height: 90 }),
+    }) });
+    handles.push(handle);
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "pixelated", priority: "important" });
+    // The view's graph found no room for the picture: it draws its samples smoothly enlarged, and the host's smooth
+    // fitting stands, so no frame shows a smooth picture stretched hard.
+    recordShortfalls(handle.scene, [{ features: ["pixelArt"], bytes: 172_800, free: 0 }]);
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "", priority: "" });
+    // Room again (a lower level, a smaller window): the picture draws, fitted hard.
+    recordShortfalls(handle.scene, []);
+    handle.setSize(640, 360);
+    expect(fit).toEqual({ value: "pixelated", priority: "important" });
   });
 
   it("draws the world alone at the size Black Bars show it, with and without Scene Layers, and measures everything in the design size", () => {
