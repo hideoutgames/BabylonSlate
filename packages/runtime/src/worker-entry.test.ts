@@ -773,6 +773,35 @@ describe("worker entry snapshot transport", () => {
       expect(worker.layouts().slice(1)).toEqual([{ capacity: 256, generation: 0, shared: false }, { capacity: 512, generation: 1, shared: false }]);
       await expectEveryPoseOnce(worker);
     });
+
+    it.each([
+      ["posting it throws", () => { throw new DOMException("The object can not be cloned.", "DataCloneError"); }],
+      ["the host refuses a copy", (layout: { generation: number }): BridgeHostMessage => ({ channel: "snapshotLayoutRefused", generation: layout.generation })],
+    ])("goes over to messages in the middle of a session whose first layout was shared, when %s", async (_case, fail) => {
+      const worker = await play(300, (layout) => layout.shared && layout.generation === 1 ? fail(layout) : accept(layout));
+      expect(worker.layouts()[0]).toEqual({ capacity: 256, generation: 0, shared: true });
+      expect(worker.layouts().at(-1)).toEqual({ capacity: 512, generation: 1, shared: false });
+      // None of the first layout's poses was a message, and none of the second's is held back or missing.
+      await expectEveryPoseOnce(worker);
+    });
+
+    it("plays the next session on messages when the refusal comes after the session it was for has stopped", async () => {
+      const load: Extract<ControlMessage, { type: "load" }> = { type: "load", sceneAssetGuid: "main", scene: { ...createDefaultScene(), actors: [createActor("prop-7", "Prop")] } };
+      vi.stubGlobal("crossOriginIsolated", true);
+      let shared = 0;
+      const worker = await bootWorker(load, [], undefined, (layout) => {
+        if (layout.shared) shared++;
+        // An answer to no layout: this one stays unanswered until the test refuses it.
+        return layout.shared ? { channel: "snapshotLayoutAck", generation: -1 } : accept(layout);
+      });
+      send!({ type: "stop" });
+      worker.deliver({ channel: "snapshotLayoutRefused", generation: 0 });
+      send!(load);
+      send!({ type: "play" });
+      for (let i = 0; i < 100 && worker.snapshots().length === 0; i++) { worker.runFrames(1); await new Promise((resolve) => setTimeout(resolve, 0)); }
+      expect(shared).toBe(1);
+      expect(worker.snapshots()[0]!.changedRows).toBe(-1);
+    });
   });
 
   it("delivers a held runtime Inspector edit result right after the pose that shows the edit", async () => {

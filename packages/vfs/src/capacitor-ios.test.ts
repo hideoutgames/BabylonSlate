@@ -132,16 +132,12 @@ describe("Capacitor 8 iOS host", () => {
     }
   });
 
-  it("enforces the iOS 17 deployment floor and universal iPhone/iPad project settings", () => {
-    const deploymentTargets = [
-      ...pbxproj.matchAll(/IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);/g),
-    ].map((match) => Number(match[1]));
-    expect(deploymentTargets.length).toBeGreaterThan(0);
-    expect(deploymentTargets.every((target) => target >= 17)).toBe(true);
-    const podPlatform = Number(
-      podfile.match(/^platform :ios, '([0-9.]+)'/m)?.[1],
-    );
-    expect(podPlatform).toBeGreaterThanOrEqual(17);
+  it("sets iOS 26.0 as the minimum of the app, its pods and exported games, and universal iPhone/iPad project settings", () => {
+    const targets = (project: string) => [...project.matchAll(/IPHONEOS_DEPLOYMENT_TARGET = ([^;]+);/g)].map((match) => match[1]);
+    const gameProject = readFileSync(join(repoRoot, "apps/desktop/ios-game/HapticGame.xcodeproj/project.pbxproj"), "utf8");
+    expect(targets(pbxproj)).toEqual(Array(4).fill("26.0"));
+    expect(targets(gameProject)).toEqual(Array(2).fill("26.0"));
+    expect(podfile.match(/^platform :ios, '([^']+)'/m)?.[1]).toBe("26.0");
 
     const deviceFamilies = [
       ...pbxproj.matchAll(/TARGETED_DEVICE_FAMILY = "([^"]+)";/g),

@@ -112,10 +112,10 @@ describe("iOS game packages", () => {
 });
 
 describe("Xcode", () => {
-  it("accept Xcode 16 and later with the iOS platform, and say what to install otherwise", async () => {
+  it("accept Xcode 26 and later with the iOS platform, and say what to install otherwise", async () => {
     expect(await findXcode(xcode().run)).toEqual({ version: "26.6", problems: [] });
     expect(await findXcode(xcode({ version: "" }).run)).toEqual({ version: null, problems: ["Install Xcode from the App Store and open it once to finish setting it up."] });
-    expect(await findXcode(xcode({ version: "15.4" }).run)).toEqual({ version: "15.4", problems: ["Xcode 15.4 is too old; iOS games need Xcode 16 or later."] });
+    expect(await findXcode(xcode({ version: "16.4" }).run)).toEqual({ version: "16.4", problems: ["Xcode 16.4 is too old; iOS games need Xcode 26 or later."] });
     expect(await findXcode(xcode({ fail: "sdk" }).run)).toEqual({ version: "26.6", problems: ["Add the iOS platform in Xcode > Settings > Components."] });
   });
 
