@@ -71,7 +71,11 @@ vec3 skyClouded(vec3 d, vec3 color, out float cover) {
   float height = smoothstep(0.0, 0.6, d.y);
   cover = smoothstep(mix(0.46, 0.34, height), mix(0.9, 0.74, height), white) * smoothstep(0.02, 0.16, d.y) *
     (1.0 - smoothstep(0.985, 0.9945, dot(d, ${PAINTED_SUN}))) * skyClouds.a;
-  return mix(color, skyClouds.rgb * dot(picture, vec3(1.0 / 3.0)), cover);
+  // A thin veil nearly clears: the pictures end theirs at a hard edge.
+  cover *= cover;
+  // Where a cloud thins, its picture is mostly the blue behind it: that is no shade of the cloud's, so a veil whitens
+  // the sky and only a cloud thick enough to hide it shows its own shaded side.
+  return mix(color, skyClouds.rgb * mix(0.92, dot(picture, vec3(1.0 / 3.0)), cover), cover);
 }
 
 vec3 skyRadiance(vec3 d, bool disc) {
