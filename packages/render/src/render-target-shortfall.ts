@@ -11,6 +11,7 @@ const FEATURE_NAMES = {
   ambientOcclusion: "Ambient Occlusion",
   outlines: "Outlines",
   waterSceneCopy: "Water Refraction and Screen-Space Water Reflections",
+  pixelArt: "Pixel Art",
 } as const;
 export type ShortfallFeature = keyof typeof FEATURE_NAMES;
 
@@ -53,7 +54,7 @@ export function warnShortfalls(list: readonly RenderTargetShortfall[], previous:
 export function withoutShortfalls(render: RenderSettings, list: readonly RenderTargetShortfall[]): RenderSettings {
   if (!list.length) return render;
   const out = new Set(list.flatMap(({ features }) => features));
-  const { effects, shadows, cel, antiAliasing, quality } = render;
+  const { effects, shadows, cel, antiAliasing, quality, pixelArt } = render;
   const off = <T extends { enabled: boolean }>(feature: ShortfallFeature, block: T): T => out.has(feature) ? { ...block, enabled: false } : block;
   return {
     ...render,
@@ -65,6 +66,8 @@ export function withoutShortfalls(render: RenderSettings, list: readonly RenderT
     } } : {}),
     ...(shadows && out.has("screenShadows") ? { shadows: { ...shadows, screenShadows: "off" as const } } : {}),
     ...(cel && out.has("outlines") ? { cel: { ...cel, outlinesEnabled: false } } : {}),
+    ...(pixelArt && out.has("pixelArt") ? { pixelArt: { ...pixelArt, enabled: false } } : {}),
+    ...(pixelArt && out.has("outlines") && !out.has("pixelArt") ? { pixelArt: { ...pixelArt, outlinesEnabled: false } } : {}),
     ...(antiAliasing && out.has("multisampling") ? { antiAliasing: { ...antiAliasing, method: "off" as const } } : {}),
     ...(quality && out.has("waterSceneCopy") ? { quality: { ...quality, water: {
       ...quality.water, refraction: false, reflections: quality.water.reflections === "screenSpace" ? "sky" as const : quality.water.reflections,

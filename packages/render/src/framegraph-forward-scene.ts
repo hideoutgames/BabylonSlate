@@ -1970,6 +1970,7 @@ export class ForwardSceneFrameGraph {
             pixelArt: grid ? { grid } : undefined,
           });
           if (this.effectsGraph.shortfall) shortfalls.push(this.effectsGraph.shortfall);
+          if (this.effectsGraph.pixelArtShortfall) shortfalls.push(this.effectsGraph.pixelArtShortfall);
           if (grid && this.preparedOutlineView?.groupActive("selection")) {
             const selection = new FrameGraphSharedOutlineTask("Selection outlines", this.graph, this.preparedOutlineView, { groups: SELECTION_OUTLINE_GROUPS });
             selection.camera = camera;

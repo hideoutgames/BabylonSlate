@@ -13,6 +13,7 @@ import { ThinImageProcessingPostProcess } from "@babylonjs/core/PostProcesses/th
 import { Scene } from "@babylonjs/core/scene";
 import { DEFAULT_RENDER_EFFECTS, pixelArtGrid, type RenderEffectsSettings } from "@haptic/core";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
+import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { planSceneEffects, sceneEffectsImageProcessingConfiguration } from "./scene-effects";
 import { SceneEffectsGraph, type SceneEffectsGraphOptions } from "./scene-effects-graph";
 import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
@@ -415,6 +416,33 @@ it("ends a Pixel Art chain in the resolve to game pixels and the enlargement ont
   expect(fragments(PIXEL_ART_OUTLINE_SHADER)).toEqual([]);
   expect(fragments("fxaa")).toEqual([]);
   expect(fragments("fsr1Upscale")).toEqual([]);
+  // The picture and its memory, 64 x 32 RGBA8 each, are reserved as one before a stage is built, and go with the chain.
+  expect(managedRenderReservations(graph.engine).categoryBytes.postprocess).toBe(2 * 64 * 32 * 4);
+  expect(chain.pixelArtShortfall).toBeUndefined();
+  chain.disposeTasks();
+  expect(managedRenderReservations(graph.engine).reservedBytes).toBe(0);
+});
+
+it("draws a view without room for Pixel Art's own targets as its samples, and says what it left out", async () => {
+  const { graph, fragments } = host();
+  const effects = { ...DEFAULT_RENDER_EFFECTS, ...VIGNETTE };
+  const plan = planSceneEffects(effects, "pbr", true, { pixelArt: { height: 48, samples: 2, resolve: "final" } })!;
+  const grid = pixelArtGrid({ width: 64, height: 32 }, 48, 2);
+  // Room for one of the two 64 x 32 RGBA8 targets it asks for.
+  limitManagedRenderBytes(graph.engine, 64 * 32 * 4);
+  const chain = new SceneEffectsGraph({
+    frameGraph: graph, plan, effects, width: 128, height: 64, outputWidth: 64, outputHeight: 32,
+    outputTarget: backbufferColorTextureHandle, pixelArt: { grid },
+  });
+  for (const task of chain.tasks) graph.addTask(task);
+  await graph.buildAsync();
+  expect(chain.pixelArtShortfall).toEqual({ features: ["pixelArt"], bytes: 2 * 64 * 32 * 4, free: 64 * 32 * 4 });
+  // None of the mode's stages: the chain ends at the samples' size, and the caller's copy fills the output.
+  expect(chain.tasks.map((task) => task.name)).toEqual(["Scene Effects Display Color"]);
+  expect(chain.rendersToOutput).toBe(false);
+  expect(chain.pixelArtWorldEnd).toBeUndefined();
+  expect(fragments(PIXEL_ART_RESOLVE_SHADER)).toEqual([]);
+  expect(fragments(PIXEL_ART_PRESENT_SHADER)).toEqual([]);
   chain.disposeTasks();
 });
 
