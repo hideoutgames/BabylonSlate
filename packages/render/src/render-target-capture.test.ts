@@ -40,6 +40,7 @@ import { acquireAuthoredMaterialVariant } from "./material-compiler";
 import { disposeMeshLatticeDeformer, setMeshLatticeDeformer } from "./lattice-deformer";
 import { applyEditorMaterialFreeze } from "./scene-perf";
 import { setSceneHonoursUpdateRates } from "./update-rate-gate";
+import { tablesEmptied } from "./test-support/table-drops";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
@@ -1151,6 +1152,14 @@ describe("an every-frame capture draws only while something shows its output", (
     frame();
     expect(state.consumers.has(second)).toBe(false);
     expect(state.consumers.get(screen)).toEqual(["target"]);
+  });
+
+  it("empties no Map or Set to find what shows each output", () => {
+    const { captures, frame } = shown();
+    frame();
+    const find = () => (captures as unknown as { findShown(): void }).findShown();
+    expect(tablesEmptied("render-target-capture.ts", () => { find(); find(); })).toBe(0);
+    expect(captures.diagnostics()[0]).toMatchObject({ shownBy: "view" });
   });
 
   it("still draws a manual capture when asked, whatever shows it", () => {

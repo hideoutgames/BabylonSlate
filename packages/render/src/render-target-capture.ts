@@ -56,6 +56,7 @@ import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
 import { findSceneShadowController, type ViewShadows } from "./shadow-controller";
+import { FrameMap } from "./node-table";
 
 export { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 
@@ -297,7 +298,7 @@ export class RenderTargetCaptures {
    */
   private readonly shown = new Map<string, ShownEntry>();
   /** The Scene's meshes that sample a capture's output this frame, each with the Render Targets it samples. */
-  private readonly consumers = new Map<AbstractMesh, readonly string[]>();
+  private readonly consumers = new FrameMap<AbstractMesh, readonly string[]>();
   /** This frame's output textures and the Render Target each shows (`findShown`), in the order of `textures`. */
   private readonly frameTextures: CaptureTexture[] = [];
   private readonly frameTargets: (string | undefined)[] = [];
@@ -307,10 +308,10 @@ export class RenderTargetCaptures {
   /** Per Render Target, the one-entry answer for an unlit mesh bound to its output (`singleTarget`). */
   private readonly singleTargets = new Map<string, readonly string[]>();
   /** Render Targets some mesh's Material samples this frame, and those a Material no mesh draws with samples. */
-  private readonly placed = new Set<string>();
-  private readonly unplaced = new Set<string>();
+  private readonly placed: string[] = [];
+  private readonly unplaced: string[] = [];
   /** This frame's answer for each Material: the Render Targets it samples, or null. */
-  private readonly materialTargets = new Map<Material, readonly string[] | null>();
+  private readonly materialTargets = new FrameMap<Material, readonly string[] | null>();
   /** Render Target Textures another Scene holds (a Scene Layer's): their targets always count as shown. */
   private readonly heldElsewhere = new Set<string>();
   private readonly viewPlanes = Frustum.GetPlanes(Matrix.Identity());
@@ -680,11 +681,9 @@ export class RenderTargetCaptures {
     // a reflection drawn meanwhile still marks the outputs its meshes sample (`noteListed`).
     const everyFrame = this.everyFrameCaptures();
     if (this.textures.size && everyFrame === "skipping") return;
-    // An empty Map or Set is left as it is: clearing one makes it a new table.
-    if (this.consumers.size) this.consumers.clear();
-    if (this.materialTargets.size) this.materialTargets.clear();
-    if (this.placed.size) this.placed.clear();
-    if (this.unplaced.size) this.unplaced.clear();
+    this.consumers.clear();
+    this.materialTargets.clear();
+    this.placed.length = this.unplaced.length = 0;
     // The answers the cleared maps held are free again (`sampleList`).
     this.sampleListsUsed = 0;
     const textures = this.frameTextures;
@@ -717,7 +716,7 @@ export class RenderTargetCaptures {
       const sampled = answer;
       if (!sampled) continue;
       this.consumers.set(mesh, sampled);
-      for (const guid of sampled) this.placed.add(guid);
+      for (const guid of sampled) if (!this.placed.includes(guid)) this.placed.push(guid);
       // A mesh that draws nothing itself shows nothing: one without geometry, or a source that only draws its
       // instances, each of which is asked for itself.
       if (mesh.getTotalVertices() === 0 || (mesh instanceof Mesh && isInstanceSource(mesh))) continue;
@@ -729,7 +728,7 @@ export class RenderTargetCaptures {
       // A mesh's Material was asked above, an unlit Material's image is its mesh's.
       if (this.materialTargets.has(material) || isUnlitMaterial(material)) continue;
       const sampled = this.materialSamples(material);
-      if (sampled) for (const guid of sampled) this.unplaced.add(guid);
+      if (sampled) for (const guid of sampled) if (!this.unplaced.includes(guid)) this.unplaced.push(guid);
     }
   }
   /** Records that `guid`'s output is shown in `frame`, rewriting its entry in place. */
@@ -841,8 +840,8 @@ export class RenderTargetCaptures {
   }
   /** What shows the output of `guid` this frame, or null when nothing does. */
   private shownBy(guid: string): RenderTargetCaptureDiagnostics["shownBy"] {
-    if (!this.placed.has(guid)) return "unknown consumer";
-    if (this.unplaced.has(guid)) return "unplaced Material";
+    if (!this.placed.includes(guid)) return "unknown consumer";
+    if (this.unplaced.includes(guid)) return "unplaced Material";
     for (const [texture, definition] of this.textureDefinitions) if (definition.renderTargetGuid === guid && this.heldElsewhere.has(texture)) return "another Scene";
     const entry = this.shown.get(guid);
     if (!entry || entry.frame < updateRateTick(this.scene)) return null;

@@ -10,6 +10,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { setShadowDistanceCulled, ShadowCasterList, type CasterChanges } from "./shadow-caster-list";
+import { tablesEmptied } from "./test-support/table-drops";
 
 /** The caster walk's change log as `prepare` reads it: what a test lists, and what the stages counted. */
 function changeLog() {
@@ -32,6 +33,29 @@ function changeLog() {
   };
   return { log, counted, changes, visitors, checkNext: (mode: "verify" | "heal" | null) => { check = mode; } };
 }
+
+it("empties no Map or Set in a frame whose casters that draw nothing move", () => {
+  const engine = new NullEngine();
+  try {
+    const scene = new Scene(engine), casters = new ShadowCasterList(), { changes } = changeLog();
+    const mesh = MeshBuilder.CreateBox("still", {}, scene), undrawn = MeshBuilder.CreateBox("undrawn", {}, scene);
+    casters.add(mesh);
+    casters.add(undrawn);
+    casters.setDraws(undrawn, false);
+    casters.prepare(undefined, changes);
+    const emptied = tablesEmptied("shadow-caster-list.ts", () => {
+      for (let x = 1; x <= 5; x++) {
+        undrawn.position.x = x * 10;
+        undrawn.computeWorldMatrix(true);
+        casters.touch(undrawn);
+        casters.prepare(undefined, changes);
+      }
+    });
+    expect(emptied).toBe(0);
+    // Each move was read: the box around every caster reaches the last.
+    expect(casters.bounds()!.max.x).toBeCloseTo(50.5);
+  } finally { engine.dispose(); }
+});
 
 describe("a prepare from the walk's changes", () => {
   it("reads only the casters added or changed, gives what a full read would, and a check counts a kept box gone stale", () => {

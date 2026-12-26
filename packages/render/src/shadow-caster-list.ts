@@ -5,6 +5,7 @@ import { noteRenderChange } from "./render-change-journal";
 import { hasDeformingShadowBounds } from "./shadow-mesh-policy";
 import type { RetainedCasterState } from "./shadow-retained-casters";
 import { pointBounds, worldBounds } from "./world-bounds";
+import { FrameMap } from "./node-table";
 
 const distanceCulled = new WeakSet<AbstractMesh>();
 
@@ -81,7 +82,7 @@ export class ShadowCasterList {
    * without a shadow map never runs (a Scene Layer's), so a removed caster leaves it too: it would hold every caster the
    * Scene ever had.
    */
-  private readonly added = new Set<AbstractMesh>();
+  private readonly added = new FrameMap<AbstractMesh, true>();
   private readonly scratch = new Float64Array(6);
   /** While `prepare` reads the changed casters: its `walked`, and how many it read. */
   private changedWalked: ((mesh: AbstractMesh) => WalkedCaster | undefined) | undefined;
@@ -93,7 +94,7 @@ export class ShadowCasterList {
     this.read(place, state ?? this.changedWalked?.(mesh));
     this.changedReads++;
   };
-  private readonly readAdded = (mesh: AbstractMesh): void => this.readChanged(mesh, false);
+  private readonly readAdded = (_added: true, mesh: AbstractMesh): void => this.readChanged(mesh, false);
 
   add(mesh: AbstractMesh): void {
     if (this.places.has(mesh)) return;
@@ -109,7 +110,7 @@ export class ShadowCasterList {
     this.places.set(mesh, place);
     this.meshes.push(mesh);
     this.prepared = false;
-    this.added.add(mesh);
+    this.added.set(mesh, true);
   }
 
   /**
@@ -121,7 +122,7 @@ export class ShadowCasterList {
     if (place === undefined || (this.draws[place] === 1) === draws) return;
     this.draws[place] = draws ? 1 : 0;
     // Its box and state were not kept while it drew nothing (the walk leaves it out).
-    if (draws) this.added.add(mesh);
+    if (draws) this.added.set(mesh, true);
   }
 
   /**
@@ -130,7 +131,7 @@ export class ShadowCasterList {
    */
   touch(mesh: AbstractMesh): void {
     const place = this.places.get(mesh);
-    if (place !== undefined && !this.draws[place]) this.added.add(mesh);
+    if (place !== undefined && !this.draws[place]) this.added.set(mesh, true);
   }
 
   /**
@@ -205,8 +206,7 @@ export class ShadowCasterList {
       }
       changes!.noteStale("casterBoxes", stale);
     }
-    // Clearing a Set makes it a new table: an empty one is left as it is.
-    if (this.added.size) this.added.clear();
+    this.added.clear();
     if (changes) this.cursor = changes.changeCursor();
     this.kept = !!changes;
     this.prepared = true;
