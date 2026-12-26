@@ -1,4 +1,4 @@
-import type { Transform } from "@haptic/core";
+import { FrameMap, namePlaces, type Transform } from "@haptic/core";
 import { isFlatScale, type PhysicsBackend, type PhysicsTransform } from "@haptic/physics";
 import type { Actor } from "@haptic/object-model";
 import {
@@ -42,7 +42,7 @@ export interface PhysicsReadbackHost {
 /** Writes post-step native body poses back to their actors as actor-local transforms. */
 export class PhysicsReadback {
   private readonly host: PhysicsReadbackHost;
-  private readonly bodyPoses = new Map<string, PhysicsTransform>();
+  private readonly bodyPoses = new FrameMap<string, PhysicsTransform>(namePlaces());
   /** Pose objects the readback fills each step, one per simulated body; they are never kept past it. */
   private readonly posePool: PhysicsTransform[] = [];
   private readonly readbackWorld = new Map<string, Transform>();
@@ -89,8 +89,8 @@ export class PhysicsReadback {
     this.posesUsed = 0;
     if (!recompose && this.host.simulatedBodies.size === 0) return;
     const poses = this.bodyPoses;
-    // Both are emptied as the last readback ends: clearing an empty one would only make it a new table.
-    if (poses.size) poses.clear();
+    poses.clear();
+    // Emptied as the last readback ends: clearing an empty Map would only make it a new table.
     if (this.readbackWorld.size) this.readbackWorld.clear();
     this.deferredActorIds.length = 0;
     this.deferredBodyIds.length = 0;

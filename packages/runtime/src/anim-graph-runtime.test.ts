@@ -15,6 +15,7 @@ import { addClipState, addTransition, setStateClip } from "./anim-graph-test-fix
 import { AnimGraphRuntime } from "./anim-graph-runtime";
 import { ScriptBreakpoints, type BreakpointHit } from "./script-breakpoints";
 import type { SlotClipLoad, SlotClipLoader } from "./script-host";
+import { tableDrops } from "@haptic/test-kit";
 
 function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptBreakpoints(() => {})) {
   const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
@@ -75,6 +76,14 @@ describe("AnimGraphRuntime", () => {
     // Render holds the bone in place.
     const state = [...emitted].reverse().find((command: CommandMessage) => command.type === "animState");
     expect(state?.type === "animState" ? state.layers?.[0]?.rootMotionBone : undefined).toBe("hips");
+  });
+
+  it("empties no Map of the graphs it runs at each tick", () => {
+    const { runtime, emitted } = setup(createDefaultAnimGraph(), 3);
+    runtime.tick(0.1);
+    const count = emitted.length;
+    expect(tableDrops("anim-graph-runtime.ts", () => { for (let tick = 0; tick < 5; tick++) runtime.tick(0.1); }).clears).toBe(0);
+    expect(emitted.length).toBeGreaterThan(count);
   });
 
   it("runs each fired Animation Event in the graph's Animation Object, after its own action", () => {
