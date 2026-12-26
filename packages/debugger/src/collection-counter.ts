@@ -7,7 +7,7 @@ export interface CollectionCounts {
   fullAtMs: number[];
 }
 
-const KEPT_TIMES = 20;
+const KEPT_TIMES = 200;
 
 /**
  * Counts a thread's garbage collections without an inspector, by what they reclaim (`collections`, a Soak).

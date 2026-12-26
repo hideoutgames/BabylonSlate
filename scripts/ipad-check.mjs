@@ -503,10 +503,6 @@ const SOAK_MEASURES = [
   ["bodies", (row) => number(row.game?.live?.bodies)],
   ["moved bodies", (row) => number(row.game?.live?.movedBodies)],
   ["latent waits", (row) => number(row.game?.live?.latentFrames)],
-  ["page collections", (row) => number(row.collections?.page?.all)],
-  ["page full collections", (row) => number(row.collections?.page?.full)],
-  ["game collections", (row) => number(row.collections?.worker?.all)],
-  ["game full collections", (row) => number(row.collections?.worker?.full)],
   ["device free MB", (row) => { const bytes = number(row.deviceAvailableBytes); return bytes === null ? null : bytes / 1048576; }],
 ];
 const heatOf = (row) => row.device?.thermal ?? "unknown";
@@ -536,12 +532,33 @@ function soakTrend(rows) {
   return `First ${count} rows to last ${count}: ${SOAK_MEASURES.map(([label, read]) => `${label} ${change(mean(rows.slice(0, count), read), mean(rows.slice(-count), read))}`).join("; ")}`;
 }
 
-export function soakLines(document) {
+/** How long a reading of the web process takes (`watchMemory`): its footprint is of some moment in that time. */
+const MEMORY_READING_MS = 14_000;
+
+/**
+ * When each thread's full collections ran, from the start of the soak, and the web process's footprint in the last
+ * reading that ended before and the first that began after: what the collection gave back, and what grew meanwhile.
+ */
+function fullCollectionLines(rows, samples) {
+  const last = rows.findLast((row) => row.collections)?.collections;
+  if (!last) return [];
+  const readings = (samples ?? []).filter((sample) => sample.kind === "web" && sample.row)
+    .map((sample) => ({ atMs: sample.row === 1 ? 0 : rows[sample.row - 2]?.atMs, bytes: sample.bytes })).filter(({ atMs }) => atMs !== undefined);
+  const mib = (reading) => (reading ? `${(reading.bytes / MIB).toFixed(0)}` : "?");
+  return [["page", last.page], ["game", last.worker]].map(([name, counts]) => {
+    if (!counts) return `  Full garbage collections, ${name}: not counted`;
+    const each = counts.fullAtMs.map((atMs) => `${clock(atMs)} (${mib(readings.findLast((reading) => reading.atMs + MEMORY_READING_MS <= atMs))} to ${mib(readings.find((reading) => reading.atMs >= atMs))} MiB)`);
+    return `  Full garbage collections, ${name}: ${counts.full} of ${counts.all}${each.length > 0 ? `, at ${each.join(", ")}` : ""}`;
+  });
+}
+
+export function soakLines(document, samples) {
   return soakRuns(document).flatMap(({ scene, rows, changes, ended }) => [
     `Soak of ${scene} (the CPU and GPU loads are fixed work: more ms means a slower device)${ended ? `, ENDED EARLY: ${ended}` : ""}`,
     ...rows.map((row) => `  ${clock(row.atMs)}: ${SOAK_MEASURES.map(([label, read]) => `${label} ${shownValue(read(row))}`).join(", ")}, thermal ${heatOf(row)}, battery ${batteryOf(row)}`),
     `  ${soakTrend(rows)}`,
     `  Thermal state changes: ${changesText(changes)}`,
+    ...fullCollectionLines(rows, samples),
   ]);
 }
 
@@ -786,7 +803,7 @@ async function runOnce(argv, { env = process.env, connect = connectIPad, log = c
       const { scenes } = document.report;
       const failing = scenes.filter((scene) => scene.passed === false);
       log(`Scenes: ${scenes.length - failing.length} of ${scenes.length} passed${failing.length > 0 ? `; failed: ${failing.map((scene) => scene.name).join(", ")}` : ""}`);
-      for (const line of soakLines(document)) log(line);
+      for (const line of soakLines(document, samples)) log(line);
     }
     if (baseline) {
       if (interrupted && !options.allowInterrupted) log("No comparison: this run was interrupted. --allow-interrupted compares it anyway.");
