@@ -3,7 +3,7 @@ import type { FeatureTestCheckReport, FeatureTestStoppedSession } from "../servi
 import { resetSessionTrail, sessionTrailEvents } from "@haptic/core";
 import {
   clearUnfinishedCheck, formatOtherBuildCheck, loadCheckEnded, loadSavedCheck, loadSavedCheckRecord, saveCheckEnded, saveUnfinishedCheck,
-  saveUnfinishedCheckBody, saveUnfinishedCheckSamples, withStoppedSessions,
+  saveUnfinishedCheckBody, saveUnfinishedCheckSample, withStoppedSessions,
 } from "./feature-test-check-record";
 import { profileReportFixture } from "../testing/profile-report-fixture";
 import { formatFeatureTestCheckReport, stopCause } from "./feature-test-check-report";
@@ -48,7 +48,7 @@ describe("the unfinished Feature Test Check", () => {
     const restored = loadSavedCheck()!;
     expect(restored.scenes[0].play.benchmark.map((entry) => entry.label)).toEqual(["low"]);
     const lines = formatFeatureTestCheckReport(restored, {
-      appVersion: "1.2.3", userAgent: "iPad", platform: "iPad", touchPoints: 5, devicePixelRatio: 2, screen: "1180x820", viewport: "1180x820", cores: 6, memoryGb: null,
+      appVersion: "1.2.3", userAgent: "iPad", platform: "iPad", touchPoints: 5, devicePixelRatio: 2, screen: "1180x820", viewport: "1180x820", cores: 6, memoryGb: null, crossOriginIsolated: true, sharedArrayBuffer: true,
     }).split("\n");
     expect(lines[1]).toBe("Result: 0/1 scenes passed; DID NOT FINISH; took 41.0 s");
     expect(lines[2]).toBe("Did not finish: the app stopped (a crash or reload) while main: benchmarking high; its page left no trail to say why.");
@@ -63,7 +63,7 @@ describe("the unfinished Feature Test Check", () => {
 
   describe("with sessions that stopped without closing", () => {
     const environment = {
-      appVersion: "1.2.3", userAgent: "iPad", platform: "iPad", touchPoints: 5, devicePixelRatio: 2, screen: "1180x820", viewport: "1180x820", cores: 6, memoryGb: null,
+      appVersion: "1.2.3", userAgent: "iPad", platform: "iPad", touchPoints: 5, devicePixelRatio: 2, screen: "1180x820", viewport: "1180x820", cores: 6, memoryGb: null, crossOriginIsolated: true, sharedArrayBuffer: true,
     };
     const lastAlive = Date.UTC(2026, 10, 9, 23, 57, 0);
     let stopTrail: (() => void) | undefined;
@@ -212,20 +212,35 @@ describe("the unfinished Feature Test Check", () => {
     it("writes samples without touching the report, and loads both back as one unfinished report", () => {
       saveUnfinishedCheckBody("main: measuring heavy baseline 3", report);
       const body = store.get(BODY);
-      saveUnfinishedCheckSamples([sample(30_000, "main: measuring heavy baseline 3", 400)]);
-      saveUnfinishedCheckSamples([sample(30_000, "main: measuring heavy baseline 3", 400), sample(32_000, "main: measuring heavy step 2", 410)]);
+      saveUnfinishedCheckSample(sample(30_000, "main: measuring heavy baseline 3", 400));
+      saveUnfinishedCheckSample(sample(32_000, "main: measuring heavy step 2", 410));
       expect(store.get(BODY)).toBe(body);
       const restored = loadSavedCheck()!;
       expect(restored.unfinished?.step).toBe("main: measuring heavy baseline 3");
       expect(restored.unfinished?.resources.map((entry) => entry.atMs)).toEqual([30_000, 32_000]);
       // Clearing removes both, so a new check never shows the last one's samples.
       clearUnfinishedCheck();
-      expect(store.has(BODY) || store.has(SAMPLES)).toBe(false);
+      expect([...store.keys()].filter((key) => key.startsWith(BODY))).toEqual([]);
+    });
+
+    it("writes only the new sample each time, however long the check has run", () => {
+      saveUnfinishedCheckBody("x", report);
+      const written: number[] = [];
+      const setItem = localStorage.setItem.bind(localStorage);
+      const spy = vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => { written.push(value.length); setItem(key, value); });
+      // An hour of the 2 s sampler.
+      for (let index = 0; index < 1_800; index++) saveUnfinishedCheckSample(sample(index * 2_000, "main: soaking, row 1 of 120", 400));
+      spy.mockRestore();
+      expect(written).toHaveLength(1_800);
+      expect(Math.max(...written)).toBeLessThan(1_000);
+      // The ring reuses its records: nothing piles up.
+      expect([...store.keys()].filter((key) => key.startsWith(SAMPLES))).toHaveLength(60);
+      expect(loadSavedCheck()!.unfinished!.resources.at(-1)!.atMs).toBe(1_799 * 2_000);
     });
 
     it("keeps only the last 60 samples", () => {
       saveUnfinishedCheckBody("x", report);
-      saveUnfinishedCheckSamples(Array.from({ length: 75 }, (_, index) => sample(index * 2_000, "x", 400)));
+      for (let index = 0; index < 75; index++) saveUnfinishedCheckSample(sample(index * 2_000, "x", 400));
       expect(loadSavedCheck()!.unfinished!.resources.map((entry) => entry.atMs).slice(0, 2)).toEqual([30_000, 32_000]);
     });
 
@@ -253,7 +268,7 @@ describe("the unfinished Feature Test Check", () => {
       resetSessionTrail();
       for (let step = 0; step < 3; step++) {
         expect(() => saveUnfinishedCheckBody(`step ${step}`, report)).not.toThrow();
-        expect(() => saveUnfinishedCheckSamples([])).not.toThrow();
+        expect(() => saveUnfinishedCheckSample(sample(step, "x", 400))).not.toThrow();
       }
       const storage = sessionTrailEvents().filter((event) => event.kind === "storage");
       expect(storage.map((event) => [event.detail, event.count])).toEqual([
@@ -278,7 +293,7 @@ describe("the unfinished Feature Test Check", () => {
     return formatOtherBuildCheck(saved, format);
   };
   const environment = {
-    appVersion: "1.2.3", userAgent: "iPad", platform: "iPad", touchPoints: 5, devicePixelRatio: 2, screen: "1180x820", viewport: "1180x820", cores: 6, memoryGb: null,
+    appVersion: "1.2.3", userAgent: "iPad", platform: "iPad", touchPoints: 5, devicePixelRatio: 2, screen: "1180x820", viewport: "1180x820", cores: 6, memoryGb: null, crossOriginIsolated: true, sharedArrayBuffer: true,
   };
   const RECORD = "haptic:feature-test-check:unfinished";
   /** The stored record as `build` would have written it. */

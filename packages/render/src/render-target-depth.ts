@@ -1,6 +1,7 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
+import { gpuDebugOff } from "./render-settings";
 
 type WebGlEngine = AbstractEngine & { _gl?: WebGL2RenderingContext };
 
@@ -11,8 +12,9 @@ type WebGlEngine = AbstractEngine & { _gl?: WebGL2RenderingContext };
  */
 export function discardDepthAfterDraws(renderer: ObjectRenderer, texture: RenderTargetTexture): void {
   renderer.onAfterRenderingManagerRenderObservable.add(() => {
-    const target = texture.renderTarget, engine = texture.getScene()?.getEngine() as WebGlEngine | undefined, gl = engine?._gl;
+    const target = texture.renderTarget, scene = texture.getScene(), engine = scene?.getEngine() as WebGlEngine | undefined, gl = engine?._gl;
     if (!target?._generateDepthBuffer || engine?._currentRenderTarget !== target || typeof gl?.invalidateFramebuffer !== "function") return;
+    if (gpuDebugOff(scene!, "targetdepth")) return;
     gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
   });
 }

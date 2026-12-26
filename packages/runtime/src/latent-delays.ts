@@ -34,6 +34,11 @@ export class LatentDelays implements RuntimeSubsystem {
     this.tickIndex = tickIndex;
   }
 
+  /** Waiting Delay, Delay One Tick and Retriggerable Delay calls. */
+  get size(): number {
+    return this.waiters.length;
+  }
+
   add(seconds: unknown, resolve: () => void, owner?: EngineObject | null): void {
     this.waiters.push({ remaining: waitSeconds(seconds), resolve, owner });
   }

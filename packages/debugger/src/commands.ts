@@ -1,4 +1,4 @@
-import { ANTI_ALIASING_METHODS, POST_PROCESSING_DETAIL_FIELDS, POST_PROCESSING_EFFECT_FIELDS, QUALITY_GROUPS, QUALITY_LEVELS, SHADOW_DEBUG_PARTS, WATER_DEBUG_PARTS, WATER_QUALITY_FIELDS, type QualityGroup, type ShadowDebugPart, type WaterDebugPart, WORLD_DEBUG_PARTS, type WorldDebugPart } from "@haptic/core";
+import { ANTI_ALIASING_METHODS, GPU_DEBUG_EFFECTS, GPU_DEBUG_PARTS, POST_PROCESSING_DETAIL_FIELDS, POST_PROCESSING_EFFECT_FIELDS, QUALITY_GROUPS, QUALITY_LEVELS, SHADOW_DEBUG_PARTS, WATER_DEBUG_PARTS, WATER_QUALITY_FIELDS, type GpuDebugPart, type QualityGroup, type ShadowDebugPart, type WaterDebugPart, WORLD_DEBUG_PARTS, type WorldDebugPart } from "@haptic/core";
 import { fail, ok } from "./parser";
 import type {
   CommandParameter,
@@ -45,9 +45,11 @@ export const DEBUG_COMMAND_NAMES = [
   "rendertargets",
   "waterdebug",
   "worlddebug",
+  "gpudebug",
   "shadowdebug",
   "discardsamples",
   "holdframes",
+  "allocations",
   "scenelayers",
   "fsrdebug",
   "layerdebug",
@@ -270,6 +272,19 @@ export function builtinCommands(): RegisteredCommand[] {
       },
     },
     {
+      name: "gpudebug",
+      tier: "debug",
+      category: "engine",
+      description: "Draw with one of the frame's GPU savings (on, the default) or the longer way it replaced (off), to measure what it saves or costs on this device: the spatial geometry pass started from the scene's depth and its reflections planned only for Materials that show one (leangeometry; each alone: geometryseed, reflectiongate), the screen-space effects applied in the Display Color pass (mergedcompose), that pass's 8-bit target (bytedisplay), bloom's packed targets (packedbloom) and its fogged source (foggedbloom), the depth resolved again after blended surfaces (blendeddepth; off, occlusion and fog miss them), Mirror passes cut to what shows (mirrorscissor), Mirror, planar water and Fast capture depth discarded (targetdepth), and the levels of detail of pooled primitives, light meshes and foliage (sharedlevels)",
+      parameters: [{ name: "part", type: "enum", enumValues: [...GPU_DEBUG_PARTS] }, FLAG],
+      run(args, host) {
+        const part = args.part as GpuDebugPart, enabled = Boolean(args.enabled);
+        if (!host.setGpuDebug) return fail("gpudebug is unavailable here");
+        host.setGpuDebug(part, enabled);
+        return ok(enabled ? `gpudebug ${part} on: the default` : `gpudebug ${part} off: ${GPU_DEBUG_EFFECTS[part]}`);
+      },
+    },
+    {
       name: "shadowdebug",
       tier: "debug",
       category: "engine",
@@ -286,6 +301,8 @@ export function builtinCommands(): RegisteredCommand[] {
       "Discard multisampled colour and depth samples after a frame's last resolve of them (on, the default), or keep them (off), to compare the picture and the cost of storing them"),
     flagCommand("holdframes", (host, enabled) => host.setHoldFrames?.(enabled),
       "Keep a frame that repeats the last one from the GPU (on), or submit every frame (off), to tell whether a picture that looks stale comes from it"),
+    flagCommand("allocations", (host, enabled) => host.setAllocationAccount?.(enabled),
+      "Count the memory the page and the game worker allocate in buffers, messages and uploads, by the code that allocates it, and log both tables every 15 s (on), or stop counting (off). Slows the game while on"),
     flagCommand("scenelayers", (host, enabled) => host.setSceneLayers?.(enabled),
       "Composite Play's Scene Layers (on) or hide them all (off), so the frame is drawn at the world's resolution alone, to measure what the layers and the device-resolution output cost"),
     {

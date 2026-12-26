@@ -297,6 +297,7 @@ export function applyWorkerPlayStats(
     frameId: number;
     ticks?: number;
     liveActors?: number;
+    live?: PlayHudStats["live"];
     snapshotCapacity?: number;
     collectableObjects?: number;
     garbageCollectionMs?: number;
@@ -314,6 +315,7 @@ export function applyWorkerPlayStats(
     frameId: command.frameId,
     ticks: command.ticks ?? previous?.ticks ?? 0,
     liveActors: command.liveActors ?? previous?.liveActors ?? 0,
+    ...liveCounts(command.live ?? previous?.live),
     snapshotCapacity:
       command.snapshotCapacity ?? previous?.snapshotCapacity ?? 0,
     ...objectLifetimeStats(command.collectableObjects ?? previous?.collectableObjects, command.garbageCollectionMs ?? previous?.garbageCollectionMs),
@@ -326,6 +328,10 @@ function frameRates(framesPerSecond: number | undefined, physicsStepsPerSecond: 
     ...(physicsStepsPerSecond === undefined ? {} : { physicsStepsPerSecond }),
     ...(physicsStepMs === undefined ? {} : { physicsStepMs }),
   };
+}
+
+function liveCounts(live: PlayHudStats["live"]) {
+  return live ? { live } : {};
 }
 
 function objectLifetimeStats(collectableObjects: number | undefined, garbageCollectionMs: number | undefined) {
@@ -352,6 +358,7 @@ export function applyPlayFpsSample(
     frameId: previous?.frameId ?? 0,
     ticks: previous?.ticks ?? 0,
     liveActors: previous?.liveActors ?? 0,
+    ...liveCounts(previous?.live),
     snapshotCapacity: previous?.snapshotCapacity ?? 0,
     ...objectLifetimeStats(previous?.collectableObjects, previous?.garbageCollectionMs),
   };

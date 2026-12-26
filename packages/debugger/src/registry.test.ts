@@ -157,6 +157,25 @@ describe("createCommandRegistry", () => {
     expect(host.calls).toEqual(parts.flatMap((part) => [`${part}:false`, `${part}:true`]));
   });
 
+  it("switches each of the frame's GPU savings off, saying what then draws, and on again, in debug registries only", () => {
+    const host = recordingHost();
+    host.setGpuDebug = (part, enabled) => host.calls.push(`${part}:${enabled}`);
+    const debug = createCommandRegistry({ includeDebug: true });
+    const release = createCommandRegistry({ includeDebug: false });
+    const parts = ["leangeometry", "geometryseed", "reflectiongate", "mergedcompose", "bytedisplay", "packedbloom", "foggedbloom", "blendeddepth",
+      "mirrorscissor", "targetdepth", "sharedlevels"];
+    for (const part of parts) {
+      const off = debug.execute(`gpudebug ${part} off`, host);
+      expect(off.success).toBe(true);
+      expect(off.output).toMatch(new RegExp(`^gpudebug ${part} off: .{20,}`));
+      expect(debug.execute(`gpudebug ${part} on`, host)).toEqual({ success: true, output: `gpudebug ${part} on: the default` });
+    }
+    expect(debug.execute("gpudebug sky off", host).success).toBe(false);
+    expect(debug.execute("gpudebug packedbloom maybe", host).success).toBe(false);
+    expect(release.execute("gpudebug packedbloom off", host).success).toBe(false);
+    expect(host.calls).toEqual(parts.flatMap((part) => [`${part}:false`, `${part}:true`]));
+  });
+
   it("switches each part of shadow drawing off and on again, in debug registries only", () => {
     const host = recordingHost();
     host.setShadowDebug = (part, enabled) => host.calls.push(`${part}:${enabled}`);
@@ -183,6 +202,16 @@ describe("createCommandRegistry", () => {
     expect(debug.execute("discardsamples maybe", host).success).toBe(false);
     expect(release.execute("discardsamples on", host).success).toBe(false);
     expect(host.calls).toEqual(["discard:true", "discard:false"]);
+  });
+
+  it("starts and stops the allocation account, in debug registries only", () => {
+    const host = recordingHost();
+    host.setAllocationAccount = (enabled) => host.calls.push(`allocations:${enabled}`);
+    const debug = createCommandRegistry({ includeDebug: true });
+    expect(debug.execute("allocations on", host)).toEqual({ success: true, output: "allocations on" });
+    expect(debug.execute("allocations off", host)).toEqual({ success: true, output: "allocations off" });
+    expect(createCommandRegistry({ includeDebug: false }).execute("allocations on", host).success).toBe(false);
+    expect(host.calls).toEqual(["allocations:true", "allocations:false"]);
   });
 
   it("submits every frame and holds repeated ones again, in debug registries only", () => {

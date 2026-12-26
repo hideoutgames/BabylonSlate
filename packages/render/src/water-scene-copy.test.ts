@@ -1,3 +1,4 @@
+import { Constants } from "@babylonjs/core/Engines/constants";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -27,7 +28,7 @@ import { COMPILE_AHEAD_LIMIT } from "./driver-compile";
 import { setSceneOutputScale } from "./scene-output-scale";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
-import { allowSceneScreenShadows, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
+import { allowSceneScreenShadows, setSceneGpuDebug, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
 import { prewarmSceneMaterials } from "./scene-perf";
 import { SharedOutlineOwner } from "./shared-outline";
 import { setOutlineContribution } from "./test-support/shared-outline-contributions";
@@ -333,6 +334,29 @@ it("resolves a multisampled view's depth again after the water, for the outlines
   view.dispose();
 });
 
+it("resolves the depth after the water for a seeded geometry pass too, unless gpudebug blendeddepth is off", async () => {
+  const { engine, scene, camera } = host();
+  engine.getCaps().maxMSAASamples = 4;
+  Object.assign(engine.getCaps(), { textureFloatRender: true, texelFetch: true, maxDrawBuffers: 4, drawBuffersExtension: true, depthTextureExtension: true });
+  allowSceneScreenShadows(scene, () => false);
+  updateSceneRenderingSettings(scene, { effects: { ...DEFAULT_RENDER_EFFECTS, ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true } } });
+  lake(scene);
+  const graph = new ForwardSceneFrameGraph(scene, { seedsFromSceneDepth: true });
+  const resolved = new Map<string, boolean>();
+  const record = FrameGraphObjectRendererTask.prototype.record;
+  vi.spyOn(FrameGraphObjectRendererTask.prototype, "record").mockImplementation(function (this: FrameGraphObjectRendererTask, ...args) {
+    if (this.name.startsWith("Forward")) resolved.set(this.name, this.resolveMSAADepth);
+    return record.apply(this, args);
+  });
+  for (const enabled of [true, false, true]) {
+    setSceneGpuDebug(scene, "blendeddepth", enabled);
+    resolved.clear();
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    expect(Object.fromEntries(resolved)).toEqual({ "Forward objects": true, "Forward transparent": enabled });
+  }
+  graph.dispose();
+});
+
 it("swaps the backbuffer view onto an own pair only on frames with visible copy-sampling water", async () => {
   const { scene, camera } = host();
   const water = lake(scene);
@@ -450,6 +474,41 @@ it("draws water without its depth pre-pass only while `waterdebug prepass` is of
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
   await settle(graph, camera);
   expect(frame()).toEqual(["Forward transparent depth pre-pass → texture", "Forward transparent → texture"]);
+  graph.dispose();
+});
+
+it("draws water's colour only at the depth its pre-pass left, and other blended Materials with the ordinary test", async () => {
+  const { engine, scene, camera } = host();
+  const water = lake(scene), glass = box(scene, "glass", 0.5);
+  glass.material!.needDepthPrePass = true;
+  const draws: Array<{ mesh: string; colour: boolean; equal: boolean }> = [];
+  for (const mesh of [water, glass]) mesh.onAfterRenderObservable.add(() => draws.push({
+    mesh: mesh.name, colour: engine.getColorWrite(), equal: engine.depthCullingState.depthFunc === Constants.EQUAL,
+  }));
+  const graph = new ForwardSceneFrameGraph(scene);
+  const frame = async () => {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    await settle(graph, camera);
+    draws.length = 0;
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    return [...draws];
+  };
+  const glassDraws = [{ mesh: "glass", colour: false, equal: false }, { mesh: "glass", colour: true, equal: false }];
+  const all = [{ mesh: "lake", colour: false, equal: false }, { mesh: "lake", colour: true, equal: true }, ...glassDraws];
+  expect(await frame()).toEqual(all);
+  // Without the pre-pass no depth of its own is there to test for.
+  setSceneWaterDebug(scene, "prepass", false);
+  expect(await frame()).toEqual([{ mesh: "lake", colour: true, equal: false }, ...glassDraws]);
+  setSceneWaterDebug(scene, "prepass", true);
+  // Without a scene copy too.
+  updateSceneRenderingSettings(scene, { quality: noCopyQuality() });
+  expect((await frame()).filter((draw) => draw.mesh === "lake")).toEqual(all.slice(0, 2));
+  // A pre-pass whose program is not ready draws nothing, and the water still shows.
+  const depth = water.subMeshes[0]!._drawWrappers.find((wrapper) => wrapper?.effect?.defines.includes("#define DEPTHPREPASS\n"))!.effect!;
+  vi.spyOn(depth, "isReady").mockReturnValue(false);
+  draws.length = 0;
+  graph.render(camera);
+  expect(draws.filter((draw) => draw.mesh === "lake" && draw.colour)).toEqual([{ mesh: "lake", colour: true, equal: false }]);
   graph.dispose();
 });
 
@@ -904,12 +963,12 @@ it("still draws decals when the shared budget refuses the water's scene copy", a
   const draws = vi.spyOn(sceneDecalHost(scene), "render").mockReturnValue(1);
   const graph = new ForwardSceneFrameGraph(scene);
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
-  // Room for the replaced graph's targets and a second set of them, not for the copy.
+  // Room for the replaced graph's targets again, which go before the new ones come, not for the copy.
   const { reservedBytes } = managedRenderReservations(engine);
-  limitManagedRenderBytes(engine, 2 * reservedBytes - AREA_LIGHT_LOOKUP_BYTES + 1024);
+  limitManagedRenderBytes(engine, reservedBytes + 1024);
   lake(scene);
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
-  expect(warn).toHaveBeenCalledWith("Water scene copy disabled: shared Engine render-target budget is exhausted.");
+  expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Left out for lack of render memory: Water Refraction/));
   await settle(graph, camera);
   draws.mockClear();
   expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
@@ -925,7 +984,7 @@ it("degrades to the plain graph with a warning when the shared budget refuses th
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const graph = new ForwardSceneFrameGraph(scene);
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
-  expect(warn).toHaveBeenCalledWith(expect.stringContaining("Water scene copy disabled"));
+  expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Left out for lack of render memory: Water Refraction/));
   expect(graph.taskNames()).toEqual(DEFAULT_TASKS);
   // The refusal is part of the prepared plan: frames keep rendering without re-planning.
   await settle(graph, camera);

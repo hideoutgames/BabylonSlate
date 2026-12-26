@@ -81,6 +81,7 @@ export {
   type TraceStopReason,
   type TraceRecorderOptions,
 } from "./trace-recorder";
+export { ALLOCATION_REPORT_MS, AllocationAccount, formatAllocationReport, type AllocationReport } from "./allocation-account";
 export * from "./performance-recorder";
 export * from "./long-tasks";
 export * from "./session-diagnostics";

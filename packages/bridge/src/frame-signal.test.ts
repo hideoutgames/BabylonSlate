@@ -194,6 +194,16 @@ describe("HostFrameDriver", () => {
     expect(sent[6]!.deltaSeconds).toBeCloseTo(interval / 1000, 12);
   });
 
+  it("tells how long the game took to answer and how many frames found it still busy", () => {
+    // 50 Hz: a prompt game answers within each frame; one that takes 30 ms is still busy at every other frame or more.
+    const prompt = simulate(50, 50, () => 5).driver.pace;
+    expect(prompt).toMatchObject({ ticks: 50, busyTicks: 0 });
+    expect(prompt.answerMs).toBeCloseTo(5);
+    const slow = simulate(50, 50, () => 30).driver.pace;
+    expect(slow.answerMs).toBeCloseTo(30);
+    expect(slow.busyTicks).toBeGreaterThanOrEqual(25);
+  });
+
   it("restores the credit when an answer never comes, reports it, and ignores the stale answer later", () => {
     const hz = 60;
     const interval = 1000 / hz;

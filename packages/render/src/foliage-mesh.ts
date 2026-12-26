@@ -7,7 +7,7 @@ import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
-import { FOLIAGE_FLOATS_PER_INSTANCE, UNITS_PER_METRE, foliageBatchInfos, foliageInstancesFingerprint, parseFoliageProperties, type FoliageBatch, type FoliageBatchInfo, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { DEFAULT_FOLIAGE_CULL_DISTANCE, FOLIAGE_FLOATS_PER_INSTANCE, UNITS_PER_METRE, foliageBatchInfos, foliageInstancesFingerprint, parseFoliageProperties, type FoliageBatch, type FoliageBatchInfo, type SerializedActor, type SerializedScene } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
 import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
@@ -21,7 +21,7 @@ import { sharedVertexBuffer } from "./shared-vertex-buffer";
 import { applyWithSharedIndices, forgetLostIndexBuffer } from "./shared-index-buffer";
 import { sceneRenderingSettings } from "./render-settings";
 import { setShadowDistanceCulled } from "./shadow-caster-list";
-import { autoLodLens, autoLodScreenCoverage, levelForCoverage, sharedLevelsPay, type ModelLodSet } from "./model-lod";
+import { AUTO_LOD_MIN_SOURCE_TRIANGLES, autoLodLens, autoLodScreenCoverage, levelForCoverage, sharedLevelsPay, type ModelLodSet } from "./model-lod";
 import { setFoliageFadeRange } from "./foliage-fade";
 
 type SubMeshSpec = {
@@ -66,6 +66,7 @@ type FoliageDistanceState = {
   lastCamY: number;
   lastCamZ: number;
   lastLens: number;
+  lastByDistance: boolean;
   lastScale: number;
   lastAutoLod: boolean;
   dirty: boolean;
@@ -155,6 +156,24 @@ function pickFoliageLod(cell: FoliageCellRecord, camera: Camera, scale: number):
   return Math.max(0, level);
 }
 
+/**
+ * Comparisons only (`gpudebug sharedlevels off`): the level at `distance` from `cell`, by shares of its cull distance, for a
+ * Model dense enough for levels on its own; a lighter one draws its source.
+ */
+function pickFoliageLodByDistance(cell: FoliageCellRecord, distance: number, effectiveCull: number, scale: number): number {
+  // A cell chosen by its size again starts without a level to hold.
+  cell.chosen = false;
+  const count = cell.lods.length;
+  if (cell.lods[0]!.geometry.getTotalIndices() / 3 < AUTO_LOD_MIN_SOURCE_TRIANGLES) return 0;
+  // A Model that never culls changes levels as one with the default Cull Distance.
+  const span = effectiveCull > 0 ? effectiveCull : DEFAULT_FOLIAGE_CULL_DISTANCE * scale;
+  const shares = count === 2 ? [0.45] : [0.35, 0.65];
+  let level = 0;
+  for (let index = 0; index < shares.length && index + 1 < count; index++)
+    if (distance >= span * shares[index]! * (cell.activeLod > index ? 0.95 : 1.05)) level = index + 1;
+  return level;
+}
+
 /** The largest factor by which the affine matrix at `at` scales an axis. */
 function matrixScale(m: Float32Array, at: number): number {
   return Math.max(Math.hypot(m[at]!, m[at + 1]!, m[at + 2]!), Math.hypot(m[at + 4]!, m[at + 5]!, m[at + 6]!),
@@ -172,6 +191,7 @@ function foliageDistanceState(scene: Scene): FoliageDistanceState {
     lastCamY: Number.NaN,
     lastCamZ: Number.NaN,
     lastLens: Number.NaN,
+    lastByDistance: false,
     lastScale: Number.NaN,
     lastAutoLod: true,
     dirty: true,
@@ -241,7 +261,7 @@ export function updateFoliageDistances(
   if (!state || state.cells.size === 0 || !camera) return;
   const settings = sceneRenderingSettings(scene);
   const scale = settings.lodDistanceScale;
-  const autoLod = settings.autoLod;
+  const autoLod = settings.autoLod, byDistance = settings.comparisons.has("sharedlevels");
   const lens = autoLodLens(camera);
   const moved = foliageMoved(state);
   const cam = camera.globalPosition ?? camera.position;
@@ -255,6 +275,7 @@ export function updateFoliageDistances(
     lens === state.lastLens &&
     scale === state.lastScale &&
     autoLod === state.lastAutoLod &&
+    byDistance === state.lastByDistance &&
     dx * dx + dy * dy + dz * dz <= CAMERA_MOVE_THRESHOLD_SQ
   ) {
     return;
@@ -265,6 +286,7 @@ export function updateFoliageDistances(
   state.lastLens = lens;
   state.lastScale = scale;
   state.lastAutoLod = autoLod;
+  state.lastByDistance = byDistance;
   state.dirty = false;
   const showAll = editorViews.has(scene);
 
@@ -303,7 +325,7 @@ export function updateFoliageDistances(
     }
 
     if (withinCull && cell.lods.length > 1) {
-      const targetLod = autoLod ? pickFoliageLod(cell, camera, scale) : 0;
+      const targetLod = !autoLod ? 0 : byDistance ? pickFoliageLodByDistance(cell, dist, effectiveCull, scale) : pickFoliageLod(cell, camera, scale);
       applyCellLod(cell, targetLod);
     }
   }

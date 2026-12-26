@@ -395,7 +395,7 @@ it("swaps pre-built per-cell LOD geometries while sharing thin-instance matrix b
 it("draws each cell at the level its nearest and largest plant needs by its size on screen, whatever the Cull Distance", async () => {
   const { FreeCamera } = await import("@babylonjs/core/Cameras/freeCamera");
   const { RENDER_QUALITY_PROFILES } = await import("@haptic/core");
-  const { updateSceneRenderingSettings } = await import("./render-settings");
+  const { setSceneGpuDebug, updateSceneRenderingSettings } = await import("./render-settings");
   const { attachFoliageLodSet, updateFoliageDistances } = await import("./foliage-mesh");
   const { engine, scene } = createTestEngine();
   disposers.push(() => { scene.dispose(); engine.dispose(); });
@@ -443,6 +443,15 @@ it("draws each cell at the level its nearest and largest plant needs by its size
   updateFoliageDistances(scene);
   expect(near()).toEqual([0, 0, 1]);
   quality(1);
+
+  // `gpudebug sharedlevels off`: a Model this light draws its source, and its level again once on.
+  updateFoliageDistances(scene);
+  setSceneGpuDebug(scene, "sharedlevels", false);
+  updateFoliageDistances(scene);
+  expect([near(), endless()]).toEqual([[0, 0, 0], [0, 0, 0]]);
+  setSceneGpuDebug(scene, "sharedlevels", true);
+  updateFoliageDistances(scene);
+  expect([near(), endless()]).toEqual([[0, 1, 2], [0, 1, 2]]);
 
   // Around the first threshold of the plant at 5,000 units, a level holds until its size is a tenth past it.
   const levelAt = (distance: number) => {

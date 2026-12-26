@@ -6,7 +6,7 @@ import type { LongFrameAttribution } from "../services/frame-attribution";
 
 const environment: FeatureTestCheckEnvironment = {
   appVersion: "1.2.3", userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)", platform: "iPad",
-  touchPoints: 5, devicePixelRatio: 2, screen: "1024x1366", viewport: "1024x1290", cores: 8, memoryGb: null,
+  touchPoints: 5, devicePixelRatio: 2, screen: "1024x1366", viewport: "1024x1290", cores: 8, memoryGb: null, crossOriginIsolated: true, sharedArrayBuffer: true,
 };
 
 describe("formatFeatureTestCheckReport", () => {
@@ -792,5 +792,104 @@ describe("formatFeatureTestCheckReport", () => {
     expect(lines.slice(lines.indexOf("  Editor error:") + 1, lines.indexOf("  Editor error:") + 2)).toEqual([
       "    Error: The scene did not present a frame before the loading deadline. Ready: true; draws: 3; rendered: true; GPU pending: true; copied: false.",
     ]);
+  });
+});
+
+describe("device state and Soak in the report", () => {
+  const state = (thermal: "nominal" | "fair" | "serious", lowPowerMode = false) => ({ thermal, lowPowerMode, batteryLevel: 0.84, charging: true });
+  const frames = (fps: number) => ({ frames: 100, durationMs: 100_000 / fps, fps, medianMs: 1000 / fps, meanMs: 1000 / fps, vsync: [0.5, 0.25, 0.25, 0] as [number, number, number, number], p95Ms: 34, maxMs: 40, stalls: 0 });
+  const checked = (patch: Partial<FeatureTestCheckReport>, play: Partial<FeatureTestCheckSceneResult["play"]>): FeatureTestCheckReport => ({
+    mode: "benchmark", startedAt: Date.UTC(2026, 9, 28, 12), durationMs: 60_000, cancelled: false, pageErrors: [], ...patch,
+    scenes: [{
+      name: "main", path: "assets/main.scene.hasset", passed: true, problems: [], editor: { status: "ready", ms: 900, phase: null, frames: null, error: null, gpu: null },
+      play: { status: "loaded", ms: 3000, phase: null, frames: null, runtimeFps: null, snapshot: null, presentation: null, firstDraws: null, commands: [], benchmark: [], logs: [], ...play },
+      session: null,
+    }],
+  });
+  const row = (label: string, device?: ReturnType<typeof state>): FeatureTestBenchmarkSample =>
+    ({ label, frames: frames(60), runtimeFps: 60, cpuMs: 5, gpuMs: null, drawCalls: 10, resolution: "100x50@1.00", failed: [], ...(device ? { device } : {}) });
+  const lines = (report: FeatureTestCheckReport) => formatFeatureTestCheckReport(report, environment).split("\n");
+
+  it("heads the report with the state at the start and every change, and gives each row its own", () => {
+    const text = lines(checked(
+      { deviceStates: { atStart: state("nominal"), changes: [{ atMs: 125_000, from: state("nominal"), to: state("fair") }, { atMs: 190_000, from: state("fair"), to: state("fair", true) }] } },
+      { benchmark: [row("low", state("nominal")), row("high", state("fair", true))] },
+    ));
+    expect(text).toContain("Device state at start: thermal nominal, low power off; battery 84%, charging");
+    expect(text).toContain("Device state changes (m:ss into the check): 2:05 thermal nominal > fair; 3:10 low power off > on");
+    expect(text.find((line) => line.startsWith("    low "))).toMatch(/100x50@1\.00\s+thermal nominal, low power off$/);
+    expect(text.find((line) => line.startsWith("    high "))).toMatch(/thermal fair, low power on$/);
+  });
+
+  it("says once that the host reports nothing, and nothing on the rows", () => {
+    const text = lines(checked({ deviceStates: { atStart: null, changes: [] } }, { benchmark: [row("low"), row("high")] }));
+    expect(text.filter((line) => /not reported by this host/.test(line))).toEqual(["Thermal state and Low Power Mode: not reported by this host"]);
+    expect(text.find((line) => line.startsWith("    low "))).toMatch(/100x50@1\.00$/);
+  });
+
+  it("gives Breakdown and Profile rows and the crash's resource samples the state then", () => {
+    const sample = { ...row("baseline 1", state("serious")), baseline: true };
+    for (const mode of ["breakdown", "profile"] as const) {
+      expect(lines(checked({ mode }, { benchmark: [sample] })).find((line) => line.startsWith("    baseline 1"))).toContain("thermal serious, low power off");
+    }
+    const resources = [{ atMs: 2000, step: "x", effects: 1, compiling: 0, playFrames: null, textures: 0, textureBytes: 0, jsHeapBytes: null, appFootprintBytes: null,
+      deviceAvailableBytes: null, appAvailableBytes: null, device: state("serious", true) }];
+    expect(lines({ ...checked({}, {}), unfinished: { step: "x", resources } }).at(-1)).toContain("thermal serious, low power on");
+  });
+
+  it("puts what the shell knows stopped a check first, with what its trail recorded before it", () => {
+    const text = (events: { at: number; first: number; kind: string; detail: string; count: number }[]) => lines({
+      ...checked({}, {}),
+      unfinished: { step: "main: soaking", resources: [], page: "p", stoppedBy: "the system terminated the web content process" },
+      stoppedSessions: [{ page: "p", lastAliveAt: 100_000, marks: [{ at: 1, stage: "app: started" }], events }],
+    }).find((line) => line.startsWith("Did not finish"));
+    expect(text([])).toBe("Did not finish: the app stopped while main: soaking: the system terminated the web content process.");
+    expect(text([{ at: 99_000, first: 99_000, kind: "context lost", detail: "play", count: 1 }]))
+      .toBe("Did not finish: the app stopped while main: soaking: the system terminated the web content process; recorded before it: the WebGL context was lost (play), 1.0 s before the last sign of life.");
+  });
+
+  it("says how an automated run waited for the device to cool", () => {
+    const wait = { target: "nominal", waitedMs: 130_000, startedAt: "serious", endedAt: "fair", outcome: "timed-out" } as const;
+    expect(lines(checked({ automation: { id: "run-1", project: "created", hidden: [], thermalWait: wait } }, {})))
+      .toContain("Automated run run-1: made its project; waited 2:10 for thermal nominal: serious > fair (its limit passed first)");
+    expect(lines(checked({ automation: { id: "run-1", project: "reused", hidden: [{ atMs: 65_000, ms: 12_300 }, { atMs: 125_000, ms: null }], thermalWait: { ...wait, startedAt: null, endedAt: null, outcome: "unreported" } } }, {})))
+      .toContain("Automated run run-1: used the project it found; asked to wait for thermal nominal, which this host does not report, so it started at once; INTERRUPTED: not on screen from 1:05 for 12 s, from 2:05 on (m:ss into the run)");
+  });
+
+  it("prints a Soak's rows, the changes during it by its own clock, its first rows against its last and its lowest", () => {
+    const soakRow = (index: number, fps: number, load: number, thermal: "nominal" | "fair") => ({
+      atMs: index * 30_000, frames: frames(fps), cpuMs: 8, gpuBusyMs: 12.5, cpuSyntheticMs: 10, gpuSyntheticMs: load, probeMs: 480,
+      device: state(thermal), appAvailableBytes: 400 * 1048576, deviceAvailableBytes: 2000 * 1048576, resolution: "1180x788@2.00",
+      sceneObjects: { meshes: 900, materials: 80, textures: 40 }, changeJournal: { entries: 12, maxLag: 5, peakLag: 7000 },
+      game: {
+        ticksPerSecond: 44.4, scriptMs: { median: 3, p95: 5 }, physicsMs: { median: 2, p95: 2.5 }, publishMs: { median: 1, p95: 1 }, phaseMs: { actors: 3 },
+        answerMs: { median: 9, p95: 60 }, busyShare: 0.25, unanswered: 2, collectableObjects: 40, garbageCollectionMs: 0.5,
+        live: { actors: 300, components: 700, bodies: 50, movedBodies: 6, timers: 4, delays: 3, tweens: 2, latentFrames: 9, voices: 1 },
+      },
+      passMs: { objects: 2, layers: 4.5 }, longFrames: { ms: 10_000, frames: 400, three: {}, four: { render: 20 } },
+    });
+    const rows = [soakRow(1, 60, 6, "nominal"), soakRow(2, 60, 6, "nominal"), soakRow(3, 40, 8, "fair"), soakRow(4, 45, 8, "fair")];
+    const changes = [
+      { atMs: 5_000, from: state("fair"), to: state("nominal") }, { atMs: 85_000, from: state("nominal"), to: state("fair") },
+    ];
+    const text = lines(checked({ mode: "soak", deviceStates: { atStart: state("fair"), changes } }, {
+      soak: { options: { minutes: 2, rowSeconds: 30, quality: null }, startMs: 20_000, frameCap: 60, rows, ended: null },
+    }));
+    expect(text).toContain("  Soak: 2 min, a row every 30 s, at the session's quality tier, the project's frame cap (60 fps)");
+    // A cap of 0 is the display's own rate, not no frames.
+    expect(lines(checked({ mode: "soak" }, { soak: { options: { minutes: 1, rowSeconds: 30, quality: "low" }, startMs: 0, frameCap: 0, rows: [], ended: null } })))
+      .toContain("  Soak: 1 min, a row every 30 s, at quality low, the project's frame cap (the display's refresh rate)");
+    expect(text.find((line) => line.startsWith("    1:30 "))!.trim().split(/\s{2,}/)).toEqual([
+      "1:30", "40.0", "25.0", "34", "50/25/25/0%", "8.0", "12.5", "8.0", "10.0", "480", "fair", "off", "84%, charging", "400 MB", "2000 MB", "900/80/40", "5 (7000)", "1180x788@2.00",
+    ]);
+    const rowsAt = text.filter((line) => line.startsWith("    1:30 ")).map((line) => line.trim().split(/\s{2,}/));
+    expect(rowsAt[1]).toEqual(["1:30", "44.4", "3.0 (5.0)", "2.0 (2.5)", "1.0 (1.0)", "9.0 (60.0)", "25%", "2", "300/700", "50 (6)", "4/3/2/9", "1", "40 (0.5)"]);
+    expect(text.find((line) => /^ {4}at +objects +layers$/.test(line))).toBeDefined();
+    expect(rowsAt[2]).toEqual(["1:30", "2.0", "4.5"]);
+    expect(rowsAt[3]!.join(" ")).toContain("4+x 2.0/s (render 2.0)");
+    expect(text).toContain("  Changes during the soak: 1:05 thermal nominal > fair");
+    // Two rows a side: 60 against 42.5 fps, and a load a third longer is a quarter of the speed gone.
+    expect(text).toContain("  First 2 rows > last 2: fps 60.0 > 42.5 (-29%); gpu synth 6.0 > 8.0 ms (speed -25%); cpu synth 10.0 > 10.0 ms (speed +0%)");
+    expect(text).toContain("  Lowest row: 40.0 fps at 1:30, thermal fair, low power off");
   });
 });

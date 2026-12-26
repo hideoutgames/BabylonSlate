@@ -243,6 +243,11 @@ export class RuntimeVoices {
     this.paused.delete(voiceId);
   }
 
+  /** Voices the runtime holds as playing. */
+  get size(): number {
+    return this.live.size;
+  }
+
   traceState(): TraceAudioState {
     return {
       voices: [...this.live.values()].map(({ startedAt, ...voice }) => ({

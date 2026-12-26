@@ -22,7 +22,7 @@ import {
 import type { SceneEffectsPlan } from "./scene-effects";
 import { compareOpaqueDraws, RENDERING_GROUP } from "./sorting";
 import type { SpatialComposeTerms } from "./spatial-compose-shader";
-import { sceneRenderingSettings } from "./render-settings";
+import { gpuDebugOff } from "./render-settings";
 import { ScreenShadowsGraph } from "./screen-shadows";
 import {
   releaseManagedRenderLeaseAfterDisposal,
@@ -186,7 +186,7 @@ export class SpatialEffectsGraph {
   ) {
     this.graph = graph;
     this.reflections = plan.reflections !== null;
-    const reflects = sceneRenderingSettings(graph.scene).comparisons.has("wholeGeometry") ? undefined : () => this.reflectsInView;
+    const reflects = gpuDebugOff(graph.scene, "leangeometry") || gpuDebugOff(graph.scene, "reflectiongate") ? undefined : () => this.reflectsInView;
     const reason = spatialEffectsUnsupported(graph.scene);
     if (reason) throw new Error(reason);
     this.lease = lease;
@@ -434,6 +434,10 @@ export class SpatialEffectsGraph {
   whenReleased(): Promise<void> {
     return Promise.all([...this.tasks.map((task) => task.whenReleased()), this.screenShadows?.whenReleased(),
       this.seedRetirement?.released]).then(() => {});
+  }
+  /** The graph has freed the targets (cleared or disposed): their room is the replacement's. */
+  releaseTargets(): void {
+    this.lease.release();
   }
   releaseAfterGraphDisposal(): Promise<void> {
     if (!this.disposed)

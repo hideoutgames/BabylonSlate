@@ -47,6 +47,10 @@ const memoryPlugin = readFileSync(
   join(repoRoot, "apps/editor/ios/App/App/BabylonSlateMemoryPlugin.swift"),
   "utf8",
 );
+const deviceStatePlugin = readFileSync(
+  join(repoRoot, "apps/editor/ios/App/App/BabylonSlateDeviceStatePlugin.swift"),
+  "utf8",
+);
 const fileExportPlugin = readFileSync(
   join(repoRoot, "apps/editor/ios/App/App/BabylonSlateFileExportPlugin.swift"),
   "utf8",
@@ -194,6 +198,9 @@ describe("Capacitor 8 iOS host", () => {
       /packageClassList\.add\("BabylonSlateMemoryPlugin"\)/,
     );
     expect(iosSyncScript).toMatch(
+      /packageClassList\.add\("BabylonSlateDeviceStatePlugin"\)/,
+    );
+    expect(iosSyncScript).toMatch(
       /packageClassList\.add\("BabylonSlateFileExportPlugin"\)/,
     );
     expect(iosSyncScript).toMatch(
@@ -229,6 +236,10 @@ describe("Capacitor 8 iOS host", () => {
     expect(pbxproj).toMatch(
       /BabylonSlateMemoryPlugin\.swift \*\/ = \{isa = PBXFileReference/,
     );
+    expect(pbxproj).toMatch(/BabylonSlateDeviceStatePlugin\.swift in Sources/);
+    expect(pbxproj).toMatch(
+      /BabylonSlateDeviceStatePlugin\.swift \*\/ = \{isa = PBXFileReference/,
+    );
     expect(pbxproj).toMatch(/BabylonSlateFileExportPlugin\.swift in Sources/);
     expect(pbxproj).toMatch(
       /BabylonSlateFileExportPlugin\.swift \*\/ = \{isa = PBXFileReference/,
@@ -260,6 +271,21 @@ describe("Capacitor 8 iOS host", () => {
       const text = readFileSync(file, "utf8");
       expect(scanText(file, text)).toEqual([]);
     }
+  });
+
+  // `ios:device` overrides these settings on the command line; every other build uses the project's own.
+  it("builds as Haptic by default, and the development app differs only by its identity and push", () => {
+    expect(plist).toContain("<string>$(HAPTIC_DISPLAY_NAME)</string>");
+    const values = (name: string) => [...pbxproj.matchAll(new RegExp(`\\t${name} = (.+);`, "g"))].map((match) => match[1]);
+    expect(values("HAPTIC_DISPLAY_NAME")).toEqual(["Haptic", "Haptic"]);
+    expect(values("HAPTIC_BUNDLE_ID")).toEqual(["no.hideout.babylonslate", "no.hideout.babylonslate"]);
+    expect(values("PRODUCT_BUNDLE_IDENTIFIER")).toEqual(['"$(HAPTIC_BUNDLE_ID)"', '"$(HAPTIC_BUNDLE_ID)"']);
+    expect(values("HAPTIC_ENTITLEMENTS")).toEqual(["App/App.entitlements", "App/App.entitlements"]);
+    // Two installed apps claiming haptic:// would leave the sign-in callback to chance.
+    expect(plist).not.toContain("CFBundleURLTypes");
+    const entitlements = (file: string) =>
+      [...readFileSync(join(repoRoot, "apps/editor/ios/App/App", file), "utf8").matchAll(/<key>(.+)<\/key>/g)].map((match) => match[1]);
+    expect(entitlements("App.entitlements").filter((name) => name !== "aps-environment")).toEqual(entitlements("AppDevelopment.entitlements"));
   });
 
   it("confines scoped-storage operations to the selected folder and surfaces revoked access", () => {
@@ -330,6 +356,28 @@ describe("Capacitor 8 iOS host", () => {
     expect(sceneDelegate).toMatch(
       /func keyboardFrameChanged[\s\S]*?DispatchQueue\.main\.async[\s\S]*?NotificationCenter\.default\.post\(\s*name: UIResponder\.keyboardDidChangeFrameNotification/,
     );
+  });
+
+  // The Swift cannot be compiled here: an unregistered method would reject on a device only.
+  it("notes a terminated web process before Capacitor's delegate reloads the page, and keeps that delegate working", () => {
+    const watch = deviceStatePlugin.match(/final class WebProcessWatch[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(watch).toMatch(/func webViewWebContentProcessDidTerminate[\s\S]*?WebProcessWatch\.last = [\s\S]*?next\?\.webViewWebContentProcessDidTerminate\?\(webView\)/);
+    expect(watch).toContain("override func forwardingTarget(for selector: Selector!) -> Any? { next }");
+    expect(scopedStoragePlugin).toMatch(/override func capacitorDidLoad\(\) \{\s*super\.capacitorDidLoad\(\)[\s\S]*?webView\.navigationDelegate = watch/);
+  });
+
+  it("registers the device state methods and sends the change event the TypeScript side listens to", () => {
+    const typescript = readFileSync(join(vfsDir, "device-state-mobile.ts"), "utf8");
+    expect(typescript).toContain('registerPlugin<BabylonSlateDeviceStatePlugin>("BabylonSlateDeviceState")');
+    expect(deviceStatePlugin).toContain('jsName = "BabylonSlateDeviceState"');
+    for (const method of ["read", "setKeepAwake", "webProcess"]) {
+      expect(deviceStatePlugin).toContain(`CAPPluginMethod(name: "${method}"`);
+      expect(deviceStatePlugin).toContain(`@objc func ${method}(_ call: CAPPluginCall)`);
+    }
+    expect(typescript).toContain('"deviceStateChanged"');
+    expect(deviceStatePlugin).toContain('notifyListeners("deviceStateChanged"');
+    expect(deviceStatePlugin).toContain("ProcessInfo.thermalStateDidChangeNotification");
+    expect(deviceStatePlugin).toContain("NSNotification.Name.NSProcessInfoPowerStateDidChange");
   });
 
   it("streams Git LFS transfers over HTTPS only, following no redirect and keeping no cookie or cache", () => {

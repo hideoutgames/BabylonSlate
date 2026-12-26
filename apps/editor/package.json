@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "ios:sync": "node scripts/ios-sync.mjs",
     "ios:build": "pnpm run ios:sync && node scripts/ios-build.mjs",
+    "ios:device": "node scripts/ios-device.mjs",
     "ios:archive": "node scripts/ios-archive.mjs",
     "android:sync": "node scripts/android-sync.mjs",
     "android:build": "pnpm run android:sync && node scripts/android-build.mjs",

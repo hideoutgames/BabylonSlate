@@ -7,7 +7,7 @@ import type { SerializedScene } from "../packages/core/src/index.ts";
 import { FEATURE_TEST_PROFILE_VIEWS } from "../apps/editor/src/lib/feature-test/layout";
 import { glLiveObjects, installGlMemoryLedger, readGlMemoryLedger } from "./gl-memory-ledger";
 import { replayFrames } from "./gl-frame-replay";
-import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, runConsoleCommand as sendConsoleCommand, waitForPlayLoaded } from "./play";
 import { distribution, graphicsAdapter } from "./play-performance-fixture";
 import { setPreviewScene } from "./preview-parity";
 import { renderScaleWorkloads } from "./render-scale-workloads";
@@ -99,8 +99,8 @@ import {
  *      for the step's `page`; `hooks` name boolean Play test hooks to call, such as `{ "unshareMirrorWork": true }`; each view measures its
  *      baseline, then each variant followed by its restore and the baseline again, A B A C A),
  *      HAPTIC_PERF_VARIANT_SHOTS (an absolute folder, with HAPTIC_PERF_VARIANTS: at each view, paused, the canvas on the
- *      baseline, again as the control, and on each variant, saved as `<scene>-<view>-<label>.png` and compared pixel by
- *      pixel with the baseline: the steps' `shots`),
+ *      baseline, again as the control, and on each variant (its `page` code included), saved as `<scene>-<view>-<label>.png`
+ *      and compared pixel by pixel with the baseline (how many differ, the largest and the mean difference): the steps' `shots`),
  *      HAPTIC_PERF_SIGNATURE=0 (held views leave out their GL pass structure, to shorten a long list of variants),
  *      HAPTIC_PERF_REPLAY=frame|targets (each held view's GPU time per frame from replaying its recorded WebGL calls, and per
  *      target drawn into: `gl-frame-replay.ts`; run it with HAPTIC_PERF_COMMANDS="holdframes off"),
@@ -127,6 +127,12 @@ import {
  * and every `uniform*` call together), counted outside the timed windows.
  */
 const ENABLED = process.env.HAPTIC_PERF_FEATURE_TEST === "1";
+
+/** Runs a console command and waits until the console has closed: at a paced frame rate the next one otherwise finds it closing. */
+async function runConsoleCommand(page: Page, command: string): Promise<void> {
+  await sendConsoleCommand(page, command);
+  await expect(page.locator("[data-tool]")).toBeHidden();
+}
 
 type EditorLoadHost = { __hapticEditorLoadTimings?: unknown; __perfMarkedEditorLoad?: unknown };
 /** Marks the editor's last Scene viewport load before a Play. */
@@ -792,7 +798,10 @@ async function layerParity(page: Page) {
   };
 }
 
-/** Pixels whose colour differs between two PNG screenshots (base64), compared in the page. */
+/**
+ * Pixels whose colour differs between two PNG screenshots (base64), compared in the page, with the largest difference of a
+ * channel and the mean over every channel (0 to 255).
+ */
 function comparePixels(page: Page, a: string, b: string) {
   return page.evaluate(async ([first, second]) => {
     const load = async (base64: string) => {
@@ -803,10 +812,15 @@ function comparePixels(page: Page, a: string, b: string) {
       return context.getImageData(0, 0, bitmap.width, bitmap.height);
     };
     const [x, y] = await Promise.all([load(first!), load(second!)]);
-    let differing = 0;
-    for (let index = 0; index < x.data.length; index += 4)
-      if (x.data[index] !== y.data[index] || x.data[index + 1] !== y.data[index + 1] || x.data[index + 2] !== y.data[index + 2]) differing += 1;
-    return { pixels: x.width * x.height, differing };
+    let differing = 0, largest = 0, sum = 0;
+    for (let index = 0; index < x.data.length; index += 4) {
+      const pixel = [0, 1, 2].map((channel) => Math.abs(x.data[index + channel]! - y.data[index + channel]!));
+      const most = Math.max(...pixel);
+      if (most > 0) differing += 1;
+      largest = Math.max(largest, most);
+      sum += pixel[0]! + pixel[1]! + pixel[2]!;
+    }
+    return { pixels: x.width * x.height, differing, largest, mean: sum / (x.width * x.height * 3) };
   }, [a, b]);
 }
 
@@ -973,16 +987,23 @@ async function variantShots(page: Page, scene: string, view: string, directory: 
     writeFileSync(`${directory}/${scene}-${view}-${label.replace(/\W+/g, "-")}.png`, shot);
     return shot.toString("base64");
   };
+  /** The last command's console may still be closing, and is then neither open nor reopened: the next would wait for it. */
+  const run = async (command: string) => {
+    await expect(page.locator("[data-tool]")).toBeHidden();
+    await runConsoleCommand(page, command);
+  };
   const baseline = await shoot("baseline");
   const shots: Record<string, unknown> = { control: await comparePixels(page, baseline, await shoot("control")) };
   for (const variant of VARIANTS) {
-    for (const command of variant.commands ?? []) await runConsoleCommand(page, command);
+    for (const command of variant.commands ?? []) await run(command);
     await callHooks(page, variant.hooks);
+    await runVariantCode(page, variant.page);
     shots[variant.label] = await comparePixels(page, baseline, await shoot(variant.label));
-    for (const command of variant.restore ?? []) await runConsoleCommand(page, command);
+    for (const command of variant.restore ?? []) await run(command);
     await callHooks(page, variant.restoreHooks);
+    await runVariantCode(page, variant.restorePage);
   }
-  await runConsoleCommand(page, "resume");
+  await run("resume");
   return shots;
 }
 
@@ -1002,8 +1023,8 @@ async function measureViews(page: Page, scene: string) {
       steps.push({ label: variant.label, ...(returned === undefined ? {} : { page: returned }), ...await measureHeld(page) });
       for (const command of variant.restore ?? []) await runConsoleCommand(page, command);
       await callHooks(page, variant.restoreHooks);
-      await runVariantCode(page, variant.restorePage);
-      steps.push({ label: "baseline", ...await measureHeld(page) });
+      const restored = await runVariantCode(page, variant.restorePage);
+      steps.push({ label: "baseline", ...(restored === undefined ? {} : { page: restored }), ...await measureHeld(page) });
       // A long list of variants that ends early keeps the steps it measured.
       if (process.env.HAPTIC_PERF_OUT) writeFileSync(`${process.env.HAPTIC_PERF_OUT}.partial.json`, JSON.stringify({ views: { ...results, [view]: steps } }, null, 2));
     }
@@ -1098,6 +1119,8 @@ async function turnOnLargeWorldRendering(page: Page): Promise<void> {
   await expect(page.getByRole("dialog", { name: "Project Settings" })).toBeHidden();
 }
 test("FeatureTest performance route", async ({ page }, testInfo) => {
+  // A step that hangs fails here, not at the test's own limit of many minutes: the machine's browser runs take turns.
+  page.setDefaultTimeout(60_000);
   test.setTimeout(20 * 60_000 + (SCENES.length + WORKLOADS.length) * PLAYS * (SAMPLES * SAMPLE_MS * 2 + WARMUP_MS + SETTLE_MS + 5 * 60_000 +
     VIEWS.length * VARIANTS.length * 2 * (SETTLE_MS + HOLD_MS + 30_000)));
   const pageErrors: string[] = [];

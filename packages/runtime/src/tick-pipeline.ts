@@ -1,4 +1,4 @@
-import type { CommandMessage, DiagnosticOperationRequest, DiagnosticOperationResult, GameSessionMode } from "@haptic/bridge";
+import type { CommandMessage, DiagnosticOperationRequest, DiagnosticOperationResult, GameSessionMode, RuntimeLiveCounts } from "@haptic/bridge";
 import {
   TICK_TIMING_PHASES,
   TraceRecorder,
@@ -34,6 +34,8 @@ interface TickPipelineHost {
   /** The frame id after the completed tick's increment. */
   frameId(): number;
   liveActors(): number;
+  /** What the session holds, read when a `stats` command is sent. */
+  liveCounts?(): RuntimeLiveCounts;
   /** Collectable objects alive now, and the last collection pass's milliseconds (null before the first). */
   objectLifetime(): { collectable: number; lastPassMs: number | null };
   /** Behaviour tree, voice, sprite clip and Animation Graph state each trace frame records for the Trace viewer. */
@@ -327,6 +329,7 @@ export class TickPipeline {
         publishMs: this.snapshots.takeMeanPublishMs(),
         ...(this.snapshots.verification ? { snapshotMismatches: this.snapshots.verification.mismatches } : {}),
         liveActors: this.host.liveActors(),
+        ...(this.host.liveCounts ? { live: this.host.liveCounts() } : {}),
         ...this.objectLifetimeStats(),
         snapshotCapacity: this.snapshots.capacity,
       });

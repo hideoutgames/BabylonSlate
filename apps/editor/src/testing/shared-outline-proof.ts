@@ -2,6 +2,7 @@
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
+import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -11,7 +12,7 @@ import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { SharedOutlineOwner, beginEngineDrawCallFrame, readEngineDrawCalls, type SharedOutlineContribution } from "@haptic/render";
 import { normalizeRenderingQuality } from "@haptic/core";
 import { allowSceneScreenShadows, updateSceneRenderingSettings } from "@haptic/render/render-settings";
-import { antiAliasingSettingsFor } from "@haptic/render/editor-proofs";
+import { antiAliasingSettingsFor, SHARED_OUTLINE_TILES_SHADER } from "@haptic/render/editor-proofs";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { removeOutlineContribution, setOutlineContribution } from "@haptic/render/shared-outline-contributions";
 import { managedRenderReservations } from "@haptic/render/managed-render-resources";
@@ -31,10 +32,16 @@ export interface SharedOutlineProofOptions {
   antiAliasing?: "fxaa" | "msaa4";
   /** The strict mask starts from the scene's depth, as a game's world view's does (`seedsFromSceneDepth`). */
   overSceneDepth?: boolean;
+  /** The stroke searches at every pixel of its area, as if each block of the masks held a silhouette: what the marked blocks must not change. */
+  everyBlockMarked?: boolean;
 }
 
 export async function runSharedOutlineProof(
   onProgress?: (progress: SharedOutlineProofProgress) => void | Promise<void>, options: SharedOutlineProofOptions = {}) {
+  // Every outline task registers its shaders again: the replacement stays.
+  if (options.everyBlockMarked) Object.defineProperty(ShaderStore.ShadersStore, `${SHARED_OUTLINE_TILES_SHADER}PixelShader`, {
+    get: () => "void main(void) { gl_FragColor = vec4(1.0); }", set: () => {},
+  });
   const canvas = document.createElement("canvas");
   const width = canvas.width = 240, height = canvas.height = 120;
   document.getElementById("root")!.append(canvas);
@@ -238,6 +245,23 @@ export async function runSharedOutlineProof(
     await capture("slanting-silhouette");
     instances[0]!.rotation.z = 0;
     await capture("upright-again");
+    // The middle actor is 32 pixels wide, 40 pixels a unit: its silhouette lies on the borders of the 8-pixel blocks the
+    // stroke looks at first, and a pixel to either side of them, for strokes that need a block's own pixels and wider ones.
+    for (const strokeWidth of [2, 6]) {
+      mount("component", { ...contributions.component!, width: strokeWidth });
+      for (const off of [-1, 0, 1]) {
+        instances[1]!.position.set(off / 40, 0.1 + off / 40, 0);
+        await capture(`block-border-${off}-width-${strokeWidth}`);
+      }
+      // Half outside the view past a corner of it; then level with its left edge, the stroke there outside.
+      instances[1]!.position.set(-3, -1.5, 0);
+      await capture(`view-corner-width-${strokeWidth}`);
+      instances[1]!.position.set(-2.6, 0.9, 0);
+      await capture(`view-edge-width-${strokeWidth}`);
+    }
+    instances[1]!.position.set(0, 0, 0);
+    mount("component");
+    await capture("blocks-restored");
     mount("global", { ...contributions.global!, targets, distanceFade: { start: 6, end: 10 } });
     await capture("fade-near");
     camera.position.z = -8;
