@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  applyScalabilityPatch, normalizeCelShadingSettings, normalizeShadowSettings, normalizeEnvironmentLightingSettings, normalizeRenderEffectsSettings,
-  normalizeRenderProjectSettings, normalizeRenderSettings, qualityPresetPatch, resolveRenderSettings, type RenderSettings,
+  applyScalabilityPatch, normalizeCelShadingSettings, normalizeShadowSettings, normalizeEnvironmentLightingSettings, normalizePixelArtSettings,
+  normalizeRenderEffectsSettings, normalizeRenderProjectSettings, normalizeRenderSettings, qualityPresetPatch, resolveRenderSettings,
+  type RenderSettings,
 } from "@haptic/core";
 import {
   isSceneViewportRemountLoad,
@@ -36,6 +37,26 @@ it("reloads effective CEL changes while ignoring inactive and inherited-equivale
   expect(key({ ...project, mode: "pbr" })).not.toBe(initial);
   expect(key({ mode: "pbr", cel: project.cel }, { shadowBands: 6 }))
     .toBe(key({ mode: "pbr" }));
+});
+
+it("reloads when a Scene or the project turns Pixel Art or its outlines on or off or changes the picture's height, never for an outline's look", () => {
+  const off = key({ mode: "pbr" });
+  const pixelArt = (overrides: Parameters<typeof sceneViewportRenderSettingsKey>[6]) =>
+    key({ mode: "pbr" }, undefined, undefined, undefined, null, undefined, overrides);
+  // What builds the view's chain.
+  const on = pixelArt({ enabled: true });
+  expect(on).not.toBe(off);
+  expect(pixelArt({ enabled: true, height: 180 })).not.toBe(on);
+  const outlined = pixelArt({ enabled: true, outlinesEnabled: true });
+  expect(outlined).not.toBe(on);
+  // A Scene's override of what the project already has changes nothing.
+  expect(pixelArt({ enabled: false })).toBe(off);
+  expect(pixelArt({ enabled: true, height: 240 })).toBe(on);
+  // An outline's width, color, tint and fade distances are read each frame.
+  expect(pixelArt({ enabled: true, outlinesEnabled: true, outlineWidth: 3, outlineColor: [1, 0, 0], outlineSurfaceTint: 0.5, outlineFadeStart: 100, outlineFadeEnd: 200 })).toBe(outlined);
+  // The project's own setting is part of the key as every project setting is, and the view takes the Scene's from the Scene.
+  expect(key({ mode: "pbr", pixelArt: normalizePixelArtSettings({ enabled: true }) })).not.toBe(off);
+  expect(sceneViewportRenderSettings(outlined)).toEqual(sceneViewportRenderSettings(off));
 });
 
 it("keeps environment scalar edits live while loading newly admitted resources before presentation", () => {

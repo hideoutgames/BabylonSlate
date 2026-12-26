@@ -738,6 +738,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
         resetCameraDisabled={!sceneReady || playing || preparing}
         showViewportModeToggle={doc?.ref.kind !== "scene-layer"}
         showGameCamera={doc?.ref.kind !== "scene-layer"}
+        showPixelArt={doc?.ref.kind === "scene"}
         showGizmoTools={!overlayTransformBox}
         extra={doc?.ref.kind === "scene-layer" ? (
           <SceneLayerPreviewSizeControls

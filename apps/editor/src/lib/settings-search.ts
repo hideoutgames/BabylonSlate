@@ -27,6 +27,7 @@ const SCALABILITY_QUALITY_ROWS: readonly SearchRow[] = [
   ["Post-Processing Quality", "quality-postprocessing"],
   ["Lighting Quality", "quality-lighting"],
   ["Resolution Scale", "quality-resolution-scale"],
+  ["Pixel Art Samples", "quality-resolution-pixel-art-samples"],
   ["Texture LOD Bias", "quality-textures-lod"],
   ["Texture Anisotropy", "quality-textures-anisotropy"],
   ["Texture Budget (MiB)", "quality-textures-budget"],

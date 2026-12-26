@@ -88,6 +88,18 @@ const fields: {
   },
 ];
 
+/**
+ * Whether a row has no effect with the settings beside it: the picture's height and the outlines without Pixel Art, an
+ * outline's look without Outlines, and the fade's distances without Outline Distance Fade.
+ */
+function idle(key: keyof PixelArtSettings, settings: PixelArtSettings): boolean {
+  if (key === "enabled") return false;
+  if (!settings.enabled) return true;
+  if (key === "height" || key === "outlinesEnabled") return false;
+  if (!settings.outlinesEnabled) return true;
+  return (key === "outlineFadeStart" || key === "outlineFadeEnd") && !settings.outlineDistanceFadeEnabled;
+}
+
 /** Every row label and hint, for the Scene Inspector's property filter. */
 export const PIXEL_ART_SEARCH_TEXT = fields.flatMap(({ label, hint }) => [label, hint]).join(" ");
 
@@ -110,6 +122,7 @@ export function PixelArtFields({ project, onChange, hideTitle = false }: Props) 
           const control = pixelArtControl(key);
           const value = project[key];
           const describedBy = `${id}-description`;
+          const disabled = idle(key, project);
           return (
             <SettingsField key={key} name={label}
               reset={settingReset<PixelArtSettings[keyof PixelArtSettings]>(value, PIXEL_ART_DEFAULTS[key], (next) => patch(key, next))}>
@@ -120,6 +133,7 @@ export function PixelArtFields({ project, onChange, hideTitle = false }: Props) 
                   data-testid={id}
                   aria-describedby={describedBy}
                   checked={value === true}
+                  disabled={disabled}
                   onCheckedChange={(next) => patch(key, next)}
                 />
               ) : control.kind === "color" ? (
@@ -127,6 +141,7 @@ export function PixelArtFields({ project, onChange, hideTitle = false }: Props) 
                   id={id}
                   aria-label={label}
                   value={project.outlineColor}
+                  disabled={disabled}
                   onChange={(next) => patch(key, next)}
                 />
               ) : control.kind === "number" ? (
@@ -139,6 +154,7 @@ export function PixelArtFields({ project, onChange, hideTitle = false }: Props) 
                   max={control.limits[1]}
                   step={control.step}
                   commitOnEnd={control.rebuilds}
+                  disabled={disabled}
                   onChange={(next) => patch(key, next)}
                 />
               ) : null}
@@ -159,7 +175,7 @@ export function pixelArtOverrideRows({ project, overrides, onChange }: {
 }): PropertyRow[] {
   const effective = resolvePixelArtSettings(project, overrides);
   return fields.map(({ key, label, hint }) => settingOverrideRow({
-    id: `scene-pixel-art-${key}`, label, hint, control: pixelArtControl(key),
+    id: `scene-pixel-art-${key}`, label, hint, control: pixelArtControl(key), disabled: idle(key, effective),
     value: effective[key], inherited: project[key], overridden: Object.hasOwn(overrides, key),
     write: (value) => onChange({ ...overrides, [key]: value }),
     reset: () => onChange(withoutOverride(overrides, key)),

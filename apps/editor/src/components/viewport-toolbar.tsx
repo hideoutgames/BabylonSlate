@@ -115,6 +115,7 @@ export function ViewportToolbar({
   showViewportModeToggle = true,
   showGizmoTools = true,
   showGameCamera = true,
+  showPixelArt = false,
   onDrop,
   dropDisabled = true,
   onResetCamera,
@@ -130,6 +131,11 @@ export function ViewportToolbar({
   showGizmoTools?: boolean;
   /** SceneLayers draw over the game; they have no game camera to look through. */
   showGameCamera?: boolean;
+  /**
+   * A Scene's own viewport, the only one whose world draws as Pixel Art: the View menu's Show Pixel Art. A Prefab's or a
+   * Timeline Clip's preview and a Scene Layer's tab never draw the mode, so the switch would change nothing there.
+   */
+  showPixelArt?: boolean;
   onDrop?: () => void;
   dropDisabled?: boolean;
   /** The View menu's Reset Editor Camera, for a viewport with an editor camera; disabled while it has none (Play). */
@@ -407,8 +413,8 @@ export function ViewportToolbar({
       testId: `${testIdPrefix}viewport-show-outlines-toggle`,
       onCheckedChange: setOutlinesVisible,
     },
-    // Only where the project or the Scene draws its world as Pixel Art: off shows it at the screen's resolution.
-    ...(resolvePixelArtSettings(projectDocument?.settings.render.pixelArt, scene?.settings.pixelArt).enabled
+    // Only where the view draws its world as Pixel Art, by the project or the Scene: off shows it at the screen's resolution.
+    ...(showPixelArt && resolvePixelArtSettings(projectDocument?.settings.render.pixelArt, scene?.settings.pixelArt).enabled
       ? ([{
           type: "checkbox",
           id: "show-pixel-art",

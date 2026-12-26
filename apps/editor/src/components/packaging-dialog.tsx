@@ -120,7 +120,8 @@ export function PackagingDialog({
   const following = groupsFollowingDevice(settings?.exportScalability);
   const packaged = packagedScalability(settings?.exportScalability, scalability);
   const quality = overallQualityLabel(resolveRenderingQuality(packaged));
-  const lowered = loweredResolutionScale(packaged, pixelatedUpscaling(settings?.render));
+  // Neither Pixelated Upscaling nor Pixel Art draws a softer picture at a lower scale.
+  const lowered = loweredResolutionScale(packaged, pixelatedUpscaling(settings?.render) || settings?.render.pixelArt?.enabled === true);
   const appIdentity = settings ? resolvedAppIdentity(settings.appIdentity, projectName) : null;
   const placeholderAppId = !settings?.appIdentity.appId;
   const startupGuid = settings?.startupSceneGuid ?? null;

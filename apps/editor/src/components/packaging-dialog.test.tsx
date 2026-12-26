@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { applyScalabilityPatch, defaultScalabilitySettings, ok, qualityPresetPatch, qualitySettingPatch } from "@haptic/core";
+import { applyScalabilityPatch, defaultScalabilitySettings, normalizePixelArtSettings, ok, qualityPresetPatch, qualitySettingPatch } from "@haptic/core";
 import { encodeIcns } from "@haptic/exporter/app-icon";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { appIconImages } from "@haptic/exporter/test-support/app-icon-images";
@@ -15,7 +15,7 @@ const { exportGameArtifact, zipExportedGame, appendLog, project, shells } = vi.h
   exportGameArtifact: vi.fn(),
   appendLog: vi.fn(),
   zipExportedGame: vi.fn(),
-  project: { startupSceneGuid: "scene-main" as string | null, iconTextureGuid: null as string | null, pixelated: false, exportScalability: null as import("@haptic/core").ProjectSettings["exportScalability"] },
+  project: { startupSceneGuid: "scene-main" as string | null, iconTextureGuid: null as string | null, pixelated: false, pixelArt: false, exportScalability: null as import("@haptic/core").ProjectSettings["exportScalability"] },
   shells: { manifest: null as GameShellManifest | null, loadDesktopShell: vi.fn() },
 }));
 
@@ -57,6 +57,7 @@ vi.mock("../context/document-context", async () => {
     projectDocument.settings.alwaysPackageFolders = ["assets/Audio", "assets/Localization"];
     projectDocument.settings.exportScalability = project.exportScalability;
     if (project.pixelated) projectDocument.settings.render = { ...projectDocument.settings.render, customResolution: true, upscaling: "pixelated" };
+    if (project.pixelArt) projectDocument.settings.render = { ...projectDocument.settings.render, pixelArt: normalizePixelArtSettings({ enabled: true }) };
     return {
       projectDocument,
       projectGuid: "harbour-guid",
@@ -76,6 +77,7 @@ afterEach(() => {
   project.startupSceneGuid = "scene-main";
   project.iconTextureGuid = null;
   project.pixelated = false;
+  project.pixelArt = false;
   project.exportScalability = null;
   shells.manifest = null;
   shells.loadDesktopShell.mockReset();
@@ -476,6 +478,13 @@ it("warns when the Resolution Scale is below what its quality level sets by itse
   expect(warning()).toContain("High Resolution Quality sets 100%");
   // Pixelated Upscaling draws in full whatever the scale.
   project.pixelated = true;
+  await act(async () => { view.rerender(dialog()); });
+  expect(warning()).toBeNull();
+  // So does Pixel Art, whose picture the scale does not size: nothing looks softer.
+  project.pixelated = false;
+  await act(async () => { view.rerender(dialog()); });
+  expect(warning()).toContain("Resolution Scale Is 90%");
+  project.pixelArt = true;
   await act(async () => { view.rerender(dialog()); });
   expect(warning()).toBeNull();
 });

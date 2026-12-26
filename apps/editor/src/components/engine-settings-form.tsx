@@ -440,7 +440,9 @@ export function EngineSettingsForm({
         <>
         <SettingsSection id="renderingOverrides" title="Rendering Overrides">
           <SettingsField name="Resolution Scale" reset={override("editorResolutionScale")}>
-            <LabelHint hint="Fraction of the width and height the editor's views and Play draw. Follows Scalability until changed.">
+            <LabelHint hint={projectPixelArt
+              ? "Limits the Pixel Art Samples the editor's views and Play draw. Follows Scalability until changed."
+              : "Fraction of the width and height the editor's views and Play draw. Follows Scalability until changed."}>
               <FieldLabel htmlFor="setting-editor-resolution-scale">Resolution Scale</FieldLabel>
             </LabelHint>
             <NumberField
@@ -455,6 +457,12 @@ export function EngineSettingsForm({
               value={settings.editorResolutionScale ?? resolution.scale}
               onChange={(editorResolutionScale) => void onChange({ editorResolutionScale })}
             />
+            {projectPixelArt ? (
+              <FieldDescription data-testid="setting-editor-resolution-scale-pixel-art">
+                This project draws Pixel Art: the picture has its own size, so
+                Resolution Scale only limits Pixel Art Samples.
+              </FieldDescription>
+            ) : null}
           </SettingsField>
           <SettingsField name="Post-Processing" orientation="horizontal" reset={override("editorPostProcessing")}>
             <LabelHint hint="Off draws the editor's views and Play without post-processing. Packages keep theirs.">

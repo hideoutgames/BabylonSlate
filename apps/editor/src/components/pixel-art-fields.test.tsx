@@ -31,6 +31,8 @@ const type = (label: string, value: string) => {
   fireEvent.blur(screen.getByLabelText(label));
 };
 const shown = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+/** Whether a control takes no input: a row that has no effect with the settings beside it. */
+const idle = (control: HTMLElement) => control.hasAttribute("disabled") || control.hasAttribute("data-disabled") || control.getAttribute("aria-disabled") === "true";
 
 it("lets a Scene draw Pixel Art where the project does not, field by field, and Reset follows the project again", () => {
   const view = render(<SceneFields />);
@@ -55,7 +57,7 @@ it("lets a Scene draw Pixel Art where the project does not, field by field, and 
 });
 
 it("keeps an outline's width in whole game pixels within its range, and its color and tint while outlines are off", () => {
-  render(<SceneFields outlinesEnabled />);
+  render(<SceneFields enabled outlinesEnabled />);
   expect(checked("Outlines")).toBe("true");
   type("Outline Width", "9");
   expect(shown("Outline Width")).toBe("4");
@@ -66,6 +68,25 @@ it("keeps an outline's width in whole game pixels within its range, and its colo
   expect([shown("Outline Width"), shown("Outline Color Hex"), shown("Outline Surface Tint")]).toEqual(["4", "#804020", "0.5"]);
 });
 
+it("takes no input in a Scene's rows that have no effect: without Pixel Art, without Outlines, without the fade", () => {
+  const view = render(<SceneFields />);
+  // The Scene can still turn the mode on; nothing under it does anything until it does.
+  expect(idle(box("Pixel Art"))).toBe(false);
+  for (const label of ["Picture Height", "Outline Width", "Outline Fade Start"]) expect(idle(screen.getByLabelText(label)), label).toBe(true);
+  expect(idle(box("Outlines"))).toBe(true);
+  view.rerender(<SceneFields enabled />);
+  expect(idle(screen.getByLabelText("Picture Height"))).toBe(false);
+  expect(idle(box("Outlines"))).toBe(false);
+  for (const label of ["Outline Width", "Outline Surface Tint", "Outline Fade Start"]) expect(idle(screen.getByLabelText(label)), label).toBe(true);
+  expect(idle(box("Outline Distance Fade"))).toBe(true);
+  view.rerender(<SceneFields enabled outlinesEnabled />);
+  expect(idle(screen.getByLabelText("Outline Width"))).toBe(false);
+  expect(idle(box("Outline Distance Fade"))).toBe(false);
+  for (const label of ["Outline Fade Start", "Outline Fade End"]) expect(idle(screen.getByLabelText(label)), label).toBe(true);
+  view.rerender(<SceneFields enabled outlinesEnabled outlineDistanceFadeEnabled />);
+  for (const label of ["Outline Fade Start", "Outline Fade End"]) expect(idle(screen.getByLabelText(label)), label).toBe(false);
+});
+
 it("edits the project's Pixel Art in Project Settings, one field at a time", () => {
   const changes: PixelArtSettings[] = [];
   function Project() {
@@ -73,9 +94,16 @@ it("edits the project's Pixel Art in Project Settings, one field at a time", () 
     return <PixelArtFields project={project} onChange={(next) => { changes.push(next); setProject(next); }} />;
   }
   render(<Project />);
+  // Off, the rows under it take no input.
+  expect(idle(screen.getByRole("switch", { name: "Outlines" }))).toBe(true);
+  expect(idle(screen.getByLabelText("Picture Height"))).toBe(true);
   fireEvent.click(screen.getByRole("switch", { name: "Pixel Art" }));
   expect(changes.at(-1)).toMatchObject({ enabled: true, height: 240, outlinesEnabled: false });
+  expect(idle(screen.getByLabelText("Picture Height"))).toBe(false);
+  expect(idle(screen.getByLabelText("Outline Width"))).toBe(true);
   fireEvent.click(screen.getByRole("switch", { name: "Outlines" }));
+  expect(idle(screen.getByLabelText("Outline Width"))).toBe(false);
+  expect(idle(screen.getByLabelText("Outline Fade Start"))).toBe(true);
   type("Picture Height", "180");
   expect(changes.at(-1)).toMatchObject({ enabled: true, height: 180, outlinesEnabled: true, outlineWidth: 1 });
   // Every row explains itself in its label's tooltip, never under the row.

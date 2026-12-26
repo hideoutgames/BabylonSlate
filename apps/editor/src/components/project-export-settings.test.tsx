@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { applyScalabilityPatch, createEmptyProject, defaultScalabilitySettings, qualityPresetPatch, qualitySettingPatch, withoutExportGroups, type ProjectSettings } from "@haptic/core";
+import {
+  applyScalabilityPatch, createEmptyProject, defaultScalabilitySettings, normalizePixelArtSettings, qualityPresetPatch, qualitySettingPatch,
+  withoutExportGroups, type ProjectSettings,
+} from "@haptic/core";
 import { defaultEngineSettings } from "@haptic/vfs";
 import type { IndexedAsset } from "@haptic/assets";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
@@ -168,13 +171,14 @@ describe("Packaged Scalability", () => {
   afterEach(() => receiveActiveAppSettingsUpdate({ scalability: defaultEngineSettings().scalability }));
 
   /** The page over a project that keeps what the page saves. */
-  function Page({ initial = null, pixelated = false, saved }: {
-    initial?: ProjectSettings["exportScalability"]; pixelated?: boolean; saved: (value: ProjectSettings["exportScalability"]) => void;
+  function Page({ initial = null, pixelated = false, pixelArt = false, saved }: {
+    initial?: ProjectSettings["exportScalability"]; pixelated?: boolean; pixelArt?: boolean; saved: (value: ProjectSettings["exportScalability"]) => void;
   }) {
     const [projectDocument, setProjectDocument] = useState(() => {
       const document = createEmptyProject("Harbour Run");
       document.settings.exportScalability = initial;
       if (pixelated) document.settings.render = { ...document.settings.render, customResolution: true, upscaling: "pixelated" };
+      if (pixelArt) document.settings.render = { ...document.settings.render, pixelArt: normalizePixelArtSettings({ enabled: true }) };
       return document;
     });
     return <ProjectExportSettings projectDocument={projectDocument} updateProjectVersion={() => {}} assetRegistry={null} setAppIconPickerOpen={() => {}}
@@ -270,8 +274,11 @@ describe("Packaged Scalability", () => {
     expect(status()).toBe(`This device's Scalability: ${lowered}.`);
   });
 
-  it("names a Resolution Scale only below its level's own, and never for a Pixelated project, which draws in full", () => {
+  it("names a Resolution Scale only below its level's own, and never for a Pixelated project, which draws in full, or a Pixel Art one, whose picture has its own size", () => {
     render(<Page saved={vi.fn()} pixelated />);
+    expect(status()).toBe("This device's Scalability: Overall Quality Custom.");
+    cleanup();
+    render(<Page saved={vi.fn()} pixelArt />);
     expect(status()).toBe("This device's Scalability: Overall Quality Custom.");
     cleanup();
     act(() => receiveActiveAppSettingsUpdate({ scalability: defaultScalabilitySettings() }));

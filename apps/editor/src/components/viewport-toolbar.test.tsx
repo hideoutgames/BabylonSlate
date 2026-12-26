@@ -177,6 +177,7 @@ function renderToolbar(
     showDragSelect?: boolean;
     showViewportModeToggle?: boolean;
     showGizmoTools?: boolean;
+    showPixelArt?: boolean;
     onDrop?: () => void;
     dropDisabled?: boolean;
     onResetCamera?: () => void;
@@ -774,13 +775,18 @@ describe("ViewportToolbar", () => {
     expect(harness.applySceneChange).not.toHaveBeenCalled();
   });
 
-  it("offers Show Pixel Art only where the Scene or the project draws Pixel Art, and switches it for the view alone", () => {
-    const view = renderToolbar();
+  it("offers Show Pixel Art only in a Scene's own viewport whose Scene or project draws Pixel Art, and switches it for the view alone", () => {
+    const view = renderToolbar({ showPixelArt: true });
     fireEvent.click(screen.getByTestId("viewport-view"));
     expect(screen.queryByTestId("viewport-show-pixel-art-toggle")).toBeNull();
     view.unmount();
     harness.scene = { ...createDefaultScene(), settings: { ...createDefaultScene().settings, pixelArt: { enabled: true } } };
-    renderToolbar();
+    // A Prefab's or a Timeline Clip's preview, as a Scene Layer's tab: the mode is never drawn there.
+    const preview = renderToolbar({ testIdPrefix: "prefab-" });
+    fireEvent.click(screen.getByTestId("prefab-viewport-view"));
+    expect(screen.queryByTestId("prefab-viewport-show-pixel-art-toggle")).toBeNull();
+    preview.unmount();
+    renderToolbar({ showPixelArt: true });
     fireEvent.click(screen.getByTestId("viewport-view"));
     const toggle = screen.getByTestId("viewport-show-pixel-art-toggle");
     expect(toggle.textContent).toContain("Show Pixel Art");

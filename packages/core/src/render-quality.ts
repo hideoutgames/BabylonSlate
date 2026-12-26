@@ -380,7 +380,7 @@ export function normalizeRenderingQuality(value: unknown): RenderingQuality {
     resolution: {
       ...selection(source.resolution),
       scale: finite(source.resolution?.scale, defaults.resolution.scale, 0.25, 1),
-      // A missing value takes the saved level's, so a saved Low or High group keeps its label.
+      // A group that names no sample count takes its level's own, so a Low or High group reads Low or High.
       pixelArtSamples: Math.round(finite(
         source.resolution?.pixelArtSamples,
         RENDER_QUALITY_PROFILES[isQualityLevel(source.resolution?.profile) ? source.resolution.profile : "medium"].resolution.pixelArtSamples,

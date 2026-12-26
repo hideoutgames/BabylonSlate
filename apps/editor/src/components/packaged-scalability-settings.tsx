@@ -53,7 +53,7 @@ export function PackagedScalabilitySettings({ projectDocument, updateProjectSett
           <FieldTitle>Packages Start With</FieldTitle>
         </LabelHint>
         <FieldDescription role="status" data-testid="setting-export-scalability-status">
-          {startingSummary(packaged, pixelated, groupsFollowingDevice(own))}
+          {startingSummary(packaged, pixelated || render.pixelArt?.enabled === true, groupsFollowingDevice(own))}
         </FieldDescription>
       </div>
       <RenderQualityFields hideTitle settings={packaged} pixelated={pixelated} pixelArt={render.pixelArt?.enabled === true} antiAliasingMethod={render.antiAliasing?.method}
@@ -69,9 +69,9 @@ export function PackagedScalabilitySettings({ projectDocument, updateProjectSett
  * What a package starts with, in a line: its Overall Quality, its Resolution Scale when that is below its level's own,
  * and the groups that would differ from another device.
  */
-function startingSummary(scalability: ScalabilitySettings, pixelated: boolean, following: readonly QualityGroup[]): string {
+function startingSummary(scalability: ScalabilitySettings, unscaled: boolean, following: readonly QualityGroup[]): string {
   const overall = `Overall Quality ${qualityLevelName(overallQualityLabel(resolveRenderingQuality(scalability)))}`;
-  const lowered = loweredResolutionScale(scalability, pixelated);
+  const lowered = loweredResolutionScale(scalability, unscaled);
   const start = lowered ? `${overall}, Resolution Scale ${lowered.percent}% (${lowered.level} Resolution Quality sets ${lowered.levelPercent}%)` : overall;
   if (following.length === QUALITY_GROUPS.length) return `This device's Scalability: ${start}.`;
   if (following.length === 0) return `${start}, whichever device makes them.`;
