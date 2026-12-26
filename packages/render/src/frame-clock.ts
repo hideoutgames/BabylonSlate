@@ -8,14 +8,14 @@ const FRAME_TIME_STALE_MS = 100;
 let taskFrameTime: number | null = null;
 
 /**
- * Runs `callback` as part of the animation frame stamped `time`, from a task posted by it (`engine-frame-phase.ts`): the
+ * Runs `callback`, given `time`, as part of the animation frame stamped with it, from a task posted by it (`engine-frame-phase.ts`): the
  * readings below give that frame's time in it. A page's own timeline cannot be asked there, as WebKit moves it on once
  * the animation frame's callbacks have run.
  */
-export function runAtFrameTime(time: number, callback: () => void): void {
+export function runAtFrameTime(time: number, callback: FrameRequestCallback): void {
   const previous = taskFrameTime;
   taskFrameTime = time;
-  try { callback(); } finally { taskFrameTime = previous; }
+  try { callback(time); } finally { taskFrameTime = previous; }
 }
 
 /**

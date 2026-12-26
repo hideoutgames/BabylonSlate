@@ -57,8 +57,15 @@ class EngineFrames {
   private readonly leases = new Set<{ forced: FramePhase | null }>();
   private channel: MessageChannel | null = null;
   private lastId = 0;
-  /** The frame the loop waits for: its animation frame, then (`time` set) its task. Null: none is queued. */
-  private queued: { id: number; callback: FrameRequestCallback; frame: number; time: number | null } | null = null;
+  /**
+   * The frame the loop waits for, in fields: a frame allocates nothing. `queuedId` is 0 while none is queued, and
+   * `inTask` says that its animation frame has come, at `time`, and its task is posted.
+   */
+  private queuedId = 0;
+  private callback: FrameRequestCallback | null = null;
+  private frame = 0;
+  private inTask = false;
+  private time = 0;
   private disposed = false;
 
   constructor(engine: LoopEngine) {
@@ -88,58 +95,67 @@ class EngineFrames {
       force: (phase) => { lease.forced = phase; },
       release: () => {
         this.leases.delete(lease);
-        if (!this.leases.size && this.queued?.time == null) this.closeChannel();
+        if (!this.leases.size && !this.inTask) this.closeChannel();
       },
     };
   }
 
   private request(callback: FrameRequestCallback): number {
     if (this.disposed) return 0;
-    const id = ++this.lastId;
-    const queued = this.queued = { id, callback, frame: 0, time: null as number | null };
-    queued.frame = this.requestFrame((time) => {
-      if (this.queued !== queued) return;
-      if (this.phase === "animationFrame") {
-        this.queued = null;
-        callback(time);
-        return;
-      }
-      queued.time = time;
-      this.port().postMessage(0);
-    });
-    return id;
+    this.queuedId = ++this.lastId;
+    this.callback = callback;
+    this.inTask = false;
+    this.frame = this.requestFrame(this.onAnimationFrame);
+    return this.queuedId;
+  }
+
+  private readonly onAnimationFrame = (time: number): void => {
+    if (this.queuedId === 0 || this.inTask) return;
+    if (this.phase === "animationFrame") {
+      this.take()(time);
+      return;
+    }
+    this.inTask = true;
+    this.time = time;
+    this.port().postMessage(0);
+  };
+
+  /** The queued frame's callback; none is queued afterwards. */
+  private take(): FrameRequestCallback {
+    const callback = this.callback!;
+    this.queuedId = 0;
+    this.callback = null;
+    this.inTask = false;
+    return callback;
   }
 
   private cancel(id: number): void {
-    const queued = this.queued;
-    if (!queued || queued.id !== id) return;
-    this.queued = null;
+    if (id === 0 || this.queuedId !== id) return;
+    const posted = this.inTask;
+    this.take();
     // Past its animation frame, its task finds nothing queued.
-    if (queued.time !== null) return;
+    if (posted) return;
     const host = this.source ?? this.page();
-    if (typeof host?.cancelAnimationFrame === "function") host.cancelAnimationFrame(queued.frame);
-    else clearTimeout(queued.frame);
+    if (typeof host?.cancelAnimationFrame === "function") host.cancelAnimationFrame(this.frame);
+    else clearTimeout(this.frame);
   }
 
-  private runTask(): void {
-    const queued = this.queued;
-    if (!queued || queued.time === null) return;
-    this.queued = null;
-    const { callback, time } = queued;
-    const observer = taskObserver;
+  private readonly onTask = (): void => {
+    if (!this.inTask) return;
+    const callback = this.take(), observer = taskObserver;
     observer?.begin();
     try {
-      runAtFrameTime(time, () => callback(time));
+      runAtFrameTime(this.time, callback);
     } finally {
       observer?.end();
       if (!this.leases.size) this.closeChannel();
     }
-  }
+  };
 
   private port(): MessagePort {
     if (!this.channel) {
       this.channel = new MessageChannel();
-      this.channel.port1.onmessage = () => this.runTask();
+      this.channel.port1.onmessage = this.onTask;
     }
     return this.channel.port2;
   }
@@ -163,7 +179,7 @@ class EngineFrames {
   }
 
   private dispose(): void {
-    if (this.queued) this.cancel(this.queued.id);
+    this.cancel(this.queuedId);
     this.disposed = true;
     this.leases.clear();
     this.closeChannel();
