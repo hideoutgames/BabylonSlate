@@ -58,13 +58,17 @@ const COMMANDS = (process.env.HAPTIC_PERF_COMMANDS ?? "").split(";").map((comman
 const BUDGET = process.env.HAPTIC_PERF_MEMORY_BUDGET === undefined ? null : number("HAPTIC_PERF_MEMORY_BUDGET", Infinity);
 const ZONES = (process.env.HAPTIC_PERF_MEMORY_ZONES ?? "").split(",").map((zone) => zone.trim()).filter(Boolean);
 const ZONE_MS = number("HAPTIC_PERF_MEMORY_ZONE_MS", 180_000);
+/** WebKit: how far apart a Play's full collections are asked for, to read what each stretch left; unset: none before its end. */
+const COLLECT_EVERY_MS = process.env.HAPTIC_PERF_MEMORY_COLLECT_EVERY_MS ? Number(process.env.HAPTIC_PERF_MEMORY_COLLECT_EVERY_MS) : null;
 /** When the `allocations` console command is turned on, into each Play; unset: never. */
 const ALLOCATIONS_AFTER_MS = process.env.HAPTIC_PERF_ALLOCATIONS_AFTER_MS === undefined ? null : number("HAPTIC_PERF_ALLOCATIONS_AFTER_MS", 0);
 const OUT = process.env.HAPTIC_PERF_OUT;
 /** Chromium: what each Play allocated from its first reading to its last, collected or not, by function. */
 const PROFILE = process.env.HAPTIC_PERF_MEMORY_PROFILE === "1";
 /** WebKit: its collections and memory by kind over the Play, and what is alive by class at both ends. */
-const WEBKIT_HEAP = process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "1";
+const WEBKIT_HEAP = ["1", "watch"].includes(process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP ?? "");
+/** Listens without snapshots, which leave a heap whose full collections take many times as long. */
+const WATCH_ONLY = process.env.HAPTIC_PERF_MEMORY_WEBKIT_HEAP === "watch";
 const SNAPSHOTS = process.env.HAPTIC_PERF_MEMORY_SNAPSHOTS === "1" && Boolean(OUT);
 
 type MessageCount = { count: number; bytes: number };
@@ -79,8 +83,32 @@ type PageReading = {
   camera: number[] | null;
   /** Each thread's newest table of the `allocations` console command. */
   allocations: Record<string, string>;
+  /** Each thread's garbage collections since `collections on` (`HAPTIC_PERF_COMMANDS`), without an inspector. */
+  collections: Record<"page" | "worker", { all: number; full: number; fullAtMs: number[] } | null> | null;
 };
 type Reading = PageReading & { atMs: number; processes: ProcessMemory[]; heaps: Record<string, HeapUsage> };
+
+/** A page frame this long after the one before is kept (`installFrameLog`). */
+const LONG_FRAME_MS = 20;
+
+/** Keeps when each long page frame ended and how long it was, in a typed array, so the log itself leaves no garbage. */
+function installFrameLog(longMs: number): void {
+  const log = { frames: 0, count: 0, long: new Float64Array(60_000) };
+  (globalThis as unknown as { __frameLog: typeof log }).__frameLog = log;
+  let last = 0;
+  const tick = (now: number) => {
+    if (last > 0) {
+      log.frames += 1;
+      if (now - last > longMs && log.count + 2 <= log.long.length) {
+        log.long[log.count++] = performance.timeOrigin + now;
+        log.long[log.count++] = now - last;
+      }
+    }
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 
 /** Counts every message a worker sends the page, by kind, with the bytes of the buffers it carries. */
 function installMessageLedger(): void {
@@ -118,6 +146,7 @@ const readPage = (page: Page): Promise<PageReading> =>
         tickIndex(): number | null;
         measuredScene(): { activeCamera?: { globalPosition: { x: number; y: number; z: number } } | null } | null;
         allocationReports(): Record<string, string>;
+        collections(): PageReading["collections"];
         liveObjectCounts(): Record<string, number>;
         rendering(): { presentation?: { drawn: number }; repeatedFrames?: unknown } | null;
       };
@@ -132,6 +161,7 @@ const readPage = (page: Page): Promise<PageReading> =>
       repeatedFrames: host.__hapticPlayTest?.rendering()?.repeatedFrames ?? null,
       camera: position ? [position.x, position.y, position.z].map((value) => Math.round(value * 10) / 10) : null,
       allocations: { ...host.__hapticPlayTest?.allocationReports() },
+      collections: host.__hapticPlayTest?.collections() ?? null,
     };
   });
 
@@ -255,16 +285,29 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
   page.on("pageerror", (error) => pageErrors.push(error.message));
   if (TRANSPORT === "transfer") await keepPageUnisolated(page);
   await page.addInitScript(installMessageLedger);
+  await page.addInitScript(installFrameLog, LONG_FRAME_MS);
   await seedEngineSettings(page);
   const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
   const readHeaps = cdp ? await watchHeaps(page, cdp) : async () => ({});
+  // From the start of the editor: which full collection came last before Play decides whether WebKit starts more in it.
+  const marks: Record<string, number> = {};
+  let heap: WebKitHeap | null = null, heapStartedAt = 0;
+  const mark = (name: string) => { if (heap) marks[name] = Date.now() - heapStartedAt; };
+  if (WEBKIT_HEAP && browserName === "webkit")
+    page.on("domcontentloaded", () => {
+      // A new page of the editor is another process: listen to the last one.
+      heapStartedAt = Date.now();
+      void watchWebKitHeap(page).then((watched) => { heap = watched; }, (error: Error) => { pageErrors.push(`WebKit heap: ${error.message}`); });
+    });
   await createFeatureTestProject(page);
+  mark("projectCreated");
   await waitForTextureEncodes(page);
   await openFeatureTestScene(page, SCENE);
+  mark("sceneOpened");
   const adapter = await graphicsAdapter(page);
 
   const executable = playwright[browserName].executablePath();
-  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
+  const plays: Array<{ zone: string; readings: Reading[]; collected: Record<string, number | null>; collections: Record<string, PageReading["collections"]>; stretches: Array<Record<"before" | "after", { countedMb: number | null; footprintMb: number | null }> & { atMs: number }>; frames: { sincePageLoad: number; long: Array<[atMs: number, ms: number]> } | null; allocated: ReturnType<typeof topAllocators> | null; webkit: Record<string, unknown> | null; afterStop: Reading | null }> = [];
   const report = () => ({
     qualification: "Local observation of long Plays on this machine; compare runs of the same browser and build only. Heaps are read after a forced collection.",
     label: process.env.HAPTIC_PERF_LABEL ?? null,
@@ -286,19 +329,22 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
 
   /** One Play of the open scene, read every `everyMs` for `playMs`, and once more after Stop. */
   const measure = async (zone: string, playMs: number, everyMs: number, commands = COMMANDS) => {
-    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, afterStop: null };
+    const play: (typeof plays)[number] = { zone, readings: [], collected: {}, allocated: null, webkit: null, collections: {}, stretches: [], frames: null, afterStop: null };
     plays.push(play);
+    mark("playClicked");
     await clickPlayAndWaitForOverlay(page);
     await waitForPlayLoaded(page, 300_000);
+    mark("playLoaded");
     await expect.poll(async () => (await readPage(page)).ticks ?? -1, { timeout: 180_000 }).toBeGreaterThan(30);
     await command(page, `quality ${QUALITY}`);
     for (const line of commands) await command(page, line);
     await page.waitForTimeout(WARMUP_MS);
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.first.heapsnapshot`);
-    let heap: WebKitHeap | null = null;
-    if (WEBKIT_HEAP && browserName === "webkit") {
-      heap = await watchWebKitHeap(page);
-      play.webkit = { first: (await heap.classes()).slice(0, 80), collections: heap.collections, memory: heap.memory };
+    const listened = heap as WebKitHeap | null;
+    if (listened) {
+      await listened.watchWorkers();
+      mark("measured");
+      play.webkit = { marks, ...(WATCH_ONLY ? {} : { first: (await listened.classes()).slice(0, 80) }), collections: listened.collections, workers: listened.workers, memory: listened.memory };
     }
     const startedAt = Date.now();
     let accounting = false;
@@ -312,6 +358,13 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       }
       const reading = await read(startedAt);
       play.readings.push(reading);
+      if (listened && COLLECT_EVERY_MS !== null && next > 0 && next % COLLECT_EVERY_MS === 0) {
+        const counted = () => listened.memory.at(-1)?.mb.javascript ?? null, footprint = () => webContentMemory(executable)[0]?.footprintMb ?? null;
+        const before = { countedMb: counted(), footprintMb: footprint() };
+        await listened.collect();
+        await page.waitForTimeout(2_000);
+        play.stretches.push({ atMs: next, before, after: { countedMb: counted(), footprintMb: footprint() } });
+      }
       save();
       console.log(`[memory] ${zone} ${Math.round(reading.atMs / 1000)} s: ${reading.processes[0]?.footprintMb ?? "?"} MB, tick ${reading.ticks}, heaps ${JSON.stringify(reading.heaps)}`);
     }
@@ -321,13 +374,29 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
       save();
     }
     if (SNAPSHOTS && cdp) await writeHeapSnapshot(cdp, `${OUT}.${zone}.last.heapsnapshot`);
+    // On the clock of `webkit.collections`, to tell what a collection costs the frames around it.
+    play.frames = await page.evaluate((from) => {
+      const { frames, count, long } = (globalThis as unknown as { __frameLog: { frames: number; count: number; long: Float64Array } }).__frameLog;
+      const list: Array<[atMs: number, ms: number]> = [];
+      for (let at = 0; at < count; at += 2) list.push([Math.round(long[at]! - from), Math.round(long[at + 1]! * 10) / 10]);
+      return { sincePageLoad: frames, long: list };
+    }, heapStartedAt);
     if (accounting) await command(page, "allocations off");
-    if (heap && play.webkit) {
+    if (listened && play.webkit) {
       play.webkit.footprintBeforeCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
-      await heap.collect();
+      await listened.collect();
       await page.waitForTimeout(5_000);
+      play.collections = { afterForced: (await readPage(page)).collections };
+      // The threads' own counts (`collections on`) against full collections asked for one by one.
+      if (play.collections.afterForced)
+        for (let asked = 1; asked <= 4; asked += 1) {
+          await listened.collect();
+          await listened.collectWorkers();
+          await page.waitForTimeout(2_000);
+          play.collections[`asked ${asked}`] = (await readPage(page)).collections;
+        }
       play.webkit.footprintAfterCollection = webContentMemory(executable)[0]?.footprintMb ?? null;
-      play.webkit.last = (await heap.classes()).slice(0, 80);
+      if (!WATCH_ONLY) play.webkit.last = (await listened.classes()).slice(0, 80);
       save();
     }
     // What each thread gives back tells garbage from memory held, and whose it is.
@@ -341,6 +410,8 @@ test("FeatureTest long Play memory route", async ({ page, browserName, playwrigh
     await page.evaluate(collectByAllocating);
     await page.waitForTimeout(4_000);
     play.collected["after page"] = footprint();
+    // Each full collection asked for above, against what the page and the worker counted themselves.
+    play.collections = { ...play.collections, last: (await readPage(page)).collections };
     console.log(`[memory] ${zone} collected ${JSON.stringify(play.collected)}`);
     save();
     await page.getByTestId("play-overlay-close").click();

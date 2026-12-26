@@ -50,6 +50,7 @@ export const DEBUG_COMMAND_NAMES = [
   "discardsamples",
   "holdframes",
   "allocations",
+  "collections",
   "scenelayers",
   "fsrdebug",
   "layerdebug",
@@ -303,6 +304,19 @@ export function builtinCommands(): RegisteredCommand[] {
       "Keep a frame that repeats the last one from the GPU (on), or submit every frame (off), to tell whether a picture that looks stale comes from it"),
     flagCommand("allocations", (host, enabled) => host.setAllocationAccount?.(enabled),
       "Count the memory the page and the game worker allocate in buffers, messages and uploads, by the code that allocates it, and log both tables every 15 s (on), or stop counting (off). Slows the game while on"),
+    {
+      name: "collections",
+      tier: "debug",
+      category: "engine",
+      description: "Count the garbage collections of the page and the game worker, and which of them were full, for a Soak's rows (on), or stop counting (off). nudge makes and drops large empty buffers in the page until the browser has run a full collection, to try whether it goes on collecting by itself afterwards",
+      parameters: [{ name: "action", type: "enum", enumValues: ["on", "off", "nudge"] }],
+      run(args, host) {
+        const action = args.action as "on" | "off" | "nudge";
+        if (action === "nudge") host.nudgeCollections?.();
+        else host.setCollectionCount?.(action === "on");
+        return ok(`collections ${action}`);
+      },
+    },
     flagCommand("scenelayers", (host, enabled) => host.setSceneLayers?.(enabled),
       "Composite Play's Scene Layers (on) or hide them all (off), so the frame is drawn at the world's resolution alone, to measure what the layers and the device-resolution output cost"),
     {

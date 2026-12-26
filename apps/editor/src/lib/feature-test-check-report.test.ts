@@ -833,7 +833,7 @@ describe("device state and Soak in the report", () => {
       expect(lines(checked({ mode }, { benchmark: [sample] })).find((line) => line.startsWith("    baseline 1"))).toContain("thermal serious, low power off");
     }
     const resources = [{ atMs: 2000, step: "x", effects: 1, compiling: 0, playFrames: null, textures: 0, textureBytes: 0, jsHeapBytes: null, appFootprintBytes: null,
-      deviceAvailableBytes: null, appAvailableBytes: null, device: state("serious", true) }];
+      collections: null, deviceAvailableBytes: null, appAvailableBytes: null, device: state("serious", true) }];
     expect(lines({ ...checked({}, {}), unfinished: { step: "x", resources } }).at(-1)).toContain("thermal serious, low power on");
   });
 
@@ -859,7 +859,7 @@ describe("device state and Soak in the report", () => {
   it("prints a Soak's rows, the changes during it by its own clock, its first rows against its last and its lowest", () => {
     const soakRow = (index: number, fps: number, load: number, thermal: "nominal" | "fair") => ({
       atMs: index * 30_000, frames: frames(fps), cpuMs: 8, gpuBusyMs: 12.5, cpuSyntheticMs: 10, gpuSyntheticMs: load, probeMs: 480,
-      device: state(thermal), appAvailableBytes: 400 * 1048576, deviceAvailableBytes: 2000 * 1048576, resolution: "1180x788@2.00",
+      collections: null, device: state(thermal), appAvailableBytes: 400 * 1048576, deviceAvailableBytes: 2000 * 1048576, resolution: "1180x788@2.00",
       sceneObjects: { meshes: 900, materials: 80, textures: 40 }, changeJournal: { entries: 12, maxLag: 5, peakLag: 7000 },
       game: {
         ticksPerSecond: 44.4, scriptMs: { median: 3, p95: 5 }, physicsMs: { median: 2, p95: 2.5 }, publishMs: { median: 1, p95: 1 }, phaseMs: { actors: 3 },

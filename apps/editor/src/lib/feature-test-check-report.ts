@@ -512,6 +512,8 @@ function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates 
       ? [{ title: "headroom", width: 10, text: (row: FeatureTestSoakRow) => mb(row.appAvailableBytes) ?? "-" }] : []),
     ...(rows.some((row) => row.deviceAvailableBytes !== null)
       ? [{ title: "device free", width: 13, text: (row: FeatureTestSoakRow) => mb(row.deviceAvailableBytes) ?? "-" }] : []),
+    ...(rows.some((row) => row.collections)
+      ? [{ title: "full GC page/game", width: 19, text: (row: FeatureTestSoakRow) => row.collections ? `${row.collections.page.full}/${row.collections.worker?.full ?? "-"}` : "-" }] : []),
     ...(rows.some((row) => row.sceneObjects)
       ? [{ title: "mesh/mat/tex", width: 14, text: (row: FeatureTestSoakRow) => row.sceneObjects ? `${row.sceneObjects.meshes}/${row.sceneObjects.materials}/${row.sceneObjects.textures}` : "-" }] : []),
     ...(rows.some((row) => row.changeJournal)
@@ -530,6 +532,8 @@ function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates 
     line(columns.map((column) => column.title)),
     ...rows.map((row) => line(columns.map((column) => column.text(row)))),
     ...soakThreadLines(rows),
+    ...(soak.load ? [`  Before the soak: scene opened ${soakClock(-soak.load.openedMs)}, Play started ${soakClock(-soak.load.playStartedMs)} and loaded ${soakClock(-soak.load.playLoadedMs)} before its start`] : []),
+    ...(rows.at(-1)?.collections ? [`  Full garbage collections of the page, from the soak's start: ${rows.at(-1)!.collections!.page.fullAtMs.map((at) => at < 0 ? `-${soakClock(-at)}` : soakClock(at)).join(", ") || "none"}`] : []),
     ...(reported ? [`  Changes during the soak: ${changes.map((change) => `${clock(change.atMs - soak.startMs)} ${deviceChangeText(change)}`).join("; ") || "none"}`] : []),
     summary.rows
       ? `  First ${summary.rows} rows > last ${summary.rows}: fps ${trendText(summary.fps)}; gpu synth ${trendText(summary.gpuSynthetic, " ms", "speed ")}; cpu synth ${trendText(summary.cpuSynthetic, " ms", "speed ")}`
