@@ -1480,6 +1480,8 @@ export interface FeatureTestAutomationInfo {
    * measurement. `atMs` from the start of the run, its thermal wait included; `ms` null while it lasts.
    */
   hidden: { atMs: number; ms: number | null }[];
+  /** Engine Settings' Drop Editor World During Simulation and Play as the run had it, asked for or not; absent before its project opened. */
+  dropEditorWorldDuringPlay?: boolean;
   /** The request's `waitForThermal`; absent without one. */
   thermalWait?: {
     target: ThermalState;

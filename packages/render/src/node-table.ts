@@ -1,7 +1,8 @@
-import type { Node } from "@babylonjs/core/node";
-
 const PAGE_BITS = 10;
 const PAGE = 1 << PAGE_BITS;
+
+/** What Babylon numbers from one count per process: nodes, Materials, textures. */
+type Numbered = { readonly uniqueId: number };
 
 /**
  * A value per Babylon node, by its `uniqueId`: two array reads, where a Map hashes the node and a field on the node itself
@@ -12,12 +13,12 @@ const PAGE = 1 << PAGE_BITS;
 export class NodeTable<T> {
   private readonly pages: (T | undefined)[][] = [];
 
-  get(node: Node): T | undefined {
+  get(node: Numbered): T | undefined {
     const id = node.uniqueId, page = this.pages[id >>> PAGE_BITS];
     return page === undefined ? undefined : page[id & (PAGE - 1)];
   }
 
-  set(node: Node, value: T | undefined): void {
+  set(node: Numbered, value: T | undefined): void {
     const id = node.uniqueId, at = id >>> PAGE_BITS;
     let page = this.pages[at];
     if (!page) {

@@ -16,6 +16,7 @@ import { RuntimeSubsystems } from "./runtime-subsystems";
 import { SnapshotPublisher } from "./snapshot-publisher";
 import { resetSnapshotPublishVerification, snapshotPublishVerification } from "./snapshot-verification";
 import { countPublishWork } from "./testing/count-publish-work";
+import { tableDrops } from "@haptic/test-kit";
 
 vi.mock("@haptic/bridge", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@haptic/bridge")>();
@@ -396,6 +397,25 @@ describe("snapshot publish verification", () => {
     resetSnapshotPublishVerification();
     for (const session of sessions) session.publisher.dispose();
   });
+});
+
+it("empties no Set of the moved actors at each publish", () => {
+  const session = new Session(16);
+  const actors = Array.from({ length: 6 }, (_, index) => session.create(`a${index}`, index ? "a0" : null, index));
+  for (const actor of actors) { session.world.spawnActorNow(actor); session.slots.allocate(actor); }
+  session.publisher.publish();
+  session.publisher.publish();
+  const drops = tableDrops("snapshot-publisher.ts", () => {
+    for (let step = 1; step <= 5; step++) {
+      actors[0]!.transform.position.x = step * 10;
+      session.publisher.publish();
+    }
+  });
+  expect(drops.clears).toBe(0);
+  const buf = new Float32Array(snapshotFloatCount(session.publisher.capacity));
+  session.publisher.copy(buf);
+  // The parent's last move reached every child's row.
+  expect(Array.from({ length: 6 }, (_, row) => buf[SNAPSHOT_HEADER_FLOATS + row * SNAPSHOT_ACTOR_STRIDE + 1])).toEqual([50, 51, 52, 53, 54, 55]);
 });
 
 describe("pose jumps", () => {

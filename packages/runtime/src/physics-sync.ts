@@ -1,6 +1,6 @@
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
-import { STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
+import { FrameMap, FrameSet, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   multiplyQuat,
   normalizePhysicsPoseInto,
@@ -116,17 +116,17 @@ export class PhysicsWorldSync {
   // Incremental dirty tracking (owned per sync so multi-world sessions drain independently).
   private unsubscribeWorld: (() => void) | null = null;
   private needsFullSync = true;
-  private readonly dirtyStructure = new Set<Actor>();
-  private readonly dirtyTransforms = new Set<Actor>();
-  private readonly dirtyProperties = new Set<Actor>();
-  private readonly destroyedActors = new Set<Actor>();
+  private readonly dirtyStructure = new FrameSet<Actor>();
+  private readonly dirtyTransforms = new FrameSet<Actor>();
+  private readonly dirtyProperties = new FrameSet<Actor>();
+  private readonly destroyedActors = new FrameSet<Actor>();
   private readonly walkVisited = new Set<Actor>();
   /**
    * Actors whose descendants this sync cycle already marked in `dirtyTransforms` (a later write to them or any
    * actor under them adds no walk). Structure changes mark the descendants they add, so the set never has to
    * follow the hierarchy; it empties with the dirty sets.
    */
-  private readonly walkedTransformRoots = new Set<Actor>();
+  private readonly walkedTransformRoots = new FrameSet<Actor>();
   /** Reused by every descendant walk; no walk runs inside another. */
   private readonly walkStack: Actor[] = [];
   private readonly dirtyAffected = new Set<Actor>();
@@ -187,7 +187,7 @@ export class PhysicsWorldSync {
   private readonly placementPool: PendingPlacement[] = [];
   private readonly placementBatch: PendingPlacement[] = [];
   /** Actors a flush placed since the last pass, by the transform revision placed: that pass has nothing left to do for them. */
-  private readonly placed = new Map<Actor, number>();
+  private readonly placed = new FrameMap<Actor, number>();
   private readonly placementCheck: PhysicsTransform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
   /** The world scale each actor's colliders were last published at, by actor guid. */
   private readonly publishedScales = new Map<string, Vec3>();
@@ -1227,7 +1227,7 @@ export class PhysicsWorldSync {
    * Propagate dirtiness from `parentGuid` down the live `World.getChildren` tree.
    * Uses `walkVisited` to remain cycle-safe if a script has formed a temporary parent cycle.
    */
-  private markDescendantsDirty(parentGuid: string, target: Set<Actor>): void {
+  private markDescendantsDirty(parentGuid: string, target: FrameSet<Actor>): void {
     const world = this.world;
     if (!world) return;
     const direct = world.getChildren(parentGuid);

@@ -1,3 +1,4 @@
+import { FrameSet } from "@haptic/core";
 import {
   SNAPSHOT_ACTOR_STRIDE,
   SNAPSHOT_DIRTY_FLAG_FULL,
@@ -91,7 +92,7 @@ export class SnapshotPublisher {
   private readonly rowCandidates = new Set<Actor>();
   /** The last write moved, added or removed rows, so the other buffer lacks that layout. */
   private backStale = false;
-  private readonly dirtyPoses = new Set<Actor>();
+  private readonly dirtyPoses = new FrameSet<Actor>();
   /** Destroyed actors whose guid's pose leaves the composer unless a successor holds the guid. */
   private readonly departedPoses = new Set<Actor>();
   private readonly dirtySlotFrames = new Map<Actor, number>();

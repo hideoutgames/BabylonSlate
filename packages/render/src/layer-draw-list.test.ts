@@ -16,6 +16,7 @@ import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
+import { tableDrops } from "@haptic/test-kit";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
@@ -259,6 +260,16 @@ describe("layer draw list", () => {
     a.setPivotPoint(new Vector3(1, 0, 0));
     frames();
     expect(batchedX(scene)).toEqual([0, 6]);
+  });
+
+  it("empties no Map or Set in a frame whose meshes move", async () => {
+    let mover!: Mesh;
+    const { frames, scene } = await layer((built) => { mover = quad(built, "q0", -3); quad(built, "q1", 2, 1); });
+    const emptied = tableDrops("layer-draw-list.ts", () => {
+      for (let step = 1; step <= 5; step++) { mover.position.x = step; frames(); }
+    });
+    expect(emptied.clears).toBe(0);
+    expect(batchedX(scene)).toEqual([2, 5]);
   });
 
   it("asks a billboard itself, whose pose also follows the camera", async () => {

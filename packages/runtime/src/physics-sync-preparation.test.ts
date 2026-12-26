@@ -5,6 +5,7 @@ import { HavokPhysicsBackend } from "@haptic/physics/havok-backend";
 import { identityTransform } from "@haptic/core";
 import { ClassRegistry, World } from "@haptic/object-model";
 import { PhysicsWorldSync } from "./physics-sync";
+import { tableDrops } from "@haptic/test-kit";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -87,6 +88,32 @@ function install(
 }
 
 describe("physics preparation work", () => {
+  it("empties no Map or Set of the moved actors and read-back poses at each step", () => {
+    const { world, actors, sync } = fixture(8);
+    try {
+      install(sync, triangles(1));
+      sync.syncFromWorld(world);
+      for (const actor of actors) sync.addImpulse(actor.guid, { x: 1, y: 0, z: 0 });
+      sync.step(1 / 60, world);
+      const steps = () => {
+        for (let tick = 0; tick < 5; tick++) {
+          actors[tick]!.transform.position.y += 1;
+          sync.step(1 / 60, world);
+        }
+      };
+      expect(tableDrops("physics-readback.ts", steps).clears).toBe(0);
+      const before = actors.map((actor) => actor.transform.position.x);
+      steps();
+      actors.forEach((actor, index) => { expect(actor.transform.position.x).toBeGreaterThan(before[index]!); });
+      // The sync's own small containers are still emptied; those that hold every moved actor are no Map or Set.
+      const dirty = sync as unknown as Record<string, { size: number } | Set<unknown> | Map<unknown, unknown>>;
+      for (const name of ["placed", "dirtyStructure", "dirtyTransforms", "dirtyProperties", "destroyedActors", "walkedTransformRoots"])
+        expect(dirty[name] instanceof Set || dirty[name] instanceof Map, name).toBe(false);
+    } finally {
+      sync.dispose();
+    }
+  });
+
   it.each([4, 2048])(
     "does no content-sized work for moving bodies with %i fixed triangles",
     (triangleCount) => {

@@ -122,11 +122,14 @@ describe("a check a computer asked for", () => {
     ["a browser", () => vi.stubGlobal("Capacitor", { getPlatform: () => "web" })],
   ])("is never looked for in %s", async (_, host) => {
     host();
+    files.set("request.json", JSON.stringify({ id: "run-1", check: "soak", options: { dropEditorWorldDuringPlay: true } }));
     const { FeatureTestCheckResume: Resume } = await import("./feature-test-check-resume");
     render(<Resume />);
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(automation.storage).not.toHaveBeenCalled();
     expect(files.has("request.json")).toBe(true);
+    // Neither the request's setting nor anything to put back.
+    expect(localStorage).toHaveLength(0);
   });
 
   it("makes its own project in a test build that has none, whatever other projects are listed", async () => {

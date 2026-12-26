@@ -1,3 +1,4 @@
+import { FrameMap } from "@haptic/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { Material } from "@babylonjs/core/Materials/material";
@@ -20,6 +21,7 @@ import { isRevealPending, revealPendingRevision } from "./reveal-pending";
 import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-readiness-signal";
 import { computeUnsettledPoses } from "./settled-poses";
 import { setTransparentBlendKeys } from "./transparent-depth-pre-pass";
+import { NodeTable } from "./node-table";
 
 /**
  * A Scene Layer's retained draw list: what its objects pass draws, kept between frames, so that Babylon's per-frame
@@ -223,7 +225,7 @@ export class LayerDrawList {
   private objectsOnly = false;
   private readonly entries = new Map<AbstractMesh, Entry>();
   private readonly lists = new Map<number, List>();
-  private readonly named = new Map<AbstractMesh, number>();
+  private readonly named = new FrameMap<AbstractMesh, number>(new NodeTable<number>());
   private readonly notReady = new Set<Entry>();
   private readonly polled = new Set<Entry>();
   private readonly moved: Part[] = [];
@@ -449,13 +451,13 @@ export class LayerDrawList {
       for (const entry of this.entries.values()) this.reread(renderer, entry, false);
       this.markAll();
     } else {
-      for (const [mesh, kinds] of named) {
+      named.forEach((kinds, mesh) => {
         const entry = this.entries.get(mesh);
         // Style alone moves neither membership nor list (crossing full opacity marks the readiness revision).
-        if (!entry || !(kinds & ~RenderChange.Style)) continue;
+        if (!entry || !(kinds & ~RenderChange.Style)) return;
         if (!(kinds & ~(RenderChange.Transform | RenderChange.Style))) this.repose(renderer, entry);
         else this.reread(renderer, entry, true);
-      }
+      });
     }
     named.clear();
     // Babylon asks a mesh that was not ready every frame, and one the journal cannot hear changes unheard.
