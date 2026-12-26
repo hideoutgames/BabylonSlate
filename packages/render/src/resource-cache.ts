@@ -371,6 +371,9 @@ export class ResourceCache {
   private readonly textureSamplings = new WeakMap<BaseTexture, string>();
   /** Shared-upload wrappers whose own preparation passed load-time admission. */
   private readonly admittedTextures = new WeakSet<BaseTexture>();
+  /** How each cached texture's upload is counted, to count it again when it changes in place (`remeasureTexture`). */
+  private readonly textureMeasures = new WeakMap<BaseTexture, () => void>();
+  private readonly levelledTextures = new WeakSet<BaseTexture>();
   private readonly urlKeys = new Map<string, string>();
   /** Names minted for buffer-decoded uploads (`BUFFER_UPLOAD_URL`), unique for the cache's life. */
   private bufferUploads = 0;
@@ -1056,7 +1059,9 @@ export class ResourceCache {
       const internal = texture.getInternalTexture();
       // A KTX2's header base dimensions and levelCount describe its uploads,
       // whichever format the decoder picked.
-      const uploaded = uploadedTextureBytes(internal, size?.ktx2MipLevels ?? size?.mipLevels, size?.ktx2MipLevels !== undefined ? size : undefined);
+      // A texture given levels in place holds its whole chain, whatever its source declared.
+      const declared = this.levelledTextures.has(texture) ? undefined : size?.ktx2MipLevels ?? size?.mipLevels;
+      const uploaded = uploadedTextureBytes(internal, declared, size?.ktx2MipLevels !== undefined ? size : undefined);
       const estimate = uploaded ?? (size ? uploadedTextureBytes({
         isReady: true, width: size.width, height: size.height, depth: 1,
         isCube: texture.isCube, is3D: false, is2DArray: false,
@@ -1085,6 +1090,7 @@ export class ResourceCache {
       disposed?.remove(true);
     };
     entry.samplingDisposers.set(sampling, cancel);
+    this.textureMeasures.set(texture, update);
     update();
     if (bytes instanceof Blob && !installedHeader) {
       // Bound temporary header storage; unusual raster headers can still be
@@ -1100,6 +1106,12 @@ export class ResourceCache {
         update();
       });
     }
+  }
+
+  /** Counts `texture`'s upload again: it was given mip levels it loaded without (`setPixelArtTextures`). */
+  remeasureTexture(texture: BaseTexture): void {
+    this.levelledTextures.add(texture);
+    this.textureMeasures.get(texture)?.();
   }
 
   private setSamplingBytes(entry: CacheEntry, sampling: string, bytes: number): void {
@@ -1192,6 +1204,7 @@ export class ResourceCacheOwner implements TextureResources {
   setByteCeiling(bytes: number) { this.inner.setClientBudget(this, bytes); }
   setClientBudget(...args: Parameters<ResourceCache["setClientBudget"]>) { this.inner.setClientBudget(...args); }
   accountedBytes() { return this.inner.accountedBytes(); }
+  remeasureTexture(texture: BaseTexture) { this.inner.remeasureTexture(texture); }
   resourceStats() { return this.inner.resourceStats(); }
   evictToCeiling() { this.inner.evictToCeiling(); }
   flushUnreferenced() { this.inner.flushUnreferenced(); }
@@ -1263,7 +1276,11 @@ export function acquireMaterialTexture(
   );
   if (lease.resource.isCube) { lease.release(); return null; }
   // The cache's own uploads are Textures; an injected cache (a preview's or a test's) may hand back anything.
-  if (lease.resource instanceof Texture) trackMaterialTexture(engine, lease.resource, lease.ready);
+  if (lease.resource instanceof Texture) {
+    const texture = lease.resource;
+    // Mip levels given later are part of what the cache holds for the texture, until it goes.
+    trackMaterialTexture(engine, texture, lease.ready, () => textureRequests.get(texture)?.cache.remeasureTexture(texture));
+  }
   return lease as ResourceLease<Texture>;
 }
 

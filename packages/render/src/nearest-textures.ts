@@ -1,7 +1,7 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Constants } from "@babylonjs/core/Engines/constants";
-import { givePixelArtMipLevels } from "./pixel-art-texture-levels";
+import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-texture-levels";
 
 /**
  * Nearest Texture Filtering (`nearestTextureFiltering` of the project's 2D settings): every texture a Material samples
@@ -21,15 +21,35 @@ import { givePixelArtMipLevels } from "./pixel-art-texture-levels";
  * their share of the image (`pixel-art-texture-levels.ts`); a block-compressed texture takes the levels it was
  * imported with, and without any samples as before, as none can be generated for it. Sprites, tiles and 2D images are
  * not tracked and stay as they are.
+ *
+ * Giving a texture its levels reads its texels back, so it is rationed: `LEVEL_TEXELS_A_FRAME` texels of textures a
+ * frame. A game that turns the mode on in the middle of Play takes its levels over the next frames instead of in one
+ * long one; a texture still waiting samples as it did, without levels.
  */
+/** The texels of textures given mip levels in one frame. A texture is never split: the first of a frame is always given. */
+export const LEVEL_TEXELS_A_FRAME = 1 << 19;
+
+/** What giving mip levels has cost an Engine, for measurements: textures, their texels, and the milliseconds of all and of the longest frame. */
+export interface PixelArtTextureLevelStats { textures: number; texels: number; ms: number; longestFrameMs: number; waiting: number }
+
 interface EngineNearestTextures {
   enabled: boolean;
   /** The views that draw their world as Pixel Art (`setPixelArtTextures`). */
   readonly pixelArt: Set<object>;
   /** Each tracked, loaded texture and the sampling mode it loaded with. */
   readonly textures: Map<Texture, number>;
+  /** What to tell once a texture was given mip levels: its owner counts its bytes again. */
+  readonly levelled: WeakMap<Texture, () => void>;
   readonly listeners: Set<() => void>;
   rebindQueued: boolean;
+  /** Textures whose levels wait for a later frame's ration. */
+  readonly waiting: Set<Texture>;
+  /** The Engine's frames since this state was made, the one the ration counts for, and what is left of it. */
+  frame: number;
+  levelFrame: number;
+  levelTexels: number;
+  levelFrameMs: number;
+  readonly stats: PixelArtTextureLevelStats;
 }
 
 const engines = new WeakMap<AbstractEngine, EngineNearestTextures>();
@@ -37,7 +57,25 @@ const engines = new WeakMap<AbstractEngine, EngineNearestTextures>();
 function stateFor(engine: AbstractEngine): EngineNearestTextures {
   let state = engines.get(engine);
   if (!state) {
-    const created: EngineNearestTextures = { enabled: false, pixelArt: new Set(), textures: new Map(), listeners: new Set(), rebindQueued: false };
+    const created: EngineNearestTextures = {
+      enabled: false, pixelArt: new Set(), textures: new Map(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false,
+      waiting: new Set(), frame: 0, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
+      stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0 },
+    };
+    // Each frame brings a ration of mip levels for the textures that wait for theirs. One observer for the Engine's
+    // life: one added while frames begin would run within the frame that asked for it.
+    engine.onBeginFrameObservable.add(() => {
+      created.frame += 1;
+      if (!created.waiting.size) return;
+      const waiting = [...created.waiting];
+      created.waiting.clear();
+      for (const texture of waiting) {
+        const own = created.textures.get(texture);
+        if (own !== undefined) apply(engine, texture, own, created);
+      }
+      created.stats.waiting = created.waiting.size;
+      rebind(engine);
+    });
     // A restored context recreates each texture with the mode it was created with.
     engine.onContextRestoredObservable.add(() => {
       if (!created.enabled && !created.pixelArt.size) return;
@@ -58,10 +96,54 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
     // Loaded without mip levels: given here, before the filter that reads them is set. Babylon's own sampling update
     // generates them only for the modes that blend two levels, and a filter that asks for levels a texture lacks
     // samples black.
-    if (!internal.useMipMaps && givePixelArtMipLevels(engine, internal)) internal.generateMipMaps = true;
+    if (!internal.useMipMaps && takesPixelArtMipLevels(engine, internal) && rationed(texture, state)) {
+      const start = performance.now();
+      const given = givePixelArtMipLevels(engine, internal);
+      const spent = performance.now() - start;
+      state.levelFrameMs += spent;
+      state.stats.ms += spent;
+      state.stats.longestFrameMs = Math.max(state.stats.longestFrameMs, state.levelFrameMs);
+      if (given) {
+        state.stats.textures += 1;
+        state.stats.texels += internal.width * internal.height;
+        internal.generateMipMaps = true;
+        state.levelled.get(texture)?.();
+      }
+    }
     if (internal.useMipMaps) mode = Constants.TEXTURE_NEAREST_NEAREST_MIPNEAREST;
   }
   if (texture.samplingMode !== mode) texture.updateSamplingMode(mode);
+}
+
+/** Whether `texture` may be given its levels in this frame's ration; otherwise it waits for a later frame's. */
+function rationed(texture: Texture, state: EngineNearestTextures): boolean {
+  if (state.levelFrame !== state.frame) {
+    state.levelFrame = state.frame;
+    state.levelTexels = LEVEL_TEXELS_A_FRAME;
+    state.levelFrameMs = 0;
+  }
+  const given = state.levelTexels > 0;
+  if (given) {
+    const size = texture.getSize();
+    state.levelTexels -= Math.max(1, size.width * size.height);
+    state.waiting.delete(texture);
+  } else {
+    state.waiting.add(texture);
+  }
+  state.stats.waiting = state.waiting.size;
+  return given;
+}
+
+/** Rebinds every draw of every Scene on the Engine once. */
+function rebind(engine: AbstractEngine): void {
+  for (const scene of engine.scenes) {
+    scene.resetCachedMaterial();
+    for (const mesh of scene.meshes) {
+      for (const subMesh of mesh.subMeshes ?? []) {
+        for (const wrapper of subMesh._drawWrappers) if (wrapper) wrapper._forceRebindOnNextCall = true;
+      }
+    }
+  }
 }
 
 /** Rebinds every draw of every Scene on the Engine once, at the next frame. */
@@ -70,14 +152,7 @@ function queueRebind(engine: AbstractEngine, state: EngineNearestTextures): void
   state.rebindQueued = true;
   engine.onBeginFrameObservable.addOnce(() => {
     state.rebindQueued = false;
-    for (const scene of engine.scenes) {
-      scene.resetCachedMaterial();
-      for (const mesh of scene.meshes) {
-        for (const subMesh of mesh.subMeshes ?? []) {
-          for (const wrapper of subMesh._drawWrappers) if (wrapper) wrapper._forceRebindOnNextCall = true;
-        }
-      }
-    }
+    rebind(engine);
   });
 }
 
@@ -105,6 +180,11 @@ export function setPixelArtTextures(engine: AbstractEngine, view: object, drawn:
   queueRebind(engine, state);
 }
 
+/** What giving textures their mip levels has cost `engine` so far (measurements only). */
+export function pixelArtTextureLevelStats(engine: AbstractEngine): PixelArtTextureLevelStats {
+  return { ...stateFor(engine).stats };
+}
+
 /** Whether the Engine's Materials sample nearest. */
 export function nearestTexturesEnabled(engine: AbstractEngine): boolean {
   return engines.get(engine)?.enabled === true;
@@ -129,14 +209,16 @@ export function resampleMaterialTexture(engine: AbstractEngine, texture: Texture
 
 /**
  * Puts a texture a Material samples under the Engine's Nearest Texture Filtering, once it has loaded (the upload
- * sets the mode it was created with). Idempotent: the cache hands one texture to many leases.
+ * sets the mode it was created with). Idempotent: the cache hands one texture to many leases. `levelled` is told once
+ * the texture was given mip levels it loaded without (`setPixelArtTextures`), for its owner to count them.
  */
-export function trackMaterialTexture(engine: AbstractEngine, texture: Texture, ready: Promise<void> | undefined): void {
+export function trackMaterialTexture(engine: AbstractEngine, texture: Texture, ready: Promise<void> | undefined, levelled?: () => void): void {
   const state = stateFor(engine);
   if (state.textures.has(texture)) return;
   const track = () => {
     if (state.textures.has(texture) || !texture.getInternalTexture()) return;
     state.textures.set(texture, texture.samplingMode);
+    if (levelled) state.levelled.set(texture, levelled);
     texture.onDisposeObservable.addOnce(() => state.textures.delete(texture));
     if (!state.enabled && !state.pixelArt.size) return;
     apply(engine, texture, texture.samplingMode, state);

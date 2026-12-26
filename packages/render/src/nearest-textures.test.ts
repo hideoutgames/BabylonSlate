@@ -5,7 +5,10 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures, setPixelArtTextures, trackMaterialTexture } from "./nearest-textures";
+import {
+  LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, observeNearestTextures, pixelArtTextureLevelStats, setNearestTextures, setPixelArtTextures,
+  trackMaterialTexture,
+} from "./nearest-textures";
 
 const NEAREST = Constants.TEXTURE_NEAREST_SAMPLINGMODE;
 const TRILINEAR = Constants.TEXTURE_TRILINEAR_SAMPLINGMODE;
@@ -100,12 +103,15 @@ describe("Pixel Art's nearest-sampled textures", () => {
     const generated = mipLevels(value);
     const scene = new Scene(value);
     const linear = texture(scene), nearest = texture(scene, NEAREST);
-    trackMaterialTexture(value, linear, undefined);
-    trackMaterialTexture(value, nearest, undefined);
+    // Each texture's owner counts the levels it was given: once, when they are.
+    const counted: string[] = [];
+    trackMaterialTexture(value, linear, undefined, () => counted.push("linear"));
+    trackMaterialTexture(value, nearest, undefined, () => counted.push("nearest"));
     const view = {}, other = {};
     setPixelArtTextures(value, view, true);
     // A filtered texture is steady as it is; a nearest one is what shimmers without mip levels.
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, MIP_NEAREST]);
+    expect(counted).toEqual(["nearest"]);
     // It loaded without mip levels: they exist before the filter that reads them is set, or it would sample black.
     expect(generated).toEqual([{ texture: nearest.getInternalTexture(), filter: NEAREST }]);
     expect(nearest.getInternalTexture()!.useMipMaps).toBe(true);
@@ -121,10 +127,11 @@ describe("Pixel Art's nearest-sampled textures", () => {
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([NEAREST, NEAREST]);
     setNearestTextures(value, false);
     expect([linear.samplingMode, nearest.samplingMode]).toEqual([TRILINEAR, NEAREST]);
-    // The levels stay: a view that draws Pixel Art again generates none.
+    // The levels stay: a view that draws Pixel Art again generates none, and nothing is counted twice.
     setPixelArtTextures(value, view, true);
     expect(nearest.samplingMode).toBe(MIP_NEAREST);
     expect(generated).toHaveLength(2);
+    expect(counted).toEqual(["nearest", "linear"]);
   });
 
   it("reach a texture that loads while a view draws Pixel Art, and generate no mip levels for a block-compressed one", () => {
@@ -142,6 +149,52 @@ describe("Pixel Art's nearest-sampled textures", () => {
     // No levels can be generated for compressed texels, and a filter that asks for levels a texture lacks samples black.
     expect([late.samplingMode, marked.samplingMode, ktx2.samplingMode, levelled.samplingMode]).toEqual([MIP_NEAREST, NEAREST, NEAREST, MIP_NEAREST]);
     expect(generated.map((entry) => entry.texture)).toEqual([late.getInternalTexture()]);
+  });
+
+  it("take their levels a ration of texels a frame, so a game that turns the mode on in Play has no long frame, and sample as before meanwhile", () => {
+    const value = engine();
+    const generated = mipLevels(value);
+    const scene = new Scene(value);
+    // Five textures of half a frame's ration each, and a float one that no level is generated for.
+    const side = Math.sqrt(LEVEL_TEXELS_A_FRAME / 2);
+    const large = () => RawTexture.CreateRGBATexture(new Uint8Array(side * side * 4), side, side, scene, false, false, NEAREST);
+    const textures = [large(), large(), large(), large(), large()];
+    const float = texture(scene, NEAREST);
+    float.getInternalTexture()!.type = Constants.TEXTURETYPE_FLOAT;
+    const counted: number[] = [];
+    textures.forEach((tracked, index) => trackMaterialTexture(value, tracked, undefined, () => counted.push(index)));
+    trackMaterialTexture(value, float, undefined);
+    const modes = () => textures.map((tracked) => tracked.samplingMode === MIP_NEAREST);
+    setPixelArtTextures(value, scene, true);
+    expect(modes()).toEqual([true, true, false, false, false]);
+    expect(float.samplingMode).toBe(NEAREST);
+    expect(pixelArtTextureLevelStats(value)).toMatchObject({ textures: 2, texels: LEVEL_TEXELS_A_FRAME, waiting: 3 });
+    // Each frame gives two more their levels, and every draw binds again.
+    const wrapper = MeshBuilder.CreatePlane("plane", {}, scene).subMeshes[0]!._getDrawWrapper(undefined, true)!;
+    value.beginFrame();
+    expect(modes()).toEqual([true, true, true, true, false]);
+    wrapper._forceRebindOnNextCall = false;
+    value.endFrame();
+    value.beginFrame();
+    expect(modes()).toEqual([true, true, true, true, true]);
+    expect(wrapper._forceRebindOnNextCall).toBe(true);
+    expect(generated).toHaveLength(5);
+    expect(counted).toEqual([0, 1, 2, 3, 4]);
+    expect(pixelArtTextureLevelStats(value)).toMatchObject({ textures: 5, waiting: 0 });
+    value.endFrame();
+    value.beginFrame();
+    value.endFrame();
+    // A texture that goes while it waits is forgotten.
+    const late = [large(), large(), large()];
+    setPixelArtTextures(value, scene, false);
+    for (const tracked of late) trackMaterialTexture(value, tracked, undefined);
+    setPixelArtTextures(value, scene, true);
+    expect(pixelArtTextureLevelStats(value).waiting).toBe(1);
+    late[2]!.dispose();
+    value.beginFrame();
+    expect(generated).toHaveLength(7);
+    expect(pixelArtTextureLevelStats(value).waiting).toBe(0);
+    value.endFrame();
   });
 
   it("leave a headless Engine's textures as they are: nothing draws them", () => {

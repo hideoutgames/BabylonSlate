@@ -101,11 +101,13 @@ type GlEngine = AbstractEngine & {
 };
 
 /**
- * Whether a texture holds block-compressed texels, which no mip level can be generated from: Babylon marks its own, and
- * one uploaded from a KTX2 holds its GL format (a 16-bit enum) in place of one of Babylon's.
+ * Whether a texture holds block-compressed texels, which no mip level can be generated from: Babylon marks its own (and
+ * the format it uploaded, the only textures it gives immutable storage), and one uploaded from a KTX2 holds its GL
+ * format (a 16-bit enum) in place of one of Babylon's. Every other texture's levels are plain `texImage2D` uploads,
+ * which the upload below may replace.
  */
 function blockCompressed(internal: InternalTexture): boolean {
-  return !!internal._compression || (internal.format >= 0x8000 && internal.format <= 0xffff);
+  return !!internal._compression || !!internal._uploadedCompressedFormat || (internal.format >= 0x8000 && internal.format <= 0xffff);
 }
 
 /** The texels of an 8-bit 2D texture's first level as RGBA, in its own row order, or null where they cannot be read. */
@@ -129,13 +131,22 @@ function readTexels(engine: GlEngine, internal: InternalTexture): Uint8Array | n
 }
 
 /**
+ * Whether `givePixelArtMipLevels` can give `internal` levels. Nothing draws without a context (a headless Engine), so
+ * nothing samples the levels either; none can be generated from block-compressed texels; and bytes only: levels of a
+ * float texture cannot be generated on every device, and one that fails leaves the texture without a level its filter
+ * reads, which samples black.
+ */
+export function takesPixelArtMipLevels(engine: AbstractEngine, internal: InternalTexture): boolean {
+  return !!(engine as GlEngine)._gl && !blockCompressed(internal) && internal.type === Constants.TEXTURETYPE_UNSIGNED_BYTE;
+}
+
+/**
  * Gives a loaded texture the mip levels it lacks: a cut-out's own (see above), the Engine's for any other. False for a
- * texture no level can be generated for (block-compressed texels), which then samples as before.
+ * texture no level can be given (`takesPixelArtMipLevels`), which then samples as before.
  */
 export function givePixelArtMipLevels(engine: AbstractEngine, internal: InternalTexture): boolean {
   const native = engine as GlEngine, gl = native._gl;
-  // Nothing draws without a context (a headless Engine), so nothing samples the levels either.
-  if (!gl || blockCompressed(internal)) return false;
+  if (!gl || !takesPixelArtMipLevels(engine, internal)) return false;
   const plain = internal.type === Constants.TEXTURETYPE_UNSIGNED_BYTE && !internal._useSRGBBuffer && !internal.isCube &&
     !internal.is3D && !internal.is2DArray && internal.width * internal.height <= MAX_TEXELS;
   const base = plain ? readTexels(native, internal) : null;

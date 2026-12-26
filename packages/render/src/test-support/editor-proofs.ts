@@ -33,7 +33,7 @@ export { add2DLight, add2DOccluder } from "../lights-2d";
 export { compileMaterialPlan } from "../material-compiler";
 export { ownedVisualTexturePreparation } from "../mesh-assets";
 export { createMirrorSurfaceMesh, mirrorDiagnostics } from "../mirrors";
-export { setPixelArtTextures } from "../nearest-textures";
+export { LEVEL_TEXELS_A_FRAME, pixelArtTextureLevelStats, setPixelArtTextures, type PixelArtTextureLevelStats } from "../nearest-textures";
 export { setPixelArtResolveTuning, type PixelArtResolveTuning } from "../pixel-art-tasks";
 export { loadModelContainer } from "../model-container";
 export { attachModelLods, generateModelLods, peekAutoLodLevel, provideTemplateLods } from "../model-lod";
