@@ -969,13 +969,20 @@ export async function runPixelArtOtherViews() {
         settled = captures.diagnostics().every((entry) => entry.published) && (mirrorDiagnostics(held.scene)?.draws ?? 0) > 1 ? settled + 1 : 0;
         if (performance.now() > deadline) throw new Error(`The other views did not settle: ${JSON.stringify({ captures: captures.diagnostics(), mirrors: mirrorDiagnostics(held.scene) })}`);
       }
-      const mirror = held.scene.textures.find((texture) => texture.name === "mirror:glass");
-      if (!mirror) throw new Error("The Mirror has no target");
+      // The Mirror's own target is no texture of the Scene (it would probe every Material again): the Engine holds it
+      // under the Mirror's name.
+      const reader = held.engine as unknown as {
+        getLoadedTexturesCache(): Array<{ label?: string; width: number; height: number }>;
+        _readTexturePixels(texture: object, width: number, height: number): Promise<ArrayBufferView>;
+      };
+      const mirror = reader.getLoadedTexturesCache().find((texture) => texture.label === "mirror:glass");
+      if (!mirror) throw new Error(`The Mirror has no target among ${JSON.stringify(reader.getLoadedTexturesCache().map((texture) => texture.label).filter(Boolean))}`);
       const pixels = async (texture: { readPixels(): Promise<ArrayBufferView> | null }) => Array.from((await texture.readPixels()) as unknown as ArrayLike<number>);
       const world = await held.frame();
       return {
         captures: await Promise.all(qualities.map((quality) => pixels(captures.acquireTexture(`${quality}Texture`)!.resource))),
-        mirror: await pixels(mirror), mirrorSize: mirror.getSize(), world,
+        mirror: Array.from((await reader._readTexturePixels(mirror, mirror.width, mirror.height)) as unknown as ArrayLike<number>),
+        mirrorSize: { width: mirror.width, height: mirror.height }, world,
         tasks: held.graph.taskNames().filter((name) => /pixel art/i.test(name)), level: peekAutoLodLevel(dense, held.camera),
       };
     };

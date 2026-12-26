@@ -229,6 +229,7 @@ test("a Scene's captures and Mirror show what they show without Pixel Art: the s
   const errors = await open(page);
   const result = await page.evaluate(() => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtOtherViews());
   await testInfo.attach("pixel-art-other-views", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
+  console.log(`pixel art, other views: ${JSON.stringify(result)}`);
   expect(errors).toEqual([]);
   expect(result.glError).toBe(0);
   expect(result.tasks.off).toEqual([]);
@@ -255,6 +256,7 @@ test("shadows reach the picture's cut-off column and row", async ({ page }, test
   for (const orthographic of [false, true]) {
     const result = await page.evaluate((request) => (window as unknown as { __pixelArtProof: Proof }).__pixelArtProof.runPixelArtEdgeShadow(request), { orthographic });
     await testInfo.attach(`pixel-art-edge-shadow${orthographic ? "-orthographic" : ""}`, { body: JSON.stringify(result, null, 2), contentType: "application/json" });
+    console.log(`pixel art, edge shadow: ${JSON.stringify(result)}`);
     expect(result.glError).toBe(0);
     for (const view of [result.picture, result.plain]) {
       // The slab's shadow is there: the ground under it is darker than without it, by `depth` of 255.
