@@ -1637,6 +1637,8 @@ export type CommandMessage =
    * fence a burst of frames submitted without waiting for their unquantised period.
    */
   | { type: "setGpuProbeDebug"; action: "on" | "off" | "serial" | "timers" | "burst" }
+  /** Debug: units of a fixed GPU load drawn in every rendered frame, 0 for none (the `gpuload` console command). */
+  | { type: "setGpuLoadDebug"; units: number }
   /** Debug: how many rendered frames the Engine may queue on the GPU (the `framesinflight` console command; default 2). */
   | { type: "setFramesInFlightDebug"; mode: "off" | 2 | 3 }
   /** Debug: store whether the next project Engine keeps its drawing buffer (the `preservebuffer` console command). */

@@ -6,7 +6,7 @@ import { EffectRenderer, EffectWrapper } from "@babylonjs/core/Materials/effectR
 import { createEngineDrawingState, restoreEngineDrawingState, saveEngineDrawingState } from "./engine-drawing-state";
 
 /**
- * The GPU probe's synthetic load (`gpuprobe serial`, `gpu-frame-probe.ts`): a fixed amount of fragment arithmetic that
+ * The GPU probe's synthetic load (`gpuprobe serial`, `gpu-frame-probe.ts`; `gpuload` draws it in every frame): a fixed amount of fragment arithmetic that
  * touches no scene resource, so its time moves only with the GPU's own speed (its clock and thermal state), never with
  * the frame's passes, targets or their history. A step in which it doubles says the device slowed down as a whole.
  *

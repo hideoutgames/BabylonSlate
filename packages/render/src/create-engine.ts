@@ -4365,6 +4365,10 @@ function initializeEngine(
         }
       }
       if (command.type === "setFsrDebug" && setSceneFsrOutputDebug(scene, command.output)) scheduler.invalidate("asset");
+      if (command.type === "setGpuLoadDebug" && (command.units > 0 || existingGpuProbe(engine))) {
+        engineGpuProbe(engine).setLoad(command.units);
+        scheduler.invalidate("asset");
+      }
       if (command.type === "setGpuProbeDebug") {
         if (command.action === "off") existingGpuProbe(engine)?.off();
         else {

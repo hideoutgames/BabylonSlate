@@ -285,6 +285,17 @@ describe("createCommandRegistry", () => {
     expect(host.calls).toEqual(["probe:on", "probe:serial", "probe:timers", "probe:burst", "probe:off"]);
   });
 
+  it("sets the fixed GPU load of every frame within its range, in debug registries only", () => {
+    const host = recordingHost();
+    host.setGpuLoad = (units) => host.calls.push(`load:${units}`);
+    const debug = createCommandRegistry({ includeDebug: true });
+    const release = createCommandRegistry({ includeDebug: false });
+    for (const units of [8, 0]) expect(debug.execute(`gpuload ${units}`, host)).toEqual({ success: true, output: `gpuload ${units}` });
+    for (const line of ["gpuload 65", "gpuload -1", "gpuload"]) expect(debug.execute(line, host).success).toBe(false);
+    expect(release.execute("gpuload 8", host).success).toBe(false);
+    expect(host.calls).toEqual(["load:8", "load:0"]);
+  });
+
   it("hides Play's Scene Layers and shows them again, in debug registries only", () => {
     const host = recordingHost();
     host.setSceneLayers = (enabled) => host.calls.push(`layers:${enabled}`);

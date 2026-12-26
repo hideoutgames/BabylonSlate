@@ -57,6 +57,7 @@ export const DEBUG_COMMAND_NAMES = [
   "renderreset",
   "gpubusy",
   "gpuprobe",
+  "gpuload",
   "framesinflight",
   "preservebuffer",
   "pause",
@@ -372,6 +373,20 @@ export function builtinCommands(): RegisteredCommand[] {
         if (!host.setGpuProbe) return fail("gpuprobe is unavailable here");
         host.setGpuProbe(action);
         return ok(`gpuprobe ${action}`);
+      },
+    },
+    {
+      name: "gpuload",
+      tier: "debug",
+      category: "engine",
+      description: "Give the GPU a fixed amount of extra arithmetic in every drawn frame, which reads nothing of the scene, to see how the device holds a sustained load whatever the scene draws (0 to 64 units, 0 stops; a unit is about 3 ms on an A16 iPad at full speed)",
+      parameters: [{ name: "units", type: "int" }],
+      run(args, host) {
+        const units = args.units as number;
+        if (units < 0 || units > 64) return fail("gpuload takes 0 to 64 units");
+        if (!host.setGpuLoad) return fail("gpuload is unavailable here");
+        host.setGpuLoad(units);
+        return ok(`gpuload ${units}`);
       },
     },
     {
