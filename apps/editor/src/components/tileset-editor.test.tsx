@@ -229,6 +229,17 @@ describe("TilesetEditor", () => {
     fireEvent.keyDown(input, { key: "Escape" });
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it.each(["margin", "spacing"])("writes a typed %s as whole pixels and never below zero", (row) => {
+    const onChange = vi.fn();
+    render(<TilesetHarness initial={twoTilePayload()} onChange={onChange} />);
+    const input = screen.getByTestId(`property-${row}`);
+    for (const [typed, stored] of [["3.7", 3], ["-3", 0]] as const) {
+      fireEvent.change(input, { target: { value: typed } });
+      fireEvent.blur(input);
+      expect(onChange.mock.lastCall![0]).toMatchObject({ [row]: stored });
+    }
+  });
 });
 
 describe("TilesetPreview", () => {
