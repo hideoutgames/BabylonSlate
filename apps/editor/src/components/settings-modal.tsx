@@ -845,7 +845,7 @@ export function SettingsModal({
         {showProjectBody &&
         projectDocument &&
         activeCategoryId === "plugins" ? (
-        <ProjectPluginsSettings />
+        <ProjectPluginsSettings onDocumentOpened={() => changeOpen(false)} />
       ) : null}
       {showProjectBody && projectDocument && activeCategoryId === "extensions" ? (
         <ProjectExtensionsSettings />
