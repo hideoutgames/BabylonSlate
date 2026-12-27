@@ -39,7 +39,7 @@ describe("clearDeletedAssetRefs", () => {
     const { value } = clearDeletedAssetRefs(scene, new Set(["sub-1"]));
     expect(value.actors[0]!.components.map((component) => component.properties)).toEqual([
       { sceneGuid: "", sceneName: "" },
-      expect.objectContaining({ text: "No Scene" }),
+      expect.objectContaining({ text: "Unassigned Scene" }),
     ]);
     expect(value.actors[1]).toBe(scene.actors[1]);
   });

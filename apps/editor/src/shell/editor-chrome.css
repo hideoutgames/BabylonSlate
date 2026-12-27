@@ -406,14 +406,18 @@
   font-weight: 500;
 }
 
+/* The close button starts where the label ends: neither takes the other's presses. */
+.chrome-tab-closable .chrome-tab-label {
+  padding-inline-end: 4px;
+}
+
 .chrome-tab-close {
   display: flex;
-  min-width: 24px;
-  width: 24px;
+  min-width: calc(24px * var(--density-scale, 1));
+  width: calc(24px * var(--density-scale, 1));
   min-height: var(--chrome-row, 28px);
   align-items: center;
   justify-content: center;
-  margin-inline-start: -4px;
   padding: 0 0 2px;
   color: var(--muted-foreground);
   height: 100%;
@@ -546,7 +550,7 @@
 
 .editor-statusbar {
   display: flex;
-  height: 22px;
+  height: calc(22px * var(--density-scale, 1));
   flex-shrink: 0;
   /* The status bar itself provides clearance at the bottom of the frame. */
   margin-bottom: calc(-1 * var(--safe-bottom));

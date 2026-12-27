@@ -81,7 +81,7 @@ Choose the editor's colors in **Manage Account > Application** in the Project Br
 **Compact Mode** sets how large the editor's controls are on this device.
 
 - **On**: small buttons, menus and list rows for a mouse, trackpad or keyboard.
-- **Off**: the touch layout. On a tablet, buttons, menus and rows are only a little taller, and each takes taps in a larger area around it. On a phone they are larger.
+- **Off**: the touch layout. On a tablet, menus and dialog buttons are a little taller, toolbars, tabs, rows and fields stay as compact as with a mouse, and a control with room around it takes taps in a larger area. To make them all larger, raise **Touch Target Size** under [Accessibility](#accessibility). On a phone they are larger from the start.
 
 It is on by default everywhere except on iPhone, iPad and Android. Change it under **Engine Settings > Interface**, or in **Manage Account > Application** in the Project Browser. The editor updates as soon as you switch it.
 
@@ -98,7 +98,7 @@ Compact Mode changes only sizes. Touch gestures, such as holding to open a menu 
 
 **Touch and Input**
 
-- **Touch Target Size** (default 1×): enlarges the buttons, rows and pins you tap in the touch layout (see [Compact Mode](#compact-mode)), from 1× to 2×. Graph pins use it with a mouse too.
+- **Touch Target Size** (default 1×): makes the buttons, tabs, rows, fields, checkboxes and pins you tap in the touch layout (see [Compact Mode](#compact-mode)) up to twice as tall, from 1× to 2×. Text and icons keep their size; for larger text, use **Text Size**. Graph pins use it with a mouse too.
 - **Hold Time** (default 500 ms): how long to hold before a menu opens, from 300 to 1500 ms. The viewport's menu waits twice as long. Holding to drag, such as reordering a tree row or drawing a selection rectangle in a graph, starts at half of it. Tab headers keep the device's own hold to drag.
 - **Double-Tap Time** (default 350 ms): the longest gap between two taps that still counts as a double-tap, from 200 to 1000 ms. Double-clicking with a mouse follows the device's own setting, except in a viewport, where a double-click that opens a generated item's Class uses this time for mouse and touch alike.
 - **Number Snap Strength** (default **Normal**): how long dragging a number field pauses on round values, such as 0.1, 0.25, 1, 10 and 100. **Off**, **Light**, **Normal** or **Strong**.

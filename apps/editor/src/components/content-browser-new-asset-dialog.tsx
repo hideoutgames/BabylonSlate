@@ -352,7 +352,7 @@ export function ContentBrowserNewAssetDialog({
               // One compact line on phones: the type name always shows; the
               // description takes what is left and keeps its full text as a title.
               <div className="flex min-w-0 items-center gap-2">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
+                <span className="flex size-[1.75rem] shrink-0 items-center justify-center rounded-md bg-muted">
                   <TypeVisualIcon visual={selectedVisual} />
                 </span>
                 <p className="max-w-[70%] shrink-0 truncate font-medium">{typeLabel}</p>

@@ -150,6 +150,29 @@ describe("SceneOutlinerPanel menus", () => {
     expect(pasted.actors).toEqual([expect.objectContaining({ name: "Copied Cube" })]);
   });
 
+  it("selects every listed actor with Select All, and leaves the shortcut to a search field being typed in", async () => {
+    harness.scene = { ...createDefaultScene(), actors: ["Crate", "Barrel", "Crate Lid"].map((name, index) => createActor(`actor-${index}`, name)) };
+    render(<KeybindProvider><EditorSessionStateProvider><SceneEditingProvider>
+      <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
+    </SceneEditingProvider></EditorSessionStateProvider></KeybindProvider>);
+    const selected = () => screen.getAllByRole("treeitem").filter((row) => row.getAttribute("aria-selected") === "true").length;
+    const selectAll = (target: HTMLElement) => {
+      target.focus();
+      fireEvent.keyDown(target, { key: "a", code: "KeyA", ctrlKey: true });
+    };
+    const search = screen.getByTestId("outliner-search");
+    selectAll(search);
+    expect(selected()).toBe(0);
+    selectAll(screen.getByRole("tree"));
+    expect(selected()).toBe(3);
+    fireEvent.change(search, { target: { value: "crate" } });
+    await waitFor(() => expect(screen.getAllByRole("treeitem")).toHaveLength(2));
+    selectAll(screen.getByRole("tree"));
+    fireEvent.change(search, { target: { value: "" } });
+    await waitFor(() => expect(screen.getAllByRole("treeitem")).toHaveLength(3));
+    expect(selected()).toBe(2);
+  });
+
   it("pastes into a 2D Scene at the source's Z-Order, and duplicates above the highest drawn actor while stacking", async () => {
     const scene = createDefaultScene("2d");
     scene.actors = [{
