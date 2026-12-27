@@ -291,7 +291,8 @@ function memberIcon(member: MyClassMember) {
 /** The kind a member's nodes show left of their titles, so its row shows the same icon. */
 function memberNodeKind(member: MyClassMember): NodeKind {
   if (member.kind === "event") {
-    return member.eventType && nodeKind({ nodeType: member.eventType }) === "input-event" ? "input-event" : "event";
+    const kind = member.eventType ? nodeKind({ nodeType: member.eventType }) : "event";
+    return kind === "input-event" || kind === "global-event" ? kind : "event";
   }
   if (member.kind === "function") {
     if (member.interfaceImplementation) return "interface";
