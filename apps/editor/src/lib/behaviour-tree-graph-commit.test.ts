@@ -74,12 +74,26 @@ describe("commitBehaviourTreeGraphChange", () => {
     expect(doc.editorPositions!.move).toEqual({ x: 848, y: 360 });
     added("wait-2", { x: 210, y: 300 });
     expect(order()).toEqual(["task", "wait", "move", "wait-2"]);
-    // One added further right already stays where it was put.
+    // Wherever Add Node put it: in the children's row, right of the last one.
     added("move-2", { x: 1500, y: 700 });
-    expect(doc.editorPositions!["move-2"]).toEqual({ x: 1500, y: 700 });
+    expect(doc.editorPositions!["move-2"]).toEqual({ x: 1344, y: 360 });
     // Any later edit of the canvas reads the order from the positions.
     expect(commitBehaviourTreeGraphChange(doc, behaviourTreeToSerialized(doc), undefined, "sequence").next.nodes.find((node) => node.id === "sequence")!.children)
       .toEqual(["task", "wait", "move", "wait-2", "move-2"]);
+  });
+
+  it("draws a first child under its parent, below its decorators, not beside it", () => {
+    const doc = treeWithSiblings();
+    const sequence = doc.nodes.find((node) => node.id === "sequence")!;
+    sequence.children = [];
+    sequence.decorators = [{ id: "d", classId: "bt.decorator.loop", abortMode: "none", observedKeys: [], properties: {} }];
+    doc.nodes = doc.nodes.filter((node) => node.kind !== "task");
+    doc.editorPositions = { root: { x: 200, y: 0 }, sequence: { x: 200, y: 180 } };
+    const graph = behaviourTreeToSerialized(doc);
+    graph.nodes.push({ ...graph.nodes[0]!, id: "wait", position: { x: 460, y: 190 }, data: { kind: "task", classId: "bt.task.wait" } });
+    const { next } = commitBehaviourTreeGraphChange(doc, graph, undefined, "sequence");
+    expect(next.nodes.find((node) => node.id === "sequence")!.children).toEqual(["wait"]);
+    expect(next.editorPositions!.wait).toEqual({ x: 200, y: 404 });
   });
 
   // The graph a drag from `claimed`'s parent pin to empty canvas leaves: a new Selector wired above it at its place.
