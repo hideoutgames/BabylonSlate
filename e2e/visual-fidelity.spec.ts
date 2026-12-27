@@ -45,6 +45,15 @@ interface Variant {
   /** Changes to the text of the shaders drawn with, undone after the picture (`shader-trial.ts`). */
   shaders?: ShaderEdit[];
 }
+/** A film of the running game, recorded in real time while the camera glides through `path` (metres) at an even pace. */
+interface Film {
+  name: string;
+  seconds: number;
+  path: Array<{ position: [number, number, number]; target: [number, number, number] }>;
+  fieldOfView?: number;
+  /** Console commands run while it records, by the second they run at; `numbers.json` says how the picture took each. */
+  at?: Record<string, string>;
+}
 interface ScenePlan {
   /** The body of a page function (as a variant's `page`) run once before the pictures; what it returns goes in `numbers.json`. */
   probe?: string;
@@ -64,6 +73,14 @@ interface ScenePlan {
   runMs?: number;
   commands?: string[];
   variants?: Variant[];
+  /**
+   * Looks the whole list of views (and every film and cost) is taken in, each applied as a variant is, before the game
+   * runs on for `runMs`: for a change that needs the game to run, such as new waves. The names end in the look's label.
+   */
+  looks?: Variant[];
+  films?: Film[];
+  /** Hides the page's own controls over the game. */
+  clean?: boolean;
   /** Also time each view and variant: quality levels to time at. */
   cost?: QualityLevel[];
   /** Leave the pictures out (a cost run). */
@@ -167,6 +184,101 @@ async function runPageCode(page: Page, body: string | undefined): Promise<unknow
   }, body);
 }
 
+/**
+ * Films the running game's canvas in real time: a numbered JPEG of every frame it shows, in `folder`, with `film.json`
+ * saying when each was shown (ms), for a video encoder. Browsers record a canvas only in some builds.
+ */
+async function recordFilm(page: Page, film: Film, folder: string): Promise<{ frames: Array<{ file: string; atMs: number }>; drawn: number; switches: unknown[] }> {
+  await command(page, "freecam on");
+  const before = await drawn(page);
+  const recorded = await page.evaluate(async ({ path: points, seconds, fieldOfView, units, at: orders }) => {
+    type Tuple = { set(...values: number[]): void };
+    type Point = { position: number[]; target: number[] };
+    const scene = (globalThis as unknown as Host).__hapticPlayTest.measuredScene() as { activeCamera: { position: Tuple; rotationQuaternion: Tuple; fov: number } };
+    const canvas = document.querySelector<HTMLCanvasElement>("[data-testid=play-canvas]")!;
+    // Catmull-Rom through the points, at an even share of the time each.
+    const at = (share: number, key: keyof Point) => {
+      const place = Math.min(share, 0.99999) * (points.length - 1), index = Math.floor(place), t = place - index;
+      const p = [index - 1, index, index + 1, index + 2].map((i) => points[Math.max(0, Math.min(points.length - 1, i))]![key]);
+      return [0, 1, 2].map((axis) => {
+        const [a, b, c, d] = p.map((point) => point[axis]!) as [number, number, number, number];
+        return units * 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+      }) as [number, number, number];
+    };
+    const place = (share: number) => {
+      const [x, y, z] = at(share, "position"), to = at(share, "target"), dx = to[0] - x, dy = to[1] - y, dz = to[2] - z;
+      const yaw = Math.atan2(dx, dz) / 2, pitch = Math.atan2(-dy, Math.hypot(dx, dz)) / 2, camera = scene.activeCamera;
+      camera.position.set(x, y, z);
+      camera.rotationQuaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      if (fieldOfView) camera.fov = (fieldOfView * Math.PI) / 180;
+    };
+    place(0);
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    // Frames are copied on the GPU as they are shown and turned into JPEGs in workers, so taking them slows nothing it films.
+    const encode = `const canvas = new OffscreenCanvas(1, 1), context = canvas.getContext("2d", { alpha: false });
+onmessage = async ({ data: { bitmap, atMs } }) => {
+  if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) { canvas.width = bitmap.width; canvas.height = bitmap.height; }
+  context.drawImage(bitmap, 0, 0); bitmap.close();
+  postMessage({ atMs, blob: await canvas.convertToBlob({ type: "image/jpeg", quality: 0.93 }) });
+};`;
+    const encoders = Array.from({ length: 4 }, () => new Worker(URL.createObjectURL(new Blob([encode], { type: "text/javascript" }))));
+    const taken: Array<{ atMs: number; blob: Blob }> = [];
+    let asked = 0;
+    for (const encoder of encoders) encoder.onmessage = ({ data }: MessageEvent<{ atMs: number; blob: Blob }>) => { taken.push(data); };
+    const take = (atMs: number) => {
+      if (asked - taken.length > 24) return;
+      const encoder = encoders[asked++ % encoders.length]!;
+      void createImageBitmap(canvas).then((bitmap) => { encoder.postMessage({ bitmap, atMs }, [bitmap]); });
+    };
+    const started = performance.now();
+    const hooks = (globalThis as unknown as Host).__hapticPlayTest, waiting = Object.entries(orders ?? {}).sort(([a], [b]) => Number(a) - Number(b));
+    // Per order: ms until the renderer had applied it, and the longest the view went without a frame in the 3 s after it.
+    type Switch = { order: string; from: number; revision: number; appliedMs?: number; longestGapMs: number };
+    const switches: Switch[] = [];
+    let shown = hooks.rendering()?.presentation?.drawn ?? 0, shownAt = started;
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const now = performance.now(), share = (now - started) / 1000 / seconds, open = switches[switches.length - 1];
+        const drawnNow = hooks.rendering()?.presentation?.drawn ?? 0;
+        if (open && now - open.from < 3_000) open.longestGapMs = Math.max(open.longestGapMs, now - Math.max(shownAt, open.from));
+        if (drawnNow !== shown) { shown = drawnNow; shownAt = now; take(now - started); }
+        const state = open && open.appliedMs === undefined ? hooks.scalability() : undefined;
+        if (open && state && state.revision > open.revision && (state.status === "applied" || state.status === "clamped")) open.appliedMs = now - open.from;
+        if (waiting.length && (now - started) / 1000 >= Number(waiting[0]![0])) {
+          const [, order] = waiting.shift()!;
+          switches.push({ order, from: now, revision: hooks.scalability()?.revision ?? -1, longestGapMs: 0 });
+          void hooks.executeConsoleCommand(order);
+        }
+        place(Math.min(1, share));
+        if (share < 1) requestAnimationFrame(step); else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    while (taken.length < asked) await new Promise((resolve) => setTimeout(resolve, 50));
+    for (const encoder of encoders) encoder.terminate();
+    taken.sort((a, b) => a.atMs - b.atMs);
+    (globalThis as unknown as { __film: Blob[] }).__film = taken.map(({ blob }) => blob);
+    return { times: taken.map(({ atMs }) => atMs), switches: switches.map(({ order, appliedMs, longestGapMs }) => ({ order, appliedMs, longestGapMs })) };
+  }, { ...film, units: UNITS_PER_METRE });
+  const shown = await drawn(page) - before;
+  mkdirSync(folder, { recursive: true });
+  const frames: Array<{ file: string; atMs: number }> = [];
+  for (let from = 0; from < recorded.times.length; from += 30) {
+    const pictures = await page.evaluate((start) => Promise.all((globalThis as unknown as { __film: Blob[] }).__film.slice(start, start + 30).map((blob) => new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve((reader.result as string).split(",")[1]!);
+      reader.readAsDataURL(blob);
+    }))), from);
+    pictures.forEach((picture, index) => {
+      const file = `${String(from + index).padStart(5, "0")}.jpg`;
+      writeFileSync(path.join(folder, file), Buffer.from(picture, "base64"));
+      frames.push({ file, atMs: recorded.times[from + index]! });
+    });
+  }
+  writeFileSync(path.join(folder, "film.json"), JSON.stringify({ seconds: film.seconds, frames }));
+  return { frames, drawn: shown, switches: recorded.switches };
+}
+
 /** Relative luminance's spread over a PNG and how much of it is clipped: whether two tiers show the same picture, in numbers. */
 function pictureNumbers(page: Page, base64: string) {
   return page.evaluate(async (source) => {
@@ -262,6 +374,7 @@ test.describe("starter pictures", () => {
         await expect.poll(() => page.evaluate(() => (globalThis as unknown as Host).__hapticPlayTest.tickIndex()), { timeout: 300_000, intervals: [50] })
           .toBeGreaterThan(entry.ticks ?? 240);
         const canvas = page.getByTestId("play-canvas"), placed = new Map<string, View>();
+        const cleaned = entry.clean ? await page.addStyleTag({ content: "[data-testid=play-overlay] * { visibility: hidden } [data-testid=play-canvas] { visibility: visible !important }" }) : null;
         for (const line of entry.commands ?? []) await command(page, line);
         await command(page, "pause");
         if (entry.probe) {
@@ -271,36 +384,56 @@ test.describe("starter pictures", () => {
           numbers[`probe ${prefix}-${scene}`] = await runPageCode(page, entry.probe).catch((error: Error) => error.message);
           save();
         }
-        if (entry.pictures !== false) for (const quality of entry.qualities) {
+        const enter = async (variant: Variant) => {
+          for (const line of variant.commands ?? []) await command(page, line);
+          await runPageCode(page, variant.page);
+          if (variant.shaders) await tryShaders(page, variant.shaders);
+          if (!variant.settleMs) return;
+          await redraw(page, 4);
+          await page.waitForTimeout(variant.settleMs);
+        };
+        const leave = async (variant: Variant) => {
+          for (const line of variant.restore ?? []) await command(page, line);
+          await runPageCode(page, variant.restorePage);
+          if (variant.shaders) await tryShaders(page, []);
+          if (!variant.settleMs) return;
+          await redraw(page, 4);
+          await page.waitForTimeout(variant.settleMs);
+        };
+        const runOn = async () => {
+          if (!entry.runMs) return;
+          await command(page, "resume");
+          await page.waitForTimeout(entry.runMs);
+          await command(page, "pause");
+        };
+        const looks: Array<Variant | null> = entry.looks?.length ? entry.looks : [null];
+        const suffix = (look: Variant | null) => look ? `-${look.label.replace(/\W+/g, "-")}` : "";
+        if (entry.pictures !== false || entry.films?.length) for (const quality of entry.qualities) {
           await setQuality(page, quality);
-          if (entry.runMs) {
-            await command(page, "resume");
-            await page.waitForTimeout(entry.runMs);
-            await command(page, "pause");
-          }
-          for (const view of entry.views) {
-            placed.set(view.name, await setView(page, view));
-            await redraw(page, 6);
-            await keep(`${prefix}-${scene}-${view.name}-${quality}`, await canvas.screenshot());
-            for (const variant of entry.variants ?? []) {
-              if (view.skip?.includes(variant.label)) continue;
-              for (const line of variant.commands ?? []) await command(page, line);
-              await runPageCode(page, variant.page);
-              if (variant.shaders) await tryShaders(page, variant.shaders);
-              if (variant.settleMs) {
-                await redraw(page, 4);
-                await page.waitForTimeout(variant.settleMs);
-              }
+          for (const look of looks) {
+            if (look) await enter(look);
+            await runOn();
+            if (entry.pictures !== false) for (const view of entry.views) {
+              placed.set(view.name, await setView(page, view));
               await redraw(page, 6);
-              await keep(`${prefix}-${scene}-${view.name}-${quality}-${variant.label.replace(/\W+/g, "-")}`, await canvas.screenshot());
-              for (const line of variant.restore ?? []) await command(page, line);
-              await runPageCode(page, variant.restorePage);
-              if (variant.shaders) await tryShaders(page, []);
-              if (variant.settleMs) {
-                await redraw(page, 4);
-                await page.waitForTimeout(variant.settleMs);
+              await keep(`${prefix}-${scene}-${view.name}-${quality}${suffix(look)}`, await canvas.screenshot());
+              for (const variant of entry.variants ?? []) {
+                if (view.skip?.includes(variant.label)) continue;
+                await enter(variant);
+                await redraw(page, 6);
+                await keep(`${prefix}-${scene}-${view.name}-${quality}${suffix(look)}-${variant.label.replace(/\W+/g, "-")}`, await canvas.screenshot());
+                await leave(variant);
               }
             }
+            for (const film of entry.films ?? []) {
+              await command(page, "resume");
+              const name = `${prefix}-${scene}-film-${film.name}-${quality}${suffix(look)}`;
+              const { frames, drawn: shown, switches } = await recordFilm(page, film, path.join(OUT!, name));
+              numbers[name] = { frames: frames.length, drawn: shown, seconds: film.seconds, ...(switches.length ? { switches } : {}) };
+              save();
+              await command(page, "pause");
+            }
+            if (look) await leave(look);
           }
         }
         if (entry.cost?.length) {
@@ -319,28 +452,29 @@ test.describe("starter pictures", () => {
                   cpu.push(await page.evaluate(() => (globalThis as unknown as Host).__hapticPlayTest.rendering()?.cpuMs ?? 0));
                 }
                 const cpuMs = cpu.reduce((sum, value) => sum + value, 0) / cpu.length;
-                const { frameMs, fastestMs, slowestMs, issueMs, linearity, failing, draws, targets } = await replayFrames(page, { rounds: 7, targets: true });
+                const { frameMs, fastestMs, slowestMs, passesMs, issueMs, linearity, failing, draws, targets } = await replayFrames(page, { rounds: 7, targets: true });
                 const drawCalls = await page.evaluate(() => (globalThis as unknown as Host).__hapticPlayTest.rendering()?.drawCalls);
-                steps.push({ label, frameMs, fastestMs, slowestMs, issueMs, linearity, failing, draws, drawCalls, cpuMs, targets: targets.filter((target) => target.drawsMs > 0.03 || /shadow/i.test(target.target)) });
+                steps.push({ label, frameMs, fastestMs, slowestMs, passesMs, issueMs, linearity, failing, draws, drawCalls, cpuMs, targets: targets.filter((target) => target.drawsMs > 0.03 || /shadow/i.test(target.target)) });
                 numbers[`cost ${prefix}-${scene}-${view.name}-${quality}`] = steps;
                 save();
               };
               await time("baseline");
-              for (const variant of entry.variants ?? []) {
+              for (const variant of [...(entry.looks ?? []), ...(entry.variants ?? [])]) {
                 if (view.skip?.includes(variant.label)) continue;
                 for (const line of variant.commands ?? []) await command(page, line);
                 await runPageCode(page, variant.page);
-              if (variant.shaders) await tryShaders(page, variant.shaders);
+                if (variant.shaders) await tryShaders(page, variant.shaders);
                 await time(variant.label);
                 for (const line of variant.restore ?? []) await command(page, line);
                 await runPageCode(page, variant.restorePage);
-              if (variant.shaders) await tryShaders(page, []);
+                if (variant.shaders) await tryShaders(page, []);
                 await time("baseline");
               }
             }
           }
         }
-        await page.getByTestId("play-overlay-close").click();
+        await cleaned?.evaluate((style) => (style as unknown as { remove(): void }).remove());
+        await page.getByTestId("play-overlay-close").click({ timeout: 60_000 });
         await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 60_000 });
         if (entry.editorViews) for (const [name, view] of placed) {
           if (!view.position) continue;
