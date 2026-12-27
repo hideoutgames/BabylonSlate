@@ -766,20 +766,23 @@ describe("MaterialEditingProvider preview isolation", () => {
     expect(await readBlobBytes(harness.cachedTextures[0]!.bytes)).toEqual(new Uint8Array([9, 9, 9]));
   });
 
-  it("lists an error once when both the graph check and the compile report it", async () => {
+  it("lists an error once when both the graph check and the preview's build report it", async () => {
+    const id = "material:assets/Rock.material.hasset", path = "assets/Rock.material.hasset";
     harness.content!.nodes.push({ id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} });
-    harness.acquireResult = { ok: false, diagnostics: validateMaterialDocument(harness.content!) as [] };
-    let listed: string[] = [];
-    function Listed() {
-      listed = useMaterialEditing().diagnostics.map((entry) => entry.code);
-      return null;
-    }
-    mount(true, <><AttachCanvas /><RenderProbe /><DiagnosticsProbe /><Listed /></>);
-    // An invalid graph compiles only on request.
+    const found = validateMaterialDocument(harness.content!);
+    harness.acquireResult = { ok: false, diagnostics: found as [] };
+    let validation!: ReturnType<typeof useValidation>;
+    function Probe() { validation = useValidation(); return null; }
+    render(<ValidationProvider scopeKey={id}>{materialTree(true, <><AttachCanvas /><RenderProbe /><DiagnosticsProbe /><Probe /></>)}</ValidationProvider>);
+    // An invalid graph builds only on request.
     await waitFor(() => expect(screen.getByRole("button", { name: "Render" }).hasAttribute("disabled")).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Render" }));
     await waitFor(() => expect(screen.getByTestId("diagnostics").textContent).toContain("not in the Material catalog"));
-    expect(listed).toEqual(["material.unknownNode"]);
+    // Render is no compile, so nothing is listed yet; a compile lists the check's row, and the build's copy of it is no second one.
+    expect(validation.diagnosticsOf(id)).toEqual([]);
+    const rows = found.map((row) => ({ ...row, assetGuid: path, graphId: id }));
+    act(() => validation.revealDiagnostics([{ documentId: id, path, content: {}, rows }]));
+    expect(validation.diagnosticsOf(id).map((row) => row.code)).toEqual(["material.unknownNode"]);
   });
 
   it("shows a program the Engine could not link, which fails only after the compile was accepted", async () => {
