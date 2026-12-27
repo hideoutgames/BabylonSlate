@@ -485,10 +485,12 @@ describe("BehaviourTreeEditor", () => {
       follow("guard");
 
       act(() => debug.store!.receiveBtState(btState("guard", {
-        btNodeId: "task", blackboard: { hp: 3 }, stack: [{ nodeId: "sequence" }],
+        btNodeId: "task", blackboard: { hp: 3, goal: { x: 1.5, y: 0, z: -20 }, target: { guid: "a1", classId: "Hero" } }, stack: [{ nodeId: "sequence" }],
       })));
       await waitFor(() => expect(task()?.getAttribute("data-bt-state")).toBe("running"));
       expect(screen.getByTestId("bt-blackboard-watch").textContent).toContain("hp: 3");
+      // A vector shows its numbers and an object its class.
+      expect(screen.getByTestId("bt-blackboard-watch").textContent).toMatch(/goal: \{x: 1\.5\d*, y: 0\.?0*, z: -20\.?0*\}target: Hero\(a1\)/);
 
       act(() => debug.store!.receiveBtState(btState("guard", { lastResults: { task: "success" }, blackboard: { hp: 2 } })));
       await waitFor(() => expect(task()?.getAttribute("data-bt-state")).toBe("success"));

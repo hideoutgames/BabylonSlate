@@ -7,7 +7,7 @@
  */
 import { ASSET_TYPES, parseMapDefaultEntries } from "@haptic/core";
 import { engineParentOf } from "@haptic/editor-kit";
-import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
+import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 
 /** A member's type in a graph Class's terms (`GraphClassMember` / `ScriptBundleEntry.variables`). */
 export interface CodeValueType {
@@ -68,10 +68,19 @@ function only<T>(list: readonly T[] | undefined): T | undefined {
 function singleType(text: string, names: CodeTypeNames | undefined): CodeValueType | null {
   const value = VALUE_TYPES[text];
   if (value) return { typeId: value };
+  // A class of one kind (`Class<Actor>`), as signatures write it: a class reference limited to that class.
+  const limited = generic(text);
+  if (limited?.name === "Class" && limited.args.length === 1) {
+    const base = singleType(limited.args[0]!, names);
+    return { typeId: "class", ...(base?.typeId === "object" && base.typeClassId ? { typeClassId: base.typeClassId } : {}) };
+  }
   if (!/^[A-Za-z_$][\w$]*$/.test(text)) return null;
   // `Class` is a class reference (a Class or Code asset); the other asset types are references to one asset.
   if (text === "Class") return { typeId: "class" };
   if ((ASSET_TYPES as readonly string[]).includes(text)) return { typeId: "asset", typeClassId: text };
+  // An engine class by its name in Code (`Slider2DComponent`).
+  const engineClass = CODE_ENGINE_CLASSES.get(text);
+  if (engineClass) return { typeId: "object", typeClassId: engineClass };
   if (ENGINE_CODE_BASE_CLASSES.includes(text) || engineParentOf(text) !== undefined || text === "Object") return { typeId: "object", typeClassId: text };
   const code = only(names?.codeClasses.get(text));
   if (code) return { typeId: "object", typeClassId: code.classId };

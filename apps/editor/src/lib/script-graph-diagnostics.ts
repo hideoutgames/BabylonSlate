@@ -1,4 +1,4 @@
-import { isClassAssetType, type SerializedGraph } from "@haptic/core";
+import { isAnimGraphDocumentKind, isClassAssetType, type SerializedGraph } from "@haptic/core";
 import type { AssetRegistry, IndexedAsset } from "@haptic/assets";
 import type { Diagnostic } from "@haptic/scripting";
 import { sceneAssetClassId } from "@haptic/object-model";
@@ -10,6 +10,7 @@ import {
 } from "../services/graph-validation";
 import { classIdForGraphPath } from "../services/script-compiler";
 import type { OpenDocument } from "../services/document-service";
+import { animScriptRows, withoutVariableDefaults } from "./anim-graph-variables";
 import { assetLocations } from "./asset-locations";
 import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "./class-variable-value-diagnostics";
 import { mergedPrefabViewsForGraph } from "./component-graph-members";
@@ -34,6 +35,8 @@ export interface ScriptGraphCatalogs extends Pick<ValidationOptions,
   otherClassGraphs: Readonly<Record<string, SerializedGraph>>;
   subsystemClasses: NonNullable<ValidationOptions["subsystemClasses"]>;
   scriptInterfaces: NonNullable<ValidationOptions["scriptInterfaces"]>;
+  /** The Animation Graphs' Enum variables, which Get and Set Anim Graph Variable take their Value's type from. */
+  animGraphs: NonNullable<ValidationOptions["animGraphs"]>;
   sceneDocuments: readonly PaletteSceneDocument[];
   sceneLayerNames: Readonly<Record<string, string>>;
   timelineAssets: TimelineScriptAsset[];
@@ -126,7 +129,10 @@ export interface ScriptGraphCheck {
  * call it, so a row has the same identity whichever found it, and a fix clears the row a compile showed.
  */
 export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
-  const { graph, content, classId, parentClass, assetGuid, documentId, documentKind, assetRegistry, catalogs } = check;
+  const { content, classId, parentClass, assetGuid, documentId, documentKind, assetRegistry, catalogs } = check;
+  // An Animation Object's variables are the graph's, which `animGraphDocumentDiagnostics` checks once.
+  const animationObject = isAnimGraphDocumentKind(documentKind);
+  const graph = animationObject ? withoutVariableDefaults(check.graph) : check.graph;
   const { parentOf, otherClassGraphs, scriptInterfaces, typeSchemas, timelineAssets } = catalogs;
   const anchor = { assetGuid, graphId: documentId };
   const classValues = (): Diagnostic[] => {
@@ -141,38 +147,40 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
       ...switcherEntryValueDiagnostics(content.actorDefaults?.properties, name, values, anchor),
     ];
   };
-  return [
-    ...validateSerializedGraph(graph, {
-      ...anchor,
-      hierarchy: catalogs.hierarchy,
+  const scriptRows = validateSerializedGraph(graph, {
+    ...anchor,
+    hierarchy: catalogs.hierarchy,
+    classId,
+    members: check.members,
+    animationGraph: animationObject,
+    knownClassIds: check.knownClassIds,
+    implementedInterfaces: collectImplementedInterfaceContexts({
+      graph: content ?? undefined,
       classId,
-      members: check.members,
-      knownClassIds: check.knownClassIds,
-      implementedInterfaces: collectImplementedInterfaceContexts({
-        graph: content ?? undefined,
-        classId,
-        parentOf,
-        parentGraphs: otherClassGraphs,
-        scriptInterfaces,
-      }),
-      parentFunctionSignatures: collectParentFunctionSignatures({ classId, parentOf, parentGraphs: otherClassGraphs }),
-      scriptInterfaces,
-      enums: typeSchemas.enums,
-      inputAssets: catalogs.inputAssets,
-      dataAssets: catalogs.dataAssets,
-      structs: typeSchemas.structs,
-      dataDefinitions: typeSchemas.dataDefinitions,
-      materialDomains: catalogs.materialDomains,
       parentOf,
-      otherClassGraphs,
-      subsystemClasses: catalogs.subsystemClasses,
-      globalEvents: catalogs.globalEvents,
-      saveGameDefinition: catalogs.saveGameDefinition,
-      transformScriptBody: check.transformScriptBody,
-      colorPalettes: check.colorPalettes,
-      assetLocations: assetRegistry ? assetLocations(assetRegistry) : undefined,
-      classNames: check.classNames,
+      parentGraphs: otherClassGraphs,
+      scriptInterfaces,
     }),
+    parentFunctionSignatures: collectParentFunctionSignatures({ classId, parentOf, parentGraphs: otherClassGraphs }),
+    scriptInterfaces,
+    enums: typeSchemas.enums,
+    inputAssets: catalogs.inputAssets,
+    dataAssets: catalogs.dataAssets,
+    structs: typeSchemas.structs,
+    dataDefinitions: typeSchemas.dataDefinitions,
+    materialDomains: catalogs.materialDomains,
+    parentOf,
+    otherClassGraphs,
+    subsystemClasses: catalogs.subsystemClasses,
+    globalEvents: catalogs.globalEvents,
+    saveGameDefinition: catalogs.saveGameDefinition,
+    transformScriptBody: check.transformScriptBody,
+    colorPalettes: check.colorPalettes,
+    assetLocations: assetRegistry ? assetLocations(assetRegistry) : undefined,
+    classNames: check.classNames,
+  });
+  return [
+    ...(animationObject ? animScriptRows(scriptRows) : scriptRows),
     ...(check.ownedActors
       ? ownedGetDiagnostics(graph, check.ownedActors, anchor, documentKind === "scene" ? "Scene" : "Scene Layer", check.ownedTimelineClips)
       : []),

@@ -50,6 +50,8 @@ function withoutDefaults<F extends { defaultValue?: unknown }>(fields: readonly 
 export class RuntimeDataCatalog implements RuntimeDataApi {
   private readonly trees = new Map<string, RuntimeTree>();
   private schemas: TypeSchemas = { enums: {}, structs: {} };
+  /** Enum member names by guid, as `enumMembers` was asked for them. */
+  private readonly enumNames = new Map<string, readonly string[]>();
   /** Project Enums and Structures with their member and field ids, which saved games store values by. */
   private savedIds: Pick<TypeSchemas, "enums" | "structs"> = { enums: {}, structs: {} };
 
@@ -57,6 +59,7 @@ export class RuntimeDataCatalog implements RuntimeDataApi {
 
   replace(catalog: readonly DataAssetCatalogEntry[]): void {
     this.trees.clear();
+    this.enumNames.clear();
     const schemas = dataTypeSchemas(catalog, { runtime: true });
     this.schemas = schemas;
     const ids = dataTypeSchemas(catalog);
@@ -116,6 +119,13 @@ export class RuntimeDataCatalog implements RuntimeDataApi {
       }
       this.trees.set(asset.guid, { entries, paths, roots: pathsFor(null) });
     }
+  }
+
+  /** An Enum's member names, a project Enum's or an engine one's; undefined for an Enum the game does not know. */
+  enumMembers(guid: string): readonly string[] | undefined {
+    let names = this.enumNames.get(guid);
+    if (!names && Object.hasOwn(this.schemas.enums, guid)) this.enumNames.set(guid, names = this.schemas.enums[guid]!.members.map((member) => member.name));
+    return names;
   }
 
   /** The schemas a saved game translates its values with: members and fields with their ids, and the game's own. */

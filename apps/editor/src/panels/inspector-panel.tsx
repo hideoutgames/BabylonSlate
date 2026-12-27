@@ -80,6 +80,8 @@ import { classIdForGraphPath } from "../services/script-compiler";
 import { spawnsOrCreates } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { useAnimGraphCatalog } from "../lib/use-anim-graph-catalog";
+import { animVariableLookup, stampAnimVariableNodes } from "../services/anim-variable-nodes";
 import { useGlobalEventCatalog } from "../lib/use-global-event-catalog";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { reparentLostUses } from "../lib/reparent-impact";
@@ -235,6 +237,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const { classLabel } = useTimelinePropertyContext();
   const interfaceDocuments = useOpenDocumentsOfKinds(INTERFACE_KINDS);
   const globalEvents = useGlobalEventCatalog();
+  const animGraphs = useAnimGraphCatalog();
   const graphHost = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath);
   const graphClassId = graphHost.classId;
   const parsedAnim = useMemo(
@@ -289,7 +292,11 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   );
   const persistGraph = (next: SerializedGraph) => {
     if (!doc) return;
-    const commit = commitGraphAtLocation(doc.ref.kind, doc.content, graphLocation, graph, next);
+    // A member chosen on an Anim Graph Variable node is stored with its Enum.
+    const typed = graphLocation.graph === "logic" ? stampAnimVariableNodes(next, animVariableLookup({
+      animGraphs, classId: graphClassId, components: next.components, otherClassGraphs: classGraphs, parentOf,
+    })) : next;
+    const commit = commitGraphAtLocation(doc.ref.kind, doc.content, graphLocation, graph, typed);
     if (commit) applyLogicGraphCommit(documentActions, documentId, commit);
   };
   // Rename Event opens the event node's inline header rename in the Event Graph.
@@ -362,9 +369,11 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
       functionId: activeFunctionId ?? undefined,
       scriptInterfaces,
       globalEvents,
+      animGraphs,
     });
   }, [
     activeFunctionId,
+    animGraphs,
     assetRegistry,
     classGraphs,
     globalEvents,

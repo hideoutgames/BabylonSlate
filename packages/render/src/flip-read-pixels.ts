@@ -32,6 +32,24 @@ export function flipReadPixelsRgba(
 }
 
 /**
+ * The image file's pixels of a frame drawn over a transparent clear. Blending left its colour already multiplied by its
+ * alpha, and an image file holds plain colour: written as read, a glass would be multiplied twice and show too dark. Light
+ * that covers nothing (an additive glow, a highlight on glass) raises the alpha to its brightest channel, or no plain
+ * colour could show it.
+ */
+export function transparentImageRgba(buffer: ArrayBuffer | ArrayBufferView, width: number, height: number): Uint8Array {
+  const image = flipReadPixelsRgba(buffer, width, height);
+  for (let at = 0; at < image.length; at += 4) {
+    if (image[at + 3] === 255) continue;
+    const alpha = Math.max(image[at]!, image[at + 1]!, image[at + 2]!, image[at + 3]!);
+    if (alpha === 0) continue;
+    for (let channel = at; channel < at + 3; channel++) image[channel] = image[channel]! * 255 / alpha;
+    image[at + 3] = alpha;
+  }
+  return new Uint8Array(image.buffer);
+}
+
+/**
  * The RGBA8 pixels of a `target` just drawn, bottom row first, read behind a fence (`readPixelsBehindFence`); other
  * Engines than WebGL2 read synchronously. The target may be drawn again or disposed at once. `out` (at least the frame's
  * bytes) receives the pixels, which are the start of it; without one they are a new array. Null when the context was lost

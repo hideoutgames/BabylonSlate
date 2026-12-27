@@ -58,7 +58,7 @@ Collider shapes are **box**, **sphere**, **capsule** and **cylinder** in 3D, and
 
 These sources create a static body on their own, so they need no Rigid Body:
 
-- A **Mesh** with **Collision** set to **Use Simple Collision** (the Model's simple shapes) or **Use Complex Collision** (its visible triangles, in the rest pose). 3D only. New Mesh components, including shapes from **Place Actors**, start at **No Collision**; a placed Model whose file has [collision meshes](../assets/model.md#collision-meshes) starts at **Use Simple Collision**.
+- A **Mesh** with **Collision** set to **Use Simple Collision** (the Model's simple shapes) or **Use Complex Collision** (its visible triangles, in the rest pose). 3D only. A shape (**Box**, **Sphere**, **Cylinder**, **Plane** or **Ground**) from **Place Actors** starts at **Use Simple Collision** in a Scene with a 3D physics world, and so does a placed Model whose file has [collision meshes](../assets/model.md#collision-meshes). Other new Mesh components, such as one from **Add Component**, start at **No Collision**.
 - A **Blocking Volume** from **Place Actors > Gameplay > Blocking Volume**: an invisible box the size of the actor's scale.
 - A Tilemap with collision layers, enabled Landscape collisions and a Dynamic Runtime Mesh with **Enable Collision**.
 
@@ -67,7 +67,7 @@ A Collider on the same actor adds its shape to that static body, so it can be a 
 A Mesh set to **Use Simple Collision** builds a body only when its Model has simple collision shapes. They come from the [collision meshes](../assets/model.md#collision-meshes) in the Model's file, or from its hull. A Model imported with a skeleton and no collision meshes starts with none: add shapes in the Model's **Colliders**, or use **Use Complex Collision**. Mesh collision is 3D only.
 
 ::: tip
-A Ground shape placed from **Place Actors** does not stop anything until you give it collision. Set its Mesh **Collision** to **Use Simple Collision**.
+A shape that is only for show, or one that others should pass through, needs no body: set its Mesh **Collision** to **No Collision**.
 :::
 
 ## Check your setup

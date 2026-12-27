@@ -97,6 +97,7 @@ import { PostProcess } from "@babylonjs/core/PostProcesses/postProcess";
 import { ThinBloomEffect } from "@babylonjs/core/PostProcesses/thinBloomEffect";
 import { BoundingBoxRenderer } from "@babylonjs/core/Rendering/boundingBoxRenderer";
 import { BoundingSphere } from "@babylonjs/core/Culling/boundingSphere";
+import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
@@ -169,6 +170,7 @@ const OWNERS = {
   ImageProcessingConfiguration: { cls: ImageProcessingConfiguration },
   InstancedMesh: { cls: InstancedMesh, make: ({ box }) => box.createInstance("contract instance") },
   InternalTexture: { cls: InternalTexture, make: ({ engine }) => new InternalTexture(engine, InternalTextureSource.Unknown) },
+  KhronosTextureContainer2: { cls: KhronosTextureContainer2 },
   Light: { cls: Light, make: ({ light }) => light },
   Material: { cls: Material, make: ({ scene }) => new StandardMaterial("contract standard", scene) },
   MaterialDefines: { cls: MaterialDefines, make: () => new MaterialDefines() },
@@ -419,6 +421,7 @@ const INVENTORY: Record<string, Row[]> = {
     method("Geometry", "_disposeVertexArrayObjects"), method("Geometry", "updateVerticesData"), method("Geometry", "updateVerticesDataDirectly"),
     field("Geometry", "_vertexBuffers", "object"), field("Geometry", "_indexBuffer", "object"),
   ],
+  "ktx2-image.ts": [method("KhronosTextureContainer2", "_decodeAsync", 2)],
   "landscape-mesh.ts": [field("SubMesh", "_id", "number")],
   "lattice-deformer-binding.ts": [field("AbstractMesh", "_masterMesh", "null")],
   "lattice-deformer-block.ts": [method("NodeMaterialBlock", "_deserialize", 4)],
@@ -630,7 +633,10 @@ const INVENTORY: Record<string, Row[]> = {
     field("Engine", "_boundTexturesCache", "object"), field("Engine", "_currentTextureChannel", "number"), referenced("Engine", "_currentEffect"), referenced("Engine", "_currentProgram"),
     referenced("Effect", "_samplerList"), referenced("Effect", "_samplers"), referenced("Effect", "_pipelineContext"), referenced("InternalTexture", "_hardwareTexture"),
   ],
-  "resource-cache.ts": [field("InternalTexture", "_references", "number"), field("InternalTexture", "_source", "number")],
+  "resource-cache.ts": [
+    field("InternalTexture", "_references", "number"), field("InternalTexture", "_source", "number"),
+    patched("KhronosTextureContainer2", "_uploadAsync", "a texture disposed while its KTX2 decoded is not uploaded", ["_hardwareTexture"]),
+  ],
   "sample-discard.ts": [
     referenced("WebGLRenderTargetWrapper", "_MSAAFramebuffer"), referenced("RenderTargetWrapper", "_generateStencilBuffer"), referenced("Engine", "_gl"),
     field("Engine", "_currentRenderTarget", "null"),

@@ -475,4 +475,29 @@ describe("actor nodes", () => {
       expect(compiled.source, typeId).toContain(needle);
     }
   });
+
+  it("warns when Attach to Bone has no Bone Name typed or wired", () => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "object",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "blank", "actor.attachToBone", { "default:boneName": " " }),
+        node(registry, "typed", "actor.attachToBone", { "default:boneName": "hand" }),
+        node(registry, "wired", "actor.attachToBone"),
+        node(registry, "name", "string.concat"),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "blank", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "blank", sourcePinId: "execOut", targetNodeId: "typed", targetPinId: "execIn" },
+        { id: "e3", sourceNodeId: "typed", sourcePinId: "execOut", targetNodeId: "wired", targetPinId: "execIn" },
+        { id: "e4", sourceNodeId: "name", sourcePinId: "out", targetNodeId: "wired", targetPinId: "boneName" },
+      ],
+    };
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry })
+      .filter((entry) => entry.code === "actor.bone_name")
+      .map((entry) => [entry.severity, entry.nodeId, entry.pinId]))
+      .toEqual([["warning", "blank", "boneName"]]);
+  });
 });

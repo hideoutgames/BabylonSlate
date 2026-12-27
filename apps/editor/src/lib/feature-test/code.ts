@@ -58,6 +58,20 @@ export const FEATURE_TEST_CODE_CLASSES = {
   knock: "FT_CodeKnock",
   /** Class extending `FT_CodeKnock`: overrides its Code method Knock, calling the Code version with Call Parent first. */
   knocker: "FT_CodeKnocker",
+  /**
+   * Code asset, Scene Layer Actor: shows its Slider's value in its 2D Text when the value changes, both components of
+   * `FT_CodeDialPanel`, which extends it.
+   */
+  dial: "FT_CodeDial",
+  /** Class extending `FT_CodeDial` with a 2D Slider named Level and a 2D Text named Reading. */
+  dialPanel: "FT_CodeDialPanel",
+  /**
+   * Code asset, Actor: uses its child Class's components by name and class (Movement, Text 3D, Layer Component), and the
+   * Slider and 2D Text of the Scene Layer actor its Layer Component shows, asserting what each did.
+   */
+  parts: "FT_CodeParts",
+  /** Class extending `FT_CodeParts` with a box, a Movement, a Text 3D named Caption and a Layer Component named Screen. */
+  partsRig: "FT_CodePartsRig",
 } as const;
 
 /** `FT_CodeHost`'s Event Dispatcher, which `FT_CodeAlarm` binds from Code and `ft_code` calls. */
@@ -146,8 +160,7 @@ export default class FT_CodeSpin extends ActorComponent {
     super.beginPlay();
     this.log("FT_CodeSpin turns", this.owner?.getVariable("name"), "at", this.speed);
     // Set Text on the owner's label runs its Text Changed, which textChanged below hears.
-    const label = this.ctx.getComponent(this.owner, "Text3DComponent");
-    if (label) this.ctx.callComponentFunction(label, "setText", { text: \`\${this.speed} degrees per second\` });
+    Engine.Component.getComponent(this.owner, Text3DComponent)?.setText(\`\${this.speed} degrees per second\`);
   }
 
   /** A component event: runs for the owner's components that change their text, the sending one last. */
@@ -267,6 +280,77 @@ export default class FT_CodeKnock extends Actor {
   }
 }
 `;
+
+const DIAL_SOURCE = `/** A Code asset using the components a graph Class extending it adds, as members of this. */
+export default class FT_CodeDial extends SceneLayerActor {
+  declare readonly level: Slider2DComponent;
+  declare readonly reading: Text2DComponent;
+
+  /** A component event: the Slider's value changed, by a drag or from code. */
+  override uiValueChanged(value: number, component: ActorComponent) {
+    super.uiValueChanged(value, component);
+    if (component === this.level) this.reading.text = "Level " + Math.round(value * 100);
+  }
+}
+`;
+
+const PARTS_SOURCE = `/** A Code asset using engine components: their variables and functions, by the names their nodes have. */
+export default class FT_CodeParts extends Actor {
+  declare readonly movement: MovementComponent;
+  declare readonly caption: Text3DComponent;
+  declare readonly screen: LayerComponent;
+
+  override async beginPlay() {
+    super.beginPlay();
+    // A component by its class and by its name in the child Class: the same one.
+    Engine.Debug.assertEqual(this.getComponent(MovementComponent), this.movement, "FT_CodeParts finds its Movement by class and by name");
+    // Variables: Set and Get. Without gravity, input up lifts it.
+    this.movement.maxSpeed = 200;
+    this.movement.setMovementInput({ x: 0, y: 1, z: 0 });
+    await Engine.Timers.delay(0.25);
+    Engine.Debug.assert(this.movement.speed > 0 && this.movement.velocity.y > 0, "FT_CodeParts rises");
+    this.movement.stopImmediately();
+    Engine.Debug.assertEqual(this.movement.speed, 0, "FT_CodeParts stops");
+    this.caption.setText("Speed " + this.movement.maxSpeed);
+    // Another object's components: the Slider and 2D Text of the Scene Layer actor the Screen shows.
+    const panel = Engine.Casting.castToObject(this.screen.getLayerActor(), FT_CodeDialPanel);
+    // A control takes a value once its layer has loaded, for at most ten seconds here; until then Set Value gives false.
+    let isSet = panel.level.setValue(0.75);
+    for (let wait = 0; !isSet && wait < 100; wait++) {
+      await Engine.Timers.delay(0.1);
+      isSet = panel.level.setValue(0.75);
+    }
+    Engine.Debug.assert(isSet, "FT_CodeParts sets the Slider");
+    await Engine.Timers.delay(0.1);
+    Engine.Debug.assertEqual(panel.reading.text, "Level 75", "FT_CodeDial shows the Slider's value");
+    this.log("FT_CodeParts says", this.caption.text, "and", panel.reading.text);
+  }
+}
+`;
+
+/** `FT_CodeDialPanel`: `FT_CodeDial` with the components its code uses. */
+export function featureTestCodeDialPanelGraph(): SerializedGraph {
+  return {
+    ...classGraph({ nodes: [], edges: [] }),
+    components: [
+      comp("ft-code-dial-level", "2DSliderComponent", { min: 0, max: 1, step: 0, value: 0.25, width: 160, height: 24 }, tfm([0, -20, 0]), { name: "Level" }),
+      comp("ft-code-dial-reading", "2DTextComponent", { text: "Level 25", size: 24 }, tfm([0, 20, 0]), { name: "Reading" }),
+    ],
+  };
+}
+
+/** `FT_CodePartsRig`: `FT_CodeParts` with the components its code uses, its Screen showing Class `dialPanelClassId`. */
+export function featureTestCodePartsRigGraph(dialPanelClassId: string): SerializedGraph {
+  return {
+    ...classGraph({ nodes: [], edges: [] }),
+    components: [
+      meshComp("ft-code-parts-box", "box"),
+      comp("ft-code-parts-movement", "MovementComponent", { gravityScale: 0 }),
+      comp("ft-code-parts-caption", "Text3DComponent", { text: "", size: m(0.3), alignment: "center" }, tfm([0, 1, 0]), { name: "Caption" }),
+      comp("ft-code-parts-screen", "LayerComponent", { layerActorClassId: dialPanelClassId, space: "world", drawSize: [200, 100], pixelsPerUnit: 1 }, tfm([0, 2, 0]), { name: "Screen" }),
+    ],
+  };
+}
 
 /** `FT_CodeKnock`'s Knock as its header lists it: the Code method's member id and pins. */
 const KNOCK_PINS: GraphClassMemberPin[] = [
@@ -415,6 +499,8 @@ export const FEATURE_TEST_CODE_SOURCES = {
   [FEATURE_TEST_CODE_CLASSES.alarm]: ALARM_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.library]: LIBRARY_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.knock]: KNOCK_SOURCE,
+  [FEATURE_TEST_CODE_CLASSES.dial]: DIAL_SOURCE,
+  [FEATURE_TEST_CODE_CLASSES.parts]: PARTS_SOURCE,
 } as const;
 
 /**
@@ -458,7 +544,8 @@ export function featureTestCodeHopTree(): BehaviourTreeDocument {
  * `ft_code`'s graph: spawns the Spinner, the Host and the Hopper in the Scripting zone (Preload Class on, so the three
  * Classes load with the command's Class and spawn in the same frame), then Calls the Spinner's async Boost, which it
  * waits for, then spawns the Described and the Wave and Calls Interface Describe (`describableGuid`) on the Described,
- * whose Label it reports, and last spawns `FT_CodeKnocker`, whose graph override of its Code parent's Knock the Code runs.
+ * whose Label it reports, and last spawns `FT_CodeKnocker`, whose graph override of its Code parent's Knock the Code runs,
+ * and `FT_CodePartsRig`, whose Code parent uses its components.
  */
 export function featureTestCodeCommandGraph(describableGuid: string): SerializedGraph {
   const spinnerAt = zonePoint("scripting", [-6, 1, -4]);
@@ -469,6 +556,7 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
   const alarmAt = zonePoint("scripting", [4, 1, -4]);
   const reachAt = zonePoint("scripting", [6, 1, -4]);
   const knockerAt = zonePoint("scripting", [8, 1, -4]);
+  const partsAt = zonePoint("scripting", [10, 1, -4]);
   const transform = (position: readonly number[]) => ({
     position: { x: position[0], y: position[1], z: position[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 },
   });
@@ -510,17 +598,19 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
       }),
       // A graph Class overriding its Code parent's method: the Code's own this.knock runs the override.
       gNode("knocker", "actor.spawn", 3360, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.knocker, "default:transform": transform(knockerAt) }),
+      // A graph Class whose Code parent uses its components by name.
+      gNode("parts", "actor.spawn", 3600, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.partsRig, "default:transform": transform(partsAt) }),
       gNode("history", "variables.get", 2880, 240, { variableName: "History", variableId: "code:history", typeId: "float", container: "array", classId: FEATURE_TEST_CODE_CLASSES.reach, implicitSelf: false }),
       gNode("history-length", "array.length", 3120, 240),
       gNode("report-text", "string.format", 3120, 400, {
         "default:format": "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner; rang FT_CodeAlarm; FT_CodeDescribed is {label}; FT_CodeReach remembers {remembered}",
       }),
-      gNode("report", "debug.reportCommand", 3600, 0, { "default:success": true }),
+      gNode("report", "debug.reportCommand", 3840, 0, { "default:success": true }),
     ],
     edges: [
       gExec("run", "spinner"), gExec("spinner", "host"), gExec("host", "hopper"), gExec("hopper", "boost"), gExec("boost", "described"),
       gExec("described", "wave"), gExec("wave", "alarm"), gExec("alarm", "rang"), gExec("rang", "pinged"), gExec("pinged", "describe"),
-      gExec("describe", "reach"), gExec("reach", "remember"), gExec("remember", "knocker"), gExec("knocker", "report"),
+      gExec("describe", "reach"), gExec("reach", "remember"), gExec("remember", "knocker"), gExec("knocker", "parts"), gExec("parts", "report"),
       gWire("reach", "out", "remember", "target"),
       gWire("reach", "out", "history", "target"),
       gWire("history", "value", "history-length", "array"),
@@ -542,7 +632,8 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
  * `FT_ScriptDescribable`, one calling the graph Function Library `FT_ScriptMathLib` and one with an Event Dispatcher
  * that also binds the Host's, the `ft_code` command that spawns them in the Scripting zone, waits for the Spinner's async
  * Boost, calls both dispatchers and Calls Interface Describe on the Code one, a graph Class overriding a Code
- * class's method (`FT_CodeKnocker` of `FT_CodeKnock`), and the Code Debug Command `ft_code_echo`. Code runs only in a
+ * class's method (`FT_CodeKnocker` of `FT_CodeKnock`), one with components its Code parent uses (`FT_CodePartsRig` of
+ * `FT_CodeParts`, showing `FT_CodeDialPanel` of `FT_CodeDial`), and the Code Debug Command `ft_code_echo`. Code runs only in a
  * trusted project (the starter is), and the headless scene gate makes no Workspace Trust decision,
  * so nothing a gated scene loads holds Code: the command Class loads only when the command runs
  * (feature-test.md Known gaps).
@@ -586,6 +677,12 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
   await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.knock}.code.hasset`,
     { ...createDefaultCodeAsset(KNOCK_SOURCE) }, { parentClass: "Actor" });
   await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.knocker, parentClass: FEATURE_TEST_CODE_CLASSES.knock, graph: featureTestCodeKnockerGraph() });
+  await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.dial}.code.hasset`,
+    { ...createDefaultCodeAsset(DIAL_SOURCE) }, { parentClass: "SceneLayerActor" });
+  const dialPanel = await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.dialPanel, parentClass: FEATURE_TEST_CODE_CLASSES.dial, graph: featureTestCodeDialPanelGraph() });
+  await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.parts}.code.hasset`,
+    { ...createDefaultCodeAsset(PARTS_SOURCE) }, { parentClass: "Actor" });
+  await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.partsRig, parentClass: FEATURE_TEST_CODE_CLASSES.parts, graph: featureTestCodePartsRigGraph(dialPanel.classId) });
   const scored = projectAsset("GlobalEvent", "FT_ScriptScored");
   await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.reach}.code.hasset`,
     { ...createDefaultCodeAsset(featureTestCodeReachSource(scored)) }, { parentClass: "Actor" });

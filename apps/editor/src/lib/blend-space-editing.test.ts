@@ -44,7 +44,7 @@ describe("Blend Space samples", () => {
   });
 
   it("keeps y at 0 on one axis", () => {
-    expect(addBlendSpaceSample(createDefaultBlendSpacePayload("rig"), "walk", { x: 4.2, y: 50 }).samples[0]).toMatchObject({ x: 4, y: 0 });
+    expect(addBlendSpaceSample(createDefaultBlendSpacePayload("rig"), "walk", { x: 420, y: 50 }).samples[0]).toMatchObject({ x: 400, y: 0 });
   });
 
   it("moves a sample snapped to the grid, and returns the same payload when the snap does not change it", () => {
@@ -63,21 +63,21 @@ describe("Blend Space samples", () => {
 
 describe("Blend Space axes", () => {
   it("adds a Direction axis with samples at its centre, and drops it back to one axis keeping X", () => {
-    const one = addBlendSpaceSample(createDefaultBlendSpacePayload("rig"), "walk", { x: 2, y: 0 });
+    const one = addBlendSpaceSample(createDefaultBlendSpacePayload("rig"), "walk", { x: 200, y: 0 });
     const two = setBlendSpaceAxisCount(one, 2);
     expect(two.axes[1]).toMatchObject({ name: "Direction", min: -180, max: 180, wrap: true });
     // The one-axis Grid draws samples on the middle line; they stay there, at 0°.
-    expect(two.samples[0]).toMatchObject({ x: 2, y: 0 });
+    expect(two.samples[0]).toMatchObject({ x: 200, y: 0 });
     const back = setBlendSpaceAxisCount(two, 1);
     expect(back.axes).toHaveLength(1);
-    expect(back.samples[0]).toMatchObject({ x: 2, y: 0 });
+    expect(back.samples[0]).toMatchObject({ x: 200, y: 0 });
     expect(setBlendSpaceAxisCount(back, 1)).toBe(back);
   });
 
   it("gives a Sprite Blend Space, whose one axis is Direction, a Speed axis as its second", () => {
     const two = setBlendSpaceAxisCount(createDefaultSpriteBlendSpacePayload(), 2);
     expect(two.axes.map((axis) => axis.name)).toEqual(["Direction", "Speed"]);
-    expect(two.axes[1]).toMatchObject({ min: 0, max: 6, wrap: false });
+    expect(two.axes[1]).toMatchObject({ min: 0, max: 500, wrap: false });
   });
 
   it("changes an axis but refuses an empty or reversed range", () => {

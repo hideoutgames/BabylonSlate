@@ -1,10 +1,12 @@
 import { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Ray } from "@babylonjs/core/Culling/ray";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestEngine } from "./test-support/test-engine";
 import {
+  createColliderPickMesh,
   createColliderVisualMesh,
   isColliderVisualMesh,
 } from "./collider-visual";
@@ -113,5 +115,25 @@ describe("collider visual", () => {
     });
     expect(isColliderVisualMesh(mesh)).toBe(true);
     expect(dashCenters(mesh).length).toBeGreaterThan(8);
+  });
+
+  it.each([
+    // Off every dash: the middle of a face, and between the rings of a round shape.
+    { shape: { kind: "box", halfExtents: { x: 50, y: 20, z: 30 } } as const, at: [10, 5], near: -30, beside: [51, 0] },
+    { shape: { kind: "sphere", radius: 50 } as const, at: [20, 20], near: -Math.sqrt(1700), beside: [40, 40] },
+    { shape: { kind: "capsule", radius: 50, halfHeight: 100 } as const, at: [20, 60], near: -Math.sqrt(2100), beside: [40, 145] },
+    { shape: { kind: "cylinder", radius: 50, height: 100 } as const, at: [20, 20], near: -Math.sqrt(2100), beside: [0, 51] },
+    { shape: { kind: "convex", points: [{ x: -50, y: 0, z: 0 }, { x: 50, y: 0, z: 0 }, { x: 0, y: 50, z: 0 }, { x: 0, y: 0, z: 50 }] } as const, at: [0, 20], near: 0, beside: [40, 40] },
+    { shape: { kind: "mesh", positions: new Float32Array([-50, 0, 5, 50, 0, 5, 0, 50, 5]), indices: new Uint32Array([0, 1, 2]) } as const, at: [0, 20], near: 5, beside: [40, 40] },
+  ])("picks a $shape.kind anywhere on its shape, without drawing or offering it to other picks", ({ shape, at, near, beside }) => {
+    const { scene } = createHandle();
+    const solid = createColliderPickMesh(scene, "solid", shape)!;
+    expect(solid.isVisible).toBe(false);
+    const ray = ([x, y]: readonly number[]) => new Ray(new Vector3(x!, y!, -500), new Vector3(0, 0, 1), 1000);
+    const hit = scene.pickWithRay(ray(at), (mesh) => mesh === solid)!;
+    expect(hit.hit).toBe(true);
+    expect(Math.abs(hit.pickedPoint!.z - near)).toBeLessThan(1.5);
+    expect(scene.pickWithRay(ray(beside), (mesh) => mesh === solid)!.hit).toBe(false);
+    expect(scene.pickWithRay(ray(at))!.hit).toBe(false);
   });
 });

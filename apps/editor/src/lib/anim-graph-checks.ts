@@ -13,10 +13,11 @@ import {
 import type { IndexedAsset } from "@haptic/assets";
 import type { SerializedGraph } from "@haptic/core";
 import type { Diagnostic } from "@haptic/scripting";
-import { defaultNodeRegistry, hydrateSerializedGraphForEditor, validateSerializedGraph } from "../services/graph-validation";
+import { validateSerializedGraph } from "../services/graph-validation";
 import type { HydrateGraphOptions } from "../services/graph-node-refresh";
 import { animClipCatalogFromAssets } from "./anim-clip-catalog";
 import { animGraphDiagnosticsId, animRuleGraphDiagnosticsId, animStateGraphDiagnosticsId } from "./anim-graph-diagnostics";
+import { animScriptRows, withoutVariableDefaults } from "./anim-graph-variables";
 import type { typeSchemasFromGraphAssets } from "./logic-graph-document";
 
 /** Asset types a state clip, its label or its skeleton check (an Animation's Model) can name. */
@@ -70,13 +71,15 @@ export interface AnimGraphCheckContext {
 export function animGraphDocumentDiagnostics(doc: AnimGraphDocument, context: AnimGraphCheckContext): Diagnostic[] {
   const { documentId, schemas, dataAssets } = context;
   const members = animGraphMembersFromVariables(doc.variables);
-  const validateGraph = (graph: SerializedGraph, graphId: string) => validateSerializedGraph(
-    hydrateSerializedGraphForEditor({ ...graph, members }, defaultNodeRegistry(), { ...schemas, dataAssets }),
-    { ...schemas, dataAssets, assetGuid: documentId, graphId, members: validationMembers(members) },
-  );
+  // As stored: hydration drops a wire whose ends no longer fit (two different Enums) from the canvas, but the game
+  // still compiles it. The variables themselves are `validateAnimGraph`'s to check, once.
+  const validateGraph = (graph: SerializedGraph, graphId: string) => animScriptRows(validateSerializedGraph(
+    withoutVariableDefaults({ ...graph, members }),
+    { ...schemas, dataAssets, assetGuid: documentId, graphId, members: validationMembers(members), animationGraph: true },
+  ));
   const { states, transitions } = doc.stateMachine;
   return [
-    ...validateAnimGraph(doc, context.catalog, { dimension: context.dimension }).map((row): Diagnostic => ({
+    ...validateAnimGraph(doc, context.catalog, { dimension: context.dimension, enums: schemas.enums }).map((row): Diagnostic => ({
       severity: row.severity,
       code: row.code,
       message: row.message,

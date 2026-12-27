@@ -338,6 +338,16 @@ describe("ModelColliders", () => {
     expect(x.value).toBe("20");
   });
 
+  it("turns Show Collision on for a collider just added, so it is seen where the gizmo is", () => {
+    render(<ColliderHarness sourceBytes={encodeTriangleGlb()} />);
+    const shown = () => screen.getByTestId("model-show-collision").getAttribute("aria-pressed");
+    expect(shown()).toBe("false");
+    fireEvent.click(screen.getByTestId("model-add-collider"));
+    expect(shown()).toBe("false");
+    fireEvent.click(screen.getByTestId("model-add-collider-box"));
+    expect(shown()).toBe("true");
+  });
+
   it("shows Move Rotate Scale tools after a collider is selected", () => {
     render(<ColliderHarness sourceBytes={encodeTriangleGlb()} />);
     fireEvent.click(screen.getByTestId("model-add-collider"));

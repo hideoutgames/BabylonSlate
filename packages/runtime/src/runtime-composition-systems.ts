@@ -115,6 +115,7 @@ export function createAnimGraphs(rt: RuntimeComposition): AnimGraphRuntime {
       rt.particleEffects.spawn({ systemGuid: assetGuid, attachTo: actor, ...(bone ? { bone } : {}), autoDestroy: true }, actor);
     },
     applyRootMotion: (actor, motion, dtSeconds) => applyAnimRootMotion(rt, actor, motion, dtSeconds),
+    enumMembers: (guid) => rt.dataCatalog.enumMembers(guid),
     warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
   });
 }

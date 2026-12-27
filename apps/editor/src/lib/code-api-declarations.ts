@@ -6,6 +6,7 @@
  * drifts; nothing reads it at runtime.
  */
 import { INPUT_KEYS } from "@haptic/core";
+import { CODE_ENGINE_CLASSES, codeReferenceBasesOf } from "@haptic/object-model";
 import { nodeApiParamsWithout, pinFieldName, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
 import { CODE_API_CLASS_MEMBER_GENERICS } from "./code-api-class-generics";
 
@@ -29,8 +30,11 @@ const PRIMITIVES: Readonly<Record<string, string>> = {
   T: "T",
 };
 
-/** Translates a signature type (`Asset<Texture>[]`, `Map<String, Float>`, `{ hit: Bool }`) to TypeScript. */
-function translate(type: string, assetTypes: ReadonlySet<string>): string {
+/**
+ * Translates a signature type (`Asset<Texture>[]`, `Map<String, Float>`, `{ hit: Bool }`) to TypeScript. What code
+ * passes (`passed`) for a class is a class pin's value or a class by its name; what it gets is the pin's value.
+ */
+function translate(type: string, assetTypes: ReadonlySet<string>, passed = false): string {
   let at = 0;
   const peek = () => type.slice(at).trimStart();
   const skip = () => { while (type[at] === " ") at++; };
@@ -97,7 +101,7 @@ function translate(type: string, assetTypes: ReadonlySet<string>): string {
       expect("<");
       const of = word();
       expect(">");
-      return name === "Class" ? "Class" : types(of);
+      return name === "Class" ? passed ? "HapticClassValue" : "Class" : types(of);
     }
     if (peek().startsWith("<")) {
       expect("<");
@@ -123,7 +127,7 @@ function translate(type: string, assetTypes: ReadonlySet<string>): string {
 /** The parameters as declared: `?` where a call can leave one out, `| undefined` where it passes `undefined` for the default. */
 function parameterDeclarations(params: NodeApiFunction["params"], assetTypes: ReadonlySet<string>): string[] {
   return params.map((param) => {
-    const type = translate(param.type, assetTypes);
+    const type = translate(param.type, assetTypes, true);
     if (param.optional) return `${param.name}?: ${type}`;
     return param.undefinedForDefault ? `${param.name}: ${type} | undefined` : `${param.name}: ${type}`;
   });
@@ -233,8 +237,11 @@ export function engineApiDeclarations(
     "interface HapticPaletteColor { paletteId: string; swatchId: string }",
     "/** What Engine.Assets.loadAsset gives for an asset of one type, as asset and class pins take it. */",
     "interface HapticAssetOf<Type extends string> { readonly __hapticAsset: Type }",
-    ...[...types].sort().map((type) => `type ${type} = string & HapticAssetOf<${JSON.stringify(type)}>;`),
+    // `Class<Actor>` limits a field to one kind of class in the Inspector.
+    ...[...types].sort().map((type) => `type ${type}${type === "Class" ? "<_Of = any>" : ""} = string & HapticAssetOf<${JSON.stringify(type)}>;`),
     `type HapticAnyAsset = ${[...types].sort().filter((type) => type !== "Class").join(" | ")};`,
+    "/** What a function that takes a class accepts: a class by its name, or the value of a class pin. */",
+    "type HapticClassValue = Class | (abstract new (...args: any) => any);",
     "/** A Script Interface as a value in Code (its name): what Engine.Interfaces takes. */",
     "interface HapticInterface<I> { readonly guid: string; readonly __hapticInterface?: I }",
     ...INPUT_DECLARATIONS,
@@ -258,14 +265,7 @@ export function engineApiDeclarations(
   return `${lines.join("\n")}\n`;
 }
 
-/** A catalog member's engine type id as a signature type, for `translate`. */
-const CATALOG_TYPES: Readonly<Record<string, string>> = {
-  float: "Float", int: "Int", bool: "Bool", string: "String", name: "String", text: "String", tag: "Tag",
-  vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", rotator: "Rotator", quat: "Quaternion", color: "Color",
-  paletteColor: "PaletteColor",
-};
-
-/** The members one engine base gives `this`, as `engineMemberDeclarations` writes them. */
+/** A member an engine class's objects have, as `engineMemberDeclarations` writes it. */
 export interface EngineMemberDeclaration {
   name: string;
   kind: "method" | "property";
@@ -273,9 +273,9 @@ export interface EngineMemberDeclaration {
   readOnly?: boolean;
   /** A node function member: the function, its Self parameter is left out. */
   fn?: NodeApiFunction;
-  /** A catalog member: its type id (and container) or its inputs and outputs. */
-  typeId?: string;
-  container?: string;
+  /** A catalog variable's type, and a catalog function's parameters and result, as signatures write them. */
+  type?: string;
+  signature?: Pick<NodeApiFunction, "returns"> & { params: readonly NodeApiFunction["params"][number][] };
 }
 
 /** An engine member method as `engineMemberDeclarations` declares it: its parameters, their names and its result type. */
@@ -290,28 +290,27 @@ export interface EngineMemberMethod {
 }
 
 /**
- * The declaration of method member `member` (a node function's without its Self parameter, a catalog function's
- * untyped), from the same text `haptic.d.ts` declares, so a method written from it overrides it under
+ * The declaration of method member `member` (a node function's without its Self parameter, a catalog function's), from the same text `haptic.d.ts` declares, so a method written from it overrides it under
  * `noImplicitOverride`. Undefined for a property, and for a hand-written or generic function, whose declaration is text.
  */
-export function engineMemberMethod(member: Pick<EngineMemberDeclaration, "kind" | "async" | "fn">, assetTypes: ReadonlySet<string>): EngineMemberMethod | undefined {
+export function engineMemberMethod(member: Pick<EngineMemberDeclaration, "kind" | "async" | "fn" | "signature">, assetTypes: ReadonlySet<string>): EngineMemberMethod | undefined {
   if (member.kind !== "method") return undefined;
   const fn = member.fn;
-  if (!fn) return { params: ["...args: any[]"], args: ["...args"], returns: member.async ? "Promise<any>" : "any", async: member.async };
-  if (fn.declaration || fn.returns === "T") return undefined;
-  const params = fn.selfParam ? nodeApiParamsWithout(fn.params, fn.selfParam.index) : fn.params;
-  const result = translate(fn.returns, assetTypes);
+  if (fn?.declaration || fn?.returns === "T") return undefined;
+  const signature = fn ? { params: fn.selfParam ? nodeApiParamsWithout(fn.params, fn.selfParam.index) : fn.params, returns: fn.returns } : member.signature!;
+  const result = translate(signature.returns, assetTypes);
   return {
-    params: parameterDeclarations(params, assetTypes),
-    args: params.map((param) => param.name),
-    returns: fn.async ? `Promise<${result}>` : result,
-    async: fn.async,
+    params: parameterDeclarations([...signature.params], assetTypes),
+    args: signature.params.map((param) => param.name),
+    returns: member.async ? `Promise<${result}>` : result,
+    async: member.async,
   };
 }
 
 /**
  * One interface per engine base, `<Base>EngineMembers`, declaring the engine members its Code classes have on `this`
- * (`this.getActorLocation()`): the base class declarations merge it (`interface Actor extends ActorEngineMembers {}`).
+ * (`this.getActorLocation()`), and per engine class only references have, by its name in Code, that reference's: the class
+ * declarations merge it (`interface Actor extends ActorEngineMembers {}`).
  */
 export function engineMemberDeclarations(
   byBase: ReadonlyMap<string, readonly EngineMemberDeclaration[]>,
@@ -320,7 +319,7 @@ export function engineMemberDeclarations(
   const types = new Set([...assetTypes, "Class"]);
   const lines: string[] = [];
   for (const [base, members] of byBase) {
-    lines.push(`/** What a Code class of ${base} has on \`this\` from the engine. */`, `interface ${base}EngineMembers {`);
+    lines.push(`/** What ${codeReferenceBasesOf([CODE_ENGINE_CLASSES.get(base) ?? base]).length > 0 ? `a reference to a ${base} has` : `a Code class of ${base} has on \`this\``} from the engine. */`, `interface ${base}EngineMembers {`);
     for (const member of members) {
       if (member.fn?.declaration && member.fn.selfParam) {
         // A declaration written as text keeps its object parameter: the member's is written apart, else untyped.
@@ -331,9 +330,10 @@ export function engineMemberDeclarations(
         const params = fn.selfParam ? nodeApiParamsWithout(fn.params, fn.selfParam.index) : fn.params;
         lines.push(...signatures({ ...fn, params }, types).map((line) => `  ${line}`));
       } else if (member.kind === "property") {
-        const single = translate(CATALOG_TYPES[member.typeId ?? ""] ?? "any", types);
-        const type = member.container === "array" ? `Array<${single}>` : member.container === "map" ? `Map<any, ${single}>` : single;
-        lines.push(`  ${member.readOnly ? "readonly " : ""}${member.name}: ${type};`);
+        const type = translate(member.type!, types), set = translate(member.type!, types, true);
+        // A class variable takes a class by its name, and gives the class pin's value.
+        if (!member.readOnly && set !== type) lines.push(`  get ${member.name}(): ${type};`, `  set ${member.name}(value: ${set});`);
+        else lines.push(`  ${member.readOnly ? "readonly " : ""}${member.name}: ${type};`);
       } else {
         const method = engineMemberMethod(member, types)!;
         lines.push(`  ${member.name}(${method.params.join(", ")}): ${method.returns};`);
