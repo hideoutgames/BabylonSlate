@@ -2,6 +2,7 @@ import {
   createSceneSourceHost,
   applyRuntimeSourceControl,
   compiledScriptKey,
+  ReliantLoads,
   type AcquireRuntimeScene,
   type RuntimeDriver,
 } from "@haptic/runtime";
@@ -371,6 +372,8 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     send: (control) => ctx.worker()?.postControl(control),
   }) : undefined;
   const preloads = new Map<string, { controller: AbortController; release?: () => void; guids: string[] }>();
+  /** A global Scene Layer's actor outlives the first Scene, whose sources its own load may still rely on. */
+  const reliant = new ReliantLoads();
   const publishPreloadResult = (result: RuntimeAssetPreloadHostResult) => {
     const worker = ctx.worker();
     if (worker) worker.postControl({ type: "assetPreloadResult", ...result });
@@ -382,6 +385,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     preloads.delete(preloadId);
     request.controller.abort(new Error("Asset preload was released."));
     request.release?.();
+    reliant.settle(preloadId);
     if (options.getAssetLoadState) publishAssetStates(request.guids, "unloaded", true);
   };
   const receivePreload = (command: CommandMessage) => {
@@ -397,6 +401,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       controller: new AbortController(), guids: assetGuids,
     };
     preloads.set(preloadId, request);
+    if (assetGuids.length && assetGuids.every((guid) => publishedAssetStates.get(guid) === "ready")) reliant.begin(preloadId);
     publishUnlessReady(assetGuids, "loading");
     const report = risingProgress((progress) => { if (preloads.get(preloadId) === request) publishPreloadResult({ preloadId, success: true, progress }); });
     void options.acquireAssetSources(assetGuids, { consumer: ownerId, signal: request.controller.signal, priority,
@@ -405,6 +410,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     }).then((prepared) => prepareSources(prepared, request.controller.signal, true, priority, true, (progress) => report(sourcePreparationProgress(progress)))).then((release) => {
       if (preloads.get(preloadId) !== request) { release(); return; }
       request.release = release;
+      reliant.settle(preloadId);
       publishAssetStates(assetGuids, "ready");
       publishPreloadResult({ preloadId, success: true, progress: 1 });
     }).catch((error: unknown) => {
@@ -419,6 +425,9 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   const releaseInitialSources = () => {
     if (initialSourcesReleased) return;
     initialSourcesReleased = true;
+    reliant.after(dropInitialSources);
+  };
+  const dropInitialSources = () => {
     handle.releaseInitialSources();
     publishReleasedSources(options.releaseInitialSources?.());
     const scoped = new Set([...preparedSourceScopes.values()].flatMap((scope) => scope.guids));

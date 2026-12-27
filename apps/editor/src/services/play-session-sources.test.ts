@@ -220,6 +220,36 @@ describe("Play source tracker: asset load states", () => {
     expect(states().slice(published).flat()).toEqual([{ guid: "item", state: "unloaded" }, { guid: "texture", state: "unloaded" }]);
   });
 
+  it("keeps the first Scene's sources until an actor spawned from a Class they made ready holds it itself", async () => {
+    const posted: ControlMessage[] = [];
+    const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;
+    let union = ["card"], prepared!: () => void;
+    const releaseInitial = vi.fn(() => { union = []; });
+    const sources = createPlaySourceTracker({
+      options: {
+        acquireAssetSources: vi.fn(async (guids: readonly string[]) => ({ sources: {}, required: new Set(guids), release: () => {} })),
+        getSourceControls: () => [{ type: "loadSceneContent", assetGuids: union }],
+        releaseInitialSources: releaseInitial,
+        getAssetLoadState: () => "ready",
+      } as unknown as PlaySessionOptions,
+      handle: { acquireSceneSources: vi.fn(() => new Promise<() => void>((resolve) => { prepared = () => resolve(() => {}); })), releaseInitialSources: () => {} } as unknown as EngineHandle,
+      worker: () => worker, runtime: () => null, stopped: () => false,
+      loadControl: () => ({ type: "load" }) as Extract<ControlMessage, { type: "load" }>,
+    });
+    sources.sceneReady("first");
+    // A global Scene Layer's actor spawns the Class as the Scene changes: its own hold is still preparing.
+    sources.receive({ type: "assetPreload", preloadId: "card", ownerId: "card-1", assetGuids: ["card"], priority: "gameplay" });
+    await vi.waitFor(() => expect(prepared).toBeTypeOf("function"));
+    sources.releaseInitialSources();
+    expect(releaseInitial).not.toHaveBeenCalled();
+    union = ["card", "held"];
+    prepared();
+    await vi.waitFor(() => expect(releaseInitial).toHaveBeenCalledTimes(1));
+    expect(posted).toContainEqual({ type: "assetPreloadResult", preloadId: "card", success: true, progress: 1 });
+    sources.releaseInitialSources();
+    expect(releaseInitial).toHaveBeenCalledTimes(1);
+  });
+
   it("unloads what only the first Scene held once another Scene replaces it", async () => {
     const posted: ControlMessage[] = [];
     const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;
