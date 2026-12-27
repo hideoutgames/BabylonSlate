@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test } from "@playwright/test";
 import {
   openAssetFromBrowser,
@@ -96,7 +97,7 @@ test.describe("P5 visual scripting acceptance", () => {
 
     await openMainScene(page);
     await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
-    await expect(page.getByTestId("compile-graph")).toBeVisible();
+    await compileGraph(page);
     await expect(page.getByTestId("compilation-error")).toHaveCount(0);
 
     await clickPlayAndWaitForOverlay(page);
@@ -229,6 +230,10 @@ test.describe("P5 visual scripting acceptance", () => {
     });
 
     await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
+    // Opening it reports nothing: its broken wire shows once it is compiled.
+    await expect(page.locator('.react-flow__node[data-id="branch"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("play-error-badge")).toHaveCount(0);
+    await compileGraph(page);
     await expect(page.getByTestId("compiler-results")).toBeVisible();
     await expect(page.getByTestId("compiler-result-row").first()).toBeVisible({
       timeout: 15_000,

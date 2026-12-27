@@ -102,29 +102,38 @@ function isRenderCallback(callback: unknown): boolean {
   return false;
 }
 
-/** requestAnimationFrame intervals for `durationMs`; a hidden page samples nothing. */
+/**
+ * Frame intervals for `durationMs`: between Play's drawn frames while it waits for them on a timer (`observeTimedFrames`),
+ * else between animation frames; a hidden page samples nothing.
+ */
 function sampleFrames(durationMs: number, signal: AbortSignal) {
   return new Promise<ReturnType<typeof frameStats>>((resolve) => {
     const intervals: number[] = [];
     let last: number | null = null;
     let frame = 0;
+    let done = false;
     const started = performance.now();
     const finish = () => {
+      done = true;
       cancelAnimationFrame(frame);
+      clearTimeout(end);
+      stopTimed?.();
       signal.removeEventListener("abort", finish);
       resolve(frameStats(intervals));
     };
     const tick = (time: number) => {
+      if (done) return;
       if (last !== null) intervals.push(time - last);
       last = time;
       if (signal.aborted || time - started >= durationMs) finish();
-      else frame = requestAnimationFrame(tick);
+      else if (!stopTimed) frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
+    const stopTimed = playProbes.get(PLAY_PROBE_KEY)?.observeTimedFrames?.(tick) ?? null;
+    if (!stopTimed) frame = requestAnimationFrame(tick);
     // A Soak ends its window when the graphics context is lost, after which no frame may come.
     signal.addEventListener("abort", finish, { once: true });
     // Frames stop in a background tab; the timer still ends the sample.
-    setTimeout(finish, durationMs + 1000);
+    const end = setTimeout(finish, durationMs + 1000);
   });
 }
 

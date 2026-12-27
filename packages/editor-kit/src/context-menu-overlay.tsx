@@ -8,12 +8,15 @@ export interface ContextMenuOverlayProps {
   menu: ContextMenuState | null;
   onClose: () => void;
   contentTestId?: string;
+  /** The menu's accessible name, for a menu nothing on screen names. */
+  label?: string;
 }
 
 export function ContextMenuOverlay({
   menu,
   onClose,
   contentTestId = "context-menu-panel",
+  label,
 }: ContextMenuOverlayProps) {
   const touch = useTouchUi();
   useEffect(() => {
@@ -68,6 +71,7 @@ export function ContextMenuOverlay({
         anchor={{ x: menu.x, y: menu.y }}
         size={touch ? "touch" : "chrome"}
         contentTestId={contentTestId}
+        label={label}
       />
     </>,
     document.body,

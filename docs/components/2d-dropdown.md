@@ -33,7 +33,7 @@ Under the settings, the **Options** list holds the choices. Type a name and tap 
 - Scene Layers only.
 - Tapping the control opens the list below it. Tapping a row selects it and closes the list.
 - Each option takes one line. Text too long for the control ends with an ellipsis (…), in the list and in the closed control.
-- With focus, <kbd>Space</kbd> or <kbd>Enter</kbd> opens and closes the list. The up and down arrow keys change the selection, and <kbd>Home</kbd> and <kbd>End</kbd> pick the first and last option. <kbd>Escape</kbd> closes the list.
+- With focus, <kbd>Space</kbd> or <kbd>Enter</kbd> opens and closes the list. While the list is open, the up and down arrow keys change the selection. While it is closed, left and right on the keyboard or a gamepad change it, and up and down move the focus. The selection stops at the first and last option. <kbd>Home</kbd> and <kbd>End</kbd> pick the first and last option. <kbd>Escape</kbd> closes the list.
 - Change the choice from a graph with **Set Selected Index**.
 - [Event On Selection Changed](../scripting/class/event-on-selection-changed.md) gives you the index and the text of the chosen option.
 - Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Width** and **Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.

@@ -159,7 +159,7 @@ describe("Scene Outliner folders", () => {
       folders: [],
       actors: [createActor("lamp-1", "Lamp"), createActor("lamp-2", "Lamp")],
     });
-    const label = screen.getByText("Lamp (Actor) (lamp-1)");
+    const label = screen.getByTitle("Lamp (Actor) (lamp-1) (double-click to rename)");
     for (let click = 0; click < 2; click++) {
       dispatchPointerEvent(label, "pointerdown", { clientX: 0, clientY: 0 });
       dispatchPointerEvent(label, "pointerup", { clientX: 0, clientY: 0 });

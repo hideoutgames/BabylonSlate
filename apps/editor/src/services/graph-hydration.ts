@@ -42,6 +42,7 @@ import {
   editorLatentFunctions,
   parentLookup,
 } from "./graph-class-symbols";
+import { animVariableLookup, applyAnimVariableType } from "./anim-variable-nodes";
 import { applySpawnVariables, spawnVariableLookup } from "./spawn-variables";
 import { applyMemberReference, memberStampLineage, stampsMemberTitle } from "./member-reference-stamp";
 import {
@@ -277,6 +278,13 @@ export function hydrateSerializedGraphForEditor(
     otherClassGraphs: options?.otherClassGraphs,
     parentOf,
   });
+  const animVariables = options?.animVariables ?? animVariableLookup({
+    animGraphs: options?.animGraphs,
+    classId: options?.classId,
+    components: graph.components,
+    otherClassGraphs: options?.otherClassGraphs,
+    parentOf,
+  });
   const nodes = graph.nodes.map((node) => {
       const rawData = { ...(node.data as Record<string, unknown>) };
       const typeIdHint = catalogTypeId({ type: node.type, data: rawData });
@@ -347,6 +355,7 @@ export function hydrateSerializedGraphForEditor(
       applySaveFieldNodeSchema(typeId, properties, options?.saveGameDefinition);
       applyMemberReference(typeId, properties, memberLineage, { classId: options?.classId });
       applySpawnVariables(typeId, properties, graph, node.id, spawnVariables);
+      applyAnimVariableType(typeId, properties, graph, node.id, animVariables);
 
       if (typeId === "flow.event.call") {
         const rawName =
@@ -581,6 +590,13 @@ export function materializeLogicGraph(
     otherClassGraphs: options?.otherClassGraphs,
     parentOf: parentLookup(options?.parentOf),
   });
+  const animVariables = options?.animVariables ?? animVariableLookup({
+    animGraphs: options?.animGraphs,
+    classId: options?.classId,
+    components: content.components,
+    otherClassGraphs: options?.otherClassGraphs,
+    parentOf: parentLookup(options?.parentOf),
+  });
   const memberLineage = memberStampLineage(content, options ?? {});
   for (let i = 0; i < logic.nodes.length; i++) {
     const data = content.nodes[i]?.data as
@@ -603,6 +619,7 @@ export function materializeLogicGraph(
     applySaveFieldNodeSchema(typeId, properties, options?.saveGameDefinition);
     applyMemberReference(typeId, properties, memberLineage, { classId: options?.classId, stampParentClass: true });
     applySpawnVariables(typeId, properties, content, logic.nodes[i]!.id, spawnVariables);
+    applyAnimVariableType(typeId, properties, content, logic.nodes[i]!.id, animVariables);
     // Diagnostics and null-access messages name a Call by the function it calls, as the canvas does.
     if (typeId === "functions.call") {
       const title = callFunctionTitle(properties);

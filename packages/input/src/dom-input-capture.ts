@@ -5,6 +5,7 @@ import {
   type RawInputEvent,
 } from "./ring-buffer";
 import { HeldUntilReleased } from "@haptic/core";
+import { watchPointerRelease } from "@haptic/core/pointer-release";
 import { PAD_AXIS_FRESH, PAD_REST } from "./input-side-gate";
 
 /** `PointerEvent.buttons` bit for each `PointerEvent.button` (middle and right swap). */
@@ -154,6 +155,12 @@ export function attachInputCapture(
      */
     ownsPointer?: (pointerId: number) => boolean;
     /**
+     * True while the host has the mouse locked to the canvas or has asked
+     * the browser for it: the browser may move the cursor and end the
+     * pointer's capture as it locks, and the canvas keeps hearing it.
+     */
+    locksMouse?: () => boolean;
+    /**
      * Physical keys (`KeyboardEvent.code`) the host keeps for itself: they never reach the game.
      * Editor Play reserves Escape, which stops Play; the packaged player reserves none.
      */
@@ -172,6 +179,8 @@ export function attachInputCapture(
   let disposed = false;
   const blockedKeys = new HeldUntilReleased<string>();
   const pointers = new Map<number, Extract<RawInputEvent, { kind: "pointer" }>>();
+  /** What stops watching each tracked pointer for a release that never reaches the canvas. */
+  const pointerWatches = new Map<number, () => void>();
   /** Buttons already reported down for each tracked pointer, as a `buttons` mask. */
   const pointerMasks = new Map<number, number>();
   const blockedPointers = new HeldUntilReleased<number>();
@@ -184,11 +193,17 @@ export function attachInputCapture(
   const orientation = { beta: Number.NaN, gamma: Number.NaN };
   const motionSample = { accelerationX: 0, accelerationY: 0, accelerationZ: 0, peakAcceleration: 0, rotationX: 0, rotationY: 0, rotationZ: 0 };
   let motionReported = false;
+  /** The mouse's last page position over the canvas, which its movement is measured from; null after it left or was away. */
+  let mouseAt: { x: number; y: number } | null = null;
+  /** Its last position on the canvas, where a locked mouse stays. */
+  let mousePosition = { x: 0, y: 0 };
+  let lockReported = false;
   /** Pads by `Gamepad.index`; a pad's entry lives from its first poll until it disconnects. */
   const pads: (PadSnapshot | undefined)[] = [];
   let padGeneration = 0;
   /** Set by `resyncGamepads`, consumed by the next poll that reads pads. */
   let resyncingPads = false;
+  const mouseLocked = () => canvas.ownerDocument.pointerLockElement === canvas;
   const isSuppressed = () => exclusive && (suppressed || focusBlocked);
 
   const push = (raw: RawInputEvent) => {
@@ -196,7 +211,49 @@ export function attachInputCapture(
     ring.push(raw);
   };
 
+  /**
+   * How far the mouse moved since its last event, right and up positive; null for no movement and for fingers and pens.
+   * Locked, the browser says; else it is the change of the page position, so every browser counts the same CSS pixels
+   * and a mouse coming back into the view does not jump. Chromium moves the cursor to the page's corner as it
+   * locks and reports that as a movement, before or after the lock stands but always before `pointerlockchange`, so
+   * nothing counts from the request until that event.
+   */
+  const mouseMovement = (event: PointerEvent): { dx: number; dy: number } | null => {
+    if (pointerKind(event.pointerType) !== "mouse") return null;
+    let dx = 0;
+    let dy = 0;
+    if (mouseLocked()) {
+      if (lockReported) {
+        dx = event.movementX || 0;
+        dy = 0 - (event.movementY || 0);
+      }
+      mouseAt = null;
+    } else if (options.locksMouse?.()) {
+      mouseAt = null;
+    } else {
+      if (mouseAt) {
+        dx = event.clientX - mouseAt.x;
+        dy = mouseAt.y - event.clientY;
+      }
+      mouseAt = { x: event.clientX, y: event.clientY };
+      mousePosition = { x: event.offsetX, y: event.offsetY };
+    }
+    // Only a real distance counts: an event without a position (a synthetic one) gives none.
+    return Number.isFinite(dx) && Number.isFinite(dy) && (dx !== 0 || dy !== 0) ? { dx, dy } : null;
+  };
+  const onPointerLeave = (event: PointerEvent) => {
+    if (pointerKind(event.pointerType) === "mouse") mouseAt = null;
+  };
+  const onPointerLockChange = () => {
+    mouseAt = null;
+    if (mouseLocked() === lockReported) return;
+    lockReported = !lockReported;
+    push({ kind: "mouseLock", tick, locked: lockReported });
+  };
+
   const forgetPointer = (pointerId: number) => {
+    pointerWatches.get(pointerId)?.();
+    pointerWatches.delete(pointerId);
     pointers.delete(pointerId);
     pointerMasks.delete(pointerId);
   };
@@ -205,6 +262,7 @@ export function attachInputCapture(
   };
   const neutralize = () => {
     if (disposed) return;
+    mouseAt = null;
     // Queued presses must not reach gameplay after this ownership boundary.
     const releases = ring.drain().filter(isInputReleaseEvent);
     // A second pause/focus notification must not erase undelivered releases.
@@ -215,10 +273,10 @@ export function attachInputCapture(
       blockedPointers.add(id);
       push({ ...pointer, tick, phase: "cancel" });
     }
-    const captured = [...pointers.keys()];
-    pointers.clear();
-    pointerMasks.clear();
-    for (const id of captured) releasePointer(id);
+    for (const id of [...pointers.keys()]) {
+      forgetPointer(id);
+      releasePointer(id);
+    }
     for (const [controlId, value] of touchAxes) {
       if (value !== 0) blockedTouchAxes.add(controlId);
       push({ kind: "touchAxis", tick, controlId, value: 0 });
@@ -241,7 +299,7 @@ export function attachInputCapture(
       pad.sentButtonCount = pad.buttonCount;
       push({ kind: "gamepad", tick, gamepadIndex: index, axes: new Array<number>(pad.axisCount).fill(0), buttons: new Array<number>(pad.buttonCount).fill(0) });
     }
-    if (canvas.ownerDocument.pointerLockElement === canvas) canvas.ownerDocument.exitPointerLock?.();
+    if (mouseLocked()) canvas.ownerDocument.exitPointerLock?.();
   };
 
   const onDeviceOrientation = (event: DeviceOrientationEvent) => {
@@ -304,6 +362,7 @@ export function attachInputCapture(
 
   const onPointer = (phase: "down" | "move" | "up" | "cancel") =>
     (event: PointerEvent) => {
+      const movement = mouseMovement(event);
       // A press, or a mouse moving with no button down, shows that a blocked pointer lifted where the page could not see
       // it, in another app.
       if (phase === "down" || (phase === "move" && event.buttons === 0)) blockedPointers.delete(event.pointerId);
@@ -324,6 +383,8 @@ export function attachInputCapture(
       }
       if (options.skipPointerAndKeyboard?.()) return;
       const id = event.pointerId;
+      // A press is always a new one: engine UI that owned this pointer before never heard its release.
+      if (phase === "down") uiPointers.delete(id);
       // The engine's listener has already released UI ownership on up, so the
       // verdict taken earlier decides, not a fresh query.
       if (uiPointers.has(id)) {
@@ -343,6 +404,9 @@ export function attachInputCapture(
       if (phase === "down") {
         try { canvas.setPointerCapture?.(id); } catch { /* The pointer may already be up (InvalidPointerId). */ }
       }
+      if (movement) push({ kind: "mouseMove", tick, ...movement });
+      // Locked, or about to be: the mouse stays where it was on the view.
+      const stays = pointerKind(event.pointerType) === "mouse" && (mouseLocked() || options.locksMouse?.() === true);
       const bit = BUTTON_BITS[event.button] ?? 0;
       const mask = pointerMasks.get(id) ?? 0;
       let reported: typeof phase = phase;
@@ -361,8 +425,8 @@ export function attachInputCapture(
         tick,
         pointerId: id,
         phase: reported,
-        x: event.offsetX,
-        y: event.offsetY,
+        x: stays ? mousePosition.x : event.offsetX,
+        y: stays ? mousePosition.y : event.offsetY,
         button: event.button,
         pointerType: pointerKind(event.pointerType),
         ...(typeof event.pressure === "number" && Number.isFinite(event.pressure) ? { pressure: event.pressure } : {}),
@@ -374,6 +438,14 @@ export function attachInputCapture(
         });
       }
       if (phase === "down" || (phase === "move" && pointers.has(id))) pointers.set(id, raw);
+      if (phase === "down" && !pointerWatches.has(id)) {
+        pointerWatches.set(id, watchPointerRelease(event, (end) => {
+          // The page's own boundaries below let go of everything at once, and keep what is still held away from the game.
+          if (end.type === "blur" || end.type === "visibilitychange") return;
+          if (end.type === "lostpointercapture") onLostPointerCapture(event);
+          else onPointerEnd(event);
+        }, canvas));
+      }
       if (phase === "up" || phase === "cancel") forgetPointer(id);
       push(raw);
     };
@@ -468,6 +540,7 @@ export function attachInputCapture(
     releasePointer(event.pointerId);
   };
   const onLostPointerCapture = (event: PointerEvent) => {
+    if (pointerKind(event.pointerType) === "mouse" && options.locksMouse?.()) return;
     // Its lift may now land elsewhere; a stale entry would swallow the id's next press.
     uiPointers.delete(event.pointerId);
     // In either routing: nothing guarantees this contact's lift reaches the canvas now.
@@ -579,6 +652,8 @@ export function attachInputCapture(
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointercancel", cancel);
+  canvas.addEventListener("pointerleave", onPointerLeave);
+  canvas.ownerDocument.addEventListener("pointerlockchange", onPointerLockChange);
   window.addEventListener("keydown", keyDown);
   window.addEventListener("keyup", keyUp);
   canvas.addEventListener("blur", onCanvasBlur);
@@ -676,12 +751,13 @@ export function attachInputCapture(
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", cancel);
+      canvas.removeEventListener("pointerleave", onPointerLeave);
+      canvas.ownerDocument.removeEventListener("pointerlockchange", onPointerLockChange);
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("keyup", keyUp);
       heldKeys.clear();
       blockedKeys.clear();
-      pointers.clear();
-      pointerMasks.clear();
+      for (const id of [...pointers.keys()]) forgetPointer(id);
       blockedPointers.clear();
       uiPointers.clear();
       touchAxes.clear();

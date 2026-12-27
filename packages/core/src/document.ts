@@ -75,6 +75,8 @@ export type DocumentKind = ChromeDocumentKind | TransientDocumentKind | AssetDoc
  * and passes poses; a 2D graph plays Sprite Animations and passes frames. The two types never convert.
  */
 export const ANIM_GRAPH_ASSET_TYPES = ["AnimationGraph3D", "AnimationGraph2D"] as const;
+/** Their document kinds. */
+export const ANIM_GRAPH_DOCUMENT_KINDS = ["anim-graph-3d", "anim-graph-2d"] as const;
 export type AnimGraphAssetType = (typeof ANIM_GRAPH_ASSET_TYPES)[number];
 export type AnimGraphDocumentKind = "anim-graph-3d" | "anim-graph-2d";
 

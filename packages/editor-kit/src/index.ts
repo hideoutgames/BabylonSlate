@@ -98,7 +98,7 @@ export { usePreventDocumentOverscroll } from "./use-prevent-document-overscroll"
 export {
   isCoarsePointerEnvironment,
 } from "./prevent-document-overscroll";
-export { primeSoftKeyboard } from "./soft-keyboard";
+export { isSoftKeyboardField, primeSoftKeyboard } from "./soft-keyboard";
 export {
   ChecklistDialog,
   type ChecklistDialogGroup,
@@ -306,6 +306,7 @@ export {
   isSidewaysDragOut,
   rangeSelectTreeIds,
   type TreeDropPlacement,
+  type TreeLabelPart,
   type TreeRowTone,
   type TreeSelectOptions,
   type TreeViewDropHandle,

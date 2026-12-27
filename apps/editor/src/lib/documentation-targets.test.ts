@@ -147,6 +147,13 @@ describe("documentation coverage", () => {
     expect(PROJECT_CATEGORIES.map((page) => page.id).filter((id) => !SETTINGS_PAGES.project[id])).toEqual([]);
   });
 
+  it("opens the windows every document shares at their own section, not at the asset type they show", () => {
+    const at = (id: string, assetType: string) => resolveDocumentationTarget(index, { kind: "panel", id, assetType });
+    expect(at("output-log", "Scene")).toEqual({ path: "/debugging/", fragment: "after-play" });
+    expect(at("compiler-results", "Scene")).toEqual({ path: "/scripting/", fragment: "compile-and-play" });
+    expect(at("foliage-groups", "Scene")).toEqual({ path: "/scenes/landscape", fragment: "paint-foliage" });
+  });
+
   it("documents the Inspector settings of nodes whose settings have their own section", () => {
     // Nodes whose Inspector shows settings beyond their pins: the Settings table documents them.
     const settings = (graph: "script" | "material" | "particle" | "behaviour-tree", nodeId: string) =>

@@ -668,9 +668,10 @@
   min-height: var(--touch-control);
 }
 
+/* As wide as the room between the tree's rows and the grid's tiles, which would lose their edges to a full touch target. */
 :where(.touch-ui) .content-browser-panes > [data-slot="resizable-handle"] {
-  width: var(--touch-target, 44px);
-  margin-inline: calc((var(--touch-target, 44px) - 4px) / -2);
+  width: 20px;
+  margin-inline: -8px;
 }
 
 .editor-tools-sheet-actions {

@@ -21,7 +21,7 @@ class FakeTarget {
     this.listeners.get(type)?.delete(listener);
   }
   emit(type: string, event: Record<string, unknown> = {}): void {
-    for (const listener of [...this.listeners.get(type) ?? []]) listener({ preventDefault() {}, ...event });
+    for (const listener of [...this.listeners.get(type) ?? []]) listener({ type, preventDefault() {}, ...event });
   }
   listenerCount(): number {
     let count = 0;
@@ -92,6 +92,9 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
   const overlayEvents: OverlayPointerDispatch[] = [];
   const dispatched: string[] = [];
   let accepting = true;
+  let locked = false;
+  let asked = false;
+  const pressLock = vi.fn();
   const dispatchOverlayPointer = (phase: OverlayPointerPhase, x: number, _y: number, pointerId?: number) => {
     dispatched.push(phase);
     if (phase === "down" && pointerId !== undefined && x < 50) { sticks.add(pointerId); return false; }
@@ -120,6 +123,7 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
     joysticks: joysticks as unknown as Joystick2DInput,
     uiControls: uiControls as unknown as UIControls2DInput,
     playCursor: null,
+    mouseLock: { locked: () => locked, engaged: () => asked || locked, press: pressLock, setAllowed() {}, setCursorVisible() {}, setInputMode() {}, sync() {}, dispose() {} },
     dispatchOverlayPointer,
     overlayPointerState,
     onRollback: () => {},
@@ -129,6 +133,10 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
   return {
     canvas, view, document, focus, controlPointers, captured, released, joysticks, uiControls, editor, overlayPointerState, overlayEvents, dispatched, scrolls, input, pointer,
     pause: () => { accepting = false; },
+    pressLock,
+    lockMouse: () => { locked = true; input.releaseMouse(); },
+    unlockMouse: () => { locked = false; },
+    askForLock: () => { asked = true; },
   };
 }
 
@@ -267,9 +275,7 @@ describe("createPlayGameInput", () => {
   });
 
   it("in Scene Only lets go of what Scene Layers held and gives them no pointer, wheel or key, leaving the game's pointer and the editor's Escape alone", () => {
-    const { canvas, document, captured, joysticks, uiControls, overlayEvents, dispatched, scrolls, input, pointer } = fixture({ hostOwnsEscape: true });
-    const exitPointerLock = vi.fn();
-    Object.assign(document, { pointerLockElement: canvas, exitPointerLock });
+    const { canvas, captured, joysticks, uiControls, overlayEvents, dispatched, scrolls, input, pointer } = fixture({ hostOwnsEscape: true });
     pointer("pointerdown", 1, 10);
     pointer("pointerdown", 2, 80);
     expect(input.ownsGamePointer(1)).toBe(true);
@@ -294,7 +300,6 @@ describe("createPlayGameInput", () => {
     expect(uiControls.keyDown).not.toHaveBeenCalled();
     expect(escapePrevented).toBe(false);
     expect(captured.has(2)).toBe(true);
-    expect(exitPointerLock).not.toHaveBeenCalled();
     // Back in Scene & Layers, a press reaches the button again.
     input.setInputMode("sceneAndLayers");
     pointer("pointerdown", 4, 80);
@@ -391,6 +396,38 @@ describe("createPlayGameInput", () => {
     expect(names(overlayEvents)).toEqual(["jump:onPressEnd"]);
   });
 
+  it.each<[string, (target: ReturnType<typeof fixture>) => void]>([
+    ["a new first finger lands", ({ view }) => view.emit("pointerdown", { pointerId: 2, pointerType: "touch", isPrimary: true })],
+    ["the finger moves with nothing pressed", ({ view }) => view.emit("pointermove", { pointerId: 1, pointerType: "touch", buttons: 0 })],
+    ["its lift lands beside the canvas", ({ view, document }) => view.emit("pointerup", { pointerId: 1, pointerType: "touch", target: document })],
+    ["its capture ends with the canvas out of the page", ({ view, document }) => view.emit("lostpointercapture", { pointerId: 1, target: document })],
+    ["the last finger leaves the page", ({ view, canvas }) => view.emit("touchend", { target: canvas, touches: [] })],
+  ])("lets go of a stick whose release never reached the canvas when %s", (_case, end) => {
+    const target = fixture(), { canvas, view, joysticks, input, pointer } = target;
+    const before = view.listenerCount();
+    pointer("pointerdown", 1, 10);
+    // Another finger, a mouse and what the canvas itself hears end nothing.
+    view.emit("pointerdown", { pointerId: 3, pointerType: "touch", isPrimary: false });
+    view.emit("pointerdown", { pointerId: 4, pointerType: "mouse", isPrimary: true });
+    view.emit("touchend", { target: canvas, touches: [{}] });
+    view.emit("pointerup", { pointerId: 1, pointerType: "touch", target: canvas });
+    expect(input.ownsGamePointer(1)).toBe(true);
+    end(target);
+    expect(joysticks.release.mock.calls).toEqual([[1]]);
+    expect(input.ownsGamePointer(1)).toBe(false);
+    expect(view.listenerCount()).toBe(before);
+    pointer("pointerdown", 5, 10);
+    expect(input.ownsGamePointer(5)).toBe(true);
+  });
+
+  it("cancels a 2D Button press whose release was lost, with no Click", () => {
+    const { overlayEvents, pointer, view } = fixture();
+    pointer("pointerdown", 1, 55);
+    overlayEvents.length = 0;
+    view.emit("pointerdown", { pointerId: 2, pointerType: "touch", isPrimary: true });
+    expect(names(overlayEvents)).toEqual(["jump:onPressEnd"]);
+  });
+
   it("lets one finger drag a stick while another holds and clicks a button", () => {
     const { overlayEvents, pointer, input } = fixture();
     pointer("pointerdown", 1, 10);
@@ -400,5 +437,71 @@ describe("createPlayGameInput", () => {
     pointer("pointerup", 2, 80);
     expect(names(overlayEvents)).toEqual(["button:onMouseEnter", "button:onPressStart", "button:onPressEnd", "button:onClick"]);
     expect(input.ownsGamePointer(1)).toBe(true);
+  });
+
+  it("asks for the mouse lock at a mouse press no Scene Layer control took, never for a finger", () => {
+    const { pressLock, pointer, input } = fixture({ boxes: [] });
+    pointer("pointerdown", 1, 10, 50, "touch");
+    pointer("pointerup", 1, 10, 50, "touch");
+    // The left half holds a stick and the right half buttons.
+    pointer("pointerdown", 2, 10, 50, "mouse");
+    pointer("pointerup", 2, 10, 50, "mouse");
+    pointer("pointerdown", 2, 80, 50, "mouse");
+    pointer("pointerup", 2, 80, 50, "mouse");
+    expect(pressLock).not.toHaveBeenCalled();
+    // In Scene Only the same press is the game's alone.
+    input.setInputMode("sceneOnly");
+    pointer("pointerdown", 2, 80, 50, "mouse");
+    expect(pressLock).toHaveBeenCalledTimes(1);
+    pointer("pointerup", 2, 80, 50, "mouse");
+    pointer("pointerdown", 3, 80, 50, "touch");
+    expect(pressLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a locked mouse from Scene Layers: no hover, press, drag or wheel, until it is let go", () => {
+    const { canvas, input, overlayEvents, dispatched, scrolls, pointer, lockMouse, unlockMouse } = fixture();
+    input.setInputMode("sceneOnly");
+    pointer("pointerdown", 1, 80, 50, "mouse");
+    input.setInputMode("sceneAndLayers");
+    overlayEvents.length = 0;
+    dispatched.length = 0;
+    lockMouse();
+    // The browser ends the capture as it locks: no reason to cancel anything.
+    canvas.emit("lostpointercapture", { pointerId: 1, pointerType: "mouse" });
+    pointer("pointerup", 1, 80, 50, "mouse");
+    pointer("pointerdown", 1, 80, 50, "mouse");
+    pointer("pointermove", 1, 80, 20, "mouse");
+    canvas.emit("wheel", { clientX: 80, clientY: 50, deltaY: 40, deltaMode: 0 });
+    expect([dispatched, scrolls, names(overlayEvents)]).toEqual([[], [], []]);
+    // A finger still presses.
+    pointer("pointerdown", 9, 80, 50, "touch");
+    pointer("pointerup", 9, 80, 50, "touch");
+    expect(names(overlayEvents)).toContain("button:onClick");
+    unlockMouse();
+    pointer("pointerup", 1, 80, 50, "mouse");
+    overlayEvents.length = 0;
+    pointer("pointerdown", 1, 80, 50, "mouse");
+    pointer("pointerup", 1, 80, 50, "mouse");
+    expect(names(overlayEvents)).toContain("button:onClick");
+  });
+
+  it("does not follow the mouse where the browser moves it while the lock is asked for", () => {
+    const { canvas, dispatched, askForLock } = fixture({ boxes: [] });
+    askForLock();
+    canvas.emit("pointermove", { pointerId: 1, clientX: 80, clientY: 50, pointerType: "mouse", buttons: 0 });
+    expect(dispatched).toEqual([]);
+  });
+
+  it("ends a button's hover when the game takes the lock back with the mouse over it", () => {
+    const { canvas, input, overlayEvents, pointer, lockMouse } = fixture({ boxes: [] });
+    // The first lock came from a press on the view; since then a menu showed and the mouse is over its button.
+    input.setInputMode("sceneOnly");
+    pointer("pointerdown", 1, 80, 50, "mouse");
+    pointer("pointerup", 1, 80, 50, "mouse");
+    input.setInputMode("sceneAndLayers");
+    canvas.emit("pointermove", { pointerId: 1, clientX: 80, clientY: 50, pointerType: "mouse", buttons: 0 });
+    expect(names(overlayEvents)).toEqual(["button:onMouseEnter"]);
+    lockMouse();
+    expect(names(overlayEvents)).toEqual(["button:onMouseEnter", "button:onMouseLeave"]);
   });
 });

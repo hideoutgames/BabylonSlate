@@ -12,7 +12,7 @@ Adds a key binding to an Input Axis while the game runs.
 | --- | --- | --- |
 | Exec | Exec |  |
 | Input Axis | InputType | The Input Axis asset to add the binding to. The pin's dropdown lists only Input Axis assets. |
-| Key | Key | The key, mouse button or gamepad control to bind. |
+| Key | Key | The key, mouse button, mouse movement (**Mouse X** or **Mouse Y**) or gamepad control to bind. |
 | Binding Options | InputBinding | Optional modifiers, X or Y component, dead zone, scale, sensitivity, inversion and digital value for the new binding. Dead zone must be at least 0 and below 1. The Input, Id, Label and Key fields are ignored. |
 
 ## Outputs

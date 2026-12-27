@@ -21,6 +21,7 @@ import {
   createPlayPauseGate,
   createRuntimeFromLoad,
   captureConsoleLogs,
+  diagnosticSourceKey,
   type RuntimeDriver,
 } from "@haptic/runtime";
 import {
@@ -80,13 +81,18 @@ export type PlayerDiagnostic = {
   nodeId?: string;
   btNodeId?: string;
   bodyLine?: number;
+  bodyColumn?: number;
+  stack?: string;
+  /** How often it was reported; absent once. */
+  count?: number;
 };
 
 /**
- * Diagnostics kept for `stop()` and handed to every `onDiagnostic` call. Past
- * the cap the oldest entries after the first `PINNED_DIAGNOSTICS` are dropped,
- * so a per-tick error neither grows memory nor the list posted per diagnostic
- * without bound. `onDiagnostic` still runs once per diagnostic.
+ * Diagnostics kept for `stop()` and handed to every `onDiagnostic` call. A
+ * repeat of one (`diagnosticSourceKey`, as in Play's Session Report) counts on
+ * its entry. Past the cap the oldest entries after the first
+ * `PINNED_DIAGNOSTICS` are dropped, so the list posted per diagnostic stays
+ * bounded. `onDiagnostic` still runs once per diagnostic.
  */
 const MAX_RETAINED_DIAGNOSTICS = 1000;
 const PINNED_DIAGNOSTICS = 100;
@@ -218,9 +224,19 @@ function initializePlayer(
   }
   const content = options.content ?? packedContentFromGame(game);
   const diagnostics: PlayerDiagnostic[] = [];
+  const diagnosticsBySource = new Map<string, PlayerDiagnostic>();
+  const diagnosticKey = (diagnostic: PlayerDiagnostic) => diagnosticSourceKey({ ...diagnostic, code: diagnostic.code ?? "" });
   const recordDiagnostic = (diagnostic: PlayerDiagnostic): void => {
+    const key = diagnosticKey(diagnostic);
+    const existing = diagnosticsBySource.get(key);
+    if (existing) {
+      existing.count = (existing.count ?? 1) + 1;
+      return;
+    }
+    diagnosticsBySource.set(key, diagnostic);
     diagnostics.push(diagnostic);
-    if (diagnostics.length > MAX_RETAINED_DIAGNOSTICS) diagnostics.splice(PINNED_DIAGNOSTICS, 1);
+    if (diagnostics.length > MAX_RETAINED_DIAGNOSTICS)
+      for (const dropped of diagnostics.splice(PINNED_DIAGNOSTICS, 1)) diagnosticsBySource.delete(diagnosticKey(dropped));
   };
   const fontIds = new Set(manifest.assets.filter(entry => entry.type === "Font").map(entry => entry.guid));
   const fontFallbacks = new Map(manifest.assets.filter(entry => entry.type === "Font").map(entry => [entry.guid, entry.requiredDependencies?.filter(id => fontIds.has(id)) ?? []]));
@@ -1265,6 +1281,7 @@ function initializePlayer(
       );
     }
     if (command.type === "diagnostic") {
+      const stack = typeof command.stack === "string" ? command.stack : undefined;
       recordDiagnostic({
         message: String(command.message ?? ""),
         severity: String(command.severity ?? "error"),
@@ -1275,8 +1292,9 @@ function initializePlayer(
         btNodeId: command.btNodeId as string | undefined,
         bodyLine:
           typeof command.bodyLine === "number" ? command.bodyLine : undefined,
+        bodyColumn: typeof command.bodyColumn === "number" ? command.bodyColumn : undefined,
+        stack,
       });
-      const stack = typeof command.stack === "string" ? command.stack : undefined;
       if (String(command.severity ?? "error") === "error") lastWorkerError = { message: String(command.message ?? ""), stack };
       try { options.onDiagnostic?.(diagnostics); } finally {
         if (shouldHaltPlayerOnDiagnostic(command.code)) {
@@ -1406,6 +1424,7 @@ function initializePlayer(
     skipPointerAndKeyboard: () => handle.isFreeCamEnabled(),
     // The engine's canvas listeners, added by createGameEngine above, settle UI ownership first.
     ownsPointer: (pointerId) => handle.ownsGamePointer(pointerId),
+    locksMouse: () => handle.locksMouse(),
   });
   if (deviceMotionRequested) input.enableMotion();
   if (options.previewDiagnostics) applyInputOwnership();

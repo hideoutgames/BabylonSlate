@@ -190,7 +190,8 @@ function compareCellSortKeys(left: CellSortKey, right: CellSortKey): number {
   return 0;
 }
 function DataEntryCell({ field, value, label, editable, enums, onChange, preview }: {
-  field: StructField; value: unknown; label: string; editable: boolean;
+  /** A Data Definition's field also holds its limits. */
+  field: StructField & { min?: number; max?: number }; value: unknown; label: string; editable: boolean;
   enums: EnumMemberChoices; onChange: (value: unknown) => void; preview: string;
 }) {
   const { entries: tags } = useTags();
@@ -220,7 +221,7 @@ function DataEntryCell({ field, value, label, editable, enums, onChange, preview
     return <span title={`${curve.Keys.length} ${curve.Keys.length === 1 ? "Key" : "Keys"}`} className="flex h-full items-center px-1" data-testid="data-curve-cell"><CurvePreview kind={curveKind} value={curve} /></span>;
   }
   if (!editable || collection) return <span title={preview} className="block truncate px-1 text-muted-foreground">{preview}</span>;
-  if (field.typeId === "float" || field.typeId === "int") return <NumberField aria-label={label} className={cn(GRID_CONTROL, "tabular-nums")} value={typeof value === "number" ? value : 0} onChange={(next) => onChange(field.typeId === "int" ? Math.trunc(next) : next)} />;
+  if (field.typeId === "float" || field.typeId === "int") return <NumberField aria-label={label} className={cn(GRID_CONTROL, "tabular-nums")} value={typeof value === "number" ? value : 0} min={field.min} max={field.max} onChange={(next) => onChange(field.typeId === "int" ? Math.trunc(next) : next)} />;
   if (field.typeId === "bool") return <span className="flex px-1"><Checkbox aria-label={label} checked={value === true} onCheckedChange={(checked) => onChange(checked === true)} /></span>;
   if (field.typeId === "string") return <CommitTextInput aria-label={label} className={GRID_CONTROL} value={typeof value === "string" ? value : ""} onCommit={onChange} />;
   if (field.typeId === "enum") {
@@ -605,8 +606,8 @@ export function DataTreeValuesPanel(_props: IDockviewPanelProps) {
       }]} />
       {actions.error || changed || retained.length || recursive ? <div className="flex flex-col gap-2 px-2 pb-2">
         <OperationError message={actions.error} />
-        {changed ? <Alert><AlertTitle>Definition Changed</AlertTitle><AlertDescription>{requiresApply(migration) ? "Review the field changes before editing this entry." : "Edit or reset changed values to match the Definition."}<Button size="sm" variant="outline" className={TOUCH_ACTION} disabled={readOnly} onClick={() => setReview(true)}>Review Changes</Button></AlertDescription></Alert> : null}
-        {retained.length ? <Alert data-testid="data-retained-values"><AlertTitle>Retained Values</AlertTitle><AlertDescription>{retained.length === 1 ? "1 stored value is" : `${retained.length} stored values are`} no longer in the Definition and kept for recovery.<Button size="sm" variant="outline" className={TOUCH_ACTION} disabled={readOnly || actions.busy} onClick={() => setDiscard(true)}>Discard Retained Values</Button></AlertDescription></Alert> : null}
+        {changed ? <Alert><AlertTitle>Definition Changed</AlertTitle><AlertDescription>{requiresApply(migration) ? "Review the field changes before editing this entry." : "Edit or reset changed values to match the Definition."}<Button size="sm" variant="outline" className={cn(TOUCH_ACTION, "mt-1.5 flex")} disabled={readOnly} onClick={() => setReview(true)}>Review Changes</Button></AlertDescription></Alert> : null}
+        {retained.length ? <Alert data-testid="data-retained-values"><AlertTitle>Retained Values</AlertTitle><AlertDescription>{retained.length === 1 ? "1 stored value is" : `${retained.length} stored values are`} no longer in the Definition and kept for recovery.<Button size="sm" variant="outline" className={cn(TOUCH_ACTION, "mt-1.5 flex")} disabled={readOnly || actions.busy} onClick={() => setDiscard(true)}>Discard Retained Values</Button></AlertDescription></Alert> : null}
         {recursive ? <Alert variant="destructive"><AlertTitle>Recursive Definition</AlertTitle><AlertDescription>Remove the circular record reference before editing these values.</AlertDescription></Alert> : null}
       </div> : null}
       <PropertySectionTitle aside={issues.length ? <span className="font-normal text-destructive">{issues.length} {issues.length === 1 ? "Issue" : "Issues"}</span> : fieldCount ? <span className="font-normal tabular-nums text-muted-foreground">{fieldCount}</span> : null}>Values</PropertySectionTitle>

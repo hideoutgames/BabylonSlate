@@ -6,6 +6,7 @@ import {
 } from "@haptic/editor-kit";
 import { isTestModeEnabled } from "@haptic/vfs";
 import { useAppRoute } from "./context/document-context";
+import { useKeepFieldAboveKeyboard } from "./shell/keep-field-above-keyboard";
 import { useOrientationScrollReset } from "./shell/use-orientation-scroll-reset";
 
 import { LauncherTransitionProvider } from "./components/launcher-transition";
@@ -28,6 +29,7 @@ export function AppRoutes() {
   useSuppressIosEditingGestures(gallery || route !== "home");
   usePreventDocumentOverscroll();
   useOrientationScrollReset();
+  useKeepFieldAboveKeyboard();
   return (
     <RouteErrorBoundary>
       <LauncherTransitionProvider route={gallery ? "editor" : route}>

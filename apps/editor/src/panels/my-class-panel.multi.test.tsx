@@ -933,7 +933,7 @@ describe("Class tree drag to the graph", () => {
     drag("var-mana").drop();
     expect(applyGraphChange).not.toHaveBeenCalled();
     const chooser = screen.getByTestId("member-access-chooser");
-    expect(within(chooser).getByText("3 Members")).toBeTruthy();
+    expect(within(chooser).getByText("2 Variables")).toBeTruthy();
     fireEvent.click(within(chooser).getByTestId("member-access-set"));
 
     expect(applyGraphChange).toHaveBeenCalledTimes(1);

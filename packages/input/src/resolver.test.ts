@@ -772,3 +772,72 @@ describe("InputResolver touches", () => {
     expect(summary(resolver.resolve([finger(3, "down", 1, 1)]).touches)).toEqual(["0:Began"]);
   });
 });
+
+describe("InputResolver mouse movement", () => {
+  const move = (dx: number, dy = 0): RawInputEvent => ({ kind: "mouseMove", tick: 0, dx, dy });
+  const looking = (bindings: InputMappings["axes"][number]["bindings"], kind: "1d" | "2d" = "2d") =>
+    new InputResolver({ actions: [], axes: [{ id: "look", name: "Look", kind, bindings }] });
+
+  it("reads each tick's whole movement, however many events carried it and however long the tick was, and zero after", () => {
+    const resolver = looking([{ device: "mouseAxis", code: "x", component: "x" }, { device: "mouseAxis", code: "y", component: "y" }]);
+    const value = (events: RawInputEvent[], seconds: number) => resolver.resolve(events, seconds).inputs.look!.value;
+    expect(value([move(10, 4), move(-3), move(20, -1)], 1 / 60)).toEqual({ x: 27, y: 3 });
+    expect(value([], 1 / 60)).toEqual({ x: 0, y: 0 });
+    // A hitch: the same travel turns a view as far as in short ticks.
+    expect(value([move(300, 80), move(100)], 0.5)).toEqual({ x: 400, y: 80 });
+    // Other events in the tick neither repeat nor split it.
+    expect(value([key(0, "KeyA", "down"), move(5), key(0, "KeyA", "up"), move(6)], 0)).toEqual({ x: 11, y: 0 });
+    expect(value([key(0, "KeyA", "down")], 1 / 60)).toEqual({ x: 0, y: 0 });
+  });
+
+  it("starts with the first moving tick, holds while it moves and releases on the first still one", () => {
+    const resolver = looking([{ device: "mouseAxis", code: "x" }], "1d");
+    const edges = (events: RawInputEvent[]) => {
+      const { started, held, released } = resolver.resolve(events, 1 / 60).inputs.look!;
+      return { started, held, released };
+    };
+    expect(edges([move(1)])).toEqual({ started: true, held: true, released: false });
+    expect(edges([key(0, "KeyA", "down"), move(-2)])).toEqual({ started: false, held: true, released: false });
+    expect(edges([])).toEqual({ started: false, held: false, released: true });
+    expect(edges([])).toEqual({ started: false, held: false, released: false });
+  });
+
+  it("applies Scale, Sensitivity and Invert, ignores a Dead Zone, and is not clamped with the axis's other controls", () => {
+    const resolver = looking([
+      { device: "mouseAxis", code: "x", component: "x", scale: 0.5, sensitivity: 4, deadZone: 0.9 },
+      { device: "mouseAxis", code: "y", component: "y", invert: true },
+      { device: "key", code: "KeyD", component: "x" },
+      { device: "key", code: "KeyW", component: "y" },
+    ]);
+    expect(resolver.resolve([move(0.25, 30)]).axes2D.Look).toEqual({ x: 0.5, y: -30 });
+    const both = resolver.resolve([key(0, "KeyD", "down"), key(0, "KeyW", "down"), move(100)]);
+    // The keys' diagonal is one long, as without the mouse, and the movement comes on top whole.
+    expect(both.axes2D.Look!.x).toBeCloseTo(100 * 2 + Math.SQRT1_2);
+    expect(both.axes2D.Look!.y).toBeCloseTo(Math.SQRT1_2);
+    expect(both.inputs.look!.value).toEqual(both.axes2D.Look);
+    // The same with a stick, whose full push stays a full push however far the mouse went.
+    const stick = looking([
+      { device: "gamepadAxis", code: "0:2", component: "x", deadZone: 0.15, scale: 3 }, { device: "gamepadAxis", code: "0:3", component: "y", deadZone: 0.15 },
+      { device: "mouseAxis", code: "x", component: "x" }, { device: "mouseAxis", code: "y", component: "y" },
+    ]);
+    const pushed: RawInputEvent = { kind: "gamepad", tick: 0, gamepadIndex: 0, buttons: [], axes: [0, 0, 1, 0] };
+    expect(stick.resolve([pushed, move(40, -7)]).axes2D.Look).toEqual({ x: 41, y: -7 });
+    expect(stick.resolve([]).axes2D.Look).toEqual({ x: 1, y: 0 });
+    const oneD = looking([{ device: "mouseAxis", code: "x" }, { device: "key", code: "KeyD", digitalValue: 3 }], "1d");
+    expect(oneD.resolve([key(0, "KeyD", "down"), move(-40)]).axes.Look).toBe(-39);
+  });
+
+  it("is no key: nothing is pressed or held by moving the mouse", () => {
+    const resolver = looking([{ device: "mouseAxis", code: "x" }], "1d");
+    const moved = resolver.resolve([move(500, 500)]);
+    expect(moved.pressedKeys).toEqual([]);
+    expect([resolver.isKeyDown("MouseX"), resolver.isKeyDown("MouseY")]).toEqual([false, false]);
+  });
+
+  it("reports the lock as the host last sent it, and none after a reset", () => {
+    const resolver = looking([]);
+    expect(resolver.resolve([{ kind: "mouseLock", tick: 0, locked: true }]).mouseLocked).toBe(true);
+    expect(resolver.resolve([]).mouseLocked).toBe(true);
+    expect(resolver.reset().mouseLocked).toBe(false);
+  });
+});

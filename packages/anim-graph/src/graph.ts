@@ -50,7 +50,7 @@ const ANIM_RULE_EXIT_NODE_ID = "exit-state";
 export const ANIM_EXIT_TIME_REACHED_TYPE = "anim.state.exitTimeReached";
 
 export type AnimClipKind = "animation" | "sprite";
-export type AnimVariableTypeId = "bool" | "int" | "float" | "string" | "tag" | "vec3" | "rotator" | "struct";
+export type AnimVariableTypeId = "bool" | "int" | "float" | "string" | "tag" | "vec3" | "rotator" | "enum" | "struct";
 
 /** A 3D graph plays Animations on its Skeleton and passes poses; a 2D graph plays Sprite Animations and passes frames. */
 export type AnimGraphDimension = AnimPoseDimension;
@@ -70,9 +70,14 @@ export interface AnimGraphVariable {
   id: string;
   name: string;
   typeId: AnimVariableTypeId;
+  /** An Enum variable's Enum (none until one is chosen), or `engine:TagContainer`. */
   typeClassId?: string;
+  /** An Enum variable's is a member id in documents and a member name in the game (`documentValuesForRuntime`). */
   defaultValue?: unknown;
 }
+
+/** What validation reads of an Enum: its name and its members' ids (an engine Enum's members have only names). */
+export type AnimEnumSchema = { name: string; members: readonly { id?: string; name: string }[] };
 
 export interface AnimTransition {
   /** Unique in the document: rule scripts are named by it. */
@@ -324,6 +329,9 @@ export function defaultAnimVariableValue(
       return { x: 0, y: 0, z: 0 };
     case "rotator":
       return { pitch: 0, yaw: 0, roll: 0 };
+    // Which member is first is for whoever knows the Enum: the editor stores it when the Enum is chosen.
+    case "enum":
+      return "";
     case "struct":
       return typeClassId === "engine:TagContainer" ? { Tags: [] } : {};
   }
@@ -553,7 +561,7 @@ function locationName(doc: AnimGraphDocument, location: AnimGraphLocation): stri
 export function validateAnimGraph(
   doc: AnimGraphDocument,
   catalog: readonly AnimClipCatalogEntry[] = [],
-  options: { dimension?: AnimGraphDimension } = {},
+  options: { dimension?: AnimGraphDimension; enums?: Readonly<Record<string, AnimEnumSchema>> } = {},
 ): AnimDiagnostic[] {
   const diagnostics: AnimDiagnostic[] = [];
   const seenVariables = new Map<string, string>();
@@ -570,6 +578,7 @@ export function validateAnimGraph(
     } else {
       seenVariables.set(key, variable.name);
     }
+    if (variable.typeId === "enum" && options.enums) diagnostics.push(...enumVariableDiagnostics(variable, options.enums));
   }
 
   diagnostics.push(...validateStateMachine(doc.stateMachine));
@@ -613,6 +622,25 @@ export function validateAnimGraph(
   diagnostics.push(...cachedPoseDiagnostics(doc));
   diagnostics.push(...additiveDiagnostics(doc, byGuid));
   return diagnostics;
+}
+
+/** An Enum variable names an Enum of the project, and its default one of that Enum's members. */
+function enumVariableDiagnostics(variable: AnimGraphVariable, enums: Readonly<Record<string, AnimEnumSchema>>): AnimDiagnostic[] {
+  const at = { nodeId: variable.id };
+  const guid = variable.typeClassId;
+  if (!guid) return [{ code: "type.unbound_enum", message: `Variable "${variable.name}" has no Enum. Choose one under Enum Type in Variables.`, ...at, severity: "error" }];
+  const schema = Object.hasOwn(enums, guid) ? enums[guid] : undefined;
+  if (!schema) return [{ code: "ref.unknown_guid", message: `The Enum of variable "${variable.name}" is no longer in the project. Choose another Enum in Variables.`, ...at, severity: "error" }];
+  const value = variable.defaultValue;
+  // An empty default is the first member, and an engine Enum may take values beside its members (a custom easing curve).
+  if (typeof value !== "string" || value === "" || guid.startsWith("engine:") || schema.members.some((member) => (member.id || member.name) === value)) return [];
+  const first = schema.members.find((member) => member.name.trim())?.name;
+  return [{
+    code: "enum.missing_member",
+    message: `Variable "${variable.name}": ${schema.name} no longer has the member its default was for${first ? `, so the game uses its first member, ${first}` : ""}. Choose another member.`,
+    ...at,
+    severity: "warning",
+  }];
 }
 
 const SKELETAL_CONTROL_TITLES: Record<string, string> = {
@@ -976,7 +1004,7 @@ function copyGraph(graph: SerializedGraph): SerializedGraph {
 
 function parseVariableType(value: unknown, typeClassId?: unknown): AnimVariableTypeId {
   if (value === "struct" && typeClassId === "engine:TagContainer") return "struct";
-  if (value === "int" || value === "float" || value === "string" || value === "bool" || value === "tag" || value === "vec3" || value === "rotator") {
+  if (value === "int" || value === "float" || value === "string" || value === "bool" || value === "tag" || value === "vec3" || value === "rotator" || value === "enum") {
     return value;
   }
   return "bool";
@@ -1017,9 +1045,11 @@ function parseVariables(
         name,
         typeId,
         ...(typeId === "struct" ? { typeClassId: "engine:TagContainer" } : {}),
+        ...(typeId === "enum" && typeof variable.typeClassId === "string" && variable.typeClassId ? { typeClassId: variable.typeClassId } : {}),
         defaultValue:
           typeId === "tag" ? normalizeTag(variable.defaultValue) :
           typeId === "struct" ? normalizeTagContainer(variable.defaultValue) :
+          typeId === "enum" ? (typeof variable.defaultValue === "string" ? variable.defaultValue : "") :
           typeId === "vec3" || typeId === "rotator" ? normalizeStructDefault(typeId, variable.defaultValue) :
           variable.defaultValue !== undefined
             ? variable.defaultValue

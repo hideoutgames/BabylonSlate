@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { PropertyRow } from "@haptic/editor-kit";
 import { COLOR, FLOAT, STRING, VEC2, VEC4, assetRef, classRef, enumRef, mergeEngineTypeSchemas, objectRef, pin, type PinType } from "@haptic/scripting";
 import {
   collectEnumMembers,
@@ -783,6 +784,20 @@ describe("custom easing curves in enum lists", () => {
 });
 
 describe("variableDefaultPropertyRows structs and enums", () => {
+  it("keeps an Int whole, cutting off a typed fraction as a node's pin does, alone and in a Structure", () => {
+    const onChange = vi.fn();
+    const intRow = (rows: PropertyRow[]) => rows.find((row): row is Extract<PropertyRow, { kind: "number" }> => row.kind === "number")!;
+    const row = intRow(variableDefaultPropertyRows("int", 1, onChange));
+    expect(row.precision).toBe(0);
+    row.onChange(2.7);
+    row.onChange(-2.7);
+    intRow(variableDefaultPropertyRows("struct", { hp: 1 }, onChange, {
+      typeClassId: "stats", schemas: { enums: {}, structs: { stats: { name: "Stats", fields: [{ id: "hp", name: "Health", typeId: "int" }] } } },
+    })).onChange(3.9);
+    intRow(variableDefaultPropertyRows("float", 1, onChange)).onChange(2.7);
+    expect(onChange.mock.calls.map(([value]) => value)).toEqual([2, -2, { hp: 3 }, 2.7]);
+  });
+
   it("expands nested Structure fields as Title Case rows", () => {
     const onChange = vi.fn();
     const schemas = {

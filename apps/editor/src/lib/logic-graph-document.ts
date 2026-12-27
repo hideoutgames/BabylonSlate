@@ -23,8 +23,7 @@ import { diffGraphCommands, graphEditMergeKey } from "@haptic/edit";
 import { pruneEventMembersToNodes } from "./class-members";
 import { clearAutoDisabledOnWiredNodes } from "./graph-node-states";
 import type { ClassAssetRef } from "./class-asset-lookup";
-import { codeHeaderOfOpenDocument } from "./code-header";
-import { loadedCodeTools } from "./code-tools";
+import { openCodeHeaderMeta } from "./code-header";
 import {
   animGraphMembersFromVariables,
   parseAnimGraphDocument,
@@ -214,11 +213,8 @@ type GraphDocument = {
  * stands.
  */
 function openCodeHeaderGraph(content: unknown, assets: ReadonlyArray<ClassAssetRef>, classId: string): SerializedGraph | null {
-  const tools = loadedCodeTools();
-  if (!tools) return null;
-  const { meta } = codeHeaderOfOpenDocument(tools, content, assets, classId);
-  if (!meta.codeClassName) return null;
-  return classGraphFromHeaderPayload(meta as unknown as Record<string, unknown>);
+  const meta = openCodeHeaderMeta(content, assets, classId);
+  return meta && classGraphFromHeaderPayload(meta as unknown as Record<string, unknown>);
 }
 
 /** Open Class and Code documents' graphs by class id, in tab order. */

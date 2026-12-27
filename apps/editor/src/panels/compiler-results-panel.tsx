@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDockviewDocumentKind, primaryDockPanel } from "../shell/window-catalog";
 import {
   EVENT_GRAPH_PANEL_ID,
+  animStateGraphPanelId,
   functionGraphPanelId,
+  openAnimStateGraphPanel,
   openFunctionGraphPanel,
 } from "../shell/function-graph-panels";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
@@ -42,15 +44,18 @@ import { useEndFocusOnDeselect } from "../lib/use-end-focus-on-deselect";
 import { claimFocusRouting, graphOwningNode } from "../lib/function-graph-focus";
 import { serializedGraphFromDocument } from "../lib/logic-graph-document";
 import { hidesResults, mayRevealOnChoice, revealResultWindow } from "../lib/reveal-result-window";
+import { useDrawerResults } from "../lib/document-diagnostics";
 import { useResultsDrawer } from "../shell/results-drawer";
 import {
   MODEL_DOCUMENT_KINDS,
   modelSimpleColliderCounter,
   physicsPairingDiagnostics,
+  spriteGraphNamer,
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { actorTransformDiagnostics } from "../lib/actor-transform-diagnostics";
-import { animGraphDiagnosticsName } from "../lib/anim-graph-diagnostics";
+import { animDiagnosticsGraph, animGraphDiagnosticsId, animGraphDiagnosticsName } from "../lib/anim-graph-diagnostics";
+import { useOptionalAnimGraphEditing } from "../context/anim-graph-editing-context";
 import { asRecord } from "../lib/as-record";
 import { asContentRow, contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
 import { belongsToDocument } from "../lib/graph-diagnostics-scope";
@@ -204,9 +209,10 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   const openDocuments = useOpenDocumentTabs();
   const workspace = useOptionalDocumentWorkspace();
   const sceneEditing = useOptionalSceneEditing();
+  const animEditing = useOptionalAnimGraphEditing();
   const documentId = workspace?.documentId;
   // The list is the active document's; behind another tab this window has none of its own to show.
-  useResultsDrawer(props, diagnostics.length === 0 || (documentId !== undefined && documentId !== activeDocumentId));
+  useResultsDrawer(props, diagnostics.length === 0 || (documentId !== undefined && documentId !== activeDocumentId), useDrawerResults(documentId));
   const doc = useOpenDocument(documentId);
   // In Script mode the graph publishes its own rows into this list beside these.
   const sceneKind = doc?.ref.kind === "scene" || doc?.ref.kind === "scene-layer";
@@ -252,6 +258,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
           ...options,
           physicsWorld: scene?.settings.physicsWorld,
           modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
+          spriteGraphName: spriteGraphNamer(assetRegistry),
         }),
         ...actorTransformDiagnostics(actors, options),
       ].map(asContentRow) : []),
@@ -343,6 +350,20 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
       openFunctionGraphPanel(dock, owner.functionId, name ?? owner.functionId);
       return true;
     }
+    const animGraph = d.nodeId && documentId && isAnimGraphDocumentKind(kind) ? animDiagnosticsGraph(documentId, doc?.content, d.graphId) : null;
+    if (animGraph?.kind === "state") {
+      // As a function's: a closed state tab opens beside the State Machine.
+      if (!dock) return true;
+      const panel = dock.getPanel(animStateGraphPanelId(animGraph.id));
+      const beside = panel ?? dock.getPanel(primaryDockPanel(kind));
+      if (open || (panel ? mayRevealOnChoice(dock, panel, resultsGroupId) : !hidesResults(dock, beside?.group.id, resultsGroupId))) {
+        openAnimStateGraphPanel(dock, animGraph.id, animGraph.name);
+      }
+      return true;
+    }
+    // A rule opens in the State Machine's own window.
+    if (animGraph?.kind === "rule") animEditing?.openTransitionRule(animGraph.id);
+    else if (documentId && d.graphId === animGraphDiagnosticsId(documentId)) animEditing?.closeTransitionRule();
     // A node shows in the graph that holds it (an Animation Graph's states in its
     // State Machine); an Actor in the viewport.
     const shown = owner?.kind === "event" || (d.nodeId && isAnimGraphDocumentKind(kind)) ||

@@ -1,32 +1,37 @@
+import * as React from "react"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 
 import { cn } from "#lib/utils"
 import { ChevronDownIcon, CheckIcon } from "lucide-react"
 
-/** Whether a key pressed on a closed trigger is choosing the item whose name it starts. */
-function typedOnTrigger(): boolean {
-  const event = window.event
-  return event?.type === "keydown" && event.target instanceof Element && event.target.closest('[data-slot="select-trigger"]') !== null
-}
+/** Whether a key is being typed on the closed trigger, which picks the item it matches. */
+const SelectTypingContext = React.createContext<React.RefObject<boolean> | null>(null)
 
 /**
- * Base UI also reports a change nobody made: when the items of a Select that has been open are replaced, such as by
- * showing another object's choices in the same place, it falls back to the first value the Select ever had (or none)
- * and calls `onValueChange`, which would write that value to the object now shown. Only a person's choice gets through.
+ * `onValueChange` reports picks only. Base UI (1.9) also resets the value itself, to the one it first had or null, as
+ * its items change while the current value is not among them: a host whose list follows the value would store that.
  */
-function Select<Value, Multiple extends boolean | undefined = false>({ onValueChange, ...props }: SelectPrimitive.Root.Props<Value, Multiple>) {
+function Select<Value, Multiple extends boolean | undefined = false>({
+  onValueChange,
+  ...props
+}: SelectPrimitive.Root.Props<Value, Multiple>) {
+  const typing = React.useRef(false)
   return (
-    <SelectPrimitive.Root
-      {...props}
-      onValueChange={(value, details) => {
-        // The other changes without a reason are a browser's autofill, a native event, and typing on the closed trigger.
-        if (details.reason === "none" && !details.event.isTrusted && !typedOnTrigger()) {
-          details.cancel()
-          return
-        }
-        onValueChange?.(value, details)
-      }}
-    />
+    <SelectTypingContext value={typing}>
+      <SelectPrimitive.Root
+        {...props}
+        onValueChange={(value, details) => {
+          // The reset has no event of its own; a typed match has none either, an autofill has the input's.
+          if (details.reason === "none" && details.event.type === "base-ui" && !typing.current) {
+            details.cancel()
+            return
+          }
+          // One typed match per key, so the reset its new value can cause is not taken for another.
+          typing.current = false
+          onValueChange?.(value, details)
+        }}
+      />
+    </SelectTypingContext>
   )
 }
 
@@ -54,12 +59,21 @@ function SelectTrigger({
   className,
   size = "default",
   children,
+  onKeyDownCapture,
   ...props
 }: SelectPrimitive.Trigger.Props & {
   size?: "sm" | "default"
 }) {
+  const typing = React.useContext(SelectTypingContext)
   return (
     <SelectPrimitive.Trigger
+      onKeyDownCapture={(event) => {
+        onKeyDownCapture?.(event)
+        if (!typing) return
+        typing.current = true
+        // A browser runs microtasks between the handlers of one key press.
+        setTimeout(() => { typing.current = false })
+      }}
       data-slot="select-trigger"
       data-size={size}
       className={cn(

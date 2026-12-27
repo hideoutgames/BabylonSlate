@@ -178,9 +178,9 @@ const HELPERS = doc("Helpers", "FunctionLibrary", `export default class Helpers 
 
 /** Asset headers a literal reference names; the placeholders of the page's references are replaced by these. */
 const asset = (path: string, type: string, guid: string): HeaderAsset => ({ path, header: { type, name: path.slice(path.lastIndexOf("/") + 1, path.indexOf(".")), guid } });
-const CLICK = asset("assets/Sounds/Click.audio.hasset", "Audio", "click");
-const JUMP = asset("assets/Jump.input.hasset", "InputAction", "jump");
-const MOVE = asset("assets/Move.input.hasset", "InputAxis", "move");
+const CLICK = asset("assets/Sounds/Click.hasset", "Audio", "click");
+const JUMP = asset("assets/Jump.inputaction.hasset", "InputAction", "jump");
+const MOVE = asset("assets/Move.inputaxis.hasset", "InputAxis", "move");
 const SCORED: GlobalEventCatalogEntry = { guid: "scored", name: "Scored", fields: [{ id: "f-points", name: "Points", typeId: "float" }] };
 const SCORED_ASSET = asset("assets/Scored.globalevent.hasset", "GlobalEvent", "scored");
 const ENEMY_CLASS: GraphDoc = { name: "Enemy", parent: "Actor", graph: { nodes: [], edges: [], members: [] } };
@@ -283,7 +283,7 @@ const REGISTRY: Record<string, Entry> = {
   "scripting/code.md › Using assets in code › 1": {
     project: (text) => ({
       code: [doc("Spawner", "Actor", inClass("Spawner", "Actor", text
-        .replace("assets/Sounds/Click.audio.hasset#3f2a…", "assets/Sounds/Click.audio.hasset#click")
+        .replace("assets/Sounds/Click.hasset#3f2a…", "assets/Sounds/Click.hasset#click")
         .replace("assets/Enemy.class.hasset#91c4…", "assets/Enemy.class.hasset#Enemy")))],
       graphs: [ENEMY_CLASS],
       assets: [CLICK],
@@ -312,8 +312,8 @@ const REGISTRY: Record<string, Entry> = {
   "scripting/code.md › Input in code › 1": {
     project: (text) => ({
       code: [doc("Runner", "Actor", inClass("Runner", "Actor", text
-        .replaceAll("assets/Jump.input.hasset#4b1e…", "assets/Jump.input.hasset#jump")
-        .replaceAll("assets/Move.input.hasset#77aa…", "assets/Move.input.hasset#move")))],
+        .replaceAll("assets/Jump.inputaction.hasset#4b1e…", "assets/Jump.inputaction.hasset#jump")
+        .replaceAll("assets/Move.inputaxis.hasset#77aa…", "assets/Move.inputaxis.hasset#move")))],
       assets: [JUMP, MOVE],
     }),
     ranBy: "code-input.test.ts",
