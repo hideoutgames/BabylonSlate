@@ -82,7 +82,7 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
     allowsScroll: () => true,
     move: () => false,
     release: vi.fn(() => false),
-    reset: vi.fn(),
+    reset: vi.fn(), deactivate: vi.fn(),
     cancelForScroll: vi.fn(),
     keyDown: vi.fn(),
     ownsElement: (element: unknown) => element === editor,
@@ -335,7 +335,7 @@ describe("createPlayGameInput", () => {
     expect(input.ownsGamePointer(1)).toBe(false);
     expect(released).toEqual([1]);
     // The text control keeps its own pointer and focus.
-    expect(uiControls.reset).not.toHaveBeenCalled();
+    expect(uiControls.deactivate).not.toHaveBeenCalled();
     // The stick's finger reaches neither the overlays nor the stick until it lifts.
     dispatched.length = 0;
     pointer("pointermove", 1, 20);

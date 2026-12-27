@@ -672,7 +672,7 @@ describe("DocumentService", () => {
     expect(service.getDocument(sceneId)?.content).toBeNull();
     const restoredLabels = [sceneId, graphId].map((id) => service.getDocument(id)?.ref.label);
     await service.openDocument(projectService, service.getDocument(sceneId)!.ref);
-    expect(activeDocument(service)?.content).toMatchObject({ name: "Main" });
+    expect(activeDocument(service)?.content).toMatchObject({ name: "main" });
     expect(service.getDocument(graphId)?.content).toBeNull();
     expect(projectService.loadDocument).toHaveBeenCalledOnce();
     await service.openDocument(projectService, service.getDocument(graphId)!.ref);

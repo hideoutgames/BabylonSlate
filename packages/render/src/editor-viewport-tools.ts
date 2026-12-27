@@ -369,7 +369,7 @@ export function createEditorViewportTools({
     boundsOutlines.set(ids.filter(outlinedByBounds).flatMap((id) => {
       const origin = editorSync.meshForActor(id);
       // A placed Scene Layer element is outlined at least at the minimum it is tapped on.
-      return origin ? [{ origin, visuals: editorSync.visualMeshesForActor(id), minimum: slotted(id) }] : [];
+      return origin ? [{ origin, visuals: editorSync.selectionMeshesForActor(id), minimum: slotted(id) }] : [];
     }));
   };
   const waterHandles = createWaterHandles(gizmos.layer, scene, {
@@ -407,14 +407,14 @@ export function createEditorViewportTools({
   // their selection outline); attached to a slotted one, every root is slotted
   // or locked and the box is one outline around them all.
   const selectionBoxVisuals = (attachId: string) => {
-    if (!options.overlayTransformBox) return editorSync.visualMeshesForActor(attachId);
+    if (!options.overlayTransformBox) return editorSync.selectionMeshesForActor(attachId);
     const free = !slotted(attachId);
     const roots = selectionGizmoRoots(lastSelectedActorIds, parentIdOf).filter((id) => !free || !slotted(id));
-    if (roots.length < 2) return editorSync.visualMeshesForActor(attachId);
+    if (roots.length < 2) return editorSync.selectionMeshesForActor(attachId);
     return roots.flatMap((id) => {
       const mesh = editorSync.meshForActor(id);
       if (!mesh) return [];
-      return isText2DOverlayMesh(mesh) && id !== attachId ? [mesh] : editorSync.visualMeshesForActor(id);
+      return isText2DOverlayMesh(mesh) && id !== attachId ? [mesh] : editorSync.selectionMeshesForActor(id);
     });
   };
   // Locked actors are not pickable; keep the gizmo off them so lock is

@@ -29,7 +29,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 ## Notes
 
 - Scene Layers only.
-- A press moves the handle nearest to it. The handles cannot cross, and both use the Thumb Material or Texture.
+- A press moves the handle nearest to it. The handles stay inside the track at Min and Max. The handles cannot cross, and both use the Thumb Material or Texture.
 - With focus, left and right on the keyboard or a gamepad move the lower handle, and up and down move the focus. On a **Vertical** slider, up and down move the handle, and left and right the focus. Hold <kbd>Shift</kbd> to move the upper handle with the keyboard. <kbd>Home</kbd> and <kbd>End</kbd> jump the chosen handle to Min and Max.
 - A focus neighbor set for a direction that moves the handle is only used while the slider is Read Only.
 - Set both handles from a graph with **Set Range**. The two values are sorted and clamped.

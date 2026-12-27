@@ -77,6 +77,16 @@ describe("ProjectService lifecycle", () => {
     expect(new Set(percents).size).toBe(percents.length);
   });
 
+  it("names a new project's Scene as its asset, so scene events report the name the Content Browser shows", async () => {
+    for (const kind of ["blank", "2d", "empty"] as const) {
+      const service = new ProjectService(new MemoryStorageAdapter("documents"));
+      await service.createEmptyProject("Named", { kind });
+      const { name } = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+      expect(name).toBe(service.registry!.getByPath(MAIN_SCENE_FILE)!.header.name);
+      await service.closeProject();
+    }
+  });
+
   it("starts a Blank project's main scene empty on a black background, and a Basic 3D one with its starter content", async () => {
     const blankStorage = new MemoryStorageAdapter("documents");
     const blank = new ProjectService(blankStorage);

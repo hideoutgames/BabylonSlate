@@ -29,7 +29,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 ## Notes
 
 - Scene Layers only.
-- Players drag anywhere on the control. The drag continues when the pointer leaves it.
+- Players drag anywhere on the control. The handle stays inside the track at Min and Max. The drag continues when the pointer leaves it.
 - With focus, left and right on the keyboard or a gamepad move the value by one Step (or 1/100 of the range when Step is 0), and up and down move the focus. On a **Vertical** slider, up and down move the value, and left and right the focus. A focus neighbor set for a direction that moves the value is only used while the slider is Read Only.
 - <kbd>Home</kbd> and <kbd>End</kbd> jump to Min and Max.
 - Read and write the value from a graph with the **Value** variable, **Set Value** and **Increment**. **Increment** adds a number of Steps.
