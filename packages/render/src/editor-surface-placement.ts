@@ -25,6 +25,10 @@ export interface SurfaceRest {
 
 const tuple = (v: Vector3): [number, number, number] => [v.x, v.y, v.z];
 
+/** A millionth of a unit: drops the trace's float noise, which leaves an actor placed at the origin a hair off it. */
+const settled = (n: number): number => Math.round(n * 1e6) / 1e6 + 0;
+const placedPoint = (v: Vector3): [number, number, number] => [settled(v.x), settled(v.y), settled(v.z)];
+
 /**
  * Trace from `origin` along `direction` up to `maxDistance`: the first
  * surface hit, else the grid (the Y = 0 plane, whether or not it is shown),
@@ -42,14 +46,14 @@ export function traceSurfacePlacement(
     const normal = pick.getNormal(true, true) ?? forward.negate();
     // A back face (or a flipped normal) still places on the side facing the camera.
     if (Vector3.Dot(normal, forward) > 0) normal.negateInPlace();
-    return { position: tuple(pick.pickedPoint), normal: tuple(normal.normalize()) };
+    return { position: placedPoint(pick.pickedPoint), normal: tuple(normal.normalize()) };
   }
   const gridDistance = -origin.y / forward.y;
   if (gridDistance > 0 && gridDistance <= maxDistance) {
     const { x, z } = origin.add(forward.scale(gridDistance));
-    return { position: [x, 0, z], normal: [0, 1, 0] };
+    return { position: [settled(x), 0, settled(z)], normal: [0, 1, 0] };
   }
-  return { position: tuple(origin.add(forward.scale(maxDistance))), normal: null };
+  return { position: placedPoint(origin.add(forward.scale(maxDistance))), normal: null };
 }
 
 function rayFromCanvas(

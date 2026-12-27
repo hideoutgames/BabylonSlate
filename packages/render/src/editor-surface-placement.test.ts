@@ -62,6 +62,14 @@ describe("traceSurfacePlacement", () => {
     expect(below.normal).toEqual([0, 1, 0]);
   });
 
+  it("puts an actor exactly on the origin when the view looks at it", () => {
+    const scene = new Scene(new NullEngine());
+    engines.push(scene.getEngine() as NullEngine);
+    for (const eye of [new Vector3(0, 384, -921), new Vector3(300, 700, -1100), new Vector3(-17.3, 41.9, 88.1)]) {
+      expect(traceSurfacePlacement(scene, eye, eye.negate(), 2500).position).toEqual([0, 0, 0]);
+    }
+  });
+
   it("lands on a surface below the grid rather than on the grid above it", () => {
     const scene = sceneWithGround();
     const cellar = MeshBuilder.CreateBox("cellar", { width: 4, height: 1, depth: 4 }, scene);
