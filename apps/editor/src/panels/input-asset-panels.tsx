@@ -54,9 +54,9 @@ const stickAxis = (index: number, component?: "x" | "y"): PresetBinding => ({
   device: "gamepadAxis", code: `0:${index}`, ...(component ? { component, deadZone: 0.15, invert: component === "y" } : { deadZone: 0.15 }),
 });
 
-/** The mouse's movement in pixels; Scale turns it into what the game needs, such as degrees. */
+/** The mouse's movement at 0.2 a pixel: a usable speed for a camera that turns by the value in degrees. */
 const mouseAxis = (code: "x" | "y", component?: "x" | "y"): PresetBinding => ({
-  device: "mouseAxis", code, ...(component ? { component } : {}), scale: 1,
+  device: "mouseAxis", code, ...(component ? { component } : {}), scale: 0.2,
 });
 
 /** Add Preset per Value: each writes controls for that Value, so no preset changes it. */
@@ -417,7 +417,7 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
       kind: "number",
       label: digital ? "Value When Held" : "Scale",
       description: binding.device === "mouseAxis"
-        ? "Multiplies the pixels the mouse moved this tick: a movement, so do not multiply it by Delta Seconds. It adds unclamped, so a full stick and 40 pixels read 41."
+        ? "Multiplies the pixels the mouse moved this tick: a movement, so do not multiply it by Delta Seconds. It adds unclamped, so a full stick and 40 pixels at Scale 0.2 read 9."
         : "A negative value moves in the opposite direction.",
       value: digital ? (binding.digitalValue ?? 1) : (binding.scale ?? 1),
       onChange: (value) =>
