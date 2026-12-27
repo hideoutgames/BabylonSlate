@@ -1531,6 +1531,8 @@ const MATERIAL_FUNCTION_PIN_TYPES = [
   "vec3",
   "vec4",
 ] as const;
+/** Textures go in only: a function samples one and returns numbers. */
+const MATERIAL_FUNCTION_INPUT_TYPES = [...MATERIAL_FUNCTION_PIN_TYPES, "texture"] as const;
 
 /** Inputs and outputs are separate lists, so a name is unique within its own. */
 function validatePinName(name: string, others: readonly PinListRow[]): string | null {
@@ -1581,7 +1583,7 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
           onSelect={selectInput}
           showDefault={false}
           showOptional={false}
-          types={MATERIAL_FUNCTION_PIN_TYPES}
+          types={MATERIAL_FUNCTION_INPUT_TYPES}
           onChange={(rows) =>
             commit({ ...document, inputs: fromPinRows(rows, "in", document.inputs) })
           }
@@ -1633,8 +1635,12 @@ function materialDiagnosticLocation(
   const node = row.nodeId ? nodes.find((entry) => entry.id === row.nodeId) : undefined;
   if (!node) return diagnosticLocation(assetName);
   const definition = materialNodeDefinition(node.type);
+  // A call's pins are its function's.
+  const guid = node.properties.functionGuid;
+  const called = node.type === "function.call" && typeof guid === "string" ? context.functions?.[guid] : undefined;
+  const { inputs, outputs } = called ?? { inputs: definition?.inputs ?? [], outputs: definition?.outputs ?? [] };
   const pin = row.pinId
-    ? [...(definition?.inputs ?? []), ...(definition?.outputs ?? [])].find((entry) => entry.id === row.pinId)?.name ?? humanizePropertyLabel(row.pinId)
+    ? [...inputs, ...outputs].find((entry) => entry.id === row.pinId)?.name ?? humanizePropertyLabel(row.pinId)
     : undefined;
   // A node whose properties its definition cannot shape (an invalid Swizzle) titles itself by its type: name it by its
   // catalog title instead, never its type id.

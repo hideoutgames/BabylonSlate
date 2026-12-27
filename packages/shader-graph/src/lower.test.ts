@@ -807,6 +807,31 @@ describe("material lowering", () => {
     expect(huge).toEqual({ ok: false, diagnostics: [expect.objectContaining({ code: "material.tooLarge", severity: "error" })] });
   });
 
+  it("samples a Texture passed into a material function", () => {
+    const fn = createDefaultMaterialFunctionDocument("Sampler");
+    fn.inputs = [{ id: "image", name: "Image", type: "texture" }];
+    fn.nodes.push({ id: "sample", type: "texture.sample", position: { x: 0, y: 0 }, properties: {} });
+    fn.edges = [
+      { id: "in", sourceNodeId: "inputs", sourcePinId: "image", targetNodeId: "sample", targetPinId: "texture" },
+      { id: "out", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "outputs", targetPinId: "out_value" },
+    ];
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push(
+      { id: "picture", type: "param.texture", position: { x: 0, y: 0 }, properties: { name: "Picture", textureGuid: "tex-1" } },
+      { id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "fn" } },
+    );
+    doc.edges = [{ id: "result", sourceNodeId: "call", sourcePinId: "out_value", targetNodeId: "output", targetPinId: "baseColor" }];
+    expect(lowerMaterialDocument(doc, { functions: { fn } })).toMatchObject({ ok: false, diagnostics: [{ code: "material.missingInput", nodeId: "call", pinId: "image" }] });
+
+    doc.edges.push({ id: "texture", sourceNodeId: "picture", sourcePinId: "out", targetNodeId: "call", targetPinId: "image" });
+    const result = lowerMaterialDocument(doc, { functions: { fn } });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.dependencies.textures).toEqual(["tex-1"]);
+    expect(result.plan.operations.find((operation) => operation.nodeType === "texture.sample")?.inputs.texture)
+      .toMatchObject({ kind: "operation", operationId: "picture" });
+  });
+
   it("inlines a material function call with namespaced operation ids", () => {
     const fn = createDefaultMaterialFunctionDocument("Tint");
     fn.nodes.push({

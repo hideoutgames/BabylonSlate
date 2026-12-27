@@ -15,7 +15,7 @@ In the **Content Browser**, choose **New Asset > Rendering > Material Function**
 Double-tap a Material Function to open it.
 
 - **Graph**: the subgraph. Start and end it with [Function Inputs](../scripting/material/function-inputs.md) and [Function Outputs](../scripting/material/function-outputs.md). Pins work as in a Material, **Convert Pin** included ([Pin types](material.md#pin-types)).
-- **Interface**: the function's pins. Under **Inputs** and **Outputs**, add pins, name them and choose their types. Two inputs, or two outputs, cannot share a name. Select an input to set its **Default Value**.
+- **Interface**: the function's pins. Under **Inputs** and **Outputs**, add pins, name them and choose their types. Two inputs, or two outputs, cannot share a name. An input can be a Float, Vector2, Vector3, Vector4 or Texture, and an output any of those but Texture. Select a number input to set its **Default Value**. A Texture input has none: wire a Texture into it wherever the function is called.
 - **Inspector**: the function's settings, or the selected node's properties. With several nodes selected, it shows the properties and input defaults they all have, with **Mixed Values** where they differ. An edit changes every selected node, and typing a sum such as `Mixed Values+4` changes each from its own value ([multi-selection](../start/editor-tour.md#scene-panels)).
 - **Compiler Results**: problems with the graph.
 
@@ -29,7 +29,7 @@ Double-tap a Material Function to open it.
 
 - Call the function from a Material with a [Material Function](../scripting/material/material-function.md) node.
 - Renaming a pin does not break the Materials that already call the function.
-- Parameters inside a function are internal. To change a value from outside, expose it as a function input.
+- Parameters inside a function are internal. To change a value from outside, expose it as a function input. For a picture, add a Texture input, wire it into a [Texture Sample](../scripting/material/texture-sample.md) inside the function, and wire a [Texture Parameter](../scripting/material/texture-parameter.md) or a Texture Sample's **Texture** output into it from the Material. A Material Instance can then change the Texture Parameter.
 
 ## Related
 
