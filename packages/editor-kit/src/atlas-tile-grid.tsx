@@ -705,6 +705,8 @@ export function AtlasTileGrid({
     <img
       src={imageUrl}
       alt=""
+      // The browser's own image drag would cancel the pointer that pans or selects.
+      draggable={false}
       className="absolute inset-0 size-full object-contain"
       style={{ imageRendering: "pixelated" }}
       onLoad={(event) => {
