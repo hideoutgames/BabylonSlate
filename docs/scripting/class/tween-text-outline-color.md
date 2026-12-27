@@ -12,8 +12,8 @@ Blends the outline color of a 2D text component from A to B over Duration second
 | --- | --- | --- |
 | Exec | Exec |  |
 | Target | ActorComponent Reference | A 2D Text or 2D Rich Text component, or the [default actor](../../scenes/actors.md#default-actors) that holds one. |
-| A | Color |  |
-| B | Color |  |
+| A | Color | Default 1, 1, 1, 1. |
+| B | Color | Default 1, 1, 1, 1. |
 | Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |
 | Curve | EasingCurve | Easing shape, Linear by default. Back and Elastic curves can overshoot A and B. |
 
