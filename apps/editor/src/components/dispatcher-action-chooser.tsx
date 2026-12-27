@@ -1,4 +1,3 @@
-import { Button } from "@haptic/ui/components/button";
 import type { DispatcherDropAction } from "../lib/class-members";
 import { DropChooser } from "./drop-chooser";
 
@@ -16,7 +15,7 @@ export type DispatcherActionChooserProps = {
   /** Where the dispatchers were dropped, in the window (`DropChooser`). */
   anchor: { x: number; y: number } | null;
   dispatcherName: string;
-  /** Event Dispatchers the choice applies to; with several, each gets the chosen node. */
+  /** Event Dispatchers the choice applies to; with several, each gets the chosen node and the header counts them. */
   dispatcherCount?: number;
   /** Event and Assign add a custom event, which only the Event Graph holds. */
   inEventGraph?: boolean;
@@ -38,26 +37,16 @@ export function DispatcherActionChooser({
     <DropChooser
       open={open}
       anchor={anchor}
-      title={dispatcherName}
-      description={
-        dispatcherCount > 1
-          ? "Add a node for each Event Dispatcher to the graph."
-          : "Add a node for this Event Dispatcher to the graph."
-      }
+      title={dispatcherCount > 1 ? `${dispatcherCount} Event Dispatchers` : dispatcherName}
+      showTitle
+      choices={ACTIONS.filter((entry) => inEventGraph || !entry.eventGraphOnly).map(({ action, label }) => ({
+        id: action,
+        label,
+        testId: `dispatcher-action-${action}`,
+        onSelect: () => onChoose(action),
+      }))}
       onOpenChange={onOpenChange}
       data-testid="dispatcher-action-chooser"
-    >
-      {ACTIONS.filter((entry) => inEventGraph || !entry.eventGraphOnly).map((entry) => (
-        <Button
-          key={entry.action}
-          type="button"
-          variant="outline"
-          data-testid={`dispatcher-action-${entry.action}`}
-          onClick={() => onChoose(entry.action)}
-        >
-          {entry.label}
-        </Button>
-      ))}
-    </DropChooser>
+    />
   );
 }

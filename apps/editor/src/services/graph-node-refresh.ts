@@ -82,6 +82,8 @@ import {
 } from "../lib/data-graph";
 import { rerouteNodeIdLookup, wiredSource } from "../lib/reroute-wires";
 import { parentLookup } from "./graph-class-symbols";
+import { ANIM_VARIABLE_NODE_TYPE_IDS, type AnimVariableLookup } from "./anim-variable-nodes";
+import type { AnimGraphCatalogEntry } from "../lib/anim-graph-catalog";
 import type { SpawnVariableLookup } from "./spawn-variables";
 import { globalEventNodePins, type GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 
@@ -143,6 +145,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
   if (isGlobalEventNodeType(typeId)) return true;
   // A Save field node's pin follows its field's name and type (`applySaveFieldNodeSchema`).
   if (SAVE_FIELD_NODE_TYPE_IDS.has(typeId)) return true;
+  // An Anim Graph Variable node's Value follows its variable's Enum (`applyAnimVariableType`).
+  if (ANIM_VARIABLE_NODE_TYPE_IDS.has(typeId)) return true;
   // A knot's pins are always the catalog's, `anyKind` included.
   if (typeId === REROUTE_NODE_TYPE) return true;
   return (
@@ -884,6 +888,13 @@ export type HydrateGraphOptions = {
    * passes it).
    */
   spawnVariables?: SpawnVariableLookup;
+  /** The project's Animation Graphs: Get and Set Anim Graph Variable take the Enum of the variable they name. */
+  animGraphs?: readonly AnimGraphCatalogEntry[];
+  /**
+   * That lookup, for a function slice, which has no components: without it, it comes from `animGraphs`, the graph's own
+   * components and `otherClassGraphs`.
+   */
+  animVariables?: AnimVariableLookup;
   /**
    * Refresh Node (`refreshScriptGraphNodes`): these nodes rebuild their pins, title and canvas
    * metadata from their catalog definition even when their type keeps saved pins

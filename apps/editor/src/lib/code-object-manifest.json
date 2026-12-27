@@ -129,7 +129,7 @@
     {"title":"Get Light Color","name":"getLightColor","type":"Color","params":[]},
     {"title":"Get Light Intensity","name":"getLightIntensity","type":"Float","params":[]},
     {"title":"Set Light Enabled","name":"setLightEnabled","type":"void","params":[{"name":"enabled","type":"Bool"}]},
-    {"title":"Set Light Color","name":"setLightColor","type":"void","params":[{"name":"color","type":"Color"}]},
+    {"title":"Set Light Color","name":"setLightColor","type":"void","params":[{"name":"color","type":"Color","optional":true}]},
     {"title":"Set Light Intensity","name":"setLightIntensity","type":"void","params":[{"name":"intensity","type":"Float"}]},
     {"title":"Enabled","name":"enabled","type":"Bool"},
     {"title":"Cast Shadows","name":"castShadows","type":"Bool"},

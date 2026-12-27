@@ -85,10 +85,13 @@ describe("storedTypeValueDiagnostics", () => {
       { type: "TimelineClip3D", path: "assets/Cut.hasset", name: "Cut", graphId: "timeline-clip:assets/Cut.hasset",
         payload: { proxies: [], eventTracks: [{ id: "e", name: "On Turn", inputs: [{ name: "To", typeId: "enum", typeClassId: "team" }],
           keys: [{ id: "a", time: 0, values: { To: "m-gone" } }, { id: "b", time: 1, values: { To: "m-gone" } }] }] } },
+      { type: "AnimationGraph2D", path: "assets/Loco.hasset", name: "Loco", graphId: "anim-graph-2d:assets/Loco.hasset",
+        payload: { variables: [{ id: "v", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-gone" }, { id: "w", name: "Other", typeId: "enum", typeClassId: "team", defaultValue: "m-red" }] } },
     ];
     expect(storedTypeValueDiagnostics(documents, context).map((entry) => [entry.severity, entry.code, entry.assetGuid, entry.message])).toEqual([
       ["warning", "enum.missing_member", "assets/Board.hasset", "Board › Goal: Team no longer has the member this value was for, so the game uses its first member, Red. Choose another member."],
       ["warning", "enum.missing_member", "assets/Cut.hasset", "Cut › On Turn › To: Team no longer has the member this value was for, so the game uses its first member, Red. Choose another member."],
+      ["warning", "enum.missing_member", "assets/Loco.hasset", "Loco › Side: Team no longer has the member this value was for, so the game uses its first member, Red. Choose another member."],
     ]);
   });
 

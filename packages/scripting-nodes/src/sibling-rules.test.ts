@@ -149,3 +149,17 @@ describe("sibling nodes every number and vector type has", () => {
     expect(evaluate("math.negate", { in: value }, "out", { inType })).toEqual(expected);
   });
 });
+
+describe("Color inputs of nodes that set a color", () => {
+  it("start opaque, so a color picked on the pin is visible", () => {
+    const transparent = registry.list().flatMap((definition) => {
+      const pins = definition.pins({});
+      if (!pins.some((pin) => pin.kind === "exec")) return [];
+      // A referenced variable has no default, and a failed conversion's fallback is no color of the game's.
+      return pins
+        .filter((pin) => pin.direction === "in" && pin.type.kind === "color" && !pin.reference && pin.id !== "fallback" && (pin.defaultValue as { w?: number } | undefined)?.w !== 1)
+        .map((pin) => `${definition.id} ${pin.id}`);
+    });
+    expect(transparent).toEqual([]);
+  });
+});

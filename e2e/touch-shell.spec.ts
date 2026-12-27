@@ -20,6 +20,30 @@ const uncoveredBy = (page: Page, overlayTestId: string) => page.evaluate((id) =>
 }, overlayTestId);
 
 test.describe("Touch shell UX", { tag: IPAD_TEST_TAG }, () => {
+  test("a pinch on a toolbar, a panel or a dialog never zooms the page", async ({ page }) => {
+    await openMinimalTestProject(page);
+    // The browser's own device decides whether Compact Mode starts on.
+    await page.evaluate(() => document.documentElement.classList.add("touch-ui"));
+    const session = await page.context().newCDPSession(page);
+    const pinch = async (testId: string) => {
+      const box = (await page.getByTestId(testId).boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const send = (type: "touchStart" | "touchMove" | "touchEnd", spread: number) => session.send("Input.dispatchTouchEvent", {
+        type, touchPoints: type === "touchEnd" ? [] : [{ x: x - spread, y, id: 0 }, { x: x + spread, y, id: 1 }],
+      });
+      await send("touchStart", 10);
+      for (let spread = 20; spread <= 90; spread += 10) await send("touchMove", spread);
+      await send("touchEnd", 0);
+      return page.evaluate(() => visualViewport!.scale);
+    };
+    expect(await pinch("editor-chrome-bar")).toBe(1);
+    expect(await pinch("content-browser-tree-area")).toBe(1);
+    await page.getByTestId("settings-menu").click();
+    await page.getByTestId("engine-settings").click();
+    expect(await pinch("engine-settings-modal-body")).toBe(1);
+  });
+
   test("project long-press stays open after release and can edit", async ({
     page,
   }) => {

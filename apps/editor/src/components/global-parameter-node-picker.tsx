@@ -71,7 +71,7 @@ export function GlobalParameterNodePicker({
   ];
   return (
     <>
-      <PropertyGrid density="compact" rows={rows} data-testid={testId} />
+      <PropertyGrid rows={rows} data-testid={testId} />
       <AssetPicker
         open={open}
         onOpenChange={setOpen}

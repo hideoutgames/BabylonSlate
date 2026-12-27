@@ -4,6 +4,7 @@ import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
+import { canLoseReleases } from "./lost-releases";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
@@ -23,6 +24,7 @@ async function colorAt(canvas: Locator, x: number) {
 for (const mode of ["Play"] as const) {
   test(`@ipad SceneLayer joystick touch moves its custom material and resets on cancellation in ${mode}`, async ({ page }, testInfo) => {
     test.setTimeout(120000);
+    const loseReleases = await canLoseReleases(page);
     const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
     const layerGuid = "00000000-0000-4000-8000-000000000051";
     const backgroundGuid = "00000000-0000-4000-8000-000000000052";
@@ -68,6 +70,19 @@ for (const mode of ["Play"] as const) {
     await expect.poll(() => colorAt(canvas, 0)).toBe("blue");
     await expect.poll(() => colorAt(canvas, 250)).toBe("red");
     await expect.poll(async () => Number(await page.getByTestId("play-move-x").getAttribute("data-move-x"))).toBe(0);
+    // A release the page never hears of: the next touch ends the held one, wherever it lands.
+    for (const next of [{ x: box.x + box.width * 0.9, y: box.y + box.height * 0.1, id: 2 }, { ...center, id: 2 }]) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [center] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...center, x: center.x + box.width / 8 }] });
+      await expect.poll(async () => Number(await page.getByTestId("play-move-x").getAttribute("data-move-x"))).toBeGreaterThan(0.9);
+      await loseReleases(true);
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await loseReleases(false);
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [next] });
+      await expect.poll(() => colorAt(canvas, 0)).toBe("blue");
+      await expect.poll(async () => Number(await page.getByTestId("play-move-x").getAttribute("data-move-x"))).toBe(0);
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
     await session.detach();
     await page.getByTestId("play-overlay-close").click();
   });

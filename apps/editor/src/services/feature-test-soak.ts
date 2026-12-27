@@ -7,6 +7,7 @@ import type { RuntimeLiveCounts } from "@haptic/bridge";
 import type { FrameAttribution, LongFrameAttribution } from "./frame-attribution";
 import type { PlayGameThread } from "./play-session-types";
 import type { PlayProbe } from "./runtime-probes";
+import { framePacingWindow, type FramePacingWindow } from "./frame-pacing-window";
 
 /**
  * The Feature Test Check's Soak: one scene played for minutes at one quality tier and the session's frame cap, a row at
@@ -101,6 +102,8 @@ export interface FeatureTestSoakRow {
   passMs: Partial<Record<DrawPass, number>> | null;
   /** What ran in the long frames of the window's last seconds (`SOAK_ATTRIBUTION_MS`); null where unmeasured. */
   longFrames: LongFrameAttribution | null;
+  /** How Play waited for its frames over the window; null where unread. */
+  pacing?: FramePacingWindow | null;
   /** The world's render size and scaling level. */
   resolution: string | null;
 }
@@ -249,6 +252,7 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
     let peakLag = 0;
     const game: PlayGameThread[] = [];
     const windowStarted = deps.now();
+    const loopBefore = tools.play().snapshot().rendering?.engineLoop;
     let lastReadAt = windowStarted;
     const attribution: { from: number; log: FrameAttribution | null } = { from: 0, log: null };
     const sampled = ended ? null : await tools.sample(windowMs, stop.signal, () => {
@@ -285,7 +289,7 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
       cpuSyntheticMs, gpuSyntheticMs, probeMs, device, appAvailableBytes: memory?.appAvailableBytes ?? null, deviceAvailableBytes: memory?.deviceAvailableBytes ?? null,
       collections: collections(),
       sceneObjects: holdings?.sceneObjects ?? null, changeJournal: journal ? { ...journal, peakLag: Math.max(peakLag, journal.maxLag) } : null,
-      game: soakGame(game, lastReadAt - windowStarted), passMs: sampled.passMs, longFrames,
+      game: soakGame(game, lastReadAt - windowStarted), passMs: sampled.passMs, longFrames, pacing: framePacingWindow(loopBefore, rendering?.engineLoop),
       resolution: rendering ? `${rendering.width}x${rendering.height}@${rendering.scalingLevel.toFixed(2)}` : null,
     });
   }

@@ -85,7 +85,7 @@ Choose the editor's colors in **Manage Account > Application** in the Project Br
 
 It is on by default everywhere except on iPhone, iPad and Android. Change it under **Engine Settings > Interface**, or in **Manage Account > Application** in the Project Browser. The editor updates as soon as you switch it.
 
-Compact Mode changes only sizes. Touch gestures, such as holding to open a menu or to drag, work in both modes.
+Compact Mode changes only sizes. Touch gestures, such as holding to open a menu or to drag, work in both modes. With Compact Mode off, a pinch zooms viewports, graphs and previews but never the whole page; to enlarge the editor itself, use **Text Size** under [Accessibility](#accessibility).
 
 ## Accessibility
 
@@ -162,7 +162,7 @@ What the project decides and what the device decides:
 | Gameplay | Save Games | Default save definition, slot and profile; preview saves |
 | Gameplay | Physics | **Simulation**: **Physics Rate** (30 to 240 Hz, default 60) and **Max Physics Steps per Frame** (1 to 8, default 4; see [Physics steps and frames](../physics/index.md#physics-steps-and-frames)); collision layers and presets |
 | Gameplay | Focus Navigation | Keyboard and gamepad focus for Scene Layers |
-| Graphics & Audio | Rendering | Render mode, [Pixel Art](../graphics/pixel-art.md), **Anti-Aliasing Method** and **Occlusion Culling**, the project's shadow settings, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Automatic** by default: 30 frames a second on phones and tablets, the display's refresh rate on computers; or **Display Refresh Rate**, or a cap in **Frames per Second**; see [Frame cap](../graphics/index.md#frame-cap)). Scalability and the device's shadow settings are in [Engine Settings](#scalability). |
+| Graphics & Audio | Rendering | Render mode, [Pixel Art](../graphics/pixel-art.md), **Anti-Aliasing Method** and **Occlusion Culling**, the project's shadow settings, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Automatic** by default: the display's refresh rate; or **Display Refresh Rate**, or a cap in **Frames per Second**; see [Frame cap](../graphics/index.md#frame-cap)). Scalability and the device's shadow settings are in [Engine Settings](#scalability). |
 | Graphics & Audio | Textures | Retry failed texture compression |
 | Graphics & Audio | Fonts | Default font and fallbacks |
 | Graphics & Audio | Audio | Audio Mixer, occlusion and reverb |

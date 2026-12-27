@@ -110,10 +110,10 @@ describe("placeIntoContainer into a 2D Scroll Box", () => {
   };
 
   it.each([
-    ["a 2D Vertical Box in a vertical Scroll Box to Content height", undefined, "2d-vertical-box", { widthMode: "fixed", heightMode: "content", width: 400, height: 400 }],
-    ["a 2D Horizontal Box in a horizontal Scroll Box to Content width", "horizontal", "2d-horizontal-box", { widthMode: "content", heightMode: "fixed", width: 400, height: 400 }],
+    ["a 2D Vertical Box in a vertical Scroll Box to Content width and height", undefined, "2d-vertical-box", { widthMode: "content", heightMode: "content", width: 400, height: 400 }],
+    ["a 2D Wrap Box in a vertical Scroll Box to Content height alone", undefined, "2d-wrap-box", { widthMode: "fixed", heightMode: "content", width: 400, height: 400 }],
     ["a 2D Wrap Box in a Scroll Box scrolling both ways to Content width and height", "both", "2d-wrap-box", { widthMode: "content", heightMode: "content", width: 400, height: 400 }],
-  ])("sizes %s, keeping the other axis", (_label, scrollAxis, placed, size) => {
+  ])("sizes %s", (_label, scrollAxis, placed, size) => {
     const scroll = scrollBox(scrollAxis);
     const [box] = placeIntoContainer([scroll], [spawn(placed, "actor-2")], scroll);
     expect(sizeOf(box!)).toEqual(size);
@@ -126,10 +126,16 @@ describe("placeIntoContainer into a 2D Scroll Box", () => {
     expect(placed!.components).toEqual(text.components);
   });
 
-  it("keeps a box placed into a Vertical Box at its Fixed size", () => {
+  it.each(["2DVerticalBoxComponent", "2DPanelComponent", "2DButtonComponent"])("sizes a new Horizontal Box placed into a %s by its content", (classId) => {
+    const outer = layerActor("outer", [component("outer-c", classId)]);
+    const [box] = placeIntoContainer([outer], [spawn("2d-horizontal-box", "actor-2")], outer);
+    expect(sizeOf(box!)).toEqual({ widthMode: "content", heightMode: "content", width: 400, height: 400 });
+  });
+
+  it("keeps the size a project Class gives its box", () => {
     const outer = layerActor("outer", [component("outer-c", "2DVerticalBoxComponent")]);
-    const [box] = placeIntoContainer([outer], [spawn("2d-vertical-box", "actor-2")], outer);
-    expect(sizeOf(box!)).toEqual({ widthMode: "fixed", heightMode: "fixed", width: 400, height: 400 });
+    const card = { ...spawn("2d-vertical-box", "actor-2"), classId: "Card" };
+    expect(sizeOf(placeIntoContainer([outer], [card], outer)[0]!)).toMatchObject({ widthMode: "fixed", heightMode: "fixed" });
   });
 
   it("gives the Scroll Box a scroll range once the placed box's children run past its height", () => {
@@ -144,10 +150,11 @@ describe("placeIntoContainer into a 2D Scroll Box", () => {
 
 describe("componentPropertiesUnder", () => {
   const vertical = { widthMode: "fixed", heightMode: "fixed", width: 400, height: 400 };
+  const content = { ...vertical, widthMode: "content", heightMode: "content" };
   it.each([
-    ["a Vertical Box under a vertical Scroll Box", "2DVerticalBoxComponent", component("s", "2DScrollBoxComponent"), { ...vertical, heightMode: "content" }],
-    ["a Horizontal Box under a horizontal Scroll Box", "2DHorizontalBoxComponent", component("s", "2DScrollBoxComponent", { properties: { scrollAxis: "horizontal" } }), { ...vertical, widthMode: "content" }],
-    ["a Vertical Box under a Vertical Box", "2DVerticalBoxComponent", component("v", "2DVerticalBoxComponent"), vertical],
+    ["a Vertical Box under a vertical Scroll Box", "2DVerticalBoxComponent", component("s", "2DScrollBoxComponent"), content],
+    ["a Horizontal Box under a 2D Button", "2DHorizontalBoxComponent", component("b", "2DButtonComponent"), content],
+    ["a Wrap Box under a Vertical Box", "2DWrapBoxComponent", component("v", "2DVerticalBoxComponent"), vertical],
     ["a Vertical Box at the root", "2DVerticalBoxComponent", undefined, vertical],
   ])("sizes %s", (_label, classId, parent, expected) => {
     expect(componentPropertiesUnder(classId, vertical, parent)).toEqual(expected);

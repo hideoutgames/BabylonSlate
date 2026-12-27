@@ -1,3 +1,4 @@
+import { framePacingWindow } from "../services/frame-pacing-window";
 import { describe, expect, it } from "vitest";
 import type { RenderDiagnostics } from "@haptic/render";
 import type { FeatureTestBenchmarkSample, FeatureTestCheckReport, FeatureTestCheckSceneResult, SampledGpuProbe } from "../services/feature-test-check";
@@ -99,6 +100,16 @@ describe("formatFeatureTestCheckReport", () => {
     };
     expect(playLine("afterUpdate")).toContain("; frames drawn after the browser's update");
     expect(playLine("animationFrame")).toContain("; frames drawn in the animation frame");
+    // How it waited for them: its fps and intervals are then of drawn frames.
+    const paced = structuredClone(report);
+    const loop = { framePacing: "timer" as const, refreshIntervalMs: 1000 / 60, refreshReplacements: 1, now: 1000, frameRequests: { asked: 100, timers: 90, timerLateMs: 80, lateTimers: 2 } };
+    paced.scenes[1]!.play.pacing = framePacingWindow(loop as RenderDiagnostics["engineLoop"], {
+      ...loop, refreshReplacements: 3, now: 11_000, frameRequests: { asked: 405, timers: 390, timerLateMs: 440, lateTimers: 14 },
+    } as RenderDiagnostics["engineLoop"]);
+    const pacedLine = formatFeatureTestCheckReport(paced, environment).split("\n").find((line) => line.startsWith("  Play: loaded in 3.0 s"));
+    expect(pacedLine).toContain("; pacing timer, 16.67 ms, 2 changes, 30.5/s, late 1.2 ms (4%)");
+    expect(pacedLine).toContain("(of drawn frames, ");
+    expect(playLine("afterUpdate")).toContain("(of animation frames, ");
     // The layers' visuals: 130 of the 181 drew in 9 batches; the 51 others took a draw each, by reason, the most first.
     expect(lines).toContain("  Scene Layers: 181 visuals in 60 draws; 130 in 9 batches; alone: 30 another Material, 14 nothing else drew the same, 4 mirrored, 2 other, 1 only draw of its pass");
     expect(lines).toContain("  Programs: 120 on the Engine; 35 never drawn; 70 shaders, at most 6 programs of one; by first pass: objects 50, shadows 20, layers 15; Material builds 48 on 30 programs (18 adopted one, 2 rebuilt unchanged)");
@@ -887,6 +898,10 @@ describe("device state and Soak in the report", () => {
     const changes = [
       { atMs: 5_000, from: state("fair"), to: state("nominal") }, { atMs: 85_000, from: state("nominal"), to: state("fair") },
     ];
+    const pacing = { pacing: "everyFrame" as const, refreshMs: 0, replaced: 0, askedPerSecond: 58.04, timerLateMs: null, lateTimerShare: null };
+    const pacedText = lines(checked({ mode: "soak" }, { soak: { options: { minutes: 1, rowSeconds: 30, quality: null }, startMs: 0, rows: [{ ...rows[0]!, pacing }, rows[1]!], ended: null } }));
+    expect(pacedText.find((line) => line.startsWith("    0:30 "))).toMatch(/ {2}every frame, unmeasured, 0 changes, 58\.0\/s +1180x788@2\.00$/);
+    expect(pacedText.some((line) => line.startsWith("  (pacing = "))).toBe(true);
     const text = lines(checked({ mode: "soak", deviceStates: { atStart: state("fair"), changes } }, {
       soak: { options: { minutes: 2, rowSeconds: 30, quality: null }, startMs: 20_000, rows, ended: null }, frameCap: { fps: 30, automatic: true },
     }));

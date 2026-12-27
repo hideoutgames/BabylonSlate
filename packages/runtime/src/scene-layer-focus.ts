@@ -17,7 +17,7 @@ export interface FocusNavigationHost {
   event(actor: Actor, component: ActorComponent, name: string): void;
   bounds?(actor: Actor, component: ActorComponent): FocusBounds | null | undefined;
   /** Left (-1) or Right (1) on the focused component; true when it took it for its value, so the focus stays. */
-  adjust?(component: ActorComponent, direction: -1 | 1): boolean;
+  adjust?(component: ActorComponent, direction: FocusDirection): boolean;
   onFocusChange?(actor: Actor, component: ActorComponent): void;
   /**
    * The Activate input started (`held` true) or stopped (false) holding `component` down, whether or not its owner may
@@ -379,7 +379,7 @@ export class SceneLayerFocusNavigation {
     const horizontal = direction === "left" || direction === "right";
     const sign = direction === "right" || direction === "up" ? 1 : -1;
     // Before an authored neighbor, as an arrow key on the focused control in the view never reaches navigation.
-    if (horizontal && this.host.adjust?.(current.component, sign)) return;
+    if (this.host.adjust?.(current.component, direction)) return;
     const key = `focus${direction[0]!.toUpperCase()}${direction.slice(1)}` as keyof FocusTargetProperties;
     const explicit = current.properties[key];
     if (typeof explicit === "string") {

@@ -51,6 +51,7 @@ import { opensScriptMode, sceneFocusActorId } from "../lib/search-navigation";
 import type { OpenDocument } from "../services/document-service";
 import { navMeshAutoBakeProperties } from "../lib/nav-bake-save";
 import { useEndFocusOnDeselect } from "../lib/use-end-focus-on-deselect";
+import { useAuthoringDimension } from "../lib/use-authoring-dimension";
 import { useDocumentFocusRequest } from "../lib/document-focus-request";
 import {
   useDocumentWorkingSet,
@@ -306,6 +307,7 @@ export function SceneWorkspaceEditing({
   children: React.ReactNode;
 }) {
   const doc = useOpenDocument(documentId);
+  const dimension = useAuthoringDimension();
   const sceneContent =
     doc && isSceneWorkspaceKind(doc.ref.kind)
       ? (doc.content as SerializedScene | null)
@@ -319,7 +321,7 @@ export function SceneWorkspaceEditing({
       }
       initialViewportShadingMode={overlayWorkspace ? "unlit" : "pbr"}
       documentViewportMode={
-        overlayWorkspace ? "2d" : sceneContent?.viewportMode
+        overlayWorkspace ? "2d" : sceneContent?.viewportMode ?? (doc?.ref.kind === "graph" ? dimension?.viewportMode : undefined)
       }
       documentSnapEnabled={sceneContent?.settings?.grid?.snapEnabled}
       documentGridVisible={sceneContent?.settings?.grid?.showGrid}

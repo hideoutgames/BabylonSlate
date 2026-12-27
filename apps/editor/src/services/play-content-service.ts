@@ -76,6 +76,7 @@ import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
+import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
 import { defaultSaveGameDefinition, loadProjectSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
 import {
@@ -148,8 +149,8 @@ function fnv1a64(value: string): string {
   return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
 }
 
-/** Class graphs, Animation Graphs and the typed asset catalogs their compilation reads. */
-export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
+/** Every document kind `graphSignatureOf` reads: Classes, Animation Graphs, Code, and the asset catalogs they compile against. */
+export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "code", "global-event", "save-game", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
 
 /** How a Play compile differs from the default editor compile. */
 export type PlayScriptCompileOptions = {
@@ -302,6 +303,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       typeSchemas,
       collectGlobalEventCatalog(assets, openDocuments),
       signatureSaveGameDefinition(assets, openDocuments, typeSchemas),
+      collectAnimGraphCatalog(assets, openDocuments),
     );
   };
 
@@ -361,6 +363,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
     const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
     const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
+    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
     const saveGameDefinition = await loadGraphSaveGameDefinition(options.projectDocument(), assets, openDocuments, typeSchemas);
     const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     // Open Code assets are read and checked too, so Play reuses their analysis; graphs wait for their `async` methods.
@@ -376,6 +379,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
       inputAssets,
       globalEvents,
+      animGraphs: animGraphCatalog,
       saveGameDefinition,
       dataAssets,
       cache: compileCache,
@@ -394,6 +398,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       typeSchemas,
       globalEvents,
       signatureSaveGameDefinition(assets, openDocuments, typeSchemas),
+      animGraphCatalog,
     );
   };
 
@@ -668,6 +673,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // Every document validates and compiles against the same catalogs: build each once.
     const inputAssets = inputAssetCatalog(assets, openDocuments);
     const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
+    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
     const dataAssets = collectDataGraphAssets(assets, openDocuments);
     const materialDomains = materialDomainsFromAssets(assets, openDocuments);
     // Implementations and Call Interface nodes follow their interfaces; Play checks them as the graph panel does.
@@ -725,6 +731,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       classNames,
       inputAssets,
       globalEvents,
+      animGraphs: animGraphCatalog,
       saveGameDefinition,
       dataAssets,
       colorPalettes,
@@ -758,6 +765,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         scriptInterfaces,
         inputAssets,
         globalEvents,
+        animGraphs: animGraphCatalog,
         saveGameDefinition,
         dataAssets,
         enums: typeSchemas.enums,
@@ -827,6 +835,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         scriptInterfaces,
         inputAssets,
         globalEvents,
+        animGraphs: animGraphCatalog,
         saveGameDefinition,
         dataAssets,
         enums: typeSchemas.enums,
@@ -1344,7 +1353,10 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   const checkPlayContent = async (documents: readonly PlayContentDocument[], values: RuntimeValueContext): Promise<Diagnostic[]> => {
     const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, projectContentDiagnosticContext } = await import("../lib/content-diagnostics");
     const registry = projectService.registry;
-    const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type));
+    const openPaths = new Set([...documentService.getState().openDocuments.values()].map((doc) => doc.ref.path));
+    // An open Animation Graph's own checks, which Play runs too (`openGraphDiagnostics`), list its variables' defaults.
+    const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type)
+      && !(isAnimGraphAssetType(document.type) && openPaths.has(document.path)));
     if (!registry || checked.length === 0) return [];
     const assets = registry.list();
     const context = projectContentDiagnosticContext({ assets, openDocuments: [...documentService.getState().openDocuments.values()], values });

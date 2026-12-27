@@ -1,6 +1,6 @@
 import type { SerializedComponent } from "@haptic/core";
 import { describe, expect, it } from "vitest";
-import { classPhysicsDiagnostics, modelSimpleColliderCounter, physicsPairingDiagnostics } from "./physics-pairing-diagnostics";
+import { classPhysicsDiagnostics, modelSimpleColliderCounter, physicsPairingDiagnostics, spriteGraphNamer } from "./physics-pairing-diagnostics";
 
 const box = { id: "box", name: "Box", kind: "box", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], halfExtents: { x: 1, y: 1, z: 1 } };
 
@@ -59,6 +59,21 @@ describe("physicsPairingDiagnostics", () => {
     expect(rows([collider("own")], [])).toEqual(["own"]);
     expect(rows([collider("own")], [body])).toEqual([]);
     expect(rows([], [collider("inherited")])).toEqual([]);
+  });
+
+  it("warns of a 2D Animation Graph on a Sprite component with no Sprite, naming the actor and the graph", () => {
+    const graphs = { getByGuid: (guid: string) => ({
+      walk: { header: { type: "AnimationGraph2D", name: "RobotAnim" } }, run: { header: { type: "AnimationGraph3D", name: "Runner" } },
+    } as Record<string, unknown>)[guid] } as unknown as Parameters<typeof spriteGraphNamer>[0];
+    const rows = (sprite: string | null, graph: string) => physicsPairingDiagnostics([{ id: "robot", name: "Robot", components: [
+      { id: "sprite", classId: "SpriteComponent", properties: { assetGuid: sprite } },
+      { id: "graph", classId: "AnimationGraphComponent", properties: { graphGuid: graph } },
+    ] }], { ...options, spriteGraphName: spriteGraphNamer(graphs) });
+    expect(rows(null, "walk")).toEqual([expect.objectContaining({
+      severity: "warning", code: "anim.spriteMissing", actorId: "robot", componentId: "sprite",
+      message: expect.stringMatching(/"RobotAnim".*Robot/),
+    })]);
+    expect([rows("robot-sprite", "walk"), rows(null, "run"), rows(null, "gone")]).toEqual([[], [], []]);
   });
 
   it("checks Mesh collision against the scene's physics world only when it is given", () => {

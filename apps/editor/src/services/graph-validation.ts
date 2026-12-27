@@ -86,6 +86,8 @@ import type { GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 import { missingAssetLocation, type AssetLocations } from "../lib/asset-locations";
 import { dataGraphDefinitionGuid, dataGraphMetadata, inheritedDataGraphDefinition, isDataGraphNode, type DataGraphAssetEntry } from "../lib/data-graph";
 import { editorLatentFunctions, parentLookup } from "./graph-class-symbols";
+import { animVariableLookup } from "./anim-variable-nodes";
+import type { AnimGraphCatalogEntry } from "../lib/anim-graph-catalog";
 import { spawnVariableLookup } from "./spawn-variables";
 import { defaultNodeRegistry, materializeLogicGraph } from "./graph-hydration";
 import {
@@ -159,6 +161,8 @@ export type ValidateSerializedGraphOptions = {
   subsystemClasses?: readonly SubsystemClassEntry[];
   /** The project's Global Events; with it, a node naming one that does not exist is `globalEvent.missing_asset`. */
   globalEvents?: readonly GlobalEventCatalogEntry[];
+  /** The project's Animation Graphs; with them, Get and Set Anim Graph Variable of an Enum variable check as that Enum. */
+  animGraphs?: readonly AnimGraphCatalogEntry[];
   /** The project's default Save Game, resolved; with it, a Get or Set Save node whose field is gone is `saveGame.missing_field`. */
   saveGameDefinition?: SaveGameDefinition;
   /** The project's color palettes; with them, a Palette Color default naming a deleted swatch is `paletteColor.missing`. */
@@ -797,6 +801,14 @@ export function validateSerializedGraph(
     spawnVariables: spawnVariableLookup({
       classId: options.classId,
       members: content.members,
+      otherClassGraphs: options.otherClassGraphs,
+      parentOf: parentLookup(options.parentOf),
+    }),
+    // An Anim Graph Variable node's Value is the Enum of the variable it names, in function graphs too.
+    animVariables: animVariableLookup({
+      animGraphs: options.animGraphs,
+      classId: options.classId,
+      components: content.components,
       otherClassGraphs: options.otherClassGraphs,
       parentOf: parentLookup(options.parentOf),
     }),

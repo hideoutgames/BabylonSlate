@@ -154,7 +154,7 @@ function guideSidebar(): SidebarItem[] {
     section("Audio", "audio", ["mixing", "spatial-audio"]),
     section("2D", "2d", ["sprites", "tilemaps"]),
     section("AI", "ai", ["behaviour-trees", "navigation"]),
-    section("Input", "input", ["rebinding"]),
+    section("Input", "input", ["mouse-look", "rebinding"]),
     section("Debugging", "debugging", ["console", "profiler"]),
     section("Publishing", "publishing", ["preview-build", "web-hosting"]),
     {

@@ -198,6 +198,28 @@ describe("SceneLayer controls", () => {
     expect(texts.some(({ text }) => text === "Low")).toBe(true);
   });
 
+  it.each([
+    ["2DSliderComponent", { value: 3 }, "value", { ArrowRight: 4, ArrowLeft: 2, ArrowUp: null, ArrowDown: null }],
+    ["2DSliderComponent", { value: 3, orientation: "vertical" }, "value", { ArrowRight: null, ArrowLeft: null, ArrowUp: 4, ArrowDown: 2 }],
+    ["2DRangeSliderComponent", { lowerValue: 3, upperValue: 7 }, "lowerValue", { ArrowRight: 4, ArrowLeft: 2, ArrowUp: null, ArrowDown: null }],
+    ["2DNumericInputComponent", { value: 3 }, "value", { ArrowRight: 4, ArrowLeft: 2, ArrowUp: null, ArrowDown: null }],
+    ["2DDropdownComponent", { options: ["a", "b", "c"], selectedIndex: 1 }, "selectedIndex", { ArrowRight: 2, ArrowLeft: 0, ArrowUp: null, ArrowDown: null }],
+  ] as const)("steps a focused %s with %o along its axis and leaves the arrows across it to focus navigation", (classId, properties, field, expected) => {
+    for (const [arrow, value] of Object.entries(expected)) {
+      const { visual, input, key } = setup(classId, properties);
+      input.syncFocus(visual.mesh, true);
+      expect([arrow, key(arrow), visual.properties[field]]).toEqual([arrow, value !== null, value ?? (properties as Record<string, unknown>)[field]]);
+    }
+  });
+
+  it("walks an open Dropdown's list with Up and Down, stopping at its first and last option", () => {
+    const { visual, input, key } = setup("2DDropdownComponent", { options: ["a", "b", "c"], selectedIndex: 0 });
+    input.syncFocus(visual.mesh, true);
+    key("Enter");
+    const after = (arrow: string) => { expect(key(arrow)).toBe(true); return visual.properties.selectedIndex; };
+    expect(["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowUp", "ArrowUp"].map(after)).toEqual([1, 2, 2, 1, 1, 0, 0]);
+  });
+
   it("reports that Escape closes something only while the focused Dropdown is open", () => {
     // Editor Play leaves every other Escape to the host, which stops Play.
     const { input, visual, key } = setup("2DDropdownComponent", { options: ["First", "Second"] });
@@ -227,12 +249,12 @@ describe("SceneLayer controls", () => {
     input.syncFocus(visual.mesh, true);
     expect(visual.focused).toBe(true);
     expect(events).toEqual([]);
-    key("ArrowUp");
+    key("ArrowRight");
     expect(visual.properties.value).toBe(4);
     input.down(1, hits(440, 220), 440, 220); input.release(1);
     expect(visual.properties.value).toBe(5);
     input.syncFocus(visual.mesh, false);
-    expect(key("ArrowUp")).toBe(false);
+    expect(key("ArrowRight")).toBe(false);
     expect(events.some(event => event.action === "focus" || event.action === "blur")).toBe(false);
   });
 

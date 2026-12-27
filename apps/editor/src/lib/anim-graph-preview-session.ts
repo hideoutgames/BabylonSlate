@@ -12,6 +12,7 @@ import {
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import type { GraphRunEvent, GraphRunTrace } from "@haptic/graph-ui";
 import { ClassRegistry } from "@haptic/object-model";
+import { enumMemberById, enumValueOrFirstMember, slotValueForRuntime, type TypeSchemas } from "@haptic/scripting";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 
 /** What compiled Get Variable nodes read (the runtime's variable store): values by variable name. */
@@ -29,14 +30,16 @@ export interface AnimGraphPreviewSnapshot {
   readonly state: AnimEvalState | null;
   readonly playing: boolean;
   readonly speed: number;
-  /** Preview Values: each variable's value by name, standing in for what the Animation Object would set. */
+  /** Preview Values: each variable's value by name as documents store it (an Enum's a member id), standing in for what the Animation Object would set. */
   readonly values: Readonly<Record<string, unknown>>;
   /** True while the Preview window runs the session, so the State Machine canvas lights what it plays. */
   readonly active: boolean;
 }
 
-/** Whether a stored value still fits a variable of this type; a changed type starts from its default. */
-function fitsVariable(variable: AnimGraphVariable, value: unknown): boolean {
+type EnumSchemas = TypeSchemas["enums"];
+
+/** Whether a stored value still fits a variable of this type; a changed type or Enum starts from its default. */
+function fitsVariable(variable: AnimGraphVariable, value: unknown, enums: EnumSchemas): boolean {
   switch (variable.typeId) {
     case "bool":
       return typeof value === "boolean";
@@ -46,6 +49,8 @@ function fitsVariable(variable: AnimGraphVariable, value: unknown): boolean {
       return typeof value === "number";
     case "string":
       return typeof value === "string";
+    case "enum":
+      return enumMemberById(variable.typeClassId ? enums[variable.typeClassId]?.members : undefined, value) !== undefined;
     case "vec3":
     case "rotator":
     case "struct":
@@ -77,6 +82,9 @@ export class AnimGraphPreviewSession {
   private host: ScriptHost | null = null;
   private hostGeneration = 0;
   private values: Record<string, unknown> = {};
+  /** `values` as the compiled scripts read them: an Enum's member by name. */
+  private runtimeValues: Record<string, unknown> = {};
+  private enums: EnumSchemas = {};
   private snapshot: AnimGraphPreviewSnapshot = { state: null, playing: true, speed: 1, values: {}, active: false };
   private readonly listeners = new Set<() => void>();
   /** How often the person changed something, against the graph playing on: an idle preview draws at half its rate. */
@@ -89,9 +97,10 @@ export class AnimGraphPreviewSession {
     inputs: Pick<NonNullable<Parameters<typeof evaluateAnimGraph>[3]>, "decideTransition" | "poseData">;
   } | null = null;
   private readonly variableStore: VariableStore = {
-    getVariable: (name) => this.values[name],
+    getVariable: (name) => this.runtimeValues[name],
     setVariable: (name, value) => {
       this.values = { ...this.values, [name]: value };
+      this.updateRuntimeValues();
     },
   };
 
@@ -118,20 +127,24 @@ export class AnimGraphPreviewSession {
 
   /**
    * The graph to run (clips resolved, so players know their lengths). Preview Values follow its variables: a new
-   * variable starts at its default, and one whose type changed starts over.
+   * variable starts at its default, and one whose type changed starts over. `enums`: the project's and engine's Enums,
+   * whose members' current names the compiled rules compare with.
    */
-  setDocument(doc: AnimGraphDocument, graphGuid: string): void {
+  setDocument(doc: AnimGraphDocument, graphGuid: string, enums: EnumSchemas = {}): void {
     this.changes += 1;
     this.doc = doc;
     this.graphGuid = graphGuid;
+    this.enums = enums;
     const values: Record<string, unknown> = {};
     for (const variable of doc.variables) {
       const current = this.values[variable.name];
-      values[variable.name] = current !== undefined && fitsVariable(variable, current)
+      values[variable.name] = current !== undefined && fitsVariable(variable, current, enums)
         ? current
-        : variable.defaultValue ?? defaultAnimVariableValue(variable.typeId, variable.typeClassId);
+        : variable.typeId === "enum" ? enumValueOrFirstMember(variable.defaultValue, variable.typeClassId, enums)
+          : variable.defaultValue ?? defaultAnimVariableValue(variable.typeId, variable.typeClassId);
     }
     this.values = values;
+    this.updateRuntimeValues();
     this.publish({ values });
   }
 
@@ -151,6 +164,13 @@ export class AnimGraphPreviewSession {
       if (generation !== this.hostGeneration) return;
     }
     this.host = host;
+  }
+
+  private updateRuntimeValues(): void {
+    this.runtimeValues = { ...this.values };
+    for (const { name, typeId, typeClassId } of this.doc?.variables ?? []) {
+      if (typeId === "enum") this.runtimeValues[name] = slotValueForRuntime({ typeId, typeClassId }, this.values[name], { enums: this.enums, structs: {} });
+    }
   }
 
   private evaluationCallbacks(host: ScriptHost | null, guid: string) {
@@ -241,13 +261,14 @@ export class AnimGraphPreviewSession {
   setValue(name: string, value: unknown): void {
     this.changes += 1;
     this.values = { ...this.values, [name]: value };
+    this.updateRuntimeValues();
     this.publish({ values: this.values });
   }
 
   /** Every Preview Value back to its variable's default. */
   resetValues(): void {
     this.values = {};
-    if (this.doc) this.setDocument(this.doc, this.graphGuid);
+    if (this.doc) this.setDocument(this.doc, this.graphGuid, this.enums);
   }
 
   /** The Preview window is open: its clock runs the session and the canvas lights what it plays. */

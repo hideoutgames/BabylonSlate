@@ -253,11 +253,12 @@ function recordingProperties(properties: Record<string, unknown>, reads: Set<str
  * arrives as an argument), the node's authored title (null-access messages), its enabled state
  * (a function is the node enabled; a release export swaps in `strippedSource`), and the Expose On
  * Spawn rows of Spawn Actor and Spawn Actor Deferred, which only add inputs a graph's picked Class
- * gives them (without the rows the node is the plain call).
+ * gives them (without the rows the node is the plain call), and the Enum of the variable an Anim Graph Variable node
+ * names, which only types its Value.
  */
 function isNeutralProperty(key: string): boolean {
   return key.startsWith("default:") || key === "title" || key === ENABLED_STATE_PROPERTY || key === AUTO_DISABLED_PROPERTY ||
-    key === "spawnVariables";
+    key === "spawnVariables" || key === "variableEnumGuid";
 }
 
 /**

@@ -5,7 +5,7 @@ import { runAtFrameTime } from "./frame-clock";
 /**
  * When an Engine's frame runs within the browser's: in the animation frame (`animationFrame`), or in a task that the
  * animation frame posts, which runs once the browser's rendering update, its present of the last frame included, is over
- * (`afterUpdate`). There is one Engine frame per animation frame either way.
+ * (`afterUpdate`). There is one Engine frame per animation frame it asks for either way.
  *
  * Every Engine a game plays on runs `afterUpdate` (`playFramePhase`). Its GPU work is then queued behind the frame being
  * presented instead of a display interval later, so the GPU goes from one frame to the next without a gap: an iPad's GPU
@@ -17,6 +17,11 @@ import { runAtFrameTime } from "./frame-clock";
  * The seam is Babylon's `customAnimationFrameRequester`, which its render loop asks for each frame and `_cancelFrame`
  * cancels through. One requester serves both phases and stays for the Engine's life, so a frame queued before a change
  * of phase is cancelled where it was queued. It takes animation frames from the requester it found, else the page.
+ *
+ * A playing view may also say from when on its next animation frame is wanted (`PlayFramePhaseLease.pace`). Under a
+ * frame cap that leaves refreshes out, the requester then waits on a timer and asks for that one animation frame, not
+ * for the ones in between: after an animation frame in which nothing is drawn, WebKit on an iPad delivers the next one
+ * late, so a loop that sat out every other one missed its slots.
  */
 type FrameRequester = {
   requestAnimationFrame(callback: FrameRequestCallback): number;
@@ -43,10 +48,28 @@ export function observeFrameTasks(observer: FrameTaskObserver): () => void {
   return () => { if (taskObserver === observer) taskObserver = null; };
 }
 
+/** What a playing Engine asked for since a game first played on it (`engineFrameRequests`): ever growing, read as differences. */
+export interface FrameRequests {
+  asked: number;
+  timers: number;
+  /** How late the timers came in all, and how many of them by more than `LATE_TIMER_MS`. */
+  timerLateMs: number;
+  lateTimers: number;
+}
+/** A timer this late misses its frame's refresh on a 60 Hz display, about (`REQUEST_MARGIN`). */
+export const LATE_TIMER_MS = 8;
+
 /** A playing view's hold on its Engine's phase. */
 export interface PlayFramePhaseLease {
   /** Debug (`framephase`): puts the Engine in `phase` while this view plays; null: back to Play's own. */
   force(phase: FramePhase | null): void;
+  /**
+   * `wantedAt` gives the time (`performance.now()`'s) from which this view wants its next animation frame, asked as each
+   * frame ends; 0 for at once. The Engine waits only while all its playing views agree, until the earliest.
+   */
+  pace(wantedAt: () => number): void;
+  /** What `wantedAt` answers may have changed: a wait under way ends, and the animation frame is asked for now. */
+  wake(): void;
   release(): void;
 }
 
@@ -54,7 +77,7 @@ class EngineFrames {
   private readonly engine: LoopEngine;
   /** Where animation frames come from when the Engine had a requester of its own. */
   private readonly source: FrameRequester | null;
-  private readonly leases = new Set<{ forced: FramePhase | null }>();
+  private readonly leases = new Set<{ forced: FramePhase | null; wantedAt: (() => number) | null }>();
   private channel: MessageChannel | null = null;
   private lastId = 0;
   /**
@@ -64,9 +87,14 @@ class EngineFrames {
   private queuedId = 0;
   private callback: FrameRequestCallback | null = null;
   private frame = 0;
+  /** The timer the queued frame waits on before its animation frame is asked for; null once it is. */
+  private timer: ReturnType<typeof setTimeout> | null = null;
   private inTask = false;
   private time = 0;
   private disposed = false;
+  /** Animation frames asked for, and how late the timers before them came, since the first playing view. */
+  readonly requests: FrameRequests = { asked: 0, timers: 0, timerLateMs: 0, lateTimers: 0 };
+  private timerDueAt = 0;
 
   constructor(engine: LoopEngine) {
     this.engine = engine;
@@ -89,12 +117,15 @@ class EngineFrames {
   }
 
   lease(): PlayFramePhaseLease {
-    const lease: { forced: FramePhase | null } = { forced: null };
+    const lease: { forced: FramePhase | null; wantedAt: (() => number) | null } = { forced: null, wantedAt: null };
     this.leases.add(lease);
     return {
       force: (phase) => { lease.forced = phase; },
+      pace: (wantedAt) => { lease.wantedAt = wantedAt; },
+      wake: () => this.wake(),
       release: () => {
         this.leases.delete(lease);
+        this.wake();
         if (!this.leases.size && !this.inTask) this.closeChannel();
       },
     };
@@ -105,8 +136,39 @@ class EngineFrames {
     this.queuedId = ++this.lastId;
     this.callback = callback;
     this.inTask = false;
-    this.frame = this.requestFrame(this.onAnimationFrame);
+    const wait = this.waitMs();
+    if (wait > 0) {
+      this.timerDueAt = performance.now() + wait;
+      this.timer = setTimeout(this.onTimer, wait);
+    }
+    else this.frame = this.requestFrame(this.onAnimationFrame);
     return this.queuedId;
+  }
+
+  /** How long until the playing views want an animation frame, in whole milliseconds (timers drop the fraction). */
+  private waitMs(): number {
+    let at = Number.POSITIVE_INFINITY;
+    for (const lease of this.leases) at = Math.min(at, lease.wantedAt?.() ?? 0);
+    return at > 0 && Number.isFinite(at) ? Math.max(0, Math.ceil(at - performance.now())) : 0;
+  }
+
+  private readonly onTimer = (): void => {
+    const late = Math.max(0, performance.now() - this.timerDueAt);
+    this.requests.timers += 1;
+    this.requests.timerLateMs += late;
+    if (late > LATE_TIMER_MS) this.requests.lateTimers += 1;
+    this.askNow();
+  };
+
+  private askNow(): void {
+    this.timer = null;
+    this.frame = this.requestFrame(this.onAnimationFrame);
+  }
+
+  private wake(): void {
+    if (this.timer === null) return;
+    clearTimeout(this.timer);
+    this.askNow();
   }
 
   private readonly onAnimationFrame = (time: number): void => {
@@ -133,6 +195,12 @@ class EngineFrames {
     if (id === 0 || this.queuedId !== id) return;
     const posted = this.inTask;
     this.take();
+    // Its animation frame is not asked for yet.
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+      return;
+    }
     // Past its animation frame, its task finds nothing queued.
     if (posted) return;
     const host = this.source ?? this.page();
@@ -172,6 +240,7 @@ class EngineFrames {
   }
 
   private requestFrame(callback: FrameRequestCallback): number {
+    this.requests.asked += 1;
     const host = this.source ?? this.page();
     if (typeof host?.requestAnimationFrame === "function") return host.requestAnimationFrame(callback);
     // Without animation frames (Node), as Babylon does.
@@ -193,6 +262,11 @@ export function playFramePhase(engine: AbstractEngine): PlayFramePhaseLease {
   let frames = engines.get(engine);
   if (!frames) engines.set(engine, frames = new EngineFrames(engine as LoopEngine));
   return frames.lease();
+}
+
+/** What `engine` asked for since a game first played on it; null before. */
+export function engineFrameRequests(engine: AbstractEngine): Readonly<FrameRequests> | null {
+  return engines.get(engine)?.requests ?? null;
 }
 
 /** The phase `engine`'s frames run in now. */

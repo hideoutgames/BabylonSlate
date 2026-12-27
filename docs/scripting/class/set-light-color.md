@@ -8,11 +8,11 @@ Sets the color of a light.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| In | Exec |
-| Target | LightComponent Reference |
-| Color | Color |
+| Pin | Type | Description |
+| --- | --- | --- |
+| In | Exec |  |
+| Target | LightComponent Reference |  |
+| Color | Color | Default 1, 1, 1, 1. |
 
 ## Outputs
 

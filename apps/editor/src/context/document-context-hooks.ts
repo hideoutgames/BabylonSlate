@@ -175,6 +175,15 @@ export function useOpenDocument(id: string | null | undefined): OpenDocument | u
   return key?.document;
 }
 
+/**
+ * What `select` derives from an open document's content; re-renders only when that value changes, not with each edit.
+ * `select` runs on every document change, so it must be cheap for a content it has seen, and keep its identity.
+ */
+export function useOpenDocumentValue<T>(id: string | null | undefined, select: (document: OpenDocument | undefined) => T): T {
+  const subscriptions = useSlice(DocumentSubscriptionsContext, "useOpenDocumentValue");
+  return useSyncExternalStore(subscriptions.subscribe, () => select(id ? subscriptions.documentKey(id)?.document : undefined));
+}
+
 /** Whether one open document has unsaved edits; false when it is not open. */
 export function useDocumentDirty(id: string | null | undefined): boolean {
   const subscriptions = useSlice(DocumentSubscriptionsContext, "useDocumentDirty");

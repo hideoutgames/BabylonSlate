@@ -35,6 +35,8 @@ const MOTION_TYPES = ["static", "kinematic", "dynamic"] as const;
 const SHAPE_KINDS_3D = ["box", "sphere", "capsule", "cylinder"] as const;
 const SHAPE_KINDS_2D = ["box2d", "circle", "capsule2d", "sprite"] as const;
 const SHAPE_KIND_LABELS: Readonly<Record<string, string>> = { sprite: "Sprite Collision" };
+const ONLY_2D_KINDS = new Set(["box2d", "circle", "capsule2d", "polygon", "chain", "sprite"]);
+const ONLY_3D_KINDS = new Set(["sphere", "capsule", "cylinder", "convex", "mesh"]);
 const POINT_CLOUD_KINDS = new Set(["convex", "mesh", "polygon", "chain"]);
 const MIN_RIGID_BODY_MASS = 0.001;
 /** Physics rejects zero-sized primitives; sizes are unsigned. */
@@ -79,6 +81,13 @@ function defaultShape(kind: string):
   }
 }
 
+/** The world whose colliders have this stored shape: `physicsWorld`'s, unless only the other world's have its kind. */
+function shapeWorld(shape: unknown, physicsWorld: "3d" | "2d"): "3d" | "2d" {
+  const kind = String((shape as { kind?: unknown } | null | undefined)?.kind);
+  if (physicsWorld === "3d") return ONLY_2D_KINDS.has(kind) ? "2d" : "3d";
+  return ONLY_3D_KINDS.has(kind) ? "3d" : "2d";
+}
+
 function colliderShapeRows(
   actorId: string,
   component: SerializedComponent,
@@ -86,7 +95,8 @@ function colliderShapeRows(
   physicsWorld: "3d" | "2d",
   siblings: readonly SerializedComponent[],
 ): PropertyRow[] {
-  const parsed = parseColliderProperties(component.properties, physicsWorld, { validation: "authoring" });
+  // A collider made for the other world still shows, with its own shape's rows, so it can be changed.
+  const parsed = parseColliderProperties(component.properties, shapeWorld(component.properties.shape, physicsWorld), { validation: "authoring" });
   const shape = parsed.shape;
   const kinds: string[] =
     physicsWorld === "2d" ? [...SHAPE_KINDS_2D] : [...SHAPE_KINDS_3D];

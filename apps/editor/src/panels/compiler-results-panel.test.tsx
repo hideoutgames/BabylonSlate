@@ -6,6 +6,7 @@ import {
   WINDOWED_SLICE_OVERSCAN,
 } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
+import { animStateGraphPanelId } from "../shell/function-graph-panels";
 import { CompilerResultsPanel } from "./compiler-results-panel";
 
 const selectActor = vi.hoisted(() => vi.fn());
@@ -119,6 +120,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 vi.mock("../context/validation-context", async () => {
   const { useState } = await import("react");
   return {
+    useOptionalValidation: () => ({ problemArrivalsOf: () => 0 }),
     useValidation: () => {
       const [focusDiagnostic, setFocus] = useState<Diagnostic | null>(null);
       return {
@@ -450,6 +452,24 @@ describe("CompilerResultsPanel", () => {
     fireEvent.click(row, { detail: 0 });
     fireEvent.click(row, { detail: 0 });
     expect(setActive.mock.calls).toEqual([["function-graph:jump"], ["function-graph:jump"]]);
+  });
+
+  it("brings the state graph or the State Machine that holds an Animation Graph's row forward", () => {
+    const move = workspace.documentId = "anim-graph-3d:assets/Move.anim3d.hasset";
+    const row = (graphId: string) => ({ ...graphDiagnostic, assetGuid: move, graphId, nodeId: "player" });
+    const shown = (graphId: string) => {
+      diagnostics.current = [row(graphId)];
+      const { props, setActive } = dockProps({
+        "anim-graph-graph": { group: "main", visible: false }, [animStateGraphPanelId("state-1")]: { group: "main", visible: false },
+      });
+      render(<CompilerResultsPanel {...props} />);
+      fireEvent.click(screen.getByTestId("compiler-result-row"), { detail: 0 });
+      cleanup();
+      return setActive.mock.calls;
+    };
+    expect(shown(`${move}:pose-state:state-1`)).toEqual([[animStateGraphPanelId("state-1")]]);
+    // A rule opens in the State Machine's window.
+    expect(shown(`${move}:start`)).toEqual([["anim-graph-graph"]]);
   });
 
   it("frames an Actor's row in the viewport only on Open", async () => {

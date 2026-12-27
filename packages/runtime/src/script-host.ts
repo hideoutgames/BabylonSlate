@@ -215,8 +215,8 @@ export class ScriptHost {
   /** The `ctx.callInterface` caller whose frame its interface handler runs in. */
   private interfaceCaller: CallerFrame | null = null;
   /**
-   * The Delta Seconds of the Tick Interval Event Tick or the Event Physics Tick running now, which Get Delta Seconds
-   * reads; null outside one, where it reads the frame's.
+   * The Delta Seconds of the Tick Interval Event Tick or the Event Physics Tick running now, or 0 in a Begin Play or
+   * On Init that runs between frames, which Get Delta Seconds reads; null outside one, where it reads the frame's.
    */
   private eventDeltaSeconds: number | null = null;
   /** The global seed: Set Global Randomization Seed moves it; traces replay it from the session seed. */
@@ -661,7 +661,15 @@ export class ScriptHost {
     const hooks: LifecycleHooks<EngineObject> = {
       onCreation: (self) => {
         const loaded = this.lifecycleScriptsFor(classId, creationEvent);
-        if (loaded) this.dispatchEvent(loaded, creationEvent, self, 0, 0);
+        if (!loaded) return;
+        // Between frames, as when a Scene starts, no frame has a length to read: the last one's depends on the load.
+        const previous = this.eventDeltaSeconds;
+        if (this.services.frameRunning?.() === false) this.eventDeltaSeconds = 0;
+        try {
+          this.dispatchEvent(loaded, creationEvent, self, 0, 0);
+        } finally {
+          this.eventDeltaSeconds = previous;
+        }
       },
       onTick: (self, ctx: TickContext) => {
         // Input first, as the frame's Event Tick may act on it. Input runs every frame, whatever the Tick Interval.

@@ -1167,7 +1167,7 @@ Class: `LightComponent`. See [Light](../components/light.md).
 | Get Light Color | `getLightColor()` | `Color` |
 | Get Light Intensity | `getLightIntensity()` | `Float` |
 | Set Light Enabled | `setLightEnabled(enabled: Bool)` | `void` |
-| Set Light Color | `setLightColor(color: Color)` | `void` |
+| Set Light Color | `setLightColor(color?: Color)` | `void` |
 | Set Light Intensity | `setLightIntensity(intensity: Float)` | `void` |
 | Enabled | `enabled` | `Bool` |
 | Cast Shadows | `castShadows` | `Bool` |
