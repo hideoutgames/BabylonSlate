@@ -21,6 +21,10 @@ import {
   FieldLabel,
 } from "@haptic/ui/components/field";
 import { Button } from "@haptic/ui/components/button";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@haptic/ui/components/alert-dialog";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   DEFAULT_COLLISION_LAYERS,
@@ -79,6 +83,7 @@ import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { useGlobalEventCatalog } from "../lib/use-global-event-catalog";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
+import { reparentLostUses } from "../lib/reparent-impact";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import type { ValueRowEditors } from "../lib/typed-value-rows";
 import { useValuePicks } from "../lib/use-value-row-editors";
@@ -132,6 +137,8 @@ export function InspectorPanel(props: IDockviewPanelProps) {
     : <AuthoringInspectorPanel {...props} />;
 }
 
+const NO_PARENT_CHANGE = { classId: "Actor", uses: 0 };
+
 function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId } = useDocumentWorkspace();
@@ -163,6 +170,9 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const [parentClassPickOpen, setParentClassPickOpen] = useState(false);
   const [selectedScriptPin, selectScriptPin] = useState<string | null>(null);
   const [parentClassError, setParentClassError] = useState<string | null>(null);
+  /** A picked parent that lacks members the Class uses, until it is confirmed; the closing dialog keeps its text. */
+  const [parentChange, setParentChange] = useState<{ classId: string; uses: number } | null>(null);
+  const shownParentChange = useRetainedValue(parentChange, NO_PARENT_CHANGE);
   const [classPinPick, setClassPinPick] = useState<{
     pinId: string;
     constraintClassId: string;
@@ -567,6 +577,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     });
     // A Class asset's own name, or an engine class's display name (Game Instance, not GameInstance).
     const parentClassName = (id: string) => classAssetNames.get(id) ?? engineClassDisplayName(id);
+    const changeParent = (classId: string) => void reparentClassDocument(classDoc.id, classId).then(setParentClassError);
     return (
       <>
         <FieldGroup className="px-2 pt-1.5">
@@ -602,11 +613,35 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           data-testid="inspector-parent-class-picker"
           onPick={(classId) => {
             if (!classId || classId === (parentClass ?? "Actor")) return;
-            void reparentClassDocument(classDoc.id, classId).then((error) => {
-              setParentClassError(error);
+            const uses = reparentLostUses({
+              classId: selfClassId, graph: classGraph, parentId: parentClass ?? "Actor", newParentId: classId, classGraphs, parentOf,
             });
+            if (uses > 0) setParentChange({ classId, uses });
+            else changeParent(classId);
           }}
         />
+        <AlertDialog open={parentChange !== null} onOpenChange={(open) => { if (!open) setParentChange(null); }}>
+          <AlertDialogContent variant="destructive" data-testid="inspector-parent-class-confirm">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Change Parent Class?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {`${classDoc.label} uses members of ${parentClassName(parentClass ?? "Actor")} that ${parentClassName(shownParentChange.classId)} does not have, in ${shownParentChange.uses} ${shownParentChange.uses === 1 ? "place" : "places"}: nodes, overrides or Class Defaults. They stop working until you remove or replace them. Undo does not cover this change.`}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                onClick={() => {
+                  if (parentChange) changeParent(parentChange.classId);
+                  setParentChange(null);
+                }}
+              >
+                Change Parent Class
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {walkAncestry(parentClass ?? "Actor", parentOf).includes("SceneLayerActorSwitcher") ? <SceneLayerSwitcherFields classId={selfClassId} ownDefaults properties={defaults.properties ?? {}} preview={{ documentId: classDoc.id, switcherId: PREFAB_ROOT_ID }} onChange={properties => persistGraph({ ...classGraph, actorDefaults: { ...defaults, properties } })} /> : null}
         {walkAncestry(parentClass ?? "Actor", parentOf).includes("GameInstance") ? (
           <GameInstanceDefaultsGrid
