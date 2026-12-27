@@ -285,7 +285,7 @@ export function NodePalette({
     if (!hidden) return undefined;
     return (
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground" data-testid="node-palette-better-hidden">
-        <p className="min-w-0 flex-1 truncate" title={hidden.title}>
+        <p className="min-w-0 flex-1">
           Context Sensitive hides <span className="text-foreground">{hidden.title}</span>.
         </p>
         {turnOffButton("Turn Off", focusSearch)}
