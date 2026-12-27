@@ -190,7 +190,8 @@ function compareCellSortKeys(left: CellSortKey, right: CellSortKey): number {
   return 0;
 }
 function DataEntryCell({ field, value, label, editable, enums, onChange, preview }: {
-  field: StructField; value: unknown; label: string; editable: boolean;
+  /** A Data Definition's field also holds its limits. */
+  field: StructField & { min?: number; max?: number }; value: unknown; label: string; editable: boolean;
   enums: EnumMemberChoices; onChange: (value: unknown) => void; preview: string;
 }) {
   const { entries: tags } = useTags();
