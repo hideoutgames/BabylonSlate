@@ -468,7 +468,7 @@ export function BlendSpaceAnimationsPanel(_props: IDockviewPanelProps) {
                   event.dataTransfer.effectAllowed = "copy";
                 }}
               >
-                <span className="min-w-0 flex-1 truncate">{animation.name}</span>
+                <span className="min-w-0 flex-1 truncate" title={animation.name}>{animation.name}</span>
                 {placed > 0 ? <span className="text-xs tabular-nums text-muted-foreground">{placed}</span> : null}
                 <IconActionButton
                   label="Add at Preview Point"
