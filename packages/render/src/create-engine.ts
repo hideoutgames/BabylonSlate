@@ -48,7 +48,7 @@ import { discardsSamples, setDiscardSamples } from "./sample-discard";
 import { RuntimeScalability } from "./runtime-scalability";
 import { RagdollPoseController } from "./ragdoll-pose";
 import { updateBoneAttachments } from "./bone-attachment";
-import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizeFrameCap, pixelatedExtend, pixelatedLensExtent, playFramebufferFollowsContainer, pixelatedUpscaling, wholeAspectScale, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
+import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizeFrameCap, normalizeWaterProjectSettings, pixelatedExtend, pixelatedLensExtent, playFramebufferFollowsContainer, pixelatedUpscaling, wholeAspectScale, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { applyPostProcessParameterCommand } from "./post-process-parameter-command";
@@ -186,7 +186,7 @@ import { largeWorldEngineOptions } from "./large-world";
 import { shareEnvironmentBrdf } from "./shared-environment-brdf";
 import { HardwareScalingController } from "./hardware-scaling";
 import { scaledOutputSize, sceneViewRenderSize, setSceneOutputScale } from "./scene-output-scale";
-import { scenePixelArt } from "./render-settings";
+import { drawnWaterStyling, scenePixelArt } from "./render-settings";
 import {
   applyPlayFreeCamCommand,
   attachPlayFreeCamInput,
@@ -3051,7 +3051,8 @@ function initializeEngine(
           message: limits.join(" ") || (transaction.clamped ? "Clamped rendering settings presented." : "Rendering settings presented."),
           effective: { frameCap: transaction.settings.frameCap, render: withoutShortfalls({ ...transaction.settings.render,
             quality, shadows, cel: state.cel, mode: state.mode,
-            environmentLighting: state.environmentLighting, effects: state.effects }, shortfalls) } };
+            environmentLighting: state.environmentLighting, effects: state.effects,
+            water: { ...normalizeWaterProjectSettings(transaction.settings.render.water), ...drawnWaterStyling(scene) } }, shortfalls) } };
       },
       publish: (acknowledgement) => {
         lastScalabilityStatus = acknowledgement;

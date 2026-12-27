@@ -71,9 +71,11 @@ import {
   parseText2DProperties,
   parseJoystick2DProperties,
   parseUIControl2DProperties,
+  type RenderSettings,
   type RenderSettingsPatch,
   resetSessionTrail,
   sessionTrail,
+  type SerializedScene,
   setCustomEasingCurves,
 } from "@haptic/core";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
@@ -2361,14 +2363,18 @@ describe("Play createEngine view", () => {
     expect(handle.scene.frameGraph).toBeNull();
   });
 
-  /** A presented Play view whose first frame confirmed its starting settings, with an Engine frame as the browser runs it. */
-  async function presentedPlay() {
+  /**
+   * A presented Play view whose first frame confirmed its starting settings (`renderSettings`, and `scene`'s where given), with
+   * an Engine frame as the browser runs it.
+   */
+  async function presentedPlay({ renderSettings, scene }: { renderSettings?: RenderSettings; scene?: SerializedScene } = {}) {
     const engine = sharedEngine();
     const acknowledged: number[] = [];
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
-      sharedEngine: engine, playMode: true, onScalabilityApplied: (acknowledgement) => acknowledged.push(acknowledgement.revision),
+      sharedEngine: engine, playMode: true, renderSettings, onScalabilityApplied: (acknowledgement) => acknowledged.push(acknowledgement.revision),
     });
     handles.push(handle);
+    if (scene) handle.loadScene(scene);
     await handle.prewarmSceneMaterials();
     const frame = async () => {
       engine.onBeginFrameObservable.notifyObservers(engine);
@@ -2384,6 +2390,14 @@ describe("Play createEngine view", () => {
     expect(acknowledged).toEqual([0]);
     return { engine, handle, acknowledged, frame };
   }
+
+  // The game's physics takes the waves of what is confirmed, so it must be what the Scene draws, not the project's.
+  it("confirms the Water Style its starting Scene chose over the project's", async () => {
+    const scene = createDefaultScene();
+    scene.settings.water = { style: "storm" };
+    const { handle } = await presentedPlay({ renderSettings: normalizeRenderSettings({ water: { style: "tropical", styleWaves: false } }), scene });
+    expect(handle.scalabilityStatus()?.effective?.render.water).toMatchObject({ style: "storm", styleWaves: false });
+  });
 
   it("keeps the shared Engine frame loop running when a presented Play frame's readiness probe fails", async () => {
     const { engine, handle } = await presentedPlay();

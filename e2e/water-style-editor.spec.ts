@@ -31,7 +31,7 @@ test("Project Settings chooses the Water Style, a Scene overrides it, and Play d
     }),
     createActor("sun", "Sun", {
       transform: { position: [0, 500, 0], rotation: [0.42, 0, 0, 0.91], scale: [1, 1, 1] },
-      components: [{ id: "sun-light", classId: "DirectionalLightComponent", properties: { color: [1, 1, 1], intensity: 10 } }],
+      components: [{ id: "sun-light", classId: "LightComponent", properties: { lightKind: "directional", color: [1, 1, 1], intensity: 3 } }],
     }),
   ];
   await openMainScene(page);
