@@ -23,6 +23,7 @@ type PlayHost = { __hapticPlayTest: {
 const LOOK = { Name: "Mouse Look", Asset: "20000000-0000-4000-8000-000000000001" };
 const REPORT = { Name: "Report", Asset: "20000000-0000-4000-8000-000000000002" };
 const CURSOR = { Name: "Cursor", Asset: "20000000-0000-4000-8000-000000000003" };
+const FAIL = { Name: "Fail", Asset: "20000000-0000-4000-8000-000000000004" };
 const TURN = { id: "turn", kind: "variable", name: "Turn", typeId: "float", defaultValue: 0 };
 
 /** The player's rows: a body, and a camera behind it on a Spring Arm, so turning the actor turns the view round it. */
@@ -34,7 +35,8 @@ const playerComponents = (): SerializedComponent[] => [
 
 /**
  * A third-person player: Event Tick adds Mouse Look (Mouse X, a quarter of a degree a pixel) to Turn and turns the actor
- * to it. K logs `TURN <degrees> <locked>`; C shows the cursor for a second, then hides it again.
+ * to it. K logs `TURN <degrees> <locked>`; C shows the cursor for a second, then hides it again. E logs an
+ * error, which stops Play there.
  */
 function lookGraph(): SerializedGraph {
   const node = (id: string, type: string, x: number, y: number, data: Record<string, unknown> = {}) =>
@@ -62,6 +64,8 @@ function lookGraph(): SerializedGraph {
       node("show", "input.showCursor", 300, 1200),
       node("wait", "timers.delay", 600, 1200, { "default:duration": 1 }),
       node("hide", "input.hideCursor", 900, 1200),
+      node("fail", "input.actionEvent", 0, 1500, { valueType: "button", "default:binding": { Input: FAIL } }),
+      node("error", "debug.log", 300, 1500, { severity: "error", "default:message": "Health is missing" }),
     ],
     edges: [
       wire("tick", "execOut", "set-turn", "execIn"), wire("turn-now", "value", "add", "a"), wire("look", "value", "add", "b"),
@@ -70,6 +74,7 @@ function lookGraph(): SerializedGraph {
       wire("report", "started", "log", "execIn"), wire("report-turn", "value", "text", "arg:turn"), wire("report-locked", "locked", "text", "arg:locked"),
       wire("text", "out", "log", "message"),
       wire("cursor", "started", "show", "execIn"), wire("show", "execOut", "wait", "execIn"), wire("wait", "execOut", "hide", "execIn"),
+      wire("fail", "started", "error", "execIn"),
     ],
     members: [TURN],
     components: playerComponents(),
@@ -82,6 +87,7 @@ async function mouseLookProject(): Promise<Map<string, Uint8Array>> {
     [LOOK, "InputAxis", "1d", { device: "mouseAxis", code: "x", scale: 0.25 }],
     [REPORT, "InputAction", "button", { device: "key", code: "KeyK" }],
     [CURSOR, "InputAction", "button", { device: "key", code: "KeyC" }],
+    [FAIL, "InputAction", "button", { device: "key", code: "KeyE" }],
   ] as const) {
     const payload = normalizeInputAssetPayload(type, { valueType, bindings: [{ id: "binding-1", ...binding }] });
     files.set(`assets/Input/${Name}.${type === "InputAction" ? "inputaction" : "inputaxis"}.hasset`, await encodeAssetDocument(
@@ -140,10 +146,12 @@ const command = (page: Page, line: string) => page.evaluate((line) => (window as
 
 test("the view turns with the mouse: over the view before a press, past its edge once locked, until Escape and Stop", async ({ page }) => {
   test.setTimeout(240_000);
+  // Each poll presses K and waits for the game's answer, which software GL can hold back.
+  const polled = expect.configure({ timeout: 30_000 });
   await openMinimalTestProject(page, await mouseLookProject());
   await openMainScene(page);
   await clickPlayAndWaitForOverlay(page);
-  await expect.poll(() => page.evaluate(() => (window as unknown as PlayHost).__hapticPlayTest.tickIndex()), { timeout: 60_000 }).toBeGreaterThan(10);
+  await polled.poll(() => page.evaluate(() => (window as unknown as PlayHost).__hapticPlayTest.tickIndex()), { timeout: 60_000 }).toBeGreaterThan(10);
   const canvas = page.getByTestId("play-canvas");
   await canvas.focus();
   const box = (await canvas.boundingBox())!;
@@ -153,42 +161,51 @@ test("the view turns with the mouse: over the view before a press, past its edge
   await page.mouse.move(middle.x, middle.y);
   const start = await look(page);
   await page.mouse.move(middle.x + 100, middle.y, { steps: 5 });
-  await expect.poll(async () => (await look(page)).turn - start.turn).toBeCloseTo(25, 3);
+  await polled.poll(async () => (await look(page)).turn - start.turn).toBeCloseTo(25, 3);
   expect(await canvasLocked(page)).toBe(false);
 
   // A press locks, without turning the view. From here movement keeps coming, however far the mouse goes.
   await page.mouse.click(middle.x + 100, middle.y);
-  await expect.poll(() => canvasLocked(page)).toBe(true);
+  await polled.poll(() => canvasLocked(page)).toBe(true);
   const locked = await look(page);
   expect(locked).toEqual({ turn: expect.closeTo(start.turn + 25, 3), locked: true });
   await moveLocked(page, 4000);
-  await expect.poll(async () => (await look(page)).turn - locked.turn).toBeCloseTo(1000, 2);
+  await polled.poll(async () => (await look(page)).turn - locked.turn).toBeCloseTo(1000, 2);
   // The same travel turns as far at any frame rate.
   for (const fps of [30, 60]) {
     expect((await command(page, `framecap ${fps}`)).success).toBe(true);
     const from = (await look(page)).turn;
     await moveLocked(page, 720);
-    await expect.poll(async () => (await look(page)).turn - from, { message: `at ${fps} frames a second` }).toBeCloseTo(180, 2);
+    await polled.poll(async () => (await look(page)).turn - from, { message: `at ${fps} frames a second` }).toBeCloseTo(180, 2);
   }
 
   // Show Cursor lets go; Hide Cursor takes the lock back.
   await page.keyboard.press("KeyC");
-  await expect.poll(() => canvasLocked(page)).toBe(false);
-  await expect.poll(() => canvasLocked(page), { timeout: 30_000 }).toBe(true);
+  await polled.poll(() => canvasLocked(page)).toBe(false);
+  await polled.poll(() => canvasLocked(page), { timeout: 30_000 }).toBe(true);
 
   // Escape lets go and Play goes on; the next press locks again.
   await page.keyboard.press("Escape");
-  await expect.poll(() => canvasLocked(page)).toBe(false);
+  await polled.poll(() => canvasLocked(page)).toBe(false);
   await expect(page.getByTestId("play-overlay")).toBeVisible();
   expect((await look(page)).locked).toBe(false);
   await page.mouse.click(middle.x, middle.y);
-  await expect.poll(() => canvasLocked(page)).toBe(true);
+  await polled.poll(() => canvasLocked(page)).toBe(true);
 
-  // A pause lets go, as a breakpoint does, so the editor is in reach; after it a press locks again.
+  // An error stops Play behind the editor, as a breakpoint does, and lets go; so does a pause. After either a press locks.
+  await page.keyboard.press("KeyE");
+  await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-play-break", "", { timeout: 30_000 });
+  await polled.poll(() => canvasLocked(page)).toBe(false);
+  await page.getByTestId("play-break-resume").click();
+  await expect(canvas).toBeVisible();
+  await polled.poll(async () => {
+    await page.mouse.click(middle.x, middle.y);
+    return canvasLocked(page);
+  }).toBe(true);
   expect((await command(page, "pause")).success).toBe(true);
-  await expect.poll(() => canvasLocked(page)).toBe(false);
+  await polled.poll(() => canvasLocked(page)).toBe(false);
   expect((await command(page, "resume")).success).toBe(true);
-  await expect.poll(async () => {
+  await polled.poll(async () => {
     await page.mouse.click(middle.x, middle.y);
     return canvasLocked(page);
   }).toBe(true);

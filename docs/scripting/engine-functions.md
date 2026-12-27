@@ -335,7 +335,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`projectCursorToScene`](class/project-cursor-to-scene.md)`(channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through the cursor and returns what it hits. |
 | [`setInputMode`](class/set-input-mode.md)`(mode?: InputMode)` | `void` | Chooses whether the game, its Scene Layers or both receive pointer, key, touch and gamepad input. |
 | [`getInputMode`](class/get-input-mode.md)`()` | `InputMode` | Returns whether the game, its Scene Layers or both receive input. |
-| [`setMouseLock`](class/set-mouse-lock.md)`(enabled?: Bool)` | `void` | Chooses whether the mouse may lock to the game view while the cursor is hidden. |
+| [`setMouseLock`](class/set-mouse-lock.md)`(enabled?: Bool)` | `void` | Locks the mouse to the game view while the cursor is hidden, or keeps it free. |
 | [`isMouseLocked`](class/is-mouse-locked.md)`()` | `Bool` | Returns whether the mouse is locked to the game view now. |
 | [`showCursor`](class/show-cursor.md)`()` | `void` | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
 | [`hideCursor`](class/hide-cursor.md)`()` | `void` | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
