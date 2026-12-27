@@ -70,6 +70,18 @@ describe("Canvas rows", () => {
     expect(actor("bar").transform.scale[1]).toBeCloseTo(0.4);
   });
 
+  it("moves an element that takes its content's size by its Offsets without touching its scale", () => {
+    const text: SerializedComponent = { ...component("label", "2DTextComponent"), parentId: "box", properties: { text: "Jump" } };
+    const box: SerializedComponent = { ...component("box", "2DVerticalBoxComponent"), properties: { widthMode: "content", heightMode: "content" } };
+    const hud: SerializedActor = { ...createActor("hud", "hud", { classId: "SceneLayerActor", components: [box, text] }),
+      canvasSlot: { anchorMinX: 1, anchorMinY: 1, anchorMaxX: 1, anchorMaxY: 1 } };
+    const { row, actor } = harness([hud], ["hud"]);
+    row("actor-canvas-offset-x", "number").onChange(-60);
+    row("actor-canvas-offset-y", "number").onChange(-40);
+    expect(actor("hud").transform.position).toEqual([140, -110, 0]);
+    expect(actor("hud").transform.scale).toEqual([1, 1, 1]);
+  });
+
   it("keeps an element in place when its Alignment changes, its Position moving to the new point", () => {
     const { row, actor } = harness([panel("card", [50, 50], [2, 1])], ["card"]);
     row("actor-canvas-alignment", "vector3").onChange([0, 0, 0]);

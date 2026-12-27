@@ -20,7 +20,7 @@ import type { PropertyRow, Vector3Value } from "@haptic/editor-kit";
 import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
 import type { OverlayLaidOut } from "./overlay-laid-out";
 import { followingRows } from "./override-row";
-import { overlaySizeEdit, overlaySizeItem, overlaySizeOwner, withOverlaySizeEdit } from "./overlay-size-rows";
+import { overlaySizeDrivable, overlaySizeEdit, overlaySizeItem, overlaySizeOwner, withOverlaySizeEdit } from "./overlay-size-rows";
 
 /**
  * Canvas rows of a top-level Scene Layer actor (`overlay-canvas-slot.ts`): its Anchors (Unreal's sixteen presets, and
@@ -72,11 +72,14 @@ const angleOf = (actor: SerializedActor) => {
   return Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
 };
 
-/** `actor` at a new design Position and drawn size (pixels): its Position, and a size edit as the Size row writes it. */
-function withPose(actor: SerializedActor, laidOut: OverlayLaidOut, position: readonly [number, number], sizePx: readonly [number, number]): SerializedActor {
+/**
+ * `actor` at a new design Position and, for `sizePx` (pixels), a new drawn size: its Position, and a size edit as the
+ * Size row writes it. A size its content sets has nothing to write, so it stays.
+ */
+function withPose(actor: SerializedActor, laidOut: OverlayLaidOut, position: readonly [number, number], sizePx?: readonly [number, number]): SerializedActor {
   const moved = { ...actor, transform: { ...actor.transform, position: [position[0], position[1], actor.transform.position[2]] as [number, number, number] } };
-  const item = overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeOwner(actor));
-  return item ? withOverlaySizeEdit(moved, overlaySizeEdit(item, sizePx)) : moved;
+  const item = sizePx && overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeOwner(actor));
+  return item && overlaySizeDrivable(item) ? withOverlaySizeEdit(moved, overlaySizeEdit(item, sizePx)) : moved;
 }
 
 /**
@@ -191,8 +194,9 @@ function offsetRows(actors: readonly SerializedActor[], slots: readonly Resolved
         else target[field as "start" | "end"] = next(index);
         const pose = overlayCanvasPoseFromOffsets(own, slots[index]!, context.design);
         // An inset moves an edge: the size changes on that axis; an Offset moves it at its own size.
+        if (target.kind === "point") return withPose(actor, laidOut, pose.position);
         const sizePx: [number, number] = [poses[index]!.size[0], poses[index]!.size[1]];
-        if (target.kind === "stretch") sizePx[axis] = pose.size[axis];
+        sizePx[axis] = pose.size[axis];
         return withPose(actor, laidOut, pose.position, sizePx);
       });
       const labels = OFFSET_LABELS[axis];
