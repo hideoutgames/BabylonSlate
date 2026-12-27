@@ -1,5 +1,6 @@
 import type { Scene } from "@babylonjs/core/scene";
 import { HeldUntilReleased, inputModeReachesLayers, sceneLayerCanvasToLayer, type InputMode, type OverlayLayoutEntry } from "@haptic/core";
+import { watchPointerRelease } from "@haptic/core/pointer-release";
 import type { CreateEngineOptions } from "./create-engine-types";
 import type { Joystick2DInput } from "./joystick2d-input";
 import { overlayScrollFit, type OverlayLayoutRenderer, type OverlayScroll } from "./overlay-layout-render";
@@ -110,7 +111,12 @@ export function createPlayGameInput({
   };
   /** A press that may drag a scrolling box; `target` is the box it drags once it has moved far enough to tell its direction. */
   let scrollDrag: { pointerId: number; startX: number; startY: number; x: number; y: number; target: NonNullable<ReturnType<typeof scrollTargetAt>> | null } | null = null;
-  const activeGamePointers = new Set<number>();
+  /** Every pointer pressed on the canvas until it ends, with what stops watching for its release. */
+  const activeGamePointers = new Map<number, () => void>();
+  const endGamePointer = (pointerId: number): boolean => {
+    activeGamePointers.get(pointerId)?.();
+    return activeGamePointers.delete(pointerId);
+  };
   /** The pointer whose press asked for the mouse lock. */
   let mousePointerId: number | null = null;
   const activeControlKeys = new Set<string>();
@@ -171,7 +177,9 @@ export function createPlayGameInput({
   };
   const pressView = (event: PointerEvent) => {
     if (!acceptsGameInput()) return;
-    activeGamePointers.add(event.pointerId);
+    endGamePointer(event.pointerId);
+    // The canvas's own listeners below end what reaches it: a lift is a click there, not a cancel.
+    activeGamePointers.set(event.pointerId, view ? watchPointerRelease(event, () => onPointerLost(event), canvas) : () => {});
     event.preventDefault();
     // Focusing the canvas ends a text edit. A press inside the field being edited only moves its caret, so with an edit
     // open the canvas waits until the controls know where the press landed.
@@ -237,7 +245,7 @@ export function createPlayGameInput({
     dispatchOverlayPointer("move", x, y, event.pointerId);
   };
   const onPointerUp = (event: PointerEvent) => {
-    if (!activeGamePointers.delete(event.pointerId)) return;
+    if (!endGamePointer(event.pointerId)) return;
     if (!acceptsGameInput() || mouseIsLocked(event)) { heldAcrossModes.delete(event.pointerId); releasePausedPointer(event.pointerId); return; }
     const point = overlayPointerCanvasCoords(event);
     const wasScrolling = scrollDrag?.pointerId === event.pointerId && scrollDrag.target !== null;
@@ -250,7 +258,7 @@ export function createPlayGameInput({
     dispatchOverlayPointer("up", x, y, event.pointerId);
   };
   const onPointerCancel = (event: PointerEvent) => {
-    if (!activeGamePointers.delete(event.pointerId)) return;
+    if (!endGamePointer(event.pointerId)) return;
     if (!acceptsGameInput()) { releasePausedPointer(event.pointerId); return; }
     if (scrollDrag?.pointerId === event.pointerId) scrollDrag = null;
     if (heldAcrossModes.delete(event.pointerId) || !layersTakeInput) return;
@@ -270,8 +278,8 @@ export function createPlayGameInput({
     joysticks.reset();
     uiControls.reset();
     for (const event of releaseOverlayPointers(overlayPointerState)) options.onSceneLayerPointer?.(event);
-    const captured = [...activeGamePointers];
-    activeGamePointers.clear();
+    const captured = [...activeGamePointers.keys()];
+    for (const pointerId of captured) endGamePointer(pointerId);
     heldAcrossModes.clear();
     activeControlKeys.clear();
     for (const pointerId of captured) releaseCapture(pointerId);
@@ -285,7 +293,7 @@ export function createPlayGameInput({
     const takes = inputModeReachesLayers(mode);
     if (takes === layersTakeInput) return;
     layersTakeInput = takes;
-    if (takes) { heldAcrossModes.blockHeld(activeGamePointers); return; }
+    if (takes) { heldAcrossModes.blockHeld(activeGamePointers.keys()); return; }
     scrollDrag = null;
     joysticks.reset();
     uiControls.reset();
@@ -298,9 +306,9 @@ export function createPlayGameInput({
    * begun: on-screen sticks let go, and their fingers stay away until they lift.
    */
   const releaseJoysticksForEditor = () => {
-    for (const pointerId of activeGamePointers) {
+    for (const pointerId of activeGamePointers.keys()) {
       if (!joysticks.owns(pointerId)) continue;
-      activeGamePointers.delete(pointerId);
+      endGamePointer(pointerId);
       releaseCapture(pointerId);
     }
     joysticks.reset();
@@ -323,14 +331,17 @@ export function createPlayGameInput({
     if (mousePointerId === null) return;
     for (const result of applyOverlayPointer(overlayPointerState, "move", [], mousePointerId)) options.onSceneLayerPointer?.(result);
   };
-  const onJoystickLostCapture = (event: PointerEvent) => {
-    // The browser ends the mouse's capture as it locks it, and the canvas keeps hearing it.
-    if (isMouse(event) && mouseLock?.engaged()) return;
-    if (!activeGamePointers.delete(event.pointerId)) return;
+  /** The pointer's release never reached the canvas (its capture went, or the page lost it): all it held lets go as a cancel. */
+  const onPointerLost = (event: PointerEvent) => {
+    if (!endGamePointer(event.pointerId)) return;
     heldAcrossModes.delete(event.pointerId);
     if (scrollDrag?.pointerId === event.pointerId) scrollDrag = null;
     joysticks.release(event.pointerId); uiControls.release(event.pointerId, true);
     cancelOverlayPress(event.pointerId);
+  };
+  /** The browser ends the mouse's capture as it locks it, and the canvas keeps hearing it: that is no lost pointer. */
+  const onLostCapture = (event: PointerEvent) => {
+    if (!(isMouse(event) && mouseLock?.engaged())) onPointerLost(event);
   };
   const onOverlayTouch = (event: TouchEvent) => {
     if (acceptsGameInput()) event.preventDefault();
@@ -339,6 +350,7 @@ export function createPlayGameInput({
   const page = typeof document !== "undefined" ? document : null;
   /** Removes the game input listeners below; rollback and dispose both call it. */
   const detachGameInput = () => {
+    for (const pointerId of activeGamePointers.keys()) endGamePointer(pointerId);
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointermove", onPointerMove);
     canvas.removeEventListener("pointerup", onPointerUp);
@@ -347,7 +359,7 @@ export function createPlayGameInput({
     canvas.removeEventListener("touchstart", onOverlayTouch);
     canvas.removeEventListener("touchmove", onOverlayTouch);
     canvas.removeEventListener("wheel", onOverlayWheel);
-    canvas.removeEventListener("lostpointercapture", onJoystickLostCapture);
+    canvas.removeEventListener("lostpointercapture", onLostCapture);
     canvas.removeEventListener("blur", onCanvasBlur);
     canvas.removeEventListener("keydown", onControlKeyDown);
     canvas.removeEventListener("keyup", onControlKeyUp);
@@ -360,7 +372,7 @@ export function createPlayGameInput({
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerCancel);
-    canvas.addEventListener("lostpointercapture", onJoystickLostCapture);
+    canvas.addEventListener("lostpointercapture", onLostCapture);
     view?.addEventListener("blur", resetJoysticks);
     page?.addEventListener("visibilitychange", onJoystickVisibility);
     if (options.playMode && sceneLayerCompositor) {

@@ -68,6 +68,23 @@ describe("flattenOutliner actor labels", () => {
     ]);
   });
 
+  it("mutes the type and the id after a name, never the name or a search result's folder path", () => {
+    const wall = (id: string, folderId: string | null = null) => ({ ...createActor(id, "Wall", { components: [createMeshComponent(`${id}-mesh`, "box")] }), folderId });
+    const camera = (id: string) => createActor(id, "Camera", { components: [{ id: `${id}-camera`, classId: "CameraComponent", properties: {} }] });
+    const parts = (actors: SerializedActor[], search = "") => flattenOutliner(
+      sceneWith({ folders: [{ id: "f", name: "Set", parentFolderId: null }], actors }), { collapsed: new Set(), search, names },
+    ).filter((node) => node.id !== folderRowId("f")).map((node) => [node.label, node.labelParts]);
+    expect(parts([scene.actors[0]!, wall("a")])).toEqual([
+      ["Box 2", undefined],
+      ["Wall (Mesh)", [{ text: "Wall" }, { text: "(Mesh)", muted: true }]],
+    ]);
+    expect(parts([wall("a"), wall("b", "f")], "wall")).toEqual([
+      ["Wall (Mesh) (a)", [{ text: "Wall" }, { text: "(Mesh)", muted: true }, { text: "(a)", muted: true }]],
+      ["Set / Wall (Mesh) (b)", [{ text: "Set / Wall" }, { text: "(Mesh)", muted: true }, { text: "(b)", muted: true }]],
+    ]);
+    expect(parts([camera("a"), camera("b")])[0]).toEqual(["Camera (a)", [{ text: "Camera" }, { text: "(a)", muted: true }]]);
+  });
+
   it("finds an actor by its name or by the type its custom name shows", () => {
     expect(flattenOutliner(scene, { collapsed: new Set(), search: "wal", names }).map((node) => node.id)).toEqual([actorRowId("wall")]);
     expect(flattenOutliner(scene, { collapsed: new Set(), search: "hero", names }).map((node) => node.id)).toEqual([actorRowId("bob")]);

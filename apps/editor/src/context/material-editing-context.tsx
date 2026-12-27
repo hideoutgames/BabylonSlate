@@ -68,13 +68,23 @@ import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { textureUploadSignature } from "../lib/texture-upload-signature";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
-import { useAssetGraphDiagnostics } from "../lib/document-diagnostics";
+import { STALL_ROW_WAIT_MS, waitUntil } from "../lib/wait-until";
+import { useOptionalValidation } from "./validation-context";
+import { useAssetGraphDiagnostics, type ShownGraphRow } from "../lib/document-diagnostics";
 import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
-import { materialDocumentDiagnostics, useTextureExists } from "../lib/material-diagnostics";
+import { materialDocumentDiagnostics, registryTextureExists } from "../lib/material-diagnostics";
 import { useNodeSelection } from "../lib/node-selection";
 import { useNodeFocus } from "../lib/use-node-focus";
 import { useRenderSettings } from "../lib/device-render-settings";
 
+/** How long Compile waits for the preview to build; a later result waits for the next compile. */
+const PREVIEW_BUILD_WAIT_MS = 10_000;
+/** The row for a build that outlasts the wait; the build's end, or an edit, clears it. */
+const PREVIEW_STALLED: MaterialDiagnostic = {
+  severity: "error", code: "material.compile.stalled",
+  message: "The Material's shader took too long to compile. Simplify the Material, or reopen it.",
+};
+const NO_DIAGNOSTICS: readonly MaterialDiagnostic[] = [];
 const FUNCTION_KINDS = ["material-function"] as const;
 
 /**
@@ -121,8 +131,10 @@ export interface MaterialEditingValue {
   instance: MaterialInstanceEditing | null;
   previewState: MaterialPreviewState;
   /** Compiler Results: what validation finds, then the preview's compile. */
-  diagnostics: MaterialDiagnostic[];
-  compileDiagnostics: MaterialDiagnostic[];
+  /** The problems to show: a graph's once a compile has shown them, a Material Instance's as they are found. */
+  diagnostics: ShownGraphRow[];
+  /** What the preview's last build reported, shown or not. */
+  compileDiagnostics: readonly MaterialDiagnostic[];
   /** Every selected node; Details shows the properties they share. */
   selectedNodeIds: readonly string[];
   /** The first selected node. */
@@ -189,9 +201,9 @@ export function MaterialEditingProvider({
     undefined,
     createMaterialPreviewState,
   );
-  const [compileDiagnostics, setCompileDiagnostics] = useState<
-    MaterialDiagnostic[]
-  >([]);
+  /** What the preview's last build reported; null before the first one ends. */
+  const [buildDiagnostics, setCompileDiagnostics] = useState<MaterialDiagnostic[] | null>(null);
+  const compileDiagnostics = buildDiagnostics ?? NO_DIAGNOSTICS;
   const { selectedNodeIds, selectedNodeId, setSelectedNodeIds, setSelectedNodeId } = useNodeSelection();
   const { focusedNodeId, focusRequest, requestFocus: focusNode } = useNodeFocus();
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -393,7 +405,7 @@ export function MaterialEditingProvider({
       // dropped by the reducer (it is not newer than the ready one), so the failure is reported as the program's.
       onTextureError: (diagnostic) => {
         if (diagnostic.code !== "material.compile.failed") return;
-        setCompileDiagnostics((current) => current.some((entry) => entry.code === diagnostic.code && entry.message === diagnostic.message) ? current : [...current, diagnostic]);
+        setCompileDiagnostics((current) => current?.some((entry) => entry.code === diagnostic.code && entry.message === diagnostic.message) ? current : [...current ?? [], diagnostic]);
         dispatch({ type: "programError", error: diagnostic.message });
         drawFallbackRef.current();
       },
@@ -819,18 +831,62 @@ export function MaterialEditingProvider({
     };
   }, [document?.domain, instanceDocument, instanceResolution, instanceSources, rootLoweringError, rootParameters]);
 
-  const textureExists = useTextureExists();
+  const textureExists = useMemo(() => registryTextureExists(assetRegistry), [assetRegistry]);
   const globalParameters = useGlobalParameterCatalog();
   const validationDiagnostics = useMemo(
     () => materialDocumentDiagnostics({ material: sourceDocument, materialFunction: normalizedFunctionDocument, instance }, { functions, textureExists, globalParameters }),
     [functions, globalParameters, instance, normalizedFunctionDocument, sourceDocument, textureExists],
   );
-  const diagnostics = useMemo(() => [...validationDiagnostics, ...compileDiagnostics], [compileDiagnostics, validationDiagnostics]);
-  useAssetGraphDiagnostics({
+  /** The preview has built the Material as it is now, so what the build reported holds. */
+  const previewBuilt = previewState.status === "ready" || previewState.status === "error";
+  /** The generation whose build Compile stopped waiting for. */
+  const [stalledGeneration, setStalledGeneration] = useState<number | null>(null);
+  const stalled = stalledGeneration === previewState.generation;
+  // A build of a graph the checks refuse reports the same problems again.
+  const previewRows = useMemo(() => {
+    if (!previewBuilt) return stalled ? [PREVIEW_STALLED] : null;
+    return buildDiagnostics?.filter((row) => !validationDiagnostics.some((found) =>
+      found.code === row.code && found.nodeId === row.nodeId && found.pinId === row.pinId && found.message === row.message)) ?? null;
+  }, [buildDiagnostics, previewBuilt, stalled, validationDiagnostics]);
+  const diagnostics = useAssetGraphDiagnostics({
     documentId, kind: isFunctionDocument ? "material-function" : isInstanceDocument ? "material-instance" : "material", path: doc?.ref.path,
     // A function still being read would count as missing.
-    rows: functionsReady ? diagnostics : null, focusNode,
+    rows: functionsReady ? validationDiagnostics : null, previewRows, live: !isInstanceDocument, focusNode,
   });
+
+  // Compile builds a stale preview first, as Render does: only the build finds a Custom GLSL node's or a link error.
+  const previewBuildable = !frozen && canvas !== null && sharedEngine !== null && lowering?.ok === true;
+  const previewBuildRef = useRef({ state: previewState, buildable: false, errors: 0 });
+  previewBuildRef.current = {
+    state: previewState,
+    buildable: previewBuildable,
+    errors: previewRows?.filter((row) => row.severity === "error").length ?? 0,
+  };
+  const registerPreviewBuild = useOptionalValidation()?.registerPreviewBuild;
+  useEffect(() => {
+    if (isFunctionDocument || isInstanceDocument) return;
+    return registerPreviewBuild?.(documentId, async () => {
+      if (previewBuildRef.current.buildable) {
+        if (previewBuildRef.current.state.status === "dirty") {
+          manualRenderPendingRef.current = true;
+          dispatch({ type: "render" });
+        }
+        if (!await waitUntil(() => ["clean", "ready", "error"].includes(previewBuildRef.current.state.status), PREVIEW_BUILD_WAIT_MS)) {
+          setStalledGeneration(previewBuildRef.current.state.generation);
+          await waitUntil(() => previewBuildRef.current.errors > 0, STALL_ROW_WAIT_MS);
+        }
+      }
+      return previewBuildRef.current.errors;
+    });
+  }, [documentId, isFunctionDocument, isInstanceDocument, registerPreviewBuild]);
+  // Saved or not, a Material whose preview has not drawn it as it is now has something left for Compile to find.
+  const setPreviewStale = useOptionalValidation()?.setPreviewStale;
+  const previewStale = !isFunctionDocument && !isInstanceDocument && previewBuildable && previewState.status === "dirty";
+  useEffect(() => {
+    if (!previewStale) return;
+    setPreviewStale?.(documentId, true);
+    return () => setPreviewStale?.(documentId, false);
+  }, [documentId, previewStale, setPreviewStale]);
 
   const value = useMemo<MaterialEditingValue>(
     () => ({

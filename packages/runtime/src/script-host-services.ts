@@ -101,6 +101,8 @@ export type AnimGraphTargetControl = {
   isSlotActive(target: unknown, slot: string): boolean;
   /** The Animation Graph a component runs, by name, with its declared variable names; undefined when it runs none. */
   variableNames?(target: unknown): { graph: string; names: readonly string[] } | undefined;
+  /** Why a component's graph variable cannot take a value: it is no member of the variable's Enum. Undefined when it can. */
+  refusedEnumValue?(target: unknown, name: string, value: unknown): { graph: string; members: readonly string[] } | undefined;
 };
 
 export type AnimGraphControl = {
@@ -189,6 +191,8 @@ export interface ScriptHostServices {
   getBuildNumber?(): number;
   /** The current frame's Delta Seconds: its real delta × time dilation. Absent outside a simulation. */
   getDeltaSeconds?(): number;
+  /** Whether a frame is running, as opposed to a Scene load ending or an input event between two frames. */
+  frameRunning?(): boolean;
   /** Logic frames finished since the session started. Absent outside a simulation. */
   getFrameCount?(): number;
   getTimeDilation?(): number;

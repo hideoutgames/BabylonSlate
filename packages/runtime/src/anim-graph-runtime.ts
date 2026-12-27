@@ -24,7 +24,7 @@ import {
   type AnimRootMotionDelta,
   type AnimTransition,
 } from "@haptic/anim-graph";
-import { ANIM_NOTIFY_EVENT } from "@haptic/scripting";
+import { ANIM_NOTIFY_EVENT, isCustomEasingCurveEnumValue } from "@haptic/scripting";
 import { FrameMap, namePlaces, ANIMATION_TICK_MODE_PROPERTY, parseAnimationTickMode } from "@haptic/core";
 import { animGraphGuidOf } from "./component-assets";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -64,6 +64,8 @@ interface AnimGraphRuntimeHost {
   spawnEventParticles(actor: Actor, assetGuid: string, bone: string): void;
   /** Moves the actor by a tick's root motion: travel along its own X and Z (in its units) and a turn about Y. */
   applyRootMotion(actor: Actor, motion: AnimRootMotionDelta, dtSeconds: number): void;
+  /** An Enum's member names, for the values scripts set graph variables to; undefined for an unknown Enum. */
+  enumMembers?(guid: string): readonly string[] | undefined;
   /** A Session Report warning about the actor. */
   warnActor?(actor: Actor, code: string, message: string): void;
 }
@@ -195,11 +197,13 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   /** Animations and Sprite Animations by guid, which Play Slot Animation plays. */
   private readonly clipCatalog = new Map<string, AnimClipCatalogEntry>();
   /** The graph each component's Skeleton was last checked against its actor's Model for. */
-  private readonly skeletonChecked = new WeakMap<ActorComponent, string>();
+  private readonly visualChecked = new WeakMap<ActorComponent, string>();
   /** The graph guid a component's evaluation and queued jump belong to. */
   private readonly graphByComponent = new Map<string, string>();
   /** Per-component maps pruned against `liveGraphByComponent` after a completed tick. */
   private readonly pruneMaps: readonly Map<string, unknown>[];
+  /** Each document's Enum variables, name to Enum guid. */
+  private readonly enumVariables = new WeakMap<AnimGraphDocument, ReadonlyMap<string, string>>();
   /** The document and variables revision each component's graph variables were last filled at. */
   private readonly seededVariables = new WeakMap<ActorComponent, { document: AnimGraphDocument; revision: number }>();
   private readonly callbacksByComponent = new WeakMap<ActorComponent, EvaluationCallbacks>();
@@ -477,6 +481,23 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   variableNames(target: unknown): { graph: string; names: readonly string[] } | undefined {
     const document = this.resolveControlTarget(target)?.document;
     return document ? { graph: document.name, names: document.variables.map((variable) => variable.name) } : undefined;
+  }
+
+  refusedEnumValue(target: unknown, name: string, value: unknown): { graph: string; members: readonly string[] } | undefined {
+    const document = this.resolveControlTarget(target)?.document;
+    if (!document) return undefined;
+    let enums = this.enumVariables.get(document);
+    if (!enums) {
+      enums = new Map(document.variables.flatMap((variable) =>
+        variable.typeId === "enum" && variable.typeClassId ? [[variable.name, variable.typeClassId] as const] : []));
+      this.enumVariables.set(document, enums);
+    }
+    const guid = enums.get(name);
+    if (guid === undefined || isCustomEasingCurveEnumValue(guid, value)) return undefined;
+    const members = this.host.enumMembers?.(guid);
+    // An Enum the game does not know (its asset is gone) has no members to check against.
+    if (!members || members.includes(value as string)) return undefined;
+    return { graph: document.name, members };
   }
 
   getCurrentState(target: unknown): { id: string; name: string } | null {
@@ -812,20 +833,28 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   }
 
   /**
-   * A 3D graph plays only Animations on its Skeleton, so on an actor whose Model is on another Skeleton it plays
-   * nothing: reported once per component and graph, naming both assets. A Model the catalog does not know is not judged.
+   * Whether the actor has what the graph plays on, reported once per component and graph. A 2D graph shows its frames on
+   * the Sprite, so a Sprite component with no Sprite shows nothing. A 3D graph plays only Animations on its Skeleton, so
+   * on an actor whose Model is on another Skeleton it plays nothing. A Model the catalog does not know is not judged.
    */
-  private checkSkeleton(actor: Actor, component: ActorComponent, guid: string, document: AnimGraphDocument): void {
-    if (this.skeletonChecked.get(component) === guid) return;
-    this.skeletonChecked.set(component, guid);
-    if (!this.host.warnActor || animGraphDimension(document) !== "3d") return;
+  private checkVisual(actor: Actor, component: ActorComponent, guid: string, document: AnimGraphDocument): void {
+    if (this.visualChecked.get(component) === guid) return;
+    this.visualChecked.set(component, guid);
+    if (!this.host.warnActor) return;
+    const name = actor.getVariable("name");
+    const actorName = typeof name === "string" && name.trim() ? name : actor.classId;
+    if (animGraphDimension(document) === "2d") {
+      const sprites = actor.components.filter((entry) => entry.classId === "SpriteComponent" && !entry.destroyed);
+      if (sprites.length === 0 || sprites.some((entry) => entry.getVariable("assetGuid"))) return;
+      this.host.warnActor(actor, "anim.sprite_missing",
+        `Animation Graph "${document.name}" shows nothing on ${actorName}: its Sprite component has no Sprite. Choose one; the graph's Sprite Animations then draw in its place.`);
+      return;
+    }
     const model = actor.components
       .filter((entry) => entry.classId === "MeshComponent" && !entry.destroyed)
       .map((entry) => this.clipCatalog.get(String(entry.getVariable("assetGuid") ?? "")))
       .find((entry) => entry?.type === "Model");
     if (!model || (model.skeletonGuid ?? null) === (document.skeletonGuid ?? null)) return;
-    const name = actor.getVariable("name");
-    const actorName = typeof name === "string" && name.trim() ? name : actor.classId;
     this.host.warnActor(actor, "anim.skeleton_mismatch",
       `Animation Graph "${document.name}" on ${actorName} plays nothing: its Skeleton is not the one Model "${model.name}" is on. Choose an Animation Graph made for that Skeleton, or another Model.`);
   }
@@ -850,7 +879,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       const evalKey = component.guid;
       this.liveGraphByComponent.set(evalKey, guid);
       this.bindGraph(evalKey, guid);
-      this.checkSkeleton(actor, component, guid, document);
+      this.checkVisual(actor, component, guid, document);
       if (!runs || slotId === undefined || !this.host.canTick(actor)) {
         // When Behaviour Tree Play Animation takes over the slot, the next AnimGraph tick must send a full descriptor.
         if (slotId !== undefined && this.host.playAnimationOwns(slotId)) {

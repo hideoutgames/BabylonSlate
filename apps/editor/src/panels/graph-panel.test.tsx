@@ -157,6 +157,12 @@ function MainClassGraph() {
   );
 }
 
+/** Compiles as the toolbar does: the open graphs are checked and each one's problems show. */
+async function compileGraphs(): Promise<void> {
+  const checks = await act(() => seen.actions!.checkOpenGraphs());
+  act(() => seen.validation!.revealDiagnostics(checks));
+}
+
 /** Longer than the graph checks' debounce, so their rows are in. */
 const VALIDATION_SETTLE_MS = 400;
 
@@ -909,12 +915,14 @@ describe("Graph panel", () => {
     await act(() => actions.applyAssetDocumentChange(progressId, { ...openContent<Record<string, unknown>>(progressId), fields: [field("Gold")] }));
     await waitFor(() => expect(node()?.textContent).toContain("Set Save Gold"));
     expect(node()!.textContent).not.toContain("Coins");
-    const missing = () => seen.validation!.diagnostics.filter((entry) => entry.code === "saveGame.missing_field").map((entry) => [entry.nodeId, entry.message]);
-    expect(missing()).toEqual([]);
+    await compileGraphs();
+    expect(seen.validation!.diagnosticsOf(MAIN_CLASS_ID).filter((entry) => entry.code === "saveGame.missing_field")).toEqual([]);
 
     // Deleted: the graph reports the node by the name it was saved with, which the canvas shows again.
     await act(() => actions.applyAssetDocumentChange(progressId, { ...openContent<Record<string, unknown>>(progressId), fields: [] }));
-    await waitFor(() => expect(missing()).toEqual([
+    await waitFor(() => expect(node()!.textContent).toContain("Set Save Coins"));
+    await compileGraphs();
+    await waitFor(() => expect(seen.validation!.diagnosticsOf(MAIN_CLASS_ID).filter((entry) => entry.code === "saveGame.missing_field").map((entry) => [entry.nodeId, entry.message])).toEqual([
       ["set-coins", "The Save Game field 'Coins' no longer exists. Delete the node or replace it with another field's"],
     ]));
     expect(node()!.textContent).toContain("Set Save Coins");
@@ -1871,7 +1879,8 @@ describe("Graph panel live checks settle other documents' Play results", () => {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes: [begin, layer("create", 300)],
       edges: [{ id: "w1", source: "begin", sourceHandle: "execOut", target: "create", targetHandle: "execIn" }],
     }));
-    await waitFor(() => expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]));
+    await compileGraphs();
+    expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]);
     const badge = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"] button[aria-label*="Error"]`)?.getAttribute("aria-label");
     await waitFor(() => expect(badge("create")).toBe("1 Error"));
 
@@ -1892,6 +1901,37 @@ describe("Graph panel live checks settle other documents' Play results", () => {
       `${MAIN_CLASS_FILE} compile.codegen_failed undefined.undefined`,
       `${copy} node.unknown_type begin.undefined`, `${copy} node.unknown_type create.undefined`,
     ]);
+  });
+
+  it("shows a broken node after a compile, clears it once fixed, and holds it back when it breaks again", async () => {
+    render(<DocumentProvider><ScopedClassGraph /></DocumentProvider>);
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Held Back", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} };
+    const create = { id: "create", type: "scene-layer.create", position: { x: 300, y: 0 }, data: {} };
+    const edges = [{ id: "w1", source: "begin", sourceHandle: "execOut", target: "create", targetHandle: "execIn" }];
+    const edit = (nodes: SerializedGraph["nodes"], wires: SerializedGraph["edges"]) =>
+      act(() => actions.applyGraphChange(MAIN_CLASS_ID, { ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes, edges: wires }));
+    const checked = () => act(() => new Promise((resolve) => { setTimeout(resolve, VALIDATION_SETTLE_MS); }));
+    const badge = () => document.querySelector('.react-flow__node[data-id="create"] button[aria-label="1 Error"]');
+    await edit([begin, create], edges);
+    await checked();
+    expect(rows()).toEqual([]);
+    expect(badge()).toBeNull();
+    await compileGraphs();
+    expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]);
+    await waitFor(() => expect(badge()).not.toBeNull());
+    // Unreachable, it needs no Asset.
+    await edit([begin], []);
+    await waitFor(() => expect(rows()).toEqual([]));
+    await edit([begin, create], edges);
+    await checked();
+    expect(rows()).toEqual([]);
+    expect(badge()).toBeNull();
+    await compileGraphs();
+    expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]);
   });
 
   it("clears a fixed Required input row from the Scene Layer's Play results, keeping its other rows", async () => {
@@ -1932,7 +1972,9 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
     const createNode = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="create"]')!;
     await waitFor(() => expect(createNode()).toBeTruthy());
-    // The Class's own live check runs first and still reports both.
+    // The Class lists its own problems once it is compiled.
+    expect(rows()).toEqual([]);
+    await compileGraphs();
     await waitFor(() => expect(rows()).toEqual(expect.arrayContaining([
       `${MAIN_CLASS_FILE} pin.missing_input create.asset`,
       `${MAIN_CLASS_FILE} pin.missing_input again.asset`,

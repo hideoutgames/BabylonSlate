@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   enableTapToConnect,
@@ -188,6 +189,7 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   await expect(properties.getByTestId("property-definitionGuid")).toContainText("ArmorStats");
   await selectPath(page, inlinePath, "Weapons/Iron Sword");
   await expect(readNode.locator('[data-handleid="value"]')).toHaveAttribute("data-pin-type", "structRef");
+  await compileGraph(page);
   await expect(readNode.getByRole("button", { name: /^\d+ Errors?$/ })).toHaveCount(0);
   await expect(readNode.getByRole("button", { name: "Open Asset", exact: true })).toHaveCount(0);
   await page.getByTestId("graph-add-node").click();
@@ -230,6 +232,7 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   await expect(inlinePath).toContainText("Missing Entry (Weapons/Iron Sword)");
   await expect(defaultPath).toContainText("Missing Entry (Weapons/Iron Sword)");
   await selectPath(page, inlinePath, "Weapons/Iron Sword Renamed");
+  await compileGraph(page);
   await expect(readNode.getByRole("button", { name: /^\d+ Errors?$/ })).toHaveCount(0);
   await saveAllIfEnabled(page);
 });

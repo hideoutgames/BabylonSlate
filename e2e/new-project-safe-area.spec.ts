@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fakeKeyboard, setKeyboard } from "./fake-keyboard";
 import { enableTouchLayout } from "./open-test-project";
 
 // iOS draws the status bar, notch and home indicator over the web view. New Project is a full-screen frame
@@ -96,38 +97,8 @@ test.describe("New Project within the iOS safe area", () => {
   }
 });
 
-// iOS does not resize the layout viewport for the software keyboard: only the visual viewport shrinks, and
-// WebKit pans it just far enough to show the focused field. New Project's frame follows the visual viewport, so
-// it must also keep that field in view inside its own scrolling form. Chromium has no such keyboard: the page's
-// visualViewport is replaced with one the test drives, over a layout viewport that keeps its size.
-async function fakeKeyboard(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const viewport = new EventTarget();
-    let keyboard: { height: number; offsetTop: number } | null = null;
-    Object.defineProperties(viewport, {
-      width: { get: () => window.innerWidth },
-      height: { get: () => keyboard?.height ?? window.innerHeight },
-      offsetLeft: { get: () => 0 },
-      offsetTop: { get: () => keyboard?.offsetTop ?? 0 },
-      pageLeft: { get: () => window.scrollX },
-      pageTop: { get: () => window.scrollY + (keyboard?.offsetTop ?? 0) },
-      scale: { get: () => 1 },
-    });
-    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => viewport });
-    window.addEventListener("resize", () => viewport.dispatchEvent(new Event("resize")));
-    const change = (next: typeof keyboard) => {
-      keyboard = next;
-      viewport.dispatchEvent(new Event("resize"));
-      viewport.dispatchEvent(new Event("scroll"));
-    };
-    (window as unknown as { __testKeyboard: unknown }).__testKeyboard = {
-      show: (height: number, offsetTop: number) => change({ height, offsetTop }),
-      hide: () => change(null),
-    };
-  });
-}
-
-type TestKeyboard = { __testKeyboard: { show(height: number, offsetTop: number): void; hide(): void } };
+// WebKit pans the visual viewport just far enough to show the focused field. New Project's frame follows the visual
+// viewport, so it must also keep that field in view inside its own scrolling form.
 
 /** Shows the keyboard under the focused field as WebKit does; returns the visible area in page coordinates. */
 async function showKeyboard(page: Page, layout: Layout, fieldTestId: string): Promise<{ top: number; bottom: number }> {
@@ -135,7 +106,7 @@ async function showKeyboard(page: Page, layout: Layout, fieldTestId: string): Pr
   if (!field) throw new Error(`${fieldTestId} is not laid out`);
   const height = layout.viewport.height - layout.keyboard;
   const top = Math.max(0, Math.min(layout.keyboard, field.y + field.height + 8 - height));
-  await page.evaluate(([visible, pan]) => (window as unknown as TestKeyboard).__testKeyboard.show(visible, pan), [height, top] as const);
+  await setKeyboard(page, { height, offsetTop: top });
   return { top, bottom: top + height };
 }
 
@@ -204,7 +175,7 @@ test.describe("New Project above the iOS keyboard", () => {
           await options.locator("summary").scrollIntoViewIfNeeded();
           await options.locator("summary").tap();
         }
-        await page.evaluate(() => (window as unknown as TestKeyboard).__testKeyboard.hide());
+        await setKeyboard(page, null);
         // With the keyboard closed the frame fills the screen again and keeps Create above the bottom inset.
         await expect
           .poll(async () => {

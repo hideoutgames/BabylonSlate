@@ -1736,6 +1736,12 @@ function PlayOverlayView({
         rendering: session?.handle.renderDiagnostics() ?? null,
       };
     },
+    observeTimedFrames: (onFrame) => {
+      const scheduler = sessionRef.current?.handle.scheduler;
+      if (scheduler?.activeFramePacing() !== "timer") return null;
+      scheduler.onDrawn = onFrame;
+      return () => { if (scheduler.onDrawn === onFrame) scheduler.onDrawn = null; };
+    },
     problemLogs: () => logFeed.getSnapshot()
       .filter((entry) => entry.severity === "error" || entry.severity === "warning" || entry.severity === "warn")
       .map(({ severity, message }) => ({ severity, message })),

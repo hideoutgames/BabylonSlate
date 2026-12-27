@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  animGraphMembersFromVariables,
   createDefaultAnimGraph,
   createDefaultTransitionRuleGraph,
 } from "@haptic/anim-graph";
-import { commitAnimGraphVariables, duplicateAnimGraphVariable } from "./anim-graph-variables";
+import { validateSerializedGraph } from "../services/graph-validation";
+import { animScriptRows, commitAnimGraphVariables, duplicateAnimGraphVariable, withoutVariableDefaults } from "./anim-graph-variables";
 
 describe("commitAnimGraphVariables", () => {
   it("syncs Get and Set nodes on the Animation Object, rule and pose graphs", () => {
@@ -122,5 +124,29 @@ describe("duplicateAnimGraphVariable", () => {
     (result.doc.variables[1]!.defaultValue as number[])[0] = 9;
     expect(doc.variables[0]!.defaultValue).toEqual([1, 2, 3]);
     expect(duplicateAnimGraphVariable(doc, "gone")).toBeNull();
+  });
+});
+
+describe("animScriptRows", () => {
+  it("leaves a variable's declaration to the State Machine's checks and keeps the row of a node that uses it", () => {
+    const members = animGraphMembersFromVariables([{ id: "var-stance", name: "Stance", typeId: "enum", defaultValue: "" }]);
+    const position = { x: 0, y: 0 };
+    const graph = {
+      members,
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position, data: {} },
+        { id: "set-stance", type: "variables.set", position, data: { variableId: "var-stance", variableName: "Stance", typeId: "enum" } },
+      ],
+      edges: [{ id: "exec", source: "begin", sourceHandle: "execOut", target: "set-stance", targetHandle: "execIn" }],
+    };
+    const all = validateSerializedGraph(withoutVariableDefaults(graph), {
+      assetGuid: "loco", graphId: "loco", enums: {}, structs: {},
+      members: [{ id: "var-stance", name: "Stance", kind: "variable", classId: "AnimGraph", typeId: "enum" }],
+    })
+      .filter((row) => row.code === "type.unbound_enum");
+    expect(all.some((row) => row.memberId === "var-stance" && !row.nodeId)).toBe(true);
+    const own = animScriptRows(all);
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.every((row) => row.nodeId === "set-stance")).toBe(true);
   });
 });

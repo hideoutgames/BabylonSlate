@@ -37,9 +37,9 @@ Pose and frame wires are thick and connect only to pins of their own type. The o
 
 The panels show:
 
-- **Variables**: the graph's variables and its states. **Add Variable** and **Add State** add rows. Each variable has its name, type and **Default** value. Names are unique whatever their capitals: a taken one is refused with the reason. A variable's duplicate button adds a copy with the same type and default value right after it, such as **Speed 2**; the entry state shows an **Entry** badge. Removing a variable that a Get or Set Variable node in the graph uses asks you to confirm first. Tap a state to select it on the State Machine, which comes forward.
+- **Variables**: the graph's variables and its states. **Add Variable** and **Add State** add rows. Each variable has its name, type and **Default** value; an Enum variable also has its **Enum Type**. Names are unique whatever their capitals: a taken one is refused with the reason. A variable's duplicate button adds a copy with the same type and default value right after it, such as **Speed 2**; the entry state shows an **Entry** badge. Removing a variable that a Get or Set Variable node in the graph uses asks you to confirm first. Tap a state to select it on the State Machine, which comes forward.
 - **Inspector**: follows the canvas you last used. On the State Machine, it shows settings for the selected state or transition, or the graph's own settings (3D: **Skeleton**) when nothing is selected. With several states selected, it shows the **Clip** and **Playback** settings they all have, with **Mixed Values** where they differ. An edit changes every selected state, and typing a sum such as `Mixed Values+4` in **Speed** changes each from its own value ([multi-selection](../start/editor-tour.md#scene-panels)). Names, the entry state and transitions are edited one state at a time. A state's outgoing transitions are listed under **Transitions**, one card each; collapse a card to see only its blend time and direction. In a state graph, a transition rule or the **Animation Object**, it shows the selected node's settings, such as a player's **Animation** and **Loop**.
-- **Compiler Results**: errors and warnings.
+- **Compiler Results**: errors and warnings of the State Machine, every rule, every state graph and the Animation Object, once you [compile](../scripting/index.md#compile-and-play) the graph. Double-tap one to open the rule or state graph it is in.
 
 **Animation Object**
 
@@ -60,7 +60,7 @@ The **Preview** window plays the graph in the editor, without a Simulation. It r
 
 The bar ends with the playing state and its time. A 3D graph plays on a floor grid; drag to orbit. A 2D graph shows the current frame on a checkerboard, flipped as the state graph flips it.
 
-**Preview Values** lists the graph's variables with the values the Preview uses. They start at each variable's default and are kept until you change them, change the variable's type or choose **Reset Values**. They never change the variables' defaults.
+**Preview Values** lists the graph's variables with the values the Preview uses. They start at each variable's default and are kept until you change them, change the variable's type or Enum, or choose **Reset Values**. They never change the variables' defaults.
 
 ## Settings
 
@@ -106,7 +106,21 @@ An alias's transitions take their turn among each covered state's own transition
 | Open Rule, Open Reverse Rule | Opens the transition's rule graph, as double-tapping its wire or dot does; **Open Reverse Rule**, on a Both Ways transition, opens the reverse one's. The transition fires when its **Exit State** and **Enter State** nodes are both true. An unconnected one counts as true. **Back to State Machine** returns to the State Machine with the transition selected. |
 | Flip Direction | Swaps the source and target of a One Way transition. |
 
-Variables can be Bool, Int, Float, String, Vector3, Rotator, Tag or TagContainer. Rule and state graphs read them with Get Variable nodes. A Vector3 suits a point a bone aims at or reaches for, a Rotator a turn for [Transform Bone](../scripting/animation/transform-bone.md).
+Variables can be Bool, Int, Float, String, Vector3, Rotator, Enum, Tag or TagContainer. Rule and state graphs read them with Get Variable nodes. A Vector3 suits a point a bone aims at or reaches for, a Rotator a turn for [Transform Bone](../scripting/animation/transform-bone.md), and an Enum one of a few modes, such as a stance or the weapon held.
+
+## Enum variables
+
+For an **Enum** variable, pick the Enum under **Enum Type**: one of your project's [Enums](../scripting/structures-and-enums.md) or a built-in one. Its **Default** is one of the Enum's members and starts at the first. Choosing another Enum starts the default over.
+
+For example, to crouch and stand up by a `Stance` Enum with the members Standing and Crouched:
+
+1. Add a variable **Stance**, set its type to **Enum** and its **Enum Type** to `Stance`.
+2. Draw a transition from **Idle** to **Crouch**, and set its **Direction** to **Both Ways**.
+3. Open its rule. Add **Get Stance** and **Equal Stance**, wire Get Stance into **A**, choose **Crouched** for **B**, and wire **Out** into **Enter State**.
+4. Open the reverse rule and do the same with **Standing**.
+5. In the character's Class, call [Set Anim Graph Variable](../scripting/class/set-anim-graph-variable.md) with the Name `Stance` and the Value **Crouched** to crouch, or **Standing** to stand up.
+
+Rule and state graphs can also use **Not Equal**, **Select** and the Enum's other nodes that have no execution pins. Renaming a member changes nothing else. Deleting one that is in use asks first, and sets the default, the rules and the nodes that hold it to the Enum's first member ([Use an Enum in graphs](../scripting/structures-and-enums.md#use-an-enum-in-graphs)).
 
 ## Sync Groups
 

@@ -189,7 +189,11 @@ describe("a game with a breakpoint", () => {
     } finally { runtime.stop(); }
   });
 
-  it.each(["pause", "error", "quit"])("keeps refusing calls after a script's own %s, with a breakpoint before it too", async (what) => {
+  it.each([
+    ["keeps refusing calls after a script's own pause", "pause", "undefined"],
+    ["keeps refusing calls after a script's own quit", "quit", "undefined"],
+    ["lets a script that reports an error finish, whatever it calls", "error", "true"],
+  ])("%s, with a breakpoint before it too", async (_title, what, answer) => {
     const played = async (breakpoints: Breakpoint[]) => {
       const { runtime, logs, stops, click } = await start(breakpoints, [script("Button", "SceneLayerActor", `
         export async function onClick(ctx) {
@@ -211,7 +215,9 @@ describe("a game with a breakpoint", () => {
       return result;
     };
     const plain = await played([]);
-    expect(plain.logs).toEqual(["Menu.Show", "Door.Ring", "before true", "after undefined", "later undefined"]);
+    const shown = ["Menu.Show", "Door.Ring"];
+    const answered = answer === "true" ? shown : [];
+    expect(plain.logs).toEqual([...shown, "before true", ...answered, `after ${answer}`, ...answered, `later ${answer}`]);
     const stopped = await played([at("Button", "clicked")]);
     expect(stopped.logs).toEqual(plain.logs);
   });

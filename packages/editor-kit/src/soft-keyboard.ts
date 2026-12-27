@@ -48,6 +48,12 @@ function isTextEntry(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.isContentEditable;
 }
 
+/** Whether `target` is a field the on-screen keyboard types into; never the proxy that holds the keyboard for one. */
+export function isSoftKeyboardField(target: EventTarget | null): boolean {
+  if (!isTextEntry(target) || (target as HTMLElement).hasAttribute(PROXY_ATTRIBUTE)) return false;
+  return !(target as HTMLInputElement).readOnly;
+}
+
 function release(entry: Primed, blur: boolean): void {
   if (primed === entry) primed = null;
   clearTimeout(entry.timer);

@@ -280,9 +280,8 @@ for (const [device, userAgent, touchPoints] of [
       .toEqual({ ...PACKAGED, resolution: "custom" });
     expect(opened.quality).toEqual(render.quality);
     expect(opened.shadows).toEqual(render.shadows);
-    // The package leaves Play Frame Cap on Automatic, which the player resolves for the device it opened on.
-    expect(await command(page, "framecap")).toMatchObject({ success: true,
-      output: touchPoints > 0 ? "framecap 30 (Automatic)" : "framecap 0 (display refresh rate, Automatic)" });
+    // The package leaves Play Frame Cap on Automatic, which follows the display on every device.
+    expect(await command(page, "framecap")).toMatchObject({ success: true, output: "framecap 0 (display refresh rate, Automatic)" });
   } finally {
     await context.close();
     await server.close();

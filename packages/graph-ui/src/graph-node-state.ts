@@ -15,8 +15,8 @@ import type { SerializedPin } from "./graph-types";
  */
 export type GraphNodeState = {
   pendingPin: { nodeId: string; pinId: string } | null;
-  /** Error diagnostics per node id. */
-  nodeErrorCounts: ReadonlyMap<string, number>;
+  /** The messages of each node's error diagnostics, in the host's order. */
+  nodeErrors: ReadonlyMap<string, readonly string[]>;
   /** Pins with an error diagnostic, keyed `nodeId\0pinId`. */
   pinErrorKeys: ReadonlySet<string>;
   renamingNodeId: string | null;
@@ -60,7 +60,7 @@ export function stablePinDisplayTypes(
 
 export const EMPTY_GRAPH_NODE_STATE: GraphNodeState = {
   pendingPin: null,
-  nodeErrorCounts: new Map(),
+  nodeErrors: new Map(),
   pinErrorKeys: new Set(),
   renamingNodeId: null,
   renamingNodeValue: undefined,
@@ -122,9 +122,13 @@ export function usePendingPinId(nodeId: string): string | null {
   ));
 }
 
-/** How many error diagnostics name this node. */
-export function useNodeErrorCount(nodeId: string): number {
-  return useGraphNodeState(useCallback((state: GraphNodeState) => state.nodeErrorCounts.get(nodeId) ?? 0, [nodeId]));
+const NO_ERRORS: readonly string[] = [];
+
+/** The messages of this node's error diagnostics, the same array while they are unchanged. */
+export function useNodeErrors(nodeId: string): readonly string[] {
+  // One string for all of them: a value, so a new diagnostics list with the same messages renders nothing.
+  const joined = useGraphNodeState(useCallback((state: GraphNodeState) => state.nodeErrors.get(nodeId)?.join("\u0000"), [nodeId]));
+  return useMemo(() => (joined === undefined ? NO_ERRORS : joined.split("\u0000")), [joined]);
 }
 
 /**

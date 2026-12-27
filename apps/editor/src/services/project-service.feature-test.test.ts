@@ -1074,7 +1074,7 @@ describe("FeatureTest starter", () => {
       "anim.frame.slot",
     ]));
     // Vector and Rotator graph variables drive the skeletal controls' targets.
-    expect([...variableTypes]).toEqual(expect.arrayContaining(["vec3", "rotator"]));
+    expect([...variableTypes]).toEqual(expect.arrayContaining(["vec3", "rotator", "enum"]));
   });
 
   it("authors the Physics Rate, step budget, frame cap and collection interval Play runs it with", () => {
@@ -1293,6 +1293,7 @@ describe("FeatureTest starter", () => {
       "FT_2D Texture Sprite shows the robot walk3 Texture through Convert to Sprite",
       // A Nav Agent on a NavMesh of the 2D plane: Move to goes round the Sky Island's tiles and ends in Success.
       "FT_2D Nav Scout flew round the Sky Island",
+      "FT_2D Sheet Torch went out and burns again by its graph's Mode",
     ],
   };
   /** Lines only a filled one-shot audio slot prints (the mix probe's sound handle checks). */

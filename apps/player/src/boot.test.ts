@@ -187,10 +187,10 @@ describe("player startup and Stop ownership", () => {
   });
 
   it.each([
-    ["an iPad", "Macintosh; Intel Mac OS X 10_15_7", 5, "automatic", { frameCap: 30, frameCapAutomatic: true }],
+    ["an iPad", "Macintosh; Intel Mac OS X 10_15_7", 5, "automatic", { frameCap: 0, frameCapAutomatic: true }],
     ["a Mac", "Macintosh; Intel Mac OS X 10_15_7", 0, "automatic", { frameCap: 0, frameCapAutomatic: true }],
     ["an iPad, with Display Refresh Rate chosen", "Macintosh; Intel Mac OS X 10_15_7", 5, 0, { frameCap: 0, frameCapAutomatic: false }],
-    ["an iPad, with 60 chosen", "Macintosh; Intel Mac OS X 10_15_7", 5, 60, { frameCap: 60, frameCapAutomatic: false }],
+    ["an iPad, with 30 chosen", "Macintosh; Intel Mac OS X 10_15_7", 5, 30, { frameCap: 30, frameCapAutomatic: false }],
   ] as const)("starts the view and the game at Play Frame Cap's rate for %s", async (_device, platform, maxTouchPoints, setting, expected) => {
     const { game, canvas } = await fixture();
     game.manifest.playFrameCap = setting;

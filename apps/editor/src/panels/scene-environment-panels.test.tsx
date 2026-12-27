@@ -96,6 +96,17 @@ describe("Landscape Outliner", () => {
     expect(harness.frameActor).not.toHaveBeenCalled();
   });
 
+  it("tells an actor's landscapes apart by a muted id after its name", () => {
+    setTools({});
+    const landscape = (id: string) => ({ id, classId: "LandscapeComponent", properties: {} });
+    harness.actors = [createActor("hills", "Hills", { components: [landscape("a"), landscape("b")] }), createActor("lake", "Lake", { components: [landscape("c")] })];
+    render(<LandscapeOutlinerPanel {...panel} />);
+    const labels = screen.getAllByRole("treeitem").map((row) => document.getElementById(`${row.id}-label`)!);
+    expect(labels.map((label) => [label.textContent, label.querySelector(".text-muted-foreground")?.textContent])).toEqual([
+      ["Hills (a)", "(a)"], ["Hills (b)", "(b)"], ["Lake", undefined],
+    ]);
+  });
+
   it("creates a landscape 64 m (6400 cm) across in 64 cells", () => {
     setTools({});
     render(<LandscapeOutlinerPanel {...panel} />);

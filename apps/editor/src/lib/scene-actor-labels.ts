@@ -1,4 +1,5 @@
 import { ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId, type SerializedActor, type SerializedScene } from "@haptic/core";
+import type { TreeLabelPart } from "@haptic/editor-kit";
 import { componentAssetGuid, componentTypeLabel } from "../panels/add-component-catalog";
 import { placedActorBaseNames } from "./place-actors";
 
@@ -73,13 +74,21 @@ export function actorLabelParts(actor: Pick<SerializedActor, "name" | "classId" 
     : { name: actor.name, detail: `(${typeLabel})` };
 }
 
-/** Every actor's Outliner label: its label parts, then ` (<id>)` when another actor has the same name. */
-export function sceneActorLabels(scene: Pick<SerializedScene, "actors">, names: ActorLabelNames): Map<string, ActorLabelParts & { label: string }> {
+/**
+ * Every actor's Outliner label: its label parts, then ` (<id>)` when another actor has the same name. `labelParts` is
+ * the label in pieces, all but the name muted; absent when the label is the name alone.
+ */
+export function sceneActorLabels(scene: Pick<SerializedScene, "actors">, names: ActorLabelNames): Map<string, ActorLabelParts & { label: string; labelParts?: TreeLabelPart[] }> {
   const counts = new Map<string, number>();
   for (const actor of scene.actors) counts.set(actor.name, (counts.get(actor.name) ?? 0) + 1);
   return new Map(scene.actors.map((actor) => {
     const parts = actorLabelParts(actor, names);
-    const label = parts.detail ? `${parts.name} ${parts.detail}` : parts.name;
-    return [actor.id, { ...parts, label: counts.get(actor.name)! > 1 ? `${label} (${actor.id})` : label }];
+    const muted = [parts.detail, counts.get(actor.name)! > 1 ? `(${actor.id})` : undefined].filter((text) => text !== undefined);
+    if (muted.length === 0) return [actor.id, { ...parts, label: parts.name }];
+    return [actor.id, {
+      ...parts,
+      label: [parts.name, ...muted].join(" "),
+      labelParts: [{ text: parts.name }, ...muted.map((text) => ({ text, muted: true }))],
+    }];
   }));
 }

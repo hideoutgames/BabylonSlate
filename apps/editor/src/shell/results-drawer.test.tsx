@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IDockviewPanelProps } from "dockview-react";
 import { DOCK_WINDOW_MINIMUM_HEIGHT } from "./dock-grid-placement";
 import {
+  clearMinimisedResults,
   DRAWER_OPEN_DELAY_MS,
   drawerCollapsed,
   openDrawer,
@@ -30,10 +31,11 @@ function emitter<T>() {
 }
 
 const TABS_HEIGHT = 28;
+const RESULTS = "compiler-results";
 
 /** A docked group whose tabs are 28px high, in a dock that takes `gap` out of its height. */
 function createGroup(height = 160, gap = 0) {
-  const activePanel = emitter<unknown>();
+  const activePanelChange = emitter<{ panel?: { id: string } }>();
   const dockElement = document.body.appendChild(document.createElement("div"));
   dockElement.className = "dv-dockview";
   const sash = dockElement.appendChild(document.createElement("div"));
@@ -58,50 +60,83 @@ function createGroup(height = 160, gap = 0) {
       setSize: (size: { height: number }) => {
         group.height = Math.min(group.limits.maximumHeight, Math.max(group.limits.minimumHeight, size.height));
       },
-      onDidActivePanelChange: activePanel.on,
+      onDidActivePanelChange: activePanelChange.on,
     },
-    activePanel,
+    activePanelChange,
+    /** The group's windows: the results one and another beside it. */
+    panels: [{ id: RESULTS }, { id: "output-log" }],
+    activePanel: undefined as { id: string } | undefined,
+    model: {
+      openPanel: (panel: { id: string }) => group.show(panel.id),
+    },
+    show: (id: string) => {
+      group.activePanel = { id };
+      activePanelChange.fire({ panel: { id } });
+    },
   };
   return group;
 }
 type FakeGroup = ReturnType<typeof createGroup>;
 
-function setup({ empty, group = createGroup(), front = true, beside = true }: {
+function setup({ empty, group = createGroup(), front = true, beside = true, documentId }: {
   empty: boolean;
+  documentId?: string;
   group?: FakeGroup;
   /** The results window is its group's front tab. */
   front?: boolean;
   /** Another window sits above or below the group. */
   beside?: boolean;
 }) {
-  const moved = emitter<void>(), active = emitter<{ isActive: boolean }>(), layout = emitter<void>();
+  const moved = emitter<void>(), layout = emitter<void>();
+  group.activePanel = { id: front ? RESULTS : "output-log" };
   const state = { group, beside };
   const dock = {
     groups: [group] as FakeGroup[],
     hasMaximizedGroup: () => false,
     adjacentGroupInDirection: () => (state.beside ? {} : undefined),
     onDidLayoutChange: layout.on,
+    getPanel: (id: string) => ({ id }),
   };
   const api = {
     get group() {
       return state.group;
     },
-    isVisible: front,
+    id: RESULTS,
+    get isVisible() {
+      return state.group.activePanel?.id === RESULTS;
+    },
     onDidGroupChange: moved.on,
-    onDidActiveChange: active.on,
   };
   const props = { api, containerApi: dock } as unknown as IDockviewPanelProps;
-  const hook = renderHook((value: { empty: boolean }) => useResultsDrawer(props, value.empty), { initialProps: { empty } });
+  const hook = renderHook((value: { empty: boolean; arrivals: number }) =>
+    useResultsDrawer(props, value.empty, { documentId, arrivals: value.arrivals }), { initialProps: { empty, arrivals: 0 } });
+  let arrivals = 0;
   return {
     dock: dock as unknown as DrawerDock,
     group: () => state.group as unknown as DrawerGroup & FakeGroup,
-    setEmpty: (next: boolean) => hook.rerender({ empty: next }),
+    setEmpty: (next: boolean) => hook.rerender({ empty: next, arrivals }),
+    /** A compile brings problems. */
+    arrive: () => {
+      arrivals += 1;
+      hook.rerender({ empty: false, arrivals });
+    },
+    front: () => state.group.activePanel?.id,
     unmount: hook.unmount,
-    choose: () => act(() => active.fire({ isActive: true })),
-    chooseSibling: () => act(() => state.group.activePanel.fire({})),
+    /** A press on the results window's tab, which calls `openDrawer`. */
+    choose: () => act(() => openDrawer(dock as unknown as DrawerDock, state.group as unknown as DrawerGroup)),
+    /** Another window of the group comes to the front, as from the Windows menu. */
+    chooseSibling: () => act(() => state.group.show("output-log")),
+    /** The other window closes, which leaves the results window in front. */
+    closeSibling: () => act(() => {
+      state.group.panels = [{ id: RESULTS }];
+      state.group.show(RESULTS);
+    }),
+    /** Something shows the results window without the user asking for it. */
+    activate: () => act(() => state.group.show(RESULTS)),
     /** Relays the dock: the panel lands in a new group at the default height. */
     relay: () => act(() => {
       state.group = createGroup();
+      state.group.activePanel = { id: RESULTS };
       dock.groups = [state.group];
       moved.fire();
     }),
@@ -133,6 +168,7 @@ const settle = () => act(() => vi.advanceTimersByTime(DRAWER_OPEN_DELAY_MS));
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   cleanup();
+  clearMinimisedResults();
   document.body.replaceChildren();
   vi.useRealTimers();
   phone.value = false;
@@ -313,7 +349,7 @@ describe("useResultsDrawer", () => {
     expect(drawerCollapsed(drawer.group())).toBe(false);
   });
 
-  it.each(["choose", "chooseSibling"] as const)("opens when a tab of its group comes to the front (%s)", (action) => {
+  it.each(["choose", "chooseSibling"] as const)("opens when a tab of its group is chosen (%s)", (action) => {
     const drawer = setup({ empty: true });
     drawer[action]();
     expect(drawer.group().height).toBe(160);
@@ -332,13 +368,56 @@ describe("useResultsDrawer", () => {
     expect(drawerCollapsed(drawer.group())).toBe(false);
   });
 
-  it("opens for the first result after it was closed by hand with nothing in it", () => {
+  it("stays closed for new results after it was closed by hand with nothing in it", () => {
     const drawer = setup({ empty: true });
     act(() => toggleDrawer(drawer.dock, drawer.group()));
     act(() => toggleDrawer(drawer.dock, drawer.group()));
+    drawer.arrive();
+    settle();
+    expect(drawerCollapsed(drawer.group())).toBe(true);
+    drawer.choose();
+    expect(drawerCollapsed(drawer.group())).toBe(false);
+  });
+
+  it("stays minimised while a window beside it closes or its panel is activated", () => {
+    const drawer = setup({ empty: false });
+    act(() => toggleDrawer(drawer.dock, drawer.group()));
+    drawer.activate();
+    expect(drawerCollapsed(drawer.group())).toBe(true);
+    drawer.closeSibling();
+    expect(drawerCollapsed(drawer.group())).toBe(true);
+  });
+
+  it("comes back minimised when its document's windows mount again, until it is opened by hand", () => {
+    const first = setup({ empty: false, documentId: "graph:Hero" });
+    act(() => toggleDrawer(first.dock, first.group()));
+    first.unmount();
+    const again = setup({ empty: false, documentId: "graph:Hero" });
+    again.arrive();
+    settle();
+    expect(drawerCollapsed(again.group())).toBe(true);
+    expect(drawerCollapsed(setup({ empty: false, documentId: "graph:Villain" }).group())).toBe(false);
+    again.choose();
+    again.unmount();
+    expect(drawerCollapsed(setup({ empty: false, documentId: "graph:Hero" }).group())).toBe(false);
+  });
+
+  it("comes in front of the window that covers it when problems arrive, unless it is minimised", () => {
+    const drawer = setup({ empty: false });
+    drawer.chooseSibling();
+    // A row that only changes, or goes, moves nothing.
     drawer.setEmpty(false);
     settle();
-    expect(drawerCollapsed(drawer.group())).toBe(false);
+    expect(drawer.front()).toBe("output-log");
+    drawer.arrive();
+    settle();
+    expect(drawer.front()).toBe(RESULTS);
+    drawer.chooseSibling();
+    act(() => toggleDrawer(drawer.dock, drawer.group()));
+    drawer.arrive();
+    settle();
+    expect(drawer.front()).toBe("output-log");
+    expect(drawerCollapsed(drawer.group())).toBe(true);
   });
 
   it("is as it was after the dock is laid out again", () => {
