@@ -41,27 +41,6 @@ export function enumMembersOf(
   });
 }
 
-/** Make Enum's stored value: a member id, else the first member's. */
-export function enumValueOf(properties: Record<string, unknown>): string {
-  if (typeof properties.value === "string" && properties.value) {
-    return properties.value;
-  }
-  const first = enumMembersOf(properties)[0];
-  return first ? enumMemberId(first) : "";
-}
-
-/**
- * The member name the game reads for a stored member id on an Enum-typed node (its `members`): a value no member has
- * is the first member's name, the default; an engine Enum's value (no member ids) is its name already.
- */
-export function enumMemberNameForId(properties: Record<string, unknown>, id: string): string {
-  const members = enumMembersOf(properties);
-  const member = members.find((entry) => enumMemberId(entry) === id);
-  if (member) return member.name;
-  if (isEngineEnumGuid(enumGuidOf(properties))) return id;
-  return members[0]?.name ?? id;
-}
-
 function typedEnum(properties: Record<string, unknown>) {
   return enumRef(enumGuidOf(properties));
 }
@@ -132,11 +111,10 @@ export const enumNodes: NodeDefinition[] = [
     category: "enum",
     pure: true,
     pins: (properties) => [
+      pin("value", "value", "in", typedEnum(properties)),
       pin("out", "out", "out", typedEnum(properties)),
     ],
-    codegen: (ctx) => ({
-      out: JSON.stringify(enumMemberNameForId(ctx.node.properties, enumValueOf(ctx.node.properties))),
-    }),
+    codegen: (ctx) => ({ out: ctx.input("value") }),
   },
   {
     id: "enum.equals",

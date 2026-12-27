@@ -146,7 +146,7 @@ export function TimelineAssetEventsPanel(_props: IDockviewPanelProps) {
           </li>
         ))}
       </ul>
-      <FieldDescription className="px-2 text-xs">Event Dispatchers of the selected clip, from its Custom Event Tracks. Edit them in the clip's Scene or Scene Layer.</FieldDescription>
+      <FieldDescription className="px-2 text-xs">Event Dispatchers of the selected clip, from its Custom Event Tracks. {clip.documentKind === "scene" ? "Edit them in the clip's Scene." : clip.documentKind === "scene-layer" ? "Edit them in the clip's Scene Layer." : "Edit them in the Timeline Clip asset."}</FieldDescription>
     </div> : <Empty className="h-full gap-3 p-4">
       <EmptyHeader>
         <EmptyMedia variant="icon"><ZapIcon /></EmptyMedia>

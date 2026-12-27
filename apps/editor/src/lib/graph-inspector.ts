@@ -800,7 +800,6 @@ export function enumNodePropertyRows(
   },
 ): PropertyRow[] {
   const guid = typeof data.enumGuid === "string" ? data.enumGuid : "";
-  const selected = options.enums.find((entry) => entry.guid === guid);
   const rows: PropertyRow[] = [
     {
       kind: "enum",
@@ -820,7 +819,7 @@ export function enumNodePropertyRows(
           enumGuid: nextGuid,
           members: next?.members ?? [],
           ...(typeId === "enum.make"
-            ? { value: next?.members[0] ? enumMemberId(next.members[0]) : "" }
+            ? { "default:value": next?.members[0] ? enumMemberId(next.members[0]) : "" }
             : {}),
           ...(typeId === "enum.select"
             ? { "default:index": next?.members[0] ? enumMemberId(next.members[0]) : "" }
@@ -830,22 +829,6 @@ export function enumNodePropertyRows(
       },
     },
   ];
-  if (typeId === "enum.make") {
-    const members = (selected?.members ?? []).map((member) => ({ id: enumMemberId(member), name: member.name }));
-    const current = typeof data.value === "string" ? data.value : members[0]?.id ?? "";
-    const choices = enumValueChoices(guid, members, current, selected?.name);
-    rows.push({
-      kind: "enum",
-      id: "value",
-      label: "Value",
-      value: current,
-      defaultValue: members[0]?.id ?? "",
-      options: choices.options,
-      verbatim: true,
-      ...(choices.missing ? { error: choices.missing } : {}),
-      onChange: (value) => onPatch({ value }),
-    });
-  }
   return rows;
 }
 

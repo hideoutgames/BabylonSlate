@@ -114,7 +114,7 @@ describe("Class reference replacement", () => {
       tracks: [{ keys: [{ Time: 0, Value: 1, Interpolation: `class:${id}` }] }],
       members: [{ typeId: "enum", typeClassId: "engine:EasingCurve", defaultValue: `class:${id}` }, { typeId: "string", defaultValue: "class:Hero" }],
       nodes: [
-        { id: "make", type: "enum.make", data: { enumGuid: "engine:EasingCurve", value: `class:${id}`, members: [{ name: "linear", value: 0 }, { name: `class:${id}`, value: 31 }] } },
+        { id: "make", type: "enum.make", data: { enumGuid: "engine:EasingCurve", "default:value": `class:${id}`, members: [{ name: "linear", value: 0 }, { name: `class:${id}`, value: 31 }] } },
         { id: "select", type: "enum.select", data: { enumGuid: "engine:EasingCurve", [`default:option:class%3A${id}`]: 2 } },
       ],
       edges: [

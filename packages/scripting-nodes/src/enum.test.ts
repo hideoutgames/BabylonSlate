@@ -40,8 +40,9 @@ const team = {
 describe("enum nodes", () => {
   it("types Make/Equal/Switch from the bound enum guid and members", () => {
     const registry = createDefaultNodeRegistry();
-    const makePins = registry.get("enum.make")!.pins({ ...team, value: "Red" });
+    const makePins = registry.get("enum.make")!.pins({ ...team, "default:value": "Red" });
     expect(makePins).toEqual([
+      expect.objectContaining({ id: "value", type: enumRef("enum-team"), direction: "in" }),
       expect.objectContaining({
         id: "out",
         type: enumRef("enum-team"),
@@ -92,7 +93,7 @@ describe("enum nodes", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "make", "enum.make", { ...team, value: "Blue" }),
+        node(registry, "make", "enum.make", { ...team, "default:value": "Blue" }),
         node(registry, "log", "debug.log"),
       ],
       edges: [
@@ -123,7 +124,7 @@ describe("enum nodes", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "make", "enum.make", { ...team, value: "Red" }),
+        node(registry, "make", "enum.make", { ...team, "default:value": "Red" }),
         node(registry, "sw", "enum.switch", team),
         node(registry, "red", "debug.log", { "default:message": "red" }),
         node(registry, "fallback", "debug.log", { "default:message": "other" }),
@@ -189,7 +190,7 @@ describe("enum nodes", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "make", "enum.make", { ...idle, value: "idle" }),
+        node(registry, "make", "enum.make", { ...idle, "default:value": "idle" }),
         node(registry, "sw", "enum.switch", idle),
         node(registry, "log", "debug.log", { "default:message": "hit" }),
       ],

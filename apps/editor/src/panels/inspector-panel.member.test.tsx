@@ -33,6 +33,9 @@ const HEAL_PINS = vi.hoisted(() => [
   { name: "Healed", typeId: "bool", direction: "out" as const },
 ]);
 
+/** The open Class's own asset, listed when it has a parent. */
+const classAsset = vi.hoisted(() => ({ parentClass: null as string | null }));
+
 vi.mock("../context/document-workspace-context", () => ({
   useDocumentWorkspace: () => ({
     documentId: "graph:assets/Hero.class.hasset",
@@ -262,6 +265,10 @@ vi.mock("../context/document-context", async () => {
         },
         path: "assets/Atlas.texture.hasset",
       },
+      ...(classAsset.parentClass ? [{
+        header: { guid: "hero", name: "Hero", type: "Class", parentClass: classAsset.parentClass },
+        path: "assets/Hero.class.hasset",
+      }] : []),
     ];
     return { list: assets, getByPath: (path: string) => assets().find((asset) => asset.path === path) };
   })(),
@@ -383,6 +390,17 @@ describe("Inspector class member details", () => {
     expect(screen.getByTestId("class-fn-in-add")).toBeTruthy();
     expect(screen.getByTestId("class-fn-out-add")).toBeTruthy();
     expect(screen.getByTestId("property-overridable")).toBeTruthy();
+  });
+
+  it("offers no Overridable on a Function Library's function, which no child can replace", () => {
+    classAsset.parentClass = "FunctionLibrary";
+    try {
+      renderMemberInspector("fn-1");
+      expect(screen.getByTestId("property-pure")).toBeTruthy();
+      expect(screen.queryByTestId("property-overridable")).toBeNull();
+    } finally {
+      classAsset.parentClass = null;
+    }
   });
 
   it("makes a selected function Pure", () => {

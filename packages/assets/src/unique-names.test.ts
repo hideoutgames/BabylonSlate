@@ -122,7 +122,7 @@ describe("memberNameError", () => {
     // Characters stay free.
     ["Hit/Me:now", ["Speed"], {}, null],
     // A consumer key (a generated identifier) collides where the names differ.
-    ["Hit/Me", ["Hit_Me"], { key: ident }, 'A key named "Hit/Me" already exists.'],
+    ["Hit/Me", ["Hit_Me"], { key: ident }, '"Hit/Me" and "Hit_Me" are both Hit_Me in scripts. Use a different name.'],
   ] as const)("names %j among %j (%j) → %j", (name, siblings, options, expected) => {
     expect(memberNameError(name, siblings, { noun: "key", ...options })).toBe(expected);
   });
