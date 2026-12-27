@@ -771,7 +771,7 @@ export function createEditorViewportTools({
           actorFramingRadius(mesh, { minZ: cameraController.camera.minZ, bounds }),
         );
       } else {
-        cameraController.frame(center);
+        cameraController.frameArea(center, bounds ? bounds.max.x - bounds.min.x : 0, bounds ? bounds.max.y - bounds.min.y : 0);
       }
     },
     visualBounds2D: (actorIds) => {
