@@ -35,6 +35,7 @@ import {
   applySceneEnvironment,
   cameraRenderAspect,
   refreshAuthoredCameraLenses,
+  setSceneCameraAspect,
   setSceneCameraLensExtent,
   syncAuthoredCamerasFromMeshes,
   syncAuthoredIllumination,
@@ -375,6 +376,19 @@ describe("syncAuthoredIllumination", () => {
     expect(camera.orthoTop).toBeCloseTo(5);
     expect(camera.orthoLeft).toBeCloseTo(-5 * (4 / 3));
     expect(camera.orthoRight).toBeCloseTo(5 * (4 / 3));
+  });
+
+  it("frames a camera made while another view sized the Engine for its own view", () => {
+    const { scene, engine } = createHandle();
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(600);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(500);
+    setSceneCameraAspect(scene, 1.6);
+    const camera = new UniversalCamera(`${AUTHORED_CAMERA_PREFIX}late`, Vector3.Zero(), scene);
+    applyAuthoredCameraProperties(camera, { projectionMode: "orthographic", orthographicSize: 5 });
+    expect(camera.orthoRight).toBeCloseTo(8);
+    // The view's own resize reaches the cameras already made.
+    setSceneCameraAspect(scene, 2);
+    expect(camera.orthoRight).toBeCloseTo(10);
   });
 
   it("keeps an authored perspective lens on an Engine with no render size, as while its context is lost", () => {

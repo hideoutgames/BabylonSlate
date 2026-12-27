@@ -389,6 +389,23 @@ function lensPropertiesFromCamera(camera: Camera): AuthoredCameraProperties {
 const authoredLenses = new WeakMap<Camera, { fieldOfView: number; orthographicSize: number; fov: number; ortho: number }>();
 /** Per Scene: how much more world its view shows vertically than the design size (`pixelatedLensExtent`). */
 const lensExtents = new WeakMap<Scene, number>();
+const viewAspects = new WeakMap<Scene, number>();
+
+/** The aspect a Scene's authored cameras frame: its view's (`setSceneCameraAspect`), else the Engine's render size. */
+export function sceneCameraAspect(scene: Scene): number {
+  const engine = scene.getEngine();
+  return viewAspects.get(scene) ?? cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight());
+}
+
+/**
+ * Records the aspect of the view a Scene draws in. Views share one Engine, whose size is the last drawn view's, so a
+ * camera made before its own view draws would otherwise keep another view's aspect.
+ */
+export function setSceneCameraAspect(scene: Scene, aspect: number): void {
+  if (viewAspects.get(scene) === aspect) return;
+  viewAspects.set(scene, aspect);
+  refreshAuthoredCameraLenses(scene);
+}
 
 /**
  * A Scene whose orthographic cameras are pixel-matched (`pixel-matched-camera.ts`): the design resolution, Pixels per
@@ -495,18 +512,16 @@ export function applyAuthoredCameraProperties(
   camera: Camera,
   properties: AuthoredCameraProperties,
 ): void {
-  const engine = camera.getEngine();
   applyAuthoredCameraLens(
     camera,
     properties,
-    cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight()),
+    sceneCameraAspect(camera.getScene()),
     lensExtents.get(camera.getScene()) ?? 1,
   );
 }
 
 export function refreshAuthoredCameraLenses(scene: Scene): void {
-  const engine = scene.getEngine();
-  const aspect = cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight());
+  const aspect = sceneCameraAspect(scene);
   const extent = lensExtents.get(scene) ?? 1;
   const seen = new Set<Camera>();
   const state = stateByScene.get(scene);
