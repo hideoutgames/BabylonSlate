@@ -88,7 +88,7 @@ test.describe("Tileset Autotiles window on touch", () => {
     await page.getByTestId(`tileset-autotiles-slot-${S | W}-clear`).tap();
     await expect(slot(S | W)).not.toHaveAttribute("data-tile-id");
 
-    // The sample's top strip starts at column 2; a tap left of it paints, a second tap erases.
+    // The sample leaves this cell empty; a tap paints it, a second tap erases it.
     const cell = page.getByTestId("tileset-autotiles-preview-cell-1-5");
     await cell.tap();
     await expect(cell).toHaveAttribute("data-terrain", "ground");
