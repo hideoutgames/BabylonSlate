@@ -19,7 +19,7 @@ import {
   TooltipTrigger,
 } from "@haptic/ui/components/tooltip";
 import type { SerializedScene } from "@haptic/core";
-import { isSceneWorkspaceKind, resolvePixelArtSettings } from "@haptic/core";
+import { isSceneWorkspaceKind, resolvePixelArtSettings, sceneDefaultCameraActor } from "@haptic/core";
 import type { GizmoTool, ViewportShadingMode } from "@haptic/render";
 import {
   ArrowDownToLineIcon,
@@ -249,6 +249,7 @@ export function ViewportToolbar({
   const scene = isSceneWorkspaceKind(doc?.ref.kind)
     ? (doc.content as SerializedScene)
     : null;
+  const hasDefaultCamera = scene !== null && sceneDefaultCameraActor(scene) !== null;
   const snapIncrement =
     gizmoTool === "rotate"
       ? `${scene?.settings.grid.snapRotateDeg ?? snapRotateDeg}°`
@@ -317,7 +318,7 @@ export function ViewportToolbar({
   useKeybindCommand("viewport.toggleOutlines", () => setOutlinesVisible(!outlinesVisible), viewportKeys);
   useKeybindCommand("viewport.toggleNavmesh", () => toggleNavmesh(!navmeshVisible), viewportKeys);
   useKeybindCommand("viewport.toggleGameCamera", () => setPreviewGameCamera(!previewGameCamera), {
-    ...viewportKeys, enabled: gameCamera,
+    ...viewportKeys, enabled: gameCamera && hasDefaultCamera,
   });
   useKeybindCommand("viewport.toggleDragSelect", () => setDragSelectActive(!dragSelectActive), {
     ...viewportKeys, enabled: dragSelect,
@@ -360,7 +361,8 @@ export function ViewportToolbar({
           id: "game-camera",
           label: "Game Camera",
           shortcut: gameCameraChord,
-          checked: previewGameCamera,
+          checked: previewGameCamera && hasDefaultCamera,
+          disabled: !hasDefaultCamera,
           closeOnClick: false,
           testId: `${testIdPrefix}viewport-game-camera-toggle`,
           onCheckedChange: setPreviewGameCamera,
@@ -861,8 +863,11 @@ export function ViewportToolbar({
                     aria-keyshortcuts={gameCameraChord ? ariaKeyShortcuts(gameCameraChord) : undefined}
                     {...gameCameraMenu}
                     aria-haspopup="dialog"
-                    pressed={previewGameCamera}
-                    onPressedChange={(pressed) => setPreviewGameCamera(pressed)}
+                    className="aria-disabled:opacity-[var(--label-disabled-control-opacity,50%)]"
+                    // Not `disabled`: its tooltip and Camera Speed stay in reach.
+                    aria-disabled={!hasDefaultCamera || undefined}
+                    pressed={previewGameCamera && hasDefaultCamera}
+                    onPressedChange={(pressed) => { if (hasDefaultCamera) setPreviewGameCamera(pressed); }}
                     data-testid={`${testIdPrefix}viewport-game-camera-toggle`}
                   >
                     <VideoIcon />
@@ -870,7 +875,7 @@ export function ViewportToolbar({
                 }
               />
               <TooltipContent>
-                Look Through the Game Camera. Hold or Right-Click for Camera Speed.
+                {hasDefaultCamera ? "Look Through the Game Camera." : "Game Camera Needs a Default Camera."} Hold or Right-Click for Camera Speed.
                 <ShortcutKeys chord={gameCameraChord} decorative />
               </TooltipContent>
             </Tooltip>

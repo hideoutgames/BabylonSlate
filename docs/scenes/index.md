@@ -38,7 +38,7 @@ The toolbar is three groups that keep their place in every viewport: the tools d
 | **Drop** | Drops the selected actors straight down onto the nearest collision surface (<kbd>End</kbd>). |
 | **2D** / **3D** | One switch: tap anywhere on it to flip the scene between 2D and 3D (<kbd>Alt</kbd>+<kbd>V</kbd>). The active side is highlighted. |
 | **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Outlines**, **Show Pixel Art** (in a project or scene that draws [Pixel Art](../graphics/pixel-art.md#in-the-editor)), **Show Navmesh**, **Show Collisions**, **Show FPS** and **Reset Editor Camera**. |
-| **Game Camera** | Looks through the scene's Default Camera (<kbd>Shift</kbd>+<kbd>C</kbd>); viewport navigation then moves that camera. A hold or right-click on it opens **Camera Speed** instead. Not shown for Scene Layers, whose camera only scripts move. |
+| **Game Camera** | Looks through the scene's Default Camera (<kbd>Shift</kbd>+<kbd>C</kbd>); viewport navigation then moves that camera. Disabled while the scene has no Default Camera. A hold or right-click on it opens **Camera Speed** instead. Not shown for Scene Layers, whose camera only scripts move. |
 | **Viewport Settings** | **Joystick**, **Pivot Around Center**, and the **Grid Settings** and **Camera Speed** panels, which open beside the menu. |
 
 Scene Layers have no gizmo tools, so their toolbar starts with **Snap Grid** at the edge.
