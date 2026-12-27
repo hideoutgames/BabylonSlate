@@ -20,6 +20,7 @@ import {
 
 describe("Add Component catalog", () => {
   it("names a class it does not list by the words of its id, 2D and 3D kept whole", () => {
+    expect(["SceneStreamingComponent", "LandscapeComponent", "FoliageComponent", "HealthComponent"].map(componentTypeLabel)).toEqual(["Scene Streaming", "Landscape", "Foliage", "Health Component"]);
     expect(["2DTextActor", "Light2DActor", "Text3D", "Level2Door", "SceneLayerActor"].map(componentTypeLabel)).toEqual(["2D Text Actor", "Light 2D Actor", "Text 3D", "Level2 Door", "Scene Layer Actor"]);
   });
 

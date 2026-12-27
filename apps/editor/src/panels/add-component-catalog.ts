@@ -1,5 +1,5 @@
 import { modelStartsWithCollision } from "@haptic/assets";
-import { movementColliderCandidates, CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
+import { ENGINE_COMPONENT_CLASS_IDS, movementColliderCandidates, CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
 import type { PhysicsWorldKind, SerializedComponent, SerializedScene, ViewportMode } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
 import { humanizePropertyLabel, walkAncestry } from "@haptic/editor-kit";
@@ -330,14 +330,17 @@ export function projectAddComponentItems(
   return items;
 }
 
+const ENGINE_COMPONENTS = new Set<string>(ENGINE_COMPONENT_CLASS_IDS);
+
 /** Where a class id's words part: before a capital, with `2D` and `3D` words of their own (`Light2DActor`, but `Level2Door`). */
 const CLASS_ID_WORD_END = /\dD(?=[A-Z])|[a-z](?=\dD(?![a-z])|[A-Z])|\d(?=[A-Z])(?!D(?![a-z]))/g;
 
-/** Class label a component shows until it is renamed. */
+/** Class label a component shows until it is renamed; an engine component Add Component leaves out reads as the others do. */
 export function componentTypeLabel(classId: string): string {
+  const shown = ENGINE_COMPONENTS.has(classId) ? classId.replace(/Component$/, "") : classId;
   return (
     ADDABLE_COMPONENT_CLASSES.find((entry) => entry.id === classId)?.label ??
-    humanizePropertyLabel(classId.replace(CLASS_ID_WORD_END, "$& "))
+    humanizePropertyLabel(shown.replace(CLASS_ID_WORD_END, "$& "))
   );
 }
 
