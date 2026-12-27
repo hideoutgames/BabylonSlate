@@ -736,6 +736,7 @@ function ContentBrowserWorkspaceBody({
     dialogProps: newAssetDialogProps,
   } = useContentBrowserNewAssetFlow({
     sceneCameraFraming: projectDocument ? projectSceneCameraFraming(projectDocument.settings) : null,
+    startupSceneGuid: projectDocument?.settings.startupSceneGuid,
     pixelsPerUnit: projectDocument?.settings.twoD?.pixelsPerUnit,
     waterShading: waterStyleDefinition(resolveWaterStyling(projectDocument?.settings.render?.water).style).shading,
     newAssetOpen,

@@ -96,6 +96,23 @@ describe("the rows of an editor with its own Compiler Results", () => {
     return null;
   }
 
+  it("shows a Material Instance's as they are found, also after Play replaced the list: it has no graph to compile", () => {
+    const PATH = "assets/Rock.matinst.hasset", INSTANCE = `material-instance:${PATH}`;
+    const skipped = [{ severity: "warning" as const, code: "material.override", message: "The parent has no such parameter." }];
+    let rows: string[] = [], validation!: ReturnType<typeof useValidation>;
+    const focusNode = vi.fn();
+    function InstanceEditor() {
+      validation = useValidation();
+      rows = useAssetGraphDiagnostics({ documentId: INSTANCE, kind: "material-instance", path: PATH, rows: skipped, live: false, focusNode }).map((row) => row.code);
+      return null;
+    }
+    workspace.activeDocumentId = INSTANCE;
+    render(<ValidationProvider scopeKey={INSTANCE}><InstanceEditor /></ValidationProvider>);
+    expect([rows, validation.diagnostics.map((row) => row.code)]).toEqual([["material.override"], ["material.override"]]);
+    act(() => validation.setDiagnostics([]));
+    expect(rows).toEqual(["material.override"]);
+  });
+
   it("count for the open documents, and an error opened from another tab focuses its node", () => {
     let shown!: ReturnType<typeof useValidation>;
     function Probe() { shown = useValidation(); return null; }
@@ -106,6 +123,9 @@ describe("the rows of an editor with its own Compiler Results", () => {
       return <ValidationProvider scopeKey={scopeKey} retainScopeKeys={["scene:Main", TREE]}><Probe /><TreeEditor rows={rows} focusNode={focusNode} /></ValidationProvider>;
     };
     const { rerender } = render(view(TREE));
+    // Found while editing, it waits for a compile.
+    expect(shown.openErrors).toEqual([]);
+    act(() => shown.revealDiagnostics([{ documentId: TREE, path: TREE_PATH, content: {}, rows: [{ ...missingKey, assetGuid: TREE_PATH, graphId: TREE }] }]));
     expect(shown.openErrors.map(({ diagnostic }) => diagnostic)).toEqual([expect.objectContaining({ ...missingKey, assetGuid: TREE_PATH, graphId: TREE })]);
     // Play from the Scene reports the same row there.
     rerender(view("scene:Main"));

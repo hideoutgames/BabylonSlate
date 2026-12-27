@@ -1,4 +1,7 @@
-import { useAssetGraphDiagnostics } from "../lib/document-diagnostics";
+import { useAssetGraphDiagnostics, type ShownGraphRow } from "../lib/document-diagnostics";
+import type { AssetGraphRow } from "../lib/asset-graph-rows";
+import { STALL_ROW_WAIT_MS, waitUntil } from "../lib/wait-until";
+import { useOptionalValidation } from "./validation-context";
 import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
 import { useNodeFocus } from "../lib/use-node-focus";
 import {
@@ -11,7 +14,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { isParticleEmitterAssetType, particleLibraryEmitterKey } from "@haptic/assets";
+import { particleLibraryEmitterKey } from "@haptic/assets";
 import {
   normalizeParticleGraphDocument,
   validateParticleGraphDocument,
@@ -24,7 +27,7 @@ import {
   useRegistryState,
   useOpenDocument,
 } from "./document-context";
-import { isMaterialAssetType, materialDomainsFromAssets } from "../lib/content-browser-helpers";
+import { particleGraphCheckContext } from "../lib/particle-graph-checks";
 import {
   MATERIAL_DOCUMENT_KINDS,
   useOpenDocumentsOfKinds,
@@ -44,10 +47,9 @@ export interface ParticleGraphEditingValue {
   /** The open document, normalized. */
   document: ParticleGraphDocument;
   commit: (next: ParticleGraphDocument, mergeKey?: string) => void;
-  /** Validation of `document`; errors keep the Preview on its last valid build. */
-  diagnostics: ParticleGraphDiagnostic[];
-  /** Build problems of the Preview's current build; stale reports never appear. */
-  buildDiagnostics: ParticleGraphDiagnostic[];
+  /** The problems a compile has shown: the graph's own and those of the Preview's build. */
+  diagnostics: ShownGraphRow[];
+  /** The errors validation of `document` finds now, shown or not; any keeps the Preview on its last valid build. */
   errorCount: number;
   /**
    * What the Preview builds: `document` while it validates, else the last
@@ -88,6 +90,14 @@ export function useParticleGraphEditing(): ParticleGraphEditingValue {
   return value;
 }
 /* eslint-enable react-refresh/only-export-components */
+
+/** How long Compile waits for the Preview; what it finds later waits for the next compile. */
+const PREVIEW_BUILD_WAIT_MS = 3_000;
+/** The row for a build that outlasts the wait; the build's end, or an edit, clears it. */
+const PREVIEW_STALLED: AssetGraphRow = {
+  severity: "error", code: "material.compile.stalled",
+  message: "The Preview took too long to build this Particle Graph. Simplify the Particle Graph or its Material, or reopen it.",
+};
 
 /** Validation already explains these, so the build report does not repeat them. */
 function buildRows(
@@ -154,38 +164,15 @@ export function ParticleGraphEditingProvider({
   const validationContext = useMemo<ParticleGraphValidationContext>(() => {
     void registryEpoch; // Registry contents mutate without replacing its instance.
     if (!assetRegistry) return {};
-    const assets = assetRegistry.list();
-    const materials = new Set(
-      assets
-        .filter((asset) => isMaterialAssetType(asset.header.type))
-        .map((asset) => asset.header.guid),
-    );
-    const domains = materialDomainsFromAssets(assets, materialDocuments);
-    // A Particle Graph's header dependencies on emitter assets are its Spawn Emitters' emitters.
-    const emitters = new Map(
-      assets
-        .filter((asset) => isParticleEmitterAssetType(asset.header.type))
-        .map((asset) => [asset.header.guid, asset.header] as const),
-    );
-    return {
-      materialDomain: (guid) =>
-        materials.has(guid) ? (domains[guid] ?? "surface") : null,
-      spawnEmitter: (guid) => {
-        const header = emitters.get(guid);
-        if (!header) return null;
-        if (header.type !== "ParticleGraph") return { kind: "basic" };
-        return { kind: "graph", spawns: (header.dependencies ?? []).filter((dependency) => emitters.has(dependency)) };
-      },
-      documentGuid: assets.find((asset) => asset.path === documentPath)?.header.guid,
-    };
+    return particleGraphCheckContext(assetRegistry.list(), materialDocuments, documentPath);
   }, [assetRegistry, materialDocuments, registryEpoch, documentPath]);
 
   const globalParameters = useGlobalParameterCatalog();
-  const diagnostics = useMemo(
+  const found = useMemo(
     () => validateParticleGraphDocument(document, { ...validationContext, globalParameters }),
     [document, validationContext, globalParameters],
   );
-  const errorCount = diagnostics.filter((row) => row.severity === "error").length;
+  const errorCount = found.filter((row) => row.severity === "error").length;
   const valid = errorCount === 0;
 
   // Committed after render, so an edit that breaks the graph still sees the
@@ -230,13 +217,14 @@ export function ParticleGraphEditingProvider({
     },
     [],
   );
-  const buildDiagnostics = useMemo(
-    () =>
-      report && report.key === previewKey
-        ? buildRows(report.diagnostics, diagnostics)
-        : [],
-    [diagnostics, previewKey, report],
-  );
+  /** The build Compile stopped waiting for. */
+  const [stalledKey, setStalledKey] = useState<string | null>(null);
+  const buildDiagnostics = useMemo<readonly AssetGraphRow[] | null>(() => {
+    // While the graph has errors the Preview keeps its last valid build, which says nothing of the graph as it is now.
+    if (!valid || !report) return null;
+    if (report.key === previewKey) return buildRows(report.diagnostics, found);
+    return stalledKey === previewKey ? [PREVIEW_STALLED] : null;
+  }, [found, previewKey, report, stalledKey, valid]);
 
   const { selectedNodeIds, selectedNodeId, setSelectedNodeIds, setSelectedNodeId } = useNodeSelection();
   const { focusedNodeId, focusRequest, requestFocus } = useNodeFocus();
@@ -244,9 +232,23 @@ export function ParticleGraphEditingProvider({
     requestFocus(nodeId);
     setSelectedNodeId(nodeId);
   }, [requestFocus, setSelectedNodeId]);
-  // As its Compiler Results lists them.
-  const rows = useMemo(() => [...diagnostics, ...buildDiagnostics], [buildDiagnostics, diagnostics]);
-  useAssetGraphDiagnostics({ documentId, kind: "particle-graph", path: documentPath, rows, focusNode });
+  const diagnostics = useAssetGraphDiagnostics({ documentId, kind: "particle-graph", path: documentPath, rows: found, previewRows: buildDiagnostics, focusNode });
+
+  // Compile waits for a Preview that is still building the graph as it is now: only that build finds some problems.
+  const previewBuildRef = useRef<{ building: boolean; key: string | null; errors: number }>({ building: false, key: null, errors: 0 });
+  previewBuildRef.current = {
+    building: valid && report !== null && report.key !== previewKey,
+    key: previewKey,
+    errors: buildDiagnostics?.length ?? 0,
+  };
+  const registerPreviewBuild = useOptionalValidation()?.registerPreviewBuild;
+  useEffect(() => registerPreviewBuild?.(documentId, async () => {
+    if (!await waitUntil(() => !previewBuildRef.current.building, PREVIEW_BUILD_WAIT_MS)) {
+      setStalledKey(previewBuildRef.current.key);
+      await waitUntil(() => previewBuildRef.current.errors > 0, STALL_ROW_WAIT_MS);
+    }
+    return previewBuildRef.current.errors;
+  }), [documentId, registerPreviewBuild]);
 
   const value = useMemo<ParticleGraphEditingValue>(
     () => ({
@@ -254,7 +256,6 @@ export function ParticleGraphEditingProvider({
       document,
       commit,
       diagnostics,
-      buildDiagnostics,
       errorCount,
       previewDocument,
       reportBuildDiagnostics,
@@ -267,7 +268,6 @@ export function ParticleGraphEditingProvider({
       focusNode,
     }),
     [
-      buildDiagnostics,
       commit,
       diagnostics,
       document,

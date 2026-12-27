@@ -260,8 +260,20 @@ export function createMaterialPreviewScene(
   setDecalMaterialSource(scene, { resolve: () => decalMaterial });
   const disposeDecalStage = () => { decalStage?.dispose(); decalStage = null; decalMaterial = null; syncMeshEnabled(); };
   const disposeParticles = () => { particlePlane?.dispose(); particlePlane = null; syncMeshEnabled(); };
-  // The flat state (a User Interface Material, or the 2D mesh): its quad, and the orbit camera it replaced.
+  // The view of the preview mesh while a stand-in, which each looks at its own way, has the camera.
   let orbit: { alpha: number; beta: number; radius: number; target: Vector3 } | null = null;
+  const keepOrbit = () => {
+    orbit ??= { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: camera.target.clone() };
+  };
+  const returnOrbit = () => {
+    if (!orbit || hasStandIn()) return;
+    // The target first: setting it recomputes the angles from the camera's position.
+    camera.setTarget(orbit.target);
+    camera.alpha = orbit.alpha;
+    camera.beta = orbit.beta;
+    camera.radius = orbit.radius;
+    orbit = null;
+  };
   // The flat view looks straight at the horizon, almost white: an unlit User Interface Material's pale shapes would
   // vanish in front of it, so they show over the plain dark backdrop.
   const showSky = (shown: boolean) => {
@@ -270,7 +282,7 @@ export function createMaterialPreviewScene(
   const showFlat = (material: Material | null) => {
     showSky(material?.metadata?.materialDomain !== "ui");
     if (!flatQuad) {
-      orbit = { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: camera.target.clone() };
+      keepOrbit();
       // A unit quad under a unit orthographic window fills the view at any aspect: the projection stretches the
       // window to the buffer, so UV 0 to 1 spans its pixels exactly.
       flatQuad = createEnginePlane(MATERIAL_PREVIEW_USER_INTERFACE_NAME, { size: 1 }, scene);
@@ -295,13 +307,7 @@ export function createMaterialPreviewScene(
     showSky(true);
     camera.mode = Camera.PERSPECTIVE_CAMERA;
     camera.orthoLeft = camera.orthoRight = camera.orthoBottom = camera.orthoTop = null;
-    if (orbit) {
-      camera.setTarget(orbit.target);
-      camera.alpha = orbit.alpha;
-      camera.beta = orbit.beta;
-      camera.radius = orbit.radius;
-      orbit = null;
-    }
+    returnOrbit();
     syncMeshEnabled();
   };
   let customContainer: AssetContainer | null = null;
@@ -393,6 +399,7 @@ export function createMaterialPreviewScene(
         if (!decalStage) {
           decalStage = createDecalPreviewStage(scene);
           syncMeshEnabled();
+          keepOrbit();
           camera.alpha = -Math.PI / 3;
           camera.beta = 0.95;
           camera.radius = 4.2 * M;
@@ -408,11 +415,13 @@ export function createMaterialPreviewScene(
           text: "Text", size: 80, wrapWidth: 240, wrapHeight: 100, alignment: "center", materialGuid: "preview",
         }, { resolveMaterial: () => material });
         syncMeshEnabled();
+        keepOrbit();
         camera.alpha = -Math.PI / 2;
         camera.beta = Math.PI / 2;
         aimPreviewCameraAtMesh(camera, textPreview);
         return;
       }
+      returnOrbit();
       applyMaterialToVisualMeshes(mesh, material);
     },
     applyPostProcess: (source) => {
@@ -422,6 +431,7 @@ export function createMaterialPreviewScene(
       disposeDecalStage();
       disposeParticles();
       disposeFlat();
+      returnOrbit();
       postProcess = renderer.attachPostProcess({
         scene,
         camera,
@@ -447,6 +457,7 @@ export function createMaterialPreviewScene(
       particlePlane = createEnginePlane("materialPreviewParticlePlane", { size: 1.6 * M }, scene);
       particlePlane.material = material;
       syncMeshEnabled();
+      keepOrbit();
       camera.alpha = -Math.PI / 2;
       camera.beta = Math.PI / 2;
       retargetPreviewCamera(camera, Vector3.Zero());

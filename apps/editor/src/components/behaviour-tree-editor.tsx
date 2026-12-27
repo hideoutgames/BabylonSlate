@@ -15,6 +15,7 @@ import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { blackboardKeyPickerType } from "../lib/blackboard-key-type";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
+import { useDrawerResults } from "../lib/document-diagnostics";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { useResultsDrawer } from "../shell/results-drawer";
 import { primaryDockPanel } from "../shell/window-catalog";
@@ -631,7 +632,7 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
 
 /** Tapping a row focuses its node; a double-tap or **Open** also brings the graph window forward. */
 export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
-  const { diagnostics, doc, treeName } = useBehaviourTreeDocument();
+  const { diagnostics, doc, treeName, documentId } = useBehaviourTreeDocument();
   const { focusNode } = useBehaviourTreeEditingActions();
   // The tree, then the node as the canvas titles it; a node the tree no longer has leaves the tree alone.
   const locationOf = (row: (typeof diagnostics)[number]) =>
@@ -639,7 +640,7 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
   const detailsOf = (row: (typeof diagnostics)[number]) =>
     diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("behaviour-tree"));
-  useResultsDrawer(props, diagnostics.length === 0);
+  useResultsDrawer(props, diagnostics.length === 0, useDrawerResults(documentId));
   const [selectedDiagnostic, setSelectedDiagnostic] = useState<(typeof diagnostics)[number] | null>(null);
   const selected = selectedDiagnostic && diagnostics.some((row) => row.code === selectedDiagnostic.code && row.message === selectedDiagnostic.message && row.nodeId === selectedDiagnostic.nodeId) ? selectedDiagnostic : null;
   const choose = (row: (typeof diagnostics)[number], open: boolean) => {

@@ -1130,6 +1130,15 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(docs.repathProjectFolder).toHaveBeenCalledWith("assets/Characters", "assets/Heroes");
   });
 
+  it.each(["Enter", "Escape"])("keeps keyboard focus in the grid when %s ends a tile's rename, so its shortcuts still work", (key) => {
+    installRegistry([texture(0)], []);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.keyDown(screen.getByTestId("content-item-rename-assets/tex-0.hasset"), { key });
+    expect(document.activeElement).toBe(screen.getByTestId("content-browser-asset-grid"));
+  });
+
   it("rewrites project settings that name a folder when the folder moves", async () => {
     installRegistry([], ["Characters", "Archive"]);
     const moveFolder = vi.fn().mockResolvedValue(undefined);

@@ -68,6 +68,7 @@ import {
 } from "./document-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useRenderSettings } from "../lib/device-render-settings";
+import type { GraphCheck } from "../services/open-graph-checks";
 import { useValidation } from "./validation-context";
 import { PreviewSessionReport } from "../components/preview-session-report";
 import type { SessionReportLocationSources } from "../lib/session-report-locations";
@@ -366,6 +367,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     collectPlayInputAssets,
     collectPlayPreviewScripts,
     checkPlayContent,
+    checkOpenGraphs,
     createAssetLoadScope,
     exportGameArtifact,
     getAssetLoadState,
@@ -406,7 +408,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   // slices above still re-render this provider whenever they change.
   const sceneDocuments = useOpenDocumentsOfKinds(PLAY_SCENE_KINDS);
   const projectOpen = projectDocument != null;
-  const { setDiagnostics, focusDiagnostic, setFocusDiagnostic } = useValidation();
+  const { setDiagnostics, revealDiagnostics, focusDiagnostic, setFocusDiagnostic } = useValidation();
   // First indexed asset per path; rebuilt only when the registry reports a change.
   const guidByPath = useMemo(() => {
     void registryEpoch;
@@ -954,6 +956,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       sessionSourceDocumentRef.current = simulating ? simulationTarget?.id ?? null : playFromScene ? openPlaySceneDocumentId : null;
       pendingScriptsRef.current = null;
       let presentationRequested = false;
+      /** The open graphs' own problems, checked beside the content's preparation. */
+      let graphsChecked: Promise<readonly GraphCheck[]> | null = null;
       if (!simulating) setSimulationAssetGuids(undefined);
       const current = <T,>(pending: Promise<T>) => sessionOwner.awaitCurrent(ticket, pending);
       preparingRef.current = true;
@@ -1071,6 +1075,10 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         // Awaited below, after the content: a failure there comes first, and these are then moot.
         void libraries.catch(() => undefined);
         void saveGame?.catch(() => undefined);
+        graphsChecked = checkOpenGraphs().catch((error: unknown) => {
+          console.error("[compile] could not check the open graphs", error);
+          return [];
+        });
         const projectAssets = requiredProjectAssets(assetRegistry, projectDocument);
         const { prepared, persistent } = await acquirePlayStartupSources(sourceHost, effectiveGuid, projectAssets,
           { consumer: `Play ${describePlayAssetForMessage(assetRegistry, effectiveGuid)}`, signal: sourceSignal });
@@ -1102,6 +1110,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         setExtensionLibraries(nextLibraries);
         setScripts(nextScripts);
         setDiagnostics(nextDiagnostics);
+        // The problems of every open graph show on its nodes too, after the list above took the place of this document's.
+        revealDiagnostics(await current(graphsChecked));
         playContentActions.setPrepared(preparedPlayContent(prepared, {
           registry: assetRegistry,
           settings: projectDocument.settings,
@@ -1167,6 +1177,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             sources: assetRegistry ? playFailureDiagnostics(error, assetRegistry) : undefined,
           });
         }
+        if (graphsChecked) void graphsChecked.then(revealDiagnostics);
         setPrepareState(null);
         setScripts([]);
         setExtensionLibraries([]);
@@ -1193,6 +1204,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       showViewportNotReleased,
       engineRef,
       setDiagnostics,
+      revealDiagnostics,
+      checkOpenGraphs,
       loadSaveGameDefinition,
       playContentActions,
       playSourceLifetimeRef,

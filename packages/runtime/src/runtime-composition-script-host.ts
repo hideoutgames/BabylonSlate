@@ -23,7 +23,7 @@ import {
   createScalabilityHostBindings,
 } from "./runtime-host-render";
 import { createTimingHostBindings } from "./runtime-host-timing";
-import { flushPainters, flushTextAppear, timelineOwners } from "./runtime-tick-phases";
+import { flushPainters, flushTextAppear, syncMouseLock, timelineOwners } from "./runtime-tick-phases";
 import { createSceneLayerOverlayHostBindings } from "./scene-layer-overlay";
 import { createSceneLayerHostBindings } from "./scene-layers";
 import { createCameraHostBindings } from "./runtime-host-camera";
@@ -276,7 +276,9 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     getProjectName: () => projectName,
     getProjectVersion: () => projectVersion,
     getBuildNumber: () => buildNumber,
-    getDeltaSeconds: () => rt.world.clock.dt,
+    // The clock starts with the fixed step, which no frame has run yet.
+    getDeltaSeconds: () => rt.world.clock.tickIndex > 0 || rt.ticks.processing ? rt.world.clock.dt : 0,
+    frameRunning: () => rt.ticks.processing,
     getFrameCount: frameId,
     getTimeDilation: () => rt.timeDilation,
     setTimeDilation: (rate) => rt.setTimeDilation(rate),
@@ -287,6 +289,11 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     isGamePaused: () => rt.gamePaused,
     setInputMode: (mode) => rt.inputMode.request(mode),
     getInputMode: () => rt.inputMode.label(),
+    setMouseLock: (enabled) => {
+      rt.mouseLockChoice = enabled;
+      syncMouseLock(rt, enabled);
+    },
+    isMouseLocked: () => rt.resolvedInput.mouseLocked,
     // As the `quit` console command, but after the current step returns, so no script runs on a stopped session.
     quitGame: () => queueMicrotask(() => {
       if (rt.stopped) return;

@@ -81,6 +81,24 @@ it.each(["play", "simulate"] as const)("stops %s on Escape from the game through
   expect(setInputMode).not.toHaveBeenCalled();
 });
 
+it("lets a locked mouse go on Escape, and stops Play only on the next one", async () => {
+  const { ownerStop, canvas } = await startOverlay("play");
+  let locked: Element | null = canvas;
+  Object.defineProperty(document, "pointerLockElement", { configurable: true, get: () => locked });
+  const originalExit = document.exitPointerLock;
+  document.exitPointerLock = () => { locked = null; };
+  try {
+    await act(async () => { fireEvent.keyDown(canvas, { key: "Escape" }); });
+    expect(locked).toBeNull();
+    expect(ownerStop).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.keyDown(canvas, { key: "Escape" }); });
+    expect(ownerStop).toHaveBeenCalledTimes(1);
+  } finally {
+    Reflect.deleteProperty(document, "pointerLockElement");
+    document.exitPointerLock = originalExit;
+  }
+});
+
 /** A finger's (or `type`'s) tap at a time, in the milliseconds of the event's own clock. */
 function tap(target: Element, at: number, type: "touch" | "mouse" = "touch") {
   const where = { pointerType: type, clientX: 200, clientY: 120 } as const;

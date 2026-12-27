@@ -335,6 +335,16 @@ describe("createPlayContentService", () => {
     expect((await playContent.checkPlayContent(CONTENT_DOCUMENTS, restored)).filter((entry) => entry.code === "enum.missing_member")).toEqual([]);
   });
 
+  it("leaves an open Animation Graph's stale default to the graph's own checks, and reports a closed one's", async () => {
+    const loco = { name: "Loco", variables: [{ id: "side", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-gone" }] };
+    const { playContent, open } = createPlayContent([{ guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", content: loco }]);
+    const codes = async () => (await playContent.checkPlayContent([{ guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", payload: loco }], contentValues()))
+      .map((entry) => entry.code);
+    expect(await codes()).toEqual(["enum.missing_member"]);
+    await open({ kind: "anim-graph-3d", path: "Loco.hasset", label: "Loco" });
+    expect(await codes()).toEqual([]);
+  });
+
   it("compiles graphs saved before a Global Event changed against its fields now, with no diagnostics", async () => {
     const { playContent } = createPlayContent([
       { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: STALE_CALLER },

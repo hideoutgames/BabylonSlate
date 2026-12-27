@@ -412,6 +412,20 @@ describe("anim graph document", () => {
     });
   });
 
+  it("keeps an Enum variable's Enum and member id, starts one without a default empty, and keeps one with no Enum chosen", () => {
+    const doc = createDefaultAnimGraph();
+    const parsed = parseAnimGraphDocument({ ...doc, variables: [
+      { id: "stance", name: "Stance", typeId: "enum", typeClassId: "stance-enum", defaultValue: "m-crouched" },
+      { id: "bare", name: "Bare", typeId: "enum", typeClassId: "stance-enum" },
+      { id: "odd", name: "Odd", typeId: "enum", typeClassId: 4, defaultValue: 2 },
+    ] });
+    expect(parsed?.variables).toEqual([
+      { id: "stance", name: "Stance", typeId: "enum", typeClassId: "stance-enum", defaultValue: "m-crouched" },
+      { id: "bare", name: "Bare", typeId: "enum", typeClassId: "stance-enum", defaultValue: "" },
+      { id: "odd", name: "Odd", typeId: "enum", defaultValue: "" },
+    ]);
+  });
+
   it("exposes variables as Class-style members for Get Variable", () => {
     expect(animGraphMembersFromVariables([{ id: "v", name: "Speed", typeId: "float", defaultValue: 0 }])).toEqual([
       { id: "v", kind: "variable", name: "Speed", typeId: "float", defaultValue: 0 },
@@ -492,6 +506,25 @@ describe("validateAnimGraph", () => {
       variables: [{ id: "a", name: "Speed", typeId: "float" }, { id: "b", name: "speed", typeId: "float" }],
     };
     expect(codes(doc)).toEqual([["anim.duplicateVariable", "b", null]]);
+  });
+
+  it("reports an Enum variable with no Enum, an Enum that is gone and a default its Enum no longer has", () => {
+    const enums = {
+      stance: { name: "Stance", members: [{ id: "m-standing", name: "Standing" }, { id: "m-crouched", name: "Crouched" }] },
+      "engine:EasingCurve": { name: "Easing Curve", members: [{ name: "Linear" }] },
+    };
+    const variable = (id: string, typeClassId: string | undefined, defaultValue: string) => ({ id, name: id, typeId: "enum" as const, typeClassId, defaultValue });
+    const doc = { ...createDefaultAnimGraph(), variables: [
+      variable("fine", "stance", "m-crouched"), variable("empty", "stance", ""), variable("curve", "engine:EasingCurve", "class:Bounce"),
+      variable("unset", undefined, ""), variable("gone", "deleted-enum", "m-1"), variable("stale", "stance", "m-prone"),
+    ] };
+    expect(validateAnimGraph(doc, [], { enums }).map((row) => [row.severity, row.code, row.nodeId])).toEqual([
+      ["error", "type.unbound_enum", "unset"],
+      ["error", "ref.unknown_guid", "gone"],
+      ["warning", "enum.missing_member", "stale"],
+    ]);
+    expect(validateAnimGraph(doc, [], { enums }).at(-1)?.message)
+      .toBe('Variable "stale": Stance no longer has the member its default was for, so the game uses its first member, Standing. Choose another member.');
   });
 
   it("warns when a one-way transition's ignored Exit State has a condition wired in, and not when a transition leads back", () => {

@@ -2,9 +2,12 @@ import {
   animGraphMembersFromVariables,
   type AnimGraphDocument,
   type AnimGraphVariable,
+  type AnimVariableTypeId,
+  defaultAnimVariableValue,
 } from "@haptic/anim-graph";
 import { memberNameError } from "@haptic/assets";
 import type { SerializedGraph } from "@haptic/core";
+import { firstEnumMember, type Diagnostic, type TypeSchemas } from "@haptic/scripting";
 import { syncVariableAccessNodes } from "./class-members";
 
 function syncGraph(
@@ -44,6 +47,32 @@ export function commitAnimGraphVariables(
     };
   }
   return { ...doc, animationObject, stateMachine, variables };
+}
+
+/** An Enum variable whose Enum is not chosen yet has no members to pick a value from. */
+export function lacksEnum(variable: AnimGraphVariable): boolean {
+  return variable.typeId === "enum" && !variable.typeClassId;
+}
+
+/** A new variable's default: its type's empty value, and an Enum's first member (none until the Enum is chosen). */
+export function animVariableDefault(typeId: AnimVariableTypeId, typeClassId: string | undefined, schemas: Pick<TypeSchemas, "enums">): unknown {
+  return typeId === "enum" ? firstEnumMember(typeClassId, schemas.enums) : defaultAnimVariableValue(typeId, typeClassId);
+}
+
+/**
+ * A graph script (the Animation Object, a rule or a state graph) for its checks: its variables without their defaults,
+ * which `validateAnimGraph` checks once for the whole graph.
+ */
+export function withoutVariableDefaults(graph: SerializedGraph): SerializedGraph {
+  return { ...graph, members: graph.members?.map(({ defaultValue: _defaultValue, ...member }) => { void _defaultValue; return member; }) };
+}
+
+/**
+ * The rows of a graph script's checks that are its own: a variable's declaration (its row names no node) is
+ * `validateAnimGraph`'s to report, once, and a node that uses the variable keeps its row.
+ */
+export function animScriptRows(rows: readonly Diagnostic[]): Diagnostic[] {
+  return rows.filter((row) => !row.memberId || row.nodeId);
 }
 
 /** `var-<n>` with the smallest n no variable of the graph uses. */

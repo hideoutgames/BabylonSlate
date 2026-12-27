@@ -205,7 +205,7 @@ export const illuminationNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       componentTargetPin("target", "target", "LightComponent"),
-      pin("color", "color", "in", COLOR),
+      pin("color", "color", "in", COLOR, "data", true, { x: 1, y: 1, z: 1, w: 1 }),
     ],
     codegen: (ctx) => {
       ctx.emit(

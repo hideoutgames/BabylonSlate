@@ -105,6 +105,10 @@ export type ConsoleCommandHost = {
   setFramePhase?(phase: "animationFrame" | "afterUpdate" | null): void;
   /** `framephase`: when Play's Engine runs its frames now. */
   getFramePhase?(): "animationFrame" | "afterUpdate";
+  /** `framepacing`: how Play waits for its next frame under a frame cap; null returns to Play's own. */
+  setFramePacing?(pacing: "timer" | "everyFrame" | null): void;
+  /** `framepacing`: how Play waits for its next frame under a frame cap now. */
+  getFramePacing?(): "timer" | "everyFrame";
   /** How many rendered frames the Engine may queue on the GPU; "off" lifts the limit (`framesinflight`). */
   setFramesInFlight?(mode: "off" | 2 | 3): void;
   /** Store whether the next project Engine keeps its drawing buffer (applies after an editor reload). */

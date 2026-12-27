@@ -153,9 +153,19 @@ What a click would remove turns red as you hover it, and so does everything a dr
 
 ## Compile and play
 
-Graphs are checked as you edit. Problems appear in **Compiler Results**, and each node with errors shows a red badge above it with its error count; tap a result to jump to the node. The result stays selected, with its details below the list, until you select something else; tap it again at any time to jump back to the node. Double-tap a result to open the Event Graph or function that holds the node, even when another window covers it. Right-click or hold a result for **Open**, **Copy Error** (or **Copy Warning**) and **Copy Details**.
+A graph's problems show when it is compiled, not while you edit it. Each of these compiles:
 
-1. Tap **Compile** in the toolbar, or press <kbd>F7</kbd>. **Compiler Results** lists the errors and warnings of the class you have open, and **Compilation Error** appears next to the button while it has errors.
+- **Compile** in the toolbar, or <kbd>F7</kbd>: the graph you have open. It works in every graph: a class or function library, a scene's or Scene Layer's script, an Animation Graph with its rules and state graphs, a Behaviour Tree, a Material or Material Function, a Particle Graph, and an extension's graph such as a Dialogue. It is available until a compile has seen your latest edits.
+- Saving, with [Compile on Save](../editor/undo-and-saving.md) on: every open graph.
+- **Play**, **Simulate**, **Preview Build** and packaging a game: every open graph, and everything the game uses.
+
+Problems then appear in **Compiler Results**, and each node with errors shows a red badge above it with its error count. A problem you fix goes at once, without another compile. One that comes back, or a new one, waits for the next compile. Opening a graph that was saved with problems shows none until you compile it.
+
+Point at the red badge, or tap it, to read the node's errors without leaving the graph. It lists the first six and says how many more there are; tap the badge again, or anywhere else, to close the list.
+
+Tap a result to jump to the node. The result stays selected, with its details below the list, until you select something else; tap it again at any time to jump back to the node. Double-tap a result to open the Event Graph or function that holds the node, even when another window covers it. Right-click or hold a result for **Open**, **Copy Error** (or **Copy Warning**) and **Copy Details**.
+
+1. Tap **Compile** in the toolbar, or press <kbd>F7</kbd>. **Compiler Results** lists the errors and warnings of the graph you have open, and **Compilation Error** appears next to the button while it has errors; tap it to show them.
 2. Press Play. Play compiles the graphs the game uses: the scene it starts in, the Game Instance, the Game and Scene Subsystems, and every class they use, and checks the Behaviour Trees they use as the tree editor does. Other classes are not checked.
 3. If any of those graphs has errors, the **Compile Errors** dialog lists them (a wire to a pin its node no longer has, `ref.missing_pin`, stays in **Compiler Results** and does not stop Play), including errors in the Game Instance, a subsystem or a function library. Each row shows the message, then the error's code and where it is, such as `Hero › Print String` (the class and the node). Tap a row to open the class at the node, or choose **Play Anyway**. A Simulation does not start with compile errors: **Simulation Could Not Start** lists them the same way, without **Play Anyway**.
 
@@ -163,7 +173,7 @@ Warnings never block Play. A loop that never ends, in a graph or a [Code](code.m
 
 Play also lists the warnings of every class it compiled in the **Compiler Results** of the document you played from, grouped by class. Tap one to see its details; double-tap it, or choose **Open** from its menu, to open that class at the node. Each open document keeps its results while you work in another, so you can go through them one by one; the next Play or Compile replaces them. A problem you fix in a class, a Code asset or a Behaviour Tree, such as a required input you set, also leaves the results you played from; the problems that remain stay until the next Play.
 
-A red number on **Play**, and **Errors** in the status bar, count the errors of every open document, each once. Point at either to see which assets they are in; press the number in the status bar to open the first one, starting with the document you are in. Classes, Code, Scenes, Behaviour Trees, Animation Graphs, Materials and Particle Systems all count, each from the moment you open its tab; an asset you have not opened counts only after Play has reported it. A document is checked while you are in it, so an error that a change elsewhere fixed goes when you return to its tab. The number does not stop you from playing.
+A red number on **Play**, and **Errors** in the status bar, count the errors of every open document, each once. Point at either to see which assets they are in; press the number in the status bar to open the first one, starting with the document you are in. Classes, Code, Scenes, Behaviour Trees, Animation Graphs, Materials and Particle Systems all count. A graph counts once a compile has found its errors, and an asset you have not opened only after Play has reported it. A document is checked again while you are in it, so an error that a change elsewhere fixed goes when you return to its tab, or at the next compile. The number does not stop you from playing.
 
 To see a class run, start a Simulation with the class open: the nodes that run light up for the object you pick, and pins show their last values ([Watch a graph run](../debugging/index.md#watch-a-graph-run)). Behaviour Trees and Animation Graphs can be watched the same way.
 

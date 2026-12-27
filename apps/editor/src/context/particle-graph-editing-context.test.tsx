@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { particleLibraryEmitterKey } from "@haptic/assets";
 import {
   createDefaultParticleGraphDocument,
@@ -7,6 +7,8 @@ import {
   withParticleParameter,
   type ParticleGraphDocument,
 } from "@haptic/particle-graph";
+import { compileOpenGraphs } from "../testing/compile-open-graphs";
+import { ValidationProvider, useValidation } from "./validation-context";
 import {
   ParticleGraphEditingProvider,
   useParticleGraphEditing,
@@ -18,6 +20,7 @@ const DOC_ID = "particle-graph:assets/Embers.particlegraph.hasset";
 const harness = vi.hoisted(() => ({ content: null as unknown }));
 
 vi.mock("./document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
+  activeDocumentId: DOC_ID,
   openDocuments: [
     {
       id: DOC_ID,
@@ -62,11 +65,24 @@ function Probe() {
   return null;
 }
 
+let validation: ReturnType<typeof useValidation>;
+function ValidationProbe() {
+  validation = useValidation();
+  return null;
+}
+
 const tree = () => (
-  <ParticleGraphEditingProvider documentId={DOC_ID}>
-    <Probe />
-  </ParticleGraphEditingProvider>
+  <ValidationProvider scopeKey={DOC_ID}>
+    <ValidationProbe />
+    <ParticleGraphEditingProvider documentId={DOC_ID}>
+      <Probe />
+    </ParticleGraphEditingProvider>
+  </ValidationProvider>
 );
+
+/** What a compile that finds nothing in the graph itself shows: the problems the Preview's build found. */
+const compile = () => act(() => validation.revealDiagnostics([{ documentId: DOC_ID, path: "assets/Embers.particlegraph.hasset", content: {}, rows: [] }]));
+const shown = () => editing.diagnostics.map(({ code, message, severity, nodeId, pinId }) => ({ code, message, severity, nodeId, pinId }));
 
 function mount(doc: ParticleGraphDocument) {
   harness.content = doc;
@@ -178,7 +194,8 @@ describe("ParticleGraphEditingProvider", () => {
         { code: "particle.compile.buildFailed", message: "Old build", nodeId: "create" },
       ]),
     );
-    expect(editing.buildDiagnostics).toEqual([]);
+    compile();
+    expect(shown()).toEqual([]);
 
     act(() =>
       editing.reportBuildDiagnostics(previewBuildKey(), [
@@ -190,7 +207,9 @@ describe("ParticleGraphEditingProvider", () => {
         },
       ]),
     );
-    expect(editing.buildDiagnostics).toEqual([
+    expect(shown()).toEqual([]);
+    compile();
+    expect(shown()).toEqual([
       {
         code: "particle.compile.buildFailed",
         message: "Create Particle failed",
@@ -200,16 +219,46 @@ describe("ParticleGraphEditingProvider", () => {
       },
     ]);
 
-    // The next build replaces the report instead of inheriting it.
+    // It stays while the next build runs, whose report replaces it.
     view.update(withLifetime(doc, 4));
-    expect(editing.buildDiagnostics).toEqual([]);
+    expect(shown()).toHaveLength(1);
+    act(() => editing.reportBuildDiagnostics(previewBuildKey(), []));
+    expect(shown()).toEqual([]);
+
+    // A save after an edit the Preview has not built shows nothing of the build before it.
+    const failed = [{ code: "particle.compile.buildFailed" as const, message: "Create Particle failed", nodeId: "create" }];
+    act(() => editing.reportBuildDiagnostics(previewBuildKey(), failed));
+    view.update(withLifetime(doc, 5));
+    compile();
+    expect(shown()).toEqual([]);
   });
 
-  it("validates the Material against the project's Materials", () => {
-    const codes = () => editing.diagnostics.map((row) => row.code);
+  it("says that the build took too long when it outlasts Compile's wait, until it ends", async () => {
+    const view = mount(embers());
+    act(() => editing.reportBuildDiagnostics(previewBuildKey(), []));
+    view.update(withLifetime(embers(), 4));
+    let errors: number | null = null;
+    void validation.buildPreview(DOC_ID).then((count) => { errors = count; });
+    await waitFor(() => expect(errors).toBe(1), { timeout: 6_000 });
+    act(() => validation.revealDiagnostics([{ documentId: DOC_ID, path: "assets/Embers.particlegraph.hasset", content: {}, rows: [] }]));
+    expect(validation.diagnosticsOf(DOC_ID).map((row) => row.code)).toEqual(["material.compile.stalled"]);
+    act(() => editing.reportBuildDiagnostics(previewBuildKey(), []));
+    expect(validation.diagnosticsOf(DOC_ID)).toEqual([]);
+  }, 12_000);
+
+  it("validates the Material against the project's Materials", async () => {
+    const codes = () => validation.diagnosticsOf(DOC_ID).map((row) => row.code);
+    const assets = [["mat-sparks", "Sparks", "particle"], ["mat-rock", "Rock", "surface"]].map(([guid, name, domain]) =>
+      ({ path: `assets/${name}.material.hasset`, header: { guid, name, type: "Material", payload: { domain } } }));
+    const check = () => compileOpenGraphs(validation, [
+      { id: DOC_ID, ref: { kind: "particle-graph", path: "assets/Embers.particlegraph.hasset" }, content: harness.content },
+    ], { registry: { list: () => assets, getByPath: () => undefined } });
     const view = mount({ ...embers(), materialGuid: "mat-missing" });
+    await check();
     expect(codes()).toContain("particle.missingMaterial");
     view.update({ ...embers(), materialGuid: "mat-rock" });
+    expect(codes()).toEqual([]);
+    await check();
     expect(codes()).toContain("particle.materialDomain");
     view.update(embers());
     expect(codes()).not.toContain("particle.missingMaterial");

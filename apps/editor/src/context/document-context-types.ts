@@ -1,3 +1,4 @@
+import type { OpenGraphChecks } from "../services/open-graph-checks";
 import type { DockviewApi } from "dockview-react";
 import type {
   AssetDocumentKind,
@@ -641,6 +642,10 @@ export interface DocumentContextValue {
   }>;
   /** Play's content checks of a closure's documents (`PlayAssetSourceHost.checkContent`). */
   checkPlayContent: (documents: readonly PlayContentDocument[], values: RuntimeValueContext) => Promise<Diagnostic[]>;
+  /** The problems of the open graph documents (all, or those named) as a compile finds them (`createOpenGraphChecks`). */
+  checkOpenGraphs: OpenGraphChecks["check"];
+  /** Calls `listener` with what a save or an export found on the open graph documents. */
+  subscribeGraphChecks: OpenGraphChecks["subscribe"];
   collectEditorUtilityScripts: () => Promise<ScriptBundleEntry[]>;
   loadAssetDocument: (
     kind: AssetDocumentKind,

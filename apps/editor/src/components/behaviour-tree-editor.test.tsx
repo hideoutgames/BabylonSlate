@@ -13,6 +13,7 @@ import { DocumentWorkspaceProvider } from "../context/document-workspace-context
 import { BehaviourTreeDocumentProvider } from "../context/behaviour-tree-document-context";
 import { BehaviourTreeEditingProvider } from "../context/behaviour-tree-editing-context";
 import { ValidationProvider, useValidation } from "../context/validation-context";
+import { compileOpenGraphs } from "../testing/compile-open-graphs";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import { BreakpointStoreProvider } from "../context/breakpoints-context";
 import { BreakpointStore } from "../services/breakpoint-store";
@@ -314,17 +315,35 @@ function TreePanels() {
   return (
     <GraphDebugProvider>
       <DebugProbe />
-      <DocumentWorkspaceProvider documentId={DOC_ID}>
-        <BehaviourTreeEditingProvider>
-          <BehaviourTreeGraphPanel {...panelProps} />
-          <BehaviourTreeDetailsPanel {...panelProps} />
-          <BehaviourTreeBlackboardPanel {...panelProps} />
-          <BehaviourTreeCompilerResultsPanel {...panelProps} />
-        </BehaviourTreeEditingProvider>
-      </DocumentWorkspaceProvider>
+      <ValidationProvider scopeKey={DOC_ID}>
+        <ValidationProbe />
+        <DocumentWorkspaceProvider documentId={DOC_ID}>
+          <BehaviourTreeEditingProvider>
+            <BehaviourTreeDocumentProvider>
+              <BehaviourTreeGraphPanel {...panelProps} />
+              <BehaviourTreeDetailsPanel {...panelProps} />
+              <BehaviourTreeBlackboardPanel {...panelProps} />
+              <BehaviourTreeCompilerResultsPanel {...panelProps} />
+            </BehaviourTreeDocumentProvider>
+          </BehaviourTreeEditingProvider>
+        </DocumentWorkspaceProvider>
+      </ValidationProvider>
     </GraphDebugProvider>
   );
 }
+
+let validation!: ReturnType<typeof useValidation>;
+function ValidationProbe() {
+  validation = useValidation();
+  return null;
+}
+
+/** Compiles the open tree as the toolbar does. */
+const compileTree = () => {
+  const assets = [{ path: "assets/Patrol.bt.hasset", header: { guid: "tree-1", name: "Patrol", type: "BehaviourTree" } }];
+  return compileOpenGraphs(validation, [{ id: DOC_ID, ref: { kind: "behaviour-tree", path: "assets/Patrol.bt.hasset" }, content: store.getSnapshot() }],
+    { registry: { list: () => assets, getByPath: () => assets[0] } });
+};
 
 function lastCommit(): BehaviourTreeDocument {
   const calls = store.applyAssetDocumentChange.mock.calls.filter(
@@ -647,6 +666,23 @@ describe("BehaviourTreeEditor", () => {
     await waitFor(() => expect(screen.queryByTestId("bt-blackboard-key-target")).toBeNull());
   });
 
+  it("shows a broken node after a compile, clears it once fixed, and holds it back when it breaks again", async () => {
+    const broken = createDefaultBehaviourTree();
+    broken.nodes.find((node) => node.id === "sequence")!.children = [];
+    broken.nodes = broken.nodes.filter((node) => node.id !== "task");
+    renderTree(broken);
+    const shown = () => [screen.queryByTestId("behaviour-tree-diagnostic-bt.composite_empty") !== null, screen.queryByLabelText("1 Error") !== null];
+    expect(shown()).toEqual([false, false]);
+    await compileTree();
+    expect(shown()).toEqual([true, true]);
+    act(() => store.reset(createDefaultBehaviourTree() as unknown as Record<string, unknown>));
+    expect(shown()).toEqual([false, false]);
+    act(() => store.reset(broken as unknown as Record<string, unknown>));
+    expect(shown()).toEqual([false, false]);
+    await compileTree();
+    expect(shown()).toEqual([true, true]);
+  });
+
   it("lists compiler diagnostics and focuses the node when tapped", async () => {
     const doc = createDefaultBehaviourTree();
     const sequence = doc.nodes.find((node) => node.id === "sequence")!;
@@ -654,6 +690,7 @@ describe("BehaviourTreeEditor", () => {
     doc.nodes = doc.nodes.filter((node) => node.id !== "task");
     renderTree(doc);
     expect(screen.getByTestId("behaviour-tree-compiler-results")).toBeTruthy();
+    await compileTree();
     fireEvent.click(
       screen.getByTestId("behaviour-tree-diagnostic-bt.composite_empty"),
     );
@@ -1247,15 +1284,6 @@ describe("BehaviourTreeEditor", () => {
       expect(screen.getByTestId("property-key")).toBeTruthy();
       expect(screen.queryByTestId("property-value")).toBeNull();
     });
-  });
-
-  it("shows a canvas diagnostic on an empty composite", () => {
-    const doc = createDefaultBehaviourTree();
-    const sequence = doc.nodes.find((node) => node.id === "sequence")!;
-    sequence.children = [];
-    doc.nodes = doc.nodes.filter((node) => node.id !== "task");
-    renderTree(doc);
-    expect(screen.getByLabelText("1 Error")).toBeTruthy();
   });
 
   it("shares one validation pass and document across all panels inside BehaviourTreeDocumentProvider", () => {

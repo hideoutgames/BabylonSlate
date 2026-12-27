@@ -150,6 +150,28 @@ describe("runtime AnimationGraph evaluation", () => {
     expect(run("robot-rig")).toEqual([]);
   });
 
+  it("reports once to the Session Report when a 2D Animation Graph's actor has a Sprite component with no Sprite", () => {
+    const run = (sprite: string | null) => {
+      const commands: CommandMessage[] = [];
+      const graph = createDefaultAnimGraph("RobotAnim");
+      setStateClip(graph, "idle", { assetGuid: "walk-anim", durationMs: 100 }, "2d");
+      const scene = animScene();
+      scene.actors[0]!.components.push({ id: "sprite", classId: "SpriteComponent", properties: { assetGuid: sprite } });
+      const runtime = createInProcessRuntime({ seed: 1, maxActors: 4, playScene: scene, animGraphs: { "graph-1": graph }, onCommand: (command) => commands.push(command) });
+      runtime.start();
+      runtime.realizePlayWorld();
+      runtime.tick();
+      runtime.tick();
+      runtime.stop();
+      return commands.flatMap((command) => command.type === "diagnostic" ? [[command.code, command.severity, command.message]] : []);
+    };
+    expect(run(null)).toEqual([[
+      "anim.sprite_missing", "warning",
+      "Animation Graph \"RobotAnim\" shows nothing on Hero: its Sprite component has no Sprite. Choose one; the graph's Sprite Animations then draw in its place.",
+    ]]);
+    expect(run("robot")).toEqual([]);
+  });
+
   it("registerAnimGraph is enough when the graph was not in options", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

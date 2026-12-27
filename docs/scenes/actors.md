@@ -66,7 +66,7 @@ Right-click or hold a row for its menu, or use **⋯** on the row. Opening it wi
 
 The row menu also has **Frame Selection**, which on a selected row shows every selected actor together, and, for actors made from one of your Classes, **Open Actor**.
 
-An actor you have renamed shows its type after the name, such as **Wall (Mesh)** or **Bob (Hero)**: the Class it was made from, else its Prefab, else its main component. Names the editor gave, such as **Box 2** or **Point Light Copy**, show alone. When two actors share a name, the actor id follows, such as **Wall (Mesh) (wall-2)**. Searching the Outliner matches the name and the type.
+An actor you have renamed shows its type after the name, in grey, such as **Wall (Mesh)** or **Bob (Hero)**: the Class it was made from, else its Prefab, else its main component. Names the editor gave, such as **Box 2** or **Point Light Copy**, show alone. When two actors share a name, the actor id follows, such as **Wall (Mesh) (wall-2)**. Searching the Outliner matches the name and the type.
 
 Deleting with several actors selected, from the row menu or with <kbd>Delete</kbd>, offers **Delete This Object** (the row you opened the menu on, or the first selected actor for the key) or **Delete Selected**. Deleting a folder offers **Folder Only**, which moves its contents up a level, or **Folder and Contents**, which also deletes the actors listed in it and everything attached to them. All of these can be undone.
 

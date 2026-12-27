@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemberAccessChooser } from "./member-access-chooser";
 
+const ANCHOR = { x: 40, y: 40 };
+
 afterEach(() => {
   cleanup();
 });
@@ -12,14 +14,13 @@ describe("MemberAccessChooser", () => {
     render(
       <MemberAccessChooser
         open
-        anchor={null}
+        anchor={ANCHOR}
         memberName="Health"
         onOpenChange={() => {}}
         onChoose={onChoose}
       />,
     );
-    const dialog = screen.getByTestId("member-access-chooser");
-    expect(dialog.textContent).toContain("Health");
+    expect(screen.getAllByRole("menuitem").map((row) => row.textContent)).toEqual(["Get Health", "Set Health"]);
     screen.getByTestId("member-access-get").click();
     expect(onChoose).toHaveBeenCalledWith("get");
     screen.getByTestId("member-access-set").click();
@@ -31,7 +32,7 @@ describe("MemberAccessChooser", () => {
     render(
       <MemberAccessChooser
         open
-        anchor={null}
+        anchor={ANCHOR}
         memberName="Target"
         showValidatedGet
         onOpenChange={() => {}}
@@ -46,7 +47,7 @@ describe("MemberAccessChooser", () => {
     render(
       <MemberAccessChooser
         open
-        anchor={null}
+        anchor={ANCHOR}
         memberName="Health"
         onOpenChange={() => {}}
         onChoose={() => {}}
@@ -59,7 +60,7 @@ describe("MemberAccessChooser", () => {
     render(
       <MemberAccessChooser
         open
-        anchor={null}
+        anchor={ANCHOR}
         memberName="3D Text"
         showValidatedGet
         showSet={false}
@@ -72,19 +73,17 @@ describe("MemberAccessChooser", () => {
     expect(screen.queryByTestId("member-access-set")).toBeNull();
   });
 
-  it("says the choice applies to each variable when several were dropped", () => {
+  it("counts the variables above plain choices when several were dropped", () => {
     render(
       <MemberAccessChooser
         open
-        anchor={null}
-        memberName="3 Members"
+        anchor={ANCHOR}
+        memberName="Health"
         variableCount={2}
         onOpenChange={() => {}}
         onChoose={() => {}}
       />,
     );
-    expect(screen.getByTestId("member-access-chooser").textContent).toContain(
-      "Add a Get or Set node to the graph for each variable.",
-    );
+    expect(screen.getAllByRole("menuitem").map((row) => row.textContent)).toEqual(["2 Variables", "Get", "Set"]);
   });
 });
