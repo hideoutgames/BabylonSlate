@@ -118,6 +118,21 @@ export function hasValueTypePin(
   return keyPin !== undefined && VALUE_KEY_KINDS.has(keyPin.type.kind);
 }
 
+const PLAIN_VALUE_HELPER =
+  "var __plainValue=(v)=>{if(v===null||typeof v!==\"object\")return false;if(Array.isArray(v))return true;" +
+  "const p=Object.getPrototypeOf(v);return p===Object.prototype||p===null;};";
+
+/**
+ * True when the pin's type is known only as the node runs: an engine function called from Code, whose argument has
+ * none. Hoists `__plainValue(v)`, which tells data compared by value from a reference, compared by identity.
+ */
+export function hoistPlainValueTest(ctx: Codegen, pinId: string): boolean {
+  if (ctx.node.pins.find((entry) => entry.id === pinId)?.type.kind !== "resolvingWildcard") return false;
+  ctx.hoist(VALUE_HELPERS);
+  ctx.hoist(PLAIN_VALUE_HELPER);
+  return true;
+}
+
 function valueFallback(ctx: Parameters<NodeDefinition["codegen"]>[0]) {
   const outPin = ctx.node.pins.find((entry) => entry.id === "out");
   return defaultValueLiteral(outPin?.type ?? V);
@@ -195,6 +210,14 @@ export const mapNodes: NodeDefinition[] = [
           "{ if (m == null) return __MAP_MISS; const s = __storedKey(m, k); return m.has(s) ? m.get(s) : __MAP_MISS; }",
           [map, key],
         );
+      } else if (hoistPlainValueTest(ctx, "key")) {
+        lookup = hoistedCall(
+          ctx,
+          "__map_get_any",
+          "m, k",
+          "{ if (m == null) return __MAP_MISS; const s = __plainValue(k) ? __storedKey(m, k) : k; return m.has(s) ? m.get(s) : __MAP_MISS; }",
+          [map, key],
+        );
       } else {
         lookup = hoistedCall(
           ctx,
@@ -242,6 +265,11 @@ export const mapNodes: NodeDefinition[] = [
         valueHelper(ctx, "__storedKey");
         return {
           out: hoistedCall(ctx, "__map_has_val", "m, k", "(m != null && m.has(__storedKey(m, k)))", [map, key]),
+        };
+      }
+      if (hoistPlainValueTest(ctx, "key")) {
+        return {
+          out: hoistedCall(ctx, "__map_has_any", "m, k", "(m != null && m.has(__plainValue(k) ? __storedKey(m, k) : k))", [map, key]),
         };
       }
       return {

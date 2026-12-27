@@ -43,6 +43,20 @@ describe("NumericDragField", () => {
     cleanup();
   });
 
+  it("drops the message about text it could not read once the value is changed from elsewhere", () => {
+    const field = (value: number) => <NumericDragField label="X" value={value} onChange={() => {}} data-testid="field" />;
+    const { rerender } = render(field(5));
+    const input = screen.getByTestId("field");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "abc" } });
+    fireEvent.blur(input);
+    expect(screen.getByText("Invalid expression. Restored the previous value.")).toBeTruthy();
+    rerender(field(5));
+    expect(screen.queryByText(/Invalid expression/)).not.toBeNull();
+    rerender(field(7));
+    expect(screen.queryByText(/Invalid expression/)).toBeNull();
+  });
+
   it("is blank while empty, sends a typed 0, and is empty again after Escape or when its text is deleted", () => {
     const calls: Array<number | "empty"> = [];
     function Host() {
