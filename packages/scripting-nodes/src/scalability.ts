@@ -1,3 +1,4 @@
+import { DEFAULT_WATER_STYLE } from "@haptic/core";
 import { pin, enumRef, structRef, BOOL, FLOAT, INT, COLOR, EXEC, type NodeDefinition, type GraphPin, type CodegenContext } from "@haptic/scripting";
 
 const result = () => pin("result", "Result", "out", structRef("engine:ScalabilityResult"));
@@ -59,6 +60,8 @@ export const scalabilityNodes: NodeDefinition[] = [
   setting("setTextureQuality", "Set Texture Quality", "TextureQuality", ["quality", "textures"]),
   setting("setGeometryQuality", "Set Geometry Quality", "GeometryQuality", ["quality", "geometry"]),
   setting("setWaterQuality", "Set Water Quality", "WaterQuality", ["quality", "water"]),
+  setter("setWaterStyle", "Set Water Style",
+    [input("style", "Style", enumRef("engine:WaterStyle"), DEFAULT_WATER_STYLE)], (ctx) => `{ kind: "patch", render: { water: { style: ${ctx.input("style")} } } }`),
   setting("setPostProcessingQuality", "Set Post-Processing Quality", "PostProcessingQuality", ["quality", "postprocessing"]),
   setting("setEffects", "Set Rendering Effects", "RenderEffects", ["effects"]),
   setting("setCelShading", "Set CEL Shading", "CelShading", ["cel"]),

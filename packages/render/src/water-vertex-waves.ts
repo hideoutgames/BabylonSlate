@@ -9,12 +9,20 @@ import { Scene } from "@babylonjs/core/scene";
 import { WATER_FFT_CASCADES_MAX, waterBankFadeLength, waterFoamScale, waterSpectrum, type WaterBodyProperties, type WaterDefinition } from "@haptic/core";
 import { sceneWaterQualityDeviceClamp } from "./render-settings";
 import { waterFftForSurface, type WaterFftResult } from "./water-fft";
+import { waterStyleEases } from "./water-style-state";
 import { WATER_FFT_CASCADE_TURNS } from "./water-fft-spectrum";
 import { placeholderFft, sceneWaterNodeLighting } from "./water-scene-state";
 import {
   FFT_UNIFORMS, HOST_FFT_UNIFORMS, WATER_FFT_SAMPLER, WATER_HOST_FOAM_UNIFORM, WATER_HOST_SAMPLER, WATER_SURFACE_SAMPLER, waterFoamDrift, waterFoamThresholdOf, waterUndrawnVarianceOf,
 } from "./water-shader-defines";
 import { WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM } from "./water-shader-source";
+
+/** The least of the waves' slopes the shading keeps while a switch flattens the water: ripples, not a mirror. */
+const EASE_RIPPLES = 0.3;
+/** How much of its waves a scene's water has during a style switch (`WaterStyleEase`). */
+export function waterWaveGain(scene: Scene): number {
+  return waterStyleEases.get(scene)?.gain ?? 1;
+}
 
 const gridOffsets = new WeakMap<AbstractMesh, Float64Array>();
 const gridWorld = new Float64Array(3);
@@ -79,13 +87,14 @@ function waterSpectrumUniforms(scene: Scene, water: WaterDefinition, scale: numb
 
 /**
  * Sets `WATER_VERTEX_WAVE_UNIFORMS` and the spectrum's texture: the grid offset (world X/Z translation of the uploaded
- * rest grid), the bank fade length and the spectrum's uniforms (`waterSpectrumUniforms`), with a placeholder texture
- * until the spectrum is ready. A surface binds them to its Material (`WaterVertexWaves.bind`).
+ * rest grid) with the slopes the shading adds during a style switch (`ripples`), the bank fade length and the spectrum's
+ * uniforms (`waterSpectrumUniforms`), with a placeholder texture until the spectrum is ready. A surface binds them to its
+ * Material (`WaterVertexWaves.bind`).
  */
 function bindWaterVertexUniforms(
-  sink: WaterUniformSink, scene: Scene, grid: ArrayLike<number>, bankFade: number, spectrum: Float32Array, band: WaterFftResult | null,
+  sink: WaterUniformSink, scene: Scene, grid: ArrayLike<number>, bankFade: number, spectrum: Float32Array, band: WaterFftResult | null, ripples: number,
 ): void {
-  sink.setFloat4("hapticWaterGridOffset", grid[0]!, grid[1]!, grid[2]!, 0);
+  sink.setFloat4("hapticWaterGridOffset", grid[0]!, grid[1]!, grid[2]!, band ? ripples : 0);
   sink.setFloat4("hapticWaterSwellInfo", bankFade, 0, 0, 0);
   for (let i = 0; i < 1 + WATER_FFT_CASCADES_MAX; i++) {
     sink.setFloat4(FFT_UNIFORMS[i]!, spectrum[i * 4]!, spectrum[i * 4 + 1]!, spectrum[i * 4 + 2]!, spectrum[i * 4 + 3]!);
@@ -121,9 +130,10 @@ export class WaterVertexWaves {
    * positions), the foam terms and the sun for a draw of `mesh`. Allocation-free.
    */
   bind(sink: WaterUniformSink, scene: Scene, mesh: AbstractMesh): void {
-    const scale = this.body.waveScale;
+    const gain = waterWaveGain(scene), scale = this.body.waveScale * gain;
     const band = waterSpectrumUniforms(scene, this.water, scale, this.cascades(scene), this.spectrum);
-    bindWaterVertexUniforms(sink, scene, waterGridOffset(mesh), this.body.kind === "global" ? 0 : waterBankFadeLength(this.water, scale), this.spectrum, band);
+    bindWaterVertexUniforms(sink, scene, waterGridOffset(mesh), this.body.kind === "global" ? 0 : waterBankFadeLength(this.water, scale), this.spectrum, band,
+      this.body.waveScale * Math.max(EASE_RIPPLES - gain, 0));
     sink.setTexture(WATER_SURFACE_SAMPLER, band?.surface ?? placeholderFft(scene));
     const drift = waterFoamDrift(this.water, scale, foamDrift);
     sink.setFloat4(WATER_CLOCK_UNIFORM, this.time, drift.x, drift.z, 0);
@@ -134,7 +144,7 @@ export class WaterVertexWaves {
     sink.setFloat4(WATER_NODE_FOAM_UNIFORM, this.water.crestFoam, this.water.foamAmount,
       waterFoamThresholdOf(this.water, scale, quality.fftSize, this.cascades(scene)), 1 / waterFoamScale(scale));
     if (this.host) {
-      const { water, body } = this.host, theirs = body.waveScale;
+      const { water, body } = this.host, theirs = body.waveScale * gain;
       const waves = waterSpectrumUniforms(scene, water, theirs, this.cascades(scene), this.hostSpectrum), values = this.hostSpectrum;
       for (let i = 0; i < 1 + WATER_FFT_CASCADES_MAX; i++) {
         sink.setFloat4(HOST_FFT_UNIFORMS[i]!, values[i * 4]!, values[i * 4 + 1]!, values[i * 4 + 2]!, values[i * 4 + 3]!);

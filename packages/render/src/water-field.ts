@@ -28,6 +28,12 @@ const MIN_CELL = 0.2 * M;
 /** Cells at the field's border across which the shader hands it over to the open-water defaults (`swFieldEdge`). */
 const WATER_FIELD_EDGE_CELLS = 3;
 
+/**
+ * The amplitude the depth channels are encoded for: the waves', or the largest whose waterlines the smallest fine span
+ * covers for calmer ones, which therefore share an encoding.
+ */
+const encodedAmplitude = (amplitude: number) => Math.max(amplitude, (WATER_FIELD_FINE_DEPTH_SPAN - 4 * M) / 2);
+
 const INF = 1e20;
 
 /**
@@ -82,6 +88,7 @@ export interface WaterFieldSurface {
 }
 
 type Rect = { minX: number; minZ: number; maxX: number; maxZ: number };
+const sameRect = (a: Rect, b: Rect | null) => b !== null && a.minX === b.minX && a.minZ === b.minZ && a.maxX === b.maxX && a.maxZ === b.maxZ;
 
 /**
  * Per-surface world-aligned texture describing the terrain beneath the water: the signed
@@ -92,12 +99,16 @@ export class WaterField {
   /** minX, minZ, 1 / sizeX, 1 / sizeZ in world units. */
   readonly bounds = [0, 0, 1, 1];
   private data: Uint8Array | null = null;
+  /** The depth each cell's G and B hold, NaN where the texture carries none: other waves encode it again (`encodeDepths`). */
+  private depths: Float32Array | null = null;
+  /** The wave amplitude the depth channels are encoded for (`encodedAmplitude`); NaN before the first fill. */
+  private encoded = NaN;
   private width = 0;
   private height = 0;
   private rect: Rect | null = null;
   /**
    * What the texture was filled from, as numbers: per enabled landscape its data id and world matrix, then the surface
-   * world matrix, the wave amplitude (which sets the depth encodings) and, for a bounded body, its world X/Z bounds.
+   * world matrix and, for a bounded body, its world X/Z bounds. The waves only change how the depths are encoded.
    */
   private key = new Float64Array(64).fill(NaN);
   private keyLength = -1;
@@ -118,12 +129,17 @@ export class WaterField {
     this.surface = surface;
   }
 
+  /** The amplitude the texture's depths are encoded for: what the shader reads them back with, also while the waves change. */
+  private get amplitude(): number {
+    return Number.isNaN(this.encoded) ? encodedAmplitude(this.surface.amplitude) : this.encoded;
+  }
+
   /**
    * Preserve terrain depth across the full wave envelope, including unusually high waves. The same array every call
-   * (read per draw), refreshed from the current amplitude.
+   * (read per draw), refreshed from the amplitude encoded.
    */
   get depthRange(): Readonly<Float64Array> {
-    const out = this.depthRangeOut, amplitude = this.surface.amplitude;
+    const out = this.depthRangeOut, { amplitude } = this;
     out[0] = Math.min(WATER_FIELD_DEPTH_RANGE[0], -amplitude - M); out[1] = Math.max(WATER_FIELD_DEPTH_RANGE[1], amplitude + M);
     return out;
   }
@@ -139,7 +155,7 @@ export class WaterField {
 
   /** Floor of the fine depth channel: below the lowest trough, so clamped cells still read as dry land. */
   get fineDepthMin(): number {
-    return Math.min(-M, -this.surface.amplitude - 0.25 * M);
+    return Math.min(-M, -this.amplitude - 0.25 * M);
   }
 
   /**
@@ -147,7 +163,7 @@ export class WaterField {
    * +amplitude) plus a few metres of shallows beyond the lowest trough, so tall waves still find their shore.
    */
   get fineDepthSpan(): number {
-    return Math.max(WATER_FIELD_FINE_DEPTH_SPAN, 2 * this.surface.amplitude + 4 * M);
+    return Math.max(WATER_FIELD_FINE_DEPTH_SPAN, 2 * this.amplitude + 4 * M);
   }
 
   /**
@@ -155,10 +171,22 @@ export class WaterField {
    * visible water surface, so an unchanged frame compares numbers only: no scene scan, strings or allocation. While
    * its inputs keep changing (a dragged, animated or tide-driven body, a landscape being sculpted) it refills at most
    * every `WATER_FIELD_MOVE_MS`, keeping the previous texture in between; the last change always lands once the
-   * interval passes. A first fill and a forced one never wait.
+   * interval passes. A first fill and a forced one never wait. Waves of another height only encode the depths again.
    */
   update(force = false): boolean {
     if (this.inputsChanged()) this.pending = true;
+    const encoded = encodedAmplitude(this.surface.amplitude);
+    if (!force && !this.pending && !this.released && this.depths && encoded !== this.encoded) {
+      // Higher waves can reach another landscape, which the texture then has to cover.
+      const rect = this.measure(this.landscapes());
+      if (rect && sameRect(rect, this.rect)) {
+        this.encoded = encoded;
+        this.encodeDepths();
+        this.upload();
+        return true;
+      }
+      this.pending = true;
+    }
     if (!force && (!this.pending || this.released)) return false;
     const now = performance.now();
     if (!force && this.texture && now - this.lastFill < WATER_FIELD_MOVE_MS) return false;
@@ -166,8 +194,8 @@ export class WaterField {
     const landscapes = this.landscapes();
     const rect = this.measure(landscapes);
     if (!rect) { const had = this.texture !== null; this.release(); return had; }
-    const resized = !this.rect || rect.minX !== this.rect.minX || rect.minZ !== this.rect.minZ || rect.maxX !== this.rect.maxX || rect.maxZ !== this.rect.maxZ;
-    if (resized) this.allocate(rect);
+    if (!sameRect(rect, this.rect)) this.allocate(rect);
+    this.encoded = encoded;
     this.fillTerrain(landscapes);
     this.upload();
     return true;
@@ -201,7 +229,7 @@ export class WaterField {
   dispose(): void { this.release(); }
 
   private release(): void {
-    this.texture?.dispose(); this.texture = null; this.data = null; this.rect = null;
+    this.texture?.dispose(); this.texture = null; this.data = this.depths = null; this.rect = null; this.encoded = NaN;
   }
 
   private idOf(data: object): number {
@@ -232,7 +260,6 @@ export class WaterField {
       n = this.putMatrix(n, root.getWorldMatrix().m);
     }
     n = this.putMatrix(n, this.surface.mesh.getWorldMatrix().m);
-    n = this.put(n, this.surface.amplitude);
     if (!this.surface.unbounded) {
       const box = this.surface.mesh.getBoundingInfo().boundingBox;
       n = this.put(n, box.minimumWorld.x); n = this.put(n, box.minimumWorld.z);
@@ -258,7 +285,7 @@ export class WaterField {
 
   private measure(landscapes: Array<{ root: Mesh; data: LandscapeProperties }>): Rect | null {
     // Unbounded water also covers the depth ramp past the terrain, so it reaches zero inside the field.
-    const margin = Math.max(this.surface.contactRange, this.surface.unbounded ? WATER_FIELD_EDGE_RAMP : 0) + M;
+    const margin = WATER_FIELD_EDGE_RAMP + M;
     let rect: Rect | null = null;
     const add = (min: Vector3, max: Vector3) => {
       rect = rect
@@ -297,14 +324,13 @@ export class WaterField {
     if (this.texture && (width !== this.width || height !== this.height)) { this.texture.dispose(); this.texture = null; }
     this.rect = rect; this.width = width; this.height = height;
     this.data = new Uint8Array(width * height * 4);
+    this.depths = new Float32Array(width * height);
     this.bounds[0] = rect.minX; this.bounds[1] = rect.minZ;
     this.bounds[2] = 1 / (rect.maxX - rect.minX); this.bounds[3] = 1 / (rect.maxZ - rect.minZ);
   }
 
   private fillTerrain(landscapes: Array<{ root: Mesh; data: LandscapeProperties }>): void {
-    const { width, height } = this, data = this.data!, count = width * height;
-    const depthRange = this.depthRange, fineMin = this.fineDepthMin;
-    const fineRange = [fineMin, fineMin + this.fineDepthSpan] as const;
+    const { width, height } = this, data = this.data!, depths = this.depths!, count = width * height;
     const transforms = landscapes.map(({ root, data }) => ({ data, transform: toTransform(root.computeWorldMatrix(true)) }));
     growFillScratch(count);
     const depth = fillDepth.subarray(0, count).fill(0), known = fillKnown.subarray(0, count).fill(0);
@@ -356,10 +382,25 @@ export class WaterField {
         : (Math.sqrt(toLand[i]!) - 0.5) * cell;
       const r = ring[i]!, carried = known[i] === 1 || r !== UNREACHED;
       data[i * 4] = encode(shore, WATER_FIELD_SHORE_RANGE);
-      data[i * 4 + 1] = carried ? encode(depth[i]!, depthRange) : 255;
-      data[i * 4 + 2] = carried ? encode(depth[i]!, fineRange) : 255;
+      depths[i] = carried ? depth[i]! : NaN;
       // Ring 1 starts below the shader's real-terrain threshold and the last ring reaches 0, so the ramp never steps.
       data[i * 4 + 3] = known[i] ? 255 : carried ? Math.round(WATER_FIELD_EXTENDED_ALPHA * (rampRings + 1 - r) / rampRings) : 0;
+    }
+    this.encodeDepths();
+  }
+
+  /** Writes the depth channels from `depths`, for the amplitude `encoded`. */
+  private encodeDepths(): void {
+    // As `encode` does, written out: a style's waves encode every cell of every body in one frame.
+    const data = this.data!, depths = this.depths!, count = depths.length;
+    const min = this.depthRange[0]!, span = this.depthRange[1]! - min, fineMin = this.fineDepthMin, fineSpan = this.fineDepthSpan;
+    for (let i = 0, at = 1; i < count; i++, at += 4) {
+      const depth = depths[i]!;
+      // NaN: no depth is carried here.
+      if (depth !== depth) { data[at] = data[at + 1] = 255; continue; }
+      const coarse = (depth - min) / span, fine = (depth - fineMin) / fineSpan;
+      data[at] = coarse <= 0 ? 0 : coarse >= 1 ? 255 : coarse * 255 + 0.5;
+      data[at + 1] = fine <= 0 ? 0 : fine >= 1 ? 255 : fine * 255 + 0.5;
     }
   }
 }

@@ -81,6 +81,7 @@ import { sceneLightingSettledWithoutLights, syncSceneLighting } from "./scene-li
 import { compileAheadBudget, DriverCompileWatch } from "./driver-compile";
 import { collectEffectRequests } from "./effect-requests";
 import { collectSwappingMeshes, probeVariantSwaps, variantSwapCount, variantSwapsTolerated, withSteadyParticleChecks } from "./variant-swaps";
+import { successorRound } from "./material-successor";
 import { hasRevealPending, isRevealPending, revealRound } from "./reveal-pending";
 import { withFirstDrawRound } from "./variant-first-draws";
 import { LogicalGeometryTask } from "./framegraph-logical-buffers";
@@ -2550,7 +2551,7 @@ export class ForwardSceneFrameGraph {
   /** One readiness round: hidden meshes whose every variant its passes probed is ready are revealed at its end. */
   private isReady(): boolean {
     const round = () => this.timedProbe(() => withFirstDrawRound(this.scene.getEngine(), this.warmsVariants,
-      () => revealRound(() => this.collectingEffects(() => this.probeReady()))));
+      () => revealRound(() => successorRound(() => this.collectingEffects(() => this.probeReady())))));
     const scope = this.probeScope();
     this.scopedProbePassed = false;
     if (!scope) return round();

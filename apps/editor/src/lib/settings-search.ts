@@ -248,6 +248,8 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Native Resolution Scene Layers", "setting-render-native-layers", "Sharp UI Text"],
     ]],
     ["water", "Water", [
+      ["Water Style", "setting-water-style", "Sunny Tropical Storm Overcast Ocean Sea Look"],
+      ["Waves From Style", "setting-water-style-waves", "Water Buoyancy Physics"],
       ["Water Blend Distance", "setting-water-blend-distance", "River Lake Ocean Merge"],
     ]],
     ["playPreview", "Play Preview", [

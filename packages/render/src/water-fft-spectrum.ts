@@ -28,9 +28,9 @@ export const WATER_FFT_CASCADE_TURNS = WATER_SPECTRUM_TURNS;
 export const SHADING_SLOPE_CAP = 1.5;
 /**
  * Grid texels one spectrum build step writes (whole rows): the water before-render observer advances a build by one
- * step per run, so drawing a new spectrum never stalls a frame.
+ * step per run, so drawing a new spectrum never stalls a frame (under a millisecond), and Ultra's largest one takes 12.
  */
-export const WATER_FFT_BUILD_TEXELS = 4096;
+export const WATER_FFT_BUILD_TEXELS = 16384;
 
 export interface WaterFftLayout {
   /** Grid cells per side (power of two). */

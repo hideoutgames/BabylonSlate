@@ -437,6 +437,7 @@
     {"id":"scalability.setTextureQuality","call":"Engine.Scalability.setTextureQuality","params":[{"name":"settings","type":"TextureQuality","optional":false}],"returns":"ScalabilityResult","async":false,"description":""},
     {"id":"scalability.setGeometryQuality","call":"Engine.Scalability.setGeometryQuality","params":[{"name":"settings","type":"GeometryQuality","optional":false}],"returns":"ScalabilityResult","async":false,"description":""},
     {"id":"scalability.setWaterQuality","call":"Engine.Scalability.setWaterQuality","params":[{"name":"settings","type":"WaterQuality","optional":false}],"returns":"ScalabilityResult","async":false,"description":""},
+    {"id":"scalability.setWaterStyle","call":"Engine.Scalability.setWaterStyle","params":[{"name":"style","type":"WaterStyle","optional":true}],"returns":"ScalabilityResult","async":false,"description":""},
     {"id":"scalability.setPostProcessingQuality","call":"Engine.Scalability.setPostProcessingQuality","params":[{"name":"settings","type":"PostProcessingQuality","optional":false}],"returns":"ScalabilityResult","async":false,"description":""},
     {"id":"scalability.setEffects","call":"Engine.Scalability.setRenderingEffects","params":[{"name":"settings","type":"RenderEffects","optional":false}],"returns":"ScalabilityResult","async":false,"description":""},
     {"id":"scalability.setCelShading","call":"Engine.Scalability.setCelShading","params":[{"name":"settings","type":"CelShading","optional":false}],"returns":"ScalabilityResult","async":false,"description":""},

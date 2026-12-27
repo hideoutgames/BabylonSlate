@@ -8,7 +8,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { AssetPicker, PanelFrame, PropertyGrid, assetRowIdentity, humanizePropertyLabel, prefersReducedMotion, useAssetCreate, useAssetOpen, type PropertyRow } from "@haptic/editor-kit";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import {
-  createDefaultWaterDefinition, normalizeWaterBody, normalizeWaterDefinition, UNITS_PER_METRE, type RenderSettings, type WaterDefinition,
+  createDefaultWaterDefinition, normalizeWaterBody, normalizeWaterDefinition, resolveWaterStyling, UNITS_PER_METRE, WATER_STYLES, waterStylingValues, type RenderSettings, type WaterDefinition,
 } from "@haptic/core";
 import {
   attachMaterialPreviewGestures, builtInWaterMaterial,
@@ -107,6 +107,14 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
   const latestWater = useRef(water);
   latestWater.current = water;
   const defaults = createDefaultWaterDefinition();
+  // A value left at its default is the project's Water Style's: its row says what is drawn.
+  const { projectDocument } = useProjectState();
+  const styling = resolveWaterStyling(projectDocument?.settings.render.water), styled = waterStylingValues(styling), { shading } = WATER_STYLES[styling.style];
+  const styleStatus = (key: keyof WaterDefinition): string | undefined => {
+    const value = styled[key];
+    if (value === undefined || JSON.stringify(water[key]) !== JSON.stringify(defaults[key]) || JSON.stringify(value) === JSON.stringify(defaults[key])) return undefined;
+    return typeof value === "number" ? `${WATER_STYLES[styling.style].label}: ${Number(value.toFixed(3))}` : `Color of ${WATER_STYLES[styling.style].label}`;
+  };
   /** `field` names the per-field merge key: one scrub or color drag is one undo step. */
   const commit = (next: WaterDefinition, field?: string) => { void applyAssetDocumentChange(documentId, normalizeWaterDefinition(next) as unknown as Record<string, unknown>, field ? `water:${field}` : undefined); };
   // Surface Materials change with the registry, not with edits of this Water.
@@ -129,11 +137,11 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
     return {
       id: `water-${key}`, kind: "number", label: key === "steepness" ? "Choppiness" : humanizePropertyLabel(key), value: water[key],
       defaultValue: defaults[key], min, max, ...(key === "waveSeed" ? { precision: 0 } : LENGTH_CONTROLS.has(key) ? WORLD_LENGTH_ROW : {}),
-      ...(description ? { description } : {}), onChange: (value) => commit({ ...water, [key]: value }, key),
+      ...(description ? { description } : {}), status: styleStatus(key), onChange: (value) => commit({ ...water, [key]: value }, key),
     };
   };
   const rows: PropertyRow[] = [
-    ...(["shallowColor", "deepColor", "foamColor"] as const).map((key): PropertyRow => ({ id: `water-${key}`, kind: "color", label: humanizePropertyLabel(key), value: water[key], defaultValue: defaults[key], onChange: (value) => commit({ ...water, [key]: [value[0], value[1], value[2]] }, key) })),
+    ...(["shallowColor", "deepColor", "foamColor"] as const).map((key): PropertyRow => ({ id: `water-${key}`, kind: "color", label: humanizePropertyLabel(key), value: water[key], defaultValue: defaults[key], status: styleStatus(key), onChange: (value) => commit({ ...water, [key]: [value[0], value[1], value[2]] }, key) })),
     ...lookControls.map(numberRow),
     { id: "water-objectReflections", kind: "boolean", label: "Object Reflections", value: water.objectReflections, defaultValue: defaults.objectReflections, description: "Render only: also reflect scene objects (screen-space or planar, per the Water Reflections quality setting). Off reflects only the sky. Visible in scene viewports and Play, not in this preview.", onChange: (objectReflections) => commit({ ...water, objectReflections }) },
     ...waveControls.map(numberRow),
@@ -144,7 +152,7 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
   const editAsMaterial = () => {
     if (!createAsset) return;
     setDeriving("busy");
-    void createAsset.createAsset({ type: "Material", name: `${doc?.ref.label ?? "Water"} Material`, waterMaterial: true }).then((materialGuid) => {
+    void createAsset.createAsset({ type: "Material", name: `${doc?.ref.label ?? "Water"} Material`, waterMaterial: shading }).then((materialGuid) => {
       setDeriving(null);
       commit({ ...latestWater.current, materialGuid });
       if (openAsset?.canOpen(materialGuid)) openAsset.openAsset(materialGuid);
@@ -155,7 +163,7 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
       <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={deriving === "busy"} onClick={editAsMaterial} data-testid="water-edit-as-material">Edit as Material</Button></div>
       {deriving && deriving !== "busy" ? <Alert variant="destructive"><AlertTitle>Could Not Create Material</AlertTitle><AlertDescription>{deriving}</AlertDescription></Alert> : null}
     </div> : null}</div>
-    <AssetPicker open={picking} onOpenChange={setPicking} allowedTypes={["Material", "MaterialInstance"]} assets={pickerAssets} createTypes={["Material"]} createOptions={{ waterMaterial: true }} onPick={(materialGuid) => { if (materialSlotTakes("surface", materialGuid, domainOf)) commit({ ...water, materialGuid }); setPicking(false); }} />
+    <AssetPicker open={picking} onOpenChange={setPicking} allowedTypes={["Material", "MaterialInstance"]} assets={pickerAssets} createTypes={["Material"]} createOptions={{ waterMaterial: shading }} onPick={(materialGuid) => { if (materialSlotTakes("surface", materialGuid, domainOf)) commit({ ...water, materialGuid }); setPicking(false); }} />
   </PanelFrame>;
 }
 

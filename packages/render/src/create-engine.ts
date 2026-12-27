@@ -38,7 +38,7 @@ import { clearDecals, refreshDecalMaterials, sceneDecalStats, removeDecals, setD
 import { findSceneReflectionProbes } from "./reflection-probes";
 import { isFogVolumeOnlySceneEdit } from "./fog-volume-edit";
 import { isFoliageDistanceOnlySceneEdit } from "./foliage-mesh";
-import { isBuiltInWaterMesh, presentSceneWaterFrames, setSceneWaterDebug, setSceneWaterTime, settleSceneWater } from "./water-mesh";
+import { isBuiltInWaterMesh, presentSceneWaterFrames, sceneWaterStylePending, setSceneWaterDebug, setSceneWaterTime, settleSceneWater } from "./water-mesh";
 import { FramePairedValue } from "./frame-paired-value";
 import { updateSceneTilemapAnimations } from "./tilemap-mesh";
 import { waterDebugFingerprint } from "./water-debug";
@@ -2261,7 +2261,7 @@ function initializeEngine(
   /** A scene document's cel shading, shadow and Post-Processing overrides, without project settings. */
   const applySceneDocumentRenderSettings = (sceneData: SerializedScene) =>
     setSceneRenderSettings(scene, undefined, sceneData.settings.celShading ?? {}, sceneData.settings.shadowOverrides ?? {},
-      sceneData.settings.effectsOverrides ?? {}, sceneData.settings.pixelArt ?? {});
+      sceneData.settings.effectsOverrides ?? {}, sceneData.settings.pixelArt ?? {}, sceneData.settings.water ?? {});
   const loadSceneAsync = async (sceneData: SerializedScene, load: EditorSceneLoadOptions) => {
     load.signal.throwIfAborted();
     assertCurrent(loadGeneration);
@@ -3396,6 +3396,8 @@ function initializeEngine(
     copyOverlayBatchStats(layerBatches.current, layerBatches.last);
     copyLayerFrameStats(sceneLayerCompositor && !layersHidden ? sceneLayerCompositor.frameStats : NO_LAYER_FRAME, layerFrame);
     scheduler.noteRendered(frameStart, performance.now(), renderStart);
+    // A paused game draws on while its next Water Style gets ready: the preparation goes by frames.
+    if (sceneWaterStylePending(scene)) scheduler.requestPausedFrame();
     if (restoredSettling !== null) {
       const { lastFrame } = restoredSettling;
       restoredSettling.lastFrame = frameStart;
@@ -3446,7 +3448,7 @@ function initializeEngine(
         // A stored preparation failure rethrows until the coordinator's retry
         // succeeds. It must not escape endFrame and stop the shared Engine loop.
         let ready: boolean;
-        try { ready = worldRenderer.isReady() && sceneLayerCompositor?.isReady() !== false; } catch { ready = false; }
+        try { ready = !sceneWaterStylePending(scene) && worldRenderer.isReady() && sceneLayerCompositor?.isReady() !== false; } catch { ready = false; }
         if (ready) {
           runtimeScalability?.presented();
           // The graphs drawn with post-processing on again hold their programs now.

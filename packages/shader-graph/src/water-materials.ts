@@ -65,8 +65,13 @@ export function createWaterMaterialDocument(name: string): MaterialDocument {
   splat("colors", "sceneLight", "bedLight", "a");
   node("bed", "math.mix", -300, 320);
   wire("bedLight", "out", "bed", "a"); wire("scene", "color", "bed", "b"); splat("scene", "available", "bed", "alpha");
+  // The light the shallows scatter themselves, in Shallow Color, as much as the Water Style has of it.
+  node("shallowLight", "math.multiply", -450, 560);
+  wire("colors", "shallowColor", "shallowLight", "a"); splat("colors", "sceneLight", "shallowLight", "b");
+  node("shallows", "math.mix", -150, 380);
+  wire("bed", "out", "shallows", "a"); wire("shallowLight", "out", "shallows", "b"); splat("depth", "scatter", "shallows", "alpha");
   node("body", "math.mix", 0, 120);
-  wire("deep", "out", "body", "a"); wire("bed", "out", "body", "b"); wire("depth", "transmittance", "body", "alpha");
+  wire("deep", "out", "body", "a"); wire("shallows", "out", "body", "b"); wire("depth", "transmittance", "body", "alpha");
   node("water", "math.mix", 300, 200);
   wire("body", "out", "water", "a"); wire("reflection", "color", "water", "b"); splat("reflection", "fresnel", "water", "alpha");
   // Foam hides the water: rough lit albedo with a faint glow, so it stays light in shade.
@@ -84,7 +89,10 @@ export function createWaterMaterialDocument(name: string): MaterialDocument {
   wire("colors", "foamColor", "foamTint", "a");
   node("foamAlbedo", "math.multiply", 600, 0);
   wire("foamTint", "out", "foamAlbedo", "a"); splat("foam", "foam", "foamAlbedo", "b");
-  out("foamAlbedo", "out", "baseColor");
+  // So do the Water Style's sparkles: white, and only where the sun reaches.
+  node("glints", "math.add", 800, 0);
+  wire("foamAlbedo", "out", "glints", "a"); splat("reflection", "sparkle", "glints", "b");
+  out("glints", "out", "baseColor");
   // Glossy close by, rougher with distance and where the waves vary within a pixel, as built-in water is; foam is rough.
   node("roughness", "math.mix", 600, 520, { b: 1 });
   wire("reflection", "shadingRoughness", "roughness", "a"); wire("foam", "foam", "roughness", "alpha");

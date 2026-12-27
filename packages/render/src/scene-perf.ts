@@ -23,6 +23,7 @@ import { drawnMaterialVariants } from "./drawn-variants";
 import { drawingMesh, isInstanceSource } from "./instance-source";
 import { isWorldSpriteBatchMesh } from "./sprite-batch-block";
 import { admittedSceneMeshes, admittedSceneParticles, admittedSceneTextures } from "./scene-stream-admission";
+import { askMaterialSuccessor } from "./material-successor";
 import { noteVariantSwap, steadyFrameTolerates, variantSwapsTolerated, withSteadyParticleChecks } from "./variant-swaps";
 import { collectEffectRequests } from "./effect-requests";
 import {
@@ -546,10 +547,18 @@ function drawsSomething(mesh: AbstractMesh): boolean {
  * A mesh that has drawn is never hidden: one pass's new variant (a geometry pass added, a depth pre-pass newly
  * blended) waits as before. A hidden mesh whose variant failed to compile stays hidden, reported once. A strict probe
  * that finds a hidden mesh ready notes it for its round too, so a mesh hidden by the view's previous run is revealed.
+ *
+ * A mesh about to move to another Material has that one's variant for the pass compiled behind it (`askMaterialSuccessor`).
  */
 export function isMeshFrameReady(mesh: AbstractMesh): boolean {
   // A probe for changes that touched other meshes only: this one's variants are as the last probe found them.
   if (outsideReadinessProbeScope(mesh)) return true;
+  const ready = isMeshVariantReady(mesh);
+  askMaterialSuccessor(mesh);
+  return ready;
+}
+
+function isMeshVariantReady(mesh: AbstractMesh): boolean {
   const scene = mesh.getScene();
   const isInstanced = mesh.getClassName() === "InstancedMesh";
   const drawing = drawingMesh(mesh);

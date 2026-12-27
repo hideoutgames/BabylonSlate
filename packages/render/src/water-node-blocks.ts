@@ -19,8 +19,9 @@ import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
-import { createDefaultWaterDefinition, UNITS_PER_METRE, WATER_BLEND_COLOR_PARTNERS, type WaterDefinition } from "@haptic/core";
-import { sceneWaterQualityDeviceClamp } from "./render-settings";
+import { createDefaultWaterDefinition, UNITS_PER_METRE, WATER_BLEND_COLOR_PARTNERS, waterStyleDefinition, type WaterDefinition } from "@haptic/core";
+import { drawnWaterStyling, sceneWaterQualityDeviceClamp } from "./render-settings";
+import { octaveHelper, sparkleHelper, STYLE_UNIFORM } from "./water-style-source";
 import type { WaterContactField } from "./water-contact-field";
 import { WATER_FIELD_SHORE_RANGE as SHORE, WATER_FIELD_TERRAIN_ALPHA, type WaterField } from "./water-field";
 import {
@@ -95,7 +96,7 @@ const WATER_NODE_COPY_DEFINE = "HAPTIC_WATER_NODE_COPY";
 /** Water Reflection marches the copy for scene objects; its value is the march's step count. */
 const WATER_NODE_SSR_DEFINE = "HAPTIC_WATER_SSR_STEPS";
 /** Water Reflection samples an environment or skybox cube (`waterSkyCube`); otherwise it reflects the analytic sky. */
-const WATER_NODE_ENV_DEFINE = "HAPTIC_WATER_NODE_ENV";
+export const WATER_NODE_ENV_DEFINE = "HAPTIC_WATER_NODE_ENV";
 /** Water Reflection reads the view's planar mirror (Planar quality, a flat body, Object Reflections on). */
 const WATER_NODE_PLANAR_DEFINE = "HAPTIC_WATER_NODE_PLANAR";
 const WATER_NODE_SCENE_SAMPLER = "hapticWaterSceneSampler";
@@ -109,7 +110,7 @@ const CONTACT_SAMPLER = "hapticWaterContactSampler";
 const FIELD_UNIFORMS = ["hapticWaterFieldBounds", "hapticWaterFieldInfo", "hapticWaterFieldStep", "hapticWaterContactBounds", "hapticWaterContactInfo"] as const;
 /** (Foam Width, Contact Foam Width, contact and shore foam strength, Depth Color Distance). */
 const FOAM_UNIFORM = "hapticWaterNodeFoamTerms";
-/** (Surface Foam, 0, 0, 0). */
+/** (Surface Foam, how far the wind draws the foam into streaks by the Water Style, 0, 0). */
 const LACE_UNIFORM = "hapticWaterNodeLace";
 /** Metres of water below which no caustics are drawn: they have blurred out, and the water hides what is there. */
 const CAUSTICS_DEPTH = 8;
@@ -117,6 +118,8 @@ const CAUSTICS_DEPTH = 8;
 const CAUSTICS_UNIFORM = "hapticWaterNodeCaustics";
 /** Water Depth Fade's per-channel absorption and path cap (`waterAbsorption`). */
 const ABSORB_UNIFORM = "hapticWaterNodeAbsorb";
+/** (how much of the bed the light scattered in the shallows hides, 0, 0, 0), by the Water Style. */
+const SCATTER_UNIFORM = "hapticWaterNodeScatter";
 const absorbScratch = new Float64Array(4);
 /** (Refraction, Roughness, Reflection Strength, 1 for an orthographic view). */
 const LOOK_UNIFORM = "hapticWaterNodeLook";
@@ -142,7 +145,7 @@ const f = (n: number) => n.toFixed(6);
 /** The scene copy's sky depth in world units, as `swSceneTexel` and `swSceneDepth` read it (read at build: the copy module may load after this one). */
 const copySky = () => WATER_SCENE_COPY_SKY_DEPTH * UNITS_PER_METRE;
 /** Binds GLSL-shaped node code: GLSL names the `U.` uniforms without a prefix. */
-function bind(code: string): string {
+export function bind(code: string): string {
   return `${stripShaderComments(code.replace(/\bU\./g, ""))}\n`;
 }
 
@@ -157,7 +160,7 @@ function declareSampler(state: NodeMaterialBuildState, name: string, kind: "2d" 
  * Fragment locals every water node starts from: `swnData` and `swnFlow` (neutral off a water mesh: no bank, 1 m deep,
  * still) and `swnPos`, the absolute world position of `position` (a Vector4 expression).
  */
-function surfaceLocals(position: string): string {
+export function surfaceLocals(position: string): string {
   return bind(`
 vec4 swnData = vec4(0.0, ${fm(10000)}, ${fm(1)}, 0.0);
 vec3 swnFlow = vec3(0.0);
@@ -172,7 +175,7 @@ vec3 swnFlow = vec3(0.0);
  * at a wave height, and `swnEdges` (`edgeSource`) what meets the water there: (water below the surface, the edge and
  * open-water fades, distance from the shoreline, known terrain).
  */
-function emitFieldHelpers(state: NodeMaterialBuildState): void {
+export function emitFieldHelpers(state: NodeMaterialBuildState): void {
   for (const name of [...FIELD_UNIFORMS, ORIGIN_UNIFORM, FOAM_UNIFORM]) state._emitUniformFromString(name, Types.Vector4);
   declareSampler(state, FIELD_SAMPLER, "2d", WATER_SURFACE_DEFINE);
   declareSampler(state, CONTACT_SAMPLER, "2d", WATER_SURFACE_DEFINE);
@@ -304,7 +307,7 @@ swnEdgesKept = vec4(swDepth, swEdgeFade * swOpenFade, swnShore, swnGround.w);
  * (`WATER_DETAIL_DEFINE`, which follows the Water quality revision as the other quality defines do) and the pass's
  * scene copy.
  */
-function prepareSurfaceDefines(defines: NodeMaterialDefines, material: NodeMaterial, mesh: AbstractMesh | undefined, copy: boolean): boolean {
+export function prepareSurfaceDefines(defines: NodeMaterialDefines, material: NodeMaterial, mesh: AbstractMesh | undefined, copy: boolean): boolean {
   const surface = isWaterSurfaceMesh(mesh);
   defines.setValue(WATER_SURFACE_DEFINE, surface, true);
   defines.setValue(WATER_GPU_WAVES_DEFINE, surface && meshVertexWaves(mesh) !== null, true);
@@ -322,7 +325,7 @@ function contactStrength(w: WaterDefinition): number {
 }
 
 /** Origin, look and foam terms and the terrain and contact fields of `mesh` (neutral placeholders off a water mesh). */
-function bindSurface(effect: Effect, scene: Scene, mesh: AbstractMesh | undefined): void {
+export function bindSurface(effect: Effect, scene: Scene, mesh: AbstractMesh | undefined): void {
   const surface = meshWaterNodeSurface(mesh), w = surface?.water;
   const origin = scene.floatingOriginMode ? scene.floatingOriginOffset : Vector3.ZeroReadOnly;
   effect.setFloat4(ORIGIN_UNIFORM, origin.x, origin.y, origin.z, 0);
@@ -388,7 +391,7 @@ const skyScans = new WeakMap<Scene, { count: number; stale: boolean; boxes: Abst
  * The cube Water Reflection samples: the scene's environment, else the visible skybox's reflection cube once it is
  * ready, else null (the analytic sky of `sceneWaterNodeLighting`). The mesh list is scanned only after it changed.
  */
-function waterSkyCube(scene: Scene): BaseTexture | null {
+export function waterSkyCube(scene: Scene): BaseTexture | null {
   const environment = scene.environmentTexture;
   if (environment) return environment.isCube ? environment : null;
   let scan = skyScans.get(scene);
@@ -407,14 +410,16 @@ function waterSkyCube(scene: Scene): BaseTexture | null {
 }
 
 /** Uniforms of the analytic sky and of the cube `texture` (when there is one). Allocation-free. */
-function bindSky(effect: Effect, scene: Scene, texture: BaseTexture | null): void {
+export function bindSky(effect: Effect, scene: Scene, texture: BaseTexture | null): void {
   const light = sceneWaterNodeLighting(scene);
   effect.setFloat4("hapticWaterNodeSky", light.sky[0]!, light.sky[1]!, light.sky[2]!, 0);
   effect.setFloat4("hapticWaterNodeHorizon", light.horizon[0]!, light.horizon[1]!, light.horizon[2]!, 0);
   effect.setFloat4("hapticWaterNodeSun", light.sun[0]!, light.sun[1]!, light.sun[2]!, light.sun[3]!);
   effect.setFloat4("hapticWaterNodeSunColor", light.sunColor[0]!, light.sunColor[1]!, light.sunColor[2]!, 0);
   effect.setFloat4("hapticWaterNodeSunShape", light.sunShape[0]!, light.sunShape[1]!, light.sunShape[2]!, light.sunShape[3]!);
-  effect.setFloat4(HAZE_UNIFORM, light.haze[0]!, light.haze[1]!, light.haze[2]!, light.haze[3]!);
+  const style = waterStyleDefinition(drawnWaterStyling(scene).style).light;
+  effect.setFloat4(HAZE_UNIFORM, light.haze[0]! * style.haze, light.haze[1]!, light.haze[2]!, light.haze[3]!);
+  effect.setFloat4(STYLE_UNIFORM, style.skyLift, style.skyKeep, style.glint, style.sparkle);
   bindSceneFog(effect, scene);
   effect.setTexture(WATER_NODE_ENV_SAMPLER, texture ?? EMPTY_TEXTURE);
   if (!texture) return;
@@ -425,6 +430,29 @@ function bindSky(effect: Effect, scene: Scene, texture: BaseTexture | null): voi
   const flipZ = skybox && scene.useRightHandedSystem ? !texture.invertZ : texture.invertZ;
   effect.setFloat4("hapticWaterNodeEnvFlip", 1, texture.coordinatesMode === Texture.INVCUBIC_MODE ? -1 : 1, flipZ ? -1 : 1, texture.lodGenerationOffset);
   effect.setMatrix(ENV_MATRIX, texture.getReflectionTextureMatrix());
+}
+
+/** Declares what `bindSky` binds and the cube's tap (`swnEnvTap`), once per graph. */
+export function emitSky(state: NodeMaterialBuildState): void {
+  for (const name of [...SKY_UNIFORMS, ...ENV_UNIFORMS, HAZE_UNIFORM, STYLE_UNIFORM]) state._emitUniformFromString(name, Types.Vector4);
+  emitSceneFogFactor(state);
+  state._emitUniformFromString(ENV_MATRIX, Types.Matrix);
+  declareSampler(state, WATER_NODE_ENV_SAMPLER, "cube", WATER_NODE_ENV_DEFINE);
+  state._emitFunction("swnEnvTap", `#ifdef ${WATER_NODE_ENV_DEFINE}\nvec4 swnEnvTap(vec3 dir, float lod) { return textureLod(${WATER_NODE_ENV_SAMPLER}, dir, lod); }\n#endif\n`, "");
+}
+
+/**
+ * GLSL that turns `sky` (a vec3), the analytic sky, into the scene's own where it has a cube: its colour toward `dir` at mip `lod`
+ * (an expression of the cube's mips), linear.
+ */
+export function skyCubeSource(dir: string, lod: string, sky: string): string {
+  return `#ifdef ${WATER_NODE_ENV_DEFINE}\n` + bind(`
+vec3 swnDir = (U.${ENV_MATRIX} * vec4(${dir}, 0.0)).xyz * U.hapticWaterNodeEnvFlip.xyz;
+vec4 swnEnv = swnEnvTap(swnDir, ${lod} + U.hapticWaterNodeEnvFlip.w);
+vec3 swnGamma = pow(max(swnEnv.rgb, vec3(0.0)), vec3(2.2));
+vec3 swnLinear = mix(swnEnv.rgb, swnGamma, U.hapticWaterNodeEnv.z);
+${sky} = mix(swnLinear, swnGamma / max(swnEnv.a, 0.0001), U.hapticWaterNodeEnv.y) * U.hapticWaterNodeEnv.w;
+`) + "#endif\n";
 }
 
 /** The shared base: every water node block is fragment-only, has defines and binds per draw, for the body it draws. */
@@ -487,7 +515,7 @@ export class WaterFoamBlock extends WaterNodeBlock {
     const scene = material.getScene(), water = meshWaterNodeSurface(mesh)?.water;
     bindSurface(effect, scene, mesh);
     bindWaterPattern(effect, scene);
-    effect.setFloat4(LACE_UNIFORM, water && water.foamAmount > 0 ? water.surfaceFoam : 0, 0, 0, 0);
+    effect.setFloat4(LACE_UNIFORM, water && water.foamAmount > 0 ? water.surfaceFoam : 0, waterStyleDefinition(drawnWaterStyling(scene).style).light.streak, 0, 0);
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
@@ -522,6 +550,11 @@ swnObjectAt = abs(swnContact(swnPos.xz, swnHeight)) / max(${fm(0.05)}, swnTerms.
 #endif
 if (swnCrest > 0.004 || swnShoreAt < 2.5 || swnObjectAt < 1.3) {
   vec2 swnAt = (swnPos.xz - swnDrift * swnTime) / ${UPM};
+  // Wind draws foam into streaks along it: the pattern is read that much more slowly that way.
+  vec2 swnWind = swnDrift * (U.${LACE_UNIFORM}.y / max(dot(swnDrift, swnDrift), 0.0001));
+  swnAt -= swnWind * dot(swnAt, swnDrift);
+  swnMx -= swnWind * dot(swnMx, swnDrift);
+  swnMy -= swnWind * dot(swnMy, swnDrift);
   vec2 swnCurrent = swnFlow.xz / ${UPM};
   vec4 swnWeb = vec4(0.0);
   if (dot(swnCurrent, swnCurrent) < 0.0001) {
@@ -565,6 +598,7 @@ export class WaterDepthFadeBlock extends WaterNodeBlock {
     this.registerOutput("fade", Types.Float);
     this.registerOutput("transmittance", Types.Vector3);
     this.registerOutput("edgeFade", Types.Float);
+    this.registerOutput("scatter", Types.Float);
   }
   get worldPosition() { return this._inputs[0]!; }
   get cameraPosition() { return this._inputs[1]!; }
@@ -578,6 +612,8 @@ export class WaterDepthFadeBlock extends WaterNodeBlock {
   get transmittance() { return this._outputs[2]!; }
   /** Built-in water's edge and open-water fades (`waterEdgeSource`), for Opacity. */
   get edgeFade() { return this._outputs[3]!; }
+  /** How much of what lies below the light the water itself scatters hides, by the Water Style (none in most). */
+  get scatter() { return this._outputs[4]!; }
   override getClassName(): string { return "WaterDepthFadeBlock"; }
   override prepareDefines(defines: NodeMaterialDefines, material: NodeMaterial, mesh?: AbstractMesh): void {
     prepareSurfaceDefines(defines, material, mesh, true);
@@ -588,6 +624,7 @@ export class WaterDepthFadeBlock extends WaterNodeBlock {
     bindCopy(effect, scene, mesh);
     const absorb = waterAbsorption(meshWaterNodeSurface(mesh)?.water ?? PREVIEW_WATER, scene.getEngine().useExactSrgbConversions, absorbScratch);
     effect.setFloat4(ABSORB_UNIFORM, absorb[0]!, absorb[1]!, absorb[2]!, absorb[3]!);
+    effect.setFloat4(SCATTER_UNIFORM, waterStyleDefinition(drawnWaterStyling(scene).style).light.scatter, 0, 0, 0);
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
@@ -595,9 +632,10 @@ export class WaterDepthFadeBlock extends WaterNodeBlock {
     emitFieldHelpers(state);
     emitCopyHelpers(state);
     state._emitUniformFromString(ABSORB_UNIFORM, Types.Vector4);
-    const [depth, fade, transmittance, edgeFade] = this._outputs.map((output) => output.associatedVariableName);
+    state._emitUniformFromString(SCATTER_UNIFORM, Types.Vector4);
+    const [depth, fade, transmittance, edgeFade, scatter] = this._outputs.map((output) => output.associatedVariableName);
     state.compilationString += this.declare(state, this.depth, "1.0") + this.declare(state, this.fade, "1.0")
-      + this.declare(state, this.transmittance, "vec3(0.0)") + this.declare(state, this.edgeFade, "1.0");
+      + this.declare(state, this.transmittance, "vec3(0.0)") + this.declare(state, this.edgeFade, "1.0") + this.declare(state, this.scatter, "0.0");
     const position = this.worldPosition.associatedVariableName, eye = this.cameraPosition.associatedVariableName, view = this.view.associatedVariableName;
     const distance = this.value(this.distance, `${FOAM_UNIFORM}.w`);
     state.compilationString += `{\n${surfaceLocals(position)}#ifdef ${WATER_SURFACE_DEFINE}\n`
@@ -630,6 +668,8 @@ swnOpenSky = step(${f(copySky() * 0.9)}, max(swnSceneZ, swnNearSky));
       + "#endif\n"
       + (this.depth.hasEndpoints ? `${depth} = swnDepth;\n` : "")
       + (this.edgeFade.hasEndpoints ? `${edgeFade} = swnEdge.y;\n` : "")
+      // Half of it within a fifteenth of Depth Color Distance.
+      + (this.scatter.hasEndpoints ? `${scatter} = ${SCATTER_UNIFORM}.x * (1.0 - exp(-swnDepth * 10.0 / max(${distance}, ${fm(0.001)})));\n` : "")
       + (this.fade.hasEndpoints ? `${fade} = 1.0 - exp(-swnDepth / max(${distance}, ${fm(0.001)}));\n` : "")
       + (this.transmittance.hasEndpoints ? bind(`
 vec3 swnTN = normalize(${this.value(this.waveNormal, "vec3(0.0, 1.0, 0.0)")});
@@ -788,6 +828,7 @@ export class WaterReflectionBlock extends WaterNodeBlock {
     this.registerOutput("fresnel", Types.Float);
     this.registerOutput("shadingNormal", Types.Vector3);
     this.registerOutput("shadingRoughness", Types.Float);
+    this.registerOutput("sparkle", Types.Float);
   }
   get worldPosition() { return this._inputs[0]!; }
   get cameraPosition() { return this._inputs[1]!; }
@@ -808,6 +849,11 @@ export class WaterReflectionBlock extends WaterNodeBlock {
   get shadingNormal() { return this._outputs[2]!; }
   /** The slope-variance roughness the reflection is blurred by, for the Material's lighting (the Roughness pin). */
   get shadingRoughness() { return this._outputs[3]!; }
+  /**
+   * The Water Style's sparkles in the sun's path (none in most): bright albedo for the Material's lighting (the Base Color
+   * pin), so a shadow puts them out.
+   */
+  get sparkle() { return this._outputs[4]!; }
   override getClassName(): string { return "WaterReflectionBlock"; }
   override prepareDefines(defines: NodeMaterialDefines, material: NodeMaterial, mesh?: AbstractMesh): void {
     const scene = material.getScene(), surface = meshWaterNodeSurface(mesh);
@@ -823,6 +869,7 @@ export class WaterReflectionBlock extends WaterNodeBlock {
     bindSurface(effect, scene, mesh);
     bindCopy(effect, scene, mesh);
     bindSky(effect, scene, waterSkyCube(scene));
+    bindWaterPattern(effect, scene);
     // The lookup is also the mirror's demand, so only water drawing the planar variant keeps it alive. The planar
     // uniform also selects the march for water that is not the view's dominant body.
     const planar = subMesh?.materialDefines?.[WATER_NODE_PLANAR_DEFINE] ? waterPlanarReflectionForCamera(scene, scene.activeCamera) : null;
@@ -835,11 +882,10 @@ export class WaterReflectionBlock extends WaterNodeBlock {
     super._buildBlock(state);
     emitCopyHelpers(state);
     state._emitUniformFromString(MARCH_UNIFORM, Types.Vector4);
-    for (const name of [...SKY_UNIFORMS, ...ENV_UNIFORMS, HAZE_UNIFORM]) state._emitUniformFromString(name, Types.Vector4);
-    emitSceneFogFactor(state);
-    state._emitUniformFromString(ENV_MATRIX, Types.Matrix);
-    declareSampler(state, WATER_NODE_ENV_SAMPLER, "cube", WATER_NODE_ENV_DEFINE);
-    state._emitFunction("swnEnvTap", `#ifdef ${WATER_NODE_ENV_DEFINE}\nvec4 swnEnvTap(vec3 dir, float lod) { return textureLod(${WATER_NODE_ENV_SAMPLER}, dir, lod); }\n#endif\n`, "");
+    emitSky(state);
+    emitWaterPattern(state);
+    state._emitUniformFromString(WATER_CLOCK_UNIFORM, Types.Vector4);
+    state._emitFunction("swnSparkle", `#ifdef ${WATER_SURFACE_DEFINE}\n${bind(octaveHelper() + sparkleHelper())}#endif\n`, "");
     state._emitFunction("swMarch", `#if defined(${WATER_NODE_COPY_DEFINE}) && ${WATER_NODE_SSR_DEFINE} > 0\n${nodeMarchSource()}\n#endif\n`, "");
     // The planar mirror, and the contacts its lookup reads.
     emitWaterSurfaceVaryings(state);
@@ -849,9 +895,9 @@ export class WaterReflectionBlock extends WaterNodeBlock {
     declareSampler(state, PLANAR_SAMPLER, "2d", WATER_NODE_PLANAR_DEFINE);
     state._emitFunction("swPlanarTexel", `#ifdef ${WATER_NODE_PLANAR_DEFINE}\nvec4 swPlanarTexel(vec2 uv) { return textureLod(${PLANAR_SAMPLER}, uv, 0.0); }\n#endif\n`, "");
     state._emitFunctionFromInclude("helperFunctions", "");
-    const [color, fresnel, shadingNormal, shadingRoughness] = this._outputs.map((output) => output.associatedVariableName);
+    const [color, fresnel, shadingNormal, shadingRoughness, sparkle] = this._outputs.map((output) => output.associatedVariableName);
     state.compilationString += this.declare(state, this.color, "vec3(0.0)") + this.declare(state, this.fresnel, "0.0")
-      + this.declare(state, this.shadingNormal, "vec3(0.0, 1.0, 0.0)") + this.declare(state, this.shadingRoughness, "0.0");
+      + this.declare(state, this.shadingNormal, "vec3(0.0, 1.0, 0.0)") + this.declare(state, this.shadingRoughness, "0.0") + this.declare(state, this.sparkle, "0.0");
     const position = this.worldPosition.associatedVariableName, eye = this.cameraPosition.associatedVariableName;
     const normal = this.value(this.normal, this.value(this.waveNormal, "vec3(0.0, 1.0, 0.0)"));
     const roughness = this.value(this.roughness, `${LOOK_UNIFORM}.y`);
@@ -868,7 +914,7 @@ float swnNdotV = clamp(dot(swnN, swnV), 0.0, 1.0);
 float swnRoughNear = clamp(${roughness}, 0.0, 1.0);
 ${this.slopeVariance.isConnected
       // What the pixel does not see of the waves tilts its facets both ways: a slope variance v adds v to GGX's alpha squared.
-      ? `float swnGlint = ${this.slopeVariance.associatedVariableName} * ${f(WATER_GLINT_SLOPE_SHARE)};\nfloat swnLost = ${this.slopeVariance.associatedVariableName} * ${f(WATER_LOST_SLOPE_SHARE)};\nfloat swnRough = sqrt(sqrt(min(swnRoughNear * swnRoughNear * swnRoughNear * swnRoughNear + swnLost, 1.0)));`
+      ? `float swnGlint = ${this.slopeVariance.associatedVariableName} * ${f(WATER_GLINT_SLOPE_SHARE)} / U.${STYLE_UNIFORM}.z;\nfloat swnLost = ${this.slopeVariance.associatedVariableName} * ${f(WATER_LOST_SLOPE_SHARE)};\nfloat swnRough = sqrt(sqrt(min(swnRoughNear * swnRoughNear * swnRoughNear * swnRoughNear + swnLost, 1.0)));`
       : `float swnRough = mix(max(swnRoughNear, ${f(WATER_FAR_ROUGHNESS)}), swnRoughNear, 1.0 / (1.0 + swnEyeDist * ${f(WATER_GLOSS_FALLOFF)}));
 float swnLost = max(swnRough * swnRough * swnRough * swnRough - swnRoughNear * swnRoughNear * swnRoughNear * swnRoughNear, 0.0);\nfloat swnGlint = swnLost;`}
 ${fresnelSource("swnRough", "swnNdotV", "swnFres")}
@@ -876,12 +922,14 @@ swnFres = mix(swnFres, 1.0, swHaze);
 ${slopeVarianceSource("swnN", "swnLost", "swnRoughNear", "swHaze", "swnShade")}
 vec3 swnR = reflect(-swnV, swnN);
 float swnRawY = swnR.y;
-${reflectionKeepSource("swnR.y", "swnV.y", "swnKeep")}
+${reflectionKeepSource("swnR.y", "swnV.y", `U.${STYLE_UNIFORM}.y`, "swnKeep")}
 ${horizonLiftSource("swnR", "swnV.y")}
 swnR = normalize(swnR);
 // The lighting follows the lifted ray through the half vector toward it; the Fresnel stays the facet's.
 vec3 swnH = normalize(swnV + swnR);
-float swnSkyH = 1.0 - clamp(swnR.y, 0.0, 1.0);
+// The Water Style's lift: a rough sea at a grazing angle shows the eye the slopes that mirror the sky higher up.
+vec3 swnSkyR = vec3(swnR.x, swnR.y + U.${STYLE_UNIFORM}.x * (1.0 - swnR.y) * (1.0 - swHaze) * step(0.0, swnV.y), swnR.z);
+float swnSkyH = 1.0 - clamp(swnSkyR.y / length(swnSkyR), 0.0, 1.0);
 swnSkyH = swnSkyH * swnSkyH * swnSkyH;
 vec3 swnSky = mix(U.hapticWaterNodeSky.rgb, U.hapticWaterNodeHorizon.rgb, swnSkyH);
 vec4 swnSun = U.hapticWaterNodeSun;
@@ -892,14 +940,13 @@ swnAura = swnAura * swnAura;
 swnAura = swnAura * swnAura;
 swnSky += U.hapticWaterNodeSunColor.rgb * swnSun.w * (U.hapticWaterNodeSunColor.rgb * (swnSkyH * U.hapticWaterNodeSunShape.z * (0.25 + 0.35 * swnAz * swnAz)) + vec3(swnAura * 0.05));
 swnSky = mix(swnSky, mix(U.hapticWaterNodeSky.rgb, U.hapticWaterNodeHorizon.rgb, 0.55), smoothstep(0.05, 0.35, sqrt(swnShadeVar)) * 0.5);
-`) + `#ifdef ${WATER_NODE_ENV_DEFINE}\n` + bind(`
-vec3 swnDir = (U.${ENV_MATRIX} * vec4(swnR, 0.0)).xyz * U.hapticWaterNodeEnvFlip.xyz;
-vec4 swnEnv = swnEnvTap(swnDir, swnShade * U.hapticWaterNodeEnv.x + U.hapticWaterNodeEnvFlip.w);
-vec3 swnGamma = pow(max(swnEnv.rgb, vec3(0.0)), vec3(2.2));
-vec3 swnLinear = mix(swnEnv.rgb, swnGamma, U.hapticWaterNodeEnv.z);
-swnSky = mix(swnLinear, swnGamma / max(swnEnv.a, 0.0001), U.hapticWaterNodeEnv.y) * U.hapticWaterNodeEnv.w;
-`) + `#endif\n${bind("swnSky = swnSky * swnKeep;")}`
+`) + skyCubeSource("swnSkyR", "swnShade * U.hapticWaterNodeEnv.x", "swnSky") + bind("swnSky = swnSky * swnKeep;")
       + this.objectReflection(position, eye)
+      + (this.sparkle.hasEndpoints ? `#ifdef ${WATER_SURFACE_DEFINE}\n` + bind(`
+if (U.${STYLE_UNIFORM}.w > 0.0 && swnSun.w > 0.0) {
+  ${sparkle} = swnSparkle((${position}.xz + U.${ORIGIN_UNIFORM}.xz) / ${UPM}, swnEyeDist / ${UPM}, dot(swnR, swnSun.xyz), U.${WATER_CLOCK_UNIFORM}.x) * U.${STYLE_UNIFORM}.w * (1.0 - swHaze);
+}
+`) + "#endif\n" : "")
       + (this.color.hasEndpoints ? `${color} = swnSky * ${LOOK_UNIFORM}.z;\n` : "")
       + (this.fresnel.hasEndpoints ? `${fresnel} = swnFres;\n` : "")
       + (this.shadingNormal.hasEndpoints ? `${shadingNormal} = swnH;\n` : "")

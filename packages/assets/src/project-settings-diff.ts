@@ -15,6 +15,8 @@ import {
   resolveLocalLightBudget,
   resolveRenderingQuality,
   SHADOW_CAPACITY_PROFILES,
+  WATER_STYLE_IDS,
+  WATER_STYLES,
   type CollisionPreset,
   type ColorPalette,
   type PaletteRgba,
@@ -721,6 +723,8 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   rendering("upscaling", "Upscaling", choice(UPSCALING)),
   rendering("nativeResolutionSceneLayers", "Native Resolution Scene Layers", onOff),
   // Water
+  rendering("water.style", "Water Style", choice(Object.fromEntries(WATER_STYLE_IDS.map((id) => [id, WATER_STYLES[id].label])))),
+  rendering("water.styleWaves", "Waves From Style", onOff),
   rendering("water.blendDistance", "Water Blend Distance", number),
   // Play Preview
   value("playFrameCap", "rendering", "Play Frame Cap", playFrameCap),

@@ -1,5 +1,5 @@
 import type { Scene } from "@babylonjs/core/scene";
-import type { CelShadingOverrides, PixelArtOverrides, RenderEffectsOverrides, ShadowOverrides } from "@haptic/core";
+import type { CelShadingOverrides, PixelArtOverrides, RenderEffectsOverrides, ShadowOverrides, WaterOverrides } from "@haptic/core";
 import {
   updateSceneRenderingSettings,
   type RenderShadingSettings,
@@ -18,8 +18,9 @@ export function setSceneRenderSettings(
   shadowOverrides?: ShadowOverrides,
   effectsOverrides?: RenderEffectsOverrides,
   pixelArtOverrides?: PixelArtOverrides,
+  waterOverrides?: WaterOverrides,
 ): void {
-  updateSceneRenderingSettings(scene, project, overrides, shadowOverrides, undefined, effectsOverrides, pixelArtOverrides);
+  updateSceneRenderingSettings(scene, project, overrides, shadowOverrides, undefined, effectsOverrides, pixelArtOverrides, waterOverrides);
   syncEnvironmentLighting(scene);
   syncSceneLighting(scene);
 }

@@ -7,7 +7,7 @@ import {
   type IndexedAsset,
 } from "@haptic/assets";
 import { classIdForAssetPath, foldNameCase, isClassAssetType, nextAssetCopyName } from "@haptic/core";
-import type { DataDefinitionAsset, DataTreeAsset, PhysicsWorldKind, SerializedGraph } from "@haptic/core";
+import type { DataDefinitionAsset, DataTreeAsset, PhysicsWorldKind, SerializedGraph, WaterShading } from "@haptic/core";
 import { validateDataDefinition, validateDataTree, type TypeSchemas } from "@haptic/scripting";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { MAX_CLASS_INHERITANCE_DEPTH } from "@haptic/object-model";
@@ -49,8 +49,8 @@ export async function createProjectAsset(options: {
   name: string;
   parentClass?: string | null;
   materialDomain?: MaterialDomain;
-  /** A new Surface Material starts as the starter Water Material (built-in water's look, wired from the water nodes). */
-  waterMaterial?: boolean;
+  /** A new Surface Material starts as what built-in water of this shading draws, wired from the water nodes. */
+  waterMaterial?: WaterShading;
   /** A new Float, Vector or Color Curve starts as this curve. */
   curve?: unknown;
   /** Use the live Definition catalog so unsaved field edits supply defaults. */
@@ -354,7 +354,7 @@ export async function createPickerAsset(options: {
   name?: string;
   parentClass?: string | null;
   materialDomain?: MaterialDomain;
-  waterMaterial?: boolean;
+  waterMaterial?: WaterShading;
   defaultDefinitionGuid?: string | null;
   curve?: unknown;
 }): Promise<IndexedAsset> {

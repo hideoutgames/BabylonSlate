@@ -875,6 +875,34 @@ function advanceBuild(scene: Scene, state: SceneFft, run: number): void {
 }
 
 /**
+ * Draws ahead the spectra `definitions` need at the scene's present Water quality (inside `withWaterStyling`, the next
+ * style's), one budgeted step a run, into `drawn`; true once every one is there or simulated already. Hand them over with
+ * `keepWaterSpectra` before the definitions are drawn: the sea then never lies flat while its waves are worked out.
+ */
+export function prepareWaterSpectra(scene: Scene, definitions: Iterable<WaterDefinition>, drawn: Map<string, Float32Array | WaterFftSpectrumBuild>): boolean {
+  const { spectrum: runs, quality } = sceneWaterQualityDeviceClamp(scene);
+  if (!runs) return true;
+  const state = sceneFft(scene), engine = scene.getEngine();
+  let steps = 1, ready = true;
+  for (const definition of definitions) {
+    const spectrum = waterSpectrum(definition), layout = waterSpectrumLayout(spectrum, quality.fftSize, quality.fftCascades), key = layout.spectrumKey;
+    let data = drawn.get(key) ?? cachedSpectrum(engine, key);
+    if (data instanceof Float32Array) { drawn.set(key, data); continue; }
+    if (!data && state.byKey.has(layout.key)) continue;
+    if (!data) drawn.set(key, data = waterSpectrumBuild(spectrum, layout));
+    if (steps > 0 && data.step(WATER_FFT_BUILD_TEXELS)) drawn.set(key, data.data);
+    else ready = false;
+    steps = 0;
+  }
+  return ready;
+}
+
+/** Keeps the finished spectra of `prepareWaterSpectra` for the simulations that ask for them next. */
+export function keepWaterSpectra(scene: Scene, drawn: ReadonlyMap<string, Float32Array | WaterFftSpectrumBuild>): void {
+  for (const [key, data] of drawn) if (data instanceof Float32Array) keepSpectrum(scene.getEngine(), key, data);
+}
+
+/**
  * Called once per water before-render observer run, after every `requestWaterFft`: gives new requests a simulation,
  * advances a spectrum being drawn by one budgeted step, dispatches each simulation requested this run at most once
  * per engine frame and only when `time` (the water clock) changed, and releases simulations unrequested for

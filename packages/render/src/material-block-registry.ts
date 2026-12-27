@@ -997,7 +997,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     plumbing.view?.connectTo(block.view);
     plumbing.waterWaves?.height.connectTo(block.waveHeight);
     plumbing.waterWaves?.normal.connectTo(block.waveNormal);
-    return { blocks: [block], inputs: { distance: block.distance }, outputs: { depth: block.depth, fade: block.fade, transmittance: block.transmittance, edgeFade: block.edgeFade } };
+    return { blocks: [block], inputs: { distance: block.distance }, outputs: { depth: block.depth, fade: block.fade, transmittance: block.transmittance, edgeFade: block.edgeFade, scatter: block.scatter } };
   },
   "input.waterSceneColor": ({ name, plumbing, operation }) => {
     const block = new WaterSceneColorBlock(name);
@@ -1019,7 +1019,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     }
     plumbing.waterWaves?.slopeVariance.connectTo(block.slopeVariance);
     plumbing.waterWaves?.height.connectTo(block.waveHeight);
-    return { blocks: [block], inputs: { normal: block.normal, roughness: block.roughness }, outputs: { color: block.color, fresnel: block.fresnel, shadingNormal: block.shadingNormal, shadingRoughness: block.shadingRoughness } };
+    return { blocks: [block], inputs: { normal: block.normal, roughness: block.roughness }, outputs: { color: block.color, fresnel: block.fresnel, shadingNormal: block.shadingNormal, shadingRoughness: block.shadingRoughness, sparkle: block.sparkle } };
   },
   "input.cameraPosition": ({ name, plumbing }) => {
     const relative: BlockRealization = plumbing.cameraPosition

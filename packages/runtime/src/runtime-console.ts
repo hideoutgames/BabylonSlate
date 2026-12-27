@@ -62,7 +62,7 @@ interface RuntimeConsoleHost {
   scriptHost(): Pick<ScriptHost, "invokeCommand" | "invokeCommandAsync">;
   assetPreloads(): Pick<RuntimeAssetPreloads, "getState" | "acquire" | "release">;
   sceneRealizer(): Pick<SceneRealizer, "change">;
-  scalability(): Pick<ScalabilitySession, "executeQuality" | "executeAntiAliasingMethod" | "requested" | "frameCapAutomatic" | "resetFrameCap">;
+  scalability(): Pick<ScalabilitySession, "executeQuality" | "executeAntiAliasingMethod" | "executeWaterStyle" | "requested" | "frameCapAutomatic" | "resetFrameCap">;
   requestScalability(request: ScalabilityRequest): void;
   physics(): Pick<RuntimePhysicsWorlds, "setShowCollision" | "main" | "syncLayers" | "emitDebugColliders">;
   navigation(): Pick<RuntimeNavigation, "setShowNav" | "setShowPathfinding" | "setShowNavAgent">;
@@ -215,6 +215,7 @@ export class RuntimeConsole {
       changeScene: (scene) => host.sceneRealizer().change(scene),
       quality: (group, choice, value) => host.scalability().executeQuality(group, choice, value),
       antiAliasingMethod: (method) => host.scalability().executeAntiAliasingMethod(method),
+      waterStyle: (style) => host.scalability().executeWaterStyle(style),
       setLightsDebug: (enabled) => host.emit({ type: "setLightsDebug", enabled }),
       setShowOcclusion: (enabled) => host.emit({ type: "setOcclusionDebug", show: Boolean(enabled) }),
       setFreezeOcclusion: (enabled) => host.emit({ type: "setOcclusionDebug", freeze: Boolean(enabled) }),

@@ -15,8 +15,8 @@ export type AssetCreateRequest = {
   /** Preferred name (the picker's search text); the host makes it unique. */
   name?: string;
   materialDomain?: AssetCreateMaterialDomain;
-  /** A new Surface Material starts as the starter Water Material (built-in water's look, wired from the water nodes). */
-  waterMaterial?: boolean;
+  /** A new Surface Material starts as what built-in water of this shading draws, wired from the water nodes. */
+  waterMaterial?: import("@haptic/core").WaterShading;
   /** Data Definition constraint when creating a Data Tree. */
   defaultDefinitionGuid?: string | null;
   /** A new Float, Vector or Color Curve starts as this curve instead of the default rise. */

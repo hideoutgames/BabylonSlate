@@ -31,6 +31,8 @@ import {
   type SerializedActor,
   type SerializedComponent,
   type SerializedScene,
+  WATER_STYLE_IDS,
+  WATER_STYLES,
 } from "@haptic/core";
 import { engineScriptApiFor } from "@haptic/object-model";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
@@ -730,6 +732,11 @@ async function saveScalabilityCommands(ctx: FeatureTestContext): Promise<void> {
       name: "FT_RenderPixelArtOutlinesOffCommand", command: "ft_pixelart_outlines_off", node: "scalability.setPixelArtOutlines",
       data: { "default:enabled": false, "default:width": 1 }, report: "Requested Pixel Art without outlines",
     },
+    // The project's Water Style is Bright Day: `FT_World` shows the others best.
+    ...WATER_STYLE_IDS.map((style) => ({
+      name: `FT_RenderWater${style[0]!.toUpperCase()}${style.slice(1)}Command`, command: `ft_water_${style.toLowerCase()}`, node: "scalability.setWaterStyle",
+      data: { "default:style": style }, report: `Requested the ${WATER_STYLES[style].label} water style`,
+    })),
   ];
   for (const entry of commands) {
     const graph = classGraph({

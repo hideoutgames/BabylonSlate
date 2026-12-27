@@ -12,6 +12,8 @@ import {
   type RenderEffectsOverrides,
   resolvePixelArtSettings,
   type PixelArtOverrides,
+  resolveWaterStyling,
+  type WaterOverrides,
 } from "@haptic/core";
 import { holdEncodeQueuePause } from "../services/encode-queue-pause";
 
@@ -44,6 +46,7 @@ export function sceneViewportRenderSettingsKey(
   environmentSource: string | null = null,
   effectsOverrides?: RenderEffectsOverrides,
   pixelArtOverrides?: PixelArtOverrides,
+  waterOverrides?: WaterOverrides,
 ): string {
   const project: Partial<RenderSettings> = render ?? {};
   return JSON.stringify({
@@ -69,6 +72,8 @@ export function sceneViewportRenderSettingsKey(
     // Whether the Scene draws Pixel Art, with or without outlines, and its picture's height build the view's chain; an
     // outline's width, tint and fade distances are read each frame.
     scenePixelArt: settingsStructure(resolvePixelArtSettings(project.pixelArt, pixelArtOverrides), (key) => key !== "height"),
+    // A Scene's own Water Style may draw its water with another Material.
+    sceneWater: resolveWaterStyling(project.water, waterOverrides),
   });
 }
 
@@ -86,12 +91,14 @@ export function sceneViewportRenderSettings(
     sceneShadows?: string;
     sceneCel?: string;
     scenePixelArt?: string;
+    sceneWater?: unknown;
   };
   delete settings.environmentSource;
   delete settings.sceneEffects;
   delete settings.sceneShadows;
   delete settings.sceneCel;
   delete settings.scenePixelArt;
+  delete settings.sceneWater;
   return {
     ...settings,
     environmentLighting:

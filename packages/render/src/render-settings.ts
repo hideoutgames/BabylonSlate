@@ -36,6 +36,13 @@ import {
   WATER_QUALITY_FIELDS,
   type WaterQuality,
   normalizeWaterBlendDistance,
+  resolveWaterStyling,
+  sameWaterStyling,
+  WATER_SHADING_SIMULATION,
+  waterStyleDefinition,
+  type WaterOverrides,
+  type WaterShading,
+  type WaterStyling,
   antiAliasingSamples,
   resolveAntiAliasingMode,
   DEFAULT_ANTI_ALIASING_METHOD,
@@ -59,6 +66,7 @@ import {
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import type { PixelArtResolveMode } from "./pixel-art-shaders";
 import { clampWaterQualityToDevice, type WaterQualityDeviceClamp } from "./water-quality-device";
+import { probedWaterStyling, waterStyleEases } from "./water-style-state";
 
 export type RenderShadingSettings = Partial<
   Pick<RenderSettings, "mode" | "cel" | "pixelArt" | "shadows" | "quality" | "environmentLighting" | "effects" | "water" | "customResolution" | "upscaling" | "antiAliasing" | "occlusionCulling">
@@ -82,8 +90,11 @@ type SceneRendering = {
   water: Readonly<WaterQuality>;
   /** Process-unique, so a Scene that starts following another never reuses a stale value. */
   waterRevision: number;
-  /** Device clamp of one revision and colour pipeline (Scene Linear changes which reflections a device can draw). */
-  waterDevice: { revision: number; sceneLinear: boolean; clamp: WaterQualityDeviceClamp } | null;
+  /** Device clamps of one revision and colour pipeline (Scene Linear changes which reflections a device can draw), by the water's shading. */
+  waterDevice: { revision: number; sceneLinear: boolean; clamps: Partial<Record<WaterShading, WaterQualityDeviceClamp>> } | null;
+  /** Water Style in effect: the project's, then the Scene's own, then the session's (`sceneWaterStyling`). */
+  waterStyling: WaterStyling;
+  waterOverrides: WaterOverrides;
   /** `resolveSceneRenderingQuality` for the quality inputs it was resolved from, which writers replace, never mutate. */
   resolvedQuality: {
     project: RenderShadingSettings;
@@ -234,6 +245,8 @@ export function sceneRenderingSettings(scene: Scene): SceneRendering {
       water: waterQualityValues(quality.water),
       waterRevision: ++waterRevisions,
       waterDevice: null,
+      waterStyling: resolveWaterStyling(undefined),
+      waterOverrides: {},
       resolvedQuality: null,
       followers: new Set(),
       fullQuality: false,
@@ -307,8 +320,10 @@ export function updateSceneRenderingSettings(
   environmentOverrides?: EnvironmentLightingOverrides,
   effectsOverrides?: RenderEffectsOverrides,
   pixelArtOverrides?: PixelArtOverrides,
+  waterOverrides?: WaterOverrides,
 ): void {
   const state = sceneRenderingSettings(scene);
+  if (waterOverrides !== undefined) state.waterOverrides = waterOverrides;
   if (pixelArtOverrides !== undefined) state.pixelArtOverrides = pixelArtOverrides;
   if (project !== undefined) state.project = project;
   if (overrides !== undefined) state.overrides = overrides;
@@ -337,6 +352,9 @@ export function updateSceneRenderingSettings(
   state.occlusionCulling = resolved.occlusionCulling !== false;
   state.mirrorReflections = quality.geometry.mirrorReflections;
   syncWaterQuality(scene, state, quality.water);
+  // The same object while nothing changed: the surfaces take a new one as they next update (`updateSceneWater`).
+  const styling = resolveWaterStyling(state.project.water, state.waterOverrides, state.runtimeOverrides.water);
+  if (!sameWaterStyling(styling, state.waterStyling)) state.waterStyling = styling;
   state.textureAnisotropy = Math.min(quality.textures.anisotropy, scene.getEngine().getCaps().maxAnisotropy ?? 1);
   if (state.fullQuality) holdFullQuality(scene, state);
   for (const texture of scene.textures) applyMaterialTextureAnisotropy(texture, state.textureAnisotropy);
@@ -779,6 +797,16 @@ export function sceneWaterBlendDistance(scene: Scene): number {
   return normalizeWaterBlendDistance(sceneRenderingSettings(renderSettingsOwner(scene)).project.water?.blendDistance);
 }
 
+/** How `scene`'s water is to be styled, through the Scene it follows: the same object until a setting changes it. */
+export function sceneWaterStyling(scene: Scene): WaterStyling {
+  return sceneRenderingSettings(renderSettingsOwner(scene)).waterStyling;
+}
+
+/** The styling `scene`'s water draws with now: `sceneWaterStyling`, or the last one while a view gets the next ready (`withWaterStyling`: the one asked about). */
+export function drawnWaterStyling(scene: Scene): WaterStyling {
+  return probedWaterStyling() ?? waterStyleEases.get(scene)?.styling ?? sceneWaterStyling(scene);
+}
+
 /**
  * Requested project Water quality for `scene` (local editor overrides, then
  * session overrides). Cached: the same frozen object is returned until a value
@@ -796,10 +824,18 @@ export function sceneWaterQualityRevision(scene: Scene): number {
   return sceneRenderingSettings(renderSettingsOwner(scene)).waterRevision;
 }
 
+/** `quality` with no more of the wave simulation than `shading` can show; the same object where that is all of it. */
+function shadedWaterQuality(quality: Readonly<WaterQuality>, shading: WaterShading): Readonly<WaterQuality> {
+  const { size, cascades } = WATER_SHADING_SIMULATION[shading];
+  if (quality.fftSize <= size && quality.fftCascades <= cascades) return quality;
+  return { ...quality, fftSize: Math.min(quality.fftSize, size), fftCascades: Math.min(quality.fftCascades, cascades) };
+}
+
 /**
- * Water quality this Scene's device can honour, cached per revision and
- * configured colour pipeline: the same object until either changes, so
- * consumers may compare it by identity. The pipeline is the configured one,
+ * Water quality this Scene's device can honour under the Water Style it draws
+ * (`WATER_SHADING_SIMULATION`), cached per revision and configured colour
+ * pipeline: the same object until one of them changes, so consumers may
+ * compare it by identity. The pipeline is the configured one,
  * not the live image-processing flag a capture overrides while it draws, and
  * counts only where it changes the result (no half-float render targets). See
  * clampWaterQualityToDevice. Water rendering reads this, as Play readback does.
@@ -809,11 +845,9 @@ export function sceneWaterQualityDeviceClamp(scene: Scene): WaterQualityDeviceCl
   const revision = sceneWaterQualityRevision(scene);
   const caps = scene.getEngine().getCaps();
   const sceneLinear = !caps.textureHalfFloatRender && configuredSceneLinear(state);
-  const cached = state.waterDevice;
-  if (cached && cached.revision === revision && cached.sceneLinear === sceneLinear) return cached.clamp;
-  const clamp = clampWaterQualityToDevice(sceneWaterQuality(scene), caps, { sceneLinear });
-  state.waterDevice = { revision, sceneLinear, clamp };
-  return clamp;
+  if (state.waterDevice?.revision !== revision || state.waterDevice.sceneLinear !== sceneLinear) state.waterDevice = { revision, sceneLinear, clamps: {} };
+  const { shading } = waterStyleDefinition(drawnWaterStyling(scene).style);
+  return state.waterDevice.clamps[shading] ??= clampWaterQualityToDevice(shadedWaterQuality(sceneWaterQuality(scene), shading), caps, { sceneLinear });
 }
 
 /**

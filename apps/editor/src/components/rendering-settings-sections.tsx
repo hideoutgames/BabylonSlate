@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
 import {
-  MAX_WATER_BLEND_DISTANCE,
   normalizeCelShadingSettings,
   normalizeEnvironmentLightingSettings,
   normalizePixelArtSettings,
   normalizeRenderEffectsOverrides,
   normalizeRenderEffectsSettings,
   normalizeShadowProjectSettings,
-  normalizeWaterBlendDistance,
+  normalizeWaterProjectSettings,
   pixelatedUpscaling,
   resolvePixelArtSettings,
   type ProjectDocument,
@@ -15,8 +14,8 @@ import {
   type RenderSettings,
   type SceneSettings,
 } from "@haptic/core";
-import { LabelHint, NumberField, PropertyGrid, type PropertyRow } from "@haptic/editor-kit";
-import { FieldGroup, FieldLabel } from "@haptic/ui/components/field";
+import { PropertyGrid, type PropertyRow } from "@haptic/editor-kit";
+import { FieldGroup } from "@haptic/ui/components/field";
 import type { DocumentActions, RegistryState } from "../context/document-context-types";
 import { CelShadingFields, celShadingOverrideRows, CEL_SHADING_SEARCH_TEXT } from "./cel-shading-fields";
 import { EnvironmentLightingFields, environmentLightingOverrideRows, ENVIRONMENT_LIGHTING_SEARCH_TEXT } from "./environment-lighting-fields";
@@ -27,8 +26,8 @@ import { projectEffectsScope } from "./render-effects-scope";
 import { SceneLayerPostProcessSettings } from "./scene-layer-post-process-settings";
 import { ShadowSettingsFields, shadowOverrideRows, SHADOW_SETTINGS_SEARCH_TEXT } from "./shadow-settings-fields";
 import { AntiAliasingMethodField, LargeWorldRenderingField, OcclusionCullingField, PlayFrameCapField, ProjectLutControl, RenderModeField, ResolutionFields } from "./rendering-project-fields";
-import { projectKindDefaults, projectSettingDefaults, settingReset } from "../lib/setting-reset";
-import { SettingsField } from "./settings-field";
+import { projectKindDefaults, projectSettingDefaults } from "../lib/setting-reset";
+import { WaterFields, waterOverrideRows, WATER_SEARCH_TEXT } from "./water-fields";
 
 /** What a section edits in Project Settings → Rendering. */
 export interface RenderingProjectContext {
@@ -223,26 +222,18 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     id: "water",
     title: "Water",
     project: ({ render, setRender }) => (
-      <SettingsField
-        name="Water Blend Distance"
-        reset={settingReset(normalizeWaterBlendDistance(render.water?.blendDistance), normalizeWaterBlendDistance(undefined), (blendDistance) => setRender({ ...render, water: { ...render.water, blendDistance } }))}
-      >
-        <LabelHint hint="Distance within which water bodies merge into one surface, in rendering and water queries. 0 turns it off.">
-          <FieldLabel htmlFor="setting-water-blend-distance">Water Blend Distance</FieldLabel>
-        </LabelHint>
-        <NumberField
-          id="setting-water-blend-distance"
-          min={0}
-          max={MAX_WATER_BLEND_DISTANCE}
-          step={50}
-          className="min-h-[var(--chrome-row,28px)]"
-          value={normalizeWaterBlendDistance(render.water?.blendDistance)}
-          onChange={(blendDistance) =>
-            setRender({ ...render, water: { ...render.water, blendDistance: normalizeWaterBlendDistance(blendDistance) } })}
-          data-testid="setting-water-blend-distance"
-        />
-      </SettingsField>
+      <WaterFields project={normalizeWaterProjectSettings(render.water)} onChange={(water) => setRender({ ...render, water })} />
     ),
+    scene: {
+      searchText: WATER_SEARCH_TEXT,
+      render: ({ render, settings, setSettings }) => (
+        <PropertyGrid data-testid="scene-water-settings" rows={waterOverrideRows({
+          project: normalizeWaterProjectSettings(render?.water),
+          overrides: settings.water ?? {},
+          onChange: (water) => setSettings({ ...settings, water }),
+        })} />
+      ),
+    },
   },
   {
     id: "playPreview",

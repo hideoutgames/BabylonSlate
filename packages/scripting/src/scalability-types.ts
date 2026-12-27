@@ -1,4 +1,4 @@
-import { ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, DEFAULT_ANTI_ALIASING_METHOD, DEFAULT_RENDER_PROJECT_SETTINGS, DEFAULT_SHADOW_SETTINGS, normalizeCelShadingSettings, normalizePixelArtSettings, PIXEL_ART_STYLES, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES } from "@haptic/core";
+import { ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, DEFAULT_ANTI_ALIASING_METHOD, DEFAULT_RENDER_PROJECT_SETTINGS, DEFAULT_SHADOW_SETTINGS, DEFAULT_WATER_BLEND_DISTANCE, DEFAULT_WATER_STYLE, normalizeCelShadingSettings, normalizePixelArtSettings, PIXEL_ART_STYLES, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES, WATER_STYLE_IDS } from "@haptic/core";
 import type { EngineEnum, EngineStructDefinition, EngineStructField } from "./engine-types";
 
 const enumeration = (name: string, members: string[]): EngineEnum => ({
@@ -20,6 +20,7 @@ export const SCALABILITY_ENUMS: EngineEnum[] = [
   enumeration("ColorPipeline", ["displaySpace", "sceneLinear"]),
   enumeration("WaterShadingDetail", ["low", "medium", "high", "ultra"]),
   enumeration("WaterReflectionMode", ["sky", "screenSpace", "planar"]),
+  enumeration("WaterStyle", [...WATER_STYLE_IDS]),
   enumeration("MirrorReflects", ["everything", "movingActors", "environment"]),
 ];
 const field = (name: string, typeId: string, defaultValue?: unknown, typeClassId?: string): EngineStructField =>
@@ -81,9 +82,10 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
   define("RenderingQuality", [structure("resolution", "ResolutionQuality"), structure("textures", "TextureQuality"),
     structure("geometry", "GeometryQuality"), structure("water", "WaterQuality"), structure("lighting", "LightingQuality"),
     structure("postprocessing", "PostProcessingQuality")]),
+  define("WaterSettings", [choice("style", "WaterStyle", DEFAULT_WATER_STYLE), bool("styleWaves", true), number("blendDistance", DEFAULT_WATER_BLEND_DISTANCE)]),
   define("RenderSettings", [choice("mode", "RenderMode", "pbr"),
     structure("quality", "RenderingQuality"), structure("shadows", "ShadowSettings"), structure("cel", "CelShading"), structure("pixelArt", "PixelArt"), structure("effects", "RenderEffects"),
-    structure("environmentLighting", "EnvironmentLighting"), structure("antiAliasing", "AntiAliasingSettings"),
+    structure("environmentLighting", "EnvironmentLighting"), structure("antiAliasing", "AntiAliasingSettings"), structure("water", "WaterSettings"),
     bool("occlusionCulling", DEFAULT_RENDER_PROJECT_SETTINGS.occlusionCulling !== false),
     bool("customResolution", false), number("width", 1920), number("height", 1080), bool("blackBars", false)]),
   define("RuntimeRenderingSettings", [structure("render", "RenderSettings"), number("frameCap", 60)]),

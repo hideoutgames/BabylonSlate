@@ -76,6 +76,7 @@ export { createTilemapMeshes } from "../tilemap-mesh";
 export { atlasImageProcessing, setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "../unlit-material";
 export { setSceneBindsPreviousEffects } from "../variant-swaps";
 export { allowSceneOcclusionCulling } from "../view-occlusion";
+export { sceneWaterStylePending, settleSceneWater } from "../water-mesh";
 export { retainWaterPlanarReflections } from "../water-planar-reflection";
 export { setSceneWorldDebug } from "../world-debug";
 export { setSceneWorldSpriteBatching, worldSpriteBatchStats } from "../world-sprite-batcher";

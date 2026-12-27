@@ -6,6 +6,8 @@ import { SHADOW_FIRST_CASCADE_SCALES, splitShadowOverrides, type ShadowOverrides
 import { MIRROR_REFLECTS } from "./mirror";
 import { normalizeCelShadingOverrides, normalizeCelShadingSettings, type CelShadingOverrides } from "./cel-shading";
 import { normalizePixelArtOverrides, normalizePixelArtSettings, type PixelArtOverrides } from "./pixel-art";
+import { normalizeWaterOverrides, type WaterOverrides } from "./water-settings";
+import { WATER_STYLE_IDS } from "./water-style";
 import { normalizeEnvironmentLightingOverrides, type EnvironmentLightingOverrides } from "./environment-lighting";
 import { normalizeRenderEffectsOverrides, type RenderEffectsOverrides } from "./render-effects";
 
@@ -19,6 +21,7 @@ export interface ScalabilitySceneDefaults {
   shadowOverrides?: ShadowOverrides;
   celShading?: CelShadingOverrides;
   pixelArt?: PixelArtOverrides;
+  water?: WaterOverrides;
   environmentLighting?: EnvironmentLightingOverrides;
   effectsOverrides?: RenderEffectsOverrides;
 }
@@ -53,6 +56,7 @@ const ENUMS: Record<string, readonly unknown[]> = {
   "quality.water.shadingDetail": WATER_SHADING_DETAILS, "quality.water.reflections": WATER_REFLECTION_MODES,
   "quality.geometry.mirrorReflections": MIRROR_REFLECTS,
   "antiAliasing.method": ANTI_ALIASING_METHODS, "quality.postprocessing.antiAliasingQuality": ANTI_ALIASING_QUALITIES,
+  "water.style": WATER_STYLE_IDS,
   "effects.colorPipeline.mode": ["displaySpace", "sceneLinear"],
   "effects.toneMapping": ["none", "standard", "aces", "neutral"],
 };
@@ -173,6 +177,7 @@ export class ScalabilitySession {
     const inherited = mergeRenderSettings(this.start.render, {
       cel: normalizeCelShadingOverrides(this.scene.celShading),
       pixelArt: normalizePixelArtOverrides(this.scene.pixelArt),
+      water: normalizeWaterOverrides(this.scene.water),
       environmentLighting: normalizeEnvironmentLightingOverrides(this.scene.environmentLighting),
       effects: normalizeRenderEffectsOverrides(this.scene.effectsOverrides),
     });
@@ -290,6 +295,18 @@ export class ScalabilitySession {
       this.publish(before, "Waiting for the renderer.", previous);
     }
     return { success: true, output: `antialiasing method ${this.requested.render.antiAliasing?.method ?? "msaa"}` };
+  }
+  /** `waterstyle [style|reset]`: the session's Water Style, over the project's and the Scene's; bare, a query. */
+  executeWaterStyle(value?: string): { success: boolean; output: string } {
+    if (value !== undefined) {
+      const style = WATER_STYLE_IDS.find((id) => id.toLowerCase() === value.toLowerCase());
+      if (!style && value.toLowerCase() !== "reset") return { success: false, output: `Water style must be ${WATER_STYLE_IDS.join(", ")} or reset` };
+      const before = this.requested, previous = this.overrides, rest = { ...this.visualOverrides };
+      delete rest.water;
+      this.visualOverrides = style ? { ...rest, water: { style } } : rest;
+      this.publish(before, "Waiting for the renderer.", previous);
+    }
+    return { success: true, output: `waterstyle ${this.requested.render.water?.style}` };
   }
   /** Ignore stale asynchronous completions and duplicates; only ready frames advance effective values. */
   acknowledge(ack: ScalabilityAcknowledgement): boolean {

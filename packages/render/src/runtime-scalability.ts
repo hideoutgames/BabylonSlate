@@ -9,12 +9,17 @@ export interface RuntimeScalabilityHost {
   invalidate(): void;
   retainResources?(): () => void;
 }
+/** What a view must prepare to draw: the render settings but for level labels and the Water Style (`WaterOverrides`). */
+function preparedKey(transaction: ScalabilityTransaction): string {
+  return qualityValuesKey({ ...transaction.settings.render, water: undefined });
+}
 /**
- * Whether `next` draws what `applied` draws: equal render settings but for level labels. The frame cap is pacing, not
- * drawing. Such a transaction (a `quality reset` that resets nothing the view draws) needs no preparation.
+ * Whether the view keeps drawing while it takes `next`: a transaction that changes nothing it draws (a `quality reset` that
+ * resets nothing; the frame cap is pacing), or the Water Style alone, whose water draws as it is until the next style is
+ * ready (`WaterStylePreparation`) and which is confirmed then.
  */
-function drawsAlike(next: ScalabilityTransaction, applied: ScalabilityTransaction): boolean {
-  return qualityValuesKey(next.settings.render) === qualityValuesKey(applied.settings.render);
+function drawsOn(next: ScalabilityTransaction, applied: ScalabilityTransaction): boolean {
+  return preparedKey(next) === preparedKey(applied);
 }
 /** View-owned queue. Only the existing frame scheduler calls advance/presented. */
 export class RuntimeScalability {
@@ -64,8 +69,8 @@ export class RuntimeScalability {
     const rollback = !this.queued;
     this.queued = undefined;
     this.rollback = false;
-    if (!rollback && this.prepared && this.initialPresented && this.applied === this.committed && drawsAlike(transaction, this.committed)) {
-      // Nothing to prepare, retain or hold: the host takes the new labels and pacing, and the view keeps drawing.
+    if (!rollback && this.prepared && this.initialPresented && this.applied === this.committed && drawsOn(transaction, this.committed)) {
+      // Nothing to prepare here, retain or hold: the host takes the new values, and the view keeps drawing.
       try {
         this.host.apply(transaction);
         this.applied = this.committed = transaction;
