@@ -3,6 +3,7 @@ import { IPAD_TEST_TAG } from "./ipad-tag";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { createDefaultSpritePayload } from "../packages/assets/src/sprite-payload";
 import { createDefaultTilemapPayload } from "../packages/assets/src/tilemap-payload";
+import { createDefaultTilesetPayload } from "../packages/assets/src/tileset-payload";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultAnimGraph } from "../packages/anim-graph/src/graph";
 import { createDefaultSceneLayer } from "../packages/core/src/scene-layer";
@@ -93,7 +94,10 @@ async function editorProjectFiles(): Promise<Map<string, Uint8Array>> {
   await add("assets/Hero.sprite.hasset", "Sprite", createDefaultSpritePayload());
   await add("assets/Panel.scenelayer.hasset", "SceneLayer", { ...createDefaultSceneLayer(), name: "Panel" });
   await add("assets/Walk.anim3d.hasset", "AnimationGraph3D", createDefaultAnimGraph("Walk"));
-  await add("assets/Ground.tilemap.hasset", "Tilemap", createDefaultTilemapPayload());
+  await add("assets/Soil.tileset.hasset", "Tileset", createDefaultTilesetPayload());
+  await add("assets/Ground.tilemap.hasset", "Tilemap", { ...createDefaultTilemapPayload(), tilesets: [{ guid: "Soil-guid", firstGid: 1, tileCount: 1 }] });
+  await add("assets/Mood.enum.hasset", "Enum", { kind: "enum", members: ["Calm", "Wary", "Angry"].map((name, value) => ({ id: `m-${value}`, name, value })) });
+  await add("assets/World.globalparams.hasset", "GlobalParameterCollection", { parameters: [{ id: "uv", name: "UV Rect", type: "vec4", defaultValue: [0, 0, 1, 1] }] });
   return files;
 }
 
@@ -188,6 +192,29 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
       for (const selector of within) await expect.poll(() => faults(page, selector), { message: `${path} ${selector}` }).toEqual([]);
       await page.locator('[data-testid="document-tab"][data-active="true"]').getByTestId("document-tab-close").tap();
     }
+  });
+
+  test("keeps a phone's rows apart and shows every axis's number", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 393, height: 852 });
+    await enableTouchLayout(page);
+    await openMinimalTestProject(page, await editorProjectFiles());
+    await openAssetFromBrowser(page, "assets/Mood.enum.hasset");
+    await expect(page.getByLabel("Angry value")).toBeVisible();
+    expect(await faults(page, '[data-testid="document-workspace-enum"]')).toEqual([]);
+
+    await openAssetFromBrowser(page, "assets/Swing.timelineclip3d.hasset");
+    await page.getByTestId("phone-window-switcher").tap();
+    await page.getByRole("option", { name: "Timeline", exact: true }).tap();
+    await expect(page.getByRole("textbox", { name: "Filter Tracks" })).toBeVisible();
+    expect(await faults(page, '[data-testid="scene-timeline-keys"]')).toEqual([]);
+
+    await openAssetFromBrowser(page, "assets/World.globalparams.hasset");
+    const axes = page.getByTestId("global-parameter-list").locator('input[inputmode="text"]');
+    await expect(axes).toHaveCount(4);
+    // Its padding and border take 18px; two digits need about 16px more.
+    for (const axis of await axes.all()) expect((await axis.boundingBox())!.width).toBeGreaterThanOrEqual(34);
+    expect(await faults(page, '[data-testid="global-parameter-list"]')).toEqual([]);
   });
 
   test("wraps the New Project dialog's choices and enlarges the Homepage's sections at 2x", async ({ page }) => {
